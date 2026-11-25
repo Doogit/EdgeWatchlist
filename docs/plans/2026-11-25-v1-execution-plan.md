@@ -73,13 +73,13 @@ flowchart LR
 
 | Phase | Needs before starting | The owner-only items |
 |---|---|---|
-| 0 | GitHub remote, Supabase account | Q-07 `NOTICE` text, accounts, project, secrets, reviewed environment, SecAlerts trial |
-| 1 | Phase 0 exit | Run the backfill (approves the reviewed environment) |
+| 0 | GitHub remote, Supabase account | Q-07 `NOTICE` text, accounts, project, secrets, reviewed environment, SecAlerts trial, `supabase login`/`link`/`db push` with the database password |
+| 1 | Phase 0 exit | Create the shared secret in Vault and function secrets (U1.3); run the backfill (approves the reviewed environment) |
 | 2 | Phase 1 exit | Review catalog patterns and labelled-set labels |
 | 3 | Phase 2 exit | none |
 | 4 | Phase 3 exit | Recruit 2 or 3 MSPs, run sessions, answer Q-02 |
 | 5 | Phase 4 pilot answer on consoles (D-39) | A real console account with at least two client accounts |
-| 6 | Phase 4 exit; Q-01 name | Find a first-time tester |
+| 6 | Phase 4 exit; Q-01 name | Create the Netlify site and its settings (U6.1); find a first-time tester |
 | 7 | Phases 5 and 6 exit | Approve the timed rebuild |
 
 ---
@@ -91,7 +91,7 @@ flowchart LR
 ### Repository layout after Phase 0
 
 ```
-package.json              npm workspaces: packages/*, scripts
+package.json              npm workspaces: packages/*, scripts (U0.1 lists only packages/*; the first unit to create scripts/ adds it, U0.8 in the overlay)
 package-lock.json         one lock file for the repo
 .nvmrc                    Node 22
 biome.json                lint and format
@@ -100,7 +100,7 @@ deno.json, deno.lock      Deno version pin and import map for supabase/functions
 .github/
   workflows/ci.yml        lint, typecheck, test, SQL access tests, workflow policy check
   workflows/seed.yml      manual catalog seed, reviewed environment only
-  workflows/anon-check.yml  hosted Data API denial check (REST, RPC, GraphQL), anon key only
+  workflows/anon-check.yml  hosted Data API denial check (REST, RPC, GraphQL), anon key only; its service-role claim_jobs check is a second job in the reviewed environment (U0.6)
 packages/
   matcher/                unchanged source and tests; becomes a workspace
   cli/                    Phase 4. Not created in Phase 0
@@ -110,7 +110,7 @@ scripts/
   check-workflows.ts      SHA pins and secret references
   test/                   seed and workflow-check tests
 supabase/
-  config.toml             local stack config; public not in exposed schemas
+  config.toml             local stack config (created by U0.4 with supabase init); public stays on the Data API with no anon/authenticated privileges (D-58 dated line)
   migrations/0001_init.sql            unchanged unless a fix is found before it is applied
   migrations/0002_platform.sql        pg_cron, pg_net, ops role
   functions/matcher-stub/index.ts     Phase 0 proof (C22)
@@ -150,7 +150,7 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
 #### U0.2 CI workflow (sonnet)
 
 - **Depends on:** U0.1; GitHub remote exists **[the owner]**.
-- **Does:** `ci.yml` on push and pull request. Steps: checkout; set up Node 22 with npm cache; `npm ci`; lint; typecheck; test; set up pinned Deno and `deno check` the functions; workflow policy check (U0.8). A second job runs the SQL access tests against a local Supabase stack (U0.6). Every action pinned to a commit SHA with the version in a trailing comment.
+- **Does:** `ci.yml` on push and pull request. Steps: checkout; set up Node 22 with npm cache; `npm ci`; lint; typecheck; test; set up pinned Deno and `deno check` the functions; workflow policy check (U0.8). A second job runs the SQL access tests against a local Supabase stack (U0.6). Every action pinned to a commit SHA with the version in a trailing comment. U0.2 owns all of `ci.yml` for Phase 0, so it runs after U0.4, U0.8 and U0.9 have merged (see the overlay, wave W1b); the order in the diagram below is superseded.
 - **Verify:** CI is green on a PR; a PR that breaks one matcher test turns CI red (shown once, then reverted).
 
 #### U0.3 Supabase Free project and link **[the owner]** for creation (opus)
@@ -195,8 +195,8 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
 |---|---|---|---|
 | Privileges | CI, local Supabase stack, plain SQL with `set role` | As `anon` and `authenticated`: select, insert, update, delete on every table in `public` (listed from the catalog, so new tables are covered automatically); execute every function in `public`; use every sequence | Every attempt denied |
 | Ops role | Same | Select on the five ops tables; any write; any other table | Selects allowed; everything else denied |
-| Service role | `anon-check.yml`, hosted project | `rpc('claim_jobs')` with the service role key against a seeded pending job | Returns rows (ROADMAP Phase 0 check) |
-| Data API | `anon-check.yml`, hosted project, anon key only | REST read, insert, update and delete on every table; RPC to every function, including `claim_jobs`; a `/graphql/v1` query | Every request denied or empty |
+| Service role | `anon-check.yml`, second job in the reviewed environment (U0.8 requires it) | `rpc('claim_jobs')` with the service role key against a pending job the check inserts itself (reserved kind `selftest`, unique dedup key) and deletes afterwards | Returns the check's own row (ROADMAP Phase 0 check) |
+| Data API | `anon-check.yml`, hosted project, first job, anon key only | REST read, insert, update and delete on every table; RPC to every function, including `claim_jobs`; a `/graphql/v1` query | Every request denied or empty |
 
 - **Files:** `supabase/tests/access.sql` (or a `.ts` runner), `.github/workflows/anon-check.yml`.
 - **Test scenarios:** a deliberately added `grant select on vendors to anon` in a throwaway branch makes the privilege test fail (shown once); a new table added in a later migration is picked up without editing the test.
@@ -222,7 +222,7 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
 
 #### U0.9 Matcher in an Edge Function, C22 (sonnet)
 
-- **Does:** `supabase/functions/matcher-stub` imports `packages/matcher` and returns the verdict for one fixed record and version. The matcher already uses `.ts` import paths, which Deno accepts. If deploy cannot bundle files outside `supabase/functions` (**verify**), a script copies the matcher into `supabase/functions/_shared/matcher` at build, and CI fails when the copy differs from the source. The stub takes no input and is removed when the Phase 1 worker exists.
+- **Does:** `supabase/functions/matcher-stub` imports `packages/matcher` and returns the verdict for one fixed record and version. The matcher already uses `.ts` import paths, which Deno accepts. If deploy cannot bundle files outside `supabase/functions` (**verify**), a script copies the matcher into `supabase/functions/_shared/matcher` at build, and CI fails when the copy differs from the source. The stub takes no input and is removed by U1.5 when the worker skeleton exists.
 - **Verify:** the deployed stub returns the expected verdict for its fixed case; `deno check` passes in CI.
 
 #### U0.10 `NOTICE` text, Q-07 / C28 **[the owner]**
@@ -236,10 +236,11 @@ Results go in `docs/research/phase-0-verify.md`, each with a date and source. St
 
 | Item | How | Notes |
 |---|---|---|
-| KEV update cadence | Watch the KEV feed's `ETag`/`Last-Modified` over several days | Sets the Phase 1 `ingest-kev` schedule |
+| KEV update cadence | Derive it from the feed's history (`dateAdded` per entry, mirror commit history) | Sets the Phase 1 `ingest-kev` schedule |
 | Supabase Free backups | Read the current Supabase docs and the project dashboard | Feeds D-44's "rebuild from backfill" stance |
-| Does pg_cron activity prevent pausing? | Test it: a trivial pg_cron job, no other traffic, for longer than the pause window | Takes over a week; start early. Result picks the D-44 mitigation |
-| GitHub 60-day scheduled-workflow rule | Read GitHub's docs; decide the mitigation (monthly automated commit, or pg_cron if the test above shows it prevents pausing) | Record the mitigation as a dated line on D-44 (docs lane) |
+| GitHub 60-day scheduled-workflow rule | Read GitHub's docs; check whether the rule applies to a private repository; decide the mitigation (monthly automated commit if it applies) | Record the mitigation as a dated line on D-44 (docs lane) |
+
+The pg_cron pausing test is cut (D-44, 2026-11-25, the owner): with one project it cannot run without other traffic, and the daily keepalive is the pause mitigation. KEV cadence is read from history (each KEV entry carries `dateAdded`; a commit history of a public KEV mirror, **verify** it exists), not by days of live polling.
 
 The Netlify items in the original C29 list are dropped: D-52 removed Netlify Functions.
 
@@ -265,7 +266,7 @@ flowchart LR
   U03 --> U09
 ```
 
-U0.10, U0.11 and U0.12 run in parallel with everything else.
+U0.10, U0.11 and U0.12 run in parallel with everything else. Execution order and waves are in `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` section 6, which supersedes this diagram (U0.2 runs last, after U0.4, U0.8 and U0.9).
 
 ### Phase 0 exit (from ROADMAP)
 
@@ -283,10 +284,10 @@ A fresh clone runs install, typecheck and test with one command each, and CI run
 | U1.2 | Any schema additions the real data needs, as a new migration (never edit an applied one) | opus | U1.1 | Migration applies locally and in CI; access tests still pass |
 | U1.3 | Edge Function auth: shared secret header from Vault, read by pg_cron, never plain text in `cron.job` (C20); pg_cron schedules registered; pg_net timeout set and non-2xx responses alerted (C21) | opus | Phase 0 | A call without the secret is rejected; `cron.job` holds no secret text |
 | U1.4 | `ingest-cves`: poll every 15 minutes, loose vendor match with near-misses in `ingest_issues`, coverage window, record upsert plus `affected_entries` replacement plus job enqueue in one transaction, CNA and ADP stored separately, REJECTED kept as `withdrawn`, `http`/`https` refs only, cursor moved with the batch, batches sized by the 2 s CPU limit with CPU and duration in `ingest_runs.stats`, `publish_log` rows written | opus | U1.1 to U1.3 | Tests on recorded deltas: replaying the same delta changes nothing; a REJECTED record becomes `withdrawn`; a near-miss vendor is logged, not dropped; a `javascript:` reference is dropped |
-| U1.5 | Worker skeleton: `claim_jobs` loop with lease, dedup, attempt cap, failure, purge of done jobs (C8) | sonnet | U1.3 | SQL tests: two claims never take the same job; a job that expires on its last attempt becomes `failed`; a pending duplicate is not claimed while its key holds a live lease |
+| U1.5 | Worker skeleton: `claim_jobs` loop with lease, dedup, attempt cap, failure, purge of done jobs (C8); removes `supabase/functions/matcher-stub` (U0.9) and ignores the reserved `selftest` job kind | sonnet | U1.3 | SQL tests: two claims never take the same job; a job that expires on its last attempt becomes `failed`; a pending duplicate is not claimed while its key holds a live lease |
 | U1.6 | `ingest-kev` (schedule from U0.11) and `ingest-epss` daily fill `cve_signals`; SSVC from the CISA ADP container; a new KEV entry for an older catalog-vendor CVE pulls the record in | sonnet | U1.4 | Tests on recorded KEV and EPSS files; a KEV-only older record gets `in_scope = 'kev'` |
 | U1.7 | Backfill Node script from a baseline or shallow clone (C18), run by hand in the reviewed environment; documented as the recovery procedure (D-44) | opus | U1.4 | Backfill of 1 Oct to 24 Nov 2026 gives the per-vendor counts in `docs/research/pilot-proof-results.md` (330), or each difference is explained by the U1.1 diff; a second run changes nothing |
-| U1.8 | Daily ops check in GitHub Actions with the ops role: keepalive, fail when ingest is more than 2 hours behind or any job is `failed`; the D-44 60-day mitigation in place | sonnet | U1.4, U1.5 | Stopping ingestion for 2 hours makes the check fail; the workflow policy check passes |
+| U1.8 | Daily ops check in GitHub Actions with the ops role: keepalive, fail when ingest is more than 2 hours behind or any job is `failed`; the D-44 60-day mitigation in place if U0.11 finds the rule applies | sonnet | U1.4, U1.5 | Stopping ingestion for 2 hours makes the check fail; the workflow policy check passes |
 
 **Phase 1 exit (from ROADMAP):** a backfill of 1 October to 24 November 2026 produces the same per-vendor record counts as `docs/research/pilot-proof-results.md` (330 in total), or each difference is explained by the C7 source diff; a second run changes nothing; a scheduled run picks up a newly published record within 30 minutes; stopping ingestion for 2 hours makes the ops check fail; the full backfill since 2024-01-01 completes.
 
@@ -543,3 +544,4 @@ Phase 7
 |---|---|
 | 2026-11-25 | Phase 0 started. GitHub remote `Doogit/EdgeWatchlist` (private, Pro) created by the owner; `main` pushed. Supabase Free project `ujrvslhtxmigiztsiwdo` (us-west-1) created by the owner in a new org, since the existing Free org already had its project |
 | 2026-11-25 | U0.1 merged (PR #1). Biome lint uses the recommended preset with the formatter and organize-imports off, because matcher source style differs and matcher source must not change in Phase 0; 13 lint warnings in matcher code remain warnings. Supabase CLI 2.122.1 pinned as a root dev dependency |
+| 2026-11-25 | The owner's decisions (D-44 and the Local-first design paragraph in DECISIONS): pg_cron pausing test cut; phase exits may stay open on long waits; the orchestrator merges after independent review and green CI; the Dynamic Workflows overlay is the execution plan and this file stays the source of unit content. Layout and the owner-only lists aligned with D-58 and the overlay |

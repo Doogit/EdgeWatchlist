@@ -35,21 +35,21 @@ Out of scope: ingestion, schedules, publishing, the CLI, the web app. Do not cre
 - Follow `CLAUDE.md`'s rules that do not bend, especially rules 1, 4 and 8.
 - `packages/matcher` source, tests and fixtures do not change.
 - Do not edit a migration after it has been applied; add a new one.
-- One unit = one subagent = one PR, in `.worktrees/<branch-slug>` from `main`. `sonnet` by default; `opus` for migrations, access tests and key handling.
+- One unit = one subagent = one PR, in `.worktrees/<branch-slug>` from `origin/main`. `sonnet` by default; `opus` for migrations, access tests and key handling.
 - **The owner only:** creating the GitHub remote, the Supabase account and project, any secret, variable or GitHub environment, the ops role password, the SecAlerts trial account, and the `NOTICE` text. Each is an outward-facing action; ask the owner before it, every time. No subagent writes the CVE Terms of Use text.
 - The service role key never appears in a workflow job outside the reviewed environment, in logs, or in test output. No `postgres` connection string is stored anywhere; only the ops role's connection string exists, in its own secret (D-58).
 - Anything not checked against a primary source stays marked **verify** until checked.
-- Start U0.11's slow tests (pg_cron and pausing, KEV cadence) on day one.
+- Start U0.11 on day one. The pg_cron pausing test is cut (D-44, 2026-11-25); the daily keepalive is the mitigation.
 
 ## Steps
 
 1. Confirm the branch is `main` and the tree is clean. Read the files under Context.
-2. Ask the owner for the the owner-only prerequisites that block early units: the GitHub remote (public or private, plan OQ-3) and the Supabase project.
-3. Run the units in the order shown in the plan's Phase 0 diagram. U0.10, U0.11 and U0.12 run alongside.
+2. Already done: U0.1 (PR #1, merged), the GitHub remote (private, Pro) and the Supabase project (`ujrvslhtxmigiztsiwdo`, us-west-1). Ask the owner only for what is still missing (see the overlay's human gates).
+3. Run the units in the order and waves of section 6 of `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` (the execution order; it supersedes the plan's Phase 0 diagram). U0.10, U0.11 and U0.12 run alongside.
 4. OQ-1 and OQ-2 are settled (D-58 dated line): `public` stays on the Data API; Edge Functions and CI use supabase-js with the service role key.
 5. After each merged unit, tick it in the plan's progress checklist and add a log line, on `main`.
 6. Record the D-44 60-day mitigation as a dated line on D-44.
-7. Update `CLAUDE.md`'s Commands section with the root commands.
+7. Keep `CLAUDE.md`'s Commands section current as units add root scripts (the four root commands landed in U0.1).
 
 ## Verification
 
