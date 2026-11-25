@@ -26,8 +26,10 @@ Status: draft for review (rewritten 24 Nov 2026 for local-first matching, D-38).
         v
   +---------------------------------------------------+
   | Public data host: Supabase Storage bucket (D-50)   |
-  |   v1/index.json  v1/catalog.json                   |
-  |   v1/vendors/<vendor>.json  v1/safe-versions.json  |
+  |   v1/index.json (fixed name, short cache)          |
+  |   v1/catalog.<sha>.json  v1/signals.<sha>.json     |
+  |   v1/vendors/<vendor>.<sha>.json                   |
+  |   v1/safe-versions.<sha>.json                      |
   +---------------------------------------------------+
         |  plain HTTPS GET of whole files, no query
         v                                v
@@ -110,7 +112,7 @@ A record is in scope when it names a catalog vendor (by profile pattern or known
 | Trigger | Job | Scope |
 |---|---|---|
 | A record is new, changed or withdrawn | `publish_vendor` | Each vendor the record names, before and after the change |
-| KEV or EPSS changed for a CVE | `publish_signals` | `v1/signals.json` only; vendor files are untouched |
+| KEV or EPSS changed for a CVE | `publish_signals` | `v1/signals.<sha>.json` only; vendor files are untouched |
 | An alias is added or a `product_id` resolves (catalog seed) | `publish_vendor` | That vendor |
 | `affected_entries.normalizer_version` is older than the deployed matcher | `renormalize_cve`, then `publish_vendor` | Queued in batches (review C10) |
 | Any data file changed | `publish_safe_versions`, then `publish_index` | Deduplicated, so one run per batch. The index is always written last |
