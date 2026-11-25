@@ -34,7 +34,9 @@ create table products (
   slug             text not null,
   name             text not null,
   kind             text check (kind in ('os', 'firmware', 'application', 'hardware', 'service')),
-  version_pattern  text not null,                          -- regex; a version that fails it is unverified (D-22)
+  version_pattern  text,                                   -- regex; a version that fails it is unverified (D-22).
+                                                           -- null = every version unverified ("version pattern not set");
+                                                           -- a Phase 2 migration makes it NOT NULL (re-review B1)
   version_hint     text,                                   -- where to find the version, and an example
   platforms        text[] not null default '{}',           -- closed list of models the vendor distinguishes (review C3)
   reviewed         boolean not null default false,
@@ -46,23 +48,29 @@ create table products (
 create trigger products_updated before update on products
   for each row execute function set_updated_at();
 
--- The strings filers and consoles actually use, mapped to one product.
+-- The strings filers and consoles actually use, mapped to one product, or marked
+-- out of scope (a known string for a product we do not track, such as Cisco Webex).
+-- An out-of-scope alias clears the vendor-wide unverified state of D-13 (re-review B3).
 create table product_aliases (
-  id              bigint generated always as identity primary key,
-  product_id      bigint not null references products (id) on delete cascade,
-  source          text not null check (source in ('cna', 'console', 'csv', 'manual')),
-  vendor_string   text not null default '',
-  product_string  text not null,
-  reviewed        boolean not null default false,
-  created_at      timestamptz not null default now()
+  id                   bigint generated always as identity primary key,
+  vendor_id            bigint not null references vendors (id),
+  product_id           bigint references products (id) on delete cascade,
+  out_of_scope_reason  text,
+  source               text not null check (source in ('cna', 'console', 'csv', 'manual')),
+  vendor_string        text not null default '',
+  product_string       text not null,
+  reviewed             boolean not null default false,
+  created_at           timestamptz not null default now(),
+  check ((product_id is null) <> (out_of_scope_reason is null))
 );
 create unique index product_aliases_lookup
   on product_aliases (source, lower(vendor_string), lower(product_string));
 
 -- -------------------------------------------------------- vulnerabilities
 
--- Orders every published change without relying on clocks (replaces review C5).
-create sequence change_seq;
+-- publish_index takes a new value for index.json's seq on every publish, so the CLI
+-- can refuse an index older than its local copy (rollback check, re-review B7/B12).
+create sequence publish_seq;
 
 create table cve_records (
   cve_id             text primary key check (cve_id ~ '^CVE-[0-9]{4}-[0-9]{4,}$'),
@@ -83,12 +91,10 @@ create table cve_records (
   refs               jsonb not null default '[]',        -- http/https only (review C23)
   raw                jsonb not null,                     -- the full CVE record (review C10)
   raw_sha256         text not null,
-  change_seq         bigint not null default nextval('change_seq'),
   first_seen_at      timestamptz not null default now(),
   last_changed_at    timestamptz not null default now(),
   check ((state = 'withdrawn') = (withdrawn_at is not null))
 );
-create index cve_records_change on cve_records (change_seq);
 
 create table cve_signals (
   cve_id                 text primary key references cve_records (cve_id) on delete cascade,
@@ -120,7 +126,7 @@ create table affected_entries (
   rules            jsonb not null,                       -- matcher Rule[]; packages/matcher/src/types.ts
   has_unparsed     boolean not null default false,
   exact_only       boolean not null default false,       -- every rule is an enumerated version (D-26)
-  matcher_version  text not null,
+  normalizer_version  text not null,                    -- re-normalise when older than the deployed matcher (re-review B6)
   entry_sha256     text not null,
   created_at       timestamptz not null default now()
 );
@@ -128,13 +134,13 @@ create index affected_entries_product on affected_entries (product_id);
 create index affected_entries_cve on affected_entries (cve_id);
 create index affected_entries_unresolved
   on affected_entries (lower(vendor_raw), lower(product_raw)) where product_id is null;
-create index affected_entries_matcher on affected_entries (matcher_version);
+create index affected_entries_normalizer on affected_entries (normalizer_version);
 
 -- ------------------------------------------------------------- operations
 
 create table jobs (
   id            bigint generated always as identity primary key,
-  kind          text not null check (kind in ('renormalize_cve', 'publish_vendor', 'publish_index', 'publish_safe_versions')),
+  kind          text not null check (kind in ('renormalize_cve', 'publish_vendor', 'publish_signals', 'publish_index', 'publish_safe_versions', 'collect_old_files')),
   payload       jsonb not null,
   dedup_key     text,
   status        text not null default 'pending' check (status in ('pending', 'running', 'done', 'failed')),
@@ -243,14 +249,6 @@ create table publish_log (
 create index publish_log_recent on publish_log (ingested_at desc);
 create index publish_log_unpublished on publish_log (cve_id) where published_at is null;
 
--- Aggregate download counts (D-49). No IP address or user agent is stored.
-create table download_counts (
-  day    date not null,
-  path   text not null,
-  count  bigint not null default 0,
-  primary key (day, path)
-);
-
 -- ------------------------------------------------------------ deny by default
 
 alter table vendors           enable row level security;
@@ -264,7 +262,6 @@ alter table ingest_state      enable row level security;
 alter table ingest_runs       enable row level security;
 alter table ingest_issues     enable row level security;
 alter table publish_log       enable row level security;
-alter table download_counts   enable row level security;
 
 -- Review C24: no privileges for the public roles, now or for future objects.
 -- service_role keeps the grants Supabase gives it by default (**verify** in Phase 0
