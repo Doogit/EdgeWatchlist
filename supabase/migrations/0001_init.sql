@@ -161,8 +161,9 @@ create unique index jobs_dedup on jobs (dedup_key) where status = 'pending';
 -- Claim up to p_batch runnable jobs, leasing them for p_lease (review C8).
 -- A running job whose lease has expired is claimable again, unless it has used
 -- every attempt, in which case it becomes failed (the ops check alerts on it).
--- A pending job is not claimed while a job with the same dedup_key holds a live
--- lease, so two publishes of one vendor never run at once (re-review A3).
+-- A pending job is not claimed while a job with the same dedup_key is running,
+-- even on an expired lease (that job is reclaimed or failed first), so two
+-- publishes of one vendor never run at once (re-review A3).
 create or replace function claim_jobs(p_batch integer, p_lease interval)
 returns setof jobs
 language plpgsql as $$
@@ -189,8 +190,7 @@ begin
            where c.dedup_key is not null
              and r.dedup_key = c.dedup_key
              and r.id <> c.id
-             and r.status = 'running'
-             and r.locked_until >= now())
+             and r.status = 'running')
       order by c.run_after
       limit p_batch
       for update skip locked
