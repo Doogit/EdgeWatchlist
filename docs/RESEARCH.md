@@ -23,8 +23,8 @@ Everything here was gathered on 24 Nov 2026. Detail and sources are in `docs/res
 ### 2. The gap is edge gear, not endpoints
 
 - Endpoint software is covered free: Action1 (200 endpoints), Wazuh, Defender for Business at $3 per user.
-- Edge gear is not: agents cannot run on it, Nessus Essentials is down to 5 non-commercial IPs, and Greenbone's community feed excludes Cisco and Palo Alto.
-- Insurer data puts the risk there. Coalition's 2025 claims ranked SonicWall, Fortinet and Cisco as the most-targeted VPN vendors. At-Bay attributed 73% of 2025 ransomware claims to a VPN entry point and 27% to SonicWall devices.
+- Edge gear is not: agents cannot run on it, Nessus Essentials is down to 5 non-commercial IPs, and Greenbone's community feed has limited coverage of enterprise appliances compared with its paid feed (greenbone.net/en/feedvergleich).
+- Insurer data puts the risk there. Coalition's 2025 claims ranked SonicWall, Fortinet and Cisco as the most-targeted VPN vendors. The At-Bay 2026 InsurSec Report (2025 claims; **verify** until the PDF is read) attributed 73% of 2025 ransomware claims to a VPN entry point and 27% to SonicWall devices.
 
 ### 3. The data needed already sits in CVE records
 
@@ -39,7 +39,7 @@ Measured on 1,206 CVEs from 33 edge and appliance vendors, 1 Oct to 24 Nov 2026:
 | Vendor-specific strings only | 17.0% |
 | Fixed versions only, or "all versions" | 2.7% |
 
-The vendor-specific strings are patterned, with a handful of shapes per vendor. The hard remaining problem is identity: the same product appears under different names, and only 8 to 10% of new CVEs carry a CNA-supplied CPE.
+The vendor-specific strings are patterned, with a handful of shapes per vendor. The hard remaining problem is identity: the same product appears under different names, and only 8 to 10% of new CVEs carry a CNA-supplied CPE (population not stated in the sources: **verify**; for the 33 edge and appliance vendors above it is 19.8%, `docs/research/data-coverage-measurements.md`). The pfSense count is 20 in the coverage measurements and 19 in the pilot results; the two use different record filters and have not been reconciled.
 
 ### 4. Per-CVE enrichment with a model is redundant
 

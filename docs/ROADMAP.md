@@ -39,7 +39,7 @@ Eight phases. Each ends with exit criteria that can be checked, and each gets it
 - A script that proposes aliases for unresolved strings (string similarity first; a model may suggest, a person approves). Approved aliases are written back to `catalog/`.
 - Review the seeded catalog: merge duplicates, set `kind`, write `version_hint` for the products a small organisation is likely to run.
 
-**Exit:** every affected entry from the Phase 1 backfill resolves to a product; the 20 most likely pilot products have a reviewed `version_hint`; `catalog/` and the database agree.
+**Exit:** every in-scope affected entry from the Phase 1 backfill resolves to a product, and entries for out-of-scope products are marked excluded; the 20 most likely pilot products have a reviewed `version_hint`; `catalog/` and the database agree.
 
 ## Phase 3: Watchlists and matching
 
@@ -47,8 +47,9 @@ Eight phases. Each ends with exit criteria that can be checked, and each gets it
 - `worker`: drains `jobs`; `evaluate_cve` and `evaluate_watch_item` write `matches` and `match_events`.
 - Implement D-26 in the matcher, with fixtures.
 - Catalog search endpoint with `version_hint`.
+- `GET /api/catalog/vendors` and `POST /api/catalog/requests`.
 
-**Exit:** the sample watchlist in `packages/matcher/scripts/sample-watchlist.json`, created through the API, yields the verdict counts in the pilot results; changing an item's version re-evaluates it within 5 minutes; tokens are stored only as hashes and never appear in logs.
+**Exit:** the sample watchlist in `packages/matcher/scripts/sample-watchlist.json`, created through the API, yields the verdict counts in the pilot results, except where D-26 is expected to change them (the changed counts are listed in the PR); changing an item's version re-evaluates it within 5 minutes; tokens are stored only as hashes and never appear in logs.
 
 ## Phase 4: Priority and feeds
 

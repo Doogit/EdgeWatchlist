@@ -1,6 +1,6 @@
 # Data coverage measurements
 
-Source: NVD CVE API 2.0, pulled 24 Nov 2026. The API passes through each record's CNA `affected` block, which is what was measured. Window: CVEs published 1 Oct to 24 Nov 2026, excluding rejected records (30,828 in total). Scripts: `scripts/appliance.py`, `scripts/shapes.py`.
+Source: NVD CVE API 2.0, pulled 24 Nov 2026. The API passes through each record's CNA `affected` block, which is what was measured. That this matches cvelistV5 field for field is **verify** (see C7 in `docs/reviews/2026-11-24-design-review.md`). Window: CVEs published 1 Oct to 24 Nov 2026, excluding rejected records (30,828 in total). Scripts: `scripts/appliance.py`, `scripts/shapes.py`.
 
 These numbers count whether data is present and parseable by simple rules. They say nothing about whether it is correct.
 

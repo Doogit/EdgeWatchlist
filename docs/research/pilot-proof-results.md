@@ -2,12 +2,13 @@
 
 Question: can CVE records alone, with no NVD CPE data, tell a small organisation whether the firmware version it runs is affected?
 
-Short answer: yes for parsing and matching (every record parsed), and mostly yes for accuracy (29 of the 33 records I could check against the vendor's own advisory agreed). Four kinds of error turned up, each with a known mitigation.
+Short answer: yes for parsing and matching (every record parsed), and mostly yes for accuracy (29 of the 33 records I could check against the vendor's own advisory agreed). Three disagreements and three other findings (sections 3 and 4) turned up, each with a known mitigation.
 
 ## Scope
 
 - Vendors: Fortinet, SonicWall, Cisco, Ubiquiti, WatchGuard, QNAP, pfSense (Netgate).
 - Data: NVD API 2.0 pages pulled 24 Nov 2026. Design set: CVEs published 1 Oct to 24 Nov 2026. Held-out set: July 2026.
+- The NVD API passes through the CNA `affected` block; that this matches cvelistV5 field for field is **verify** (see C7 in `docs/reviews/2026-11-24-design-review.md`).
 - Source of truth for matching: the CNA `affected` block in each CVE record. NVD CPE was not used.
 - Code: `packages/matcher` (TypeScript). Reproduce offline with `npx tsx scripts/proof.ts stats|watch|sample fixtures/pilot-cves.json <cohort...>`; cohorts are `oct`, `nov` and `jul`.
 

@@ -8,9 +8,9 @@ A small organisation runs a firewall, a VPN appliance, some switches and access 
 
 Three things changed in 2025 and 2026 that make this worse:
 
-- NIST stopped enriching most CVEs with product and version data in April 2026. Only 4.3% of recent CVEs for edge and appliance vendors carry NVD CPE data, so tools that match on it see almost nothing.
-- Free scanners stopped covering this gear. Nessus Essentials is limited to 5 IPs and non-commercial use; Greenbone's community feed excludes Cisco and Palo Alto.
-- Attackers moved to it. In At-Bay's 2025 claims, 73% of ransomware attacks began at a VPN, and SonicWall alone was linked to 27% of ransomware claims.
+- Since 15 April 2026 NIST enriches only a priority subset of CVEs (KEV, federal and critical software). In our measurement only 4.3% of recent edge-vendor CVEs carry NVD CPE data.
+- Free scanners stopped covering this gear. Nessus Essentials is limited to 5 IPs and non-commercial use; Greenbone's community feed has limited coverage of enterprise appliances compared with its paid feed (greenbone.net/en/feedvergleich).
+- Attackers moved to it. In the At-Bay 2026 InsurSec Report (2025 claims; **verify** until the PDF is read), 73% of ransomware attacks began at a VPN, and SonicWall alone was linked to 27% of ransomware claims.
 
 ## Who it is for
 
@@ -72,7 +72,7 @@ Each story has acceptance criteria the build must meet.
 - The user can delete a watchlist immediately with the manage token.
 - A watchlist that is not fetched or edited for 180 days is deleted.
 
-### S7. Automate (after the web app)
+### S7. Automate (after the feeds)
 - A PowerShell script and a bash script pull the feed on a schedule, apply a local policy file and exit non-zero when something needs action.
 
 ## Success measures
@@ -83,12 +83,12 @@ There is no revenue target. These are the measures instead.
 |---|---|---|
 | Records for supported vendors that normalise fully | 98% or more over a rolling 30 days | `affected_entries.has_unparsed` |
 | Agreement with vendor advisories on a hand-checked sample | 95% or more; published | Phase 7 accuracy harness |
-| Time from CVE List publication to feed | Under 60 minutes at the 95th percentile | `published_at` against `first_matched_at` |
+| Time from CVE List publication to feed | Under 60 minutes at the 95th percentile | `published_at` against `first_shown_at` |
 | Active watchlists | 25 fetched in the last 30 days | `watchlists.last_seen_at` |
 | Noise removed | Reported, no target | Share of product-level matches that are `not_affected` or `not_listed` |
 | Reuse | One outside project or person using the catalog or matcher | Issues, forks, citations |
 
-The pilot proof measured 100% normalisation on the design set and 29 of 33 checkable records agreeing with advisories (88%). The 95% target is therefore not yet met; D-26 addresses one of the three misses.
+The pilot proof measured 100% normalisation on the design set and 29 of 33 checkable records agreeing with advisories (88%): 3 disagreements and 1 partly checkable record out of 33. The 95% target is therefore not yet met; D-26 addresses one of the three disagreements.
 
 ## Risks
 
