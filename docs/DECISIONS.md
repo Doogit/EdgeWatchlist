@@ -21,6 +21,7 @@ Change a decision by editing its entry and adding a dated line, not by deleting 
 | D-06 | General-purpose Linux distributions are out of the pilot. | "Ubuntu 22.04" is not a matchable key; distros backport fixes, the data lives in distro trackers and OSV, and free agent tools already cover it. | Accepted default, Evidence |
 | D-07 | Open-source packages are a later lane built on OSV data, not on our own enrichment. | The data is already clean and openly licensed; the gap is elsewhere. | Accepted default |
 | D-08 | The open assets are the product catalog (CC0) and the matcher with its vendor profiles (Apache-2.0). | Other projects (OpenCVE, Wazuh, Dependency-Track users) can reuse them; this is the contribution to the community. | Accepted default |
+| D-09 | Primary user is the MSP technician looking after several clients' edge gear; the sole IT person at a small organisation comes second. Design choices that trade one against the other favour the MSP. | Added 2026-11-24 in the design review. MSPs feel the alert noise across many clients and can carry the feed into their ticketing. Consequences for PRD personas, multi-client views and inventory input are being worked through in the grill-me pass. | Decided (the owner) |
 
 ## Data
 
