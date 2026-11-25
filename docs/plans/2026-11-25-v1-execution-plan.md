@@ -449,7 +449,7 @@ Launch checklist (from ROADMAP): coverage window stated on every output and page
 Phase 0
 - [x] U0.1 Monorepo and tooling (PR #1, merged 2026-11-25)
 - [ ] U0.2 CI workflow
-- [ ] U0.3 Supabase Free project and link **[Kevin]**
+- [ ] U0.3 Supabase Free project and link **[Kevin]** (stage A review merged, PR #2; stage B is H1)
 - [ ] U0.4 Platform migration
 - [ ] U0.5 Catalog seed script
 - [ ] U0.6 Access tests
@@ -457,8 +457,8 @@ Phase 0
 - [ ] U0.8 Workflow policy check
 - [ ] U0.9 Matcher in an Edge Function
 - [ ] U0.10 `NOTICE` text **[Kevin]**
-- [ ] U0.11 C29 verify tasks
-- [ ] U0.12 Wedge note
+- [x] U0.11 C29 verify tasks (PR #3, merged 2026-11-25)
+- [ ] U0.12 Wedge note (U0.12a merged, PR #4; U0.12b per-device comparison In-Progress)
 - [ ] Phase 0 exit checked
 
 Phase 1
@@ -545,3 +545,4 @@ Phase 7
 | 2026-11-25 | Phase 0 started. GitHub remote `Doogit/EdgeWatchlist` (private, Pro) created by Kevin; `main` pushed. Supabase Free project `ujrvslhtxmigiztsiwdo` (us-west-1) created by Kevin in a new org, since the existing Free org already had its project |
 | 2026-11-25 | U0.1 merged (PR #1). Biome lint uses the recommended preset with the formatter and organize-imports off, because matcher source style differs and matcher source must not change in Phase 0; 13 lint warnings in matcher code remain warnings. Supabase CLI 2.122.1 pinned as a root dev dependency |
 | 2026-11-25 | Kevin's decisions (D-44 and the Local-first design paragraph in DECISIONS): pg_cron pausing test cut; phase exits may stay open on long waits; the orchestrator merges after independent review and green CI; the Dynamic Workflows overlay is the execution plan and this file stays the source of unit content. Layout and Kevin-only lists aligned with D-58 and the overlay |
+| 2026-11-25 | Wave W0 merged: PR #2 (U0.3 stage A: `claim_jobs` dedup race fixed in `0001` before it is applied), PR #3 (U0.11), PR #4 (U0.12a). Kevin: the ops role gets select-only RLS policies on its five tables in `0002` (D-42 dated line). SecAlerts ($90/month) dropped for U0.12b; OpenCVE free tier is the hands-on comparison, Kevin creates the account. GitHub's 60-day rule applies to public repos only (D-44 dated line) |
