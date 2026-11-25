@@ -50,14 +50,15 @@ Change a decision by editing its entry and adding a dated line, not by deleting 
 
 | ID | Decision | Why | Status |
 |---|---|---|---|
-| D-30 | Guests can save a watchlist and get a feed without an account. | Kevin asked for guest profiles. No competitor offers it, and a watchlist not tied to an identity is safer to hold. | Decided (Kevin) |
-| D-31 | v1 has guest watchlists only. No sign-in (Clerk) until a feature needs it, such as email delivery. | Less to build and less personal data to hold. | Accepted default |
-| D-32 | Each watchlist has two secrets: a read-only feed token and a manage token. | The feed URL gets pasted into readers and scripts; it must not be able to edit or delete the list. | Proposed |
+| D-30 | Guests can save a watchlist and get a feed without an account. | Kevin asked for guest profiles. No competitor offers it, and a watchlist not tied to an identity is safer to hold. | Decided (Kevin). 2026-11-24: superseded by D-38; there are no server-side watchlists in v1 |
+| D-31 | v1 has guest watchlists only. No sign-in (Clerk) until a feature needs it, such as email delivery. | Less to build and less personal data to hold. | Accepted default. 2026-11-24: still no sign-in, now because D-38 holds no user data at all |
+| D-32 | Each watchlist has two secrets: a read-only feed token and a manage token. | The feed URL gets pasted into readers and scripts; it must not be able to edit or delete the list. | Proposed. 2026-11-24: moot under D-38 (no tokens in v1) |
 | D-33 | v1 delivery is a JSON feed and an RSS feed. Email, Slack, Teams and webhooks come later. | Pull-only needs no contact details and no outbound sending. | Accepted default |
 | D-34 | Prioritisation is a fixed rule table over KEV, EPSS, CVSS and two user tags (internet-facing, criticality). | Kevin asked for help prioritising; a rule table is explainable. Thresholds in `docs/ARCHITECTURE.md` are a first guess. | Proposed |
-| D-35 | Every match keeps a dated history (first seen, verdict changes, acknowledged). | It doubles as evidence for PCI DSS 6.3.1 and CIS 7.1 style "identify and rank" requirements. | Proposed |
-| D-36 | Watchlists expire after 180 days without a feed fetch or edit. | A watchlist is a map of someone's attack surface; do not keep it longer than it is used. | Proposed |
-| D-37 | User-side scripts (PowerShell and bash) pull the feed, apply a local policy file and act. They never accept inbound connections. | Kevin asked for automation in the user's environment. | Decided (Kevin) for the goal; design Proposed |
+| D-35 | Every match keeps a dated history (first seen, verdict changes, acknowledged). | It doubles as evidence for PCI DSS 6.3.1 and CIS 7.1 style "identify and rank" requirements. | Proposed. 2026-11-24: under D-38 the history lives in the user's local state file, not our database |
+| D-36 | Watchlists expire after 180 days without a feed fetch or edit. | A watchlist is a map of someone's attack surface; do not keep it longer than it is used. | Proposed. 2026-11-24: moot under D-38 (we hold no watchlists) |
+| D-37 | User-side scripts (PowerShell and bash) pull the feed, apply a local policy file and act. They never accept inbound connections. | Kevin asked for automation in the user's environment. | Decided (Kevin) for the goal; design Proposed. 2026-11-24: the design is replaced by D-38's local CLI, which does the matching itself |
+| D-38 | Local-first matching. The server publishes only public data: normalised rules per product as static JSON, plus a change index. Matching runs on the user's side: a single-binary CLI (no install) for MSPs that reads an inventory export and writes per-client results for ticketing, and an in-browser version for small shops that keeps the list in a file the user saves. No inventory, tokens or watchlists are stored server-side in v1. | Decided in the design review grill. An MSP will not hand a third party every client's unpatched inventory, and 30 guest manage links is unworkable. Removes the most sensitive table, token handling, expiry and write rate limits. Costs: no hosted push feed, no server-side usage numbers. Consequences for PRD, ARCHITECTURE, ROADMAP and the schema to be applied after the grill pass. | Decided (Kevin) |
 
 ## Stack
 
