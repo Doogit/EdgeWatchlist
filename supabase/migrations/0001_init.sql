@@ -113,6 +113,7 @@ create table affected_entries (
   container        text not null default 'cna',          -- 'cna' or an ADP short name
   vendor_raw       text not null default '',
   product_raw      text not null default '',
+  vendor_id        bigint references vendors (id),       -- from the loose vendor match at ingest (D-13); null for ADP-only vendors
   product_id       bigint references products (id),      -- null until an alias resolves it (D-13)
   default_status   text not null default 'unknown' check (default_status in ('affected', 'unaffected', 'unknown')),
   platforms        text[] not null default '{}',
@@ -147,28 +148,49 @@ create table jobs (
   last_error    text
 );
 create index jobs_pending on jobs (run_after) where status = 'pending';
-create unique index jobs_dedup on jobs (dedup_key) where status in ('pending', 'running');
+-- Dedup on pending only, so a change made while the same key is running is
+-- queued again rather than lost (re-review A3).
+create unique index jobs_dedup on jobs (dedup_key) where status = 'pending';
 
 -- Claim up to p_batch runnable jobs, leasing them for p_lease (review C8).
--- A running job whose lease has expired is claimable again.
+-- A running job whose lease has expired is claimable again, unless it has used
+-- every attempt, in which case it becomes failed (the ops check alerts on it).
+-- A pending job is not claimed while a job with the same dedup_key holds a live
+-- lease, so two publishes of one vendor never run at once (re-review A3).
 create or replace function claim_jobs(p_batch integer, p_lease interval)
 returns setof jobs
-language sql as $$
+language plpgsql as $$
+begin
+  update jobs
+     set status = 'failed',
+         finished_at = now(),
+         last_error = coalesce(last_error, 'lease expired on last attempt')
+   where status = 'running' and locked_until < now() and attempts >= max_attempts;
+
+  return query
   update jobs j
      set status = 'running',
          attempts = j.attempts + 1,
          started_at = now(),
          locked_until = now() + p_lease
    where j.id in (
-     select id from jobs
-      where attempts < max_attempts
-        and ((status = 'pending' and run_after <= now())
-          or (status = 'running' and locked_until < now()))
-      order by run_after
+     select c.id from jobs c
+      where c.attempts < c.max_attempts
+        and ((c.status = 'pending' and c.run_after <= now())
+          or (c.status = 'running' and c.locked_until < now()))
+        and not exists (
+          select 1 from jobs r
+           where c.dedup_key is not null
+             and r.dedup_key = c.dedup_key
+             and r.id <> c.id
+             and r.status = 'running'
+             and r.locked_until >= now())
+      order by c.run_after
       limit p_batch
       for update skip locked
    )
   returning j.*;
+end;
 $$;
 
 -- One row per source; the cursor moves in the same transaction as the batch (review C9).
@@ -208,6 +230,19 @@ create unique index ingest_issues_key
   on ingest_issues (kind, cve_id, lower(vendor_raw), lower(product_raw), raw_value);
 create index ingest_issues_open on ingest_issues (kind, first_seen_at) where resolved_at is null;
 
+-- One row per record change: when it appeared upstream, was ingested and reached
+-- a published file. Read by the ops check for the D-11 p95 target (re-review A7).
+-- upstream_at is the cvelistV5 deltaLog time for the change (**verify** field name in Phase 1).
+create table publish_log (
+  id            bigint generated always as identity primary key,
+  cve_id        text not null,
+  upstream_at   timestamptz not null,
+  ingested_at   timestamptz not null,
+  published_at  timestamptz
+);
+create index publish_log_recent on publish_log (ingested_at desc);
+create index publish_log_unpublished on publish_log (cve_id) where published_at is null;
+
 -- Aggregate download counts (D-49). No IP address or user agent is stored.
 create table download_counts (
   day    date not null,
@@ -228,6 +263,7 @@ alter table jobs              enable row level security;
 alter table ingest_state      enable row level security;
 alter table ingest_runs       enable row level security;
 alter table ingest_issues     enable row level security;
+alter table publish_log       enable row level security;
 alter table download_counts   enable row level security;
 
 -- Review C24: no privileges for the public roles, now or for future objects.
@@ -239,3 +275,5 @@ revoke all on all functions in schema public from anon, authenticated, public;
 alter default privileges in schema public revoke all on tables    from anon, authenticated;
 alter default privileges in schema public revoke all on sequences from anon, authenticated;
 alter default privileges in schema public revoke all on functions from anon, authenticated, public;
+-- EXECUTE for PUBLIC is a global default; a per-schema entry cannot remove it (re-review A4).
+alter default privileges revoke execute on functions from public;

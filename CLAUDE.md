@@ -4,7 +4,7 @@ Draft. Your global `~/.claude/CLAUDE.md` still applies; this file adds the proje
 
 ## Where we are (update on `main` when it changes)
 
-- **Phase:** pre-Phase 0. Design review and grill closed 2026-11-24 (`docs/reviews/2026-11-24-design-review.md`). **D-38 changed the product to local-first matching (no server-side watchlists or tokens).** PRD, ARCHITECTURE, ROADMAP, `0001_init.sql` and this file were rewritten for it on 2026-11-24 and await a fresh-context re-review. Where any doc disagrees with `docs/DECISIONS.md`, DECISIONS wins. `prompts/` stays empty until the re-review is done.
+- **Phase:** pre-Phase 0. Design review and grill closed 2026-11-24 (`docs/reviews/2026-11-24-design-review.md`). **D-38 changed the product to local-first matching (no server-side watchlists or tokens).** PRD, ARCHITECTURE, ROADMAP, `0001_init.sql` and this file were rewritten for it on 2026-11-24 and re-reviewed (`docs/reviews/2026-11-25-local-first-rereview.md`); its factual fixes are applied and its section B decisions are with the owner. Where any doc disagrees with `docs/DECISIONS.md`, DECISIONS wins. `prompts/` stays empty until the re-review is done.
 - **Built:** `packages/matcher` only. 13 tests and typecheck pass (verified 24 Nov 2026).
 - **Still open:** Q-01 name, Q-02 priority thresholds (after pilot), Q-04 (the owner), Q-07 CVE Terms of Use text for `NOTICE` (the owner copies it from cve.org). Proposed design choices D-50 to D-56 (data host, CLI packaging, Netlify Functions, file format, signals, CSV columns, local state) need the owner's yes or no.
 - **Review output** goes in `docs/reviews/`. Findings that change a decision are applied to `docs/DECISIONS.md` with a dated line.
@@ -82,7 +82,7 @@ Root-level install, lint and test commands are set up in Phase 0; add them here 
 
 ## Working on everything else
 
-- Functions must be idempotent and resumable. Supabase Edge Functions on the Free plan are reported to stop at 150 seconds; work in batches from a stored cursor.
+- Functions must be idempotent and resumable. Supabase Edge Functions stop at 150 seconds wall clock on Free and allow 2 seconds of CPU per request; work in small batches from a stored cursor, sized by CPU.
 - Write the migration, then the code that uses it. Do not edit a migration that has been applied; add a new one.
 - Items marked **verify** in the docs have not been checked against a primary source. Check them before code depends on them, and remove the marker when you have.
 - Validate all input at the boundary: CSV rows, console responses and fetched files (lengths, formats, item limits). A row that fails is `unverified`, not dropped.
