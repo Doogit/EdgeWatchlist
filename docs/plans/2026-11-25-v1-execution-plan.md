@@ -446,7 +446,7 @@ Launch checklist (from ROADMAP): coverage window stated on every output and page
 ## Progress checklist
 
 Phase 0
-- [ ] U0.1 Monorepo and tooling
+- [x] U0.1 Monorepo and tooling (PR #1, merged 2026-11-25)
 - [ ] U0.2 CI workflow
 - [ ] U0.3 Supabase Free project and link **[the owner]**
 - [ ] U0.4 Platform migration
@@ -542,3 +542,4 @@ Phase 7
 | Date | Entry |
 |---|---|
 | 2026-11-25 | Phase 0 started. GitHub remote `Doogit/EdgeWatchlist` (private, Pro) created by the owner; `main` pushed. Supabase Free project `ujrvslhtxmigiztsiwdo` (us-west-1) created by the owner in a new org, since the existing Free org already had its project |
+| 2026-11-25 | U0.1 merged (PR #1). Biome lint uses the recommended preset with the formatter and organize-imports off, because matcher source style differs and matcher source must not change in Phase 0; 13 lint warnings in matcher code remain warnings. Supabase CLI 2.122.1 pinned as a root dev dependency |
