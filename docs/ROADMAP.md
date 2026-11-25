@@ -21,12 +21,13 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - A seed script loads `catalog/` into the database: upsert by slug, never hard-delete, renames become aliases (C16).
 - A setup step enables pg_cron and pg_net (C21). Schedules are registered in Phase 1.
 - A stub Edge Function that imports `packages/matcher` deploys and runs, or the matcher is copied into `supabase/functions/_shared` at build (C22).
-- A CI test queries every table with the anon key and gets nothing back (C24).
+- A CI test with the anon key tries reads, inserts, updates and deletes on every table and calls every function through RPC; every attempt is denied (C24, re-review A4). The bucket upload check is added in Phase 3.
+- Check that the service role can still call `claim_jobs` after the revokes.
 - `NOTICE` carries the exact CVE Terms of Use text and copyright line, copied by Kevin from cve.org with the retrieval date (Q-07, C28).
-- Dated verify tasks (C29): KEV update cadence (`ETag`/`Last-Modified`), Supabase Free backups, whether pg_cron activity prevents pausing.
+- Dated verify tasks (C29): KEV update cadence (`ETag`/`Last-Modified`), Supabase Free backups, whether pg_cron activity prevents pausing, and GitHub's rule that disables scheduled workflows in public repos after 60 days without activity, with the chosen mitigation (D-44).
 - Hands-on test of SecAlerts (trial) and OpenCVE on the sample watchlist against the pilot results; write down the wedge (C30).
 
-**Exit:** a fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; `NOTICE` has no TODO; each C29 item has a dated result in the docs.
+**Exit:** a fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
 
 ## Phase 1: Ingestion
 
@@ -39,7 +40,8 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Edge Function auth by a shared secret from Vault, not the anon key (C20).
 - `ingest-kev` hourly and `ingest-epss` daily fill `cve_signals`. SSVC is read from the CISA ADP container.
 - Backfill as a Node script run locally or in GitHub Actions from a baseline or shallow clone (C18). It is also the recovery procedure (D-44).
-- Daily GitHub Actions ops check: keepalive request, and a failing run when ingestion is more than 2 hours behind (D-44, C27).
+- Daily GitHub Actions ops check: keepalive request, and a failing run when ingestion is more than 2 hours behind or any job is `failed` (D-44, C27, re-review A3).
+- Ingest writes `publish_log` rows with the upstream and ingest times (re-review A7).
 - Re-pull the 402 fixture records from cvelistV5 and diff their `affected` blocks against the fixtures (C7).
 
 **Exit:** a backfill of 1 October to 24 November 2026 produces the same per-vendor record counts as `docs/research/pilot-proof-results.md` (330 in total), or each difference is explained by the C7 source diff; a second run changes nothing; a scheduled run picks up a newly published record within 30 minutes; stopping ingestion for 2 hours makes the ops check fail; the full backfill since 2024-01-01 completes.
@@ -57,14 +59,16 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 
 ## Phase 3: Publish rules and the safe-version table
 
-- Settle D-50 (host), D-52 (Netlify Functions), D-53 (file format and incremental fetch) and D-54 (signals) first.
+- Settle D-50 (host, including CORS and cache headers), D-52 (Netlify Functions), D-53 (file format and incremental fetch) and D-54 (signals) first.
+- Matcher change: an unknown rule kind, status or profile id from published data is `unverified` ("update the CLI"), with fixtures (ARCHITECTURE 4.1).
+- `publish_vendor` stamps `publish_log.published_at` for the records it publishes.
 - Worker jobs `publish_vendor`, `publish_index` and `publish_safe_versions` write `v1/index.json`, `v1/catalog.json`, `v1/vendors/<vendor>.json` and `v1/safe-versions.json` (ARCHITECTURE section 4). A file is rewritten only when its hash changes.
 - JSON Schemas for every file at `schema_version` 1.0, checked in CI (D-47).
 - Safe-version table per product and train, with `no_fix`, `enumerated_only`, `unparsed` and `unmapped` rows (D-39 (1)).
 - Hostile-record fixture: non-HTTP references dropped, text kept as plain strings (C23).
 - Aggregate daily download counts per file, no IP addresses (D-49).
 
-**Exit:** every published file validates against its schema; a property test shows no safe-version row gives a version for a train with a `no_fix`, `enumerated_only`, `unparsed` or `unmapped` cause; a withdrawn record stays in its file as `withdrawn`; over 7 days, records reach published files within 60 minutes at the 95th percentile, with ingest and publish lag shown separately (D-11).
+**Exit:** every published file validates against its schema; a property test shows no safe-version row gives a version for a train with a `no_fix`, `enumerated_only`, `unparsed`, `unmapped` or `no_data_in_window` cause, and every given version has a `lowest_clear_kind`; the unknown-kind, unknown-status and unknown-profile fixtures give `unverified`; a withdrawn record stays in its file as `withdrawn`; the anon-key test also fails to write to the bucket; over 7 days, `publish_log` shows records reaching published files within 60 minutes at the 95th percentile, with ingest and publish lag shown separately (D-11).
 
 ## Phase 4: CLI with CSV, and the pilot
 
@@ -74,29 +78,31 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Priority table (D-34), fix hints, `not_listed` and `not_affected` counts per device (D-21).
 - Local history and acknowledgements (D-35); withdrawn CVEs marked in history.
 - Per-client JSON and CSV output with `schema_version`, coverage and data age; exit codes; CSV formula cells neutralised (C23); "product missing" issue link (D-48).
-- Binaries for Windows, macOS and Linux attached to a GitHub release.
+- Client names become safe file names; index paths checked against the allowlist (ARCHITECTURE 4.1, 7.2). Hostile-name fixture.
+- Binaries for Windows, macOS and Linux attached to a GitHub release. A CI step scans them for the service role key (C24).
 - Pilot: Kevin's own gear first, then 2 or 3 MSPs, 3 to 5 sessions (D-49). Ask which consoles they run (D-39 (2)). Review the priority thresholds after the sessions (Q-02).
 
-**Exit:** the sample watchlist in `packages/matcher/scripts/sample-watchlist.json`, run as a CSV through the CLI, gives the pilot verdict counts except where Phase 2 changes were expected (listed in the PR); each binary runs on a clean machine with nothing installed; a test records the CLI's network calls and finds only GETs of published files; a test shows no API key or inventory value in logs or error output; 3 MSP sessions are written up in `docs/pilot/`; Q-02 has an answer.
+**Exit:** the sample watchlist in `packages/matcher/scripts/sample-watchlist.json`, run as a CSV through the CLI, gives the pilot verdict counts except where Phase 2 changes were expected (listed in the PR); each binary runs on a clean machine with nothing installed; a test records the CLI's network calls and finds only GETs of published files; a test shows no API key or inventory value in logs or error output; tests cover exit codes 0, 1 and 2 and the matcher-version mismatch rule; the hostile-name fixture writes nothing outside the CLI's folders; 3 MSP sessions are written up in `docs/pilot/`; Q-02 has an answer.
 
 ## Phase 5: First console connector
 
 - The console the pilot MSPs run; WatchGuard if there is no signal, Meraki second (D-39). Re-check the open items in `docs/research/console-apis.md` for that vendor first.
-- `check --connector <name>` lists every managed client account and its devices with model and firmware.
+- `check --connector <name>` lists every managed client account and its devices with model and firmware, and states scope per account: accounts seen, devices returned, devices without firmware or not cloud-managed (`unverified`).
 - A per-vendor map from console firmware labels to catalog versions; an unmapped label is `unverified`.
 - Key read from an environment variable or a user-only file; redacted everywhere.
 - A contract test against recorded, scrubbed responses.
 
-**Exit:** against a real account with at least two client accounts, the connector lists every device and the results match a CSV run for the same devices; the contract test passes in CI; the key-redaction test passes.
+**Exit:** against a real account with at least two client accounts, the device count per account matches the MSP's own count, with any difference explained, and the results match a CSV run for the same devices; the contract test passes in CI; the key-redaction test passes.
 
 ## Phase 6: In-browser page and coverage page
 
 - Static page on Netlify: pick products, enter versions, see results as in the CLI, using the same matcher in the tab.
 - The device list is saved to and opened from a file the user keeps; nothing is uploaded (D-38).
 - CVE text rendered as text only; strict CSP with `connect-src` limited to the data host (C23).
+- The page fetches every vendor file whatever the user picks. A CI step scans the bundle for the service role key (C24).
 - Coverage page: vendors, coverage window, per-vendor accuracy (D-45), known gaps (D-49), data freshness.
 
-**Exit:** a shared test gives the same verdicts in the browser as in the CLI for the sample list; the browser's network log shows only GETs of published files; a person who has never seen the page checks three devices without help; the coverage page is readable without JavaScript; accessibility checks pass at WCAG AA for the main flow.
+**Exit:** a shared test gives the same verdicts in the browser as in the CLI for the sample list; the browser's network log shows only GETs of published files, and the same set of files for two different device lists; a person who has never seen the page checks three devices without help; the coverage page is readable without JavaScript; accessibility checks pass at WCAG AA for the main flow.
 
 ## Phase 7: Hardening, accuracy and launch
 
@@ -106,7 +112,9 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Monitoring: ingest lag, publish lag, job backlog, open `ingest_issues`.
 - Launch notes: what it does, what it does not, the coverage window, the known gaps (D-49), how accuracy was measured.
 
-**Exit:** per-vendor accuracy is published with intervals; a full rebuild from backfill has been done and timed; the security review's findings are fixed or listed with a reason; the launch checklist is complete.
+Launch checklist: coverage window stated on every output and page; known gaps on the coverage page; accuracy method and per-vendor results published; rebuild timed; monitoring alerts live (ingest lag, publish lag, failed jobs, unmapped products over 24 hours); security review closed.
+
+**Exit:** per-vendor accuracy is published with intervals; a full rebuild from backfill has been done and timed; the security review's findings are fixed or listed with a reason; every launch checklist item is done.
 
 ## After the pilot
 

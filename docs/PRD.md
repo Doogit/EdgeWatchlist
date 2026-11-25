@@ -91,7 +91,7 @@ There is no revenue target. These are the measures instead.
 |---|---|---|
 | Records for supported vendors that normalise fully | 98% or more over a rolling 30 days | `affected_entries.has_unparsed` |
 | Missed-CVE rate per vendor (D-45) | Reported with an interval and the checked count; vendors below the minimum count are "unvalidated". 95% agreement is reported, not a launch gate | Labelled set of 30 to 40 records in CI from Phase 2, grown by Phase 7 |
-| Time from CVE List publication to published data | Under 60 minutes at the 95th percentile (D-11) | Record time in cvelistV5 against the publish time of the vendor file; ingest lag and publish lag measured separately |
+| Time from CVE List publication to published data | Under 60 minutes at the 95th percentile (D-11) | `publish_log`: the deltaLog time of each change against the time it reached a published file; ingest lag and publish lag measured separately |
 | Pilot use (D-49) | 3 to 5 MSP sessions at Phase 4 | Sessions observed or reported by the MSPs |
 | Downloads (D-49) | Reported, no target | Aggregate daily counts of CLI and data downloads; no IP addresses kept |
 | `not_listed` per device | Reported, no target | CLI output counts (D-21) |

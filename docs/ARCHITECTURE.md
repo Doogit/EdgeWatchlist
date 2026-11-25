@@ -85,7 +85,7 @@ The SQL is in `supabase/migrations/0001_init.sql`. Every table holds public data
 |---|---|---|
 | `cve_records` | `cve_id`, `state`, `withdrawn_at`, `filed_by`, `filed_by_org_id`, `in_scope`, `published_at`, `record_updated_at`, CVSS fields, `raw`, `raw_sha256`, `change_seq` | One row per in-scope CVE. `state` is `published` or `withdrawn`; a REJECTED record is kept and published as `withdrawn` (D-47). `in_scope` is `since_2024` or `kev` (D-13) |
 | `cve_signals` | `cve_id`, KEV fields, EPSS fields, SSVC fields | Changes independently of the record |
-| `affected_entries` | `cve_id`, `container`, `vendor_raw`, `product_raw`, `product_id`, `default_status`, `platforms[]`, `rules` (JSON), `has_unparsed`, `exact_only`, `matcher_version` | One row per entry in a CNA or ADP `affected` array. Only `container = 'cna'` decides a verdict; ADP entries are published as notes (D-47). Replaced wholesale, in one transaction with the record upsert, when the record changes |
+| `affected_entries` | `cve_id`, `container`, `vendor_raw`, `product_raw`, `vendor_id` (from the loose vendor match, so unmapped entries still know their vendor file), `product_id`, `default_status`, `platforms[]`, `rules` (JSON), `has_unparsed`, `exact_only`, `matcher_version` | One row per entry in a CNA or ADP `affected` array. Only `container = 'cna'` decides a verdict; ADP entries are published as notes (D-47). Replaced wholesale, in one transaction with the record upsert, when the record changes |
 
 `rules` is JSON, not rows, because matching runs in TypeScript and one Cisco entry can hold hundreds of enumerated versions.
 
@@ -95,7 +95,8 @@ The SQL is in `supabase/migrations/0001_init.sql`. Every table holds public data
 
 | Table | Purpose |
 |---|---|
-| `jobs` | Work queue. Claimed with `FOR UPDATE SKIP LOCKED` and a lease (`locked_until`); `dedup_key` unique among pending and running rows; capped attempts, then `failed` and an alert; done jobs purged (review C8) |
+| `jobs` | Work queue. Claimed with `FOR UPDATE SKIP LOCKED` and a lease (`locked_until`); `dedup_key` unique among pending rows, and a pending job is not claimed while the same key holds a live lease; capped attempts, then `failed` (including a lease that expires on the last attempt) and an alert; done jobs purged (review C8, re-review A3) |
+| `publish_log` | One row per record change: upstream time, ingest time, publish time. The ops check reads it for the 60-minute p95 target (D-11) |
 | `ingest_state` | One row per source: `cursor`, `locked_until`, `last_ok_at`. The cursor moves in the same transaction as the batch (review C9) |
 | `ingest_runs` | Log only: one row per run with counts, CPU, duration and errors. Gaps here trigger the backfill |
 | `ingest_issues` | The maintainer's to-do list: `unparsed_version`, `unmapped_product` (D-13), `vendor_near_miss` (D-13). Unique per issue so re-ingest does not duplicate rows (review C12). `alerted_at` for the 24-hour alert |
@@ -130,12 +131,12 @@ All files are static JSON under a version prefix (`v1/`). The CLI and the browse
 | `v1/vendors/<vendor>.json` | Every in-scope CVE for that vendor: id, `state` (`published` or `withdrawn`), title, dates, `filed_by`, `filed_by_vendor`, signals (KEV, EPSS, CVSS, SSVC; **Proposed D-54**), `http`/`https` references, CNA entries with `product`, `default_status`, `platforms`, `rules`, `has_unparsed`, `exact_only`, ADP notes; plus `unmapped_products[]` (D-13) |
 | `v1/safe-versions.json` | Section 4.2 |
 
-The CLI keeps a local copy. Each run it fetches `index.json` (conditional on `ETag`) and then every file whose `sha256` differs from its copy. By default it fetches every vendor file, not only the vendors in the inventory, so the request pattern reveals nothing about what the user runs.
+The CLI keeps a local copy. Each run it fetches `index.json` (conditional on `ETag`) and then every file whose `sha256` differs from its copy. It always fetches every vendor file, not only the vendors in the inventory, so the request pattern reveals nothing about what the user runs. There is no per-vendor option. Every `files[].path` must match `^v1/(vendors/[a-z0-9-]+|catalog|safe-versions)\.json$` or the sync fails, so a hostile index cannot write outside the data folder.
 
 Contract rules:
 
 - Every file, and the CLI's own output, carries `schema_version`. Within `1.x` only fields are added; anything else is `v2/`.
-- Consumers ignore unknown fields and unknown enum values, **except** in the verdict path: a rule kind, status or comparison the CLI does not know makes that entry `unverified` for every device of that product. Ignoring it would be a silent "not affected" (D-22).
+- Consumers ignore unknown fields and unknown enum values, **except** in the verdict path: a rule kind, status, comparison or vendor profile id the CLI does not know makes that entry `unverified` for every device of that product ("update the CLI"). Ignoring it would be a silent "not affected" (D-22). The matcher's fallback to the generic profile for an unknown id applies only on the server.
 - A withdrawn CVE stays in its vendor file with `state: "withdrawn"`. The CLI moves any local match to withdrawn in its history.
 - If the CLI's matcher major version is older than `index.json`'s `matcher_version` major, the CLI reports every device `unverified` ("update the CLI") rather than matching with rules it may not understand.
 
@@ -147,7 +148,8 @@ One row per product and release train. The train is the matcher's train prefix f
 |---|---|
 | `product`, `train` | Which line of firmware |
 | `lowest_clear` | The lowest version in this train with no known `affected` or `unverified` rule, or `null` |
-| `status` | `clear_from` (a version is given), `no_fix` (a CVE with no fixed version in this train), `enumerated_only` (only exact versions listed, so nothing can be called clear), `unparsed` (data we could not read), `unmapped` (vendor has unmapped product strings) |
+| `lowest_clear_kind` | `first_fixed` (an exclusive bound: this exact version is clear) or `later_than` (an inclusive bound: any version after this one), as in section 5.1 |
+| `status` | `clear_from` (a version is given), `no_fix` (a CVE with no fixed version in this train), `enumerated_only` (only exact versions listed, so nothing can be called clear), `unparsed` (data we could not read), `unmapped` (vendor has unmapped product strings), `no_data_in_window` (no CVE in the coverage window mentions this train; not a claim that it is clear) |
 | `cves`, `not_listed` | How many CVEs decided the row; how many did not mention this train |
 | `as_of`, `coverage` | Data date and window |
 
@@ -189,7 +191,7 @@ None of these are built. Each needs fixtures and a matcher version bump.
 | SonicWall asymmetric train scoping: below the lowest or between stated trains is `unverified` | D-24 | 2 |
 | Exact-only record from a non-vendor filer makes other versions `unverified`. Check CVE-2026-92182's `defaultStatus` and confirm `own_filer_org_ids` for all seven vendors first | D-26, review C4 | 2 |
 | Platform from the catalog's closed list; a platform matching no entry while model-specific entries exist is a note, and a differing verdict is `unverified` | D-25, review C3 | 2 |
-| Unknown rule kind or status from published data is `unverified` | D-47, section 4.1 | 3 |
+| Unknown rule kind, status or profile id from published data is `unverified` | D-47, section 4.1 | 3 |
 | Fix hints | section 5.1 | 4 |
 | Safe-version computation per train | D-39 (1) | 3 |
 
@@ -237,18 +239,18 @@ Packaging: one binary per OS that needs nothing installed (**Proposed D-51**).
 | Source | Notes |
 |---|---|
 | Canonical CSV | Columns **Proposed D-55**. Vendor and product strings resolve through `catalog.json` aliases |
-| Console connector | Reads the MSP's own vendor console with their read-only key. First connector is whichever console the Phase 4 pilot MSPs run; WatchGuard if there is no signal, Meraki second (D-39). See `docs/research/console-apis.md`. Console firmware labels (for example Meraki `wireless-25-14`) need a per-vendor mapping to CVE versions |
+| Console connector | Reads the MSP's own vendor console with their read-only key. First connector is whichever console the Phase 4 pilot MSPs run; WatchGuard if there is no signal, Meraki second (D-39). See `docs/research/console-apis.md`. Console firmware labels (for example Meraki `wireless-25-14`) need a per-vendor mapping to CVE versions. A console sees only part of the estate (WatchGuard: devices in WatchGuard Cloud; UniFi: consoles the key owner owns or is super admin on), so the output states scope per client account: accounts seen and devices returned. Devices returned with no firmware, or not cloud-managed, are `unverified` |
 | Safe-version table | Needs no inventory at all |
 
 A device the CLI cannot resolve to a catalog product and a version that passes the product's pattern is `unverified`, with the reason. It is never dropped.
 
 ### 7.2 Local state
 
-Per client: first seen, verdict and priority changes, and acknowledgements for each device and CVE (D-35). Format and location **Proposed D-56**. The history is the evidence trail for "identify and rank" requirements (Q-04).
+Per client: first seen, verdict and priority changes, and acknowledgements for each device and CVE (D-35). Client names come from untrusted CSV or console data, so state and output file names are a slug of the name with a collision check; the real name is kept inside the file. Format and location **Proposed D-56**. The history is the evidence trail for "identify and rank" requirements (Q-04).
 
 ## 8. In-browser page (Phase 6)
 
-A static page on Netlify. It fetches the same public files, runs `packages/matcher` in the tab, and keeps the device list in a file the user saves and reopens. No inventory leaves the browser; there is no upload endpoint to send it to. A coverage page beside it shows vendors, the coverage window, accuracy per vendor (D-45) and the known gaps (section 5.2).
+A static page on Netlify. It fetches `index.json` and every vendor file whatever the user picks, so the set of files fetched does not depend on the device list. It runs `packages/matcher` in the tab, and keeps the device list in a file the user saves and reopens. No inventory leaves the browser; there is no upload endpoint to send it to. A coverage page beside it shows vendors, the coverage window, accuracy per vendor (D-45) and the known gaps (section 5.2).
 
 ## 9. Security
 
@@ -272,8 +274,10 @@ The server holds no user data. What is sensitive now lives on the user's side, s
 
 **Server**
 
-- Row-level security is on for every table with no policies. All privileges on `public` tables, sequences and functions are revoked from `anon` and `authenticated`, with default privileges to match (review C24). A CI test queries every table with the anon key and expects nothing.
-- The service role key lives only in Supabase Edge Function secrets and the GitHub Actions secret used by the backfill and ops check. It never reaches the browser or the CLI.
+- Row-level security is on for every table with no policies. All privileges on `public` tables, sequences and functions are revoked from `anon` and `authenticated`, with default privileges to match, and EXECUTE on future functions is revoked from PUBLIC globally (review C24, re-review A4). A CI test with the anon key reads, inserts, updates and deletes on every table, calls every function through RPC, and uploads or overwrites an object in the data bucket; it expects every attempt denied.
+- The data bucket is public-read with no insert, update or delete policies; only the service role writes to it.
+- The service role key lives only in Supabase Edge Function secrets and the GitHub Actions secret used by the backfill and ops check. It never reaches the browser or the CLI. A CI step scans the CLI binaries (Phase 4) and the web bundle (Phase 6) for the key and any `SERVICE_ROLE` variable.
+- The data host must send CORS headers allowing the browser page's origin, and cache headers suited to a short-lived `index.json` (part of the D-50 verify list).
 - Edge Functions accept only calls carrying a dedicated shared secret header, stored in Supabase Vault and read by pg_cron, never written in plain text into `cron.job` (review C20).
 - Download counts (D-49) are aggregated per day per file; no IP address is kept.
 
