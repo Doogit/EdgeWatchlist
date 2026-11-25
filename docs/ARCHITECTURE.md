@@ -55,7 +55,7 @@ Three ideas carry the design:
 | `catalog/` | Files in the repo (CC0) | Vendors, products, aliases. Seeded into Postgres; the repo is the source of truth |
 | `kit/` | The user's machine | Pull the feed on a schedule, apply a local policy, act |
 
-Edge Functions on the Supabase Free plan are reported to stop after 150 seconds with 256 MB of memory (**verify**; the figure comes from a third-party comparison). Every function therefore works in small batches and resumes from a stored cursor.
+Edge Functions limits. Free plan: 150 s wall clock, **2 s CPU time per request**, 256 MB memory. Pro: 400 s wall clock, same CPU and memory. Source: supabase.com/docs/guides/functions/limits, checked 24 Nov 2026. Every function therefore works in small batches and resumes from a stored cursor. Batches are sized by CPU, not wall clock.
 
 ## 3. Data model
 
@@ -120,7 +120,7 @@ Implemented in `packages/matcher`. Read `src/types.ts` first.
 | `not_listed` | Outside every stated rule and the vendor declared no default | No (counted) |
 | `not_affected` | The vendor says so | No (counted) |
 
-Rules still to add (see `docs/DECISIONS.md`): D-26 (exact-only records from a non-vendor filer). The `exact_only` and `filed_by` columns exist for it.
+Rules still to add (see `docs/DECISIONS.md`): D-26 (exact-only records from a non-vendor filer). The `exact_only` and `filed_by` columns exist for it. Also to add: fix hints (Phase 4) and an exported `MATCHER_VERSION` constant in `packages/matcher/src/`. Neither exists yet.
 
 **Fix hint.** When the matching rule has an upper bound: an exclusive bound (`< 4.3.24`) gives `fix_kind = first_fixed`, `fix_version = 4.3.24`. An inclusive bound (`<= 7.4.12`) gives `fix_kind = later_than`, `fix_version = 7.4.12`. Enumerated versions give no hint.
 

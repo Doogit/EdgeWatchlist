@@ -20,9 +20,9 @@ A realistic pilot budget is $0 to $10 a month. The cost that grows with success 
 |---|---|---|
 | Database size | 500 MB per project | supabase.com pricing page |
 | Edge Function invocations | 500,000 per month | Supabase billing docs |
-| Pausing | Project pauses after 7 days of inactivity | Several third-party guides (**verify** what counts as activity; scheduled jobs may or may not) |
-| Backups | None | supabase.com pricing page |
-| Edge Function run time and memory | 150 seconds, 256 MB | Third-party comparison (**verify**) |
+| Pausing | Pauses after too little database activity over 7 days. A paused project can be restored for up to a year. Whether pg_cron activity alone counts is not documented: **verify** by test | supabase.com/docs/guides/platform/free-project-pausing |
+| Backups | None (**verify**) | supabase.com pricing page; no primary source confirmed it |
+| Edge Function limits | Free: 150 s wall clock, 2 s CPU time per request, 256 MB memory. Pro: 400 s wall clock, same CPU and memory. Batches are sized by CPU, not wall clock | supabase.com/docs/guides/functions/limits, checked 24 Nov 2026 |
 
 How the design fits:
 
@@ -32,12 +32,12 @@ How the design fits:
 
 ## Netlify
 
-Netlify moved to credit-based plans in September 2025 and revised the rates in April 2026. The Free plan has 300 credits a month. The rates announced in 2025 were 15 credits per production deploy, 5 credits per GB-hour of function compute and 20 credits per GB of bandwidth (**verify** against the current pricing page; the April 2026 update changed some rates). Accounts created before 4 September 2025 may be on a legacy plan with different limits.
+Netlify moved to credit-based plans in September 2025 and revised the rates in April 2026. The Free plan has 300 credits a month. Current rates: 10 credits per GB-hour of function compute, 2 credits per 10,000 web requests, 20 credits per GB of bandwidth and 15 credits per production deploy (source: docs.netlify.com credit-based pricing page). Free has no overage: when credits run out, the feeds stop. Accounts created before 4 September 2025 may be on a legacy plan with different limits.
 
 What this means:
 
 - **Deploys.** At 15 credits each, 20 production deploys would use the whole Free allowance. Develop against deploy previews and batch production deploys.
-- **Feed polling.** Each feed fetch is a function call and some bandwidth. 100 watchlists polled hourly is about 72,000 requests a month; 1,000 is about 720,000. Conditional requests (`ETag`, `304`) keep the bandwidth small, but measure the credit cost in Phase 7 before promoting the service.
+- **Feed polling.** Each feed fetch is a function call and some bandwidth. 100 watchlists polled hourly is about 72,000 requests a month; 1,000 is about 720,000, which is about 144 credits before compute. Conditional requests (`ETag`, `304`) keep the bandwidth small, but measure the credit cost in Phase 7 before promoting the service.
 - **If polling outgrows Netlify**, feeds can move to a Supabase Edge Function behind the same URL scheme without changing the contract.
 
 ## Model usage

@@ -75,7 +75,7 @@ These block nothing in Phase 0 but should be settled before the phase noted.
 |---|---|---|
 | Q-01 | Project name and domain. "Edge Watchlist" is a placeholder. | Phase 5 (web UI) |
 | Q-02 | Are the priority thresholds right (EPSS 0.10, CVSS 9.0 and 7.0)? | Phase 4 |
-| Q-03 | Supabase Free pauses a project after 7 days without activity and has no backups. Is Free acceptable for the pilot, or Pro from the start? | Phase 1 |
+| Q-03 | Supabase Free pauses a project after 7 days without activity and has no backups. Is Free acceptable for the pilot, or Pro from the start? | Phase 0 (2026-11-24: was Phase 1; Phase 0 creates the project, from design review A15) |
 | Q-04 | Would a QSA accept the match history as evidence for PCI DSS 6.3.1? The owner can answer this himself. | Phase 4 |
 | Q-05 | Publish accuracy numbers against a hand-labelled set, and how large should the set be? | Phase 7 |
 | Q-06 | Which vendors come after the pilot seven? Candidates by small-organisation relevance: Sophos, Synology, Palo Alto, Zyxel firewalls, DrayTek, TP-Link Omada, MikroTik, HPE Aruba Instant On. | After Phase 7 |
