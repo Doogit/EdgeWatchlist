@@ -6,7 +6,7 @@ Draft. Your global `~/.claude/CLAUDE.md` still applies; this file adds the proje
 
 - **Phase:** pre-Phase 0. Design review and grill closed 2026-11-24 (`docs/reviews/2026-11-24-design-review.md`). **D-38 changed the product to local-first matching (no server-side watchlists or tokens).** PRD, ARCHITECTURE, ROADMAP, `0001_init.sql` and this file were rewritten for it on 2026-11-24 and re-reviewed (`docs/reviews/2026-11-25-local-first-rereview.md`); its factual fixes are applied and Kevin answered its section B decisions (D-57 to D-59, dated lines elsewhere). Where any doc disagrees with `docs/DECISIONS.md`, DECISIONS wins. `prompts/` stays empty until the re-review is done.
 - **Built:** `packages/matcher` only. 13 tests and typecheck pass (verified 24 Nov 2026).
-- **Still open:** Q-01 name, Q-02 priority thresholds (after pilot), Q-04 (Kevin), Q-07 CVE Terms of Use text for `NOTICE` (Kevin copies it from cve.org). Proposed design choices D-50 to D-56 (data host, CLI packaging, Netlify Functions, file format, signals, CSV columns, local state) need Kevin's yes or no.
+- **Still open:** Q-01 name, Q-02 priority thresholds (after pilot), Q-04 (Kevin), Q-07 CVE Terms of Use text for `NOTICE` (Kevin copies it from cve.org). D-50 to D-56 were settled by panel consensus on 2026-11-24 at Kevin's request. Open design questions go to a multi-persona panel, not to Kevin one by one.
 - **Review output** goes in `docs/reviews/`. Findings that change a decision are applied to `docs/DECISIONS.md` with a dated line.
 - **Git:** local repo, no remote yet. `main` holds docs; source work goes in `.worktrees/<branch-slug>` branched from `main`.
 - `ARCHITECTURE.md` and `DECISIONS.md` at the repo root are byte-identical copies of the `docs/` files. `docs/` is canonical; do not edit the root copies.
@@ -34,11 +34,11 @@ Read these before changing anything substantial:
 
 ## Stack
 
-- Web: React 18, Vite 5, React Router 6, static files on Netlify. No Netlify Functions in v1 (Proposed D-52).
+- Web: React 18, Vite 5, React Router 6, static files on Netlify. No Netlify Functions in v1 (D-52).
 - Database: Supabase Postgres, Free plan with a daily keepalive (D-44). Public data only. Migrations in `supabase/migrations/`.
 - Jobs: Supabase Edge Functions (Deno), scheduled with pg_cron, draining the `jobs` table in small batches. They ingest and publish static files.
-- Published data: static JSON files; host Proposed (D-50).
-- CLI: `packages/cli`, one binary per OS with nothing to install (packaging Proposed, D-51).
+- Published data: content-addressed static JSON in a public Supabase Storage bucket, plus `index.json` (D-50, D-53).
+- CLI: `packages/cli`, one binary per OS from `deno compile`, nothing to install (D-51).
 - Matcher: `packages/matcher`, TypeScript, no runtime dependencies. Runs in Deno, Node, the CLI and the browser.
 - Backfill and ops check: Node scripts run in GitHub Actions.
 - No sign-in in v1. Clerk and Stripe are part of the usual stack but are not used here.

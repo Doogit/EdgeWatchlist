@@ -25,7 +25,7 @@ Status: draft for review (rewritten 24 Nov 2026 for local-first matching, D-38).
         |  worker publishes static files
         v
   +---------------------------------------------------+
-  | Public data host (Proposed D-50)                   |
+  | Public data host: Supabase Storage bucket (D-50)   |
   |   v1/index.json  v1/catalog.json                   |
   |   v1/vendors/<vendor>.json  v1/safe-versions.json  |
   +---------------------------------------------------+
@@ -58,13 +58,13 @@ Three ideas carry the design:
 | Backfill | Node script, run by hand in GitHub Actions | Loads the coverage window from a cvelistV5 baseline or shallow clone. Also the recovery procedure (D-44). The only CI job with the service role key, behind a GitHub environment that needs a reviewer (D-58) |
 | Catalog seed | GitHub Actions, on merge to `main` when `catalog/` changes | Upserts `catalog/` into the database and queues `publish_vendor` for changed vendors (re-review B3) |
 | Ops check | GitHub Actions, daily | Makes a real database request with a read-only role (keepalive, D-44, D-58); fails the run (GitHub emails the owner) when ingestion is more than 2 hours behind, any job is `failed`, or an unmapped product is older than 24 hours (D-13) |
-| Public data host | Proposed D-50 | Serves the published files over HTTPS |
+| Public data host | Supabase Storage public bucket (D-50) | Serves the published files over HTTPS. Public read only; only the worker writes; hashed files are write-once |
 | `packages/matcher` | Library | Normalise CNA data to rules; evaluate a version against rules. Used by ingestion, the CLI and the browser page |
-| `packages/cli` | The user's machine, one binary (Proposed D-51) | Sync public data, read inventory, match, prioritise, keep local history, write per-client JSON/CSV and an exit code |
+| `packages/cli` | The user's machine, one binary per OS from `deno compile` (D-51) | Sync public data, read inventory, match, prioritise, keep local history, write per-client JSON/CSV and an exit code |
 | `apps/web` | Netlify, static files only | The in-browser page and the coverage page (Phase 6) |
 | `catalog/` | Files in the repo (CC0) | Vendors, products, aliases, version patterns. Seeded into Postgres; the repo is the source of truth. Aliases are edited by hand (D-48) |
 
-There are no Netlify Functions in v1 (Proposed D-52).
+There are no Netlify Functions in v1 (D-52).
 
 Edge Functions limits. Free plan: 150 s wall clock, **2 s CPU time per request**, 256 MB memory. Pro: 400 s wall clock, same CPU and memory. Source: supabase.com/docs/guides/functions/limits, checked 24 Nov 2026. Every function therefore works in small batches and resumes from a stored cursor. Batches are sized by CPU, not wall clock, and each run records CPU and duration in `ingest_runs.stats`.
 
@@ -114,7 +114,7 @@ A record is in scope when it names a catalog vendor (by profile pattern or known
 | An alias is added or a `product_id` resolves (catalog seed) | `publish_vendor` | That vendor |
 | `affected_entries.normalizer_version` is older than the deployed matcher | `renormalize_cve`, then `publish_vendor` | Queued in batches (review C10) |
 | Any data file changed | `publish_safe_versions`, then `publish_index` | Deduplicated, so one run per batch. The index is always written last |
-| Daily | `collect_old_files` | Deletes content-addressed files no index has named for 7 days |
+| Daily | `collect_old_files` | Deletes content-addressed files 7 days after the last index that named them |
 
 A data file is written only when its content hash changes. Data files are content-addressed and never overwritten (section 4.1).
 
@@ -140,6 +140,7 @@ Sync checks:
 
 | Check | Result |
 |---|---|
+| A hashed file returns 404 | Refetch the index once, then treat as a mismatch |
 | A file's hash does not match the index, after one retry | That vendor's devices are `unverified` ("data out of sync"); for catalog, signals or safe-versions, exit 2 |
 | `index.json`'s `seq` is lower than the local copy's | Refuse the index and keep the local copy; warn (rollback, D-59) |
 | A CVE in local history is missing from a newer vendor file | `unverified` ("record missing from published data"); withdrawn records are never deleted, so this should not happen (D-59) |
@@ -223,7 +224,7 @@ Stated on the coverage page and in launch notes, not coded around yet:
 
 ## 6. Priority (D-34)
 
-Computed in the CLI from published signals and the user's own tags (D-48). A fixed table, evaluated top to bottom, first match wins. Applies to `affected`; for `unverified` the same table runs but the result is always `check`, with the would-be level in `priority_reasons`.
+Computed in the CLI from published signals and the user's own tags (D-48). If the signals file is missing, stale or fails its hash check, priority is "unknown (signals unavailable)", never a lower level; signals never change a verdict (D-54). A fixed table, evaluated top to bottom, first match wins. Applies to `affected`; for `unverified` the same table runs but the result is always `check`, with the would-be level in `priority_reasons`.
 
 | # | Condition | Priority |
 |---|---|---|
@@ -251,7 +252,7 @@ Packaging: one binary per OS that needs nothing installed (D-51). Releases are b
 
 | Source | Notes |
 |---|---|
-| Canonical CSV | Columns **Proposed D-55**. Vendor and product strings resolve through `catalog.json` aliases |
+| Canonical CSV | Columns per D-55: `client`, `device`, `vendor`, `product`, `version` required; `model`, `internet_facing`, `criticality` optional. A published, versioned CSV spec covers encoding, headers and allowed values. Row errors name the line and are reported, never skipped. Vendor and product strings resolve through `catalog.json` aliases |
 | Console connector | Reads the MSP's own vendor console with their read-only key. First connector is whichever console the Phase 4 pilot MSPs run; WatchGuard if there is no signal, Meraki second (D-39). See `docs/research/console-apis.md`. Console firmware labels (for example Meraki `wireless-25-14`) need a per-vendor mapping to CVE versions. A console sees only part of the estate (WatchGuard: devices in WatchGuard Cloud; UniFi: consoles the key owner owns or is super admin on), so the output states scope per client account: accounts seen and devices returned. Devices returned with no firmware, or not cloud-managed, are `unverified`. At startup the connector asks the console what the key can do and refuses to run if it can write, unless the user passes an explicit override flag. Each connector talks only to the vendor's fixed API hosts; there is no user-set base URL (D-57) |
 | Safe-version table | Needs no inventory at all |
 
