@@ -1,0 +1,545 @@
+---
+title: "v1 execution plan: phases 0 to 7"
+type: feat
+status: active
+date: 2026-11-25
+origin: docs/ROADMAP.md
+---
+
+# v1 execution plan: phases 0 to 7
+
+## Summary
+
+How v1 gets built, phase by phase, in the order set by D-46. One orchestrating session runs each phase and hands each work unit to one subagent, which opens one PR. Phase 0 is planned in full; Phases 1 to 7 are planned to the unit, with detail settled in each phase's own prompt in `prompts/`.
+
+Where this plan and `docs/DECISIONS.md` disagree, DECISIONS wins. Exit criteria are copied from `docs/ROADMAP.md`; if ROADMAP changes, it wins over this file.
+
+---
+
+## Problem frame
+
+The design is settled (D-38 to D-59) but only `packages/matcher` exists. v1 needs ingestion, a catalog with identity and version patterns, published public rules, a CLI that MSPs run, one console connector, a browser page and a launch. One person maintains it, so each step must be small, checkable and boring.
+
+## How the plan is run
+
+| Item | Rule |
+|---|---|
+| Who runs it | One orchestrating Claude Code session per phase, started from `prompts/phase-N-*.md` |
+| Unit size | One unit = one subagent = one PR, branched from `main` in `.worktrees/<branch-slug>` |
+| Models | `sonnet` by default; `opus` for migrations, security, and external contracts (published data format, console APIs, CVE data shapes) |
+| Docs lane | Decisions, verify results and this plan's checklist are updated on `main` as their own doc commits |
+| Kevin-only steps | Marked **[Kevin]**. Creating accounts, projects, secrets, environments, the GitHub remote, and copying legal text. Any outward-facing action needs Kevin's go-ahead at run time, even when a unit describes it |
+| Verify markers | Anything not checked against a primary source is marked **verify**. Check it before code depends on it, then remove the marker |
+| Independent oracle | A unit's own tests are not its only check. Each phase exit uses real data (the 402 fixtures, the backfill, Kevin's gear, pilot MSPs) or a human |
+
+---
+
+## Decisions this plan relies on
+
+| ID | What it fixes for this plan |
+|---|---|
+| D-13 | Coverage window (since 2024-01-01 plus older KEV), loose vendor match, unmapped product strings make a vendor `unverified`, catalog seed Action |
+| D-21, D-22 | Four verdicts; anything unparsed or unmatched is `unverified`; null `version_pattern` until Phase 2 |
+| D-24, D-26 | SonicWall asymmetric train scoping; exact-only non-vendor records (Phase 2 matcher work) |
+| D-34, D-48 | Priority table computed in the CLI; v1 trims (no webhooks, aliases by hand, issue link) |
+| D-38 | Local-first: the server publishes public data only; matching runs in the CLI and browser |
+| D-39 | Safe-version table, connectors, canonical CSV; first connector chosen from the pilot |
+| D-40 | Supabase Postgres, Edge Functions and pg_cron job queue; Netlify for static files |
+| D-42, D-58 | Deny by default; `public` schema off the Data API; ops role; reviewed GitHub environment; Actions pinned to SHAs |
+| D-44 | Supabase Free, daily keepalive and lag alert, backfill as recovery, the 60-day scheduled-workflow rule |
+| D-45 | Accuracy as per-vendor missed-CVE rate with an interval; labelled set from Phase 2; property check |
+| D-46 | Phase order |
+| D-47, D-53, D-54 | Published data contract, hashed immutable files, signals file, `normalizer_version` and `rules_format` |
+| D-49 | Known gaps stated; pilot measured by MSP sessions and CLI release downloads |
+| D-50, D-52 | Supabase Storage public bucket for published files; no Netlify Functions |
+| D-51, D-55, D-56 | `deno compile` CLI; CSV columns; local state in per-user directories |
+| D-57, D-59 | Connectors refuse write keys and use fixed hosts; no signing, but `seq` rollback and vanished-CVE checks |
+
+---
+
+## Phase map
+
+```mermaid
+flowchart LR
+  P0[0 Repository] --> P1[1 Ingest]
+  P1 --> P2[2 Catalog, identity, version patterns]
+  P2 --> P3[3 Publish rules and safe-version table]
+  P3 --> P4[4 CLI with CSV, and the pilot]
+  P4 --> P5[5 First connector]
+  P4 --> P6[6 Browser page and coverage page]
+  P5 --> P7[7 Hardening, accuracy, launch]
+  P6 --> P7
+```
+
+| Phase | Needs before starting | Kevin-only items |
+|---|---|---|
+| 0 | GitHub remote, Supabase account | Q-07 `NOTICE` text, accounts, project, secrets, reviewed environment, SecAlerts trial |
+| 1 | Phase 0 exit | Run the backfill (approves the reviewed environment) |
+| 2 | Phase 1 exit | Review catalog patterns and labelled-set labels |
+| 3 | Phase 2 exit | none |
+| 4 | Phase 3 exit | Recruit 2 or 3 MSPs, run sessions, answer Q-02 |
+| 5 | Phase 4 pilot answer on consoles (D-39) | A real console account with at least two client accounts |
+| 6 | Phase 4 exit; Q-01 name | Find a first-time tester |
+| 7 | Phases 5 and 6 exit | Approve the timed rebuild |
+
+---
+
+## Phase 0: Repository (full detail)
+
+**Goal:** a repository ready to build in: one-command install, lint, typecheck and test; CI; a Supabase Free project with the schema applied and the catalog seeded; access locked down per D-42 and D-58; verify items dated; `NOTICE` complete.
+
+### Repository layout after Phase 0
+
+```
+package.json              npm workspaces: packages/*, scripts
+package-lock.json         one lock file for the repo
+.nvmrc                    Node 22
+biome.json                lint and format
+tsconfig.base.json        shared compiler options (matches packages/matcher/tsconfig.json)
+deno.json, deno.lock      Deno version pin and import map for supabase/functions (and the CLI later)
+.github/
+  workflows/ci.yml        lint, typecheck, test, SQL access tests, workflow policy check
+  workflows/seed.yml      manual catalog seed, reviewed environment only
+  workflows/anon-check.yml  hosted Data API denial check, anon key only
+packages/
+  matcher/                unchanged source and tests; becomes a workspace
+  cli/                    Phase 4. Not created in Phase 0
+scripts/
+  package.json            Node scripts workspace (seed now; backfill and ops check in Phase 1)
+  seed-catalog.ts
+  check-workflows.ts      SHA pins and secret references
+  test/                   seed and workflow-check tests
+supabase/
+  config.toml             local stack config; public not in exposed schemas
+  migrations/0001_init.sql            unchanged unless a fix is found before it is applied
+  migrations/0002_platform.sql        pg_cron, pg_net, ops role
+  functions/matcher-stub/index.ts     Phase 0 proof (C22)
+  functions/_shared/matcher/          only if the direct import fails (C22 fallback), generated
+  tests/access.sql (or .ts)           anon, authenticated and ops privilege tests
+docs/research/phase-0-verify.md       dated C29 results
+docs/research/wedge.md                C30 wedge note
+NOTICE                                CVE Terms of Use text (Q-07)
+```
+
+`apps/web` is not created until Phase 6. `packages/matcher` keeps its path; "moved in unchanged" means its `src/`, `test/` and `fixtures/` do not change. Its own `package-lock.json` is replaced by the root lock.
+
+### Tooling choices
+
+| Tool | Choice | Reason |
+|---|---|---|
+| Node | 22, pinned in `.nvmrc` and CI | The matcher already requires Node 22+ |
+| Workspaces | npm workspaces | Already in use; no extra tool to learn or install |
+| TypeScript | 5.x, `tsc --noEmit` per workspace | Matches the matcher's current setup |
+| Tests | `node:test` through `tsx` | The matcher's 13 tests already use it; no new runner |
+| Lint and format | Biome | One dev dependency and one config for both jobs. ESLint plus Prettier is the fallback if Biome lacks a needed rule |
+| Deno | Pinned version in CI and `deno.json` | Edge Functions run on Deno; the CLI is built with `deno compile` (D-51) |
+| Supabase CLI | Pinned npm dev dependency | Migrations, link, local stack in CI, function deploy, from one pinned version |
+| Postgres client for scripts | One small client library in `scripts/` only | The seed must reach Postgres directly, because `public` is off the Data API (D-58). The matcher stays dependency-free |
+| CI | GitHub Actions, every `uses:` pinned to a commit SHA | D-58 |
+
+Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`, `npm test`. `npm test` runs every workspace's tests, including the matcher's 13 and the fixtures regression.
+
+### Units
+
+#### U0.1 Monorepo and tooling (sonnet)
+
+- **Does:** root `package.json` with workspaces and the four root scripts; `tsconfig.base.json`; Biome config; `.nvmrc`; root lock file; matcher adopted as a workspace without source changes. Update the Commands section of `CLAUDE.md`.
+- **Files:** `package.json`, `package-lock.json`, `tsconfig.base.json`, `biome.json`, `.nvmrc`, `packages/matcher/package.json`, `CLAUDE.md`.
+- **Verify:** from a fresh clone, `npm ci`, `npm run lint`, `npm run typecheck` and `npm test` each succeed with one command; `npm test` reports the matcher's 13 passing tests; `git diff` shows no change under `packages/matcher/src`, `test` or `fixtures`.
+
+#### U0.2 CI workflow (sonnet)
+
+- **Depends on:** U0.1; GitHub remote exists **[Kevin]**.
+- **Does:** `ci.yml` on push and pull request. Steps: checkout; set up Node 22 with npm cache; `npm ci`; lint; typecheck; test; set up pinned Deno and `deno check` the functions; workflow policy check (U0.8). A second job runs the SQL access tests against a local Supabase stack (U0.6). Every action pinned to a commit SHA with the version in a trailing comment.
+- **Verify:** CI is green on a PR; a PR that breaks one matcher test turns CI red (shown once, then reverted).
+
+#### U0.3 Supabase Free project and link **[Kevin]** for creation (opus)
+
+- **Steps:**
+  1. **[Kevin]** Create the Supabase account and a Free project (D-44). Choose the region. Go-ahead needed at run time.
+  2. **[Kevin]** Record the project URL and anon key as GitHub repository variables (they are public values). Record the database connection string and the service role key only where D-58 allows (U0.7).
+  3. Link the repo with the Supabase CLI. Read `0001_init.sql` once more for fixes before it is applied; after it is applied it is never edited (CLAUDE.md).
+  4. Apply `0001_init.sql`, then `0002_platform.sql` (U0.4).
+- **Verify:** `supabase migration list` against the linked project shows both migrations applied; the eleven tables exist.
+
+#### U0.4 Platform migration: pg_cron, pg_net, ops role (opus)
+
+- **Does:** `0002_platform.sql` enables pg_cron and pg_net (C21; schedules come in Phase 1) and creates the ops role with `select` on `ingest_state`, `ingest_runs`, `ingest_issues`, `jobs` and `publish_log` only (D-58). The role has no password in the migration; **[Kevin]** sets it by hand and stores it as a GitHub secret.
+- **Verify:** `pg_extension` lists `pg_cron` and `pg_net`; the access tests (U0.6) show the ops role can select those five tables and cannot insert, update or delete anywhere, or read any other table. Which schema Supabase wants these extensions in, and whether a custom role can log in through the pooler, are **verify**.
+
+#### U0.5 Catalog seed script (sonnet)
+
+- **Depends on:** U0.1, U0.3.
+- **Does:** `scripts/seed-catalog.ts` reads `catalog/vendors/*.json`, checks each file's shape, and upserts in one transaction:
+
+| Rule | Behaviour |
+|---|---|
+| Vendors | Upsert by `slug`; `own_filer_org_ids` stays empty until C7 work in Phase 1-2 |
+| Products | Upsert by `(vendor, slug)`; `version_pattern` stays null (D-22, re-review B1) |
+| Aliases | Upsert by `(source, lower(vendor_string), lower(product_string))` |
+| Removed product | Never hard-deleted; `retired_at` set (C16) |
+| Rename | Documented procedure: the old name becomes an alias of the new product; the old slug is retired (C16) |
+| Bad file | Fail the whole run with the file and field named; nothing written |
+
+- **Runs:** in CI against the local stack (no secrets), and against the hosted project only through `seed.yml` in the reviewed environment (D-58).
+- **Files:** `scripts/seed-catalog.ts`, `scripts/test/seed-catalog.test.ts`, `.github/workflows/seed.yml`.
+- **Test scenarios:** seeding an empty database gives 7 vendors and every product in `catalog/`; a second run changes no rows; removing a product from a copy of the catalog sets `retired_at` and deletes nothing; a malformed file fails with its name and writes nothing; every seeded product has a null `version_pattern`.
+- **Verify:** the hosted database holds 7 vendors and their products after one reviewed `seed.yml` run.
+
+#### U0.6 Access tests: anon, authenticated, ops (opus)
+
+- **Depends on:** U0.3, U0.4.
+- **Does:** two layers, because with `public` off the Data API every request fails at the schema step, which alone does not prove the privileges are right.
+
+| Layer | Where | What it tries | Expected |
+|---|---|---|---|
+| Privileges | CI, local Supabase stack, plain SQL with `set role` | As `anon` and `authenticated`: select, insert, update, delete on every table in `public` (listed from the catalog, so new tables are covered automatically); execute every function in `public`; use every sequence | Every attempt denied |
+| Ops role | Same | Select on the five ops tables; any write; any other table | Selects allowed; everything else denied |
+| Service role | Same | Call `claim_jobs` as the role the worker will use | Allowed (ROADMAP Phase 0 check) |
+| Data API | `anon-check.yml`, hosted project, anon key only | REST read, insert, update and delete on every table; RPC to every function | Every request fails |
+
+- **Files:** `supabase/tests/access.sql` (or a `.ts` runner), `.github/workflows/anon-check.yml`.
+- **Test scenarios:** a deliberately added `grant select on vendors to anon` in a throwaway branch makes the privilege test fail (shown once); a new table added in a later migration is picked up without editing the test.
+- **Verify:** both layers green in CI. The bucket upload check is added in Phase 3.
+
+#### U0.7 Key handling, D-58 (opus; settings are **[Kevin]**)
+
+| Step | Who | Check |
+|---|---|---|
+| Remove `public` from the Data API's exposed schemas (hosted dashboard; local `config.toml`) | **[Kevin]** for hosted | `anon-check.yml` shows every table request failing |
+| Create a GitHub environment that needs a reviewer; put the service role key and the database connection string there only | **[Kevin]** | Environment settings show a required reviewer |
+| Put the ops role's connection string in a separate, non-reviewed secret | **[Kevin]** | Used only by the Phase 1 ops check |
+| Pin every action to a commit SHA | Unit | U0.8 check passes |
+| Confirm the service role can still call `claim_jobs` after the revokes | Unit | U0.6 service-role row passes |
+
+- **Verify:** U0.8's check reports no workflow job that names the service role key or the database connection string outside the reviewed environment.
+
+#### U0.8 Workflow policy check (sonnet)
+
+- **Does:** `scripts/check-workflows.ts`, run in CI: every `uses:` is pinned to a 40-character SHA; any job that references the service role key, the database connection string, or any secret name containing `SERVICE_ROLE` declares the reviewed environment.
+- **Files:** `scripts/check-workflows.ts`, `scripts/test/check-workflows.test.ts`.
+- **Test scenarios:** a tag-pinned `uses:` fails; a job reading the service role secret without the environment fails; the real workflows pass.
+- **Verify:** green in CI on the real workflows.
+
+#### U0.9 Matcher in an Edge Function, C22 (sonnet)
+
+- **Does:** `supabase/functions/matcher-stub` imports `packages/matcher` and returns the verdict for one fixed record and version. The matcher already uses `.ts` import paths, which Deno accepts. If deploy cannot bundle files outside `supabase/functions` (**verify**), a script copies the matcher into `supabase/functions/_shared/matcher` at build, and CI fails when the copy differs from the source. The stub takes no input and is removed when the Phase 1 worker exists.
+- **Verify:** the deployed stub returns the expected verdict for its fixed case; `deno check` passes in CI.
+
+#### U0.10 `NOTICE` text, Q-07 / C28 **[Kevin]**
+
+- **Does:** Kevin copies the exact CVE Terms of Use text and copyright line from the live cve.org page into `NOTICE`, with the retrieval date, cross-checked against SPDX `cve-tou`. Not paraphrased. A subagent must not write this text.
+- **Verify:** `NOTICE` contains no `TODO`; the retrieval date is present.
+
+#### U0.11 Dated verify tasks, C29 (sonnet; some need time)
+
+Results go in `docs/research/phase-0-verify.md`, each with a date and source. Start the slow ones on day one.
+
+| Item | How | Notes |
+|---|---|---|
+| KEV update cadence | Watch the KEV feed's `ETag`/`Last-Modified` over several days | Sets the Phase 1 `ingest-kev` schedule |
+| Supabase Free backups | Read the current Supabase docs and the project dashboard | Feeds D-44's "rebuild from backfill" stance |
+| Does pg_cron activity prevent pausing? | Test it: a trivial pg_cron job, no other traffic, for longer than the pause window | Takes over a week; start early. Result picks the D-44 mitigation |
+| GitHub 60-day scheduled-workflow rule | Read GitHub's docs; decide the mitigation (monthly automated commit, or pg_cron if the test above shows it prevents pausing) | Record the mitigation as a dated line on D-44 (docs lane) |
+
+The Netlify items in the original C29 list are dropped: D-52 removed Netlify Functions.
+
+- **Verify:** each item has a dated result in the docs.
+
+#### U0.12 Wedge note, C30 (sonnet; trial account **[Kevin]**)
+
+- **Does:** a hands-on test of SecAlerts (trial) and OpenCVE on the sample watchlist (`packages/matcher/scripts/sample-watchlist.json`) against the pilot results (`docs/research/pilot-proof-results.md`). Write down the wedge in `docs/research/wedge.md`. C30's wedge wording ("guest feed") predates D-38; describe the wedge for the local-first design. Report only what was observed.
+- **Verify:** `docs/research/wedge.md` exists, names what each tool reported per sample device, and states the wedge.
+
+### Phase 0 order
+
+```mermaid
+flowchart LR
+  U01[U0.1 tooling] --> U02[U0.2 CI]
+  U01 --> U05[U0.5 seed]
+  U03[U0.3 project] --> U04[U0.4 platform migration]
+  U03 --> U05
+  U04 --> U06[U0.6 access tests]
+  U06 --> U07[U0.7 key handling]
+  U02 --> U08[U0.8 workflow check]
+  U01 --> U09[U0.9 stub function]
+  U03 --> U09
+```
+
+U0.10, U0.11 and U0.12 run in parallel with everything else.
+
+### Phase 0 exit (from ROADMAP)
+
+A fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; a Data API request for any table fails; the ops role cannot write; no workflow references the service role key outside the reviewed environment; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
+
+---
+
+## Phase 1: Ingest
+
+**Goal:** CVE, KEV and EPSS data flow into the database on schedule, idempotently, with a backfill that doubles as recovery.
+
+| Unit | Does | Model | Depends on | Verify |
+|---|---|---|---|---|
+| U1.1 | Fetch and record the real `deltaLog.json` schema and the upstream timestamp field (C17; `publish_log.upstream_at` is **verify**). Re-pull the 402 fixture records and diff their `affected` blocks against the fixtures (C7); add one raw CVE JSON 5 record per vendor as a fixture | opus | Phase 0 | Schema note with a real sample in `docs/`; diff report listing every difference |
+| U1.2 | Any schema additions the real data needs, as a new migration (never edit an applied one) | opus | U1.1 | Migration applies locally and in CI; access tests still pass |
+| U1.3 | Edge Function auth: shared secret header from Vault, read by pg_cron, never plain text in `cron.job` (C20); pg_cron schedules registered; pg_net timeout set and non-2xx responses alerted (C21) | opus | Phase 0 | A call without the secret is rejected; `cron.job` holds no secret text |
+| U1.4 | `ingest-cves`: poll every 15 minutes, loose vendor match with near-misses in `ingest_issues`, coverage window, record upsert plus `affected_entries` replacement plus job enqueue in one transaction, CNA and ADP stored separately, REJECTED kept as `withdrawn`, `http`/`https` refs only, cursor moved with the batch, batches sized by the 2 s CPU limit with CPU and duration in `ingest_runs.stats`, `publish_log` rows written | opus | U1.1 to U1.3 | Tests on recorded deltas: replaying the same delta changes nothing; a REJECTED record becomes `withdrawn`; a near-miss vendor is logged, not dropped; a `javascript:` reference is dropped |
+| U1.5 | Worker skeleton: `claim_jobs` loop with lease, dedup, attempt cap, failure, purge of done jobs (C8) | sonnet | U1.3 | SQL tests: two claims never take the same job; a job that expires on its last attempt becomes `failed`; a pending duplicate is not claimed while its key holds a live lease |
+| U1.6 | `ingest-kev` (schedule from U0.11) and `ingest-epss` daily fill `cve_signals`; SSVC from the CISA ADP container; a new KEV entry for an older catalog-vendor CVE pulls the record in | sonnet | U1.4 | Tests on recorded KEV and EPSS files; a KEV-only older record gets `in_scope = 'kev'` |
+| U1.7 | Backfill Node script from a baseline or shallow clone (C18), run by hand in the reviewed environment; documented as the recovery procedure (D-44) | opus | U1.4 | Backfill of 1 Oct to 24 Nov 2026 gives the per-vendor counts in `docs/research/pilot-proof-results.md` (330), or each difference is explained by the U1.1 diff; a second run changes nothing |
+| U1.8 | Daily ops check in GitHub Actions with the ops role: keepalive, fail when ingest is more than 2 hours behind or any job is `failed`; the D-44 60-day mitigation in place | sonnet | U1.4, U1.5 | Stopping ingestion for 2 hours makes the check fail; the workflow policy check passes |
+
+**Phase 1 exit (from ROADMAP):** a backfill of 1 October to 24 November 2026 produces the same per-vendor record counts as `docs/research/pilot-proof-results.md` (330 in total), or each difference is explained by the C7 source diff; a second run changes nothing; a scheduled run picks up a newly published record within 30 minutes; stopping ingestion for 2 hours makes the ops check fail; the full backfill since 2024-01-01 completes.
+
+---
+
+## Phase 2: Catalog, identity and version patterns
+
+**Goal:** every in-scope entry resolves to a product, is out of scope, or is listed as unmapped; every product has a version pattern; the matcher changes owed in ARCHITECTURE section 5 for this phase are built with fixtures.
+
+| Unit | Does | Model | Depends on | Verify |
+|---|---|---|---|---|
+| U2.1 | Resolve `affected_entries.product_id` through `product_aliases`; unmapped catalog-vendor strings recorded in `ingest_issues`; the ops check fails when one is older than 24 hours (D-13) | sonnet | Phase 1 | Test: an unmapped string makes an issue; an added alias resolves it and queues `publish_vendor` |
+| U2.2 | Script listing unresolved strings, most frequent first | sonnet | U2.1 | Run on the backfill; output reviewed by Kevin |
+| U2.3 | Catalog seed Action on merge to `main` when `catalog/` changes, in the reviewed environment; queues `publish_vendor` for changed vendors | opus | U2.1 | A catalog merge reaches the database through the Action |
+| U2.4 | Catalog review: aliases (including out-of-scope aliases), `kind`, `version_pattern`, reviewed `version_hint`, closed `platforms`, `own_filer_org_ids` for all seven vendors (C4, C7). **[Kevin]** reviews | sonnet, Kevin reviews | U2.2 | Every product has a pattern; Kevin signs off in the PR |
+| U2.5 | Migration making `version_pattern` NOT NULL | opus | U2.4 | Migration applies; seed with a missing pattern fails |
+| U2.6 | Matcher: `NORMALIZER_VERSION` and `RULES_FORMAT` exports (C2, D-47) | sonnet | Phase 1 | Tests import both; `normalizer_version` stored on entries |
+| U2.7 | Matcher: C1 shapes (unknown-status hit, wildcard bound, `changes` arrays, unknown `versionType`) with synthetic fixtures | opus | U2.6 | One fixture per shape gives `unverified` or `unparsed` as specified |
+| U2.8 | Matcher: version patterns (D-22) | sonnet | U2.4, U2.6 | A version failing the pattern, or less precise than the bounds, is `unverified` ("version format not recognised"); null pattern gives "version pattern not set" |
+| U2.9 | Matcher: SonicWall asymmetric train scoping (D-24) with Gen6 and between-train fixtures | opus | U2.6 | Gen6 6.5.4 is `unverified`; a patched Gen7 stays unmatched by a Gen8 statement |
+| U2.10 | Matcher: exact-only non-vendor records (D-26), after checking CVE-2026-92182's `defaultStatus` (C4) | opus | U2.4, U2.6 | Fixture from the real record; the PR states what the check found |
+| U2.11 | Matcher: platforms from the catalog's closed list (D-25, C3) | sonnet | U2.4, U2.6 | A differing verdict on an unknown platform is `unverified` with a note |
+| U2.12 | `renormalize_cve` jobs queued in batches for entries with an older `normalizer_version` (C10) | sonnet | U2.6, Phase 1 worker | Bumping the version re-normalises every entry once |
+| U2.13 | Labelled set of 30 to 40 records across the seven vendors, labels from vendor advisories, run in CI with per-vendor missed-CVE rate and interval; property check (D-45). **[Kevin]** reviews labels | opus | U2.7 to U2.11 | CI prints per-vendor rates; property check passes |
+
+Every matcher unit bumps `normalizer_version`, adds fixtures copied from real records where they exist, and explains every changed fixtures-regression count in its PR.
+
+**Phase 2 exit (from ROADMAP):** every in-scope affected entry from the backfill resolves to a product, is marked out of scope, or is listed as unmapped; every product has a version pattern and the NOT NULL migration is applied; a catalog merge reaches the database through the Action; the fixtures regression passes, and every changed count is explained in the PR; the labelled set runs in CI and prints per-vendor rates; the property check passes.
+
+---
+
+## Phase 3: Publish rules and the safe-version table
+
+**Goal:** the worker publishes content-addressed public files and `index.json` to a public Storage bucket, under the D-47 contract.
+
+| Unit | Does | Model | Depends on | Verify |
+|---|---|---|---|---|
+| U3.1 | Check the D-50 **verify** items: CORS for the page's origin, `cacheControl` behaviour on Free, egress after the backfill. Results dated in the docs | sonnet | Phase 2 | Dated results; egress measured against the Free quota |
+| U3.2 | Bucket setup: public read only, no `storage.objects` policies for anon or authenticated, hashed files write-once (`upsert=false`), explicit cache headers (D-50) | opus | U3.1 | Anon upload and overwrite attempts fail (added to the U0.6 test) |
+| U3.3 | Matcher: unknown rule kind, status, comparison or profile id from published data is `unverified` ("update the CLI"); the generic fallback stays server-side (D-47) | opus | Phase 2 | Unknown-kind, unknown-status and unknown-profile fixtures give `unverified` |
+| U3.4 | JSON Schemas for every published file at `schema_version` 1.0, checked in CI (D-47) | opus | U3.3 | Schemas validate sample files; a file with a removed field fails |
+| U3.5 | Publish jobs: `publish_vendor`, `publish_signals`, `publish_safe_versions`, `publish_index`, `collect_old_files`; data files before the index; `seq` from `publish_seq`; one file per job for the 2 s CPU limit; `publish_log.published_at` stamped (D-53, D-54) | opus | U3.2, U3.4 | Every index names only files that exist; an EPSS update changes only the signals file and the index; a withdrawn record stays as `withdrawn` |
+| U3.6 | Safe-version table per product and train, with `no_fix`, `enumerated_only`, `unparsed`, `unmapped`, `no_data_in_window` rows and `lowest_clear_kind` (D-39 (1)) | opus | U3.3 | Property test: no row gives a version for a train with any of those causes; every given version has a `lowest_clear_kind` |
+| U3.7 | Hostile-record fixture: non-HTTP references dropped, text kept as plain strings (C23) | sonnet | U3.5 | Fixture passes through ingest and publish unchanged as text |
+| U3.8 | Seven-day publish-lag measurement from `publish_log`, ingest and publish lag separately (D-11) | sonnet | U3.5 | Report shows p95 under 60 minutes, or the gap is explained |
+
+**Phase 3 exit (from ROADMAP):** every published file validates against its schema; a property test shows no safe-version row gives a version for a train with a `no_fix`, `enumerated_only`, `unparsed`, `unmapped` or `no_data_in_window` cause, and every given version has a `lowest_clear_kind`; the unknown-kind, unknown-status and unknown-profile fixtures give `unverified`; a withdrawn record stays in its file as `withdrawn`; every index names only files that exist, and a daily EPSS update changes only the signals file and the index; the anon-key test also fails to write to the bucket; over 7 days, `publish_log` shows records reaching published files within 60 minutes at the 95th percentile, with ingest and publish lag shown separately (D-11).
+
+---
+
+## Phase 4: CLI with CSV, and the pilot
+
+**Goal:** MSPs run one binary against a CSV and get per-client, per-device verdicts and priority, with local history; real sessions on real gear.
+
+| Unit | Does | Model | Depends on | Verify |
+|---|---|---|---|---|
+| U4.1 | Publish the versioned CSV spec (D-55) before any code reads it | sonnet | Phase 3 | Spec in `docs/`; reviewed by Kevin |
+| U4.2 | `packages/cli` scaffold (Deno), per-user data, state and key directories with 0600/0700 on Unix (D-56), `--state-dir` | sonnet | Phase 3 | Tests create the folders with the right modes on Unix |
+| U4.3 | `sync` with every ARCHITECTURE 4.1 check: hash mismatch after one retry, 404 refetch, `seq` rollback refused, vanished CVE `unverified`, 24-hour stale limit, update notice, path allowlist; fetches every file whole; no inventory in requests (D-53, D-59) | opus | U4.2 | One test per sync check; a test records network calls and finds only GETs of published files |
+| U4.4 | CSV reading per the spec; resolution through catalog aliases; unresolved rows and pattern failures `unverified` with the reason; `rules_format` major mismatch makes every device `unverified` | sonnet | U4.1, U4.3 | Row errors name the line and are never skipped; mismatch test |
+| U4.5 | `check`: matcher, priority table (D-34), fix hints (ARCHITECTURE 5.1), `not_listed` and `not_affected` counts (D-21) | sonnet | U4.4 | The sample watchlist as a CSV gives the pilot verdict counts, except Phase 2 changes listed in the PR |
+| U4.6 | Local history and `ack` (D-35, D-56): atomic write, one `.bak`, withdrawn marking, permission warning | opus | U4.5 | Interrupted-write test leaves a valid file; withdrawn CVE moves to withdrawn |
+| U4.7 | Output: per-client JSON and CSV with `schema_version`, coverage, data age; exit codes 0, 1, 2; CSV formula cells neutralised (C23); safe client file names; issue link (D-48); hostile-name fixture | opus | U4.5 | Tests for each exit code; hostile-name fixture writes nothing outside the CLI's folders; no key or inventory value in logs or errors |
+| U4.8 | `safe-versions` command | sonnet | U4.3 | Output matches the published table |
+| U4.9 | Release workflow: tagged CI only, four targets from one Linux runner, pinned Deno, frozen lock, baked permissions, `SHA256SUMS`, attestations, service-role-key scan of the binaries, size recorded (D-51, C24). First-run guide for SmartScreen and Gatekeeper | opus | U4.7 | Checksums and attestations verify; the scan passes; binary runs on a clean machine |
+| U4.10 | Pilot: Kevin's own gear, then 2 or 3 MSPs, 3 to 5 sessions, write-ups in `docs/pilot/`; ask which consoles they run; answer Q-02. **[Kevin]** | Kevin | U4.9 | 3 write-ups; Q-02 answered with a dated line |
+
+**Phase 4 exit (from ROADMAP):** the sample watchlist in `packages/matcher/scripts/sample-watchlist.json`, run as a CSV through the CLI, gives the pilot verdict counts except where Phase 2 changes were expected (listed in the PR); each binary runs on a clean machine with nothing installed, and on one pilot MSP's Windows machine after the documented first-run steps; release checksums and attestations verify; a test records the CLI's network calls and finds only GETs of published files; a test shows no API key or inventory value in logs or error output; tests cover exit codes 0, 1 and 2, the `rules_format` mismatch rule and every sync check; the hostile-name fixture writes nothing outside the CLI's folders; 3 MSP sessions are written up in `docs/pilot/`; Q-02 has an answer.
+
+---
+
+## Phase 5: First console connector
+
+**Goal:** `check --connector <name>` for the console the pilot MSPs run; WatchGuard if there is no signal, Meraki second (D-39).
+
+| Unit | Does | Model | Depends on | Verify |
+|---|---|---|---|---|
+| U5.1 | Re-check the open items in `docs/research/console-apis.md` for the chosen vendor; record dated results | opus | Phase 4 pilot answer | Each **verify** item for that vendor resolved or listed |
+| U5.2 | Key handling: environment variable or user-only file, redacted everywhere; startup capability check refuses a write-capable key without the override flag; fixed vendor hosts, no base URL option (D-57) | opus | U5.1 | Redaction test; a write-capable key is refused; no code path takes a host from input |
+| U5.3 | Connector: list client accounts and devices with model and firmware; scope per account (accounts seen, devices returned, devices without firmware or not cloud-managed as `unverified`) | opus | U5.2 | Contract test against recorded, scrubbed responses |
+| U5.4 | Firmware label to catalog version map; unmapped labels `unverified` | sonnet | U5.3 | Test per mapped label; an unknown label is `unverified` |
+| U5.5 | Run against a real account with at least two client accounts **[Kevin]** with an MSP | Kevin | U5.4 | Device counts match the MSP's own; results match a CSV run of the same devices |
+
+**Phase 5 exit (from ROADMAP):** against a real account with at least two client accounts, the device count per account matches the MSP's own count, with any difference explained, and the results match a CSV run for the same devices; the contract test passes in CI; the key-redaction test passes; a key that can write is refused without the override flag; there is no way to point the connector at another host.
+
+---
+
+## Phase 6: In-browser page and coverage page
+
+**Goal:** a static page for small shops that gives the same verdicts as the CLI, plus a public coverage page. Needs Q-01 (name).
+
+| Unit | Does | Model | Depends on | Verify |
+|---|---|---|---|---|
+| U6.1 | `apps/web` scaffold (React 18, Vite 5, React Router 6), static on Netlify; strict CSP with `connect-src` limited to the data host; CVE text as text only (C23); service-role-key scan of the bundle (C24) | sonnet | Phase 4, Q-01 | CSP header present; scan passes |
+| U6.2 | Sync in the browser: fetch `index.json` and every vendor file whatever the user picks; same checks as the CLI where they apply | opus | U6.1 | Network log shows the same file set for two different device lists |
+| U6.3 | Pick products, enter versions, results as in the CLI; device list saved to and opened from a user file; nothing uploaded | sonnet | U6.2 | Shared test gives the same verdicts in the browser as in the CLI for the sample list |
+| U6.4 | Coverage page: vendors, window, per-vendor accuracy (D-45), known gaps (D-49), freshness; readable without JavaScript | sonnet | U6.1 | Renders with JavaScript off |
+| U6.5 | Accessibility check at WCAG AA for the main flow; first-time user test **[Kevin]** finds the tester | sonnet, Kevin | U6.3 | Checker passes; tester checks three devices without help |
+
+**Phase 6 exit (from ROADMAP):** a shared test gives the same verdicts in the browser as in the CLI for the sample list; the browser's network log shows only GETs of published files, and the same set of files for two different device lists; a person who has never seen the page checks three devices without help; the coverage page is readable without JavaScript; accessibility checks pass at WCAG AA for the main flow.
+
+---
+
+## Phase 7: Hardening, accuracy and launch
+
+| Unit | Does | Model | Depends on | Verify |
+|---|---|---|---|---|
+| U7.1 | Grow the labelled set; publish per-vendor missed-CVE rate with intervals and checked counts; vendors under the minimum marked "unvalidated" (D-45). **[Kevin]** reviews labels | opus | Phases 5, 6 | Coverage page shows rates and counts |
+| U7.2 | Recovery: delete and rebuild the database from the backfill once, timed (D-44). **[Kevin]** approves | opus | Phases 5, 6 | Rebuild time recorded; published files match before and after |
+| U7.3 | Security review: CLI key handling, local file permissions, published-data integrity (revisit signing, D-59), Edge Function auth, anon access | opus | Phases 5, 6 | Findings fixed or listed with a reason |
+| U7.4 | Monitoring: ingest lag, publish lag, job backlog, open `ingest_issues`, unmapped products over 24 hours | sonnet | Phase 3 | Each alert fired once in a test |
+| U7.5 | Launch notes: what it does and does not, coverage window, known gaps (D-49), accuracy method | sonnet | U7.1 | Notes reviewed by Kevin |
+
+Launch checklist (from ROADMAP): coverage window stated on every output and page; known gaps on the coverage page; accuracy method and per-vendor results published; rebuild timed; monitoring alerts live (ingest lag, publish lag, failed jobs, unmapped products over 24 hours); security review closed.
+
+**Phase 7 exit (from ROADMAP):** per-vendor accuracy is published with intervals; a full rebuild from backfill has been done and timed; the security review's findings are fixed or listed with a reason; every launch checklist item is done.
+
+---
+
+## Risks and how each phase checks them
+
+| Risk | Consequence | Checked in | How |
+|---|---|---|---|
+| Public roles can read or write the database | Tampered rules, wrong verdicts | 0, 3, 7 | Two-layer access test (U0.6); bucket write test (U3.2); security review (U7.3) |
+| A write credential leaks from CI | Silent wrong verdicts for every user (no signing, D-59) | 0, 4, 6 | Reviewed environment and workflow policy check (U0.7, U0.8); binary and bundle scans (U4.9, U6.1) |
+| Supabase Free pauses or scheduled workflows stop after 60 days | Data goes stale | 0, 1 | C29 tests and mitigation (U0.11); ops check (U1.8) |
+| The matcher does not run in an Edge Function | Ingest design breaks | 0 | Stub function (U0.9) |
+| Upstream data differs from the fixtures' source | Pilot counts do not reproduce | 1 | C7 diff (U1.1); backfill count check (U1.7) |
+| Ingest misses or double-counts records | False negatives, noise | 1 | Idempotent replay tests; second backfill changes nothing |
+| An unmapped product string hides affected devices | Silent miss | 2 | Vendor-wide `unverified` and 24-hour alert (U2.1) |
+| A matcher heuristic hides an affected version | Silent miss | 2, 3, 7 | Fixtures from real records, property check, labelled set (U2.13, U3.6, U7.1) |
+| Published files and index disagree | CLI sees partial data | 3, 4 | Index-names-only-existing-files test (U3.5); sync checks (U4.3) |
+| The CLI leaks inventory or keys | Exposure of who runs what | 4, 5 | Network-call recording, redaction tests (U4.3, U4.7, U5.2) |
+| Unsigned binaries put MSPs off | Pilot stalls | 4 | First-run test on a pilot MSP's Windows machine (U4.9) |
+| A connector key can write to client firewalls | Wide compromise if leaked | 5 | Capability check refuses write keys (U5.2) |
+| The browser page reveals what a shop runs | Privacy break | 6 | Same file set for two device lists (U6.2) |
+| Accuracy is overstated | Users trust a weak result | 2, 7 | Intervals and minimum counts (D-45) |
+
+---
+
+## Open questions
+
+| # | Question | Needed by |
+|---|---|---|
+| OQ-1 | With `public` off the Data API, server writes (Edge Functions, seed, backfill) go through a direct Postgres connection, not the service role key. D-58 names only the service role key. This plan treats the database connection string as the same class of secret, held in the same places. Confirm with a dated line on D-58 | Phase 0, U0.7 |
+| OQ-2 | Which role the worker uses to call `claim_jobs` (the connection role or `service_role`) decides what the ROADMAP "service role can still call `claim_jobs`" check actually tests | Phase 0, U0.6 |
+| OQ-3 | There is no GitHub remote yet. CI, environments and the 60-day rule need one. Public or private repository? The 60-day rule applies to public repositories | Phase 0, U0.2 |
+| OQ-4 | ARCHITECTURE sections 1 and 3.5 show unhashed file names (`v1/catalog.json`, `v1/signals.json`); section 4.1 and D-53 use hashed names. This plan follows 4.1 | Phase 3 |
+
+## Deferred to follow-up work
+
+- npm/JSR publishing of the matcher, a second connector, more vendors (Q-06), the OSV package lane, webhook actions: after the pilot (ROADMAP "After the pilot").
+- Dependabot or similar for keeping pinned action SHAs current: consider after Phase 0 if updates become a chore.
+
+---
+
+## Progress checklist
+
+Phase 0
+- [ ] U0.1 Monorepo and tooling
+- [ ] U0.2 CI workflow
+- [ ] U0.3 Supabase Free project and link **[Kevin]**
+- [ ] U0.4 Platform migration
+- [ ] U0.5 Catalog seed script
+- [ ] U0.6 Access tests
+- [ ] U0.7 Key handling **[Kevin]**
+- [ ] U0.8 Workflow policy check
+- [ ] U0.9 Matcher in an Edge Function
+- [ ] U0.10 `NOTICE` text **[Kevin]**
+- [ ] U0.11 C29 verify tasks
+- [ ] U0.12 Wedge note
+- [ ] Phase 0 exit checked
+
+Phase 1
+- [ ] U1.1 deltaLog schema and C7 diff
+- [ ] U1.2 Schema additions
+- [ ] U1.3 Function auth and schedules
+- [ ] U1.4 `ingest-cves`
+- [ ] U1.5 Worker skeleton
+- [ ] U1.6 `ingest-kev` and `ingest-epss`
+- [ ] U1.7 Backfill
+- [ ] U1.8 Ops check
+- [ ] Phase 1 exit checked
+
+Phase 2
+- [ ] U2.1 Alias resolution
+- [ ] U2.2 Unresolved-strings list
+- [ ] U2.3 Catalog seed Action
+- [ ] U2.4 Catalog review **[Kevin]**
+- [ ] U2.5 NOT NULL migration
+- [ ] U2.6 Version exports
+- [ ] U2.7 C1 shapes
+- [ ] U2.8 Version patterns
+- [ ] U2.9 SonicWall train scoping
+- [ ] U2.10 Exact-only non-vendor records
+- [ ] U2.11 Platforms
+- [ ] U2.12 Re-normalisation jobs
+- [ ] U2.13 Labelled set and property check
+- [ ] Phase 2 exit checked
+
+Phase 3
+- [ ] U3.1 D-50 verify items
+- [ ] U3.2 Bucket setup
+- [ ] U3.3 Unknown-kind matcher change
+- [ ] U3.4 JSON Schemas
+- [ ] U3.5 Publish jobs
+- [ ] U3.6 Safe-version table
+- [ ] U3.7 Hostile-record fixture
+- [ ] U3.8 Publish-lag measurement
+- [ ] Phase 3 exit checked
+
+Phase 4
+- [ ] U4.1 CSV spec
+- [ ] U4.2 CLI scaffold and directories
+- [ ] U4.3 `sync`
+- [ ] U4.4 CSV and resolution
+- [ ] U4.5 `check`
+- [ ] U4.6 History and `ack`
+- [ ] U4.7 Output and exit codes
+- [ ] U4.8 `safe-versions`
+- [ ] U4.9 Release workflow
+- [ ] U4.10 Pilot **[Kevin]**
+- [ ] Phase 4 exit checked
+
+Phase 5
+- [ ] U5.1 Console API re-check
+- [ ] U5.2 Key handling
+- [ ] U5.3 Connector
+- [ ] U5.4 Firmware map
+- [ ] U5.5 Real-account run **[Kevin]**
+- [ ] Phase 5 exit checked
+
+Phase 6
+- [ ] U6.1 Web scaffold and CSP
+- [ ] U6.2 Browser sync
+- [ ] U6.3 Device check and file
+- [ ] U6.4 Coverage page
+- [ ] U6.5 Accessibility and first-time user **[Kevin]**
+- [ ] Phase 6 exit checked
+
+Phase 7
+- [ ] U7.1 Accuracy published
+- [ ] U7.2 Timed rebuild **[Kevin]**
+- [ ] U7.3 Security review
+- [ ] U7.4 Monitoring
+- [ ] U7.5 Launch notes
+- [ ] Phase 7 exit and launch checklist checked
+
+---
+
+## Decision and progress log
+
+| Date | Entry |
+|---|---|
+| | |
