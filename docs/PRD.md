@@ -93,7 +93,7 @@ There is no revenue target. These are the measures instead.
 | Missed-CVE rate per vendor (D-45) | Reported with an interval and the checked count; vendors below the minimum count are "unvalidated". 95% agreement is reported, not a launch gate | Labelled set of 30 to 40 records in CI from Phase 2, grown by Phase 7 |
 | Time from CVE List publication to published data | Under 60 minutes at the 95th percentile (D-11) | `publish_log`: the deltaLog time of each change against the time it reached a published file; ingest lag and publish lag measured separately |
 | Pilot use (D-49) | 3 to 5 MSP sessions at Phase 4 | Sessions observed or reported by the MSPs |
-| Downloads (D-49) | Reported, no target | Aggregate daily counts of CLI and data downloads; no IP addresses kept |
+| Downloads (D-49) | Reported, no target | GitHub release download counts for the CLI; no data-file counts, no IP addresses on our side |
 | `not_listed` per device | Reported, no target | CLI output counts (D-21) |
 | Noise removed | Reported, no target | Share of product-level CVEs that are `not_affected` for the device |
 | Reuse | One outside project or person using the catalog, matcher or rules | Issues, forks, citations |
@@ -108,7 +108,8 @@ The pilot proof measured 100% normalisation on the design set and 29 of 33 check
 | A vendor changes its version format | Parse failures | Fixtures, the `ingest_issues` queue, version patterns (D-22) |
 | An MSP's inventory is wrong or stale | Wrong verdicts | Console connectors read the live version (S5); CSV rows that do not fit the pattern are `unverified` |
 | A user's local files leak | Exposure of who runs what, unpatched | They never leave the user's machine through this tool; written with user-only permissions; the docs say they are sensitive |
-| The public data host is tampered with | Wrong verdicts for every user | Service-role key held only in function and CI secrets; checksums catch corruption; signing revisited at Phase 7 |
+| The public data host is tampered with | Wrong verdicts for every user | Service role key kept scarce: Edge Function secrets plus one reviewed GitHub environment; read-only role for the ops check; Actions pinned (D-58). The CLI refuses a rolled-back index and flags vanished CVEs (D-59); checksums catch corruption; signing revisited at Phase 7 |
+| An MSP's console key leaks from the CLI's machine | Write access to every client's firewalls | Connectors refuse keys that can write unless overridden, and talk only to pinned vendor hosts (D-57); keys never logged; per-user storage (D-56) |
 | A console API changes or is gated | Connector breaks | CSV fallback; one connector at a time; contract test per connector |
 | OpenCVE or another free tool ships version matching | Less distinct | The catalog, matcher and rules are open; being reused is a success, not a loss |
 | One maintainer | Stalls | Small scope, real tests, documented decisions, a database that can be rebuilt from public sources (D-44) |

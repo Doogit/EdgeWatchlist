@@ -56,6 +56,8 @@ Each needs a yes or no. Under CLAUDE.md rule 8, the chosen answer goes into `doc
 
 2026-11-24: A2 to A12 applied as written, with one change to A3: `claim_jobs` also skips a pending job while a job with the same `dedup_key` holds a live lease, so two publishes of one vendor never run at once and an older one cannot overwrite a newer one. A1 was mostly stale: the reviewers read the copy of `CLAUDE.md` loaded at session start, not the file rewritten in `1503d6d`, which already had the local-first rules, stack and map. The parts still missing were applied: the 2 s CPU limit and "Where we are".
 
+2026-11-24: Kevin took the recommendation on B1 to B11 (B11: keep the Supabase queue). B12 followed from B7, done more simply: `index.json` takes `seq` from a `publish_seq` sequence on each publish, and records carry no sequence of their own, so no triggers are needed. Recorded as D-57 (B4), D-58 (B5), D-59 (B7) and dated lines on D-13, D-22, D-40, D-42, D-47, D-49, D-50, D-51, D-53, D-54 and D-56.
+
 ## C. Dropped or narrowed findings
 
 | Finding | Reason |

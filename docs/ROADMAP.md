@@ -18,8 +18,9 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Monorepo layout with workspace tooling; lint, format, typecheck and test in CI (GitHub Actions).
 - `packages/matcher` moved in unchanged; its 13 tests pass in CI.
 - Supabase Free project created and linked (D-44); `0001_init.sql` applied.
-- A seed script loads `catalog/` into the database: upsert by slug, never hard-delete, renames become aliases (C16).
+- A seed script loads `catalog/` into the database: upsert by slug, never hard-delete, renames become aliases (C16). `version_pattern` stays null until Phase 2, which makes every version `unverified` (D-22).
 - A setup step enables pg_cron and pg_net (C21). Schedules are registered in Phase 1.
+- Key handling (D-58): the `public` schema removed from the Data API's exposed schemas; a read-only Postgres role for the ops check; a GitHub environment that needs a reviewer holds the service role key; every Action pinned to a commit SHA.
 - A stub Edge Function that imports `packages/matcher` deploys and runs, or the matcher is copied into `supabase/functions/_shared` at build (C22).
 - A CI test with the anon key tries reads, inserts, updates and deletes on every table and calls every function through RPC; every attempt is denied (C24, re-review A4). The bucket upload check is added in Phase 3.
 - Check that the service role can still call `claim_jobs` after the revokes.
@@ -27,7 +28,7 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Dated verify tasks (C29): KEV update cadence (`ETag`/`Last-Modified`), Supabase Free backups, whether pg_cron activity prevents pausing, and GitHub's rule that disables scheduled workflows in public repos after 60 days without activity, with the chosen mitigation (D-44).
 - Hands-on test of SecAlerts (trial) and OpenCVE on the sample watchlist against the pilot results; write down the wedge (C30).
 
-**Exit:** a fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
+**Exit:** a fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; a Data API request for any table fails; the ops role cannot write; no workflow references the service role key outside the reviewed environment; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
 
 ## Phase 1: Ingestion
 
@@ -39,8 +40,8 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Job queue: `claim_jobs` with `SKIP LOCKED`, lease, dedup key, attempt cap and purge (C8).
 - Edge Function auth by a shared secret from Vault, not the anon key (C20).
 - `ingest-kev` hourly and `ingest-epss` daily fill `cve_signals`. SSVC is read from the CISA ADP container.
-- Backfill as a Node script run locally or in GitHub Actions from a baseline or shallow clone (C18). It is also the recovery procedure (D-44).
-- Daily GitHub Actions ops check: keepalive request, and a failing run when ingestion is more than 2 hours behind or any job is `failed` (D-44, C27, re-review A3).
+- Backfill as a Node script, run by hand in the reviewed GitHub environment, from a baseline or shallow clone (C18). It is also the recovery procedure (D-44).
+- Daily GitHub Actions ops check, using the read-only role (D-58): keepalive request, and a failing run when ingestion is more than 2 hours behind or any job is `failed` (D-44, C27, re-review A3).
 - Ingest writes `publish_log` rows with the upstream and ingest times (re-review A7).
 - Re-pull the 402 fixture records from cvelistV5 and diff their `affected` blocks against the fixtures (C7).
 
@@ -49,40 +50,42 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 ## Phase 2: Catalog, identity and version patterns
 
 - Resolve `affected_entries.product_id` through `product_aliases`. Unmapped catalog-vendor strings are recorded in `ingest_issues`; the ops check fails when one is older than 24 hours (D-13).
-- A query or script listing unresolved strings, most frequent first. Aliases are added by hand in `catalog/*.json` (D-48).
-- Every catalog product gets a `version_pattern`, a reviewed `version_hint` and its closed `platforms` list (D-22, C3).
-- Matcher changes, each with fixtures and a version bump: `MATCHER_VERSION` export (C2); unknown-status hits, wildcard bounds, `changes` arrays and unknown `versionType` (C1); version patterns (D-22); SonicWall asymmetric train scoping with Gen6 and between-train fixtures (D-24); exact-only non-vendor records after checking CVE-2026-92182 and `own_filer_org_ids` (D-26, C4); catalog platforms (D-25, C3).
-- `renormalize_cve` jobs when stored rules carry an older matcher version (C10).
+- A query or script listing unresolved strings, most frequent first. Aliases are added by hand in `catalog/*.json` (D-48), including out-of-scope aliases for known strings we do not track (D-13).
+- Catalog seed GitHub Action on merge to `main` when `catalog/` changes: upserts and queues `publish_vendor` (D-13, D-58).
+- Every catalog product gets a `version_pattern`, a reviewed `version_hint` and its closed `platforms` list (D-22, C3). A new migration makes `version_pattern` NOT NULL.
+- Matcher changes, each with fixtures and a `normalizer_version` bump: `NORMALIZER_VERSION` and `RULES_FORMAT` exports (C2, D-47); unknown-status hits, wildcard bounds, `changes` arrays and unknown `versionType` (C1); version patterns (D-22); SonicWall asymmetric train scoping with Gen6 and between-train fixtures (D-24); exact-only non-vendor records after checking CVE-2026-92182 and `own_filer_org_ids` (D-26, C4); catalog platforms (D-25, C3).
+- `renormalize_cve` jobs when stored rules carry an older `normalizer_version` (C10).
 - Labelled set of 30 to 40 records across the seven vendors, run in CI, reporting the missed-CVE rate per vendor with an interval (D-45). Property check: no `not_affected` or `not_listed` from an entry with unparsed data.
 
-**Exit:** every in-scope affected entry from the backfill resolves to a product or is listed as unmapped; every product has a version pattern; the fixtures regression passes, and every changed count is explained in the PR; the labelled set runs in CI and prints per-vendor rates; the property check passes.
+**Exit:** every in-scope affected entry from the backfill resolves to a product, is marked out of scope, or is listed as unmapped; every product has a version pattern and the NOT NULL migration is applied; a catalog merge reaches the database through the Action; the fixtures regression passes, and every changed count is explained in the PR; the labelled set runs in CI and prints per-vendor rates; the property check passes.
 
 ## Phase 3: Publish rules and the safe-version table
 
 - Settle D-50 (host, including CORS and cache headers), D-52 (Netlify Functions), D-53 (file format and incremental fetch) and D-54 (signals) first.
 - Matcher change: an unknown rule kind, status or profile id from published data is `unverified` ("update the CLI"), with fixtures (ARCHITECTURE 4.1).
 - `publish_vendor` stamps `publish_log.published_at` for the records it publishes.
-- Worker jobs `publish_vendor`, `publish_index` and `publish_safe_versions` write `v1/index.json`, `v1/catalog.json`, `v1/vendors/<vendor>.json` and `v1/safe-versions.json` (ARCHITECTURE section 4). A file is rewritten only when its hash changes.
+- Worker jobs `publish_vendor`, `publish_signals`, `publish_safe_versions`, `publish_index` and `collect_old_files` write content-addressed `v1/catalog.<sha>.json`, `v1/vendors/<vendor>.<sha>.json`, `v1/signals.<sha>.json` and `v1/safe-versions.<sha>.json`, then `v1/index.json` last, with `seq` from `publish_seq` (ARCHITECTURE section 4, D-53, D-54). A data file is written only when its hash changes; unreferenced files are deleted after 7 days.
 - JSON Schemas for every file at `schema_version` 1.0, checked in CI (D-47).
 - Safe-version table per product and train, with `no_fix`, `enumerated_only`, `unparsed` and `unmapped` rows (D-39 (1)).
 - Hostile-record fixture: non-HTTP references dropped, text kept as plain strings (C23).
-- Aggregate daily download counts per file, no IP addresses (D-49).
 
-**Exit:** every published file validates against its schema; a property test shows no safe-version row gives a version for a train with a `no_fix`, `enumerated_only`, `unparsed`, `unmapped` or `no_data_in_window` cause, and every given version has a `lowest_clear_kind`; the unknown-kind, unknown-status and unknown-profile fixtures give `unverified`; a withdrawn record stays in its file as `withdrawn`; the anon-key test also fails to write to the bucket; over 7 days, `publish_log` shows records reaching published files within 60 minutes at the 95th percentile, with ingest and publish lag shown separately (D-11).
+**Exit:** every published file validates against its schema; a property test shows no safe-version row gives a version for a train with a `no_fix`, `enumerated_only`, `unparsed`, `unmapped` or `no_data_in_window` cause, and every given version has a `lowest_clear_kind`; the unknown-kind, unknown-status and unknown-profile fixtures give `unverified`; a withdrawn record stays in its file as `withdrawn`; every index names only files that exist, and a daily EPSS update changes only the signals file and the index; the anon-key test also fails to write to the bucket; over 7 days, `publish_log` shows records reaching published files within 60 minutes at the 95th percentile, with ingest and publish lag shown separately (D-11).
 
 ## Phase 4: CLI with CSV, and the pilot
 
-- Settle D-51 (packaging), D-55 (CSV columns) and D-56 (local state) first.
+- Settle D-51 (packaging), D-55 (CSV columns) and D-56 (local state) first, if not already.
 - `packages/cli`: `sync`, `check --inventory`, `ack`, `safe-versions` (ARCHITECTURE section 7). Fetches every published file, whole; sends nothing about the inventory.
 - Resolution through catalog aliases; unresolved rows and pattern failures are `unverified` with the reason.
 - Priority table (D-34), fix hints, `not_listed` and `not_affected` counts per device (D-21).
 - Local history and acknowledgements (D-35); withdrawn CVEs marked in history.
 - Per-client JSON and CSV output with `schema_version`, coverage and data age; exit codes; CSV formula cells neutralised (C23); "product missing" issue link (D-48).
 - Client names become safe file names; index paths checked against the allowlist (ARCHITECTURE 4.1, 7.2). Hostile-name fixture.
-- Binaries for Windows, macOS and Linux attached to a GitHub release. A CI step scans them for the service role key (C24).
+- Sync checks (ARCHITECTURE 4.1): hash mismatch after one retry, `seq` rollback, vanished CVE, 24-hour stale limit, update notice (D-53, D-59).
+- Data, state and key file in per-user directories; 0600/0700 on Unix (D-56).
+- Binaries for Windows, macOS and Linux built only by tagged CI, with `SHA256SUMS` and artifact attestations, network access limited to the data host (D-51). A CI step scans them for the service role key (C24). Documented first-run steps.
 - Pilot: Kevin's own gear first, then 2 or 3 MSPs, 3 to 5 sessions (D-49). Ask which consoles they run (D-39 (2)). Review the priority thresholds after the sessions (Q-02).
 
-**Exit:** the sample watchlist in `packages/matcher/scripts/sample-watchlist.json`, run as a CSV through the CLI, gives the pilot verdict counts except where Phase 2 changes were expected (listed in the PR); each binary runs on a clean machine with nothing installed; a test records the CLI's network calls and finds only GETs of published files; a test shows no API key or inventory value in logs or error output; tests cover exit codes 0, 1 and 2 and the matcher-version mismatch rule; the hostile-name fixture writes nothing outside the CLI's folders; 3 MSP sessions are written up in `docs/pilot/`; Q-02 has an answer.
+**Exit:** the sample watchlist in `packages/matcher/scripts/sample-watchlist.json`, run as a CSV through the CLI, gives the pilot verdict counts except where Phase 2 changes were expected (listed in the PR); each binary runs on a clean machine with nothing installed, and on one pilot MSP's Windows machine after the documented first-run steps; release checksums and attestations verify; a test records the CLI's network calls and finds only GETs of published files; a test shows no API key or inventory value in logs or error output; tests cover exit codes 0, 1 and 2, the `rules_format` mismatch rule and every sync check; the hostile-name fixture writes nothing outside the CLI's folders; 3 MSP sessions are written up in `docs/pilot/`; Q-02 has an answer.
 
 ## Phase 5: First console connector
 
@@ -90,9 +93,10 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - `check --connector <name>` lists every managed client account and its devices with model and firmware, and states scope per account: accounts seen, devices returned, devices without firmware or not cloud-managed (`unverified`).
 - A per-vendor map from console firmware labels to catalog versions; an unmapped label is `unverified`.
 - Key read from an environment variable or a user-only file; redacted everywhere.
+- At startup the connector checks what the key can do and refuses a key that can write unless overridden; only the vendor's fixed API hosts are contacted (D-57).
 - A contract test against recorded, scrubbed responses.
 
-**Exit:** against a real account with at least two client accounts, the device count per account matches the MSP's own count, with any difference explained, and the results match a CSV run for the same devices; the contract test passes in CI; the key-redaction test passes.
+**Exit:** against a real account with at least two client accounts, the device count per account matches the MSP's own count, with any difference explained, and the results match a CSV run for the same devices; the contract test passes in CI; the key-redaction test passes; a key that can write is refused without the override flag; there is no way to point the connector at another host.
 
 ## Phase 6: In-browser page and coverage page
 
