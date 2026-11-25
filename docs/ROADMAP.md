@@ -7,8 +7,8 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 | 0 | Repository ready to build in | Design re-review | Q-07 text from the owner |
 | 1 | CVE data flows into the database | 0 | none |
 | 2 | Catalog, identity and version patterns; matcher fixes | 1 | none |
-| 3 | Public rules and the safe-version table published | 2 | D-50, D-52, D-53, D-54 |
-| 4 | CLI with CSV, used on the owner's gear and by 2 or 3 MSPs | 3 | D-51, D-55, D-56; Q-02 reviewed after |
+| 3 | Public rules and the safe-version table published | 2 | none (D-50, D-52 to D-54 decided) |
+| 4 | CLI with CSV, used on the owner's gear and by 2 or 3 MSPs | 3 | none (D-51, D-55, D-56 decided); Q-02 reviewed after |
 | 5 | First console connector | 4 | Which console the pilot MSPs run (D-39) |
 | 6 | In-browser page and coverage page | 4 | Q-01 name |
 | 7 | Hardening, accuracy and launch | 5, 6 | none |
@@ -61,7 +61,7 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 
 ## Phase 3: Publish rules and the safe-version table
 
-- Settle D-50 (host, including CORS and cache headers), D-52 (Netlify Functions), D-53 (file format and incremental fetch) and D-54 (signals) first.
+- Verify the D-50 items first: CORS for the page's origin, `cacheControl` behaviour on Free, egress after the backfill; set up the bucket with public read only and write-once hashed files.
 - Matcher change: an unknown rule kind, status or profile id from published data is `unverified` ("update the CLI"), with fixtures (ARCHITECTURE 4.1).
 - `publish_vendor` stamps `publish_log.published_at` for the records it publishes.
 - Worker jobs `publish_vendor`, `publish_signals`, `publish_safe_versions`, `publish_index` and `collect_old_files` write content-addressed `v1/catalog.<sha>.json`, `v1/vendors/<vendor>.<sha>.json`, `v1/signals.<sha>.json` and `v1/safe-versions.<sha>.json`, then `v1/index.json` last, with `seq` from `publish_seq` (ARCHITECTURE section 4, D-53, D-54). A data file is written only when its hash changes; unreferenced files are deleted after 7 days.
@@ -73,7 +73,7 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 
 ## Phase 4: CLI with CSV, and the pilot
 
-- Settle D-51 (packaging), D-55 (CSV columns) and D-56 (local state) first, if not already.
+- Publish the versioned CSV spec (D-55) before the code that reads it.
 - `packages/cli`: `sync`, `check --inventory`, `ack`, `safe-versions` (ARCHITECTURE section 7). Fetches every published file, whole; sends nothing about the inventory.
 - Resolution through catalog aliases; unresolved rows and pattern failures are `unverified` with the reason.
 - Priority table (D-34), fix hints, `not_listed` and `not_affected` counts per device (D-21).
