@@ -433,7 +433,7 @@ Launch checklist (from ROADMAP): coverage window stated on every output and page
 |---|---|---|
 | OQ-1 | Settled 2026-11-24 by panel consensus (D-58 dated line): `public` stays on the Data API; Edge Functions and CI use supabase-js with the service role key; no `postgres` connection string is stored | Done |
 | OQ-2 | Settled 2026-11-24 (D-58 dated line): `service_role` calls `claim_jobs` over RPC; the Phase 0 check tests exactly that | Done |
-| OQ-3 | There is no GitHub remote yet. CI, environments and the 60-day rule need one. Public or private repository? The 60-day rule applies to public repositories | Phase 0, U0.2 |
+| OQ-3 | Settled 2026-11-25 (Kevin): private repository `github.com/Doogit/EdgeWatchlist` on GitHub Pro, so reviewed environments work on a private repo. The 60-day rule is stated for public repositories (**verify** in U0.11) | Done |
 | OQ-4 | Fixed 2026-11-24: ARCHITECTURE sections 1 and 3.5 now use hashed names, as 4.1 and D-53 do | Done |
 
 ## Deferred to follow-up work
@@ -541,4 +541,4 @@ Phase 7
 
 | Date | Entry |
 |---|---|
-| | |
+| 2026-11-25 | Phase 0 started. GitHub remote `Doogit/EdgeWatchlist` (private, Pro) created by Kevin; `main` pushed. Supabase Free project `ujrvslhtxmigiztsiwdo` (us-west-1) created by Kevin in a new org, since the existing Free org already had its project |
