@@ -45,7 +45,7 @@ The design is settled (D-38 to D-59) but only `packages/matcher` exists. v1 need
 | D-38 | Local-first: the server publishes public data only; matching runs in the CLI and browser |
 | D-39 | Safe-version table, connectors, canonical CSV; first connector chosen from the pilot |
 | D-40 | Supabase Postgres, Edge Functions and pg_cron job queue; Netlify for static files |
-| D-42, D-58 | Deny by default; `public` schema off the Data API; ops role; reviewed GitHub environment; Actions pinned to SHAs |
+| D-42, D-58 | Deny by default; `public` stays on the Data API with no anon/authenticated privileges; supabase-js with the service role key; ops role; reviewed GitHub environment; Actions pinned to SHAs |
 | D-44 | Supabase Free, daily keepalive and lag alert, backfill as recovery, the 60-day scheduled-workflow rule |
 | D-45 | Accuracy as per-vendor missed-CVE rate with an interval; labelled set from Phase 2; property check |
 | D-46 | Phase order |
@@ -100,7 +100,7 @@ deno.json, deno.lock      Deno version pin and import map for supabase/functions
 .github/
   workflows/ci.yml        lint, typecheck, test, SQL access tests, workflow policy check
   workflows/seed.yml      manual catalog seed, reviewed environment only
-  workflows/anon-check.yml  hosted Data API denial check, anon key only
+  workflows/anon-check.yml  hosted Data API denial check (REST, RPC, GraphQL), anon key only
 packages/
   matcher/                unchanged source and tests; becomes a workspace
   cli/                    Phase 4. Not created in Phase 0
@@ -134,7 +134,7 @@ NOTICE                                CVE Terms of Use text (Q-07)
 | Lint and format | Biome | One dev dependency and one config for both jobs. ESLint plus Prettier is the fallback if Biome lacks a needed rule |
 | Deno | Pinned version in CI and `deno.json` | Edge Functions run on Deno; the CLI is built with `deno compile` (D-51) |
 | Supabase CLI | Pinned npm dev dependency | Migrations, link, local stack in CI, function deploy, from one pinned version |
-| Postgres client for scripts | One small client library in `scripts/` only | The seed must reach Postgres directly, because `public` is off the Data API (D-58). The matcher stays dependency-free |
+| Database client for scripts and functions | `@supabase/supabase-js` with the service role key; a small Postgres client only for the ops check's read-only role | The standard path keeps one secret class (D-58). The matcher stays dependency-free |
 | CI | GitHub Actions, every `uses:` pinned to a commit SHA | D-58 |
 
 Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`, `npm test`. `npm test` runs every workspace's tests, including the matcher's 13 and the fixtures regression.
@@ -157,7 +157,7 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
 
 - **Steps:**
   1. **[the owner]** Create the Supabase account and a Free project (D-44). Choose the region. Go-ahead needed at run time.
-  2. **[the owner]** Record the project URL and anon key as GitHub repository variables (they are public values). Record the database connection string and the service role key only where D-58 allows (U0.7).
+  2. **[the owner]** Record the project URL and anon key as GitHub repository variables (they are public values). Record the service role key only where D-58 allows (U0.7). No `postgres` connection string is stored.
   3. Link the repo with the Supabase CLI. Read `0001_init.sql` once more for fixes before it is applied; after it is applied it is never edited (CLAUDE.md).
   4. Apply `0001_init.sql`, then `0002_platform.sql` (U0.4).
 - **Verify:** `supabase migration list` against the linked project shows both migrations applied; the eleven tables exist.
@@ -189,14 +189,14 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
 #### U0.6 Access tests: anon, authenticated, ops (opus)
 
 - **Depends on:** U0.3, U0.4.
-- **Does:** two layers, because with `public` off the Data API every request fails at the schema step, which alone does not prove the privileges are right.
+- **Does:** two layers: SQL privileges tested directly, and the hosted Data API tested with the anon key.
 
 | Layer | Where | What it tries | Expected |
 |---|---|---|---|
 | Privileges | CI, local Supabase stack, plain SQL with `set role` | As `anon` and `authenticated`: select, insert, update, delete on every table in `public` (listed from the catalog, so new tables are covered automatically); execute every function in `public`; use every sequence | Every attempt denied |
 | Ops role | Same | Select on the five ops tables; any write; any other table | Selects allowed; everything else denied |
-| Service role | Same | Call `claim_jobs` as the role the worker will use | Allowed (ROADMAP Phase 0 check) |
-| Data API | `anon-check.yml`, hosted project, anon key only | REST read, insert, update and delete on every table; RPC to every function | Every request fails |
+| Service role | `anon-check.yml`, hosted project | `rpc('claim_jobs')` with the service role key against a seeded pending job | Returns rows (ROADMAP Phase 0 check) |
+| Data API | `anon-check.yml`, hosted project, anon key only | REST read, insert, update and delete on every table; RPC to every function, including `claim_jobs`; a `/graphql/v1` query | Every request denied or empty |
 
 - **Files:** `supabase/tests/access.sql` (or a `.ts` runner), `.github/workflows/anon-check.yml`.
 - **Test scenarios:** a deliberately added `grant select on vendors to anon` in a throwaway branch makes the privilege test fail (shown once); a new table added in a later migration is picked up without editing the test.
@@ -206,17 +206,16 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
 
 | Step | Who | Check |
 |---|---|---|
-| Remove `public` from the Data API's exposed schemas (hosted dashboard; local `config.toml`) | **[the owner]** for hosted | `anon-check.yml` shows every table request failing |
-| Create a GitHub environment that needs a reviewer; put the service role key and the database connection string there only | **[the owner]** | Environment settings show a required reviewer |
-| Put the ops role's connection string in a separate, non-reviewed secret | **[the owner]** | Used only by the Phase 1 ops check |
+| Create a GitHub environment that needs a reviewer; put the service role key there only | **[the owner]** | Environment settings show a required reviewer |
+| Put the ops role's connection string (session pooler, since Actions runners are IPv4-only) in a separate, non-reviewed secret | **[the owner]** | Used only by the Phase 1 ops check |
 | Pin every action to a commit SHA | Unit | U0.8 check passes |
 | Confirm the service role can still call `claim_jobs` after the revokes | Unit | U0.6 service-role row passes |
 
-- **Verify:** U0.8's check reports no workflow job that names the service role key or the database connection string outside the reviewed environment.
+- **Verify:** U0.8's check reports no workflow job that names the service role key outside the reviewed environment.
 
 #### U0.8 Workflow policy check (sonnet)
 
-- **Does:** `scripts/check-workflows.ts`, run in CI: every `uses:` is pinned to a 40-character SHA; any job that references the service role key, the database connection string, or any secret name containing `SERVICE_ROLE` declares the reviewed environment.
+- **Does:** `scripts/check-workflows.ts`, run in CI: every `uses:` is pinned to a 40-character SHA; any job that references the service role key or any secret name containing `SERVICE_ROLE` declares the reviewed environment; no secret name containing `DB_URL` other than the ops role's exists.
 - **Files:** `scripts/check-workflows.ts`, `scripts/test/check-workflows.test.ts`.
 - **Test scenarios:** a tag-pinned `uses:` fails; a job reading the service role secret without the environment fails; the real workflows pass.
 - **Verify:** green in CI on the real workflows.
@@ -270,7 +269,7 @@ U0.10, U0.11 and U0.12 run in parallel with everything else.
 
 ### Phase 0 exit (from ROADMAP)
 
-A fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; a Data API request for any table fails; the ops role cannot write; no workflow references the service role key outside the reviewed environment; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
+A fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; `service_role` can call `claim_jobs` over RPC and the anon key cannot; the ops role cannot write; no workflow references the service role key outside the reviewed environment; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
 
 ---
 
@@ -432,10 +431,10 @@ Launch checklist (from ROADMAP): coverage window stated on every output and page
 
 | # | Question | Needed by |
 |---|---|---|
-| OQ-1 | With `public` off the Data API, server writes (Edge Functions, seed, backfill) go through a direct Postgres connection, not the service role key. D-58 names only the service role key. This plan treats the database connection string as the same class of secret, held in the same places. Confirm with a dated line on D-58 | Phase 0, U0.7 |
-| OQ-2 | Which role the worker uses to call `claim_jobs` (the connection role or `service_role`) decides what the ROADMAP "service role can still call `claim_jobs`" check actually tests | Phase 0, U0.6 |
+| OQ-1 | Settled 2026-11-24 by panel consensus (D-58 dated line): `public` stays on the Data API; Edge Functions and CI use supabase-js with the service role key; no `postgres` connection string is stored | Done |
+| OQ-2 | Settled 2026-11-24 (D-58 dated line): `service_role` calls `claim_jobs` over RPC; the Phase 0 check tests exactly that | Done |
 | OQ-3 | There is no GitHub remote yet. CI, environments and the 60-day rule need one. Public or private repository? The 60-day rule applies to public repositories | Phase 0, U0.2 |
-| OQ-4 | ARCHITECTURE sections 1 and 3.5 show unhashed file names (`v1/catalog.json`, `v1/signals.json`); section 4.1 and D-53 use hashed names. This plan follows 4.1 | Phase 3 |
+| OQ-4 | Fixed 2026-11-24: ARCHITECTURE sections 1 and 3.5 now use hashed names, as 4.1 and D-53 do | Done |
 
 ## Deferred to follow-up work
 
