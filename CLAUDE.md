@@ -4,9 +4,9 @@ Draft. Your global `~/.claude/CLAUDE.md` still applies; this file adds the proje
 
 ## Where we are (update on `main` when it changes)
 
-- **Phase:** pre-Phase 0. Design is done; the doc review (architecture + Proposed decisions) is in progress. Nothing is deployed. `prompts/` is empty on purpose until the review closes.
+- **Phase:** pre-Phase 0. Design review and grill closed 2026-11-24 (`docs/reviews/2026-11-24-design-review.md`); all decisions are in `docs/DECISIONS.md`. **D-38 changed the product to local-first matching (no server-side watchlists or tokens).** PRD, ARCHITECTURE, ROADMAP, `0001_init.sql` and the rules/stack sections of this file still describe the old hosted-watchlist design and are being rewritten; where they disagree, `docs/DECISIONS.md` wins. `prompts/` stays empty until the rewrite is re-reviewed.
 - **Built:** `packages/matcher` only. 13 tests and typecheck pass (verified 24 Nov 2026).
-- **Needs a yes/no before code depends on it:** every `Proposed` row in `docs/DECISIONS.md` and the open questions `Q-*` (Q-07 and Q-03 block Phase 0 and Phase 1).
+- **Still open:** Q-01 name, Q-02 priority thresholds (after pilot), Q-04 (the owner), Q-07 CVE Terms of Use text for `NOTICE` (the owner copies it from cve.org).
 - **Review output** goes in `docs/reviews/`. Findings that change a decision are applied to `docs/DECISIONS.md` with a dated line.
 - **Git:** local repo, no remote yet. `main` holds docs; source work goes in `.worktrees/<branch-slug>` branched from `main`.
 - `ARCHITECTURE.md` and `DECISIONS.md` at the repo root are byte-identical copies of the `docs/` files. `docs/` is canonical; do not edit the root copies.
