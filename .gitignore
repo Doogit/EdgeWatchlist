@@ -8,3 +8,5 @@ supabase/.temp/
 *.log
 .DS_Store
 *.results.json
+.worktrees/
+.claude/settings.local.json
