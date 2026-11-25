@@ -1,0 +1,348 @@
+{
+ "vendor": {
+  "slug": "qnap",
+  "name": "QNAP",
+  "profile": "qnap",
+  "status": "pilot",
+  "vendor_strings": [
+   "QNAP Systems Inc."
+  ],
+  "filed_by": [
+   "security@qnapsecurity.com.tw"
+  ],
+  "own_filers": [
+   "security@qnapsecurity.com.tw"
+  ],
+  "own_filers_reviewed": false
+ },
+ "products": [
+  {
+   "slug": "qsync-central",
+   "name": "Qsync Central",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Qsync Central"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "5.0.0.4",
+     "5.0.0.7",
+     "5.1.0.3"
+    ]
+   }
+  },
+  {
+   "slug": "video-station",
+   "name": "Video Station",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Video Station"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "5.8.5",
+     "5.8.8"
+    ]
+   }
+  },
+  {
+   "slug": "notes-station-3",
+   "name": "Notes Station 3",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Notes Station 3"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": [
+     "3.9.11",
+     "3.9.12"
+    ]
+   }
+  },
+  {
+   "slug": "qurouter",
+   "name": "QuRouter",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuRouter"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "2.7.2.113",
+     "2.6.4.001"
+    ]
+   }
+  },
+  {
+   "slug": "file-station-5",
+   "name": "File Station 5",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "File Station 5"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "5.5.6.5243"
+    ]
+   }
+  },
+  {
+   "slug": "download-station",
+   "name": "Download Station",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Download Station"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "5.10.2.313",
+     "5.11.3.322",
+     "5.10.1.312"
+    ]
+   }
+  },
+  {
+   "slug": "hybrid-backup-sync",
+   "name": "Hybrid Backup Sync",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Hybrid Backup Sync"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "26.4.0.521",
+     "26.4.1.563"
+    ]
+   }
+  },
+  {
+   "slug": "hybriddesk-station",
+   "name": "HybridDesk Station",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "HybridDesk Station"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "4.2.22",
+     "4.2.23",
+     "4.3.4"
+    ]
+   }
+  },
+  {
+   "slug": "qumagie",
+   "name": "QuMagie",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuMagie"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "2.9.1",
+     "2.9.2"
+    ]
+   }
+  },
+  {
+   "slug": "network-virtual-switch",
+   "name": "Network & Virtual Switch",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Network & Virtual Switch"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "QTS 5.1.8.2823 build 20240712",
+     "QTS 5.2.1.2930 build 20241025"
+    ]
+   }
+  },
+  {
+   "slug": "qcalagent",
+   "name": "QcalAgent",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QcalAgent"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.1.10"
+    ]
+   }
+  },
+  {
+   "slug": "smedio-dtcp-move",
+   "name": "sMedio DTCP MOVE",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "sMedio DTCP MOVE"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.4.5"
+    ]
+   }
+  },
+  {
+   "slug": "quftp-service",
+   "name": "QuFTP Service",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuFTP Service"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.4.6",
+     "1.5.5"
+    ]
+   }
+  },
+  {
+   "slug": "qsirch",
+   "name": "Qsirch",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Qsirch"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.0.3.0"
+    ]
+   }
+  },
+  {
+   "slug": "virtualization-station",
+   "name": "Virtualization Station",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Virtualization Station"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "4.1.1.130"
+    ]
+   }
+  }
+ ]
+}

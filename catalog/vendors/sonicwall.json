@@ -1,0 +1,118 @@
+{
+ "vendor": {
+  "slug": "sonicwall",
+  "name": "SonicWall",
+  "profile": "sonicwall",
+  "status": "pilot",
+  "vendor_strings": [
+   "SonicWall"
+  ],
+  "filed_by": [
+   "PSIRT@sonicwall.com"
+  ],
+  "own_filers": [
+   "PSIRT@sonicwall.com"
+  ],
+  "own_filers_reviewed": false
+ },
+ "products": [
+  {
+   "slug": "sonicos",
+   "name": "SonicOS",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "SonicWall",
+     "product": "SonicOS"
+    }
+   ],
+   "cpe": [],
+   "platforms": [
+    "Gen7",
+    "Gen8"
+   ],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "7.3.3-7015 and older versions",
+     "8.2.2-8015 and older versions"
+    ]
+   }
+  },
+  {
+   "slug": "sma1000",
+   "name": "SMA1000",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "SonicWall",
+     "product": "SMA1000"
+    }
+   ],
+   "cpe": [],
+   "platforms": [
+    "Linux"
+   ],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "12.4.3-03434",
+     "12.5.0-02800",
+     "12.4.3-03526 (platform-hotfix) and older versions"
+    ]
+   }
+  },
+  {
+   "slug": "global-management-system-gms",
+   "name": "Global Management System (GMS)",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "SonicWall",
+     "product": "Global Management System (GMS)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [
+    "Linux",
+    "Windows"
+   ],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "9.5.2 and earlier versions"
+    ]
+   }
+  },
+  {
+   "slug": "network-security-manager-nsm",
+   "name": "Network Security Manager (NSM)",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "SonicWall",
+     "product": "Network Security Manager (NSM)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [
+    "Linux",
+    "On-Prem"
+   ],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "4.3.1 and earlier versions"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,82 @@
+# Decisions
+
+One entry per decision, newest design round first within each group. Status values:
+
+- **Decided (Kevin)**: stated by Kevin in the design conversation of 24 Nov 2026.
+- **Accepted default**: proposed by Claude, offered as a default, not objected to. Cheap to revisit.
+- **Proposed**: drafted by Claude, not yet reviewed. Needs a yes or no before code depends on it.
+- **Evidence**: follows from a measurement or the pilot proof; see `docs/RESEARCH.md`.
+
+Change a decision by editing its entry and adding a dated line, not by deleting it.
+
+## Purpose and scope
+
+| ID | Decision | Why | Status |
+|---|---|---|---|
+| D-01 | Build a hosted web app that tells small organisations which new vulnerabilities apply to the versions they run. | Small organisations cannot afford commercial intel feeds and have no good free alternative. | Decided (Kevin) |
+| D-02 | Non-commercial. It does not need to make money; it needs to be useful to small companies and the open-source community. | Removes the weakest part of the evidence (willingness to pay) from the critical path. | Decided (Kevin) |
+| D-03 | Match at version level, not product level. | Product-level alerts are too noisy to act on. In the proof a patched device dropped from 17 alerts to 0. | Decided (Kevin), confirmed by Evidence |
+| D-04 | First lane is edge and network gear: firewalls, VPN appliances, switches, access points, NAS. | Agents cannot inventory it, free scanners dropped it, NVD stopped enriching it (4.3% of these CVEs had NVD CPE), and it is where small-business ransomware starts. | Accepted default, Evidence |
+| D-05 | Pilot vendors: Fortinet, SonicWall, Cisco, Ubiquiti, WatchGuard, QNAP, pfSense. | Top three are the most-targeted VPN vendors in 2025 insurer claims; the rest are common small-organisation gear. Zyxel was dropped (6 CVEs in the window, all ISP gateways). | Accepted default |
+| D-06 | General-purpose Linux distributions are out of the pilot. | "Ubuntu 22.04" is not a matchable key; distros backport fixes, the data lives in distro trackers and OSV, and free agent tools already cover it. | Accepted default, Evidence |
+| D-07 | Open-source packages are a later lane built on OSV data, not on our own enrichment. | The data is already clean and openly licensed; the gap is elsewhere. | Accepted default |
+| D-08 | The open assets are the product catalog (CC0) and the matcher with its vendor profiles (Apache-2.0). | Other projects (OpenCVE, Wazuh, Dependency-Track users) can reuse them; this is the contribution to the community. | Accepted default |
+
+## Data
+
+| ID | Decision | Why | Status |
+|---|---|---|---|
+| D-10 | The CVE record's CNA `affected` block is the primary source of applicability. NVD CPE is not used for matching. | Every one of 1,206 appliance-vendor CVEs carried a CNA vendor and product; three quarters had clean version data before any vendor-specific work. | Evidence |
+| D-11 | Ingest from the CVE List (cvelistV5) every 30 to 60 minutes. CISA KEV on the same schedule. EPSS daily. | Kevin asked for a 30 to 60 minute cadence. EPSS only publishes daily. | Decided (Kevin) for cadence |
+| D-12 | Do not build on VulnCheck community data. | Its attribution page permits commercial use, but its general terms restrict non-commercial use and competing products. Not worth the ambiguity. | Evidence |
+| D-13 | Persist full CVE records only for vendors in the catalog. | About 30,000 CVEs were published in eight weeks; storing all of them would outgrow a free database tier within a year. | Proposed |
+| D-14 | Do not scrape vendor advisory pages. | Three of seven pilot vendors serve advisories through JavaScript; they returned no text. Machine-readable vendor feeds are a later cross-check where they exist. | Evidence |
+
+## Matching
+
+| ID | Decision | Why | Status |
+|---|---|---|---|
+| D-20 | Matching is deterministic code. No model is involved in deciding a verdict. | A verdict must be explainable and repeatable. Models are limited to suggesting product aliases for human review. | Accepted default |
+| D-21 | Four verdicts: `affected`, `not_affected`, `not_listed`, `unverified`. | SonicWall and Cisco declare no default status, so "outside every stated range" is not the same as "vendor says unaffected". | Evidence |
+| D-22 | Anything we cannot parse or compare becomes `unverified` and is shown. Nothing is silently dropped. | A silent miss is the worst failure this tool can have. | Accepted default |
+| D-23 | Vendor-specific knowledge lives in small profiles with fixtures from real records. | Three of seven vendors needed specific code, each under 20 lines. | Evidence |
+| D-24 | SonicWall "X and older versions" statements are scoped to their own release train. | Confirmed against advisories SNWLID-2026-0014 (Gen7, Gen8) and SNWLID-2026-0017 (12.4, 12.5). Without it a patched Gen7 device matches the Gen8 statement. | Evidence |
+| D-25 | A watchlist item may carry an optional model or platform. | WatchGuard publishes different fixed versions for T15/T35 and for other models. | Evidence |
+| D-26 | When a record is filed by someone other than the vendor and lists only exact versions, other versions are `unverified`, not `not_listed`. | CVE-2026-92182 (filed by ZDI) listed only pfSense 2.8.1 while Netgate's advisory covers CE up to 2.9.0 and Plus up to 26.07. | Proposed, Evidence. Not built yet. |
+| D-27 | The matcher is TypeScript with no runtime dependencies. | It runs unchanged in Supabase Edge Functions (Deno) and Netlify Functions (Node). | Accepted default |
+
+## Product
+
+| ID | Decision | Why | Status |
+|---|---|---|---|
+| D-30 | Guests can save a watchlist and get a feed without an account. | Kevin asked for guest profiles. No competitor offers it, and a watchlist not tied to an identity is safer to hold. | Decided (Kevin) |
+| D-31 | v1 has guest watchlists only. No sign-in (Clerk) until a feature needs it, such as email delivery. | Less to build and less personal data to hold. | Accepted default |
+| D-32 | Each watchlist has two secrets: a read-only feed token and a manage token. | The feed URL gets pasted into readers and scripts; it must not be able to edit or delete the list. | Proposed |
+| D-33 | v1 delivery is a JSON feed and an RSS feed. Email, Slack, Teams and webhooks come later. | Pull-only needs no contact details and no outbound sending. | Accepted default |
+| D-34 | Prioritisation is a fixed rule table over KEV, EPSS, CVSS and two user tags (internet-facing, criticality). | Kevin asked for help prioritising; a rule table is explainable. Thresholds in `docs/ARCHITECTURE.md` are a first guess. | Proposed |
+| D-35 | Every match keeps a dated history (first seen, verdict changes, acknowledged). | It doubles as evidence for PCI DSS 6.3.1 and CIS 7.1 style "identify and rank" requirements. | Proposed |
+| D-36 | Watchlists expire after 180 days without a feed fetch or edit. | A watchlist is a map of someone's attack surface; do not keep it longer than it is used. | Proposed |
+| D-37 | User-side scripts (PowerShell and bash) pull the feed, apply a local policy file and act. They never accept inbound connections. | Kevin asked for automation in the user's environment. | Decided (Kevin) for the goal; design Proposed |
+
+## Stack
+
+| ID | Decision | Why | Status |
+|---|---|---|---|
+| D-40 | React 18, Vite 5, React Router 6 on Netlify; Netlify Functions for the public API; Supabase Postgres; Supabase Edge Functions driven by pg_cron for ingestion and matching jobs. | Kevin's standard stack and existing job-queue pattern. | Decided (Kevin) |
+| D-41 | No Cloudflare. | Kevin does not use it. | Decided (Kevin) |
+| D-42 | All database access goes through server functions with the service role. Row-level security is enabled with no policies, so the public keys can read nothing. | Guests have no JWT to hang policies on; deny-by-default is the simplest safe state. | Proposed |
+| D-43 | Licences: Apache-2.0 for code, CC0-1.0 for `catalog/`. | Maximum reuse; matches Anchore's choice for comparable data. | Accepted default |
+
+## Open questions
+
+These block nothing in Phase 0 but should be settled before the phase noted.
+
+| ID | Question | Needed by |
+|---|---|---|
+| Q-01 | Project name and domain. "Edge Watchlist" is a placeholder. | Phase 5 (web UI) |
+| Q-02 | Are the priority thresholds right (EPSS 0.10, CVSS 9.0 and 7.0)? | Phase 4 |
+| Q-03 | Supabase Free pauses a project after 7 days without activity and has no backups. Is Free acceptable for the pilot, or Pro from the start? | Phase 1 |
+| Q-04 | Would a QSA accept the match history as evidence for PCI DSS 6.3.1? Kevin can answer this himself. | Phase 4 |
+| Q-05 | Publish accuracy numbers against a hand-labelled set, and how large should the set be? | Phase 7 |
+| Q-06 | Which vendors come after the pilot seven? Candidates by small-organisation relevance: Sophos, Synology, Palo Alto, Zyxel firewalls, DrayTek, TP-Link Omada, MikroTik, HPE Aruba Instant On. | After Phase 7 |
+| Q-07 | The CVE Terms of Use require a notice. Copy the exact text into `NOTICE`. | Phase 0 |

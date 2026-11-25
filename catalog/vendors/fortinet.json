@@ -1,0 +1,561 @@
+{
+ "vendor": {
+  "slug": "fortinet",
+  "name": "Fortinet",
+  "profile": "fortinet",
+  "status": "pilot",
+  "vendor_strings": [
+   "Fortinet"
+  ],
+  "filed_by": [
+   "psirt@fortinet.com"
+  ],
+  "own_filers": [
+   "psirt@fortinet.com"
+  ],
+  "own_filers_reviewed": false
+ },
+ "products": [
+  {
+   "slug": "fortimanager",
+   "name": "FortiManager",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiManager"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortimanager"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 46,
+    "version_examples": [
+     "7.6.4",
+     "7.4.7",
+     "8.0.0"
+    ]
+   }
+  },
+  {
+   "slug": "fortianalyzer",
+   "name": "FortiAnalyzer",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAnalyzer"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortianalyzer"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 38,
+    "version_examples": [
+     "7.6.4",
+     "7.4.7",
+     "8.0.2"
+    ]
+   }
+  },
+  {
+   "slug": "fortimanager-cloud",
+   "name": "FortiManager Cloud",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiManager Cloud"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortimanagercloud"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 38,
+    "version_examples": [
+     "7.6.4",
+     "7.4.7",
+     "8.0.2"
+    ]
+   }
+  },
+  {
+   "slug": "fortianalyzer-cloud",
+   "name": "FortiAnalyzer Cloud",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAnalyzer Cloud"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortianalyzercloud"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 35,
+    "version_examples": [
+     "8.0.2",
+     "7.6.7",
+     "8.0.1"
+    ]
+   }
+  },
+  {
+   "slug": "fortimail",
+   "name": "FortiMail",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiMail"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortimail"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 29,
+    "version_examples": [
+     "8.0.1",
+     "7.6.4",
+     "7.6.6"
+    ]
+   }
+  },
+  {
+   "slug": "fortiauthenticator",
+   "name": "FortiAuthenticator",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAuthenticator"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortiauthenticator"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 19,
+    "version_examples": [
+     "6.6.2",
+     "6.5.7",
+     "8.0.3"
+    ]
+   }
+  },
+  {
+   "slug": "fortios",
+   "name": "FortiOS",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiOS"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortios"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "7.4.3",
+     "7.2.14",
+     "7.6.4"
+    ]
+   }
+  },
+  {
+   "slug": "fortipam",
+   "name": "FortiPAM",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiPAM"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortipam"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "1.7.0",
+     "1.6.2",
+     "1.8.0"
+    ]
+   }
+  },
+  {
+   "slug": "fortiproxy",
+   "name": "FortiProxy",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiProxy"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortiproxy"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "7.6.4",
+     "7.4.14",
+     "7.4.3"
+    ]
+   }
+  },
+  {
+   "slug": "fortisandbox",
+   "name": "FortiSandbox",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSandbox"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortisandbox"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 5,
+    "version_examples": [
+     "5.0.2",
+     "4.4.8",
+     "5.0.5"
+    ]
+   }
+  },
+  {
+   "slug": "fortisiem",
+   "name": "FortiSIEM",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSIEM"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortisiem"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "7.4.0",
+     "7.3.4",
+     "7.5.0"
+    ]
+   }
+  },
+  {
+   "slug": "forticlientems",
+   "name": "FortiClientEMS",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiClientEMS"
+    }
+   ],
+   "cpe": [
+    "fortinet:forticlientems"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "7.4.5",
+     "7.4.1",
+     "7.4.7"
+    ]
+   }
+  },
+  {
+   "slug": "fortisandbox-cloud",
+   "name": "FortiSandbox Cloud",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSandbox Cloud"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortisandboxcloud"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "5.0.5",
+     "5.2.1",
+     "5.0.6"
+    ]
+   }
+  },
+  {
+   "slug": "fortisandbox-paas",
+   "name": "FortiSandbox PaaS",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSandbox PaaS"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortisandboxpaas"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "5.0.5",
+     "5.0.6",
+     "4.4.9"
+    ]
+   }
+  },
+  {
+   "slug": "fortirecorder",
+   "name": "FortiRecorder",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiRecorder"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortirecorder"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "7.6.2",
+     "7.2.12",
+     "7.6.0"
+    ]
+   }
+  },
+  {
+   "slug": "fortianalyzer-bigdata",
+   "name": "FortiAnalyzer-BigData",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAnalyzer-BigData"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortianalyzer-bigdata"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "7.6.2",
+     "7.4.6"
+    ]
+   }
+  },
+  {
+   "slug": "fortiswitchmanager",
+   "name": "FortiSwitchManager",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSwitchManager"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortiswitchmanager"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.2.7",
+     "7.0.6"
+    ]
+   }
+  },
+  {
+   "slug": "fortisiemwindowsagent",
+   "name": "FortiSIEMWindowsAgent",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSIEMWindowsAgent"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortisiemwindowsagent"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.4.1"
+    ]
+   }
+  },
+  {
+   "slug": "forticlientmac",
+   "name": "FortiClientMac",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiClientMac"
+    }
+   ],
+   "cpe": [
+    "fortinet:forticlientmac"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.4.7"
+    ]
+   }
+  },
+  {
+   "slug": "forticlientwindows",
+   "name": "FortiClientWindows",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiClientWindows"
+    }
+   ],
+   "cpe": [
+    "fortinet:forticlientwindows"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.4.7",
+     "7.2.14"
+    ]
+   }
+  },
+  {
+   "slug": "forticlientwindowspam",
+   "name": "FortiClientWindowsPAM",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiClientWindowsPAM"
+    }
+   ],
+   "cpe": [
+    "fortinet:forticlientwindowspam"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.4.7",
+     "7.2.14"
+    ]
+   }
+  },
+  {
+   "slug": "fortiswitch",
+   "name": "FortiSwitch",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSwitch"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortiswitch"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.6.6",
+     "7.4.10"
+    ]
+   }
+  }
+ ]
+}

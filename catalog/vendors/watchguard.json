@@ -1,0 +1,163 @@
+{
+ "vendor": {
+  "slug": "watchguard",
+  "name": "WatchGuard",
+  "profile": "watchguard",
+  "status": "pilot",
+  "vendor_strings": [
+   "WatchGuard"
+  ],
+  "filed_by": [
+   "5d1c2695-1a31-4499-88ae-e847036fd7e3"
+  ],
+  "own_filers": [
+   "5d1c2695-1a31-4499-88ae-e847036fd7e3"
+  ],
+  "own_filers_reviewed": false,
+  "notes": "own_filers is assumed: the only filer seen is a CNA organisation ID; confirm it is WatchGuard."
+ },
+ "products": [
+  {
+   "slug": "fireware-os",
+   "name": "Fireware OS",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "Fireware OS"
+    }
+   ],
+   "cpe": [],
+   "platforms": [
+    "Default",
+    "EUCC",
+    "T15/T35"
+   ],
+   "observed": {
+    "cves": 33,
+    "version_examples": [
+     "2026.2.1",
+     "12.12.1",
+     "12.11.9"
+    ]
+   }
+  },
+  {
+   "slug": "dimension",
+   "name": "Dimension",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "Dimension"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 15,
+    "version_examples": [
+     "2.3.2"
+    ]
+   }
+  },
+  {
+   "slug": "authpoint-authentication-gateway",
+   "name": "AuthPoint Authentication Gateway",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "AuthPoint Authentication Gateway"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": [
+     "7.6.0"
+    ]
+   }
+  },
+  {
+   "slug": "mobile-vpn-with-ssl-client",
+   "name": "Mobile VPN with SSL Client",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "Mobile VPN with SSL Client"
+    }
+   ],
+   "cpe": [],
+   "platforms": [
+    "Windows"
+   ],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "2026.2.1",
+     "2026.4"
+    ]
+   }
+  },
+  {
+   "slug": "endpoint-security",
+   "name": "Endpoint Security",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "Endpoint Security"
+    }
+   ],
+   "cpe": [],
+   "platforms": [
+    "Windows"
+   ],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "8.00.26.0011",
+     "8.00.26.0012"
+    ]
+   }
+  },
+  {
+   "slug": "watchguard-agent",
+   "name": "WatchGuard Agent",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "WatchGuard Agent"
+    }
+   ],
+   "cpe": [],
+   "platforms": [
+    "Windows",
+    "macOS"
+   ],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "1.25.14.0000",
+     "1.17.23.0000"
+    ]
+   }
+  }
+ ]
+}
