@@ -36,8 +36,8 @@ Out of scope: ingestion, schedules, publishing, the CLI, the web app. Do not cre
 - `packages/matcher` source, tests and fixtures do not change.
 - Do not edit a migration after it has been applied; add a new one.
 - One unit = one subagent = one PR, in `.worktrees/<branch-slug>` from `main`. `sonnet` by default; `opus` for migrations, access tests and key handling.
-- **Kevin only:** creating the GitHub remote, the Supabase account and project, any secret, variable or GitHub environment, the Data API schema setting on the hosted project, the ops role password, the SecAlerts trial account, and the `NOTICE` text. Each is an outward-facing action; ask Kevin before it, every time. No subagent writes the CVE Terms of Use text.
-- The service role key and the database connection string never appear in a workflow job outside the reviewed environment, in logs, or in test output.
+- **Kevin only:** creating the GitHub remote, the Supabase account and project, any secret, variable or GitHub environment, the ops role password, the SecAlerts trial account, and the `NOTICE` text. Each is an outward-facing action; ask Kevin before it, every time. No subagent writes the CVE Terms of Use text.
+- The service role key never appears in a workflow job outside the reviewed environment, in logs, or in test output. No `postgres` connection string is stored anywhere; only the ops role's connection string exists, in its own secret (D-58).
 - Anything not checked against a primary source stays marked **verify** until checked.
 - Start U0.11's slow tests (pg_cron and pausing, KEV cadence) on day one.
 
@@ -46,7 +46,7 @@ Out of scope: ingestion, schedules, publishing, the CLI, the web app. Do not cre
 1. Confirm the branch is `main` and the tree is clean. Read the files under Context.
 2. Ask Kevin for the Kevin-only prerequisites that block early units: the GitHub remote (public or private, plan OQ-3) and the Supabase project.
 3. Run the units in the order shown in the plan's Phase 0 diagram. U0.10, U0.11 and U0.12 run alongside.
-4. Settle plan open questions OQ-1 and OQ-2 with Kevin before U0.6 and U0.7; record the answer as a dated line in `docs/DECISIONS.md` on `main`.
+4. OQ-1 and OQ-2 are settled (D-58 dated line): `public` stays on the Data API; Edge Functions and CI use supabase-js with the service role key.
 5. After each merged unit, tick it in the plan's progress checklist and add a log line, on `main`.
 6. Record the D-44 60-day mitigation as a dated line on D-44.
 7. Update `CLAUDE.md`'s Commands section with the root commands.
@@ -68,7 +68,7 @@ Each unit's verify line in the plan, plus:
 - [ ] The anon-key test passes.
 - [ ] The stub Edge Function returns a verdict from the matcher.
 - [ ] pg_cron and pg_net are enabled.
-- [ ] A Data API request for any table fails.
+- [ ] `service_role` can call `claim_jobs` over RPC and the anon key cannot.
 - [ ] The ops role cannot write.
 - [ ] No workflow references the service role key outside the reviewed environment.
 - [ ] `NOTICE` has no TODO.
