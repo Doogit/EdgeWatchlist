@@ -1,6 +1,15 @@
 # Edge Watchlist: project guide for Claude Code
 
-Draft. This is the project spoke; anything in the hub CLAUDE.md still applies.
+Draft. Your global `~/.claude/CLAUDE.md` still applies; this file adds the project rules.
+
+## Where we are (update on `main` when it changes)
+
+- **Phase:** pre-Phase 0. Design is done; the doc review (architecture + Proposed decisions) is in progress. Nothing is deployed. `prompts/` is empty on purpose until the review closes.
+- **Built:** `packages/matcher` only. 13 tests and typecheck pass (verified 24 Nov 2026).
+- **Needs a yes/no before code depends on it:** every `Proposed` row in `docs/DECISIONS.md` and the open questions `Q-*` (Q-07 and Q-03 block Phase 0 and Phase 1).
+- **Review output** goes in `docs/reviews/`. Findings that change a decision are applied to `docs/DECISIONS.md` with a dated line.
+- **Git:** local repo, no remote yet. `main` holds docs; source work goes in `.worktrees/<branch-slug>` branched from `main`.
+- `ARCHITECTURE.md` and `DECISIONS.md` at the repo root are byte-identical copies of the `docs/` files. `docs/` is canonical; do not edit the root copies.
 
 ## What this is
 
@@ -49,8 +58,9 @@ Read these before changing anything substantial:
 ## Commands
 
 ```bash
-# matcher
+# matcher (Node 22+; run `npm install` once in packages/matcher)
 cd packages/matcher
+npm test                                                       # same as the next line
 npx tsx --test test/*.test.ts                                  # 13 tests, runs offline
 npx tsc --noEmit -p .                                          # typecheck
 npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov
