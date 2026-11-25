@@ -1,0 +1,63 @@
+// Shapes taken from the CVE Record Format 5.x "affected" block.
+export interface CnaVersion {
+  version?: string;
+  status?: string;
+  lessThan?: string;
+  lessThanOrEqual?: string;
+  versionType?: string;
+  changes?: { at: string; status: string }[];
+}
+
+export interface CnaAffected {
+  vendor?: string;
+  product?: string;
+  defaultStatus?: string;
+  versions?: CnaVersion[];
+  cpes?: string[];
+  platforms?: string[];
+}
+
+export type Status = "affected" | "unaffected" | "unknown";
+
+export type RuleKind =
+  | "range" // lo <= v < hi (or <= hi)
+  | "exact" // one enumerated version
+  | "all" // every version
+  | "unspecified" // vendor gave no usable version ("n/a")
+  | "unparsed"; // a string we could not turn into a rule
+
+export interface Rule {
+  kind: RuleKind;
+  status: Status;
+  lo?: string; // inclusive; undefined = from the first release
+  hi?: string; // undefined = no upper bound
+  hiInclusive?: boolean;
+  value?: string; // for kind "exact"
+  prefix?: string; // restricts a range to one release train, e.g. "5.8" from "5.8.x"
+  softPrefix?: string; // the train we *assume* an open-ended "X and older" statement refers to
+  qualifier?: string; // platform or edition the vendor attached, e.g. "QuTS hero"
+  parser: string; // which normalizer produced the rule
+  raw: { version?: string; upper?: string };
+}
+
+export interface NormalizedEntry {
+  vendor: string;
+  product: string;
+  defaultStatus: Status;
+  rules: Rule[];
+  profile: string;
+  platforms?: string[]; // vendor-stated models or platforms this entry is limited to
+}
+
+// affected:      a rule with status "affected" contains the version
+// not_affected:  the vendor says so (unaffected rule, or defaultStatus unaffected)
+// not_listed:    outside every stated rule, and the vendor declared no default
+// unverified:    we could not parse a rule or compare the version; show to the user
+export type VerdictStatus = "affected" | "not_affected" | "not_listed" | "unverified";
+
+export interface Verdict {
+  status: VerdictStatus;
+  reason: string;
+  rule?: Rule;
+  note?: string;
+}

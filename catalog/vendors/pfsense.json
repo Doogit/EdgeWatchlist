@@ -1,0 +1,106 @@
+{
+ "vendor": {
+  "slug": "pfsense",
+  "name": "Netgate (pfSense)",
+  "profile": "pfsense",
+  "status": "pilot",
+  "vendor_strings": [
+   "Netgate"
+  ],
+  "filed_by": [
+   "disclosure@vulncheck.com",
+   "zdi-disclosures@trendmicro.com",
+   "cve@mitre.org"
+  ],
+  "own_filers": [],
+  "own_filers_reviewed": false,
+  "notes": "Netgate does not file its own CVE records; all are third-party (VulnCheck, ZDI, MITRE). See D-26."
+ },
+ "products": [
+  {
+   "slug": "pfsense-ce",
+   "name": "pfSense CE",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Netgate",
+     "product": "pfSense CE"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "2.9.1"
+    ]
+   }
+  },
+  {
+   "slug": "pfsense-plus",
+   "name": "pfSense Plus",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Netgate",
+     "product": "pfSense Plus"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "26.07.1"
+    ]
+   }
+  },
+  {
+   "slug": "pfsense",
+   "name": "pfSense",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Netgate",
+     "product": "pfSense"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.8.1 CE"
+    ]
+   }
+  },
+  {
+   "slug": "pfsense-pkg-frr",
+   "name": "pfSense-pkg-frr",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Netgate",
+     "product": "pfSense-pkg-frr"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.0.2_1",
+     "2.1.2_1"
+    ]
+   }
+  }
+ ]
+}

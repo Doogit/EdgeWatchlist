@@ -1,0 +1,1253 @@
+[
+ {
+  "vendor": "fortinet",
+  "id": "CVE-2026-126212",
+  "published": "2026-11-11",
+  "refs": [
+   "https://fortiguard.fortinet.com/psirt/FG-IR-26-232"
+  ],
+  "description": "A heap-based buffer overflow vulnerability in Fortinet FortiAnalyzer 8.0.0 through 8.0.1, FortiAnalyzer 7.6.0 through 7.6.7, FortiAnalyzer 7.4.0 through 7.4.11, FortiAnalyzer Cloud 8.0.0 through 8.0.1, FortiAnalyzer Cloud 7.6.0 through 7.6.7, FortiAnalyzer Cloud 7.4.1 through 7.4.11, FortiManager 8.0.0 through 8.0.1, FortiManager 7.6.0 through 7.6.7, FortiManager 7.4.0 through 7.4.11, FortiManager",
+  "products": [
+   {
+    "product": "FortiManager",
+    "defaultStatus": "unaffected",
+    "nRules": 3,
+    "rules": [
+     ">= 8.0.0 and <= 8.0.1",
+     ">= 7.6.0 and <= 7.6.7",
+     ">= 7.4.0 and <= 7.4.11"
+    ]
+   },
+   {
+    "product": "FortiAnalyzer",
+    "defaultStatus": "unaffected",
+    "nRules": 3,
+    "rules": [
+     ">= 8.0.0 and <= 8.0.1",
+     ">= 7.6.0 and <= 7.6.7",
+     ">= 7.4.0 and <= 7.4.11"
+    ]
+   },
+   {
+    "product": "FortiManager Cloud",
+    "defaultStatus": "unaffected",
+    "nRules": 3,
+    "rules": [
+     ">= 8.0.0 and <= 8.0.1",
+     ">= 7.6.0 and <= 7.6.7",
+     ">= 7.4.1 and <= 7.4.11"
+    ]
+   },
+   {
+    "product": "FortiAnalyzer Cloud",
+    "defaultStatus": "unaffected",
+    "nRules": 3,
+    "rules": [
+     ">= 8.0.0 and <= 8.0.1",
+     ">= 7.6.0 and <= 7.6.7",
+     ">= 7.4.1 and <= 7.4.11"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "fortinet",
+  "id": "CVE-2026-106170",
+  "published": "2026-10-13",
+  "refs": [
+   "https://fortiguard.fortinet.com/psirt/FG-IR-26-176"
+  ],
+  "description": "An Uncaught Exception vulnerability [CWE-248] vulnerability in Fortinet FortiSandbox 5.2.0 through 5.2.1, FortiSandbox 5.0.0 through 5.0.6, FortiSandbox 4.4 all versions may allow  a privileged attacker to deny access to the GUI and CLI persistently via crafted HTTP requests.",
+  "products": [
+   {
+    "product": "FortiSandbox",
+    "defaultStatus": "unaffected",
+    "nRules": 3,
+    "rules": [
+     ">= 5.2.0 and <= 5.2.1",
+     ">= 5.0.0 and <= 5.0.6",
+     ">= 4.4.0 and <= 4.4.10"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "fortinet",
+  "id": "CVE-2026-104286",
+  "published": "2026-10-01",
+  "refs": [
+   "https://fortiguard.fortinet.com/psirt/FG-IR-26-175",
+   "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?field_cve=CVE-2026-104286"
+  ],
+  "description": "An improper limitation of a pathname to a restricted directory ('path traversal') vulnerability in Fortinet FortiMail 8.0.0 through 8.0.1, FortiMail 7.6.0 through 7.6.6, FortiMail 7.4.0 through 7.4.8, FortiMail 7.2.0 through 7.2.9, FortiMail 7.0 all versions may allow an unauthenticated attacker to write arbitrary files on the underlying system via crafted HTTP or HTTPS requests.",
+  "products": [
+   {
+    "product": "FortiMail",
+    "defaultStatus": "unaffected",
+    "nRules": 5,
+    "rules": [
+     ">= 8.0.0 and <= 8.0.1",
+     ">= 7.6.0 and <= 7.6.6",
+     ">= 7.4.0 and <= 7.4.8",
+     ">= 7.2.0 and <= 7.2.9",
+     ">= 7.0.0 and <= 7.0.9"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "fortinet",
+  "id": "CVE-2026-126259",
+  "published": "2026-11-11",
+  "refs": [
+   "https://fortiguard.fortinet.com/psirt/FG-IR-26-273"
+  ],
+  "description": "A missing authentication for critical function vulnerability in Fortinet FortiOS 8.0.0, FortiOS 7.6.0 through 7.6.7, FortiOS 7.4.0 through 7.4.12, FortiOS 7.2.0 through 7.2.13, FortiOS 7.0 all versions may allow an unauthenticated attacker with HA FGSP + standalone-config-sync, or autoscale to execute command as super admin via crafted HA packets.",
+  "products": [
+   {
+    "product": "FortiOS",
+    "defaultStatus": "unaffected",
+    "nRules": 5,
+    "rules": [
+     "version 8.0.0",
+     ">= 7.6.0 and <= 7.6.7",
+     ">= 7.4.0 and <= 7.4.12",
+     ">= 7.2.0 and <= 7.2.13",
+     ">= 7.0.0 and <= 7.0.19"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "fortinet",
+  "id": "CVE-2026-126251",
+  "published": "2026-11-11",
+  "refs": [
+   "https://fortiguard.fortinet.com/psirt/FG-IR-26-265"
+  ],
+  "description": "A incorrect authorization vulnerability in Fortinet FortiAuthenticator 8.0.0 through 8.0.3, FortiAuthenticator 6.6.0 through 6.6.10 may allow an attacker to bypass authentication and gain unauthorized access.",
+  "products": [
+   {
+    "product": "FortiAuthenticator",
+    "defaultStatus": "unaffected",
+    "nRules": 2,
+    "rules": [
+     ">= 8.0.0 and <= 8.0.3",
+     ">= 6.6.0 and <= 6.6.10"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "fortinet",
+  "id": "CVE-2026-121527",
+  "published": "2026-11-11",
+  "refs": [
+   "https://fortiguard.fortinet.com/psirt/FG-IR-26-192"
+  ],
+  "description": "A execution with unnecessary privileges vulnerability in Fortinet FortiClientEMS 7.4.3 through 7.4.7, FortiClientEMS 7.4.0 through 7.4.1, FortiClientEMS 7.2 all versions may allow an authenticated local attacker with admin privileges to gain root shell access via CLI commands.",
+  "products": [
+   {
+    "product": "FortiClientEMS",
+    "defaultStatus": "unaffected",
+    "nRules": 4,
+    "rules": [
+     ">= 7.4.3 and <= 7.4.7",
+     ">= 7.4.0 and <= 7.4.1",
+     ">= 7.2.12 and <= 7.2.15",
+     ">= 7.2.0 and <= 7.2.10"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "fortinet",
+  "id": "CVE-2026-23706",
+  "published": "2026-10-13",
+  "refs": [
+   "https://fortiguard.fortinet.com/psirt/FG-IR-26-178"
+  ],
+  "description": "An Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection') vulnerability [CWE-89] vulnerability in Fortinet FortiAnalyzer 7.6.0 through 7.6.2, FortiAnalyzer 7.4.1 through 7.4.6, FortiAnalyzer Cloud 7.6.2, FortiAnalyzer Cloud 7.4.1 through 7.4.6, FortiAnalyzer Cloud 7.2.1 through 7.2.9, FortiManager 7.6.0 through 7.6.2, FortiManager 7.4.0 through 7.4.6 may allow a low p",
+  "products": [
+   {
+    "product": "FortiAnalyzer Cloud",
+    "defaultStatus": "unaffected",
+    "nRules": 3,
+    "rules": [
+     "version 7.6.2",
+     ">= 7.4.1 and <= 7.4.6",
+     ">= 7.2.1 and <= 7.2.9"
+    ]
+   },
+   {
+    "product": "FortiAnalyzer",
+    "defaultStatus": "unaffected",
+    "nRules": 2,
+    "rules": [
+     ">= 7.6.0 and <= 7.6.2",
+     ">= 7.4.1 and <= 7.4.6"
+    ]
+   },
+   {
+    "product": "FortiManager",
+    "defaultStatus": "unaffected",
+    "nRules": 2,
+    "rules": [
+     ">= 7.6.0 and <= 7.6.2",
+     ">= 7.4.0 and <= 7.4.6"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "sonicwall",
+  "id": "CVE-2026-82308",
+  "published": "2026-11-06",
+  "refs": [
+   "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0014"
+  ],
+  "description": "A pre-authentication heap-based buffer overflow vulnerability has been identified in the SonicOS SSL-VPN service, which could potentially enable a remote unauthenticated attacker to cause an application level denial of service.",
+  "products": [
+   {
+    "product": "SonicOS",
+    "defaultStatus": "unknown",
+    "nRules": 2,
+    "rules": [
+     "<= 7.3.3-7015",
+     "<= 8.2.2-8015 [assumed 8.x only]"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "sonicwall",
+  "id": "CVE-2026-102258",
+  "published": "2026-10-07",
+  "refs": [
+   "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0017"
+  ],
+  "description": "Post-authentication Stored Cross-Site Scripting (XSS) vulnerability has been identified in the SMA1000 Appliance Management Console (AMC) which in specific conditions could potentially enable a remote authenticated attacker as administrator to store and potentially execute arbitrary JavaScript code in the Appliance Management Console (AMC).",
+  "products": [
+   {
+    "product": "SMA1000",
+    "defaultStatus": "unknown",
+    "nRules": 2,
+    "rules": [
+     "<= 12.4.3-03526 (platform-hotfix)",
+     "<= 12.5.0-02952 (platform-hotfix) [assumed 12.5.x only]"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "sonicwall",
+  "id": "CVE-2026-100232",
+  "published": "2026-10-14",
+  "refs": [
+   "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0018"
+  ],
+  "description": "Post-authentication Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection') vulnerability has been identified in the SonicWall Network Security Manager (NSM) on-prem which in specific conditions could potentially enable a remote authenticated attacker to execute arbitrary OS commands, resulting in remote code execution.",
+  "products": [
+   {
+    "product": "Network Security Manager (NSM)",
+    "defaultStatus": "unknown",
+    "nRules": 1,
+    "rules": [
+     "<= 4.3.1"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "sonicwall",
+  "id": "CVE-2026-109594",
+  "published": "2026-11-03",
+  "refs": [
+   "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0019"
+  ],
+  "description": "Post-authentication Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection') vulnerability has been identified in the End-of-Life SonicWall GMS 9.5.2 and earlier versions which in specific conditions could potentially allow an authenticated attacker to access or modify information stored in the GMS database.",
+  "products": [
+   {
+    "product": "Global Management System (GMS)",
+    "defaultStatus": "unknown",
+    "nRules": 1,
+    "rules": [
+     "<= 9.5.2"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "sonicwall",
+  "id": "CVE-2026-77709",
+  "published": "2026-11-06",
+  "refs": [
+   "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0014"
+  ],
+  "description": "A pre-authentication heap-based buffer overflow vulnerability has been identified in the SonicOS TACACS+ authentication client, which in specific conditions could potentially enable a remote unauthenticated attacker to cause an application level denial of service.",
+  "products": [
+   {
+    "product": "SonicOS",
+    "defaultStatus": "unknown",
+    "nRules": 2,
+    "rules": [
+     "<= 7.3.3-7015",
+     "<= 8.2.2-8015 [assumed 8.x only]"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "sonicwall",
+  "id": "CVE-2026-102257",
+  "published": "2026-10-07",
+  "refs": [
+   "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0017"
+  ],
+  "description": "A Zip Slip vulnerability in the in the SMA1000 Appliance Management Console (AMC) interface allows an attacker to extract files outside the intended destination directory using a specially crafted archive, resulting in remote code execution.",
+  "products": [
+   {
+    "product": "SMA1000",
+    "defaultStatus": "unknown",
+    "nRules": 2,
+    "rules": [
+     "<= 12.4.3-03526 (platform-hotfix)",
+     "<= 12.5.0-02952 (platform-hotfix) [assumed 12.5.x only]"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "sonicwall",
+  "id": "CVE-2026-102256",
+  "published": "2026-10-07",
+  "refs": [
+   "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0017"
+  ],
+  "description": "Post-authentication Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection') vulnerability has been identified in the SMA1000 appliance which in specific conditions could potentially enable a remote authenticated attacker as administrator to execute arbitrary OS commands, resulting in remote code execution.",
+  "products": [
+   {
+    "product": "SMA1000",
+    "defaultStatus": "unknown",
+    "nRules": 2,
+    "rules": [
+     "<= 12.4.3-03526 (platform-hotfix)",
+     "<= 12.5.0-02952 (platform-hotfix) [assumed 12.5.x only]"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "cisco",
+  "id": "CVE-2026-76484",
+  "published": "2026-10-07",
+  "refs": [
+   "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-hardening-ssm-Ph77wdhf",
+   "https://www.cve.org/Media/News/item/blog/2026/06/16/Preserving-Vulnerability-Level-Identification"
+  ],
+  "description": "As part of Cisco's ongoing commitment to proactive security and product quality, the engineering team for Cisco License On-Prem, formerly Cisco Smart Software Manager On-Prem (SSM On-Prem), has conducted a comprehensive internal security review. This review resulted in software hardening releases that address multiple internally discovered vulnerabilities.\r\n\r\nThe vulnerabilities tracked by CVE-202",
+  "products": [
+   {
+    "product": "Cisco License On-Prem",
+    "defaultStatus": "unknown",
+    "nRules": 37,
+    "rules": [
+     "version 7-202001",
+     "version 1.1",
+     "version 6.3.0",
+     "version 8-202004",
+     "version 8-202006",
+     "version 1.2",
+     "version 1.3",
+     "version 8-202012",
+     "version 8-202010",
+     "version 8-202008"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "cisco",
+  "id": "CVE-2026-101886",
+  "published": "2026-10-07",
+  "refs": [
+   "https://bst.cisco.com/bugsearch/bug/CSCwv96631",
+   "https://play.google.com/store/apps/details?id=com.cisco.im",
+   "https://www.vulncheck.com/advisories/cisco-jabber-for-android-path-traversal-via-shared-content-uri"
+  ],
+  "description": "Cisco Jabber for Android (com.cisco.im) before 15.3.1.311364 contains a path traversal vulnerability that allows a malicious app with no permissions to write attacker-controlled files into Jabber's private data directory by exploiting the exported crosslaunch.share activity and an unsanitized display name from a ContentProvider used in file path construction. Attackers can craft a shared content:/",
+  "products": [
+   {
+    "product": "Jabber for Android",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 15.3.1.311364"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "cisco",
+  "id": "CVE-2026-76519",
+  "published": "2026-10-14",
+  "refs": [
+   "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-esa-afw-zqYJkjxp",
+   "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?field_cve=CVE-2026-76519"
+  ],
+  "description": "A vulnerability in the Advanced Malware Protection (AMP) feature of Cisco Secure Email Gateway could allow an unauthenticated, remote attacker to write arbitrary files on the underlying operating system.\r\n\r\nThis vulnerability is due to improper handling of email attachments when the file reputation service is enabled. An attacker could exploit this vulnerability by sending an email that contains a",
+  "products": [
+   {
+    "product": "Cisco Secure Email",
+    "defaultStatus": "unknown",
+    "nRules": 23,
+    "rules": [
+     "version 14.0.0-698",
+     "version 13.5.1-277",
+     "version 13.0.0-392",
+     "version 14.2.0-620",
+     "version 13.0.5-007",
+     "version 13.5.4-038",
+     "version 14.2.1-020",
+     "version 14.3.0-032",
+     "version 15.0.0-104",
+     "version 15.0.1-030"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "cisco",
+  "id": "CVE-2026-76416",
+  "published": "2026-11-18",
+  "refs": [
+   "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-clamav-multi-e93M3vdA"
+  ],
+  "description": "A vulnerability in the InstallShield file parser of ClamAV could allow an unauthenticated, remote attacker to cause a DoS condition on an affected device.\r\n\r This vulnerability is due to incomplete error checking when the InstallShield File Parser is performing a scan. An attacker could exploit this vulnerability by sending a crafted InstallShield file to be scanned. A successful exploit could all",
+  "products": [
+   {
+    "product": "Cisco Secure Endpoint",
+    "defaultStatus": "unknown",
+    "nRules": 162,
+    "rules": [
+     "version 6.0.9",
+     "version 6.0.7",
+     "version 6.1.5",
+     "version 6.1.7",
+     "version 6.1.9",
+     "version 6.2.1",
+     "version 6.2.5",
+     "version 6.2.19",
+     "version 6.2.3",
+     "version 6.2.9"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "cisco",
+  "id": "CVE-2026-76466",
+  "published": "2026-10-21",
+  "refs": [
+   "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-vcs-static-cred-hr7EWZ8t",
+   "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?field_cve=CVE-2026-76466",
+   "https://www.f6.ru/media-center/press-releases/cisco-cve-2026-76466/"
+  ],
+  "description": "A vulnerability in the database service feature of Cisco Expressway Series could allow an unauthenticated, remote attacker with network access to a Cisco Expressway device to execute arbitrary operating system commands as&nbsp;root.\r\n\r\nThis vulnerability is due to the use of persistent cookies. Additionally, there is insufficient validation of client certificates when the TLS Verify Mode is set to",
+  "products": [
+   {
+    "product": "Cisco TelePresence Video Communication Server (VCS) Expressway",
+    "defaultStatus": "unknown",
+    "nRules": 94,
+    "rules": [
+     "version X8.11.2",
+     "version X8.6",
+     "version X8.11.3",
+     "version X8.2.2",
+     "version X8.8.3",
+     "version X8.11.0",
+     "version X12.5.2",
+     "version X8.1.1",
+     "version X8.9",
+     "version X12.5.1"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "cisco",
+  "id": "CVE-2026-76474",
+  "published": "2026-10-21",
+  "refs": [
+   "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-voice-hardening-twgbH9e3",
+   "https://www.cve.org/Media/News/item/blog/2026/06/16/Preserving-Vulnerability-Level-Identification"
+  ],
+  "description": "As part of Cisco's ongoing commitment to proactive security and product quality, engineering teams for Cisco Emergency Responder, Cisco Prime Collaboration Deployment, Cisco Unified Communications Manager (Unified CM), Cisco Unified Communications Manager IM &amp; Presence Service (Unified CM IM&amp;P), Cisco Unified Communications Manager Session Management Edition (Unified CM SME), and Cisco Uni",
+  "products": [
+   {
+    "product": "Cisco Emergency Responder",
+    "defaultStatus": "unknown",
+    "nRules": 14,
+    "rules": [
+     "version 14",
+     "version 14SU1",
+     "version 14SU2",
+     "version 14SU3",
+     "version 14SU3a",
+     "version 15",
+     "version 15SU1",
+     "version 15SU1a",
+     "version 14SU4",
+     "version 15SU2"
+    ]
+   },
+   {
+    "product": "Cisco Unified Communications Manager",
+    "defaultStatus": "unknown",
+    "nRules": 23,
+    "rules": [
+     "version 14",
+     "version 14SU1",
+     "version 14SU2",
+     "version 14SU3",
+     "version 15",
+     "version 15SU1",
+     "version 14SU4",
+     "version 14SU4a",
+     "version 15SU1a",
+     "version 15SU2"
+    ]
+   },
+   {
+    "product": "Cisco Unified Communications Manager IM and Presence Service",
+    "defaultStatus": "unknown",
+    "nRules": 13,
+    "rules": [
+     "version 14",
+     "version 14SU1",
+     "version 14SU2",
+     "version 14SU2a",
+     "version 14SU3",
+     "version 15",
+     "version 15SU1",
+     "version 14SU4",
+     "version 15SU2",
+     "version 15SU3"
+    ]
+   },
+   {
+    "product": "Cisco Unity Connection",
+    "defaultStatus": "unknown",
+    "nRules": 13,
+    "rules": [
+     "version 14",
+     "version 14SU1",
+     "version 14SU2",
+     "version 14SU3",
+     "version 14SU3a",
+     "version 15",
+     "version 15SU1",
+     "version 14SU4",
+     "version 15SU2",
+     "version 15SU3"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "cisco",
+  "id": "CVE-2026-20011",
+  "published": "2026-10-21",
+  "refs": [
+   "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-snort3-mime-vulns-bkXjcKkt"
+  ],
+  "description": "Multiple Cisco products are affected by a vulnerability in the Snort 3 SMTP MIME Decoder that could allow an unauthenticated, remote attacker to cause the Snort 3 Detection Engine to restart.\r\n\r\nThis vulnerability is due to a lack of error checking when the MIME fields of the SMTP header are parsed. An attacker could exploit this vulnerability by sending crafted SMTP packets through an established",
+  "products": [
+   {
+    "product": "Cisco Open Source Snort3",
+    "defaultStatus": "unknown",
+    "nRules": 100,
+    "rules": [
+     "version 3.1.2.0",
+     "version 3.1.3.0",
+     "version 3.1.4.0",
+     "version 3.1.5.0",
+     "version 3.1.6.0",
+     "version 3.1.7.0",
+     "version 3.1.8.0",
+     "version 3.1.9.0",
+     "version 3.1.10.0",
+     "version 3.1.12.0"
+    ]
+   },
+   {
+    "product": "Cisco Secure Firewall Threat Defense (FTD) Software",
+    "defaultStatus": "unknown",
+    "nRules": 59,
+    "rules": [
+     "version 7.0.0",
+     "version 7.0.0.1",
+     "version 7.0.1",
+     "version 7.0.1.1",
+     "version 7.0.2",
+     "version 7.2.0",
+     "version 7.0.2.1",
+     "version 7.0.3",
+     "version 7.2.0.1",
+     "version 7.0.4"
+    ]
+   },
+   {
+    "product": "Cisco UTD SNORT IPS Engine Software",
+    "defaultStatus": "unknown",
+    "nRules": 107,
+    "rules": [
+     "version 3.17.1S",
+     "version 16.12.3",
+     "version Fuji-16.9.5",
+     "version 16.12.4",
+     "version 17.3.1a",
+     "version 16.6.6",
+     "version 16.12.2",
+     "version Fuji-16.9.6",
+     "version 3.17.0S",
+     "version Fuji-16.9.3"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "ubiquiti",
+  "id": "CVE-2026-132807",
+  "published": "2026-11-19",
+  "refs": [
+   "https://community.ui.com/releases/Security-Advisory-Bulletin-073/677d5551-5ad9-4c85-86e9-4cdd9636a1e2"
+  ],
+  "description": "A malicious actor with access to the network and under certain conditions could exploit an Improper Certificate Validation vulnerability found in UniFi Access Application to obtain sensitive information from and make unauthorized changes to an adopted UniFi Access device.",
+  "products": [
+   {
+    "product": "UniFi Access Application",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 4.3.24"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "ubiquiti",
+  "id": "CVE-2026-116838",
+  "published": "2026-10-27",
+  "refs": [
+   "https://uisp.community.ui.com/releases/Security-Advisory-Bulletin-071/7d4d42cf-09e4-44d3-9c19-649cac8c6af3"
+  ],
+  "description": "A malicious actor who lures an authenticated user to a malicious page could exploit a Cross-Site Request Forgery (CSRF) vulnerability found in airMAX M devices to execute a Command Injection on the device.",
+  "products": [
+   {
+    "product": "airMAX M",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 6.3.26"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "ubiquiti",
+  "id": "CVE-2026-110458",
+  "published": "2026-10-14",
+  "refs": [
+   "https://community.ui.com/releases/Security-Advisory-Bulletin-070-070/e7ffc9fa-9129-4a90-b5e3-d597c5ee7a73"
+  ],
+  "description": "A malicious actor with access to the network and under certain conditions could exploit a Path Traversal vulnerability found in UniFi Protect AI Key to create or truncate files on the device.",
+  "products": [
+   {
+    "product": "UniFi Protect AI Key",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 2.2.8"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "ubiquiti",
+  "id": "CVE-2026-119250",
+  "published": "2026-10-29",
+  "refs": [
+   "https://community.ui.com/releases/Security-Advisory-Bulletin-072/351a6d54-3ef7-49b4-ac99-b3a5388a9808"
+  ],
+  "description": "A malicious actor with local access and low privileges could exploit an External Control of File Name or Path vulnerability found in WiFiman Desktop to execute arbitrary commands with root privileges on the host device.",
+  "products": [
+   {
+    "product": "WiFiman Desktop",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 1.3.0"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "ubiquiti",
+  "id": "CVE-2026-119251",
+  "published": "2026-10-29",
+  "refs": [
+   "https://community.ui.com/releases/Security-Advisory-Bulletin-072/351a6d54-3ef7-49b4-ac99-b3a5388a9808"
+  ],
+  "description": "A malicious actor with local access and high privileges could exploit an Improper Access Control vulnerability found in WiFiman Desktop for macOS to escalate privileges on the host device.",
+  "products": [
+   {
+    "product": "WiFiman Desktop for macOS",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 1.3.0"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "ubiquiti",
+  "id": "CVE-2026-110454",
+  "published": "2026-10-14",
+  "refs": [
+   "https://community.ui.com/releases/Security-Advisory-Bulletin-070-070/e7ffc9fa-9129-4a90-b5e3-d597c5ee7a73"
+  ],
+  "description": "A malicious actor with access to the network could exploit an Improper Access Control vulnerability found in UniFi Protect AI Key to access internal resources through the device.",
+  "products": [
+   {
+    "product": "UniFi Protect AI Key",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 2.2.8"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "ubiquiti",
+  "id": "CVE-2026-116836",
+  "published": "2026-10-27",
+  "refs": [
+   "https://uisp.community.ui.com/releases/Security-Advisory-Bulletin-071/7d4d42cf-09e4-44d3-9c19-649cac8c6af3"
+  ],
+  "description": "A malicious actor with access to the adjacent network and under certain conditions could exploit a Stored Cross-Site Scripting (XSS) vulnerability found in airMAX M devices to escalate privileges on the device.",
+  "products": [
+   {
+    "product": "airMAX M",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 6.3.26"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "watchguard",
+  "id": "CVE-2026-111107",
+  "published": "2026-10-27",
+  "refs": [
+   "https://psirt.watchguard.com/CVE-2026-111107"
+  ],
+  "description": "A NULL pointer dereference vulnerability in WatchGuard Fireware OS’s management interface allows a remote, unauthenticated attacker with network access to the management interface to crash the management service by sending a specially crafted login request. Repeated exploitation terminates all active administrator sessions and in-progress management operations and can prevent management of the dev",
+  "products": [
+   {
+    "product": "Fireware OS",
+    "defaultStatus": "unaffected",
+    "nRules": 2,
+    "rules": [
+     ">= 2025.1 and < 2026.4",
+     ">= 12.0 and < 12.12.4"
+    ]
+   },
+   {
+    "product": "Fireware OS",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 12.0 and < 12.5.22"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "watchguard",
+  "id": "CVE-2026-103579",
+  "published": "2026-11-19",
+  "refs": [
+   "https://psirt.watchguard.com/CVE-2026-103579"
+  ],
+  "description": "A CRLF injection vulnerability in WatchGuard Dimension's outgoing email server configuration allows an authenticated Dimension Administrator to execute arbitrary operating system commands on the Dimension appliance with the privileges of the local mail-handling account.",
+  "products": [
+   {
+    "product": "Dimension",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 2.0 and < 2.3.2"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "watchguard",
+  "id": "CVE-2026-121637",
+  "published": "2026-11-04",
+  "refs": [
+   "https://psirt.watchguard.com/CVE-2026-121637"
+  ],
+  "description": "An improper integrity validation vulnerability in WatchGuard AuthPoint Gateway's LDAP authentication callback allows a network attacker who has obtained a valid header signature to forge the authentication result and transaction identifier in the request body, resulting in unauthorized session outcomes.",
+  "products": [
+   {
+    "product": "AuthPoint Authentication Gateway",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 1.0 and < 7.6.0"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "watchguard",
+  "id": "CVE-2026-115253",
+  "published": "2026-10-22",
+  "refs": [
+   "https://psirt.watchguard.com/CVE-2026-115253"
+  ],
+  "description": "An incorrect permission assignment vulnerability in the WatchGuard Agent's log directory allows a local, authenticated non-administrative user to create, modify, append to, or delete the agent's log files and write other files into the directory. This allows an attacker to tamper with or destroy the agent's security logs and stage further local attacks by placing executable content in a directory ",
+  "products": [
+   {
+    "product": "WatchGuard Agent",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 1.25.14.0000"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "watchguard",
+  "id": "CVE-2026-115495",
+  "published": "2026-10-27",
+  "refs": [
+   "https://psirt.watchguard.com/CVE-2026-115495"
+  ],
+  "description": "Cleartext Transmission of Sensitive Information vulnerability in the WatchGuard Mobile VPN with SSL client for Windows allows a local attacker who can capture loopback traffic to obtain the user’s VPN username and password.",
+  "products": [
+   {
+    "product": "Mobile VPN with SSL Client",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 12.0 and < 2026.4"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "watchguard",
+  "id": "CVE-2026-13043",
+  "published": "2026-10-01",
+  "refs": [
+   "https://psirt.watchguard.com/CVE-2026-13043"
+  ],
+  "description": "A missing authentication vulnerability in the Kernel Memory Access Driver (PSKMAD) used by WatchGuard endpoint security products allows a local, authenticated attacker to bypass the driver's access-control handshake and issue arbitrary privileged commands to the driver, resulting in disclosure of kernel and process memory.",
+  "products": [
+   {
+    "product": "Endpoint Security",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 8.00.26.0012"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "watchguard",
+  "id": "CVE-2026-90442",
+  "published": "2026-10-27",
+  "refs": [
+   "https://psirt.watchguard.com/CVE-2026-90442"
+  ],
+  "description": "A stack-based buffer overflow vulnerability in the Fireware OS certd process allows an authenticated attacker with access to the Firebox management interface to crash the certificate management service and potentially execute arbitrary code by sending a specially crafted request.",
+  "products": [
+   {
+    "product": "Fireware OS",
+    "defaultStatus": "unaffected",
+    "nRules": 2,
+    "rules": [
+     ">= 2025.1 and < 2026.4",
+     ">= 12.0 and < 12.12.4"
+    ]
+   },
+   {
+    "product": "Fireware OS",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 12.0 and < 12.5.22"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "qnap",
+  "id": "CVE-2026-44084",
+  "published": "2026-10-15",
+  "refs": [
+   "https://www.qnap.com/en/app-release-notes?keyword=Video%20Station&app=VideoStationPro&product-line=nas"
+  ],
+  "description": "An authorization bypass through user-controlled key vulnerability has been reported to affect Video Station. If exploited, the vulnerability could allow remote attackers to obtain sensitive data.\n\nWe have already fixed the vulnerability in the following version:\nVideo Station 5.8.8 and later",
+  "products": [
+   {
+    "product": "Video Station",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 5.8 and < 5.8.8"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "qnap",
+  "id": "CVE-2026-39997",
+  "published": "2026-10-15",
+  "refs": [
+   "https://www.qnap.com/en/app-release-notes?keyword=HybridDesk%20Station&app=HD_Station&product-line=nas"
+  ],
+  "description": "A missing authentication for critical function vulnerability has been reported to affect HybridDesk Station. If exploited, the vulnerability could allow remote attackers to gain access to the system.\n\nWe have already fixed the vulnerability in the following version:\nHybridDesk Station 4.2.22 and later",
+  "products": [
+   {
+    "product": "HybridDesk Station",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 4.2 and < 4.2.22"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "qnap",
+  "id": "CVE-2026-24722",
+  "published": "2026-10-15",
+  "refs": [
+   "https://www.qnap.com/en/app-release-notes?keyword=FileStation5&app=FileStation5&product-line=nas"
+  ],
+  "description": "A NULL pointer dereference vulnerability has been reported to affect File Station 5. If a remote attacker gains a user account, they can then exploit the vulnerability to launch a denial-of-service (DoS) attack.\n\nWe have already fixed the vulnerability in the following version:\nFile Station 5 5.5.6.5243 and later",
+  "products": [
+   {
+    "product": "File Station 5",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 5.5 and < 5.5.6.5243"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "qnap",
+  "id": "CVE-2026-41544",
+  "published": "2026-10-15",
+  "refs": [
+   "https://www.qnap.com/en/app-release-notes?keyword=QcalAgent&app=qcalendar&product-line=nas"
+  ],
+  "description": "A path traversal vulnerability has been reported to affect QcalAgent. If a remote attacker gains a user account, they can then exploit the vulnerability to read the contents of unexpected files or system data.\n\nWe have already fixed the vulnerability in the following version:\nQcalAgent 1.1.10 and later",
+  "products": [
+   {
+    "product": "QcalAgent",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 1.1 and < 1.1.10"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "qnap",
+  "id": "CVE-2026-41545",
+  "published": "2026-10-15",
+  "refs": [
+   "https://www.qnap.com/en/app_releasenotes/list.php?app_choose=qumagie"
+  ],
+  "description": "A relative path traversal vulnerability has been reported to affect QuMagie. If a remote attacker gains an administrator account, they can then exploit the vulnerability to read the contents of unexpected files or system data.\n\nWe have already fixed the vulnerability in the following version:\nQuMagie 2.9.1 and later",
+  "products": [
+   {
+    "product": "QuMagie",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 2.9 and < 2.9.1"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "qnap",
+  "id": "CVE-2026-39989",
+  "published": "2026-10-15",
+  "refs": [
+   "https://www.qnap.com/en/app_releasenotes/list.php?app_choose=DownloadStation"
+  ],
+  "description": "A server-side request forgery (SSRF) vulnerability has been reported to affect Download Station. If a remote attacker gains a user account, they can then exploit the vulnerability to read application data.\n\nWe have already fixed the vulnerability in the following version:\nDownload Station 5.10.1.312 and later\nDownload Station 5.11.2.321 and later",
+  "products": [
+   {
+    "product": "Download Station",
+    "defaultStatus": "unaffected",
+    "nRules": 2,
+    "rules": [
+     ">= 5.10 and < 5.10.1.312",
+     ">= 5.11 and < 5.11.2.321"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "qnap",
+  "id": "CVE-2026-34006",
+  "published": "2026-10-15",
+  "refs": [
+   "https://www.qnap.com/en/app-release-notes?keyword=sMedio&app=sMedioDTCPServer&product-line=nas"
+  ],
+  "description": "A missing authentication for critical function vulnerability has been reported to affect sMedio DTCP MOVE. If exploited, the vulnerability could allow remote attackers to gain access to the system.\n\nWe have already fixed the vulnerability in the following version:\nsMedio DTCP MOVE 1.4.5 and later",
+  "products": [
+   {
+    "product": "sMedio DTCP MOVE",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 1.4 and < 1.4.5"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "pfsense",
+  "id": "CVE-2026-111219",
+  "published": "2026-10-15",
+  "refs": [
+   "https://abraxaslabs.tech/research/pfsense-ce-leftovers",
+   "https://docs.netgate.com/downloads/pfSense-SA-26_38.webgui.asc",
+   "https://docs.netgate.com/pfsense/en/latest/releases/26-07-1_2-9-1.html",
+   "https://github.com/abraxas/pfsense-pppoe-secret-bang",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/etc/inc/vpn.inc#L272-L282",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/usr/local/www/services_pppoe_edit.php#L141-L152",
+   "https://redmine.pfsense.org/issues/17233",
+   "https://www.vulncheck.com/advisories/netgate-pfsense-ce-through-2.9.0-command-injection-via-pppoe-server-username"
+  ],
+  "description": "Netgate pfSense CE through 2.9.0 and Plus through 26.07 contains a newline injection vulnerability in services_pppoe_edit.php that allows privileged users to inject mpd.secret entries via unvalidated username POST fields. Attackers with the PPPoE Server Edit privilege can add a line whose secret begins with '!', making mpd5 run commands as root when a PPPoE client authenticates.",
+  "products": [
+   {
+    "product": "pfSense CE",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 2.9.1"
+    ]
+   },
+   {
+    "product": "pfSense Plus",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 26.07.1"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "pfsense",
+  "id": "CVE-2026-110908",
+  "published": "2026-10-15",
+  "refs": [
+   "https://github.com/pfsense/FreeBSD-ports/blob/a621624266b19a7f48b1f94a60821d2c2fc6ee4c/net/pfSense-pkg-frr/files/usr/local/www/status_frr.php#L62-L73",
+   "https://redmine.pfsense.org/issues/17134"
+  ],
+  "description": "Netgate pfSense FRR package (pfSense-pkg-frr) 2.0.2_1 and source revision 2.1.2_1 contain an OS command injection vulnerability in the FRR status filter. An authenticated WebGUI user with only the page-status-frr privilege can supply a filter value that breaks out of a single-quoted sed expression into which escapeshellarg() output is concatenated. Shell command substitution is then evaluated by a",
+  "products": [
+   {
+    "product": "pfSense-pkg-frr",
+    "defaultStatus": "unknown",
+    "nRules": 2,
+    "rules": [
+     "version 2.0.2_1",
+     "version 2.1.2_1"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "pfsense",
+  "id": "CVE-2026-92182",
+  "published": "2026-11-18",
+  "refs": [
+   "https://docs.netgate.com/downloads/pfSense-SA-26_22.webgui.asc",
+   "https://www.zerodayinitiative.com/advisories/ZDI-26-960/"
+  ],
+  "description": "Netgate pfSense CE XMLRPC Incorrect Authorization Remote Code Execution Vulnerability. This vulnerability allows remote attackers to execute arbitrary code on affected installations of Netgate pfSense. Authentication is required to exploit this vulnerability.\n\nThe specific flaw exists within the XMLRPC endpoint. The issue results from incorrect authorization prior to allowing access to functionali",
+  "products": [
+   {
+    "product": "pfSense",
+    "defaultStatus": "unknown",
+    "nRules": 1,
+    "rules": [
+     "version 2.8.1"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "pfsense",
+  "id": "CVE-2026-111222",
+  "published": "2026-10-15",
+  "refs": [
+   "https://abraxaslabs.tech/research/pfsense-ce-leftovers",
+   "https://docs.netgate.com/downloads/pfSense-SA-26_29.webgui.asc",
+   "https://docs.netgate.com/pfsense/en/latest/releases/26-07-1_2-9-1.html",
+   "https://github.com/abraxas/pfsense-timezone-phpini",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/etc/inc/system.inc#L2377-L2380",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/etc/rc.php_ini_setup#L163-L166",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/etc/rc.php_ini_setup#L220",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/usr/local/www/system.php#L288",
+   "https://redmine.pfsense.org/issues/17198",
+   "https://www.vulncheck.com/advisories/netgate-pfsense-ce-through-2.9.0-php-ini-injection-via-timezone-setting"
+  ],
+  "description": "Netgate pfSense CE through 2.9.0 and Plus through 26.07 contains a php.ini injection vulnerability that allows authenticated users with General Setup privileges to inject directives by submitting an unvalidated timezone value. Attackers can embed a quote and newline to add auto_prepend_file pointing at /var/db/zoneinfo, executing PHP as root after php.ini is regenerated at boot or php-fpm restart.",
+  "products": [
+   {
+    "product": "pfSense CE",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 2.9.1"
+    ]
+   },
+   {
+    "product": "pfSense Plus",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 26.07.1"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "pfsense",
+  "id": "CVE-2026-111215",
+  "published": "2026-10-15",
+  "refs": [
+   "https://abraxaslabs.tech/research/pfsense-ce-leftovers",
+   "https://docs.netgate.com/downloads/pfSense-SA-26_31.webgui.asc",
+   "https://docs.netgate.com/pfsense/en/latest/releases/26-07-1_2-9-1.html",
+   "https://github.com/abraxas/pfsense-assign-if-add",
+   "https://github.com/abraxas/pfsense-wireless-clone",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/etc/inc/interfaces.inc#L3370",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/usr/local/www/interfaces_assign.php#L187",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/usr/local/www/interfaces_wireless_edit.php#L77",
+   "https://redmine.pfsense.org/issues/17205",
+   "https://www.vulncheck.com/advisories/netgate-pfsense-ce-through-2.9.0-os-command-injection-via-wireless-parent-interface"
+  ],
+  "description": "Netgate pfSense CE through 2.9.0 and Plus through 26.07 contains an OS command injection vulnerability that allows authenticated users to execute commands as root by supplying a crafted wireless parent interface name. Attackers with limited Wireless Edit or Interface Assignments privileges can submit values like ath0;<cmd> via interfaces_wireless_edit.php or interfaces_assign.php, which interface_",
+  "products": [
+   {
+    "product": "pfSense CE",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 2.9.1"
+    ]
+   },
+   {
+    "product": "pfSense Plus",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 26.07.1"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "pfsense",
+  "id": "CVE-2026-111225",
+  "published": "2026-10-15",
+  "refs": [
+   "https://abraxaslabs.tech/research/pfsense-ce-leftovers",
+   "https://docs.netgate.com/downloads/pfSense-SA-26_36.openvpn.asc",
+   "https://docs.netgate.com/pfsense/en/latest/releases/26-07-1_2-9-1.html",
+   "https://github.com/abraxas/pfsense-ovpn-learn-cn",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/usr/local/sbin/openvpn.learn-address.sh#L57-L62",
+   "https://redmine.pfsense.org/issues/17231",
+   "https://www.vulncheck.com/advisories/netgate-pfsense-ce-2.5.0-through-2.9.0-os-command-injection-via-openvpn-learn-address-sh"
+  ],
+  "description": "Netgate pfSense CE 2.5.0 through 2.9.0 and Plus through 26.07 contains an OS command injection vulnerability in openvpn.learn-address.sh that allows authenticated VPN clients to execute commands as the unbound user. Attackers can embed shell metacharacters in the certificate common name or username, which is interpolated unquoted into su -c strings, when DNS Resolver client registration is enabled",
+  "products": [
+   {
+    "product": "pfSense CE",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 2.5.0 and < 2.9.1"
+    ]
+   },
+   {
+    "product": "pfSense Plus",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 26.07.1"
+    ]
+   }
+  ]
+ },
+ {
+  "vendor": "pfsense",
+  "id": "CVE-2026-111214",
+  "published": "2026-10-15",
+  "refs": [
+   "https://abraxaslabs.tech/research/pfsense-ce-leftovers",
+   "https://abraxaslabs.tech/research/pfsense-qinq-parent-if",
+   "https://docs.netgate.com/downloads/pfSense-SA-26_23.webgui.asc",
+   "https://docs.netgate.com/pfsense/en/latest/releases/26-07-1_2-9-1.html",
+   "https://github.com/abraxas/pfsense-qinq-parent-if",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/etc/inc/interfaces.inc#L620",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/usr/local/www/interfaces_qinq_edit.php#L136",
+   "https://github.com/pfsense/pfsense/blob/9363ac5b8651a1c7a333180425ce7719070f95f9/src/usr/local/www/interfaces_qinq_edit.php#L212",
+   "https://redmine.pfsense.org/issues/17170",
+   "https://www.vulncheck.com/advisories/netgate-pfsense-ce-2.7.0-through-2.9.0-os-command-injection-via-interfaces-qinq-edit-php"
+  ],
+  "description": "Netgate pfSense CE 2.7.0 through 2.9.0 and Plus through 26.07 contains an OS command injection vulnerability that allows authenticated users with QinQ edit privilege to run commands by storing an unvalidated parent interface name. Attackers can save a crafted 'if' value, then edit the QinQ entry so it is interpolated into ifconfig shell commands, executing commands as root.",
+  "products": [
+   {
+    "product": "pfSense CE",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     ">= 2.7.0 and < 2.9.1"
+    ]
+   },
+   {
+    "product": "pfSense Plus",
+    "defaultStatus": "unaffected",
+    "nRules": 1,
+    "rules": [
+     "< 26.07.1"
+    ]
+   }
+  ]
+ }
+]

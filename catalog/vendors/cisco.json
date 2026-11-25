@@ -1,0 +1,730 @@
+{
+ "vendor": {
+  "slug": "cisco",
+  "name": "Cisco",
+  "profile": "cisco",
+  "status": "pilot",
+  "vendor_strings": [
+   "Cisco"
+  ],
+  "filed_by": [
+   "psirt@cisco.com",
+   "disclosure@vulncheck.com"
+  ],
+  "own_filers": [
+   "psirt@cisco.com"
+  ],
+  "own_filers_reviewed": false
+ },
+ "products": [
+  {
+   "slug": "cisco-secure-endpoint",
+   "name": "Cisco Secure Endpoint",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Endpoint"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "7.0.5",
+     "6.2.19",
+     "6.0.9"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-open-source-snort3",
+   "name": "Cisco Open Source Snort3",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Open Source Snort3"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 13,
+    "version_examples": [
+     "3.1.2.0",
+     "3.1.3.0",
+     "3.12.2.0"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-secure-firewall-threat-defense-ftd-software",
+   "name": "Cisco Secure Firewall Threat Defense (FTD) Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Firewall Threat Defense (FTD) Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 13,
+    "version_examples": [
+     "7.0.0",
+     "7.0.0.1",
+     "7.2.0"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-nx-os-software",
+   "name": "Cisco NX-OS Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco NX-OS Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 13,
+    "version_examples": [
+     "8.2(5)",
+     "7.3(5)D1(1)",
+     "9.3(2)"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-utd-snort-ips-engine-software",
+   "name": "Cisco UTD SNORT IPS Engine Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco UTD SNORT IPS Engine Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 11,
+    "version_examples": [
+     "3.17.1S",
+     "16.12.3",
+     "17.12.1a"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-unified-communications-manager",
+   "name": "Cisco Unified Communications Manager",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Unified Communications Manager"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 10,
+    "version_examples": [
+     "14",
+     "14SU1"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-telepresence-video-communication-server-vcs-expressway",
+   "name": "Cisco TelePresence Video Communication Server (VCS) Expressway",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco TelePresence Video Communication Server (VCS) Expressway"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 10,
+    "version_examples": [
+     "X8.11.2",
+     "X8.6"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-emergency-responder",
+   "name": "Cisco Emergency Responder",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Emergency Responder"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 8,
+    "version_examples": [
+     "14",
+     "14SU1"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-unified-communications-manager-im-and-presence-service",
+   "name": "Cisco Unified Communications Manager IM and Presence Service",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Unified Communications Manager IM and Presence Service"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 8,
+    "version_examples": [
+     "14",
+     "14SU1"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-unity-connection",
+   "name": "Cisco Unity Connection",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Unity Connection"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 8,
+    "version_examples": [
+     "14",
+     "14SU1"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-license-on-prem",
+   "name": "Cisco License On-Prem",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco License On-Prem"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 8,
+    "version_examples": [
+     "7-202001",
+     "1.1"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-nx-os-system-software-in-aci-mode",
+   "name": "Cisco NX-OS System Software in ACI Mode",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco NX-OS System Software in ACI Mode"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "15.2(1g)",
+     "15.2(2e)"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-unified-computing-system-managed",
+   "name": "Cisco Unified Computing System (Managed)",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Unified Computing System (Managed)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "4.0(1a)",
+     "4.1(1d)",
+     "4.1(1a)"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-campus-gateway-software",
+   "name": "Cisco Campus Gateway Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Campus Gateway Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "CG 33.1.3"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-meraki-mr-wireless-access-points-software",
+   "name": "Cisco Meraki MR Wireless Access Points Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Meraki MR Wireless Access Points Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "MR 33.1.2",
+     "MR 30.6"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-meraki-mv-firmware",
+   "name": "Cisco Meraki MV Firmware",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Meraki MV Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "4.20",
+     "5.0"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-meraki-mx-firmware",
+   "name": "Cisco Meraki MX Firmware",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Meraki MX Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "16.2",
+     "16.3"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-roomos-software",
+   "name": "Cisco RoomOS Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco RoomOS Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "RoomOS 10.11.2.2",
+     "RoomOS 10.15.2.2"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-cyber-vision",
+   "name": "Cisco Cyber Vision",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Cyber Vision"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 5,
+    "version_examples": [
+     "3.0.0",
+     "3.0.2"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-application-policy-infrastructure-controller-apic",
+   "name": "Cisco Application Policy Infrastructure Controller (APIC)",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Application Policy Infrastructure Controller (APIC)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 5,
+    "version_examples": [
+     "5.3(1d)",
+     "5.3(2a)",
+     "5.2(1g)"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-identity-services-engine-software",
+   "name": "Cisco Identity Services Engine Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Identity Services Engine Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "3.1.0",
+     "3.1.0 p1"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-ise-passive-identity-connector",
+   "name": "Cisco ISE Passive Identity Connector",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco ISE Passive Identity Connector"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "3.2.0",
+     "3.1.0"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-catalyst-center",
+   "name": "Cisco Catalyst Center",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Catalyst Center"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.3.7.0-VA",
+     "2.3.7.5-VA"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-secure-firewall-management-center-fmc",
+   "name": "Cisco Secure Firewall Management Center (FMC)",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Firewall Management Center (FMC)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.0.0",
+     "7.0.0.1"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-unified-computing-system-central-software",
+   "name": "Cisco Unified Computing System Central Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Unified Computing System Central Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.0(1e)",
+     "2.0(1a)"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-umbrella-insights-virtual-appliance",
+   "name": "Cisco Umbrella Insights Virtual Appliance",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Umbrella Insights Virtual Appliance"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.6.0",
+     "2.5.6"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-secure-client",
+   "name": "Cisco Secure Client",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Client"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "4.9.00086",
+     "4.9.01095"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-ios-xr-software",
+   "name": "Cisco IOS XR Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco IOS XR Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.0.1",
+     "7.1.1"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-secure-firewall-adaptive-security-appliance-asa-software",
+   "name": "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "9.16.1",
+     "9.16.1.28"
+    ]
+   }
+  },
+  {
+   "slug": "jabber-for-android",
+   "name": "Jabber for Android",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Jabber for Android"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "15.3.1.311364"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-finesse",
+   "name": "Cisco Finesse",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Finesse"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "12.6(1)",
+     "12.6(1)ES1"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-secure-email",
+   "name": "Cisco Secure Email",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Email"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "14.0.0-698",
+     "13.5.1-277"
+    ]
+   }
+  }
+ ]
+}

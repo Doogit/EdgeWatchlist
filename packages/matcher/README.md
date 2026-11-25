@@ -1,0 +1,39 @@
+# matcher
+
+Decides whether an installed version is affected by a CVE, using the CNA `affected` block of the CVE record. Deterministic, offline, no runtime dependencies.
+
+## Layout
+
+| File | Role |
+|---|---|
+| `src/types.ts` | `CnaAffected` (input), `Rule`, `NormalizedEntry`, `Verdict` |
+| `src/compare.ts` | Tokenising and ordering versions; what counts as orderable |
+| `src/profiles.ts` | Per-vendor knowledge: SonicWall, QNAP, pfSense need some; the rest are generic |
+| `src/normalize.ts` | `normalizeEntry(entry)`: CNA entry to rules |
+| `src/evaluate.ts` | `evaluate(entries, installed)`: rules and a version to a verdict |
+| `test/matcher.test.ts` | Behaviour per vendor, using strings from real records |
+| `test/fixtures.test.ts` | Regression over 402 real records |
+| `fixtures/pilot-cves.json` | Pilot-vendor records: Oct and Nov 2026 (design set) and July 2026 (held-out set) |
+| `scripts/proof.ts` | Parse statistics, rule listings, watchlist evaluation, sampling |
+
+## Verdicts
+
+| Verdict | Meaning |
+|---|---|
+| `affected` | A rule with status affected contains the version |
+| `not_affected` | The vendor says so: an unaffected rule matched, or the default status is unaffected |
+| `not_listed` | Outside every stated rule and the vendor declared no default |
+| `unverified` | A rule could not be parsed, or the version could not be compared |
+
+## Adding a vendor
+
+1. Run `scripts/proof.ts stats` and `bounds` over records for the vendor and look at what does not parse.
+2. If the generic rules cover it, add a plain profile and tests. If not, add `clean` or `prose` to a profile, as small as possible.
+3. Copy real strings into `test/matcher.test.ts`. Add the vendor's records to the fixtures and update the pinned counts.
+4. Check a sample against the vendor's own advisories before trusting a heuristic. Until then, prefer `unverified` over `not_listed`.
+
+## Known gaps
+
+- D-26 is not implemented: records filed by a third party that list only exact versions should yield `unverified` for other versions.
+- "All versions" of a retired branch is encoded by some vendors as a closed range up to the newest release at the time, which can go stale.
+- Product identity is outside this package; callers pass entries already grouped by product.

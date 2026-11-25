@@ -1,0 +1,24 @@
+Edge Watchlist (working name)
+
+This project uses data from the following sources.
+
+CVE Program
+  CVE records, including the fixtures in packages/matcher/fixtures/, are derived
+  from the CVE List (https://www.cve.org, https://github.com/CVEProject/cvelistV5).
+  Use is subject to the CVE Terms of Use: https://www.cve.org/Legal/TermsOfUse
+
+  TODO (Phase 0, open question Q-07): paste the exact copyright and licence notice
+  required by the CVE Terms of Use here. It was not copied during the design phase.
+
+CISA Known Exploited Vulnerabilities Catalog
+  https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+
+CISA Vulnrichment
+  https://github.com/cisagov/vulnrichment
+
+Exploit Prediction Scoring System (EPSS), FIRST.org
+  https://www.first.org/epss
+
+The fixtures were extracted from the NVD CVE API 2.0 (https://nvd.nist.gov), which
+passes through the CVE record data. This product uses the NVD API but is not
+endorsed or certified by the NVD.
