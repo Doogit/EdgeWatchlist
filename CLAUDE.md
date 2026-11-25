@@ -60,7 +60,13 @@ Read these before changing anything substantial:
 ## Commands
 
 ```bash
-# matcher (Node 22+; run `npm install` once in packages/matcher)
+# root (Node 22+; npm workspaces; install happens here, once)
+npm ci
+npm run lint                                                   # Biome
+npm run typecheck
+npm test                                                       # all workspaces
+
+# matcher
 cd packages/matcher
 npm test                                                       # same as the next line
 npx tsx --test test/*.test.ts                                  # 13 tests, runs offline
@@ -68,8 +74,6 @@ npx tsc --noEmit -p .                                          # typecheck
 npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov
 npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov
 ```
-
-Root-level install, lint and test commands are set up in Phase 0; add them here when they exist.
 
 ## Working on the matcher
 

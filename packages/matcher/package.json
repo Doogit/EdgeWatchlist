@@ -11,10 +11,5 @@
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit -p .",
     "proof": "tsx scripts/proof.ts"
-  },
-  "devDependencies": {
-    "tsx": "^4.20.0",
-    "typescript": "^5.6.0",
-    "@types/node": "^22.0.0"
   }
 }
