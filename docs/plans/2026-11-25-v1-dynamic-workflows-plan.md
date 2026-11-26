@@ -66,7 +66,7 @@ Two units in one wave may run in parallel only if their `owns` sets are disjoint
 | **Local Supabase stack** (Docker) | One per machine. The stack binds fixed host ports from `supabase/config.toml` (API 54321, DB 54322, Studio 54323 and others) and names containers by `project_id`; a second stack from another worktree would collide or attach to the first. Parallel stacks would need a distinct `project_id` and port block per worktree, which means uncommitted edits to a tracked file. Default: units needing the local stack (gate `G-DB`) run as a **pipeline**: sequential agents inside one Workflow run, one after another, with no merge between them (a merge happens outside a run). Each runs `npx supabase stop` before returning. When one unit must merge before another can start (a shared lock file, a dependency), they go in separate runs instead. Upgrade path is F-07. CI runners are isolated, so CI DB jobs never contend. |
 | Root `package.json` and `package-lock.json` | Only one unit per wave may own them. A later PR that also changes the lock rebases on `main` and regenerates it with `npm install`; never hand-merge a lock. |
 | `scripts/package.json` | Same rule as the root lock (scripts workspace dependencies land in the root lock). One named owner per wave; Phase 0: U0.8 creates it, U0.5 adds deps and `test:db` after U0.8 merges. Phase 2 W2: U2.3 owns it; U2.2 and U2.12 add no dependencies. |
-| **Phase 0 names** (copied into every Phase 0 dispatch; Kevin creates the GitHub items with exactly these names) | Reviewed environment: `supabase-prod`. Secrets: `SUPABASE_SERVICE_ROLE_KEY` (only in that environment), `OPS_DB_URL` (repository secret, ops role session-pooler string). Repository variables: `SUPABASE_URL`, `SUPABASE_ANON_KEY`. Local test env vars read by `test:db` and the CI DB job: `SUPABASE_LOCAL_URL`, `SUPABASE_LOCAL_SERVICE_KEY`. U0.8's SERVICE_ROLE rule matches only `secrets.*` references (and the environment key), not plain env var names, so a CI DB job may export the local demo key under the `SUPABASE_LOCAL_*` names; the DB_URL rule allows only `OPS_DB_URL`. |
+| **Phase 0 names** (copied into every Phase 0 dispatch; Kevin creates the GitHub items with exactly these names) | Reviewed environment: `supabase-prod`. Secrets: `SUPABASE_SERVICE_ROLE_KEY` (only in that environment), no database connection-string secret (the `OPS_DB_URL` secret was cut 2026-11-26). Repository variables: `SUPABASE_URL`, `SUPABASE_ANON_KEY`. Local test env vars read by `test:db` and the CI DB job: `SUPABASE_LOCAL_URL`, `SUPABASE_LOCAL_SERVICE_KEY`. U0.8's SERVICE_ROLE rule matches only `secrets.*` references (and the environment key), not plain env var names, so a CI DB job may export the local demo key under the `SUPABASE_LOCAL_*` names; the DB_URL rule allows no secret name containing `DB_URL` at all. |
 | `.github/workflows/ci.yml` | Owned by U0.2 for all of Phase 0 (see U0.2). Later phases: Phase 1 none expected; Phase 2 owner U2.13; Phase 3 owner U3.4; Phase 4 and later named in the phase prompt. New workflows go in new files. |
 | `supabase/config.toml` | Created by U0.4 (no source unit owns it; F-03). Later edits: one owner per wave. |
 | Migrations `supabase/migrations/NNNN_*.sql` | Number assigned by the orchestrator at merge time (the PR renames to the next free number on rebase). Applied to the hosted project only through HQ, in number order. Never edit an applied migration. |
@@ -102,7 +102,8 @@ Code gates run from inside the unit's worktree, never from the main checkout (a 
 | K-SUPA | Runs `npx supabase login` and `npx supabase link --project-ref ujrvslhtxmigiztsiwdo` in his own terminal, and `npx supabase db push` when an HQ step needs it (password typed by him); re-authorises the Supabase MCP connection, which currently lacks access to the new org | All HQ steps |
 | K-VARS | Project URL and anon key as GitHub repository variables `SUPABASE_URL`, `SUPABASE_ANON_KEY` (public values) | U0.6 hosted layer, U0.9 hosted check |
 | K-ENV | GitHub environment `supabase-prod` with a required reviewer; `SUPABASE_SERVICE_ROLE_KEY` stored only there | U0.5 hosted seed, U0.6 service-role row, U0.7 |
-| K-OPS-PW | Sets the ops role password by hand after `0002` is applied; stores the session-pooler connection string as `OPS_DB_URL` | U0.6 ops row on hosted, U0.7, U1.8 |
+| K-OPS-PW | **Cut 2026-11-26** (no ops role, D-42 and D-58 dated lines). Was: set the ops role password and store `OPS_DB_URL` | none |
+| K-AUTH | Turns off Auth signup on the hosted project (Dashboard, Authentication, sign-in providers: disable new user signups) before H1 | H1, U0.6 signup row (H4), U0.7 |
 | K-NOTICE | U0.10 | Phase 0 exit |
 | K-SECALERTS | Opens the SecAlerts trial and an OpenCVE account, and either runs the sample or shares results or access (after confirming the sample list is not his real gear, F-11) | U0.12 second half |
 | K-VAULT | Creates the Edge Function shared secret in Vault and in function secrets (F-08) | U1.3 hosted step |
@@ -159,7 +160,7 @@ About 35 agent waves across 8 orchestrator phases, plus OP-0's hosted (HQ) lane.
 | W1 | U0.1 merged (done: PR #1); U0.3 stage A returned (if it edits `0001`, that fix merges first and U0.4 branches from it) | U0.4, U0.8, U0.9 | U0.4 → U0.8 → U0.9 (no CI yet; local gate output and independent review only) |
 | W1b | U0.4, U0.8 and U0.9 merged | U0.2, dispatched fresh from `origin/main` with the merged files as reads (no stub, no follow-up message) | alone; first PR with CI |
 | W2 | per unit: U0.6 when U0.4 merged; U0.5 when U0.4 and U0.8 merged | U0.6, then U0.5 (pipeline: both need G-DB; U0.6 is pgTAP `.sql`, so no `scripts/` collision) | U0.6 → U0.5 |
-| HQ lane | U0.4 merged, U0.3 stage A done (once pushed, `0001` is immutable), K-SUPA | H1 → {H2, K-OPS-PW}; H3 needs K-ENV and U0.5; H4 needs H1, K-VARS, K-ENV, K-OPS-PW; then U0.7 check | strictly serial on the hosted project |
+| HQ lane | U0.4 merged, U0.3 stage A done (once pushed, `0001` is immutable), K-SUPA | K-AUTH → H1 → H2; H3 needs K-ENV and U0.5; H4 needs H1, K-VARS, K-ENV, K-AUTH; then U0.7 check | strictly serial on the hosted project |
 
 Phase 0 PRs W1 to W1b merge with no CI on `main`: the PR bodies say so and carry local gate output.
 
@@ -170,7 +171,7 @@ HQ steps (orchestrator only, each after K-GO):
 | H1 | Kevin has run `supabase link` (K-SUPA); Kevin runs `supabase db push`, which applies `0001_init.sql` then `0002_platform.sql`; the orchestrator reads back `supabase migration list` and the eleven tables (read-only, no key printed) | U0.3 stage B, U0.4 hosted verify |
 | H2 | Deploy `matcher-stub`; invoke it with the anon key from K-VARS only; compare the verdict with the fixed expected case | U0.9 hosted verify |
 | H3 | Kevin approves one run of `seed.yml` in the reviewed environment; read back 7 vendors and their products | U0.5 hosted verify |
-| H4 | Run `anon-check.yml` on demand only: anon job unattended; service-role job in the reviewed environment (F-05) inserts a `selftest` job with a unique dedup key, checks the claimed row is its own, then deletes it. If `claim_jobs` cannot filter by kind, the worker (U1.5) must ignore `selftest` | U0.6 hosted layer, U0.7 `claim_jobs` row |
+| H4 | Run `anon-check.yml` on demand only: anon job unattended; service-role job in the reviewed environment (F-05) inserts a `selftest` job with a unique dedup key, checks the claimed row is its own, then deletes it. If `claim_jobs` cannot filter by kind, the worker (U1.5) must ignore `selftest` | U0.6 hosted layer, U0.7 `claim_jobs` row. Also checks `POST /auth/v1/signup` with the anon key returns `signup_disabled` (needs K-AUTH) |
 
 ### Units
 
@@ -187,30 +188,30 @@ Owns the whole of `ci.yml` for Phase 0 so no other unit edits it. Builds every j
 
 Stage A (agent, W0): re-read `0001_init.sql` for fixes before it is applied; return findings, editing only if a fix is needed. If it edits `0001`, that PR merges before U0.4 starts its G-DB, and U0.4 branches from it. Stage A must be done before H1: once pushed, `0001` is immutable. Stage B is H1, run by the orchestrator. Project creation (step 1) is already done by Kevin; step 2 is K-VARS.
 
-**U0.4** Platform migration: pg_cron, pg_net, ops role
-> Dispatch: opus · high · owns `supabase/migrations/0002_platform.sql`, `supabase/config.toml`, `supabase/.gitignore` · reads `0001_init.sql`, DECISIONS D-58 · gate G-DB · deps U0.1 · why opus: migration plus a privileged role.
+**U0.4** Platform migration: pg_cron, pg_net (no ops role, 2026-11-26)
+> Dispatch: opus · high · owns `supabase/migrations/0002_platform.sql`, `supabase/config.toml`, `supabase/.gitignore` · reads `0001_init.sql`, DECISIONS D-58 · gate G-DB · deps U0.1 · why opus: migration touching platform extensions and grants.
 
-Creates `config.toml` with `npx supabase init --with-vscode-settings=false --with-intellij-settings=false` (non-interactive; **verify** the flags on CLI 2.122.1) (F-03). `init` also writes `supabase/.gitignore`, which U0.4 owns too. Per D-58's dated line, `public` stays in the exposed schemas (F-02). The ops role gets no password in the migration. The two **verify** items (extension schema; can a custom role log in through the pooler) are answered in the return, with the pooler half confirmed at H1 + K-OPS-PW.
+Creates `config.toml` with `npx supabase init --with-vscode-settings=false --with-intellij-settings=false` (non-interactive; **verify** the flags on CLI 2.122.1) (F-03). `init` also writes `supabase/.gitignore`, which U0.4 owns too. Per D-58's dated line, `public` stays in the exposed schemas (F-02). No role, policy or password is created (the ops role was dropped 2026-11-26: PUBLIC's unrevokable pg_net grants would reach any LOGIN role). The **verify** item (extension schema) is answered in the return.
 
 **U0.5** Catalog seed script
 > Dispatch: sonnet · medium · owns `scripts/seed-catalog.ts`, `scripts/test/seed-catalog.test.ts`, `.github/workflows/seed.yml`, `scripts/package.json` (deps and a `test:db` script only, after U0.8 merged) · reads `catalog/vendors/*.json`, `0001_init.sql` products/vendors/aliases tables, the Phase 0 names table (§3) · gate G-DB + G-NODE + G-WF · deps U0.4 and U0.8 merged (config.toml, local stack, scripts workspace); hosted verify H3 after K-ENV · why sonnet: upsert logic against a fixed table of rules and named test scenarios.
 
 DB-backed tests run under `test:db`, not plain `npm test`, so the Node job does not need a database; they read the local stack from `SUPABASE_LOCAL_URL` and `SUPABASE_LOCAL_SERVICE_KEY`. `seed.yml` declares the reviewed environment `supabase-prod`.
 
-**U0.6** Access tests: anon, authenticated, ops
-> Dispatch: opus · high · owns `supabase/tests/access.sql` (pgTAP, run by `supabase test db`), `.github/workflows/anon-check.yml` · reads `0001_init.sql`, `0002_platform.sql`, DECISIONS D-58, the Phase 0 names table (§3) · gate G-DB + G-WF · deps U0.4 merged (and U0.3 stage A done, since the tests assert `0001`'s grants); hosted layer H4 after H1, K-VARS, K-ENV, K-OPS-PW · why opus: access tests.
+**U0.6** Access tests: anon, authenticated, roles, signup
+> Dispatch: opus · high · owns `supabase/tests/access.sql` (pgTAP, run by `supabase test db`), `.github/workflows/anon-check.yml` · reads `0001_init.sql`, `0002_platform.sql`, DECISIONS D-58, the Phase 0 names table (§3) · gate G-DB + G-WF · deps U0.4 merged (and U0.3 stage A done, since the tests assert `0001`'s grants); hosted layer H4 after H1, K-VARS, K-ENV, K-AUTH · why opus: access tests.
 
 pgTAP `.sql` is required (no `.ts` runner), so U0.6 does not touch `scripts/` and cannot collide with U0.5. `anon-check.yml` is on-demand only (`workflow_dispatch`) and has two jobs: anon-only, and the service-role `claim_jobs` row in environment `supabase-prod` (F-05), which inserts its own `selftest` job, checks the claimed row is its own, and deletes it (see H4). The deliberate `grant select on vendors to anon` demo runs on a throwaway branch, shown once.
 
 **U0.7** Key handling, D-58
-> Dispatch: haiku · low · owns nothing · reads `.github/workflows/*.yml`, G-WF output, H4 output · gate K-ENV + K-OPS-PW + G-WF + H4 · deps U0.6, U0.8, K-ENV, K-OPS-PW · why haiku: a checklist read-back; every setting is Kevin's and every check is another unit's output.
+> Dispatch: haiku · low · owns nothing · reads `.github/workflows/*.yml`, G-WF output, H4 output · gate K-ENV + K-AUTH + G-WF + H4 · deps U0.6, U0.8, K-ENV, K-AUTH · why haiku: a checklist read-back; every setting is Kevin's and every check is another unit's output.
 
 The unit has no files of its own (F-06). The orchestrator may run the check itself instead of dispatching.
 
 **U0.8** Workflow policy check
 > Dispatch: sonnet · medium · owns `scripts/check-workflows.ts`, `scripts/test/check-workflows.test.ts`, `scripts/package.json`, `scripts/tsconfig.json`, root `package.json` (add `scripts` to `workspaces`), `package-lock.json` · reads `packages/matcher/package.json` and `tsconfig.json` (workspace pattern) · gate G-NODE · deps U0.1; the "real workflows pass" check is closed by U0.2's CI run · why sonnet: a parser and three rules with named tests.
 
-The only W1 owner of the root `package.json` and lock. Tests use fixture workflow files, so it does not wait for `ci.yml` (F-04). The SERVICE_ROLE rule matches `secrets.*` references and the environment key, not plain env var names (see the Phase 0 names table, §3); the DB_URL rule allows only `OPS_DB_URL`.
+The only W1 owner of the root `package.json` and lock. Tests use fixture workflow files, so it does not wait for `ci.yml` (F-04). The SERVICE_ROLE rule matches `secrets.*` references and the environment key, not plain env var names (see the Phase 0 names table, §3); the DB_URL rule allows no secret name containing `DB_URL` at all (2026-11-26).
 
 **U0.9** Matcher in an Edge Function, C22
 > Dispatch: sonnet · medium · owns `supabase/functions/matcher-stub/**`, `deno.json`, `deno.lock`, and if needed `supabase/functions/_shared/matcher/**` plus its copy script · reads `packages/matcher/src/index` exports, `packages/matcher/fixtures` (one record) · gate G-DENO + G-NODE · deps U0.1; hosted verify H2 after H1 · why sonnet: small stub; the bundling question is answered by deploy, not by reasoning.
@@ -250,14 +251,14 @@ flowchart LR
   U06 -->|G-DB pipeline, one run| U05
   U04 --> H1
   KS[K-SUPA] --> H1
-  H1 --> KO[K-OPS-PW]
+  KA[K-AUTH signup off] --> H1
   H1 --> H2[H2 stub deploy]
   U09 --> H2
   KE[K-ENV] --> H3[H3 seed run]
   U05 --> H3
   H3 --> H4[H4 anon-check]
   U06 --> H4
-  KO --> H4
+  KA --> H4
   H4 --> U07[U0.7 check]
 ```
 
@@ -302,7 +303,7 @@ The function URL comes from Vault or settings, never from migration text, so the
 > Dispatch: opus · high · owns `scripts/backfill.ts` *(prov.)*, its test, `.github/workflows/backfill.yml` · reads U1.4's function, `docs/research/pilot-proof-results.md` · gate G-NODE + G-DB + G-WF; run via K-BACKFILL, then BG-FULLFILL · deps U1.4 · why opus: recovery procedure and the count oracle against the pilot.
 
 **U1.8** Daily ops check
-> Dispatch: sonnet · medium · owns `scripts/ops-check.ts` *(prov.)*, its test, `.github/workflows/ops-check.yml` · reads `0002_platform.sql` ops grants, phase-0-verify D-44 results · gate G-NODE + G-WF · deps U1.4, U1.5, U0.11 merged (the daily keepalive is the pause mitigation) · why sonnet: simple queries under a read-only role.
+> Dispatch: sonnet · medium · owns `scripts/ops-check.ts` *(prov.)*, its test, `.github/workflows/ops-check.yml` · reads the publisher's status file or `ops-status` function, phase-0-verify D-44 results · gate G-NODE + G-WF · deps U1.4, U1.5, U0.11 merged (the daily keepalive is the pause mitigation) · why sonnet: a status read with no database credential. Decides the OPEN auth question for calling `ops-status` without the service role key outside the reviewed environment (no auth with rate limiting, since it returns only public data; or a dedicated function secret); fails closed on a missing, unparseable or stale status (D-58, 2026-11-26).
 
 ---
 

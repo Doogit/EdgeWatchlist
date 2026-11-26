@@ -20,7 +20,7 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Supabase Free project created and linked (D-44); `0001_init.sql` applied.
 - A seed script loads `catalog/` into the database: upsert by slug, never hard-delete, renames become aliases (C16). `version_pattern` stays null until Phase 2, which makes every version `unverified` (D-22).
 - A setup step enables pg_cron and pg_net (C21). Schedules are registered in Phase 1.
-- Key handling (D-58): a read-only Postgres role for the ops check; a GitHub environment that needs a reviewer holds the service role key; every Action pinned to a commit SHA.
+- Key handling (D-58): no custom Postgres LOGIN role and no direct-Postgres credential (D-42, D-58, 2026-11-26); hosted Auth signup off; a GitHub environment that needs a reviewer holds the service role key; every Action pinned to a commit SHA.
 - A stub Edge Function that imports `packages/matcher` deploys and runs, or the matcher is copied into `supabase/functions/_shared` at build (C22).
 - A CI test with the anon key tries reads, inserts, updates and deletes on every table, calls every function through RPC, and queries `/graphql/v1`; every attempt is denied (C24, re-review A4, D-58). The bucket upload check is added in Phase 3.
 - Check that `service_role` can still call `claim_jobs` over RPC after the revokes.
@@ -28,7 +28,7 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Dated verify tasks (C29): KEV update cadence (`ETag`/`Last-Modified`), Supabase Free backups, whether pg_cron activity prevents pausing, and GitHub's rule that disables scheduled workflows in public repos after 60 days without activity, with the chosen mitigation (D-44).
 - Hands-on test of SecAlerts (trial) and OpenCVE on the sample watchlist against the pilot results; write down the wedge (C30).
 
-**Exit:** a fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; `service_role` can call `claim_jobs` over RPC and the anon key cannot; the ops role cannot write; no workflow references the service role key outside the reviewed environment; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
+**Exit:** a fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; `service_role` can call `claim_jobs` over RPC and the anon key cannot; no custom Postgres LOGIN role exists, and hosted Auth signup is off; no workflow references the service role key outside the reviewed environment; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
 
 ## Phase 1: Ingestion
 
@@ -41,7 +41,7 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Edge Function auth by a shared secret from Vault, not the anon key (C20).
 - `ingest-kev` hourly and `ingest-epss` daily fill `cve_signals`. SSVC is read from the CISA ADP container.
 - Backfill as a Node script, run by hand in the reviewed GitHub environment, from a baseline or shallow clone (C18). It is also the recovery procedure (D-44).
-- Daily GitHub Actions ops check, using the read-only role (D-58): keepalive request, and a failing run when ingestion is more than 2 hours behind or any job is `failed` (D-44, C27, re-review A3).
+- Daily GitHub Actions ops check, reading health with no database credential (public status file and/or `ops-status` Edge Function; call auth decided in U1.8; D-58, 2026-11-26): keepalive request, and a failing run (also when the status is missing or stale) when ingestion is more than 2 hours behind or any job is `failed` (D-44, C27, re-review A3).
 - Ingest writes `publish_log` rows with the upstream and ingest times (re-review A7).
 - Re-pull the 402 fixture records from cvelistV5 and diff their `affected` blocks against the fixtures (C7).
 

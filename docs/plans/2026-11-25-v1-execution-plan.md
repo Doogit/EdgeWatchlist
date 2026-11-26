@@ -45,7 +45,7 @@ The design is settled (D-38 to D-59) but only `packages/matcher` exists. v1 need
 | D-38 | Local-first: the server publishes public data only; matching runs in the CLI and browser |
 | D-39 | Safe-version table, connectors, canonical CSV; first connector chosen from the pilot |
 | D-40 | Supabase Postgres, Edge Functions and pg_cron job queue; Netlify for static files |
-| D-42, D-58 | Deny by default; `public` stays on the Data API with no anon/authenticated privileges; supabase-js with the service role key; ops role; reviewed GitHub environment; Actions pinned to SHAs |
+| D-42, D-58 | Deny by default; `public` stays on the Data API with no anon/authenticated privileges; supabase-js with the service role key; no ops role and no custom LOGIN role (2026-11-26); hosted signup off; reviewed GitHub environment; Actions pinned to SHAs |
 | D-44 | Supabase Free, daily keepalive and lag alert, backfill as recovery, the 60-day scheduled-workflow rule |
 | D-45 | Accuracy as per-vendor missed-CVE rate with an interval; labelled set from Phase 2; property check |
 | D-46 | Phase order |
@@ -112,10 +112,10 @@ scripts/
 supabase/
   config.toml             local stack config (created by U0.4 with supabase init); public stays on the Data API with no anon/authenticated privileges (D-58 dated line)
   migrations/0001_init.sql            unchanged unless a fix is found before it is applied
-  migrations/0002_platform.sql        pg_cron, pg_net, ops role
+  migrations/0002_platform.sql        pg_cron, pg_net
   functions/matcher-stub/index.ts     Phase 0 proof (C22)
   functions/_shared/matcher/          only if the direct import fails (C22 fallback), generated
-  tests/access.sql (or .ts)           anon, authenticated and ops privilege tests
+  tests/access.sql (or .ts)           anon and authenticated privilege tests; no custom LOGIN role
 docs/research/phase-0-verify.md       dated C29 results
 docs/research/wedge.md                C30 wedge note
 NOTICE                                CVE Terms of Use text (Q-07)
@@ -134,7 +134,7 @@ NOTICE                                CVE Terms of Use text (Q-07)
 | Lint and format | Biome | One dev dependency and one config for both jobs. ESLint plus Prettier is the fallback if Biome lacks a needed rule |
 | Deno | Pinned version in CI and `deno.json` | Edge Functions run on Deno; the CLI is built with `deno compile` (D-51) |
 | Supabase CLI | Pinned npm dev dependency | Migrations, link, local stack in CI, function deploy, from one pinned version |
-| Database client for scripts and functions | `@supabase/supabase-js` with the service role key; a small Postgres client only for the ops check's read-only role | The standard path keeps one secret class (D-58). The matcher stays dependency-free |
+| Database client for scripts and functions | `@supabase/supabase-js` with the service role key; no direct Postgres client (the ops check reads a public status file and/or the `ops-status` function) | The standard path keeps one secret class (D-58). The matcher stays dependency-free |
 | CI | GitHub Actions, every `uses:` pinned to a commit SHA | D-58 |
 
 Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`, `npm test`. `npm test` runs every workspace's tests, including the matcher's 13 and the fixtures regression.
@@ -162,10 +162,10 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
   4. Apply `0001_init.sql`, then `0002_platform.sql` (U0.4).
 - **Verify:** `supabase migration list` against the linked project shows both migrations applied; the eleven tables exist.
 
-#### U0.4 Platform migration: pg_cron, pg_net, ops role (opus)
+#### U0.4 Platform migration: pg_cron, pg_net (opus)
 
-- **Does:** `0002_platform.sql` enables pg_cron and pg_net (C21; schedules come in Phase 1) and creates the ops role with `select` on `ingest_state`, `ingest_runs`, `ingest_issues`, `jobs` and `publish_log` only (D-58). The role has no password in the migration; **[Kevin]** sets it by hand and stores it as a GitHub secret.
-- **Verify:** `pg_extension` lists `pg_cron` and `pg_net`; the access tests (U0.6) show the ops role can select those five tables and cannot insert, update or delete anywhere, or read any other table. Which schema Supabase wants these extensions in, and whether a custom role can log in through the pooler, are **verify**.
+- **Does:** `0002_platform.sql` enables pg_cron and pg_net (C21; schedules come in Phase 1). It creates no role and no policies: the ops role was dropped on 2026-11-26 (D-42, D-58 dated lines), because PUBLIC's unrevokable pg_net grants would reach any LOGIN role.
+- **Verify:** `pg_extension` lists `pg_cron` and `pg_net`; the access tests (U0.6) show no custom LOGIN role exists and the `net` and `cron` schemas stay unexposed. Which schema Supabase wants these extensions in is **verify**.
 
 #### U0.5 Catalog seed script (sonnet)
 
@@ -186,7 +186,7 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
 - **Test scenarios:** seeding an empty database gives 7 vendors and every product in `catalog/`; a second run changes no rows; removing a product from a copy of the catalog sets `retired_at` and deletes nothing; a malformed file fails with its name and writes nothing; every seeded product has a null `version_pattern`.
 - **Verify:** the hosted database holds 7 vendors and their products after one reviewed `seed.yml` run.
 
-#### U0.6 Access tests: anon, authenticated, ops (opus)
+#### U0.6 Access tests: anon, authenticated, roles, signup (opus)
 
 - **Depends on:** U0.3, U0.4.
 - **Does:** two layers: SQL privileges tested directly, and the hosted Data API tested with the anon key.
@@ -194,9 +194,10 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
 | Layer | Where | What it tries | Expected |
 |---|---|---|---|
 | Privileges | CI, local Supabase stack, plain SQL with `set role` | As `anon` and `authenticated`: select, insert, update, delete on every table in `public` (listed from the catalog, so new tables are covered automatically); execute every function in `public`; use every sequence | Every attempt denied |
-| Ops role | Same | Select on the five ops tables; any write; any other table | Selects allowed; everything else denied |
+| Roles | Same, from `pg_roles` | Every role with `rolcanlogin` | None outside the Supabase-managed set (no custom LOGIN role; D-42, D-58, 2026-11-26) |
 | Service role | `anon-check.yml`, second job in the reviewed environment (U0.8 requires it) | `rpc('claim_jobs')` with the service role key against a pending job the check inserts itself (reserved kind `selftest`, unique dedup key) and deletes afterwards | Returns the check's own row (ROADMAP Phase 0 check) |
 | Data API | `anon-check.yml`, hosted project, first job, anon key only | REST read, insert, update and delete on every table; RPC to every function, including `claim_jobs`; a `/graphql/v1` query | Every request denied or empty |
+| Signup (hosted) | `anon-check.yml`, hosted project, anon key only (after K-AUTH) | `POST /auth/v1/signup` | `signup_disabled` |
 
 - **Files:** `supabase/tests/access.sql` (or a `.ts` runner), `.github/workflows/anon-check.yml`.
 - **Test scenarios:** a deliberately added `grant select on vendors to anon` in a throwaway branch makes the privilege test fail (shown once); a new table added in a later migration is picked up without editing the test.
@@ -207,7 +208,7 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
 | Step | Who | Check |
 |---|---|---|
 | Create a GitHub environment that needs a reviewer; put the service role key there only | **[Kevin]** | Environment settings show a required reviewer |
-| Put the ops role's connection string (session pooler, since Actions runners are IPv4-only) in a separate, non-reviewed secret | **[Kevin]** | Used only by the Phase 1 ops check |
+| Turn off Auth signup on the hosted project (K-AUTH, before H1) | **[Kevin]** | U0.6 signup row returns `signup_disabled` |
 | Pin every action to a commit SHA | Unit | U0.8 check passes |
 | Confirm the service role can still call `claim_jobs` after the revokes | Unit | U0.6 service-role row passes |
 
@@ -215,7 +216,7 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
 
 #### U0.8 Workflow policy check (sonnet)
 
-- **Does:** `scripts/check-workflows.ts`, run in CI: every `uses:` is pinned to a 40-character SHA; any job that references the service role key or any secret name containing `SERVICE_ROLE` declares the reviewed environment; no secret name containing `DB_URL` other than the ops role's exists.
+- **Does:** `scripts/check-workflows.ts`, run in CI: every `uses:` is pinned to a 40-character SHA; any job that references the service role key or any secret name containing `SERVICE_ROLE` declares the reviewed environment; no secret name containing `DB_URL` exists at all (no direct-Postgres credential, D-58, 2026-11-26).
 - **Files:** `scripts/check-workflows.ts`, `scripts/test/check-workflows.test.ts`.
 - **Test scenarios:** a tag-pinned `uses:` fails; a job reading the service role secret without the environment fails; the real workflows pass.
 - **Verify:** green in CI on the real workflows.
@@ -270,7 +271,7 @@ U0.10, U0.11 and U0.12 run in parallel with everything else. Execution order and
 
 ### Phase 0 exit (from ROADMAP)
 
-A fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; `service_role` can call `claim_jobs` over RPC and the anon key cannot; the ops role cannot write; no workflow references the service role key outside the reviewed environment; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
+A fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; `service_role` can call `claim_jobs` over RPC and the anon key cannot; no custom Postgres LOGIN role exists, and hosted Auth signup is off (`signup_disabled`); no workflow references the service role key outside the reviewed environment; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
 
 ---
 
@@ -287,7 +288,7 @@ A fresh clone runs install, typecheck and test with one command each, and CI run
 | U1.5 | Worker skeleton: `claim_jobs` loop with lease, dedup, attempt cap, failure, purge of done jobs (C8); removes `supabase/functions/matcher-stub` (U0.9) and ignores the reserved `selftest` job kind | sonnet | U1.3 | SQL tests: two claims never take the same job; a job that expires on its last attempt becomes `failed`; a pending duplicate is not claimed while its key holds a live lease |
 | U1.6 | `ingest-kev` (schedule from U0.11) and `ingest-epss` daily fill `cve_signals`; SSVC from the CISA ADP container; a new KEV entry for an older catalog-vendor CVE pulls the record in | sonnet | U1.4 | Tests on recorded KEV and EPSS files; a KEV-only older record gets `in_scope = 'kev'` |
 | U1.7 | Backfill Node script from a baseline or shallow clone (C18), run by hand in the reviewed environment; documented as the recovery procedure (D-44) | opus | U1.4 | Backfill of 1 Oct to 24 Nov 2026 gives the per-vendor counts in `docs/research/pilot-proof-results.md` (330), or each difference is explained by the U1.1 diff; a second run changes nothing |
-| U1.8 | Daily ops check in GitHub Actions with the ops role: keepalive, fail when ingest is more than 2 hours behind or any job is `failed`; the D-44 60-day mitigation in place if U0.11 finds the rule applies | sonnet | U1.4, U1.5 | Stopping ingestion for 2 hours makes the check fail; the workflow policy check passes |
+| U1.8 | Daily ops check in GitHub Actions with no database credential (public status file and/or `ops-status` Edge Function; how the function is called without the service role key is OPEN, decided here): keepalive, fail closed when status is missing, unparseable or stale, when ingest is more than 2 hours behind or any job is `failed`; the D-44 60-day mitigation in place if U0.11 finds the rule applies | sonnet | U1.4, U1.5 | Stopping ingestion for 2 hours makes the check fail; the workflow policy check passes |
 
 **Phase 1 exit (from ROADMAP):** a backfill of 1 October to 24 November 2026 produces the same per-vendor record counts as `docs/research/pilot-proof-results.md` (330 in total), or each difference is explained by the C7 source diff; a second run changes nothing; a scheduled run picks up a newly published record within 30 minutes; stopping ingestion for 2 hours makes the ops check fail; the full backfill since 2024-01-01 completes.
 
@@ -545,4 +546,4 @@ Phase 7
 | 2026-11-25 | Phase 0 started. GitHub remote `Doogit/EdgeWatchlist` (private, Pro) created by Kevin; `main` pushed. Supabase Free project `ujrvslhtxmigiztsiwdo` (us-west-1) created by Kevin in a new org, since the existing Free org already had its project |
 | 2026-11-25 | U0.1 merged (PR #1). Biome lint uses the recommended preset with the formatter and organize-imports off, because matcher source style differs and matcher source must not change in Phase 0; 13 lint warnings in matcher code remain warnings. Supabase CLI 2.122.1 pinned as a root dev dependency |
 | 2026-11-25 | Kevin's decisions (D-44 and the Local-first design paragraph in DECISIONS): pg_cron pausing test cut; phase exits may stay open on long waits; the orchestrator merges after independent review and green CI; the Dynamic Workflows overlay is the execution plan and this file stays the source of unit content. Layout and Kevin-only lists aligned with D-58 and the overlay |
-| 2026-11-25 | Wave W0 merged: PR #2 (U0.3 stage A: `claim_jobs` dedup race fixed in `0001` before it is applied), PR #3 (U0.11), PR #4 (U0.12a). Kevin: the ops role gets select-only RLS policies on its five tables in `0002` (D-42 dated line). SecAlerts ($90/month) dropped for U0.12b; OpenCVE free tier is the hands-on comparison, Kevin creates the account. GitHub's 60-day rule applies to public repos only (D-44 dated line) |
+| 2026-11-25 | Wave W0 merged: PR #2 (U0.3 stage A: `claim_jobs` dedup race fixed in `0001` before it is applied), PR #3 (U0.11), PR #4 (U0.12a). Kevin: the ops role gets select-only RLS policies on its five tables in `0002` (D-42 dated line; superseded 2026-11-26: no ops role, see D-42 and D-58). SecAlerts ($90/month) dropped for U0.12b; OpenCVE free tier is the hands-on comparison, Kevin creates the account. GitHub's 60-day rule applies to public repos only (D-44 dated line) |
