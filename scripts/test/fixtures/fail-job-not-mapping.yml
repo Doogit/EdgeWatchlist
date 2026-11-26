@@ -1,0 +1,4 @@
+name: job is a string
+on: push
+jobs:
+  a: actions/checkout@v4

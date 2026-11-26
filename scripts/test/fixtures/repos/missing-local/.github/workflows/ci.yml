@@ -1,0 +1,10 @@
+name: local refs to files that do not exist
+on: push
+jobs:
+  steps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/empty
+      - uses: ./.github/actions/gone
+  call:
+    uses: ./.github/workflows/gone.yml

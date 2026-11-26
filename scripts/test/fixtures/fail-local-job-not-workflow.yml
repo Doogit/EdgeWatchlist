@@ -1,0 +1,5 @@
+name: a local reusable workflow must be in .github/workflows
+on: push
+jobs:
+  call:
+    uses: ./tools/reusable.yml
