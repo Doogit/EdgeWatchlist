@@ -1,0 +1,9 @@
+name: wrong db url secret
+on: workflow_dispatch
+jobs:
+  ops:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "check"
+        env:
+          DB: ${{ secrets.PROD_DB_URL }}

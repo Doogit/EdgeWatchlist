@@ -1,0 +1,9 @@
+name: service role without environment
+on: workflow_dispatch
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "deploying"
+        env:
+          KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
