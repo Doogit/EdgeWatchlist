@@ -1,13 +1,31 @@
 # Review nits log
 
-Every nit from a PR review, so none is lost in a PR body or a review digest (CLAUDE.md, 2026-11-26). Status is `open`, `fixed (<PR or commit>)` or `won't fix (<reason>)`.
+Every nit from a PR review, so none is lost in a PR body or a review digest (CLAUDE.md, 2026-11-26). Status is `open`, `fixed (<PR or commit>)`, `moot (<reason>)` or `won't fix (<reason>)`.
 
 | Date | PR | File | Nit | Status |
 |---|---|---|---|---|
-| 2026-11-25 | #6 U0.4 | `supabase/migrations/0002_platform.sql` | On PG17, `postgres` cannot `set role ops` (CREATEROLE gives ADMIN without SET). Local ops checks run as `supabase_admin`; on hosted, test ops by logging in as ops. Put this in the H1 and ops-check runbook | open |
-| 2026-11-25 | #6 U0.4 | `supabase/config.toml` | `[db.seed]` is enabled with `sql_paths = ['./seed.sql']` but no `seed.sql` exists, so every reset prints a warning. Init default | open |
-| 2026-11-25 | #7 U0.8 | `scripts/check-workflows.ts` | A mistyped explicit dir argument passes with "checked 0 files". The default dir must tolerate absence until U0.2; an explicit one could fail on ENOENT | open |
-| 2026-11-25 | #7 U0.8 | `scripts/check-workflows.ts` | `SERVICE_ROLE` and `DB_URL` match case-insensitively, but `OPS_DB_URL` must match exactly, so `ops_db_url` fails. Strict, not unsafe | won't fix (strict is the safe side) |
-| 2026-11-25 | #8 U0.9 | `supabase/functions/matcher-stub/case.ts` | Embeds only the first of three `affected` entries of CVE-2026-13050. The other two are platform-scoped and do not change the verdict for 12.11.2 | won't fix (minimal by design) |
-| 2026-11-25 | #8 U0.9 | `supabase/functions/matcher-stub/index.ts` | `index.ts` is covered by `deno check` but not by the test, which exercises `case.ts` | won't fix (stub removed by U1.5) |
-| 2026-11-25 | #8 U0.9 | `deno.json` | The Deno 2.8.1 pin is not recorded in `deno.json` (Deno has no field for it). Pin it in CI with `setup-deno` (U0.2) | open (U0.2) |
+| 2026-11-25 | #6 U0.4 | `supabase/migrations/0002_platform.sql` | On PG17, `postgres` cannot `set role ops` (CREATEROLE gives ADMIN without SET) | moot (ops role removed, #9) |
+| 2026-11-25 | #6 U0.4 | `supabase/config.toml` | `[db.seed]` enabled with no `seed.sql`, so every reset warns | fixed (#9) |
+| 2026-11-25 | #7 U0.8 | `scripts/check-workflows.ts` | A mistyped explicit dir argument passes with "checked 0 files" | fixed (#10; raised to should-fix) |
+| 2026-11-25 | #7 U0.8 | `scripts/check-workflows.ts` | `OPS_DB_URL` matched case-sensitively | moot (no `*DB_URL*` secret allowed, #10) |
+| 2026-11-25 | #8 U0.9 | `supabase/functions/matcher-stub/case.ts` | Embedded only 1 of 3 `affected` entries of CVE-2026-13050 | fixed (#11; new record, whole array) |
+| 2026-11-25 | #8 U0.9 | `supabase/functions/matcher-stub/index.ts` | `index.ts` covered by `deno check`, not by the test | won't fix (stub removed by U1.5) |
+| 2026-11-25 | #8 U0.9 | `deno.json` | Deno 2.8.1 pin not recorded; Deno has no field for it | open (pin in CI with `setup-deno`, U0.2) |
+| 2026-11-26 | #6 U0.4 | `supabase/migrations/0002_platform.sql` | ops role had no connection limit, statement_timeout or read-only default; had TEMP | moot (ops role removed, #9) |
+| 2026-11-26 | #6 U0.4 | `supabase/migrations/0002_platform.sql` | Comment said `postgres` cannot alter roles it created (wrong on PG16+) | moot (comment removed with the role, #9) |
+| 2026-11-26 | #6 U0.4 | `supabase/config.toml` | Local pooler is off, so Supavisor login was never tested locally | moot (no custom login role, #9) |
+| 2026-11-26 | #6 U0.4 | `supabase/migrations/0002_platform.sql` | Comment said new roles "inherit" the net grants; they are PUBLIC grants, and http_get/http_post are not PUBLIC | fixed (#9) |
+| 2026-11-26 | #6 U0.4 | hosted project | Hosted pg_net ACL on `net.*` not yet compared with the local stack (pg_net 0.20.4) | open (read back at H1) |
+| 2026-11-26 | #7 U0.8 | `scripts/check-workflows.ts` | False positive on bash `${secrets[@]}` in `run:` | fixed (#10) |
+| 2026-11-26 | #7 U0.8 | `scripts/check-workflows.ts` | Environment names compared case-sensitively | fixed (#10) |
+| 2026-11-26 | #7 U0.8 | `scripts/check-workflows.ts` | Uppercase-hex SHAs fail rule 1 | won't fix (fails closed; git prints lowercase) |
+| 2026-11-26 | #7 U0.8 | `scripts/test/check-workflows.test.ts` | Several rule branches had no fixture | fixed (#10) |
+| 2026-11-26 | #7 U0.8 | `scripts/check-workflows.ts` | Docker images (`runs.image`, `container`, `services.*.image`) not digest-checked | fixed (#10) |
+| 2026-11-26 | #7 U0.8 | `scripts/check-workflows.ts` | `inputs.secrets` / `matrix.secrets` flagged as the secrets context | fixed (#10) |
+| 2026-11-26 | #7 U0.8 | `scripts/check-workflows.ts` | Alias bomb crashed the CLI instead of a per-file violation | fixed (#10) |
+| 2026-11-26 | #7 U0.8 | `scripts/check-workflows.ts` | A ref with `..` was reported as "leaves the repository" even when it stays inside | fixed (#10; message reworded) |
+| 2026-11-26 | #8 U0.9 | `supabase/functions/matcher-stub/case.ts` | Expected value looked captured from the matcher, not read from the record | fixed (#11) |
+| 2026-11-26 | #8 U0.9 | `supabase/functions/matcher-stub/case_test.ts` | No case below the range's lower bound | fixed (#11; 0.9 → not_affected) |
+| 2026-11-26 | docs (main) | `docs/DECISIONS.md` | The new D-58 dated line runs to about 7 sentences | won't fix (complete record matters more than length) |
+| 2026-11-26 | docs (main) | `docs/handoffs/*` | Untracked handoff notes still describe `OPS_DB_URL` and the ops password as current | open (historical; owner to mark superseded) |
+| 2026-11-26 | docs (main) | `ARCHITECTURE.md`, `DECISIONS.md` (repo root) | Root copies are no longer byte-identical to `docs/` | open (the owner: re-sync or retire the copies) |

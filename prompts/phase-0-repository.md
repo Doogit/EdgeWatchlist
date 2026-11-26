@@ -18,9 +18,9 @@ Units U0.1 to U0.12 in the plan:
 | U0.1 | Monorepo and tooling (npm workspaces, Biome, root commands) |
 | U0.2 | CI workflow |
 | U0.3 | Supabase Free project, link, apply `0001_init.sql` |
-| U0.4 | Migration enabling pg_cron and pg_net, and the ops role |
+| U0.4 | Migration enabling pg_cron and pg_net (no ops role, D-58 2026-11-26) |
 | U0.5 | Catalog seed script |
-| U0.6 | Access tests (anon, authenticated, ops, service role, Data API) |
+| U0.6 | Access tests (anon, authenticated, login roles, signup, service role, Data API) |
 | U0.7 | Key handling (D-58) |
 | U0.8 | Workflow policy check (SHA pins, secret references) |
 | U0.9 | Stub Edge Function importing the matcher (C22) |
@@ -36,8 +36,8 @@ Out of scope: ingestion, schedules, publishing, the CLI, the web app. Do not cre
 - `packages/matcher` source, tests and fixtures do not change.
 - Do not edit a migration after it has been applied; add a new one.
 - One unit = one subagent = one PR, in `.worktrees/<branch-slug>` from `origin/main`. `sonnet` by default; `opus` for migrations, access tests and key handling.
-- **The owner only:** creating the GitHub remote, the Supabase account and project, any secret, variable or GitHub environment, the ops role password, the SecAlerts trial account, and the `NOTICE` text. Each is an outward-facing action; ask the owner before it, every time. No subagent writes the CVE Terms of Use text.
-- The service role key never appears in a workflow job outside the reviewed environment, in logs, or in test output. No `postgres` connection string is stored anywhere; only the ops role's connection string exists, in its own secret (D-58).
+- **The owner only:** creating the GitHub remote, the Supabase account and project, any secret, variable or GitHub environment, turning off hosted Auth signup, the SecAlerts trial account, and the `NOTICE` text. Each is an outward-facing action; ask the owner before it, every time. No subagent writes the CVE Terms of Use text.
+- The service role key never appears in a workflow job outside the reviewed environment, in logs, or in test output. No `postgres` connection string is stored anywhere and no custom Postgres LOGIN role exists (D-42, D-58, 2026-11-26).
 - Anything not checked against a primary source stays marked **verify** until checked.
 - Start U0.11 on day one. The pg_cron pausing test is cut (D-44, 2026-11-25); the daily keepalive is the mitigation.
 
@@ -69,7 +69,7 @@ Each unit's verify line in the plan, plus:
 - [ ] The stub Edge Function returns a verdict from the matcher.
 - [ ] pg_cron and pg_net are enabled.
 - [ ] `service_role` can call `claim_jobs` over RPC and the anon key cannot.
-- [ ] The ops role cannot write.
+- [ ] No custom Postgres LOGIN role exists, and hosted Auth signup is off.
 - [ ] No workflow references the service role key outside the reviewed environment.
 - [ ] `NOTICE` has no TODO.
 - [ ] Each C29 item has a dated result in the docs.
