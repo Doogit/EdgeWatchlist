@@ -1,0 +1,5 @@
+{
+  "nodeModulesDir": "none",
+  "compilerOptions": { "strict": true },
+  "exclude": ["node_modules", "packages", "apps", "scripts"]
+}
