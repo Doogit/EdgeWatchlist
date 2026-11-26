@@ -1,0 +1,10 @@
+name: service role at workflow level
+on: workflow_dispatch
+env:
+  KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "deploying"
