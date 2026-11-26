@@ -1,0 +1,10 @@
+name: local demo key by plain env name
+on: push
+jobs:
+  db:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "using local stack"
+        env:
+          SUPABASE_LOCAL_URL: http://127.0.0.1:54321
+          SUPABASE_LOCAL_SERVICE_KEY: ${{ steps.local.outputs.key }}
