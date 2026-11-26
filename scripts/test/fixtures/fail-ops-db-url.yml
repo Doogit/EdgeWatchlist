@@ -1,0 +1,11 @@
+name: no DB_URL secret is allowed, OPS_DB_URL included, in any case
+on: schedule
+jobs:
+  ops:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "check"
+        env:
+          DB: ${{ secrets.OPS_DB_URL }}
+          DB2: ${{ secrets.ops_db_url }}
+          DB3: ${{ secrets["Ops_Db_Url"] }}

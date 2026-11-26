@@ -1,0 +1,10 @@
+on: push
+x: &a [y, y, y, y, y, y, y, y, y, y]
+x2: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]
+x3: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]
+x4: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo

@@ -1,0 +1,6 @@
+name: deep
+description: unpinned step in a nested composite action
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4

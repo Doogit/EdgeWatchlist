@@ -1,0 +1,9 @@
+name: bash array named secrets outside any expression
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          secrets=(a b)
+          for s in "${secrets[@]}"; do echo "$s"; done

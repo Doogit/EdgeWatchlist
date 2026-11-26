@@ -1,9 +1,0 @@
-name: ops db url
-on: schedule
-jobs:
-  ops:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "check"
-        env:
-          DB: ${{ secrets.OPS_DB_URL }}

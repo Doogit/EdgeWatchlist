@@ -1,0 +1,17 @@
+name: container and service images by digest
+on: push
+jobs:
+  string:
+    runs-on: ubuntu-latest
+    container: node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    services:
+      db:
+        image: postgres@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    steps:
+      - run: echo
+  mapping:
+    runs-on: ubuntu-latest
+    container:
+      image: node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    steps:
+      - run: echo

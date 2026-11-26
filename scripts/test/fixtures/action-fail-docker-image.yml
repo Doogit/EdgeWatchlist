@@ -1,0 +1,5 @@
+name: dock
+description: docker action pulling a tag
+runs:
+  using: docker
+  image: docker://alpine:3

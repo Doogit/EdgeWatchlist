@@ -1,0 +1,2 @@
+- name: a list, not a workflow
+- uses: actions/checkout@v4
