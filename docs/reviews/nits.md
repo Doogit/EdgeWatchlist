@@ -29,3 +29,9 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-11-26 | docs (main) | `docs/DECISIONS.md` | The new D-58 dated line runs to about 7 sentences | won't fix (complete record matters more than length) |
 | 2026-11-26 | docs (main) | `docs/handoffs/*` | Untracked handoff notes still describe `OPS_DB_URL` and the ops password as current | open (historical; owner to mark superseded) |
 | 2026-11-26 | docs (main) | `ARCHITECTURE.md`, `DECISIONS.md` (repo root) | Root copies are no longer byte-identical to `docs/` | open (the owner: re-sync or retire the copies) |
+| 2026-11-26 | #12 U0.2 | `.github/workflows/ci.yml` | `cancel-in-progress: true` also cancelled push-to-main runs | fixed (#12; PR runs only) |
+| 2026-11-26 | #12 U0.2 | `.nvmrc` | `22` floats to the newest 22.x in CI; Deno is pinned exactly | won't fix (engines `>=22`; patch updates wanted) |
+| 2026-11-26 | #12 U0.2 | `.github/workflows/ci.yml` | setup-deno downloads 2.8.1 over HTTPS without a checksum check | open (accept for v1; job has no secrets or write access) |
+| 2026-11-26 | #12 U0.2 | `.github/workflows/ci.yml` | `supabase start` prints the CLI's fixed default local keys before add-mask runs | won't fix (public local-only defaults) |
+| 2026-11-26 | #12 U0.2 | `biome.json` | 13 lint warnings never fail CI | open (add `--error-on-warnings` once the matcher warnings are cleaned) |
+| 2026-11-26 | #12 U0.2 | `.github/workflows/ci.yml` | pgTAP guard and `test:db` seen only as skipped/no-op | open (U0.6/U0.5 confirm both run when their files land) |
