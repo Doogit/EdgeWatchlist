@@ -73,6 +73,19 @@ npx tsx --test test/*.test.ts                                  # 13 tests, runs 
 npx tsc --noEmit -p .                                          # typecheck
 npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov
 npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov
+
+# scripts workspace (from the repo root)
+npm run check-workflows -w scripts          # policy check of .github/workflows and .github/actions; exits 1 if no workflows exist
+npm test -w scripts
+
+# Edge Functions (Deno 2.8.1)
+deno check supabase/functions/matcher-stub/index.ts
+deno test supabase/functions/matcher-stub/
+
+# local Supabase stack (one per machine; always stop it)
+npx supabase start -x studio,imgproxy,mailpit,logflare,vector,edge-runtime,realtime,supavisor
+npx supabase db reset
+npx supabase stop --no-backup
 ```
 
 ## Working on the matcher
