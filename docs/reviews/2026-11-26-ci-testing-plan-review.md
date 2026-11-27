@@ -95,4 +95,25 @@ A fresh adversarial reviewer (opus) was given the revision and section 2's findi
 | N8 | nit | Actions read cannot dispatch or re-run; token expiry | Actions RW; expiry date recorded and renewed |
 | N9 | nit | "Dismiss stale approvals" does nothing with 0 approvals | Dropped |
 
-**Final counts:** 3 + 3 must-fix, 15 + 4 should-fix and 9 + 2 + 10 nits found over both passes. All of them are fixed in the plan, or are moot under D-a with the reason given above. Nothing is open except the **verify** items the plan names and decisions D-a to D-f.
+## 4. Section 4a review (2026-11-27)
+
+The owner accepted docs PRs (D-60) and asked for expected-behaviour tests to be written before the change, with a push only when they pass. Section 4a was added for this. One feasibility reviewer (opus) checked it. All of the findings below were applied.
+
+| Sev | Finding | Resolution |
+|---|---|---|
+| must | Red-on-base breaks on fixtures and dependencies the tests need that are absent on base | The check runs at the branch's own tests commit, not at base |
+| must | The stub can't help a check that runs against base | Same fix: the stub is in the tests commit the check runs |
+| must | The check had no runtime for SQL or Deno tests | Scoped to Node tests. SQL and Deno changes use `Tests-First: manual (G-DB/G-DENO)` with pasted output |
+| must | "At least one fails" let one trivial test satisfy the gate | **Every** test added in the tests commit must fail. A missing module or file is inconclusive and fails the check. Review matches each spec line to its test |
+| should | Deleted tests were undefined | A deletion is a gate-file-level change |
+| should | "diff empty" contradicted `test: fix` commits | Tests-commit files may change only in `test: fix` commits, checked with `git log` |
+| should | A PR-body escape needed the `edited` trigger, which re-runs all of CI | The escape is a commit trailer read with `git log`; no `edited` trigger |
+| should | The hook would block docs pushes from the main checkout | The hook exits 0 for a docs-only range |
+| should | Windows tsx EPERM false fails would block pushes | The hook retries once on EPERM only |
+| should | Split vs "one unit = one subagent": who owns the stub, a wrong test, no interface | The test stage owns the stub, and the orchestrator re-dispatches it. The section 10 edit reads "two subagents" |
+| nit | Hook shebang and executable bit; working tree vs pushed commit | Stated. The hook refuses a dirty tracked tree outside docs |
+| nit | Gate-file and config PRs will routinely use the escape | The expected n/a cases are listed |
+| nit | "four red demos" | Now reads "every red demo in the Verify list" |
+| nit | Manual Red pasting adds friction | The CI log is the Red evidence, and the PR links to it |
+
+**Final counts (sections 1 to 3):** 3 + 3 must-fix, 15 + 4 should-fix and 9 + 2 + 10 nits found over both passes. All of them are fixed in the plan, or are moot under D-a with the reason given above. Nothing is open except the **verify** items the plan names and decisions D-a to D-f.

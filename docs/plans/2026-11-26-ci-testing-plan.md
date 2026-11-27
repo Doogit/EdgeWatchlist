@@ -46,24 +46,27 @@ This file adds to `2026-11-25-v1-execution-plan.md` (unit content) and `2026-11-
 
 ## 4. Merge procedure (target state)
 
-1. Work in `.worktrees/<slug>` from `origin/main`. Run `npm run verify` locally (U0.2b).
-2. Push and open a **draft** PR from `.github/pull_request_template.md`.
-3. CI runs, and `ci-ok` must be green. Fix on the branch; never weaken a test to get there.
-4. **Independent review.**
+1. Work in `.worktrees/<slug>` from `origin/main`.
+2. **Expected behaviour first** (section 4a): write the spec, write tests that fail, then implement until they pass. The code-and-test change stays local until its gates pass.
+3. Push. The `pre-push` hook runs `npm run verify` and blocks the push if it fails. Open a **draft** PR from `.github/pull_request_template.md`, with the spec in the body and a link to the CI Red log.
+4. CI runs, and `ci-ok` must be green. Fix on the branch; never weaken a test to get there.
+5. **Independent review.**
+   - One lens checks the spec against the unit's Test scenarios: is every scenario covered, and does every rule the change touches have a negative case?
    - Two adversarial lenses for any PR that touches the matcher, migrations, gate files (principle 3), the CLI's network or file code, or secrets handling.
    - For gate files, one lens confirms that no check was weakened.
    - One lens for other PRs.
    - Reviewers get the diff, not the author's summary.
-5. Fix every must-fix and should-fix on the branch. Log nits in `docs/reviews/nits.md`. Write the Independent review section last, with counts per severity.
-6. Mark the PR ready and merge it on GitHub with `gh pr merge --merge`, which creates the merge commit G-MERGE asks for.
+6. Fix every must-fix and should-fix on the branch. Log nits in `docs/reviews/nits.md`. Write the Independent review section last, with counts per severity.
+7. Mark the PR ready and merge it on GitHub with `gh pr merge --merge`, which creates the merge commit G-MERGE asks for.
    - Never merge locally and push.
    - Never pass `--admin`.
-   - The ruleset has no bypass (D-a), so a red or pending `ci-ok` stops every merge.
-7. After the merge, `main` CI must go green. A red `main` is fixed before anything else merges.
+   - The ruleset has no bypass (D-60), so a red or pending `ci-ok` stops every merge.
+8. After the merge, `main` CI must go green. A red `main` is fixed before anything else merges.
 
-**Docs lane (D-a).** Docs commits go through a PR too: branch, push, open the PR **ready, not draft**, then `gh pr merge --auto --merge`.
+**Docs lane (D-60, decided by the owner 2026-11-27).** Once U0.13 is done, docs commits go through a PR too: branch, push, open the PR **ready, not draft**, then `gh pr merge --auto --merge`.
 - GitHub cannot auto-merge a draft. This is the one exception to the global "open PRs as draft" rule.
-- `--auto` is allowed only on a PR whose `changes` output is `code=false`. Code and gate-file PRs follow steps 2 to 6.
+- `--auto` is allowed only on a PR whose `changes` output is `code=false`. Code and gate-file PRs follow steps 2 to 7.
+- Docs PRs need no spec or tests (section 4a does not apply).
 - Edits to CLAUDE.md outside "Where we are" and "Commands" are reviewed before merge, like a gate file.
 - The agent watches until the PR is merged (`gh pr checks --watch`, then `gh pr view --json state`) before treating the doc as landed. If the PR fails, the agent tells the owner, and the session does not end with the PR still open.
 - A docs-only change skips the heavy jobs (`changes` job).
@@ -71,13 +74,63 @@ This file adds to `2026-11-25-v1-execution-plan.md` (unit content) and `2026-11-
 - "Require branch up to date" is off (U0.13), so concurrent docs PRs from two sessions only collide on a real textual conflict.
 - A docs PR still runs `secrets-scan`. That closes the hole where handoffs and plans reached `main` unscanned.
 
-**Fallback if the owner keeps direct docs commits** (D-a rejected):
-- The ruleset gets a "For pull requests only" bypass, not "Always". Direct pushes are refused, so the docs lane cannot be direct anyway.
-- The only "Always" option leaves the agents' own identity able to push anything. Then a detective `main-guard` job is required:
-  - It walks `git rev-list --first-parent` from the last verified commit.
-  - It accepts a commit only if it is the merge commit of a merged PR, checked via the API, or touches only `docs/**`, `CLAUDE.md`, `README.md` or `NOTICE`.
-  - It needs `fetch-depth: 0` and `pull-requests: read`.
-  - That control only detects after the fact, so it is not recommended.
+## 4a. Expected behaviour first
+
+**Applies to** every PR that changes code, SQL or a gate file. Docs PRs are exempt. A pure refactor states "no behaviour change" in its spec, and the existing tests are its tests.
+
+**Step 1. Write the spec.**
+- Before any implementation, the spec goes into the PR body's *Expected behaviour* section. It starts as the unit's Test scenarios.
+- Each line is one case: given, when, then, and the test name that will prove it.
+- **Positive cases** state what the change must do.
+- **Negative cases** state what it must refuse, reject, or report as `unverified`.
+- Each rule the change touches (section 6) needs at least one negative case:
+  - matcher: unparseable or unknown input → `unverified`
+  - input boundaries (CSV, fetched files, console responses): a malformed row → `unverified`, named
+  - access: `anon` and `authenticated` denied
+  - CLI or web network code: no request outside the allowlist, and no inventory in any request
+  - secrets: the key never appears in output, logs or snapshots
+- A bug fix's spec names the bug as a negative case, and its test reproduces the bug (DoD item 3).
+
+**Step 2. Write tests that fail, then commit them.**
+- Write the tests from the spec.
+- For a new module, add a stub that exports the planned signature and throws `not implemented`. The tests then fail on an assertion, not on an import error.
+- Run the gate and confirm every new test fails **for the stated reason**.
+- Commit the tests, their fixtures and any stub as the first commit on the branch, with the subject `test: <unit> expected behaviour`. The stub is the only source allowed in that commit.
+
+**Step 3. Implement until green, without weakening the tests.**
+- Files from the tests commit may change later only in commits whose subject starts `test: fix <name> (<reason>)`. The check is `git log --format=%s <tests-commit>..HEAD -- <those files>`, and every subject it prints must start with `test: fix`.
+- The reviewer must accept each fix reason. Weakening a test to get green is a must-fix.
+- Deleting a test file is a gate-file-level change (principle 3).
+
+**Step 4. Push only when green.** `.githooks/pre-push` (`#!/bin/sh`, executable bit set in git) blocks the push if a check fails:
+- It runs `npm run verify` (lint, typecheck, Node tests, `check-workflows`).
+- It refuses to run with uncommitted tracked changes outside the docs class, so the working tree matches the pushed commit.
+- It exits 0 with no checks if the pushed range is docs-only (same classifier as `changes`).
+- On Windows it retries once, only if the output shows tsx `spawn EPERM` (the G-NODE rule).
+- `npm ci` turns it on through a `prepare` script (`git config core.hooksPath .githooks`). The path is relative, so it works in every worktree and in Git Bash. In CI it is harmless, because CI does not push.
+- `--no-verify` is never used; the global rule already forbids it.
+- The hook does not run DB or Deno tests, which are slow and need Docker. For units that touch `supabase/`, the orchestrator runs G-DB and G-DENO before pushing and pastes the output.
+- CI stays the authority. The hook only keeps red code off GitHub.
+
+**Who writes the tests.** For agent-written code, the test author is a different agent from the implementer (global rule: the pass that wrote code is never its only grader). A code unit becomes two subagents.
+- **Test stage.** Owns the unit's test files, fixtures and stub, and works from the spec and the interface. If the unit has no interface stated, the test stage proposes one in the stub, and the orchestrator accepts it before the build stage starts.
+- **Build stage.** Owns the source, and reads the tests but does not edit them. A test it believes is wrong goes back to the orchestrator as an open question. The orchestrator re-dispatches the test stage, which writes the `test: fix` commit.
+
+**CI check, `tests-first` (U0.2b, Node tests only).** CI enforces "red before green" on the branch's own tests commit, not the base. That avoids moving tests and fixtures onto old code, and it gives the stub its purpose.
+- It applies to a PR that changes source under `packages/`, `scripts/` or `supabase/functions/`.
+- It finds the tests commit by its subject in `git log --format=%s <base>..HEAD`, checks out that commit, runs `npm ci` and the Node tests, and reads the TAP output.
+- It requires that **every test added in that commit fails**, and that none fails on a missing module or file. Such a failure is *inconclusive*, and the check fails.
+- At HEAD, the normal `node` job requires everything to pass.
+- The CI log of that run is the *Red* evidence. The PR body links to it and does not paste it.
+- A PR with no tests commit fails, unless a commit on the branch has a trailer `Tests-First: n/a (<reason>)`. A trailer needs no PR-body parsing and no `edited` trigger.
+  - Expected n/a cases: pure refactors, config-only or workflow-only changes, gate-file changes with no runtime behaviour, and dependency bumps.
+  - SQL-only or Deno-only changes use `Tests-First: manual (G-DB)` or `manual (G-DENO)`, and the PR body pastes that gate's red output.
+  - Review checks every n/a reason.
+- **Limits.**
+  - The check proves the new tests fail before the implementation and pass after it. It does not prove that each test tests its spec line.
+  - Review checks each spec line against its test and its failure message in the Red log.
+
+**Negative-case depth.** The section 6 tests, the U2.14 properties and the manual StrykerJS run (Phase 2) check that negative cases really catch broken code. A mutant that survives a unit's tests is a missing negative case.
 
 ## 5. Phase 0 units
 
@@ -94,8 +147,9 @@ PR #12 runs handoff C's scope unchanged. It already has `permissions: contents: 
   - `.github/dependabot.yml`
   - `.github/pull_request_template.md`
   - `.gitleaks.toml`
-  - `scripts/check-migrations.ts`, with tests in `scripts/test/`
-  - root `package.json` (`verify` script only)
+  - `scripts/check-migrations.ts` and `scripts/check-tests-first.ts`, with tests in `scripts/test/`
+  - `.githooks/pre-push`
+  - root `package.json` (`verify` and `prepare` scripts only)
 - **`ci.yml` changes:**
 
   | Change | Detail |
@@ -105,6 +159,7 @@ PR #12 runs handoff C's scope unchanged. It already has `permissions: contents: 
   | `changes` job | `git diff --name-only --no-renames` against `github.event.pull_request.base.sha` on PRs and `github.event.before` on push, with `fetch-depth: 0`. `--no-renames` makes a rename list both paths, so moving source into `docs/` cannot look docs-only. Outputs `code` and later `cli`. **Fails safe:** `code=true` unless the base resolves, the diff succeeds, the list is non-empty, and every path is under `docs/**`, is `NOTICE`, or is a `*.md` outside `.github/**` and `packages/**`. `workflow_dispatch`, an all-zeros `before`, or any error gives `code=true` |
   | `if:` on heavy jobs | `node`, `deno` and `db` run only when `changes.outputs.code == 'true'`. A docs PR skips them |
   | `static` job | One runner, always runs, `fetch-depth: 0`, same base rule as `changes`: `check-workflows`; `actionlint` (with shellcheck); `zizmor .github/`; `gitleaks git --log-opts=<base>..<head>` (full history if the base is missing); `scripts/check-migrations.ts` (fails if a migration file that exists at the base commit is modified or deleted, or if two files share a number) |
+  | `tests-first` job | PRs only, gated on `changes.outputs.code`: section 4a's check at the branch's tests commit, `fetch-depth: 0`, setup-node 22, `npm ci` at that commit, trailer read with `git log`. `scripts/check-tests-first.ts` holds the logic, with tests in `scripts/test/`. About 2 extra minutes per code PR |
   | `ci-ok` job | `needs:` every job; `if: always()`. Fails on any `failure` or `cancelled`. Accepts `skipped` only for a gated job whose gate output is exactly `'false'` (for example `needs.changes.outputs.code == 'false'`). `changes` itself must be `success` |
 
 - **Tool binaries:**
@@ -128,7 +183,7 @@ PR #12 runs handoff C's scope unchanged. It already has `permissions: contents: 
   - Job `notify` has `needs: scan`, `if: failure()` and `issues: write`. It runs no third-party code and opens an issue with a fixed body that links to the run. Scanner text never goes into `run:` or into the issue.
   - It is not a PR gate.
 - **`npm run verify`:** runs lint, typecheck, test and `check-workflows`.
-- **PR template sections:** Why · What changed · Files · Test evidence (real output) · Success criteria · Risk and rollback · Independent review (counts per severity).
+- **PR template sections:** Why · Expected behaviour (positive and negative cases, each with its test name) · Red (link to the `tests-first` log, or pasted G-DB/G-DENO output) · Green (the `ci-ok` run) · What changed · Files · Success criteria · Risk and rollback · Independent review (counts per severity).
 - **PR template checkboxes:**
   - gate files changed?
   - fixture counts or golden rows changed? (explain each)
@@ -142,6 +197,11 @@ PR #12 runs handoff C's scope unchanged. It already has `permissions: contents: 
     - `${{ github.event.pull_request.title }}` inside a `run:` turns them red
     - a cancelled job turns `ci-ok` red
     - renaming a matcher source file to `docs/x.md` runs `node`
+    - a tests commit with a new test that already passes turns `tests-first` red
+    - a tests commit whose new test fails on a missing import turns it red (inconclusive)
+    - a source change with no tests commit turns it red, and a `Tests-First: n/a (<reason>)` trailer turns it green
+    - a later non-`test: fix` commit that edits a tests-commit file turns it red
+  - A failing `npm run verify` blocks `git push` through the hook.
   - A docs-only PR is green with `node`, `deno` and `db` skipped. A `workflow_dispatch` run runs every job.
 
 ### U0.13 Repository settings **[the owner]**
@@ -330,7 +390,7 @@ Each item goes into the named unit's Test scenarios when its phase prompt is wri
 
 | ID | Question | Recommendation | Why |
 |---|---|---|---|
-| D-a | Does the docs lane go through PRs, and does G-MERGE move to GitHub-side merges? | **Yes.** Docs PRs open ready and auto-merge on `ci-ok`. No ruleset bypass at all. Every merge is `gh pr merge --merge` on GitHub; the local `--no-ff` merge and push (OD-3) is dropped | The agents' `gh` identity is the owner's admin account. Any "Always" bypass therefore lets every agent push anything to `main`, and a hook on `--admin` does not cover `git push` or `gh api`. The cost is about 2 minutes per docs commit. **The owner decides**, because it changes his global CLAUDE.md wording ("updated on `main` in place"; "open PRs as draft" gets a docs-PR exception) and his closed OD-3 |
+| D-a | **Decided (the owner, 2026-11-27): D-60.** Does the docs lane go through PRs, and does G-MERGE move to GitHub-side merges? | **Yes.** Docs PRs open ready and auto-merge on `ci-ok`. No ruleset bypass at all. Every merge is `gh pr merge --merge` on GitHub; the local `--no-ff` merge and push (OD-3) is dropped | The agents' `gh` identity is the owner's admin account. Any "Always" bypass therefore lets every agent push anything to `main`, and a hook on `--admin` does not cover `git push` or `gh api`. The cost is about 2 minutes per docs commit. **The owner decides**, because it changes his global CLAUDE.md wording ("updated on `main` in place"; "open PRs as draft" gets a docs-PR exception) and his closed OD-3 |
 | D-b | Add fast-check as a matcher devDependency? | **Yes** | Rule 1 is about the runtime. Dev-only tooling keeps the shipped matcher dependency-free |
 | D-c | Should one labelled record regressing from `affected` fail CI? | **Yes**, with a dated exception list. An entry is valid only if the owner approves it in a PR comment that the Independent review section links to | D-45 makes the 95% rate a reported figure, not a launch gate. A per-record regression gate does not contradict that. Agents commit as the owner, so authorship cannot prove an entry is his; his own comment on the PR is the check |
 | D-d | Which secret scanner? | **gitleaks CLI** (MIT, no licence key) | GitHub secret scanning on a private repo is a paid add-on (**verify**) |
@@ -343,7 +403,9 @@ Once each one is settled, it becomes a dated line in `docs/DECISIONS.md` (rule 8
 
 | File | Edit |
 |---|---|
-| `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` §1 | Docs lane row: PR plus auto-merge (D-a). G-MERGE: merge on GitHub only, no local `--no-ff` push, no `--admin` |
+| `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` §1 | Docs lane row: PR plus auto-merge (D-60). G-MERGE: merge on GitHub only, no local `--no-ff` push, no `--admin`. Unit row: "one unit = one subagent" becomes "one code unit = two subagents": a test stage (spec, failing tests, fixtures, stub) and then a build stage (source only; tests read-only, and a wrong test goes back as an open question), per section 4a. The orchestrator commits the tests first and checks they are unchanged before pushing |
+| Same, §2 | The dispatch header gains a "Spec" line (positive and negative cases) for the test stage. The build stage's guardrail adds "do not edit the committed tests" |
+| `CLAUDE.md` | "Definition of done" gains: expected behaviour written first, Red and Green output in the PR. After U0.13: the docs lane goes through auto-merge PRs (D-60) |
 | Same, §3 shared resources | `ci.yml` owners: U0.2 (PR #12), then U0.2b (Phase 0), U2.13 (Phase 2), U3.4 (Phase 3), the Phase 4 prompt (default U4.2), U6.1 (Phase 6). U2.6's version check needs no `ci.yml` edit |
 | Same, OP-0 and the Phase 0 map | Add U0.2b, U0.13 and U0.14. U0.2b depends on U0.2. U0.13 depends on U0.2b. U0.14 depends on U0.1. F-16 moves into Phase 0 (U0.2b) |
 | `docs/plans/2026-11-25-v1-execution-plan.md` | Phase 0 exit gains: `ci-ok` required on `main` with no bypass; U0.14 checks pass. Add units U0.2b, U0.13, U0.14, U2.14, U2.15, U4.11 and U6.6. Add the U0.6 assertions and the U2.6, U2.13, U3.4, U3.5, U4.9 and U5.3 test scenarios from sections 6 and 7 |
@@ -357,7 +419,7 @@ Once each one is settled, it becomes a dated line in `docs/DECISIONS.md` (rule 8
 |---|---|---|
 | 1 | PR #12 (U0.2) merges as is | `gh run list -b main -L 1` shows CI green |
 | 2 | Settle D-a to D-f; apply section 10 | Dated lines in DECISIONS; plan edits on `main` |
-| 3 | U0.2b | Every job green; the four red demos and the docs-only demo recorded |
+| 3 | U0.2b | Every job green; every red demo in U0.2b's Verify list, the docs-only demo and the pre-push demo recorded |
 | 4 | U0.13 **[the owner]** | Read-backs show both rulesets with empty bypass lists; direct push refused; a red PR cannot merge; a docs PR auto-merges |
 | 5 | U0.14 | Each check fails its fixture and passes on the tree |
 | 6 | U0.6 (session D) | The two added assertions pass |
