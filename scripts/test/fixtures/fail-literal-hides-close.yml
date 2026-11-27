@@ -1,0 +1,7 @@
+name: a string literal holding }} does not end the expression
+on: push
+jobs:
+  hide:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ format('}}', toJSON(secrets)) }}"

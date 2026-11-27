@@ -1,0 +1,7 @@
+name: binary tag hides an expression
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: !!binary ZWNobyAke3sgc2VjcmV0cy5TVVBBQkFTRV9TRVJWSUNFX1JPTEVfS0VZIH19

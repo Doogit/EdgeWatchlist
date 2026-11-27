@@ -1,0 +1,5 @@
+name: dock
+description: docker action pulling by digest
+runs:
+  using: docker
+  image: docker://alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

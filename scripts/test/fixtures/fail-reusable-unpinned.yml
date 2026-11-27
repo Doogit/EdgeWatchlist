@@ -1,0 +1,5 @@
+name: job-level reusable workflow on a branch
+on: push
+jobs:
+  call:
+    uses: someone/other/.github/workflows/x.yml@main

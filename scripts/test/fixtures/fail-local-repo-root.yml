@@ -1,0 +1,7 @@
+name: local action at the repo root is not allowed
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./

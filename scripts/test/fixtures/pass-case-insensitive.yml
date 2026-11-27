@@ -1,0 +1,10 @@
+name: GitHub compares secret and environment names case-insensitively
+on: workflow_dispatch
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: Supabase-Prod
+    steps:
+      - run: echo "deploying"
+        env:
+          KEY: ${{ SECRETS.supabase_service_role_key }}

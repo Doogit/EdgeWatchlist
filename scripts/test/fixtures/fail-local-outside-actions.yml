@@ -1,0 +1,7 @@
+name: local action outside .github/actions is not scanned, so it is not allowed
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./tools/setup
