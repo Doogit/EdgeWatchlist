@@ -451,12 +451,12 @@ Phase 0
 - [x] U0.1 Monorepo and tooling (PR #1, merged 2026-11-25)
 - [ ] U0.2 CI workflow
 - [ ] U0.3 Supabase Free project and link **[Kevin]** (stage A review merged, PR #2; stage B is H1)
-- [ ] U0.4 Platform migration
+- [ ] U0.4 Platform migration (code merged: PR #6, fixed by #9, 2026-11-26; hosted verify is H1, after K-AUTH)
 - [ ] U0.5 Catalog seed script
 - [ ] U0.6 Access tests
 - [ ] U0.7 Key handling **[Kevin]**
-- [ ] U0.8 Workflow policy check
-- [ ] U0.9 Matcher in an Edge Function
+- [ ] U0.8 Workflow policy check (code merged: PR #7, fixed by #10, 2026-11-26; "real workflows pass" closes with U0.2's CI)
+- [ ] U0.9 Matcher in an Edge Function (code merged: PR #8, fixed by #11, 2026-11-26; hosted verify is H2)
 - [ ] U0.10 `NOTICE` text **[Kevin]**
 - [x] U0.11 C29 verify tasks (PR #3, merged 2026-11-25)
 - [ ] U0.12 Wedge note (U0.12a merged, PR #4; U0.12b per-device comparison In-Progress)
@@ -547,3 +547,4 @@ Phase 7
 | 2026-11-25 | U0.1 merged (PR #1). Biome lint uses the recommended preset with the formatter and organize-imports off, because matcher source style differs and matcher source must not change in Phase 0; 13 lint warnings in matcher code remain warnings. Supabase CLI 2.122.1 pinned as a root dev dependency |
 | 2026-11-25 | Kevin's decisions (D-44 and the Local-first design paragraph in DECISIONS): pg_cron pausing test cut; phase exits may stay open on long waits; the orchestrator merges after independent review and green CI; the Dynamic Workflows overlay is the execution plan and this file stays the source of unit content. Layout and Kevin-only lists aligned with D-58 and the overlay |
 | 2026-11-25 | Wave W0 merged: PR #2 (U0.3 stage A: `claim_jobs` dedup race fixed in `0001` before it is applied), PR #3 (U0.11), PR #4 (U0.12a). Kevin: the ops role gets select-only RLS policies on its five tables in `0002` (D-42 dated line; superseded 2026-11-26: no ops role, see D-42 and D-58). SecAlerts ($90/month) dropped for U0.12b; OpenCVE free tier is the hands-on comparison, Kevin creates the account. GitHub's 60-day rule applies to public repos only (D-44 dated line) |
+| 2026-11-26 | Wave W1 merged: PR #6 (U0.4), #7 (U0.8), #8 (U0.9). Their first review was a single friendly pass and missed real defects; an adversarial review found them, and the fixes merged as #9, #10 and #11 (correction comments on #6 to #8). Panel option B (D-42/D-58 dated lines): no `ops` login role, because pg_net gives PUBLIC DML on its queue tables; `OPS_DB_URL` and K-OPS-PW cut; new Kevin gate K-AUTH (hosted signup off before H1). The workflow check now allows no `*DB_URL*` secret. Review rule added to CLAUDE.md; every nit is logged in `docs/reviews/nits.md`. PR process (draft until the final review, severity counts, correction comments) added to the global session-playbook |
