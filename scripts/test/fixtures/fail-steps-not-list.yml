@@ -1,0 +1,8 @@
+name: steps is a mapping
+on: push
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      first:
+        uses: actions/checkout@v4

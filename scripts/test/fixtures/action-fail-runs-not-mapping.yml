@@ -1,0 +1,3 @@
+name: setup
+description: runs is missing its mapping
+runs: composite

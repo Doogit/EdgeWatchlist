@@ -1,0 +1,13 @@
+name: whitespace between secrets and the dot
+on: push
+jobs:
+  tab:
+    runs-on: ubuntu-latest
+    steps:
+      - run: "echo ${{ secrets\t.SUPABASE_SERVICE_ROLE_KEY }}"
+  newline:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo ${{ secrets
+            .SUPABASE_SERVICE_ROLE_KEY }}

@@ -3,25 +3,58 @@ import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkDir, checkFile } from "../check-workflows.ts";
+import { checkFile, checkRepo, type Kind } from "../check-workflows.ts";
 
 const fx = fileURLToPath(new URL("./fixtures/", import.meta.url));
+const repos = `${fx}repos/`;
 const script = fileURLToPath(new URL("../check-workflows.ts", import.meta.url));
 
 const expectFail: Record<string, number> = {
   "fail-tag-pin.yml": 1,
   "fail-short-sha.yml": 1,
   "fail-docker-tag.yml": 1,
+  "fail-reusable-unpinned.yml": 1,
+  "fail-uses-not-string.yml": 1,
+  "fail-local-parent-ref.yml": 1,
+  "fail-local-outside-actions.yml": 1,
+  "fail-local-repo-root.yml": 1,
+  "fail-local-job-not-workflow.yml": 1,
+  "fail-container-tag.yml": 1,
+  "fail-service-image-tag.yml": 1,
   "fail-service-role-no-env.yml": 2,
   "fail-service-role-bracket.yml": 2,
   "fail-service-role-workflow-level.yml": 2,
+  "fail-tojson-secrets.yml": 2,
+  "fail-secrets-star.yml": 2,
+  "fail-secrets-inherit.yml": 2,
+  "fail-whitespace-before-dot.yml": 2,
+  "fail-dynamic-secrets-index.yml": 2,
+  "fail-literal-hides-close.yml": 2,
+  "fail-secrets-in-if.yml": 2,
   "fail-wrong-db-url.yml": 3,
+  "fail-ops-db-url.yml": 3,
+  "fail-alias-bomb.yml": 0,
   "fail-unparseable.yml": 0,
+  "fail-merge-key.yml": 0,
+  "fail-binary-tag.yml": 0,
+  "fail-custom-tag.yml": 0,
+  "fail-multi-doc.yml": 0,
+  "fail-root-not-mapping.yml": 0,
+  "fail-empty.yml": 0,
+  "fail-jobs-not-mapping.yml": 0,
+  "fail-job-not-mapping.yml": 0,
+  "fail-steps-not-list.yml": 0,
 };
 
-for (const [name, rule] of Object.entries(expectFail)) {
+const expectActionFail: Record<string, number> = {
+  "action-fail-unpinned.yml": 1,
+  "action-fail-runs-not-mapping.yml": 0,
+  "action-fail-docker-image.yml": 1,
+};
+
+function failCase(name: string, rule: number, kind: Kind): void {
   test(`${name} fails with rule ${rule}`, () => {
-    const v = checkFile(fx + name);
+    const v = checkFile(fx + name, kind);
     assert.ok(v.length > 0, "expected a violation");
     assert.ok(
       v.every((x) => x.rule === rule),
@@ -31,34 +64,122 @@ for (const [name, rule] of Object.entries(expectFail)) {
   });
 }
 
+for (const [name, rule] of Object.entries(expectFail)) failCase(name, rule, "workflow");
+for (const [name, rule] of Object.entries(expectActionFail)) failCase(name, rule, "action");
+
 for (const name of readdirSync(fx).filter((n) => n.startsWith("pass-"))) {
   test(`${name} passes`, () => {
     assert.deepEqual(checkFile(fx + name), []);
   });
 }
 
-test("every fail fixture is covered by the table", () => {
+for (const name of readdirSync(fx).filter((n) => n.startsWith("action-pass-"))) {
+  test(`${name} passes`, () => {
+    assert.deepEqual(checkFile(fx + name, "action"), []);
+  });
+}
+
+test("container fixture reports the string, the mapping and the missing image", () => {
+  assert.deepEqual(
+    checkFile(`${fx}fail-container-tag.yml`).map((x) => x.job),
+    ["string", "mapping", "no-image"],
+  );
+});
+
+test("every DB_URL secret is reported, OPS_DB_URL in any case included", () => {
+  const v = checkFile(`${fx}fail-ops-db-url.yml`);
+  assert.deepEqual(
+    v.map((x) => x.message),
+    ["OPS_DB_URL", "ops_db_url", "Ops_Db_Url"].map((n) => `secrets.${n} is not allowed; no DB_URL secrets`),
+  );
+});
+
+test("alias bomb gives one rule 0 line naming the conversion", () => {
+  const v = checkFile(`${fx}fail-alias-bomb.yml`);
+  assert.equal(v.length, 1);
+  assert.match(v[0].message, /^cannot convert: /);
+});
+
+test("local refs to missing files fail in a repo scan", () => {
+  const r = checkRepo(`${repos}missing-local`);
+  assert.equal(r.files, 1);
+  assert.deepEqual(
+    r.violations.map((v) => `${v.job}:${v.rule}:${v.message}`),
+    [
+      "steps:1:`uses: ./.github/actions/empty` has no action.yml or action.yaml",
+      "steps:1:`uses: ./.github/actions/gone` has no action.yml or action.yaml",
+      "call:1:`uses: ./.github/workflows/gone.yml` points to a missing workflow",
+    ],
+  );
+});
+
+test("whitespace fixture reports the name behind both the tab and the newline", () => {
+  const v = checkFile(`${fx}fail-whitespace-before-dot.yml`);
+  assert.deepEqual(
+    v.map((x) => x.job),
+    ["tab", "newline"],
+  );
+  for (const x of v) assert.match(x.message, /secrets\.SUPABASE_SERVICE_ROLE_KEY used without environment/);
+});
+
+test("every fail fixture is covered by a table", () => {
   const onDisk = readdirSync(fx)
-    .filter((n) => n.startsWith("fail-"))
+    .filter((n) => n.startsWith("fail-") || n.startsWith("action-fail-"))
     .sort();
-  assert.deepEqual(onDisk, Object.keys(expectFail).sort());
+  assert.deepEqual(onDisk, [...Object.keys(expectFail), ...Object.keys(expectActionFail)].sort());
 });
 
-test("checkDir counts files and aggregates violations", () => {
-  const r = checkDir(fx);
-  assert.equal(r.files, readdirSync(fx).length);
-  assert.ok(r.violations.length >= Object.keys(expectFail).length);
+test("checkRepo scans workflows and nested composite actions", () => {
+  assert.deepEqual(checkRepo(`${repos}clean`), { files: 2, violations: [] });
+  const bad = checkRepo(`${repos}bad`);
+  assert.equal(bad.files, 2);
+  assert.deepEqual(
+    bad.violations.map((v) => `${v.file}:${v.rule}`),
+    [".github/workflows/ci.yml:1", ".github/actions/nested/deep/action.yaml:1"],
+  );
 });
 
-test("missing dir checks 0 files and passes", () => {
-  assert.deepEqual(checkDir(fx + "nope"), { files: 0, violations: [] });
+test("missing workflows dir fails", () => {
+  const r = checkRepo(`${repos}does-not-exist`);
+  assert.equal(r.files, 0);
+  assert.equal(r.violations.length, 1);
+  assert.match(r.violations[0].message, /workflows dir not found/);
 });
 
-test("CLI exits 1 with one line per violation, 0 when clean", () => {
-  const bad = spawnSync(process.execPath, ["--import", "tsx", script, fx], { encoding: "utf8" });
-  assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /fail-wrong-db-url\.yml: job ops: rule 3:/);
-  const clean = spawnSync(process.execPath, ["--import", "tsx", script, fx + "nope"], { encoding: "utf8" });
-  assert.equal(clean.status, 0);
-  assert.match(clean.stdout, /checked 0 files/);
+test("zero workflow files fails", () => {
+  const r = checkRepo(`${repos}empty`);
+  assert.equal(r.files, 0);
+  assert.equal(r.violations.length, 1);
+  assert.match(r.violations[0].message, /no workflow files found/);
+});
+
+const cli = (root: string) => spawnSync(process.execPath, ["--import", "tsx", script, root], { encoding: "utf8" });
+
+test("CLI exits 0 on a clean repo", () => {
+  const r = cli(`${repos}clean`);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "");
+  assert.equal(r.stdout.trim(), "check-workflows: checked 2 files, 0 violations");
+});
+
+test("CLI exits 1 with one line per violation and the summary", () => {
+  const r = cli(`${repos}bad`);
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.stderr.trim().split(/\r?\n/), [
+    ".github/workflows/ci.yml: job node: rule 1: `uses: actions/checkout@v4` is not pinned to a full commit SHA or digest",
+    ".github/actions/nested/deep/action.yaml: job (action): rule 1: `uses: actions/setup-node@v4` is not pinned to a full commit SHA or digest",
+  ]);
+  assert.equal(r.stdout.trim(), "check-workflows: checked 2 files, 2 violations");
+});
+
+test("CLI exits 1 on a missing dir and on zero files", () => {
+  for (const [root, msg] of [
+    [`${repos}does-not-exist`, /workflows dir not found/],
+    [`${repos}empty`, /no workflow files found/],
+  ] as const) {
+    const r = cli(root);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, msg);
+    assert.equal(r.stdout.trim(), "check-workflows: checked 0 files, 1 violations");
+  }
 });

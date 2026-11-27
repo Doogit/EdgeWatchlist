@@ -1,0 +1,20 @@
+name: job container by tag, as a string and as a mapping
+on: push
+jobs:
+  string:
+    runs-on: ubuntu-latest
+    container: node:20
+    steps:
+      - run: echo
+  mapping:
+    runs-on: ubuntu-latest
+    container:
+      image: node:20
+    steps:
+      - run: echo
+  no-image:
+    runs-on: ubuntu-latest
+    container:
+      options: --cpus 1
+    steps:
+      - run: echo
