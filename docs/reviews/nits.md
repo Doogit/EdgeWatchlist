@@ -35,3 +35,4 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-11-26 | #12 U0.2 | `.github/workflows/ci.yml` | `supabase start` prints the CLI's fixed default local keys before add-mask runs | won't fix (public local-only defaults) |
 | 2026-11-26 | #12 U0.2 | `biome.json` | 13 lint warnings never fail CI | open (add `--error-on-warnings` once the matcher warnings are cleaned) |
 | 2026-11-26 | #12 U0.2 | `.github/workflows/ci.yml` | pgTAP guard and `test:db` seen only as skipped/no-op | open (U0.6/U0.5 confirm both run when their files land) |
+| 2026-11-27 | #12 U0.2 | `.github/workflows/ci.yml` | Pushes to `main` share one concurrency group, so a middle push's queued run can be replaced by a newer one | won't fix (the newest run covers it; each change ran on its PR) |
