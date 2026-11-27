@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   node:
@@ -79,8 +79,10 @@ jobs:
           status=$(npx supabase status -o json)
           key=$(jq -r '.SERVICE_ROLE_KEY' <<<"$status")
           url=$(jq -r '.API_URL' <<<"$status")
-          test -n "$key" && test "$key" != null
-          test -n "$url" && test "$url" != null
+          if [ -z "$key" ] || [ "$key" = null ] || [ -z "$url" ] || [ "$url" = null ]; then
+            echo "supabase status did not return API_URL and SERVICE_ROLE_KEY" >&2
+            exit 1
+          fi
           echo "::add-mask::$key"
           echo "SUPABASE_LOCAL_URL=$url" >> "$GITHUB_ENV"
           echo "SUPABASE_LOCAL_SERVICE_KEY=$key" >> "$GITHUB_ENV"
