@@ -1,0 +1,245 @@
+-- U0.6 access tests (pgTAP, run by `supabase test db`). Rule 4, deny by default
+-- (D-42, D-58). Every object list is read from the catalog at test time, so a
+-- table, function or sequence added by a later migration is covered without
+-- editing this file. Everything runs in one transaction and is rolled back.
+
+begin;
+
+create extension if not exists pgtap with schema extensions;
+set local search_path = extensions, public;
+
+select plan(25);
+
+-- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
+-- The role is reset before returning, so the caller stays postgres.
+create function pg_temp.attempt(r text, q text) returns text
+language plpgsql as $$
+declare
+  state text := 'ok';
+begin
+  execute format('set local role %I', r);
+  begin
+    execute q;
+  exception when others then
+    state := sqlstate;
+  end;
+  execute 'reset role';
+  return state;
+end;
+$$;
+
+-- Calls claim_jobs once as role r and returns what it claimed.
+create function pg_temp.claim_as(r text) returns setof public.jobs
+language plpgsql as $$
+begin
+  execute format('set local role %I', r);
+  return query select * from public.claim_jobs(10, interval '1 minute');
+  execute 'reset role';
+end;
+$$;
+
+-- ------------------------------------------- guards against a vacuous pass
+
+select cmp_ok(
+  (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind in ('r', 'p')),
+  '>=', 11, 'public has at least the 11 tables from 0001');
+
+select has_function('public', 'claim_jobs', array['integer', 'interval'],
+  'public.claim_jobs(integer, interval) exists');
+
+select cmp_ok(
+  (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'S'),
+  '>=', 1, 'public has at least one sequence');
+
+-- ------------------------------------------------- privileges, from catalog
+
+select is_empty($$
+  select r.r || ' ' || p.p || ' on ' || c.relname
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    cross join (values ('anon'), ('authenticated')) r (r)
+    cross join (values ('select'), ('insert'), ('update'), ('delete'),
+                       ('truncate'), ('references'), ('trigger')) p (p)
+   where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+     and has_table_privilege(r.r, c.oid, p.p)
+$$, 'anon and authenticated have no table privileges in public');
+
+select is_empty($$
+  select r.r || ' ' || p.p || ' on a column of ' || c.relname
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    cross join (values ('anon'), ('authenticated')) r (r)
+    cross join (values ('select'), ('insert'), ('update'), ('references')) p (p)
+   where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+     and has_any_column_privilege(r.r, c.oid, p.p)
+$$, 'anon and authenticated have no column privileges in public');
+
+select is_empty($$
+  select r.r || ' execute ' || p.oid::regprocedure::text
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    cross join (values ('anon'), ('authenticated')) r (r)
+   where n.nspname = 'public' and has_function_privilege(r.r, p.oid, 'execute')
+$$, 'anon and authenticated cannot execute any function in public');
+
+select is_empty($$
+  select r.r || ' ' || p.p || ' on ' || c.relname
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    cross join (values ('anon'), ('authenticated')) r (r)
+    cross join (values ('usage'), ('select'), ('update')) p (p)
+   where n.nspname = 'public' and c.relkind = 'S'
+     and has_sequence_privilege(r.r, c.oid, p.p)
+$$, 'anon and authenticated have no sequence privileges in public');
+
+-- has_function_privilege follows PUBLIC too, but this reads the ACL itself, so
+-- a grant to PUBLIC is named even if a later role change hides it.
+select is_empty($$
+  select p.oid::regprocedure::text
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+   where n.nspname = 'public' and a.privilege_type = 'EXECUTE' and a.grantee = 0
+$$, 'no function in public is executable by PUBLIC');
+
+-- ------------------------------------------------ real attempts, as the role
+
+-- Each table, each verb, as anon and as authenticated. The privilege check runs
+-- before constraints and RLS, so a denial is SQLSTATE 42501 and nothing else.
+create temp table attempts on commit drop as
+select r.r as role, c.relname as tbl, v.verb,
+       pg_temp.attempt(r.r, case v.verb
+         when 'select' then format('select 1 from public.%I limit 1', c.relname)
+         when 'insert' then format('insert into public.%I default values', c.relname)
+         -- `= default` is valid even for an identity column (428C9 otherwise)
+         when 'update' then format('update public.%I set %I = default where false', c.relname, a.attname)
+         when 'delete' then format('delete from public.%I where false', c.relname)
+       end) as state
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  join lateral (select attname from pg_attribute
+                 where attrelid = c.oid and attnum > 0 and not attisdropped
+                 order by attnum limit 1) a on true
+ cross join (values ('anon'), ('authenticated')) r (r)
+ cross join (values ('select'), ('insert'), ('update'), ('delete')) v (verb)
+ where n.nspname = 'public' and c.relkind in ('r', 'p');
+
+select cmp_ok((select count(*)::int from attempts), '>=', 11 * 2 * 4,
+  'a real select, insert, update and delete was tried on every public table');
+
+select is_empty($$
+  select role || ' ' || verb || ' on ' || tbl || ' gave ' || state
+    from attempts where state <> '42501'
+$$, 'every real table attempt as anon or authenticated fails with 42501');
+
+select is(pg_temp.attempt('anon', $q$select public.claim_jobs(1, interval '1 minute')$q$),
+  '42501', 'anon calling claim_jobs fails with 42501');
+
+select is(pg_temp.attempt('authenticated', $q$select public.claim_jobs(1, interval '1 minute')$q$),
+  '42501', 'authenticated calling claim_jobs fails with 42501');
+
+select is(pg_temp.attempt('anon', $q$select nextval('public.publish_seq')$q$),
+  '42501', 'anon calling nextval on publish_seq fails with 42501');
+
+-- ------------------------------------------------------------- RLS (rule 4)
+
+select is_empty($$
+  select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relrowsecurity
+$$, 'every table in public has row-level security enabled');
+
+select is_empty($$
+  select tablename || ': ' || policyname from pg_policies where schemaname = 'public'
+$$, 'no table in public has a policy');
+
+-- -------------------------------------------------------------- claim_jobs
+
+-- Read from the ACL, not has_function_privilege, so a grant to PUBLIC (grantee
+-- 0) is caught. postgres is the owner.
+select results_eq($$
+  select distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+    from aclexplode(coalesce(
+           (select proacl from pg_proc where oid = 'public.claim_jobs(integer, interval)'::regprocedure),
+           acldefault('f', (select proowner from pg_proc where oid = 'public.claim_jobs(integer, interval)'::regprocedure)))) a
+   where a.privilege_type = 'EXECUTE'
+   order by 1
+$$, $$ values ('postgres'), ('service_role') $$,
+  'claim_jobs is executable by its owner and service_role only');
+
+select ok(has_function_privilege('service_role', 'public.claim_jobs(integer, interval)', 'execute'),
+  'service_role can execute claim_jobs');
+
+-- Dedup race (re-review A3, fixed in PR #2, commit a247a76). An expired running
+-- job and a pending job share a dedup_key. Before the fix the "same key is
+-- running" check also required r.locked_until >= now(), so the expired job did
+-- not block the pending one: one call claimed both (count 2) and two publishes
+-- of one vendor ran at once. After the fix it claims only the expired job.
+insert into public.jobs (kind, payload, dedup_key, status, attempts, run_after, locked_until, started_at)
+values ('publish_vendor', '{}', 'u06-race', 'running', 1,
+        now() - interval '2 hours', now() - interval '1 hour', now() - interval '2 hours');
+insert into public.jobs (kind, payload, dedup_key, status, run_after)
+values ('publish_vendor', '{}', 'u06-race', 'pending', now() - interval '1 hour');
+
+-- The call runs as service_role, so it also proves service_role can call it.
+create temp table claimed on commit drop as select * from pg_temp.claim_as('service_role');
+
+select is((select count(*)::int from claimed where dedup_key = 'u06-race'), 1,
+  'one claim_jobs call claims only one of two jobs that share a dedup_key');
+
+select is((select array_agg(attempts order by attempts) from claimed where dedup_key = 'u06-race'), array[2],
+  'the claimed job is the expired running one (attempt 2), not the pending one');
+
+select is((select status from public.jobs where dedup_key = 'u06-race' and attempts = 0), 'pending',
+  'the pending job with the same dedup_key stays pending');
+
+-- ---------------------------------------------------------------- roles
+
+-- No custom LOGIN role (D-42, D-58 2026-11-26): the PUBLIC grants on `net` are
+-- accepted only while this holds. This allowlist is the Supabase-managed set on
+-- the local stack (CLI 2.122.1, Postgres 17), read with
+-- `select rolname from pg_roles where rolcanlogin`. The hosted project may add
+-- managed roles (for example dashboard_user); anon-check.yml covers hosted.
+select is_empty($$
+  select rolname from pg_roles
+   where rolcanlogin and rolname not in (
+     'authenticator', 'pgbouncer', 'postgres', 'supabase_admin', 'supabase_auth_admin',
+     'supabase_etl_admin', 'supabase_functions_admin', 'supabase_read_only_user',
+     'supabase_replication_admin', 'supabase_storage_admin')
+$$, 'no LOGIN role outside the Supabase-managed set');
+
+select is_empty($$
+  select rolname from pg_roles where rolname in ('anon', 'authenticated') and rolcanlogin
+$$, 'anon and authenticated cannot log in');
+
+-- ------------------------------------------------------------ net and cron
+
+-- D-58 accepted exception, not asserted away here: Supabase's pg_net setup gives
+-- PUBLIC usage on schema net, full DML on net.http_request_queue and
+-- net._http_response, and execute on the net functions; anon and authenticated
+-- get usage on net and execute on http_get/http_post. postgres cannot revoke
+-- them. They are safe only while no custom LOGIN role exists (above), net and
+-- cron are not exposed through the Data API, and no exposed function uses them.
+
+select is_empty($$
+  select r.r from (values ('anon'), ('authenticated')) r (r)
+   where has_schema_privilege(r.r, 'cron', 'usage')
+$$, 'anon and authenticated have no usage on schema cron');
+
+-- The exposed schemas come from config.toml [api] schemas (PGRST_DB_SCHEMAS on
+-- the local stack; not visible from SQL). PostgREST also reads pgrst.db_schemas
+-- from the authenticator role's settings, which would override it: assert that
+-- no such setting names net or cron. anon-check.sh probes the live API with
+-- Accept-Profile: net and cron, which checks the effective setting.
+select is_empty($$
+  select s.cfg from pg_db_role_setting d
+    join pg_roles r on r.oid = d.setrole
+   cross join lateral unnest(d.setconfig) s (cfg)
+   where r.rolname = 'authenticator' and s.cfg like 'pgrst.db_schemas=%'
+     and s.cfg ~ '\m(net|cron)\M'
+$$, 'authenticator has no pgrst.db_schemas setting that exposes net or cron');
+
+select is_empty($$
+  select p.oid::regprocedure::text
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname in ('public', 'graphql_public')
+     and p.prosrc ~* '\m(net|cron)\s*\.'
+$$, 'no function in an exposed schema calls into net or cron');
+
+select * from finish();
+rollback;
