@@ -1,6 +1,6 @@
 # CI and testing rollout plan
 
-Status: **Proposed**, 2026-11-26. Reviewed the same day by a five-persona panel (feasibility, security, scope, adversarial, coherence) with an independent verifier. The review is in `docs/reviews/2026-11-26-ci-testing-plan-review.md`.
+Status: **Accepted (D-60, D-b to D-e decided 2026-11-27); D-f with Kevin.** D-b to D-e were amended by the panel; where this plan and D-61 to D-63 or the D-58 line disagree, DECISIONS wins. Proposed 2026-11-26. Reviewed the same day by a five-persona panel (feasibility, security, scope, adversarial, coherence) with an independent verifier. The review is in `docs/reviews/2026-11-26-ci-testing-plan-review.md`.
 
 This file adds to `2026-11-25-v1-execution-plan.md` (unit content) and `2026-11-25-v1-dynamic-workflows-plan.md` (execution). It does not replace either. Where it disagrees with `docs/DECISIONS.md`, DECISIONS wins. The decisions it needs are in section 9. The edits it makes to other files are in section 10.
 
@@ -171,6 +171,7 @@ PR #12 runs handoff C's scope unchanged. It already has `permissions: contents: 
   - The MIT-licensed CLI. The gitleaks-action wrapper is not used.
   - The allowlist starts **empty**. An entry is added only by exact value, with a comment naming the file that needs it.
   - The first run scans full history once and records the result in the PR.
+  - D-61 (2026-11-27): `.githooks/pre-push` also runs gitleaks on the commits being pushed (full history with no upstream) and stops the push on a finding. Session F acknowledged this the same day.
 - **Dependabot:**
   - `github-actions` and `npm` (dev dependencies), weekly and grouped.
   - `cooldown` of 7 days, with security updates exempt where the config allows.
@@ -224,8 +225,8 @@ Done once in the GitHub UI after U0.2b merges. Each item is read back with `gh a
    - empty bypass list
    - until U4.9 defines who creates release tags, nobody can, so a tag push cannot trigger a release build
 5. **Environment `supabase-prod`.** Deployment branches: `main` only, selected branches, no tags.
-   - Required reviewers on a private repo are documented for Enterprise only, not Pro (**verify**).
-   - If that holds, D-58's "reviewed environment" has no reviewer: the gate is "runs only from `main`, which only takes reviewed PRs". That needs a dated line on D-58 (section 9, D-e).
+   - Confirmed 2026-11-27: on Free, Pro and Team, required reviewers are only available for public repositories (docs.github.com).
+   - D-58's dated line (2026-11-27) sets the gate: `main` only, the no-bypass ruleset, a `check-workflows` allowlist, and Kevin dispatches every `supabase-prod` run. Whether rulesets enforce on a user-owned private Pro repo is **verify**; step 8's refused direct push settles it.
 6. **Dependabot** alerts and security updates: on.
 7. **Agent identity (recommended).** A fine-grained token for the agents' `gh`, limited to this repo:
    - Contents RW, Pull requests RW, Workflows RW, Actions RW (needed for `workflow_dispatch` and re-runs), Issues RW
@@ -279,7 +280,7 @@ Not included:
 |---|---|---|---|
 | 1 No model in the verdict path; deterministic, dependency-free, offline | Purity tripwire (U0.14). Determinism property: the same input, run twice and with the rules shuffled, gives identical verdicts (U2.14). From Phase 2, the fixtures regression also runs under Deno | U0.14, U2.14 | New |
 | 2 Never fail silently | Existing "never silently dropped" test and the zero-`unparsed` guard. U2.13 property check. U4.4 row errors become `unverified` | Matcher, U2.13, U4.4 | Partly built |
-| 2b No wrong `not_listed` on records that parse cleanly | **Labelled-record regression gate** (U2.13, D-c): CI fails if any labelled record that is `affected` on `main` becomes `not_listed` or `not_affected`, unless it is on a Kevin-edited, dated exception list | U2.13 | New |
+| 2b No wrong `not_listed` on records that parse cleanly | **Labelled-record regression gate** (U2.13, D-c): CI fails if any labelled-`affected` record that is `affected` or `unverified` on `main` becomes `not_listed` or `not_affected`, unless it is on the dated, expiring exception list, with each entry approved by Kevin himself (D-63) | U2.13 | New |
 | 3 Inventory never leaves the user | CLI canary, network recorder and no-network run (U4.11). Browser egress and CSP tests (U6.6). Secret redaction (U4.7, U5.2). gitleaks on every PR, docs PRs included (U0.2b) | U4.11, U6.6 | New |
 | 4 Deny by default | U0.6 pgTAP. **Added:** every `public` table has RLS on and zero policies. `claim_jobs` is executable by `service_role` only. U3.2 bucket write test | U0.6 | Add 2 assertions |
 | 5 Fetched data is data | U1.4 `javascript:` drop, U3.7 hostile record, U4.7 formula and name fixtures, U6.1 CSP. **Added:** a lint ban on `innerHTML`, `dangerouslySetInnerHTML`, `eval` and `new Function` in `apps/web` and `packages/cli` | U4.7, U6.1 | Add lint rule |
@@ -391,10 +392,10 @@ Each item goes into the named unit's Test scenarios when its phase prompt is wri
 | ID | Question | Recommendation | Why |
 |---|---|---|---|
 | D-a | **Decided (Kevin, 2026-11-27): D-60.** Does the docs lane go through PRs, and does G-MERGE move to GitHub-side merges? | **Yes.** Docs PRs open ready and auto-merge on `ci-ok`. No ruleset bypass at all. Every merge is `gh pr merge --merge` on GitHub; the local `--no-ff` merge and push (OD-3) is dropped | The agents' `gh` identity is Kevin's admin account. Any "Always" bypass therefore lets every agent push anything to `main`, and a hook on `--admin` does not cover `git push` or `gh api`. The cost is about 2 minutes per docs commit. **Kevin decides**, because it changes his global CLAUDE.md wording ("updated on `main` in place"; "open PRs as draft" gets a docs-PR exception) and his closed OD-3 |
-| D-b | Add fast-check as a matcher devDependency? | **Yes** | Rule 1 is about the runtime. Dev-only tooling keeps the shipped matcher dependency-free |
-| D-c | Should one labelled record regressing from `affected` fail CI? | **Yes**, with a dated exception list. An entry is valid only if Kevin approves it in a PR comment that the Independent review section links to | D-45 makes the 95% rate a reported figure, not a launch gate. A per-record regression gate does not contradict that. Agents commit as Kevin, so authorship cannot prove an entry is his; his own comment on the PR is the check |
-| D-d | Which secret scanner? | **gitleaks CLI** (MIT, no licence key) | GitHub secret scanning on a private repo is a paid add-on (**verify**) |
-| D-e | What does `supabase-prod` mean if required reviewers are not available on private Pro? | Deployment branch `main` only, plus the no-bypass `main` ruleset, recorded as a dated D-58 line | "Reviewed environment" would otherwise promise a control that does not exist |
+| D-b | **Decided (panel, 2026-11-27): [D-62](../DECISIONS.md), amended:** exact pin, `src` import guard, fixed seed; dated line on D-27. Add fast-check as a matcher devDependency? | **Yes** | Rule 1 is about the runtime. Dev-only tooling keeps the shipped matcher dependency-free |
+| D-c | **Decided (panel, 2026-11-27): [D-63](../DECISIONS.md), amended:** baseline `affected` or `unverified` on `main`; expiring entries; Kevin's own approval quoted, which guards against mistakes only; dated line on D-45. Should one labelled record regressing from `affected` fail CI? | **Yes**, with a dated exception list. An entry is valid only if Kevin approves it in a PR comment that the Independent review section links to | D-45 makes the 95% rate a reported figure, not a launch gate. A per-record regression gate does not contradict that. Agents commit as Kevin, so authorship cannot prove an entry is his; his own comment on the PR is the check |
+| D-d | **Decided (panel, 2026-11-27): [D-61](../DECISIONS.md), amended:** gitleaks also runs in `.githooks/pre-push`. Which secret scanner? | **gitleaks CLI** (MIT, no licence key) | GitHub secret scanning is not available for a user-owned private Pro repo at any price (docs.github.com, 2026-11-27). Push protection there is still **verify** |
+| D-e | **Decided (panel, 2026-11-27): dated line on [D-58](../DECISIONS.md), amended:** confirmed that Pro has no required reviewers; `ci-ok` is an automated check, not a review; `check-workflows` allowlists `supabase-prod` workflows before H3; agents never dispatch them. What does `supabase-prod` mean if required reviewers are not available on private Pro? | Deployment branch `main` only, plus the no-bypass `main` ruleset, recorded as a dated D-58 line | "Reviewed environment" would otherwise promise a control that does not exist |
 | D-f | Should agents use a fine-grained token without admin rights? | **Yes** (U0.13 step 7) | It is the only preventive control on what agents can do to settings. Everything else detects after the fact |
 
 Once each one is settled, it becomes a dated line in `docs/DECISIONS.md` (rule 8). Per the project rule, D-b, D-c and D-e can go to the panel. D-a and D-f change how Kevin's own accounts and workflow behave, so they go to Kevin.
