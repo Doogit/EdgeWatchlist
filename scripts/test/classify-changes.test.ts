@@ -31,12 +31,21 @@ test("classify: packages markdown is code", () => {
 });
 
 test("isDocsPath: rejects lookalikes", () => {
-  for (const p of ["", "docs\\a.md", "/docs/a.md", "docsx/a.md", "NOTICE.txt"]) {
+  for (const p of ["", "docs\\a.md", "/docs/a.md", "docsx/a.txt", "NOTICE.txt"]) {
     assert.equal(isDocsPath(p), false, `expected false for ${JSON.stringify(p)}`);
   }
   // sanity on the accepted side, so a constant-false implementation fails
   for (const p of ["NOTICE", "docs/a.md", "README.md"]) {
     assert.equal(isDocsPath(p), true, `expected true for ${JSON.stringify(p)}`);
+  }
+});
+
+test("isDocsPath: markdown outside .github and packages is docs", () => {
+  for (const p of ["prompts/k.md", "apps/web/README.md", "scripts/README.md"]) {
+    assert.equal(isDocsPath(p), true, p);
+  }
+  for (const p of ["packages/x/y.md", ".github/x.md"]) {
+    assert.equal(isDocsPath(p), false, p);
   }
 });
 

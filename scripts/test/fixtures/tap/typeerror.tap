@@ -1,0 +1,19 @@
+TAP version 13
+# Subtest: type error
+not ok 1 - type error
+  ---
+  duration_ms: 0.1264
+  type: 'test'
+  location: 'a.test.mjs:7:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of null (reading 'x')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///a.test.mjs:8:8)
+    Test.runInAsyncScope (node:async_hooks:228:14)
+  ...
+1..1
+# tests 1
+# pass 0
+# fail 1
