@@ -14,6 +14,9 @@
 --   * a vendor in the database but not in p_catalog is refused, unless its slug is
 --     in p_retire_vendors: then its status becomes 'paused' and its products are
 --     retired. Once paused with every product retired it is no longer refused.
+--     A slug in p_retire_vendors that is not in the database is refused (a typo
+--     would otherwise do nothing). retired_vendors lists each retire slug whose
+--     vendor this run paused or whose products this run retired.
 --   * products: upsert by (vendor_id, slug). version_pattern is never written, so
 --               it stays null (D-22); a later phase owns it. A product that
 --               reappears is un-retired (retired_at set back to null).
@@ -59,6 +62,7 @@ declare
   n_aliases  integer;
   retired_products jsonb;
   retired_vendors  jsonb;
+  paused_now       text[];
   removed_aliases  jsonb;
 begin
   if p_catalog is null or jsonb_typeof(p_catalog) <> 'array' or jsonb_array_length(p_catalog) = 0 then
@@ -117,6 +121,13 @@ begin
     raise exception 'seed_catalog: vendors both in the catalog and in p_retire_vendors: %', missing;
   end if;
 
+  select string_agg(r, ', ' order by r) into missing
+    from unnest(p_retire_vendors) r
+   where not exists (select 1 from vendors v where v.slug = r);
+  if missing is not null then
+    raise exception 'seed_catalog: p_retire_vendors names vendors not in the database: %', missing;
+  end if;
+
   select string_agg(v.slug, ', ' order by v.slug) into missing
     from vendors v
    where not exists (select 1 from jsonb_array_elements(p_catalog) e where e->'vendor'->>'slug' = v.slug)
@@ -147,7 +158,7 @@ begin
     update vendors set status = 'paused'
      where slug = any (p_retire_vendors) and status <> 'paused'
     returning slug)
-  select coalesce(jsonb_agg(slug order by slug), '[]'::jsonb) into retired_vendors from u;
+  select coalesce(array_agg(slug), '{}') into paused_now from u;
 
   insert into products (vendor_id, slug, name, kind, reviewed, platforms)
   select ven.id,
@@ -183,6 +194,14 @@ begin
             and p->>'slug' = pr.slug)
     returning v.slug || '/' || pr.slug as s)
   select coalesce(jsonb_agg(s order by s), '[]'::jsonb) into retired_products from r;
+
+  -- a retired vendor is reported when this run paused it or retired any of its
+  -- products, so one that was already 'paused' is still reported
+  select coalesce(jsonb_agg(r order by r), '[]'::jsonb) into retired_vendors
+    from unnest(p_retire_vendors) r
+   where r = any (paused_now)
+      or exists (select 1 from jsonb_array_elements_text(retired_products) s
+                  where split_part(s, '/', 1) = r);
 
   with d as (
     delete from product_aliases pa
