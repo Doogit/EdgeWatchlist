@@ -10,3 +10,4 @@ supabase/.temp/
 *.results.json
 .worktrees/
 .claude/settings.local.json
+docs/handoffs/
