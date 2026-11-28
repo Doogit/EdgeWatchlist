@@ -473,6 +473,8 @@ Launch checklist (from ROADMAP): coverage window stated on every output and page
 
 ## Progress checklist
 
+From U0.13 (D-60 dated line, 2026-11-27, Kevin), this checklist moves to `docs/progress.md`, a gitignored file on Kevin's machine, and is ticked there with no PR. The list below is then frozen and replaced by a pointer. Until U0.13 it is ticked here as before.
+
 Phase 0
 - [x] U0.1 Monorepo and tooling (PR #1, merged 2026-11-25)
 - [x] U0.2 CI workflow (PR #12, merged 2026-11-27; green on `main`; red-CI and tag-pin demos shown)

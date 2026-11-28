@@ -11,3 +11,4 @@ supabase/.temp/
 .worktrees/
 .claude/settings.local.json
 docs/handoffs/
+docs/progress.md
