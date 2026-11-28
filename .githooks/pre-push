@@ -14,7 +14,12 @@ trap 'rm -f "$tmp_files" "$tmp_out" "$tmp_status"; rm -rf "$ignore_dir"' EXIT
 # cannot allowlist its own secret. Without one there, the built-in rules apply.
 leaks_config="$ignore_dir/gitleaks.toml"
 # MSYS_NO_PATHCONV: Git Bash would otherwise rewrite "origin/main:.gitleaks.toml" as a Windows path.
-if ! MSYS_NO_PATHCONV=1 git show origin/main:.gitleaks.toml >"$leaks_config" 2>/dev/null; then
+if MSYS_NO_PATHCONV=1 git cat-file -e origin/main:.gitleaks.toml 2>/dev/null; then
+  MSYS_NO_PATHCONV=1 git show origin/main:.gitleaks.toml >"$leaks_config" || {
+    echo "pre-push: cannot read .gitleaks.toml from origin/main" >&2
+    exit 1
+  }
+else
   printf '[extend]\nuseDefault = true\n' >"$leaks_config"
 fi
 

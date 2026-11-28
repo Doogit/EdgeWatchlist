@@ -185,21 +185,27 @@ function runTap(cwd: string, file: string, showTap = false): TapTest[] {
 // checked here too: every test in those files must pass in the checked-out tree.
 // A file deleted since the tests commit is skipped (deleting a test is a gate-file change).
 // Paths are repo-relative, so this runs from the repo root (main chdirs there).
-function headFailures(testFiles: string[]): string[] {
+// A file must also keep at least as many passing named tests as were added to it (an emptied
+// file reports only a file-level "ok"); counting, not names, lets a test: fix rename a test.
+function headFailures(testFiles: string[], added: (AddedTest & { file: string })[]): string[] {
   const failures: string[] = [];
   for (const f of testFiles) {
     if (!existsSync(f)) continue;
     const tests = runTap(process.cwd(), f);
-    if (tests.length === 0) failures.push(`no tests ran at head: ${f}`);
     for (const t of tests) {
       // inconclusive covers load failures and TODO/SKIP directives, which are not a pass
       if (!t.ok || t.inconclusive) failures.push(`fails at head: ${f} :: ${t.name}`);
     }
+    // The file-level entry is named by the path (TAP-escaped backslashes on Windows).
+    const isFileEntry = (name: string) => name.replace(/\\+/g, "/").endsWith(f);
+    const passing = tests.filter((t) => t.ok && !t.inconclusive && !isFileEntry(t.name)).length;
+    const want = added.filter((a) => a.file === f).length;
+    if (passing < want) failures.push(`no tests ran at head: ${f} (${passing} passing, ${want} added)`);
   }
   return failures;
 }
 
-function computeRed(testsSha: string, testFiles: string[]): AddedTest[] {
+function computeRed(testsSha: string, testFiles: string[]): (AddedTest & { file: string })[] {
   const dir = mkdtempSync(join(tmpdir(), "tests-first-"));
   let added = false;
   try {
@@ -225,14 +231,14 @@ function computeRed(testsSha: string, testFiles: string[]): AddedTest[] {
       git(dir, "checkout", testsSha, "--", f);
     }
     // Compare name counts, so a new test that reuses an existing name is still new.
-    const out: AddedTest[] = [];
+    const out: (AddedTest & { file: string })[] = [];
     for (const [f, tests] of after) {
       const seen = new Map<string, number>();
       for (const t of tests) {
         const n = (seen.get(t.name) ?? 0) + 1;
         seen.set(t.name, n);
         if (n > (before.get(`${f}\0${t.name}`) ?? 0)) {
-          out.push({ name: t.name, ok: t.ok, inconclusive: t.inconclusive });
+          out.push({ file: f, name: t.name, ok: t.ok, inconclusive: t.inconclusive });
           // The CI log is the Red evidence (plan section 4a): list every added test and its result.
           const verdict = t.inconclusive ? "INCONCLUSIVE" : t.ok ? "PASSED (should fail)" : "red";
           console.log(`tests-first: added ${f} :: ${t.name} -> ${verdict}`);
@@ -285,8 +291,9 @@ function main(): void {
         // Only added or modified files can be run at the tests commit (a rename or delete has no test to run).
         const added = nul(git(undefined, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--diff-filter=AM", sha));
         const runnable = added.filter((f) => /\.test\.(ts|mjs)$/.test(f));
-        red = computeRed(sha, runnable);
-        green = headFailures(runnable);
+        const addedTests = computeRed(sha, runnable);
+        red = addedTests;
+        green = headFailures(runnable, addedTests);
         // Any later commit touching a protected test file or fixture (including new ones) must be "test: fix ...".
         const after = commits.slice(commits.findIndex((c) => c.sha === sha) + 1);
         for (const c of after) {
