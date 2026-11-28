@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { basename } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type CatalogFile, checkCatalog, checkCatalogDir, type Issue } from "../check-catalog.ts";
@@ -81,7 +83,34 @@ test("catalog: malformed JSON names the file and does not throw", () => {
 });
 
 test("catalog: top level that is not an object names the file", () => {
-  expectIssue([{ path: "catalog/vendors/arr.json", text: "[]" }], "arr.json", /./);
+  expectIssue([{ path: "catalog/vendors/arr.json", text: "[]" }], "arr.json", /object/);
+});
+
+test("catalog: no files at all is an issue, not a silent pass", () => {
+  const v = checkCatalog([]);
+  assert.ok(v.length >= 1, show(v));
+});
+
+test("catalog: empty directory is an issue naming the directory", () => {
+  const dir = mkdtempSync(join(tmpdir(), "catalog-empty-"));
+  try {
+    const v = checkCatalogDir(dir);
+    assert.ok(v.length >= 1, show(v));
+    assert.ok(
+      v.some((x) => x.file.includes(basename(dir))),
+      show(v),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("catalog: a vendor file not named in lower-case *.json is reported", () => {
+  const v = checkCatalogDir(`${fx}upper`);
+  assert.ok(
+    v.some((x) => basename(x.file) === "acme.JSON"),
+    show(v),
+  );
 });
 
 test("catalog: missing vendor.slug fails", () => {
@@ -189,7 +218,7 @@ test("catalog: bad vendor slug fails", () => {
 });
 
 test("catalog: file name that is not <vendor.slug>.json fails", () => {
-  expectIssue([file(vendorFile("acme"), "acme-networks.json")], "acme-networks.json", /acme/);
+  expectIssue([file(vendorFile("acme"), "acme-networks.json")], "acme-networks.json", /acme\.json/);
 });
 
 test("catalog: duplicate vendor slug across two files fails", () => {
