@@ -20,7 +20,7 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Supabase Free project created and linked (D-44); `0001_init.sql` applied.
 - A seed script loads `catalog/` into the database: upsert by slug, never hard-delete, renames become aliases (C16). `version_pattern` stays null until Phase 2, which makes every version `unverified` (D-22).
 - A setup step enables pg_cron and pg_net (C21). Schedules are registered in Phase 1.
-- Key handling (D-58): no custom Postgres LOGIN role and no direct-Postgres credential (D-42, D-58, 2026-11-26); hosted Auth signup off; a GitHub environment that needs a reviewer holds the service role key; every Action pinned to a commit SHA.
+- Key handling (D-58): no custom Postgres LOGIN role and no direct-Postgres credential (D-42, D-58, 2026-11-26); hosted Auth signup off; the `supabase-prod` GitHub environment (deployment branch `main` only; D-58, 2026-11-27) holds the service role key; every Action pinned to a commit SHA.
 - A stub Edge Function that imports `packages/matcher` deploys and runs, or the matcher is copied into `supabase/functions/_shared` at build (C22).
 - A CI test with the anon key tries reads, inserts, updates and deletes on every table, calls every function through RPC, and queries `/graphql/v1`; every attempt is denied (C24, re-review A4, D-58). The bucket upload check is added in Phase 3.
 - Check that `service_role` can still call `claim_jobs` over RPC after the revokes.
