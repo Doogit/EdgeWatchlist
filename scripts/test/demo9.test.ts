@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { nine } from "../demo9.ts";
 
+// edited in a non-"test: fix" commit
 test("demo9 returns nine", () => {
   assert.equal(nine(), 9);
 });
