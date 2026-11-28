@@ -126,7 +126,13 @@ fi
 echo "pre-push: running npm run verify"
 run_verify() {
   # POSIX sh has no pipefail: write the exit code to a file, show output live via tee
-  { npm run verify 2>&1; echo $? >"$tmp_status"; } | tee "$tmp_out"
+  # Git exports GIT_DIR and friends to hooks. Inherited by the tests, they would point the
+  # tests' fixture-repo git calls at this repo, so verify runs with every GIT_* variable unset.
+  (
+    for v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
+    npm run verify 2>&1
+    echo $? >"$tmp_status"
+  ) | tee "$tmp_out"
   [ "$(cat "$tmp_status")" = 0 ]
 }
 
