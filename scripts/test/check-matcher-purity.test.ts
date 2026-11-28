@@ -74,6 +74,26 @@ test("purity: multi-line import from a package fails on its from line", () => {
   expectOne('import {\n  a,\n  b,\n} from "lodash";\n', "import", 4);
 });
 
+test("purity: comment inside a multi-line import does not hide a package import", () => {
+  expectOne('import {\n  a, // don\'t use b here\n  c, /* x */\n} from "lodash";\n', "import", 4);
+});
+
+test("purity: namespace import from a package fails", () => {
+  expectOne('import * as z from "zod";\n', "import");
+});
+
+test("purity: default plus named import from a package fails", () => {
+  expectOne('import z, { y } from "zod";\n', "import");
+});
+
+test("purity: export type from a package fails", () => {
+  expectOne('export type { T } from "zod";\n', "import");
+});
+
+test("purity: CRLF source reports the right line", () => {
+  expectOne('const a = 1;\r\nimport x from "lodash";\r\n', "import", 2);
+});
+
 test("purity: Date.now() fails with token Date on its line", () => {
   const v = expectOne("const a = 1;\nconst b = 2;\nexport const t = Date.now();\n", "token", 3);
   assert.match(v.detail, /\bDate\b/);
@@ -100,6 +120,10 @@ const banned: Record<string, string> = {
   localeCompare: 'export const r = "a".localeCompare("b");',
   toLocale: "export const r = (1).toLocaleString();",
   Intl: "export const r = Intl.DateTimeFormat;",
+  // Added after review: other clock and locale reads.
+  performance: "export const r = performance.now();",
+  Temporal: "export const r = Temporal.Now.instant();",
+  navigator: "export const r = navigator.language;",
 };
 
 for (const [token, text] of Object.entries(banned)) {
