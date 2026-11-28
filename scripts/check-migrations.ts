@@ -7,7 +7,7 @@
 //   - every head .sql file matches ^\d+_[a-z0-9_]+\.sql$ (`bad name: <name>`)
 // If the base is unresolvable, only the head checks run.
 //
-// Usage: tsx scripts/check-migrations.ts [<base-ref>]   (default origin/main)
+// Usage: tsx scripts/check-migrations.ts [<base-ref>]   (default origin/main) (DEMO ONLY edit)
 // Exit 0 = pass, 1 = violations, 2 = a git error other than "base missing".
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
