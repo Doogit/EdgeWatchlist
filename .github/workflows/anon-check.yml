@@ -1,0 +1,54 @@
+# U0.6 hosted access check (D-42, D-58). Manual only. The checks live in
+# supabase/tests/anon-check.sh, which also runs against the local stack.
+name: Anon check
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: anon-check
+  cancel-in-progress: false
+
+jobs:
+  anon:
+    name: Data API as anon (REST, RPC, GraphQL, signup)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Anon key is denied everywhere
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: bash supabase/tests/anon-check.sh anon
+
+  service-role:
+    name: claim_jobs as service_role (self-test row)
+    needs: anon
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: supabase-prod
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Claim the check's own selftest job
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SELFTEST_DEDUP_KEY: selftest-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash supabase/tests/anon-check.sh service-role
+      - name: Delete selftest jobs
+        if: always()
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: bash supabase/tests/anon-check.sh cleanup
