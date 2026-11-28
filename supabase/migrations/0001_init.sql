@@ -274,3 +274,4 @@ alter default privileges in schema public revoke all on sequences from anon, aut
 alter default privileges in schema public revoke all on functions from anon, authenticated, public;
 -- EXECUTE for PUBLIC is a global default; a per-schema entry cannot remove it (re-review A4).
 alter default privileges revoke execute on functions from public;
+-- DEMO ONLY: edit to an applied migration
