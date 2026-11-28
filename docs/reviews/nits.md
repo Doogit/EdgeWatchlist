@@ -36,3 +36,18 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-11-26 | #12 U0.2 | `biome.json` | 13 lint warnings never fail CI | open (add `--error-on-warnings` once the matcher warnings are cleaned) |
 | 2026-11-26 | #12 U0.2 | `.github/workflows/ci.yml` | pgTAP guard and `test:db` seen only as skipped/no-op | open (U0.6/U0.5 confirm both run when their files land) |
 | 2026-11-27 | #12 U0.2 | `.github/workflows/ci.yml` | Pushes to `main` share one concurrency group, so a middle push's queued run can be replaced by a newer one | won't fix (the newest run covers it; each change ran on its PR) |
+| 2026-11-27 | #15 U0.14 | `scripts/check-catalog.ts` | A directory entry named `x.json` crashed the lint with EISDIR | fixed (#15) |
+| 2026-11-27 | #15 U0.14 | `scripts/check-matcher-purity.ts` | `import{a}from"x"` (no spaces) was missed | fixed (#15; new import regex) |
+| 2026-11-27 | #15 U0.14 | `scripts/test/check-catalog.test.ts` | Two assertions matched any message (`/./`, `/acme/`) | fixed (#15) |
+| 2026-11-27 | #15 U0.14 | `scripts/check-catalog.ts` | `vendor_strings` not checked for clashes across vendors | open (raise to should-fix if U0.5 or ingestion picks the vendor by `vendor_strings`) |
+| 2026-11-27 | #15 U0.14 | `scripts/check-catalog.ts` | Alias duplicates that differ only by zero-width space, NFC/NFD or Turkish İ are not caught | open (consistent with the matcher's `normalizeForEquality`) |
+| 2026-11-27 | #15 U0.14 | `scripts/check-catalog.ts` | Loose values pass: `""` in `cpe`/`platforms`/`version_examples`, duplicate `vendor_strings`, any `status`/`profile` string, `products: []`, `cves: 1e21` | open (tighten when U0.5 defines what the seeder accepts) |
+| 2026-11-27 | #15 U0.14 | `scripts/check-catalog.ts` | Duplicate JSON keys are last-wins (`JSON.parse`), so a seeder with another parser could read a different value | open |
+| 2026-11-27 | #15 U0.14 | `scripts/check-catalog.ts` | A file with a shape error skips the cross-file checks, so its alias clash shows only on the next run | open (the run still fails) |
+| 2026-11-27 | #15 U0.14 | `scripts/check-catalog.ts`, `scripts/check-matcher-purity.ts` | A UTF-8 BOM fails with "Unexpected token" and no hint to remove it | open |
+| 2026-11-27 | #15 U0.14 | `scripts/check-matcher-purity.ts` | Symlinks and other non-file entries under matcher `src` are skipped without a warning | open |
+| 2026-11-27 | #15 U0.14 | `scripts/package.json` | The two checks have no npm script; they run only via the "real tree passes" tests in `npm test -w scripts` | open |
+| 2026-11-27 | #15 U0.14 | `scripts/check-matcher-purity.ts` | `export * as "ns" from "pkg"` is missed (the `from` follows a quote) | open |
+| 2026-11-27 | #15 U0.14 | `scripts/check-matcher-purity.ts` | A line comment ending in a quote, with `from "pkg"` on the next line, is missed (the lookbehind's `\s*` spans newlines; `[ \t]*` would close it) | open |
+| 2026-11-27 | #15 U0.14 | `scripts/check-matcher-purity.ts` | Prose like `from "x"` in a comment now trips the import rule | won't fix (loud false positive, in line with the raw-text scan) |
+| 2026-11-27 | #15 U0.14 | `scripts/check-catalog.ts` | The empty-input guard in `checkCatalog` cannot be reached from `checkCatalogDir` | won't fix (harmless; covers direct callers) |
