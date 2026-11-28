@@ -110,6 +110,8 @@ export function checkCatalog(files: CatalogFile[]): Issue[] {
   const products = new Map<string, string>();
   const aliases = new Map<string, string>();
 
+  if (files.length === 0) return [{ file: "(none)", message: "no vendor files found" }];
+
   for (const f of files) {
     const add = (message: string) => issues.push({ file: f.path, message });
     let json: unknown;
@@ -155,10 +157,23 @@ export function checkCatalog(files: CatalogFile[]): Issue[] {
 
 export function checkCatalogDir(dir: string): Issue[] {
   if (!existsSync(dir)) return [{ file: dir, message: "catalog directory not found" }];
-  const names = readdirSync(dir)
-    .filter((n) => n.endsWith(".json"))
-    .sort();
-  return checkCatalog(names.map((n) => ({ path: `${dir}/${n}`, text: readFileSync(`${dir}/${n}`, "utf8") })));
+  const entries = readdirSync(dir, { withFileTypes: true });
+  const issues: Issue[] = [];
+  const names: string[] = [];
+  for (const e of entries) {
+    const lower = e.name.toLowerCase();
+    if (!lower.endsWith(".json")) continue;
+    if (!e.name.endsWith(".json")) issues.push({ file: `${dir}/${e.name}`, message: "file name must end in lower-case .json" });
+    else if (!e.isFile()) issues.push({ file: `${dir}/${e.name}`, message: "not a regular file" });
+    else names.push(e.name);
+  }
+  names.sort();
+  if (names.length === 0) {
+    issues.push({ file: dir, message: "no vendor files found" });
+    return issues;
+  }
+  const files = names.map((n) => ({ path: `${dir}/${n}`, text: readFileSync(`${dir}/${n}`, "utf8") }));
+  return [...issues, ...checkCatalog(files)];
 }
 
 const self = fileURLToPath(import.meta.url);

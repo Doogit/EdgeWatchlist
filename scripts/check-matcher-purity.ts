@@ -2,7 +2,8 @@
 //
 // This is a regex tripwire over raw text. It catches accidents, not deliberate evasion.
 // Comments and strings are scanned too: a banned word in a comment trips it. Reword the
-// comment or add a reviewed exception here.
+// comment or add a reviewed exception here. The banned list is the plan's list plus
+// performance, Temporal and navigator, added after review.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,9 +34,13 @@ const BANNED: [string, RegExp][] = [
   ["localeCompare", /(?<![\w$])localeCompare(?![\w$])/],
   ["toLocale", /(?<![\w$])toLocale/],
   ["Intl", /(?<![\w$])Intl(?![\w$])/],
+  ["performance", /(?<![\w$])performance(?![\w$])/],
+  ["Temporal", /(?<![\w$])Temporal(?![\w$])/],
+  ["navigator", /(?<![\w$])navigator(?![\w$])/],
 ];
 
-const FROM_IMPORT = /\b(?:import|export)\s+(?:type\s+)?[\w\s{},*$]*?\bfrom\s*(["'])(.*?)\1/g;
+// A real `from` never follows a quote; skipping that case ignores prose like `"5.8" from "5.8.x"` in comments.
+const FROM_IMPORT = /(?<!["']\s*)\bfrom\s*(["'])([^"'\n]*)\1/g;
 const BARE_IMPORT = /\bimport\s*(["'])(.*?)\1/g;
 const ALLOWED_SPECIFIER = /^\.\/[^/\\]+\.ts$/;
 
