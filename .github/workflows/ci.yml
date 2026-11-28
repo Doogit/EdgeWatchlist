@@ -81,13 +81,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - name: Workflow policy check
-        run: npm run check-workflows -w scripts
+      # The binary scanners run before npm ci, so PR install scripts cannot touch what they scan.
       - name: Resolve base commit
         id: base
         env:
@@ -147,8 +141,8 @@ jobs:
           # dispatch needs write access, so those use the checked-out config.
           # With no config file, the built-in rules apply; any other git error fails.
           config="$dir/gitleaks.toml"
-          if [ "$EVENT" = pull_request ] && [ -n "$BASE" ]; then
-            if git cat-file -e "$BASE:.gitleaks.toml" 2>/dev/null; then
+          if [ "$EVENT" = pull_request ]; then
+            if [ -n "$BASE" ] && git cat-file -e "$BASE:.gitleaks.toml" 2>/dev/null; then
               git show "$BASE:.gitleaks.toml" >"$config"
             else
               printf '[extend]\nuseDefault = true\n' >"$config"
@@ -186,6 +180,13 @@ jobs:
             exit 1
           fi
           echo "gitleaks demo: inline allow ignored, secret flagged"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Workflow policy check
+        run: npm run check-workflows -w scripts
       - name: Migration immutability
         env:
           BASE: ${{ steps.base.outputs.base }}
