@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(25);
+select plan(27);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -99,10 +99,27 @@ select is_empty($$
    where n.nspname = 'public' and a.privilege_type = 'EXECUTE' and a.grantee = 0
 $$, 'no function in public is executable by PUBLIC');
 
+-- Default privileges (0001 revokes them), so a later object does not get a
+-- grant on creation. A global entry is the whole ACL; a schema entry adds to it.
+select is_empty($$
+  select d.defaclobjtype::text || ' in ' || coalesce(nullif(d.defaclnamespace, 0)::regnamespace::text, 'all schemas')
+         || ' to ' || case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+    from pg_default_acl d cross join lateral aclexplode(d.defaclacl) a
+   where d.defaclrole = 'postgres'::regrole
+     and d.defaclnamespace in (0, 'public'::regnamespace)
+     and (a.grantee = 0 or a.grantee in ('anon'::regrole, 'authenticated'::regrole))
+$$, 'postgres default privileges give anon, authenticated and PUBLIC nothing');
+
+-- With no global entry for functions, the built-in default gives PUBLIC execute.
+select ok(exists (select 1 from pg_default_acl
+                   where defaclrole = 'postgres'::regrole and defaclnamespace = 0 and defaclobjtype = 'f'),
+  'postgres has a global default for functions (the built-in PUBLIC execute is revoked)');
+
 -- ------------------------------------------------ real attempts, as the role
 
--- Each table, each verb, as anon and as authenticated. The privilege check runs
--- before constraints and RLS, so a denial is SQLSTATE 42501 and nothing else.
+-- Each table, each verb, as anon and as authenticated. A denial is SQLSTATE
+-- 42501. An INSERT that is granted also fails with 42501 (RLS, no policy), so
+-- this cannot see an INSERT grant; the catalog checks above catch that.
 create temp table attempts on commit drop as
 select r.r as role, c.relname as tbl, v.verb,
        pg_temp.attempt(r.r, case v.verb
@@ -193,8 +210,10 @@ select is((select status from public.jobs where dedup_key = 'u06-race' and attem
 -- No custom LOGIN role (D-42, D-58 2026-11-26): the PUBLIC grants on `net` are
 -- accepted only while this holds. This allowlist is the Supabase-managed set on
 -- the local stack (CLI 2.122.1, Postgres 17), read with
--- `select rolname from pg_roles where rolcanlogin`. The hosted project may add
--- managed roles (for example dashboard_user); anon-check.yml covers hosted.
+-- `select rolname from pg_roles where rolcanlogin`. This runs on the local stack
+-- only. No automated check covers the hosted project: anon-check.yml has no SQL
+-- access (the workflow policy forbids DB_URL secrets) and the Data API does not
+-- expose pg_roles. Run the query above on hosted by hand.
 select is_empty($$
   select rolname from pg_roles
    where rolcanlogin and rolname not in (
@@ -238,8 +257,8 @@ select is_empty($$
   select p.oid::regprocedure::text
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname in ('public', 'graphql_public')
-     and p.prosrc ~* '\m(net|cron)\s*\.'
-$$, 'no function in an exposed schema calls into net or cron');
+     and p.prosrc ~* '"?\m(net|cron)\M"?\s*\.'
+$$, 'no function in an exposed schema calls into net or cron (dynamic SQL is not seen)');
 
 select * from finish();
 rollback;
