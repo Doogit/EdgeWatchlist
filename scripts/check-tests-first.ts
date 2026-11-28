@@ -197,7 +197,10 @@ function headFailures(testFiles: string[], added: (AddedTest & { file: string })
       if (!t.ok || t.inconclusive) failures.push(`fails at head: ${f} :: ${t.name}`);
     }
     // The file-level entry is named by the path (TAP-escaped backslashes on Windows).
-    const isFileEntry = (name: string) => name.replace(/\\+/g, "/").endsWith(f);
+    const isFileEntry = (name: string) => {
+      const n = name.replace(/\\+/g, "/");
+      return n === f || n.endsWith(`/${f}`);
+    };
     const passing = tests.filter((t) => t.ok && !t.inconclusive && !isFileEntry(t.name)).length;
     const want = added.filter((a) => a.file === f).length;
     if (passing < want) failures.push(`no tests ran at head: ${f} (${passing} passing, ${want} added)`);
