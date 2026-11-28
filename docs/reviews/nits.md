@@ -51,3 +51,7 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-11-27 | #15 U0.14 | `scripts/check-matcher-purity.ts` | A line comment ending in a quote, with `from "pkg"` on the next line, is missed (the lookbehind's `\s*` spans newlines; `[ \t]*` would close it) | open |
 | 2026-11-27 | #15 U0.14 | `scripts/check-matcher-purity.ts` | Prose like `from "x"` in a comment now trips the import rule | won't fix (loud false positive, in line with the raw-text scan) |
 | 2026-11-27 | #15 U0.14 | `scripts/check-catalog.ts` | The empty-input guard in `checkCatalog` cannot be reached from `checkCatalogDir` | won't fix (harmless; covers direct callers) |
+| 2026-11-27 | #16 U1.1 | `docs/research/c7-diff.md` | The category order in "Expected output" differs from the order the method applied; the counts are unaffected (only one record has several kinds) | open |
+| 2026-11-27 | #16 U1.1 | `docs/research/c7-diff.md`, `deltalog-schema.md` | The analysis scripts (`c7.mjs`, `analyze.mjs`) live only in the session scratchpad, with hard-coded local paths, so the notes cannot be rerun as written | open |
+| 2026-11-27 | #16 U1.1 | `docs/research/c7-diff.json` | An absent value is shown by leaving out the `fixture`/`upstream` key, not by an explicit marker; the convention is not documented | open |
+| 2026-11-27 | #16 U1.1 | `docs/research/c7-diff.md` | CVE-2026-126256's CNA `cpes` still say 8.0.1 after its bounds moved to 8.0.2; worth a line showing CNA `cpes` are not reliable for verdicts | open |
