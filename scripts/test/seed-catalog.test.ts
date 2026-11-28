@@ -86,6 +86,20 @@ test("values the database would reject are caught first: status, kind, alias sou
       },
       "products[0].aliases[0].source",
     ],
+    [
+      "cisco.json",
+      (j) => {
+        j.vendor.profile = "ciscoo";
+      },
+      "vendor.profile",
+    ],
+    [
+      "cisco.json",
+      (j) => {
+        j.products = [];
+      },
+      "products: must not be empty",
+    ],
   ];
   for (const [file, fn, field] of cases) {
     const dir = tempCopy();
@@ -136,6 +150,16 @@ test("seedCatalog validates before any network call", async () => {
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("retireVendors must be valid slugs that are not in the catalog, checked before any network call", async () => {
+  for (const retireVendors of [["cisco"], ["Not A Slug"]]) {
+    await assert.rejects(
+      seedCatalog({ url: "http://127.0.0.1:1", key: "k", dir: realDir, retireVendors }),
+      (e: unknown) => e instanceof SeedValidationError && e.message.includes(retireVendors[0]),
+      retireVendors[0],
+    );
   }
 });
 

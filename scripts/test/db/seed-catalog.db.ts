@@ -106,24 +106,39 @@ test("a second run changes no rows (full snapshot, including ids and updated_at)
   const before = await snapshot();
   const stats = await seedCatalog({ url, key, dir: realDir });
   assert.deepEqual(await snapshot(), before);
-  assert.deepEqual(stats, { vendors_written: 0, products_written: 0, products_retired: 0, aliases_written: 0 });
+  assert.deepEqual(stats, {
+    vendors_written: 0,
+    products_written: 0,
+    products_retired: 0,
+    aliases_written: 0,
+    retired_products: [],
+    retired_vendors: [],
+    removed_aliases: [],
+  });
 });
 
-test("a product removed from the catalog gets retired_at and nothing is deleted; it is un-retired when it returns", async () => {
+test("a product removed from the catalog gets retired_at (row kept) and its aliases are removed and reported; it is un-retired when it returns", async () => {
   await clearAll();
   await seedCatalog({ url, key, dir: realDir });
   const full = await snapshot();
   await withTemp(async (dir) => {
     let removed = "";
+    let removedAliases: unknown[] = [];
     edit(dir, "qnap.json", (j) => {
-      removed = j.products.pop().slug;
+      const p = j.products.pop();
+      removed = p.slug;
+      removedAliases = p.aliases;
     });
-    await seedCatalog({ url, key, dir });
+    const stats = await seedCatalog({ url, key, dir });
     const after = await snapshot();
     assert.equal(after.products.length, full.products.length);
-    assert.equal(after.aliases.length, full.aliases.length);
+    // no alias may keep resolving a CNA string to the retired product
+    assert.equal(after.aliases.length, full.aliases.length - removedAliases.length);
     const retired = after.products.filter((p) => p.retired_at !== null);
     assert.deepEqual(retired.map((p) => p.slug), [removed]);
+    assert.ok(!after.aliases.some((a) => a.product_id === retired[0].id));
+    assert.deepEqual(stats.retired_products, [`qnap/${removed}`]);
+    assert.equal(stats.removed_aliases.length, removedAliases.length);
     // seeding the full catalog again un-retires it
     await seedCatalog({ url, key, dir: realDir });
     const back = await snapshot();
@@ -205,17 +220,110 @@ test("an alias that differs only in case does not create a second row", async ()
   assert.equal(after.products.length, before.products.length);
 });
 
-test("the RPC is one transaction: a failure in a later vendor rolls back an earlier one", async () => {
+async function rpc(body: unknown): Promise<Response> {
+  return fetch(`${url}/rest/v1/rpc/seed_catalog`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+test("the RPC is one transaction: a failure in the last statement (aliases) rolls back vendors and products", async () => {
   await clearAll();
   const empty = await snapshot();
   const good = JSON.parse(readFileSync(join(realDir, "qnap.json"), "utf8"));
   const bad = JSON.parse(readFileSync(join(realDir, "pfsense.json"), "utf8"));
-  bad.vendor.status = "bogus"; // passes no validation here; the database check constraint rejects it
-  const res = await fetch(`${url}/rest/v1/rpc/seed_catalog`, {
-    method: "POST",
-    headers: { ...headers, "content-type": "application/json" },
-    body: JSON.stringify({ p_catalog: [good, bad] }),
-  });
+  // a well-formed payload whose only fault is an alias source the alias check constraint rejects,
+  // so vendors and products are written by earlier statements before the alias insert fails
+  bad.products[0].aliases[0].source = "nvd";
+  const res = await rpc({ p_catalog: [good, bad] });
   assert.equal(res.ok, false);
+  assert.match(await res.text(), /23514/);
   assert.deepEqual(await snapshot(), empty);
+});
+
+test("an alias removed from the catalog is deleted and reported; out-of-scope rows are kept", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    await seedCatalog({ url, key, dir });
+    // an out-of-scope row (product_id null) is not catalog-owned and must survive
+    const vendorId = (await snapshot()).vendors.find((v) => v.slug === "cisco")?.id;
+    await rest("product_aliases", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ vendor_id: vendorId, source: "cna", vendor_string: "Cisco", product_string: "Webex Test", out_of_scope_reason: "not tracked" }),
+    });
+    let old: { source: string; vendor: string; product: string } | undefined;
+    edit(dir, "pfsense.json", (j) => {
+      const p = j.products.find((x: { slug: string }) => x.slug === "pfsense-ce");
+      old = p.aliases[0];
+      p.aliases = [{ source: "cna", vendor: old?.vendor, product: "pfSense Community Edition" }];
+    });
+    const stats = await seedCatalog({ url, key, dir });
+    assert.deepEqual(stats.removed_aliases, [old]);
+    const s = await snapshot();
+    assert.ok(!s.aliases.some((a) => String(a.product_string).toLowerCase() === String(old?.product).toLowerCase()));
+    assert.ok(s.aliases.some((a) => a.product_string === "pfSense Community Edition"));
+    assert.ok(s.aliases.some((a) => a.product_string === "Webex Test" && a.product_id === null));
+  });
+});
+
+test("a vendor missing from the catalog is refused unless retired explicitly; then it is paused", async () => {
+  await clearAll();
+  await seedCatalog({ url, key, dir: realDir });
+  const seeded = await snapshot();
+  await withTemp(async (dir) => {
+    rmSync(join(dir, "sonicwall.json"));
+    await assert.rejects(seedCatalog({ url, key, dir }), (e: unknown) => e instanceof Error && e.message.includes("sonicwall"));
+    assert.deepEqual(await snapshot(), seeded);
+
+    const stats = await seedCatalog({ url, key, dir, retireVendors: ["sonicwall"] });
+    assert.deepEqual(stats.retired_vendors, ["sonicwall"]);
+    const s = await snapshot();
+    const v = s.vendors.find((x) => x.slug === "sonicwall");
+    assert.equal(v?.status, "paused");
+    const theirs = s.products.filter((p) => p.vendor_id === v?.id);
+    assert.ok(theirs.length > 0 && theirs.every((p) => p.retired_at !== null));
+    assert.deepEqual(stats.retired_products.slice().sort(), theirs.map((p) => `sonicwall/${p.slug}`).sort());
+
+    // once retired, later runs without the flag succeed and change nothing
+    const again = await snapshot();
+    await seedCatalog({ url, key, dir });
+    assert.deepEqual(await snapshot(), again);
+  });
+});
+
+test("the RPC rejects a malformed payload (backstop) and writes nothing", async () => {
+  await clearAll();
+  await seedCatalog({ url, key, dir: realDir });
+  const seeded = await snapshot();
+  const cases: [string, (files: Row[]) => unknown][] = [
+    ["product without aliases", (fs) => {
+      delete (fs[0].products as Row[])[0].aliases;
+      return { p_catalog: fs };
+    }],
+    ["vendor without products", (fs) => {
+      delete fs[0].products;
+      return { p_catalog: fs };
+    }],
+    ["vendor with empty products", (fs) => {
+      fs[0].products = [];
+      return { p_catalog: fs };
+    }],
+    ["unknown top-level key", (fs) => {
+      fs[0].extra = 1;
+      return { p_catalog: fs };
+    }],
+    ["product platforms not an array", (fs) => {
+      delete (fs[0].products as Row[])[0].platforms;
+      return { p_catalog: fs };
+    }],
+  ];
+  const all = readdirSync(realDir).filter((n) => n.endsWith(".json")).sort();
+  for (const [name, make] of cases) {
+    const files = all.map((n) => JSON.parse(readFileSync(join(realDir, n), "utf8")) as Row);
+    const res = await rpc(make(files));
+    assert.equal(res.ok, false, name);
+    assert.deepEqual(await snapshot(), seeded, name);
+  }
 });
