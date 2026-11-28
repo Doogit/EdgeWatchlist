@@ -1,0 +1,145 @@
+#!/bin/sh
+# pre-push: secret scan on every push, then lint/typecheck/test when code changed.
+# stdin lines: <local ref> <local sha> <remote ref> <remote sha>
+
+cd "$(git rev-parse --show-toplevel)" || { echo "pre-push: cannot find repo root" >&2; exit 1; }
+
+tmp_files=$(mktemp) || { echo "pre-push: mktemp failed" >&2; exit 1; }
+tmp_out=$(mktemp) || { rm -f "$tmp_files"; echo "pre-push: mktemp failed" >&2; exit 1; }
+tmp_status=$(mktemp) || { rm -f "$tmp_files" "$tmp_out"; echo "pre-push: mktemp failed" >&2; exit 1; }
+ignore_dir=$(mktemp -d) || { rm -f "$tmp_files" "$tmp_out" "$tmp_status"; echo "pre-push: mktemp failed" >&2; exit 1; }
+trap 'rm -f "$tmp_files" "$tmp_out" "$tmp_status"; rm -rf "$ignore_dir"' EXIT
+
+is_zero() {
+  case "$1" in
+    "" | *[!0]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-push: gitleaks is not on PATH. Install v8.30.1 (winget install Gitleaks.Gitleaks, or https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) and retry." >&2
+  exit 1
+fi
+
+# Set to true when the push needs the full verify run (code change or unknown range).
+need_verify=false
+not_head=false
+saw_ref=false
+head_sha=$(git rev-parse HEAD 2>/dev/null) || head_sha=""
+
+while read -r lref lsha rref rsha; do
+  [ -n "$lref" ] || continue
+  if is_zero "$lsha"; then
+    echo "pre-push: $rref is a delete, skipping"
+    continue
+  fi
+  saw_ref=true
+
+  # (a) gitleaks over the commits being pushed
+  # New branch: scan the full history of the pushed sha (D-61).
+  if is_zero "$rsha"; then
+    opts="$lsha"
+  else
+    opts="$rsha..$lsha"
+  fi
+  echo "pre-push: gitleaks on $opts"
+  # Ignore inline gitleaks:allow and any repo .gitleaksignore: a commit must not whitelist its own secret.
+  if ! gitleaks git --no-banner --redact --config .gitleaks.toml --ignore-gitleaks-allow --gitleaks-ignore-path "$ignore_dir" --log-opts="$opts" . </dev/null; then
+    echo "pre-push: gitleaks found a secret or failed; push stopped" >&2
+    exit 1
+  fi
+
+  # (c) range base for classification
+  if is_zero "$rsha"; then
+    base=$(git merge-base origin/main "$lsha" 2>/dev/null) || base=""
+  else
+    base="$rsha"
+  fi
+  if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    echo "pre-push: cannot resolve a base for $lref, treating as code"
+    need_verify=true
+    continue
+  fi
+  if ! files=$(git diff --name-only --no-renames "$base" "$lsha"); then
+    echo "pre-push: git diff failed for $lref, treating as code"
+    need_verify=true
+    continue
+  fi
+  printf '%s\n' "$files" >>"$tmp_files"
+  # The classifier is the pushed code's own; changes to it or CI always count as code.
+  if printf '%s\n' "$files" | grep -Eq '^(scripts/classify-changes\.ts|\.github/)'; then
+    echo "pre-push: classifier or CI changed, treating as code"
+    need_verify=true
+  fi
+  # verify runs on the working tree, so it only counts for the checked-out commit
+  if [ "$lsha" != "$head_sha" ]; then
+    not_head=true
+  fi
+  if [ -z "$files" ]; then
+    echo "pre-push: empty diff for $lref, treating as code"
+    need_verify=true
+  fi
+done
+
+if [ "$saw_ref" = false ]; then
+  echo "pre-push: nothing to push (deletes only), ok"
+  exit 0
+fi
+
+# (b) refuse tracked code changes that are not committed
+dirty=$(git diff --name-only HEAD) || { echo "pre-push: git diff HEAD failed" >&2; exit 1; }
+if [ -n "$dirty" ]; then
+  dirty_class=$(printf '%s\n' "$dirty" | npx --no-install tsx scripts/classify-changes.ts) || dirty_class="code=true"
+  if [ "$dirty_class" != "code=false" ]; then
+    echo "pre-push: uncommitted tracked changes include code; commit or stash them first:" >&2
+    echo "$dirty" >&2
+    exit 1
+  fi
+fi
+
+if [ "$need_verify" = false ]; then
+  result=$(npx --no-install tsx scripts/classify-changes.ts <"$tmp_files") || result="code=true"
+  if [ "$result" = "code=false" ]; then
+    echo "pre-push: docs-only push, verify skipped"
+    exit 0
+  fi
+  echo "pre-push: code changes ($result)"
+fi
+
+# verify checks the working tree, so it must be the tree being pushed
+if [ "$not_head" = true ]; then
+  echo "pre-push: a pushed ref is not the checked-out HEAD, so verify would test the wrong tree; check it out and push again" >&2
+  exit 1
+fi
+untracked=$(git status --porcelain --untracked-files=all | sed -n 's/^?? //p') || untracked=""
+if [ -n "$untracked" ]; then
+  untracked_class=$(printf '%s\n' "$untracked" | npx --no-install tsx scripts/classify-changes.ts) || untracked_class="code=true"
+  if [ "$untracked_class" != "code=false" ]; then
+    echo "pre-push: untracked files include code; commit or remove them first:" >&2
+    echo "$untracked" >&2
+    exit 1
+  fi
+fi
+
+# (d) full verify, with one retry on a Windows spawn EPERM
+echo "pre-push: running npm run verify"
+run_verify() {
+  # POSIX sh has no pipefail: write the exit code to a file, show output live via tee
+  { npm run verify 2>&1; echo $? >"$tmp_status"; } | tee "$tmp_out"
+  [ "$(cat "$tmp_status")" = 0 ]
+}
+
+if run_verify; then
+  echo "pre-push: verify passed"
+  exit 0
+fi
+if grep -q "spawn EPERM" "$tmp_out"; then
+  echo "pre-push: verify hit spawn EPERM, retrying once"
+  if run_verify; then
+    echo "pre-push: verify passed on retry"
+    exit 0
+  fi
+fi
+echo "pre-push: verify failed; push stopped" >&2
+exit 1
