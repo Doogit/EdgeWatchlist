@@ -144,7 +144,57 @@ test("a product removed from the catalog gets retired_at (row kept) and its alia
     const back = await snapshot();
     assert.ok(back.products.every((p) => p.retired_at === null));
     assert.equal(back.products.length, full.products.length);
+    // and its aliases are re-created and point at it again
+    assert.equal(back.aliases.length, full.aliases.length);
+    const returned = back.products.find((p) => p.slug === removed);
+    const aliasKey = (a: { source: unknown; vendor: unknown; product: unknown }) =>
+      `${a.source}|${String(a.vendor).toLowerCase()}|${String(a.product).toLowerCase()}`;
+    const want = (removedAliases as { source: string; vendor: string; product: string }[]).map(aliasKey).sort();
+    const got = back.aliases
+      .filter((a) => a.product_id === returned?.id)
+      .map((a) => aliasKey({ source: a.source, vendor: a.vendor_string, product: a.product_string }))
+      .sort();
+    assert.deepEqual(got, want);
   });
+});
+
+test("catalog wins: an out-of-scope row with a catalog alias's key is mapped to the catalog product and its reason cleared", async () => {
+  await clearAll();
+  await seedCatalog({ url, key, dir: realDir });
+  const cisco = JSON.parse(readFileSync(join(realDir, "cisco.json"), "utf8"));
+  const a = cisco.products[0].aliases[0];
+  const s0 = await snapshot();
+  const vendorId = s0.vendors.find((v) => v.slug === "cisco")?.id;
+  const product = s0.products.find((p) => p.vendor_id === vendorId && p.slug === cisco.products[0].slug);
+  // replace the mapped row with an out-of-scope row of the same key (different case)
+  const row = s0.aliases.find((x) => x.product_id === product?.id && x.product_string === a.product);
+  await rest(`product_aliases?id=eq.${row?.id}`, { method: "DELETE" });
+  await rest("product_aliases", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      vendor_id: vendorId,
+      source: a.source,
+      vendor_string: a.vendor.toUpperCase(),
+      product_string: a.product.toLowerCase(),
+      out_of_scope_reason: "not tracked",
+    }),
+  });
+  const stats = await seedCatalog({ url, key, dir: realDir });
+  assert.equal(stats.aliases_written, 1);
+  assert.deepEqual(stats.removed_aliases, []);
+  const s = await snapshot();
+  assert.equal(s.aliases.length, s0.aliases.length);
+  const hits = s.aliases.filter(
+    (x) =>
+      x.source === a.source &&
+      String(x.vendor_string).toLowerCase() === a.vendor.toLowerCase() &&
+      String(x.product_string).toLowerCase() === a.product.toLowerCase(),
+  );
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].product_id, product?.id);
+  assert.equal(hits[0].vendor_id, vendorId);
+  assert.equal(hits[0].out_of_scope_reason, null);
 });
 
 test("rename: the old name becomes an alias of the new product and the old slug is retired", async () => {
@@ -291,6 +341,45 @@ test("a vendor missing from the catalog is refused unless retired explicitly; th
     await seedCatalog({ url, key, dir });
     assert.deepEqual(await snapshot(), again);
   });
+});
+
+test("a retire slug that matches no vendor in the database is refused and writes nothing", async () => {
+  await clearAll();
+  await seedCatalog({ url, key, dir: realDir });
+  const seeded = await snapshot();
+  await assert.rejects(
+    seedCatalog({ url, key, dir: realDir, retireVendors: ["sonicwal"] }),
+    (e: unknown) => e instanceof Error && e.message.includes("sonicwal"),
+  );
+  assert.deepEqual(await snapshot(), seeded);
+});
+
+test("retiring a vendor whose status was already paused still reports it", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    edit(dir, "qnap.json", (j) => {
+      j.vendor.status = "paused";
+    });
+    await seedCatalog({ url, key, dir });
+    rmSync(join(dir, "qnap.json"));
+    const stats = await seedCatalog({ url, key, dir, retireVendors: ["qnap"] });
+    assert.deepEqual(stats.retired_vendors, ["qnap"]);
+    assert.ok(stats.retired_products.length > 0);
+    // a repeat with the flag changes and reports nothing
+    const again = await seedCatalog({ url, key, dir, retireVendors: ["qnap"] });
+    assert.deepEqual(again.retired_vendors, []);
+    assert.deepEqual(again.retired_products, []);
+  });
+});
+
+test("the RPC rejects an empty catalog and writes nothing", async () => {
+  await clearAll();
+  await seedCatalog({ url, key, dir: realDir });
+  const seeded = await snapshot();
+  const res = await rpc({ p_catalog: [] });
+  assert.equal(res.ok, false);
+  assert.match(await res.text(), /non-empty array/);
+  assert.deepEqual(await snapshot(), seeded);
 });
 
 test("the RPC rejects a malformed payload (backstop) and writes nothing", async () => {
