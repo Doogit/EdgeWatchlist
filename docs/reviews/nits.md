@@ -55,3 +55,16 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-11-27 | #16 U1.1 | `docs/research/c7-diff.md`, `deltalog-schema.md` | The analysis scripts (`c7.mjs`, `analyze.mjs`) live only in the session scratchpad, with hard-coded local paths, so the notes cannot be rerun as written | open |
 | 2026-11-27 | #16 U1.1 | `docs/research/c7-diff.json` | An absent value is shown by leaving out the `fixture`/`upstream` key, not by an explicit marker; the convention is not documented | open |
 | 2026-11-27 | #16 U1.1 | `docs/research/c7-diff.md` | CVE-2026-126256's CNA `cpes` still say 8.0.1 after its bounds moved to 8.0.2; worth a line showing CNA `cpes` are not reliable for verdicts | open |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/access.sql` | Comment said a denied write gives 42501 "and nothing else"; INSERT under RLS also gives 42501 (raised by both lenses) | fixed (#18) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | The `set_updated_at` RPC probe could never fail | fixed (#18; probe removed) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | curl had no timeout | fixed (#18) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/access.sql` | The `net`/`cron` regex missed quoted schema names; dynamic SQL is still not seen | fixed (#18; dynamic SQL noted in the test name) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/access.sql` | Branch was 19 commits behind `origin/main` | fixed (#18; rebased) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | If signup were ever on, the signup probe would leave an auth user `anon-check@example.invalid` | open |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/access.sql` | Checks cover only schema `public`; a schema later added to `[api] schemas` would not be covered | open (latent) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | The precheck counts future-dated pending jobs, and a small race remains between the second check and `claim_jobs` | open (revisit at U1.5) |
+| 2026-11-27 | #27 U0.5 | `supabase/migrations/0003_seed_catalog.sql` | A catalog alias with the same key re-maps an out-of-scope row and clears `out_of_scope_reason` (catalog wins) | fixed (#27; documented in the 0003 header) |
+| 2026-11-27 | #27 U0.5 | `supabase/migrations/0003_seed_catalog.sql` | Removing a whole vendor file left the vendor at status `pilot` | fixed (#27; an explicitly retired vendor is set to `paused`) |
+| 2026-11-27 | #27 U0.5 | `scripts/check-catalog.ts` | `JSON.parse` keeps the last of duplicate keys and drops the rest silently | open (pre-existing; outside U0.5's files) |
+| 2026-11-27 | #27 U0.5 | `scripts/seed-catalog.ts` | Each file was read twice, and the seeded copy got only the enum checks | fixed (#27; read once, checked and parsed from the same text) |
+| 2026-11-27 | #27 U0.5 | `.github/workflows/seed.yml` | Reviewer checked the step fails on script error and the key stays out of output | moot (verified OK, no change) |
