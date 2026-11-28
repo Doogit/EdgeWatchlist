@@ -1,0 +1,471 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  checkFixCommits,
+  decide,
+  evaluateRed,
+  findTestsCommits,
+  isProtectedTestFile,
+  isTestsFirstScope,
+  parseTap,
+  parseTrailer,
+} from "../check-tests-first.ts";
+
+const script = fileURLToPath(new URL("../check-tests-first.ts", import.meta.url));
+const tapDir = fileURLToPath(new URL("./fixtures/tap/", import.meta.url));
+const tap = (name: string) => readFileSync(join(tapDir, name), "utf8");
+
+const SRC = ["scripts/check-x.ts"];
+const testsCommit = { sha: "aaa", subject: "test: U0.2b expected behaviour", trailers: [] as string[] };
+const featCommit = { sha: "bbb", subject: "feat: implement", trailers: [] as string[] };
+const redOk = [{ name: "t1", ok: false, inconclusive: false }];
+
+test("scope: source dirs only", () => {
+  for (const p of ["scripts/check-x.ts", "packages/matcher/src/a.ts", "supabase/functions/f/index.ts"]) {
+    assert.equal(isTestsFirstScope([p]), true, p);
+  }
+  for (const p of ["docs/a.md", "supabase/migrations/0002_x.sql", "packages/matcher/README.md"]) {
+    assert.equal(isTestsFirstScope([p]), false, p);
+  }
+  assert.equal(isTestsFirstScope(["docs/a.md", "scripts/check-x.ts"]), true);
+});
+
+test("trailer: valid and invalid forms", () => {
+  assert.deepEqual(parseTrailer("n/a (config only)"), { kind: "n/a", reason: "config only" });
+  assert.deepEqual(parseTrailer("manual (G-DB)"), { kind: "manual", reason: "G-DB" });
+  assert.deepEqual(parseTrailer("manual (G-DENO)"), { kind: "manual", reason: "G-DENO" });
+  for (const raw of ["n/a ()", "n/a", "manual (G-X)", "yes"]) {
+    assert.deepEqual(parseTrailer(raw), { kind: "invalid", raw }, raw);
+  }
+});
+
+test("testsCommit: subject match is exact", () => {
+  const commits = [
+    { sha: "1", subject: "test: U0.2b expected behaviour" },
+    { sha: "2", subject: "test: fix x (y)" },
+    { sha: "3", subject: "test: U0.2b expected behaviour!" },
+    { sha: "4", subject: "chore: test: U1 expected behaviour" },
+  ];
+  assert.deepEqual(findTestsCommits(commits), ["1"]);
+});
+
+test("protected: tests and fixtures, not stubs", () => {
+  assert.equal(isProtectedTestFile("scripts/test/a.test.ts"), true);
+  assert.equal(isProtectedTestFile("packages/matcher/fixtures/x.json"), true);
+  assert.equal(isProtectedTestFile("scripts/check-x.ts"), false);
+});
+
+test("fixCommits: non test-fix subject flagged", () => {
+  assert.deepEqual(checkFixCommits(["test: fix a (typo)", "feat: impl"]), ["feat: impl"]);
+});
+
+test("tap: assertion failures", () => {
+  const r = parseTap(tap("assert.tap"));
+  assert.equal(r.length, 2);
+  assert.deepEqual(
+    r.map((t) => [t.name, t.ok, t.inconclusive]),
+    [
+      ["first fails", false, false],
+      ["second fails", false, false],
+    ],
+  );
+});
+
+test("tap: missing module is inconclusive", () => {
+  const r = parseTap(tap("missing.tap"));
+  assert.equal(r.length, 1);
+  assert.equal(r[0].ok, false);
+  assert.equal(r[0].inconclusive, true);
+});
+
+test("tap: nested subtests use full names", () => {
+  const r = parseTap(tap("nested.tap"));
+  assert.deepEqual(
+    r.map((t) => [t.name, t.ok, t.inconclusive]),
+    [
+      ["parent > child passes", true, false],
+      ["parent > child fails", false, false],
+    ],
+  );
+});
+
+test("tap: TODO and SKIP directives are inconclusive and lose the directive from the name", () => {
+  const r = parseTap(tap("directive.tap"));
+  assert.deepEqual(
+    r.map((t) => [t.name, t.inconclusive]),
+    [
+      ["todo one", true],
+      ["skip one", true],
+    ],
+  );
+});
+
+test("tap: TypeError without an assertion error is inconclusive", () => {
+  const r = parseTap(tap("typeerror.tap"));
+  assert.equal(r.length, 1);
+  assert.equal(r[0].ok, false);
+  assert.equal(r[0].inconclusive, true);
+});
+
+test("tap: stub 'not implemented' counts as red, not inconclusive", () => {
+  const r = parseTap(tap("stub.tap"));
+  assert.equal(r.length, 1);
+  assert.equal(r[0].name, "stub");
+  assert.equal(r[0].ok, false);
+  assert.equal(r[0].inconclusive, false);
+});
+
+test("red: a test that already passes fails the check", () => {
+  const out = evaluateRed([
+    { name: "green one", ok: true, inconclusive: false },
+    { name: "red one", ok: false, inconclusive: false },
+  ]);
+  assert.deepEqual(out, ["passed before implementation: green one"]);
+});
+
+test("red: inconclusive fails the check", () => {
+  assert.deepEqual(evaluateRed([{ name: "broken", ok: false, inconclusive: true }]), ["inconclusive: broken"]);
+});
+
+test("red: no tests added fails", () => {
+  assert.deepEqual(evaluateRed([]), ["no tests added"]);
+});
+
+test("decide: red tests commit passes", () => {
+  const r = decide({ paths: SRC, commits: [testsCommit, featCommit], red: redOk, laterEditSubjects: [] });
+  assert.equal(r.ok, true, r.messages.join("; "));
+});
+
+test("decide: missing tests commit fails", () => {
+  const r = decide({ paths: SRC, commits: [featCommit], red: [], laterEditSubjects: [] });
+  assert.equal(r.ok, false);
+  assert.ok(r.messages.join("\n").includes("no tests commit"), r.messages.join("; "));
+});
+
+test("decide: red violations fail and name the test", () => {
+  const red = [{ name: "already green", ok: true, inconclusive: false }];
+  const r = decide({ paths: SRC, commits: [testsCommit, featCommit], red, laterEditSubjects: [] });
+  assert.equal(r.ok, false);
+  assert.ok(r.messages.join("\n").includes("already green"), r.messages.join("; "));
+});
+
+test("decide: a later test: fix edit passes", () => {
+  const r = decide({ paths: SRC, commits: [testsCommit, featCommit], red: redOk, laterEditSubjects: ["test: fix x (reason)"] });
+  assert.equal(r.ok, true, r.messages.join("; "));
+});
+
+test("decide: n/a trailer passes", () => {
+  const c = { sha: "ccc", subject: "chore: config", trailers: ["n/a (config only)"] };
+  const r = decide({ paths: SRC, commits: [c], red: [], laterEditSubjects: [] });
+  assert.equal(r.ok, true, r.messages.join("; "));
+});
+
+test("decide: invalid trailer fails", () => {
+  const c = { sha: "ccc", subject: "chore: config", trailers: ["n/a ()"] };
+  const r = decide({ paths: SRC, commits: [c], red: [], laterEditSubjects: [] });
+  assert.equal(r.ok, false);
+  assert.ok(r.messages.join("\n").includes("n/a ()"), r.messages.join("; "));
+});
+
+test("decide: two tests commits fail", () => {
+  const second = { sha: "ddd", subject: "test: U0.2c expected behaviour", trailers: [] as string[] };
+  const r = decide({ paths: SRC, commits: [testsCommit, second], red: redOk, laterEditSubjects: [] });
+  assert.equal(r.ok, false);
+  assert.ok(r.messages.join("\n").includes("more than one tests commit"), r.messages.join("; "));
+});
+
+test("decide: non test-fix edit to tests file fails", () => {
+  const r = decide({ paths: SRC, commits: [testsCommit, featCommit], red: redOk, laterEditSubjects: ["feat: implement"] });
+  assert.equal(r.ok, false);
+  assert.ok(r.messages.join("\n").includes("feat: implement"), r.messages.join("; "));
+});
+
+test("decide: out of scope passes", () => {
+  const r = decide({ paths: ["docs/a.md"], commits: [featCommit], red: [], laterEditSubjects: [] });
+  assert.equal(r.ok, true);
+  assert.ok(r.messages.join("\n").includes("not in scope"), r.messages.join("; "));
+});
+
+// ---- I2: integration ----
+// The fixture repo has no package.json or package-lock.json, so the CLI must skip `npm ci`.
+// Fixture tests are plain .test.mjs on node:test, so no tsx is needed inside the fixture.
+
+const dirs: string[] = [];
+after(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+
+// Git exports GIT_DIR and friends to hooks (pre-push runs these tests); inherited, they
+// override `cwd` and the fixture commits land in the real repo. Never pass them on.
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+    cwd,
+    env: cleanEnv,
+    encoding: "utf8",
+  }).trim();
+
+function put(repo: string, rel: string, content: string) {
+  const p = join(repo, rel);
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, content);
+}
+
+function buildFixture(expected: number): { repo: string; base: string; head: string } {
+  const repo = mkdtempSync(join(tmpdir(), "u02b-"));
+  dirs.push(repo);
+  git(repo, "init", "-q", "-b", "main");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 1;\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "base");
+  const base = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-q", "-b", "feature");
+  put(
+    repo,
+    "packages/x/test/value.test.mjs",
+    `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { value } from "../impl.mjs";
+
+test("value is ${expected}", () => {
+  assert.equal(value(), ${expected});
+});
+`,
+  );
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  git(repo, "commit", "-q", "-am", "feat: make it pass");
+  return { repo, base, head: git(repo, "rev-parse", "HEAD") };
+}
+
+test("tests-first cli: red-then-green passes, already-green fails", () => {
+  const run = ({ repo, base, head }: { repo: string; base: string; head: string }) =>
+    spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], { cwd: repo, encoding: "utf8" });
+
+  const red = run(buildFixture(2));
+  assert.equal(red.status, 0, `red-then-green: stdout=${red.stdout} stderr=${red.stderr}`);
+
+  const green = run(buildFixture(1));
+  assert.equal(green.status, 1, `already-green: stdout=${green.stdout} stderr=${green.stderr}`);
+  assert.match(green.stdout + green.stderr, /passed before implementation: value is 1/);
+});
+
+test("tests-first cli: log lists each added test with its result (Red evidence)", () => {
+  const { repo, base, head } = buildFixture(2);
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], { cwd: repo, encoding: "utf8" });
+  assert.equal(r.status, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /added packages\/x\/test\/value\.test\.mjs :: value is 2 -> red/);
+  assert.match(r.stdout, /not ok \d+ - value is 2/);
+});
+
+test("tests-first cli: an added test that still fails at head fails the check", () => {
+  // Red at the tests commit (1 != 3), and the implementation commit (2) does not fix it.
+  const { repo, base, head } = buildFixture(3);
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], { cwd: repo, encoding: "utf8" });
+  assert.equal(r.status, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /fails at head: packages\/x\/test\/value\.test\.mjs :: value is 3/);
+});
+
+test("tests-first cli: run from a subdirectory still checks head", () => {
+  const { repo, base, head } = buildFixture(3);
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], {
+    cwd: join(repo, "packages"),
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /fails at head: packages\/x\/test\/value\.test\.mjs :: value is 3/);
+});
+
+test("tests-first cli: an added test skipped at head fails the check", () => {
+  const { repo, base } = buildFixture(2);
+  put(
+    repo,
+    "packages/x/test/value.test.mjs",
+    `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { value } from "../impl.mjs";
+
+test("value is 2", { skip: true }, () => {
+  assert.equal(value(), 2);
+});
+`,
+  );
+  git(repo, "commit", "-q", "-am", "test: fix value (skip it)");
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, git(repo, "rev-parse", "HEAD")], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /fails at head: packages\/x\/test\/value\.test\.mjs :: value is 2/);
+});
+
+test("tests-first cli: an added test file emptied at head fails the check", () => {
+  const { repo, base } = buildFixture(2);
+  put(repo, "packages/x/test/value.test.mjs", "// emptied\n");
+  git(repo, "commit", "-q", "-am", "test: fix value (empty it)");
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, git(repo, "rev-parse", "HEAD")], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /no tests ran at head: packages\/x\/test\/value\.test\.mjs/);
+});
+
+test("tests-first cli: an inherited GIT_DIR does not redirect it to another repo", () => {
+  const decoy = mkdtempSync(join(tmpdir(), "u02b-decoy-"));
+  dirs.push(decoy);
+  git(decoy, "init", "-q", "-b", "main");
+  const { repo, base, head } = buildFixture(2);
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], {
+    cwd: repo,
+    env: { ...cleanEnv, GIT_DIR: join(decoy, ".git") },
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
+  const decoyRefs = execFileSync("git", ["for-each-ref"], { cwd: decoy, env: cleanEnv, encoding: "utf8" });
+  assert.equal(decoyRefs, "", "the decoy repo gained refs");
+});
+
+// ---- more CLI cases ----
+
+const runCli = (repo: string, base: string, head: string) =>
+  spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], { cwd: repo, encoding: "utf8" });
+
+const out = (r: { stdout: string; stderr: string }) => `${r.stdout}${r.stderr}`;
+
+function newRepo(baseFiles: Record<string, string>): { repo: string; base: string } {
+  const repo = mkdtempSync(join(tmpdir(), "u02b-"));
+  dirs.push(repo);
+  git(repo, "init", "-q", "-b", "main");
+  for (const [rel, content] of Object.entries(baseFiles)) put(repo, rel, content);
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "base");
+  const base = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-q", "-b", "feature");
+  return { repo, base };
+}
+
+function commitAll(repo: string, message: string): void {
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", message);
+}
+
+const valueTest = (name: string, expected: number, importPath = "../impl.mjs") => `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { value } from "${importPath}";
+
+test("${name}", () => {
+  assert.equal(value(), ${expected});
+});
+`;
+
+test("tests-first cli: non-ASCII paths are in scope and evaluated", () => {
+  const { repo, base } = newRepo({ "packages/x/ü.mjs": "export const value = () => 1;\n" });
+  put(repo, "packages/x/test/ü.test.mjs", valueTest("value is 2", 2, "../ü.mjs"));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/ü.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 0, out(r));
+  assert.doesNotMatch(out(r), /not in scope/);
+  assert.match(out(r), /tests commit is red/);
+});
+
+test("tests-first cli: a later feat commit adding a new fixture file fails", () => {
+  const { repo, base } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  put(repo, "packages/x/fixtures/data.json", "{}\n");
+  commitAll(repo, "feat: more");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 1, out(r));
+  assert.match(out(r), /feat: more/);
+});
+
+test("tests-first cli: a later feat commit adding a new test file fails", () => {
+  const { repo, base } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  put(repo, "packages/x/test/extra.test.mjs", valueTest("extra", 2));
+  commitAll(repo, "feat: more");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 1, out(r));
+  assert.match(out(r), /feat: more/);
+});
+
+test("tests-first cli: a tests commit that deletes a test file does not crash", () => {
+  const { repo, base } = newRepo({
+    "packages/x/impl.mjs": "export const value = () => 1;\n",
+    "packages/x/test/old.test.mjs": valueTest("old", 1),
+  });
+  git(repo, "rm", "-q", "packages/x/test/old.test.mjs");
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.doesNotMatch(out(r), /could not run the check/);
+  assert.equal(r.status, 0, out(r));
+});
+
+test("tests-first cli: a tests commit that renames a test file does not crash", () => {
+  const { repo, base } = newRepo({
+    "packages/x/impl.mjs": "export const value = () => 1;\n",
+    "packages/x/test/old.test.mjs": valueTest("old", 1),
+  });
+  git(repo, "mv", "packages/x/test/old.test.mjs", "packages/x/test/renamed.test.mjs");
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.doesNotMatch(out(r), /could not run the check/);
+  assert.ok(r.status === 0 || r.status === 1, out(r));
+});
+
+test("tests-first cli: a duplicate-named new test in an existing file is counted as added", () => {
+  // The existing test passes before and after the change, so head is green.
+  const { repo, base } = newRepo({
+    "packages/x/impl.mjs": "export const value = () => 1;\n",
+    "packages/x/test/value.test.mjs": `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { value } from "../impl.mjs";
+
+test("value is 1", () => {
+  assert.ok(value() >= 1);
+});
+`,
+  });
+  const existing = readFileSync(join(repo, "packages/x/test/value.test.mjs"), "utf8");
+  put(
+    repo,
+    "packages/x/test/value.test.mjs",
+    `${existing}
+test("value is 1", () => {
+  assert.equal(value(), 2);
+});
+`,
+  );
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 0, out(r));
+  assert.doesNotMatch(out(r), /no tests added/);
+});
+
+test("tests-first cli: an unresolvable base exits non-zero with a message", () => {
+  const { repo } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
+  const r = runCli(repo, "0123456789abcdef0123456789abcdef01234567", "HEAD");
+  assert.notEqual(r.status, 0, out(r));
+  assert.match(r.stderr, /could not run the check/);
+});

@@ -55,3 +55,35 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-11-27 | #16 U1.1 | `docs/research/c7-diff.md`, `deltalog-schema.md` | The analysis scripts (`c7.mjs`, `analyze.mjs`) live only in the session scratchpad, with hard-coded local paths, so the notes cannot be rerun as written | open |
 | 2026-11-27 | #16 U1.1 | `docs/research/c7-diff.json` | An absent value is shown by leaving out the `fixture`/`upstream` key, not by an explicit marker; the convention is not documented | open |
 | 2026-11-27 | #16 U1.1 | `docs/research/c7-diff.md` | CVE-2026-126256's CNA `cpes` still say 8.0.1 after its bounds moved to 8.0.2; worth a line showing CNA `cpes` are not reliable for verdicts | open |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/access.sql` | Comment said a denied write gives 42501 "and nothing else"; INSERT under RLS also gives 42501 (raised by both lenses) | fixed (#18) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | The `set_updated_at` RPC probe could never fail | fixed (#18; probe removed) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | curl had no timeout | fixed (#18) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/access.sql` | The `net`/`cron` regex missed quoted schema names; dynamic SQL is still not seen | fixed (#18; dynamic SQL noted in the test name) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/access.sql` | Branch was 19 commits behind `origin/main` | fixed (#18; rebased) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | If signup were ever on, the signup probe would leave an auth user `anon-check@example.invalid` | open |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/access.sql` | Checks cover only schema `public`; a schema later added to `[api] schemas` would not be covered | open (latent) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | The precheck counts future-dated pending jobs, and a small race remains between the second check and `claim_jobs` | open (revisit at U1.5) |
+| 2026-11-27 | #27 U0.5 | `supabase/migrations/0003_seed_catalog.sql` | A catalog alias with the same key re-maps an out-of-scope row and clears `out_of_scope_reason` (catalog wins) | fixed (#27; documented in the 0003 header) |
+| 2026-11-27 | #27 U0.5 | `supabase/migrations/0003_seed_catalog.sql` | Removing a whole vendor file left the vendor at status `pilot` | fixed (#27; an explicitly retired vendor is set to `paused`) |
+| 2026-11-27 | #27 U0.5 | `scripts/check-catalog.ts` | `JSON.parse` keeps the last of duplicate keys and drops the rest silently | open (pre-existing; outside U0.5's files) |
+| 2026-11-27 | #27 U0.5 | `scripts/seed-catalog.ts` | Each file was read twice, and the seeded copy got only the enum checks | fixed (#27; read once, checked and parsed from the same text) |
+| 2026-11-27 | #27 U0.5 | `.github/workflows/seed.yml` | Reviewer checked the step fails on script error and the key stays out of output | moot (verified OK, no change) |
+| 2026-11-27 | #17 U0.2b | `.github/workflows/ci.yml`, `weekly.yml` | **Recurring, monthly:** the actionlint, zizmor, gitleaks and osv-scanner pins have no Dependabot path. Bump each by hand: take the version from `gh release view`, the sha256 from the release checksums (zizmor: the asset digest), and skip releases under 7 days old | open (recurring) |
+| 2026-11-27 | #17 U0.2b | `scripts/check-tests-first.ts` | tests-first scope is `packages/`, `scripts/`, `supabase/functions/`; add `apps/` before Phase 6 | open |
+| 2026-11-27 | #17 U0.2b | `.github/**`, `scripts/check-*.ts`, `.gitleaks.toml` | Gate files have no CODEOWNERS or review rule, so a PR can edit its own gates (principle 3; the D-f agent token is the real control) | open |
+| 2026-11-27 | #17 U0.2b | `.gitleaks.toml` | Uses the legacy `[allowlist]` table; switch to `[[allowlists]]` when the first entry is added | open |
+| 2026-11-27 | #17 U0.2b | `.githooks/pre-push` | For a pushed ref that is not HEAD, the docs-only shortcut runs before the not-HEAD check, using HEAD's classifier | open |
+| 2026-11-27 | #17 U0.2b | `scripts/check-tests-first.ts` | The head check counts passing tests against the added tests, not against all named tests at the tests commit, so a `test: fix` commit could delete an added test from a modified file (review checks every `test: fix` reason) | open |
+| 2026-11-27 | #17 U0.2b | `.github/workflows/ci.yml` | A `workflow_dispatch` run on a non-`main` branch uses that branch's `.gitleaks.toml` | open |
+| 2026-11-27 | #17 U0.2b | `.github/workflows/ci.yml` | Two comments overstate. Near line 142, "any other git error fails" is wrong: a `cat-file` error falls back to the defaults, which is harmless because the base was already verified. Near line 84, "PR install scripts cannot touch what they scan" is wrong: `npm ci` scripts still run before check-workflows and check-migrations | open |
+| 2026-11-27 | #17 U0.2b | `scripts/check-tests-first.ts` | The exact-path match for the file-level TAP entry has no test of its own | open |
+| 2026-11-27 | #17 U0.2b | `scripts/check-migrations.ts` | With no argument the base defaults to `origin/main`; the spec said "head checks only" | open |
+| 2026-11-27 | #17 U0.2b | `.github/workflows/ci.yml` (`db`) | Runner Docker networking flake: "failed to set up container networking" on `supabase start`, run 46114104369 (demo #22). Not retried. Quarantine if it repeats (principle 7). Owner: the owner | open |
+| 2026-11-27 | #17 U0.2b | `scripts/classify-changes.ts` | The docs class is stricter than the plan text: only root `*.md`, plus `docs/**` and `NOTICE`. It was a rejected should-fix, kept because a `.md` under a code directory can change test results. The plan text needs a dated line once the owner accepts it | open (the owner) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | Final review: the known-limit comment for an UPDATE/DELETE grant without SELECT was half right (the OpenAPI root and access.sql tests catch it on the local stack) | fixed (#18) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/access.sql` | Final review: no check for CREATE on a schema for anon or authenticated | fixed (#18; test 5) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | Final review: if cleanup fails, the self-test row (max_attempts 1) is later marked failed by `claim_jobs`, a false alert for the ops check. Proposed: the ops check ignores the `anon-check-selftest-` dedup_key prefix | open (U1.8) |
+| 2026-11-27 | #27 U0.5 | `scripts/seed-catalog.ts` | Final review: a `retire_vendors` slug that matches no vendor was accepted silently | fixed (#27; the RPC refuses it) |
+| 2026-11-27 | #27 U0.5 | `supabase/migrations/0003_seed_catalog.sql` | Final review: an already-paused vendor was left out of `retired_vendors` | fixed (#27) |
+| 2026-11-27 | #27 U0.5 | `scripts/test/db/seed-catalog.db.ts` | Final review: the returning-product test did not check that its aliases come back | fixed (#27) |
+| 2026-11-27 | #27 U0.5 | `scripts/test/seed-catalog.test.ts` | Final review: no test covered an empty catalog directory | fixed (#27; unit and RPC tests) |
