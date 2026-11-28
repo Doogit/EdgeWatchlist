@@ -1,4 +1,4 @@
-// DEMO ONLY (U0.2b) stub.
+// DEMO ONLY (U0.2b) implementation.
 export function nine(): number {
-  throw new Error("not implemented");
+  return 9;
 }
