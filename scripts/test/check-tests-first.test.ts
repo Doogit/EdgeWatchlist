@@ -94,6 +94,32 @@ test("tap: nested subtests use full names", () => {
   );
 });
 
+test("tap: TODO and SKIP directives are inconclusive and lose the directive from the name", () => {
+  const r = parseTap(tap("directive.tap"));
+  assert.deepEqual(
+    r.map((t) => [t.name, t.inconclusive]),
+    [
+      ["todo one", true],
+      ["skip one", true],
+    ],
+  );
+});
+
+test("tap: TypeError without an assertion error is inconclusive", () => {
+  const r = parseTap(tap("typeerror.tap"));
+  assert.equal(r.length, 1);
+  assert.equal(r[0].ok, false);
+  assert.equal(r[0].inconclusive, true);
+});
+
+test("tap: stub 'not implemented' counts as red, not inconclusive", () => {
+  const r = parseTap(tap("stub.tap"));
+  assert.equal(r.length, 1);
+  assert.equal(r[0].name, "stub");
+  assert.equal(r[0].ok, false);
+  assert.equal(r[0].inconclusive, false);
+});
+
 test("red: a test that already passes fails the check", () => {
   const out = evaluateRed([
     { name: "green one", ok: true, inconclusive: false },
@@ -118,7 +144,19 @@ test("decide: red tests commit passes", () => {
 test("decide: missing tests commit fails", () => {
   const r = decide({ paths: SRC, commits: [featCommit], red: [], laterEditSubjects: [] });
   assert.equal(r.ok, false);
-  assert.ok(r.messages.length > 0);
+  assert.ok(r.messages.join("\n").includes("no tests commit"), r.messages.join("; "));
+});
+
+test("decide: red violations fail and name the test", () => {
+  const red = [{ name: "already green", ok: true, inconclusive: false }];
+  const r = decide({ paths: SRC, commits: [testsCommit, featCommit], red, laterEditSubjects: [] });
+  assert.equal(r.ok, false);
+  assert.ok(r.messages.join("\n").includes("already green"), r.messages.join("; "));
+});
+
+test("decide: a later test: fix edit passes", () => {
+  const r = decide({ paths: SRC, commits: [testsCommit, featCommit], red: redOk, laterEditSubjects: ["test: fix x (reason)"] });
+  assert.equal(r.ok, true, r.messages.join("; "));
 });
 
 test("decide: n/a trailer passes", () => {
@@ -138,7 +176,7 @@ test("decide: two tests commits fail", () => {
   const second = { sha: "ddd", subject: "test: U0.2c expected behaviour", trailers: [] as string[] };
   const r = decide({ paths: SRC, commits: [testsCommit, second], red: redOk, laterEditSubjects: [] });
   assert.equal(r.ok, false);
-  assert.ok(r.messages.length > 0);
+  assert.ok(r.messages.join("\n").includes("more than one tests commit"), r.messages.join("; "));
 });
 
 test("decide: non test-fix edit to tests file fails", () => {
@@ -212,4 +250,133 @@ test("tests-first cli: red-then-green passes, already-green fails", () => {
   const green = run(buildFixture(1));
   assert.equal(green.status, 1, `already-green: stdout=${green.stdout} stderr=${green.stderr}`);
   assert.match(green.stdout + green.stderr, /passed before implementation: value is 1/);
+});
+
+// ---- more CLI cases ----
+
+const runCli = (repo: string, base: string, head: string) =>
+  spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], { cwd: repo, encoding: "utf8" });
+
+const out = (r: { stdout: string; stderr: string }) => `${r.stdout}${r.stderr}`;
+
+function newRepo(baseFiles: Record<string, string>): { repo: string; base: string } {
+  const repo = mkdtempSync(join(tmpdir(), "u02b-"));
+  dirs.push(repo);
+  git(repo, "init", "-q", "-b", "main");
+  for (const [rel, content] of Object.entries(baseFiles)) put(repo, rel, content);
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "base");
+  const base = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-q", "-b", "feature");
+  return { repo, base };
+}
+
+function commitAll(repo: string, message: string): void {
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", message);
+}
+
+const valueTest = (name: string, expected: number, importPath = "../impl.mjs") => `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { value } from "${importPath}";
+
+test("${name}", () => {
+  assert.equal(value(), ${expected});
+});
+`;
+
+test("tests-first cli: non-ASCII paths are in scope and evaluated", () => {
+  const { repo, base } = newRepo({ "packages/x/ü.mjs": "export const value = () => 1;\n" });
+  put(repo, "packages/x/test/ü.test.mjs", valueTest("value is 2", 2, "../ü.mjs"));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/ü.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 0, out(r));
+  assert.doesNotMatch(out(r), /not in scope/);
+  assert.match(out(r), /tests commit is red/);
+});
+
+test("tests-first cli: a later feat commit adding a new fixture file fails", () => {
+  const { repo, base } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  put(repo, "packages/x/fixtures/data.json", "{}\n");
+  commitAll(repo, "feat: more");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 1, out(r));
+  assert.match(out(r), /feat: more/);
+});
+
+test("tests-first cli: a later feat commit adding a new test file fails", () => {
+  const { repo, base } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  put(repo, "packages/x/test/extra.test.mjs", valueTest("extra", 2));
+  commitAll(repo, "feat: more");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 1, out(r));
+  assert.match(out(r), /feat: more/);
+});
+
+test("tests-first cli: a tests commit that deletes a test file does not crash", () => {
+  const { repo, base } = newRepo({
+    "packages/x/impl.mjs": "export const value = () => 1;\n",
+    "packages/x/test/old.test.mjs": valueTest("old", 1),
+  });
+  git(repo, "rm", "-q", "packages/x/test/old.test.mjs");
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.doesNotMatch(out(r), /could not run the check/);
+  assert.equal(r.status, 0, out(r));
+});
+
+test("tests-first cli: a tests commit that renames a test file does not crash", () => {
+  const { repo, base } = newRepo({
+    "packages/x/impl.mjs": "export const value = () => 1;\n",
+    "packages/x/test/old.test.mjs": valueTest("old", 1),
+  });
+  git(repo, "mv", "packages/x/test/old.test.mjs", "packages/x/test/renamed.test.mjs");
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.doesNotMatch(out(r), /could not run the check/);
+  assert.ok(r.status === 0 || r.status === 1, out(r));
+});
+
+test("tests-first cli: a duplicate-named new test in an existing file is counted as added", () => {
+  const { repo, base } = newRepo({
+    "packages/x/impl.mjs": "export const value = () => 1;\n",
+    "packages/x/test/value.test.mjs": valueTest("value is 1", 1),
+  });
+  const existing = readFileSync(join(repo, "packages/x/test/value.test.mjs"), "utf8");
+  put(
+    repo,
+    "packages/x/test/value.test.mjs",
+    `${existing}
+test("value is 1", () => {
+  assert.equal(value(), 2);
+});
+`,
+  );
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 0, out(r));
+  assert.doesNotMatch(out(r), /no tests added/);
+});
+
+test("tests-first cli: an unresolvable base exits non-zero with a message", () => {
+  const { repo } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
+  const r = runCli(repo, "0123456789abcdef0123456789abcdef01234567", "HEAD");
+  assert.notEqual(r.status, 0, out(r));
+  assert.match(r.stderr, /could not run the check/);
 });
