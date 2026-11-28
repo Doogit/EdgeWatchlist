@@ -166,13 +166,33 @@ function npmCi(cwd: string): void {
   if (r.status !== 0) throw new Error(`npm ci failed in ${cwd}: ${r.stderr || r.error}`);
 }
 
-function runTap(cwd: string, file: string): TapTest[] {
+function runTap(cwd: string, file: string, showTap = false): TapTest[] {
   const args = [...(file.endsWith(".ts") ? ["--import", import.meta.resolve("tsx")] : []), "--test", "--test-reporter=tap", file];
   // NODE_TEST_CONTEXT makes a nested `node --test` emit a non-TAP stream when we run under a test runner.
   const { NODE_TEST_CONTEXT: _ctx, ...env } = childEnv;
   const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw new Error(`could not run ${file}: ${r.error.message}`);
+  if (showTap) {
+    // The failure messages reviewers match against the spec, folded in the Actions log.
+    console.log(`::group::TAP at the tests commit: ${file}`);
+    console.log(r.stdout);
+    console.log("::endgroup::");
+  }
   return parseTap(r.stdout);
+}
+
+// npm test's globs may not reach every file the tests commit added, so the green half is
+// checked here too: every test in those files must pass in the checked-out tree.
+// A file deleted since the tests commit is skipped (deleting a test is a gate-file change).
+function headFailures(testFiles: string[]): string[] {
+  const failures: string[] = [];
+  for (const f of testFiles) {
+    if (!existsSync(f)) continue;
+    for (const t of runTap(process.cwd(), f)) {
+      if (!t.ok) failures.push(`fails at head: ${f} :: ${t.name}`);
+    }
+  }
+  return failures;
 }
 
 function computeRed(testsSha: string, testFiles: string[]): AddedTest[] {
@@ -183,7 +203,7 @@ function computeRed(testsSha: string, testFiles: string[]): AddedTest[] {
     added = true;
     if (existsSync(join(dir, "package-lock.json"))) npmCi(dir);
     const after = new Map<string, TapTest[]>();
-    for (const f of testFiles) after.set(f, runTap(dir, f));
+    for (const f of testFiles) after.set(f, runTap(dir, f, true));
     const before = new Map<string, number>();
     for (const f of testFiles) {
       let exists = true;
@@ -207,7 +227,12 @@ function computeRed(testsSha: string, testFiles: string[]): AddedTest[] {
       for (const t of tests) {
         const n = (seen.get(t.name) ?? 0) + 1;
         seen.set(t.name, n);
-        if (n > (before.get(`${f}\0${t.name}`) ?? 0)) out.push({ name: t.name, ok: t.ok, inconclusive: t.inconclusive });
+        if (n > (before.get(`${f}\0${t.name}`) ?? 0)) {
+          out.push({ name: t.name, ok: t.ok, inconclusive: t.inconclusive });
+          // The CI log is the Red evidence (plan section 4a): list every added test and its result.
+          const verdict = t.inconclusive ? "INCONCLUSIVE" : t.ok ? "PASSED (should fail)" : "red";
+          console.log(`tests-first: added ${f} :: ${t.name} -> ${verdict}`);
+        }
       }
     }
     return out;
@@ -246,6 +271,7 @@ function main(): void {
         return { sha, subject, trailers: lines(tr) };
       });
     let red: AddedTest[] = [];
+    let green: string[] = [];
     const laterEditSubjects: string[] = [];
     if (isTestsFirstScope(paths)) {
       const tests = findTestsCommits(commits);
@@ -255,6 +281,7 @@ function main(): void {
         const added = nul(git(undefined, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--diff-filter=AM", sha));
         const runnable = added.filter((f) => /\.test\.(ts|mjs)$/.test(f));
         red = computeRed(sha, runnable);
+        green = headFailures(runnable);
         // Any later commit touching a protected test file or fixture (including new ones) must be "test: fix ...".
         const after = commits.slice(commits.findIndex((c) => c.sha === sha) + 1);
         for (const c of after) {
@@ -263,7 +290,8 @@ function main(): void {
         }
       }
     }
-    const result = decide({ paths, commits, red, laterEditSubjects });
+    const decided = decide({ paths, commits, red, laterEditSubjects });
+    const result = green.length ? { ok: false, messages: [...decided.messages, ...green] } : decided;
     for (const m of result.messages) console.log(`tests-first: ${m}`);
     console.log(`tests-first: ${result.ok ? "ok" : "FAILED"}`);
     process.exit(result.ok ? 0 : 1);
