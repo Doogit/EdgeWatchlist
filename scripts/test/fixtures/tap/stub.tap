@@ -1,0 +1,18 @@
+TAP version 13
+# Subtest: stub
+not ok 1 - stub
+  ---
+  duration_ms: 0.1084
+  type: 'test'
+  location: 'a.test.mjs:10:1'
+  failureType: 'testCodeFailure'
+  error: 'not implemented'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    TestContext.<anonymous> (file:///a.test.mjs:11:9)
+    Test.runInAsyncScope (node:async_hooks:228:14)
+  ...
+1..1
+# tests 1
+# pass 0
+# fail 1

@@ -14,7 +14,9 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm test --workspaces --if-present"
+    "test": "npm test --workspaces --if-present",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run check-workflows -w scripts",
+    "prepare": "git config core.hooksPath .githooks || exit 0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
