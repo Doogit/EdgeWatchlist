@@ -1,0 +1,5 @@
+[extend]
+useDefault = true
+
+# Allowlist entries only by exact value, each with a comment naming the file that needs it.
+[allowlist]
