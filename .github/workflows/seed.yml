@@ -5,6 +5,11 @@ name: Seed catalog
 # the database through the Data API (seed_catalog RPC); there is no DB_URL secret.
 on:
   workflow_dispatch:
+    inputs:
+      retire_vendors:
+        description: Vendor slugs (comma-separated) whose files were removed on purpose; they are paused and their products retired
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -34,3 +39,4 @@ jobs:
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SEED_RETIRE_VENDORS: ${{ inputs.retire_vendors }}

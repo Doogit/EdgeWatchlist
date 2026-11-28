@@ -13,10 +13,16 @@
 // as an alias on the new product, and remove the old product entry. The next run
 // retires the old slug (retired_at set, never deleted) and re-points the old
 // name's alias at the new product. A product that returns to the catalog is
-// un-retired. Aliases are never deleted by the seed.
+// un-retired.
+//
+// catalog/ owns every mapped alias (D-48): a mapped alias no longer in catalog/
+// is deleted, and the run prints it. A vendor file that disappears is refused
+// unless the vendor is retired on purpose: list its slug in SEED_RETIRE_VENDORS
+// (comma-separated); it is then set to 'paused' and its products are retired.
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { checkCatalogDir } from "./check-catalog.ts";
+import { GENERIC, PROFILES } from "../packages/matcher/src/profiles.ts";
+import { checkCatalog, checkCatalogDir } from "./check-catalog.ts";
 
 export class SeedValidationError extends Error {}
 
@@ -34,28 +40,40 @@ export interface SeedStats {
   products_written: number;
   products_retired: number;
   aliases_written: number;
+  retired_products: string[];
+  retired_vendors: string[];
+  removed_aliases: { source: string; vendor: string; product: string }[];
 }
 
 const VENDOR_STATUS = ["pilot", "supported", "paused"];
 const KINDS = ["os", "firmware", "application", "hardware", "service"];
 const ALIAS_SOURCES = ["cna", "console", "csv", "manual"];
+const PROFILE_IDS = [...PROFILES.map((p) => p.id), GENERIC.id];
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 // Reads and validates every vendor file; throws SeedValidationError listing each problem.
 export function loadCatalog(dir: string): Catalog {
   const problems = checkCatalogDir(dir).map((i) => `${i.file}: ${i.message}`);
   if (problems.length > 0) throw new SeedValidationError(problems.join("\n"));
 
-  // checkCatalogDir already ensured these are regular lower-case .json files
-  const names = readdirSync(dir)
+  // checkCatalogDir already ensured these are regular lower-case .json files. Read each
+  // once more and check that copy, so the text that is seeded is the text that was checked.
+  const texts = readdirSync(dir)
     .filter((n) => n.endsWith(".json"))
-    .sort();
+    .sort()
+    .map((n) => ({ path: `${dir}/${n}`, text: readFileSync(`${dir}/${n}`, "utf8") }));
+  problems.push(...checkCatalog(texts).map((i) => `${i.file}: ${i.message}`));
+  if (problems.length > 0) throw new SeedValidationError(problems.join("\n"));
+
   const files: CatalogFile[] = [];
-  for (const name of names) {
-    const path = `${dir}/${name}`;
-    const j = JSON.parse(readFileSync(path, "utf8")) as CatalogFile;
+  for (const { path, text } of texts) {
+    const j = JSON.parse(text) as CatalogFile;
     const bad = (field: string, allowed: string[]) =>
       problems.push(`${path}: ${field}: must be one of ${allowed.join(", ")}`);
     if (!VENDOR_STATUS.includes(j.vendor.status as string)) bad("vendor.status", VENDOR_STATUS);
+    if (!PROFILE_IDS.includes(j.vendor.profile as string)) bad("vendor.profile", PROFILE_IDS);
+    if (j.products.length === 0)
+      problems.push(`${path}: products: must not be empty (to drop a vendor, delete its file and retire it)`);
     j.products.forEach((p, i) => {
       if (p.kind !== null && !KINDS.includes(p.kind as string)) bad(`products[${i}].kind`, KINDS);
       (p.aliases as { source: string }[]).forEach((a, n) => {
@@ -68,8 +86,18 @@ export function loadCatalog(dir: string): Catalog {
   return { files };
 }
 
-export async function seedCatalog(opts: { url: string; key: string; dir: string }): Promise<SeedStats> {
+export async function seedCatalog(opts: {
+  url: string;
+  key: string;
+  dir: string;
+  retireVendors?: string[];
+}): Promise<SeedStats> {
   const catalog = loadCatalog(opts.dir); // validates before any network call
+  const retire = opts.retireVendors ?? [];
+  const inCatalog = new Set(catalog.files.map((f) => f.vendor.slug));
+  const badRetire = retire.filter((s) => !SLUG.test(s) || inCatalog.has(s));
+  if (badRetire.length > 0)
+    throw new SeedValidationError(`retire vendors must be slugs not in the catalog: ${badRetire.join(", ")}`);
   let res: Response;
   try {
     res = await fetch(`${opts.url.replace(/\/+$/, "")}/rest/v1/rpc/seed_catalog`, {
@@ -79,7 +107,7 @@ export async function seedCatalog(opts: { url: string; key: string; dir: string 
         authorization: `Bearer ${opts.key}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ p_catalog: catalog.files }),
+      body: JSON.stringify({ p_catalog: catalog.files, p_retire_vendors: retire }),
     });
   } catch {
     // do not chain the cause: keep request details (and so the key) out of the error
@@ -104,8 +132,18 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
     process.exit(1);
   }
   const dir = fileURLToPath(new URL("../catalog/vendors", import.meta.url));
-  seedCatalog({ url, key, dir }).then(
-    (stats) => console.log(`seed-catalog: OK ${JSON.stringify(stats)}`),
+  const retireVendors = (process.env.SEED_RETIRE_VENDORS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s !== "");
+  seedCatalog({ url, key, dir, retireVendors }).then(
+    (stats) => {
+      for (const v of stats.retired_vendors) console.warn(`seed-catalog: vendor paused: ${v}`);
+      for (const p of stats.retired_products) console.warn(`seed-catalog: product retired: ${p}`);
+      for (const a of stats.removed_aliases)
+        console.warn(`seed-catalog: alias removed: ${a.source} "${a.vendor}" / "${a.product}"`);
+      console.log(`seed-catalog: OK ${JSON.stringify(stats)}`);
+    },
     (e: Error) => {
       console.error(`seed-catalog: ${e.message}`);
       process.exit(1);
