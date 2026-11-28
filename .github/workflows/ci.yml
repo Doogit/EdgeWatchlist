@@ -131,6 +131,7 @@ jobs:
           RUNNER_TEMP_DIR: ${{ runner.temp }}
           BASE: ${{ steps.base.outputs.base }}
           HEAD_SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP_DIR/gitleaks"
@@ -141,10 +142,20 @@ jobs:
           tar -xzf "$dir/$file" -C "$dir" gitleaks
           # A commit must not whitelist its own secret: ignore inline gitleaks:allow, and look for
           # .gitleaksignore in a runner directory the repo cannot supply.
-          # The config comes from the base commit, never from the PR, so a PR cannot allowlist
-          # its own secret. Without a base config, the built-in rules apply.
+          # On a PR the config comes from the base commit, so a PR cannot allowlist its own
+          # secret (a new allowlist entry lands in its own PR first). Push runs only on main and
+          # dispatch needs write access, so those use the checked-out config.
+          # With no config file, the built-in rules apply; any other git error fails.
           config="$dir/gitleaks.toml"
-          if [ -z "$BASE" ] || ! git show "$BASE:.gitleaks.toml" >"$config" 2>/dev/null; then
+          if [ "$EVENT" = pull_request ] && [ -n "$BASE" ]; then
+            if git cat-file -e "$BASE:.gitleaks.toml" 2>/dev/null; then
+              git show "$BASE:.gitleaks.toml" >"$config"
+            else
+              printf '[extend]\nuseDefault = true\n' >"$config"
+            fi
+          elif [ -f .gitleaks.toml ]; then
+            cp .gitleaks.toml "$config"
+          else
             printf '[extend]\nuseDefault = true\n' >"$config"
           fi
           flags=(--no-banner --redact --config "$config" --ignore-gitleaks-allow --gitleaks-ignore-path "$dir")
