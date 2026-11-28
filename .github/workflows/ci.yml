@@ -4,17 +4,175 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Classify changed files
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          decide() {
+            echo "code=$1" >> "$GITHUB_OUTPUT"
+            echo "changes: code=$1 ($2)"
+          }
+          if [ "$EVENT" = workflow_dispatch ]; then
+            decide true "manual run"; exit 0
+          fi
+          if [ -z "$BASE" ] || [[ "$BASE" =~ ^0+$ ]]; then
+            decide true "no base commit"; exit 0
+          fi
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            decide true "base commit not found"; exit 0
+          fi
+          if ! files=$(git diff --name-only --no-renames "$BASE" "$HEAD_SHA"); then
+            decide true "git diff failed"; exit 0
+          fi
+          if [ -z "$files" ]; then
+            decide true "empty diff"; exit 0
+          fi
+          echo "changed files:"
+          echo "$files"
+          # The classifier runs from the PR's own code, so changes to it or to CI always count as code.
+          if printf '%s\n' "$files" | grep -Eq '^(scripts/classify-changes\.ts|\.github/)'; then
+            decide true "classifier or CI changed"; exit 0
+          fi
+          if ! out=$(printf '%s\n' "$files" | npx tsx scripts/classify-changes.ts); then
+            decide true "classifier failed"; exit 0
+          fi
+          if [[ "$out" =~ ^code=(true|false)$ ]]; then
+            decide "${BASH_REMATCH[1]}" "classifier"
+          else
+            decide true "unexpected classifier output"
+          fi
+
+  static:
+    name: Static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Workflow policy check
+        run: npm run check-workflows -w scripts
+      - name: Resolve base commit
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          resolved=""
+          if [ "$EVENT" != workflow_dispatch ] && [ -n "$BASE" ] && ! [[ "$BASE" =~ ^0+$ ]] \
+            && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            resolved="$BASE"
+          fi
+          echo "base=$resolved" >> "$GITHUB_OUTPUT"
+          echo "resolved base: ${resolved:-none (full history)}"
+      - name: actionlint
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP_DIR/actionlint"
+          mkdir -p "$dir"
+          file=actionlint_1.7.12_linux_amd64.tar.gz
+          curl -fsSL -o "$dir/$file" "https://github.com/rhysd/actionlint/releases/download/v1.7.12/$file"
+          (cd "$dir" && echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $file" | sha256sum -c -)
+          tar -xzf "$dir/$file" -C "$dir" actionlint
+          "$dir/actionlint"
+      - name: zizmor
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP_DIR/zizmor"
+          mkdir -p "$dir"
+          file=zizmor-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSL -o "$dir/$file" "https://github.com/zizmorcore/zizmor/releases/download/v1.32.0/$file"
+          (cd "$dir" && echo "bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b  $file" | sha256sum -c -)
+          tar -xzf "$dir/$file" -C "$dir"
+          "$dir/zizmor" --offline .github/
+      - name: gitleaks
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+          BASE: ${{ steps.base.outputs.base }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP_DIR/gitleaks"
+          mkdir -p "$dir"
+          file=gitleaks_8.30.1_linux_x64.tar.gz
+          curl -fsSL -o "$dir/$file" "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/$file"
+          (cd "$dir" && echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $file" | sha256sum -c -)
+          tar -xzf "$dir/$file" -C "$dir" gitleaks
+          # A commit must not whitelist its own secret: ignore inline gitleaks:allow, and look for
+          # .gitleaksignore in a runner directory the repo cannot supply.
+          flags=(--no-banner --redact --config .gitleaks.toml --ignore-gitleaks-allow --gitleaks-ignore-path "$dir")
+          if [ -n "$BASE" ]; then
+            "$dir/gitleaks" git "${flags[@]}" --log-opts="$BASE..$HEAD_SHA" .
+          else
+            "$dir/gitleaks" git "${flags[@]}" .
+          fi
+          # Demo: a gitleaks:allow line must still fail
+          demo=$(mktemp -d)
+          git -C "$demo" init -q
+          printf 'token = "%s%s" # gitleaks:allow\n' "ghp_" "R8sT2vW5yB7dF9hK1mP3qS6uX8zA4cE6gJ2n" > "$demo/x.txt"
+          git -C "$demo" add x.txt
+          git -C "$demo" -c user.name=demo -c user.email=demo@example.invalid commit -q -m demo
+          if "$dir/gitleaks" git "${flags[@]}" "$demo" >/dev/null 2>&1; then
+            echo "gitleaks demo: an inline gitleaks:allow secret was not flagged" >&2
+            exit 1
+          fi
+          echo "gitleaks demo: inline allow ignored, secret flagged"
+      - name: Migration immutability
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BASE" ]; then
+            npx tsx scripts/check-migrations.ts "$BASE"
+          else
+            npx tsx scripts/check-migrations.ts
+          fi
+
   node:
     name: Node (lint, typecheck, test)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -32,6 +190,8 @@ jobs:
 
   deno:
     name: Deno (Edge Functions)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -44,23 +204,10 @@ jobs:
       - run: deno check supabase/functions/*/index.ts
       - run: deno test supabase/functions/
 
-  workflow-check:
-    name: Workflow policy check
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: npm run check-workflows -w scripts
-
   db:
     name: DB (local Supabase stack)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -94,3 +241,65 @@ jobs:
       - name: Stop local Supabase
         if: always()
         run: npx supabase stop --no-backup
+
+  tests-first:
+    name: Tests first (red before green)
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Check tests-first
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: npx tsx scripts/check-tests-first.ts "$BASE" "$HEAD"
+
+  ci-ok:
+    name: CI OK
+    needs: [changes, static, node, deno, db, tests-first]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Evaluate results
+        env:
+          R_CHANGES: ${{ needs.changes.result }}
+          R_STATIC: ${{ needs.static.result }}
+          R_NODE: ${{ needs.node.result }}
+          R_DENO: ${{ needs.deno.result }}
+          R_DB: ${{ needs.db.result }}
+          R_TESTS_FIRST: ${{ needs.tests-first.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -u
+          fail=0
+          check() { # name result skip_ok(yes|no)
+            local verdict=ok
+            if [ "$2" = success ]; then verdict=ok
+            elif [ "$2" = skipped ] && [ "$3" = yes ]; then verdict=ok
+            else verdict=FAIL; fail=1
+            fi
+            echo "$1: $2 -> $verdict"
+          }
+          skip_code=no
+          [ "$CODE" = false ] && skip_code=yes
+          skip_tf=no
+          if [ "$CODE" = false ] || [ "$EVENT" != pull_request ]; then skip_tf=yes; fi
+          check changes "$R_CHANGES" no
+          check static "$R_STATIC" no
+          check node "$R_NODE" "$skip_code"
+          check deno "$R_DENO" "$skip_code"
+          check db "$R_DB" "$skip_code"
+          check tests-first "$R_TESTS_FIRST" "$skip_tf"
+          exit "$fail"
