@@ -137,8 +137,18 @@ export function decide(input: DecideInput): { ok: boolean; messages: string[] } 
 
 // ---- CLI glue ----
 
+// Git exports GIT_DIR and friends to hooks; inherited, they override `cwd` and point every
+// child git (and the temp worktree's tests) at the hook's repo. Children get none of them.
+const childEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+
 function git(cwd: string | undefined, ...args: string[]): string {
-  return execFileSync("git", ["-c", "core.quotePath=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+  return execFileSync("git", ["-c", "core.quotePath=false", ...args], {
+    cwd,
+    env: childEnv,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
 }
 
 // NUL-separated path list (git -z); paths are never trimmed or quoted.
@@ -152,14 +162,14 @@ function lines(s: string): string[] {
 
 function npmCi(cwd: string): void {
   // Constant arguments only. On Windows npm is a .cmd file, which needs a shell.
-  const r = spawnSync("npm", ["ci"], { cwd, encoding: "utf8", shell: process.platform === "win32" });
+  const r = spawnSync("npm", ["ci"], { cwd, env: childEnv, encoding: "utf8", shell: process.platform === "win32" });
   if (r.status !== 0) throw new Error(`npm ci failed in ${cwd}: ${r.stderr || r.error}`);
 }
 
 function runTap(cwd: string, file: string): TapTest[] {
   const args = [...(file.endsWith(".ts") ? ["--import", import.meta.resolve("tsx")] : []), "--test", "--test-reporter=tap", file];
   // NODE_TEST_CONTEXT makes a nested `node --test` emit a non-TAP stream when we run under a test runner.
-  const { NODE_TEST_CONTEXT: _ctx, ...env } = process.env;
+  const { NODE_TEST_CONTEXT: _ctx, ...env } = childEnv;
   const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw new Error(`could not run ${file}: ${r.error.message}`);
   return parseTap(r.stdout);

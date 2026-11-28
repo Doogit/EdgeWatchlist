@@ -40,8 +40,11 @@ export function checkMigrations(base: Record<string, string> | null, head: Recor
   return out;
 }
 
+// Git exports GIT_DIR and friends to hooks; inherited, they override the cwd repo.
+const childEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+
 function git(...args: string[]): string {
-  return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+  return execFileSync("git", args, { env: childEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
 }
 
 // Maps file name to blob id for the direct children of supabase/migrations/ at a ref.
