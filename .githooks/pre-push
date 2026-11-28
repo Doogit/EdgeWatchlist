@@ -10,6 +10,14 @@ tmp_status=$(mktemp) || { rm -f "$tmp_files" "$tmp_out"; echo "pre-push: mktemp 
 ignore_dir=$(mktemp -d) || { rm -f "$tmp_files" "$tmp_out" "$tmp_status"; echo "pre-push: mktemp failed" >&2; exit 1; }
 trap 'rm -f "$tmp_files" "$tmp_out" "$tmp_status"; rm -rf "$ignore_dir"' EXIT
 
+# The gitleaks config comes from origin/main, never from the commits being pushed, so a push
+# cannot allowlist its own secret. Without one there, the built-in rules apply.
+leaks_config="$ignore_dir/gitleaks.toml"
+# MSYS_NO_PATHCONV: Git Bash would otherwise rewrite "origin/main:.gitleaks.toml" as a Windows path.
+if ! MSYS_NO_PATHCONV=1 git show origin/main:.gitleaks.toml >"$leaks_config" 2>/dev/null; then
+  printf '[extend]\nuseDefault = true\n' >"$leaks_config"
+fi
+
 is_zero() {
   case "$1" in
     "" | *[!0]*) return 1 ;;
@@ -51,7 +59,7 @@ while read -r lref lsha rref rsha; do
   fi
   echo "pre-push: gitleaks on $opts"
   # Ignore inline gitleaks:allow and any repo .gitleaksignore: a commit must not whitelist its own secret.
-  if ! gitleaks git --no-banner --redact --config .gitleaks.toml --ignore-gitleaks-allow --gitleaks-ignore-path "$ignore_dir" --log-opts="$opts" . </dev/null; then
+  if ! gitleaks git --no-banner --redact --config "$leaks_config" --ignore-gitleaks-allow --gitleaks-ignore-path "$ignore_dir" --log-opts="$opts" . </dev/null; then
     echo "pre-push: gitleaks found a secret or failed; push stopped" >&2
     exit 1
   fi

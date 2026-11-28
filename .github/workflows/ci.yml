@@ -141,7 +141,13 @@ jobs:
           tar -xzf "$dir/$file" -C "$dir" gitleaks
           # A commit must not whitelist its own secret: ignore inline gitleaks:allow, and look for
           # .gitleaksignore in a runner directory the repo cannot supply.
-          flags=(--no-banner --redact --config .gitleaks.toml --ignore-gitleaks-allow --gitleaks-ignore-path "$dir")
+          # The config comes from the base commit, never from the PR, so a PR cannot allowlist
+          # its own secret. Without a base config, the built-in rules apply.
+          config="$dir/gitleaks.toml"
+          if [ -z "$BASE" ] || ! git show "$BASE:.gitleaks.toml" >"$config" 2>/dev/null; then
+            printf '[extend]\nuseDefault = true\n' >"$config"
+          fi
+          flags=(--no-banner --redact --config "$config" --ignore-gitleaks-allow --gitleaks-ignore-path "$dir")
           # gitleaks also reads <source>/.gitleaksignore, which --gitleaks-ignore-path does not stop,
           # so a .gitleaksignore in the tree or in any scanned commit fails the job.
           range=()

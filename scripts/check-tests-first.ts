@@ -184,12 +184,16 @@ function runTap(cwd: string, file: string, showTap = false): TapTest[] {
 // npm test's globs may not reach every file the tests commit added, so the green half is
 // checked here too: every test in those files must pass in the checked-out tree.
 // A file deleted since the tests commit is skipped (deleting a test is a gate-file change).
+// Paths are repo-relative, so this runs from the repo root (main chdirs there).
 function headFailures(testFiles: string[]): string[] {
   const failures: string[] = [];
   for (const f of testFiles) {
     if (!existsSync(f)) continue;
-    for (const t of runTap(process.cwd(), f)) {
-      if (!t.ok) failures.push(`fails at head: ${f} :: ${t.name}`);
+    const tests = runTap(process.cwd(), f);
+    if (tests.length === 0) failures.push(`no tests ran at head: ${f}`);
+    for (const t of tests) {
+      // inconclusive covers load failures and TODO/SKIP directives, which are not a pass
+      if (!t.ok || t.inconclusive) failures.push(`fails at head: ${f} :: ${t.name}`);
     }
   }
   return failures;
@@ -260,6 +264,7 @@ function main(): void {
     process.exit(1);
   }
   try {
+    process.chdir(git(undefined, "rev-parse", "--show-toplevel").trim());
     const paths = nul(git(undefined, "diff", "--name-only", "--no-renames", "-z", base, head));
     const raw = git(undefined, "log", "--reverse", "--format=%H%x1f%s%x1f%(trailers:key=Tests-First,valueonly,unfold)%x1e", `${base}..${head}`);
     const commits = raw
