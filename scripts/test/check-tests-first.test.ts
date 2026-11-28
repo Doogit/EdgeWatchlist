@@ -273,6 +273,39 @@ test("tests-first cli: an added test that still fails at head fails the check", 
   assert.match(r.stdout, /fails at head: packages\/x\/test\/value\.test\.mjs :: value is 3/);
 });
 
+test("tests-first cli: run from a subdirectory still checks head", () => {
+  const { repo, base, head } = buildFixture(3);
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], {
+    cwd: join(repo, "packages"),
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /fails at head: packages\/x\/test\/value\.test\.mjs :: value is 3/);
+});
+
+test("tests-first cli: an added test skipped at head fails the check", () => {
+  const { repo, base } = buildFixture(2);
+  put(
+    repo,
+    "packages/x/test/value.test.mjs",
+    `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { value } from "../impl.mjs";
+
+test("value is 2", { skip: true }, () => {
+  assert.equal(value(), 2);
+});
+`,
+  );
+  git(repo, "commit", "-q", "-am", "test: fix value (skip it)");
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, git(repo, "rev-parse", "HEAD")], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /fails at head: packages\/x\/test\/value\.test\.mjs :: value is 2/);
+});
+
 test("tests-first cli: an inherited GIT_DIR does not redirect it to another repo", () => {
   const decoy = mkdtempSync(join(tmpdir(), "u02b-decoy-"));
   dirs.push(decoy);
