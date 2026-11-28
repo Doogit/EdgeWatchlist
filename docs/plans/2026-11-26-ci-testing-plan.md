@@ -1,6 +1,6 @@
 # CI and testing rollout plan
 
-Status: **Accepted (D-60, D-b to D-e decided 2026-11-27); D-f with Kevin.** D-b to D-e were amended by the panel; where this plan and D-61 to D-63 or the D-58 line disagree, DECISIONS wins. Proposed 2026-11-26. Reviewed the same day by a five-persona panel (feasibility, security, scope, adversarial, coherence) with an independent verifier. The review is in `docs/reviews/2026-11-26-ci-testing-plan-review.md`.
+Status: **Accepted (D-60, D-b to D-e decided 2026-11-27; D-f decided by Kevin 2026-11-27 as D-64).** D-b to D-e were amended by the panel; where this plan and D-61 to D-63 or the D-58 line disagree, DECISIONS wins. Proposed 2026-11-26. Reviewed the same day by a five-persona panel (feasibility, security, scope, adversarial, coherence) with an independent verifier. The review is in `docs/reviews/2026-11-26-ci-testing-plan-review.md`.
 
 This file adds to `2026-11-25-v1-execution-plan.md` (unit content) and `2026-11-25-v1-dynamic-workflows-plan.md` (execution). It does not replace either. Where it disagrees with `docs/DECISIONS.md`, DECISIONS wins. The decisions it needs are in section 9. The edits it makes to other files are in section 10.
 
@@ -210,7 +210,7 @@ PR #12 runs handoff C's scope unchanged. It already has `permissions: contents: 
 Done once in the GitHub UI after U0.2b merges. Each item is read back with `gh api`, and the result is recorded with a docs PR.
 
 1. **Actions → General.** Workflow permissions: read repository contents. Turn off "allow GitHub Actions to create and approve pull requests".
-2. **Pull requests.** Allow auto-merge. Available on private Pro repos (**verify**).
+2. **Pull requests.** Allow auto-merge. The docs state no plan limit (checked 2026-11-27). It is off today (`allow_auto_merge: false`).
 3. **Ruleset `main`** on the default branch:
    - **empty bypass list**
    - block force pushes
@@ -396,7 +396,7 @@ Each item goes into the named unit's Test scenarios when its phase prompt is wri
 | D-c | **Decided (panel, 2026-11-27): [D-63](../DECISIONS.md), amended:** baseline `affected` or `unverified` on `main`; expiring entries; Kevin's own approval quoted, which guards against mistakes only; dated line on D-45. Should one labelled record regressing from `affected` fail CI? | **Yes**, with a dated exception list. An entry is valid only if Kevin approves it in a PR comment that the Independent review section links to | D-45 makes the 95% rate a reported figure, not a launch gate. A per-record regression gate does not contradict that. Agents commit as Kevin, so authorship cannot prove an entry is his; his own comment on the PR is the check |
 | D-d | **Decided (panel, 2026-11-27): [D-61](../DECISIONS.md), amended:** gitleaks also runs in `.githooks/pre-push`. Which secret scanner? | **gitleaks CLI** (MIT, no licence key) | GitHub secret scanning is not available for a user-owned private Pro repo at any price (docs.github.com, 2026-11-27). Push protection there is still **verify** |
 | D-e | **Decided (panel, 2026-11-27): dated line on [D-58](../DECISIONS.md), amended:** confirmed that Pro has no required reviewers; `ci-ok` is an automated check, not a review; `check-workflows` allowlists `supabase-prod` workflows before H3; agents never dispatch them. What does `supabase-prod` mean if required reviewers are not available on private Pro? | Deployment branch `main` only, plus the no-bypass `main` ruleset, recorded as a dated D-58 line | "Reviewed environment" would otherwise promise a control that does not exist |
-| D-f | Should agents use a fine-grained token without admin rights? | **Yes** (U0.13 step 7) | It is the only preventive control on what agents can do to settings. Everything else detects after the fact |
+| D-f | **Decided (Kevin, 2026-11-27): [D-64](../DECISIONS.md).** Should agents use a fine-grained token without admin rights? | **Yes** (U0.13 step 7) | It is the only preventive control on what agents can do to settings. Everything else detects after the fact |
 
 Once each one is settled, it becomes a dated line in `docs/DECISIONS.md` (rule 8). Per the project rule, D-b, D-c and D-e can go to the panel. D-a and D-f change how Kevin's own accounts and workflow behave, so they go to Kevin.
 
