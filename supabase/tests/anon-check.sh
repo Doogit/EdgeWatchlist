@@ -13,8 +13,9 @@
 set -euo pipefail
 
 # The 11 tables from 0001_init.sql. A new table must be added here; the pgTAP
-# test (access.sql) covers new objects without edits, and the OpenAPI check
-# below fails if anon can see any table at all.
+# test (access.sql) covers new objects without edits. The service-role step
+# fails if the API lists any table or function not named here (the anon
+# OpenAPI root may be denied on hosted, so it cannot be relied on).
 TABLES=(vendors products product_aliases cve_records cve_signals affected_entries
         jobs ingest_state ingest_runs ingest_issues publish_log)
 
@@ -112,9 +113,11 @@ run_anon() {
       ingest_state) pk=source ;;
     esac
     # The filter matches no row, so even a wrong grant changes nothing. The
-    # filter needs SELECT, so an UPDATE grant without SELECT gives the same
-    # refusal; it cannot be used through the API either (an unfiltered PATCH
-    # is refused by safeupdate, 21000). access.sql catches it from the catalog.
+    # filter needs SELECT, so an UPDATE or DELETE grant without SELECT gives
+    # the same refusal here; it cannot be used through the API either (an
+    # unfiltered PATCH is refused by safeupdate, 21000). The OpenAPI root
+    # below lists such a grant when anon may read it; access.sql catches it
+    # from the catalog and by a real attempt (local stack only).
     # The update sets a plain column (an identity column gives 400 428C9).
     case $t in
       vendors | products) col=name ;;
@@ -138,10 +141,11 @@ run_anon() {
   api POST /rest/v1/rpc/claim_jobs '{"p_batch":1,"p_lease":"1 minute"}'
   denied "anon rpc claim_jobs" "permission denied for function claim_jobs"
 
-  # OpenAPI root: denied, or lists no table, view or function.
+  # OpenAPI root: denied, or lists no table, view or function. If it is denied,
+  # only TABLES are probed as anon; the service-role step checks that list.
   api GET /rest/v1/
   case $STATUS in
-    401 | 403 | 404) pass "anon OpenAPI root denied ($STATUS)" ;;
+    401 | 403 | 404) pass "anon OpenAPI root denied ($STATUS); new tables are caught only by the service-role list check" ;;
     200)
       if jq -e '((.paths // {}) | keys == ["/"]) and (((.definitions // {}) | length) == 0)' <<<"$BODY" >/dev/null 2>&1; then
         pass "anon OpenAPI root lists nothing"
@@ -162,6 +166,14 @@ run_anon() {
       fail "schema $s is not exposed (wanted 406 PGRST106)"
     fi
   done
+  # PostgREST names the effective exposed schemas when it refuses a profile.
+  api GET /rest/v1/ '' 'Accept-Profile: anon-check-none'
+  if [ "$STATUS" = 406 ] &&
+    jq -e '.code == "PGRST106" and .hint == "Only the following schemas are exposed: public, graphql_public"' <<<"$BODY" >/dev/null 2>&1; then
+    pass "only public and graphql_public are exposed"
+  else
+    fail "only public and graphql_public are exposed (wanted 406 PGRST106 with that list)"
+  fi
 
   # GraphQL: denied, or an error, or a schema with no collection of ours.
   api POST /graphql/v1 '{"query":"{ __schema { queryType { fields { name } } } }"}'
@@ -211,6 +223,20 @@ run_service_role() {
       ;;
   esac
   KEY=$SUPABASE_SERVICE_ROLE_KEY
+
+  # service_role sees every exposed table and function, so a new one that is
+  # not in TABLES (and so not probed as anon) fails here.
+  local want
+  want=$(printf '%s\n' "${TABLES[@]}" | jq -Rn '[inputs | "/" + .] + ["/", "/rpc/claim_jobs"] | sort')
+  api GET /rest/v1/
+  if [ "$STATUS" = 200 ] &&
+    jq -e --argjson want "$want" '(.paths // {}) | keys == $want' <<<"$BODY" >/dev/null 2>&1; then
+    pass "the API lists only TABLES and claim_jobs"
+  else
+    BODY=$(jq -c '(.paths // {}) | keys' <<<"$BODY" 2>/dev/null || echo "$BODY")
+    fail "the API lists only TABLES and claim_jobs"
+  fi
+
   local open='/rest/v1/jobs?select=id,kind,status&status=in.(pending,running)'
 
   api GET "$open&limit=1"
@@ -220,9 +246,11 @@ run_service_role() {
   fi
   pass "no pending or running job before the self-test"
 
+  # run_after -infinity: claim_jobs orders by run_after, so a real job that
+  # appears between the check below and the claim is not taken instead.
   local row id
   row=$(jq -cn --arg kind "$SELFTEST_KIND" --arg k "$SELFTEST_DEDUP_KEY" \
-    '{kind: $kind, payload: {selftest: true, source: "anon-check"}, dedup_key: $k, max_attempts: 1}')
+    '{kind: $kind, payload: {selftest: true, source: "anon-check"}, dedup_key: $k, max_attempts: 1, run_after: "-infinity"}')
   api POST /rest/v1/jobs "$row" 'Prefer: return=representation'
   if [ "$STATUS" != 201 ] || ! id=$(jq -er '.[0].id' <<<"$BODY" 2>/dev/null); then
     fail "insert self-test job"
