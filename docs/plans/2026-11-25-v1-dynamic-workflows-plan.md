@@ -23,21 +23,21 @@ Status of this file: it is the execution plan. Kevin overturned the panel's phas
 | Item | Rule |
 |---|---|
 | Orchestrator | One Claude Code session per phase (Phases 5 and 6 may run as two concurrent sessions). It reads only §1 to §4 of this file plus its phase's section. |
-| Unit | One unit = one subagent = one branch = one PR. This differs from the skill default (one worktree per phase) because the source plan and CLAUDE.md require one PR per unit. |
+| Unit | One code unit = two subagents = one branch = one PR (CI plan section 4a, 2026-11-27). A **test stage** writes the spec, the failing tests, fixtures and any stub; a **build stage** then writes source only, with the tests read-only (a test it thinks is wrong goes back as an open question, and the orchestrator re-dispatches the test stage). The orchestrator commits the tests first and checks they are unchanged before pushing. Docs-only and Kevin-only units stay one subagent or none. This differs from the skill default (one worktree per phase) because the source plan and CLAUDE.md require one PR per unit. |
 | Worktree | Orchestrator creates it: `git worktree add .worktrees/<slug> -b <slug> origin/main`, then `npm ci` inside it. Slug = `u<phase>-<n>-<short-name>`, e.g. `u0-4-platform-migration`. |
 | Who edits | The subagent edits files in its worktree and runs its gate. It never commits, pushes, stashes, branches or touches the hosted project. |
 | Who commits | The orchestrator, serially, with `git -C <worktree>`. Commit trailer per repo convention. |
 | PR | Orchestrator pushes and runs `gh pr create`. Body: Why · What changed · Files · Test evidence (real command output) · Success criteria · Risk and rollback. No AI attribution in the title or body. |
-| Merge | **G-MERGE**: the orchestrator merges with `--no-ff` once an independent review of the PR (a fresh agent that did not write it, given the diff, not the author's conclusion) is clean and CI is green. Until `ci.yml` merges (W1b), the first PRs have no CI; their PR bodies carry local gate output only, and the independent review is the check. Kevin-only steps, and anything applied to the hosted project, stay gated on Kevin (K-GO). |
+| Merge | **G-MERGE** (D-60, 2026-11-27): the orchestrator merges on GitHub only, with `gh pr merge --merge`, once an independent review of the PR (a fresh agent that did not write it, given the diff, not the author's conclusion) is clean and the required `ci-ok` check is green. No local `--no-ff` merge pushed to `main`, and never `--admin`. Before 2026-11-27 the rule was a local `--no-ff` merge. Until `ci.yml` merges (W1b), the first PRs have no CI; their PR bodies carry local gate output only, and the independent review is the check. Kevin-only steps, and anything applied to the hosted project, stay gated on Kevin (K-GO). |
 | After merge | Orchestrator rebases still-open PRs that touch a shared file (§3), removes the merged worktree (global rule), stops any process it started, then ticks the source plan's checklist on `main` as its own doc commit. Next units start per unit, when their own dependencies have merged, not when the whole previous wave has. |
-| Docs lane | Only the orchestrator writes on `main`: the source plan's checklist and log, DECISIONS dated lines, CLAUDE.md Commands. Subagents never edit these. Units list new commands in their return; the orchestrator folds them into CLAUDE.md. Loop for every doc commit: `git pull --rebase --autostash` (merges happen on GitHub, and `NOTICE` is dirty on `main`); edit; `git add <path>` of only the files changed (never `commit -a`, which would sweep in Kevin's `NOTICE` edit); commit; `git push`; if rejected, pull again and retry. First doc push: confirm `main` has no branch protection that blocks direct pushes. Two concurrent sessions (OP-5, OP-6) tick different phases' checklist lines and use the same loop. |
+| Docs lane | Only the orchestrator writes on `main`: the source plan's checklist and log, DECISIONS dated lines, CLAUDE.md Commands. Subagents never edit these. Units list new commands in their return; the orchestrator folds them into CLAUDE.md. Loop for every doc commit: `git pull --rebase --autostash` (merges happen on GitHub, and `NOTICE` is dirty on `main`); edit; `git add <path>` of only the files changed (never `commit -a`, which would sweep in Kevin's `NOTICE` edit); commit; `git push`; if rejected, pull again and retry. First doc push: confirm `main` has no branch protection that blocks direct pushes. Two concurrent sessions (OP-5, OP-6) tick different phases' checklist lines and use the same loop. **After U0.13 (D-60):** docs commits go through a PR too: branch, push, open the PR ready (not draft), `gh pr merge --auto --merge`; the orchestrator watches it until merged and reports a failure. Until U0.13 the direct loop above applies. |
 | Budget gate | Before each wave after the first, the orchestrator asks Kevin for live context %; if it is elevated, it writes a handoff (`handoff-global`) instead of dispatching. |
 
 ---
 
 ## 2. Context-minimization contract
 
-- A subagent's prompt is its unit's work order: the dispatch header, the unit's rows copied from the source plan (Does, Files, Test scenarios, Verify), and the guardrail constant below. Subagents never open this file or the source plan.
+- A subagent's prompt is its unit's work order: the dispatch header, the unit's rows copied from the source plan (Does, Files, Test scenarios, Verify), and the guardrail constant below. For a code unit, the dispatch header carries a **Spec** line (positive and negative cases, each to become a named test) for the test stage. The build stage's guardrail adds: "Do not edit the committed tests; if one looks wrong, stop and say so in open questions." Subagents never open this file or the source plan.
 - The orchestrator authors each wave as one `Workflow` run (under 10 agents) that returns a compact digest. Agent tool output stays out of the main thread.
 - Return contract, nothing else: **what changed · files touched · gate result (command + outcome) · open questions · any process left running.** Long logs go to a file in the worktree's ignored `*.log`; the return gives a one-line pointer.
 
@@ -67,7 +67,7 @@ Two units in one wave may run in parallel only if their `owns` sets are disjoint
 | Root `package.json` and `package-lock.json` | Only one unit per wave may own them. A later PR that also changes the lock rebases on `main` and regenerates it with `npm install`; never hand-merge a lock. |
 | `scripts/package.json` | Same rule as the root lock (scripts workspace dependencies land in the root lock). One named owner per wave; Phase 0: U0.8 creates it, U0.5 adds deps and `test:db` after U0.8 merges. Phase 2 W2: U2.3 owns it; U2.2 and U2.12 add no dependencies. |
 | **Phase 0 names** (copied into every Phase 0 dispatch; Kevin creates the GitHub items with exactly these names) | Reviewed environment: `supabase-prod`. Secrets: `SUPABASE_SERVICE_ROLE_KEY` (only in that environment), no database connection-string secret (the `OPS_DB_URL` secret was cut 2026-11-26). Repository variables: `SUPABASE_URL`, `SUPABASE_ANON_KEY`. Local test env vars read by `test:db` and the CI DB job: `SUPABASE_LOCAL_URL`, `SUPABASE_LOCAL_SERVICE_KEY`. U0.8's SERVICE_ROLE rule matches only `secrets.*` references (and the environment key), not plain env var names, so a CI DB job may export the local demo key under the `SUPABASE_LOCAL_*` names; the DB_URL rule allows no secret name containing `DB_URL` at all. |
-| `.github/workflows/ci.yml` | Owned by U0.2 for all of Phase 0 (see U0.2). Later phases: Phase 1 none expected; Phase 2 owner U2.13; Phase 3 owner U3.4; Phase 4 and later named in the phase prompt. New workflows go in new files. |
+| `.github/workflows/ci.yml` | Owners (CI plan section 10, 2026-11-27): U0.2 (PR #12, merged), then U0.2b for the rest of Phase 0; Phase 1 none expected; Phase 2 U2.13; Phase 3 U3.4; Phase 4 named in the phase prompt (default U4.2); Phase 6 U6.1. U2.6's version check needs no `ci.yml` edit. New workflows go in new files. |
 | `supabase/config.toml` | Created by U0.4 (no source unit owns it; F-03). Later edits: one owner per wave. |
 | Migrations `supabase/migrations/NNNN_*.sql` | Number assigned by the orchestrator at merge time (the PR renames to the next free number on rebase). Applied to the hosted project only through HQ, in number order. Never edit an applied migration. |
 | `supabase/tests/` access tests | Created by U0.6; extended by U3.2. Not in the same wave. |
@@ -101,13 +101,13 @@ Code gates run from inside the unit's worktree, never from the main checkout (a 
 | K-GO | Go-ahead at run time for one outward-facing or hosted action | Each HQ step, release tags |
 | K-SUPA | Runs `npx supabase login` and `npx supabase link --project-ref ujrvslhtxmigiztsiwdo` in his own terminal, and `npx supabase db push` when an HQ step needs it (password typed by him); re-authorises the Supabase MCP connection, which currently lacks access to the new org | All HQ steps |
 | K-VARS | Project URL and anon key as GitHub repository variables `SUPABASE_URL`, `SUPABASE_ANON_KEY` (public values) | U0.6 hosted layer, U0.9 hosted check |
-| K-ENV | GitHub environment `supabase-prod` with a required reviewer; `SUPABASE_SERVICE_ROLE_KEY` stored only there | U0.5 hosted seed, U0.6 service-role row, U0.7 |
+| K-ENV | GitHub environment `supabase-prod`, deployment branch `main` only (required reviewers are not available on private Pro; D-58, 2026-11-27); `SUPABASE_SERVICE_ROLE_KEY` stored only there | U0.5 hosted seed, U0.6 service-role row, U0.7 |
 | K-OPS-PW | **Cut 2026-11-26** (no ops role, D-42 and D-58 dated lines). Was: set the ops role password and store `OPS_DB_URL` | none |
 | K-AUTH | Turns off Auth signup on the hosted project (Dashboard, Authentication, sign-in providers: disable new user signups) before H1 | H1, U0.6 signup row (H4), U0.7 |
 | K-NOTICE | U0.10 | Phase 0 exit |
 | K-SECALERTS | Opens the SecAlerts trial and an OpenCVE account, and either runs the sample or shares results or access (after confirming the sample list is not his real gear, F-11) | U0.12 second half |
 | K-VAULT | Creates the Edge Function shared secret in Vault and in function secrets (F-08) | U1.3 hosted step |
-| K-BACKFILL | Approves or runs the backfill in the reviewed environment | U1.7, Phase 1 exit |
+| K-BACKFILL | Runs the backfill in `supabase-prod` himself (agents never dispatch a `supabase-prod` workflow; D-58, 2026-11-27) | U1.7, Phase 1 exit |
 | K-CATALOG | Reviews catalog patterns (U2.4) | U2.5, U2.8, U2.10, U2.11 |
 | K-LABELS | Reviews labelled-set labels (U2.13, U7.1) | Those units |
 | K-CSV | Reviews the CSV spec (U4.1) | U4.4 |
@@ -137,7 +137,7 @@ A background gate may hold its phase's exit checkbox open while the next phase's
 
 | Orchestrator phase | Units | Waves (agents per wave) | Isolation |
 |---|---|---|---|
-| OP-0 Repository | U0.1 to U0.12 | W0 (3), W1 (3), W1b (1), W2 (2) + HQ lane | §6 |
+| OP-0 Repository | U0.1 to U0.14, plus U0.2b | W0 (3), W1 (3), W1b (1), W2 (2), W3 (U0.2b, U0.14) + U0.13 (Kevin) + HQ lane | §6 |
 | OP-1 Ingest | U1.1 to U1.8 | W1 (2), W2 (2), W3 (1), W4 (3) | functions, scripts, one migration per wave |
 | OP-2 Catalog and matcher | U2.1 to U2.13 | W1 (2), W2 (4), W3 (2), W4 (2), W5 (1), W6 (1), W7 (1) | platform lane parallel to a serial matcher lane |
 | OP-3 Publish | U3.1 to U3.8 | W1 (2), W2 (3), W3 (1), W4 (2) | bucket, schemas, publish jobs |
@@ -160,6 +160,7 @@ About 35 agent waves across 8 orchestrator phases, plus OP-0's hosted (HQ) lane.
 | W1 | U0.1 merged (done: PR #1); U0.3 stage A returned (if it edits `0001`, that fix merges first and U0.4 branches from it) | U0.4, U0.8, U0.9 | U0.4 → U0.8 → U0.9 (no CI yet; local gate output and independent review only) |
 | W1b | U0.4, U0.8 and U0.9 merged | U0.2, dispatched fresh from `origin/main` with the merged files as reads (no stub, no follow-up message) | alone; first PR with CI |
 | W2 | per unit: U0.6 when U0.4 merged; U0.5 when U0.4 and U0.8 merged | U0.6, then U0.5 (pipeline: both need G-DB; U0.6 is pgTAP `.sql`, so no `scripts/` collision) | U0.6 → U0.5 |
+| W3 | per unit: U0.2b when U0.2 merged; U0.14 when U0.1 merged | U0.2b (owns `ci.yml` and the other U0.2b files), U0.14 (`scripts/` checks only; no root `package.json` edit) | any; U0.13 **[Kevin]** follows U0.2b |
 | HQ lane | U0.4 merged, U0.3 stage A done (once pushed, `0001` is immutable), K-SUPA | K-AUTH → H1 → H2; H3 needs K-ENV and U0.5; H4 needs H1, K-VARS, K-ENV, K-AUTH; then U0.7 check | strictly serial on the hosted project |
 
 Phase 0 PRs W1 to W1b merge with no CI on `main`: the PR bodies say so and carry local gate output.
@@ -170,7 +171,7 @@ HQ steps (orchestrator only, each after K-GO):
 |---|---|---|
 | H1 | Kevin has run `supabase link` (K-SUPA); Kevin runs `supabase db push`, which applies `0001_init.sql` then `0002_platform.sql`; the orchestrator reads back `supabase migration list` and the eleven tables (read-only, no key printed) | U0.3 stage B, U0.4 hosted verify |
 | H2 | Deploy `matcher-stub`; invoke it with the anon key from K-VARS only; compare the verdict with the fixed expected case | U0.9 hosted verify |
-| H3 | Kevin approves one run of `seed.yml` in the reviewed environment; read back 7 vendors and their products | U0.5 hosted verify |
+| H3 | Kevin dispatches one run of `seed.yml` in `supabase-prod` himself (D-58, 2026-11-27); read back 7 vendors and their products | U0.5 hosted verify |
 | H4 | Run `anon-check.yml` on demand only: anon job unattended; service-role job in the reviewed environment (F-05) inserts a `selftest` job with a unique dedup key, checks the claimed row is its own, then deletes it. If `claim_jobs` cannot filter by kind, the worker (U1.5) must ignore `selftest` | U0.6 hosted layer, U0.7 `claim_jobs` row. Also checks `POST /auth/v1/signup` with the anon key returns `signup_disabled` (needs K-AUTH) |
 
 ### Units
@@ -231,6 +232,21 @@ Three items, all checkable in one sitting: KEV cadence derived from history (`da
 
 Two parts, one unit. **U0.12a** (agent, W0): public OpenCVE browsing and the wedge framing for the local-first design, no accounts; the PR may merge with the per-device comparison marked In-Progress. **U0.12b** (a second, fresh dispatch after K-SECALERTS and an OpenCVE account): the per-device comparison on the sample watchlist, with Kevin sharing results or access. Before U0.12b, Kevin says whether `sample-watchlist.json` is his real gear; real inventory is not entered into third-party tools (rule 3). The agent never creates accounts and reports only what was observed (F-11).
 
+**U0.2b** CI follow-up (CI plan section 5)
+> Dispatch: sonnet · medium (opus for the security review) · owns `.github/workflows/ci.yml`, `.github/workflows/weekly.yml`, `.github/dependabot.yml`, `.github/pull_request_template.md`, `.gitleaks.toml`, `.githooks/pre-push`, `scripts/check-migrations.ts`, `scripts/check-tests-first.ts` and their tests, root `package.json` (`verify` and `prepare` only) · reads the merged `ci.yml`, `scripts/check-workflows.ts`, CI plan sections 3, 4a and 5 · gate G-NODE + G-WF · deps U0.2 merged · why sonnet: Actions YAML and two small scripts against a settled spec; the gate files get the opus security lens.
+
+Has its own handoff. Moves F-16 (Dependabot) into Phase 0. Every red demo in its Verify list is run on a throwaway branch and recorded in the PR.
+
+**U0.13** Repository settings **[Kevin]**
+> Dispatch: none · gate K-GO, then `gh api` read-backs recorded with a docs PR · deps U0.2b merged (`ci-ok` must exist before the ruleset requires it).
+
+CI plan section 5, steps 1 to 9. From U0.13 on, the docs lane goes through PRs (D-60). Step 7 (agent token, D-f) is Kevin's decision.
+
+**U0.14** Repo policy checks
+> Dispatch: sonnet · medium · owns new check files and tests under `scripts/` (not `scripts/package.json` unless it is the wave's only owner) · reads `packages/matcher/src/**`, `packages/matcher/package.json`, `catalog/vendors/*.json` · gate G-NODE · deps U0.1 · why sonnet: two regex and shape checks with named fixtures.
+
+No matcher source change, so it fits the Phase 0 matcher freeze.
+
 ### Phase 0 dependency map
 
 ```mermaid
@@ -260,11 +276,14 @@ flowchart LR
   U06 --> H4
   KA --> H4
   H4 --> U07[U0.7 check]
+  U02 --> U02b[U0.2b CI follow-up]
+  U02b --> U013[U0.13 settings, Kevin]
+  U01 --> U014[U0.14 policy checks]
 ```
 
-Edge sources: U0.1 → all (source plan graph; root tooling). U0.4, U0.8 and U0.9 before U0.2: U0.2's step list includes the DB job, the workflow check and `deno check` of the functions (F-04). U0.4 → U0.5/U0.6: `config.toml` and `0002` (shared resource; source U0.3/U0.4 edges). U0.8 → U0.5: scripts workspace (shared file). U0.6 → U0.5: one local stack. H-steps: hosted project (shared resource) and source U0.3 step 4. U0.10, U0.11, U0.12 have no inbound edge.
+Edge sources: U0.1 → all (source plan graph; root tooling). U0.4, U0.8 and U0.9 before U0.2: U0.2's step list includes the DB job, the workflow check and `deno check` of the functions (F-04). U0.4 → U0.5/U0.6: `config.toml` and `0002` (shared resource; source U0.3/U0.4 edges). U0.8 → U0.5: scripts workspace (shared file). U0.6 → U0.5: one local stack. H-steps: hosted project (shared resource) and source U0.3 step 4. U0.10, U0.11, U0.12 have no inbound edge. U0.2 → U0.2b: same file. U0.2b → U0.13: the ruleset requires `ci-ok`, which U0.2b adds. U0.1 → U0.14: scripts tooling (CI plan section 10).
 
-**Phase 0 exit:** as in the source plan; checked by the orchestrator against real hosted read-backs (H1 to H4) and a fresh clone of `main`. U0.12b (the per-device comparison) may be In-Progress while Phase 1 code units start; it must close before Phase 1's exit.
+**Phase 0 exit:** as in the source plan, including its CI plan additions (`ci-ok` required on `main` with no bypass; U0.14 checks pass); checked by the orchestrator against real hosted read-backs (H1 to H4) and a fresh clone of `main`. U0.12b (the per-device comparison) may be In-Progress while Phase 1 code units start; it must close before Phase 1's exit.
 
 ---
 
