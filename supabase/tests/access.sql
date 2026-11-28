@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(27);
+select plan(31);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -28,12 +28,12 @@ begin
 end;
 $$;
 
--- Calls claim_jobs once as role r and returns what it claimed.
-create function pg_temp.claim_as(r text) returns setof public.jobs
+-- Calls claim_jobs(n) once as role r and returns what it claimed.
+create function pg_temp.claim_as(r text, n int) returns setof public.jobs
 language plpgsql as $$
 begin
   execute format('set local role %I', r);
-  return query select * from public.claim_jobs(10, interval '1 minute');
+  return query select * from public.claim_jobs(n, interval '1 minute');
   execute 'reset role';
 end;
 $$;
@@ -54,6 +54,24 @@ select cmp_ok(
   '>=', 1, 'public has at least one sequence');
 
 -- ------------------------------------------------- privileges, from catalog
+
+-- The object checks below read only public. Any other schema anon or
+-- authenticated can use must be one Supabase manages, so a new schema granted
+-- to them fails here. The list is the local stack's set (CLI 2.122.1,
+-- Postgres 17), read with has_schema_privilege(role, oid, 'usage').
+select is_empty($$
+  select r.r || ' usage on ' || n.nspname
+    from pg_namespace n cross join (values ('anon'), ('authenticated')) r (r)
+   where has_schema_privilege(r.r, n.oid, 'usage') and n.nspname !~ '^pg_(toast_)?temp_'
+     and n.nspname not in ('auth', 'extensions', 'graphql', 'graphql_public', 'information_schema',
+                           'net', 'pg_catalog', 'public', 'realtime', 'storage', 'supabase_functions')
+$$, 'anon and authenticated have usage only on public and the Supabase-managed schemas');
+
+select is_empty($$
+  select r.r || ' create on ' || n.nspname
+    from pg_namespace n cross join (values ('anon'), ('authenticated')) r (r)
+   where has_schema_privilege(r.r, n.oid, 'create') and n.nspname !~ '^pg_(toast_)?temp_'
+$$, 'anon and authenticated cannot create objects in any schema (temp schemas aside)');
 
 select is_empty($$
   select r.r || ' ' || p.p || ' on ' || c.relname
@@ -161,9 +179,14 @@ select is_empty($$
    where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relrowsecurity
 $$, 'every table in public has row-level security enabled');
 
+-- Every schema, so a storage.objects policy (an anon upload is a write
+-- endpoint, D-38) fails too. The two cron policies are pg_cron's own: they
+-- filter on username = current_user, and anon has no usage on cron (below).
 select is_empty($$
-  select tablename || ': ' || policyname from pg_policies where schemaname = 'public'
-$$, 'no table in public has a policy');
+  select schemaname || '.' || tablename || ': ' || policyname from pg_policies
+   where (schemaname, tablename, policyname) not in (
+     ('cron', 'job', 'cron_job_policy'), ('cron', 'job_run_details', 'cron_job_run_details_policy'))
+$$, 'no table in any schema has a policy, except pg_cron''s own two');
 
 -- -------------------------------------------------------------- claim_jobs
 
@@ -194,7 +217,7 @@ insert into public.jobs (kind, payload, dedup_key, status, run_after)
 values ('publish_vendor', '{}', 'u06-race', 'pending', now() - interval '1 hour');
 
 -- The call runs as service_role, so it also proves service_role can call it.
-create temp table claimed on commit drop as select * from pg_temp.claim_as('service_role');
+create temp table claimed on commit drop as select * from pg_temp.claim_as('service_role', 10);
 
 select is((select count(*)::int from claimed where dedup_key = 'u06-race'), 1,
   'one claim_jobs call claims only one of two jobs that share a dedup_key');
@@ -204,6 +227,17 @@ select is((select array_agg(attempts order by attempts) from claimed where dedup
 
 select is((select status from public.jobs where dedup_key = 'u06-race' and attempts = 0), 'pending',
   'the pending job with the same dedup_key stays pending');
+
+-- anon-check.sh's self-test row has run_after -infinity, so claim_jobs(1)
+-- takes it even if a real job with a past run_after appears just before.
+insert into public.jobs (kind, payload, dedup_key, max_attempts, run_after)
+values ('publish_index', '{"selftest": true}', 'anon-check-selftest-u06', 1, '-infinity');
+insert into public.jobs (kind, payload, dedup_key, run_after)
+values ('publish_vendor', '{}', 'vendor:u06-real', now() - interval '1 hour');
+
+select results_eq($$ select dedup_key from pg_temp.claim_as('service_role', 1) $$,
+  $$ values ('anon-check-selftest-u06'::text) $$,
+  'claim_jobs(1) takes the run_after -infinity self-test row before a real job');
 
 -- ---------------------------------------------------------------- roles
 
@@ -226,6 +260,14 @@ select is_empty($$
   select rolname from pg_roles where rolname in ('anon', 'authenticated') and rolcanlogin
 $$, 'anon and authenticated cannot log in');
 
+-- has_*_privilege follows only inherited membership, so a grant of a
+-- BYPASSRLS role WITH INHERIT FALSE (then SET ROLE) passes every check above.
+select is_empty($$
+  select m.member::regrole::text || ' is a member of ' || m.roleid::regrole::text
+    from pg_auth_members m
+   where m.member in ('anon'::regrole, 'authenticated'::regrole)
+$$, 'anon and authenticated are members of no role');
+
 -- ------------------------------------------------------------ net and cron
 
 -- D-58 accepted exception, not asserted away here: Supabase's pg_net setup gives
@@ -243,21 +285,24 @@ $$, 'anon and authenticated have no usage on schema cron');
 -- The exposed schemas come from config.toml [api] schemas (PGRST_DB_SCHEMAS on
 -- the local stack; not visible from SQL). PostgREST also reads pgrst.db_schemas
 -- from the authenticator role's settings, which would override it: assert that
--- no such setting names net or cron. anon-check.sh probes the live API with
--- Accept-Profile: net and cron, which checks the effective setting.
+-- any such setting exposes public and graphql_public only. anon-check.sh reads
+-- the effective list from the live API (the PGRST106 hint).
 select is_empty($$
   select s.cfg from pg_db_role_setting d
     join pg_roles r on r.oid = d.setrole
    cross join lateral unnest(d.setconfig) s (cfg)
    where r.rolname = 'authenticator' and s.cfg like 'pgrst.db_schemas=%'
-     and s.cfg ~ '\m(net|cron)\M'
-$$, 'authenticator has no pgrst.db_schemas setting that exposes net or cron');
+     and exists (select 1 from unnest(string_to_array(substr(s.cfg, length('pgrst.db_schemas=') + 1), ',')) x (nsp)
+                  where btrim(x.nsp) not in ('public', 'graphql_public'))
+$$, 'authenticator has no pgrst.db_schemas setting that exposes more than public and graphql_public');
 
+-- A BEGIN ATOMIC body is in prosqlbody, not prosrc, so read it deparsed.
 select is_empty($$
   select p.oid::regprocedure::text
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname in ('public', 'graphql_public')
-     and p.prosrc ~* '"?\m(net|cron)\M"?\s*\.'
+     and (p.prosrc ~* '"?\m(net|cron)\M"?\s*\.'
+          or (p.prosqlbody is not null and pg_get_function_sqlbody(p.oid) ~* '"?\m(net|cron)\M"?\s*\.'))
 $$, 'no function in an exposed schema calls into net or cron (dynamic SQL is not seen)');
 
 select * from finish();
