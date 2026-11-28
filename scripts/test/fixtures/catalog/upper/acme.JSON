@@ -1,0 +1,25 @@
+{
+ "vendor": {
+  "slug": "acme",
+  "name": "Acme",
+  "profile": "acme",
+  "status": "pilot",
+  "vendor_strings": ["Acme"],
+  "filed_by": ["psirt@acme.example"],
+  "own_filers": ["psirt@acme.example"],
+  "own_filers_reviewed": false,
+  "notes": "Fixture vendor."
+ },
+ "products": [
+  {
+   "slug": "acme-os",
+   "name": "AcmeOS",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [{ "source": "cna", "vendor": "Acme", "product": "AcmeOS" }],
+   "cpe": ["acme:acmeos"],
+   "platforms": ["model-a"],
+   "observed": { "cves": 2, "version_examples": ["1.0.0", "1.2.3"] }
+  }
+ ]
+}

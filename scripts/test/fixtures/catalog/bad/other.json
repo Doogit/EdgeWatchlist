@@ -1,0 +1,24 @@
+{
+ "vendor": {
+  "slug": "other",
+  "name": "Other",
+  "profile": "other",
+  "status": "pilot",
+  "vendor_strings": ["Other"],
+  "filed_by": [],
+  "own_filers": [],
+  "own_filers_reviewed": false
+ },
+ "products": [
+  {
+   "slug": "other-os",
+   "name": "OtherOS",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [{ "source": "cna", "vendor": " acme ", "product": "acmeos" }],
+   "cpe": [],
+   "platforms": [],
+   "observed": { "cves": 0, "version_examples": [] }
+  }
+ ]
+}

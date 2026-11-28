@@ -1,0 +1,293 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { type CatalogFile, checkCatalog, checkCatalogDir, type Issue } from "../check-catalog.ts";
+
+const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+const fx = fileURLToPath(new URL("./fixtures/catalog/", import.meta.url));
+const script = fileURLToPath(new URL("../check-catalog.ts", import.meta.url));
+
+const show = (v: Issue[]) => JSON.stringify(v);
+
+// biome-ignore lint/suspicious/noExplicitAny: test builder mutates arbitrary shapes
+type Json = any;
+
+function vendorFile(slug: string, products: Json[] = [product(`${slug}-os`, slug, `${slug}OS`)]): Json {
+  return {
+    vendor: {
+      slug,
+      name: slug,
+      profile: slug,
+      status: "pilot",
+      vendor_strings: [slug],
+      filed_by: [],
+      own_filers: [],
+      own_filers_reviewed: false,
+    },
+    products,
+  };
+}
+
+function product(slug: string, vendor: string, name: string): Json {
+  return {
+    slug,
+    name,
+    kind: null,
+    reviewed: false,
+    aliases: [{ source: "cna", vendor, product: name }],
+    cpe: [],
+    platforms: [],
+    observed: { cves: 0, version_examples: [] },
+  };
+}
+
+const file = (j: Json, name = `${j.vendor.slug}.json`): CatalogFile => ({
+  path: `catalog/vendors/${name}`,
+  text: JSON.stringify(j, null, 1),
+});
+
+function expectIssue(files: CatalogFile[], fileName: string, pattern: RegExp): void {
+  const v = checkCatalog(files);
+  assert.ok(v.length >= 1, "expected an issue");
+  assert.ok(
+    v.some((x) => basename(x.file) === fileName && pattern.test(x.message)),
+    show(v),
+  );
+}
+
+test("catalog: real tree passes", () => {
+  assert.deepEqual(checkCatalogDir(`${repoRoot}catalog/vendors`), []);
+});
+
+test("catalog: minimal valid vendor file passes", () => {
+  assert.deepEqual(checkCatalog([file(vendorFile("acme"))]), []);
+});
+
+test("catalog: good fixture dir passes", () => {
+  assert.deepEqual(checkCatalogDir(`${fx}good`), []);
+});
+
+test("catalog: optional vendor notes and a string kind pass", () => {
+  const j = vendorFile("acme");
+  j.vendor.notes = "n";
+  j.products[0].kind = "firewall";
+  assert.deepEqual(checkCatalog([file(j)]), []);
+});
+
+test("catalog: malformed JSON names the file and does not throw", () => {
+  expectIssue([{ path: "catalog/vendors/broken.json", text: "{ nope" }], "broken.json", /json/i);
+});
+
+test("catalog: top level that is not an object names the file", () => {
+  expectIssue([{ path: "catalog/vendors/arr.json", text: "[]" }], "arr.json", /object/);
+});
+
+test("catalog: no files at all is an issue, not a silent pass", () => {
+  const v = checkCatalog([]);
+  assert.ok(v.length >= 1, show(v));
+});
+
+test("catalog: empty directory is an issue naming the directory", () => {
+  const dir = mkdtempSync(join(tmpdir(), "catalog-empty-"));
+  try {
+    const v = checkCatalogDir(dir);
+    assert.ok(v.length >= 1, show(v));
+    assert.ok(
+      v.some((x) => x.file.includes(basename(dir))),
+      show(v),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("catalog: a vendor file not named in lower-case *.json is reported", () => {
+  const v = checkCatalogDir(`${fx}upper`);
+  assert.ok(
+    v.some((x) => basename(x.file) === "acme.JSON"),
+    show(v),
+  );
+});
+
+test("catalog: missing vendor.slug fails", () => {
+  const j = vendorFile("acme");
+  delete j.vendor.slug;
+  expectIssue([file(j, "acme.json")], "acme.json", /slug/);
+});
+
+test("catalog: missing products fails", () => {
+  const j = vendorFile("acme");
+  delete j.products;
+  expectIssue([file(j)], "acme.json", /products/);
+});
+
+test("catalog: missing product aliases fails", () => {
+  const j = vendorFile("acme");
+  delete j.products[0].aliases;
+  expectIssue([file(j)], "acme.json", /aliases/);
+});
+
+test("catalog: empty product aliases fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].aliases = [];
+  expectIssue([file(j)], "acme.json", /aliases/);
+});
+
+test("catalog: missing alias product fails", () => {
+  const j = vendorFile("acme");
+  delete j.products[0].aliases[0].product;
+  expectIssue([file(j)], "acme.json", /product/);
+});
+
+test("catalog: empty alias vendor string fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].aliases[0].vendor = "  ";
+  expectIssue([file(j)], "acme.json", /vendor/);
+});
+
+test("catalog: reviewed as a string fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].reviewed = "no";
+  expectIssue([file(j)], "acme.json", /reviewed/);
+});
+
+test("catalog: negative observed.cves fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].observed.cves = -1;
+  expectIssue([file(j)], "acme.json", /cves/);
+});
+
+test("catalog: numeric kind fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].kind = 3;
+  expectIssue([file(j)], "acme.json", /kind/);
+});
+
+test("catalog: non-string cpe entry fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].cpe = [1];
+  expectIssue([file(j)], "acme.json", /cpe/);
+});
+
+test("catalog: own_filers_reviewed missing fails", () => {
+  const j = vendorFile("acme");
+  delete j.vendor.own_filers_reviewed;
+  expectIssue([file(j)], "acme.json", /own_filers_reviewed/);
+});
+
+test("catalog: unknown vendor key fails", () => {
+  const j = vendorFile("acme");
+  j.vendor.slugg = "acme";
+  expectIssue([file(j)], "acme.json", /slugg/);
+});
+
+test("catalog: unknown product key fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].alias = [];
+  expectIssue([file(j)], "acme.json", /alias\b/);
+});
+
+test("catalog: unknown alias key fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].aliases[0].extra = "x";
+  expectIssue([file(j)], "acme.json", /extra/);
+});
+
+test("catalog: unknown top-level key fails", () => {
+  const j = vendorFile("acme");
+  j.version_patterns = [];
+  expectIssue([file(j)], "acme.json", /version_patterns/);
+});
+
+for (const bad of ["Acme", "acme_os", "-acme", "acme-", "acme--os", ""]) {
+  test(`catalog: product slug ${JSON.stringify(bad)} fails`, () => {
+    const j = vendorFile("acme");
+    j.products[0].slug = bad;
+    expectIssue([file(j)], "acme.json", /slug/);
+  });
+}
+
+test("catalog: bad vendor slug fails", () => {
+  const j = vendorFile("acme");
+  j.vendor.slug = "Acme Inc";
+  expectIssue([file(j, "acme.json")], "acme.json", /slug/);
+});
+
+test("catalog: file name that is not <vendor.slug>.json fails", () => {
+  expectIssue([file(vendorFile("acme"), "acme-networks.json")], "acme-networks.json", /acme\.json/);
+});
+
+test("catalog: duplicate vendor slug across two files fails", () => {
+  const a = vendorFile("acme");
+  const b = vendorFile("acme", [product("acme-two", "Acme Two", "Two")]);
+  const v = checkCatalog([file(a, "acme.json"), { path: "other/acme.json", text: JSON.stringify(b) }]);
+  assert.ok(
+    v.some((x) => /acme/.test(x.message) && /duplicate|already/i.test(x.message)),
+    show(v),
+  );
+});
+
+test("catalog: duplicate product slug within a vendor fails", () => {
+  const j = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS"), product("acme-os", "Acme", "AcmeOS Two")]);
+  expectIssue([file(j)], "acme.json", /acme-os/);
+});
+
+test("catalog: duplicate product slug across vendors fails", () => {
+  const a = vendorFile("acme", [product("shared-os", "Acme", "AcmeOS")]);
+  const b = vendorFile("other", [product("shared-os", "Other", "OtherOS")]);
+  const v = checkCatalog([file(a), file(b)]);
+  assert.ok(
+    v.some((x) => /shared-os/.test(x.message)),
+    show(v),
+  );
+});
+
+test("catalog: duplicate alias within a vendor fails, case and spaces ignored", () => {
+  const p2 = product("acme-os-two", "Acme", "AcmeOS Two");
+  p2.aliases.push({ source: "cna", vendor: "ACME", product: "  acmeos " });
+  const j = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS"), p2]);
+  expectIssue([file(j)], "acme.json", /alias/i);
+});
+
+test("catalog: same alias twice in one product fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].aliases.push({ ...j.products[0].aliases[0] });
+  expectIssue([file(j)], "acme.json", /alias/i);
+});
+
+test("catalog: alias collision across vendors names both files", () => {
+  const a = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS")]);
+  const b = vendorFile("other", [product("other-os", "acme", "ACMEOS")]);
+  const v = checkCatalog([file(a), file(b)]);
+  assert.ok(
+    v.some((x) => /alias/i.test(x.message) && x.message.includes("acme.json") && basename(x.file) === "other.json"),
+    show(v),
+  );
+});
+
+test("catalog: bad fixture dir reports the broken file and the cross-vendor collision", () => {
+  const v = checkCatalogDir(`${fx}bad`);
+  assert.ok(
+    v.some((x) => basename(x.file) === "broken.json"),
+    show(v),
+  );
+  assert.ok(
+    v.some((x) => basename(x.file) === "other.json" && x.message.includes("acme.json")),
+    show(v),
+  );
+});
+
+test("catalog: CLI exits 1 and names the file on the bad dir", () => {
+  const r = spawnSync(process.execPath, ["--import", "tsx", script, `${fx}bad`], { encoding: "utf8" });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout + r.stderr, /broken\.json/);
+});
+
+test("catalog: CLI exits 0 on the good dir", () => {
+  const r = spawnSync(process.execPath, ["--import", "tsx", script, `${fx}good`], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});

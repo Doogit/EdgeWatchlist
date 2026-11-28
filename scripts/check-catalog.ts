@@ -1,0 +1,185 @@
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export interface Issue {
+  file: string;
+  message: string;
+}
+
+export interface CatalogFile {
+  path: string;
+  text: string;
+}
+
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+
+// Collects shape issues for one file; returns issue messages.
+function checkShape(j: unknown): string[] {
+  const out: string[] = [];
+  const unknownKeys = (o: Obj, allowed: string[], path: string) => {
+    for (const k of Object.keys(o)) if (!allowed.includes(k)) out.push(`${path ? `${path}.` : ""}${k}: unknown key`);
+  };
+  const str = (o: Obj, k: string, path: string) => {
+    if (!nonEmpty(o[k])) out.push(`${path}.${k}: must be a non-empty string`);
+  };
+  const bool = (o: Obj, k: string, path: string) => {
+    if (typeof o[k] !== "boolean") out.push(`${path}.${k}: must be a boolean`);
+  };
+  // mode "nonempty": array and entries non-empty; "entries": array may be empty, entries non-empty; "any": strings.
+  const strArray = (o: Obj, k: string, path: string, mode: "nonempty" | "entries" | "any") => {
+    const a = o[k];
+    if (!Array.isArray(a)) {
+      out.push(`${path}.${k}: must be an array`);
+      return;
+    }
+    if (mode === "nonempty" && a.length === 0) out.push(`${path}.${k}: must not be empty`);
+    a.forEach((x, i) => {
+      if (mode === "any" ? typeof x !== "string" : !nonEmpty(x)) out.push(`${path}.${k}[${i}]: must be a string`);
+    });
+  };
+
+  if (!isObj(j)) return ["top level must be an object"];
+  unknownKeys(j, ["vendor", "products"], "");
+
+  const v = j.vendor;
+  if (!isObj(v)) out.push("vendor: must be an object");
+  else {
+    unknownKeys(v, ["slug", "name", "profile", "status", "vendor_strings", "filed_by", "own_filers", "own_filers_reviewed", "notes"], "vendor");
+    for (const k of ["slug", "name", "profile", "status"]) str(v, k, "vendor");
+    if (nonEmpty(v.slug) && !SLUG.test(v.slug)) out.push("vendor.slug: must be lowercase letters, digits and single hyphens");
+    strArray(v, "vendor_strings", "vendor", "nonempty");
+    strArray(v, "filed_by", "vendor", "entries");
+    strArray(v, "own_filers", "vendor", "entries");
+    bool(v, "own_filers_reviewed", "vendor");
+    if (v.notes !== undefined && typeof v.notes !== "string") out.push("vendor.notes: must be a string");
+  }
+
+  if (!Array.isArray(j.products)) out.push("products: must be an array");
+  else {
+    j.products.forEach((p, i) => {
+      const pp = `products[${i}]`;
+      if (!isObj(p)) {
+        out.push(`${pp}: must be an object`);
+        return;
+      }
+      unknownKeys(p, ["slug", "name", "kind", "reviewed", "aliases", "cpe", "platforms", "observed"], pp);
+      str(p, "slug", pp);
+      if (typeof p.slug === "string" && !SLUG.test(p.slug)) out.push(`${pp}.slug: must be lowercase letters, digits and single hyphens`);
+      str(p, "name", pp);
+      if (p.kind !== null && typeof p.kind !== "string") out.push(`${pp}.kind: must be a string or null`);
+      bool(p, "reviewed", pp);
+      strArray(p, "cpe", pp, "any");
+      strArray(p, "platforms", pp, "any");
+      if (!Array.isArray(p.aliases) || p.aliases.length === 0) out.push(`${pp}.aliases: must be a non-empty array`);
+      else {
+        p.aliases.forEach((a, n) => {
+          const ap = `${pp}.aliases[${n}]`;
+          if (!isObj(a)) {
+            out.push(`${ap}: must be an object`);
+            return;
+          }
+          unknownKeys(a, ["source", "vendor", "product"], ap);
+          for (const k of ["source", "vendor", "product"]) str(a, k, ap);
+        });
+      }
+      const o = p.observed;
+      if (!isObj(o)) out.push(`${pp}.observed: must be an object`);
+      else {
+        unknownKeys(o, ["cves", "version_examples"], `${pp}.observed`);
+        if (!Number.isInteger(o.cves) || (o.cves as number) < 0) out.push(`${pp}.observed.cves: must be a non-negative integer`);
+        strArray(o, "version_examples", `${pp}.observed`, "any");
+      }
+    });
+  }
+  return out;
+}
+
+const aliasKey = (vendor: string, product: string) => {
+  const n = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+  return `${n(vendor)}\0${n(product)}`;
+};
+
+export function checkCatalog(files: CatalogFile[]): Issue[] {
+  const issues: Issue[] = [];
+  const vendors = new Map<string, string>(); // slug -> path
+  const products = new Map<string, string>();
+  const aliases = new Map<string, string>();
+
+  if (files.length === 0) return [{ file: "(none)", message: "no vendor files found" }];
+
+  for (const f of files) {
+    const add = (message: string) => issues.push({ file: f.path, message });
+    let json: unknown;
+    try {
+      json = JSON.parse(f.text);
+    } catch (e) {
+      add(`invalid JSON: ${(e as Error).message}`);
+      continue;
+    }
+    const shape = checkShape(json);
+    for (const m of shape) add(m);
+    if (shape.length > 0) continue; // only well-formed files take part in cross-file checks
+
+    const { vendor, products: prods } = json as { vendor: { slug: string }; products: Obj[] };
+    if (basename(f.path) !== `${vendor.slug}.json`) add(`file name must be ${vendor.slug}.json`);
+
+    const prevVendor = vendors.get(vendor.slug);
+    if (prevVendor !== undefined) add(`duplicate vendor slug "${vendor.slug}" (already in ${basename(prevVendor)})`);
+    else vendors.set(vendor.slug, f.path);
+
+    prods.forEach((p, i) => {
+      const slug = p.slug as string;
+      const prev = products.get(slug);
+      if (prev !== undefined) {
+        const where = prev === f.path ? "in this file" : `in ${basename(prev)}`;
+        add(`products[${i}].slug: duplicate product slug "${slug}" (already ${where})`);
+      } else products.set(slug, f.path);
+
+      (p.aliases as { vendor: string; product: string }[]).forEach((a, n) => {
+        const key = aliasKey(a.vendor, a.product);
+        const prevA = aliases.get(key);
+        if (prevA === undefined) {
+          aliases.set(key, f.path);
+          return;
+        }
+        const where = prevA === f.path ? "earlier in this file" : `in ${basename(prevA)}`;
+        add(`products[${i}].aliases[${n}]: duplicate alias "${a.vendor}" / "${a.product}" (already ${where})`);
+      });
+    });
+  }
+  return issues;
+}
+
+export function checkCatalogDir(dir: string): Issue[] {
+  if (!existsSync(dir)) return [{ file: dir, message: "catalog directory not found" }];
+  const entries = readdirSync(dir, { withFileTypes: true });
+  const issues: Issue[] = [];
+  const names: string[] = [];
+  for (const e of entries) {
+    const lower = e.name.toLowerCase();
+    if (!lower.endsWith(".json")) continue;
+    if (!e.name.endsWith(".json")) issues.push({ file: `${dir}/${e.name}`, message: "file name must end in lower-case .json" });
+    else if (!e.isFile()) issues.push({ file: `${dir}/${e.name}`, message: "not a regular file" });
+    else names.push(e.name);
+  }
+  names.sort();
+  if (names.length === 0) {
+    issues.push({ file: dir, message: "no vendor files found" });
+    return issues;
+  }
+  const files = names.map((n) => ({ path: `${dir}/${n}`, text: readFileSync(`${dir}/${n}`, "utf8") }));
+  return [...issues, ...checkCatalog(files)];
+}
+
+const self = fileURLToPath(import.meta.url);
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
+  const issues = checkCatalogDir(process.argv[2] ?? fileURLToPath(new URL("../catalog/vendors", import.meta.url)));
+  for (const i of issues) console.error(`${i.file}: ${i.message}`);
+  if (issues.length > 0) process.exit(1);
+  console.log("check-catalog: OK");
+}

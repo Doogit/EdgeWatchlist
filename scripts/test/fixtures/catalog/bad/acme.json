@@ -1,0 +1,24 @@
+{
+ "vendor": {
+  "slug": "acme",
+  "name": "Acme",
+  "profile": "acme",
+  "status": "pilot",
+  "vendor_strings": ["Acme"],
+  "filed_by": [],
+  "own_filers": [],
+  "own_filers_reviewed": false
+ },
+ "products": [
+  {
+   "slug": "acme-os",
+   "name": "AcmeOS",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [{ "source": "cna", "vendor": "Acme", "product": "AcmeOS" }],
+   "cpe": [],
+   "platforms": [],
+   "observed": { "cves": 0, "version_examples": [] }
+  }
+ ]
+}
