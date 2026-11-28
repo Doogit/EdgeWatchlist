@@ -40,11 +40,21 @@ test("isDocsPath: rejects lookalikes", () => {
   }
 });
 
-test("isDocsPath: markdown outside .github and packages is docs", () => {
-  for (const p of ["prompts/k.md", "apps/web/README.md", "scripts/README.md"]) {
+// Stricter than the plan's "*.md outside .github/ and packages/": a .md under a code
+// directory (e.g. a scripts/test/fixtures/*.md) can change test results, so only root
+// Markdown is docs. The stricter rule can only run more CI, never less.
+test("isDocsPath: only root markdown is docs", () => {
+  for (const p of ["README.md", "CONTRIBUTING.md"]) {
     assert.equal(isDocsPath(p), true, p);
   }
-  for (const p of ["packages/x/y.md", ".github/x.md"]) {
+  for (const p of [
+    "prompts/k.md",
+    "apps/web/README.md",
+    "scripts/README.md",
+    "scripts/test/fixtures/x.md",
+    "packages/x/y.md",
+    ".github/x.md",
+  ]) {
     assert.equal(isDocsPath(p), false, p);
   }
 });
