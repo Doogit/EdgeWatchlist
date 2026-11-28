@@ -80,3 +80,10 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-11-27 | #17 U0.2b | `scripts/check-migrations.ts` | With no argument the base defaults to `origin/main`; the spec said "head checks only" | open |
 | 2026-11-27 | #17 U0.2b | `.github/workflows/ci.yml` (`db`) | Runner Docker networking flake: "failed to set up container networking" on `supabase start`, run 46114104369 (demo #22). Not retried. Quarantine if it repeats (principle 7). Owner: the owner | open |
 | 2026-11-27 | #17 U0.2b | `scripts/classify-changes.ts` | The docs class is stricter than the plan text: only root `*.md`, plus `docs/**` and `NOTICE`. It was a rejected should-fix, kept because a `.md` under a code directory can change test results. The plan text needs a dated line once the owner accepts it | open (the owner) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | Final review: the known-limit comment for an UPDATE/DELETE grant without SELECT was half right (the OpenAPI root and access.sql tests catch it on the local stack) | fixed (#18) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/access.sql` | Final review: no check for CREATE on a schema for anon or authenticated | fixed (#18; test 5) |
+| 2026-11-27 | #18 U0.6 | `supabase/tests/anon-check.sh` | Final review: if cleanup fails, the self-test row (max_attempts 1) is later marked failed by `claim_jobs`, a false alert for the ops check. Proposed: the ops check ignores the `anon-check-selftest-` dedup_key prefix | open (U1.8) |
+| 2026-11-27 | #27 U0.5 | `scripts/seed-catalog.ts` | Final review: a `retire_vendors` slug that matches no vendor was accepted silently | fixed (#27; the RPC refuses it) |
+| 2026-11-27 | #27 U0.5 | `supabase/migrations/0003_seed_catalog.sql` | Final review: an already-paused vendor was left out of `retired_vendors` | fixed (#27) |
+| 2026-11-27 | #27 U0.5 | `scripts/test/db/seed-catalog.db.ts` | Final review: the returning-product test did not check that its aliases come back | fixed (#27) |
+| 2026-11-27 | #27 U0.5 | `scripts/test/seed-catalog.test.ts` | Final review: no test covered an empty catalog directory | fixed (#27; unit and RPC tests) |
