@@ -31,6 +31,19 @@ test("loadCatalog reads every real vendor file", () => {
   assert.equal(cat.files.length, 7);
 });
 
+test("an empty catalog directory fails before any network call", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "seed-catalog-empty-"));
+  try {
+    assert.throws(
+      () => loadCatalog(dir),
+      (e: unknown) => e instanceof SeedValidationError && e.message.includes("no vendor files found"),
+    );
+    await assert.rejects(seedCatalog({ url: "http://127.0.0.1:1", key: "k", dir }), SeedValidationError);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a missing required field fails naming the file and the field", () => {
   const dir = tempCopy();
   try {
