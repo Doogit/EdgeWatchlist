@@ -117,3 +117,20 @@ The owner accepted docs PRs (D-60) and asked for expected-behaviour tests to be 
 | nit | Manual Red pasting adds friction | The CI log is the Red evidence, and the PR links to it |
 
 **Final counts (sections 1 to 3):** 3 + 3 must-fix, 15 + 4 should-fix and 9 + 2 + 10 nits found over both passes. All of them are fixed in the plan, or are moot under D-a with the reason given above. Nothing is open except the **verify** items the plan names and decisions D-a to D-f.
+
+## 5. Decision panel for D-b to D-e (2026-11-27)
+
+- **Panel:** one Workflow, four personas in parallel, all opus: security, maintainer cost, project rules (rules 1, 2 and 8), adversarial premise. Each was given the decision rows, the plan's reasons and the files they touch, and no author opinion.
+- **Synthesiser:** one opus agent. It decided each item by majority, except where a minority cited a primary source.
+- **Docs checks:** the security and adversarial personas fetched docs.github.com ("Deployments and environments" reference, "Managing environments for deployment", "About secret scanning").
+
+| Item | Votes (security · maintainer · rules · adversarial) | Outcome | Recorded | Dissent |
+|---|---|---|---|---|
+| D-b fast-check | amend · amend · amend · amend | Amend: exact pin, Dependabot only, `src` import guard in U0.14, fixed seed and bounded runs | D-62, D-27 line | Maintainer wanted a scheduled random-seed run; left out as extra scope |
+| D-c labelled-set gate | amend · accept · amend · amend | Amend: baseline `affected` or `unverified` on `main`; expiring entries; list missing or expired fails; active entries printed; the owner's own approval quoted, stated as a mistake-guard, because agents post as his account | D-63, D-45 line | Adversarial wanted to compare against the label alone; rejected, because that would gate the rate D-45 keeps report-only |
+| D-d secret scanner | amend · amend · accept · amend | Amend: gitleaks also in `pre-push`, to prevent leaks, not only detect them. The plan's reason was wrong: secret scanning is not even a paid option on a user-owned private Pro repo | D-61 | Rules lens wanted the **verify** marker kept; the fetched docs settle it. Maintainer wanted a quarterly sha256 bump; the monthly cadence stands |
+| D-e `supabase-prod` | amend · accept · amend · amend | Amend: premise confirmed (no required reviewers on private Pro). `ci-ok` with 0 approvals is not a review; `check-workflows` allowlist before H3; agents never dispatch `supabase-prod` workflows | D-58 line | Maintainer accepted as written: a reviewer would only be the owner approving his own account |
+
+**Still verify:** push protection on a user-owned private Pro repo (D-61); whether rulesets enforce on a user-owned private Pro repo (D-58 line; U0.13 step 8 settles it).
+
+**Follow-up work the panel created:** the `check-workflows` `supabase-prod` allowlist (before H3; no owner yet, since U0.8 is merged), and the gitleaks pre-push step in U0.2b (session F acknowledged it).
