@@ -1,0 +1,55 @@
+name: Weekly dependency scan
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    name: osv-scanner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan lockfiles
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP_DIR/osv"
+          mkdir -p "$dir"
+          file=osv-scanner_linux_amd64
+          curl -fsSL -o "$dir/$file" "https://github.com/google/osv-scanner/releases/download/v2.7.1/$file"
+          (cd "$dir" && echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $file" | sha256sum -c -)
+          chmod +x "$dir/$file"
+          args=(--lockfile package-lock.json)
+          if [ -f deno.lock ]; then
+            args+=(--lockfile deno.lock)
+          fi
+          "$dir/$file" scan source "${args[@]}"
+
+  notify:
+    name: Open issue on failure
+    needs: scan
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Create issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Weekly dependency scan failed" \
+            --body "The weekly osv-scanner run failed. See $RUN_URL"

@@ -10,7 +10,10 @@
   "scripts": {
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit -p .",
-    "check-workflows": "tsx check-workflows.ts"
+    "check-workflows": "tsx check-workflows.ts",
+    "check-migrations": "tsx check-migrations.ts",
+    "check-tests-first": "tsx check-tests-first.ts",
+    "classify-changes": "tsx classify-changes.ts"
   },
   "dependencies": {
     "yaml": "2.9.0"
