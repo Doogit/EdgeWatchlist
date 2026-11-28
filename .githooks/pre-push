@@ -43,6 +43,12 @@ while read -r lref lsha rref rsha; do
   else
     opts="$rsha..$lsha"
   fi
+  # gitleaks also reads <source>/.gitleaksignore, which --gitleaks-ignore-path does not stop,
+  # so a .gitleaksignore in the tree or in any pushed commit stops the push.
+  if [ -e .gitleaksignore ] || [ -n "$(git log --format=%H "$opts" -- .gitleaksignore)" ]; then
+    echo "pre-push: .gitleaksignore is not allowed (it would whitelist secrets); push stopped" >&2
+    exit 1
+  fi
   echo "pre-push: gitleaks on $opts"
   # Ignore inline gitleaks:allow and any repo .gitleaksignore: a commit must not whitelist its own secret.
   if ! gitleaks git --no-banner --redact --config .gitleaks.toml --ignore-gitleaks-allow --gitleaks-ignore-path "$ignore_dir" --log-opts="$opts" . </dev/null; then
@@ -90,7 +96,12 @@ fi
 # (b) refuse tracked code changes that are not committed
 dirty=$(git diff --name-only HEAD) || { echo "pre-push: git diff HEAD failed" >&2; exit 1; }
 if [ -n "$dirty" ]; then
-  dirty_class=$(printf '%s\n' "$dirty" | npx --no-install tsx scripts/classify-changes.ts) || dirty_class="code=true"
+  # A dirty classifier must not judge itself.
+  if printf '%s\n' "$dirty" | grep -q '^scripts/classify-changes\.ts$'; then
+    dirty_class="code=true"
+  else
+    dirty_class=$(printf '%s\n' "$dirty" | npx --no-install tsx scripts/classify-changes.ts) || dirty_class="code=true"
+  fi
   if [ "$dirty_class" != "code=false" ]; then
     echo "pre-push: uncommitted tracked changes include code; commit or stash them first:" >&2
     echo "$dirty" >&2

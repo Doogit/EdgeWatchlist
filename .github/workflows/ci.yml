@@ -25,11 +25,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # No npm ci here: install scripts from the PR could rewrite the classifier before it runs.
+      # The classifier imports only node:* and runs with Node 22's built-in type stripping.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
       - name: Classify changed files
         id: classify
         env:
@@ -63,7 +63,7 @@ jobs:
           if printf '%s\n' "$files" | grep -Eq '^(scripts/classify-changes\.ts|\.github/)'; then
             decide true "classifier or CI changed"; exit 0
           fi
-          if ! out=$(printf '%s\n' "$files" | npx tsx scripts/classify-changes.ts); then
+          if ! out=$(printf '%s\n' "$files" | node scripts/classify-changes.ts); then
             decide true "classifier failed"; exit 0
           fi
           if [[ "$out" =~ ^code=(true|false)$ ]]; then
@@ -142,6 +142,14 @@ jobs:
           # A commit must not whitelist its own secret: ignore inline gitleaks:allow, and look for
           # .gitleaksignore in a runner directory the repo cannot supply.
           flags=(--no-banner --redact --config .gitleaks.toml --ignore-gitleaks-allow --gitleaks-ignore-path "$dir")
+          # gitleaks also reads <source>/.gitleaksignore, which --gitleaks-ignore-path does not stop,
+          # so a .gitleaksignore in the tree or in any scanned commit fails the job.
+          range=()
+          [ -n "$BASE" ] && range=("$BASE..$HEAD_SHA")
+          if [ -e .gitleaksignore ] || [ -n "$(git log --format=%H "${range[@]}" -- .gitleaksignore)" ]; then
+            echo "gitleaks: .gitleaksignore is not allowed (it would whitelist secrets)" >&2
+            exit 1
+          fi
           if [ -n "$BASE" ]; then
             "$dir/gitleaks" git "${flags[@]}" --log-opts="$BASE..$HEAD_SHA" .
           else
@@ -153,8 +161,11 @@ jobs:
           printf 'token = "%s%s" # gitleaks:allow\n' "ghp_" "R8sT2vW5yB7dF9hK1mP3qS6uX8zA4cE6gJ2n" > "$demo/x.txt"
           git -C "$demo" add x.txt
           git -C "$demo" -c user.name=demo -c user.email=demo@example.invalid commit -q -m demo
-          if "$dir/gitleaks" git "${flags[@]}" "$demo" >/dev/null 2>&1; then
-            echo "gitleaks demo: an inline gitleaks:allow secret was not flagged" >&2
+          # A distinct exit code, so a gitleaks error (exit 1) cannot pass as "secret flagged".
+          status=0
+          "$dir/gitleaks" git "${flags[@]}" --exit-code 42 "$demo" >/dev/null 2>&1 || status=$?
+          if [ "$status" != 42 ]; then
+            echo "gitleaks demo: an inline gitleaks:allow secret was not flagged (exit $status)" >&2
             exit 1
           fi
           echo "gitleaks demo: inline allow ignored, secret flagged"
