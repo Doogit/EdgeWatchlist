@@ -257,6 +257,22 @@ test("tests-first cli: red-then-green passes, already-green fails", () => {
   assert.match(green.stdout + green.stderr, /passed before implementation: value is 1/);
 });
 
+test("tests-first cli: log lists each added test with its result (Red evidence)", () => {
+  const { repo, base, head } = buildFixture(2);
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], { cwd: repo, encoding: "utf8" });
+  assert.equal(r.status, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /added packages\/x\/test\/value\.test\.mjs :: value is 2 -> red/);
+  assert.match(r.stdout, /not ok \d+ - value is 2/);
+});
+
+test("tests-first cli: an added test that still fails at head fails the check", () => {
+  // Red at the tests commit (1 != 3), and the implementation commit (2) does not fix it.
+  const { repo, base, head } = buildFixture(3);
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], { cwd: repo, encoding: "utf8" });
+  assert.equal(r.status, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /fails at head: packages\/x\/test\/value\.test\.mjs :: value is 3/);
+});
+
 test("tests-first cli: an inherited GIT_DIR does not redirect it to another repo", () => {
   const decoy = mkdtempSync(join(tmpdir(), "u02b-decoy-"));
   dirs.push(decoy);
@@ -372,9 +388,17 @@ test("tests-first cli: a tests commit that renames a test file does not crash", 
 });
 
 test("tests-first cli: a duplicate-named new test in an existing file is counted as added", () => {
+  // The existing test passes before and after the change, so head is green.
   const { repo, base } = newRepo({
     "packages/x/impl.mjs": "export const value = () => 1;\n",
-    "packages/x/test/value.test.mjs": valueTest("value is 1", 1),
+    "packages/x/test/value.test.mjs": `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { value } from "../impl.mjs";
+
+test("value is 1", () => {
+  assert.ok(value() >= 1);
+});
+`,
   });
   const existing = readFileSync(join(repo, "packages/x/test/value.test.mjs"), "utf8");
   put(
