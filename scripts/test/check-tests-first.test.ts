@@ -200,9 +200,14 @@ after(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
+// Git exports GIT_DIR and friends to hooks (pre-push runs these tests); inherited, they
+// override `cwd` and the fixture commits land in the real repo. Never pass them on.
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
     cwd,
+    env: cleanEnv,
     encoding: "utf8",
   }).trim();
 
@@ -250,6 +255,21 @@ test("tests-first cli: red-then-green passes, already-green fails", () => {
   const green = run(buildFixture(1));
   assert.equal(green.status, 1, `already-green: stdout=${green.stdout} stderr=${green.stderr}`);
   assert.match(green.stdout + green.stderr, /passed before implementation: value is 1/);
+});
+
+test("tests-first cli: an inherited GIT_DIR does not redirect it to another repo", () => {
+  const decoy = mkdtempSync(join(tmpdir(), "u02b-decoy-"));
+  dirs.push(decoy);
+  git(decoy, "init", "-q", "-b", "main");
+  const { repo, base, head } = buildFixture(2);
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], {
+    cwd: repo,
+    env: { ...cleanEnv, GIT_DIR: join(decoy, ".git") },
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
+  const decoyRefs = execFileSync("git", ["for-each-ref"], { cwd: decoy, env: cleanEnv, encoding: "utf8" });
+  assert.equal(decoyRefs, "", "the decoy repo gained refs");
 });
 
 // ---- more CLI cases ----

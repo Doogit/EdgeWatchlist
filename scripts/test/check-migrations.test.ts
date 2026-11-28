@@ -49,9 +49,14 @@ after(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
+// Git exports GIT_DIR and friends to hooks (pre-push runs these tests); inherited, they
+// override `cwd` and the fixture commits land in the real repo. Never pass them on.
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
     cwd,
+    env: cleanEnv,
     encoding: "utf8",
   });
 
