@@ -6,7 +6,8 @@
 // a template, a prompt or a fixture. Everything else is code.
 // An empty list is code (fail safe).
 //
-// Usage: tsx scripts/classify-changes.ts < paths.txt   (newline-separated paths)
+// Usage: node scripts/classify-changes.ts < paths.txt   (newline-separated paths; Node 22 strips
+// the types, so CI needs no npm ci; keep it to erasable syntax and node:* imports), or via tsx.
 // Prints exactly `code=true` or `code=false` and exits 0. Any error prints `code=true`.
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
