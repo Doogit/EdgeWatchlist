@@ -494,6 +494,26 @@ test("tests-first cli: merging main is not a test edit, but a merge that edits a
   assert.match(out(bad), /later commit edits tests files but is not "test: fix \.\.\.": Merge branch 'main'/);
 });
 
+test("tests-first cli: a merge that keeps main's copy of a tests-commit file fails", () => {
+  const { repo } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  git(repo, "checkout", "-q", "main");
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 1 or 2", 2).replace("assert.equal(value(), 2)", "assert.ok(value() >= 1)"));
+  commitAll(repo, "main: weaker test");
+  const base = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-q", "feature");
+  spawnSync("git", ["merge", "-q", "main"], { cwd: repo, env: cleanEnv });
+  git(repo, "checkout", "--theirs", "packages/x/test/value.test.mjs");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "--no-edit");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 1, out(r));
+  assert.match(out(r), /later commit edits tests files but is not "test: fix \.\.\.": Merge branch 'main'/);
+});
+
 test("tests-first cli: an unresolvable base exits non-zero with a message", () => {
   const { repo } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
   const r = runCli(repo, "0123456789abcdef0123456789abcdef01234567", "HEAD");
