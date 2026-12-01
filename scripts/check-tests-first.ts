@@ -298,9 +298,11 @@ function main(): void {
         red = addedTests;
         green = headFailures(runnable, addedTests);
         // Any later commit touching a protected test file or fixture (including new ones) must be "test: fix ...".
+        // For a merge, --cc lists only files that differ from every parent (the merge's own edits),
+        // so merging main does not count main's test files as edits.
         const after = commits.slice(commits.findIndex((c) => c.sha === sha) + 1);
         for (const c of after) {
-          const touched = nul(git(undefined, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "-m", c.sha));
+          const touched = nul(git(undefined, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--cc", c.sha));
           if (touched.some(isProtectedTestFile)) laterEditSubjects.push(c.subject);
         }
       }
