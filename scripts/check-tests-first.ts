@@ -266,6 +266,19 @@ function computeRed(testsSha: string, testFiles: string[]): (AddedTest & { file:
   }
 }
 
+// Files a merge commit changed on the branch's behalf; undefined for a non-merge commit.
+function mergeTouched(sha: string): string[] | undefined {
+  const [first, ...others] = git(undefined, "rev-list", "--parents", "-n", "1", sha).trim().split(" ").slice(1);
+  if (others.length === 0) return undefined;
+  const fromBranch = new Set(nul(git(undefined, "diff", "--name-only", "--no-renames", "-z", first, sha)));
+  const counted = new Set(nul(git(undefined, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--cc", sha)));
+  for (const other of others) {
+    const mb = git(undefined, "merge-base", first, other).trim();
+    for (const f of nul(git(undefined, "diff", "--name-only", "--no-renames", "-z", mb, first))) counted.add(f);
+  }
+  return [...fromBranch].filter((f) => counted.has(f));
+}
+
 function main(): void {
   const [base, head] = process.argv.slice(2);
   if (!base || !head) {
@@ -298,11 +311,12 @@ function main(): void {
         red = addedTests;
         green = headFailures(runnable, addedTests);
         // Any later commit touching a protected test file or fixture (including new ones) must be "test: fix ...".
-        // For a merge, --cc lists only files that differ from every parent (the merge's own edits),
-        // so merging main does not count main's test files as edits.
+        // A merge counts a file it changed relative to the branch (first parent) when the merge edited
+        // it itself (--cc: differs from every parent) or the branch had changed it since the merge base
+        // (taking main's copy would undo the branch's edit). Main's own test files coming in unchanged do not count.
         const after = commits.slice(commits.findIndex((c) => c.sha === sha) + 1);
         for (const c of after) {
-          const touched = nul(git(undefined, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--cc", c.sha));
+          const touched = mergeTouched(c.sha) ?? nul(git(undefined, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", c.sha));
           if (touched.some(isProtectedTestFile)) laterEditSubjects.push(c.subject);
         }
       }
