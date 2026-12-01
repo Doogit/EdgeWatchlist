@@ -87,3 +87,4 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-11-27 | #27 U0.5 | `supabase/migrations/0003_seed_catalog.sql` | Final review: an already-paused vendor was left out of `retired_vendors` | fixed (#27) |
 | 2026-11-27 | #27 U0.5 | `scripts/test/db/seed-catalog.db.ts` | Final review: the returning-product test did not check that its aliases come back | fixed (#27) |
 | 2026-11-27 | #27 U0.5 | `scripts/test/seed-catalog.test.ts` | Final review: no test covered an empty catalog directory | fixed (#27; unit and RPC tests) |
+| 2026-12-01 | #29 | `scripts/check-tests-first.ts` | Review: the later-commits list comes from `git log --reverse` date order, so a merged side-branch commit dated before the tests commit is not scanned. Matters only for backdated commits that touch tests files. Proposed: `--topo-order` | open |
