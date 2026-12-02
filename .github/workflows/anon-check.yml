@@ -1,0 +1,110 @@
+# U0.6 access check (D-42, D-58). The checks live in supabase/tests/anon-check.sh.
+# On a pull request that touches supabase/ it runs against a local stack, so a
+# broken script is caught before merge. The hosted jobs run on manual dispatch only.
+name: Anon check
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "supabase/**"
+      - ".github/workflows/anon-check.yml"
+
+permissions: {}
+
+concurrency:
+  group: anon-check-${{ github.event_name == 'workflow_dispatch' && 'hosted' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  local:
+    name: anon-check.sh against the local stack
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Start local Supabase
+        run: npx supabase start -x studio,imgproxy,mailpit,logflare,vector,edge-runtime,realtime,supavisor
+      - name: Export local stack URL and demo keys
+        run: |
+          status=$(npx supabase status -o json)
+          url=$(jq -r '.API_URL' <<<"$status")
+          anon=$(jq -r '.ANON_KEY' <<<"$status")
+          service=$(jq -r '.SERVICE_ROLE_KEY' <<<"$status")
+          for v in "$url" "$anon" "$service"; do
+            if [ -z "$v" ] || [ "$v" = null ]; then
+              echo "supabase status did not return API_URL, ANON_KEY and SERVICE_ROLE_KEY" >&2
+              exit 1
+            fi
+          done
+          echo "::add-mask::$anon"
+          echo "::add-mask::$service"
+          {
+            echo "SUPABASE_URL=$url"
+            echo "SUPABASE_ANON_KEY=$anon"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$service"
+          } >> "$GITHUB_ENV"
+      - run: bash supabase/tests/anon-check.sh anon
+      - name: Claim the check's own self-test job
+        env:
+          SELFTEST_DEDUP_KEY: anon-check-selftest-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash supabase/tests/anon-check.sh service-role
+      - name: Delete self-test jobs
+        if: always()
+        run: bash supabase/tests/anon-check.sh cleanup
+      - name: Stop local Supabase
+        if: always()
+        run: npx supabase stop --no-backup
+
+  anon:
+    name: Data API as anon (REST, RPC, GraphQL, signup)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Anon key is denied everywhere
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: bash supabase/tests/anon-check.sh anon
+
+  service-role:
+    name: claim_jobs as service_role (self-test row)
+    if: github.event_name == 'workflow_dispatch'
+    needs: anon
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: supabase-prod
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Claim the check's own self-test job
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SELFTEST_DEDUP_KEY: anon-check-selftest-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash supabase/tests/anon-check.sh service-role
+      - name: Delete self-test jobs
+        if: always()
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: bash supabase/tests/anon-check.sh cleanup
