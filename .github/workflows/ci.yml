@@ -231,7 +231,8 @@ jobs:
         with:
           deno-version: 2.8.1
       - run: deno check supabase/functions/*/index.ts
-      - run: deno test supabase/functions/
+      # Env access is limited to the one variable the _shared/auth.ts test sets (U1.3).
+      - run: deno test --allow-env=EDGE_FUNCTION_SECRET supabase/functions/
 
   db:
     name: DB (local Supabase stack)
