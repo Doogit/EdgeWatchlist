@@ -113,3 +113,5 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-02 | none (docs) | `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` | U7.6 tripwire scope unstated; `SKILL.md` would fail it (CO-10) | fixed (docs, dw plan review) |
 | 2026-12-02 | none (docs) | `docs/plans/2026-11-25-v1-execution-plan.md` | Phase map put K-VECTORS at Phase 4 though P3b runs now (CO-11) | fixed (docs, dw plan review) |
 | 2026-12-02 | none (docs) | `CLAUDE.md` | "Where we are" omitted K-EOL and K-MODELREAD from Kevin's gates (CO-12) | fixed (docs, dw plan review) |
+| 2026-12-02 | #36 | `packages/display/test/manifest.test.ts` | Accepts `"dependencies": {}`; the P0 spec can be read as "fails if the key exists" | open |
+| 2026-12-02 | #35 | `docs/research/scripts/extract-cvss-vectors.mjs` | Biome ignores `docs/research/scripts`, so the script is not linted | open |
