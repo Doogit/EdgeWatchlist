@@ -14,6 +14,10 @@ updates:
     allow:
       - dependency-type: development
       - dependency-type: production
+    ignore:
+      # Types must match the Node runtime in .nvmrc (22); bump this major with .nvmrc.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: weekly
     cooldown:
