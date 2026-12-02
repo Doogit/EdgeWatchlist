@@ -28,7 +28,7 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-11-26 | #8 U0.9 | `supabase/functions/matcher-stub/case_test.ts` | No case below the range's lower bound | fixed (#11; 0.9 → not_affected) |
 | 2026-11-26 | docs (main) | `docs/DECISIONS.md` | The new D-58 dated line runs to about 7 sentences | won't fix (complete record matters more than length) |
 | 2026-11-26 | docs (main) | `docs/handoffs/*` | Untracked handoff notes still describe `OPS_DB_URL` and the ops password as current | open (historical; owner to mark superseded) |
-| 2026-11-26 | docs (main) | `ARCHITECTURE.md`, `DECISIONS.md` (repo root) | Root copies are no longer byte-identical to `docs/` | open (the owner: re-sync or retire the copies) |
+| 2026-11-26 | docs (main) | `ARCHITECTURE.md`, `DECISIONS.md` (repo root) | Root copies are no longer byte-identical to `docs/` | fixed 2026-12-02: re-synced by copying the `docs/` files over the root copies (the owner asked). They will drift again on the next `docs/` edit unless a check or a copy step is added |
 | 2026-11-26 | #12 U0.2 | `.github/workflows/ci.yml` | `cancel-in-progress: true` also cancelled push-to-main runs | fixed (#12; PR runs only) |
 | 2026-11-26 | #12 U0.2 | `.nvmrc` | `22` floats to the newest 22.x in CI; Deno is pinned exactly | won't fix (engines `>=22`; patch updates wanted) |
 | 2026-11-26 | #12 U0.2 | `.github/workflows/ci.yml` | setup-deno downloads 2.8.1 over HTTPS without a checksum check | open (accept for v1; job has no secrets or write access) |
