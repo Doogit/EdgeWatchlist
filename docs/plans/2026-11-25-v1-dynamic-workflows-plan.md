@@ -92,13 +92,13 @@ Code gates run from inside the unit's worktree, never from the main checkout (a 
 | **G-CLI** *(Phase 4+, prov.)* | `deno check` and `deno test` in `packages/cli`; G-NODE if the matcher was touched | DB | — |
 | **G-WEB** *(Phase 6, prov.)* | `npm run build -w apps/web`, its tests, bundle key scan | DB, Deno | — |
 | **G-DOCS** | File exists; every result carries a date and a source; no **verify** marker on an item the unit claims checked; `npm run lint` still passes | Node tests, DB, Deno | — |
-| **G-HQ** | Orchestrator only, after K-GO: the named hosted command, then a read-back (`supabase migration list --remote`, function invoke, row count). Record command and output in the PR or the docs lane. | — | Supabase CLI not linked: K-SUPA not done. |
+| **G-HQ** | Orchestrator only; non-destructive steps need no K-GO, destructive ones do (D-70, 2026-12-02): the named hosted command, then a read-back (`supabase migration list --remote`, function invoke, row count). Record command and output in the PR or the docs lane. | — | Supabase CLI not linked: K-SUPA not done. |
 
 **Human gates (Kevin only; no agent performs them):**
 
 | Gate | What Kevin does | Unblocks |
 |---|---|---|
-| K-GO | Go-ahead at run time for one outward-facing or hosted action | Each HQ step, release tags |
+| K-GO | Go-ahead at run time for one outward-facing action, or for a destructive hosted action (D-70, 2026-12-02: non-destructive hosted actions need none) | Destructive HQ steps, release tags |
 | K-SUPA | Runs `npx supabase login` and `npx supabase link --project-ref ujrvslhtxmigiztsiwdo` in his own terminal, and `npx supabase db push --remote` when an HQ step needs it (Supabase CLI 3 targets the local database without `--remote`) (password typed by him); re-authorises the Supabase MCP connection, which currently lacks access to the new org | All HQ steps |
 | K-VARS | Project URL and anon key as GitHub repository variables `SUPABASE_URL`, `SUPABASE_ANON_KEY` (public values) | U0.6 hosted layer, U0.9 hosted check |
 | K-ENV | GitHub environment `supabase-prod`, deployment branch `main` only (required reviewers are not available on private Pro; D-58, 2026-11-27); `SUPABASE_SERVICE_ROLE_KEY` stored only there | U0.5 hosted seed, U0.6 service-role row, U0.7 |
@@ -107,7 +107,7 @@ Code gates run from inside the unit's worktree, never from the main checkout (a 
 | K-NOTICE | U0.10 | Phase 0 exit |
 | K-SECALERTS | Opens the SecAlerts trial and an OpenCVE account, and either runs the sample or shares results or access (after confirming the sample list is not his real gear, F-11) | U0.12 second half |
 | K-VAULT | Creates the Edge Function shared secret in Vault and in function secrets (F-08) | U1.3 hosted step |
-| K-BACKFILL | Runs the backfill in `supabase-prod` himself (agents never dispatch a `supabase-prod` workflow; D-58, 2026-11-27) | U1.7, Phase 1 exit |
+| K-BACKFILL | **Cut 2026-12-02 (D-70):** the orchestrator dispatches the backfill in `supabase-prod`. Was: Kevin runs it himself | none |
 | K-CATALOG | Reviews catalog patterns (U2.4) | U2.5, U2.8, U2.10, U2.11 |
 | K-LABELS | Reviews labelled-set labels (U2.13, U7.1) | Those units |
 | K-CSV | Reviews the CSV spec (U4.1) | U4.4 |
@@ -165,13 +165,13 @@ About 35 agent waves across 8 orchestrator phases, plus OP-0's hosted (HQ) lane.
 
 Phase 0 PRs W1 to W1b merge with no CI on `main`: the PR bodies say so and carry local gate output.
 
-HQ steps (orchestrator only, each after K-GO):
+HQ steps (orchestrator only; since D-70, 2026-12-02, only destructive steps need K-GO):
 
 | Step | Action | Closes |
 |---|---|---|
 | H1 | Kevin has run `supabase link` (K-SUPA); Kevin runs `supabase db push --remote`, which applies `0001_init.sql` then `0002_platform.sql`; the orchestrator reads back `supabase migration list --remote` and the eleven tables (read-only, no key printed) | U0.3 stage B, U0.4 hosted verify |
 | H2 | Deploy `matcher-stub`; invoke it with the anon key from K-VARS only; compare the verdict with the fixed expected case | U0.9 hosted verify |
-| H3 | Kevin dispatches one run of `seed.yml` in `supabase-prod` himself (D-58, 2026-11-27); read back 7 vendors and their products | U0.5 hosted verify |
+| H3 | The orchestrator dispatches one run of `seed.yml` in `supabase-prod`, `retire_vendors` empty (D-70, 2026-12-02); read back 7 vendors and their products | U0.5 hosted verify |
 | H4 | Run `anon-check.yml` on demand only: anon job unattended; service-role job in the reviewed environment (F-05) inserts a `selftest` job with a unique dedup key, checks the claimed row is its own, then deletes it. If `claim_jobs` cannot filter by kind, the worker (U1.5) must ignore `selftest` | U0.6 hosted layer, U0.7 `claim_jobs` row. Also checks `POST /auth/v1/signup` with the anon key returns `signup_disabled` (needs K-AUTH) |
 
 ### Units

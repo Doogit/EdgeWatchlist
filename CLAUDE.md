@@ -102,6 +102,7 @@ npx supabase stop --no-backup
 ## Working on everything else
 
 - Functions must be idempotent and resumable. Supabase Edge Functions stop at 150 seconds wall clock on Free and allow 2 seconds of CPU per request; work in small batches from a stored cursor, sized by CPU.
+- Hosted Supabase (D-70): agents may apply new migrations, deploy functions, enable schedules and dispatch the `supabase-prod` workflows without asking, and log each action with a read-back. Anything destructive, anything that widens `anon`/`authenticated` access, and creating or rotating secrets still need Kevin's go-ahead.
 - Write the migration, then the code that uses it. Do not edit a migration that has been applied; add a new one.
 - Items marked **verify** in the docs have not been checked against a primary source. Check them before code depends on them, and remove the marker when you have.
 - Validate all input at the boundary: CSV rows, console responses and fetched files (lengths, formats, item limits). A row that fails is `unverified`, not dropped.
