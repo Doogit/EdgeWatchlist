@@ -228,6 +228,26 @@ Stated on the coverage page and in launch notes, not coded around yet:
 
 Computed in the CLI from published signals and the user's own tags (D-48). If the signals file is missing, stale or fails its hash check, priority is "unknown (signals unavailable)", never a lower level; signals never change a verdict (D-54). A fixed table, evaluated top to bottom, first match wins. Applies to `affected`; for `unverified` the same table runs but the result is always `check`, with the would-be level in `priority_reasons`.
 
+The table was adopted on 2026-12-02 with three amendments (D-34) and is built in Phase 4, so the pilot tests it. It reads KEV, EPSS, CVSS and the SSVC fields from CISA's ADP container (Exploitation, Automatable, Technical Impact), all from the signals and vendor files, plus the device's internet-facing tag.
+
+| # | Condition | Priority |
+|---|---|---|
+| 1 | In CISA KEV, or SSVC Exploitation = active | `act` |
+| 2 | Device is internet-facing and Automatable = yes and Technical Impact = total | `act` |
+| 3 | Device is internet-facing and EPSS >= 0.10 | `act` |
+| 4 | Automatable = yes, or Exploitation = poc, or EPSS >= 0.04, or (network-reachable with no login, CVSS AV:N and PR:N, and CVSS >= 7.0) | `schedule` |
+| 5 | Anything else | `track` |
+
+Rules around the table:
+
+- **Untagged device.** A device with no internet-facing tag is treated as internet-facing, and `priority_reasons` says so. Only an explicit "no" turns rows 2 and 3 off.
+- **Missing SSVC.** A record with any SSVC field missing shows "not assessed" and takes the higher of this table and the 2026-11-24 table below. A missing field never matches a row on its own.
+- **CVSS.** Where the CNA and CISA ADP scores differ, the more severe is used, and the attack vector and privileges come from that same vector. With only one, that one is used.
+- **Urgent.** A row 1 item carries an "urgent" badge when the device is also internet-facing, or the CVE is Automatable = yes or Technical Impact = total. It is a badge, not a level.
+- **Sort.** Within a level, KEV items sort by KEV due date, earliest first, and show KEV's ransomware flag. Device criticality (D-55) is a sort key, not a row.
+
+The 2026-11-24 table is kept only as the floor for records with missing SSVC. It uses the same CVSS choice and the same internet-facing rule:
+
 | # | Condition | Priority |
 |---|---|---|
 | 1 | In CISA KEV | `act` |
@@ -236,7 +256,7 @@ Computed in the CLI from published signals and the user's own tags (D-48). If th
 | 4 | CVSS >= 7.0 or EPSS >= 0.10 | `schedule` |
 | 5 | Anything else | `track` |
 
-`priority_reasons` records which inputs fired, for example `["kev", "internet_facing"]`. The thresholds are a first guess (Q-02), tuned after the Phase 4 pilot sessions. CVSS comes from the CNA when present, then from the CISA ADP container.
+`priority_reasons` records which inputs fired, for example `["kev", "internet_facing"]`. Values: `kev`, `ssvc_active`, `ssvc_poc`, `automatable`, `total_impact`, `epss_0.10`, `epss_0.04`, `network_no_login_cvss_7`, `internet_facing`, `internet_facing_assumed` (no tag), `ssvc_not_assessed`, `floor_2026_11_24` (the floor set the level) and `cvss_adp` (the ADP score was used). The thresholds are a first guess (Q-02), tuned after the Phase 4 pilot sessions.
 
 ## 7. CLI (Phase 4 onward)
 
