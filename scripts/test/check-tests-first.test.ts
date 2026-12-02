@@ -463,6 +463,63 @@ test("value is 1", () => {
   assert.doesNotMatch(out(r), /no tests added/);
 });
 
+test("tests-first cli: merging main is not a test edit, but a merge that edits a tests file is", () => {
+  // CI passes the PR base (main's tip) as base, so base..head holds only the branch's own commits.
+  const build = () => {
+    const { repo } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
+    put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+    commitAll(repo, "test: X expected behaviour");
+    put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+    commitAll(repo, "feat: make it pass");
+    git(repo, "checkout", "-q", "main");
+    put(repo, "packages/y/test/other.test.mjs", valueTest("other", 1, "../../x/impl.mjs"));
+    commitAll(repo, "main: unrelated test");
+    const base = git(repo, "rev-parse", "HEAD");
+    git(repo, "checkout", "-q", "feature");
+    return { repo, base };
+  };
+
+  const clean = build();
+  git(clean.repo, "merge", "-q", "--no-edit", "main");
+  const ok = runCli(clean.repo, clean.base, git(clean.repo, "rev-parse", "HEAD"));
+  assert.equal(ok.status, 0, out(ok));
+
+  const evil = build();
+  git(evil.repo, "merge", "-q", "--no-commit", "main");
+  put(evil.repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2).replace("assert.equal", "assert.notEqual"));
+  git(evil.repo, "add", "-A");
+  git(evil.repo, "commit", "-q", "--no-edit");
+  const bad = runCli(evil.repo, evil.base, git(evil.repo, "rev-parse", "HEAD"));
+  assert.equal(bad.status, 1, out(bad));
+  assert.match(out(bad), /later commit edits tests files but is not "test: fix \.\.\.": Merge branch 'main'/);
+});
+
+test("tests-first cli: a merge that keeps main's copy of a tests-commit file fails", () => {
+  const { repo } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  git(repo, "checkout", "-q", "main");
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 1 or 2", 2).replace("assert.equal(value(), 2)", "assert.ok(value() >= 1)"));
+  commitAll(repo, "main: weaker test");
+  const base = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-q", "feature");
+  // Expected to stop on the add/add conflict, so it is not run through git(), which throws on exit 1.
+  const merge = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "main"], {
+    cwd: repo,
+    env: cleanEnv,
+    encoding: "utf8",
+  });
+  assert.match(`${merge.stdout}${merge.stderr}`, /CONFLICT/);
+  git(repo, "checkout", "--theirs", "packages/x/test/value.test.mjs");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "--no-edit");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 1, out(r));
+  assert.match(out(r), /later commit edits tests files but is not "test: fix \.\.\.": Merge branch 'main'/);
+});
+
 test("tests-first cli: an unresolvable base exits non-zero with a message", () => {
   const { repo } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
   const r = runCli(repo, "0123456789abcdef0123456789abcdef01234567", "HEAD");
