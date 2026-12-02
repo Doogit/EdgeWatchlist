@@ -160,9 +160,11 @@ run_anon() {
   esac
 
   # net and cron are not exposed schemas (D-58): PostgREST refuses the profile.
+  # Probe a table path, not the root: hosted answers GET /rest/v1/ with 401 for
+  # any key but service_role before it checks the profile (H4, 2026-12-02).
   local s
   for s in net cron; do
-    api GET /rest/v1/ '' "Accept-Profile: $s"
+    api GET '/rest/v1/vendors?limit=0' '' "Accept-Profile: $s"
     if [ "$STATUS" = 406 ] && jq -e '.code == "PGRST106"' <<<"$BODY" >/dev/null 2>&1; then
       pass "schema $s is not exposed (406 PGRST106)"
     else
@@ -170,7 +172,7 @@ run_anon() {
     fi
   done
   # PostgREST names the effective exposed schemas when it refuses a profile.
-  api GET /rest/v1/ '' 'Accept-Profile: anon-check-none'
+  api GET '/rest/v1/vendors?limit=0' '' 'Accept-Profile: anon-check-none'
   if [ "$STATUS" = 406 ] &&
     jq -e '.code == "PGRST106" and .hint == "Only the following schemas are exposed: public, graphql_public"' <<<"$BODY" >/dev/null 2>&1; then
     pass "only public and graphql_public are exposed"
