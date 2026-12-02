@@ -1,271 +1,323 @@
 # Architecture
 
-Status: draft for review (24 Nov 2026). The matcher exists and is tested; everything else here is a design. Items marked **verify** were not checked against a primary source.
+Status: draft for review (rewritten 24 Nov 2026 for local-first matching, D-38). The matcher exists and is tested; everything else here is a design. Items marked **verify** were not checked against a primary source. Items marked **Proposed (D-5x)** are open design choices recorded in `docs/DECISIONS.md`; they need a yes or no before code depends on them.
 
 ## 1. Shape
 
 ```
   CVE List (cvelistV5)      CISA KEV        FIRST EPSS
-        | 30-60 min            | 30-60 min      | daily
+        | deltaLog, 15 min     | hourly         | daily
         v                      v                v
   +---------------------------------------------------+
   | Supabase Edge Functions, started by pg_cron        |
   |   ingest-cves   ingest-kev   ingest-epss   worker  |
   +---------------------------------------------------+
-        |  keep records for catalog vendors only
+        |  catalog vendors only, normalised once
         v
   +---------------------------------------------------+
-  | Postgres                                           |
+  | Postgres (public data only, rebuildable)           |
   |   catalog:   vendors, products, product_aliases    |
   |   vulns:     cve_records, cve_signals,             |
   |              affected_entries (rules as JSON)      |
-  |   tenants:   watchlists, watch_items, matches,     |
-  |              match_events                          |
-  |   ops:       jobs, ingest_runs, parse_issues,      |
-  |              product_requests                      |
+  |   ops:       jobs, ingest_state, ingest_runs,      |
+  |              ingest_issues                         |
   +---------------------------------------------------+
-        ^                                   ^
-        | service role only                 |
-  +----------------------+     +---------------------------+
-  | Netlify Functions    |     | packages/matcher (TS)     |
-  |   /api/*  /f/*       |     | used by worker and by API |
-  +----------------------+     +---------------------------+
-        ^            ^
-        |            |
-   React web app   feed readers, kit/ scripts (pull only)
+        |  worker publishes static files
+        v
+  +---------------------------------------------------+
+  | Public data host: Supabase Storage bucket (D-50)   |
+  |   v1/index.json (fixed name, short cache)          |
+  |   v1/catalog.<sha>.json  v1/signals.<sha>.json     |
+  |   v1/vendors/<vendor>.<sha>.json                   |
+  |   v1/safe-versions.<sha>.json                      |
+  +---------------------------------------------------+
+        |  plain HTTPS GET of whole files, no query
+        v                                v
+  +-----------------------+   +----------------------------+
+  | CLI (MSPs)            |   | In-browser page (small     |
+  | packages/cli          |   | shops), apps/web           |
+  | inventory: CSV or     |   | list kept in a file the    |
+  | console connector     |   | user saves                 |
+  | matcher runs locally  |   | matcher runs in the tab    |
+  +-----------------------+   +----------------------------+
+     user's machine only         user's browser only
 ```
 
 Three ideas carry the design:
 
-1. **Enrich once, match per tenant.** Normalising a CVE into rules happens once. Matching a watchlist item against those rules is a cheap in-memory comparison.
-2. **The verdict path is deterministic.** `packages/matcher` decides. No model, no network call.
-3. **Deny by default.** Browsers and scripts only talk to Netlify Functions. Functions use the Supabase service role. Row-level security is on with no policies.
+1. **Normalise once, match on the user's side.** Turning a CVE record into rules happens once, on the server. Comparing a device's version against those rules happens in the user's CLI or browser. The server never learns what anyone runs.
+2. **The verdict path is deterministic.** `packages/matcher` decides, in the CLI and in the browser. No model, no network call during matching.
+3. **The server holds only public data.** Everything in the database can be rebuilt from cvelistV5, KEV, EPSS and `catalog/`. There are no user tables, tokens or write endpoints.
 
 ## 2. Components
 
 | Component | Runs on | Does |
 |---|---|---|
-| `ingest-cves` | Supabase Edge Function, pg_cron every 30 min | Reads the CVE List delta, keeps records naming a catalog vendor, normalises `affected` entries into rules, queues `evaluate_cve` jobs |
-| `ingest-kev` | Edge Function, every 30 min | Updates KEV fields in `cve_signals`, queues `recompute_priority` |
-| `ingest-epss` | Edge Function, daily | Updates EPSS for CVEs we hold, queues `recompute_priority` |
-| `worker` | Edge Function, every minute | Drains `jobs` in batches; runs the matcher; writes `matches` and `match_events` |
-| Public API | Netlify Functions | Catalog search, watchlist create and edit, feeds |
-| Web app | Netlify (static) | Create a watchlist, add devices, read matches |
-| `packages/matcher` | Library | Normalise CNA data to rules; evaluate a version against rules |
-| `catalog/` | Files in the repo (CC0) | Vendors, products, aliases. Seeded into Postgres; the repo is the source of truth |
-| `kit/` | The user's machine | Pull the feed on a schedule, apply a local policy, act |
+| `ingest-cves` | Supabase Edge Function, pg_cron every 15 min | Reads cvelistV5 `deltaLog.json`, fetches the changed record files, keeps records in scope (section 3.4), normalises CNA `affected` entries into rules, resolves product aliases, logs issues, queues `publish_vendor` |
+| `ingest-kev` | Edge Function, hourly | Updates KEV fields in `cve_signals`. A new KEV entry for a catalog vendor older than the coverage window pulls that record in (and queues `publish_vendor`). Queues `publish_signals` |
+| `ingest-epss` | Edge Function, daily | Updates EPSS for CVEs we hold; queues `publish_signals` |
+| `worker` | Edge Function, every minute | Drains `jobs` in small batches: `renormalize_cve`, `publish_vendor`, `publish_signals`, `publish_index`, `publish_safe_versions`, `collect_old_files` |
+| Backfill | Node script, run by hand in GitHub Actions | Loads the coverage window from a cvelistV5 baseline or shallow clone. Also the recovery procedure (D-44). The only CI job with the service role key, in the `supabase-prod` GitHub environment (deployment branch `main` only, dispatched by Kevin; no human reviewer on private Pro, D-58 2026-11-27) |
+| Catalog seed | GitHub Actions, on merge to `main` when `catalog/` changes | Upserts `catalog/` into the database and queues `publish_vendor` for changed vendors (re-review B3) |
+| Ops check | GitHub Actions, daily | Reads health with no database credential: a public status file written by the publisher (public summary fields and `generated_at`) and/or a small `ops-status` Edge Function that also makes the keepalive request (D-44, D-58 dated line 2026-11-26). How the function is called without the service role key is OPEN, decided in U1.8. Fails closed when the status is missing, unparseable or older than its threshold; fails the run (GitHub emails the owner) when ingestion is more than 2 hours behind, any job is `failed`, or an unmapped product is older than 24 hours (D-13) |
+| Public data host | Supabase Storage public bucket (D-50) | Serves the published files over HTTPS. Public read only; only the worker writes; hashed files are write-once |
+| `packages/matcher` | Library | Normalise CNA data to rules; evaluate a version against rules. Used by ingestion, the CLI and the browser page |
+| `packages/cli` | The user's machine, one binary per OS from `deno compile` (D-51) | Sync public data, read inventory, match, prioritise, keep local history, write per-client JSON/CSV and an exit code |
+| `apps/web` | Netlify, static files only | The in-browser page and the coverage page (Phase 6) |
+| `catalog/` | Files in the repo (CC0) | Vendors, products, aliases, version patterns. Seeded into Postgres; the repo is the source of truth. Aliases are edited by hand (D-48) |
 
-Edge Functions on the Supabase Free plan are reported to stop after 150 seconds with 256 MB of memory (**verify**; the figure comes from a third-party comparison). Every function therefore works in small batches and resumes from a stored cursor.
+There are no Netlify Functions in v1 (D-52).
+
+Edge Functions limits. Free plan: 150 s wall clock, **2 s CPU time per request**, 256 MB memory. Pro: 400 s wall clock, same CPU and memory. Source: supabase.com/docs/guides/functions/limits, checked 24 Nov 2026. Every function therefore works in small batches and resumes from a stored cursor. Batches are sized by CPU, not wall clock, and each run records CPU and duration in `ingest_runs.stats`.
 
 ## 3. Data model
 
-The SQL is in `supabase/migrations/0001_init.sql`. Summary:
+The SQL is in `supabase/migrations/0001_init.sql`. Every table holds public data (D-47: catalog, vulnerability and operations tables only).
 
-### Catalog (shared, public data)
-
-| Table | Key columns | Notes |
-|---|---|---|
-| `vendors` | `slug`, `name`, `profile`, `own_filers[]`, `status` | `profile` names the matcher profile. `own_filers` lists the CVE filers that are the vendor itself |
-| `products` | `vendor_id`, `slug`, `name`, `kind`, `version_hint`, `platforms[]`, `reviewed` | `version_hint` tells a user where to find the version and what it looks like |
-| `product_aliases` | `product_id`, `source`, `vendor_string`, `product_string`, `reviewed` | Maps the strings filers actually use to one product. This is identity resolution |
-
-### Vulnerabilities (shared, public data)
+### 3.1 Catalog
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `cve_records` | `cve_id`, `filed_by`, `published_at`, `record_updated_at`, CVSS fields, `raw`, `raw_sha256` | One row per CVE that names a catalog vendor |
+| `vendors` | `slug`, `name`, `profile`, `own_filers[]`, `own_filer_org_ids[]`, `status` | `profile` names the matcher profile. `own_filer_org_ids` holds CVE `assignerOrgId` values that are the vendor itself; `own_filers` keeps short names for display (review C7) |
+| `products` | `vendor_id`, `slug`, `name`, `kind`, `version_pattern`, `version_hint`, `platforms[]`, `reviewed`, `retired_at` | `version_pattern` is a regular expression; a version that fails it is `unverified` (D-22). Null until Phase 2 writes it, and null makes every version `unverified` ("version pattern not set"); a Phase 2 migration makes it NOT NULL. `platforms` is the closed list of models the vendor distinguishes (review C3) |
+| `product_aliases` | `vendor_id`, `product_id`, `out_of_scope_reason`, `source`, `vendor_string`, `product_string`, `reviewed` | Maps the strings filers and consoles use to one product, or marks a known string as out of scope (for example Cisco Webex). An out-of-scope alias clears the vendor-wide `unverified` state of D-13 and is listed on the coverage page. This is identity resolution |
+
+### 3.2 Vulnerabilities
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `cve_records` | `cve_id`, `state`, `withdrawn_at`, `filed_by`, `filed_by_org_id`, `in_scope`, `published_at`, `record_updated_at`, CVSS fields, `raw`, `raw_sha256` | One row per in-scope CVE. `state` is `published` or `withdrawn`; a REJECTED record is kept and published as `withdrawn` (D-47). `in_scope` is `since_2024` or `kev` (D-13) |
 | `cve_signals` | `cve_id`, KEV fields, EPSS fields, SSVC fields | Changes independently of the record |
-| `affected_entries` | `cve_id`, `vendor_raw`, `product_raw`, `product_id`, `default_status`, `platforms[]`, `rules` (JSON), `has_unparsed`, `exact_only`, `filed_by`, `matcher_version` | One row per entry in the CNA `affected` array. `rules` is the matcher's `Rule[]`. Replaced wholesale when the record changes |
+| `affected_entries` | `cve_id`, `container`, `vendor_raw`, `product_raw`, `vendor_id` (from the loose vendor match, so unmapped entries still know their vendor file), `product_id`, `default_status`, `platforms[]`, `rules` (JSON), `has_unparsed`, `exact_only`, `normalizer_version` | One row per entry in a CNA or ADP `affected` array. Only `container = 'cna'` decides a verdict; ADP entries are published as notes (D-47). Replaced wholesale, in one transaction with the record upsert, when the record changes |
 
 `rules` is JSON, not rows, because matching runs in TypeScript and one Cisco entry can hold hundreds of enumerated versions.
 
-### Tenants (private data)
+The `publish_seq` sequence gives `index.json` a new, higher `seq` on every publish, so the CLI can refuse an index older than its own copy (D-59). The CLI detects changed files by hash, so records carry no sequence of their own.
 
-| Table | Key columns | Notes |
-|---|---|---|
-| `watchlists` | `id`, `feed_token_hash`, `manage_token_hash`, `label`, `last_seen_at`, `expires_at`, `item_limit` | No name, email or IP address |
-| `watch_items` | `watchlist_id`, `product_id`, `version`, `platform`, `qualifier`, `label`, `internet_facing`, `criticality`, `version_confirmed_at` | One row per device or software instance |
-| `matches` | `watch_item_id`, `cve_id`, `verdict`, `reason`, `note`, `fix_kind`, `fix_version`, `priority`, `priority_reasons[]`, `first_matched_at`, `first_shown_at`, `changed_at`, `acknowledged_at` | One row per item and CVE, for every verdict, so the history is complete |
-| `match_events` | `match_id`, `at`, `event`, `detail` | Append-only history |
-
-### Operations
+### 3.3 Operations
 
 | Table | Purpose |
 |---|---|
-| `jobs` | Work queue: `evaluate_cve`, `evaluate_watch_item`, `recompute_priority` |
-| `ingest_runs` | One row per ingest run, with cursor, counts and errors |
-| `parse_issues` | Version strings the matcher could not parse; the maintainer's to-do list |
-| `product_requests` | Products users searched for that the catalog lacks; drives which vendor comes next |
+| `jobs` | Work queue. Claimed with `FOR UPDATE SKIP LOCKED` and a lease (`locked_until`); `dedup_key` unique among pending rows, and a pending job is not claimed while the same key holds a live lease; capped attempts, then `failed` (including a lease that expires on the last attempt) and an alert; done jobs purged (review C8, re-review A3) |
+| `publish_log` | One row per record change: upstream time, ingest time, publish time. The ops check reads it for the 60-minute p95 target (D-11) |
+| `ingest_state` | One row per source: `cursor`, `locked_until`, `last_ok_at`. The cursor moves in the same transaction as the batch (review C9) |
+| `ingest_runs` | Log only: one row per run with counts, CPU, duration and errors. Gaps here trigger the backfill |
+| `ingest_issues` | The maintainer's to-do list: `unparsed_version`, `unmapped_product` (D-13), `vendor_near_miss` (D-13). Unique per issue so re-ingest does not duplicate rows (review C12). `alerted_at` for the 24-hour alert |
+### 3.4 Coverage window (D-13)
 
-### When matches are recomputed
+A record is in scope when it names a catalog vendor (by profile pattern or known assigner, matched loosely) and either was published on or after 2024-01-01 or is in KEV. Near-misses (a vendor string close to a catalog vendor but not matched) are logged in `ingest_issues`, not dropped. Every published file and every CLI output states the window.
+
+### 3.5 When files are republished
 
 | Trigger | Job | Scope |
 |---|---|---|
-| A CVE record is new or its `affected` data changed | `evaluate_cve` | Every watch item on the products that CVE names |
-| A watch item is created, or its version, platform or product changes | `evaluate_watch_item` | Every affected entry for that product |
-| KEV or EPSS changed for a CVE; or a watch item's tags changed | `recompute_priority` | Priority only; verdicts are untouched |
-| The matcher or a vendor profile changed | `evaluate_cve` for the vendor's CVEs | Detected by comparing `matcher_version` |
+| A record is new, changed or withdrawn | `publish_vendor` | Each vendor the record names, before and after the change |
+| KEV or EPSS changed for a CVE | `publish_signals` | `v1/signals.<sha>.json` only; vendor files are untouched |
+| An alias is added or a `product_id` resolves (catalog seed) | `publish_vendor` | That vendor |
+| `affected_entries.normalizer_version` is older than the deployed matcher | `renormalize_cve`, then `publish_vendor` | Queued in batches (review C10) |
+| Any data file changed | `publish_safe_versions`, then `publish_index` | Deduplicated, so one run per batch. The index is always written last |
+| Daily | `collect_old_files` | Deletes content-addressed files 7 days after the last index that named them |
 
-## 4. Matching
+A data file is written only when its content hash changes. Data files are content-addressed and never overwritten (section 4.1).
+
+## 4. Published data contract (D-47)
+
+All files are static JSON under a version prefix (`v1/`). The CLI and the browser page fetch whole files only; there is no query interface, so a fetch never says which product or version a user runs. Format and incremental fetch are D-53, with Kevin's 2026-11-24 amendments.
+
+### 4.1 Rules
+
+| File | Contents |
+|---|---|
+| `v1/index.json` | The only file with a fixed name, served with a short cache lifetime. `schema_version`, `generated_at`, `seq` (from `publish_seq`, always rising), `rules_format` (semver), `latest_cli_version`, `coverage` (`since`, `plus_kev`), `status` (`last_ingest_at`, `ingest_lag_minutes`), `attribution`, and `files[]` with `kind`, `name`, `path`, `sha256`, `bytes` |
+| `v1/catalog.<sha>.json` | Vendors, products, aliases (including out-of-scope ones), version patterns, version hints and platforms. Used to resolve CSV and console strings to products |
+| `v1/vendors/<vendor>.<sha>.json` | Every in-scope CVE for that vendor: id, `state` (`published` or `withdrawn`), title, dates, `filed_by`, `filed_by_vendor`, CVSS from the record, `http`/`https` references, CNA entries with `product`, `default_status`, `platforms`, `rules`, `has_unparsed`, `exact_only`, ADP notes; plus `unmapped_products[]` (D-13). Changes only when rules or records change |
+| `v1/signals.<sha>.json` | KEV, EPSS and SSVC per CVE (D-54). Changes daily |
+| `v1/safe-versions.<sha>.json` | Section 4.2 |
+
+Data files are content-addressed (`<sha>` is the first 16 hex characters of the file's SHA-256), immutable and served with a long cache lifetime. The worker writes every data file before the index that names it, so an index never points at a file that is not there yet.
+
+The CLI keeps a local copy. Each run it fetches `index.json` (conditional on `ETag`) and then every file whose `sha256` differs from its copy. It always fetches every vendor file, not only the vendors in the inventory, so the request pattern reveals nothing about what the user runs. There is no per-vendor option. Every `files[].path` must match `^v1/(vendors/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$` or the sync fails, so a hostile index cannot write outside the data folder.
+
+Sync checks:
+
+| Check | Result |
+|---|---|
+| A hashed file returns 404 | Refetch the index once, then treat as a mismatch |
+| A file's hash does not match the index, after one retry | That vendor's devices are `unverified` ("data out of sync"); for catalog, signals or safe-versions, exit 2 |
+| `index.json`'s `seq` is lower than the local copy's | Refuse the index and keep the local copy; warn (rollback, D-59) |
+| A CVE in local history is missing from a newer vendor file | `unverified` ("record missing from published data"); withdrawn records are never deleted, so this should not happen (D-59) |
+| `status.last_ingest_at` is more than 24 hours old | Exit 2 ("data is stale") |
+| `latest_cli_version` is newer than the CLI | Print an update notice; carry on |
+
+Contract rules:
+
+- Every file, and the CLI's own output, carries `schema_version`. Within `1.x` only fields are added; anything else is `v2/`.
+- Consumers ignore unknown fields and unknown enum values, **except** in the verdict path: a rule kind, status, comparison or vendor profile id the CLI does not know makes that entry `unverified` for every device of that product ("update the CLI"). Ignoring it would be a silent "not affected" (D-22). The matcher's fallback to the generic profile for an unknown id applies only on the server.
+- A withdrawn CVE stays in its vendor file with `state: "withdrawn"`. The CLI moves any local match to withdrawn in its history.
+- The matcher carries two versions (D-47, 2026-11-24). `normalizer_version` changes on any normalisation change and only triggers re-normalisation on the server. `rules_format` is semver; its major changes only when an older evaluator would misread the rules or profiles. If the CLI's `rules_format` major is lower than `index.json`'s, the CLI reports every device `unverified` ("update the CLI") rather than matching with rules it may not understand.
+
+### 4.2 Safe-version table (D-39 (1))
+
+One row per product and release train. The train is the matcher's train prefix for that vendor (major.minor by default; vendor profiles may differ).
+
+| Field | Meaning |
+|---|---|
+| `product`, `train` | Which line of firmware |
+| `lowest_clear` | The lowest version in this train with no known `affected` or `unverified` rule, or `null` |
+| `lowest_clear_kind` | `first_fixed` (an exclusive bound: this exact version is clear) or `later_than` (an inclusive bound: any version after this one), as in section 5.1 |
+| `status` | `clear_from` (a version is given), `no_fix` (a CVE with no fixed version in this train), `enumerated_only` (only exact versions listed, so nothing can be called clear), `unparsed` (data we could not read), `unmapped` (vendor has unmapped product strings), `no_data_in_window` (no CVE in the coverage window mentions this train; not a claim that it is clear) |
+| `cves`, `not_listed` | How many CVEs decided the row; how many did not mention this train |
+| `as_of`, `coverage` | Data date and window |
+
+Wording is fixed: "lowest version with no known affected rule", never "safe". `not_listed` counts as "not mentioned", not clear (D-21).
+
+### 4.3 CLI output
+
+Per client, one JSON file and one CSV file. Each row is one device and one CVE whose verdict is `affected` or `unverified`, with `verdict`, `reason`, `note`, `fix`, `priority`, `priority_reasons`, `change` (`new`, `verdict_changed`, `priority_changed`, `record_updated`, `withdrawn`), `first_seen`, `acknowledged_at`. Each device also carries counts for all four verdicts, including `not_listed` (D-21). The file header carries `schema_version`, `generated_at`, data `seq` and age, `rules_format`, the CLI version, coverage and attribution.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Ran; nothing new at `act` |
+| 1 | Ran; at least one new or changed `act` item, or new `unverified` item |
+| 2 | Could not run (bad input, no data, data older than the stale limit) |
+
+## 5. Matching
 
 Implemented in `packages/matcher`. Read `src/types.ts` first.
 
 1. `normalizeEntry(cnaAffectedEntry)` returns rules. Each rule is one of `range`, `exact`, `all`, `unspecified`, `unparsed`.
 2. `evaluate(entries, { version, platform?, qualifier? })` returns a verdict:
 
-| Verdict | Meaning | In the feed |
+| Verdict | Meaning | In CLI output |
 |---|---|---|
 | `affected` | A rule with status affected contains the version, or the vendor default is affected and no fixed version matched | Yes |
-| `unverified` | A rule could not be parsed, the version could not be compared, or the platform is ambiguous | Yes |
-| `not_listed` | Outside every stated rule and the vendor declared no default | No (counted) |
-| `not_affected` | The vendor says so | No (counted) |
+| `unverified` | A rule could not be parsed, the version could not be compared or fails the product's pattern (or the product has no pattern yet), the platform is ambiguous, the train was not mentioned (D-24), the record is exact-only from a non-vendor filer (D-26), or the product string is not mapped (D-13) | Yes |
+| `not_listed` | Outside every stated rule and the vendor declared no default | Counted per device, with drill-down; never called noise (D-21) |
+| `not_affected` | The vendor says so | Counted; the only verdict "noise removed" counts |
 
-Rules still to add (see `docs/DECISIONS.md`): D-26 (exact-only records from a non-vendor filer). The `exact_only` and `filed_by` columns exist for it.
+### Matcher changes owed
 
-**Fix hint.** When the matching rule has an upper bound: an exclusive bound (`< 4.3.24`) gives `fix_kind = first_fixed`, `fix_version = 4.3.24`. An inclusive bound (`<= 7.4.12`) gives `fix_kind = later_than`, `fix_version = 7.4.12`. Enumerated versions give no hint.
+None of these are built. Each needs fixtures and a `normalizer_version` bump.
 
-## 5. Priority
+| Change | Source | Phase |
+|---|---|---|
+| Export `NORMALIZER_VERSION` (bumped on every normalisation change) and `RULES_FORMAT` (semver; major only when an older evaluator would misread rules or profiles) | review C2, D-47 | 2 |
+| A hit on a status-`unknown` rule is `unverified`; a wildcard upper bound (`7.0.*`) is a train prefix; a non-empty `changes` array or unknown `versionType` is `unparsed` | review C1 | 2 |
+| Version pattern per product; failing or less precise than the rule bounds is `unverified` | D-22 | 2 |
+| SonicWall asymmetric train scoping: below the lowest or between stated trains is `unverified` | D-24 | 2 |
+| Exact-only record from a non-vendor filer makes other versions `unverified`. Check CVE-2026-92182's `defaultStatus` and confirm `own_filer_org_ids` for all seven vendors first | D-26, review C4 | 2 |
+| Platform from the catalog's closed list; a platform matching no entry while model-specific entries exist is a note, and a differing verdict is `unverified` | D-25, review C3 | 2 |
+| Unknown rule kind, status or profile id from published data is `unverified` | D-47, section 4.1 | 3 |
+| Fix hints | section 5.1 | 4 |
+| Safe-version computation per train | D-39 (1) | 3 |
 
-A fixed table, evaluated top to bottom, first match wins. Applies to `affected`; for `unverified` the same table runs but the result is always `check`, with the would-be level in `priority_reasons`.
+Property check (D-45): no `not_affected` or `not_listed` may come from an entry with unparsed data.
+
+### 5.1 Fix hint
+
+When the matching rule has an upper bound: an exclusive bound (`< 4.3.24`) gives `fix.kind = first_fixed`, `fix.version = 4.3.24`. An inclusive bound (`<= 7.4.12`) gives `fix.kind = later_than`, `fix.version = 7.4.12`. Enumerated versions give no hint.
+
+### 5.2 Known gaps (D-49)
+
+Stated on the coverage page and in launch notes, not coded around yet:
+
+- Fortinet "all versions" ranges freeze at the newest release when the record was filed.
+- Flaws in bundled components (OpenSSH, OpenSSL, FreeBSD) are filed against the upstream project, not the appliance.
+
+## 6. Priority (D-34)
+
+Computed in the CLI from published signals and the user's own tags (D-48). If the signals file is missing, stale or fails its hash check, priority is "unknown (signals unavailable)", never a lower level; signals never change a verdict (D-54). A fixed table, evaluated top to bottom, first match wins. Applies to `affected`; for `unverified` the same table runs but the result is always `check`, with the would-be level in `priority_reasons`.
+
+The table was adopted on 2026-12-02 with three amendments (D-34) and is built in Phase 4, so the pilot tests it. It reads KEV, EPSS, CVSS and the SSVC fields from CISA's ADP container (Exploitation, Automatable, Technical Impact), all from the signals and vendor files, plus the device's internet-facing tag.
+
+| # | Condition | Priority |
+|---|---|---|
+| 1 | In CISA KEV, or SSVC Exploitation = active | `act` |
+| 2 | Device is internet-facing and Automatable = yes and Technical Impact = total | `act` |
+| 3 | Device is internet-facing and EPSS >= 0.10 | `act` |
+| 4 | Automatable = yes, or Exploitation = poc, or EPSS >= 0.04, or (network-reachable with no login, CVSS AV:N and PR:N, and CVSS >= 7.0) | `schedule` |
+| 5 | Anything else | `track` |
+
+Rules around the table:
+
+- **Untagged device.** A device with no internet-facing tag is treated as internet-facing, and `priority_reasons` says so. Only an explicit "no" turns rows 2 and 3 off.
+- **Missing SSVC.** A record with any SSVC field missing shows "not assessed" and takes the higher of this table and the 2026-11-24 table below. A missing field never matches a row on its own.
+- **CVSS.** Where the CNA and CISA ADP scores differ, the more severe is used, and the attack vector and privileges come from that same vector. With only one, that one is used.
+- **Urgent.** A row 1 item carries an "urgent" badge when the device is also internet-facing, or the CVE is Automatable = yes or Technical Impact = total. It is a badge, not a level.
+- **Sort.** Within a level, KEV items sort by KEV due date, earliest first, and show KEV's ransomware flag. Device criticality (D-55) is a sort key, not a row.
+
+The 2026-11-24 table is kept only as the floor for records with missing SSVC. It uses the same CVSS choice and the same internet-facing rule:
 
 | # | Condition | Priority |
 |---|---|---|
 | 1 | In CISA KEV | `act` |
-| 2 | Item is internet-facing and (EPSS >= 0.10 or CVSS >= 9.0) | `act` |
-| 3 | Item criticality is 3 (high) and CVSS >= 9.0 | `act` |
+| 2 | Device is internet-facing and (EPSS >= 0.10 or CVSS >= 9.0) | `act` |
+| 3 | Device criticality is 3 (high) and CVSS >= 9.0 | `act` |
 | 4 | CVSS >= 7.0 or EPSS >= 0.10 | `schedule` |
 | 5 | Anything else | `track` |
 
-`priority_reasons` records which inputs fired, for example `["kev", "internet_facing"]`. The thresholds are a first guess (open question Q-02). CVSS comes from the CNA when present, then from the CISA ADP container.
+`priority_reasons` records which inputs fired, for example `["kev", "internet_facing"]`. Values: `kev`, `ssvc_active`, `ssvc_poc`, `automatable`, `total_impact`, `epss_0.10`, `epss_0.04`, `network_no_login_cvss_7`, `internet_facing`, `internet_facing_assumed` (no tag), `ssvc_not_assessed`, `floor_2026_11_24` (the floor set the level) and `cvss_adp` (the ADP score was used). The thresholds are a first guess (Q-02), tuned after the Phase 4 pilot sessions.
 
-## 6. Guest access and security
+## 7. CLI (Phase 4 onward)
 
-- **Creating a watchlist** returns two secrets once: a feed token and a manage token. Each is 32 random bytes, base64url encoded. Only SHA-256 hashes are stored.
-- **Feed token**: read-only. It appears in feed URLs, which end up in readers, scripts and logs. It can be rotated with the manage token.
-- **Manage token**: edit and delete. Shown once, kept by the user. Losing it means losing the ability to edit; the list then expires on its own.
-- **No recovery.** There is no email on file, by design.
-- **Data held per watchlist**: product, version, optional model, optional label, two tags. No names, emails or IP addresses. Function logs must not record tokens or full URLs containing them.
-- **Expiry**: 180 days after the last feed fetch or edit. A daily job deletes expired lists.
-- **Limits**: 200 items per list; creation and edits rate-limited per IP at the edge; feed fetches per token.
-- **Why this matters**: a watchlist is a list of what someone runs and which of it is unpatched. Treat a leak of this table as serious.
-- **Untrusted input**: CVE records and advisory text are third-party data. Nothing in them is ever executed or passed to a model as instructions.
+Packaging: one binary per OS that needs nothing installed (D-51). Releases are built only by tagged CI runs and published with `SHA256SUMS` and GitHub artifact attestations. The binary's network access is limited to the data host and the chosen console hosts. Download counts come from GitHub release statistics (D-49).
 
-## 7. Public API (v1)
+| Command | Does |
+|---|---|
+| `sync` | Fetch `index.json` and changed files into a local data folder (section 4.1) |
+| `check --inventory <csv>` | Sync if needed, resolve devices, match, prioritise, update history, write per-client output, set the exit code |
+| `check --connector <name>` | Same, reading devices from a vendor console (Phase 5) |
+| `ack <client> <device> <cve>` | Mark a match acknowledged in local history |
+| `safe-versions` | Print the safe-version table for the catalog products |
 
-All under Netlify Functions. Scripts should send tokens in an `Authorization: Bearer` header; the path form exists for feed readers.
+### 7.1 Inventory
 
-| Method and path | Auth | Purpose |
-|---|---|---|
-| `GET /api/catalog/vendors` | none | List vendors |
-| `GET /api/catalog/products?q=&vendor=` | none | Typeahead search; returns `version_hint` and known platforms |
-| `POST /api/catalog/requests` | none | "I could not find my product" |
-| `POST /api/watchlists` | none (rate-limited) | Create; returns both tokens and URLs once |
-| `GET /api/watchlist` | manage token | Read list and items |
-| `POST /api/watchlist/items` | manage token | Add items (single or batch) |
-| `PATCH /api/watchlist/items/{id}` | manage token | Change version, tags, label |
-| `DELETE /api/watchlist/items/{id}` | manage token | Remove an item |
-| `POST /api/watchlist/matches/{id}/ack` | manage token | Acknowledge a match |
-| `POST /api/watchlist/rotate-feed-token` | manage token | New feed token |
-| `DELETE /api/watchlist` | manage token | Delete everything now |
-| `GET /f/{feed_token}.json` | feed token in path or header | JSON feed |
-| `GET /f/{feed_token}.rss` | feed token in path | RSS 2.0 feed |
+| Source | Notes |
+|---|---|
+| Canonical CSV | Columns per D-55: `client`, `device`, `vendor`, `product`, `version` required; `model`, `internet_facing`, `criticality` optional. A published, versioned CSV spec covers encoding, headers and allowed values. Row errors name the line and are reported, never skipped. Vendor and product strings resolve through `catalog.json` aliases |
+| Console connector | Reads the MSP's own vendor console with their read-only key. First connector is whichever console the Phase 4 pilot MSPs run; WatchGuard if there is no signal, Meraki second (D-39). See `docs/research/console-apis.md`. Console firmware labels (for example Meraki `wireless-25-14`) need a per-vendor mapping to CVE versions. A console sees only part of the estate (WatchGuard: devices in WatchGuard Cloud; UniFi: consoles the key owner owns or is super admin on), so the output states scope per client account: accounts seen and devices returned. Devices returned with no firmware, or not cloud-managed, are `unverified`. At startup the connector asks the console what the key can do and refuses to run if it can write, unless the user passes an explicit override flag. Each connector talks only to the vendor's fixed API hosts; there is no user-set base URL (D-57) |
+| Safe-version table | Needs no inventory at all |
 
-## 8. Feed contract (v1)
+A device the CLI cannot resolve to a catalog product and a version that passes the product's pattern is `unverified`, with the reason. It is never dropped.
 
-`GET /f/{feed_token}.json`
+### 7.2 Local state
 
-| Query parameter | Default | Meaning |
-|---|---|---|
-| `since` | none | ISO 8601 time or a previous `next_since`. Returns items whose `changed_at` is later |
-| `verdict` | `affected,unverified` | Comma-separated verdicts to include |
-| `min_priority` | `track` | `track`, `schedule`, `act` (`check` is always included) |
-| `limit` | 200 | Maximum items, newest change first |
+Per client: first seen, verdict and priority changes, and acknowledgements for each device and CVE (D-35). Client names come from untrusted CSV or console data, so state and output file names are a slug of the name with a collision check; the real name is kept inside the file. Format is D-56. Data, state and the key file live in per-user directories (`%LOCALAPPDATA%\<name>` on Windows, XDG directories on Linux, `~/Library/Application Support/<name>` on macOS); on Unix, files are 0600 and folders 0700; on Windows they rely on the profile's ACLs, and the docs say so. The history is the evidence trail for "identify and rank" requirements (Q-04).
 
-Responses carry `ETag`; send `If-None-Match` to get `304`. `Cache-Control: private, max-age=300`. Poll no more than once every 15 minutes; hourly is plenty.
+## 8. In-browser page (Phase 6)
 
-```json
-{
-  "schema_version": "1.0",
-  "generated_at": "2026-11-24T22:10:00Z",
-  "next_since": "2026-11-24T22:10:00Z",
-  "watchlist": { "label": "Head office", "items": 6 },
-  "counts": { "affected": 3, "unverified": 1, "not_listed": 22, "not_affected": 41 },
-  "attribution": [
-    "CVE data: CVE Program (cve.org)",
-    "KEV: CISA",
-    "EPSS: FIRST.org"
-  ],
-  "items": [
-    {
-      "id": "m_48213",
-      "cve": "CVE-2026-126259",
-      "title": "Missing authentication in FortiOS",
-      "published": "2026-11-11T17:02:00Z",
-      "record_updated": "2026-11-12T09:14:00Z",
-      "first_matched": "2026-11-11T17:31:00Z",
-      "changed_at": "2026-11-12T09:31:00Z",
-      "change": "priority_changed",
-      "device": {
-        "item_id": "5b0e7c1e-3f1a-4a52-9f0c-2d0b7c1e9a11",
-        "label": "HQ firewall",
-        "vendor": "Fortinet",
-        "product": "FortiOS",
-        "version": "7.4.8",
-        "platform": null,
-        "internet_facing": true,
-        "criticality": 3
-      },
-      "verdict": "affected",
-      "reason": ">= 7.4.0 and <= 7.4.12",
-      "note": null,
-      "fix": { "kind": "later_than", "version": "7.4.12" },
-      "priority": "act",
-      "priority_reasons": ["internet_facing", "cvss>=9.0"],
-      "signals": {
-        "kev": null,
-        "epss": { "score": 0.04211, "percentile": 0.88412, "date": "2026-11-24" },
-        "cvss": { "version": "3.1", "score": 9.8, "severity": "CRITICAL", "source": "cna" },
-        "ssvc": { "exploitation": "none", "automatable": "yes", "technical_impact": "total" }
-      },
-      "source": { "filed_by": "psirt@fortinet.com", "filed_by_vendor": true },
-      "acknowledged_at": null,
-      "references": ["https://fortiguard.fortinet.com/psirt/FG-IR-26-273"],
-      "links": { "cve": "https://www.cve.org/CVERecord?id=CVE-2026-126259" }
-    }
-  ]
-}
-```
+A static page on Netlify. It fetches `index.json` and every vendor file whatever the user picks, so the set of files fetched does not depend on the device list. It runs `packages/matcher` in the tab, and keeps the device list in a file the user saves and reopens. No inventory leaves the browser; there is no upload endpoint to send it to. A coverage page beside it shows vendors, the coverage window, accuracy per vendor (D-45) and the known gaps (section 5.2).
 
-The values above are illustrative. Field rules:
+## 9. Security
 
-- `id` is stable for one device and one CVE. Use it to de-duplicate.
-- `change` is one of `new`, `verdict_changed`, `priority_changed`, `record_updated`, `acknowledged`.
-- `fix` is `null` when the matching rule has no upper bound.
-- `kev` is `null` or `{ "added": "YYYY-MM-DD", "due": "YYYY-MM-DD", "ransomware": true|false }`.
-- Within `1.x`, fields are only ever added. A consumer must ignore fields it does not know.
-- Errors use HTTP status codes with `{ "error": { "code": "...", "message": "..." } }`. An unknown or expired token returns `404`, never `401`, so tokens cannot be probed.
+The server holds no user data. What is sensitive now lives on the user's side, so most rules are about what the CLI and the browser page must never do.
 
-**RSS** (`/f/{feed_token}.rss`) carries the same items. `guid` is `id` plus `changed_at`, so a change re-surfaces the item. Title format: `[ACT] CVE-2026-126259 FortiOS 7.4.8 (HQ firewall)`. The description holds reason, fix hint, priority reasons and the first reference link.
+**User side**
 
-## 9. User-side kit (planned, Phase 6)
+- Inventory, local state and output files are sensitive: they list what each client runs and what is unpatched. They live only on the user's machine. The CLI writes them with user-only permissions where the OS supports it, and the docs say so.
+- The CLI and the browser page never send inventory, versions, client names or device names anywhere. No telemetry. The CLI's `User-Agent` carries only its own version.
+- Console API keys are read from an environment variable or a file readable only by the account running the CLI. They never appear in logs, output, state, error messages or test snapshots. Connectors refuse a key that can write unless overridden, and talk only to pinned vendor hosts (D-57). The docs tell users how to create a read-only credential (WatchGuard has one; Meraki needs a read-only admin).
+- Data from consoles (device names, model strings) is untrusted input, like CVE data.
 
-`kit/pull.ps1` and `kit/pull.sh`, each a single file with no dependencies beyond the platform's own HTTP client.
+**Published data**
 
-1. Read the feed token from an environment variable or a file readable only by the service account.
-2. Fetch `since` the stored cursor; store `next_since` only after the actions succeed.
-3. Apply `policy.yaml`: for each priority, zero or more actions.
-4. Exit non-zero when any `act` item is new, so a scheduler can alert on failure.
+- CVE records, KEV, EPSS and console responses are untrusted. They are parsed, never executed, and never treated as instructions.
+- Only `http` and `https` reference URLs are kept; others are dropped at ingest (review C23).
+- CLI CSV output neutralises cells starting with `=`, `+`, `-`, `@`, tab or carriage return, so a hostile CVE title cannot become a spreadsheet formula. JSON output holds plain strings.
+- The browser page renders CVE text as text only: no `dangerouslySetInnerHTML`, a strict Content Security Policy, and `connect-src` limited to the data host.
+- A hostile-record fixture test covers all three.
+- Integrity (D-59): the CLI checks each file against the `sha256` in `index.json`. That catches corruption, not a compromised host. Signing is cut from v1: anyone who could replace files on the host could also replace the index, so signing only helps once the signing key lives off the host. Two cheap checks use the CLI's history instead: an index whose `seq` goes backwards is refused, and a CVE that vanishes from a vendor file is `unverified` (section 4.1). The real defence is keeping the service role key scarce (D-58). Revisit signing at Phase 7.
 
-```yaml
-# policy.yaml (sketch)
-act:      [ { append: "act.jsonl" }, { webhook: "https://chat.example/hooks/..." } ]
-schedule: [ { append: "schedule.jsonl" } ]
-check:    [ { append: "check.jsonl" } ]
-track:    []
-```
+**Server**
 
-There is no inventory collector in the first lane: a script cannot read a firewall's firmware version the way it can read a PC's installed software. The web app instead asks "still on 7.4.8?" when `version_confirmed_at` is old. A collector belongs to the later package lane.
+- Row-level security is on for every table with no policies at all (D-42; the 2026-11-25 ops-role policies were dropped on 2026-11-26). All privileges on `public` tables, sequences and functions are revoked from `anon` and `authenticated`, with default privileges to match, and EXECUTE on future functions is revoked from PUBLIC globally (review C24, re-review A4). A CI test with the anon key reads, inserts, updates and deletes on every table, calls every function through RPC, and uploads or overwrites an object in the data bucket; it expects every attempt denied.
+- The data bucket is public-read with no insert, update or delete policies; only the service role writes to it.
+- The service role key can rewrite every published file, so it is kept scarce (D-58). It lives in Supabase Edge Function secrets and in one GitHub environment that needs a reviewer, used only for the manual backfill. The ops check uses no database credential (public status file and/or `ops-status` Edge Function; call auth OPEN, decided in U1.8). The catalog seed Action runs in the same reviewed environment. Actions are pinned to commit SHAs. The key never reaches the browser or the CLI. A CI step scans the CLI binaries (Phase 4) and the web bundle (Phase 6) for the key and any `SERVICE_ROLE` variable.
+- The `public` schema stays exposed to the Data API so Edge Functions and CI use supabase-js with the service role key (`claim_jobs` over RPC). The anon-key test covers REST, RPC, `/graphql/v1` and Storage. No `postgres` connection string is stored in Edge Function secrets or CI, and no custom Postgres LOGIN role exists: Supabase's pg_net setup gives PUBLIC full DML on the `net` queue tables and execute on its functions, which `postgres` cannot revoke, so any LOGIN role would inherit them (D-42, D-58, dated lines 2026-11-26). Hosted Auth signup is turned off before H1 (K-AUTH), and H4 checks that signup returns `signup_disabled`.
+- The data host must send CORS headers allowing the browser page's origin, and cache headers suited to a short-lived `index.json` (part of the D-50 verify list).
+- Edge Functions accept only calls carrying a dedicated shared secret header, stored in Supabase Vault and read by pg_cron, never written in plain text into `cron.job` (review C20).
+- Download counts (D-49) are GitHub release statistics for the CLI only. There is no counter endpoint and no CLI ping.
 
 ## 10. Not in v1
 
-Sign-in and email delivery. Webhooks, Slack, Teams. SBOM or package matching. General-purpose Linux. An inventory collector. Scraping vendor advisories. Any model in the verdict path. Multi-user organisations.
+Server-side watchlists, tokens, feeds or any write endpoint (D-38). Sign-in and email. Webhooks, Slack, Teams (D-48). A hosted push feed. SBOM or package matching. General-purpose Linux. Scraping vendor advisories. Any model in the verdict path. npm/JSR publishing of the matcher before the pilot ends (D-48). Signed data files.

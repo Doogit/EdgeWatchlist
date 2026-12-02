@@ -1,6 +1,6 @@
 # Site pivot rollout plan
 
-Status: **Proposed, 2026-12-02.** Reviewed 2026-12-02 by seven reviewers; findings and outcomes are in `docs/reviews/2026-12-02-site-pivot-plan-review.md`. Written from D-65 to D-69 and the panel record `docs/reviews/2026-12-02-site-pivot-panel.md`. Kevin's decisions of the same day are applied: D-69 Decided, the D-34 table adopted with amendments and built in Phase 4, and model text made by a scheduled job (D-65). Where this plan and `docs/DECISIONS.md` disagree, DECISIONS wins.
+Status: **Accepted (Kevin), 2026-12-02.** Reviewed 2026-12-02 by seven reviewers; findings and outcomes are in `docs/reviews/2026-12-02-site-pivot-plan-review.md`. Written from D-65 to D-69 and the panel record `docs/reviews/2026-12-02-site-pivot-panel.md`. Kevin's decisions of the same day are applied: D-69 Decided, the D-34 table adopted with amendments and built in Phase 4, and model text made by a scheduled job (D-65). Where this plan and `docs/DECISIONS.md` disagree, DECISIONS wins.
 
 This file adds units to `2026-11-25-v1-execution-plan.md` (unit content) and follows `2026-11-26-ci-testing-plan.md` (how units are built and merged: expected behaviour first, `ci-ok`, independent review). It does not replace either. The edits it makes to other files are in section 15.
 
