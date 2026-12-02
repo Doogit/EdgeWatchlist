@@ -143,6 +143,13 @@ run_anon() {
   # seed_catalog (0003) is SECURITY INVOKER too; execute is granted to service_role only.
   api POST /rest/v1/rpc/seed_catalog '{"p_catalog":{}}'
   denied "anon rpc seed_catalog" "permission denied for function seed_catalog"
+  # complete_job, fail_job and purge_done_jobs (0006) are SECURITY INVOKER; service_role only.
+  api POST /rest/v1/rpc/complete_job '{"p_id":-1}'
+  denied "anon rpc complete_job" "permission denied for function complete_job"
+  api POST /rest/v1/rpc/fail_job '{"p_id":-1,"p_error":"anon-check","p_retry_in":"1 minute"}'
+  denied "anon rpc fail_job" "permission denied for function fail_job"
+  api POST /rest/v1/rpc/purge_done_jobs '{"p_older_than":"7 days"}'
+  denied "anon rpc purge_done_jobs" "permission denied for function purge_done_jobs"
 
   # OpenAPI root: denied, or lists no table, view or function. If it is denied,
   # only TABLES are probed as anon; the service-role step checks that list.
@@ -233,14 +240,14 @@ run_service_role() {
   # not in TABLES (and so not probed as anon) fails here.
   local want
   # Each RPC listed here must also have an anon "denied" probe in run_anon.
-  want=$(printf '%s\n' "${TABLES[@]}" | jq -Rn '[inputs | "/" + .] + ["/", "/rpc/claim_jobs", "/rpc/seed_catalog"] | sort')
+  want=$(printf '%s\n' "${TABLES[@]}" | jq -Rn '[inputs | "/" + .] + ["/", "/rpc/claim_jobs", "/rpc/complete_job", "/rpc/fail_job", "/rpc/purge_done_jobs", "/rpc/seed_catalog"] | sort')
   api GET /rest/v1/
   if [ "$STATUS" = 200 ] &&
     jq -e --argjson want "$want" '(.paths // {}) | keys == $want' <<<"$BODY" >/dev/null 2>&1; then
-    pass "the API lists only TABLES, claim_jobs and seed_catalog"
+    pass "the API lists only TABLES and the five RPCs (claim_jobs, complete_job, fail_job, purge_done_jobs, seed_catalog)"
   else
     BODY=$(jq -c '(.paths // {}) | keys' <<<"$BODY" 2>/dev/null || echo "$BODY")
-    fail "the API lists only TABLES, claim_jobs and seed_catalog"
+    fail "the API lists only TABLES and the five RPCs (claim_jobs, complete_job, fail_job, purge_done_jobs, seed_catalog)"
   fi
 
   local open='/rest/v1/jobs?select=id,kind,status&status=in.(pending,running)'
