@@ -160,7 +160,7 @@ Root commands: `npm install` (or `npm ci`), `npm run lint`, `npm run typecheck`,
   2. **[the owner]** Record the project URL and anon key as GitHub repository variables (they are public values). Record the service role key only where D-58 allows (U0.7). No `postgres` connection string is stored.
   3. Link the repo with the Supabase CLI. Read `0001_init.sql` once more for fixes before it is applied; after it is applied it is never edited (CLAUDE.md).
   4. Apply `0001_init.sql`, then `0002_platform.sql` (U0.4).
-- **Verify:** `supabase migration list` against the linked project shows both migrations applied; the eleven tables exist.
+- **Verify:** `supabase migration list --remote` against the linked project shows both migrations applied; the eleven tables exist.
 
 #### U0.4 Platform migration: pg_cron, pg_net (opus)
 
