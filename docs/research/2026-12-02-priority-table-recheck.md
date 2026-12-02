@@ -6,7 +6,7 @@ Numbers only. No threshold is recommended here.
 
 - Same downloaded inputs as the first run: the EPSS bulk file, the CISA KEV JSON and 402 CVE JSON 5 records (cache directory `priority-measure`). Nothing was re-downloaded.
 - Separate code. The checker is a new dependency-free Node script written from the written specification only. It was written and run twice (identical output) before `docs/research/scripts/priority_table_measure.mjs` or `2026-12-02-priority-table-measurements.md` was opened.
-- The checker script lives in the session scratchpad, not in the repo: `recheck.mjs`. Run: `node recheck.mjs <cache dir> packages/matcher/fixtures/pilot-cves.json`. Exit status 0 on both runs. Both runs gave byte-identical output.
+- The checker script was written in the session scratchpad and copied into the repo afterwards as `docs/research/scripts/priority_table_recheck.mjs`. Run: `node docs/research/scripts/priority_table_recheck.mjs <cache dir> packages/matcher/fixtures/pilot-cves.json`. The cache directory is the one `priority_table_measure.mjs` fills. Exit status 0 on both runs. Both runs gave byte-identical output.
 - Choices the specification left open, made by the checker:
   - Within a container, the first metric of the order v3.1, v3.0, v4.0, v2.0 is used.
   - "More severe of CNA and ADP" takes the higher score. A tie goes to CNA. Attack vector and privileges come from the chosen vector. (No record has both, so this never mattered.)
