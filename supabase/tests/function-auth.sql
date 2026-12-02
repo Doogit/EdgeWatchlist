@@ -11,7 +11,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(35);
+select plan(47);
 
 -- Runs q and returns its first column as text, or 'ERROR <sqlstate>: <message>'.
 -- The block is a subtransaction, so a failed call leaves nothing behind.
@@ -162,6 +162,30 @@ select is(
     where q.id::text = (select v from call_r) and q.headers ? 'x-edge-secret'),
   1, 'the queued request carries the x-edge-secret header');
 
+-- ------------------------- review round 2: bad name, empty or blank secrets
+
+create temp table queue_before on commit drop as
+select count(*)::int as n from net.http_request_queue;
+
+select is(pg_temp.state($q$select ops.call_function('../x')$q$), '22023',
+  'call_function raises 22023 for a function name with a path in it');
+
+select vault.update_secret(id, '') from vault.secrets where name = 'edge_function_secret';
+
+select is(pg_temp.state($q$select ops.call_function('ingest-cves')$q$), 'P0002',
+  'call_function raises P0002 when the edge_function_secret Vault secret is empty');
+
+select vault.update_secret(id, 'test-only-not-a-secret-u13') from vault.secrets where name = 'edge_function_secret';
+select vault.update_secret(id, '   ') from vault.secrets where name = 'edge_function_base_url';
+
+select is(pg_temp.state($q$select ops.call_function('ingest-cves')$q$), 'P0002',
+  'call_function raises P0002 when the edge_function_base_url Vault secret is whitespace only');
+
+select vault.update_secret(id, 'http://127.0.0.1:54321') from vault.secrets where name = 'edge_function_base_url';
+
+select is((select count(*)::int from net.http_request_queue), (select n from queue_before),
+  'a bad function name, an empty secret or a blank base URL queues nothing');
+
 -- --------------------------------------- P4, N10: register_schedule, disabled
 
 create temp table reg_r on commit drop as
@@ -217,6 +241,39 @@ select is(pg_temp.state($q$select ops.register_schedule('u13-bad-3', '*/15 * * *
 select is((select array_agg(jobname order by jobname) from cron.job), array['u13-test']::text[],
   'the rejected names added no cron row (only u13-test exists)');
 
+-- ------------------- review round 2: p_active semantics and the job name
+
+-- A new job is disabled unless p_active is true; null counts as not true.
+select pg_temp.run($q$select ops.register_schedule('u13-null-active', '*/15 * * * *', 'ingest-cves', p_active => null)$q$);
+
+select is((select active from cron.job where jobname = 'u13-null-active'), false,
+  'a new job registered with p_active => null is disabled');
+
+-- On an existing job the default (p_active omitted) leaves active unchanged, so
+-- a unit re-running its registration does not switch a live schedule off.
+select pg_temp.run($q$select ops.register_schedule('u13-keep', '*/15 * * * *', 'ingest-cves', p_active => true)$q$);
+select pg_temp.run($q$select ops.register_schedule('u13-keep', '*/15 * * * *', 'ingest-cves')$q$);
+
+select is((select active from cron.job where jobname = 'u13-keep'), true,
+  're-registering an active job with p_active omitted keeps it active');
+
+select pg_temp.run($q$select ops.register_schedule('u13-keep', '*/15 * * * *', 'ingest-cves', p_active => false)$q$);
+
+select is((select active from cron.job where jobname = 'u13-keep'), false,
+  're-registering an active job with p_active => false disables it');
+
+create temp table jobs_before on commit drop as
+select count(*)::int as n from cron.job;
+
+select is(pg_temp.state($q$select ops.register_schedule(null, '*/15 * * * *', 'ingest-cves')$q$), '22023',
+  'register_schedule raises 22023 for a null job name');
+
+select is(pg_temp.state($q$select ops.register_schedule('', '*/15 * * * *', 'ingest-cves')$q$), '22023',
+  'register_schedule raises 22023 for an empty job name');
+
+select is((select count(*)::int from cron.job), (select n from jobs_before),
+  'a null or empty job name adds no cron row');
+
 -- --------------------------------------------- P7: function_failures (C21)
 
 insert into net._http_response (id, status_code, timed_out, error_msg, created) values
@@ -231,13 +288,25 @@ select is(
   pg_temp.run($q$select string_agg(id::text, ',' order by id) from ops.function_failures()
                   where id between 913000001 and 913000006$q$),
   '913000001,913000002,913000003,913000006',
-  'function_failures() lists recent 500, 404, timed-out and errored responses, not a 200 or one older than 1 day');
+  'function_failures() lists recent 500, 404, timed-out and errored responses, not a 200 or one 2 days old');
 
 select is(
   pg_temp.run($q$select string_agg(id::text, ',' order by id) from ops.function_failures(interval '3 days')
                   where id between 913000001 and 913000006$q$),
   '913000001,913000002,913000003,913000005,913000006',
   'function_failures(3 days) also lists the 2-day-old 500');
+
+-- The default window is 6 hours: pg_net.ttl deletes responses after 6 hours.
+insert into net._http_response (id, status_code, timed_out, error_msg, created) values
+  (913000007, 500, false, null, now() - interval '7 hours');
+
+select is(
+  pg_temp.run($q$select count(*)::text from ops.function_failures() where id = 913000007$q$), '0',
+  'function_failures() with no argument does not list a 500 from 7 hours ago');
+
+select is(
+  pg_temp.run($q$select count(*)::text from ops.function_failures() where id = 913000001$q$), '1',
+  'function_failures() with no argument lists a 500 from 1 hour ago');
 
 select * from finish();
 rollback;
