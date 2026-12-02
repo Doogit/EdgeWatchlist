@@ -86,7 +86,7 @@ The SQL is in `supabase/migrations/0001_init.sql`. Every table holds public data
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `cve_records` | `cve_id`, `state`, `withdrawn_at`, `filed_by`, `filed_by_org_id`, `in_scope`, `published_at`, `record_updated_at`, CVSS fields, `raw`, `raw_sha256` | One row per in-scope CVE. `state` is `published` or `withdrawn`; a REJECTED record is kept and published as `withdrawn` (D-47). `in_scope` is `since_2024` or `kev` (D-13) |
+| `cve_records` | `cve_id`, `state`, `withdrawn_at`, `filed_by`, `filed_by_org_id`, `in_scope`, `published_at`, `record_updated_at`, CVSS fields, `raw`, `raw_sha256` | One row per in-scope CVE. `state` is `published` or `withdrawn`; a REJECTED record is kept and published as `withdrawn` (D-47). `in_scope` is `since_2024` or `kev` (D-13). The CVSS columns hold one set with `cvss_source`; the per-container `cvss_cna` and `cvss_adp` objects in vendor files are derived from `raw` at publish time, with no column of their own (D-54, 2026-12-02) |
 | `cve_signals` | `cve_id`, KEV fields, EPSS fields, SSVC fields | Changes independently of the record |
 | `affected_entries` | `cve_id`, `container`, `vendor_raw`, `product_raw`, `vendor_id` (from the loose vendor match, so unmapped entries still know their vendor file), `product_id`, `default_status`, `platforms[]`, `rules` (JSON), `has_unparsed`, `exact_only`, `normalizer_version` | One row per entry in a CNA or ADP `affected` array. Only `container = 'cna'` decides a verdict; ADP entries are published as notes (D-47). Replaced wholesale, in one transaction with the record upsert, when the record changes |
 
@@ -130,13 +130,13 @@ All files are static JSON under a version prefix (`v1/`). The CLI and the browse
 |---|---|
 | `v1/index.json` | The only file with a fixed name, served with a short cache lifetime. `schema_version`, `generated_at`, `seq` (from `publish_seq`, always rising), `rules_format` (semver), `latest_cli_version`, `coverage` (`since`, `plus_kev`), `status` (`last_ingest_at`, `ingest_lag_minutes`), `attribution`, and `files[]` with `kind`, `name`, `path`, `sha256`, `bytes` |
 | `v1/catalog.<sha>.json` | Vendors, products, aliases (including out-of-scope ones), version patterns, version hints and platforms. Used to resolve CSV and console strings to products |
-| `v1/vendors/<vendor>.<sha>.json` | Every in-scope CVE for that vendor: id, `state` (`published` or `withdrawn`), title, dates, `filed_by`, `filed_by_vendor`, CVSS from the record, `http`/`https` references, CNA entries with `product`, `default_status`, `platforms`, `rules`, `has_unparsed`, `exact_only`, ADP notes; plus `unmapped_products[]` (D-13). Changes only when rules or records change |
+| `v1/vendors/<vendor>.<sha>.json` | Every in-scope CVE for that vendor: id, `state` (`published` or `withdrawn`), title, dates, `filed_by`, `filed_by_vendor`, CVSS from the record, `cvss_cna` and `cvss_adp` (each `{ score, version, vector }`, absent when that container has no CVSS; additive, D-54, 2026-12-02), `http`/`https` references, CNA entries with `product`, `default_status`, `platforms`, `rules`, `has_unparsed`, `exact_only`, ADP notes; plus `unmapped_products[]` (D-13). Changes only when rules or records change |
 | `v1/signals.<sha>.json` | KEV, EPSS and SSVC per CVE (D-54). Changes daily |
 | `v1/safe-versions.<sha>.json` | Section 4.2 |
 
 Data files are content-addressed (`<sha>` is the first 16 hex characters of the file's SHA-256), immutable and served with a long cache lifetime. The worker writes every data file before the index that names it, so an index never points at a file that is not there yet.
 
-The CLI keeps a local copy. Each run it fetches `index.json` (conditional on `ETag`) and then every file whose `sha256` differs from its copy. It always fetches every vendor file, not only the vendors in the inventory, so the request pattern reveals nothing about what the user runs. There is no per-vendor option. Every `files[].path` must match `^v1/(vendors/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$` or the sync fails, so a hostile index cannot write outside the data folder.
+The CLI keeps a local copy. Each run it fetches `index.json` (conditional on `ETag`) and then every file whose `sha256` differs from its copy. It always fetches every vendor file, not only the vendors in the inventory, so the request pattern reveals nothing about what the user runs. There is no per-vendor option. Every `files[].path` must match `^v1/(vendors/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$` or the sync fails, so a hostile index cannot write outside the data folder. From U4.3, an entry of a site-only kind (`texts`, `model-text`; Phases 6 and 7) is skipped: never fetched, and the sync does not fail (D-53, 2026-12-02).
 
 Sync checks:
 
@@ -242,7 +242,7 @@ Rules around the table:
 
 - **Untagged device.** A device with no internet-facing tag is treated as internet-facing, and `priority_reasons` says so. Only an explicit "no" turns rows 2 and 3 off.
 - **Missing SSVC.** A record with any SSVC field missing shows "not assessed" and takes the higher of this table and the 2026-11-24 table below. A missing field never matches a row on its own.
-- **CVSS.** Where the CNA and CISA ADP scores differ, the more severe is used, and the attack vector and privileges come from that same vector. With only one, that one is used.
+- **CVSS.** Read from the vendor file's `cvss_cna` and `cvss_adp` objects (section 4.1). Each holds the first metric in its container in the order v3.1, v3.0, v4.0, v2.0 (CISA-ADP only for `cvss_adp`). Where the CNA and CISA ADP scores differ, the more severe is used, and the attack vector and privileges come from that same vector; on a tie, CNA is used. With only one, that one is used. A v2.0 vector has no PR metric, so it never matches "no login". This is the order the measured counts used (`docs/research/scripts/priority_table_recheck.mjs`).
 - **Urgent.** A row 1 item carries an "urgent" badge when the device is also internet-facing, or the CVE is Automatable = yes or Technical Impact = total. It is a badge, not a level.
 - **Sort.** Within a level, KEV items sort by KEV due date, earliest first, and show KEV's ransomware flag. Device criticality (D-55) is a sort key, not a row.
 
