@@ -1,0 +1,42 @@
+name: Seed catalog
+
+# Seeds catalog/vendors/*.json into the hosted database. Manual only. The service
+# role key is available only in the supabase-prod environment (D-58) and reaches
+# the database through the Data API (seed_catalog RPC); there is no DB_URL secret.
+on:
+  workflow_dispatch:
+    inputs:
+      retire_vendors:
+        description: Vendor slugs (comma-separated) whose files were removed on purpose; they are paused and their products retired
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seed-catalog
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    name: Seed hosted catalog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: supabase-prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Seed catalog
+        working-directory: scripts
+        run: npx tsx seed-catalog.ts
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SEED_RETIRE_VENDORS: ${{ inputs.retire_vendors }}

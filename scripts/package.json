@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "tsx --test test/*.test.ts",
+    "test:db": "tsx --test test/db/*.db.ts",
     "typecheck": "tsc --noEmit -p .",
     "check-workflows": "tsx check-workflows.ts",
     "check-migrations": "tsx check-migrations.ts",
