@@ -291,3 +291,130 @@ test("catalog: CLI exits 0 on the good dir", () => {
   const r = spawnSync(process.execPath, ["--import", "tsx", script, `${fx}good`], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
+
+// --- U3.9 lifecycle rows and links (P4 lint) ---
+
+const row = (over: Json = {}): Json => ({
+  train: "10.2",
+  eol_date: null,
+  status: "supported",
+  source_url: "https://acme.example/lifecycle",
+  as_of: "2026-11-01",
+  ...over,
+});
+
+const star = (over: Json = {}): Json => ({
+  train: "*",
+  eol_date: null,
+  status: "unknown",
+  source_url: null,
+  as_of: "2026-11-01",
+  ...over,
+});
+
+function lifecycle(trains: Json[], mutate?: (j: Json) => void): CatalogFile[] {
+  const j = vendorFile("acme");
+  j.vendor.hosts = ["acme.example"];
+  j.products[0].trains = trains;
+  mutate?.(j);
+  return [file(j)];
+}
+
+test("catalog lifecycle: a row with all fields, upgrade_url and hardware_eol_url passes", () => {
+  const files = lifecycle([row({ eol_date: "2027-06-30" })], (j) => {
+    j.products[0].upgrade_url = "https://acme.example/upgrade";
+    j.vendor.hardware_eol_url = "https://acme.example/hardware-eol";
+  });
+  assert.deepEqual(checkCatalog(files), []);
+});
+
+test("catalog lifecycle: a product-level unknown row with source_url null passes", () => {
+  assert.deepEqual(checkCatalog(lifecycle([star()])), []);
+});
+
+test("catalog lifecycle: a train row with no source_url fails, naming the file", () => {
+  const r = row();
+  delete r.source_url;
+  expectIssue(lifecycle([r]), "acme.json", /source_url/);
+});
+
+test("catalog lifecycle: a train row with source_url null fails", () => {
+  expectIssue(lifecycle([row({ source_url: null })]), "acme.json", /source_url/);
+});
+
+test("catalog lifecycle: a row with no as_of fails, naming the file", () => {
+  const r = row();
+  delete r.as_of;
+  expectIssue(lifecycle([r]), "acme.json", /as_of/);
+});
+
+test("catalog lifecycle: the unknown row with no as_of fails", () => {
+  const r = star();
+  delete r.as_of;
+  expectIssue(lifecycle([r]), "acme.json", /as_of/);
+});
+
+test("catalog lifecycle: a non-https source_url fails", () => {
+  expectIssue(lifecycle([row({ source_url: "http://acme.example/lifecycle" })]), "acme.json", /https/);
+});
+
+test("catalog lifecycle: a source_url host not in vendor hosts fails", () => {
+  expectIssue(lifecycle([row({ source_url: "https://endoflife.example/acme" })]), "acme.json", /not in .*hosts/i);
+});
+
+test("catalog lifecycle: a non-https upgrade_url fails", () => {
+  const files = lifecycle([row()], (j) => {
+    j.products[0].upgrade_url = "http://acme.example/upgrade";
+  });
+  expectIssue(files, "acme.json", /https/);
+});
+
+test("catalog lifecycle: an upgrade_url host not in vendor hosts fails", () => {
+  const files = lifecycle([row()], (j) => {
+    j.products[0].upgrade_url = "https://other.example/upgrade";
+  });
+  expectIssue(files, "acme.json", /not in .*hosts/i);
+});
+
+test("catalog lifecycle: a non-https hardware_eol_url fails", () => {
+  const files = lifecycle([row()], (j) => {
+    j.vendor.hardware_eol_url = "http://acme.example/hw";
+  });
+  expectIssue(files, "acme.json", /https/);
+});
+
+test("catalog lifecycle: a hardware_eol_url host not in vendor hosts fails", () => {
+  const files = lifecycle([row()], (j) => {
+    j.vendor.hardware_eol_url = "https://other.example/hw";
+  });
+  expectIssue(files, "acme.json", /not in .*hosts/i);
+});
+
+test("catalog lifecycle: a * row beside other rows fails", () => {
+  expectIssue(lifecycle([star(), row()]), "acme.json", /"\*"/);
+});
+
+test("catalog lifecycle: a * row with a status other than unknown fails", () => {
+  expectIssue(lifecycle([star({ status: "supported" })]), "acme.json", /"\*".*unknown/);
+});
+
+test("catalog lifecycle: an as_of in the future fails", () => {
+  expectIssue(lifecycle([row({ as_of: "2099-01-01" })]), "acme.json", /future/);
+});
+
+test("catalog lifecycle: a train listed twice for one product fails", () => {
+  expectIssue(lifecycle([row(), row({ as_of: "2026-10-01" })]), "acme.json", /listed twice|duplicate train/i);
+});
+
+test("catalog lifecycle: supported with eol_date on its as_of fails", () => {
+  expectIssue(lifecycle([row({ eol_date: "2026-11-01" })]), "acme.json", /eol_date/);
+});
+
+test("catalog lifecycle: supported with eol_date before its as_of fails", () => {
+  expectIssue(lifecycle([row({ eol_date: "2025-01-01" })]), "acme.json", /eol_date/);
+});
+
+test("catalog lifecycle: a row past its eol_date only because time passed passes", () => {
+  // eol_date is after as_of, and today (after 2026-11-15) is past it.
+  assert.deepEqual(checkCatalog(lifecycle([row({ eol_date: "2026-11-15", as_of: "2026-11-01" })])), []);
+});
