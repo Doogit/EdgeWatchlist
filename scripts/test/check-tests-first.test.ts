@@ -505,7 +505,13 @@ test("tests-first cli: a merge that keeps main's copy of a tests-commit file fai
   commitAll(repo, "main: weaker test");
   const base = git(repo, "rev-parse", "HEAD");
   git(repo, "checkout", "-q", "feature");
-  spawnSync("git", ["merge", "-q", "main"], { cwd: repo, env: cleanEnv });
+  // Expected to stop on the add/add conflict, so it is not run through git(), which throws on exit 1.
+  const merge = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "main"], {
+    cwd: repo,
+    env: cleanEnv,
+    encoding: "utf8",
+  });
+  assert.match(`${merge.stdout}${merge.stderr}`, /CONFLICT/);
   git(repo, "checkout", "--theirs", "packages/x/test/value.test.mjs");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "--no-edit");
