@@ -106,3 +106,10 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-01 | #32 U1.2 | `docs/ARCHITECTURE.md` | The publish_log row does not mention the unique key or that `upstream_at` is the deltaLog item's `dateUpdated` | open |
 | 2026-12-02 | site pivot plan | `docs/plans/2026-12-02-site-pivot-plan.md` | U6.7 hard-codes the pilot subline figures in page text; reviewer suggested generating it from a dated, committed pilot-figures file with a CI date check | open (decide when U6.7 is built) |
 | 2026-12-02 | #33 U0.6 | `supabase/tests/anon-check.sh` | Probe comment cites "H4, 2026-12-02" without a doc path (the log row is in `docs/plans/2026-11-25-v1-execution-plan.md`); `?limit=0` on the probe path has no effect, since the 406 comes before the query | open |
+| 2026-12-02 | none (docs) | `docs/DECISIONS.md` | D-54's 2026-12-02 line put review 2's C-03 CVSS order under Kevin's C-01 label (CL-08; the D-53 and D-66 labels were accurate) | fixed (docs, dw plan review) |
+| 2026-12-02 | none (docs) | `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` | Tests-first runs from the repo root, so a cwd-relative `package.json` in P0's test reads the root file (DP-07) | fixed (docs, dw plan review) |
+| 2026-12-02 | none (docs) | `docs/plans/2026-12-02-site-pivot-plan.md` | P1 claimed all U4.18 cases, including the golden verdict case, and had no sort export (DP-08) | fixed (docs, dw plan review) |
+| 2026-12-02 | none (docs) | `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` | U4.12 did not own the U4.11 privacy tests it extends (CO-09) | fixed (docs, dw plan review) |
+| 2026-12-02 | none (docs) | `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` | U7.6 tripwire scope unstated; `SKILL.md` would fail it (CO-10) | fixed (docs, dw plan review) |
+| 2026-12-02 | none (docs) | `docs/plans/2026-11-25-v1-execution-plan.md` | Phase map put K-VECTORS at Phase 4 though P3b runs now (CO-11) | fixed (docs, dw plan review) |
+| 2026-12-02 | none (docs) | `CLAUDE.md` | "Where we are" omitted K-EOL and K-MODELREAD from Kevin's gates (CO-12) | fixed (docs, dw plan review) |

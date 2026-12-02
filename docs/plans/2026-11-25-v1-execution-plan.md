@@ -78,12 +78,12 @@ flowchart LR
 | 1 | Phase 0 exit | Create the shared secret in Vault and function secrets (U1.3); the backfill is dispatched by the orchestrator since D-70 (2026-12-02) |
 | 2 | Phase 1 exit | Review catalog patterns and labelled-set labels |
 | 3 | Phase 2 exit | Check each end-of-life source page (U3.10, gate K-EOL; site pivot) |
-| 4 | Phase 3 exit | Recruit 2 or 3 MSPs, run sessions, answer Q-02; label 20 CVSS vectors (gate K-VECTORS) before slice P3b, which U4.14 and U6.9 need (site pivot) |
+| 4 | Phase 3 exit | Recruit 2 or 3 MSPs, run sessions, answer Q-02 |
 | 5 | Phase 4 pilot answer on consoles (D-39) | A real console account with at least two client accounts |
 | 6 | Phase 4 exit; Q-01 name | Create the Netlify site and its settings (U6.1); find a first-time tester |
 | 7 | Phases 5 and 6 exit. Exception (D-65, 2026-12-02): the optional model-text units U7.6 to U7.8 may run as an early wave once U6.9 has merged, beside Phases 5 and 6 | Approve the timed rebuild; create the prepaid model API key (gate K-MODELKEY, needed only for U7.7's first real model call) and read 20 dry-run outputs (gate K-MODELREAD, needed only for `MODEL_TEXT=on`) (U7.7, U7.8, site pivot) |
 
-Site pivot early slices P0 to P6 (below) start now, ahead of their phases, as orchestrator phase OP-P (overlay section 6a).
+Site pivot early slices P0 to P6 (below) start now, ahead of their phases, as orchestrator phase OP-P (overlay section 6a). Kevin's item for them, needed now and not at Phase 4: label 20 CVSS vectors (gate K-VECTORS) before slice P3b, which U4.14 and U6.9 need.
 
 ---
 
@@ -446,7 +446,7 @@ Site pivot units (added 2026-12-02): U4.12, U4.13, U4.14, U4.16 and U4.18 come f
 | U6.5 | Accessibility check at WCAG AA for the main flow; first-time user test **[Kevin]** finds the tester | sonnet, Kevin | U6.3; site pivot: U6.6, U6.7, U6.9, U6.10 (X-03) | Checker passes; tester checks three devices without help |
 | U6.6 | Browser tests (Playwright, Chromium only, on `vite preview`): the sample inventory renders verdicts with no console errors; `page.route` fails any request that is not a GET to the same origin or the data host, or that carries the canary; the CSP header from `_headers` is asserted; the coverage page renders with JavaScript off; browser and CLI verdicts match (U6.3) | sonnet | U6.3, U6.4; site pivot: U6.7, U6.9, U6.10 (X-03) | All green in CI; a deliberate extra request fails the route test, shown once |
 | U6.7 | (Site pivot) Home page: checker, lowest-version table, CLI download; hero and wording rules (D-68). Content: site pivot plan, U6.7 | sonnet | U6.1, U6.3, U3.11, P2, Q-01; U6.9 for the table-row links (overlay section 12) | Site pivot plan, U6.7 (Exp. and Check) |
-| U6.9 | (Site pivot) Per-CVE page at `#/cve/<ID>`, template only (D-65, D-69, D-67). Content: site pivot plan, U6.9 | opus | U6.1, U6.2, U6.11, U3.11, U3.5, P2, P3b | Site pivot plan, U6.9 |
+| U6.9 | (Site pivot) Per-CVE page at `#/cve/<ID>`, template only (D-65, D-69, D-67). Content: site pivot plan, U6.9 | opus | U6.1, U6.2, U6.3 (links from checker results), U6.11, U3.11, U3.5, P2, P3b | Site pivot plan, U6.9 |
 | U6.10 | (Site pivot) Vendor `solutions` and `workarounds` quotes, verbatim (D-69). Content: site pivot plan, U6.10 | sonnet | U6.9, U6.11 | Site pivot plan, U6.10 |
 | U6.11 | (Site pivot) Publish the site-only CVE text file `v1/texts.<sha>.json` (D-47, D-69). Content: site pivot plan, U6.11 | opus | U3.5, U3.7 | Site pivot plan, U6.11 |
 
@@ -466,7 +466,7 @@ Site pivot units (added 2026-12-02): U6.7 and U6.9 to U6.11 come from `docs/plan
 | U7.4 | Monitoring: ingest lag, publish lag, job backlog, open `ingest_issues`, unmapped products over 24 hours | sonnet | Phase 3 | Each alert fired once in a test |
 | U7.5 | Launch notes: what it does and does not, coverage window, known gaps (D-49), accuracy method | sonnet | U7.1 | Notes reviewed by Kevin |
 | U7.6 | (Site pivot) Model-text guards in a new workspace `packages/model-text`, written before any model is called (D-65). Content: site pivot plan, U7.6 | opus | U6.9, U6.11 | Site pivot plan, U7.6 (Exp. and Check) |
-| U7.7 | (Site pivot) Scheduled two-part model-text generator and site wiring (D-65). Built and tested against a fake model API; only its first real model call needs the prepaid model API key **[Kevin]** (gate K-MODELKEY). Adds the model-text run check to `scripts/ops-check.ts` after U7.4 (C-07). Content: site pivot plan, U7.7 | opus | U7.6, U6.9, U6.11, U7.4, P5 | Site pivot plan, U7.7 |
+| U7.7 | (Site pivot) Scheduled two-part model-text generator and site wiring (D-65). Built and tested against a fake model API; only its first real model call needs the prepaid model API key **[Kevin]** (gate K-MODELKEY). Adds the model-text run check to `scripts/ops-check.ts` after U7.4 (C-07). Content: site pivot plan, U7.7 | opus | U7.6, U6.9, U6.10 (both edit the CVE page), U6.11, U7.4, P5 | Site pivot plan, U7.7 |
 | U7.8 | (Site pivot) Switch-on gate and monthly sample: **[Kevin]** reads real output (gate K-MODELREAD gates `MODEL_TEXT=on`; D-65). Content: site pivot plan, U7.8 | sonnet, Kevin | U7.7 | Site pivot plan, U7.8 |
 
 Site pivot units (added 2026-12-02): U7.6 to U7.8 come from `docs/plans/2026-12-02-site-pivot-plan.md`, which holds their content. Exception to the phase order (D-65, 2026-12-02): they may run as an early wave once U6.9 has merged, beside Phases 5 and 6. They are optional: if `MODEL_TEXT` will not be switched on, each is cut with a reason before the launch notes, and the exit's model-text clause does not apply. U7.7's design choices were settled in review 2 (`docs/reviews/2026-12-02-site-pivot-plan-review-2.md`); the Actions minutes allowance and the model name and price stay **verify**. Its section 7 adds to U7.1: once rates are published, the home page may add the "published miss rate" claim with date and counts (D-68). U7.5 waits until U4.12, U4.14, U4.16 and U7.6 to U7.8 are each Done or cut with a reason.
