@@ -11,7 +11,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(47);
+select plan(48);
 
 -- Runs q and returns its first column as text, or 'ERROR <sqlstate>: <message>'.
 -- The block is a subtransaction, so a failed call leaves nothing behind.
@@ -251,11 +251,31 @@ select is((select active from cron.job where jobname = 'u13-null-active'), false
 
 -- On an existing job the default (p_active omitted) leaves active unchanged, so
 -- a unit re-running its registration does not switch a live schedule off.
+-- The re-run uses a new schedule and its result is checked, so a re-run that
+-- raised (and so left the row as it was) cannot make this pass.
 select pg_temp.run($q$select ops.register_schedule('u13-keep', '*/15 * * * *', 'ingest-cves', p_active => true)$q$);
-select pg_temp.run($q$select ops.register_schedule('u13-keep', '*/15 * * * *', 'ingest-cves')$q$);
 
-select is((select active from cron.job where jobname = 'u13-keep'), true,
-  're-registering an active job with p_active omitted keeps it active');
+create temp table keep_r on commit drop as
+select pg_temp.run($q$select ops.register_schedule('u13-keep', '*/30 * * * *', 'ingest-cves')$q$) as v;
+
+select is(
+  (select format('returned %s, jobid %s, schedule %s, active %s', (select v from keep_r), jobid, schedule, active)
+     from cron.job where jobname = 'u13-keep'),
+  (select format('returned %s, jobid %s, schedule %s, active %s', v, v, '*/30 * * * *', true) from keep_r),
+  're-registering an active job with p_active omitted succeeds, updates the schedule and keeps it active');
+
+-- pg_cron's upsert must not switch a disabled job back on: re-registering a new
+-- (disabled) job with p_active omitted leaves it disabled.
+select pg_temp.run($q$select ops.register_schedule('u13-off', '*/15 * * * *', 'ingest-cves')$q$);
+
+create temp table off_r on commit drop as
+select pg_temp.run($q$select ops.register_schedule('u13-off', '*/45 * * * *', 'ingest-cves')$q$) as v;
+
+select is(
+  (select format('returned %s, jobid %s, schedule %s, active %s', (select v from off_r), jobid, schedule, active)
+     from cron.job where jobname = 'u13-off'),
+  (select format('returned %s, jobid %s, schedule %s, active %s', v, v, '*/45 * * * *', false) from off_r),
+  're-registering a disabled job with p_active omitted succeeds, updates the schedule and leaves it disabled');
 
 select pg_temp.run($q$select ops.register_schedule('u13-keep', '*/15 * * * *', 'ingest-cves', p_active => false)$q$);
 
