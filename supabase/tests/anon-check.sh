@@ -140,6 +140,9 @@ run_anon() {
   # inside it instead, so the message must name the function.
   api POST /rest/v1/rpc/claim_jobs '{"p_batch":1,"p_lease":"1 minute"}'
   denied "anon rpc claim_jobs" "permission denied for function claim_jobs"
+  # seed_catalog (0003) is SECURITY INVOKER too; execute is granted to service_role only.
+  api POST /rest/v1/rpc/seed_catalog '{"p_catalog":{}}'
+  denied "anon rpc seed_catalog" "permission denied for function seed_catalog"
 
   # OpenAPI root: denied, or lists no table, view or function. If it is denied,
   # only TABLES are probed as anon; the service-role step checks that list.
@@ -227,14 +230,15 @@ run_service_role() {
   # service_role sees every exposed table and function, so a new one that is
   # not in TABLES (and so not probed as anon) fails here.
   local want
-  want=$(printf '%s\n' "${TABLES[@]}" | jq -Rn '[inputs | "/" + .] + ["/", "/rpc/claim_jobs"] | sort')
+  # Each RPC listed here must also have an anon "denied" probe in run_anon.
+  want=$(printf '%s\n' "${TABLES[@]}" | jq -Rn '[inputs | "/" + .] + ["/", "/rpc/claim_jobs", "/rpc/seed_catalog"] | sort')
   api GET /rest/v1/
   if [ "$STATUS" = 200 ] &&
     jq -e --argjson want "$want" '(.paths // {}) | keys == $want' <<<"$BODY" >/dev/null 2>&1; then
-    pass "the API lists only TABLES and claim_jobs"
+    pass "the API lists only TABLES, claim_jobs and seed_catalog"
   else
     BODY=$(jq -c '(.paths // {}) | keys' <<<"$BODY" 2>/dev/null || echo "$BODY")
-    fail "the API lists only TABLES and claim_jobs"
+    fail "the API lists only TABLES, claim_jobs and seed_catalog"
   fi
 
   local open='/rest/v1/jobs?select=id,kind,status&status=in.(pending,running)'
