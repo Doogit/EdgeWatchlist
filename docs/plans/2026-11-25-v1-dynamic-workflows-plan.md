@@ -140,11 +140,11 @@ A background gate may hold its phase's exit checkbox open while the next phase's
 | OP-0 Repository | U0.1 to U0.14, plus U0.2b | W0 (3), W1 (3), W1b (1), W2 (2), W3 (U0.2b, U0.14) + U0.13 (the owner) + HQ lane | §6 |
 | OP-1 Ingest | U1.1 to U1.8 | W1 (2), W2 (2), W3 (1), W4 (3) | functions, scripts, one migration per wave |
 | OP-2 Catalog and matcher | U2.1 to U2.13 | W1 (2), W2 (4), W3 (2), W4 (2), W5 (1), W6 (1), W7 (1) | platform lane parallel to a serial matcher lane |
-| OP-3 Publish | U3.1 to U3.8 | W1 (2), W2 (3), W3 (1), W4 (2) | bucket, schemas, publish jobs |
-| OP-4 CLI and pilot | U4.1 to U4.10 | W1 (2), W2 (1), W3 (2), W4 (1), W5 (2), W6 (1) + BG-PILOT | `packages/cli` per command file |
+| OP-3 Publish | U3.1 to U3.8, plus site pivot U3.9 to U3.11 | W1 (2), W2 (3), W3 (1), W4 (2) | bucket, schemas, publish jobs |
+| OP-4 CLI and pilot | U4.1 to U4.10, plus site pivot U4.12, U4.13, U4.14, U4.16, U4.18 | W1 (2), W2 (1), W3 (2), W4 (1), W5 (2), W6 (1) + BG-PILOT | `packages/cli` per command file |
 | OP-5 Connector | U5.1 to U5.5 | W1 to W4 (1 each) + K-CONSOLE | `packages/cli` connector files only; concurrent with OP-6 |
-| OP-6 Browser and coverage | U6.1 to U6.5 | W1 (1), W2 (2), W3 (1), W4 (1) | `apps/web` only; concurrent with OP-5 |
-| OP-7 Hardening and launch | U7.1 to U7.5 | W0 (1, early, after OP-3), W1 (3), W2 (1) | U7.2 holds HQ exclusively |
+| OP-6 Browser and coverage | U6.1 to U6.5, plus site pivot U6.7, U6.9 to U6.11 | W1 (1), W2 (2), W3 (1), W4 (1) | `apps/web` only; concurrent with OP-5 |
+| OP-7 Hardening and launch | U7.1 to U7.5, plus site pivot U7.6 to U7.8 | W0 (1, early, after OP-3), W1 (3), W2 (1) | U7.2 holds HQ exclusively |
 
 About 35 agent waves across 8 orchestrator phases, plus OP-0's hosted (HQ) lane. The widest wave is OP-0 W1 at 3 agents (6 concurrent if W0's three agents are still running). If the owner wants less parallelism, run every wave at width 1; nothing else changes.
 
@@ -389,6 +389,7 @@ Two lanes. **Platform lane:** U2.1 → {U2.2, U2.3, U2.12} → U2.4 (K-CATALOG) 
 | W2 | U3.2 (G-DB), U3.6 → U3.4 (U3.6 first; U3.4 reads its row shape for the `safe-versions.json` schema) |
 | W3 | U3.5 |
 | W4 | U3.7, U3.8 (starts BG-LAG) |
+| site pivot | U3.9 after U3.4; then U3.10 (the owner checks sources) and U3.11 (also after U3.5, U3.6) in parallel. Added 2026-12-02 from `docs/plans/2026-12-02-site-pivot-plan.md` (sections 5 and 14), which holds unit content, files and model; wave numbers and dispatch headers are set in the phase prompt |
 
 U3.6 → U3.5 is a shared-interface edge: `publish_safe_versions` in U3.5 calls U3.6's table builder (F-14). U3.6 → U3.4 is a second edge: the safe-versions schema follows the builder's rows, so U3.6 merges first and U3.4 reads it.
 
@@ -429,6 +430,7 @@ U3.6 → U3.5 is a shared-interface edge: `publish_safe_versions` in U3.5 calls 
 | W5 | U4.6, U4.7 (disjoint files; both plug into interfaces U4.5 leaves) |
 | W6 | U4.9 |
 | then | U4.10 (K-PILOT, BG-PILOT) |
+| site pivot | U4.18 is U4.5's priority table (W4, same files lane as U4.5; opus). U4.13 after U4.5 and U4.7, before the first pilot session. After the first session: U4.14, U4.12, then U4.16; none gates OP-5 or OP-6. Added 2026-12-02 from `docs/plans/2026-12-02-site-pivot-plan.md` (sections 5, 6 and 14), which holds unit content, files and model; wave numbers and dispatch headers are set in the phase prompt |
 
 **U4.1** CSV spec
 > Dispatch: sonnet · medium · owns `docs/csv-spec.md` *(prov.)* · reads D-55 · gate G-DOCS + K-CSV · deps Phase 3 · why sonnet: writes down a decided spec.
@@ -493,6 +495,7 @@ Needs K-Q01 and K-NETLIFY. Owns only `apps/web/**` plus one root `workspaces` en
 | W2 | U6.2, U6.4 |
 | W3 | U6.3 |
 | W4 | U6.5 (K-TESTER, BG-TESTER) |
+| site pivot | U6.11 after U3.5 and U3.7 (publish code, not `apps/web`); U6.7 after U6.1, U6.3 and U3.11; U6.9 after U6.2 and U6.11; U6.10 after U6.9. Added 2026-12-02 from `docs/plans/2026-12-02-site-pivot-plan.md` (sections 5 and 14), which holds unit content, files and model; wave numbers and dispatch headers are set in the phase prompt |
 
 **U6.1** Web scaffold and CSP
 > Dispatch: sonnet · medium · owns `apps/web/**` scaffold, root `package.json` workspaces entry, lock · reads C23, C24, U3.1's CORS results (re-check them against the real page origin here) · gate G-WEB · deps Phase 4, K-Q01, K-NETLIFY · why sonnet: standard Vite scaffold.
@@ -518,6 +521,7 @@ Needs K-Q01 and K-NETLIFY. Owns only `apps/web/**` plus one root `workspaces` en
 | W0 | U7.4 (may run any time after Phase 3 exit, e.g. during OP-4 to OP-6) |
 | W1 | U7.1 and U7.3 first; U7.2 after U7.1 has merged |
 | W2 | U7.5 |
+| site pivot | U7.6, then U7.7, then U7.8 (the owner). They need U6.9 but not OP-5, so they may run beside OP-5. U7.7 is built against a fake model API; only its switch-on needs the owner's model API key. Added 2026-12-02 from `docs/plans/2026-12-02-site-pivot-plan.md` (sections 5 and 14), which holds unit content, files and model; wave numbers and dispatch headers are set in the phase prompt |
 
 During U7.2, HQ is exclusive and no PR that changes the catalog, matcher or publish code merges (the before/after file comparison needs a frozen input). U7.1 owns the labelled set, which may sit under `packages/matcher`, so U7.1 merges before U7.2 starts.
 

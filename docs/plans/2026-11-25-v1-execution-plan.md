@@ -76,11 +76,11 @@ flowchart LR
 | 0 | GitHub remote, Supabase account | Q-07 `NOTICE` text, accounts, project, secrets, reviewed environment, SecAlerts trial, `supabase login`/`link`/`db push` with the database password |
 | 1 | Phase 0 exit | Create the shared secret in Vault and function secrets (U1.3); the backfill is dispatched by the orchestrator since D-70 (2026-12-02) |
 | 2 | Phase 1 exit | Review catalog patterns and labelled-set labels |
-| 3 | Phase 2 exit | none |
-| 4 | Phase 3 exit | Recruit 2 or 3 MSPs, run sessions, answer Q-02 |
+| 3 | Phase 2 exit | Check each end-of-life source page (U3.10, site pivot) |
+| 4 | Phase 3 exit | Recruit 2 or 3 MSPs, run sessions, answer Q-02; label 20 CVSS vectors before U4.14 is built (site pivot) |
 | 5 | Phase 4 pilot answer on consoles (D-39) | A real console account with at least two client accounts |
 | 6 | Phase 4 exit; Q-01 name | Create the Netlify site and its settings (U6.1); find a first-time tester |
-| 7 | Phases 5 and 6 exit | Approve the timed rebuild |
+| 7 | Phases 5 and 6 exit | Approve the timed rebuild; create the prepaid model API key and read the model-text samples (U7.7, U7.8, site pivot) |
 
 ---
 
@@ -358,6 +358,11 @@ Every matcher unit bumps `normalizer_version`, adds fixtures copied from real re
 | U3.6 | Safe-version table per product and train, with `no_fix`, `enumerated_only`, `unparsed`, `unmapped`, `no_data_in_window` rows and `lowest_clear_kind` (D-39 (1)) | opus | U3.3 | Property test: no row gives a version for a train with any of those causes; every given version has a `lowest_clear_kind` |
 | U3.7 | Hostile-record fixture: non-HTTP references dropped, text kept as plain strings (C23) | sonnet | U3.5 | Fixture passes through ingest and publish unchanged as text |
 | U3.8 | Seven-day publish-lag measurement from `publish_log`, ingest and publish lag separately (D-11) | sonnet | U3.5 | Report shows p95 under 60 minutes, or the gap is explained |
+| U3.9 | (Site pivot) Catalog schema and database columns for end-of-life train rows and upgrade links (D-67, D-69). Content: site pivot plan, U3.9 | opus | U3.4 | Site pivot plan, U3.9 (Exp. and Check) |
+| U3.10 | (Site pivot) End-of-life train rows, pilot gear first; every other product an explicit `unknown` row (D-67). **[the owner]** checks each source page. Never blocks U3.11 or U4.13. Content: site pivot plan, U3.10 | sonnet, the owner | U3.9 | Site pivot plan, U3.10 |
+| U3.11 | (Site pivot) Publish end-of-life fields in `catalog.json` and `safe-versions.json`; the table's public name (D-67, D-68). Content: site pivot plan, U3.11 | opus | U3.9, U3.5, U3.6 | Site pivot plan, U3.11 |
+
+Site pivot units (added 2026-12-02): U3.9 to U3.11 come from `docs/plans/2026-12-02-site-pivot-plan.md`, which holds their content; the rows above only point to it. Its section 7 also adds a warning to the Phase 1 daily ops check (a train row's `as_of` older than 9 months, or an `eol_date` within 60 days; D-67). ROADMAP holds the pivot's additions to this phase's exit.
 
 **Phase 3 exit (from ROADMAP):** every published file validates against its schema; a property test shows no safe-version row gives a version for a train with a `no_fix`, `enumerated_only`, `unparsed`, `unmapped` or `no_data_in_window` cause, and every given version has a `lowest_clear_kind`; the unknown-kind, unknown-status and unknown-profile fixtures give `unverified`; a withdrawn record stays in its file as `withdrawn`; every index names only files that exist, and a daily EPSS update changes only the signals file and the index; the anon-key test also fails to write to the bucket; over 7 days, `publish_log` shows records reaching published files within 60 minutes at the 95th percentile, with ingest and publish lag shown separately (D-11).
 
@@ -373,13 +378,20 @@ Every matcher unit bumps `normalizer_version`, adds fixtures copied from real re
 | U4.2 | `packages/cli` scaffold (Deno), per-user data, state and key directories with 0600/0700 on Unix (D-56), `--state-dir` | sonnet | Phase 3 | Tests create the folders with the right modes on Unix |
 | U4.3 | `sync` with every ARCHITECTURE 4.1 check: hash mismatch after one retry, 404 refetch, `seq` rollback refused, vanished CVE `unverified`, 24-hour stale limit, update notice, path allowlist; fetches every file whole; no inventory in requests (D-53, D-59) | opus | U4.2 | One test per sync check; a test records network calls and finds only GETs of published files |
 | U4.4 | CSV reading per the spec; resolution through catalog aliases; unresolved rows and pattern failures `unverified` with the reason; `rules_format` major mismatch makes every device `unverified` | sonnet | U4.1, U4.3 | Row errors name the line and are never skipped; mismatch test |
-| U4.5 | `check`: matcher, priority table (D-34), fix hints (ARCHITECTURE 5.1), `not_listed` and `not_affected` counts (D-21) | sonnet | U4.4 | The sample watchlist as a CSV gives the pilot verdict counts, except Phase 2 changes listed in the PR |
+| U4.5 | `check`: matcher, priority table (D-34; the table is U4.18's, the adopted rows, not the 2026-11-24 table), fix hints (ARCHITECTURE 5.1), `not_listed` and `not_affected` counts (D-21) | sonnet | U4.4 | The sample watchlist as a CSV gives the pilot verdict counts, except Phase 2 changes listed in the PR |
 | U4.6 | Local history and `ack` (D-35, D-56): atomic write, one `.bak`, withdrawn marking, permission warning | opus | U4.5 | Interrupted-write test leaves a valid file; withdrawn CVE moves to withdrawn |
 | U4.7 | Output: per-client JSON and CSV with `schema_version`, coverage, data age; exit codes 0, 1, 2; CSV formula cells neutralised (C23); safe client file names; issue link (D-48); hostile-name fixture | opus | U4.5 | Tests for each exit code; hostile-name fixture writes nothing outside the CLI's folders; no key or inventory value in logs or errors |
 | U4.8 | `safe-versions` command | sonnet | U4.3 | Output matches the published table |
 | U4.9 | Release workflow: tagged CI only, four targets from one Linux runner, pinned Deno, frozen lock, baked permissions, `SHA256SUMS`, attestations, service-role-key scan of the binaries, size recorded (D-51, C24). First-run guide for SmartScreen and Gatekeeper | opus | U4.7 | Checksums and attestations verify; the scan passes; binary runs on a clean machine; each binary smoke-tested on its own OS runner (`--version`, then the sample CSV against golden output); built twice and hashes compared once, result recorded; no caches; `contents: write` and `id-token: write` on the publish job only; zizmor passes (CI plan section 7; attestations on a private repo and harden-runner are **verify**) |
-| U4.10 | Pilot: the owner's own gear, then 2 or 3 MSPs, 3 to 5 sessions, write-ups in `docs/pilot/`; ask which consoles they run; answer Q-02. **[the owner]** | The owner | U4.9 | 3 write-ups; Q-02 answered with a dated line |
+| U4.10 | Pilot: the owner's own gear, then 2 or 3 MSPs, 3 to 5 sessions, write-ups in `docs/pilot/`; ask which consoles they run; answer Q-02. **[the owner]** | The owner | U4.9, U4.13 (site pivot) | 3 write-ups; Q-02 answered with a dated line |
 | U4.11 | Privacy tests (rule 3): CLI tests run without `--allow-net` except sync tests (`--allow-net=127.0.0.1`); a no-network run inside a network namespace (`sudo unshare -n`, route check first); a network recorder allowing only whole-file GETs of allowlisted paths, no query strings, version-only `User-Agent`; an inventory canary string that must not appear in any request, log, error, snapshot or file outside the user's folder; a lint failing on any `fetch(` outside the sync module | opus | U4.3, U4.7 | Each test fails on a deliberately leaking change, shown once; all green in CI |
+| U4.12 | (Site pivot) `check --json` and agent mode `--for-agent` (D-66). After the first pilot session. Content: site pivot plan, U4.12 | opus | U4.7, U3.4 | Site pivot plan, U4.12 (Exp. and Check) |
+| U4.13 | (Site pivot) End-of-life field and banner in CLI output (D-67). **Pilot path:** before the first pilot session. Content: site pivot plan, U4.13 | sonnet | U3.11, U4.5, U4.7 | Site pivot plan, U4.13 |
+| U4.14 | (Site pivot) Condition line from the CVSS vector and the upgrade-tool link (D-69). After the first pilot session. Content: site pivot plan, U4.14 | sonnet | U4.5, U3.10, U3.11 | Site pivot plan, U4.14 |
+| U4.16 | (Site pivot) `SKILL.md` and the "what leaves your machine" doc (D-66). After the first pilot session, and before any MSP is told about agent use. Content: site pivot plan, U4.16 | sonnet | U4.12, U4.9 | Site pivot plan, U4.16 |
+| U4.18 | (Site pivot) Priority table, adopted D-34 rows. **Pilot path:** built with U4.5 in place of the old table; nothing else in U4.5 changes. Content: site pivot plan, U4.18 | opus | U4.4 | Site pivot plan, U4.18 (oracle: the two priority-table research files) |
+
+Site pivot units (added 2026-12-02): U4.12, U4.13, U4.14, U4.16 and U4.18 come from `docs/plans/2026-12-02-site-pivot-plan.md`, which holds their content. U4.15 and U4.17 were merged into U4.12 and U4.16, and U4.19 (`mcp serve`) is not a unit, so those numbers are unused. Only U4.13 and U4.18 are on the pilot path. U4.12, U4.14 and U4.16 are tracked on this phase's checklist but are not part of its exit, and do not gate Phase 5 or Phase 6; each must be Done or cut with a reason before the Phase 7 launch notes (site pivot plan, section 6). Its section 7 adds a scenario to U4.3: `index.json` may list `v1/texts.<sha>.json` and `v1/model-text.<sha>.json`; the CLI accepts them, never fetches them and does not fail, before the first CLI release. ROADMAP holds the pivot's additions to this phase's exit.
 
 **Phase 4 exit (from ROADMAP):** the sample watchlist in `packages/matcher/scripts/sample-watchlist.json`, run as a CSV through the CLI, gives the pilot verdict counts except where Phase 2 changes were expected (listed in the PR); each binary runs on a clean machine with nothing installed, and on one pilot MSP's Windows machine after the documented first-run steps; release checksums and attestations verify; a test records the CLI's network calls and finds only GETs of published files; a test shows no API key or inventory value in logs or error output; tests cover exit codes 0, 1 and 2, the `rules_format` mismatch rule and every sync check; the hostile-name fixture writes nothing outside the CLI's folders; 3 MSP sessions are written up in `docs/pilot/`; Q-02 has an answer.
 
@@ -413,6 +425,12 @@ Every matcher unit bumps `normalizer_version`, adds fixtures copied from real re
 | U6.4 | Coverage page: vendors, window, per-vendor accuracy (D-45), known gaps (D-49), freshness; readable without JavaScript | sonnet | U6.1 | Renders with JavaScript off |
 | U6.5 | Accessibility check at WCAG AA for the main flow; first-time user test **[the owner]** finds the tester | sonnet, the owner | U6.3 | Checker passes; tester checks three devices without help |
 | U6.6 | Browser tests (Playwright, Chromium only, on `vite preview`): the sample inventory renders verdicts with no console errors; `page.route` fails any request that is not a GET to the same origin or the data host, or that carries the canary; the CSP header from `_headers` is asserted; the coverage page renders with JavaScript off; browser and CLI verdicts match (U6.3) | sonnet | U6.3, U6.4 | All green in CI; a deliberate extra request fails the route test, shown once |
+| U6.7 | (Site pivot) Home page: checker, lowest-version table, CLI download; hero and wording rules (D-68). Content: site pivot plan, U6.7 | sonnet | U6.1, U6.3, U3.11, Q-01 | Site pivot plan, U6.7 (Exp. and Check) |
+| U6.9 | (Site pivot) Per-CVE page at `#/cve/<ID>`, template only (D-65, D-69, D-67). Content: site pivot plan, U6.9 | opus | U6.1, U6.2, U6.11, U3.11, U3.5 | Site pivot plan, U6.9 |
+| U6.10 | (Site pivot) Vendor `solutions` and `workarounds` quotes, verbatim (D-69). Content: site pivot plan, U6.10 | sonnet | U6.9, U6.11 | Site pivot plan, U6.10 |
+| U6.11 | (Site pivot) Publish the site-only CVE text file `v1/texts.<sha>.json` (D-47, D-69). Content: site pivot plan, U6.11 | opus | U3.5, U3.7 | Site pivot plan, U6.11 |
+
+Site pivot units (added 2026-12-02): U6.7 and U6.9 to U6.11 come from `docs/plans/2026-12-02-site-pivot-plan.md`, which holds their content. U6.8 was merged into U6.7, so that number is unused. Its section 7 adds scenarios to U6.1 (CSP and `_headers`, no analytics package), U6.3 (typing a version never changes the URL), U6.4 (no miss-rate claim until U7.1), U6.5 (the WCAG check covers the home page, checker and CVE page) and U6.6 (canary version, no cross-origin script, no request holding a CVE ID); read that section when working on those units. ROADMAP holds the pivot's additions to this phase's exit.
 
 **Phase 6 exit (from ROADMAP):** a shared test gives the same verdicts in the browser as in the CLI for the sample list; the browser's network log shows only GETs of published files, and the same set of files for two different device lists; a person who has never seen the page checks three devices without help; the coverage page is readable without JavaScript; accessibility checks pass at WCAG AA for the main flow.
 
@@ -427,6 +445,11 @@ Every matcher unit bumps `normalizer_version`, adds fixtures copied from real re
 | U7.3 | Security review: CLI key handling, local file permissions, published-data integrity (revisit signing, D-59), Edge Function auth, anon access | opus | Phases 5, 6 | Findings fixed or listed with a reason |
 | U7.4 | Monitoring: ingest lag, publish lag, job backlog, open `ingest_issues`, unmapped products over 24 hours | sonnet | Phase 3 | Each alert fired once in a test |
 | U7.5 | Launch notes: what it does and does not, coverage window, known gaps (D-49), accuracy method | sonnet | U7.1 | Notes reviewed by the owner |
+| U7.6 | (Site pivot) Model-text guards, written before any model is called (D-65). Content: site pivot plan, U7.6 | opus | U6.9 | Site pivot plan, U7.6 (Exp. and Check) |
+| U7.7 | (Site pivot) Scheduled two-part model-text generator and site wiring (D-65). Built and tested against a fake model API; only switch-on needs the prepaid model API key **[the owner]**. Content: site pivot plan, U7.7 | opus | U7.6, U6.9, U6.11 | Site pivot plan, U7.7 |
+| U7.8 | (Site pivot) Switch-on gate and monthly sample: **[the owner]** reads real output (D-65). Content: site pivot plan, U7.8 | sonnet, the owner | U7.7 | Site pivot plan, U7.8 |
+
+Site pivot units (added 2026-12-02): U7.6 to U7.8 come from `docs/plans/2026-12-02-site-pivot-plan.md`, which holds their content. They need U6.9 but not Phase 5, so they can run beside Phase 5. U7.7's design choices that no decision covers (the `model_texts` table, 20 items a run, the `MODEL_TEXT` variable, the Actions minutes figure) are reviewed in Phase 7 before it is built. Its section 7 adds to U7.1: once rates are published, the home page may add the "published miss rate" claim with date and counts (D-68). ROADMAP holds the pivot's additions to this phase's exit and the launch checklist.
 
 Launch checklist (from ROADMAP): coverage window stated on every output and page; known gaps on the coverage page; accuracy method and per-vendor results published; rebuild timed; monitoring alerts live (ingest lag, publish lag, failed jobs, unmapped products over 24 hours); security review closed.
 
@@ -531,6 +554,9 @@ Phase 3
 - [ ] U3.6 Safe-version table
 - [ ] U3.7 Hostile-record fixture
 - [ ] U3.8 Publish-lag measurement
+- [ ] U3.9 Catalog schema and columns for end-of-life rows (site pivot)
+- [ ] U3.10 End-of-life train rows, pilot gear first **[the owner]** (site pivot)
+- [ ] U3.11 Publish end-of-life fields (site pivot)
 - [ ] Phase 3 exit checked
 
 Phase 4
@@ -545,6 +571,11 @@ Phase 4
 - [ ] U4.9 Release workflow
 - [ ] U4.10 Pilot **[the owner]**
 - [ ] U4.11 Privacy tests
+- [ ] U4.13 End-of-life field and banner (site pivot; before the first pilot session)
+- [ ] U4.18 Priority table, adopted rows (site pivot; with U4.5)
+- [ ] U4.12 `--json` and agent mode (site pivot; after the first session, not part of the exit)
+- [ ] U4.14 Condition line and upgrade link (site pivot; after the first session, not part of the exit)
+- [ ] U4.16 `SKILL.md` and agents doc (site pivot; after the first session, not part of the exit)
 - [ ] Phase 4 exit checked
 
 Phase 5
@@ -562,6 +593,10 @@ Phase 6
 - [ ] U6.4 Coverage page
 - [ ] U6.5 Accessibility and first-time user **[the owner]**
 - [ ] U6.6 Browser tests
+- [ ] U6.7 Home page (site pivot)
+- [ ] U6.11 Publish CVE text file (site pivot)
+- [ ] U6.9 Per-CVE page, template only (site pivot)
+- [ ] U6.10 Vendor quotes (site pivot)
 - [ ] Phase 6 exit checked
 
 Phase 7
@@ -570,6 +605,9 @@ Phase 7
 - [ ] U7.3 Security review
 - [ ] U7.4 Monitoring
 - [ ] U7.5 Launch notes
+- [ ] U7.6 Model-text guards (site pivot)
+- [ ] U7.7 Two-part generator and site wiring (site pivot)
+- [ ] U7.8 Switch-on gate and monthly sample **[the owner]** (site pivot)
 - [ ] Phase 7 exit and launch checklist checked
 
 ---
