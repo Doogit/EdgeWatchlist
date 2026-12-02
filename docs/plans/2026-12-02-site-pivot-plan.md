@@ -412,5 +412,5 @@ Accepted by Kevin, 2026-12-02 (D-65 line): Phase 5 and Phase 6 start on the pilo
 | `docs/ROADMAP.md` | Note at the top; new lines in Phases 3, 4, 6, 7 and After the pilot, each citing its decision; exit changes in Phases 3, 4 (pilot clause only), 6 and 7. Done; accepted by Kevin 2026-12-02, and updated the same day for D-34, D-65 and D-69 |
 | `docs/ARCHITECTURE.md` section 6 | The adopted D-34 table, its rules and the 2026-11-24 floor. Done 2026-12-02 |
 | `CLAUDE.md` "Where we are" | One bullet pointing here. Done with this plan. Rule 3 already carries the D-66 sentence (73e2565) |
-| `docs/plans/2026-11-25-v1-execution-plan.md` | Add the units above to the phase tables and checklist, the section 7 additions, and a note on U4.5 that its table is U4.18's. Not done here |
+| `docs/plans/2026-11-25-v1-execution-plan.md` | Add the units above to the phase tables and checklist, the section 7 additions, and a note on U4.5 that its table is U4.18's. Done 2026-12-02: pointer rows and checklist lines; the section 7 additions are a note under each phase table. The dynamic workflows plan carries matching pointer lines |
 | `docs/DECISIONS.md` | Dated lines for D-34, D-65 and D-69. Done 2026-12-02 |
