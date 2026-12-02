@@ -370,14 +370,14 @@ Dependencies: P1, P2 and P3b need P0 merged. P3a, P4, P5 and P6 need nothing. P0
 
 ### P4 Catalog lint for lifecycle rows (U3.9 early; sonnet)
 
-- **Files:** `scripts/check-catalog.ts`, `scripts/test/check-catalog.test.ts`, `scripts/test/fixtures/catalog-*`.
+- **Files:** `scripts/check-catalog.ts`, `scripts/test/check-catalog.test.ts`, new files in `scripts/test/fixtures/catalog/`.
 - **Change:** U3.9's lint rules for `trains[]`, `upgrade_url`, vendor `hosts[]` and optional `hardware_eol_url`, with the product-level unknown row and the F-06 rule as U3.9 states them.
 - **Exp.:** U3.9's lint cases. The existing 7 vendor files still pass with no rows added. The seed tests still pass, since `seed-catalog.ts` runs the lint.
 - **Left for Phase 3 (U3.9):** schema 1.1, the migration and the seed.
 
 ### P5 Workflow rule 4 and environment allowlists (U7.7 early; opus)
 
-- **Files:** `scripts/check-workflows.ts`, `scripts/test/check-workflows.test.ts`, `scripts/test/fixtures/workflows/*`, and `.gitleaks.toml` only if needed.
+- **Files:** `scripts/check-workflows.ts`, `scripts/test/check-workflows.test.ts`, new flat fixtures in `scripts/test/fixtures/` (the layout the existing workflow fixtures use), and `.gitleaks.toml` only if needed.
 - **Change:** rule 4 and the two environment allowlists as U7.7's key-separation paragraph states them (D-58, 2026-12-02). The `supabase-prod` allowlist also covers the existing seed and `anon-check` workflows and the backfill workflow by name. Failing fixtures first, one per case in U7.7's `check-workflows` Exp. line. The executor checks whether gitleaks' default rules already catch an `sk-ant-` key, adds a rule only if not, and records which in the PR.
 - **Exp.:** U7.7's `check-workflows` cases; the repo's current workflows still pass.
 
@@ -494,7 +494,7 @@ Dependencies: P1, P2 and P3b need P0 merged. P3a, P4, P5 and P6 need nothing. P0
 | End-of-life source checks (gate K-EOL, U3.10) | Blocked on U3.9 and U3.10's first rows | The owner |
 | 20 vector labels (gate K-VECTORS) | Blocked on P3a's sheet; gates P3b | The owner |
 | 20-item dry-run read before `MODEL_TEXT=on` (gate K-MODELREAD, U7.8) | Blocked on U7.7 | The owner |
-| Review 2 findings in the workflows plan, the execution plan and `CLAUDE.md` (X-01, X-02, X-13, X-14, X-15, and the workflows-plan side of X-03 to X-06) | In-Progress, 2026-12-02 | Second docs agent |
+| Review 2 findings in the workflows plan, the execution plan and `CLAUDE.md` (X-01, X-02, X-13, X-14, X-15, and the workflows-plan side of C-07, X-03 to X-06, X-08, X-09) | Done, 2026-12-02 (review 2 record, Status column) | Second docs agent |
 | endoflife.date data licence in writing | Blocked, optional; only needed to use it as more than a cross-check | The owner to email |
 | Q-01 name and domain | Blocked; gates U6.1 and so U6.7 onward | The owner |
 | Agent units not gating Phase 5 or 6, and the new ROADMAP exit clauses (section 6, section 15) | Done, 2026-12-02: roadmap edits accepted (D-65 line; D-66 line) | The owner |
@@ -515,6 +515,7 @@ Dependencies: P1, P2 and P3b need P0 merged. P3a, P4, P5 and P6 need nothing. P0
 | `docs/ROADMAP.md` | Note at the top; new lines in Phases 3, 4, 6, 7 and After the pilot, each citing its decision; exit changes in Phases 3, 4 (pilot clause only), 6 and 7. Done; accepted by the owner 2026-12-02, and updated the same day for D-34, D-65 and D-69 |
 | `docs/ARCHITECTURE.md` section 6 | The adopted D-34 table, its rules and the 2026-11-24 floor. Done 2026-12-02 |
 | `CLAUDE.md` "Where we are" | One bullet pointing here. Done with this plan. Rule 3 already carries the D-66 sentence (73e2565) |
-| `docs/plans/2026-11-25-v1-execution-plan.md` | Add the units above to the phase tables and checklist, the section 7 additions, and a note on U4.5 that its table is U4.18's. Done 2026-12-02: pointer rows and checklist lines; the section 7 additions are a note under each phase table. The dynamic workflows plan carries matching pointer lines |
+| `docs/plans/2026-11-25-v1-execution-plan.md` | Add the units above to the phase tables and checklist, the section 7 additions, and a note on U4.5 that its table is U4.18's. Done 2026-12-02: pointer rows and checklist lines; the section 7 additions are a note under each phase table. Updated 2026-12-02 after review 2: an OP-P slice table and checklist, dependencies on P1, P2, P3b and P5, K-gates in the phase map, the early model-text wave, and Phase 3, 4, 6 and 7 exits copied from ROADMAP |
+| `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` | Waves and dispatch headers for every pivot unit and slice. Done 2026-12-02: section 6a (OP-P), headers in sections 9, 10, 12 and 13, section 7 additions as Spec lines, K-EOL, K-VECTORS, K-MODELKEY and K-MODELREAD, G-DISPLAY, shared-resource rows, the cross-phase map and registry rows F-19 to F-27 |
 | `docs/DECISIONS.md` | Dated lines for D-34, D-65 and D-69. Done 2026-12-02 |
-| Review 2 (`docs/reviews/2026-12-02-site-pivot-plan-review-2.md`) | Done 2026-12-02 on `main`: dated lines on D-53, D-54, D-58, D-65, D-66 and D-70; ARCHITECTURE 3.2, 4.1 (CVSS objects, site-only skip rule) and 6 (CVSS order); ROADMAP top note, phase table row 7, Phase 3 bullet, Phase 4 exit (frozen corpus, D-66 line), Phase 6 home page bullet and Phase 7 early-wave exception and off-switch exit; this plan's units, section 6a and sections 7 to 14. The workflows plan, the execution plan and `CLAUDE.md` side is In-Progress with a second docs agent (section 13) |
+| Review 2 (`docs/reviews/2026-12-02-site-pivot-plan-review-2.md`) | Done 2026-12-02 on `main`: dated lines on D-53, D-54, D-58, D-65, D-66 and D-70; ARCHITECTURE 3.2, 4.1 (CVSS objects, site-only skip rule) and 6 (CVSS order); ROADMAP top note, phase table row 7, Phase 3 bullet, Phase 4 exit (frozen corpus, D-66 line), Phase 6 home page bullet and Phase 7 early-wave exception and off-switch exit; this plan's units, section 6a and sections 7 to 14. The workflows plan, the execution plan and `CLAUDE.md` side: Done 2026-12-02 (section 13) |
