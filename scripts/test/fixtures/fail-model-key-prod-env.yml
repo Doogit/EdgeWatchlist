@@ -1,0 +1,19 @@
+name: model key in supabase-prod jobs, so one job would hold both keys
+on: workflow_dispatch
+jobs:
+  string:
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "publishing"
+        env:
+          SERVICE: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          KEY: ${{ secrets.MODEL_API_KEY }}
+  mapping:
+    runs-on: ubuntu-latest
+    environment:
+      name: Supabase-Prod
+    steps:
+      - run: echo "publishing"
+        env:
+          KEY: ${{ secrets.MODEL_API_KEY }}

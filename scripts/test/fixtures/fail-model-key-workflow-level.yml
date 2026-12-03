@@ -1,0 +1,10 @@
+name: model key in workflow-level env, outside any job
+on: workflow_dispatch
+env:
+  KEY: ${{ secrets.MODEL_API_KEY }}
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    environment: model-text
+    steps:
+      - run: echo "generating"
