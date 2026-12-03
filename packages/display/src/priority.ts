@@ -1,7 +1,7 @@
 // The adopted priority table (D-34, ARCHITECTURE section 6) as a pure function.
 // It never decides or changes a verdict; it only ranks items the matcher already judged.
 // Pure: no file, network or clock.
-import { type ChosenCvss, type CvssMetric, chooseCvss } from "./cvss.ts";
+import { type ChosenCvss, type CvssMetric, chooseCvss, isValidCvssMetric } from "./cvss.ts";
 
 /** Row 4's CVSS threshold. Callers override it with `opts.row4Cvss` (the oracle runs at 9.0). */
 export const ROW4_CVSS_DEFAULT = 7.0;
@@ -84,7 +84,15 @@ export type PriorityReason =
   | "cvss_adp"
   | "would_be_act"
   | "would_be_schedule"
-  | "would_be_track";
+  | "would_be_track"
+  /** The signals file is missing, stale or failed its hash check. */
+  | "signals_unavailable"
+  /** This CVE's signals entry is malformed (bad number, vector, KEV entry or date). */
+  | "signals_invalid"
+  /** The item's status is not exactly "affected" or "unverified"; ranked as unverified (D-47). */
+  | "status_unrecognised"
+  /** The device's criticality tag is not 1, 2 or 3; the device is ranked as untagged. */
+  | "device_tag_invalid";
 
 export interface PriorityResult {
   cve_id: string;
@@ -123,29 +131,32 @@ export function priority(
   signals: PrioritySignals,
   opts?: PriorityOptions,
 ): PriorityResult {
-  const device_criticality = device.criticality ?? null;
-  if (signals.status !== "ok") {
-    return {
-      cve_id: item.cve_id,
-      level: item.status === "unverified" ? "check" : "unknown",
-      label: item.status === "unverified" ? "check" : "unknown (signals unavailable)",
-      would_be: null,
-      priority_reasons: [],
-      urgent: false,
-      ssvc_note: null,
-      kev_due_date: null,
-      kev_ransomware: false,
-      cvss: null,
-      device_criticality,
-    };
-  }
-
   const row4Cvss = opts?.row4Cvss ?? ROW4_CVSS_DEFAULT;
+  if (typeof row4Cvss !== "number" || !Number.isFinite(row4Cvss) || row4Cvss < 0 || row4Cvss > 10) {
+    throw new RangeError("row4Cvss must be a number from 0 to 10");
+  }
+  // Only exactly "affected" is ranked as affected; anything else is unverified (D-47).
+  const unverified = item.status !== "affected";
+  const statusReasons: PriorityReason[] =
+    unverified && item.status !== "unverified" ? ["status_unrecognised"] : [];
+  // An invalid criticality ranks the whole device as untagged (internet-facing assumed, no
+  // criticality), which is never lower than any valid tagging. A non-boolean internet_facing
+  // is untagged.
+  const crit: unknown = device.criticality;
+  const critValid = crit === undefined || crit === 1 || crit === 2 || crit === 3;
+  const device_criticality = critValid ? (device.criticality ?? null) : null;
+  const tagged = critValid && typeof device.internet_facing === "boolean";
+  const deviceReasons: PriorityReason[] = critValid ? [] : ["device_tag_invalid"];
+  if (signals.status !== "ok") return noTable(unverified, item, "signals_unavailable", statusReasons, device_criticality);
+  // Signals come from a fetched file (rule 5): a malformed entry is unknown, never a lower level.
+  if (!validSignals(signals)) return noTable(unverified, item, "signals_invalid", statusReasons, device_criticality);
+
   const cvss = chooseCvss(signals.cvss_cna, signals.cvss_adp);
   const score = cvss?.score ?? null;
-  const { kev, epss, ssvc } = signals;
-  const inet = device.internet_facing !== false;
-  const inetReason: PriorityReason = device.internet_facing === undefined ? "internet_facing_assumed" : "internet_facing";
+  const { kev, epss } = signals;
+  const ssvc = readSsvc(signals.ssvc);
+  const inet = !tagged || device.internet_facing === true;
+  const inetReason: PriorityReason = tagged ? "internet_facing" : "internet_facing_assumed";
   const automatable = ssvc.automatable === "yes";
   const totalImpact = ssvc.technical_impact === "total";
 
@@ -180,8 +191,12 @@ export function priority(
     result.reasons.push("ssvc_not_assessed");
   }
   if (cvss?.source === "adp") result.reasons.push("cvss_adp");
+  // An untagged device is always shown as assumed internet-facing, whether or not a row used it.
+  if (!tagged && !result.reasons.includes("internet_facing_assumed")) {
+    result.reasons.push("internet_facing_assumed");
+  }
+  result.reasons.push(...deviceReasons, ...statusReasons);
 
-  const unverified = item.status === "unverified";
   if (unverified) result.reasons.push(`would_be_${result.level}`);
   return {
     cve_id: item.cve_id,
@@ -195,6 +210,56 @@ export function priority(
     kev_ransomware: kev?.ransomware ?? false,
     cvss,
     device_criticality,
+  };
+}
+
+/** No table run: `unknown` (or `check` with no would-be level for an unverified item). */
+function noTable(
+  unverified: boolean,
+  item: PriorityItem,
+  reason: "signals_unavailable" | "signals_invalid",
+  statusReasons: PriorityReason[],
+  device_criticality: 1 | 2 | 3 | null,
+): PriorityResult {
+  return {
+    cve_id: item.cve_id,
+    level: unverified ? "check" : "unknown",
+    label: unverified ? "check" : "unknown (signals unavailable)",
+    would_be: null,
+    priority_reasons: [reason, ...statusReasons],
+    urgent: false,
+    ssvc_note: null,
+    kev_due_date: null,
+    kev_ransomware: false,
+    cvss: null,
+    device_criticality,
+  };
+}
+
+const ISO_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const isIsoDate = (v: unknown): v is string => typeof v === "string" && ISO_DATE.test(v);
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** KEV is null or a well-formed entry; EPSS is null or 0 to 1; each CVSS metric is null or valid. */
+function validSignals(s: CveSignals): boolean {
+  const kev: unknown = s.kev;
+  if (kev !== null && !(isObj(kev) && isIsoDate(kev.due_date) && typeof kev.ransomware === "boolean")) return false;
+  const epss: unknown = s.epss;
+  if (epss !== null && !(typeof epss === "number" && Number.isFinite(epss) && epss >= 0 && epss <= 1)) return false;
+  return [s.cvss_cna, s.cvss_adp].every((m) => m === null || isValidCvssMetric(m));
+}
+
+function oneOf<T extends string>(v: unknown, allowed: readonly T[]): T | null {
+  return typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : null;
+}
+
+/** Any SSVC value outside the enum (or a missing object) counts as missing, i.e. not assessed. */
+function readSsvc(v: unknown): SsvcSignal {
+  const o = isObj(v) ? v : {};
+  return {
+    exploitation: oneOf(o.exploitation, ["none", "poc", "active"] as const),
+    automatable: oneOf(o.automatable, ["yes", "no"] as const),
+    technical_impact: oneOf(o.technical_impact, ["partial", "total"] as const),
   };
 }
 
@@ -221,8 +286,12 @@ function floorTable(
 /**
  * Order within a level: KEV items first, by KEV due date, earliest first; then device
  * criticality, high first (untagged last). Callers group by level before sorting.
+ * Throws RangeError on a KEV due date that is not YYYY-MM-DD (priority() never emits one).
  */
 export function comparePriority(a: PriorityResult, b: PriorityResult): number {
+  for (const d of [a.kev_due_date, b.kev_due_date]) {
+    if (d !== null && !isIsoDate(d)) throw new RangeError("invalid KEV due date");
+  }
   if (a.kev_due_date !== b.kev_due_date) {
     if (a.kev_due_date === null) return 1;
     if (b.kev_due_date === null) return -1;
