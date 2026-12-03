@@ -19,7 +19,7 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 
 // Collects shape issues for one file; returns issue messages.
-function checkShape(j: unknown): string[] {
+function checkShape(j: unknown, todayUtc: string): string[] {
   const out: string[] = [];
   const unknownKeys = (o: Obj, allowed: string[], path: string) => {
     for (const k of Object.keys(o)) if (!allowed.includes(k)) out.push(`${path ? `${path}.` : ""}${k}: unknown key`);
@@ -54,8 +54,13 @@ function checkShape(j: unknown): string[] {
     else if (url.protocol !== "https:") out.push(`${path}: must be https`);
     else if (!hosts.includes(url.hostname)) out.push(`${path}: host "${url.hostname}" is not in vendor.hosts`);
   };
-  const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s).toISOString().startsWith(s);
-  const today = new Date().toISOString().slice(0, 10);
+  const isDate = (s: unknown): s is string => {
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const d = new Date(s);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+  };
+  // One day of slack: a maintainer east of UTC who writes their local date must not turn CI red.
+  const latestAsOf = new Date(Date.parse(todayUtc) + 86_400_000).toISOString().slice(0, 10);
   const checkTrains = (t: unknown, path: string) => {
     if (!Array.isArray(t)) {
       out.push(`${path}: must be an array`);
@@ -77,10 +82,11 @@ function checkShape(j: unknown): string[] {
       if (r.status !== "supported" && r.status !== "end_of_life" && r.status !== "unknown") out.push(`${rp}.status: must be supported, end_of_life or unknown`);
       if (r.eol_date !== null && !isDate(r.eol_date)) out.push(`${rp}.eol_date: must be YYYY-MM-DD or null`);
       if (!isDate(r.as_of)) out.push(`${rp}.as_of: must be a YYYY-MM-DD date`);
-      else if (r.as_of > today) out.push(`${rp}.as_of: is in the future`);
+      else if (r.as_of > latestAsOf) out.push(`${rp}.as_of: is in the future`);
       if (r.train === "*") {
         if (t.length > 1) out.push(`${rp}.train: "*" must be the only row for this product`);
         if (r.status !== "unknown") out.push(`${rp}.status: a "*" row must be unknown`);
+        if (r.eol_date !== null) out.push(`${rp}.eol_date: a "*" row must have eol_date null`);
         if (r.source_url !== null) out.push(`${rp}.source_url: a "*" row must have source_url null`);
       } else checkUrl(r.source_url, `${rp}.source_url`);
       if (r.status === "supported" && isDate(r.eol_date) && isDate(r.as_of) && r.eol_date <= r.as_of) out.push(`${rp}.eol_date: a supported row cannot have eol_date on or before its as_of`);
@@ -156,7 +162,8 @@ const aliasKey = (vendor: string, product: string) => {
   return `${n(vendor)}\0${n(product)}`;
 };
 
-export function checkCatalog(files: CatalogFile[]): Issue[] {
+// today: YYYY-MM-DD (UTC), injectable for tests.
+export function checkCatalog(files: CatalogFile[], today: string = new Date().toISOString().slice(0, 10)): Issue[] {
   const issues: Issue[] = [];
   const vendors = new Map<string, string>(); // slug -> path
   const products = new Map<string, string>();
@@ -173,7 +180,7 @@ export function checkCatalog(files: CatalogFile[]): Issue[] {
       add(`invalid JSON: ${(e as Error).message}`);
       continue;
     }
-    const shape = checkShape(json);
+    const shape = checkShape(json, today);
     for (const m of shape) add(m);
     if (shape.length > 0) continue; // only well-formed files take part in cross-file checks
 
