@@ -1,0 +1,37 @@
+name: model key in jobs without environment model-text, in every form
+on: workflow_dispatch
+jobs:
+  none:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "generating"
+        env:
+          KEY: ${{ secrets.MODEL_API_KEY }}
+  lower:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "generating"
+        env:
+          KEY: ${{ secrets.model_api_key }}
+  bracket:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "generating"
+        env:
+          KEY: ${{ secrets['MODEL_API_KEY'] }}
+  other-env:
+    runs-on: ubuntu-latest
+    environment: model-text-dev
+    steps:
+      - run: echo "generating"
+        env:
+          KEY: ${{ secrets.MODEL_API_KEY }}
+  in-if:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "generating"
+        if: secrets.MODEL_API_KEY != ''
+  reusable:
+    uses: someone/other/.github/workflows/x.yml@0123456789abcdef0123456789abcdef01234567
+    secrets:
+      KEY: ${{ secrets.MODEL_API_KEY }}

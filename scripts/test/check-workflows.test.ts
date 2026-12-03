@@ -33,6 +33,14 @@ const expectFail: Record<string, number> = {
   "fail-secrets-in-if.yml": 2,
   "fail-wrong-db-url.yml": 3,
   "fail-ops-db-url.yml": 3,
+  "fail-model-key-outside-env.yml": 4,
+  "fail-model-key-workflow-level.yml": 4,
+  "fail-model-text-other-secret.yml": 4,
+  "fail-model-key-prod-env.yml": 4,
+  "fail-model-name-holds.yml": 4,
+  "fail-model-text-workflow-secret.yml": 4,
+  "fail-model-text-github-token.yml": 4,
+  "fail-model-text-padded-env.yml": 4,
   "fail-alias-bomb.yml": 0,
   "fail-unparseable.yml": 0,
   "fail-merge-key.yml": 0,
@@ -151,6 +159,124 @@ test("zero workflow files fails", () => {
   assert.equal(r.files, 0);
   assert.equal(r.violations.length, 1);
   assert.match(r.violations[0].message, /no workflow files found/);
+});
+
+// Rule 4 (model key): one entry per offending job, in file order; "(workflow)" is workflow-level env.
+const jobsOf = (name: string) => [...new Set(checkFile(fx + name).map((x) => x.job))];
+
+test("rule 4: the model key outside environment model-text is reported in every form", () => {
+  assert.deepEqual(jobsOf("fail-model-key-outside-env.yml"), [
+    "none",
+    "lower",
+    "bracket",
+    "other-env",
+    "in-if",
+    "reusable",
+  ]);
+});
+
+test("rule 4: the model key in workflow-level env is reported", () => {
+  assert.deepEqual(jobsOf("fail-model-key-workflow-level.yml"), ["(workflow)"]);
+});
+
+test("rule 4: a model-text job referencing any other secret is reported", () => {
+  assert.deepEqual(jobsOf("fail-model-text-other-secret.yml"), ["deploy-token", "github-token", "mapping", "key-variant"]);
+});
+
+test("rule 4: the model key in a supabase-prod job is reported", () => {
+  assert.deepEqual(jobsOf("fail-model-key-prod-env.yml"), ["string", "mapping"]);
+});
+
+test("rule 4: secrets holding ANTHROPIC, CLAUDE or MODEL_API are reported anywhere", () => {
+  assert.deepEqual(jobsOf("fail-model-name-holds.yml"), [
+    "(workflow)",
+    "oauth",
+    "oauth-in-model-text",
+    "anthropic",
+    "lower-claude",
+    "model-api",
+    "reusable",
+  ]);
+});
+
+test("rule 4: a workflow-level secret is reported when any job has environment model-text", () => {
+  assert.deepEqual(jobsOf("fail-model-text-workflow-secret.yml"), ["(workflow)"]);
+});
+
+test("rule 4: github.token (the GITHUB_TOKEN alias) and the whole github context are reported for model-text", () => {
+  assert.deepEqual(jobsOf("fail-model-text-github-token.yml"), [
+    "(workflow)",
+    "lower",
+    "upper",
+    "bracket",
+    "in-if",
+    "dump",
+  ]);
+});
+
+test("rule 4: a padded model-text environment name gets the model-text secret rules", () => {
+  const v = checkFile(`${fx}fail-model-text-padded-env.yml`);
+  assert.deepEqual(
+    v.map((x) => `${x.job}:${x.message}`),
+    [
+      "(workflow):secrets.OTHER_TOKEN at workflow level reaches a job with environment model-text (only MODEL_API_KEY)",
+      "padded:secrets.DEPLOY_TOKEN used in environment model-text (only MODEL_API_KEY)",
+    ],
+  );
+});
+
+// Rule 5 (environment allowlists, model-text.yml triggers): repo scans only.
+const repoLines = (name: string) =>
+  [...new Set(checkRepo(repos + name).violations.map((v) => `${v.file}:${v.job}:${v.rule}`))].sort();
+
+test("rule 5: environment model-text outside model-text.yml job generate fails", () => {
+  assert.deepEqual(
+    repoLines("fail-model-text-env-elsewhere"),
+    [
+      ".github/workflows/model-text.yaml:generate:5",
+      ".github/workflows/model-text.yml:check:5",
+      ".github/workflows/other.yml:generate:5",
+      ".github/workflows/other.yml:mapped:5",
+    ].sort(),
+  );
+});
+
+test("rule 5: environment supabase-prod outside its allowlist fails, string and mapping forms", () => {
+  assert.deepEqual(
+    repoLines("fail-prod-env-elsewhere"),
+    [
+      ".github/workflows/deploy.yml:mapping:5",
+      ".github/workflows/deploy.yml:string:5",
+      ".github/workflows/model-text.yml:extra:5",
+    ].sort(),
+  );
+});
+
+test("rule 5: an environment name from an expression outside the allowlists fails", () => {
+  assert.deepEqual(
+    repoLines("fail-prod-env-expression"),
+    [".github/workflows/deploy.yml:dynamic:5", ".github/workflows/deploy.yml:mapped:5"].sort(),
+  );
+});
+
+for (const [name, bad] of [
+  ["fail-model-text-trigger-map", ["push", "workflow_call"]],
+  ["fail-model-text-trigger-list", ["pull_request"]],
+  ["fail-model-text-trigger-string", ["pull_request_target"]],
+] as const) {
+  test(`rule 5: ${name}: a model-text.yml trigger other than schedule or workflow_dispatch fails`, () => {
+    const v = checkRepo(repos + name).violations;
+    assert.ok(v.length > 0, "expected a violation");
+    assert.ok(
+      v.every((x) => x.rule === 5 && x.file === ".github/workflows/model-text.yml"),
+      JSON.stringify(v),
+    );
+    for (const t of bad) assert.ok(v.some((x) => x.message.includes(t)), `${t} not named: ${JSON.stringify(v)}`);
+  });
+}
+
+test("model-text.yml generate (model key) and publish (supabase-prod) pass, with backfill", () => {
+  assert.deepEqual(checkRepo(`${repos}pass-model-text-allowlist`), { files: 2, violations: [] });
 });
 
 const cli = (root: string) => spawnSync(process.execPath, ["--import", "tsx", script, root], { encoding: "utf8" });

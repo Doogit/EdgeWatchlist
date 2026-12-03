@@ -1,0 +1,15 @@
+name: environment supabase-prod outside its allowlist, string and mapping forms
+on: workflow_dispatch
+jobs:
+  string:
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "deploying"
+  mapping:
+    runs-on: ubuntu-latest
+    environment:
+      name: Supabase-Prod
+      url: https://example.invalid
+    steps:
+      - run: echo "deploying"

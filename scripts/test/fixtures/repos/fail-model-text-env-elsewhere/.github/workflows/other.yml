@@ -1,0 +1,15 @@
+name: environment model-text outside model-text.yml, string and mapping forms
+on: workflow_dispatch
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    environment: model-text
+    steps:
+      - run: echo "generating"
+  mapped:
+    runs-on: ubuntu-latest
+    environment:
+      name: Model-Text
+      url: https://example.invalid
+    steps:
+      - run: echo "generating"

@@ -1,0 +1,14 @@
+name: model text with a pull_request_target trigger (string form)
+on: pull_request_target
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    environment: model-text
+    steps:
+      - run: echo "generating"
+  publish:
+    needs: generate
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "publishing"
