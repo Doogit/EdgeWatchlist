@@ -120,3 +120,6 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-02 | #37 | `docs/research/scripts/measure-texts-size.mjs` | Biome ignores `docs/research/scripts`, so the script is not formatted | open |
 | 2026-12-02 | #37 | `docs/research/scripts/measure-texts-size.mjs` | A record that fails to parse is skipped with no count printed | open |
 | 2026-12-02 | #37 | `docs/research/2026-12-02-texts-file-size.md` | Runtime (over 10 minutes for 436k files) worth stating | fixed (#37, Run line) |
+| 2026-12-02 | #38 | `scripts/check-catalog.ts` | Duplicate-train check compares raw strings (`"10.2 "` vs `"10.2"`, case); a URL with a port or userinfo on a listed host passes the host allowlist | open |
+| 2026-12-02 | #39 | `scripts/check-workflows.ts` | Environment names trimmed for rule 5 but not rules 2 and 4 | fixed (#39) |
+| 2026-12-02 | #39 | `scripts/check-workflows.ts` | A local composite action used by a `model-text` job is checked without model-text rules, so `github.token` inside it is not flagged; remote actions get the token by default anyway. U7.7: give job `generate` a minimal `permissions:` block (and `persist-credentials: false` on checkout), and consider having rule 4 require it | open (U7.7) |
