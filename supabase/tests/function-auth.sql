@@ -107,8 +107,8 @@ $$, 'service_role has no usage on schema ops and no execute on its functions (AC
 
 -- ------------------------------------------------------- N9: no schedules
 
-select is((select count(*)::int from cron.job), 0,
-  'cron.job is empty after migrations (this unit registers no schedule)');
+select is((select count(*)::int from cron.job where active), 0,
+  'no schedule is active after migrations (function units register theirs disabled)');
 
 -- ------------------------------------- N12: call_function needs both secrets
 
