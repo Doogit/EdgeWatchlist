@@ -602,8 +602,10 @@ test("S7: src/ reads no file, network or clock (only relative ./name.ts imports)
       const spec = m[1] ?? m[2] ?? m[3] ?? "";
       assert.match(spec, /^\.\/[\w-]+\.ts$/, `${f}: import "${spec}" is not a relative ./name.ts`);
     }
+    // Scan code only: a comment may say "Date" (eol.ts does) without reading a clock.
+    const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
     for (const banned of [/\brequire\s*\(/, /\bfetch\s*\(/, /\bDate\b/, /\bperformance\b/, /\bprocess\./, /\bDeno\./]) {
-      assert.doesNotMatch(text, banned, `${f} uses ${banned}`);
+      assert.doesNotMatch(code, banned, `${f} uses ${banned}`);
     }
   }
 });
