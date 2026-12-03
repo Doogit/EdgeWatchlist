@@ -9,7 +9,7 @@ export type EolRow = {
   eol_date: string | null;
   /** Source page for the row, or null (the product-level unknown row has none). */
   source_url: string | null;
-  /** Date `YYYY-MM-DD` the row was last checked. */
+  /** Calendar date `YYYY-MM-DD` the row was last checked. */
   as_of: string;
 };
 
