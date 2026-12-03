@@ -59,6 +59,14 @@ function expectIssue(files: CatalogFile[], fileName: string, pattern: RegExp): v
   );
 }
 
+function expectIssueToday(files: CatalogFile[], fileName: string, pattern: RegExp): void {
+  const v = checkCatalog(files, "2026-11-10");
+  assert.ok(
+    v.some((x) => basename(x.file) === fileName && pattern.test(x.message)),
+    show(v),
+  );
+}
+
 test("catalog: real tree passes", () => {
   assert.deepEqual(checkCatalogDir(`${repoRoot}catalog/vendors`), []);
 });
@@ -335,86 +343,131 @@ test("catalog lifecycle: a product-level unknown row with source_url null passes
 test("catalog lifecycle: a train row with no source_url fails, naming the file", () => {
   const r = row();
   delete r.source_url;
-  expectIssue(lifecycle([r]), "acme.json", /source_url/);
+  expectIssue(lifecycle([r]), "acme.json", /source_url: must be a URL/);
 });
 
 test("catalog lifecycle: a train row with source_url null fails", () => {
-  expectIssue(lifecycle([row({ source_url: null })]), "acme.json", /source_url/);
+  expectIssue(lifecycle([row({ source_url: null })]), "acme.json", /source_url: must be a URL/);
 });
 
 test("catalog lifecycle: a row with no as_of fails, naming the file", () => {
   const r = row();
   delete r.as_of;
-  expectIssue(lifecycle([r]), "acme.json", /as_of/);
+  expectIssue(lifecycle([r]), "acme.json", /as_of: must be a YYYY-MM-DD date/);
 });
 
 test("catalog lifecycle: the unknown row with no as_of fails", () => {
   const r = star();
   delete r.as_of;
-  expectIssue(lifecycle([r]), "acme.json", /as_of/);
+  expectIssue(lifecycle([r]), "acme.json", /as_of: must be a YYYY-MM-DD date/);
 });
 
 test("catalog lifecycle: a non-https source_url fails", () => {
-  expectIssue(lifecycle([row({ source_url: "http://acme.example/lifecycle" })]), "acme.json", /https/);
+  expectIssue(lifecycle([row({ source_url: "http://acme.example/lifecycle" })]), "acme.json", /source_url: must be https/);
 });
 
 test("catalog lifecycle: a source_url host not in vendor hosts fails", () => {
-  expectIssue(lifecycle([row({ source_url: "https://endoflife.example/acme" })]), "acme.json", /not in .*hosts/i);
+  expectIssue(lifecycle([row({ source_url: "https://endoflife.example/acme" })]), "acme.json", /source_url: host "endoflife\.example" is not in vendor\.hosts/);
 });
 
 test("catalog lifecycle: a non-https upgrade_url fails", () => {
   const files = lifecycle([row()], (j) => {
     j.products[0].upgrade_url = "http://acme.example/upgrade";
   });
-  expectIssue(files, "acme.json", /https/);
+  expectIssue(files, "acme.json", /upgrade_url: must be https/);
 });
 
 test("catalog lifecycle: an upgrade_url host not in vendor hosts fails", () => {
   const files = lifecycle([row()], (j) => {
     j.products[0].upgrade_url = "https://other.example/upgrade";
   });
-  expectIssue(files, "acme.json", /not in .*hosts/i);
+  expectIssue(files, "acme.json", /upgrade_url: host "other\.example" is not in vendor\.hosts/);
 });
 
 test("catalog lifecycle: a non-https hardware_eol_url fails", () => {
   const files = lifecycle([row()], (j) => {
     j.vendor.hardware_eol_url = "http://acme.example/hw";
   });
-  expectIssue(files, "acme.json", /https/);
+  expectIssue(files, "acme.json", /hardware_eol_url: must be https/);
 });
 
 test("catalog lifecycle: a hardware_eol_url host not in vendor hosts fails", () => {
   const files = lifecycle([row()], (j) => {
     j.vendor.hardware_eol_url = "https://other.example/hw";
   });
-  expectIssue(files, "acme.json", /not in .*hosts/i);
+  expectIssue(files, "acme.json", /hardware_eol_url: host "other\.example" is not in vendor\.hosts/);
 });
 
 test("catalog lifecycle: a * row beside other rows fails", () => {
-  expectIssue(lifecycle([star(), row()]), "acme.json", /"\*"/);
+  expectIssue(lifecycle([star(), row()]), "acme.json", /"\*" must be the only row for this product/);
 });
 
 test("catalog lifecycle: a * row with a status other than unknown fails", () => {
-  expectIssue(lifecycle([star({ status: "supported" })]), "acme.json", /"\*".*unknown/);
+  expectIssue(lifecycle([star({ status: "supported" })]), "acme.json", /a "\*" row must be unknown/);
 });
 
-test("catalog lifecycle: an as_of in the future fails", () => {
-  expectIssue(lifecycle([row({ as_of: "2099-01-01" })]), "acme.json", /future/);
+test("catalog lifecycle: a * row with a non-null source_url fails", () => {
+  expectIssue(lifecycle([star({ source_url: "https://acme.example/lifecycle" })]), "acme.json", /a "\*" row must have source_url null/);
+});
+
+test("catalog lifecycle: a * row with a non-null eol_date fails", () => {
+  expectIssue(lifecycle([star({ eol_date: "2027-01-01" })]), "acme.json", /a "\*" row must have eol_date null/);
+});
+
+test("catalog lifecycle: a status outside supported, end_of_life, unknown fails", () => {
+  expectIssue(lifecycle([row({ status: "retired" })]), "acme.json", /status: must be supported, end_of_life or unknown/);
 });
 
 test("catalog lifecycle: a train listed twice for one product fails", () => {
-  expectIssue(lifecycle([row(), row({ as_of: "2026-10-01" })]), "acme.json", /listed twice|duplicate train/i);
+  expectIssue(lifecycle([row(), row({ as_of: "2026-10-01" })]), "acme.json", /train: "10\.2" listed twice for this product/);
 });
 
 test("catalog lifecycle: supported with eol_date on its as_of fails", () => {
-  expectIssue(lifecycle([row({ eol_date: "2026-11-01" })]), "acme.json", /eol_date/);
+  expectIssue(lifecycle([row({ eol_date: "2026-11-01" })]), "acme.json", /on or before its as_of/);
 });
 
 test("catalog lifecycle: supported with eol_date before its as_of fails", () => {
-  expectIssue(lifecycle([row({ eol_date: "2025-01-01" })]), "acme.json", /eol_date/);
+  expectIssue(lifecycle([row({ eol_date: "2025-01-01" })]), "acme.json", /on or before its as_of/);
+});
+
+test("catalog lifecycle: an impossible as_of date is an issue, not a crash", () => {
+  let v: Issue[] = [];
+  assert.doesNotThrow(() => {
+    v = checkCatalog(lifecycle([row({ as_of: "2026-13-01" })]));
+  });
+  assert.ok(
+    v.some((x) => basename(x.file) === "acme.json" && /as_of: must be a YYYY-MM-DD date/.test(x.message)),
+    show(v),
+  );
+});
+
+test("catalog lifecycle: an impossible eol_date is an issue, not a crash", () => {
+  let v: Issue[] = [];
+  assert.doesNotThrow(() => {
+    v = checkCatalog(lifecycle([row({ eol_date: "2026-02-32" })]));
+  });
+  assert.ok(
+    v.some((x) => basename(x.file) === "acme.json" && /eol_date: must be YYYY-MM-DD or null/.test(x.message)),
+    show(v),
+  );
+});
+
+// as_of is checked against an injected today (UTC date) with one day of slack.
+const TODAY = "2026-11-10";
+
+test("catalog lifecycle: as_of equal to today passes", () => {
+  assert.deepEqual(checkCatalog(lifecycle([row({ as_of: "2026-11-10" })]), TODAY), []);
+});
+
+test("catalog lifecycle: as_of one day after today passes (slack for timezones east of UTC)", () => {
+  assert.deepEqual(checkCatalog(lifecycle([row({ as_of: "2026-11-11" })]), TODAY), []);
+});
+
+test("catalog lifecycle: as_of two days after today fails as in the future", () => {
+  expectIssueToday(lifecycle([row({ as_of: "2026-11-12" })]), "acme.json", /as_of: is in the future/);
 });
 
 test("catalog lifecycle: a row past its eol_date only because time passed passes", () => {
-  // eol_date is after as_of, and today (after 2026-11-15) is past it.
-  assert.deepEqual(checkCatalog(lifecycle([row({ eol_date: "2026-11-15", as_of: "2026-11-01" })])), []);
+  // eol_date is after as_of, and the injected today is past it.
+  assert.deepEqual(checkCatalog(lifecycle([row({ eol_date: "2026-11-15", as_of: "2026-11-01" })]), "2027-01-01"), []);
 });
