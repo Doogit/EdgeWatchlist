@@ -43,13 +43,61 @@ function checkShape(j: unknown): string[] {
     });
   };
 
+  const hosts: string[] = isObj(j) && isObj(j.vendor) && Array.isArray(j.vendor.hosts) ? (j.vendor.hosts as unknown[]).filter(nonEmpty) : [];
+  // https only, and the host must be one of the vendor's own hosts.
+  const checkUrl = (u: unknown, path: string) => {
+    let url: URL | undefined;
+    try {
+      url = typeof u === "string" ? new URL(u) : undefined;
+    } catch {}
+    if (!url) out.push(`${path}: must be a URL`);
+    else if (url.protocol !== "https:") out.push(`${path}: must be https`);
+    else if (!hosts.includes(url.hostname)) out.push(`${path}: host "${url.hostname}" is not in vendor.hosts`);
+  };
+  const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s).toISOString().startsWith(s);
+  const today = new Date().toISOString().slice(0, 10);
+  const checkTrains = (t: unknown, path: string) => {
+    if (!Array.isArray(t)) {
+      out.push(`${path}: must be an array`);
+      return;
+    }
+    const seen = new Set<string>();
+    t.forEach((r, i) => {
+      const rp = `${path}[${i}]`;
+      if (!isObj(r)) {
+        out.push(`${rp}: must be an object`);
+        return;
+      }
+      unknownKeys(r, ["train", "eol_date", "status", "source_url", "as_of"], rp);
+      str(r, "train", rp);
+      if (nonEmpty(r.train)) {
+        if (seen.has(r.train)) out.push(`${rp}.train: "${r.train}" listed twice for this product`);
+        seen.add(r.train);
+      }
+      if (r.status !== "supported" && r.status !== "end_of_life" && r.status !== "unknown") out.push(`${rp}.status: must be supported, end_of_life or unknown`);
+      if (r.eol_date !== null && !isDate(r.eol_date)) out.push(`${rp}.eol_date: must be YYYY-MM-DD or null`);
+      if (!isDate(r.as_of)) out.push(`${rp}.as_of: must be a YYYY-MM-DD date`);
+      else if (r.as_of > today) out.push(`${rp}.as_of: is in the future`);
+      if (r.train === "*") {
+        if (t.length > 1) out.push(`${rp}.train: "*" must be the only row for this product`);
+        if (r.status !== "unknown") out.push(`${rp}.status: a "*" row must be unknown`);
+        if (r.source_url !== null) out.push(`${rp}.source_url: a "*" row must have source_url null`);
+      } else checkUrl(r.source_url, `${rp}.source_url`);
+      if (r.status === "supported" && isDate(r.eol_date) && isDate(r.as_of) && r.eol_date <= r.as_of) out.push(`${rp}.eol_date: a supported row cannot have eol_date on or before its as_of`);
+    });
+  };
+
   if (!isObj(j)) return ["top level must be an object"];
   unknownKeys(j, ["vendor", "products"], "");
 
   const v = j.vendor;
   if (!isObj(v)) out.push("vendor: must be an object");
   else {
-    unknownKeys(v, ["slug", "name", "profile", "status", "vendor_strings", "filed_by", "own_filers", "own_filers_reviewed", "notes"], "vendor");
+    unknownKeys(
+      v,
+      ["slug", "name", "profile", "status", "vendor_strings", "filed_by", "own_filers", "own_filers_reviewed", "notes", "hosts", "hardware_eol_url"],
+      "vendor",
+    );
     for (const k of ["slug", "name", "profile", "status"]) str(v, k, "vendor");
     if (nonEmpty(v.slug) && !SLUG.test(v.slug)) out.push("vendor.slug: must be lowercase letters, digits and single hyphens");
     strArray(v, "vendor_strings", "vendor", "nonempty");
@@ -57,6 +105,8 @@ function checkShape(j: unknown): string[] {
     strArray(v, "own_filers", "vendor", "entries");
     bool(v, "own_filers_reviewed", "vendor");
     if (v.notes !== undefined && typeof v.notes !== "string") out.push("vendor.notes: must be a string");
+    if (v.hosts !== undefined) strArray(v, "hosts", "vendor", "nonempty");
+    if (v.hardware_eol_url !== undefined) checkUrl(v.hardware_eol_url, "vendor.hardware_eol_url");
   }
 
   if (!Array.isArray(j.products)) out.push("products: must be an array");
@@ -67,7 +117,9 @@ function checkShape(j: unknown): string[] {
         out.push(`${pp}: must be an object`);
         return;
       }
-      unknownKeys(p, ["slug", "name", "kind", "reviewed", "aliases", "cpe", "platforms", "observed"], pp);
+      unknownKeys(p, ["slug", "name", "kind", "reviewed", "aliases", "cpe", "platforms", "observed", "trains", "upgrade_url"], pp);
+      if (p.upgrade_url !== undefined) checkUrl(p.upgrade_url, `${pp}.upgrade_url`);
+      if (p.trains !== undefined) checkTrains(p.trains, `${pp}.trains`);
       str(p, "slug", pp);
       if (typeof p.slug === "string" && !SLUG.test(p.slug)) out.push(`${pp}.slug: must be lowercase letters, digits and single hyphens`);
       str(p, "name", pp);
