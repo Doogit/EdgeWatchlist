@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(31);
+select plan(38);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -238,6 +238,39 @@ values ('publish_vendor', '{}', 'vendor:u06-real', now() - interval '1 hour');
 select results_eq($$ select dedup_key from pg_temp.claim_as('service_role', 1) $$,
   $$ values ('anon-check-selftest-u06'::text) $$,
   'claim_jobs(1) takes the run_after -infinity self-test row before a real job');
+
+-- ---------------------------------------------- ingest-cves RPCs (U1.4, 0007)
+
+-- Named here as well as by the catalog checks above, so a missing function
+-- fails (42883) instead of passing an empty list.
+select is(pg_temp.attempt('anon', $q$select public.ingest_cvelist_start()$q$),
+  '42501', 'anon calling ingest_cvelist_start fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_cvelist_start()$q$),
+  '42501', 'authenticated calling ingest_cvelist_start fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.ingest_cvelist_apply(1, null, 'x', '[]', '[]', '[]', '{}')$q$),
+  '42501', 'anon calling ingest_cvelist_apply fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_cvelist_apply(1, null, 'x', '[]', '[]', '[]', '{}')$q$),
+  '42501', 'authenticated calling ingest_cvelist_apply fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.ingest_cvelist_fail(1, 'x', '{}')$q$),
+  '42501', 'anon calling ingest_cvelist_fail fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_cvelist_fail(1, 'x', '{}')$q$),
+  '42501', 'authenticated calling ingest_cvelist_fail fails with 42501');
+
+select results_eq($$
+  select f, string_agg(distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end, ',' order by
+                       case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end)
+    from (values ('public.ingest_cvelist_start()'),
+                 ('public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb)'),
+                 ('public.ingest_cvelist_fail(bigint, text, jsonb)')) v (f)
+   cross join lateral aclexplode(coalesce(
+           (select proacl from pg_proc where oid = to_regprocedure(v.f)),
+           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure(v.f))))) a
+   where a.privilege_type = 'EXECUTE'
+   group by f order by f
+$$, $$ values ('public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb)', 'postgres,service_role'),
+              ('public.ingest_cvelist_fail(bigint, text, jsonb)', 'postgres,service_role'),
+              ('public.ingest_cvelist_start()', 'postgres,service_role') $$,
+  'the ingest-cves RPCs are executable by their owner and service_role only');
 
 -- ---------------------------------------------------------------- roles
 

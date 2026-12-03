@@ -28,3 +28,10 @@ Raw URLs (append to the raw base above):
 - watchguard: `cves/2026/13xxx/CVE-2026-13050.json`
 
 U1.4 owns the rest of this folder later.
+
+## Synthetic fixtures (U1.4)
+
+Written by hand for U1.4 tests, not copied from upstream. Each name starts with `synthetic-`.
+
+- `synthetic-deltalog.json`: a three-entry deltaLog in the shape of `docs/research/deltalog-schema.md` (newest first, five keys per entry, four string fields per item). `fetchTime` values are invented; each item's `cveId` and `dateUpdated` equal the `cveMetadata` of a raw fixture above (qnap, fortinet, ubiquiti, pfsense), so a run over it fetches only fixtures. Tests derive error-list, malformed and large-entry variants from it in code.
+- `synthetic-rejected-CVE-2026-20191.json`: the cisco record as a REJECTED record in the CVE JSON 5 shape (`state` REJECTED, `dateRejected`, a CNA container with only `providerMetadata` and `rejectedReasons`). No real rejection of this CVE exists.
