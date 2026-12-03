@@ -246,6 +246,10 @@ for (const [name, bad] of [
   });
 }
 
+test("model-text.yml generate (model key) and publish (supabase-prod) pass, with backfill", () => {
+  assert.deepEqual(checkRepo(`${repos}pass-model-text-allowlist`), { files: 2, violations: [] });
+});
+
 const cli = (root: string) => spawnSync(process.execPath, ["--import", "tsx", script, root], { encoding: "utf8" });
 
 test("CLI exits 0 on a clean repo", () => {
