@@ -49,8 +49,13 @@ export const MAX_ERROR_CHARS = 500;
 
 // A job is the reserved selftest job iff its dedup_key starts with
 // SELFTEST_PREFIX. The payload is untrusted and never decides this.
-export function isSelftest(_job: Job): boolean {
-  throw new Error("not implemented");
+export function isSelftest(job: Job): boolean {
+  return typeof job.dedup_key === "string" && job.dedup_key.startsWith(SELFTEST_PREFIX);
+}
+
+function errorText(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e);
+  return text.slice(0, MAX_ERROR_CHARS);
 }
 
 // Purges done jobs once, then claims batches until claimJobs returns none or the
@@ -60,6 +65,43 @@ export function isSelftest(_job: Job): boolean {
 // the kind, never marked done. A handler that throws fails only its own job,
 // with the error message (cut to MAX_ERROR_CHARS), never the payload. A DB
 // error from any db call propagates (never swallowed).
-export function runWorker(_db: JobsDb, _opts: RunOptions): Promise<RunSummary> {
-  throw new Error("not implemented");
+export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummary> {
+  const now = opts.now ?? Date.now;
+  const budgetMs = opts.budgetMs ?? 100_000;
+  const start = now();
+  const s: RunSummary = { claimed: 0, done: 0, failed: 0, retried: 0, ignored: 0, purged: 0 };
+
+  s.purged = await db.purgeDoneJobs(opts.purgeAfterDays);
+
+  while (now() - start < budgetMs) {
+    const jobs = await db.claimJobs(opts.batch, opts.leaseSeconds);
+    if (jobs.length === 0) break;
+    s.claimed += jobs.length;
+    for (const job of jobs) {
+      if (isSelftest(job)) {
+        s.ignored++;
+        continue;
+      }
+      const handler = Object.hasOwn(opts.handlers, job.kind) ? opts.handlers[job.kind] : undefined;
+      let error: string | null = null;
+      if (!handler) {
+        error = `no handler for job kind ${job.kind}`.slice(0, MAX_ERROR_CHARS);
+      } else {
+        try {
+          await handler(job);
+        } catch (e) {
+          error = errorText(e);
+        }
+      }
+      if (error === null) {
+        await db.completeJob(job.id);
+        s.done++;
+      } else {
+        const status = await db.failJob(job.id, error, opts.retrySeconds);
+        if (status === "failed") s.failed++;
+        else if (status === "pending") s.retried++;
+      }
+    }
+  }
+  return s;
 }
