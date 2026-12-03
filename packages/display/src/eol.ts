@@ -1,4 +1,4 @@
-// End-of-life display helper (P2, U3.11 stale rule). STUB: signatures and types only.
+// End-of-life display helper (P2, U3.11 stale rule).
 // Pure: no file, network or clock access. The caller passes `today`.
 
 /** A published end-of-life row (the `eol` object of a safe-versions row, or a catalog train row). */
@@ -33,8 +33,10 @@ export function eolDisplay(row: EolRow | null | undefined, today: string): EolDi
   if (!row) return { status: "unknown", stale: false };
   const stale = isStale(row.as_of, today);
   if (row.status === "end_of_life") return { status: "end_of_life", stale };
-  if (row.eol_date !== null && DATE.test(row.eol_date) && row.eol_date <= today) {
-    return { status: "end_of_life", stale };
+  if (row.eol_date !== null) {
+    // A date that cannot be read must not leave a row reading as supported.
+    if (!isDate(row.eol_date) || !isDate(today)) return { status: "unknown", stale };
+    if (row.eol_date <= today) return { status: "end_of_life", stale };
   }
   if (row.status === "supported" && !stale) return { status: "supported", stale };
   return { status: "unknown", stale };
@@ -42,9 +44,25 @@ export function eolDisplay(row: EolRow | null | undefined, today: string): EolDi
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** True when `asOf` is more than STALE_MONTHS calendar months before `today`. A malformed date is stale. */
+/** True for a real calendar date written `YYYY-MM-DD`. */
+function isDate(s: unknown): s is string {
+  if (typeof s !== "string" || !DATE.test(s)) return false;
+  const y = Number(s.slice(0, 4));
+  const m = Number(s.slice(5, 7));
+  const d = Number(s.slice(8));
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return m >= 1 && m <= 12 && d >= 1 && d <= (days[m - 1] as number);
+}
+
+/**
+ * True when `asOf` is more than STALE_MONTHS calendar months before `today`.
+ * A malformed or impossible date, or an `asOf` after `today`, is stale (never trusted as fresh).
+ * When `today` is Feb 29 the cutoff is Feb 28 of the year before.
+ */
 function isStale(asOf: string, today: string): boolean {
-  if (!DATE.test(asOf) || !DATE.test(today)) return true;
+  if (!isDate(asOf) || !isDate(today)) return true;
+  if (asOf > today) return true;
   const year = Number(today.slice(0, 4)) - STALE_MONTHS / 12;
   let monthDay = today.slice(5);
   if (monthDay === "02-29") monthDay = "02-28";
