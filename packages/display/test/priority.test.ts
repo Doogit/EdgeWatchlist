@@ -1,8 +1,9 @@
 // Expected behaviour of the adopted priority table (D-34; ARCHITECTURE section 6; site pivot
 // plan U4.18 and P1). Synthetic fixtures; the corpus oracle is priority-corpus.test.ts.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type CvssMetric, chooseCvss, pickContainerCvss } from "../src/cvss.ts";
+import { type CvssMetric, chooseCvss, isValidCvssMetric, pickContainerCvss } from "../src/cvss.ts";
 import {
   type CveSignals,
   comparePriority,
@@ -395,4 +396,266 @@ test("affected item has no would-be level", () => {
   const r = priority(AFFECTED, INTERNET, quiet({ epss: 0.05 }));
   assert.equal(r.would_be, null);
   hasNone(r.priority_reasons, ["would_be_act", "would_be_schedule", "would_be_track"]);
+});
+
+// ---- fetched signals are untrusted (rule 5): malformed input surfaces, never a silent lower level ----
+
+// Builds signals that break the type, as a JSON file with odd values would.
+const raw = (s: Record<string, unknown>): CveSignals => s as unknown as CveSignals;
+
+test("M1: an unknown SSVC value counts as not assessed and takes the floor", () => {
+  const base = quiet({ cvss_cna: v31(9.8, "L", "L") });
+  for (const bad of [
+    { exploitation: "public poc", automatable: "no", technical_impact: "partial" },
+    { exploitation: "none", automatable: "Yes", technical_impact: "partial" },
+    {},
+  ]) {
+    const r = priority(AFFECTED, {}, raw({ ...base, ssvc: bad }));
+    assert.equal(r.ssvc_note, "not assessed", JSON.stringify(bad));
+    assert.equal(r.level, "act", JSON.stringify(bad));
+    assert.ok(r.priority_reasons.includes("floor_2026_11_24"));
+  }
+  const none = priority(AFFECTED, {}, raw({ ...base, ssvc: undefined }));
+  assert.equal(none.ssvc_note, "not assessed");
+  assert.equal(none.level, "act");
+});
+
+test("S1: a NaN CNA score gives unknown (signals invalid), not a silent pick", () => {
+  const r = priority(AFFECTED, INTERNET, quiet({ cvss_cna: { ...v31(9.8, "N", "N"), score: Number.NaN }, cvss_adp: v31(9.8, "N", "N") }));
+  assert.equal(r.level, "unknown");
+  assert.ok(r.priority_reasons.includes("signals_invalid"));
+});
+
+test("S1: a NaN or string EPSS gives unknown (signals invalid)", () => {
+  for (const epss of [Number.NaN, "0.5", undefined, 1.5, -0.1]) {
+    const r = priority(AFFECTED, INTERNET, raw({ ...quiet(), epss }));
+    assert.equal(r.level, "unknown", String(epss));
+    assert.ok(r.priority_reasons.includes("signals_invalid"));
+  }
+});
+
+test("S1: a non-finite row4Cvss option throws RangeError", () => {
+  assert.throws(() => priority(AFFECTED, INTERNET, quiet(), { row4Cvss: Number.NaN }), RangeError);
+});
+
+test("S1: chooseCvss throws RangeError on a metric with a non-finite score", () => {
+  assert.throws(() => chooseCvss({ ...v31(9.8, "N", "N"), score: Number.NaN }, v31(9.8, "N", "N")), RangeError);
+});
+
+test("S2: an unparseable CVSS vector gives unknown (signals invalid)", () => {
+  for (const vectorString of ["", "cvss:3.1/av:n/ac:l/pr:n", "CVSS:3.1/MAV:N/MPR:N"]) {
+    const m = pickContainerCvss([{ cvssV3_1: { baseScore: 9.8, vectorString } }]);
+    const r = priority(AFFECTED, INTERNET, quiet({ cvss_cna: m }));
+    assert.equal(r.level, "unknown", vectorString);
+    assert.ok(r.priority_reasons.includes("signals_invalid"));
+  }
+});
+
+test("S3: kev undefined gives unknown (signals invalid), never urgent and never reason kev", () => {
+  const a = priority(AFFECTED, INTERNET, raw({ ...quiet(), kev: undefined }));
+  assert.equal(a.level, "unknown");
+  assert.equal(a.urgent, false);
+  const b = priority(AFFECTED, INTERNAL, raw({ ...quiet({ ssvc: ssvc(null, null, null) }), kev: undefined }));
+  assert.equal(b.level, "unknown");
+  hasNone(b.priority_reasons, ["kev"]);
+  assert.ok(b.priority_reasons.includes("signals_invalid"));
+});
+
+test("S4: unverified item with signals unavailable is check with reason signals_unavailable", () => {
+  const r = priority({ cve_id: "CVE-2099-0003", status: "unverified" }, {}, { status: "missing" });
+  assert.equal(r.level, "check");
+  assert.equal(r.would_be, null);
+  assert.ok(r.priority_reasons.includes("signals_unavailable"));
+  const a = priority(AFFECTED, {}, { status: "stale" });
+  assert.ok(a.priority_reasons.includes("signals_unavailable"));
+});
+
+test("S5: an untagged device always carries internet_facing_assumed, even at row 5", () => {
+  const r = priority(AFFECTED, {}, quiet());
+  assert.equal(r.level, "track");
+  assert.ok(r.priority_reasons.includes("internet_facing_assumed"));
+});
+
+test("S6: a malformed KEV due date gives unknown (signals invalid)", () => {
+  for (const due_date of ["2026-7-17", "", "garbage", "2026-13-01"]) {
+    const r = priority(AFFECTED, INTERNET, quiet({ kev: { due_date, ransomware: false } }));
+    assert.equal(r.level, "unknown", due_date);
+    assert.ok(r.priority_reasons.includes("signals_invalid"));
+    assert.equal(r.kev_due_date, null);
+  }
+});
+
+test("S6: comparePriority throws RangeError on a malformed KEV due date", () => {
+  const good = priority(AFFECTED, INTERNET, quiet({ kev: { due_date: "2026-11-23", ransomware: false } }));
+  const bad = { ...good, cve_id: "CVE-BAD", kev_due_date: "2026-7-17" };
+  assert.throws(() => comparePriority(good, bad), RangeError);
+  assert.throws(() => comparePriority(bad, good), RangeError);
+});
+
+// ---- second review: unknown status, device tags and CVSS metrics surface, never a lower level ----
+
+test("R2-1: a status other than exactly affected or unverified gives check with reason status_unrecognised", () => {
+  const kev = quiet({ kev: { due_date: "2026-12-15", ransomware: false } });
+  for (const status of ["Unverified", "AFFECTED", "not_affected", undefined, null, 1]) {
+    const item = { cve_id: "CVE-2099-0004", status } as unknown as PriorityItem;
+    for (const s of [kev, quiet()]) {
+      const r = priority(item, INTERNET, s);
+      assert.equal(r.level, "check", String(status));
+      assert.ok(r.priority_reasons.includes("status_unrecognised"), String(status));
+    }
+    const u = priority(item, INTERNET, { status: "missing" });
+    assert.equal(u.level, "check", String(status));
+    assert.ok(u.priority_reasons.includes("status_unrecognised"), String(status));
+  }
+});
+
+test("R2-2: internet_facing that is not a boolean ranks as untagged (internet_facing_assumed)", () => {
+  for (const internet_facing of [null, "no", "false", 0]) {
+    const device = { internet_facing } as unknown as PriorityDevice;
+    const r = priority(AFFECTED, device, quiet({ ssvc: ssvc("none", "yes", "total") }));
+    assert.equal(r.level, "act", String(internet_facing));
+    assert.ok(r.priority_reasons.includes("internet_facing_assumed"), String(internet_facing));
+    hasNone(r.priority_reasons, ["internet_facing"]);
+  }
+});
+
+test("R2-2: an invalid criticality ranks the device as untagged with reason device_tag_invalid, never lower", () => {
+  const s = quiet({ cvss_cna: v31(9.1, "L", "L"), ssvc: ssvc(null, null, null) });
+  const valid = priority(AFFECTED, { internet_facing: false, criticality: 3 }, s);
+  assert.equal(valid.level, "act");
+  for (const criticality of ["3", 0, 4, 2.5, null]) {
+    const device = { internet_facing: false, criticality } as unknown as PriorityDevice;
+    const r = priority(AFFECTED, device, s);
+    assert.equal(r.level, "act", String(criticality));
+    assert.ok(r.priority_reasons.includes("device_tag_invalid"), String(criticality));
+    assert.ok(r.priority_reasons.includes("internet_facing_assumed"), String(criticality));
+    assert.equal(r.device_criticality, null);
+  }
+});
+
+test("R2-3: pickContainerCvss surfaces a malformed preferred metric, never a lower version or null", () => {
+  const v20 = { cvssV2_0: { baseScore: 5.0, vectorString: "AV:N/AC:L/Au:N/C:P/I:P/A:P" } };
+  const vec = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+  for (const metrics of [
+    [{ cvssV3_1: { baseScore: "9.8", vectorString: vec } }, v20],
+    [{ cvssV3_1: { baseScore: 11, vectorString: vec } }],
+    [{ cvssV3_1: "junk" }, v20],
+    [{ cvssV3_1: { baseScore: 9.8 } }, v20],
+  ]) {
+    const m = pickContainerCvss(metrics);
+    assert.notEqual(m, null, JSON.stringify(metrics));
+    assert.equal(m?.version, "3.1", JSON.stringify(metrics));
+    assert.equal(isValidCvssMetric(m), false, JSON.stringify(metrics));
+    const r = priority(AFFECTED, INTERNET, quiet({ cvss_cna: m }));
+    assert.equal(r.level, "unknown", JSON.stringify(metrics));
+    assert.ok(r.priority_reasons.includes("signals_invalid"));
+  }
+});
+
+test("R2-4: a metric whose av/pr fields disagree with its vector is invalid", () => {
+  const a: CvssMetric = { ...v31(8.0, "L", "H"), av: "N", pr: "N" };
+  const b: CvssMetric = { ...v31(8.0, "N", "N"), av: "L", pr: "H" };
+  for (const m of [a, b]) {
+    assert.equal(isValidCvssMetric(m), false, m.vector);
+    const r = priority(AFFECTED, INTERNET, quiet({ cvss_cna: m }));
+    assert.equal(r.level, "unknown", m.vector);
+    assert.ok(r.priority_reasons.includes("signals_invalid"));
+  }
+});
+
+test("R2-4: a vector that does not parse for its version is invalid", () => {
+  const bad: CvssMetric[] = [
+    { version: "3.1", score: 9.8, vector: "garbage", av: "N", pr: "N" },
+    { version: "3.1", score: 9.8, vector: "CVSS:3.1/AV:N/PR:N", av: "N", pr: "N" },
+    { version: "3.0", score: 9.8, vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", av: "N", pr: "N" },
+    { version: "3.1", score: 9.8, vector: "CVSS:3.1/AV:X/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", av: "N", pr: "N" },
+    { version: "4.0", score: 9.3, vector: "garbage AV:N PR:N", av: "N", pr: "N" },
+    { version: "2.0", score: 10, vector: "garbage", av: "N", pr: null },
+    { version: "2.0", score: 10, vector: "AV:P/AC:L/Au:N/C:C/I:C/A:C", av: "P", pr: null },
+  ];
+  for (const m of bad) assert.equal(isValidCvssMetric(m), false, `${m.version} ${m.vector}`);
+});
+
+test("R2-4: well-formed vectors of each version are valid", () => {
+  const good: CvssMetric[] = [
+    { version: "2.0", score: 10, vector: "AV:N/AC:L/Au:N/C:C/I:C/A:C", av: "N", pr: null },
+    { version: "3.0", score: 7.2, vector: "CVSS:3.0/AV:A/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H", av: "A", pr: "H" },
+    { version: "3.1", score: 9.8, vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C", av: "N", pr: "N" },
+    {
+      version: "4.0",
+      score: 9.3,
+      vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+      av: "N",
+      pr: "N",
+    },
+  ];
+  for (const m of good) assert.equal(isValidCvssMetric(m), true, `${m.version} ${m.vector}`);
+});
+
+test("S7: src/ reads no file, network or clock (only relative ./name.ts imports)", () => {
+  const dir = new URL("../src/", import.meta.url);
+  const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
+  assert.ok(files.length > 0);
+  for (const f of files) {
+    const text = readFileSync(new URL(f, dir), "utf8");
+    for (const m of text.matchAll(/\bfrom\s+["']([^"']+)["']|\bimport\s*\(\s*["']?([^"')]*)|\bimport\s+["']([^"']+)["']/g)) {
+      const spec = m[1] ?? m[2] ?? m[3] ?? "";
+      assert.match(spec, /^\.\/[\w-]+\.ts$/, `${f}: import "${spec}" is not a relative ./name.ts`);
+    }
+    for (const banned of [/\brequire\s*\(/, /\bfetch\s*\(/, /\bDate\b/, /\bperformance\b/, /\bprocess\./, /\bDeno\./]) {
+      assert.doesNotMatch(text, banned, `${f} uses ${banned}`);
+    }
+  }
+});
+
+// ---- review round 3: order cases that a wrong implementation would have passed ----
+
+test("R3-1: pickContainerCvss: one container with v3.0 and v3.1 uses v3.1, in either array order", () => {
+  const v30 = { cvssV3_0: { baseScore: 7.2, vectorString: "CVSS:3.0/AV:A/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H" } };
+  const v31m = { cvssV3_1: { baseScore: 9.8, vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" } };
+  for (const metrics of [[v30, v31m], [v31m, v30], [{ ...v30, ...v31m }]]) {
+    const m = pickContainerCvss(metrics);
+    assert.equal(m?.version, "3.1");
+    assert.equal(m?.score, 9.8);
+  }
+});
+
+test("R3-2: within a level, a KEV item sorts before a non-KEV item whatever their criticality", () => {
+  const kev = priority(
+    { cve_id: "CVE-KEV", status: "affected" },
+    { internet_facing: true, criticality: 1 },
+    quiet({ kev: { due_date: "2026-12-15", ransomware: false } }),
+  );
+  const active = priority(
+    { cve_id: "CVE-ACTIVE", status: "affected" },
+    { internet_facing: true, criticality: 3 },
+    quiet({ ssvc: ssvc("active", "no", "partial") }),
+  );
+  assert.equal(kev.level, "act");
+  assert.equal(active.level, "act");
+  for (const items of [
+    [kev, active],
+    [active, kev],
+  ]) {
+    assert.deepEqual(
+      items.sort(comparePriority).map((r) => r.cve_id),
+      ["CVE-KEV", "CVE-ACTIVE"],
+    );
+  }
+});
+
+test("R3-2: within a level, a device with no criticality tag sorts after a tagged one", () => {
+  const s = quiet({ ssvc: ssvc("none", "yes", "total") });
+  const tagged = priority({ cve_id: "CVE-TAGGED", status: "affected" }, { internet_facing: true, criticality: 1 }, s);
+  const untagged = priority({ cve_id: "CVE-UNTAGGED", status: "affected" }, { internet_facing: true }, s);
+  assert.equal(tagged.level, untagged.level);
+  for (const items of [
+    [tagged, untagged],
+    [untagged, tagged],
+  ]) {
+    assert.deepEqual(
+      items.sort(comparePriority).map((r) => r.cve_id),
+      ["CVE-TAGGED", "CVE-UNTAGGED"],
+    );
+  }
 });
