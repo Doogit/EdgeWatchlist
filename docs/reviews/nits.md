@@ -115,3 +115,8 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-02 | none (docs) | `CLAUDE.md` | "Where we are" omitted K-EOL and K-MODELREAD from Kevin's gates (CO-12) | fixed (docs, dw plan review) |
 | 2026-12-02 | #36 | `packages/display/test/manifest.test.ts` | Accepts `"dependencies": {}`; the P0 spec can be read as "fails if the key exists" | open |
 | 2026-12-02 | #35 | `docs/research/scripts/extract-cvss-vectors.mjs` | Biome ignores `docs/research/scripts`, so the script is not linted | open |
+| 2026-12-02 | #37 | `docs/research/scripts/measure-texts-size.mjs` | Variable name typo `vendorBySring` | fixed (#37) |
+| 2026-12-02 | #37 | `docs/research/scripts/measure-texts-size.mjs` | Results go to stdout only; no results JSON saved beside the note | open |
+| 2026-12-02 | #37 | `docs/research/scripts/measure-texts-size.mjs` | Biome ignores `docs/research/scripts`, so the script is not formatted | open |
+| 2026-12-02 | #37 | `docs/research/scripts/measure-texts-size.mjs` | A record that fails to parse is skipped with no count printed | open |
+| 2026-12-02 | #37 | `docs/research/2026-12-02-texts-file-size.md` | Runtime (over 10 minutes for 436k files) worth stating | fixed (#37, Run line) |
