@@ -1,0 +1,27 @@
+name: model text
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        required: false
+        default: "on"
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    environment: model-text
+    steps:
+      - run: echo "generating"
+        env:
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+  publish:
+    needs: generate
+    if: ${{ !cancelled() && needs.generate.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "publishing"
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

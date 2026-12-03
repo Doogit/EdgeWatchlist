@@ -1,0 +1,8 @@
+name: a copy under another extension is not model-text.yml
+on: workflow_dispatch
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    environment: model-text
+    steps:
+      - run: echo "generating"

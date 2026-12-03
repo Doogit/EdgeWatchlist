@@ -1,0 +1,41 @@
+name: secrets whose names hold ANTHROPIC, CLAUDE or MODEL_API (not exactly MODEL_API_KEY), anywhere
+on: workflow_dispatch
+env:
+  TOKEN: ${{ secrets.CLAUDE_TOKEN }}
+jobs:
+  oauth:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "reviewing"
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+  oauth-in-model-text:
+    runs-on: ubuntu-latest
+    environment: model-text
+    steps:
+      - run: echo "generating"
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+  anthropic:
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "publishing"
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  lower-claude:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "reviewing"
+        env:
+          KEY: ${{ secrets['my_claude_key'] }}
+  model-api:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "generating"
+        env:
+          KEY: ${{ secrets.MODEL_API_TOKEN }}
+  reusable:
+    uses: someone/other/.github/workflows/x.yml@0123456789abcdef0123456789abcdef01234567
+    secrets:
+      KEY: ${{ secrets.Anthropic_Key }}

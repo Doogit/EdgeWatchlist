@@ -1,0 +1,14 @@
+name: model text with a pull_request trigger (list form)
+on: [workflow_dispatch, pull_request]
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    environment: model-text
+    steps:
+      - run: echo "generating"
+  publish:
+    needs: generate
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "publishing"
