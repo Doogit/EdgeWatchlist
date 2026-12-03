@@ -1,14 +1,22 @@
--- U1.5: worker job lifecycle (C8). STUB from the test stage: every body raises
--- 'not implemented'; the build stage fills them in. The contract is pinned by
+-- U1.5: worker job lifecycle (C8). The contract is pinned by
 -- supabase/tests/worker-jobs.sql. Called by the `worker` Edge Function over RPC
 -- as service_role only (anon, authenticated and PUBLIC have no EXECUTE).
+-- All three are SECURITY INVOKER: they run with the caller's table rights.
 
 -- Marks a running job done. Returns true if it was running, else false.
 create function complete_job(p_id bigint)
 returns boolean
 language plpgsql as $$
+declare
+  n integer;
 begin
-  raise exception 'not implemented';
+  update jobs
+     set status = 'done',
+         finished_at = now(),
+         locked_until = null
+   where id = p_id and status = 'running';
+  get diagnostics n = row_count;
+  return n > 0;
 end;
 $$;
 
@@ -20,8 +28,47 @@ $$;
 create function fail_job(p_id bigint, p_error text, p_retry_in interval)
 returns text
 language plpgsql as $$
+declare
+  j jobs%rowtype;
+  dup bigint;
 begin
-  raise exception 'not implemented';
+  select * into j from jobs where id = p_id and status = 'running' for update;
+  if not found then
+    return null;
+  end if;
+
+  if j.attempts >= j.max_attempts then
+    update jobs
+       set status = 'failed',
+           finished_at = now(),
+           locked_until = null,
+           last_error = left(p_error, 500)
+     where id = p_id;
+    return 'failed';
+  end if;
+
+  if j.dedup_key is not null then
+    select id into dup from jobs
+     where dedup_key = j.dedup_key and status = 'pending' and id <> p_id
+     limit 1;
+    if found then
+      update jobs
+         set status = 'done',
+             finished_at = now(),
+             locked_until = null,
+             last_error = left('superseded by pending job ' || dup || '; last error: ' || coalesce(p_error, ''), 500)
+       where id = p_id;
+      return 'done';
+    end if;
+  end if;
+
+  update jobs
+     set status = 'pending',
+         run_after = now() + p_retry_in,
+         locked_until = null,
+         last_error = left(p_error, 500)
+   where id = p_id;
+  return 'pending';
 end;
 $$;
 
@@ -30,8 +77,13 @@ $$;
 create function purge_done_jobs(p_older_than interval default '7 days')
 returns integer
 language plpgsql as $$
+declare
+  n integer;
 begin
-  raise exception 'not implemented';
+  delete from jobs
+   where status = 'done' and finished_at < now() - p_older_than;
+  get diagnostics n = row_count;
+  return n;
 end;
 $$;
 
