@@ -1,0 +1,14 @@
+name: a padded model-text environment name is still model-text for the secret rules
+on: workflow_dispatch
+env:
+  OTHER: ${{ secrets.OTHER_TOKEN }}
+jobs:
+  padded:
+    runs-on: ubuntu-latest
+    environment:
+      name: "  Model-Text "
+    steps:
+      - run: echo "generating"
+        env:
+          KEY: ${{ secrets.MODEL_API_KEY }}
+          TOKEN: ${{ secrets.DEPLOY_TOKEN }}

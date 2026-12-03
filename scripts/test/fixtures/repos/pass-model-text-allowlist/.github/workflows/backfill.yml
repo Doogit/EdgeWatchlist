@@ -1,0 +1,11 @@
+name: backfill
+on: workflow_dispatch
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    environment:
+      name: supabase-prod
+    steps:
+      - run: echo "backfilling"
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

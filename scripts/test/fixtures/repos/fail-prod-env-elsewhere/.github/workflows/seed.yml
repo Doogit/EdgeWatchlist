@@ -1,0 +1,8 @@
+name: seed, allowed in supabase-prod
+on: workflow_dispatch
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "seeding"
