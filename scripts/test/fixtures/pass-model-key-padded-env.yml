@@ -1,0 +1,10 @@
+name: model key in a padded model-text environment name passes
+on: workflow_dispatch
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    environment: "  model-text  "
+    steps:
+      - run: echo "generating"
+        env:
+          KEY: ${{ secrets.MODEL_API_KEY }}

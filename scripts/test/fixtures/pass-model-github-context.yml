@@ -1,0 +1,22 @@
+name: github.token outside model-text jobs, and other github properties inside one, pass
+on: workflow_dispatch
+env:
+  REPO: ${{ github.repository }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "building"
+        env:
+          TOKEN: ${{ github.token }}
+  generate:
+    runs-on: ubuntu-latest
+    environment: model-text
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - run: echo "generating"
+        env:
+          KEY: ${{ secrets.MODEL_API_KEY }}
+          SHA: ${{ github.sha }}
+          LITERAL: ${{ format('{0}', 'github.token') }}
+          PROP: ${{ inputs.github }}

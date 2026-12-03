@@ -38,6 +38,9 @@ const expectFail: Record<string, number> = {
   "fail-model-text-other-secret.yml": 4,
   "fail-model-key-prod-env.yml": 4,
   "fail-model-name-holds.yml": 4,
+  "fail-model-text-workflow-secret.yml": 4,
+  "fail-model-text-github-token.yml": 4,
+  "fail-model-text-padded-env.yml": 4,
   "fail-alias-bomb.yml": 0,
   "fail-unparseable.yml": 0,
   "fail-merge-key.yml": 0,
@@ -194,6 +197,32 @@ test("rule 4: secrets holding ANTHROPIC, CLAUDE or MODEL_API are reported anywhe
     "model-api",
     "reusable",
   ]);
+});
+
+test("rule 4: a workflow-level secret is reported when any job has environment model-text", () => {
+  assert.deepEqual(jobsOf("fail-model-text-workflow-secret.yml"), ["(workflow)"]);
+});
+
+test("rule 4: github.token (the GITHUB_TOKEN alias) and the whole github context are reported for model-text", () => {
+  assert.deepEqual(jobsOf("fail-model-text-github-token.yml"), [
+    "(workflow)",
+    "lower",
+    "upper",
+    "bracket",
+    "in-if",
+    "dump",
+  ]);
+});
+
+test("rule 4: a padded model-text environment name gets the model-text secret rules", () => {
+  const v = checkFile(`${fx}fail-model-text-padded-env.yml`);
+  assert.deepEqual(
+    v.map((x) => `${x.job}:${x.message}`),
+    [
+      "(workflow):secrets.OTHER_TOKEN at workflow level reaches a job with environment model-text (only MODEL_API_KEY)",
+      "padded:secrets.DEPLOY_TOKEN used in environment model-text (only MODEL_API_KEY)",
+    ],
+  );
 });
 
 // Rule 5 (environment allowlists, model-text.yml triggers): repo scans only.
