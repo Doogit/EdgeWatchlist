@@ -659,3 +659,39 @@ test("R3-2: within a level, a device with no criticality tag sorts after a tagge
     );
   }
 });
+
+// ---- review round 4: the 2026-11-24 floor's CVSS choice and boundaries ----
+
+const NO_SSVC = ssvc(null, null, null);
+const floorLevel = (device: PriorityDevice, score: number) =>
+  priority(AFFECTED, device, quiet({ cvss_cna: v31(score, "L", "L"), ssvc: NO_SSVC })).level;
+
+test("R4-1: the floor uses the chosen (more severe) CVSS score, here ADP", () => {
+  const r = priority(
+    AFFECTED,
+    { internet_facing: false, criticality: 3 },
+    quiet({ cvss_cna: v31(6.0, "L", "L"), cvss_adp: v31(9.5, "L", "L"), ssvc: NO_SSVC }),
+  );
+  assert.equal(r.level, "act");
+  assert.ok(r.priority_reasons.includes("floor_2026_11_24"));
+  assert.ok(r.priority_reasons.includes("cvss_adp"));
+});
+
+test("R4-2: floor row 2 fires at CVSS 9.0 exactly on an internet-facing device, not at 8.9", () => {
+  assert.equal(floorLevel(INTERNET, 9.0), "act");
+  assert.equal(floorLevel(INTERNET, 8.9), "schedule");
+});
+
+test("R4-2: floor row 3 needs criticality 3 and CVSS 9.0 or more", () => {
+  assert.equal(floorLevel({ internet_facing: false, criticality: 3 }, 9.0), "act");
+  assert.equal(floorLevel({ internet_facing: false, criticality: 3 }, 8.9), "schedule");
+  assert.equal(floorLevel({ internet_facing: false, criticality: 2 }, 9.5), "schedule");
+  assert.equal(floorLevel({ internet_facing: false }, 9.5), "schedule");
+});
+
+test("R4-2: floor row 4 fires at CVSS 7.0 exactly, or on EPSS 0.10 alone; 6.9 is track", () => {
+  assert.equal(floorLevel(INTERNAL, 7.0), "schedule");
+  assert.equal(floorLevel(INTERNAL, 6.9), "track");
+  const epssOnly = priority(AFFECTED, INTERNAL, quiet({ epss: 0.1, ssvc: NO_SSVC }));
+  assert.equal(epssOnly.level, "schedule");
+});

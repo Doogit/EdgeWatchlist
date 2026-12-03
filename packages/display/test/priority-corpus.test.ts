@@ -3,7 +3,7 @@
 // section 5), not from this code. If the build disagrees, find out why; never edit the numbers.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type PriorityDevice, priority, type TableLevel } from "../src/priority.ts";
+import { type CveSignals, type PriorityDevice, priority, type TableLevel } from "../src/priority.ts";
 import { type CorpusRecord, loadCorpus } from "./corpus-adapter.ts";
 
 // Recheck section 5: AV:N, PR:N, CVSS 7.0 to 8.9, track at threshold 9.0.
@@ -78,5 +78,24 @@ for (const [name, device] of [
     const expected = RECHECK_21.map((id) => `${id} track->schedule`).sort();
     assert.equal(new Set(RECHECK_21).size, 21);
     assert.deepEqual(moves(levels(device, { row4Cvss: 9.0 }), levels(device)), expected);
+  });
+}
+
+// Recheck section 3, column "(ii) floor": every SSVC value removed, so every record takes the
+// higher of the adopted table and the 2026-11-24 table. The corpus itself has no record with
+// missing SSVC, so this is the only corpus run of the floor.
+for (const [name, device, expected] of [
+  ["internet yes, criticality high", { internet_facing: true, criticality: 3 }, [83, 227, 92]],
+  ["internet yes, criticality not high", { internet_facing: true, criticality: 1 }, [83, 227, 92]],
+  ["internet no, criticality high", { internet_facing: false, criticality: 3 }, [81, 229, 92]],
+  ["internet no, criticality not high", { internet_facing: false, criticality: 1 }, [8, 302, 92]],
+] as const) {
+  test(`corpus with all SSVC removed (the floor), ${name}: ${expected.join(" / ")}`, () => {
+    const out = new Map<string, string>();
+    for (const r of records()) {
+      const signals = { ...r.signals, ssvc: { exploitation: null, automatable: null, technical_impact: null } };
+      out.set(r.id, priority({ cve_id: r.id, status: "affected" }, device, signals as CveSignals).level);
+    }
+    assert.deepEqual(tally(out), [...expected]);
   });
 }
