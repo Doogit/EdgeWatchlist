@@ -390,6 +390,10 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+# pg_cron calls it with the x-edge-secret header and no JWT (0004_function_auth.sql).
+[functions.worker]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
