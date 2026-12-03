@@ -18,7 +18,8 @@
 // (3) any secrets.*DB_URL* reference is a violation (no exceptions; panel option B, 2026-11-26).
 // (4) secrets.MODEL_API_KEY only in a job with environment model-text; any other secret whose
 //   name holds ANTHROPIC, CLAUDE or MODEL_API is a violation anywhere; a model-text job may
-//   reference no other secret (U7.7 key separation, D-58 2026-12-02).
+//   reference no other secret, nor github.token or the whole github context, and neither may the
+//   workflow level of a file with a model-text job (U7.7 key separation, D-58 2026-12-02).
 // (5) repo scan only, keyed on the repo-relative path: environment model-text only on
 //   model-text.yml job generate; supabase-prod only on seed.yml, anon-check.yml, backfill.yml
 //   and model-text.yml job publish; an environment name from an expression is a violation;
@@ -73,8 +74,8 @@ const skipWs = (s: string, i: number): number => {
   return i;
 };
 
-// Every `secrets` context use in one expression: a literal name, or null when it has none.
-export function secretRefs(expr: string): (string | null)[] {
+// Every use of context ctx (default `secrets`) in one expression: a literal name, or null when it has none.
+export function secretRefs(expr: string, ctx = "secrets"): (string | null)[] {
   const refs: (string | null)[] = [];
   let i = 0;
   while (i < expr.length) {
@@ -93,7 +94,7 @@ export function secretRefs(expr: string): (string | null)[] {
     }
     const start = i;
     i += id[0].length;
-    if (id[0].toLowerCase() !== "secrets") continue;
+    if (id[0].toLowerCase() !== ctx) continue;
     let p = start - 1;
     while (p >= 0 && /\s/.test(expr[p])) p--;
     if (expr[p] === ".") continue;
@@ -195,18 +196,35 @@ function checkSteps(steps: unknown, file: string, job: string, out: Violation[],
   }
 }
 
-// env is the job's environment name, lowercased (undefined outside a job or without one).
-function checkSecrets(subtree: unknown, file: string, job: string, env: string | undefined, out: Violation[]): void {
+// env is the job's environment name, trimmed and lowercased (undefined outside a job or without one).
+// model is true when the subtree reaches a model-text job: that job, or the workflow level of a
+// file with one (GitHub gives workflow-level env to every job).
+function checkSecrets(
+  subtree: unknown,
+  file: string,
+  job: string,
+  env: string | undefined,
+  out: Violation[],
+  model = env === MODEL_ENV,
+): void {
   const names = new Set<string>();
   let dynamic = false;
+  let githubToken = false;
   eachExpression(subtree, (expr) => {
     for (const ref of secretRefs(expr)) {
       if (ref === null) dynamic = true;
       else names.add(ref);
     }
+    if (model && secretRefs(expr, "github").some((ref) => ref === null || ref.toLowerCase() === "token")) {
+      githubToken = true;
+    }
   });
   if (dynamic) {
     out.push({ file, job, rule: 2, message: "`secrets` used without a literal name (e.g. toJSON(secrets), secrets.*)" });
+  }
+  const where = env === MODEL_ENV ? "used in" : "at workflow level reaches a job with";
+  if (githubToken) {
+    out.push({ file, job, rule: 4, message: `github.token (or the whole github context) ${where} environment ${MODEL_ENV}` });
   }
   for (const name of names) {
     const upper = name.toUpperCase();
@@ -222,8 +240,8 @@ function checkSecrets(subtree: unknown, file: string, job: string, env: string |
       }
     } else if (/ANTHROPIC|CLAUDE|MODEL_API/.test(upper)) {
       out.push({ file, job, rule: 4, message: `secrets.${name} is not allowed; the only model key is ${MODEL_KEY}` });
-    } else if (env === MODEL_ENV) {
-      out.push({ file, job, rule: 4, message: `secrets.${name} used in environment ${MODEL_ENV} (only ${MODEL_KEY})` });
+    } else if (model) {
+      out.push({ file, job, rule: 4, message: `secrets.${name} ${where} environment ${MODEL_ENV} (only ${MODEL_KEY})` });
     }
   }
 }
@@ -233,6 +251,8 @@ function envName(env: unknown): string | undefined {
   if (isObj(env) && typeof env.name === "string") return env.name;
   return undefined;
 }
+
+const envKey = (env: unknown): string | undefined => envName(env)?.trim().toLowerCase();
 
 // Rule 5: file is the repo-relative path. Names are trimmed here so a padded name cannot slip past.
 function checkEnvironment(env: unknown, file: string, job: string, out: Violation[]): void {
@@ -312,7 +332,8 @@ export function checkFile(path: string, kind: Kind = "workflow", file = basename
   }
 
   const { jobs, ...top } = root;
-  checkSecrets(top, file, "(workflow)", undefined, out);
+  const modelJob = isObj(jobs) && Object.values(jobs).some((j) => isObj(j) && envKey(j.environment) === MODEL_ENV);
+  checkSecrets(top, file, "(workflow)", undefined, out, modelJob);
   if (repoRoot !== undefined && file === MODEL_WF) checkModelTriggers(top.on, file, out);
   if (!isObj(jobs)) {
     out.push({ file, job: "-", rule: 0, message: "`jobs` is missing or not a mapping" });
@@ -340,7 +361,7 @@ export function checkFile(path: string, kind: Kind = "workflow", file = basename
     }
     checkSteps(job.steps, file, id, out, repoRoot);
     if (repoRoot !== undefined && "environment" in job) checkEnvironment(job.environment, file, id, out);
-    checkSecrets(job, file, id, envName(job.environment)?.toLowerCase(), out);
+    checkSecrets(job, file, id, envKey(job.environment), out);
   }
   return out;
 }
