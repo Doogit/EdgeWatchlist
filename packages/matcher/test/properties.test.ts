@@ -211,6 +211,51 @@ test("property: compare is a total order (reflexive, antisymmetric, transitive) 
     }),
     { ...RUN, numRuns: 1000 },
   );
+  // Independent triples almost never share a prefix, and cycles hide there ("1.0rc" < "1.0" <
+  // "1.0.1" must not loop back to "1.0.1" < "1.0rc"). So also build b from a, and c from a or b, by
+  // appending a pre-release tag, a further component, or both.
+  const grow = (v: string) =>
+    fc.oneof(
+      fc.constant(v),
+      preTag.map((t) => v + t),
+      fc.tuple(sep, comp).map(([s, c]) => v + s + c),
+      fc.tuple(preTag, sep, comp).map(([t, s, c]) => v + t + s + c),
+      fc.tuple(sep, comp, preTag).map(([s, c, t]) => v + s + c + t),
+    );
+  fc.assert(
+    fc.property(
+      withPre.chain((a) => grow(a).chain((b) => fc.tuple(fc.constant(a), fc.constant(b), fc.oneof(grow(a), grow(b))))),
+      ([a, b, c]) => {
+        const [x, y, z] = [a, b, c].sort(compareVersions);
+        const ok = compareVersions(x, y) <= 0 && compareVersions(y, z) <= 0 && compareVersions(x, z) <= 0;
+        assert.ok(ok, `not transitive: ${x} <= ${y} <= ${z} but ${x} vs ${z} = ${compareVersions(x, z)}`);
+      },
+    ),
+    { ...RUN, numRuns: 1000 },
+  );
+});
+
+test("property: a pre-release sorts below its release and above the release before it", () => {
+  fc.assert(
+    fc.property(orderable, preTag, (a, t) => {
+      assert.equal(compareVersions(a + t, a), -1, `${a + t} vs ${a}`);
+      assert.equal(compareVersions(a, a + t), 1, `${a} vs ${a + t}`);
+    }),
+    RUN,
+  );
+  // "2.8.0-rc1" is above "2.7.9": the tag only places it below its own release.
+  fc.assert(
+    fc.property(orderable, preTag, (a, t) => {
+      const parts = (a.match(/\d+/g) ?? []).map(Number);
+      let i = parts.length - 1;
+      while (i >= 0 && parts[i] === 0) i--;
+      fc.pre(i >= 0);
+      // Lower the last non-zero component and drop what follows: "1.2.0" -> "1.1".
+      const lower = parts.slice(0, i).concat(parts[i] - 1).join(".");
+      assert.equal(compareVersions(a + t, lower), 1, `${a + t} vs ${lower}`);
+    }),
+    RUN,
+  );
 });
 
 test("property: compare equals zero exactly when the versions have the same components, trailing zeros aside", () => {
@@ -320,6 +365,8 @@ const anyVersionString = (id: string) =>
   fc.oneof(
     fc.tuple(withPre, decorFor(id)).map(([c, d]) => d(c)),
     fc.tuple(orderable, decorFor(id)).map(([c, d]) => d(`${c}.x`)),
+    // Doubled or stacked prefixes: a clean that strips one layer per call is not idempotent.
+    fc.tuple(fc.constantFrom("hh", "ch", "hc", "cc", "QTS h", "QuTS hero hh", "vv", "v v"), orderable).map(([p, c]) => p + c),
     fc.constantFrom(...JUNK),
     fc.string({ maxLength: 20 }),
   );
