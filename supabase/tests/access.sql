@@ -272,7 +272,7 @@ $$, $$ values ('public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, js
               ('public.ingest_cvelist_start()', 'postgres,service_role') $$,
   'the ingest-cves RPCs are executable by their owner and service_role only');
 
--- ------------------------------------ ingest-kev and ingest-epss RPCs (U1.6, 0008)
+-- ------------------------------------ ingest-kev and ingest-epss RPCs (U1.6, 0010)
 
 select is(pg_temp.attempt('anon', $q$select public.ingest_kev_start()$q$), '42501', 'anon calling ingest_kev_start fails with 42501');
 select is(pg_temp.attempt('authenticated', $q$select public.ingest_kev_start()$q$), '42501', 'authenticated calling ingest_kev_start fails with 42501');
@@ -317,7 +317,7 @@ $$, $$ values ('public.ingest_epss_apply(bigint, text, text, jsonb, jsonb, jsonb
               ('public.ingest_signals_skip(text, bigint, jsonb)', 'postgres,service_role') $$,
   'the ingest-kev and ingest-epss RPCs are executable by their owner and service_role only');
 
--- Every 0008 RPC is SECURITY INVOKER (settled decision); the SSVC trigger function is not an RPC (it lives in ops).
+-- Every 0010 RPC is SECURITY INVOKER (settled decision); the SSVC trigger function is not an RPC (it lives in ops).
 select is_empty($$
   select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prosecdef and (p.proname like 'ingest\_kev\_%' or p.proname like 'ingest\_epss\_%' or p.proname like 'ingest\_signals\_%')

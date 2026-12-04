@@ -1,5 +1,5 @@
 -- U1.6 ingest-kev and ingest-epss database side (pgTAP, run by `supabase test db`).
--- Migration 0008 is the thing under test; this file is its spec (the RPC names,
+-- Migration 0010 is the thing under test; this file is its spec (the RPC names,
 -- argument names and result shapes are fixed here and in the unit's spec notes).
 -- RPCs are called as service_role, as the Edge Functions call them. SSVC is
 -- derived from cve_records.raw by a trigger (ops.cve_records_ssvc_trg, calling

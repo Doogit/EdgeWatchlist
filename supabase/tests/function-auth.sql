@@ -110,7 +110,7 @@ $$, 'service_role has no usage on schema ops and no execute on its functions (AC
 select is((select count(*)::int from cron.job where active), 0,
   'no schedule is active after migrations (function units register theirs disabled)');
 
--- U1.6: the ingest-kev and ingest-epss schedules (0008) are registered disabled
+-- U1.6: the ingest-kev and ingest-epss schedules (0010) are registered disabled
 -- and carry no secret, header, Vault read or URL (C20).
 select is((select count(*)::int from cron.job
             where jobname in ('ingest-kev', 'ingest-epss') and not active
