@@ -82,12 +82,23 @@ type Spec =
   | { k: "exact"; v: string; status?: string; d: Decor }
   | { k: "train"; v: string; status?: string }
   | { k: "prose"; hi: string; word: string; status?: string }
-  | { k: "junk"; s: string; status?: string };
+  | { k: "junk"; cna: CnaVersion; status?: string };
 
 // Strings a CNA writes that the generic rules cannot turn into a version.
 // ("8.0.1 build abc" is not here: it has a digit and no prose word, so it becomes an exact rule
 // matched by equality, like Cisco's "9.3(7a)".)
 const JUNK = ["see advisory", "7.4.x and later", "<= 7.2", "2.0 or higher", "all versions prior to 5", "up to 8.0.1"];
+
+// A statement with junk in any of its places: the lone version, a range's lower bound, or a range's
+// upper bound ({ version: "0", lessThan: "see advisory" } must not become a range that compares
+// versions against words).
+const junkStatement: fc.Arbitrary<CnaVersion> = fc.oneof(
+  fc.record({ version: fc.constantFrom(...JUNK) }),
+  fc.record({ version: fc.constantFrom(...JUNK), lessThan: fc.oneof(fc.constant("*"), orderable) }),
+  fc
+    .tuple(fc.oneof(fc.constantFrom("0", "n/a", ""), orderable), fc.constantFrom(...JUNK), fc.boolean())
+    .map(([version, hi, incl]): CnaVersion => (incl ? { version, lessThanOrEqual: hi } : { version, lessThan: hi })),
+);
 
 const specFor = (id: string, ver: fc.Arbitrary<string> = orderable): fc.Arbitrary<Spec> =>
   fc.oneof(
@@ -95,7 +106,7 @@ const specFor = (id: string, ver: fc.Arbitrary<string> = orderable): fc.Arbitrar
     { weight: 3, arbitrary: fc.record({ k: fc.constant("exact" as const), v: ver, status, d: decorFor(id) }) },
     { weight: 1, arbitrary: fc.record({ k: fc.constant("train" as const), v: ver, status }) },
     { weight: 1, arbitrary: fc.record({ k: fc.constant("prose" as const), hi: ver, word: fc.constantFrom("older", "earlier", "prior"), status }) },
-    { weight: 1, arbitrary: fc.record({ k: fc.constant("junk" as const), s: fc.constantFrom(...JUNK), status }) },
+    { weight: 1, arbitrary: fc.record({ k: fc.constant("junk" as const), cna: junkStatement, status }) },
   );
 
 /** Spec -> CNA version. `pad` appends ".0" to every bound and exact value (never to a train). */
@@ -114,7 +125,7 @@ function toCna(s: Spec, pad = false): CnaVersion {
     case "prose":
       return { version: `${p(s.hi)} and ${s.word} versions`, status: s.status };
     case "junk":
-      return { version: s.s, status: s.status };
+      return { ...s.cna, status: s.status };
   }
 }
 
@@ -407,8 +418,18 @@ const disjointFrom = (core: string): fc.Arbitrary<CnaVersion> => {
     fc.record({ version: fc.constantFrom("0", "n/a"), lessThan: fc.constantFrom(core, `${core}.0`), status }),
     fc.record({ version: fc.constantFrom(...above), lessThan: fc.constant("*"), status }),
     fc.record({ version: fc.constantFrom(...above), lessThanOrEqual: fc.constantFrom(`${parts[0] + 1}.9`, `${parts[0] + 7}`), status }),
-    fc.record({ version: fc.constant(`${parts[0] + 1}.x`), status }),
   ];
+  // Trains that do not contain `core`: a sibling at every depth, above and below ("8.x", "7.5.x",
+  // "7.4.9.x", "6.x", "7.3.x", "7.4.7.x" for 7.4.8), and a deeper train under it ("7.4.8.1.x"). The
+  // lower siblings matter most: a train's lower bound already keeps out versions below it, so only
+  // the prefix check keeps 7.4.8 out of "7.4.7.x".
+  const trains = [`${core}.1.x`];
+  for (let i = 0; i < parts.length; i++) {
+    const at = (n: number) => `${parts.slice(0, i).concat(n).join(".")}.x`;
+    trains.push(at(parts[i] + 1));
+    if (parts[i] > 0) trains.push(at(parts[i] - 1));
+  }
+  options.push(fc.record({ version: fc.constantFrom(...trains), status }));
   const lowered = parts.findIndex((n) => n > 0);
   if (lowered >= 0) {
     // Strictly below: lower one non-zero component and drop the rest.
@@ -430,6 +451,21 @@ test("property: a disjoint range rule never turns affected into anything else (n
         const rule: Rule = normalizeEntry({ vendor: VENDOR[e.id], versions: [extra] }).rules[0];
         const widened: NormalizedEntry = { ...entry, rules: first ? [rule, ...entry.rules] : [...entry.rules, rule] };
         assert.equal(evaluate([widened], { version: v }).status, "affected", `${e.id}: ${v} plus ${JSON.stringify(extra)}`);
+      },
+    ),
+    { ...RUN, numRuns: 500 },
+  );
+  // Affected by the vendor's default: a disjoint statement listed as unaffected must not match, so the
+  // default still decides. (An affected rule returns before unaffected hits are weighed, so this is
+  // the case where a too-wide unaffected rule would show.)
+  fc.assert(
+    fc.property(
+      fc
+        .constantFrom(...PROFILE_IDS)
+        .chain((id) => installedFor(id).chain((inst) => fc.tuple(fc.constant(id), fc.constant(inst), disjointFrom(inst.core)))),
+      ([id, { core, d }, extra]) => {
+        const entry: CnaAffected = { vendor: VENDOR[id], defaultStatus: "affected", versions: [{ ...extra, status: "unaffected" }] };
+        assert.equal(verdictOf([entry], d(core)), "affected", `${id}: ${d(core)} plus ${JSON.stringify(extra)}`);
       },
     ),
     { ...RUN, numRuns: 500 },
@@ -466,28 +502,35 @@ test("property: a disjoint version statement never turns affected into anything 
 const allowedPast = (r: { status: VerdictStatus; rule?: Rule }) =>
   r.status === "affected" || r.status === "unverified" || (r.status === "not_affected" && r.rule?.status === "unaffected");
 
-// Installed strings no profile can turn into an orderable version.
-const unparseableInstalled = fc.oneof(
+// Installed strings that no profile can turn into an orderable version, by construction: each has a
+// word, a space, a comma or a bracket that no profile's clean strips (checked by reading profiles.ts,
+// not by asking isOrderable, so a looser isOrderable turns this property red).
+const knownUnparseable = fc.oneof(
   fc.constantFrom("", "latest", "unknown", "n/a", "7.4.8 GA", "7.4.8beta2", "7,4,8", "9.3(8)", "QTS", "2.7.2-RELEASE-p3 CE x"),
-  fc.string({ maxLength: 16 }),
-  fc.tuple(orderable, fc.constantFrom(" GA", "beta2", "(1)", " SP1", "-final")).map(([c, s]) => c + s),
+  fc.tuple(orderable, fc.constantFrom(" GA", "beta2", "(1)", " SP1", "-final", " build")).map(([c, s]) => c + s),
 );
 
+// A rule that needs a comparison: a range, a train, or one the vendor gave no usable version for.
+// Narrowed: an entry of exact versions only matches by equality, so today "latest" against
+// Fortinet's list of exact "7.4.8" falls to the default (not_listed or not_affected). That is
+// how Cisco's enumerated versions work, but for an installed string with no version in it
+// it is a possible rule-2 gap; reported in the U2.14 open questions.
+const needsComparison = (norm: NormalizedEntry) => norm.rules.some((r) => r.status !== "unaffected" && r.kind !== "exact" && r.kind !== "all");
+
 test("property: an installed version that cannot be compared is unverified against any rule that needs a comparison", () => {
+  const check = (e: EntrySpec, version: string) => {
+    const norm = normalizeEntry(toEntry(e));
+    fc.pre(needsComparison(norm));
+    const r = evaluate([norm], { version });
+    assert.ok(allowedPast(r), `${e.id}: ${JSON.stringify(version)} -> ${r.status} (${r.reason})`);
+  };
+  fc.assert(fc.property(entrySpec(), knownUnparseable, check), { ...RUN, numRuns: 500 });
+  // Random strings: some are versions, so these are filtered by the matcher's own isOrderable; the
+  // hand-picked ones above are the independent check.
   fc.assert(
-    fc.property(entrySpec(), unparseableInstalled, (e, version) => {
-      const entry = toEntry(e);
-      const norm = normalizeEntry(entry);
-      const clean = profileById(e.id).clean ?? genericClean;
-      fc.pre(!isOrderable(clean(version).value));
-      // A rule that needs a comparison: a range, a train, or one the vendor gave no usable version for.
-      // Narrowed: an entry of exact versions only matches by equality, so today "latest" against
-      // Fortinet's list of exact "7.4.8" falls to the default (not_listed or not_affected). That is
-      // how Cisco's enumerated versions work, but for an installed string with no version in it
-      // it is a possible rule-2 gap; reported in the U2.14 open questions.
-      fc.pre(norm.rules.some((r) => r.status !== "unaffected" && r.kind !== "exact" && r.kind !== "all"));
-      const r = evaluate([norm], { version });
-      assert.ok(allowedPast(r), `${e.id}: ${JSON.stringify(version)} -> ${r.status} (${r.reason})`);
+    fc.property(entrySpec(), fc.string({ maxLength: 16 }), (e, version) => {
+      fc.pre(!isOrderable((profileById(e.id).clean ?? genericClean)(version).value));
+      check(e, version);
     }),
     { ...RUN, numRuns: 500 },
   );
@@ -497,13 +540,13 @@ test("property: a version statement that cannot be parsed makes every verdict it
   fc.assert(
     fc.property(
       caseFor().chain(([e, inst]) =>
-        fc.tuple(fc.constant(e), fc.constant(inst), fc.constantFrom(...JUNK), fc.constantFrom("affected", "unknown", undefined)),
+        fc.tuple(fc.constant(e), fc.constant(inst), junkStatement, fc.constantFrom("affected", "unknown", undefined)),
       ),
       ([e, { core, d }, junk, st]) => {
         const entry = toEntry(e);
-        const withJunk = { ...entry, versions: [...(entry.versions ?? []), { version: junk, status: st }] };
+        const withJunk = { ...entry, versions: [...(entry.versions ?? []), { ...junk, status: st }] };
         const norm = normalizeEntry(withJunk);
-        assert.ok(norm.rules.some((r) => r.kind === "unparsed"), `${junk} parsed`);
+        assert.ok(norm.rules.some((r) => r.kind === "unparsed"), `${JSON.stringify(junk)} parsed`);
         const r = evaluate([norm], { version: d(core) });
         assert.ok(allowedPast(r), `${e.id}: ${d(core)} -> ${r.status} (${r.reason})`);
       },
