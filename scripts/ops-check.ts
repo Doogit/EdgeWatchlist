@@ -10,7 +10,8 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
-// Later units (U2.1, U3.11, U7.4) each add one row to RULES and, if they need a
+// U2.1 added the unmapped-products rule and unmapped_over_24h. Later units
+// (U3.11, U7.4) each add one row to RULES and, if they need a
 // new snapshot field, one optional field to OpsStatus.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
