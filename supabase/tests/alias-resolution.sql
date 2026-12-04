@@ -1,7 +1,8 @@
 -- U2.1 alias resolution (pgTAP, run by `supabase test db`). Migration 0011 is the
 -- thing under test; this file is its spec. Rule everywhere (same as ingest's):
 -- alias.source = 'cna', entry.container = 'cna', entry.vendor_id = alias.vendor_id,
--- lower(btrim(entry.product_raw)) = lower(btrim(alias.product_string)).
+-- ops.alias_key(entry.product_raw) = ops.alias_key(alias.product_string) (lower
+-- case, JS-style trim; see R2-4).
 -- Own vendors u21v and u21w, products u21p1, u21p2 (of u21v) and u21q1 (of u21w),
 -- own CVE ids CVE-2026-9210x to CVE-2026-9219x. One transaction, rolled back.
 -- Alias changes are made as postgres (as seed_catalog does); ingest's write RPC
@@ -12,7 +13,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(66);
+select plan(87);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -365,7 +366,7 @@ select is(pg_temp.product_of('CVE-2026-92128'), pg_temp.pid('u21p1')::text, 'R2-
 select is(pg_temp.open_n('CVE-2026-92128'), 0, 'R2-6a4 and resolves their issue');
 
 select pg_temp.alias('u21v', 'r6bstr', 'u21p1');
--- the lookup index is on the vendor string too, so a second alias for the same vendor_id and key uses another vendor string
+-- product_aliases has a unique index on (source, lower vendor_string, lower product_string), so a second cna alias for the same vendor_id and key uses another vendor string
 insert into public.product_aliases (vendor_id, product_id, source, vendor_string, product_string)
 values (pg_temp.vid('u21v'), pg_temp.pid('u21p2'), 'cna', 'U21V-ALT', 'r6bstr');
 select pg_temp.ent('CVE-2026-92129', 'cna', 'u21v', 'r6bstr');
@@ -400,6 +401,79 @@ select is((select count(*)::int from public.affected_entries a join before_entri
             where a.product_id is not distinct from b.product_id and a.ctid::text = b.ct),
   (select count(*)::int from before_entries), 'N4b and changes no entry (same product_id, row untouched)');
 
+-- ------------------------------------------------- R3 the reconcile sweep
+-- ops.alias_reconcile() corrects what the lock-free triggers can miss. Drift is
+-- simulated by disabling the user triggers as postgres for one statement.
+-- Calls are guarded (pg_temp.state) so a missing function fails assertions only.
+
+select has_function('ops', 'alias_reconcile', 'R3-0 ops.alias_reconcile() exists');
+
+-- R3-1a: entry left mapped to a deleted alias
+select pg_temp.alias('u21v', 'r3astr', 'u21p1');
+select pg_temp.ent('CVE-2026-92130', 'cna', 'u21v', 'r3astr');
+alter table public.product_aliases disable trigger user;
+delete from public.product_aliases where source = 'cna' and product_string = 'r3astr' and vendor_id = pg_temp.vid('u21v');
+alter table public.product_aliases enable trigger user;
+
+-- R3-1b: entry left null with an open issue while an alias exists (vendor W)
+select pg_temp.ent('CVE-2026-92131', 'cna', 'u21w', 'r3bstr');
+select pg_temp.iss('CVE-2026-92131', 'u21w', 'r3bstr');
+alter table public.product_aliases disable trigger user;
+select pg_temp.alias('u21w', 'r3bstr', 'u21q1');
+alter table public.product_aliases enable trigger user;
+
+-- R3-2a: the record's product string changed; the old string's issue is an orphan
+select pg_temp.alias('u21v', 'r3newstr', 'u21p1');
+select pg_temp.ent('CVE-2026-92132', 'cna', 'u21v', 'r3newstr');
+select pg_temp.iss('CVE-2026-92132', 'u21v', 'r3oldstr', 'unmapped_product', interval '3 days');
+-- R3-2b: descoped record, issue left behind with no entries at all
+select pg_temp.iss('CVE-2026-92133', 'u21v', 'r3descoped', 'unmapped_product', interval '3 days');
+
+select is(pg_temp.product_of('CVE-2026-92130') || '|' || pg_temp.product_of('CVE-2026-92131') || '|' || pg_temp.open_n('CVE-2026-92130') || '|' || pg_temp.open_n('CVE-2026-92131'),
+  pg_temp.pid('u21p1') || '|null|0|1', 'R3-setup the simulated drift is in place before the sweep');
+
+select pg_temp.clear_jobs();
+select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R3-1 ops.alias_reconcile() runs');
+
+select is(pg_temp.product_of('CVE-2026-92130'), 'null', 'R3-1a1 reconcile unmaps an entry left mapped to a deleted alias');
+select is(pg_temp.open_n('CVE-2026-92130'), 1, 'R3-1a2 and opens exactly one unmapped_product issue for it');
+select is(pg_temp.jobs_n('u21v'), 1, 'R3-1a3 and queues exactly one publish_vendor job for the vendor');
+select is(pg_temp.product_of('CVE-2026-92131'), pg_temp.pid('u21q1')::text, 'R3-1b1 reconcile maps an entry left null while an alias exists');
+select is(pg_temp.open_n('CVE-2026-92131'), 0, 'R3-1b2 and resolves its open issue');
+select is(pg_temp.jobs_n('u21w'), 1, 'R3-1b3 and queues publish_vendor for that vendor');
+
+select is(pg_temp.open_n('CVE-2026-92132'), 0, 'R3-2a an open issue for a product string the record no longer has is resolved');
+select is(pg_temp.open_n('CVE-2026-92133'), 0, 'R3-2b an open issue for a record with no entries is resolved');
+
+select pg_temp.state('select ops.refresh_status()');
+select is(pg_temp.val('select unmapped_over_24h::text from public.ops_status'),
+  (select count(*)::text from public.ingest_issues
+    where kind = 'unmapped_product' and resolved_at is null and first_seen_at < now() - interval '24 hours'),
+  'R3-2c unmapped_over_24h counts neither orphan');
+
+-- R3-3: idempotent on consistent data
+select pg_temp.clear_jobs();
+create temp table r3_before on commit drop as
+select id, product_id, ctid::text as ct from public.affected_entries;
+create temp table r3_second on commit drop as
+select pg_temp.val('select ops.alias_reconcile()::text') as s;
+select ok((select s ~ '^\{' and not exists (select 1 from jsonb_each_text(s::jsonb) where value <> '0') from r3_second),
+  'R3-3a a second run returns a summary with every count 0');
+select is((select count(*)::int from public.jobs where kind = 'publish_vendor'), 0, 'R3-3b and queues no job');
+select is((select count(*)::int from public.affected_entries a join r3_before b using (id)
+            where a.product_id is not distinct from b.product_id and a.ctid::text = b.ct),
+  (select count(*)::int from r3_before), 'R3-3c and leaves every entry row untouched');
+
+-- R3-4: scheduled
+select is((select schedule from cron.job where jobname = 'alias-reconcile'), '*/15 * * * *', 'R3-4a cron job alias-reconcile runs every 15 minutes');
+select ok(coalesce((select command ~ 'ops\.alias_reconcile\(\)' from cron.job where jobname = 'alias-reconcile'), false),
+  'R3-4b and calls ops.alias_reconcile()');
+
+-- R3-5: not callable from the API roles
+select is(pg_temp.attempt('anon', 'select ops.alias_reconcile()'), '42501', 'R3-5a anon cannot execute ops.alias_reconcile()');
+select is(pg_temp.attempt('authenticated', 'select ops.alias_reconcile()'), '42501', 'R3-5b authenticated cannot execute it');
+select is(pg_temp.attempt('service_role', 'select ops.alias_reconcile()'), '42501', 'R3-5c service_role cannot execute it');
+
 -- ------------------------------------------------- N7 deny by default
 
 select ok((select count(*) from pg_trigger where tgrelid = 'public.product_aliases'::regclass and not tgisinternal) >= 1,
@@ -417,6 +491,11 @@ select is(pg_temp.attempt('anon', $q$insert into public.product_aliases (vendor_
   'N7d anon cannot insert an alias (42501)');
 select is(pg_temp.attempt('authenticated', 'select 1 from public.affected_entries limit 1'), '42501',
   'N7e authenticated cannot read affected_entries (42501)');
+
+-- R3-6: no advisory lock. Transaction locks live until the end of this test, so
+-- this covers every entry insert, alias change, ingest write and seed above.
+select is((select count(*)::int from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()), 0,
+  'R3-6 no advisory lock was taken by any entry write, alias change, ingest write or seed in this transaction');
 
 select * from finish();
 rollback;
