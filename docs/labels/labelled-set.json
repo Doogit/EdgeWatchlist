@@ -10,7 +10,7 @@
 			"version": "18.107.12",
 			"expected": "affected",
 			"advisory_url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-meraki-mx-vpn-dos-by-QWUkqV7X",
-			"quote": "| 18.1 | 18.107.13 |",
+			"quote": "Cisco Meraki MX Firmware Release First Fixed Release ... 18.1 18.107.13",
 			"version_range": "Meraki MX firmware 18.1 releases earlier than first fixed 18.107.13 (with AnyConnect VPN enabled)",
 			"labelled_on": "2026-12-04"
 		},
@@ -21,7 +21,7 @@
 			"version": "6.0(6b)",
 			"expected": "affected",
 			"advisory_url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-capic-priv-esc-uYQJjnuU",
-			"quote": "| 6.0 | 6.0(6c) |",
+			"quote": "Cisco APIC Software Release First Fixed Release ... 6.0 6.0(6c)",
 			"version_range": "APIC 6.0 releases earlier than first fixed 6.0(6c)",
 			"labelled_on": "2026-12-04"
 		},
@@ -32,7 +32,7 @@
 			"version": "3.4 Patch 3",
 			"expected": "affected",
 			"advisory_url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-ise-rce-4fverepv",
-			"quote": "| 3.4 | 3.4 Patch 4 |",
+			"quote": "Cisco ISE Release First Fixed Release ... 3.4 3.4 Patch 4",
 			"version_range": "ISE 3.4 earlier than 3.4 Patch 4 (3.2 and 3.3 also affected below their fixed patches; 3.5 not vulnerable)",
 			"labelled_on": "2026-12-04"
 		},
@@ -43,7 +43,7 @@
 			"version": "15SU4",
 			"expected": "affected",
 			"advisory_url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-cucm-access-PW9e8Jt2",
-			"quote": "| 15 | 15SU5 |",
+			"quote": "Cisco Unified CM and Unified CM SME Release First Fixed Release ... 15 15SU5",
 			"version_range": "Unified CM 15 releases earlier than first fixed 15SU5; release 14 affected (migrate to a fixed release)",
 			"labelled_on": "2026-12-04"
 		},
@@ -54,7 +54,7 @@
 			"version": "3.3 Patch 11",
 			"expected": "affected",
 			"advisory_url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-ise-multiauth-bypass-sgD2HbL4",
-			"quote": "| 3.3 | 3.3 Patch 12 |",
+			"quote": "Cisco ISE or ISE-PIC Release First Fixed Release for CVE-2026-76439, CVE-2026-76446, and CVE-2026-76447 ... 3.3 3.3 Patch 12",
 			"version_range": "ISE 3.3 earlier than first fixed 3.3 Patch 12; 3.2 and earlier affected (migrate to a fixed release)",
 			"labelled_on": "2026-12-04"
 		},
@@ -65,7 +65,7 @@
 			"version": "7.4.3",
 			"expected": "affected",
 			"advisory_url": "https://fortiguard.fortinet.com/psirt/FG-IR-26-092",
-			"quote": "| FortiAnalyzer 7.4 | 7.4.0 through 7.4.7 | Upgrade to 7.4.8 or above |",
+			"quote": "FortiAnalyzer 7.4 7.4.0 through 7.4.7 Upgrade to 7.4.8 or above",
 			"version_range": "7.4.0 through 7.4.7",
 			"labelled_on": "2026-12-04"
 		},
@@ -76,7 +76,7 @@
 			"version": "4.4.2",
 			"expected": "affected",
 			"advisory_url": "https://fortiguard.com/psirt/FG-IR-24-054",
-			"quote": "| FortiSandbox 4.4 | 4.4.0 through 4.4.4 | Upgrade to 4.4.5 or above |",
+			"quote": "FortiSandbox 4.4 4.4.0 through 4.4.4 Upgrade to 4.4.5 or above",
 			"version_range": "4.4.0 through 4.4.4",
 			"labelled_on": "2026-12-04"
 		},
@@ -87,7 +87,7 @@
 			"version": "4.4.9",
 			"expected": "not_affected",
 			"advisory_url": "https://fortiguard.fortinet.com/psirt/FG-IR-26-136",
-			"quote": "| FortiSandbox 4.4 | 4.4.0 through 4.4.8 | Upgrade to 4.4.9 or above |",
+			"quote": "FortiSandbox 4.4 4.4.0 through 4.4.8 Upgrade to 4.4.9 or above",
 			"version_range": "4.4.0 through 4.4.8",
 			"labelled_on": "2026-12-04"
 		},
@@ -98,7 +98,7 @@
 			"version": "7.2.1",
 			"expected": "affected",
 			"advisory_url": "https://fortiguard.com/psirt/FG-IR-23-001",
-			"quote": "| FortiOS 7.2 | 7.2.0 through 7.2.3 (Special note for FortiOS in Additional Note section) | Upgrade to 7.2.4 or above |",
+			"quote": "FortiOS 7.2 7.2.0 through 7.2.3 (Special note for FortiOS in Additional Note section) Upgrade to 7.2.4 or above",
 			"version_range": "7.2.0 through 7.2.3",
 			"labelled_on": "2026-12-04"
 		},
@@ -109,7 +109,7 @@
 			"version": "4.0.5",
 			"expected": "not_affected",
 			"advisory_url": "https://fortiguard.com/psirt/FG-IR-23-454",
-			"quote": "| FortiSandbox 4.0 | 4.0.0 through 4.0.4 | Upgrade to 4.0.5 or above |",
+			"quote": "FortiSandbox 4.0 4.0.0 through 4.0.4 Upgrade to 4.0.5 or above",
 			"version_range": "4.0.0 through 4.0.4",
 			"labelled_on": "2026-12-04"
 		},
@@ -120,7 +120,7 @@
 			"version": "2.9.0",
 			"expected": "affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_35.openvpn.asc",
-			"quote": "pfSense Plus software versions <= 26.07; pfSense CE software versions <= 2.9.0",
+			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
 			"labelled_on": "2026-12-04"
 		},
@@ -131,7 +131,7 @@
 			"version": "26.07",
 			"expected": "affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_35.openvpn.asc",
-			"quote": "pfSense Plus software versions <= 26.07; pfSense CE software versions <= 2.9.0",
+			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
 			"labelled_on": "2026-12-04"
 		},
@@ -142,7 +142,7 @@
 			"version": "2.9.0",
 			"expected": "affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_41.webgui.asc",
-			"quote": "pfSense Plus software versions <= 26.07; pfSense CE software versions <= 2.9.0",
+			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
 			"labelled_on": "2026-12-04"
 		},
@@ -153,7 +153,7 @@
 			"version": "26.07",
 			"expected": "affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_41.webgui.asc",
-			"quote": "pfSense Plus software versions <= 26.07; pfSense CE software versions <= 2.9.0",
+			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
 			"labelled_on": "2026-12-04"
 		},
@@ -164,7 +164,7 @@
 			"version": "2.9.0",
 			"expected": "affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_37.webgui.asc",
-			"quote": "pfSense Plus software versions <= 26.07; pfSense CE software versions <= 2.9.0",
+			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
 			"labelled_on": "2026-12-04"
 		},
@@ -175,7 +175,7 @@
 			"version": "26.07",
 			"expected": "affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_37.webgui.asc",
-			"quote": "pfSense Plus software versions <= 26.07; pfSense CE software versions <= 2.9.0",
+			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
 			"labelled_on": "2026-12-04"
 		},
@@ -186,7 +186,7 @@
 			"version": "2.9.0",
 			"expected": "affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_32.webgui.asc",
-			"quote": "pfSense Plus software versions <= 26.07; pfSense CE software versions <= 2.9.0",
+			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
 			"labelled_on": "2026-12-04"
 		},
@@ -197,7 +197,7 @@
 			"version": "26.07",
 			"expected": "affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_32.webgui.asc",
-			"quote": "pfSense Plus software versions <= 26.07; pfSense CE software versions <= 2.9.0",
+			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
 			"labelled_on": "2026-12-04"
 		},
@@ -208,7 +208,7 @@
 			"version": "2.8.1",
 			"expected": "affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_11.webgui.asc",
-			"quote": "Affects: pfSense Plus software versions < 26.07; pfSense CE software versions <= 2.8.1. Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10); 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07); 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
+			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "<= 2.8.1 (CE); fixed in 2.9.0",
 			"labelled_on": "2026-12-04"
 		},
@@ -219,7 +219,7 @@
 			"version": "2.9.0",
 			"expected": "not_affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_11.webgui.asc",
-			"quote": "Affects: pfSense Plus software versions < 26.07; pfSense CE software versions <= 2.8.1. Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10); 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07); 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
+			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "<= 2.8.1 (CE); fixed in 2.9.0",
 			"labelled_on": "2026-12-04"
 		},
@@ -230,7 +230,7 @@
 			"version": "26.03",
 			"expected": "affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_11.webgui.asc",
-			"quote": "Affects: pfSense Plus software versions < 26.07; pfSense CE software versions <= 2.8.1. Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10); 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07); 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
+			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "< 26.07 (Plus)",
 			"labelled_on": "2026-12-04"
 		},
@@ -241,7 +241,7 @@
 			"version": "26.07",
 			"expected": "not_affected",
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_11.webgui.asc",
-			"quote": "Affects: pfSense Plus software versions < 26.07; pfSense CE software versions <= 2.8.1. Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10); 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07); 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
+			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "< 26.07 (Plus)",
 			"labelled_on": "2026-12-04"
 		},
@@ -252,7 +252,7 @@
 			"version": "5.0.0",
 			"expected": "affected",
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-35",
-			"quote": "Product: Qsync Central 5.0.0 / Fixed version: Qsync Central 5.0.0.2 (2025/07/31) and later",
+			"quote": "Affected Product Fixed Version Qsync Central 5.0.0 Qsync Central 5.0.0.2 (2025/07/31) and later",
 			"version_range": "5.0.0 up to before 5.0.0.2",
 			"labelled_on": "2026-12-04"
 		},
@@ -263,7 +263,7 @@
 			"version": "5.0.0.2",
 			"expected": "not_affected",
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-35",
-			"quote": "Product: Qsync Central 5.0.0 / Fixed version: Qsync Central 5.0.0.2 (2025/07/31) and later",
+			"quote": "Affected Product Fixed Version Qsync Central 5.0.0 Qsync Central 5.0.0.2 (2025/07/31) and later",
 			"version_range": "5.0.0 up to before 5.0.0.2",
 			"labelled_on": "2026-12-04"
 		},
@@ -274,7 +274,7 @@
 			"version": "5.0.0.3",
 			"expected": "affected",
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-26-02",
-			"quote": "Affected products: Qsync Central 5.0.x / Qsync Central 5.0.0.4 (2026/01/20) and later",
+			"quote": "Affected Product Fixed Version Qsync Central 5.0.x Qsync Central 5.0.0.4 (2026/01/20) and later",
 			"version_range": "5.0.x before 5.0.0.4",
 			"labelled_on": "2026-12-04"
 		},
@@ -285,7 +285,7 @@
 			"version": "5.0.0.4",
 			"expected": "not_affected",
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-26-02",
-			"quote": "Affected products: Qsync Central 5.0.x / Qsync Central 5.0.0.4 (2026/01/20) and later",
+			"quote": "Affected Product Fixed Version Qsync Central 5.0.x Qsync Central 5.0.0.4 (2026/01/20) and later",
 			"version_range": "5.0.x before 5.0.0.4",
 			"labelled_on": "2026-12-04"
 		},
@@ -296,7 +296,7 @@
 			"version": "5.5.0.0",
 			"expected": "affected",
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-16",
-			"quote": "Affected product: File Station 5 version 5.5.x / File Station 5 version 5.5.6.4847 and later",
+			"quote": "Affected Product Fixed Version File Station 5 version 5.5.x File Station 5 version 5.5.6.4847 and later",
 			"version_range": "5.5.x before 5.5.6.4847",
 			"labelled_on": "2026-12-04"
 		},
@@ -307,7 +307,7 @@
 			"version": "5.5.6.4847",
 			"expected": "not_affected",
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-16",
-			"quote": "Affected product: File Station 5 version 5.5.x / File Station 5 version 5.5.6.4847 and later",
+			"quote": "Affected Product Fixed Version File Station 5 version 5.5.x File Station 5 version 5.5.6.4847 and later",
 			"version_range": "5.5.x before 5.5.6.4847",
 			"labelled_on": "2026-12-04"
 		},
@@ -318,7 +318,7 @@
 			"version": "2.2.0",
 			"expected": "affected",
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-23-32",
-			"quote": "Affected product: QuMagie 2.2.x / QuMagie 2.2.1 and later",
+			"quote": "Affected Product Fixed Version QuMagie 2.2.x QuMagie 2.2.1 and later",
 			"version_range": "2.2.x before 2.2.1",
 			"labelled_on": "2026-12-04"
 		},
@@ -329,7 +329,7 @@
 			"version": "2.2.1",
 			"expected": "not_affected",
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-23-32",
-			"quote": "Affected product: QuMagie 2.2.x / QuMagie 2.2.1 and later",
+			"quote": "Affected Product Fixed Version QuMagie 2.2.x QuMagie 2.2.1 and later",
 			"version_range": "2.2.x before 2.2.1",
 			"labelled_on": "2026-12-04"
 		},
@@ -340,7 +340,7 @@
 			"version": "4.5.0.6",
 			"expected": "affected",
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-22",
-			"quote": "Affected product: Qsync Central 4.5.x / Qsync Central 4.5.0.7 (2025/04/23) and later",
+			"quote": "Affected Product Fixed Version Qsync Central 4.5.x Qsync Central 4.5.0.7 (2025/04/23) and later",
 			"version_range": "4.5.x before 4.5.0.7",
 			"labelled_on": "2026-12-04"
 		},
@@ -351,7 +351,7 @@
 			"version": "4.5.0.7",
 			"expected": "not_affected",
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-22",
-			"quote": "Affected product: Qsync Central 4.5.x / Qsync Central 4.5.0.7 (2025/04/23) and later",
+			"quote": "Affected Product Fixed Version Qsync Central 4.5.x Qsync Central 4.5.0.7 (2025/04/23) and later",
 			"version_range": "4.5.x before 4.5.0.7",
 			"labelled_on": "2026-12-04"
 		},
