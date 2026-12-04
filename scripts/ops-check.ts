@@ -73,7 +73,7 @@ export const RULES: Rule[] = [
   { id: "function-failures", check: (s) => (s.function_failures > 0 ? `${s.function_failures} function failures` : null) },
   {
     id: "unmapped-products",
-    check: (s) => (s.unmapped_over_24h > 0 ? `${s.unmapped_over_24h} unmapped product strings older than 24 hours` : null),
+    check: (s) => (s.unmapped_over_24h > 0 ? `${s.unmapped_over_24h} open unmapped_product issues older than 24 hours` : null),
   },
 ];
 
