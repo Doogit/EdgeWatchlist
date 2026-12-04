@@ -243,3 +243,27 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-04 | #60 Lane C prep | `docs/research/2026-12-04-eol-source-packet.md` | Fortinet policy-tip note over-generalised (softened in round 3) | open |
 | 2026-12-04 | #60 Lane C prep | `docs/research/2026-12-04-eol-source-packet.md` | QNAP rows map 15 app ids to one OS press release with "Fetched OK yes"; say "page opened; does not cover this product" and add the page date | open |
 | 2026-12-04 | #60 Lane C prep | `docs/research/2026-12-04-eol-source-packet.md` | Fortinet leads and the Cisco FMC row cite pages "seen in a search result" without the date seen | open |
+| 2026-12-04 | #55 U4.2 | `packages/cli/test/dirs.test.ts` | The test flag was named `unix` but held "is Windows"; renamed to `isWindows` (r1 N1, r2 N4, r3 N1) | fixed (#55) |
+| 2026-12-04 | #55 U4.2 | `packages/cli/test/dirs.test.ts` | The "never a path next to the binary" test could never fail; removed, exact-path tests cover it (r2 N5, r3 N2) | fixed (#55) |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/main.ts` | `--state-dir` was validated then dropped (r2 N1; raised to should-fix r3 S1) | fixed (#55) |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/main.ts` | Global flags were scanned across all argv and `--state-dir=<path>` was unknown (r1 N4, r2 N2; raised to should-fix r3 S2) | fixed (#55) |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/dirs.ts` | `ensureDir` tightens only the leaf; a pre-existing loose app root (for example `.../Application Support/EdgeWatchlist`) stays loose (r1 N2) | open |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/dirs.ts` | `chmodSync` and `statSync` follow symlinks, so `ensureDir` on a symlinked `--state-dir` changes the target's mode; not documented (r1 N3, r2 N3) | open |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/dirs.ts` | `ensureDir` silently chmods an existing user-chosen dir (for example `--state-dir $HOME`) to 0700; D-56 asks for a warning; decide in U4.6 (r2 N3, r3 N4) | open |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/dirs.ts` | `checkPerms` is not called yet, so the D-56 warning is not visible; the code comment says U4.6 prints it (r1 N5, r3 N5) | open |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/dirs.ts` | `writePrivateFile` comment implied a complete D-56 atomic write; it now says fsync, `.bak` and Windows retries come in U4.6 (r2 N7) | fixed (#55) |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/dirs.ts` | The `ensureDir` comment misdescribed umask and `recursive` intermediates; reworded (r2 N9, r3 N4) | fixed (#55) |
+| 2026-12-04 | #55 U4.2 | `packages/cli/test/dirs.test.ts` | Negative tests for relative LOCALAPPDATA, empty or relative HOME, drive-relative, UNC and device-namespace paths were missing (r2 N6, r3 N3) | fixed (#55) |
+| 2026-12-04 | #55 U4.2 | `.github/workflows/ci.yml` | The CLI test step granted unscoped `--allow-env`; now scoped to the six path variables, `deno.json` matches (r2 N8, r3 N6) | fixed (#55) |
+| 2026-12-04 | #55 U4.2 | `.github/workflows/ci.yml` | The CLI test step still uses unscoped `--allow-read` and `--allow-write`; scope them to `packages/cli` and the temp dir (r2 N8, r3 N6) | open |
+| 2026-12-04 | #55 U4.2 | `packages/cli/README.md` | The README test command was out of sync on `--allow-env` (r4 N1) | fixed (#55) |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/main.ts` | An unknown leading-dash token said "Unknown command"; now "Unknown option". A bare `--` is still not accepted as end of options (r4 N2) | fixed (#55) |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/main.ts` | The unknown command or option message echoes the raw argv token to stderr; consider truncating it (r4 N3) | open |
+| 2026-12-04 | #55 U4.2 | `packages/cli/src/dirs.ts` | A trailing separator in `LOCALAPPDATA`, an XDG variable or `home` gives a doubled separator; strip one (r4 N4) | open |
+| 2026-12-04 | #61 U2.13a | `scripts/check-labels.ts` | The 30 to 40 distinct `cve_id` rule is checked only by a test on the real file, not by the validator (r1 N1) | open |
+| 2026-12-04 | #61 U2.13a | `scripts/check-labels.ts` | `labelled_on` accepts impossible dates such as 2026-13-45 (regex only) (r1 N2) | open |
+| 2026-12-04 | #61 U2.13a | `scripts/check-labels.ts` | `advisory_url` accepts any https host and strings such as "https:// x" (r1 N3) | open |
+| 2026-12-04 | #61 U2.13a | `scripts/check-labels.ts` | `sampling` is not checked to point at SAMPLING.md, which the README asks for (r1 N4) | open |
+| 2026-12-04 | #61 U2.13a | `docs/labels/labelled-set.json` | Cisco quotes were bare table cells with no column header (r1 N5) | fixed (#61) |
+| 2026-12-04 | #61 U2.13a | `docs/labels/labelled-set.json` | `version_range` coverage is uneven: Fortinet gives only the labelled train, others give every train; SKIPS.md lists unreached candidates only for Ubiquiti (r1 N6) | open |
+| 2026-12-04 | #61 U2.13a | `docs/labels/README.md` | The `...` rule did not say whether a quote may cut text at its start or end unmarked (r2 N1) | fixed (#61) |
