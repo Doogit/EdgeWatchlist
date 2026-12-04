@@ -9,7 +9,7 @@ import { type Catalog, classifyVendor, clip, type IssueKind, type IssueRow } fro
 // Fetched only from this constant (no redirects, no URL taken from the feed).
 export const KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 
-// 0008 widens ingest_issues.kind with 'invalid_signal' (a KEV, EPSS or SSVC
+// 0010 widens ingest_issues.kind with 'invalid_signal' (a KEV, EPSS or SSVC
 // value that failed validation). ingest-cves/parse.ts cannot be edited, so the
 // wider type lives here and ingest-epss imports it.
 export type SignalIssueKind = IssueKind | "invalid_signal" | "record_fetch_failed";

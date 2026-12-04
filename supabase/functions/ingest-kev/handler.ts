@@ -77,7 +77,7 @@ export interface KevApplyArgs {
   stats: KevRunStats;
 }
 
-// Maps 1:1 to the RPCs in migration 0008 (service_role only).
+// Maps 1:1 to the RPCs in migration 0010 (service_role only).
 export interface Db {
   start(): Promise<{ runId: number; cursor: string | null } | null>; // ingest_kev_start
   catalog(): Promise<Catalog>; // vendors + product_aliases (source cna), as ingest-cves

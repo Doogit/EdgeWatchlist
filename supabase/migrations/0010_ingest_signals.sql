@@ -24,7 +24,7 @@
 -- SSVC (Exploitation, Automatable, Technical Impact) is derived from
 -- cve_records.raw by a trigger, so every writer of cve_records (ingest-cves,
 -- backfill, the KEV pull-in) gets it without touching their code. The helpers
--- live in schema ops, closed to service_role. 0008 ends with a backfill and the
+-- live in schema ops, closed to service_role. 0010 ends with a backfill and the
 -- two schedules (disabled until the functions are deployed).
 
 -- A KEV, EPSS or SSVC value that fails validation is logged, not dropped (rule 2).

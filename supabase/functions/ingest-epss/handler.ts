@@ -62,7 +62,7 @@ export interface EpssApplyArgs {
   stats: EpssRunStats;
 }
 
-// Maps 1:1 to the RPCs in migration 0008 (service_role only).
+// Maps 1:1 to the RPCs in migration 0010 (service_role only).
 export interface Db {
   start(): Promise<{ runId: number; cursor: string | null } | null>; // ingest_epss_start
   heldIds(after: string, limit: number): Promise<string[]>; // ingest_epss_held_ids
