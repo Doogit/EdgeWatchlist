@@ -193,3 +193,10 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-04 | #52 U1.8 | `supabase/functions/ops-status/index.ts` | The missing-configuration 503 lacks the `Cache-Control: no-store` header every other response has (round 1, R5) | open |
 | 2026-12-04 | #52 U1.8 | `supabase/migrations/0009_ops_status.sql` | `ops.refresh_status()` is SECURITY DEFINER though only `postgres` calls it (round 1, R6) | open |
 | 2026-12-04 | #52 U1.8 | `scripts/ops-check.ts` | `statusUrl` appends the path to the raw string; a `SUPABASE_URL` with a path or query gives a malformed URL. Build it from the parsed origin (round 1, R7) | open |
+| 2026-12-04 | #52 U1.8 | `docs/ARCHITECTURE.md` | The Ops check row listed the unmapped-product rule (U2.1) as built and left out `function-failures` (round 3, N1) | fixed (#52, `f5f383a`) |
+| 2026-12-04 | #52 U1.8 | `docs/ARCHITECTURE.md` | The `publish_log` row says the ops check reads it for the 60-minute p95 target; the `ops_status` snapshot has no such field. Say which unit adds it (round 3, N2) | open |
+| 2026-12-04 | #52 U1.8 | `docs/ARCHITECTURE.md` | The security bullet said the GitHub environment "needs a reviewer" and is "used only for the manual backfill"; D-58 (2026-11-27) says no reviewer, and the seed uses it too (round 3, N3 and the F1 confirmation) | fixed (#52, `f5f383a`, `8c1b627`) |
+| 2026-12-04 | #52 U1.8 | `docs/plans/2026-11-25-v1-execution-plan.md` | Lines 157 and 333 still say "public status file and/or … OPEN, decided here" (round 3, N4) | open |
+| 2026-12-04 | #52 U1.8 | `scripts/ops-check.ts` | `cvelist-lag` compares `cvelist_last_ok_at` with the runner's clock, not the snapshot's `generated_at`; could also fail when it is more than 5 minutes after `generated_at` (round 3, N5) | open |
+| 2026-12-04 | #52 U1.8 | `docs/ROADMAP.md` | Line 46 left out the function-failures rule (F1 confirmation) | fixed (#52, `8c1b627`) |
+| 2026-12-04 | #52 U1.8 | `docs/ARCHITECTURE.md` | The Backfill row says "dispatched by Kevin" (D-70 lets agents dispatch) and "the only CI job with the service role key" (the catalog seed has it too) (F1 confirmation) | open |
