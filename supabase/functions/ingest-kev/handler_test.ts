@@ -403,6 +403,19 @@ Deno.test("F2b a rejected row with a valid cveID is sent as keep, so the databas
   ok(a.entries.every((e) => !ids.includes(e.cve_id)), "and they are not in entries");
 });
 
+// r2-correctness-1: a cveID that is a formatting slip of a real id still names it.
+Deno.test("F2c a rejected row whose cveID is lower case or padded is sent as keep under the normalised id", async () => {
+  const id = kevSample.vulnerabilities[1].cveID;
+  for (const bad of [id.toLowerCase(), `${id} `, ` ${id}`, `${id}\n`]) {
+    const feed = feedWith((f) => (f.vulnerabilities[1].cveID = bad));
+    const { deps, calls } = fakeDeps({ feed });
+    eq((await handle(req(SECRET), deps)).status, 200, "status");
+    const a = calls.apply[0];
+    eq(a.keep, [id], `keep names ${JSON.stringify(bad)}`);
+    ok(!a.entries.some((e) => e.cve_id === id), "not in entries");
+  }
+});
+
 Deno.test("F3 a malformed feed fails the run and nothing is applied", async () => {
   await failed({ feed: "<html>Service unavailable</html>" }, "html");
   await failed({ feed: JSON.stringify(kevSample).slice(0, 4000) }, "truncated");
@@ -444,8 +457,39 @@ Deno.test("F7 a fetch that throws (timeout, DNS, refused redirect) fails the run
   ok(c.fail[0].error.length > 0, "error text");
 });
 
-Deno.test("F8 a record fetch that fails with HTTP 500 fails the run and nothing is applied", async () => {
-  await failed({ recordStatus: 500 }, "record 500");
+// r2-correctness-2: a record fetch that fails after its retries must not block the
+// KEV feed for every held record. It becomes an invalid_record issue naming the
+// CVE (so ingest_kev_held reports it tried) and the feed is still applied.
+Deno.test("F8 a record fetch that fails with HTTP 500 after its retries is an invalid_record issue per CVE and the feed is still applied", async () => {
+  const { deps, calls } = fakeDeps({ recordStatus: 500 });
+  eq((await handle(req(SECRET), deps)).status, 200, "status");
+  eq(calls.fail.length, 0, "not failed");
+  eq(calls.apply.length, 1, "feed applied");
+  const a = calls.apply[0];
+  eq(a.pulled.length, 0, "nothing pulled");
+  const wanted = calls.fetched.filter(isRecordUrl).map(idOf);
+  ok(wanted.length > 0, "records were attempted");
+  for (const id of new Set(wanted)) ok(a.issues.some((i) => i.kind === "invalid_record" && i.cve_id === id), `issue names ${id}`);
+  ok(calls.sleeps.length > 0, "the 5xx was retried first");
+});
+
+Deno.test("F8b a record that always answers 403 or throws still lets the feed apply and is named", async () => {
+  for (const mode of ["403", "throw"]) {
+    const { deps, calls } = fakeDeps({
+      fetch: (url, base) => {
+        if (url === KEV_URL) return base();
+        return mode === "403"
+          ? Promise.resolve({ status: 403, text: "forbidden", contentType: "text/plain" })
+          : Promise.reject(new DOMException("The signal has been aborted", "TimeoutError"));
+      },
+    });
+    eq((await handle(req(SECRET), deps)).status, 200, `${mode}: status`);
+    eq(calls.fail.length, 0, `${mode}: not failed`);
+    eq(calls.apply.length, 1, `${mode}: feed applied`);
+    const ids = new Set(calls.fetched.filter(isRecordUrl).map(idOf));
+    ok(ids.size > 0, `${mode}: attempted`);
+    for (const id of ids) ok(calls.apply[0].issues.some((i) => i.kind === "invalid_record" && i.cve_id === id), `${mode}: issue names ${id}`);
+  }
 });
 
 Deno.test("F9 a record that is not JSON, or has U+0000, is an invalid_record issue and is not pulled", async () => {

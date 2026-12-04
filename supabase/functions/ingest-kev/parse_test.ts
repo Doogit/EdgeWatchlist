@@ -107,6 +107,16 @@ Deno.test("P7 a bad cveID skips that row and reports an invalid_signal issue nam
   }
 });
 
+Deno.test("P7b a cveID that is a lower-case or padded CVE id is rejected but kept under its normalised id", () => {
+  for (const bad of ["cve-2022-40684", "CVE-2022-40684 ", " CVE-2022-40684", " CVE-2022-40684", "CVE-2022-40684\n"]) {
+    const f = parseKevFeed(feed((j) => (j.vulnerabilities[2].cveID = bad)));
+    eq(f.entries.length, 9, `entries ${JSON.stringify(bad)}`);
+    eq(f.keep, ["CVE-2022-40684"], `keep ${JSON.stringify(bad)}`);
+  }
+  const g = parseKevFeed(feed((j) => (j.vulnerabilities[2].cveID = "CVE-26-1")));
+  eq(g.keep, [], "an id that cannot be identified has nothing to keep");
+});
+
 Deno.test("P8 a bad dateAdded or dueDate skips the row and reports it", () => {
   for (const [field, bad] of [
     ["dateAdded", "2022-13-01"],
