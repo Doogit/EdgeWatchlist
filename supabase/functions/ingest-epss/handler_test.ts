@@ -470,3 +470,36 @@ Deno.test("T5 stats carry duration and cpu time from the injected clock", async 
   ok(Number.isFinite(s.cpu_ms) && s.cpu_ms > 0, `cpu_ms ${s.cpu_ms}`);
   ok(Number.isFinite(s.duration_ms) && s.duration_ms > 0, `duration_ms ${s.duration_ms}`);
 });
+
+// Round 4, E1 (r3b-correctness-4 / r3b-security-data-6): a pass that is mid-way when FIRST
+// publishes the next score date applies what it fetched, but must not claim the new date's
+// pass is done: the ids before the resume point still hold the old date's scores.
+Deno.test("E12 a mid-pass run that sees a newer score date writes <old date>|done, and the next run scores every id for the new date", async () => {
+  const held = ["CVE-2024-0001", "CVE-2024-0002", "CVE-2024-0003", "CVE-2024-0004"];
+  const run1 = fakeDeps({ held, cursor: "2026-12-02|CVE-2024-0002", date: "2026-12-03" });
+  eq((await handle(req(SECRET), run1.deps)).status, 200, "run 1 status");
+  const a1 = run1.calls.apply[0];
+  eq(a1.scores.map((s) => s.cve_id), ["CVE-2024-0003", "CVE-2024-0004"], "run 1 scores the ids after the cursor");
+  eq(a1.cursorTo, "2026-12-02|done", "run 1 keeps the old date and marks the pass done, so the next run starts a full pass");
+  const run2 = fakeDeps({ held, cursor: a1.cursorTo, date: "2026-12-03" });
+  eq((await handle(req(SECRET), run2.deps)).status, 200, "run 2 status");
+  eq(run2.calls.skip.length, 0, "run 2 is not skipped");
+  const a2 = run2.calls.apply[0];
+  eq(a2.scores.map((s) => s.cve_id), held, "run 2 scores 0001 and 0002 too");
+  ok(a2.scores.every((s) => s.date === "2026-12-03"), "for 2026-12-03");
+  eq(a2.cursorTo, "2026-12-03|done", "and finishes the new pass");
+});
+
+Deno.test("E12b a mid-pass run on the same score date as the cursor keeps that date as before", async () => {
+  const { deps, calls } = fakeDeps({ held: ALL, cursor: `${DATE}|${idAt(59)}`, maxIds: 61 });
+  await handle(req(SECRET), deps);
+  eq(calls.apply[0].cursorTo, `${DATE}|done`, "same date: done as before");
+});
+
+Deno.test("E12c a mid-pass run that sees a newer date and does not finish never claims the new date", async () => {
+  const { deps, calls } = fakeDeps({ held: ALL, cursor: `${DATE}|${idAt(9)}`, date: NEXT_DATE, maxIds: 60 });
+  await handle(req(SECRET), deps);
+  const a = calls.apply[0];
+  eq(a.scores.length, 60, "scores applied");
+  ok(a.cursorTo.startsWith(`${DATE}|`), `the cursor keeps ${DATE}: ${a.cursorTo}`);
+});

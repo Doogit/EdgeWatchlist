@@ -139,29 +139,50 @@ Deno.test("P7d recoverable rejected rows and a clean feed have unidentified 0", 
   eq(lower.unidentified, 0, "lower case, padded id");
 });
 
-Deno.test("P8 a bad dateAdded or dueDate skips the row and reports it", () => {
-  for (const [field, bad] of [
-    ["dateAdded", "2022-13-01"],
-    ["dateAdded", "2022-02-30"],
-    ["dateAdded", "11/10/2022"],
-    ["dateAdded", "2022-10-11T00:00:00Z"],
-    ["dateAdded", ""],
-    ["dateAdded", 20221011],
-    ["dueDate", "tomorrow"],
-    ["dueDate", null],
-  ] as const) {
-    const f = parseKevFeed(feed((j) => (j.vulnerabilities[2][field] = bad)));
-    eq(f.entries.length, 9, `${field} ${JSON.stringify(bad)}: entries`);
-    eq(f.issues.map((i) => [i.kind, i.cve_id]), [["invalid_signal", "CVE-2022-40684"]], `${field} ${JSON.stringify(bad)}: issue`);
+Deno.test("P8 a bad dateAdded skips the row and reports it", () => {
+  for (const bad of ["2022-13-01", "2022-02-30", "11/10/2022", "2022-10-11T00:00:00Z", "", 20221011, null]) {
+    const f = parseKevFeed(feed((j) => (j.vulnerabilities[2].dateAdded = bad)));
+    eq(f.entries.length, 9, `dateAdded ${JSON.stringify(bad)}: entries`);
+    eq(f.issues.map((i) => [i.kind, i.cve_id]), [["invalid_signal", "CVE-2022-40684"]], `dateAdded ${JSON.stringify(bad)}: issue`);
+    eq(f.keep, ["CVE-2022-40684"], `dateAdded ${JSON.stringify(bad)}: keep`);
   }
 });
 
-Deno.test("P9 an unknown knownRansomwareCampaignUse value skips the row and reports it", () => {
-  for (const bad of ["Maybe", "known", "", null, true]) {
-    const f = parseKevFeed(feed((j) => (j.vulnerabilities[2].knownRansomwareCampaignUse = bad)));
-    eq(f.entries.length, 9, `value ${JSON.stringify(bad)}: entries`);
-    eq(f.issues.length, 1, `value ${JSON.stringify(bad)}: issue`);
+// Round 4, K3: a bad dueDate or an unknown ransomware value never rejects the row.
+// The field is absent (undefined) for that entry and one invalid_signal issue names the CVE and field.
+Deno.test("P8b a bad dueDate keeps the row with due_date absent and reports one issue naming the CVE and the field", () => {
+  for (const bad of ["tomorrow", null, "2026-12-26T00:00:00Z", "2026-02-30", 20261226, ""]) {
+    const f = parseKevFeed(feed((j) => (j.vulnerabilities[2].dueDate = bad)));
+    eq(f.entries.length, 10, `dueDate ${JSON.stringify(bad)}: entries`);
+    const e = f.entries.find((x) => x.cve_id === "CVE-2022-40684");
+    eq(e?.due_date, undefined, `dueDate ${JSON.stringify(bad)}: due_date absent`);
+    eq([e?.date_added, e?.ransomware], ["2022-10-11", true], `dueDate ${JSON.stringify(bad)}: the other fields are kept`);
+    eq(f.issues.map((i) => [i.kind, i.cve_id]), [["invalid_signal", "CVE-2022-40684"]], `dueDate ${JSON.stringify(bad)}: one issue`);
+    ok(/dueDate/.test(f.issues[0].raw_value), `dueDate ${JSON.stringify(bad)}: names the field: ${f.issues[0].raw_value}`);
+    eq([f.keep, f.unidentified], [[], 0], `dueDate ${JSON.stringify(bad)}: not rejected`);
   }
+});
+
+Deno.test("P9 an unknown knownRansomwareCampaignUse value keeps the row with ransomware absent and reports one issue", () => {
+  for (const bad of ["Maybe", "Suspected", "known", "", null, true]) {
+    const f = parseKevFeed(feed((j) => (j.vulnerabilities[2].knownRansomwareCampaignUse = bad)));
+    eq(f.entries.length, 10, `value ${JSON.stringify(bad)}: entries`);
+    const e = f.entries.find((x) => x.cve_id === "CVE-2022-40684");
+    eq(e?.ransomware, undefined, `value ${JSON.stringify(bad)}: ransomware absent`);
+    eq([e?.date_added, e?.due_date], ["2022-10-11", "2022-11-01"], `value ${JSON.stringify(bad)}: the other fields are kept`);
+    eq(f.issues.map((i) => [i.kind, i.cve_id]), [["invalid_signal", "CVE-2022-40684"]], `value ${JSON.stringify(bad)}: one issue`);
+    ok(/knownRansomwareCampaignUse/.test(f.issues[0].raw_value), `value ${JSON.stringify(bad)}: names the field`);
+    eq([f.keep, f.unidentified], [[], 0], `value ${JSON.stringify(bad)}: not rejected`);
+  }
+});
+
+Deno.test("P9b a row with both secondary fields bad gives two issues and one entry", () => {
+  const f = parseKevFeed(feed((j) => {
+    j.vulnerabilities[2].dueDate = "x";
+    j.vulnerabilities[2].knownRansomwareCampaignUse = "y";
+  }));
+  eq(f.entries.length, 10, "entries");
+  eq(f.issues.length, 2, "two issues, one per field");
 });
 
 Deno.test("P10 a non-object row is reported, not a crash", () => {
