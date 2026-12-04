@@ -22,7 +22,7 @@ const defaultCommands: Record<string, Command> = {
 const usage = `Usage: edge-watchlist [--state-dir <absolute path>] <command>
 
 Options (before the command only):
-  --state-dir <path>   use this absolute path for the state dir (an existing dir is tightened to 0700)
+  --state-dir <path>   use this absolute path for the state dir
   -h, --help           show this help
 
 Commands:
