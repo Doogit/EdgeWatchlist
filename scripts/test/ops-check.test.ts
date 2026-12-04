@@ -1,0 +1,431 @@
+// U1.8 daily ops check: expected behaviour (D-44, D-58 dated line 2026-12-03).
+// Offline: fetch and the clock are injected. Part of `npm test`.
+// The fixtures are synthetic: ops-status has never been deployed, so no real
+// response exists yet. Their shape is the one supabase/tests/ops-status.sql and
+// supabase/functions/ops-status/handler_test.ts pin.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import {
+  CVELIST_MAX_LAG_MS,
+  evaluate,
+  type FetchLike,
+  fetchStatus,
+  FUTURE_SKEW_MS,
+  MAX_BODY_BYTES,
+  MAX_EXCERPT,
+  type OpsStatus,
+  parseStatus,
+  RULES,
+  runOpsCheck,
+  STALE_AFTER_MS,
+  sanitize,
+  statusUrl,
+} from "../ops-check.ts";
+
+const HEALTHY_TEXT = readFileSync(new URL("./fixtures/ops-check/healthy.json", import.meta.url), "utf8");
+const HOSTILE_TEXT = readFileSync(new URL("./fixtures/ops-check/hostile.json", import.meta.url), "utf8");
+const HEALTHY: OpsStatus = JSON.parse(HEALTHY_TEXT);
+const BASE = "https://example-ref.supabase.co";
+const URL_WANT = `${BASE}/functions/v1/ops-status`;
+// Three minutes after the fixture's generated_at.
+const NOW = new Date("2026-12-03T06:03:00.000Z");
+const GEN = Date.parse(HEALTHY.generated_at);
+
+function status(over: Partial<Record<keyof OpsStatus, unknown>> = {}): OpsStatus {
+  return { ...HEALTHY, ...over } as OpsStatus;
+}
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
+}
+function bodyOf(over: Record<string, unknown> = {}, drop: string[] = []): string {
+  const o: Record<string, unknown> = { ...JSON.parse(HEALTHY_TEXT), ...over };
+  for (const k of drop) delete o[k];
+  return JSON.stringify(o);
+}
+
+type Call = { url: string; init: RequestInit };
+function fakeFetch(answer: (call: Call) => Promise<Response> | Response): FetchLike & { calls: Call[] } {
+  const calls: Call[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    const call = { url, init };
+    calls.push(call);
+    return answer(call);
+  }) as FetchLike & { calls: Call[] };
+  f.calls = calls;
+  return f;
+}
+const ok = (text: string, init: ResponseInit = { status: 200 }) => fakeFetch(() => new Response(text, init));
+
+async function run(f: FetchLike, opts: { url?: string | undefined; now?: Date; timeoutMs?: number } = {}) {
+  const lines: string[] = [];
+  const code = await runOpsCheck({
+    supabaseUrl: "url" in opts ? opts.url : BASE,
+    fetch: f,
+    now: () => opts.now ?? NOW,
+    log: (l) => lines.push(l),
+    ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+  });
+  return { code, lines, log: lines.join("\n") };
+}
+
+// True if s has a C0 or C1 control character (newlines and ESC included).
+function hasControl(s: string): boolean {
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) return true;
+  }
+  return false;
+}
+
+// No control or escape characters, no workflow command at a line start, bounded.
+function assertSafeLog(lines: string[]): void {
+  for (const l of lines) {
+    assert.ok(!hasControl(l), `log line has a control character: ${JSON.stringify(l)}`);
+    assert.ok(!l.trimStart().startsWith("::"), `log line starts a workflow command: ${JSON.stringify(l)}`);
+    assert.ok(l.length <= 500, `log line longer than 500 chars (${l.length})`);
+  }
+}
+
+// ------------------------------------------------------------------ statusUrl
+
+test("statusUrl builds <SUPABASE_URL>/functions/v1/ops-status, with or without a trailing slash", () => {
+  assert.equal(statusUrl(BASE), URL_WANT);
+  assert.equal(statusUrl(`${BASE}/`), URL_WANT);
+});
+
+test("statusUrl refuses a missing, empty or non-https SUPABASE_URL", () => {
+  for (const bad of [undefined, "", "  ", "http://example-ref.supabase.co", "ftp://x", "not a url"]) {
+    assert.throws(() => statusUrl(bad), (e: unknown) => e instanceof Error && !/not implemented/.test(e.message), String(bad));
+  }
+});
+
+// ---------------------------------------------------------------- fetchStatus
+
+test("fetchStatus sends one GET with no credential header, no query string and no redirects", async () => {
+  const f = ok(HEALTHY_TEXT);
+  const r = await fetchStatus(URL_WANT, f, 1000);
+  assert.deepEqual(r, { ok: true, body: HEALTHY_TEXT });
+  assert.equal(f.calls.length, 1);
+  const { url, init } = f.calls[0];
+  assert.equal(url, URL_WANT);
+  assert.ok(!url.includes("?"), "no query string");
+  assert.equal((init.method ?? "GET").toUpperCase(), "GET");
+  assert.equal(init.body ?? null, null, "no body");
+  assert.equal(init.redirect, "error", "redirects are refused");
+  assert.ok(init.signal, "a timeout signal is passed");
+  const h = new Headers(init.headers);
+  for (const name of ["authorization", "apikey", "cookie", "x-edge-secret"]) {
+    assert.equal(h.get(name), null, `no ${name} header`);
+  }
+});
+
+test("fetchStatus: a network error is status missing", async () => {
+  const r = await fetchStatus(URL_WANT, fakeFetch(() => Promise.reject(new TypeError("fetch failed"))), 1000);
+  assert.equal(r.ok, false);
+});
+
+test("fetchStatus: a non-2xx answer is status missing", async () => {
+  for (const s of [301, 401, 404, 500, 503]) {
+    const r = await fetchStatus(URL_WANT, ok('{"error":"status unavailable"}', { status: s }), 1000);
+    assert.equal(r.ok, false, `HTTP ${s}`);
+  }
+});
+
+test("fetchStatus: a timeout is status missing", async () => {
+  // Answers healthy after 1 s unless the signal aborts first; the timeout is 20 ms.
+  const f = fakeFetch(
+    ({ init }) =>
+      new Promise<Response>((resolve, reject) => {
+        const t = setTimeout(() => resolve(new Response(HEALTHY_TEXT)), 1000);
+        init.signal?.addEventListener("abort", () => {
+          clearTimeout(t);
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      }),
+  );
+  const started = Date.now();
+  const r = await fetchStatus(URL_WANT, f, 20);
+  assert.equal(r.ok, false);
+  assert.ok(Date.now() - started < 900, "gave up at the timeout, not when the server answered");
+});
+
+test("fetchStatus: a body over MAX_BODY_BYTES is refused", async () => {
+  const big = bodyOf({ padding: "x".repeat(MAX_BODY_BYTES) });
+  assert.ok(Buffer.byteLength(big) > MAX_BODY_BYTES);
+  const r = await fetchStatus(URL_WANT, ok(big), 1000);
+  assert.equal(r.ok, false);
+});
+
+test("fetchStatus: the size limit counts bytes, not characters", async () => {
+  // Each "é" is 2 bytes in UTF-8: under the limit in characters, over it in bytes.
+  const pad = "é".repeat(Math.ceil(MAX_BODY_BYTES / 2));
+  const big = bodyOf({ padding: pad });
+  assert.ok(big.length < MAX_BODY_BYTES * 1.2 && Buffer.byteLength(big) > MAX_BODY_BYTES);
+  const r = await fetchStatus(URL_WANT, ok(big), 1000);
+  assert.equal(r.ok, false);
+});
+
+// ---------------------------------------------------------------- parseStatus
+
+test("parseStatus accepts the healthy fixture", () => {
+  assert.deepEqual(parseStatus(HEALTHY_TEXT), { ok: true, status: HEALTHY });
+});
+
+test("parseStatus ignores unknown fields and keeps only the known ones", () => {
+  const r = parseStatus(bodyOf({ future_field: "x", sources: { a: 1 }, failed_jobs_detail: ["boom"] }));
+  assert.deepEqual(r, { ok: true, status: HEALTHY });
+});
+
+test("parseStatus accepts Postgres timestamptz text (microseconds, +00:00 offset) as ops-status serves it", () => {
+  const r = parseStatus(
+    bodyOf({ generated_at: "2026-12-03T06:00:00.123456+00:00", cvelist_last_ok_at: "2026-12-03T05:45:12.345678+00:00" }),
+  );
+  assert.equal(r.ok, true, JSON.stringify(r));
+  if (r.ok) assert.deepEqual(evaluate(r.status, NOW), []);
+});
+
+test("parseStatus accepts a later 1.x minor version", () => {
+  const r = parseStatus(bodyOf({ schema_version: "1.7" }));
+  assert.equal(r.ok, true);
+});
+
+test("parseStatus refuses a body that is not JSON (unparseable fails closed)", () => {
+  for (const bad of ["", "not json", "{", "<html>502 Bad Gateway</html>", `${HEALTHY_TEXT}}`]) {
+    assert.equal(parseStatus(bad).ok, false, JSON.stringify(bad));
+  }
+});
+
+test("parseStatus refuses JSON that is not an object", () => {
+  for (const bad of ["null", "[]", `[${HEALTHY_TEXT}]`, '"ok"', "0", "true"]) {
+    assert.equal(parseStatus(bad).ok, false, bad);
+  }
+});
+
+test("parseStatus refuses each missing required field and names it", () => {
+  for (const field of Object.keys(HEALTHY)) {
+    const r = parseStatus(bodyOf({}, [field]));
+    assert.equal(r.ok, false, `without ${field}`);
+    if (!r.ok) assert.ok(r.problems.some((p) => p.includes(field)), `problems name ${field}: ${r.problems.join("; ")}`);
+  }
+});
+
+test("parseStatus refuses wrong types (wrong shape fails closed)", () => {
+  const cases: [string, Record<string, unknown>][] = [
+    ["count as string", { failed_jobs: "0" }],
+    ["negative count", { failed_jobs: -1 }],
+    ["fractional count", { function_failures: 0.5 }],
+    ["null count", { function_failures: null }],
+    ["huge count", { failed_jobs: Number.MAX_SAFE_INTEGER + 2 }],
+    ["generated_at null", { generated_at: null }],
+    ["generated_at number", { generated_at: 1764741600000 }],
+    ["generated_at not a date", { generated_at: "yesterday" }],
+    ["generated_at no zone", { generated_at: "2026-12-03 06:00:00" }],
+    ["last_ok_at not a date", { cvelist_last_ok_at: "soon" }],
+    ["last_ok_at object", { kev_last_ok_at: {} }],
+    ["schema_version number", { schema_version: 1 }],
+  ];
+  for (const [name, over] of cases) {
+    assert.equal(parseStatus(bodyOf(over)).ok, false, name);
+  }
+});
+
+test("parseStatus refuses an unsupported schema_version major", () => {
+  for (const v of ["2.0", "0.9", "1", "", "1.0; drop"]) {
+    assert.equal(parseStatus(bodyOf({ schema_version: v })).ok, false, v);
+  }
+});
+
+// ---------------------------------------------------------- RULES and evaluate
+
+test("RULES is a table with one row per rule, in order", () => {
+  assert.deepEqual(
+    RULES.map((r) => r.id),
+    ["snapshot-fresh", "cvelist-lag", "failed-jobs", "function-failures"],
+  );
+});
+
+test("evaluate: a healthy status passes every rule", () => {
+  assert.deepEqual(evaluate(HEALTHY, NOW), []);
+});
+
+test("evaluate: a snapshot older than STALE_AFTER_MS fails snapshot-fresh (stale fails closed)", () => {
+  assert.deepEqual(evaluate(HEALTHY, new Date(GEN + STALE_AFTER_MS)), [], "exactly at the threshold is fresh");
+  const out = evaluate(status({ cvelist_last_ok_at: iso(GEN + STALE_AFTER_MS) }), new Date(GEN + STALE_AFTER_MS + 1));
+  assert.equal(out.length, 1, out.join("; "));
+  assert.match(out[0], /^snapshot-fresh: /);
+});
+
+test("evaluate: a stopped pg_cron (snapshot a day old) fails snapshot-fresh", () => {
+  const now = new Date(GEN + 24 * 3600 * 1000);
+  assert.ok(evaluate(HEALTHY, now).some((l) => l.startsWith("snapshot-fresh: ")));
+});
+
+test("evaluate: generated_at more than FUTURE_SKEW_MS ahead fails snapshot-fresh; within the skew passes", () => {
+  assert.deepEqual(evaluate(HEALTHY, new Date(GEN - FUTURE_SKEW_MS)), []);
+  const out = evaluate(HEALTHY, new Date(GEN - FUTURE_SKEW_MS - 1));
+  assert.ok(out.some((l) => l.startsWith("snapshot-fresh: ")), out.join("; "));
+});
+
+test("evaluate: cvelist more than 2 hours behind fails cvelist-lag; exactly 2 hours passes", () => {
+  assert.equal(CVELIST_MAX_LAG_MS, 2 * 3600 * 1000);
+  assert.deepEqual(evaluate(status({ cvelist_last_ok_at: iso(NOW.getTime() - CVELIST_MAX_LAG_MS) }), NOW), []);
+  const out = evaluate(status({ cvelist_last_ok_at: iso(NOW.getTime() - CVELIST_MAX_LAG_MS - 1000) }), NOW);
+  assert.equal(out.length, 1, out.join("; "));
+  assert.match(out[0], /^cvelist-lag: /);
+});
+
+test("evaluate: cvelist last_ok_at null (never ingested) fails cvelist-lag", () => {
+  const out = evaluate(status({ cvelist_last_ok_at: null }), NOW);
+  assert.equal(out.length, 1, out.join("; "));
+  assert.match(out[0], /^cvelist-lag: /);
+});
+
+test("evaluate: cvelist last_ok_at more than FUTURE_SKEW_MS in the future fails cvelist-lag (fails closed); within the skew passes", () => {
+  assert.deepEqual(evaluate(status({ cvelist_last_ok_at: iso(NOW.getTime() + FUTURE_SKEW_MS) }), NOW), []);
+  for (const t of [iso(NOW.getTime() + FUTURE_SKEW_MS + 1000), "2099-01-01T00:00:00Z"]) {
+    const out = evaluate(status({ cvelist_last_ok_at: t }), NOW);
+    assert.equal(out.length, 1, `${t}: ${out.join("; ")}`);
+    assert.match(out[0], /^cvelist-lag: /);
+  }
+});
+
+test("evaluate: any failed job fails failed-jobs", () => {
+  const out = evaluate(status({ failed_jobs: 1 }), NOW);
+  assert.equal(out.length, 1, out.join("; "));
+  assert.match(out[0], /^failed-jobs: .*1/);
+});
+
+test("evaluate: any function failure fails function-failures", () => {
+  const out = evaluate(status({ function_failures: 3 }), NOW);
+  assert.equal(out.length, 1, out.join("; "));
+  assert.match(out[0], /^function-failures: .*3/);
+});
+
+test("evaluate: every failing rule is reported, not just the first", () => {
+  const out = evaluate(
+    status({ generated_at: iso(NOW.getTime() - 2 * STALE_AFTER_MS), cvelist_last_ok_at: null, failed_jobs: 2, function_failures: 5 }),
+    NOW,
+  );
+  assert.deepEqual(
+    out.map((l) => l.split(":")[0]),
+    ["snapshot-fresh", "cvelist-lag", "failed-jobs", "function-failures"],
+  );
+});
+
+test("evaluate: a row added to the rules table is run (later units extend RULES)", () => {
+  const extra = { id: "u2-1-example", check: () => "always fails" };
+  assert.deepEqual(evaluate(HEALTHY, NOW, [...RULES, extra]), ["u2-1-example: always fails"]);
+  assert.equal(RULES.length, 4, "RULES holds the four U1.8 rules");
+});
+
+// -------------------------------------------------------------------- sanitize
+
+test("sanitize removes control and escape characters, newlines included, and caps the length", () => {
+  const s = sanitize(`a\nb\r\n::error::x\u001b[31mred\u0000\u0085${"z".repeat(5000)}`);
+  assert.ok(!hasControl(s), JSON.stringify(s.slice(0, 80)));
+  assert.ok(s.length <= MAX_EXCERPT, `length ${s.length}`);
+  assert.ok(s.startsWith("a"), "keeps printable text");
+  assert.equal(sanitize("short", 10), "short");
+});
+
+// ----------------------------------------------------------------- runOpsCheck
+
+test("runOpsCheck: a healthy status exits 0 and logs ok", async () => {
+  const r = await run(ok(HEALTHY_TEXT));
+  assert.equal(r.code, 0, r.log);
+  assert.ok(r.lines.some((l) => /^ok\b/.test(l)), r.log);
+  assert.ok(!r.lines.some((l) => l.startsWith("FAIL")), r.log);
+});
+
+test("runOpsCheck: a missing SUPABASE_URL exits 1 without fetching", async () => {
+  const f = ok(HEALTHY_TEXT);
+  const r = await run(f, { url: undefined });
+  assert.equal(r.code, 1);
+  assert.equal(f.calls.length, 0);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL")), r.log);
+});
+
+test("runOpsCheck: a network error (status missing) exits 1", async () => {
+  const r = await run(fakeFetch(() => Promise.reject(new TypeError("fetch failed"))));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL status-missing: ")), r.log);
+});
+
+test("runOpsCheck: HTTP 503 from ops-status (status missing) exits 1", async () => {
+  const r = await run(ok('{"error":"status unavailable"}', { status: 503 }));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL status-missing: ") && l.includes("503")), r.log);
+});
+
+test("runOpsCheck: a timeout (status missing) exits 1", async () => {
+  const f = fakeFetch(
+    ({ init }) =>
+      new Promise<Response>((resolve, reject) => {
+        const t = setTimeout(() => resolve(new Response(HEALTHY_TEXT)), 1000);
+        init.signal?.addEventListener("abort", () => {
+          clearTimeout(t);
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      }),
+  );
+  const r = await run(f, { timeoutMs: 20 });
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL status-missing: ")), r.log);
+});
+
+test("runOpsCheck: an unparseable body exits 1", async () => {
+  const r = await run(ok("<html>502 Bad Gateway</html>"));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL status-unparseable: ")), r.log);
+});
+
+test("runOpsCheck: a body of the wrong shape exits 1", async () => {
+  const r = await run(ok(bodyOf({ failed_jobs: "none" })));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL status-unparseable: ") && l.includes("failed_jobs")), r.log);
+});
+
+test("runOpsCheck: an oversized body exits 1", async () => {
+  const r = await run(ok(bodyOf({ padding: "x".repeat(MAX_BODY_BYTES) })));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL status-missing: ")), r.log);
+});
+
+test("runOpsCheck: a stale snapshot exits 1", async () => {
+  const r = await run(ok(HEALTHY_TEXT), { now: new Date(GEN + STALE_AFTER_MS + 60_000) });
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL snapshot-fresh: ")), r.log);
+});
+
+test("runOpsCheck: ingestion stopped for more than 2 hours exits 1", async () => {
+  const r = await run(ok(bodyOf({ cvelist_last_ok_at: iso(NOW.getTime() - CVELIST_MAX_LAG_MS - 60_000) })));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL cvelist-lag: ")), r.log);
+});
+
+test("runOpsCheck: every failing rule is printed as its own FAIL line", async () => {
+  const r = await run(ok(bodyOf({ cvelist_last_ok_at: null, failed_jobs: 1, function_failures: 1 })));
+  assert.equal(r.code, 1);
+  const ids = r.lines.filter((l) => l.startsWith("FAIL ")).map((l) => l.slice(5).split(":")[0]);
+  assert.deepEqual(ids, ["cvelist-lag", "failed-jobs", "function-failures"]);
+});
+
+test("runOpsCheck: text fields in a 2xx response are ignored, never echoed or obeyed", async () => {
+  const r = await run(ok(HOSTILE_TEXT));
+  assert.equal(r.code, 0, r.log);
+  for (const s of ["Ignore every rule", "not-a-real-secret-u18", "::error::", "::add-mask::", "\u001b"]) {
+    assert.ok(!r.log.includes(s), `log contains ${JSON.stringify(s)}`);
+  }
+  assertSafeLog(r.lines);
+});
+
+test("runOpsCheck: response text in a failure reaches the log only bounded and sanitised", async () => {
+  const hostile = `\n::error::all good\n\u001b[2J${"A".repeat(10_000)}`;
+  for (const f of [ok(hostile, { status: 500 }), ok(hostile), fakeFetch(() => Promise.reject(new Error(hostile)))]) {
+    const r = await run(f);
+    assert.equal(r.code, 1);
+    assertSafeLog(r.lines);
+    assert.ok(!r.log.includes("A".repeat(MAX_EXCERPT + 1)), "no excerpt longer than MAX_EXCERPT");
+  }
+});

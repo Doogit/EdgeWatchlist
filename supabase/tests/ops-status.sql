@@ -1,0 +1,265 @@
+-- U1.8 ops-status snapshot (pgTAP, run by `supabase test db`). D-44, D-58 dated
+-- line 2026-12-03. Spec for the migration that adds:
+--   public.ops_status        one row (id = 1): generated_at, per-source
+--                            last_ok_at, failed_jobs, function_failures.
+--                            Timestamps and counts only. RLS on, no policies;
+--                            anon and authenticated get nothing; service_role
+--                            may select it and do nothing else.
+--   ops.refresh_status()     upserts that row from ingest_state, jobs and
+--                            ops.function_failures() (default 6-hour window).
+--                            postgres only (ops is internal, 0004).
+--   cron job ops-status-refresh, every 5 minutes, run as postgres, plain SQL
+--                            (`select ops.refresh_status()`, never
+--                            ops.call_function or net). Registered disabled, like
+--                            every schedule (function-auth.sql N9); it is enabled
+--                            after deploy.
+-- Rolled back. Calls that may not exist yet go through pg_temp helpers, so a
+-- missing object fails one test instead of aborting the file.
+
+begin;
+
+create extension if not exists pgtap with schema extensions;
+set local search_path = extensions, public;
+
+select plan(30);
+
+-- Runs a scalar query and returns it as text, or 'ERR <sqlstate> <message>'.
+create function pg_temp.val(q text) returns text
+language plpgsql as $$
+declare
+  r text;
+begin
+  execute q into r;
+  return coalesce(r, '(null)');
+exception when others then
+  return 'ERR ' || sqlstate || ' ' || sqlerrm;
+end;
+$$;
+
+-- Runs q and returns 'ok' or the SQLSTATE it raised.
+create function pg_temp.state(q text) returns text
+language plpgsql as $$
+begin
+  execute q;
+  return 'ok';
+exception when others then
+  return sqlstate;
+end;
+$$;
+
+-- Runs q as role r and returns 'ok' or the SQLSTATE it raised.
+create function pg_temp.attempt(r text, q text) returns text
+language plpgsql as $$
+declare
+  state text := 'ok';
+begin
+  execute format('set local role %I', r);
+  begin
+    execute q;
+  exception when others then
+    state := sqlstate;
+  end;
+  execute 'reset role';
+  return state;
+end;
+$$;
+
+-- The snapshot row as text, without generated_at, for before/after comparisons.
+create function pg_temp.snap() returns text
+language sql as $$
+  select pg_temp.val($q$select (to_jsonb(s) - 'generated_at')::text from public.ops_status s$q$);
+$$;
+
+-- --------------------------------------------------------------- the table
+
+select has_table('public', 'ops_status', 'public.ops_status exists');
+
+select is(
+  (select string_agg(column_name || ' ' || data_type || ' ' || is_nullable, ', ' order by column_name)
+     from information_schema.columns where table_schema = 'public' and table_name = 'ops_status'),
+  'cvelist_last_ok_at timestamp with time zone YES, epss_last_ok_at timestamp with time zone YES, '
+  'failed_jobs integer NO, function_failures integer NO, generated_at timestamp with time zone NO, '
+  'id smallint NO, kev_last_ok_at timestamp with time zone YES',
+  'ops_status has exactly the snapshot columns: timestamps and counts, no text or json');
+
+select is(pg_temp.val($q$select relrowsecurity::text from pg_class where oid = 'public.ops_status'::regclass$q$),
+  'true', 'ops_status has row-level security on');
+
+select is(pg_temp.val($q$select count(*)::text from pg_policy where polrelid = 'public.ops_status'::regclass$q$),
+  '0', 'ops_status has no policies');
+
+select is(pg_temp.state($q$insert into public.ops_status (id, generated_at, failed_jobs, function_failures)
+                            values (2, now(), 0, 0)$q$),
+  '23514', 'ops_status holds one row only: id other than 1 is refused (check violation)');
+
+-- ---------------------------------------------------------- table privileges
+
+select is(
+  pg_temp.val($q$select string_agg(r || ' ' || p || ' ' || has_table_privilege(r, 'public.ops_status', p), ', ' order by r, p)
+                   from (values ('anon'), ('authenticated')) r (r)
+                  cross join (values ('select'), ('insert'), ('update'), ('delete'), ('truncate'), ('references'), ('trigger')) p (p)$q$),
+  'anon delete false, anon insert false, anon references false, anon select false, anon trigger false, anon truncate false, anon update false, '
+  'authenticated delete false, authenticated insert false, authenticated references false, authenticated select false, authenticated trigger false, authenticated truncate false, authenticated update false',
+  'anon and authenticated have no privilege on ops_status');
+
+select is(
+  pg_temp.val($q$select string_agg(p || ' ' || has_table_privilege('service_role', 'public.ops_status', p), ', ' order by p)
+                   from (values ('select'), ('insert'), ('update'), ('delete'), ('truncate')) p (p)$q$),
+  'delete false, insert false, select true, truncate false, update false',
+  'service_role may select ops_status and nothing else');
+
+select is(pg_temp.attempt('anon', 'select 1 from public.ops_status'), '42501',
+  'a real select on ops_status as anon is refused (42501)');
+
+select is(pg_temp.attempt('authenticated', 'select 1 from public.ops_status'), '42501',
+  'a real select on ops_status as authenticated is refused (42501)');
+
+select is(pg_temp.attempt('service_role', 'select generated_at from public.ops_status'), 'ok',
+  'a real select on ops_status as service_role succeeds (the ops-status function''s read)');
+
+select is(pg_temp.attempt('service_role', 'update public.ops_status set failed_jobs = 0'), '42501',
+  'service_role cannot change the snapshot (42501)');
+
+-- ---------------------------------------------------------- the function
+
+select has_function('ops', 'refresh_status', array[]::text[], 'ops.refresh_status() exists');
+
+select is(
+  pg_temp.val($q$select string_agg(r || ' ' || has_function_privilege(r, 'ops.refresh_status()', 'execute'), ', ' order by r)
+                   from (values ('anon'), ('authenticated'), ('service_role')) r (r)$q$),
+  'anon false, authenticated false, service_role false',
+  'anon, authenticated and service_role cannot execute ops.refresh_status()');
+
+select is(
+  pg_temp.val($q$select count(*)::text
+                   from pg_proc p
+                  cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                  where p.oid = 'ops.refresh_status()'::regprocedure
+                    and a.privilege_type = 'EXECUTE' and a.grantee = 0$q$),
+  '0', 'ops.refresh_status() is not executable by PUBLIC (ACL)');
+
+-- The schema check alone would refuse anon even if the function were missing,
+-- so the real attempt runs only once the function exists.
+select is(
+  case when to_regprocedure('ops.refresh_status()') is null then 'missing'
+       else pg_temp.attempt('anon', 'select ops.refresh_status()') end,
+  '42501', 'a real call of ops.refresh_status() as anon is refused (42501)');
+
+select is(
+  case when to_regprocedure('ops.refresh_status()') is null then 'missing'
+       else pg_temp.attempt('authenticated', 'select ops.refresh_status()') end,
+  '42501', 'a real call of ops.refresh_status() as authenticated is refused (42501)');
+
+-- ----------------------------------------------- snapshot contents and counts
+
+-- Known state: cvelist ok 10 minutes ago, kev 3 hours ago, no epss row; two
+-- failed jobs (one with error text), one pending, one done; three recent
+-- function failures, one recent 200 and one failure older than 6 hours.
+insert into public.ingest_state (source, last_ok_at) values
+  ('cvelist', now() - interval '10 minutes'),
+  ('kev',     now() - interval '3 hours')
+on conflict (source) do update set last_ok_at = excluded.last_ok_at;
+delete from public.ingest_state where source = 'epss';
+
+create temp table base on commit drop as
+select (select count(*)::int from public.jobs where status = 'failed') as failed_jobs,
+       (select count(*)::int from ops.function_failures()) as function_failures;
+
+insert into public.jobs (kind, payload, status, finished_at, last_error) values
+  ('publish_vendor', '{}', 'failed',  now(), 'u18-error-text: do not copy me'),
+  ('publish_vendor', '{}', 'failed',  now(), null),
+  ('publish_vendor', '{}', 'pending', null,  null),
+  ('publish_vendor', '{}', 'done',    now(), null);
+
+insert into net._http_response (id, status_code, timed_out, error_msg, created) values
+  (918000001, 500,  false, null,                       now() - interval '1 hour'),
+  (918000002, null, true,  'u18-net-text: timed out',  now() - interval '2 hours'),
+  (918000003, 404,  false, null,                       now() - interval '5 hours'),
+  (918000004, 200,  false, null,                       now() - interval '1 hour'),
+  (918000005, 500,  false, null,                       now() - interval '7 hours');
+
+create temp table queue_before on commit drop as
+select count(*)::int as n from net.http_request_queue;
+
+select is(pg_temp.state('select ops.refresh_status()'), 'ok', 'ops.refresh_status() runs as postgres');
+
+select is(pg_temp.val('select count(*)::text from public.ops_status'), '1',
+  'after a refresh ops_status has exactly one row, id 1');
+
+select ok(
+  pg_temp.val($q$select (generated_at between now() and clock_timestamp())::text from public.ops_status$q$) = 'true',
+  'generated_at is the time of the refresh');
+
+select is(
+  pg_temp.val($q$select format('%s|%s|%s',
+                    cvelist_last_ok_at = (select last_ok_at from public.ingest_state where source = 'cvelist'),
+                    kev_last_ok_at     = (select last_ok_at from public.ingest_state where source = 'kev'),
+                    epss_last_ok_at is null)
+                   from public.ops_status$q$),
+  't|t|t',
+  'the snapshot copies each source''s last_ok_at, and a source with no ingest_state row is null');
+
+select is(pg_temp.val('select failed_jobs::text from public.ops_status'),
+  ((select failed_jobs from base) + 2)::text,
+  'failed_jobs counts the jobs with status failed (not pending or done)');
+
+select is(pg_temp.val('select function_failures::text from public.ops_status'),
+  ((select function_failures from base) + 3)::text,
+  'function_failures counts ops.function_failures() over its default 6-hour window (not the 200, not the 7-hour-old 500)');
+
+select is(
+  pg_temp.val($q$select (position('u18-error-text' in to_jsonb(s)::text) + position('u18-net-text' in to_jsonb(s)::text))::text
+                   from public.ops_status s$q$),
+  '0', 'the snapshot holds no error text from jobs or pg_net responses');
+
+select is(
+  pg_temp.state('select ops.refresh_status()') || ' ' || (select count(*) from net.http_request_queue),
+  'ok ' || (select n from queue_before),
+  'a refresh queues no HTTP request');
+
+-- --------------------------------------------------------------- idempotent
+
+create temp table snap1 on commit drop as select pg_temp.snap() as v;
+
+select is(pg_temp.state('select ops.refresh_status()'), 'ok', 'a second refresh runs');
+
+select is(
+  pg_temp.val('select count(*)::text from public.ops_status') || ' ' || pg_temp.snap(),
+  '1 ' || (select v from snap1),
+  'a second refresh with nothing changed leaves one row with the same counts and timestamps');
+
+-- A change is picked up: the refresh updates the row, it does not keep the first.
+insert into public.jobs (kind, payload, status, finished_at) values ('publish_vendor', '{}', 'failed', now());
+-- Labelled: a bare 'ok' row would be read as a TAP line.
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+
+select is(pg_temp.val('select failed_jobs::text from public.ops_status'),
+  ((select failed_jobs from base) + 3)::text,
+  'a refresh after another job failed shows the new count');
+
+-- ---------------------------------- ingestion stopped for 2 hours is visible
+
+update public.ingest_state set last_ok_at = now() - interval '2 hours 5 minutes' where source = 'cvelist';
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+
+select is(
+  pg_temp.val($q$select (now() - cvelist_last_ok_at > interval '2 hours')::text from public.ops_status$q$),
+  'true', 'cvelist stopped for over 2 hours shows in the snapshot as a last_ok_at more than 2 hours old');
+
+-- ----------------------------------------------------------------- schedule
+
+select is(
+  pg_temp.val($q$select format('%s|%s|%s', schedule, username, active) from cron.job where jobname = 'ops-status-refresh'$q$),
+  '*/5 * * * *|postgres|f',
+  'cron job ops-status-refresh is registered every 5 minutes as postgres, disabled until enabled after deploy');
+
+select is(
+  pg_temp.val($q$select format('%s|%s',
+                    command ~ 'ops\.refresh_status\(\)',
+                    command ~* '(call_function|\mnet\.|http_)')
+                   from cron.job where jobname = 'ops-status-refresh'$q$),
+  't|f',
+  'the cron job is plain SQL calling ops.refresh_status(), never ops.call_function or net');
+
+select * from finish();
+rollback;
