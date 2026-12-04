@@ -1,16 +1,9 @@
-// U1.8 ops-status request handler (D-58 dated line 2026-12-03). STUB: the test
-// stage pins the interface; handle and makeReader throw "not implemented".
-//
+// U1.8 ops-status request handler (D-58 dated line 2026-12-03).
 // Public by design: verify_jwt = false and no secret. GET only (anything else
-// 405, and nothing is read). Every query parameter, header and body is ignored:
-// a request costs one single-row read whatever the caller sends. 200 returns
-// { schema_version, ...SNAPSHOT_FIELDS } and no other field. A missing row or any
-// error returns the fixed 503 body FAILED_BODY with no detail. Pure: the reader
-// is injected, so tests need no env, DB or network.
-
+// 405, nothing read). Every parameter, header and body is ignored: a request
+// costs one single-row read. Any error or missing row gives the fixed 503 body.
 export const SCHEMA_VERSION = "1.0";
 export const SNAPSHOT_TABLE = "ops_status";
-// The only fields served; a new snapshot column is served only once added here.
 export const SNAPSHOT_FIELDS = [
   "generated_at",
   "cvelist_last_ok_at",
@@ -20,16 +13,9 @@ export const SNAPSHOT_FIELDS = [
   "function_failures",
 ] as const;
 export const FAILED_BODY = '{"error":"status unavailable"}';
-
 export type SnapshotField = (typeof SNAPSHOT_FIELDS)[number];
 export type Snapshot = Record<SnapshotField, string | number | null>;
-
-// Reads the one snapshot row; null when there is none. Takes no arguments, so no
-// part of a request can reach the query.
 export type ReadSnapshot = () => Promise<Snapshot | null>;
-
-// The slice of supabase-js that makeReader uses:
-//   from(SNAPSHOT_TABLE).select(SNAPSHOT_FIELDS.join(",")).eq("id", 1).maybeSingle()
 export interface SnapshotClient {
   from(table: string): {
     select(columns: string): {
@@ -39,15 +25,24 @@ export interface SnapshotClient {
     };
   };
 }
-
-export function makeReader(_client: SnapshotClient): ReadSnapshot {
-  throw new Error("not implemented");
+export function makeReader(client: SnapshotClient): ReadSnapshot {
+  return async () => {
+    const { data, error } = await client.from(SNAPSHOT_TABLE).select(SNAPSHOT_FIELDS.join(",")).eq("id", 1).maybeSingle();
+    if (error) throw new Error("snapshot read failed");
+    return data as Snapshot | null;
+  };
 }
-
-export function handle(
-  _req: Request,
-  _read: ReadSnapshot,
-  _opts: { log?: (line: string) => void } = {},
-): Promise<Response> {
-  throw new Error("not implemented");
+const H = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+export async function handle(req: Request, read: ReadSnapshot, opts: { log?: (l: string) => void } = {}): Promise<Response> {
+  if (req.method !== "GET") return new Response('{"error":"method not allowed"}', { status: 405, headers: H });
+  try {
+    const row = await read();
+    if (!row) return new Response(FAILED_BODY, { status: 503, headers: H });
+    const out: Record<string, unknown> = { schema_version: SCHEMA_VERSION };
+    for (const f of SNAPSHOT_FIELDS) out[f] = row[f];
+    return new Response(JSON.stringify(out), { status: 200, headers: H });
+  } catch {
+    (opts.log ?? console.error)("ops-status: snapshot read failed");
+    return new Response(FAILED_BODY, { status: 503, headers: H });
+  }
 }
