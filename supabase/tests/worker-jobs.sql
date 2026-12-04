@@ -11,7 +11,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(37);
+select plan(38);
 
 -- Runs a scalar query and returns it as text, or 'ERR <sqlstate> <message>'.
 create function pg_temp.val(q text) returns text
@@ -172,9 +172,11 @@ select is(pg_temp.val(format($q$select public.fail_job(%s, 1, 'boom', interval '
   'done', 'F3 a retry that would duplicate a pending job with the same dedup_key becomes done (superseded)');
 
 select is(pg_temp.val(format($q$select public.fail_job(%s, 0, 'boom', interval '10 minutes')$q$,
-                             (select id from t_ids where name = 'f_pend'))) || ' / ' ||
-          (select status from public.jobs where id = (select id from t_ids where name = 'f_pend')),
-  '(null) / pending', 'F4 fail_job on a job that is not running returns null and changes nothing');
+                             (select id from t_ids where name = 'f_pend'))),
+  '(null)', 'F4 fail_job on a job that is not running returns null');
+select is((select status || ' / ' || coalesce(last_error, '(null)') from public.jobs
+            where id = (select id from t_ids where name = 'f_pend')),
+  'pending / (null)', 'F4b the job that was not running is unchanged');
 
 select is(pg_temp.val(format($q$select public.fail_job(%s, 1, repeat('x', 2000), interval '1 minute')$q$,
                              (select id from t_ids where name = 'f_long'))),
