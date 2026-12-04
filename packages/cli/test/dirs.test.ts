@@ -1,7 +1,8 @@
 import { strict as assert } from "node:assert";
-import { checkPerms, ensureDir, resolveDirs, writePrivateFile } from "../src/dirs.ts";
+import { checkPerms, ensureDir, isAbsolute, resolveDirs, writePrivateFile } from "../src/dirs.ts";
 
-const unix = Deno.build.os === "windows";
+// Unix-only tests (file modes, symlinks) are skipped on Windows.
+const isWindows = Deno.build.os === "windows";
 
 Deno.test("resolveDirs windows: under LOCALAPPDATA\\EdgeWatchlist", () => {
   const d = resolveDirs({ os: "windows", env: { LOCALAPPDATA: "C:\\Users\\a\\AppData\\Local" }, home: "C:\\Users\\a" });
@@ -61,17 +62,31 @@ Deno.test("resolveDirs: relative --state-dir is an error", () => {
   assert.throws(() => resolveDirs({ os: "linux", env: {}, home: "/home/a", stateDir: "state" }), /absolute/);
 });
 
-Deno.test("resolveDirs: never a path next to the binary", () => {
-  const exeDir = Deno.execPath().replace(/[\\/][^\\/]*$/, "");
-  for (const os of ["darwin", "linux"] as const) {
-    const d = resolveDirs({ os, env: {}, home: "/home/a" });
-    for (const p of Object.values(d)) assert.ok(!p.startsWith(exeDir), p);
+// The old "never a path next to the binary" test was dropped (review r3 N2): it was tautological, because a fixed
+// home never shares a prefix with the exe dir. The exact-path tests above already pin that every path derives
+// only from env and home.
+
+Deno.test("isAbsolute windows: table", () => {
+  for (const p of ["\\x", "/x", "C:x", "x", "", "..\\x"]) assert.equal(isAbsolute(p, "windows"), false, p);
+  for (const p of ["C:\\x", "c:/x", "\\\\server\\share", "\\\\server\\share\\dir"]) {
+    assert.equal(isAbsolute(p, "windows"), true, p);
   }
+});
+
+Deno.test("isAbsolute windows: device-namespace prefixes are rejected", () => {
+  for (const p of ["\\\\.\\pipe\\x", "\\\\?\\C:\\x", "\\\\?\\UNC\\server\\share"]) {
+    assert.equal(isAbsolute(p, "windows"), false, p);
+  }
+});
+
+Deno.test("isAbsolute unix: only a leading slash", () => {
+  assert.equal(isAbsolute("/x", "linux"), true);
+  for (const p of ["x", "C:/x", "", "./x"]) assert.equal(isAbsolute(p, "linux"), false, p);
 });
 
 Deno.test({
   name: "ensureDir: mode is 0700 even with a permissive umask",
-  ignore: unix,
+  ignore: isWindows,
   fn: async () => {
     const root = await Deno.makeTempDir();
     const old = Deno.umask(0o000);
@@ -88,7 +103,7 @@ Deno.test({
 
 Deno.test({
   name: "writePrivateFile: mode is 0600",
-  ignore: unix,
+  ignore: isWindows,
   fn: async () => {
     const root = await Deno.makeTempDir();
     const old = Deno.umask(0o000);
@@ -104,9 +119,94 @@ Deno.test({
   },
 });
 
+const mode = async (p: string) => ((await Deno.lstat(p)).mode ?? 0) & 0o777;
+const tmpLeft = async (dir: string) => {
+  const left: string[] = [];
+  for await (const e of Deno.readDir(dir)) if (e.name.endsWith(".tmp")) left.push(e.name);
+  return left;
+};
+
+Deno.test({
+  name: "ensureDir: a pre-existing 0755 dir is tightened to 0700",
+  ignore: isWindows,
+  fn: async () => {
+    const root = await Deno.makeTempDir();
+    try {
+      const p = `${root}/loose`;
+      await Deno.mkdir(p);
+      await Deno.chmod(p, 0o755);
+      ensureDir(p);
+      assert.equal(await mode(p), 0o700);
+    } finally {
+      await Deno.remove(root, { recursive: true });
+    }
+  },
+});
+
+Deno.test({
+  name: "writePrivateFile: a pre-existing 0644 target ends 0600 with the new content",
+  ignore: isWindows,
+  fn: async () => {
+    const root = await Deno.makeTempDir();
+    try {
+      const p = `${root}/f.json`;
+      await Deno.writeTextFile(p, "old");
+      await Deno.chmod(p, 0o644);
+      writePrivateFile(p, "new");
+      assert.equal(await mode(p), 0o600);
+      assert.equal(await Deno.readTextFile(p), "new");
+      assert.deepEqual(await tmpLeft(root), []);
+    } finally {
+      await Deno.remove(root, { recursive: true });
+    }
+  },
+});
+
+Deno.test({
+  name: "writePrivateFile: a symlink target is replaced, never written through",
+  ignore: isWindows,
+  fn: async () => {
+    const root = await Deno.makeTempDir();
+    try {
+      const other = `${root}/other`;
+      const p = `${root}/link.json`;
+      await Deno.writeTextFile(other, "untouched");
+      await Deno.chmod(other, 0o644);
+      await Deno.symlink(other, p);
+      writePrivateFile(p, "secret");
+      assert.equal(await Deno.readTextFile(other), "untouched");
+      assert.equal(await mode(other), 0o644);
+      const st = await Deno.lstat(p);
+      assert.equal(st.isSymlink, false);
+      assert.equal(st.isFile, true);
+      assert.equal(await mode(p), 0o600);
+      assert.equal(await Deno.readTextFile(p), "secret");
+      assert.deepEqual(await tmpLeft(root), []);
+    } finally {
+      await Deno.remove(root, { recursive: true });
+    }
+  },
+});
+
+Deno.test({
+  name: "writePrivateFile: a forced failure throws and leaves no .tmp file",
+  ignore: isWindows,
+  fn: async () => {
+    const root = await Deno.makeTempDir();
+    try {
+      const p = `${root}/target`;
+      await Deno.mkdir(p); // renaming a file over a directory fails
+      assert.throws(() => writePrivateFile(p, "x"));
+      assert.deepEqual(await tmpLeft(root), []);
+    } finally {
+      await Deno.remove(root, { recursive: true });
+    }
+  },
+});
+
 Deno.test({
   name: "checkPerms: warns on a 0755 dir and a 0644 file",
-  ignore: unix,
+  ignore: isWindows,
   fn: async () => {
     const root = await Deno.makeTempDir();
     try {
@@ -126,7 +226,7 @@ Deno.test({
 
 Deno.test({
   name: "checkPerms: silent on 0700 dir and 0600 file",
-  ignore: unix,
+  ignore: isWindows,
   fn: async () => {
     const root = await Deno.makeTempDir();
     try {
