@@ -203,6 +203,37 @@ revoke all on function ops.ssvc_refresh(text) from public, anon, authenticated, 
 revoke all on function ops.cve_records_ssvc_trg() from public, anon, authenticated, service_role;
 revoke all on function ops.ssvc_refresh_all() from public, anon, authenticated, service_role;
 
+-- ============================================================ issue reopening
+-- c-11 (ingest_kev_apply) resolves open invalid_record and record_fetch_failed
+-- issues of a CVE it stores, whichever writer logged them. A sighting of such a
+-- resolved issue from any writer (0007's upsert only bumps last_seen_at) must
+-- open it again, or a later failure of the stored record is hidden (r6 SF-1).
+-- A reopened record_fetch_failed starts its 7 days again; other kinds keep the
+-- writers' rule (a new sighting only bumps last_seen_at).
+create function ops.ingest_issues_reopen_trg()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.resolved_at := null;
+  if new.kind = 'record_fetch_failed' then
+    new.first_seen_at := pg_catalog.now();
+  end if;
+  return new;
+end;
+$$;
+
+create trigger ingest_issues_reopen
+  before update on public.ingest_issues
+  for each row
+  when (old.resolved_at is not null
+        and new.last_seen_at > old.last_seen_at
+        and new.kind in ('invalid_record', 'record_fetch_failed'))
+  execute function ops.ingest_issues_reopen_trg();
+
+revoke all on function ops.ingest_issues_reopen_trg() from public, anon, authenticated, service_role;
+
 -- ======================================================================= RPCs
 -- All run as the caller (service_role). They set timezone = 'UTC'.
 
@@ -605,11 +636,9 @@ begin
   end if;
 
   -- ---------------------------------------------------------- issues
-  -- A pull-in failure that c-11 resolved and that comes back is reopened, so
-  -- ops status shows it and ingest_kev_held counts it as tried or flaky again
-  -- (r5 SF-1); a reopened record_fetch_failed starts its 7 days again. Other
-  -- kinds keep the other writers' rule: a new sighting only bumps last_seen_at.
-  insert into public.ingest_issues as q (kind, cve_id, vendor_raw, product_raw, raw_value)
+  -- A resolved invalid_record or record_fetch_failed that comes back is reopened
+  -- by the ingest_issues_reopen trigger (r5 SF-1, r6 SF-1), for every writer.
+  insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value)
   select distinct on (x.kind, x.cve_id, pg_catalog.lower(x.vendor_raw), pg_catalog.lower(x.product_raw), x.raw_value)
          x.kind, x.cve_id, x.vendor_raw, x.product_raw, x.raw_value
     from (select coalesce(j->>'kind', '') as kind,
@@ -619,11 +648,7 @@ begin
                  pg_catalog.left(coalesce(j->>'raw_value', ''), 1000) as raw_value
             from pg_catalog.jsonb_array_elements(p_issues) j) x
   on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
-  do update set
-    last_seen_at = pg_catalog.now(),
-    first_seen_at = case when q.resolved_at is not null and q.kind = 'record_fetch_failed' then pg_catalog.now()
-                         else q.first_seen_at end,
-    resolved_at = case when q.kind in ('record_fetch_failed', 'invalid_record') then null else q.resolved_at end;
+  do update set last_seen_at = pg_catalog.now();
 
   -- ---------------------------------------------------------- cursor and run
   update public.ingest_state
