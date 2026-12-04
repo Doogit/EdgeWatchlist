@@ -8,9 +8,13 @@ import { SECRET_ENV } from "../_shared/auth.ts";
 import { handle } from "./handler.ts";
 import { type Handler, type Job, type JobsDb, runWorker } from "./loop.ts";
 
+// Note for the unit that registers the worker schedule: once a schedule exists
+// the worker can claim the anon-check self-test row first. That unit must either
+// pause the schedule while anon-check runs or make anon-check tolerate it.
 const HANDLERS: Record<string, Handler> = {};
 
-const BATCH = 5;
+// One job per claim: a budget cutoff mid-batch would otherwise leave claimed jobs to expire.
+const BATCH = 1;
 const LEASE_SECONDS = 120;
 const RETRY_SECONDS = 300;
 const PURGE_AFTER_DAYS = 7;
@@ -36,10 +40,11 @@ function makeDb(): JobsDb {
       });
       return rows ?? [];
     },
-    completeJob: (id) => rpc<boolean>("complete_job", { p_id: id }),
-    failJob: (id, error, retryInSeconds) =>
+    completeJob: (id, attempts) => rpc<boolean>("complete_job", { p_id: id, p_attempts: attempts }),
+    failJob: (id, attempts, error, retryInSeconds) =>
       rpc<string | null>("fail_job", {
         p_id: id,
+        p_attempts: attempts,
         p_error: error,
         p_retry_in: `${retryInSeconds} seconds`,
       }),
@@ -48,12 +53,17 @@ function makeDb(): JobsDb {
 }
 
 Deno.serve((req) =>
-  handle(req, Deno.env.get(SECRET_ENV), () =>
-    runWorker(makeDb(), {
-      batch: BATCH,
-      leaseSeconds: LEASE_SECONDS,
-      retrySeconds: RETRY_SECONDS,
-      purgeAfterDays: PURGE_AFTER_DAYS,
-      handlers: HANDLERS,
-    }))
+  handle(
+    req,
+    Deno.env.get(SECRET_ENV),
+    () =>
+      runWorker(makeDb(), {
+        batch: BATCH,
+        leaseSeconds: LEASE_SECONDS,
+        retrySeconds: RETRY_SECONDS,
+        purgeAfterDays: PURGE_AFTER_DAYS,
+        handlers: HANDLERS,
+      }),
+    { redact: [Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""] },
+  )
 );

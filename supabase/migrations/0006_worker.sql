@@ -3,8 +3,12 @@
 -- as service_role only (anon, authenticated and PUBLIC have no EXECUTE).
 -- All three are SECURITY INVOKER: they run with the caller's table rights.
 
--- Marks a running job done. Returns true if it was running, else false.
-create function complete_job(p_id bigint)
+-- p_attempts is the ownership token: the row's attempts as returned by
+-- claim_jobs (which bumps it on every claim). A stale owner changes nothing.
+
+-- Marks a running job done. Returns true if it was running and p_attempts
+-- matches the current claim, else false.
+create function complete_job(p_id bigint, p_attempts integer)
 returns boolean
 language plpgsql as $$
 declare
@@ -14,7 +18,7 @@ begin
      set status = 'done',
          finished_at = now(),
          locked_until = null
-   where id = p_id and status = 'running';
+   where id = p_id and status = 'running' and attempts = p_attempts;
   get diagnostics n = row_count;
   return n > 0;
 end;
@@ -25,14 +29,14 @@ $$;
 -- otherwise 'failed'. If a pending job with the same dedup_key exists, a retry
 -- would be redundant: the job becomes 'done' with last_error 'superseded...'.
 -- last_error is cut to 500 characters.
-create function fail_job(p_id bigint, p_error text, p_retry_in interval)
+create function fail_job(p_id bigint, p_attempts integer, p_error text, p_retry_in interval)
 returns text
 language plpgsql as $$
 declare
   j jobs%rowtype;
   dup bigint;
 begin
-  select * into j from jobs where id = p_id and status = 'running' for update;
+  select * into j from jobs where id = p_id and status = 'running' and attempts = p_attempts for update;
   if not found then
     return null;
   end if;
@@ -87,9 +91,9 @@ begin
 end;
 $$;
 
-revoke all on function complete_job(bigint)               from public, anon, authenticated;
-revoke all on function fail_job(bigint, text, interval)   from public, anon, authenticated;
-revoke all on function purge_done_jobs(interval)          from public, anon, authenticated;
-grant execute on function complete_job(bigint)            to service_role;
-grant execute on function fail_job(bigint, text, interval) to service_role;
-grant execute on function purge_done_jobs(interval)       to service_role;
+revoke all on function complete_job(bigint, integer)                  from public, anon, authenticated;
+revoke all on function fail_job(bigint, integer, text, interval)      from public, anon, authenticated;
+revoke all on function purge_done_jobs(interval)                      from public, anon, authenticated;
+grant execute on function complete_job(bigint, integer)               to service_role;
+grant execute on function fail_job(bigint, integer, text, interval)   to service_role;
+grant execute on function purge_done_jobs(interval)                   to service_role;
