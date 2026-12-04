@@ -15,6 +15,21 @@ Deno.test("resolveDirs windows: LOCALAPPDATA unset is an error, no fallback", ()
   assert.throws(() => resolveDirs({ os: "windows", env: {}, home: "C:\\Users\\a" }), /LOCALAPPDATA/);
 });
 
+Deno.test("resolveDirs linux and darwin: missing or relative HOME is an error", () => {
+  for (const os of ["linux", "darwin"] as const) {
+    for (const home of ["", "rel"]) {
+      assert.throws(() => resolveDirs({ os, env: {}, home }), /HOME/, `${os} home=${JSON.stringify(home)}`);
+    }
+  }
+});
+
+Deno.test("resolveDirs windows: relative LOCALAPPDATA is an error", () => {
+  assert.throws(
+    () => resolveDirs({ os: "windows", env: { LOCALAPPDATA: "rel" }, home: "C:\\Users\\a" }),
+    /LOCALAPPDATA/,
+  );
+});
+
 Deno.test("resolveDirs darwin: ~/Library/Application Support/EdgeWatchlist", () => {
   const d = resolveDirs({ os: "darwin", env: {}, home: "/Users/a" });
   assert.equal(d.data, "/Users/a/Library/Application Support/EdgeWatchlist/data");
@@ -218,6 +233,25 @@ Deno.test({
       await Deno.chmod(f, 0o644);
       assert.equal(checkPerms(d).length, 1);
       assert.equal(checkPerms(f).length, 1);
+    } finally {
+      await Deno.remove(root, { recursive: true });
+    }
+  },
+});
+
+Deno.test({
+  name: "checkPerms: warns on group bits (0750 dir, 0640 file, 0770 dir, 0660 file)",
+  ignore: isWindows,
+  fn: async () => {
+    const root = await Deno.makeTempDir();
+    try {
+      for (const [kind, mode] of [["d", 0o750], ["f", 0o640], ["d", 0o770], ["f", 0o660]] as const) {
+        const p = `${root}/${kind}${mode.toString(8)}`;
+        if (kind === "d") await Deno.mkdir(p);
+        else await Deno.writeTextFile(p, "x");
+        await Deno.chmod(p, mode);
+        assert.equal(checkPerms(p).length, 1, `mode ${mode.toString(8)}`);
+      }
     } finally {
       await Deno.remove(root, { recursive: true });
     }
