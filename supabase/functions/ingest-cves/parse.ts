@@ -93,6 +93,12 @@ export interface Batch {
   cursorTo: string | null; // "F" or "F#k"; null when there is nothing pending
   entries: number; // deltaLog entries the batch drew items from
   items: number; // items in the batch, valid and invalid
+  slots: Slot[]; // every item in order, with the cursor after it (for cutBatch)
+}
+
+export interface Slot {
+  item: DeltaItem | InvalidItem;
+  cursorAfter: string; // "F" or "F#k"
 }
 
 // ---------------------------------------------------------------- rows (RPC payload)
@@ -150,9 +156,16 @@ export interface RecordRow {
   entries: EntryRow[]; // [] for a withdrawn record
 }
 
+// An out-of-scope record, sent so a stored older version loses its entries (R4).
+export interface DescopedRow {
+  cve_id: string;
+  date_updated: string; // the record's cveMetadata.dateUpdated (else the item's), UTC
+  raw_sha256: string; // sha256 hex of the fetched text
+}
+
 export type ParseOutcome =
   | { kind: "record"; row: RecordRow; issues: IssueRow[]; refsDropped: number }
-  | { kind: "out_of_scope"; issues: IssueRow[] }
+  | { kind: "out_of_scope"; issues: IssueRow[]; descoped: DescopedRow }
   | { kind: "invalid"; issues: IssueRow[] };
 
 // ---------------------------------------------------------------- helpers
@@ -250,23 +263,52 @@ function parseEntry(x: unknown, i: number): DeltaEntry {
  * Entries newer than the cursor (and the cursor's own entry when it is
  * partial), oldest first. The log is newest first; the scan stops at the
  * cursor, so older entries are never parsed. Throws DeltaLogError when the log
- * or a pending entry has the wrong shape. A bad item becomes an InvalidItem.
+ * or a pending entry has the wrong shape, when the cursor is older than the
+ * whole log (a gap: the backfill must run), or when a pending entry, or the
+ * one at the cursor, shares its fetchTime with another (the cursor assumes
+ * fetchTime is unique). A bad item becomes an InvalidItem.
  */
 export function pendingEntries(log: unknown, cursor: string | null): DeltaEntry[] {
   if (!Array.isArray(log)) throw new DeltaLogError("deltaLog is not an array");
   const c = cursor === null ? null : parseCursor(cursor);
   const cTime = c === null ? null : timeOf(c.fetchTime);
   const out: DeltaEntry[] = [];
+  const seen = new Set<number>();
+  const dup = (t: number, fetchTime: string): void => {
+    if (seen.has(t)) {
+      throw new DeltaLogError(`duplicate deltaLog fetchTime ${new Date(t).toISOString()} (${fetchTime}); the cursor cannot tell the entries apart`);
+    }
+    seen.add(t);
+  };
+  let stopped = false;
   for (let i = 0; i < log.length; i++) {
     const e = parseEntry(log[i], i);
-    if (cTime !== null) {
-      const t = timeOf(e.fetchTime);
-      if (t < cTime || (t === cTime && c?.offset === null)) break;
-      out.push(e);
-      if (t === cTime) break;
-    } else {
-      out.push(e);
+    const t = timeOf(e.fetchTime);
+    if (cTime !== null && (t < cTime || (t === cTime && c?.offset === null))) {
+      if (c?.offset !== null && t < cTime) {
+        throw new DeltaLogError(`the cursor's deltaLog entry ${c?.fetchTime} is not in the log`);
+      }
+      // The entry at the cursor boundary, and the one after it, must not share a fetchTime.
+      dup(t, e.fetchTime);
+      const next: unknown = log[i + 1];
+      if (isObject(next) && normalizeUpstreamAt(next.fetchTime) !== null) dup(timeOf(next.fetchTime), next.fetchTime);
+      stopped = true;
+      break;
     }
+    dup(t, e.fetchTime);
+    out.push(e);
+    if (cTime !== null && t === cTime) {
+      const next: unknown = log[i + 1];
+      if (isObject(next) && normalizeUpstreamAt(next.fetchTime) !== null) dup(timeOf(next.fetchTime), next.fetchTime);
+      stopped = true;
+      break;
+    }
+  }
+  if (c !== null && !stopped) {
+    const oldest = out.length > 0 ? out[out.length - 1].fetchTime : "none";
+    throw new DeltaLogError(
+      `gap: the cursor ${cursor} is older than the oldest deltaLog entry (${oldest}); changes in between have aged out of the log, run the backfill`,
+    );
   }
   return out.reverse();
 }
@@ -283,26 +325,47 @@ export function planBatch(entries: DeltaEntry[], cursor: string | null, maxItems
   const c = cursor === null ? null : parseCursor(cursor);
   const cTime = c === null ? null : timeOf(c.fetchTime);
   const max = Math.max(1, Math.floor(maxItems));
-  const taken: Array<DeltaItem | InvalidItem> = [];
+  const slots: Slot[] = [];
   let cursorTo: string | null = null;
   let used = 0;
   for (const e of entries) {
     const start = c?.offset && timeOf(e.fetchTime) === cTime ? c.offset : 0;
     const rest = e.items.slice(start);
-    const room = max - taken.length;
-    if (rest.length <= room) {
-      taken.push(...rest);
-      cursorTo = e.fetchTime;
-      used++;
-    } else {
-      if (taken.length === 0) {
-        taken.push(...rest.slice(0, room));
-        cursorTo = `${e.fetchTime}#${start + room}`;
-        used++;
-      }
-      break;
+    const room = max - slots.length;
+    if (rest.length > room && slots.length > 0) break;
+    const n = Math.min(rest.length, room);
+    for (let j = 0; j < n; j++) {
+      const k = start + j + 1;
+      slots.push({ item: rest[j], cursorAfter: k === e.items.length ? e.fetchTime : `${e.fetchTime}#${k}` });
     }
+    used++;
+    cursorTo = n === rest.length ? e.fetchTime : `${e.fetchTime}#${start + n}`;
+    if (n < rest.length) break;
   }
+  // An entry with no items still moves the cursor past it.
+  return { ...summarize(slots), cursorTo, entries: used };
+}
+
+/**
+ * The longest prefix of the batch whose valid items were all fetched (the
+ * fetch list is in first-seen order, so the first k fetched ids give a clean
+ * cut at an item boundary), with the cursor after its last item. Null when the
+ * prefix is empty.
+ */
+export function cutBatch(batch: Batch, fetchedIds: ReadonlySet<string>): Batch | null {
+  let n = 0;
+  while (n < batch.slots.length) {
+    const it = batch.slots[n].item;
+    if (!("invalid" in it) && !fetchedIds.has(it.cveId)) break;
+    n++;
+  }
+  return n === 0 ? null : summarize(batch.slots.slice(0, n));
+}
+
+function summarize(slots: Slot[]): Batch {
+  const taken = slots.map((s) => s.item);
+  const cursorTo = slots.length > 0 ? slots[slots.length - 1].cursorAfter : null;
+  const used = new Set(slots.map((s) => s.cursorAfter.split("#")[0])).size;
 
   const fetch = new Map<string, DeltaItem>();
   const changes = new Map<string, Change>();
@@ -317,7 +380,7 @@ export function planBatch(entries: DeltaEntry[], cursor: string | null, maxItems
     changes.set(`${it.cveId} ${it.upstreamAt}`, { cve_id: it.cveId, upstream_at: it.upstreamAt });
   }
   // Keep first-seen order for the fetch list (Map keeps insertion order on update).
-  return { fetch: [...fetch.values()], changes: [...changes.values()], invalid, cursorTo, entries: used, items: taken.length };
+  return { fetch: [...fetch.values()], changes: [...changes.values()], invalid, cursorTo, entries: used, items: taken.length, slots };
 }
 
 // Lowercase, punctuation to spaces, trailing company suffixes removed.
@@ -474,6 +537,16 @@ function englishText(list: unknown, n: number): string | null {
   return en ? clip(en.value, n) : null;
 }
 
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const badText = (s: string): boolean => s.includes("\u0000") || LONE_SURROGATE.test(s);
+
+function hasBadText(x: unknown): boolean {
+  if (typeof x === "string") return badText(x);
+  if (Array.isArray(x)) return x.some(hasBadText);
+  if (isObject(x)) return Object.entries(x).some(([k, v]) => badText(k) || hasBadText(v));
+  return false;
+}
+
 /** Parses one fetched record for one deltaLog item. */
 export async function parseRecord(text: string, item: DeltaItem, catalog: Catalog): Promise<ParseOutcome> {
   const invalid = (why: string): ParseOutcome => ({ kind: "invalid", issues: [issue("invalid_record", item.cveId, "", "", why)] });
@@ -486,6 +559,8 @@ export async function parseRecord(text: string, item: DeltaItem, catalog: Catalo
     return invalid("record is not JSON");
   }
   try {
+    // Postgres jsonb refuses U+0000 and unpaired surrogates in any key or string.
+    if (hasBadText(rec)) return invalid("record holds U+0000 or an unpaired surrogate");
     return await parseChecked(rec, text, item, catalog);
   } catch (e) {
     if (e instanceof InvalidRecord) return invalid(e.message);
@@ -573,7 +648,9 @@ async function parseChecked(rec: Json, text: string, item: DeltaItem, catalog: C
     }
     entries.push(row);
   }
-  if (!inScope) return { kind: "out_of_scope", issues };
+  if (!inScope) {
+    return { kind: "out_of_scope", issues, descoped: { cve_id: item.cveId, date_updated: updatedAt ?? item.upstreamAt, raw_sha256: base.raw_sha256 } };
+  }
 
   // ADP entries are stored as notes only: no vendor or product match, no issues.
   for (let i = 0; i < adps.length; i++) {
