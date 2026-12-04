@@ -168,15 +168,25 @@ class FakeDb implements BackfillDb {
   storedReads: string[][] = [];
   starts = 0;
   trace: string[] = [];
+  // ingest_state.last_ok_at; apply stamps it with the run's finished_at, as 0007 does.
+  lastOkAt: string | null = "2026-12-01T06:00:00.000Z";
+  onStart: (n: number) => void = () => {};
+  restoreError: (n: number) => Error | undefined = () => undefined;
+  restores: { runId: number; prev: string | null; restored: boolean }[] = [];
+  private finishedAt = new Map<number, string>();
   private runId = 0;
 
   async state() {
     this.trace.push("state");
-    return this.hasState ? { cursor: this.cursor, lockedUntil: null } : null;
+    return this.hasState ? { cursor: this.cursor, lockedUntil: null, lastOkAt: this.lastOkAt } : null;
   }
   async catalog() {
     this.trace.push("catalog");
     return catalog();
+  }
+  async storedIds() {
+    this.trace.push("storedIds");
+    return new Set(this.stored.keys());
   }
   async start() {
     this.trace.push("start");
@@ -185,6 +195,7 @@ class FakeDb implements BackfillDb {
       this.lockHeldFor--;
       return null;
     }
+    this.onStart(this.runId + 1);
     return { runId: ++this.runId, cursor: this.cursorAtStart(this.runId) };
   }
   async storedUpdatedAt(ids: string[]) {
@@ -197,7 +208,20 @@ class FakeDb implements BackfillDb {
     const e = this.applyError(this.applies.length + 1);
     if (e) throw e;
     this.applies.push(args);
+    const stamp = `2026-12-03T00:00:${String(args.runId).padStart(2, "0")}.000Z`;
+    this.finishedAt.set(args.runId, stamp);
+    this.lastOkAt = stamp;
     return { replay: false, written: args.records.length + args.descoped.length, skipped: 0 };
+  }
+  async restoreLastOkAt(runId: number, prev: string | null) {
+    this.trace.push("restore");
+    const e = this.restoreError(this.restores.length + 1);
+    if (e) throw e;
+    // Only this run's own stamp is put back; a later ingest's stamp is left alone.
+    const restored = this.lastOkAt === this.finishedAt.get(runId);
+    if (restored) this.lastOkAt = prev;
+    this.restores.push({ runId, prev, restored });
+    return restored;
   }
   async fail(runId: number, error: string, _stats: RunStats) {
     this.trace.push("fail");
@@ -232,7 +256,9 @@ function deps(db: BackfillDb, source: RecordSource = dirSource(FIX)) {
 }
 
 type Reply = { status: number; body?: unknown; text?: string } | Error;
-type Route = (body: Json, n: number) => Reply;
+type Route = (body: Json, n: number, req: { method: string; url: URL }) => Reply;
+
+const FINISHED = "2026-12-03T00:00:01.123456+00:00"; // fakeApi: every run's finished_at
 
 /** A fake PostgREST: routes on the path after /rest/v1/. Records every request. */
 function fakeApi(over: Record<string, Route> = {}) {
@@ -241,7 +267,11 @@ function fakeApi(over: Record<string, Route> = {}) {
   let runId = 0;
   const rows = catalogRows();
   const routes: Record<string, Route> = {
-    ingest_state: () => ({ status: 200, body: [{ cursor: CURSOR, locked_until: null }] }),
+    ingest_state: (_b, _n, req) =>
+      req.method === "PATCH"
+        ? { status: 200, body: [{ source: "cvelist" }] }
+        : { status: 200, body: [{ cursor: CURSOR, locked_until: null, last_ok_at: "2026-12-01T06:00:00+00:00" }] },
+    ingest_runs: () => ({ status: 200, body: [{ finished_at: FINISHED }] }),
     vendors: () => ({ status: 200, body: rows.vendors }),
     product_aliases: () => ({ status: 200, body: rows.aliases }),
     cve_records: () => ({ status: 200, body: [] }),
@@ -262,7 +292,7 @@ function fakeApi(over: Record<string, Route> = {}) {
     counts.set(path, n);
     const route = routes[path];
     if (!route) return new Response(`{"message":"no route ${path}"}`, { status: 404 });
-    const r = route(body ? JSON.parse(body) : null, n);
+    const r = route(body ? JSON.parse(body) : null, n, { method: init?.method ?? "GET", url });
     if (r instanceof Error) throw r;
     const text = r.text ?? (r.body === undefined ? null : JSON.stringify(r.body));
     return new Response(r.status === 204 ? null : text, { status: r.status, headers: { "content-type": "application/json" } });
@@ -406,6 +436,7 @@ test("window edges: --from and --to days are inclusive, the next day is not", as
 
 test("records go in small batches: no apply exceeds batchRecords rows, ids ascend across batches, each is sent once", async () => {
   const db = new FakeDb();
+  db.stored.set(OUT_OF_SCOPE, null); // stored, so its descoped row is sent
   const report = await backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 3 }), deps(db));
   assert.ok(db.applies.length >= 3, `3 batches at least, got ${db.applies.length}`);
   for (const a of db.applies) assert.ok(a.records.length + a.descoped.length <= 3);
@@ -416,6 +447,7 @@ test("records go in small batches: no apply exceeds batchRecords rows, ids ascen
 
 test("batches are capped in bytes: a record larger than batchBytes goes alone, others share a batch under the cap", async () => {
   const db = new FakeDb();
+  db.stored.set(OUT_OF_SCOPE, null); // stored, so its descoped row is sent
   const cap = 15_000; // the fortinet RecordRow is about 17 KB as JSON, every other row is under 7 KB
   await backfill(cfg("2026-07-01", "2026-12-04", { batchBytes: cap }), deps(db));
   const big = db.applies.find((a) => a.records.some((r) => r.cve_id === "CVE-2025-62675"));
@@ -445,6 +477,7 @@ test("rows are the ingest-cves parse output: each RecordRow deep-equals parse.ts
 
 test("an out-of-scope record is sent as a descoped row (as ingest-cves does), so a stored older in-scope version is cleared", async () => {
   const db = new FakeDb();
+  db.stored.set(OUT_OF_SCOPE, "2026-01-01T00:00:00.000Z"); // an older in-scope version is stored
   await backfill(cfg("2026-12-04", "2026-12-04"), deps(db));
   assert.deepEqual(db.recordIds(), []);
   const all = db.applies.flatMap((a) => a.descoped);
@@ -455,6 +488,47 @@ test("an out-of-scope record is sent as a descoped row (as ingest-cves does), so
     date_updated: normalizeUpstreamAt(JSON.parse(text).cveMetadata.dateUpdated),
     raw_sha256: createHash("sha256").update(text).digest("hex"),
   });
+});
+
+test("an out-of-scope record whose id is not stored is not sent (the RPC would change nothing); a batch left empty is not applied", async () => {
+  // Review U1.7-R5: most in-window records are out of scope; on a fresh database each would
+  // cost a start, a read and an apply under the lock, so a re-run could never catch up.
+  const db = new FakeDb();
+  const d = deps(db);
+  const report = await backfill(cfg("2026-12-04", "2026-12-04"), d);
+  assert.equal(report.in_window, 1);
+  assert.equal(report.out_of_scope, 1, "still counted");
+  assert.deepEqual(db.descopedIds(), []);
+  assert.equal(db.starts, 0, "no ingest run, no lock taken");
+  assert.equal(db.applies.length, 0);
+  assert.equal(report.batches, 0);
+
+  const wide = new FakeDb();
+  const r2 = await backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(wide));
+  assert.deepEqual(wide.recordIds(), [...OCT_NOV, ...JULY].sort(byCve));
+  assert.deepEqual(wide.descopedIds(), []);
+  assert.equal(r2.batches, Math.ceil(7 / 2), "batches hold only rows that can change something");
+});
+
+test("stored ids are read once, before the first batch, not per out-of-scope record", async () => {
+  const db = new FakeDb();
+  await backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(db));
+  assert.equal(db.trace.filter((x) => x === "storedIds").length, 1);
+  assert.ok(db.trace.indexOf("storedIds") < db.trace.indexOf("start"));
+});
+
+test("restDb storedIds pages through every stored cve_id by key (cve_id=gt.<last>), past PostgREST's 1000-row cap", async () => {
+  const all = Array.from({ length: 2345 }, (_, i) => `CVE-2026-${String(10000 + i)}`);
+  const api = fakeApi({
+    cve_records: (_b, _n, req) => {
+      const after = req.url.searchParams.get("cve_id")?.replace(/^gt\./, "") ?? "";
+      const limit = Number(req.url.searchParams.get("limit"));
+      return { status: 200, body: all.filter((id) => id > after).slice(0, limit).map((cve_id) => ({ cve_id })) };
+    },
+  });
+  const ids = await restDb(URL_, KEY, api.fetch).storedIds();
+  assert.equal(ids.size, all.length);
+  assert.ok(api.calls.every((c) => new URL(c.url).searchParams.get("order") === "cve_id"));
 });
 
 test("a REJECTED record published in the window is sent as a withdrawn row", async () => {
@@ -575,6 +649,57 @@ test("stored versions are read under the lock: after start, before apply, for th
   });
 });
 
+// ---------------------------------------------------------------- ingest_state.last_ok_at (review U1.7-R4)
+
+test("last_ok_at is left as it was: each batch puts back the value it read under the lock, so a backfill never reads as a healthy ingest", async () => {
+  const db = new FakeDb();
+  const before = db.lastOkAt;
+  await backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(db));
+  assert.ok(db.applies.length >= 3);
+  assert.equal(db.lastOkAt, before, "last_ok_at unchanged after the run");
+  assert.equal(db.restores.length, db.applies.length, "one restore per applied batch");
+  for (const r of db.restores) assert.equal(r.prev, before);
+  // Per batch: start, then last_ok_at read under the lock, then apply, then the restore.
+  const t = db.trace.filter((x) => ["start", "state", "apply", "restore"].includes(x)).join(",");
+  assert.match(t, /^state,(start,state,apply,restore,?)+$/);
+});
+
+test("last_ok_at: a scheduled ingest that succeeds between batches keeps its own last_ok_at", async () => {
+  const db = new FakeDb();
+  // Before batch 2 takes the lock, a real ingest run ends ok and stamps last_ok_at.
+  db.onStart = (n) => {
+    if (n === 2) db.lastOkAt = "2026-12-03T01:00:00.000Z";
+  };
+  await backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(db));
+  assert.equal(db.lastOkAt, "2026-12-03T01:00:00.000Z");
+  assert.equal(db.restores[1].prev, "2026-12-03T01:00:00.000Z", "batch 2 read the ingest's value under the lock");
+});
+
+test("last_ok_at: a restore that fails stops the run loudly, saying last_ok_at may read as fresh", async () => {
+  const db = new FakeDb();
+  db.restoreError = () => new DbError("ingest_state returned HTTP 400", false);
+  const d = deps(db);
+  await assert.rejects(backfill(cfg("2026-10-01", "2026-11-24"), d), (e: unknown) => e instanceof Error && /last_ok_at/.test(e.message));
+});
+
+test("restDb restoreLastOkAt reads the run's finished_at and patches only a last_ok_at still equal to it", async () => {
+  const api = fakeApi();
+  const restored = await restDb(URL_, KEY, api.fetch).restoreLastOkAt(7, "2026-12-01T06:00:00+00:00");
+  assert.equal(restored, true);
+  const run = api.calls.find((c) => c.path === "ingest_runs");
+  assert.ok(run);
+  assert.equal(new URL(run.url).searchParams.get("id"), "eq.7");
+  const patch = api.calls.find((c) => c.path === "ingest_state" && c.method === "PATCH");
+  assert.ok(patch, "a PATCH of ingest_state");
+  const q = new URL(patch.url).searchParams;
+  assert.equal(q.get("source"), "eq.cvelist");
+  assert.equal(q.get("last_ok_at"), `eq.${FINISHED}`);
+  assert.deepEqual(JSON.parse(patch.body), { last_ok_at: "2026-12-01T06:00:00+00:00" });
+
+  const none = fakeApi({ ingest_state: () => ({ status: 200, body: [] }) });
+  assert.equal(await restDb(URL_, KEY, none.fetch).restoreLastOkAt(7, null), false, "no row matched: an ingest stamped it since");
+});
+
 // ---------------------------------------------------------------- bad records
 
 test("a malformed record is logged and sent as an invalid_record issue, counted, and the run goes on", async () => {
@@ -658,6 +783,24 @@ test("the service role key never appears in output or errors when fetch itself t
   assert.ok(m.err.length > 0);
   assert.ok(!m.all().includes(KEY));
   assert.ok(!m.all().includes("SENTINEL"));
+});
+
+test("a key echoed across the 500-char cut of an error body is not printed in part (redacted before it is cut)", async () => {
+  // The body's text runs past the cut in the middle of the key (review U1.7-R3).
+  const body = `{"message":"${"x".repeat(450)}${KEY}"}`;
+  const pre = fakeApi({ ingest_state: () => ({ status: 400, text: body }) });
+  const m1 = mainDeps(pre.fetch);
+  assert.equal(await main(ARGS, ENV, m1.d), 1);
+  assert.ok(m1.err.length > 0);
+  assert.ok(!m1.all().includes("sb_secret_SENTINEL"), "no fragment of the key in output");
+
+  const api = fakeApi({ "rpc/ingest_cvelist_apply": () => ({ status: 400, text: body }) });
+  const m2 = mainDeps(api.fetch);
+  assert.equal(await main(ARGS, ENV, m2.d), 1);
+  assert.ok(!m2.all().includes("sb_secret_SENTINEL"), "no fragment of the key in output");
+  const fails = api.calls.filter((x) => x.path === "rpc/ingest_cvelist_fail");
+  assert.ok(fails.length > 0);
+  for (const c of fails) assert.ok(!c.body.includes("sb_secret_SENTINEL"), "no fragment of the key in ingest_runs.error");
 });
 
 test("an sb_secret_ key is sent only as apikey; a legacy service_role JWT also as Authorization: Bearer (as ingest-cves does)", async () => {
@@ -756,6 +899,7 @@ test("idempotent: a second run over the same range sends the same rows (same raw
 
 test("resumable: a run stopped in batch 2 fails loudly naming where it stopped; the same command again sends every record", async () => {
   const db = new FakeDb();
+  db.stored.set(OUT_OF_SCOPE, null);
   db.applyError = (n) => (n === 2 ? new DbError("rpc/ingest_cvelist_apply returned HTTP 400", false) : undefined);
   const d = deps(db);
   await assert.rejects(backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), d));
@@ -765,6 +909,7 @@ test("resumable: a run stopped in batch 2 fails loudly naming where it stopped; 
   assert.ok(db.fails.length >= 1, "the failed batch's run is marked failed (lock released)");
 
   const again = new FakeDb();
+  again.stored.set(OUT_OF_SCOPE, null); // stored, so its descoped row is sent
   const report = await backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(again));
   assert.deepEqual([...again.recordIds(), ...again.descopedIds()].sort(byCve), [...ALL_IDS].sort(byCve));
   assert.equal(report.stored + report.out_of_scope, 8);
@@ -807,6 +952,11 @@ test("backfill.yml: manual only, environment supabase-prod, least permissions, t
   assert.equal((text.match(/secrets\.SUPABASE_SERVICE_ROLE_KEY/g) ?? []).length, 1, "the key is referenced once");
   assert.ok(!/\$\{\{\s*inputs\./.test(jobs[0].steps.map((s: Json) => s.run ?? "").join("\n")), "inputs reach run: only through env");
   assert.deepEqual(checkFile(WF, "workflow", ".github/workflows/backfill.yml", REPO), []);
+});
+
+test("test:db runs the DB test files one at a time: they share one database (review U1.7-R2)", () => {
+  const pkg = JSON.parse(readFileSync(join(REPO, "scripts/package.json"), "utf8"));
+  assert.match(pkg.scripts["test:db"], /--test-concurrency=1\b/);
 });
 
 test("docs/ops/backfill-recovery.md says when and how to run the backfill (D-44) and the cursor rule", () => {
