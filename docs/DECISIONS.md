@@ -112,7 +112,7 @@ These block nothing in Phase 0 but should be settled before the phase noted.
 
 | ID | Question | Needed by |
 |---|---|---|
-| Q-01 | Project name and domain. "Edge Watchlist" is a placeholder. | Phase 5 (web UI). 2026-11-24 (re-review A2): Phase 6 under D-46 |
+| Q-01 | Project name and domain. "Edge Watchlist" is a placeholder. | Phase 5 (web UI). 2026-11-24 (re-review A2): Phase 6 under D-46. 2026-12-04 (the owner): answered. The name is "Edge Watchlist" and the domain is `edgewatchlist.com`, which the owner has bought. K-Q01 is done; K-NETLIFY (site and DNS) is still open |
 | Q-02 | Are the priority thresholds right (EPSS 0.10, CVSS 9.0 and 7.0)? | Phase 4 |
 | Q-03 | Supabase Free pauses a project after 7 days without activity and has no backups. Is Free acceptable for the pilot, or Pro from the start? | Phase 0 (2026-11-24: was Phase 1; Phase 0 creates the project, from design review A15). 2026-11-24: answered by D-44 |
 | Q-04 | Would a QSA accept the match history as evidence for PCI DSS 6.3.1? The owner can answer this himself. | Phase 4 |
