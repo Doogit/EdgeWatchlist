@@ -22,9 +22,11 @@
 //     drops any file older than the stored row (skipped_newer), so a stale
 //     snapshot never overwrites a newer ingested version.
 //   - The apply sets last_ok_at as an ingest run does. After it, the batch puts
-//     back the value it read under the lock, but only while last_ok_at still
-//     equals its own run's finished_at (the same now()), so a backfill never
-//     reads as a healthy ingest and a real ingest's stamp is never undone.
+//     back the finished_at of the newest ok live (non-backfill) ingest run, read
+//     under the lock (null if none), but only while last_ok_at still equals its
+//     own run's finished_at (the same now()), so a backfill never reads as a
+//     healthy ingest and a real ingest's stamp is never undone. A stamp left by a
+//     lost apply response or a killed run is replaced on the retry or re-run.
 //   - The run's stats carry "backfill": true, so its ingest_runs rows are
 //     distinguishable.
 //
@@ -139,13 +141,16 @@ export interface ApplyArgs {
 }
 
 export interface BackfillDb {
-  state(): Promise<{ cursor: string | null; lockedUntil: string | null; lastOkAt: string | null } | null>; // ingest_state 'cvelist'
+  state(): Promise<{ cursor: string | null; lockedUntil: string | null } | null>; // ingest_state 'cvelist'
   catalog(): Promise<Catalog>; // vendors + product_aliases (source cna), as ingest-cves reads them
   storedIds(): Promise<Set<string>>; // every cve_records.cve_id
   start(): Promise<{ runId: number; cursor: string | null } | null>; // ingest_cvelist_start
   storedUpdatedAt(ids: string[]): Promise<Map<string, string | null>>; // cve_records.record_updated_at by id
   apply(args: ApplyArgs): Promise<{ replay: boolean; written: number; skipped: number }>; // ingest_cvelist_apply
   fail(runId: number, error: string, stats: RunStats): Promise<void>; // ingest_cvelist_fail
+  // finished_at of the newest ok cvelist ingest_runs row with no stats.backfill (a live
+  // ingest), or null. 0007 stamps that run's finished_at and last_ok_at with the same now().
+  lastLiveOkAt(): Promise<string | null>;
   // Sets ingest_state.last_ok_at back to prev only while it still equals the run's
   // finished_at (apply stamps both with the same now()); false when it no longer does.
   restoreLastOkAt(runId: number, prev: string | null): Promise<boolean>;
@@ -307,12 +312,11 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
 
   return {
     async state() {
-      const r = await rows("/ingest_state?select=cursor,locked_until,last_ok_at&source=eq.cvelist");
+      const r = await rows("/ingest_state?select=cursor,locked_until&source=eq.cvelist");
       if (r.length === 0) return null;
       return {
         cursor: (r[0].cursor as string | null) ?? null,
         lockedUntil: (r[0].locked_until as string | null) ?? null,
-        lastOkAt: (r[0].last_ok_at as string | null) ?? null,
       };
     },
     async storedIds() {
@@ -377,6 +381,10 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
     async fail(runId, error, stats) {
       // Redacted before it is clipped, for the same reason as in call().
       await rpc("ingest_cvelist_fail", { p_run_id: runId, p_error: clip(redact(error, key), LIMITS.maxErrorText), p_stats: stats });
+    },
+    async lastLiveOkAt() {
+      const r = await rows("/ingest_runs?select=finished_at&source=eq.cvelist&status=eq.ok&stats->>backfill=is.null&order=finished_at.desc&limit=1");
+      return (r[0]?.finished_at as string | null | undefined) ?? null;
     },
     async restoreLastOkAt(runId, prev) {
       const run = await rows(`/ingest_runs?select=finished_at&id=eq.${runId}`);
@@ -539,7 +547,7 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
     }
   };
 
-  // Applies one batch, retrying from a new start; returns the run and the last_ok_at it read under the lock.
+  // Applies one batch, retrying from a new start; returns the run and the live ingest's last_ok_at, read under the lock.
   const applyWithRetries = async (b: Batch, n: number, t0: number): Promise<{ runId: number; prev: string | null }> => {
     for (let attempt = 1; ; attempt++) {
       const run = await startWithLock();
@@ -559,8 +567,10 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
       };
       try {
         if (run.cursor === null) throw new DbError("ingest_state has no cvelist cursor: run ingest-cves once first", false);
-        // last_ok_at as the last real ingest left it; read under the lock, so no ingest moves it in between.
-        const prev = (await db.state())?.lastOkAt ?? null;
+        // last_ok_at as the last live ingest set it, from its ingest_runs row, never from
+        // ingest_state: a lost apply response or a killed run can leave a backfill's own stamp
+        // there (review U1.7-R2-1). Read under the lock, so no ingest ends in between.
+        const prev = await db.lastLiveOkAt();
         // Read under the lock, so the scheduled ingest cannot store a newer version in between.
         const ids = b.rows.map((r) => r.row.cve_id);
         const stored = await db.storedUpdatedAt(ids);
