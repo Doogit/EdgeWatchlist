@@ -1,0 +1,61 @@
+name: Backfill CVE records
+
+# Loads cvelistV5 records published from `from` to `to` (UTC days, both
+# inclusive) into the hosted database through ingest_cvelist_apply, the same RPC
+# ingest-cves uses (U1.7). Manual only; the recovery procedure is
+# docs/ops/backfill-recovery.md (D-44). The service role key is available only in
+# the supabase-prod environment (D-58) and reaches the database through the Data
+# API; there is no DB_URL secret. The records come from the newest cvelistV5
+# release's midnight baseline zip; they are data, never executed.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: First day, YYYY-MM-DD (UTC, cveMetadata.datePublished)
+        required: true
+      to:
+        description: Last day, YYYY-MM-DD (UTC, inclusive)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Backfill hosted CVE records
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment: supabase-prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Download the cvelistV5 baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DATA: ${{ runner.temp }}/cvelist
+        run: |
+          mkdir -p "$DATA"
+          tag=$(gh release view --repo CVEProject/cvelistV5 --json tagName --jq .tagName)
+          echo "cvelistV5 release: $tag"
+          gh release download "$tag" --repo CVEProject/cvelistV5 --pattern '*_all_CVEs_at_midnight.zip.zip' --dir "$DATA"
+          unzip -q "$DATA"/*_all_CVEs_at_midnight.zip.zip -d "$DATA/outer"
+          unzip -q "$DATA"/outer/*.zip -d "$DATA/tree"
+          test -d "$DATA/tree/cves"
+      - name: Backfill
+        working-directory: scripts
+        run: npx tsx backfill.ts --from "$FROM" --to "$TO" --dir "$RUNNER_TEMP/cvelist/tree/cves"
+        env:
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
