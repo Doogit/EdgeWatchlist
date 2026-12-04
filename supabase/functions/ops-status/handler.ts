@@ -1,0 +1,48 @@
+// U1.8 ops-status request handler (D-58 dated line 2026-12-03).
+// Public by design: verify_jwt = false and no secret. GET only (anything else
+// 405, nothing read). Every parameter, header and body is ignored: a request
+// costs one single-row read. Any error or missing row gives the fixed 503 body.
+export const SCHEMA_VERSION = "1.0";
+export const SNAPSHOT_TABLE = "ops_status";
+export const SNAPSHOT_FIELDS = [
+  "generated_at",
+  "cvelist_last_ok_at",
+  "kev_last_ok_at",
+  "epss_last_ok_at",
+  "failed_jobs",
+  "function_failures",
+] as const;
+export const FAILED_BODY = '{"error":"status unavailable"}';
+export type SnapshotField = (typeof SNAPSHOT_FIELDS)[number];
+export type Snapshot = Record<SnapshotField, string | number | null>;
+export type ReadSnapshot = () => Promise<Snapshot | null>;
+export interface SnapshotClient {
+  from(table: string): {
+    select(columns: string): {
+      eq(column: string, value: number): {
+        maybeSingle(): PromiseLike<{ data: Record<string, unknown> | null; error: { message: string } | null }>;
+      };
+    };
+  };
+}
+export function makeReader(client: SnapshotClient): ReadSnapshot {
+  return async () => {
+    const { data, error } = await client.from(SNAPSHOT_TABLE).select(SNAPSHOT_FIELDS.join(",")).eq("id", 1).maybeSingle();
+    if (error) throw new Error("snapshot read failed");
+    return data as Snapshot | null;
+  };
+}
+const H = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+export async function handle(req: Request, read: ReadSnapshot, opts: { log?: (l: string) => void } = {}): Promise<Response> {
+  if (req.method !== "GET") return new Response('{"error":"method not allowed"}', { status: 405, headers: H });
+  try {
+    const row = await read();
+    if (!row) return new Response(FAILED_BODY, { status: 503, headers: H });
+    const out: Record<string, unknown> = { schema_version: SCHEMA_VERSION };
+    for (const f of SNAPSHOT_FIELDS) out[f] = row[f];
+    return new Response(JSON.stringify(out), { status: 200, headers: H });
+  } catch {
+    (opts.log ?? console.error)("ops-status: snapshot read failed");
+    return new Response(FAILED_BODY, { status: 503, headers: H });
+  }
+}

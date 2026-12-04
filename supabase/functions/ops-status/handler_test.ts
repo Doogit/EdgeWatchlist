@@ -1,0 +1,187 @@
+// U1.8 tests for the ops-status handler. Offline, no DB, no env.
+// Run: deno test --allow-env=EDGE_FUNCTION_SECRET supabase/functions/ops-status/
+// The values below are fake test values.
+import {
+  FAILED_BODY,
+  handle,
+  makeReader,
+  type ReadSnapshot,
+  SCHEMA_VERSION,
+  SNAPSHOT_FIELDS,
+  SNAPSHOT_TABLE,
+  type Snapshot,
+  type SnapshotClient,
+} from "./handler.ts";
+
+const ROW: Snapshot = {
+  generated_at: "2026-12-03T06:00:00+00:00",
+  cvelist_last_ok_at: "2026-12-03T05:45:12.345+00:00",
+  kev_last_ok_at: null,
+  epss_last_ok_at: null,
+  failed_jobs: 0,
+  function_failures: 2,
+};
+const URL_BASE = "http://localhost/functions/v1/ops-status";
+
+// Object keys are sorted before comparing, so field order does not matter.
+function canon(v: unknown): string {
+  return JSON.stringify(v, (_k, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x);
+}
+
+function eq<T>(got: T, want: T, what: string): void {
+  const a = canon(got);
+  const b = canon(want);
+  if (a !== b) throw new Error(`${what}: expected ${b}, got ${a}`);
+}
+function ok(cond: unknown, what: string): void {
+  if (!cond) throw new Error(what);
+}
+
+// A reader that records how often, and with which arguments, it was called.
+function reader(result: () => Promise<Snapshot | null>): ReadSnapshot & { calls: unknown[][] } {
+  const calls: unknown[][] = [];
+  const f = ((...args: unknown[]) => {
+    calls.push(args);
+    return result();
+  }) as ReadSnapshot & { calls: unknown[][] };
+  f.calls = calls;
+  return f;
+}
+
+Deno.test("GET returns the snapshot row as JSON with schema_version", async () => {
+  const read = reader(() => Promise.resolve({ ...ROW }));
+  const res = await handle(new Request(URL_BASE), read);
+  eq(res.status, 200, "status");
+  eq(await res.json(), { schema_version: SCHEMA_VERSION, ...ROW }, "body");
+  eq(read.calls.length, 1, "one read");
+  ok((res.headers.get("content-type") ?? "").startsWith("application/json"), "content-type is JSON");
+  eq(res.headers.get("cache-control"), "no-store", "cache-control");
+});
+
+Deno.test("GET serves only the known snapshot fields, never an extra column", async () => {
+  const read = reader(() =>
+    Promise.resolve({ ...ROW, last_error: "boom: secret-u18", payload: { a: 1 } } as unknown as Snapshot)
+  );
+  const res = await handle(new Request(URL_BASE), read);
+  const body = await res.json();
+  eq(Object.keys(body).sort(), ["schema_version", ...SNAPSHOT_FIELDS].sort(), "keys");
+});
+
+Deno.test("POST gets 405 and reads nothing", async () => {
+  const read = reader(() => Promise.resolve(ROW));
+  const res = await handle(new Request(URL_BASE, { method: "POST", body: "{}" }), read);
+  eq(res.status, 405, "status");
+  eq(read.calls.length, 0, "no read");
+  await res.body?.cancel();
+});
+
+Deno.test("every method other than GET gets 405 and reads nothing", async () => {
+  for (const method of ["PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]) {
+    const read = reader(() => Promise.resolve(ROW));
+    const res = await handle(new Request(URL_BASE, { method }), read);
+    eq(res.status, 405, `${method} status`);
+    eq(read.calls.length, 0, `${method} reads nothing`);
+    await res.body?.cancel();
+  }
+});
+
+Deno.test("an internal error gives the fixed 503 body with no detail", async () => {
+  const logged: string[] = [];
+  const read = reader(() => Promise.reject(new Error("connect failed: key sb_secret_fake_u18 at db.internal:5432")));
+  const res = await handle(new Request(URL_BASE), read, { log: (l) => logged.push(l) });
+  eq(res.status, 503, "status");
+  eq(await res.text(), FAILED_BODY, "body");
+  eq(FAILED_BODY, '{"error":"status unavailable"}', "the fixed body");
+  for (const l of logged) ok(!l.includes("sb_secret_fake_u18"), "the log does not carry the key-like text");
+});
+
+Deno.test("a missing snapshot row gives the fixed 503 body", async () => {
+  const res = await handle(new Request(URL_BASE), reader(() => Promise.resolve(null)));
+  eq(res.status, 503, "status");
+  eq(await res.text(), FAILED_BODY, "body");
+});
+
+Deno.test("no parameter, header or body changes the query", async () => {
+  const requests = [
+    new Request(URL_BASE),
+    new Request(`${URL_BASE}?id=2&select=*&order=generated_at.desc&limit=1000`),
+    new Request(`${URL_BASE}?since=1970-01-01&window=100 years`),
+    new Request(URL_BASE, {
+      headers: {
+        Authorization: "Bearer fake-u18",
+        apikey: "fake-u18",
+        Range: "0-1000",
+        Prefer: "count=exact",
+        "Accept-Profile": "ops",
+        "x-edge-secret": "fake-u18",
+      },
+    }),
+  ];
+  const bodies: string[] = [];
+  for (const req of requests) {
+    const read = reader(() => Promise.resolve({ ...ROW }));
+    const res = await handle(req, read);
+    eq(res.status, 200, `status for ${req.url}`);
+    eq(read.calls, [[]], `one read with no arguments for ${req.url}`);
+    bodies.push(await res.text());
+  }
+  for (const b of bodies) eq(b, bodies[0], "same body for every request");
+});
+
+// A chainable fake of the supabase-js query builder that records each step.
+function fakeClient(answer: { data: Record<string, unknown> | null; error: { message: string } | null }) {
+  const steps: unknown[][] = [];
+  const client: SnapshotClient = {
+    from(table) {
+      steps.push(["from", table]);
+      return {
+        select(columns) {
+          steps.push(["select", columns]);
+          return {
+            eq(column, value) {
+              steps.push(["eq", column, value]);
+              return {
+                maybeSingle() {
+                  steps.push(["maybeSingle"]);
+                  return Promise.resolve(answer);
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  };
+  return { client, steps };
+}
+
+Deno.test("makeReader reads ops_status row 1 with the fixed column list", async () => {
+  const { client, steps } = fakeClient({ data: { ...ROW }, error: null });
+  const got = await makeReader(client)();
+  eq(steps, [["from", SNAPSHOT_TABLE], ["select", SNAPSHOT_FIELDS.join(",")], ["eq", "id", 1], ["maybeSingle"]], "query");
+  eq(SNAPSHOT_TABLE, "ops_status", "table");
+  eq(got, ROW, "row");
+});
+
+Deno.test("makeReader returns null when there is no row", async () => {
+  const { client } = fakeClient({ data: null, error: null });
+  eq(await makeReader(client)(), null, "row");
+});
+
+Deno.test("a query error becomes the fixed 503", async () => {
+  const { client } = fakeClient({ data: null, error: { message: "permission denied for table ops_status" } });
+  const read = makeReader(client);
+  let threw = false;
+  try {
+    await read();
+  } catch {
+    threw = true;
+  }
+  ok(threw, "makeReader throws on a query error");
+  const res = await handle(new Request(URL_BASE), read, { log: () => {} });
+  eq(res.status, 503, "status");
+  eq(await res.text(), FAILED_BODY, "body");
+});

@@ -1,0 +1,177 @@
+// U1.8 daily ops check (D-44, D-58 dated line 2026-12-03).
+//
+// Reads the `ops-status` Edge Function with no credential at all (it is public,
+// verify_jwt = false) and exits 1 when any rule fails, so GitHub emails the
+// owner. The request is the D-44 keepalive.
+//
+//   SUPABASE_URL=https://<ref>.supabase.co npx tsx ops-check.ts   (ops-check.yml)
+//
+// The status body is untrusted input: size-limited, parsed, type-checked field by
+// field; unknown fields are ignored. Text from the response is never interpreted
+// and reaches the log only through sanitize().
+//
+// Later units (U2.1, U3.11, U7.4) each add one row to RULES and, if they need a
+// new snapshot field, one optional field to OpsStatus.
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+export const MAX_BODY_BYTES = 16 * 1024;
+export const FETCH_TIMEOUT_MS = 15_000;
+export const STALE_AFTER_MS = 30 * 60 * 1000;
+export const FUTURE_SKEW_MS = 5 * 60 * 1000;
+export const CVELIST_MAX_LAG_MS = 2 * 60 * 60 * 1000;
+export const MAX_EXCERPT = 200;
+
+export interface OpsStatus {
+  schema_version: string;
+  generated_at: string;
+  cvelist_last_ok_at: string | null;
+  kev_last_ok_at: string | null;
+  epss_last_ok_at: string | null;
+  failed_jobs: number;
+  function_failures: number;
+}
+export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
+export interface Rule {
+  id: string;
+  check: (s: OpsStatus, now: Date) => string | null;
+}
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+export type FetchResult = { ok: true; body: string } | { ok: false; reason: string };
+export interface RunDeps {
+  supabaseUrl: string | undefined;
+  fetch: FetchLike;
+  now: () => Date;
+  log: (line: string) => void;
+  timeoutMs?: number;
+}
+
+const ms = (s: string) => Date.parse(s);
+
+export const RULES: Rule[] = [
+  {
+    id: "snapshot-fresh",
+    check: (s, now) => {
+      const age = now.getTime() - ms(s.generated_at);
+      if (age > STALE_AFTER_MS) return `snapshot is ${Math.round(age / 60000)} min old`;
+      if (-age > FUTURE_SKEW_MS) return "snapshot is in the future";
+      return null;
+    },
+  },
+  {
+    id: "cvelist-lag",
+    check: (s, now) => {
+      if (s.cvelist_last_ok_at === null) return "cvelist never ingested";
+      const lag = now.getTime() - ms(s.cvelist_last_ok_at);
+      if (-lag > FUTURE_SKEW_MS) return "cvelist last_ok_at is in the future";
+      return lag > CVELIST_MAX_LAG_MS ? `cvelist ${Math.round(lag / 60000)} min behind` : null;
+    },
+  },
+  { id: "failed-jobs", check: (s) => (s.failed_jobs > 0 ? `${s.failed_jobs} failed jobs` : null) },
+  { id: "function-failures", check: (s) => (s.function_failures > 0 ? `${s.function_failures} function failures` : null) },
+];
+
+export function statusUrl(u: string | undefined): string {
+  const t = (u ?? "").trim();
+  const p = new URL(t);
+  if (p.protocol !== "https:") throw new Error("SUPABASE_URL must be https");
+  return `${t.replace(/\/+$/, "")}/functions/v1/ops-status`;
+}
+
+export function sanitize(text: string, max: number = MAX_EXCERPT): string {
+  let out = "";
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0;
+    out += c < 0x20 || (c >= 0x7f && c <= 0x9f) ? " " : ch;
+  }
+  return out.slice(0, max);
+}
+
+export async function fetchStatus(url: string, f: FetchLike, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<FetchResult> {
+  try {
+    const res = await f(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+    const body = await res.text();
+    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
+    if (Buffer.byteLength(body) > MAX_BODY_BYTES) return { ok: false, reason: "body too large" };
+    return { ok: true, body };
+  } catch (e) {
+    return { ok: false, reason: sanitize(e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+const TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+export function parseStatus(body: string): ParseResult {
+  let j: unknown;
+  try {
+    j = JSON.parse(body);
+  } catch {
+    return { ok: false, problems: ["not JSON"] };
+  }
+  if (!j || typeof j !== "object" || Array.isArray(j)) return { ok: false, problems: ["not an object"] };
+  const o = j as Record<string, unknown>;
+  const p: string[] = [];
+  if (typeof o.schema_version !== "string" || !/^1\.\d+$/.test(o.schema_version)) p.push("schema_version");
+  const ts = (k: string, nullable: boolean) => {
+    const v = o[k];
+    if (v === null && nullable) return;
+    if (typeof v !== "string" || !TS.test(v) || Number.isNaN(Date.parse(v))) p.push(k);
+  };
+  ts("generated_at", false);
+  for (const k of ["cvelist_last_ok_at", "kev_last_ok_at", "epss_last_ok_at"]) ts(k, true);
+  for (const k of ["failed_jobs", "function_failures"]) {
+    const v = o[k];
+    if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) p.push(k);
+  }
+  if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
+  const { schema_version, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures } =
+    o as unknown as OpsStatus;
+  return {
+    ok: true,
+    status: { schema_version, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures },
+  };
+}
+
+export function evaluate(s: OpsStatus, now: Date, rules: Rule[] = RULES): string[] {
+  const out: string[] = [];
+  for (const r of rules) {
+    const m = r.check(s, now);
+    if (m !== null) out.push(`${r.id}: ${m}`);
+  }
+  return out;
+}
+
+export async function runOpsCheck(d: RunDeps): Promise<number> {
+  let url: string;
+  try {
+    url = statusUrl(d.supabaseUrl);
+  } catch {
+    d.log("FAIL config: SUPABASE_URL is missing or not https");
+    return 1;
+  }
+  const f = await fetchStatus(url, d.fetch, d.timeoutMs);
+  if (!f.ok) {
+    d.log(`FAIL status-missing: ${sanitize(f.reason)}`);
+    return 1;
+  }
+  const p = parseStatus(f.body);
+  if (!p.ok) {
+    d.log(`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`);
+    return 1;
+  }
+  const fails = evaluate(p.status, d.now());
+  for (const l of fails) d.log(`FAIL ${l}`);
+  if (fails.length === 0) d.log("ok ops-check: every rule passed");
+  return fails.length ? 1 : 0;
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  runOpsCheck({
+    supabaseUrl: process.env.SUPABASE_URL,
+    fetch: (url, init) => fetch(url, init),
+    now: () => new Date(),
+    log: (line) => console.log(line),
+  }).then(
+    (code) => process.exit(code),
+    () => process.exit(1),
+  );
+}
