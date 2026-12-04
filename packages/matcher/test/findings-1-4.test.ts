@@ -62,6 +62,29 @@ test("finding 1: real record CVE-2026-50619 (QNAP Qsirch 7.0.x .. < 7.0.3.0): in
   assert.equal(verdictOf(entries, "7.0.3.0"), "not_affected");
 });
 
+// Review round 1: a train with a prefix and no lower bound (SonicWall hard scoping). Only zero padding
+// puts a shorter version in a longer train: "7" is "7.0", which is in neither the 7.3 nor the 7.4 train.
+test("finding 1: a shorter installed version is not in a longer train that differs from its zero padding", () => {
+  const sonic: CnaAffected = {
+    vendor: "SonicWall",
+    versions: ["7.3.3-7015", "7.4.1-7015"].map((h) => ({ version: `${h} and older versions`, status: "affected" })),
+  };
+  assert.equal(verdictOf([sonic], "7"), "not_listed");
+  assert.equal(verdictOf([sonic], "7.0"), "not_listed");
+  assert.equal(verdictOf([sonic], "7.3"), "affected");
+});
+
+// Review round 1: the one direction in which finding 1 lowers a verdict, pinned on purpose. The vendor
+// says the 7.0 train is unaffected, and "7" is "7.0".
+test("finding 1: an unaffected train holds the shorter spelling too ('7' in an unaffected '7.0.x')", () => {
+  const entry: CnaAffected = { vendor: "Fortinet", defaultStatus: "affected", versions: [{ version: "7.0.x", status: "unaffected" }] };
+  assert.equal(verdictOf([entry], "7"), "not_affected");
+  assert.equal(verdictOf([entry], "7.0"), "not_affected");
+  // negative: other trains keep the default
+  assert.equal(verdictOf([entry], "7.1"), "affected");
+  assert.equal(verdictOf([entry], "8"), "affected");
+});
+
 // ---------------------------------------------------------------------------------------------
 // Finding 4
 
@@ -105,4 +128,14 @@ test("finding 4: real record CVE-2026-126258 (FortiOS, exact 8.0.0 and 7.6.7, de
   const cisco: CnaAffected = { vendor: "Cisco", product: "Example Product", versions: [{ version: "9.3(7a)", status: "affected" }] };
   assert.equal(verdictOf([cisco], "9.3(7a)"), "affected");
   assert.equal(verdictOf([cisco], "9.3(7b)"), "not_listed", "today's answer, pinned");
+});
+
+// Review round 1: pfSense's clean turns "-RELEASE-p3" into "", so the raw string holds a digit and
+// the cleaned value does not.
+test("finding 4: the no-digit check runs on the profile-cleaned value", () => {
+  const netgate: CnaAffected = { vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "2.7.2", status: "affected" }] };
+  assert.equal(verdictOf([netgate], "-RELEASE-p3"), "unverified");
+  // negative: a real version still gets its answer
+  assert.equal(verdictOf([netgate], "2.7.2-RELEASE"), "affected");
+  assert.equal(verdictOf([netgate], "2.7.1"), "not_affected");
 });
