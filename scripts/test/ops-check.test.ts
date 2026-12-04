@@ -241,7 +241,7 @@ test("parseStatus refuses an unsupported schema_version major", () => {
 test("RULES is a table with one row per rule, in order", () => {
   assert.deepEqual(
     RULES.map((r) => r.id),
-    ["snapshot-fresh", "cvelist-lag", "failed-jobs", "function-failures"],
+    ["snapshot-fresh", "cvelist-lag", "failed-jobs", "function-failures", "unmapped-products"],
   );
 });
 
@@ -316,7 +316,44 @@ test("evaluate: every failing rule is reported, not just the first", () => {
 test("evaluate: a row added to the rules table is run (later units extend RULES)", () => {
   const extra = { id: "u2-1-example", check: () => "always fails" };
   assert.deepEqual(evaluate(HEALTHY, NOW, [...RULES, extra]), ["u2-1-example: always fails"]);
-  assert.equal(RULES.length, 4, "RULES holds the four U1.8 rules");
+  assert.equal(RULES.length, 5, "RULES holds the four U1.8 rules and U2.1's unmapped-products");
+});
+
+// ------------------------------------------------------------ U2.1 (P8, N5, N6)
+
+test("U2.1 P8 evaluate: any unmapped string older than 24 hours fails unmapped-products", () => {
+  const out = evaluate(status({ unmapped_over_24h: 2 }), NOW);
+  assert.equal(out.length, 1, out.join("; "));
+  assert.match(out[0], /^unmapped-products: .*2/);
+});
+
+test("U2.1 P8 evaluate: unmapped_over_24h of 0 passes unmapped-products", () => {
+  assert.deepEqual(evaluate(status({ unmapped_over_24h: 0 }), NOW), []);
+  assert.ok(RULES.some((r) => r.id === "unmapped-products"));
+});
+
+test("U2.1 N6 parseStatus refuses a missing unmapped_over_24h and names it", () => {
+  const r = parseStatus(bodyOf({}, ["unmapped_over_24h"]));
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.ok(r.problems.some((p) => p.includes("unmapped_over_24h")), r.problems.join("; "));
+});
+
+test("U2.1 N6 parseStatus refuses a non-numeric unmapped_over_24h (as for failed_jobs)", () => {
+  for (const v of ["0", null, -1, 0.5, Number.MAX_SAFE_INTEGER + 2, {}, true]) {
+    assert.equal(parseStatus(bodyOf({ unmapped_over_24h: v })).ok, false, JSON.stringify(v));
+  }
+});
+
+test("U2.1 N6 runOpsCheck: a missing unmapped_over_24h exits 1 as status-unparseable", async () => {
+  const r = await run(ok(bodyOf({}, ["unmapped_over_24h"])));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL status-unparseable: ") && l.includes("unmapped_over_24h")), r.log);
+});
+
+test("U2.1 P8 runOpsCheck: an unmapped string over 24 hours exits 1 with an unmapped-products FAIL line", async () => {
+  const r = await run(ok(bodyOf({ unmapped_over_24h: 1 })));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL unmapped-products: ")), r.log);
 });
 
 // -------------------------------------------------------------------- sanitize

@@ -20,6 +20,7 @@ const ROW: Snapshot = {
   epss_last_ok_at: null,
   failed_jobs: 0,
   function_failures: 2,
+  unmapped_over_24h: 3,
 };
 const URL_BASE = "http://localhost/functions/v1/ops-status";
 
@@ -59,6 +60,17 @@ Deno.test("GET returns the snapshot row as JSON with schema_version", async () =
   eq(read.calls.length, 1, "one read");
   ok((res.headers.get("content-type") ?? "").startsWith("application/json"), "content-type is JSON");
   eq(res.headers.get("cache-control"), "no-store", "cache-control");
+});
+
+Deno.test("U2.1 P8 the served snapshot fields include unmapped_over_24h and keep the old ones (add only)", async () => {
+  const fields: readonly string[] = SNAPSHOT_FIELDS;
+  for (const f of ["generated_at", "cvelist_last_ok_at", "kev_last_ok_at", "epss_last_ok_at", "failed_jobs", "function_failures"]) {
+    ok(fields.includes(f), `${f} is still served`);
+  }
+  ok(fields.includes("unmapped_over_24h"), "unmapped_over_24h is served");
+  const res = await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })));
+  const body = await res.json();
+  eq(body.unmapped_over_24h, 3, "unmapped_over_24h in the body");
 });
 
 Deno.test("GET serves only the known snapshot fields, never an extra column", async () => {

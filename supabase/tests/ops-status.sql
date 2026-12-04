@@ -79,8 +79,8 @@ select is(
      from information_schema.columns where table_schema = 'public' and table_name = 'ops_status'),
   'cvelist_last_ok_at timestamp with time zone YES, epss_last_ok_at timestamp with time zone YES, '
   'failed_jobs integer NO, function_failures integer NO, generated_at timestamp with time zone NO, '
-  'id smallint NO, kev_last_ok_at timestamp with time zone YES',
-  'ops_status has exactly the snapshot columns: timestamps and counts, no text or json');
+  'id smallint NO, kev_last_ok_at timestamp with time zone YES, unmapped_over_24h integer NO',
+  'ops_status has exactly the snapshot columns: timestamps and counts, no text or json (U2.1 adds unmapped_over_24h)');
 
 select is(pg_temp.val($q$select relrowsecurity::text from pg_class where oid = 'public.ops_status'::regclass$q$),
   'true', 'ops_status has row-level security on');
