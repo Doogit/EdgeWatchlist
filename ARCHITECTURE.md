@@ -55,7 +55,7 @@ Three ideas carry the design:
 |---|---|---|
 | `ingest-cves` | Supabase Edge Function, pg_cron every 15 min | Reads cvelistV5 `deltaLog.json`, fetches the changed record files, keeps records in scope (section 3.4), normalises CNA `affected` entries into rules, resolves product aliases, logs issues, queues `publish_vendor` |
 | `ingest-kev` | Edge Function, hourly | Updates KEV fields in `cve_signals`. A new KEV entry for a catalog vendor older than the coverage window pulls that record in (and queues `publish_vendor`). Queues `publish_signals` |
-| `ingest-epss` | Edge Function, daily | Updates EPSS for CVEs we hold; queues `publish_signals` |
+| `ingest-epss` | Edge Function, hourly 14:00 to 17:00 UTC | Updates EPSS for CVEs we hold; queues `publish_signals` |
 | `worker` | Edge Function, every minute | Drains `jobs` in small batches: `renormalize_cve`, `publish_vendor`, `publish_signals`, `publish_index`, `publish_safe_versions`, `collect_old_files` |
 | Backfill | Node script, run by hand in GitHub Actions | Loads the coverage window from a cvelistV5 baseline or shallow clone. Also the recovery procedure (D-44). The only CI job with the service role key, in the `supabase-prod` GitHub environment (deployment branch `main` only, dispatched by Kevin; no human reviewer on private Pro, D-58 2026-11-27) |
 | Catalog seed | GitHub Actions, on merge to `main` when `catalog/` changes | Upserts `catalog/` into the database and queues `publish_vendor` for changed vendors (re-review B3) |

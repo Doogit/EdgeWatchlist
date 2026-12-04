@@ -32,8 +32,8 @@ export interface KevEntry {
   vendor: string; // vendorProject, clipped to maxTextChars
   product: string; // product, clipped to maxTextChars
   date_added: string; // YYYY-MM-DD, a real calendar date
-  due_date: string; // YYYY-MM-DD, a real calendar date
-  ransomware: boolean; // knownRansomwareCampaignUse: "Known" is true, "Unknown" is false
+  due_date?: string; // YYYY-MM-DD, a real calendar date; absent when the feed's value is not one
+  ransomware?: boolean; // knownRansomwareCampaignUse: "Known" is true, "Unknown" is false; absent for any other value
 }
 
 export interface KevFeed {
@@ -77,9 +77,10 @@ function badRow(i: number, cveId: unknown, why: string): SignalIssue {
  * cannot be trusted: not JSON, not an object, no `vulnerabilities` array,
  * `count` not equal to the array length, a missing or non-string
  * `catalogVersion`, more than maxEntries rows, or text longer than
- * maxFeedChars. A bad row (bad cveID, a date that is not a real YYYY-MM-DD
- * date, an unknown knownRansomwareCampaignUse value, a non-object row) is
- * skipped and reported in `issues`. Unknown fields are ignored.
+ * maxFeedChars. A bad row (bad cveID, a dateAdded that is not a real
+ * YYYY-MM-DD date, a repeated cveID, a non-object row) is skipped and reported
+ * in `issues`. A bad dueDate or knownRansomwareCampaignUse keeps the row with
+ * that field absent and one issue per field. Unknown fields are ignored.
  */
 export function parseKevFeed(text: string): KevFeed {
   if (typeof text !== "string") throw new KevFeedError("KEV feed is not text");
@@ -130,28 +131,26 @@ export function parseKevFeed(text: string): KevFeed {
       reject(i, id, "dateAdded is not a YYYY-MM-DD date");
       return;
     }
-    if (!isRealDate(row.dueDate)) {
-      reject(i, id, "dueDate is not a YYYY-MM-DD date");
-      return;
-    }
-    const r = row.knownRansomwareCampaignUse;
-    if (r !== "Known" && r !== "Unknown") {
-      reject(i, id, "knownRansomwareCampaignUse is neither Known nor Unknown");
-      return;
-    }
     if (seen.has(id)) {
       reject(i, id, "CVE listed more than once; the first row is used");
       return;
     }
     seen.add(id);
-    entries.push({
+    // Secondary fields never reject the row (K3): a bad one is left out of the
+    // entry (the database keeps what it stored, or null for a new row) and
+    // reported once, naming the CVE and the field.
+    const entry: KevEntry = {
       cve_id: id,
       vendor: cleanText(row.vendorProject, KEV_LIMITS.maxTextChars),
       product: cleanText(row.product, KEV_LIMITS.maxTextChars),
       date_added: row.dateAdded,
-      due_date: row.dueDate,
-      ransomware: r === "Known",
-    });
+    };
+    if (isRealDate(row.dueDate)) entry.due_date = row.dueDate;
+    else issues.push(badRow(i, id, "dueDate is not a YYYY-MM-DD date; sent as unknown"));
+    const r = row.knownRansomwareCampaignUse;
+    if (r === "Known" || r === "Unknown") entry.ransomware = r === "Known";
+    else issues.push(badRow(i, id, "knownRansomwareCampaignUse is neither Known nor Unknown; sent as unknown"));
+    entries.push(entry);
   });
   const keep = [...new Set(rejected.filter((id) => !seen.has(id)))];
   return { catalogVersion: root.catalogVersion, count: root.count, entries, issues, keep, unidentified };
@@ -174,6 +173,33 @@ export function parseKevCursor(cursor: string | null): { fingerprint: string | n
     throw new KevFeedError("the stored KEV cursor is not <catalogVersion>|<count>|complete or pending");
   }
   return { fingerprint: `${parts[0]}|${parts[1]}`, complete: parts[2] === "complete" };
+}
+
+// A feed whose count is more than this below the stored count is refused (K2).
+export const MAX_COUNT_DROP = 10;
+const DOTTED_DATE = /^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$/;
+
+/**
+ * Why a fetched feed must not be applied over the stored fingerprint, or null
+ * when it may. Refused: a catalogVersion that sorts before the stored one (both
+ * YYYY.MM.DD; other formats are not compared), or a count more than
+ * MAX_COUNT_DROP below the stored count. A stale CDN copy or a truncated feed
+ * would otherwise clear the KEV fields of the newest entries (K2). A real large
+ * CISA removal is refused too, every run, until a maintainer steps in (see the
+ * header of handler.ts).
+ */
+export function kevRegression(stored: string | null, feed: Pick<KevFeed, "catalogVersion" | "count">): string | null {
+  if (stored === null) return null;
+  const cut = stored.lastIndexOf("|");
+  const version = stored.slice(0, cut);
+  const count = Number(stored.slice(cut + 1));
+  if (DOTTED_DATE.test(version) && DOTTED_DATE.test(feed.catalogVersion) && feed.catalogVersion < version) {
+    return `KEV feed catalogVersion ${feed.catalogVersion} (count ${feed.count}) is older than the stored ${version} (count ${count}); not applied`;
+  }
+  if (feed.count < count - MAX_COUNT_DROP) {
+    return `KEV feed count ${feed.count} (catalogVersion ${feed.catalogVersion}) is more than ${MAX_COUNT_DROP} below the stored ${count} (catalogVersion ${version}); not applied`;
+  }
+  return null;
 }
 
 export function formatKevCursor(fingerprint: string, complete: boolean): string {

@@ -11,7 +11,8 @@
 // DEADLINE_MS -> parseEpssResponse -> db.apply (one RPC, one transaction:
 // scores, issues, publish_signals once, cursor, run). The cursor moves to
 // "<date>|<last id>" when ids remain after this run's slice, to "<date>|done"
-// when the slice reached the end of the held list. Any fetch or parse failure
+// when the slice reached the end of the held list; a mid-pass run that sees a
+// newer score date writes "<old date>|done" instead. Any fetch or parse failure
 // calls db.fail and leaves the cursor.
 
 import { checkSecret } from "../_shared/auth.ts";
@@ -162,6 +163,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
           return;
         }
         const retryable = r.status === 429 || r.status >= 500;
+        // A retryable answer after the deadline is not retried: it fails the
+        // run, and the next hourly run redoes it from the stored cursor (c-6).
         if (!retryable || attempt >= MAX_ATTEMPTS || failure !== null || deps.now() >= deadline) {
           throw new RunError(`EPSS request returned HTTP ${r.status}${retryable ? ` after ${attempt} attempts` : ""}`);
         }
@@ -212,7 +215,14 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     stats.unscored = covered - scores.length;
     stats.invalid = issues.length;
     stats.complete = !cut && ids.length < deps.maxIds;
-    const cursorTo = formatEpssCursor(date, stats.complete ? null : ids[covered - 1]);
+    // A pass under way for an older score date that now sees a newer one (FIRST
+    // published mid-pass): the ids before the resume point still hold the old
+    // date's scores, so close the old pass ("<old date>|done") and the next run
+    // starts a full pass for the new date (E1).
+    const crossed = !cursor.done && cursor.date !== null && date > cursor.date;
+    const cursorTo = crossed
+      ? formatEpssCursor(cursor.date as string, null)
+      : formatEpssCursor(date, stats.complete ? null : ids[covered - 1]);
 
     await deps.db.apply({ runId: run.runId, cursorFrom: run.cursor, cursorTo, scores, issues, stats: done() });
     deps.log(`ingest-epss run ${run.runId} ok: cursor ${cursorTo}, ${JSON.stringify(stats)}`);
