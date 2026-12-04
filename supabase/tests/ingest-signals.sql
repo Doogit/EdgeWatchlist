@@ -18,7 +18,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(158);
+select plan(166);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -45,7 +45,7 @@ begin
   end;
   execute 'reset role';
   if st = 'ok' and k <> '' then
-    insert into t_res values (k, v) on conflict (k) do update set v = excluded.v;
+    insert into t_res values (k, v) on conflict on constraint t_res_pkey do update set v = excluded.v;
   end if;
   return st;
 end;
@@ -64,7 +64,7 @@ begin
     st := sqlstate;
   end;
   if st = 'ok' then
-    insert into t_res values (k, v) on conflict (k) do update set v = excluded.v;
+    insert into t_res values (k, v) on conflict on constraint t_res_pkey do update set v = excluded.v;
   end if;
   return st;
 end;
@@ -87,7 +87,7 @@ begin
     return 'null';
   end if;
   if st = 'ok' then
-    insert into t_run values (k, (v->>'run_id')::bigint) on conflict (k) do update set id = excluded.id;
+    insert into t_run values (k, (v->>'run_id')::bigint) on conflict on constraint t_run_pkey do update set id = excluded.id;
   end if;
   return st;
 end;
@@ -97,11 +97,12 @@ create function pg_temp.run_id(k text) returns bigint
 language sql as $$ select id from t_run where t_run.k = run_id.k $$;
 
 create function pg_temp.kev_apply(k text, p_from text, p_to text, entries jsonb, pulled jsonb,
-                                  issues jsonb default '[]', stats jsonb default '{"duration_ms": 5}') returns text
+                                  issues jsonb default '[]', stats jsonb default '{"duration_ms": 5}',
+                                  keep jsonb default '[]') returns text
 language sql as $$
   select pg_temp.sr('a', format(
-    'select public.ingest_kev_apply(%L, %L, %L, %L::jsonb, %L::jsonb, %L::jsonb, %L::jsonb)',
-    pg_temp.run_id(k), p_from, p_to, entries, pulled, issues, stats));
+    'select public.ingest_kev_apply(%L, %L, %L, %L::jsonb, %L::jsonb, %L::jsonb, %L::jsonb, %L::jsonb)',
+    pg_temp.run_id(k), p_from, p_to, entries, pulled, issues, stats, keep));
 $$;
 
 create function pg_temp.epss_apply(k text, p_from text, p_to text, scores jsonb,
@@ -199,6 +200,17 @@ select is(pg_temp.sr('h2', $q$select public.ingest_kev_held('{}')$q$), 'ok', 'K8
 select is(pg_temp.res('h2'), '[]'::jsonb, 'K8b held with no ids is an empty array');
 select is(pg_temp.sr('', $q$select public.ingest_kev_held(array['CVE-2022-91001', 'bogus'])$q$), '22023',
   'K9 held with an id that is not a CVE id is refused (22023)');
+
+-- an id whose pull-in failed recently (an open invalid_record issue seen within 7 days) is reported "tried"
+insert into public.ingest_issues (kind, cve_id, raw_value, last_seen_at) values
+  ('invalid_record', 'CVE-2022-91004', 'record names no catalog vendor', now()),
+  ('invalid_record', 'CVE-2022-91001', 'record fetch returned HTTP 404', now()),
+  ('invalid_record', 'CVE-2022-91096', 'record fetch returned HTTP 404', now() - interval '8 days');
+select is(pg_temp.sr('h3', $q$select public.ingest_kev_held(array['CVE-2022-91001', 'CVE-2022-91003', 'CVE-2022-91004', 'CVE-2022-91096'])$q$), 'ok',
+  'K10 held answers for ids with recent pull-in failures');
+select is(pg_temp.res('h3'),
+  '[{"cve_id": "CVE-2022-91001", "in_scope": "kev", "tried": true}, {"cve_id": "CVE-2022-91003", "in_scope": "none"}, {"cve_id": "CVE-2022-91004", "in_scope": null, "tried": true}]'::jsonb,
+  'K11 held marks a recent failure tried (stored or not), and an 8-day-old one is neither listed nor tried');
 
 -- ======================================================== KEV: first apply
 
@@ -370,10 +382,24 @@ select is(pg_temp.sr('', format($q$select public.ingest_signals_skip('kev', %L, 
 select is(pg_temp.start('kev', 'k9'), 'ok', 'KB1 start');
 select is(pg_temp.kev_apply('k9', 'v3|3|pending', 'v4|1|complete',
   jsonb_build_array(pg_temp.ent('CVE-2022-91000', '2022-05-01', '2022-05-22', false)),
-  jsonb_build_array(pg_temp.rec('CVE-2022-91000', 'before_2024', repeat('7', 64), pg_temp.raw('CVE-2022-91000')))),
-  'ok', 'KB2 a pull-back of a none record is accepted');
+  jsonb_build_array(pg_temp.rec('CVE-2022-91000', 'before_2024', repeat('7', 64), pg_temp.raw('CVE-2022-91000'))),
+  '[]', '{"duration_ms": 5}', '["CVE-2022-91005", "CVE-2022-91004"]'),
+  'ok', 'KB2 a pull-back of a none record is accepted, with a keep list of ids whose KEV row was rejected');
+select is((select kev_added::text from public.cve_signals where cve_id = 'CVE-2022-91005'), '2023-10-16',
+  'KB4 a held record in the keep list keeps its KEV fields although the entries do not list it');
+select is((select count(*)::int from public.cve_signals where cve_id = 'CVE-2022-91004')
+        + (select count(*)::int from public.cve_records where cve_id = 'CVE-2022-91004'), 0,
+  'KB5 a keep id that is not held creates no record and no signals row');
 select is((select in_scope from public.cve_records where cve_id = 'CVE-2022-91000'), 'kev',
   'KB3 a none record pulled back with a before_2024 window returns as kev (not since_2024)');
+
+-- a keep list that is not a list of CVE ids is refused before anything is written
+select is(pg_temp.start('kev', 'k10'), 'ok', 'KB6 start');
+select is(pg_temp.kev_apply('k10', 'v4|1|complete', 'v5|1|complete', '[]', '[]', '[]', '{}', '["bogus"]'), '22023',
+  'KB7 a keep list with an id that is not a CVE id is refused (22023)');
+select is(pg_temp.kev_apply('k10', 'v4|1|complete', 'v5|1|complete', '[]', '[]', '[]', '{}', '{"a": 1}'), '22023',
+  'KB8 a keep value that is not an array is refused (22023)');
+select is(pg_temp.sr('', format($q$select public.ingest_signals_skip('kev', %L, '{}')$q$, pg_temp.run_id('k10'))), 'ok', 'KB9 release the lock');
 
 -- ============================================================ EPSS: held ids
 
