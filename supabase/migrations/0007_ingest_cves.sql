@@ -228,7 +228,9 @@ begin
         v_rec->'raw', v_rec->>'raw_sha256')
       on conflict (cve_id) do update set
         -- in_scope is kept: a kev-window record stays kev (S8). A descoped
-        -- record ('none') that matches the catalog again returns to its window.
+        -- record ('none') that matches the catalog again returns to its window:
+        -- one from before 2024 was only ever stored as kev (see above), so it
+        -- returns as kev.
         in_scope = case when cve_records.in_scope <> 'none' then cve_records.in_scope
                         when v_rec->>'window' = 'before_2024' then 'kev'
                         else 'since_2024' end,
