@@ -107,7 +107,7 @@ function fakeDeps(opts: {
       calls.apply.push(args);
       return opts.applyFails ? Promise.reject(new Error("apply_rpc returned HTTP 500: boom")) : Promise.resolve({ replay: false });
     },
-    skip: (runId, stats) => {
+    skip: (runId: number, stats: KevRunStats) => {
       calls.skip.push({ runId, stats });
       return Promise.resolve();
     },
@@ -408,7 +408,8 @@ Deno.test("S2 an unchanged catalog with pull-ins still pending is not skipped", 
 });
 
 Deno.test("S3 a changed catalogVersion or count is not skipped", async () => {
-  for (const cursor of ["2026.12.02|10|complete", "2026.12.03|1811|complete"]) {
+  // r4 K2: a stored count of 1811 against the 10-row sample is now a refused shrink (K2b), so the count case uses a feed that grew.
+  for (const cursor of ["2026.12.02|10|complete", "2026.12.03|9|complete"]) {
     const { deps, calls } = fakeDeps({ cursor });
     await handle(req(SECRET), deps);
     eq(calls.skip.length + calls.apply.length, 1, `cursor ${cursor}: one close`);
