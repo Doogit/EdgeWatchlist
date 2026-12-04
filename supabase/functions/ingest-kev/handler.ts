@@ -14,10 +14,15 @@ import { checkSecret } from "../_shared/auth.ts";
 import { type Catalog, clip, LIMITS, parseRecord, type RecordRow, recordUrl } from "../ingest-cves/parse.ts";
 import { formatKevCursor, KEV_URL, type KevEntry, kevFingerprint, parseKevCursor, parseKevFeed, planPullIns, type SignalIssue } from "./parse.ts";
 
-// No new record fetch starts after this (from the start of the request).
-// Worst case after it: one retry wait, one fetch still in flight, the apply
-// RPC and, if that times out, the fail RPC: 55 + 2 + 30 + 25 + 25 = 137 s,
-// inside the 150 s Edge Function wall clock and the 160 s lock lease (test T1).
+// No new step starts after this (from the start of the request) except the
+// closing apply or fail. The feed fetch is checked after it ends and a held
+// or catalog read before it starts, so a slow start of the run fails it early.
+// Worst cases: a fetch phase ends after one retry wait and one fetch still in
+// flight, then the apply RPC and, if that times out, the fail RPC:
+// 55 + 2 + 30 + 25 + 25 = 137 s; a read that starts just before the deadline
+// (the catalog's two calls run in parallel) ends by 55 + 25, then apply and
+// fail: 130 s. Both are inside the 150 s Edge Function wall clock and the
+// 160 s lock lease (test T1).
 export const DEADLINE_MS = 55_000;
 export const FETCH_TIMEOUT_MS = 30_000; // one feed or record fetch
 export const RPC_TIMEOUT_MS = 25_000; // one database call
@@ -49,6 +54,7 @@ export interface KevRunStats {
   pulled: number; // records sent in p_pulled
   pull_deferred: number; // candidates not attempted because of the cap or the deadline
   near_miss: number;
+  pull_skipped_tried: number; // candidates left out because their pull-in failed within the last 7 days
   skipped?: boolean; // feed unchanged and no pending pull-ins
   deadline_cut?: boolean;
 }
@@ -65,6 +71,7 @@ export interface KevApplyArgs {
   cursorFrom: string | null; // ingest_state('kev').cursor as start() returned it
   cursorTo: string; // formatKevCursor(fingerprint, complete)
   entries: KevApplyEntry[]; // EVERY valid KEV entry (the database clears kev_* of held records not listed)
+  keep: string[]; // ids of rejected rows that name a CVE: the database leaves their kev_* alone
   pulled: RecordRow[]; // pulled-in records, in the ingest-cves RecordRow shape
   issues: SignalIssue[];
   stats: KevRunStats;
@@ -74,7 +81,8 @@ export interface KevApplyArgs {
 export interface Db {
   start(): Promise<{ runId: number; cursor: string | null } | null>; // ingest_kev_start
   catalog(): Promise<Catalog>; // vendors + product_aliases (source cna), as ingest-cves
-  held(cveIds: string[]): Promise<{ cve_id: string; in_scope: string }[]>; // ingest_kev_held
+  // ingest_kev_held: stored ids with their in_scope, plus not-stored ids whose pull-in failed recently (in_scope null, tried true)
+  held(cveIds: string[]): Promise<{ cve_id: string; in_scope: string | null; tried?: boolean }[]>;
   apply(args: KevApplyArgs): Promise<unknown>; // ingest_kev_apply
   skip(runId: number, stats: KevRunStats): Promise<void>; // ingest_signals_skip('kev', ...)
   fail(runId: number, error: string, stats: KevRunStats): Promise<void>; // ingest_signals_fail('kev', ...)
@@ -124,6 +132,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     pulled: 0,
     pull_deferred: 0,
     near_miss: 0,
+    pull_skipped_tried: 0,
   };
   const done = (): KevRunStats => {
     stats.duration_ms = Math.round(deps.now() - t0);
@@ -177,6 +186,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     }
     const feed = timed(() => parseKevFeed(res.text));
     const fingerprint = kevFingerprint(feed);
+    // No step that is not the closing apply starts after the deadline (see DEADLINE_MS).
+    const checkDeadline = (after: string): void => {
+      if (deps.now() >= deadline) throw new RunError(`deadline passed ${after}`);
+    };
+    checkDeadline("after the feed fetch");
     stats.entries = feed.entries.length;
     stats.invalid = feed.issues.length;
     // The database clears the KEV fields of held records the batch does not list,
@@ -192,19 +206,27 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
     // Which KEV ids are stored, and which of the others to pull in.
     const held = new Map<string, string>();
+    const tried = new Set<string>(); // pull-in failed recently: not a candidate for now
     const ids = feed.entries.map((e) => e.cve_id);
     for (let i = 0; i < ids.length; i += HELD_CHUNK) {
-      for (const h of await deps.db.held(ids.slice(i, i + HELD_CHUNK))) held.set(h.cve_id, h.in_scope);
+      checkDeadline("before a database read");
+      for (const h of await deps.db.held(ids.slice(i, i + HELD_CHUNK))) {
+        if (h.in_scope !== null) held.set(h.cve_id, h.in_scope);
+        if (h.tried === true) tried.add(h.cve_id);
+      }
     }
     stats.held = held.size;
+    checkDeadline("before the catalog read");
     const catalog = await deps.db.catalog();
     const plan = timed(() => planPullIns(feed.entries, held, catalog));
+    const eligible = plan.candidates.filter((c) => !tried.has(c.cve_id));
     stats.candidates = plan.candidates.length;
+    stats.pull_skipped_tried = plan.candidates.length - eligible.length;
     stats.near_miss = plan.issues.length;
 
-    // Fetch phase: the first maxPullIns candidates in feed order, concurrent,
-    // under the deadline. Parsing waits until every fetch has settled.
-    const wanted = plan.candidates.slice(0, Math.max(0, deps.maxPullIns));
+    // Fetch phase: the first maxPullIns eligible candidates in feed order,
+    // concurrent, under the deadline. Parsing waits until every fetch has settled.
+    const wanted = eligible.slice(0, Math.max(0, deps.maxPullIns));
     const texts: (string | null)[] = []; // by index into wanted; null for a 404
     let next = 0;
     let failure: unknown = null;
@@ -225,7 +247,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (failure !== null) throw failure;
     const attempted = next;
     if (attempted < wanted.length) stats.deadline_cut = true;
-    stats.pull_deferred = plan.candidates.length - attempted;
+    stats.pull_deferred = eligible.length - attempted;
 
     // Parse phase.
     const pulled: RecordRow[] = [];
@@ -256,6 +278,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       cursorFrom: run.cursor,
       cursorTo,
       entries: feed.entries.map((e) => ({ cve_id: e.cve_id, date_added: e.date_added, due_date: e.due_date, ransomware: e.ransomware })),
+      keep: feed.keep,
       pulled,
       issues,
       stats: done(),
