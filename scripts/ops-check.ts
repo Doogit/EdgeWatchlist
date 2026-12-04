@@ -1,5 +1,4 @@
-// U1.8 daily ops check (D-44, D-58 dated line 2026-12-03). STUB: the test stage
-// pins the interface; every function throws "not implemented".
+// U1.8 daily ops check (D-44, D-58 dated line 2026-12-03).
 //
 // Reads the `ops-status` Edge Function with no credential at all (it is public,
 // verify_jwt = false) and exits 1 when any rule fails, so GitHub emails the
@@ -16,42 +15,29 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// Bodies larger than this fail closed without being parsed.
 export const MAX_BODY_BYTES = 16 * 1024;
-// A fetch that takes longer fails closed (status missing).
 export const FETCH_TIMEOUT_MS = 15_000;
-// The snapshot is refreshed every 5 minutes by pg_cron; older than this is stale.
 export const STALE_AFTER_MS = 30 * 60 * 1000;
-// generated_at may be ahead of the runner's clock by at most this much.
 export const FUTURE_SKEW_MS = 5 * 60 * 1000;
-// D-44: alert when cvelist ingestion is more than 2 hours behind.
 export const CVELIST_MAX_LAG_MS = 2 * 60 * 60 * 1000;
-// Longest excerpt of response text that may reach the log.
 export const MAX_EXCERPT = 200;
 
-// The validated status. Timestamps are kept as the ISO strings received.
 export interface OpsStatus {
-  schema_version: string; // major must be 1
+  schema_version: string;
   generated_at: string;
   cvelist_last_ok_at: string | null;
   kev_last_ok_at: string | null;
   epss_last_ok_at: string | null;
-  failed_jobs: number; // non-negative integer
-  function_failures: number; // non-negative integer
+  failed_jobs: number;
+  function_failures: number;
 }
-
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
-
-// One row per check. `check` returns null when healthy, else a one-line reason.
 export interface Rule {
   id: string;
   check: (s: OpsStatus, now: Date) => string | null;
 }
-
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
-
 export type FetchResult = { ok: true; body: string } | { ok: false; reason: string };
-
 export interface RunDeps {
   supabaseUrl: string | undefined;
   fetch: FetchLike;
@@ -60,42 +46,121 @@ export interface RunDeps {
   timeoutMs?: number;
 }
 
-// Order matters only for output; every rule runs. Rule ids:
-//   snapshot-fresh      generated_at older than STALE_AFTER_MS or more than FUTURE_SKEW_MS ahead
-//   cvelist-lag         cvelist_last_ok_at null or older than CVELIST_MAX_LAG_MS
-//   failed-jobs         failed_jobs > 0
-//   function-failures   function_failures > 0
-export const RULES: Rule[] = [];
+const ms = (s: string) => Date.parse(s);
 
-// <SUPABASE_URL>/functions/v1/ops-status; throws on a missing or non-https URL.
-export function statusUrl(_supabaseUrl: string | undefined): string {
-  throw new Error("not implemented");
+export const RULES: Rule[] = [
+  {
+    id: "snapshot-fresh",
+    check: (s, now) => {
+      const age = now.getTime() - ms(s.generated_at);
+      if (age > STALE_AFTER_MS) return `snapshot is ${Math.round(age / 60000)} min old`;
+      if (-age > FUTURE_SKEW_MS) return "snapshot is in the future";
+      return null;
+    },
+  },
+  {
+    id: "cvelist-lag",
+    check: (s, now) => {
+      if (s.cvelist_last_ok_at === null) return "cvelist never ingested";
+      const lag = now.getTime() - ms(s.cvelist_last_ok_at);
+      return lag > CVELIST_MAX_LAG_MS ? `cvelist ${Math.round(lag / 60000)} min behind` : null;
+    },
+  },
+  { id: "failed-jobs", check: (s) => (s.failed_jobs > 0 ? `${s.failed_jobs} failed jobs` : null) },
+  { id: "function-failures", check: (s) => (s.function_failures > 0 ? `${s.function_failures} function failures` : null) },
+];
+
+export function statusUrl(u: string | undefined): string {
+  const t = (u ?? "").trim();
+  const p = new URL(t);
+  if (p.protocol !== "https:") throw new Error("SUPABASE_URL must be https");
+  return `${t.replace(/\/+$/, "")}/functions/v1/ops-status`;
 }
 
-// Strips control and escape characters (newlines included), and cuts to max chars.
-export function sanitize(_text: string, _max: number = MAX_EXCERPT): string {
-  throw new Error("not implemented");
+export function sanitize(text: string, max: number = MAX_EXCERPT): string {
+  let out = "";
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0;
+    out += c < 0x20 || (c >= 0x7f && c <= 0x9f) ? " " : ch;
+  }
+  return out.slice(0, max);
 }
 
-// GET with no credential, no redirects, a timeout; non-2xx, network error,
-// timeout and an oversized body are { ok: false }.
-export async function fetchStatus(_url: string, _fetch: FetchLike, _timeoutMs: number = FETCH_TIMEOUT_MS): Promise<FetchResult> {
-  throw new Error("not implemented");
+export async function fetchStatus(url: string, f: FetchLike, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<FetchResult> {
+  try {
+    const res = await f(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+    const body = await res.text();
+    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
+    if (Buffer.byteLength(body) > MAX_BODY_BYTES) return { ok: false, reason: "body too large" };
+    return { ok: true, body };
+  } catch (e) {
+    return { ok: false, reason: sanitize(e instanceof Error ? e.message : String(e)) };
+  }
 }
 
-export function parseStatus(_body: string): ParseResult {
-  throw new Error("not implemented");
+const TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+export function parseStatus(body: string): ParseResult {
+  let j: unknown;
+  try {
+    j = JSON.parse(body);
+  } catch {
+    return { ok: false, problems: ["not JSON"] };
+  }
+  if (!j || typeof j !== "object" || Array.isArray(j)) return { ok: false, problems: ["not an object"] };
+  const o = j as Record<string, unknown>;
+  const p: string[] = [];
+  if (typeof o.schema_version !== "string" || !/^1\.\d+$/.test(o.schema_version)) p.push("schema_version");
+  const ts = (k: string, nullable: boolean) => {
+    const v = o[k];
+    if (v === null && nullable) return;
+    if (typeof v !== "string" || !TS.test(v) || Number.isNaN(Date.parse(v))) p.push(k);
+  };
+  ts("generated_at", false);
+  for (const k of ["cvelist_last_ok_at", "kev_last_ok_at", "epss_last_ok_at"]) ts(k, true);
+  for (const k of ["failed_jobs", "function_failures"]) {
+    const v = o[k];
+    if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) p.push(k);
+  }
+  if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
+  const { schema_version, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures } =
+    o as unknown as OpsStatus;
+  return {
+    ok: true,
+    status: { schema_version, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures },
+  };
 }
 
-// The reasons of every failing rule, prefixed with the rule id ("<id>: <reason>").
-export function evaluate(_s: OpsStatus, _now: Date, _rules: Rule[] = RULES): string[] {
-  throw new Error("not implemented");
+export function evaluate(s: OpsStatus, now: Date, rules: Rule[] = RULES): string[] {
+  const out: string[] = [];
+  for (const r of rules) {
+    const m = r.check(s, now);
+    if (m !== null) out.push(`${r.id}: ${m}`);
+  }
+  return out;
 }
 
-// Returns the exit code: 0 healthy, 1 anything failed. Logs "ok ..." or one
-// "FAIL <id>: <reason>" line per failure.
-export async function runOpsCheck(_deps: RunDeps): Promise<number> {
-  throw new Error("not implemented");
+export async function runOpsCheck(d: RunDeps): Promise<number> {
+  let url: string;
+  try {
+    url = statusUrl(d.supabaseUrl);
+  } catch {
+    d.log("FAIL config: SUPABASE_URL is missing or not https");
+    return 1;
+  }
+  const f = await fetchStatus(url, d.fetch, d.timeoutMs);
+  if (!f.ok) {
+    d.log(`FAIL status-missing: ${sanitize(f.reason)}`);
+    return 1;
+  }
+  const p = parseStatus(f.body);
+  if (!p.ok) {
+    d.log(`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`);
+    return 1;
+  }
+  const fails = evaluate(p.status, d.now());
+  for (const l of fails) d.log(`FAIL ${l}`);
+  if (fails.length === 0) d.log("ok ops-check: every rule passed");
+  return fails.length ? 1 : 0;
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

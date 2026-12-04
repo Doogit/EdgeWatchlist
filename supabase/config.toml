@@ -397,6 +397,9 @@ verify_jwt = false
 [functions.ingest-cves]
 verify_jwt = false
 
+[functions.ops-status]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
