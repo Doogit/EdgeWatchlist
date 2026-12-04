@@ -170,6 +170,11 @@ class FakeDb implements BackfillDb {
   trace: string[] = [];
   // ingest_state.last_ok_at; apply stamps it with the run's finished_at, as 0007 does.
   lastOkAt: string | null = "2026-12-01T06:00:00.000Z";
+  // finished_at of the newest ok cvelist ingest_runs row without stats.backfill (a live ingest).
+  // A live ingest stamps last_ok_at and its run's finished_at with the same now(), so the two start equal.
+  liveOkAt: string | null = "2026-12-01T06:00:00.000Z";
+  // The apply commits (last_ok_at stamped) but its response is lost: a retryable error.
+  applyLost: (n: number) => boolean = () => false;
   onStart: (n: number) => void = () => {};
   restoreError: (n: number) => Error | undefined = () => undefined;
   restores: { runId: number; prev: string | null; restored: boolean }[] = [];
@@ -211,7 +216,17 @@ class FakeDb implements BackfillDb {
     const stamp = `2026-12-03T00:00:${String(args.runId).padStart(2, "0")}.000Z`;
     this.finishedAt.set(args.runId, stamp);
     this.lastOkAt = stamp;
+    if (this.applyLost(this.applies.length)) throw new DbError("/rpc/ingest_cvelist_apply: could not reach the database API (network error or timeout)", true);
     return { replay: false, written: args.records.length + args.descoped.length, skipped: 0 };
+  }
+  async lastLiveOkAt() {
+    this.trace.push("live");
+    return this.liveOkAt;
+  }
+  // A scheduled ingest run that ends ok: it stamps last_ok_at and records a live ok run.
+  liveIngest(at: string) {
+    this.lastOkAt = at;
+    this.liveOkAt = at;
   }
   async restoreLastOkAt(runId: number, prev: string | null) {
     this.trace.push("restore");
@@ -651,7 +666,7 @@ test("stored versions are read under the lock: after start, before apply, for th
 
 // ---------------------------------------------------------------- ingest_state.last_ok_at (review U1.7-R4)
 
-test("last_ok_at is left as it was: each batch puts back the value it read under the lock, so a backfill never reads as a healthy ingest", async () => {
+test("last_ok_at is left as it was: each batch puts back the last live ingest's stamp, read under the lock, so a backfill never reads as a healthy ingest", async () => {
   const db = new FakeDb();
   const before = db.lastOkAt;
   await backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(db));
@@ -659,16 +674,16 @@ test("last_ok_at is left as it was: each batch puts back the value it read under
   assert.equal(db.lastOkAt, before, "last_ok_at unchanged after the run");
   assert.equal(db.restores.length, db.applies.length, "one restore per applied batch");
   for (const r of db.restores) assert.equal(r.prev, before);
-  // Per batch: start, then last_ok_at read under the lock, then apply, then the restore.
-  const t = db.trace.filter((x) => ["start", "state", "apply", "restore"].includes(x)).join(",");
-  assert.match(t, /^state,(start,state,apply,restore,?)+$/);
+  // Per batch: start, then the live run's stamp read under the lock, then apply, then the restore.
+  const t = db.trace.filter((x) => ["start", "live", "apply", "restore"].includes(x)).join(",");
+  assert.match(t, /^(start,live,apply,restore,?)+$/);
 });
 
 test("last_ok_at: a scheduled ingest that succeeds between batches keeps its own last_ok_at", async () => {
   const db = new FakeDb();
   // Before batch 2 takes the lock, a real ingest run ends ok and stamps last_ok_at.
   db.onStart = (n) => {
-    if (n === 2) db.lastOkAt = "2026-12-03T01:00:00.000Z";
+    if (n === 2) db.liveIngest("2026-12-03T01:00:00.000Z");
   };
   await backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(db));
   assert.equal(db.lastOkAt, "2026-12-03T01:00:00.000Z");
@@ -680,6 +695,52 @@ test("last_ok_at: a restore that fails stops the run loudly, saying last_ok_at m
   db.restoreError = () => new DbError("ingest_state returned HTTP 400", false);
   const d = deps(db);
   await assert.rejects(backfill(cfg("2026-10-01", "2026-11-24"), d), (e: unknown) => e instanceof Error && /last_ok_at/.test(e.message));
+});
+
+// Review U1.7-R2-1: prev must come from a live ingest run, never from a last_ok_at a backfill stamped.
+test("last_ok_at (lost response): an apply that commits but loses its response is retried, and the live ingest's stamp is kept, not the backfill's", async () => {
+  const db = new FakeDb();
+  const live = db.lastOkAt;
+  db.applyLost = (n) => n === 1; // batch 1, attempt 1: committed, response lost
+  await backfill(cfg("2026-10-01", "2026-11-24"), deps(db));
+  assert.equal(db.applies.length, 2, "the lost apply and its retry");
+  assert.equal(db.lastOkAt, live, "last_ok_at is the live ingest's, not the lost apply's stamp");
+  for (const r of db.restores) assert.equal(r.prev, live);
+});
+
+test("last_ok_at (killed run): a run killed between apply and restore, then run again, leaves the live ingest's stamp", async () => {
+  const db = new FakeDb();
+  const live = db.lastOkAt;
+  db.restoreError = () => new Error("killed"); // the process dies before the restore lands
+  await assert.rejects(backfill(cfg("2026-10-01", "2026-11-24"), deps(db)));
+  assert.notEqual(db.lastOkAt, live, "the killed run left its own stamp");
+  db.restoreError = () => undefined;
+  await backfill(cfg("2026-10-01", "2026-11-24"), deps(db));
+  assert.equal(db.lastOkAt, live, "the re-run puts back the live ingest's stamp");
+});
+
+test("last_ok_at: with no live ingest run on record, a backfill leaves last_ok_at null, even over an earlier backfill's stamp", async () => {
+  const db = new FakeDb();
+  db.liveOkAt = null;
+  db.lastOkAt = "2026-12-02T00:00:09.000Z"; // left by an earlier, killed backfill
+  await backfill(cfg("2026-10-01", "2026-11-24"), deps(db));
+  assert.equal(db.lastOkAt, null);
+});
+
+test("restDb lastLiveOkAt reads finished_at of the newest ok cvelist run without a backfill flag; null when there is none", async () => {
+  const api = fakeApi();
+  assert.equal(await restDb(URL_, KEY, api.fetch).lastLiveOkAt(), FINISHED);
+  const call = api.calls.find((c) => c.path === "ingest_runs");
+  assert.ok(call);
+  const q = new URL(call.url).searchParams;
+  assert.equal(q.get("select"), "finished_at");
+  assert.equal(q.get("source"), "eq.cvelist");
+  assert.equal(q.get("status"), "eq.ok");
+  assert.equal(q.get("stats->>backfill"), "is.null");
+  assert.equal(q.get("order"), "finished_at.desc");
+  assert.equal(q.get("limit"), "1");
+  const none = fakeApi({ ingest_runs: () => ({ status: 200, body: [] }) });
+  assert.equal(await restDb(URL_, KEY, none.fetch).lastLiveOkAt(), null);
 });
 
 test("restDb restoreLastOkAt reads the run's finished_at and patches only a last_ok_at still equal to it", async () => {
