@@ -276,8 +276,9 @@ begin
   -- Out-of-scope records of the batch. Only a stored one that is not already
   -- marked 'none' changes: its entries go, it is marked, and the vendors it
   -- named before get the same publish job as any change (R4). The stored raw
-  -- stays the last in-scope version; raw_sha256 and record_updated_at follow
-  -- the new upstream version.
+  -- stays the last in-scope version; raw_sha256 and record_updated_at are
+  -- those of the version that took it out of scope (so raw_sha256 is not the
+  -- hash of raw for a 'none' row). Later out-of-scope versions change nothing.
   for v_rec in select r from pg_catalog.jsonb_array_elements(p_descoped) r loop
     v_id := v_rec->>'cve_id';
     perform 1 from public.cve_records r where r.cve_id = v_id and r.in_scope <> 'none' for update;
