@@ -8,13 +8,19 @@
 --     Takes ingest_state('cvelist').locked_until (now() + 160 s) unless another
 --     run holds it, inserts an ingest_runs row (source cvelist, running) and
 --     returns {"run_id": <id>, "cursor": <ingest_state.cursor or null>}.
---     Returns SQL null, and inserts nothing, while the lock is held.
+--     Returns SQL null, and inserts nothing, while the lock is held. Taking the
+--     lock first marks any cvelist run still 'running' as failed: its lease
+--     expired, so the function was killed or timed out (R6).
 --
 --   ingest_cvelist_apply(p_run_id, p_cursor_from, p_cursor_to, p_records,
---                        p_issues, p_changes, p_stats) -> jsonb
+--                        p_issues, p_changes, p_stats, p_descoped) -> jsonb
 --     One call, one transaction (review C9): record upserts, affected_entries
---     replacement, publish_vendor jobs, ingest_issues, publish_log, the cursor
---     move and the run's end (ok, stats, finished_at; lock cleared, last_ok_at).
+--     replacement, descopes, publish_vendor jobs, ingest_issues, publish_log,
+--     the cursor move and the run's end (ok, stats, finished_at; lock cleared,
+--     last_ok_at). p_descoped lists the batch's out-of-scope records as
+--     {cve_id, date_updated, raw_sha256}: a stored one loses its
+--     affected_entries, gets in_scope 'none' and queues its previous CNA
+--     vendors' publish jobs; one not stored changes nothing (R4).
 --     Refuses (40001) when ingest_state.cursor is neither p_cursor_from nor
 --     p_cursor_to; a cursor already at p_cursor_to is a replay and must leave
 --     every table as it was. Shapes: supabase/functions/ingest-cves/parse.ts
@@ -30,6 +36,12 @@
 alter table ingest_issues drop constraint ingest_issues_kind_check;
 alter table ingest_issues add constraint ingest_issues_kind_check
   check (kind in ('unparsed_version', 'unmapped_product', 'vendor_near_miss', 'invalid_record'));
+
+-- A stored CVE whose newer version names no catalog vendor any more is kept
+-- (D-47: never deleted) but marked 'none', with no affected_entries (R4).
+alter table cve_records drop constraint cve_records_in_scope_check;
+alter table cve_records add constraint cve_records_in_scope_check
+  check (in_scope in ('since_2024', 'kev', 'none'));
 
 -- All three run as the caller (service_role). They set timezone = 'UTC', so a
 -- timestamp text without a zone is read as UTC whatever the session says.
@@ -57,6 +69,11 @@ begin
     return null;
   end if;
 
+  -- The lock is ours, so any run still marked running lost its lease.
+  update public.ingest_runs
+     set status = 'failed', error = 'lease expired (function killed or timed out)', finished_at = pg_catalog.now()
+   where source = 'cvelist' and status = 'running';
+
   insert into public.ingest_runs (source, status) values ('cvelist', 'running')
   returning id into v_run;
   return pg_catalog.jsonb_build_object('run_id', v_run, 'cursor', v_cursor);
@@ -65,7 +82,8 @@ $$;
 
 create function public.ingest_cvelist_apply(
   p_run_id bigint, p_cursor_from text, p_cursor_to text,
-  p_records jsonb, p_issues jsonb, p_changes jsonb, p_stats jsonb)
+  p_records jsonb, p_issues jsonb, p_changes jsonb, p_stats jsonb,
+  p_descoped jsonb default '[]')
 returns jsonb
 language plpgsql
 set search_path = ''
@@ -88,8 +106,9 @@ begin
   if pg_catalog.jsonb_typeof(p_records) is distinct from 'array'
      or pg_catalog.jsonb_typeof(p_issues) is distinct from 'array'
      or pg_catalog.jsonb_typeof(p_changes) is distinct from 'array'
-     or pg_catalog.jsonb_typeof(p_stats) is distinct from 'object' then
-    raise exception 'records, issues and changes must be arrays and stats an object' using errcode = '22023';
+     or pg_catalog.jsonb_typeof(p_stats) is distinct from 'object'
+     or pg_catalog.jsonb_typeof(p_descoped) is distinct from 'array' then
+    raise exception 'records, issues, changes and descoped must be arrays and stats an object' using errcode = '22023';
   end if;
 
   perform 1 from public.ingest_runs
@@ -110,6 +129,15 @@ begin
        or coalesce(v_rec->>'raw_sha256', '') !~ '^[0-9a-f]{64}$'
        or pg_catalog.jsonb_typeof(v_rec->'entries') is distinct from 'array' then
       raise exception 'invalid record in batch: %', pg_catalog.left(coalesce(v_rec->>'cve_id', '<none>'), 100)
+        using errcode = '22023';
+    end if;
+  end loop;
+  for v_rec in select r from pg_catalog.jsonb_array_elements(p_descoped) r loop
+    if pg_catalog.jsonb_typeof(v_rec) is distinct from 'object'
+       or coalesce(v_rec->>'cve_id', '') !~ '^CVE-[0-9]{4}-[0-9]{4,}$'
+       or coalesce(v_rec->>'raw_sha256', '') !~ '^[0-9a-f]{64}$'
+       or pg_catalog.jsonb_typeof(v_rec->'date_updated') is distinct from 'string' then
+      raise exception 'invalid descoped item in batch: %', pg_catalog.left(coalesce(v_rec->>'cve_id', '<none>'), 100)
         using errcode = '22023';
     end if;
   end loop;
@@ -199,7 +227,11 @@ begin
         v_rec->>'cvss_vector', v_rec->>'cvss_source', coalesce(v_rec->'refs', '[]'),
         v_rec->'raw', v_rec->>'raw_sha256')
       on conflict (cve_id) do update set
-        -- in_scope is kept: a kev-window record stays kev (S8).
+        -- in_scope is kept: a kev-window record stays kev (S8). A descoped
+        -- record ('none') that matches the catalog again returns to its window.
+        in_scope = case when cve_records.in_scope <> 'none' then cve_records.in_scope
+                        when v_rec->>'window' = 'before_2024' then 'kev'
+                        else 'since_2024' end,
         state = 'published', withdrawn_at = null,
         filed_by = excluded.filed_by, filed_by_org_id = excluded.filed_by_org_id,
         title = excluded.title, description = excluded.description,
@@ -229,6 +261,39 @@ begin
         from pg_catalog.jsonb_array_elements(v_rec->'entries') x
        where x->>'container' = 'cna' and x->>'vendor_id' is not null;
     end if;
+
+    v_written := v_written + 1;
+    insert into public.jobs (kind, payload, dedup_key)
+    select 'publish_vendor', pg_catalog.jsonb_build_object('vendor', v.slug), 'vendor:' || v.slug
+      from public.vendors v
+     where v.id = any (v_vendors)
+    on conflict (dedup_key) where status = 'pending' do nothing;
+  end loop;
+
+  -- ---------------------------------------------------------- descoped
+  -- Out-of-scope records of the batch. Only a stored one that is not already
+  -- marked 'none' changes: its entries go, it is marked, and the vendors it
+  -- named before get the same publish job as any change (R4). The stored raw
+  -- stays the last in-scope version; raw_sha256 and record_updated_at follow
+  -- the new upstream version.
+  for v_rec in select r from pg_catalog.jsonb_array_elements(p_descoped) r loop
+    v_id := v_rec->>'cve_id';
+    perform 1 from public.cve_records r where r.cve_id = v_id and r.in_scope <> 'none' for update;
+    if not found then
+      continue;
+    end if;
+
+    select coalesce(pg_catalog.array_agg(distinct e.vendor_id), '{}') into v_vendors
+      from public.affected_entries e
+     where e.cve_id = v_id and e.container = 'cna' and e.vendor_id is not null;
+
+    delete from public.affected_entries where cve_id = v_id;
+    update public.cve_records
+       set in_scope = 'none', state = 'published', withdrawn_at = null,
+           record_updated_at = (v_rec->>'date_updated')::timestamptz,
+           raw_sha256 = v_rec->>'raw_sha256',
+           last_changed_at = pg_catalog.now()
+     where cve_id = v_id;
 
     v_written := v_written + 1;
     insert into public.jobs (kind, payload, dedup_key)
@@ -297,10 +362,10 @@ end;
 $$;
 
 revoke all on function public.ingest_cvelist_start() from public, anon, authenticated;
-revoke all on function public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb, jsonb) from public, anon, authenticated;
 revoke all on function public.ingest_cvelist_fail(bigint, text, jsonb) from public, anon, authenticated;
 grant execute on function public.ingest_cvelist_start() to service_role;
-grant execute on function public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb) to service_role;
+grant execute on function public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb, jsonb) to service_role;
 grant execute on function public.ingest_cvelist_fail(bigint, text, jsonb) to service_role;
 
 -- Every 15 minutes, disabled until the function is deployed (0004: cron.job
