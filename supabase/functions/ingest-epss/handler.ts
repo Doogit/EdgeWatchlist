@@ -174,6 +174,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
     // The first batch alone, then the rest FETCH_CONCURRENCY at a time.
     await fetchBatch(0);
+    // Only batch 0's date is read. If none of its ids has a score (date null),
+    // the run does not skip and re-applies the whole list for the same date:
+    // safe, as the apply writes and counts only rows whose values differ, at
+    // the cost of the requests, up to 4 runs a day. Unlikely: the
+    // lowest ids are old KEV-window CVEs, which EPSS scores (r5 N3).
     if (cursor.done && cursor.date !== null) {
       const d = results[0].date;
       if (d !== null && d <= cursor.date) return await skip(`score date ${d} already applied`);
