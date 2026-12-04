@@ -11,7 +11,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(25);
+select plan(37);
 
 -- Runs a scalar query and returns it as text, or 'ERR <sqlstate> <message>'.
 create function pg_temp.val(q text) returns text
@@ -37,6 +37,45 @@ language sql as $$
   returning id;
 $$;
 
+create temp table t_ids (name text primary key, id bigint);
+
+-- ------------------------------------------------------- R1: stale owner
+-- The ownership token is the attempts value claim_jobs returned (it bumps
+-- attempts on every claim). A caller whose lease expired and whose job was
+-- reclaimed holds an old token: its complete_job / fail_job change nothing.
+-- Runs first, on an empty jobs table, so claim_jobs can only take these two.
+-- Both leave nothing claimable behind (r1a done, r1b pending a day out).
+insert into t_ids values ('r1a', pg_temp.mkjob()), ('r1b', pg_temp.mkjob());
+create temp table t_r1_first as select id, attempts from public.claim_jobs(2, interval '5 minutes');
+update public.jobs set locked_until = now() - interval '1 minute' where id in (select id from t_r1_first);
+create temp table t_r1_second as select id, attempts from public.claim_jobs(2, interval '7 minutes');
+select is((select string_agg(f.attempts || '>' || s.attempts, ',' order by i.name)
+             from t_ids i join t_r1_first f using (id) join t_r1_second s using (id)
+            where i.name in ('r1a', 'r1b')),
+  '1>2,1>2', 'R1 setup: both jobs claimed with token 1, leases expired, reclaimed with token 2');
+
+select is(pg_temp.val(format('select public.complete_job(%s, 1)', (select id from t_ids where name = 'r1a'))),
+  'false', 'R1a complete_job with the old token (attempts 1) returns false');
+select is(pg_temp.val(format($q$select public.fail_job(%s, 1, 'stale', interval '1 minute')$q$,
+                             (select id from t_ids where name = 'r1a'))),
+  '(null)', 'R1b fail_job with the old token returns null');
+select ok((select status = 'running' and attempts = 2 and locked_until = now() + interval '7 minutes'
+              and last_error is null and finished_at is null
+            from public.jobs where id = (select id from t_ids where name = 'r1a')),
+  'R1c after the old token''s calls the job is still running with attempts 2 and the new lease');
+select is(pg_temp.val(format('select public.complete_job(%s, 2)', (select id from t_ids where name = 'r1a'))),
+  'true', 'R1d complete_job with the current token returns true');
+select is((select status from public.jobs where id = (select id from t_ids where name = 'r1a')),
+  'done', 'R1e the current token''s complete_job marks the job done');
+select is(pg_temp.val(format('select public.complete_job(%s, 1)', (select id from t_ids where name = 'r1b'))),
+  'false', 'R1f complete_job with the old token on a reclaimed job returns false');
+select is(pg_temp.val(format($q$select public.fail_job(%s, 2, 'boom', interval '1 day')$q$,
+                             (select id from t_ids where name = 'r1b'))),
+  'pending', 'R1g fail_job with the current token returns pending');
+select ok((select status = 'pending' and last_error = 'boom' and attempts = 2
+            from public.jobs where id = (select id from t_ids where name = 'r1b')),
+  'R1h the current token''s fail_job sets the job pending with last_error');
+
 -- --------------------------------------------------------------- claim_jobs
 
 -- C1: two claims of one job each never overlap.
@@ -52,7 +91,6 @@ select is((select count(*)::int from public.claim_jobs(5, interval '5 minutes'))
   'C1c a fourth claim gets nothing while every lease is live');
 
 -- C2: a lease that expires on the last attempt fails the job.
-create temp table t_ids (name text primary key, id bigint);
 insert into t_ids values
   ('last_expired', pg_temp.mkjob('running', 2, 2, now() - interval '1 hour', now() - interval '1 minute')),
   ('last_live',    pg_temp.mkjob('running', 2, 2, now() - interval '1 hour', now() + interval '10 minutes'));
@@ -90,16 +128,16 @@ select is((select status from public.jobs where id = (select id from t_ids where
 insert into t_ids values
   ('run1',  pg_temp.mkjob('running', 1, 5, now(), now() + interval '5 minutes')),
   ('pend1', pg_temp.mkjob('pending', 0, 5, now() + interval '1 day'));
-select is(pg_temp.val(format('select public.complete_job(%s)', (select id from t_ids where name = 'run1'))),
+select is(pg_temp.val(format('select public.complete_job(%s, 1)', (select id from t_ids where name = 'run1'))),
   'true', 'D1 complete_job on a running job returns true');
 select is((select status || ' / ' || (finished_at is not null)::text from public.jobs
             where id = (select id from t_ids where name = 'run1')),
   'done / true', 'D1b the job is done with finished_at set');
-select is(pg_temp.val(format('select public.complete_job(%s)', (select id from t_ids where name = 'pend1'))),
+select is(pg_temp.val(format('select public.complete_job(%s, 0)', (select id from t_ids where name = 'pend1'))),
   'false', 'D2 complete_job on a pending job returns false');
 select is((select status from public.jobs where id = (select id from t_ids where name = 'pend1')),
   'pending', 'D2b a pending job is left pending');
-select is(pg_temp.val('select public.complete_job(-1)'), 'false', 'D3 complete_job on an unknown id returns false');
+select is(pg_temp.val('select public.complete_job(-1, 1)'), 'false', 'D3 complete_job on an unknown id returns false');
 
 -- ----------------------------------------------------------------- fail_job
 
@@ -111,7 +149,7 @@ insert into t_ids values
   ('f_pend',  pg_temp.mkjob('pending', 0, 5, now() + interval '1 day')),
   ('f_long',  pg_temp.mkjob('running', 1, 5, now(), now() + interval '5 minutes'));
 
-select is(pg_temp.val(format($q$select public.fail_job(%s, 'boom', interval '10 minutes')$q$,
+select is(pg_temp.val(format($q$select public.fail_job(%s, 1, 'boom', interval '10 minutes')$q$,
                              (select id from t_ids where name = 'f_retry'))),
   'pending', 'F1 fail_job under the attempt cap returns pending');
 select ok((select status = 'pending' and last_error = 'boom' and locked_until is null
@@ -120,25 +158,29 @@ select ok((select status = 'pending' and last_error = 'boom' and locked_until is
             from public.jobs where id = (select id from t_ids where name = 'f_retry')),
   'F1b the retry is pending at now()+10 minutes with last_error set, lease cleared, attempts kept');
 
-select is(pg_temp.val(format($q$select public.fail_job(%s, 'boom', interval '10 minutes')$q$,
-                             (select id from t_ids where name = 'f_last'))) || ' / ' ||
-          (select status || ' / ' || last_error || ' / ' || (finished_at is not null)::text from public.jobs
+-- F2 and F5: the call and the row check are separate statements, because a
+-- subquery in the calling statement sees the row as it was before the call.
+select is(pg_temp.val(format($q$select public.fail_job(%s, 5, 'boom', interval '10 minutes')$q$,
+                             (select id from t_ids where name = 'f_last'))),
+  'failed', 'F2 fail_job on the last attempt returns failed');
+select is((select status || ' / ' || last_error || ' / ' || (finished_at is not null)::text from public.jobs
             where id = (select id from t_ids where name = 'f_last')),
-  'failed / failed / boom / true', 'F2 fail_job on the last attempt marks it failed with finished_at');
+  'failed / boom / true', 'F2b the last-attempt job is failed with last_error and finished_at set');
 
-select is(pg_temp.val(format($q$select public.fail_job(%s, 'boom', interval '10 minutes')$q$,
+select is(pg_temp.val(format($q$select public.fail_job(%s, 1, 'boom', interval '10 minutes')$q$,
                              (select id from t_ids where name = 'f_sup_a'))),
   'done', 'F3 a retry that would duplicate a pending job with the same dedup_key becomes done (superseded)');
 
-select is(pg_temp.val(format($q$select public.fail_job(%s, 'boom', interval '10 minutes')$q$,
+select is(pg_temp.val(format($q$select public.fail_job(%s, 0, 'boom', interval '10 minutes')$q$,
                              (select id from t_ids where name = 'f_pend'))) || ' / ' ||
           (select status from public.jobs where id = (select id from t_ids where name = 'f_pend')),
   '(null) / pending', 'F4 fail_job on a job that is not running returns null and changes nothing');
 
-select is(pg_temp.val(format($q$select public.fail_job(%s, repeat('x', 2000), interval '1 minute')$q$,
-                             (select id from t_ids where name = 'f_long'))) || ' / ' ||
-          (select length(last_error)::text from public.jobs where id = (select id from t_ids where name = 'f_long')),
-  'pending / 500', 'F5 last_error is cut to 500 characters');
+select is(pg_temp.val(format($q$select public.fail_job(%s, 1, repeat('x', 2000), interval '1 minute')$q$,
+                             (select id from t_ids where name = 'f_long'))),
+  'pending', 'F5 fail_job with a 2000-character error returns pending');
+select is((select length(last_error) from public.jobs where id = (select id from t_ids where name = 'f_long')),
+  500, 'F5b last_error is cut to 500 characters');
 
 -- -------------------------------------------------------------- purge_done_jobs
 
@@ -168,17 +210,22 @@ select is((select count(*)::int from public.jobs where id in (select id from t_i
 
 -- --------------------------------------------------------------------- access
 
-select is((select count(*)::int
-             from (values ('public.complete_job(bigint)'), ('public.fail_job(bigint, text, interval)'),
+-- Through pg_temp.val, so a missing signature is a failed test, not an abort.
+select is(pg_temp.val($q$select count(*)
+             from (values ('public.complete_job(bigint, integer)'), ('public.fail_job(bigint, integer, text, interval)'),
                           ('public.purge_done_jobs(interval)')) f (sig)
             cross join (values ('anon'), ('authenticated')) r (role)
-            where has_function_privilege(r.role, f.sig, 'execute')),
-  0, 'A1 anon and authenticated have no EXECUTE on the three new functions');
-select ok((select bool_and(has_function_privilege('service_role', f.sig, 'execute')
+            where has_function_privilege(r.role, f.sig, 'execute')$q$),
+  '0', 'A1 anon and authenticated have no EXECUTE on the three new functions');
+select is(pg_temp.val($q$select bool_and(has_function_privilege('service_role', f.sig, 'execute')
                            and not has_function_privilege('public', f.sig, 'execute'))
-             from (values ('public.complete_job(bigint)'), ('public.fail_job(bigint, text, interval)'),
-                          ('public.purge_done_jobs(interval)')) f (sig)),
-  'A2 service_role has EXECUTE and PUBLIC has none');
+             from (values ('public.complete_job(bigint, integer)'), ('public.fail_job(bigint, integer, text, interval)'),
+                          ('public.purge_done_jobs(interval)')) f (sig)$q$),
+  'true', 'A2 service_role has EXECUTE and PUBLIC has none');
+-- The old one-token-less signatures must not survive beside the new ones.
+select is(pg_temp.val($q$select (to_regprocedure('public.complete_job(bigint)') is null
+                            and to_regprocedure('public.fail_job(bigint, text, interval)') is null)::text$q$),
+  'true', 'R1i the token-less complete_job(bigint) and fail_job(bigint, text, interval) do not exist');
 
 select * from finish();
 rollback;
