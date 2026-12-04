@@ -26,7 +26,6 @@ import {
   filterRefs,
   type InvalidItem,
   LIMITS,
-  NORMALIZER_VERSION,
   normalizeUpstreamAt,
   type ParseOutcome,
   parseCursor,
@@ -37,6 +36,8 @@ import {
   type RecordRow,
   recordUrl,
 } from "./parse.ts";
+import * as parseModule from "./parse.ts";
+import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 
 // ------------------------------------------------------------------ helpers
 
@@ -61,6 +62,13 @@ function throwsKind(fn: () => unknown, kind: new (...a: never[]) => Error, what:
 type Json = any;
 const clone = <T>(x: T): T => structuredClone(x);
 const HEX64 = /^[0-9a-f]{64}$/;
+
+// U2.6b: the matcher owns the normalizer version. The stored field is compared
+// with the matcher export below (the "normalizer_version" assertion); this test
+// fails while parse.ts still exports a constant of its own.
+Deno.test("U2.6b: parse.ts exports no NORMALIZER_VERSION of its own", () => {
+  ok(!("NORMALIZER_VERSION" in parseModule), "parse.ts must take NORMALIZER_VERSION from packages/matcher/src/version.ts");
+});
 
 // The real catalog, as the DB would hold it after seed_catalog: vendor ids 1..7
 // in this order, product ids from 1000 up.

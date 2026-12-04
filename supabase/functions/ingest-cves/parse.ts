@@ -5,15 +5,12 @@
 
 import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
 import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
+import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 
 // cvelistV5 on main. Records are fetched only from recordUrl(), never from a
 // githubLink or any other URL text found in the deltaLog.
 export const RAW_BASE = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/";
 export const DELTALOG_URL = `${RAW_BASE}deltaLog.json`;
-
-// Provisional: packages/matcher exports no normalizer version yet. Bump it
-// whenever normalisation changes, so stored rules are recomputed.
-export const NORMALIZER_VERSION = "1";
 
 export const LIMITS = {
   maxRecordChars: 1_048_576, // a fetched record longer than this is invalid_record
