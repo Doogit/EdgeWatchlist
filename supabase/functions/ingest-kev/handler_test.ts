@@ -78,7 +78,8 @@ function fakeDeps(opts: {
   for (const [id, rec] of Object.entries(opts.records ?? {})) texts.set(recordUrl(id) ?? "bad", JSON.stringify(rec));
   for (const [id, t] of Object.entries(opts.recordTexts ?? {})) texts.set(recordUrl(id) ?? "bad", t);
   const cursor = "cursor" in opts ? (opts.cursor ?? null) : null;
-  const db: Db = {
+  // `as Db`: skip() is only here for runs that must NOT call it (round 4 drops the unchanged-feed skip).
+  const db = {
     start: () => {
       calls.start++;
       return Promise.resolve(opts.locked ? null : { runId: 88, cursor });
@@ -114,7 +115,7 @@ function fakeDeps(opts: {
       calls.fail.push({ runId, error, stats });
       return Promise.resolve();
     },
-  };
+  } as Db;
   const deps: Deps = {
     secret: "secret" in opts ? opts.secret : SECRET,
     db,
@@ -270,15 +271,131 @@ Deno.test("B2 stats carry duration and cpu time from the injected clock", async 
 
 // ------------------------------------------------------- skip and resume
 
-Deno.test("S1 an unchanged, complete catalog skips: the run is closed with skip, nothing else", async () => {
-  const { deps, calls } = fakeDeps({ cursor: CURSOR_DONE });
+// Round 4, K1: the catalogVersion|count skip is gone. Every run reads held, plans pull-ins
+// and applies every entry; the database apply is idempotent.
+Deno.test("S1 an unchanged, complete catalog is NOT skipped: held is read and every entry is applied", async () => {
+  const { deps, calls } = fakeDeps({ cursor: CURSOR_DONE, held: Object.fromEntries(CANDIDATES.map((id) => [id, "since_2024"])) });
   const res = await handle(req(SECRET), deps);
   eq(res.status, 200, "status");
-  eq((await res.json()).status, "skipped", "body");
-  eq([calls.skip.length, calls.apply.length, calls.fail.length], [1, 0, 0], "skip once");
-  eq(calls.skip[0].stats.skipped, true, "stats.skipped");
-  eq([calls.catalog, calls.held.length], [0, 0], "no catalog or held read");
-  eq(calls.fetched, [KEV_URL], "only the feed was fetched");
+  eq((await res.json()).status, "ok", "body");
+  eq([calls.skip.length, calls.apply.length, calls.fail.length], [0, 1, 0], "applied, not skipped");
+  eq(calls.apply[0].entries.length, 10, "every entry is sent");
+  eq(calls.apply[0].cursorFrom, CURSOR_DONE, "cursorFrom");
+  eq(calls.apply[0].cursorTo, CURSOR_DONE, "cursorTo");
+  ok(calls.held.length > 0 && calls.catalog === 1, "held and catalog were read");
+});
+
+Deno.test("S1b K1 run 1 gets a 404 for a pull-in, the CVE then becomes held, run 2 with the same feed applies its KEV entry", async () => {
+  const id = "CVE-2020-2506"; // no fixture record: 404
+  const run1 = fakeDeps({});
+  await handle(req(SECRET), run1.deps);
+  ok(run1.calls.apply[0].issues.some((i) => i.kind === "invalid_record" && i.cve_id === id), "run 1 logged the 404");
+  ok(!run1.calls.apply[0].pulled.some((r) => r.cve_id === id), "run 1 pulled nothing for it");
+  eq(run1.calls.apply[0].cursorTo, CURSOR_DONE, "run 1 completes: a 404 is tried, not pending");
+  // ingest-cves stores the record; the feed is byte-identical, so the cursor says "unchanged".
+  const run2 = fakeDeps({ cursor: run1.calls.apply[0].cursorTo, held: { [id]: "since_2024" } });
+  await handle(req(SECRET), run2.deps);
+  eq(run2.calls.skip.length, 0, "run 2 is not skipped");
+  eq(run2.calls.apply.length, 1, "run 2 applies");
+  ok(run2.calls.held.flat().includes(id), "run 2 asked which KEV ids are held");
+  ok(run2.calls.apply[0].entries.some((e) => e.cve_id === id), "run 2 sends the entry, so the database sets kev_added");
+});
+
+Deno.test("S1c same catalogVersion and count but a changed ransomware value is applied", async () => {
+  const flipped = kevSample.vulnerabilities[2];
+  const feed = feedWith((f) => (f.vulnerabilities[2].knownRansomwareCampaignUse = flipped.knownRansomwareCampaignUse === "Known" ? "Unknown" : "Known"));
+  const { deps, calls } = fakeDeps({ feed, cursor: CURSOR_DONE });
+  await handle(req(SECRET), deps);
+  eq(calls.skip.length, 0, "not skipped");
+  eq(calls.apply.length, 1, "applied");
+  eq(calls.apply[0].entries.find((e) => e.cve_id === flipped.cveID)?.ransomware, flipped.knownRansomwareCampaignUse !== "Known", "the changed value is sent");
+});
+
+Deno.test("S1d two identical runs send identical entries and neither skips (the database writes nothing the second time)", async () => {
+  const a = fakeDeps({});
+  await handle(req(SECRET), a.deps);
+  const b = fakeDeps({ cursor: a.calls.apply[0].cursorTo });
+  await handle(req(SECRET), b.deps);
+  eq([a.calls.skip.length, b.calls.skip.length], [0, 0], "no skip");
+  eq(b.calls.apply[0].entries, a.calls.apply[0].entries, "same entries");
+  eq(b.calls.apply[0].cursorTo, a.calls.apply[0].cursorTo, "same cursor");
+});
+
+// ------------------------------------------- K2: refuse an older or shrunken feed
+
+Deno.test("K2a a feed whose catalogVersion is older than the stored one fails the run; cursor untouched, no apply", async () => {
+  const calls = await failed({ cursor: "2026.12.04|10|complete" }, "older version"); // the sample is 2026.12.03
+  for (const s of ["2026.12.04", "2026.12.03", "10"]) ok(calls.fail[0].error.includes(s), `the error names ${s}: ${calls.fail[0].error}`);
+  eq(calls.fetched, [KEV_URL], "failed before any pull-in");
+  eq(calls.held.length, 0, "no held read");
+});
+
+Deno.test("K2b a feed whose count dropped by more than 10 fails the run; a drop of exactly 10 is applied", async () => {
+  const calls = await failed({ cursor: "2026.12.03|21|complete" }, "drop of 11");
+  for (const s of ["21", "10", "2026.12.03"]) ok(calls.fail[0].error.includes(s), `the error names ${s}: ${calls.fail[0].error}`);
+  const { deps, calls: c10 } = fakeDeps({ cursor: "2026.12.03|20|complete" });
+  eq((await handle(req(SECRET), deps)).status, 200, "drop of 10: status");
+  eq([c10.apply.length, c10.fail.length], [1, 0], "drop of 10: applied");
+});
+
+Deno.test("K2c a newer catalogVersion with the same count is applied; so is a fed that grew", async () => {
+  for (const cursor of ["2026.12.02|10|complete", "2026.12.03|5|complete", "2026.11.30|10|pending"]) {
+    const { deps, calls } = fakeDeps({ cursor });
+    eq((await handle(req(SECRET), deps)).status, 200, `${cursor}: status`);
+    eq(calls.apply.length, 1, `${cursor}: applied`);
+  }
+});
+
+Deno.test("K2d a first run (no stored cursor) is never refused by the regression guard", async () => {
+  const { deps, calls } = fakeDeps({ cursor: null });
+  eq((await handle(req(SECRET), deps)).status, 200, "status");
+  eq(calls.apply.length, 1, "applied");
+});
+
+// ------------------------------------------- K3: only cveID and dateAdded reject a row
+
+Deno.test("K3a a new CVE with an unknown ransomware value stays in entries without ransomware, with one invalid_signal issue naming CVE and field", async () => {
+  const id = kevSample.vulnerabilities[4].cveID;
+  const feed = feedWith((f) => (f.vulnerabilities[4].knownRansomwareCampaignUse = "Suspected"));
+  const { deps, calls } = fakeDeps({ feed });
+  eq((await handle(req(SECRET), deps)).status, 200, "status");
+  const a = calls.apply[0];
+  eq(a.entries.length, 10, "the row stays in entries");
+  const e = a.entries.find((x) => x.cve_id === id);
+  ok(e !== undefined, "entry present");
+  ok(!JSON.stringify(e).includes("ransomware"), `ransomware is absent: ${JSON.stringify(e)}`);
+  ok(JSON.stringify(e).includes("date_added"), "date_added is sent");
+  const issues = a.issues.filter((i) => i.kind === "invalid_signal" && i.cve_id === id);
+  eq(issues.length, 1, "one invalid_signal issue");
+  ok(/knownRansomwareCampaignUse/.test(issues[0].raw_value), `names the field: ${issues[0].raw_value}`);
+  ok(!a.keep.includes(id), "not in keep: the row is not rejected");
+});
+
+Deno.test("K3b a bad dueDate keeps the row without due_date and logs one invalid_signal issue naming CVE and field", async () => {
+  const id = kevSample.vulnerabilities[2].cveID;
+  for (const bad of ["tomorrow", null, "2026-12-26T00:00:00Z"]) {
+    const feed = feedWith((f) => (f.vulnerabilities[2].dueDate = bad));
+    const { deps, calls } = fakeDeps({ feed });
+    eq((await handle(req(SECRET), deps)).status, 200, "status");
+    const a = calls.apply[0];
+    const e = a.entries.find((x) => x.cve_id === id);
+    ok(e !== undefined && !JSON.stringify(e).includes("due_date"), `due_date is absent for ${JSON.stringify(bad)}: ${JSON.stringify(e)}`);
+    const issues = a.issues.filter((i) => i.kind === "invalid_signal" && i.cve_id === id);
+    eq(issues.length, 1, "one issue");
+    ok(/dueDate/.test(issues[0].raw_value), `names the field: ${issues[0].raw_value}`);
+    ok(!a.keep.includes(id), "not in keep");
+  }
+});
+
+Deno.test("K3c a bad dateAdded still rejects the row (it is sent as keep, not in entries)", async () => {
+  const id = kevSample.vulnerabilities[2].cveID;
+  const feed = feedWith((f) => (f.vulnerabilities[2].dateAdded = "2026-13-45"));
+  const { deps, calls } = fakeDeps({ feed });
+  await handle(req(SECRET), deps);
+  const a = calls.apply[0];
+  ok(!a.entries.some((e) => e.cve_id === id), "not in entries");
+  ok(a.keep.includes(id), "in keep");
+  ok(a.issues.some((i) => i.kind === "invalid_signal" && i.cve_id === id), "logged");
 });
 
 Deno.test("S2 an unchanged catalog with pull-ins still pending is not skipped", async () => {
@@ -389,23 +506,25 @@ Deno.test("F2 bad rows become invalid_signal issues and the rest is applied", as
   const { deps, calls } = fakeDeps({ feed });
   eq((await handle(req(SECRET), deps)).status, 200, "status");
   const a = calls.apply[0];
-  eq(a.entries.length, 7, "seven valid entries");
+  // r4 K3: only the bad cveID and the bad dateAdded reject a row; "Maybe" ransomware keeps its row.
+  eq(a.entries.length, 8, "eight entries: the unknown ransomware value does not reject its row");
   eq(a.issues.filter((i) => i.kind === "invalid_signal").length, 3, "three invalid_signal issues");
   eq(a.stats.invalid >= 3, true, "stats.invalid counts them");
 });
 
-Deno.test("F2b a rejected row with a valid cveID is sent as keep, so the database does not clear that record's KEV fields", async () => {
+Deno.test("F2b a row rejected for its dateAdded is sent as keep, so the database does not clear that record's KEV fields", async () => {
   const feed = feedWith((f) => {
     f.vulnerabilities[0].cveID = "CVE-26-1"; // no usable id: nothing to keep
     f.vulnerabilities[1].dateAdded = "2026-13-45";
-    f.vulnerabilities[4].knownRansomwareCampaignUse = "Suspected";
+    f.vulnerabilities[4].dueDate = "tomorrow"; // r4 K3: not a rejection any more
   });
   const { deps, calls } = fakeDeps({ feed });
   eq((await handle(req(SECRET), deps)).status, 200, "status");
   const a = calls.apply[0];
-  const ids = [kevSample.vulnerabilities[1].cveID, kevSample.vulnerabilities[4].cveID];
-  eq([...a.keep].sort(), [...ids, "*"].sort(), "keep lists the two identifiable rejected rows, plus * for the one that cannot be identified");
-  ok(a.entries.every((e) => !ids.includes(e.cve_id)), "and they are not in entries");
+  const id = kevSample.vulnerabilities[1].cveID;
+  eq([...a.keep].sort(), [id, "*"].sort(), "keep lists the identifiable rejected row, plus * for the one that cannot be identified");
+  ok(a.entries.every((e) => e.cve_id !== id), "it is not in entries");
+  ok(a.entries.some((e) => e.cve_id === kevSample.vulnerabilities[4].cveID), "the bad dueDate row stays in entries");
 });
 
 // r2-correctness-1: a cveID that is a formatting slip of a real id still names it.
@@ -496,10 +615,11 @@ Deno.test("F7 a fetch that throws (timeout, DNS, refused redirect) fails the run
   ok(c.fail[0].error.length > 0, "error text");
 });
 
-// r2-correctness-2: a record fetch that fails after its retries must not block the
-// KEV feed for every held record. It becomes an invalid_record issue naming the
-// CVE (so ingest_kev_held reports it tried) and the feed is still applied.
-Deno.test("F8 a record fetch that fails with HTTP 500 after its retries is an invalid_record issue per CVE and the feed is still applied", async () => {
+// r2-correctness-2 / r3-correctness-2: a record fetch that fails after its retries must
+// not block the KEV feed for every held record. It becomes a record_fetch_failed issue
+// naming the CVE (not invalid_record, so the CVE is not "tried" and is retried) and the
+// feed is still applied.
+Deno.test("F8 a record fetch that fails with HTTP 500 after its retries is a record_fetch_failed issue per CVE (not tried) and the feed is still applied", async () => {
   const { deps, calls } = fakeDeps({ recordStatus: 500 });
   eq((await handle(req(SECRET), deps)).status, 200, "status");
   eq(calls.fail.length, 0, "not failed");
@@ -694,7 +814,7 @@ Deno.test("T5 a database read that ends after the deadline fails the run before 
   eq([calls.catalog, calls.apply.length, calls.fail.length], [0, 0, 1], "catalog not read, nothing applied, failed once");
 });
 
-Deno.test("S1 candidates whose pull-in failed recently are not tried again, so later candidates get the slots", async () => {
+Deno.test("S5 candidates whose pull-in failed recently are not tried again, so later candidates get the slots", async () => {
   const { deps, calls } = fakeDeps({ maxPullIns: 2, held: { [CANDIDATES[0]]: "none" }, tried: [CANDIDATES[0], CANDIDATES[1]] }); // one held as none, one not stored
   eq((await handle(req(SECRET), deps)).status, 200, "status");
   const fetched = calls.fetched.filter(isRecordUrl).map(idOf).sort();
@@ -705,7 +825,7 @@ Deno.test("S1 candidates whose pull-in failed recently are not tried again, so l
   eq(calls.apply[0].cursorTo, `${FP}|pending`, "pending");
 });
 
-Deno.test("S2 when every candidate is tried the cursor reaches complete and nothing is fetched", async () => {
+Deno.test("S6 when every candidate is tried the cursor reaches complete and nothing is fetched", async () => {
   const { deps, calls } = fakeDeps({ tried: CANDIDATES });
   await handle(req(SECRET), deps);
   eq(calls.fetched.filter(isRecordUrl).length, 0, "no record fetch");

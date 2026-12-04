@@ -223,6 +223,19 @@ Deno.test("K1 cursor round trip: in progress and done", () => {
   eq(parseEpssCursor(null), { date: null, after: "", done: false }, "null");
 });
 
+// Round 4, c-12 / sd-9: the id pattern is the table's (cve_records.cve_id: {4,}).
+Deno.test("U4 an id with 13 digits builds a URL, as the table and ingest-kev accept it", () => {
+  const id = "CVE-2024-1234567890123";
+  eq(epssUrl([id]), `${EPSS_API}?cve=${id}&limit=1`, "url");
+  eq(epssUrl(["CVE-2022-40684", id]), `${EPSS_API}?cve=CVE-2022-40684,${id}&limit=2`, "mixed batch");
+  eq(epssUrl(["CVE-2024-123"]), null, "three digits is still not an id");
+});
+
+Deno.test("K3 a cursor holding a 13-digit id parses", () => {
+  const c = formatEpssCursor("2026-12-03", "CVE-2024-1234567890123");
+  eq(parseEpssCursor(c).done, false, "in progress");
+});
+
 Deno.test("K2 a cursor that is not ours throws EpssError", () => {
   for (const bad of ["", "garbage", "2026-12-03", "2026-13-03|done", "2026-12-03|", "2026-12-03|CVE-26-1", "2026-12-03|done|x", "x|CVE-2022-40684"]) {
     throwsEpss(() => parseEpssCursor(bad), `cursor ${JSON.stringify(bad)}`);
