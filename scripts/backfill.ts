@@ -21,8 +21,16 @@
 //   - Under the lock it reads the stored record_updated_at of the batch's ids and
 //     drops any file older than the stored row (skipped_newer), so a stale
 //     snapshot never overwrites a newer ingested version.
+//   - The apply sets last_ok_at as an ingest run does. After it, the batch puts
+//     back the value it read under the lock, but only while last_ok_at still
+//     equals its own run's finished_at (the same now()), so a backfill never
+//     reads as a healthy ingest and a real ingest's stamp is never undone.
 //   - The run's stats carry "backfill": true, so its ingest_runs rows are
 //     distinguishable.
+//
+// Out-of-scope records are sent as descoped rows only when their id is stored
+// (read once, before the first batch); for any other id the apply changes
+// nothing. A batch left with no rows and no issues is not applied.
 //
 // Resume: re-run the same command. Applied batches are unchanged rows to the
 // RPC, so they write nothing again.
@@ -131,12 +139,16 @@ export interface ApplyArgs {
 }
 
 export interface BackfillDb {
-  state(): Promise<{ cursor: string | null; lockedUntil: string | null } | null>; // ingest_state 'cvelist'
+  state(): Promise<{ cursor: string | null; lockedUntil: string | null; lastOkAt: string | null } | null>; // ingest_state 'cvelist'
   catalog(): Promise<Catalog>; // vendors + product_aliases (source cna), as ingest-cves reads them
+  storedIds(): Promise<Set<string>>; // every cve_records.cve_id
   start(): Promise<{ runId: number; cursor: string | null } | null>; // ingest_cvelist_start
   storedUpdatedAt(ids: string[]): Promise<Map<string, string | null>>; // cve_records.record_updated_at by id
   apply(args: ApplyArgs): Promise<{ replay: boolean; written: number; skipped: number }>; // ingest_cvelist_apply
   fail(runId: number, error: string, stats: RunStats): Promise<void>; // ingest_cvelist_fail
+  // Sets ingest_state.last_ok_at back to prev only while it still equals the run's
+  // finished_at (apply stamps both with the same now()); false when it no longer does.
+  restoreLastOkAt(runId: number, prev: string | null): Promise<boolean>;
 }
 
 export interface Report {
@@ -144,7 +156,7 @@ export interface Report {
   in_window: number;
   stored: number; // record rows sent (published and withdrawn)
   withdrawn: number;
-  out_of_scope: number; // sent as descoped rows
+  out_of_scope: number; // in-window records out of scope (sent as descoped rows only when stored)
   invalid: number; // invalid_record issues (malformed, oversized, no datePublished, ...)
   skipped_newer: number; // the stored row is newer than the file
   batches: number;
@@ -256,12 +268,12 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
   // A legacy service_role JWT also goes in Authorization; a new sb_secret_ key must not.
   if (key.split(".").length === 3) headers.Authorization = `Bearer ${key}`;
 
-  async function call(path: string, init: RequestInit = {}): Promise<unknown> {
+  async function call(path: string, init: RequestInit = {}, extra: Record<string, string> = {}): Promise<unknown> {
     const name = path.split("?")[0];
     let res: Response;
     let text: string;
     try {
-      res = await fetchFn(`${base}${path}`, { ...init, headers, signal: AbortSignal.timeout(RPC_TIMEOUT_MS) });
+      res = await fetchFn(`${base}${path}`, { ...init, headers: { ...headers, ...extra }, signal: AbortSignal.timeout(RPC_TIMEOUT_MS) });
       text = await res.text();
     } catch {
       // The cause is not chained or printed: it may hold request details, so the key.
@@ -275,7 +287,8 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
         // not JSON: no SQLSTATE
       }
       const retryable = res.status === 429 || res.status >= 500 || code === "40001";
-      throw new DbError(redact(`${name} returned HTTP ${res.status}: ${text.slice(0, 500)}`, key), retryable);
+      // Redact before cutting: a cut through the key would leave a prefix that no longer matches it.
+      throw new DbError(`${name} returned HTTP ${res.status}: ${redact(text, key).slice(0, 500)}`, retryable);
     }
     try {
       return text === "" ? null : JSON.parse(text);
@@ -294,9 +307,24 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
 
   return {
     async state() {
-      const r = await rows("/ingest_state?select=cursor,locked_until&source=eq.cvelist");
+      const r = await rows("/ingest_state?select=cursor,locked_until,last_ok_at&source=eq.cvelist");
       if (r.length === 0) return null;
-      return { cursor: (r[0].cursor as string | null) ?? null, lockedUntil: (r[0].locked_until as string | null) ?? null };
+      return {
+        cursor: (r[0].cursor as string | null) ?? null,
+        lockedUntil: (r[0].locked_until as string | null) ?? null,
+        lastOkAt: (r[0].last_ok_at as string | null) ?? null,
+      };
+    },
+    async storedIds() {
+      // Keyset pages, so the 1000-row cap never truncates; cve_records rows are never deleted (D-47).
+      const out = new Set<string>();
+      for (let last = ""; ; ) {
+        const page = await call(`/cve_records?select=cve_id&order=cve_id&limit=${CATALOG_ROW_LIMIT}${last ? `&cve_id=gt.${encodeURIComponent(last)}` : ""}`);
+        if (!Array.isArray(page)) throw new DbError("/cve_records did not return rows", false);
+        for (const row of page) out.add(String((row as Record<string, unknown>).cve_id));
+        if (page.length < CATALOG_ROW_LIMIT) return out;
+        last = String((page[page.length - 1] as Record<string, unknown>).cve_id);
+      }
     },
     async catalog(): Promise<Catalog> {
       const vendors = await rows("/vendors?select=id,slug,name,own_filers,own_filer_org_ids&order=id");
@@ -347,7 +375,20 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
       return { replay: r?.replay === true, written: Number(r?.written ?? 0), skipped: Number(r?.skipped ?? 0) };
     },
     async fail(runId, error, stats) {
-      await rpc("ingest_cvelist_fail", { p_run_id: runId, p_error: redact(error, key), p_stats: stats });
+      // Redacted before it is clipped, for the same reason as in call().
+      await rpc("ingest_cvelist_fail", { p_run_id: runId, p_error: clip(redact(error, key), LIMITS.maxErrorText), p_stats: stats });
+    },
+    async restoreLastOkAt(runId, prev) {
+      const run = await rows(`/ingest_runs?select=finished_at&id=eq.${runId}`);
+      const stamp = run[0]?.finished_at;
+      if (typeof stamp !== "string") throw new DbError(`/ingest_runs has no finished_at for run ${runId}`, false);
+      const r = await call(
+        `/ingest_state?source=eq.cvelist&last_ok_at=eq.${encodeURIComponent(stamp)}`,
+        { method: "PATCH", body: JSON.stringify({ last_ok_at: prev }) },
+        { Prefer: "return=representation" },
+      );
+      if (!Array.isArray(r)) throw new DbError("/ingest_state did not return rows", false);
+      return r.length > 0;
     },
   };
 }
@@ -415,6 +456,10 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
     throw new Error("ingest_state has no cvelist cursor yet: run ingest-cves once first, then the backfill");
   }
   const catalog = await db.catalog();
+  // An out-of-scope record whose id is not stored changes nothing in the apply
+  // (0007 skips it), so it is not sent: on a fresh database most of the window is
+  // out of scope, and sending it would cost an ingest run per batch (review R5).
+  const storedIds = await db.storedIds();
   const slugOf = new Map(catalog.vendors.map((v) => [v.id, v.slug]));
   const from = Date.parse(cfg.from);
   const to = Date.parse(cfg.to);
@@ -494,8 +539,8 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
     }
   };
 
-  const applyBatch = async (b: Batch, n: number): Promise<void> => {
-    const t0 = performance.now();
+  // Applies one batch, retrying from a new start; returns the run and the last_ok_at it read under the lock.
+  const applyWithRetries = async (b: Batch, n: number, t0: number): Promise<{ runId: number; prev: string | null }> => {
     for (let attempt = 1; ; attempt++) {
       const run = await startWithLock();
       const stats: RunStats = {
@@ -514,6 +559,8 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
       };
       try {
         if (run.cursor === null) throw new DbError("ingest_state has no cvelist cursor: run ingest-cves once first", false);
+        // last_ok_at as the last real ingest left it; read under the lock, so no ingest moves it in between.
+        const prev = (await db.state())?.lastOkAt ?? null;
         // Read under the lock, so the scheduled ingest cannot store a newer version in between.
         const ids = b.rows.map((r) => r.row.cve_id);
         const stored = await db.storedUpdatedAt(ids);
@@ -547,7 +594,6 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
         for (const id of newer) log(`backfill: ${id} skipped: the stored version is newer than the file`);
         report.stored += records.length;
         report.withdrawn += records.filter((r) => r.state === "withdrawn").length;
-        report.out_of_scope += descoped.length;
         report.skipped_newer += newer.length;
         report.written += res.written;
         report.skipped += res.skipped;
@@ -556,18 +602,40 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
           `backfill: batch ${n} applied (run ${run.runId}): ${records.length} records, ${descoped.length} descoped, ${b.issues.length} issues, written ${res.written}` +
             (ids.length > 0 ? `; ${ids[0]} to ${ids[ids.length - 1]}` : ""),
         );
-        return;
+        return { runId: run.runId, prev };
       } catch (e) {
         const text = message(e);
         stats.duration_ms = Math.round(performance.now() - t0);
         try {
-          await db.fail(run.runId, clip(text, LIMITS.maxErrorText), stats);
+          await db.fail(run.runId, text, stats);
         } catch (f) {
           log(`backfill: marking run ${run.runId} failed also failed: ${message(f)}`);
         }
         const retryable = e instanceof DbError && e.retryable;
         log(`backfill: batch ${n} attempt ${attempt} failed: ${text}`);
         if (!retryable || attempt >= MAX_ATTEMPTS) throw e;
+        await deps.sleep(RETRY_DELAY_MS * attempt);
+      }
+    }
+  };
+
+  const applyBatch = async (b: Batch, n: number): Promise<void> => {
+    const applied = await applyWithRetries(b, n, performance.now());
+    // The apply stamped last_ok_at as if an ingest had run; put back the value it had,
+    // so the lag alert (D-44, U1.8) still sees the real ingest (review R4).
+    for (let attempt = 1; ; attempt++) {
+      try {
+        if (!(await db.restoreLastOkAt(applied.runId, applied.prev))) {
+          log(`backfill: batch ${n}: last_ok_at was not put back: an ingest run has set it since`);
+        }
+        return;
+      } catch (e) {
+        const retryable = e instanceof DbError && e.retryable;
+        if (!retryable || attempt >= MAX_ATTEMPTS) {
+          throw new Error(
+            `batch ${n} was applied, but putting back ingest_state.last_ok_at failed, so last_ok_at may read as fresh until the next ingest run: ${message(e)}`,
+          );
+        }
         await deps.sleep(RETRY_DELAY_MS * attempt);
       }
     }
@@ -598,7 +666,8 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
       }
       for (const v of vendors) report.per_vendor[v] = (report.per_vendor[v] ?? 0) + 1;
     } else if (o.kind === "out_of_scope") {
-      row = { kind: "descoped", row: o.descoped, size: JSON.stringify(o.descoped).length + 1 };
+      report.out_of_scope++;
+      if (storedIds.has(c.id)) row = { kind: "descoped", row: o.descoped, size: JSON.stringify(o.descoped).length + 1 };
     } else {
       report.invalid++;
       log(`backfill: invalid_record ${c.id}`);
