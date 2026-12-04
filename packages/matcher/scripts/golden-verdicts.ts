@@ -22,7 +22,7 @@ interface Device {
 }
 
 export const GOLDEN_URL = new URL("../test/golden-verdicts.tsv", import.meta.url);
-export const GOLDEN_HEADER = "cve\tdevice\tstatus\treason";
+export const GOLDEN_HEADER = "cve\tdevice\tstatus\treason\tnote";
 
 const lt = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -40,7 +40,7 @@ export function goldenRows(): string[] {
       if (!named.length) continue;
       const v = evaluate(named, { version: d.version, qualifier: d.qualifier });
       const device = `${d.vendor}|${d.product}|${d.version}${d.qualifier ? `|${d.qualifier}` : ""}`;
-      rows.push({ cve: f.id, device, line: [f.id, device, v.status, clean(v.reason)].join("\t") });
+      rows.push({ cve: f.id, device, line: [f.id, device, v.status, clean(v.reason), clean(v.note ?? "")].join("\t") });
     }
   }
   rows.sort((a, b) => lt(a.cve, b.cve) || lt(a.device, b.device));
