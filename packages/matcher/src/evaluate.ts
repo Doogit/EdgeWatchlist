@@ -38,6 +38,7 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   const cleaned = (profile.clean ?? genericClean)(installed.version);
   const v = cleaned.value;
   const qualifier = installed.qualifier ?? cleaned.qualifier;
+  if (!/\d/.test(v)) return { status: "unverified", reason: "installed version has no version number" };
 
   let unaffectedHit: Rule | undefined;
   let blocker: Rule | undefined;
