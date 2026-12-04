@@ -5,7 +5,7 @@
 ## Rules
 
 - Labels come from vendor advisories only. Every label carries the advisory URL and a quote copied from it.
-- Quotes are copied as the page shows them, except that line breaks and table cell boundaries are written as a single space and `...` marks skipped text (for example, rows between a table header and the labelled row).
+- Quotes are copied as the page shows them, except that line breaks and table cell boundaries are written as a single space and `...` marks skipped text (for example, rows between a table header and the labelled row). A quote may start or end mid-sentence without `...`; only cuts inside the quote are marked.
 - The labeller never runs or reads the matcher, its fixtures or its results.
 - Sampling is described in `SAMPLING.md`; `seed` makes the draw repeatable.
 
