@@ -2,7 +2,7 @@
   "compilerOptions": { "strict": true },
   "nodeModulesDir": "none",
   "tasks": {
-    "test": "deno test --allow-read --allow-write --allow-env .",
+    "test": "deno test --allow-read --allow-write --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME .",
     "check": "deno check src/main.ts"
   }
 }
