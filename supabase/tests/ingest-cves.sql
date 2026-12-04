@@ -9,7 +9,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(85);
+select plan(91);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -416,6 +416,34 @@ select is(pg_temp.apply('r44', '2026-11-29T00:00:00.000Z', '2026-11-30T00:00:00.
 select is((select format('%s %s', in_scope, (select count(*) from public.affected_entries e where e.cve_id = r.cve_id))
              from public.cve_records r where r.cve_id = 'CVE-2026-900040'),
   'since_2024 1', 'R4m it is back in scope (since_2024) with its new entry');
+
+-- A kev-window record (published before 2024, stored only because it is in
+-- KEV) that is descoped and then matches again returns as 'kev': a record from
+-- before 2024 is only ever stored as kev (S8a), so that is what it was.
+update public.ingest_state set cursor = '2026-10-01T00:00:00.000Z', locked_until = null where source = 'cvelist';
+insert into t_payload values ('bk1', jsonb_build_object(
+  'records', '[]'::jsonb,
+  'issues', '[]'::jsonb,
+  'changes', jsonb_build_array(jsonb_build_object('cve_id', 'CVE-2023-900011', 'upstream_at', '2026-10-01T12:00:00.000Z')),
+  'stats', '{"duration_ms": 1, "cpu_ms": 0}'::jsonb,
+  'descoped', jsonb_build_array(
+    jsonb_build_object('cve_id', 'CVE-2023-900011', 'date_updated', '2026-10-01T12:00:00.000Z', 'raw_sha256', repeat('e', 64)))));
+insert into t_payload values ('bk2', jsonb_build_object(
+  'records', jsonb_build_array(pg_temp.rec('CVE-2023-900011', 'published', 'before_2024', 'kev again', repeat('f', 64),
+    jsonb_build_array(pg_temp.entry('cna', 'U14 Vendor', 'U14 Product', 'u14v', 'u14p')))),
+  'issues', '[]'::jsonb,
+  'changes', jsonb_build_array(jsonb_build_object('cve_id', 'CVE-2023-900011', 'upstream_at', '2026-10-02T12:00:00.000Z')),
+  'stats', '{"duration_ms": 1, "cpu_ms": 0}'::jsonb));
+select is(pg_temp.start_run('rk1'), 'ok', 'R4 setup: run k1 starts');
+select is(pg_temp.apply('rk1', '2026-10-01T00:00:00.000Z', '2026-10-02T00:00:00.000Z', 'bk1'), 'ok',
+  'R4n a stored kev-window record is descoped');
+select is((select in_scope from public.cve_records where cve_id = 'CVE-2023-900011'), 'none',
+  'R4o the kev-window record is marked none');
+select is(pg_temp.start_run('rk2'), 'ok', 'R4 setup: run k2 starts');
+select is(pg_temp.apply('rk2', '2026-10-02T00:00:00.000Z', '2026-10-03T00:00:00.000Z', 'bk2'), 'ok',
+  'R4p the descoped kev-window record matches the catalog again');
+select is((select in_scope || ' ' || title from public.cve_records where cve_id = 'CVE-2023-900011'), 'kev kev again',
+  'R4q a pre-2024 record returns as kev, not since_2024');
 
 -- ---------------------------------------- R8 unchanged record, new batch
 --
