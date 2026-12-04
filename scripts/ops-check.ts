@@ -63,6 +63,7 @@ export const RULES: Rule[] = [
     check: (s, now) => {
       if (s.cvelist_last_ok_at === null) return "cvelist never ingested";
       const lag = now.getTime() - ms(s.cvelist_last_ok_at);
+      if (-lag > FUTURE_SKEW_MS) return "cvelist last_ok_at is in the future";
       return lag > CVELIST_MAX_LAG_MS ? `cvelist ${Math.round(lag / 60000)} min behind` : null;
     },
   },
