@@ -12,7 +12,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(45);
+select plan(66);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -94,7 +94,7 @@ language sql as $$ delete from public.jobs where kind = 'publish_vendor' $$;
 
 -- Ingest's write RPC (as service_role) for one record with one CNA entry, with or
 -- without the unmapped_product issue ingest would send. Returns 'ok' or the SQLSTATE.
-create function pg_temp.apply(cve text, v text, p text, with_issue boolean) returns text
+create function pg_temp.apply(cve text, v text, p text, with_issue boolean, p_id bigint default null) returns text
 language plpgsql as $$
 declare
   run_id bigint;
@@ -106,7 +106,7 @@ declare
   issues jsonb := '[]';
 begin
   entry := jsonb_build_object('container', 'cna', 'vendor_raw', upper(v), 'product_raw', p,
-    'vendor_id', pg_temp.vid(v), 'product_id', null, 'default_status', 'unknown', 'platforms', '[]'::jsonb,
+    'vendor_id', pg_temp.vid(v), 'product_id', p_id, 'default_status', 'unknown', 'platforms', '[]'::jsonb,
     'rules', '[]'::jsonb, 'has_unparsed', false, 'exact_only', false, 'normalizer_version', 'u21',
     'entry_sha256', repeat('b', 64));
   rec := jsonb_build_object('cve_id', cve, 'state', 'published', 'window', 'since_2024', 'raw', '{}'::jsonb,
@@ -306,6 +306,73 @@ select is((select count(*)::int from public.ingest_issues
   'N8c and when it is deleted (one issue of each kind, none duplicated or resolved)');
 select is(pg_temp.open_n('CVE-2026-92118'), 1, 'N8d the delete reopens only unmapped_product');
 
+-- ------------------------------------------- R2-1 the DB is authoritative at write
+
+-- a: alias deleted before the write, writer sends the stale product
+select pg_temp.alias('u21v', 'r1astr', 'u21p1');
+delete from public.product_aliases where source = 'cna' and product_string = 'r1astr' and vendor_id = pg_temp.vid('u21v');
+select 'apply: ' || pg_temp.apply('CVE-2026-92120', 'u21v', 'r1astr', false, pg_temp.pid('u21p1'));
+select is(pg_temp.product_of('CVE-2026-92120'), 'null', 'R2-1a1 a write with a stale product_id and no alias stores null');
+select is(pg_temp.open_n('CVE-2026-92120'), 1, 'R2-1a2 and exactly one open unmapped_product issue exists although none was sent');
+
+-- b: alias moved P to Q, writer sends P
+select pg_temp.alias('u21v', 'r1bstr', 'u21p1');
+update public.product_aliases set product_id = pg_temp.pid('u21p2')
+ where source = 'cna' and product_string = 'r1bstr' and vendor_id = pg_temp.vid('u21v');
+select 'apply: ' || pg_temp.apply('CVE-2026-92121', 'u21v', 'r1bstr', false, pg_temp.pid('u21p1'));
+select is(pg_temp.product_of('CVE-2026-92121'), pg_temp.pid('u21p2')::text, 'R2-1b1 a write with the old product stores the alias''s current product');
+select is(pg_temp.open_n('CVE-2026-92121'), 0, 'R2-1b2 and opens no issue');
+
+-- c: out-of-scope alias removed, writer sends null and no issue
+select pg_temp.alias('u21v', 'r1cstr', null, 'cna', 'not edge gear');
+delete from public.product_aliases where source = 'cna' and product_string = 'r1cstr' and vendor_id = pg_temp.vid('u21v');
+select 'apply: ' || pg_temp.apply('CVE-2026-92122', 'u21v', 'r1cstr', false);
+select is(pg_temp.product_of('CVE-2026-92122'), 'null', 'R2-1c1 a write after an out-of-scope alias was removed stores null');
+select is(pg_temp.open_n('CVE-2026-92122'), 1, 'R2-1c2 and exactly one open unmapped_product issue exists');
+
+-- d: no regression, alias still maps to P
+select pg_temp.alias('u21v', 'r1dstr', 'u21p1');
+select 'apply: ' || pg_temp.apply('CVE-2026-92123', 'u21v', 'r1dstr', false, pg_temp.pid('u21p1'));
+select is(pg_temp.product_of('CVE-2026-92123'), pg_temp.pid('u21p1')::text, 'R2-1d1 a write with P while the alias maps to P stores P');
+select is(pg_temp.open_n('CVE-2026-92123'), 0, 'R2-1d2 and opens no issue');
+
+-- ------------------------------------------- R2-4 one matching key (JS trim)
+
+select pg_temp.alias('u21v', 'r4str', 'u21p1');
+select pg_temp.ent('CVE-2026-92124', 'cna', 'u21v', 'r4str' || chr(9));
+select pg_temp.ent('CVE-2026-92125', 'cna', 'u21v', ' r4str' || chr(10));
+select pg_temp.ent('CVE-2026-92126', 'cna', 'u21v', 'r4str' || chr(160));
+select is(pg_temp.product_of('CVE-2026-92124'), pg_temp.pid('u21p1')::text, 'R2-4a an entry with a trailing tab resolves via the alias');
+select is(pg_temp.product_of('CVE-2026-92125'), pg_temp.pid('u21p1')::text, 'R2-4b an entry with a leading space and trailing newline resolves');
+select is(pg_temp.product_of('CVE-2026-92126'), pg_temp.pid('u21p1')::text, 'R2-4c an entry with a trailing NBSP (U+00A0) resolves');
+delete from public.product_aliases where source = 'cna' and product_string = 'r4str' and vendor_id = pg_temp.vid('u21v');
+select is(pg_temp.product_of('CVE-2026-92124') || '|' || pg_temp.product_of('CVE-2026-92125') || '|' || pg_temp.product_of('CVE-2026-92126'),
+  'null|null|null', 'R2-4d1 deleting the alias unmaps all three entries');
+select is(pg_temp.open_n('CVE-2026-92124') + pg_temp.open_n('CVE-2026-92125') + pg_temp.open_n('CVE-2026-92126'), 3,
+  'R2-4d2 and each has an open unmapped_product issue');
+
+-- ------------------------------------------- R2-6 recompute old and new keys
+
+select pg_temp.alias('u21v', 'r6aold', 'u21p1');
+select pg_temp.ent('CVE-2026-92127', 'cna', 'u21v', 'r6aold');
+select pg_temp.ent('CVE-2026-92128', 'cna', 'u21v', 'r6anew');
+select pg_temp.iss('CVE-2026-92128', 'u21v', 'r6anew');
+update public.product_aliases set product_string = 'r6anew'
+ where source = 'cna' and product_string = 'r6aold' and vendor_id = pg_temp.vid('u21v');
+select is(pg_temp.product_of('CVE-2026-92127'), 'null', 'R2-6a1 changing an alias''s product_string unmaps entries of the old string');
+select is(pg_temp.open_n('CVE-2026-92127'), 1, 'R2-6a2 and opens an unmapped_product issue for them');
+select is(pg_temp.product_of('CVE-2026-92128'), pg_temp.pid('u21p1')::text, 'R2-6a3 and resolves entries of the new string');
+select is(pg_temp.open_n('CVE-2026-92128'), 0, 'R2-6a4 and resolves their issue');
+
+select pg_temp.alias('u21v', 'r6bstr', 'u21p1');
+-- the lookup index is on the vendor string too, so a second alias for the same vendor_id and key uses another vendor string
+insert into public.product_aliases (vendor_id, product_id, source, vendor_string, product_string)
+values (pg_temp.vid('u21v'), pg_temp.pid('u21p2'), 'cna', 'U21V-ALT', 'r6bstr');
+select pg_temp.ent('CVE-2026-92129', 'cna', 'u21v', 'r6bstr');
+select is(pg_temp.product_of('CVE-2026-92129'), pg_temp.pid('u21p1')::text, 'R2-6b1 with two cna aliases on one key the lower id decides');
+delete from public.product_aliases where source = 'cna' and product_string = 'r6bstr' and vendor_string = 'U21V';
+select is(pg_temp.product_of('CVE-2026-92129'), pg_temp.pid('u21p2')::text, 'R2-6b2 deleting it hands over to the other alias');
+
 -- ------------------------------------------------ P7 and N4 through seed_catalog
 
 select pg_temp.ent('CVE-2026-92119', 'cna', 'u21v', 'p7str');
@@ -313,9 +380,9 @@ select pg_temp.iss('CVE-2026-92119', 'u21v', 'p7str');
 select pg_temp.clear_jobs();
 
 create function pg_temp.seed() returns text language sql as $q$
-  select pg_temp.state($$select public.seed_catalog('[{"vendor":{"slug":"u21v","name":"U21V","profile":"generic","status":"pilot","own_filers":[]},"products":[{"slug":"u21p1","name":"U21 P1","kind":null,"reviewed":false,"platforms":[],"aliases":[{"source":"cna","vendor":"U21V","product":"p7str"}]}]}]'::jsonb)$$)
+  select pg_temp.state($$select public.seed_catalog('[{"vendor":{"slug":"u21v","name":"U21V","profile":"generic","status":"pilot","own_filers":[]},"products":[{"slug":"u21p1","name":"U21 P1","kind":null,"reviewed":false,"platforms":[],"aliases":[{"source":"cna","vendor":"U21V","product":"p7str"}]}]},{"vendor":{"slug":"u21w","name":"U21W","profile":"generic","status":"pilot","own_filers":[]},"products":[{"slug":"u21q1","name":"U21 Q1","kind":null,"reviewed":false,"platforms":[],"aliases":[{"source":"cna","vendor":"U21W","product":"n1str"}]}]}]'::jsonb)$$)
 $q$;
-select 'seed: ' || pg_temp.seed();
+select is(pg_temp.seed(), 'ok', 'R2-3a seed_catalog (catalog names u21v and u21w) succeeds before P7');
 
 select is(pg_temp.product_of('CVE-2026-92119'), pg_temp.pid('u21p1')::text,
   'P7a seed_catalog with a new alias resolves the existing unmapped entry');
@@ -325,7 +392,7 @@ select is(pg_temp.jobs_n('u21v'), 1, 'P7c and queues publish_vendor');
 select pg_temp.clear_jobs();
 create temp table before_entries on commit drop as
 select id, cve_id, product_id, ctid::text as ct from public.affected_entries where cve_id like 'CVE-2026-921%';
-select 'seed: ' || pg_temp.seed();
+select is(pg_temp.seed(), 'ok', 'R2-3b seed_catalog re-run succeeds before N4');
 
 select is((select count(*)::int from public.jobs where kind = 'publish_vendor'), 0,
   'N4a re-running seed_catalog with an unchanged catalog creates no job');
