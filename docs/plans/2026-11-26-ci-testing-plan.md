@@ -124,6 +124,7 @@ This file adds to `2026-11-25-v1-execution-plan.md` (unit content) and `2026-11-
 - The CI log of that run is the *Red* evidence. The PR body links to it and does not paste it.
 - A PR with no tests commit fails, unless a commit on the branch has a trailer `Tests-First: n/a (<reason>)`. A trailer needs no PR-body parsing and no `edited` trigger.
   - Expected n/a cases: pure refactors, config-only or workflow-only changes, gate-file changes with no runtime behaviour, and dependency bumps.
+  - Also n/a (Kevin, 2026-12-03): a PR that only adds tests over existing code (U2.14, U2.15). Its new tests pass on today's code, so no tests commit can be red. The PR body pastes a red run of each new test against a deliberately broken throwaway change; that run replaces the CI Red log.
   - SQL-only or Deno-only changes use `Tests-First: manual (G-DB)` or `manual (G-DENO)`, and the PR body pastes that gate's red output.
   - Review checks every n/a reason.
 - **Limits.**
