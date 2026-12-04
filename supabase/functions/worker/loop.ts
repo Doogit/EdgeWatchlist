@@ -23,6 +23,13 @@ export interface JobsDb {
 
 export type Handler = (job: Job) => Promise<void>;
 
+// Shipped settings (index.ts passes them; loop_test.ts pins them).
+// One job per claim: a budget cutoff mid-batch would otherwise leave claimed jobs to expire.
+export const BATCH = 1;
+// Longer than the 150 s Edge Function wall clock, so a lease cannot expire
+// while the invocation that holds it is still alive (review round 2, S1).
+export const LEASE_SECONDS = 160;
+
 export interface RunOptions {
   batch: number;
   leaseSeconds: number;
