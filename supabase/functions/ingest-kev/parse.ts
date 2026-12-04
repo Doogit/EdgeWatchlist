@@ -193,13 +193,22 @@ export function kevRegression(stored: string | null, feed: Pick<KevFeed, "catalo
   const cut = stored.lastIndexOf("|");
   const version = stored.slice(0, cut);
   const count = Number(stored.slice(cut + 1));
-  if (DOTTED_DATE.test(version) && DOTTED_DATE.test(feed.catalogVersion) && feed.catalogVersion < version) {
+  if (kevVersionsComparable(stored, feed.catalogVersion) && feed.catalogVersion < version) {
     return `KEV feed catalogVersion ${feed.catalogVersion} (count ${feed.count}) is older than the stored ${version} (count ${count}); not applied`;
   }
   if (feed.count < count - MAX_COUNT_DROP) {
     return `KEV feed count ${feed.count} (catalogVersion ${feed.catalogVersion}) is more than ${MAX_COUNT_DROP} below the stored ${count} (catalogVersion ${version}); not applied`;
   }
   return null;
+}
+
+/**
+ * Whether kevRegression can compare the stored fingerprint's catalogVersion
+ * with a fetched one: both are YYYY.MM.DD. When not, only the count guard
+ * holds, and the handler says so (stats.version_unchecked and a log line).
+ */
+export function kevVersionsComparable(stored: string, catalogVersion: string): boolean {
+  return DOTTED_DATE.test(stored.slice(0, stored.lastIndexOf("|"))) && DOTTED_DATE.test(catalogVersion);
 }
 
 export function formatKevCursor(fingerprint: string, complete: boolean): string {

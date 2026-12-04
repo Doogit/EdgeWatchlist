@@ -353,7 +353,6 @@ declare
   v_stored  text;
   v_rec     jsonb;
   v_id      text;
-  v_scope   text;
   v_updated timestamptz;
   v_bad     boolean;
   v_vendors bigint[];
@@ -460,21 +459,19 @@ begin
 
   -- ---------------------------------------------------------- pulled records
   -- As 0007's apply. A new row gets 'kev' for a pre-2024 record; a stored row
-  -- 'none' comes back as kev or since_2024. With the row locked, a pull never
-  -- overwrites a record ingest-cves owns (in_scope <> 'none') or one whose
-  -- stored record_updated_at is newer than the pulled one (a stored null
-  -- loses; a pulled null against a stored date does not win). Skipped pulls
-  -- are counted in pull_skipped (K4).
+  -- 'none' comes back as kev or since_2024. A pull never overwrites a record
+  -- ingest-cves owns (in_scope <> 'none') or one whose stored
+  -- record_updated_at is newer than the pulled one (a stored null loses; a
+  -- pulled null against a stored date does not win). Skipped pulls are counted
+  -- in pull_skipped and write nothing else (K4).
+  -- The guard is the WHERE of the update, not a check before it: a row that
+  -- another writer (ingest-cves, the backfill) inserts while this one runs is
+  -- waited for by the insert (do nothing), and the update then re-checks the
+  -- committed row (r5-security-data-1). Two statements rather than ON CONFLICT
+  -- DO UPDATE ... WHERE, for the reason given at the KEV fields below (21000).
   for v_rec in select r from pg_catalog.jsonb_array_elements(p_pulled) r loop
     v_id := v_rec->>'cve_id';
-    select r.in_scope, r.record_updated_at into v_scope, v_updated
-      from public.cve_records r where r.cve_id = v_id for update;
-    if found and (v_scope <> 'none'
-                  or (v_updated is not null
-                      and (v_rec->>'record_updated_at' is null or v_updated > (v_rec->>'record_updated_at')::timestamptz))) then
-      v_skipped := v_skipped + 1;
-      continue;
-    end if;
+    v_updated := (v_rec->>'record_updated_at')::timestamptz;
 
     select coalesce(pg_catalog.array_agg(distinct e.vendor_id), '{}') into v_vendors
       from public.affected_entries e
@@ -493,19 +490,27 @@ begin
       v_rec->>'cvss_version', (v_rec->>'cvss_score')::numeric, v_rec->>'cvss_severity',
       v_rec->>'cvss_vector', v_rec->>'cvss_source', coalesce(v_rec->'refs', '[]'),
       v_rec->'raw', v_rec->>'raw_sha256')
-    on conflict (cve_id) do update set
-      in_scope = case when cve_records.in_scope <> 'none' then cve_records.in_scope
-                      when v_rec->>'window' = 'before_2024' then 'kev'
-                      else 'since_2024' end,
-      state = 'published', withdrawn_at = null,
-      filed_by = excluded.filed_by, filed_by_org_id = excluded.filed_by_org_id,
-      title = excluded.title, description = excluded.description,
-      published_at = excluded.published_at, record_updated_at = excluded.record_updated_at,
-      cvss_version = excluded.cvss_version, cvss_score = excluded.cvss_score,
-      cvss_severity = excluded.cvss_severity, cvss_vector = excluded.cvss_vector,
-      cvss_source = excluded.cvss_source, refs = excluded.refs,
-      raw = excluded.raw, raw_sha256 = excluded.raw_sha256,
-      last_changed_at = pg_catalog.now();
+    on conflict (cve_id) do nothing;
+    if not found then
+      update public.cve_records r set
+        in_scope = case when v_rec->>'window' = 'before_2024' then 'kev' else 'since_2024' end,
+        state = 'published', withdrawn_at = null,
+        filed_by = v_rec->>'filed_by', filed_by_org_id = (v_rec->>'filed_by_org_id')::uuid,
+        title = v_rec->>'title', description = v_rec->>'description',
+        published_at = (v_rec->>'published_at')::timestamptz, record_updated_at = v_updated,
+        cvss_version = v_rec->>'cvss_version', cvss_score = (v_rec->>'cvss_score')::numeric,
+        cvss_severity = v_rec->>'cvss_severity', cvss_vector = v_rec->>'cvss_vector',
+        cvss_source = v_rec->>'cvss_source', refs = coalesce(v_rec->'refs', '[]'),
+        raw = v_rec->'raw', raw_sha256 = v_rec->>'raw_sha256',
+        last_changed_at = pg_catalog.now()
+       where r.cve_id = v_id
+         and r.in_scope = 'none'
+         and (r.record_updated_at is null or (v_updated is not null and r.record_updated_at <= v_updated));
+      if not found then
+        v_skipped := v_skipped + 1;
+        continue;
+      end if;
+    end if;
 
     delete from public.affected_entries where cve_id = v_id;
     insert into public.affected_entries (
@@ -600,7 +605,11 @@ begin
   end if;
 
   -- ---------------------------------------------------------- issues
-  insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value)
+  -- A pull-in failure that c-11 resolved and that comes back is reopened, so
+  -- ops status shows it and ingest_kev_held counts it as tried or flaky again
+  -- (r5 SF-1); a reopened record_fetch_failed starts its 7 days again. Other
+  -- kinds keep the other writers' rule: a new sighting only bumps last_seen_at.
+  insert into public.ingest_issues as q (kind, cve_id, vendor_raw, product_raw, raw_value)
   select distinct on (x.kind, x.cve_id, pg_catalog.lower(x.vendor_raw), pg_catalog.lower(x.product_raw), x.raw_value)
          x.kind, x.cve_id, x.vendor_raw, x.product_raw, x.raw_value
     from (select coalesce(j->>'kind', '') as kind,
@@ -610,14 +619,21 @@ begin
                  pg_catalog.left(coalesce(j->>'raw_value', ''), 1000) as raw_value
             from pg_catalog.jsonb_array_elements(p_issues) j) x
   on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
-  do update set last_seen_at = pg_catalog.now();
+  do update set
+    last_seen_at = pg_catalog.now(),
+    first_seen_at = case when q.resolved_at is not null and q.kind = 'record_fetch_failed' then pg_catalog.now()
+                         else q.first_seen_at end,
+    resolved_at = case when q.kind in ('record_fetch_failed', 'invalid_record') then null else q.resolved_at end;
 
   -- ---------------------------------------------------------- cursor and run
   update public.ingest_state
      set cursor = p_cursor_to, locked_until = null, last_ok_at = pg_catalog.now()
    where source = 'kev';
+  -- The stored stats carry the apply's own counts: pulled is what was stored,
+  -- pull_skipped what K4 kept out (r5-security-data-3).
   update public.ingest_runs
-     set status = 'ok', stats = p_stats, finished_at = pg_catalog.now()
+     set status = 'ok', stats = p_stats || pg_catalog.jsonb_build_object('pulled', v_pulled, 'pull_skipped', v_skipped),
+         finished_at = pg_catalog.now()
    where id = p_run_id;
 
   return pg_catalog.jsonb_build_object('replay', false, 'signals_changed', v_changed, 'cleared', v_cleared, 'pulled', v_pulled,

@@ -33,6 +33,7 @@ import {
   type KevEntry,
   kevFingerprint,
   kevRegression,
+  kevVersionsComparable,
   parseKevCursor,
   parseKevFeed,
   planPullIns,
@@ -76,11 +77,13 @@ export interface KevRunStats {
   invalid: number; // rejected rows plus pull-in records that failed
   held: number; // KEV ids found in cve_records
   candidates: number; // pull-in candidates after planPullIns
-  pulled: number; // records sent in p_pulled
+  pulled: number; // records sent in p_pulled; after the apply, the ones it stored
+  pull_skipped?: number; // after the apply: pulls it kept out (held or newer record, K4)
   pull_deferred: number; // candidates not attempted because of the cap or the deadline
   near_miss: number;
   pull_skipped_tried: number; // candidates left out because their pull-in failed within the last 7 days
   deadline_cut?: boolean;
+  version_unchecked?: boolean; // stored or fetched catalogVersion is not YYYY.MM.DD: the older-feed check was off
 }
 
 export interface KevApplyEntry {
@@ -223,6 +226,12 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     // An older or shrunken feed is refused (K2); the cursor is left as it is.
     const regression = kevRegression(cursor.fingerprint, feed);
     if (regression !== null) throw new RunError(regression);
+    if (cursor.fingerprint !== null && !kevVersionsComparable(cursor.fingerprint, feed.catalogVersion)) {
+      stats.version_unchecked = true;
+      deps.log(
+        `ingest-kev run ${run.runId}: catalogVersion ${clip(feed.catalogVersion, 100)} and the stored fingerprint ${clip(cursor.fingerprint, 300)} are not both YYYY.MM.DD; versions not compared, only the count guard applies`,
+      );
+    }
 
     // Which KEV ids are stored, and which of the others to pull in.
     const held = new Map<string, string>();
@@ -315,7 +324,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     // transiently, or a rejected row had no usable id (then "*" in keep stops
     // the database clearing any KEV fields, as a removal cannot be told).
     const cursorTo = formatKevCursor(fingerprint, stats.pull_deferred === 0 && transient === 0 && feed.unidentified === 0);
-    await deps.db.apply({
+    const applied = await deps.db.apply({
       runId: run.runId,
       cursorFrom: run.cursor,
       cursorTo,
@@ -330,6 +339,10 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       issues,
       stats: done(),
     });
+    // The apply's own counts (the run row already holds them, from the RPC).
+    const a = applied as { pulled?: unknown; pull_skipped?: unknown } | null;
+    if (typeof a?.pulled === "number") stats.pulled = a.pulled;
+    if (typeof a?.pull_skipped === "number") stats.pull_skipped = a.pull_skipped;
     deps.log(`ingest-kev run ${run.runId} ok: cursor ${cursorTo}, ${JSON.stringify(stats)}`);
     return json(200, { status: "ok", run_id: run.runId, cursor: cursorTo, stats });
   } catch (e) {
