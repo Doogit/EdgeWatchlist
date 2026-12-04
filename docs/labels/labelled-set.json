@@ -384,7 +384,7 @@
 			"version": "9.5.2",
 			"expected": "not_affected",
 			"advisory_url": "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0011",
-			"quote": "GMS - Virtual Appliance and Windows 9.5.1 and earlier versions (affected); Fixed Version(s): 9.5.2",
+			"quote": "GMS - Virtual Appliance and Windows 9.5.1 and earlier versions ... Fixed Product Fixed Version(s) GMS - Virtual Appliance and Windows 9.5.2",
 			"version_range": "9.5.1 and earlier; fixed in 9.5.2",
 			"labelled_on": "2026-12-04"
 		},
@@ -406,7 +406,7 @@
 			"version": "7.0.1-5169",
 			"expected": "affected",
 			"advisory_url": "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0001",
-			"quote": "7.0.1-5169 and older versions 7.3.1-7013 and older versions (Gen7); Gen8 Firewalls 8.1.0-8017 and older versions",
+			"quote": "7.0.1-5169 and older versions 7.3.1-7013 and older versions Gen8 Firewalls - TZ80, ... NSa 5800 8.1.0-8017 and older versions",
 			"version_range": "Gen7: 7.0.1-5169 and older, 7.3.1-7013 and older; Gen8: 8.1.0-8017 and older; fixed Gen7 7.3.2-7010 and higher, Gen8 8.2.0-8009 and higher",
 			"labelled_on": "2026-12-04"
 		},
@@ -428,7 +428,7 @@
 			"version": "7.2.105",
 			"expected": "not_affected",
 			"advisory_url": "https://community.ui.com/releases/Security-Advisory-Bulletin-067/fc4a3488-7c43-4628-8bab-f715e96dbfc9",
-			"quote": "UniFi Protect Application (Version 7.1.87 and earlier). Mitigation: Update your UniFi Protect Application to Version 7.2.105 or later.",
+			"quote": "UniFi Protect Application (Version 7.1.87 and earlier) Mitigation: Update your UniFi Protect Application to Version 7.2.105 or later.",
 			"version_range": "7.1.87 and earlier; fixed 7.2.105 or later",
 			"labelled_on": "2026-12-04"
 		},
@@ -439,7 +439,7 @@
 			"version": "10.3.58",
 			"expected": "affected",
 			"advisory_url": "https://community.ui.com/releases/Security-Advisory-Bulletin-066-066/984eceb3-49c8-4227-942d-671c289b3afc",
-			"quote": "UniFi Network Application (Version 10.3.58 and earlier). Mitigation: Update your UniFi Network Application to Version 10.4.57 or later.",
+			"quote": "UniFi Network Application (Version 10.3.58 and earlier) Mitigation: Update your UniFi Network Application to Version 10.4.57 or later.",
 			"version_range": "10.3.58 and earlier; fixed 10.4.57 or later",
 			"labelled_on": "2026-12-04"
 		},
