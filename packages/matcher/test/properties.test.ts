@@ -1,0 +1,640 @@
+// Property tests for the matcher (U2.14). Each test states a promise the matcher makes, then lets
+// fast-check look for a counterexample. The seed is fixed and the run counts are bounded so CI is
+// deterministic; to explore further, change SEED locally and turn any failure into a named case.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+import { compareVersions, isOrderable, normalizeForEquality } from "../src/compare.ts";
+import { evaluate } from "../src/evaluate.ts";
+import { normalizeEntry } from "../src/normalize.ts";
+import { GENERIC, genericClean, PROFILES, profileFor, type Profile } from "../src/profiles.ts";
+import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, VerdictStatus } from "../src/types.ts";
+
+const SEED = 20261203;
+const RUN = { seed: SEED, numRuns: 300 };
+
+// ---------------------------------------------------------------------------------------------
+// Generators
+
+// Small numbers collide often (equal, prefix and trailing-zero cases); large ones reach multi-digit
+// ordering. Some components carry leading zeros ("00", "0011"), as real builds do.
+const num = fc.oneof(
+  { weight: 4, arbitrary: fc.integer({ min: 0, max: 3 }) },
+  { weight: 2, arbitrary: fc.integer({ min: 0, max: 20 }) },
+  { weight: 1, arbitrary: fc.integer({ min: 0, max: 99999 }) },
+);
+const comp = fc.tuple(num, fc.constantFrom("", "", "", "0", "00")).map(([n, z]) => z + String(n));
+const sep = fc.constantFrom(".", ".", ".", "-", "_", "+");
+
+/** A version isOrderable accepts: numeric components joined by . - _ or + ("7.3.3-7015", "2.0.2_1"). */
+const orderable = fc
+  .tuple(comp, fc.array(fc.tuple(sep, comp), { maxLength: 5 }))
+  .map(([head, rest]) => head + rest.map(([s, c]) => s + c).join(""));
+
+/** The same, optionally followed by a pre-release tag ("2.8.0-rc1", "1.2beta", "7.0.PREVIEW.2"). */
+const preTag = fc
+  .tuple(
+    fc.constantFrom("", "-", "."),
+    fc.constantFrom("alpha", "beta", "rc", "pre", "dev", "preview", "RC", "Beta"),
+    fc.option(comp, { nil: "" }),
+    fc.option(fc.tuple(sep, comp).map(([s, c]) => s + c), { nil: "" }),
+  )
+  .map(([s, tag, n, more]) => s + tag + n + more);
+const withPre = fc.tuple(orderable, fc.option(preTag, { nil: "" })).map(([v, t]) => v + t);
+
+// One vendor string per profile, and the decorations each profile documents for its version strings.
+const VENDOR: Record<string, string> = {
+  fortinet: "Fortinet, Inc.",
+  sonicwall: "SonicWall",
+  cisco: "Cisco",
+  ubiquiti: "Ubiquiti Inc",
+  watchguard: "WatchGuard Technologies",
+  qnap: "QNAP Systems, Inc.",
+  pfsense: "Netgate",
+  generic: "Example Networks",
+};
+const PROFILE_IDS = Object.keys(VENDOR);
+const profileById = (id: string): Profile => PROFILES.find((p) => p.id === id) ?? GENERIC;
+
+type Decor = (core: string) => string;
+const vPrefix = fc.constantFrom<Decor>((c) => c, (c) => `v${c}`, (c) => ` ${c} `);
+const DECOR: Record<string, fc.Arbitrary<Decor>> = {
+  generic: vPrefix,
+  // Gen6 builds carry a letter suffix: "6.5.5.1-6n", "10.2.1.15-81sv".
+  sonicwall: fc.tuple(vPrefix, fc.constantFrom("", "", "n", "sv", "N")).map(([d, s]): Decor => (c) => d(c + s)),
+  // "QTS 5.1.8.2823 build 20240712", "QuTS hero h5.2.4", "QuTS cloud c5.2.4.3041".
+  qnap: fc
+    .tuple(fc.constantFrom("", "QTS ", "QuTS hero h", "QuTS cloud c", "h"), fc.constantFrom("", " build 20240712"))
+    .map(([p, b]): Decor => (c) => p + c + b),
+  // "2.7.2-RELEASE", "2.7.2-RELEASE-p3", "2.8.1 CE", "26.07.1 Plus". Not both at once: the profile
+  // strips "-RELEASE" only at the end, so "2.7.2-RELEASE CE" stays unorderable (it matches as
+  // unverified, which is safe; noted in the U2.14 report).
+  pfsense: fc.constantFrom<Decor>((c) => c, (c) => `${c}-RELEASE`, (c) => `${c}-RELEASE-p3`, (c) => `${c} CE`, (c) => `${c} Plus`),
+};
+const decorFor = (id: string) => DECOR[id] ?? vPrefix;
+
+const status = fc.constantFrom<string | undefined>("affected", "affected", "unaffected", "unknown", undefined);
+const defaultStatus = fc.constantFrom<string | undefined>("affected", "unaffected", "unknown", undefined);
+
+// A CNA version statement, described by its numeric cores so a test can rewrite them (padding).
+type Spec =
+  | { k: "range"; lo?: string; hi?: string; incl: boolean; loNA: string; status?: string; d: Decor }
+  | { k: "exact"; v: string; status?: string; d: Decor }
+  | { k: "train"; v: string; status?: string }
+  | { k: "prose"; hi: string; word: string; status?: string }
+  | { k: "junk"; cna: CnaVersion; status?: string };
+
+// Strings a CNA writes that the generic rules cannot turn into a version.
+// ("8.0.1 build abc" is not here: it has a digit and no prose word, so it becomes an exact rule
+// matched by equality, like Cisco's "9.3(7a)".)
+const JUNK = ["see advisory", "7.4.x and later", "<= 7.2", "2.0 or higher", "all versions prior to 5", "up to 8.0.1"];
+
+// A statement with junk in any of its places: the lone version, a range's lower bound, or a range's
+// upper bound ({ version: "0", lessThan: "see advisory" } must not become a range that compares
+// versions against words).
+const junkStatement: fc.Arbitrary<CnaVersion> = fc.oneof(
+  fc.record({ version: fc.constantFrom(...JUNK) }),
+  fc.record({ version: fc.constantFrom(...JUNK), lessThan: fc.oneof(fc.constant("*"), orderable) }),
+  fc
+    .tuple(fc.oneof(fc.constantFrom("0", "n/a", ""), orderable), fc.constantFrom(...JUNK), fc.boolean())
+    .map(([version, hi, incl]): CnaVersion => (incl ? { version, lessThanOrEqual: hi } : { version, lessThan: hi })),
+);
+
+const specFor = (id: string, ver: fc.Arbitrary<string> = orderable): fc.Arbitrary<Spec> =>
+  fc.oneof(
+    { weight: 4, arbitrary: fc.record({ k: fc.constant("range" as const), lo: fc.option(ver, { nil: undefined }), hi: fc.option(ver, { nil: undefined }), incl: fc.boolean(), loNA: fc.constantFrom("0", "n/a", ""), status, d: decorFor(id) }) },
+    { weight: 3, arbitrary: fc.record({ k: fc.constant("exact" as const), v: ver, status, d: decorFor(id) }) },
+    { weight: 1, arbitrary: fc.record({ k: fc.constant("train" as const), v: ver, status }) },
+    { weight: 1, arbitrary: fc.record({ k: fc.constant("prose" as const), hi: ver, word: fc.constantFrom("older", "earlier", "prior"), status }) },
+    { weight: 1, arbitrary: fc.record({ k: fc.constant("junk" as const), cna: junkStatement, status }) },
+  );
+
+/** Spec -> CNA version. `pad` appends ".0" to every bound and exact value (never to a train). */
+function toCna(s: Spec, pad = false): CnaVersion {
+  const p = (c: string) => (pad ? `${c}.0` : c);
+  switch (s.k) {
+    case "range": {
+      const version = s.lo === undefined ? s.loNA : s.d(p(s.lo));
+      const upper = s.hi === undefined ? "*" : s.d(p(s.hi));
+      return s.incl ? { version, lessThanOrEqual: upper, status: s.status } : { version, lessThan: upper, status: s.status };
+    }
+    case "exact":
+      return { version: s.d(p(s.v)), status: s.status };
+    case "train":
+      return { version: `${s.v}.x`, status: s.status };
+    case "prose":
+      return { version: `${p(s.hi)} and ${s.word} versions`, status: s.status };
+    case "junk":
+      return { ...s.cna, status: s.status };
+  }
+}
+
+interface EntrySpec {
+  id: string;
+  specs: Spec[];
+  defaultStatus?: string;
+}
+const entrySpec = (ids: string[] = PROFILE_IDS, ver: fc.Arbitrary<string> = orderable): fc.Arbitrary<EntrySpec> =>
+  fc.constantFrom(...ids).chain((id) =>
+    fc.record({ id: fc.constant(id), specs: fc.array(specFor(id, ver), { minLength: 1, maxLength: 6 }), defaultStatus }),
+  );
+const toEntry = (e: EntrySpec, pad: boolean | ((s: Spec) => boolean) = false, order?: number[]): CnaAffected => ({
+  vendor: VENDOR[e.id],
+  product: "Example Product",
+  defaultStatus: e.defaultStatus,
+  versions: (order ?? e.specs.map((_, i) => i)).map((i) => toCna(e.specs[i], typeof pad === "function" ? pad(e.specs[i]) : pad)),
+});
+
+/** An installed version in the profile's own format, kept with its numeric core. */
+const installedFor = (id: string) => fc.tuple(orderable, decorFor(id)).map(([core, d]) => ({ core, d }));
+
+/**
+ * An entry and an installed version for one profile. Half the entry's bounds and values are the
+ * installed core itself, or its neighbours, so the boundary cases (== lo, == hi, exact hit) are common.
+ */
+const caseFor = (ids: string[] = PROFILE_IDS) =>
+  fc.constantFrom(...ids).chain((id) =>
+    installedFor(id).chain((inst) => {
+      const near = fc.constantFrom(inst.core, `${inst.core}.0`, `${inst.core}.1`, `${inst.core.match(/^\d+/)?.[0]}`);
+      return fc.tuple(entrySpec([id], fc.oneof(orderable, near)), fc.constant(inst));
+    }),
+  );
+
+const verdictOf = (entries: CnaAffected[], version: string, qualifier?: string): VerdictStatus =>
+  evaluate(entries.map(normalizeEntry), { version, qualifier }).status;
+
+const sign = (n: number) => (n < 0 ? -1 : n > 0 ? 1 : 0);
+
+// ---------------------------------------------------------------------------------------------
+// Reference: the ordering the docs promise for plain numeric versions, written without the matcher.
+// Numeric components compare as integers ("0011" is 11); missing trailing components are zero.
+function referenceNumeric(a: string, b: string): number {
+  const pa = (a.match(/\d+/g) ?? []).map(Number);
+  const pb = (b.match(/\d+/g) ?? []).map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? 0;
+    const y = pb[i] ?? 0;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+// Components of a version (numbers as integers, words lowercased) without trailing zero components.
+function components(v: string): (number | string)[] {
+  const out = (v.toLowerCase().match(/\d+|[a-z]+/g) ?? []).map((t) => (/^\d/.test(t) ? Number(t) : t));
+  while (out.length && out[out.length - 1] === 0) out.pop();
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// (+) Version compare is a total order.
+
+test("property: compare is a total order (reflexive, antisymmetric, transitive) over orderable and pre-release versions", () => {
+  fc.assert(
+    fc.property(withPre, (a) => compareVersions(a, a) === 0),
+    RUN,
+  );
+  fc.assert(
+    fc.property(withPre, withPre, (a, b) => {
+      const ab = compareVersions(a, b);
+      assert.ok([-1, 0, 1].includes(ab), `compare returned ${ab}`);
+      // (a sum, not sign(ab) === -sign(ba): strict equality tells 0 from -0)
+      assert.equal(sign(ab) + sign(compareVersions(b, a)), 0, `antisymmetry: ${a} vs ${b}`);
+    }),
+    RUN,
+  );
+  // Any three versions can be put in an order the comparator agrees with on every pair.
+  fc.assert(
+    fc.property(withPre, withPre, withPre, (a, b, c) => {
+      const [x, y, z] = [a, b, c].sort(compareVersions);
+      const ok = compareVersions(x, y) <= 0 && compareVersions(y, z) <= 0 && compareVersions(x, z) <= 0;
+      assert.ok(ok, `not transitive: ${x} <= ${y} <= ${z} but ${x} vs ${z} = ${compareVersions(x, z)}`);
+    }),
+    { ...RUN, numRuns: 1000 },
+  );
+  // Independent triples almost never share a prefix, and cycles hide there ("1.0rc" < "1.0" <
+  // "1.0.1" must not loop back to "1.0.1" < "1.0rc"). So also build b from a, and c from a or b, by
+  // appending a pre-release tag, a further component, or both.
+  const grow = (v: string) =>
+    fc.oneof(
+      fc.constant(v),
+      preTag.map((t) => v + t),
+      fc.tuple(sep, comp).map(([s, c]) => v + s + c),
+      fc.tuple(preTag, sep, comp).map(([t, s, c]) => v + t + s + c),
+      fc.tuple(sep, comp, preTag).map(([s, c, t]) => v + s + c + t),
+    );
+  fc.assert(
+    fc.property(
+      withPre.chain((a) => grow(a).chain((b) => fc.tuple(fc.constant(a), fc.constant(b), fc.oneof(grow(a), grow(b))))),
+      ([a, b, c]) => {
+        const [x, y, z] = [a, b, c].sort(compareVersions);
+        const ok = compareVersions(x, y) <= 0 && compareVersions(y, z) <= 0 && compareVersions(x, z) <= 0;
+        assert.ok(ok, `not transitive: ${x} <= ${y} <= ${z} but ${x} vs ${z} = ${compareVersions(x, z)}`);
+      },
+    ),
+    { ...RUN, numRuns: 1000 },
+  );
+});
+
+test("property: a pre-release sorts below its release and above the release before it", () => {
+  fc.assert(
+    fc.property(orderable, preTag, (a, t) => {
+      assert.equal(compareVersions(a + t, a), -1, `${a + t} vs ${a}`);
+      assert.equal(compareVersions(a, a + t), 1, `${a} vs ${a + t}`);
+    }),
+    RUN,
+  );
+  // "2.8.0-rc1" is above "2.7.9": the tag only places it below its own release.
+  fc.assert(
+    fc.property(orderable, preTag, (a, t) => {
+      const parts = (a.match(/\d+/g) ?? []).map(Number);
+      let i = parts.length - 1;
+      while (i >= 0 && parts[i] === 0) i--;
+      fc.pre(i >= 0);
+      // Lower the last non-zero component and drop what follows: "1.2.0" -> "1.1".
+      const lower = parts.slice(0, i).concat(parts[i] - 1).join(".");
+      assert.equal(compareVersions(a + t, lower), 1, `${a + t} vs ${lower}`);
+    }),
+    RUN,
+  );
+});
+
+test("property: compare equals zero exactly when the versions have the same components, trailing zeros aside", () => {
+  fc.assert(
+    fc.property(withPre, withPre, (a, b) => {
+      const same = JSON.stringify(components(a)) === JSON.stringify(components(b));
+      assert.equal(compareVersions(a, b) === 0, same, `${a} vs ${b}`);
+    }),
+    RUN,
+  );
+  // Derived pairs hit the equal case far more often than independent ones.
+  fc.assert(
+    fc.property(orderable, fc.integer({ min: 0, max: 3 }), sep, (a, zeros, s) => {
+      const b = a + `${s}0`.repeat(zeros);
+      assert.equal(compareVersions(a, b), 0, `${a} vs ${b}`);
+    }),
+    RUN,
+  );
+});
+
+test("property: numeric versions order like integer tuples padded with zeros", () => {
+  fc.assert(
+    fc.property(orderable, orderable, (a, b) => {
+      assert.ok(isOrderable(a) && isOrderable(b));
+      assert.equal(sign(compareVersions(a, b)), referenceNumeric(a, b), `${a} vs ${b}`);
+    }),
+    { ...RUN, numRuns: 1000 },
+  );
+});
+
+// Found while writing U2.14 and kept as a record, not a pass: with a letter suffix that is not a
+// pre-release tag, the order is not transitive ("1" < "1.zzz" < "1.0", yet "1" == "1.0"). The verdict
+// path never compares such strings (isOrderable gates every range comparison), so the total-order
+// property above is narrowed to numeric and pre-release versions. Reported as a possible matcher bug.
+// Marked todo, so it reports without failing the run; when it passes, drop the todo.
+test("regression record: compare is transitive across non pre-release letter suffixes", { todo: "possible matcher bug, unreachable from evaluate today" }, () => {
+  const intransitive = compareVersions("1", "1.zzz") < 0 && compareVersions("1.zzz", "1.0") < 0 && compareVersions("1", "1.0") === 0;
+  assert.equal(intransitive, false, `"1" < "1.zzz" < "1.0" but "1" == "1.0"`);
+});
+
+// ---------------------------------------------------------------------------------------------
+// (+) Padding: "1.2" and "1.2.0" are the same version for every profile (compare.ts: missing trailing
+// components count as zero). Trains are not padded: "5.8.x" and "5.8.0.x" name different trains.
+
+test("property: padding an installed version with .0 never changes its verdict, in every profile's format", () => {
+  fc.assert(
+    fc.property(
+      caseFor(),
+      ([e, { core, d }]) => {
+        // Narrowed (found by this property, seed 20261203): a train longer than the installed
+        // version ("7.0.x" against "7") is checked by token prefix, so "7" is outside it while "7.0"
+        // is inside. See the regression record below; reported as a possible matcher bug.
+        const size = (s: string) => s.match(/\d+/g)?.length ?? 0;
+        fc.pre(!e.specs.some((s) => s.k === "train" && size(s.v) > size(core)));
+        const entry = toEntry(e);
+        assert.equal(verdictOf([entry], d(`${core}.0`)), verdictOf([entry], d(core)), `${e.id}: ${d(core)} vs ${d(`${core}.0`)}`);
+      },
+    ),
+    RUN,
+  );
+});
+
+// Found by the property above. compareVersions says "7" == "7.0", but startsWithTokens puts only "7.0"
+// in the "7.0.x" train, so the shorter spelling of an affected version reads as not affected.
+test("regression record: a train treats '7' and '7.0' alike", { todo: "possible matcher bug in train prefix matching" }, () => {
+  const entry: CnaAffected = { vendor: "Fortinet", defaultStatus: "unaffected", versions: [{ version: "7.0.x", status: "affected" }] };
+  assert.equal(verdictOf([entry], "7"), verdictOf([entry], "7.0"));
+});
+
+// Narrowed for profiles with train scoping (SonicWall): open-ended "X and older" statements are not
+// padded there. scopeTrains compares bounds as joined token strings, so "2" and "2.0" give different
+// trains; see the regression record below. Reported as a possible matcher bug.
+// A lone version "0" is also not padded: CNAs write it as a placeholder for "no version", and
+// normalize.ts reads it so (an unspecified rule), while "0.0" is a real version.
+const openEnded = (s: Spec) => s.k === "prose" || (s.k === "range" && s.lo === undefined && s.hi !== undefined);
+const placeholder = (s: Spec) => s.k === "exact" && s.v === "0";
+
+test("property: padding a rule's bounds with .0 never changes a verdict, in every profile's format", () => {
+  fc.assert(
+    fc.property(
+      caseFor(),
+      ([e, { core, d }]) => {
+        const v = d(core);
+        const scoped = profileById(e.id).scopeTrains;
+        const pad = (s: Spec) => !placeholder(s) && !(scoped && openEnded(s));
+        assert.equal(verdictOf([toEntry(e, pad)], v), verdictOf([toEntry(e)], v), `${e.id}: ${v}`);
+      },
+    ),
+    RUN,
+  );
+});
+
+// Found by the property above (seed 20261203). "2 and earlier" is a prefix of "2.3 and earlier", so
+// scopeTrains finds no train for it and leaves it unscoped; written "2.0" it gets the train "2.0", and
+// in hard mode 1.5 drops out. Todo until scopeTrains treats padded bounds alike.
+test("regression record: SonicWall train scoping treats '2' and '2.0' alike", { todo: "possible matcher bug in scopeTrains" }, () => {
+  const sonic = (his: string[]): CnaAffected => ({ vendor: "SonicWall", versions: his.map((h) => ({ version: `${h} and earlier versions`, status: "affected" })) });
+  assert.equal(verdictOf([sonic(["2.0", "2.3"])], "1.5"), verdictOf([sonic(["2", "2.3"])], "1.5"));
+});
+
+// ---------------------------------------------------------------------------------------------
+// (+) Normalise is idempotent.
+
+// The ".x" goes on the core, inside the decoration ("QuTS hero h5.2.x", "5.2.x build 20240712"). Put
+// after a build suffix ("5.2 build 20240712.x") QNAP's clean is not idempotent; no CNA writes that.
+const anyVersionString = (id: string) =>
+  fc.oneof(
+    fc.tuple(withPre, decorFor(id)).map(([c, d]) => d(c)),
+    fc.tuple(orderable, decorFor(id)).map(([c, d]) => d(`${c}.x`)),
+    // Doubled or stacked prefixes: a clean that strips one layer per call is not idempotent.
+    fc.tuple(fc.constantFrom("hh", "ch", "hc", "cc", "QTS h", "QuTS hero hh", "vv", "v v"), orderable).map(([p, c]) => p + c),
+    fc.constantFrom(...JUNK),
+    fc.string({ maxLength: 20 }),
+  );
+
+test("property: normalise is idempotent (cleaning a cleaned version, equality form, verdict on a cleaned version)", () => {
+  // Every profile's clean: cleaning its own output changes nothing.
+  fc.assert(
+    fc.property(
+      fc.constantFrom(...PROFILE_IDS).chain((id) => fc.tuple(fc.constant(id), anyVersionString(id))),
+      ([id, s]) => {
+        const clean = profileById(id).clean ?? genericClean;
+        const once = clean(s).value;
+        assert.equal(clean(once).value, once, `${id}: ${JSON.stringify(s)}`);
+      },
+    ),
+    { ...RUN, numRuns: 1000 },
+  );
+  fc.assert(
+    fc.property(fc.oneof(fc.string(), fc.constantFrom("3.3  Patch 2", " 14SU1 ", "9.3(7a)\t")), (s) => {
+      const once = normalizeForEquality(s);
+      assert.equal(normalizeForEquality(once), once, JSON.stringify(s));
+    }),
+    RUN,
+  );
+  // Matching a version that has already been cleaned gives the same verdict as matching the raw one.
+  fc.assert(
+    fc.property(
+      caseFor(),
+      ([e, { core, d }]) => {
+        const entry = toEntry(e);
+        const cleaned = (profileById(e.id).clean ?? genericClean)(d(core));
+        assert.equal(verdictOf([entry], cleaned.value, cleaned.qualifier), verdictOf([entry], d(core)), `${e.id}: ${d(core)}`);
+      },
+    ),
+    RUN,
+  );
+  // normalizeEntry is pure: it leaves its input alone and gives the same rules every time.
+  fc.assert(
+    fc.property(entrySpec(), (e) => {
+      const entry = toEntry(e);
+      const copy = structuredClone(entry);
+      const first = normalizeEntry(entry);
+      assert.deepEqual(entry, copy);
+      assert.deepEqual(normalizeEntry(copy), first);
+    }),
+    RUN,
+  );
+});
+
+// ---------------------------------------------------------------------------------------------
+// (+) Rule order never changes a verdict.
+
+const permutationOf = (n: number) =>
+  fc.shuffledSubarray(
+    Array.from({ length: n }, (_, i) => i),
+    { minLength: n, maxLength: n },
+  );
+
+test("property: the order of a CVE's version statements, and of its entries, never changes a verdict", () => {
+  fc.assert(
+    fc.property(
+      caseFor().chain(([e, inst]) => fc.tuple(fc.constant(e), permutationOf(e.specs.length), fc.constant(inst))),
+      ([e, order, { core, d }]) => {
+        const v = d(core);
+        assert.equal(verdictOf([toEntry(e, false, order)], v), verdictOf([toEntry(e)], v), `${e.id}: ${v} order ${order}`);
+      },
+    ),
+    { ...RUN, numRuns: 500 },
+  );
+  fc.assert(
+    fc.property(
+      fc.constantFrom(...PROFILE_IDS).chain((id) =>
+        installedFor(id).chain((inst) =>
+          fc.tuple(fc.array(entrySpec([id], fc.oneof(orderable, fc.constant(inst.core))), { minLength: 2, maxLength: 4 }), fc.constant(inst)),
+        ),
+      ),
+      ([es, { core, d }]) => {
+        const entries = es.map((e) => toEntry(e));
+        const v = d(core);
+        assert.equal(verdictOf([...entries].reverse(), v), verdictOf(entries, v), v);
+      },
+    ),
+    RUN,
+  );
+});
+
+// ---------------------------------------------------------------------------------------------
+// (+) A rule for a range that does not contain the installed version never turns "affected" into
+// anything else.
+
+// A range statement that cannot contain `core`, including ranges that touch it ("< core", "< core.0").
+const disjointFrom = (core: string): fc.Arbitrary<CnaVersion> => {
+  const parts = (core.match(/\d+/g) ?? ["0"]).map(Number);
+  const above = [`${core}.1`, `${parts[0] + 1}`, `${parts.slice(0, -1).concat(parts[parts.length - 1] + 1).join(".")}`];
+  const options: fc.Arbitrary<CnaVersion>[] = [
+    fc.record({ version: fc.constantFrom("0", "n/a"), lessThan: fc.constantFrom(core, `${core}.0`), status }),
+    fc.record({ version: fc.constantFrom(...above), lessThan: fc.constant("*"), status }),
+    fc.record({ version: fc.constantFrom(...above), lessThanOrEqual: fc.constantFrom(`${parts[0] + 1}.9`, `${parts[0] + 7}`), status }),
+  ];
+  // Trains that do not contain `core`: a sibling at every depth, above and below ("8.x", "7.5.x",
+  // "7.4.9.x", "6.x", "7.3.x", "7.4.7.x" for 7.4.8), and a deeper train under it ("7.4.8.1.x"). The
+  // lower siblings matter most: a train's lower bound already keeps out versions below it, so only
+  // the prefix check keeps 7.4.8 out of "7.4.7.x".
+  const trains = [`${core}.1.x`];
+  for (let i = 0; i < parts.length; i++) {
+    const at = (n: number) => `${parts.slice(0, i).concat(n).join(".")}.x`;
+    trains.push(at(parts[i] + 1));
+    if (parts[i] > 0) trains.push(at(parts[i] - 1));
+  }
+  options.push(fc.record({ version: fc.constantFrom(...trains), status }));
+  const lowered = parts.findIndex((n) => n > 0);
+  if (lowered >= 0) {
+    // Strictly below: lower one non-zero component and drop the rest.
+    const below = parts.slice(0, lowered).concat(parts[lowered] - 1).join(".");
+    options.push(fc.record({ version: fc.constantFrom("0", "n/a"), lessThanOrEqual: fc.constant(below), status }));
+  }
+  return fc.oneof(...options);
+};
+
+// Rule-level: added to the normalized rules, for every profile.
+test("property: a disjoint range rule never turns affected into anything else (normalized rules, every profile)", () => {
+  fc.assert(
+    fc.property(
+      caseFor().chain(([e, inst]) => fc.tuple(fc.constant(e), fc.constant(inst), disjointFrom(inst.core), fc.boolean())),
+      ([e, { core, d }, extra, first]) => {
+        const v = d(core);
+        const entry = normalizeEntry(toEntry(e));
+        fc.pre(evaluate([entry], { version: v }).status === "affected");
+        const rule: Rule = normalizeEntry({ vendor: VENDOR[e.id], versions: [extra] }).rules[0];
+        const widened: NormalizedEntry = { ...entry, rules: first ? [rule, ...entry.rules] : [...entry.rules, rule] };
+        assert.equal(evaluate([widened], { version: v }).status, "affected", `${e.id}: ${v} plus ${JSON.stringify(extra)}`);
+      },
+    ),
+    { ...RUN, numRuns: 500 },
+  );
+  // Affected by the vendor's default: a disjoint statement listed as unaffected must not match, so the
+  // default still decides. (An affected rule returns before unaffected hits are weighed, so this is
+  // the case where a too-wide unaffected rule would show.)
+  fc.assert(
+    fc.property(
+      fc
+        .constantFrom(...PROFILE_IDS)
+        .chain((id) => installedFor(id).chain((inst) => fc.tuple(fc.constant(id), fc.constant(inst), disjointFrom(inst.core)))),
+      ([id, { core, d }, extra]) => {
+        const entry: CnaAffected = { vendor: VENDOR[id], defaultStatus: "affected", versions: [{ ...extra, status: "unaffected" }] };
+        assert.equal(verdictOf([entry], d(core)), "affected", `${id}: ${d(core)} plus ${JSON.stringify(extra)}`);
+      },
+    ),
+    { ...RUN, numRuns: 500 },
+  );
+});
+
+// Statement-level: added to the CVE record before normalising. Narrowed to profiles without train
+// scoping: SonicWall's "hard" scopeTrains (profiles.ts, checked against SNWLID-2026-0014 and -0017)
+// deliberately ties each "X and older" statement to its release train once there are two of them, so
+// a new statement for another train can, by design, take an older version out of an existing one.
+test("property: a disjoint version statement never turns affected into anything else (CVE record, profiles without train scoping)", () => {
+  const ids = PROFILE_IDS.filter((id) => !profileById(id).scopeTrains);
+  assert.ok(ids.length >= 6);
+  fc.assert(
+    fc.property(
+      caseFor(ids).chain(([e, inst]) => fc.tuple(fc.constant(e), fc.constant(inst), disjointFrom(inst.core), fc.boolean())),
+      ([e, { core, d }, extra, first]) => {
+        const v = d(core);
+        const entry = toEntry(e);
+        fc.pre(verdictOf([entry], v) === "affected");
+        const versions = first ? [extra, ...(entry.versions ?? [])] : [...(entry.versions ?? []), extra];
+        assert.equal(verdictOf([{ ...entry, versions }], v), "affected", `${e.id}: ${v} plus ${JSON.stringify(extra)}`);
+      },
+    ),
+    { ...RUN, numRuns: 500 },
+  );
+});
+
+// ---------------------------------------------------------------------------------------------
+// (-) Unparseable input is unverified: never not_affected or not_listed, never a throw. The only
+// answers allowed are "affected" (another rule matched) or "not_affected" backed by a rule in which
+// the vendor explicitly lists the version as unaffected.
+
+const allowedPast = (r: { status: VerdictStatus; rule?: Rule }) =>
+  r.status === "affected" || r.status === "unverified" || (r.status === "not_affected" && r.rule?.status === "unaffected");
+
+// Installed strings that no profile can turn into an orderable version, by construction: each has a
+// word, a space, a comma or a bracket that no profile's clean strips (checked by reading profiles.ts,
+// not by asking isOrderable, so a looser isOrderable turns this property red).
+const knownUnparseable = fc.oneof(
+  fc.constantFrom("", "latest", "unknown", "n/a", "7.4.8 GA", "7.4.8beta2", "7,4,8", "9.3(8)", "QTS", "2.7.2-RELEASE-p3 CE x"),
+  fc.tuple(orderable, fc.constantFrom(" GA", "beta2", "(1)", " SP1", "-final", " build")).map(([c, s]) => c + s),
+);
+
+// A rule that needs a comparison: a range, a train, or one the vendor gave no usable version for.
+// Narrowed: an entry of exact versions only matches by equality, so today "latest" against
+// Fortinet's list of exact "7.4.8" falls to the default (not_listed or not_affected). That is
+// how Cisco's enumerated versions work, but for an installed string with no version in it
+// it is a possible rule-2 gap; reported in the U2.14 open questions.
+const needsComparison = (norm: NormalizedEntry) => norm.rules.some((r) => r.status !== "unaffected" && r.kind !== "exact" && r.kind !== "all");
+
+test("property: an installed version that cannot be compared is unverified against any rule that needs a comparison", () => {
+  const check = (e: EntrySpec, version: string) => {
+    const norm = normalizeEntry(toEntry(e));
+    fc.pre(needsComparison(norm));
+    const r = evaluate([norm], { version });
+    assert.ok(allowedPast(r), `${e.id}: ${JSON.stringify(version)} -> ${r.status} (${r.reason})`);
+  };
+  fc.assert(fc.property(entrySpec(), knownUnparseable, check), { ...RUN, numRuns: 500 });
+  // Random strings: some are versions, so these are filtered by the matcher's own isOrderable; the
+  // hand-picked ones above are the independent check.
+  fc.assert(
+    fc.property(entrySpec(), fc.string({ maxLength: 16 }), (e, version) => {
+      fc.pre(!isOrderable((profileById(e.id).clean ?? genericClean)(version).value));
+      check(e, version);
+    }),
+    { ...RUN, numRuns: 500 },
+  );
+});
+
+test("property: a version statement that cannot be parsed makes every verdict it could decide unverified", () => {
+  fc.assert(
+    fc.property(
+      caseFor().chain(([e, inst]) =>
+        fc.tuple(fc.constant(e), fc.constant(inst), junkStatement, fc.constantFrom("affected", "unknown", undefined)),
+      ),
+      ([e, { core, d }, junk, st]) => {
+        const entry = toEntry(e);
+        const withJunk = { ...entry, versions: [...(entry.versions ?? []), { ...junk, status: st }] };
+        const norm = normalizeEntry(withJunk);
+        assert.ok(norm.rules.some((r) => r.kind === "unparsed"), `${JSON.stringify(junk)} parsed`);
+        const r = evaluate([norm], { version: d(core) });
+        assert.ok(allowedPast(r), `${e.id}: ${d(core)} -> ${r.status} (${r.reason})`);
+      },
+    ),
+    { ...RUN, numRuns: 500 },
+  );
+});
+
+test("property: arbitrary CVE text and installed strings never throw and give a known status", () => {
+  const STATUSES = new Set(["affected", "not_affected", "not_listed", "unverified"]);
+  const str = fc.option(fc.string({ maxLength: 24 }), { nil: undefined });
+  const cnaVersion = fc.record({ version: str, status: str, lessThan: str, lessThanOrEqual: str }, { requiredKeys: [] });
+  fc.assert(
+    fc.property(
+      fc.record({ vendor: fc.oneof(fc.constantFrom(...Object.values(VENDOR)), fc.string()), product: str, defaultStatus: str, versions: fc.option(fc.array(cnaVersion, { maxLength: 5 }), { nil: undefined }) }),
+      fc.oneof(fc.string({ maxLength: 24 }), withPre),
+      fc.option(fc.string({ maxLength: 8 }), { nil: undefined }),
+      (entry, version, platform) => {
+        const r = evaluate([normalizeEntry(entry)], { version, platform });
+        assert.ok(STATUSES.has(r.status), r.status);
+      },
+    ),
+    { ...RUN, numRuns: 500 },
+  );
+});
+
+test("vendor strings select the intended profiles", () => {
+  for (const id of PROFILE_IDS) assert.equal(profileFor(VENDOR[id]).id, id);
+});
+
+// The generators above are only as strong as their reach; this checks they produce what they claim.
+test("generators: every decorated installed version cleans to its orderable core", () => {
+  fc.assert(
+    fc.property(
+      fc.constantFrom(...PROFILE_IDS).chain((id) => fc.tuple(fc.constant(id), installedFor(id))),
+      ([id, { core, d }]) => {
+        const c = (profileById(id).clean ?? genericClean)(d(core));
+        assert.equal(c.value, core, `${id}: ${d(core)}`);
+        assert.ok(isOrderable(c.value));
+      },
+    ),
+    { ...RUN, numRuns: 1000 },
+  );
+});
