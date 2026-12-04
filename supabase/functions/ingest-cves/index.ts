@@ -2,7 +2,7 @@
 // the service-role key, fetch, console). No client library: plain fetch.
 // Needs `[functions.ingest-cves] verify_jwt = false` (see 0004_function_auth.sql).
 import { SECRET_ENV } from "../_shared/auth.ts";
-import { type ApplyArgs, type Db, handle, MAX_ITEMS } from "./handler.ts";
+import { type ApplyArgs, type Db, FETCH_TIMEOUT_MS, handle, MAX_ITEMS, RPC_TIMEOUT_MS } from "./handler.ts";
 import type { Catalog } from "./parse.ts";
 
 const CATALOG_ROW_LIMIT = 1000; // PostgREST max_rows; a full page may be truncated
@@ -21,7 +21,7 @@ function restDb(): Db {
     const headers: Record<string, string> = { apikey: key, "Content-Type": "application/json" };
     // A legacy service_role JWT also goes in Authorization; a new sb_secret_ key must not.
     if (key.split(".").length === 3) headers.Authorization = `Bearer ${key}`;
-    const res = await fetch(`${base}${path}`, { ...init, headers, signal: AbortSignal.timeout(60_000) });
+    const res = await fetch(`${base}${path}`, { ...init, headers, signal: AbortSignal.timeout(RPC_TIMEOUT_MS) });
     const text = await res.text();
     if (!res.ok) {
       // PostgREST's error body names the SQLSTATE and message; it never holds the key.
@@ -85,7 +85,7 @@ function restDb(): Db {
 }
 
 async function fetchText(url: string): Promise<{ status: number; text: string }> {
-  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(60_000) });
+  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   return { status: res.status, text: await res.text() };
 }
 

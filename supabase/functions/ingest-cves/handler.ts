@@ -40,14 +40,18 @@ export const MAX_ITEMS = 100;
 // flight.
 export const FETCH_CONCURRENCY = 8;
 
-// No new record fetch starts after this (from the start of the request), so
-// the apply RPC still fits in the 150 s Edge Function wall clock and the
-// 160 s lock lease.
-export const DEADLINE_MS = 120_000;
+// No new record fetch starts after this (from the start of the request).
+// Worst case after it: one retry wait, one fetch still in flight and the apply
+// RPC: 80 + 2 + 30 + 25 = 137 s, inside the 150 s Edge Function wall clock
+// and the 160 s lock lease (test R6b).
+export const DEADLINE_MS = 80_000;
+export const FETCH_TIMEOUT_MS = 30_000; // one deltaLog or record fetch
+export const RPC_TIMEOUT_MS = 25_000; // one database call
 
 // A 429 or 5xx is tried this many times in all, RETRY_DELAY_MS x attempt apart.
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 1000;
+export const MAX_RETRY_WAIT_MS = RETRY_DELAY_MS * (MAX_ATTEMPTS - 1); // the longest single wait
 
 export interface RunStats {
   duration_ms: number;
@@ -151,6 +155,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     return json(200, { status: "skipped" });
   }
 
+  // Lag is counted in whole entries: a cursor inside an entry (F#k) counts as F.
   let newest: number | null = null; // newest pending fetchTime (ms)
   const lag = (cursor: string | null): number | null => {
     if (newest === null) return cursor === null ? null : 0;
