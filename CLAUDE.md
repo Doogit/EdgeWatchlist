@@ -125,7 +125,6 @@ npx supabase stop --no-backup
 
 ## Things not to do
 
-- Do not add per-CVE model enrichment to verdicts, priorities, published rules or CLI output. The research showed it is redundant (`docs/RESEARCH.md`). Model-written text on human-facing site pages is allowed (D-65, 2026-12-02), but its design is not settled; do not build it yet.
 - Do not match on NVD CPE.
 - Do not scrape vendor advisory pages.
 - Do not build on VulnCheck community data without written permission (D-12).
