@@ -42,13 +42,14 @@ A record is in the window when its `cveMetadata.datePublished` falls in `[--from
 
 ## What it does
 
-For each batch of records (ascending CVE id):
+Before the first batch it reads the ids of every stored record once. Then, for each batch of records (ascending CVE id):
 
 1. It takes the ingest lock with `ingest_cvelist_start`, as the scheduled `ingest-cves` run does, so the two never write at the same time. If the scheduled run holds the lock, it waits 15 s and tries again, at most 20 times, then fails without writing.
-2. Under the lock it reads the stored `record_updated_at` of the batch's records. A file older than the stored row is not sent (`skipped_newer`): an old baseline never undoes a newer ingested version.
+2. Under the lock it reads `ingest_state.last_ok_at` and the stored `record_updated_at` of the batch's records. A file older than the stored row is not sent (`skipped_newer`): an old baseline never undoes a newer ingested version.
 3. It calls `ingest_cvelist_apply` with `p_cursor_from` equal to `p_cursor_to`, both the cursor that start returned. **The deltaLog cursor never moves**: the scheduled ingest carries on from where it was. The apply clears the lock.
+4. The apply sets `last_ok_at` as an ingest run does. The backfill puts back the value from step 2, but only while `last_ok_at` still equals its own run's `finished_at`; if a scheduled ingest has finished since, its value stays. So **a backfill never reads as a healthy ingest** to the lag alert (U1.8).
 
-Rows are built by the ingest-cves parse (`supabase/functions/ingest-cves/parse.ts`, imported, not copied), so a backfilled record and an ingested one are the same rows. Out-of-scope records are sent as descoped rows, as ingest-cves sends them. Two differences, on purpose:
+Rows are built by the ingest-cves parse (`supabase/functions/ingest-cves/parse.ts`, imported, not copied), so a backfilled record and an ingested one are the same rows. Out-of-scope records are sent as descoped rows, as ingest-cves sends them, but only when their id is stored: for any other id the apply would change nothing. Most of a window is out of scope, so on a fresh database most batches would carry nothing; a batch with no rows and no issues is not applied, which keeps the lock free for the scheduled ingest. Two differences, on purpose:
 
 - No `publish_log` rows (`p_changes` is empty): the D-11 latency figure measures upstream changes, and a backfill is not one.
 - Each batch's `ingest_runs` row has `source = 'cvelist'` and `stats.backfill = true`.
@@ -57,7 +58,7 @@ Records published before 2024 are stored only when they are already stored (as K
 
 ## Output
 
-Per batch, a `backfill: batch N applied ...` line naming the first and last CVE id. At the end, one `backfill: vendor <slug> <n>` line per vendor (records in the window with a CNA entry matched to that vendor) and `backfill: OK {...}` with the counts: `scanned`, `in_window`, `stored`, `withdrawn`, `out_of_scope`, `invalid`, `skipped_newer`, `batches`, `written`, `skipped`, `per_vendor`.
+Per batch, a `backfill: batch N applied ...` line naming the first and last CVE id. At the end, one `backfill: vendor <slug> <n>` line per vendor (records in the window with a CNA entry matched to that vendor) and `backfill: OK {...}` with the counts: `scanned`, `in_window`, `stored`, `withdrawn`, `out_of_scope` (all out-of-scope records in the window, sent or not), `invalid`, `skipped_newer`, `batches`, `written`, `skipped`, `per_vendor`.
 
 A malformed, oversized or misnamed file, or a published record with no valid `datePublished`, is logged by CVE id, sent to `ingest_issues` as `invalid_record` and counted in `invalid`. The run goes on and exits 0; check `invalid` and `ingest_issues`.
 
@@ -70,6 +71,8 @@ The run exits 1 and prints `backfill: failed: stopped in batch N (the last appli
 - A network error, HTTP 429, 5xx or SQLSTATE 40001 is retried up to 3 times per batch, 2 s and 4 s apart, from a new start.
 - Any other error (a 4xx, a refused record) fails at once.
 
-To resume, run the same workflow with the same `from` and `to`. Batches already applied are unchanged rows and write nothing again.
+To resume, run the same workflow with the same `from` and `to`. Batches already applied are unchanged rows and write nothing again; only in-scope records and stored out-of-scope ones are sent again, so a re-run costs about as many batches as there are in-scope records, not the whole window.
 
-Note: a successful batch sets `ingest_state.last_ok_at`, as an ingest run does, so the lag alert (U1.8) reads a backfill as a healthy ingest for that time.
+If the run fails with `putting back ingest_state.last_ok_at failed`, the batch was applied but `last_ok_at` may read as fresh until the next scheduled ingest run sets it; the lag alert can miss a stalled ingest for that time. Run the same command again, and check that `ingest-cves` runs are succeeding.
+
+While a batch holds the lock, a scheduled ingest tick that finds it held does nothing until the next tick. A long backfill can therefore delay ingest; because `last_ok_at` is put back, the lag alert shows that delay rather than hiding it.
