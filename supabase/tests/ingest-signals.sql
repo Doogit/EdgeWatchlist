@@ -1,0 +1,569 @@
+-- U1.6 ingest-kev and ingest-epss database side (pgTAP, run by `supabase test db`).
+-- Migration 0008 is the thing under test; this file is its spec (the RPC names,
+-- argument names and result shapes are fixed here and in the unit's spec notes).
+-- RPCs are called as service_role, as the Edge Functions call them. SSVC is
+-- derived from cve_records.raw by a trigger (ops.cve_records_ssvc_trg, calling
+-- ops.ssvc_refresh) and backfilled by ops.ssvc_refresh_all(); the tests insert
+-- records as postgres and read cve_signals. Own ids: CVE-2022-9100x,
+-- CVE-2026-9100x and CVE-2026-9110x; own vendor slug u16v. One transaction,
+-- rolled back. "Nothing was written" is checked by ctid (an UPDATE always moves
+-- a row version; now() is the same for the whole transaction, so updated_at
+-- cannot show it).
+--
+-- Every call goes through pg_temp.sr (or a helper built on it), which returns
+-- 'ok' or the SQLSTATE, so a missing function fails one test, not the file.
+
+begin;
+
+create extension if not exists pgtap with schema extensions;
+set local search_path = extensions, public;
+
+select plan(158);
+
+-- ------------------------------------------------------------------ helpers
+
+create temp table t_res (k text primary key, v jsonb);
+create temp table t_run (k text primary key, id bigint);
+
+-- Runs q as service_role. k = '' runs it for effect (a void function); else q
+-- must return one jsonb value, kept in t_res under k. Returns 'ok' or SQLSTATE.
+create function pg_temp.sr(k text, q text) returns text
+language plpgsql as $$
+declare
+  v  jsonb;
+  st text := 'ok';
+begin
+  execute 'set local role service_role';
+  begin
+    if k = '' then
+      execute q;
+    else
+      execute q into v;
+    end if;
+  exception when others then
+    st := sqlstate;
+  end;
+  execute 'reset role';
+  if st = 'ok' and k <> '' then
+    insert into t_res values (k, v) on conflict (k) do update set v = excluded.v;
+  end if;
+  return st;
+end;
+$$;
+
+-- The same as sr, but as postgres (ops is closed to service_role).
+create function pg_temp.pg(k text, q text) returns text
+language plpgsql as $$
+declare
+  v  jsonb;
+  st text := 'ok';
+begin
+  begin
+    execute q into v;
+  exception when others then
+    st := sqlstate;
+  end;
+  if st = 'ok' then
+    insert into t_res values (k, v) on conflict (k) do update set v = excluded.v;
+  end if;
+  return st;
+end;
+$$;
+
+create function pg_temp.res(k text) returns jsonb
+language sql as $$ select v from t_res where t_res.k = res.k $$;
+
+-- ingest_<src>_start() as service_role; stores the run id under k.
+-- Returns 'ok', 'null' (lock held) or the SQLSTATE.
+create function pg_temp.start(src text, k text) returns text
+language plpgsql as $$
+declare
+  st text;
+  v  jsonb;
+begin
+  st := pg_temp.sr('start', format('select public.ingest_%s_start()', src));
+  v := pg_temp.res('start');
+  if st = 'ok' and v is null then
+    return 'null';
+  end if;
+  if st = 'ok' then
+    insert into t_run values (k, (v->>'run_id')::bigint) on conflict (k) do update set id = excluded.id;
+  end if;
+  return st;
+end;
+$$;
+
+create function pg_temp.run_id(k text) returns bigint
+language sql as $$ select id from t_run where t_run.k = run_id.k $$;
+
+create function pg_temp.kev_apply(k text, p_from text, p_to text, entries jsonb, pulled jsonb,
+                                  issues jsonb default '[]', stats jsonb default '{"duration_ms": 5}') returns text
+language sql as $$
+  select pg_temp.sr('a', format(
+    'select public.ingest_kev_apply(%L, %L, %L, %L::jsonb, %L::jsonb, %L::jsonb, %L::jsonb)',
+    pg_temp.run_id(k), p_from, p_to, entries, pulled, issues, stats));
+$$;
+
+create function pg_temp.epss_apply(k text, p_from text, p_to text, scores jsonb,
+                                   issues jsonb default '[]', stats jsonb default '{"duration_ms": 5}') returns text
+language sql as $$
+  select pg_temp.sr('a', format(
+    'select public.ingest_epss_apply(%L, %L, %L, %L::jsonb, %L::jsonb, %L::jsonb)',
+    pg_temp.run_id(k), p_from, p_to, scores, issues, stats));
+$$;
+
+-- One KEV entry as the handler sends it, and an EPSS score.
+create function pg_temp.ent(cve text, added text, due text, ransom boolean) returns jsonb
+language sql as $$
+  select jsonb_build_object('cve_id', cve, 'date_added', added, 'due_date', due, 'ransomware', ransom);
+$$;
+create function pg_temp.sc(cve text, epss numeric, pct numeric, d text) returns jsonb
+language sql as $$
+  select jsonb_build_object('cve_id', cve, 'epss', epss, 'percentile', pct, 'date', d);
+$$;
+
+-- A CVE record's raw JSON with an ADP container of the given short name that
+-- carries an SSVC block (the CISA-ADP shape seen in cvelistV5), or no ADP at all.
+create function pg_temp.raw(cve text, options jsonb default null, adp text default 'CISA-ADP', metric_type text default 'ssvc')
+returns jsonb
+language sql as $$
+  select case when options is null
+    then jsonb_build_object('dataType', 'CVE_RECORD', 'cveMetadata', jsonb_build_object('cveId', cve),
+                            'containers', jsonb_build_object('cna', jsonb_build_object('affected', '[]'::jsonb)))
+    else jsonb_build_object('dataType', 'CVE_RECORD', 'cveMetadata', jsonb_build_object('cveId', cve),
+           'containers', jsonb_build_object('cna', jsonb_build_object('affected', '[]'::jsonb),
+             'adp', jsonb_build_array(jsonb_build_object(
+               'providerMetadata', jsonb_build_object('shortName', adp, 'orgId', '134c704f-9b21-4f2e-91b3-4a467353bcc0'),
+               'metrics', jsonb_build_array(jsonb_build_object('other', jsonb_build_object(
+                 'type', metric_type,
+                 'content', jsonb_build_object('id', cve, 'role', 'CISA Coordinator', 'version', '2.0.3',
+                                               'timestamp', '2026-11-18T17:05:10.131713Z', 'options', options))))))))
+    end;
+$$;
+
+create function pg_temp.opts(expl text, auto text, impact text) returns jsonb
+language sql as $$
+  select jsonb_build_array(jsonb_build_object('Exploitation', expl), jsonb_build_object('Automatable', auto),
+                           jsonb_build_object('Technical Impact', impact));
+$$;
+
+-- One RecordRow (ingest-cves parse.ts) for a pull-in.
+create function pg_temp.rec(cve text, win text, sha text, raw jsonb) returns jsonb
+language sql as $$
+  select jsonb_build_object(
+    'cve_id', cve, 'state', 'published', 'window', win, 'withdrawn_at', null,
+    'filed_by', 'u16cna', 'filed_by_org_id', '00000000-0000-4000-8000-000000000016',
+    'title', 'U1.6 pulled record', 'description', 'U1.6 test record', 'published_at', '2022-10-18T00:00:00.000Z',
+    'record_updated_at', '2026-11-20T05:42:53.599Z',
+    'cvss_version', '3.1', 'cvss_score', 9.8, 'cvss_severity', 'CRITICAL',
+    'cvss_vector', 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', 'cvss_source', 'cna',
+    'refs', '[{"url": "https://example.org/advisory"}]'::jsonb,
+    'raw', raw, 'raw_sha256', sha,
+    'entries', jsonb_build_array(jsonb_build_object(
+      'container', 'cna', 'vendor_raw', 'U16 Vendor', 'product_raw', 'Widget',
+      'vendor_id', (select id from public.vendors where slug = 'u16v'), 'product_id', null,
+      'default_status', 'unknown', 'platforms', '[]'::jsonb,
+      'rules', '[{"kind": "exact", "status": "affected", "value": "1.0", "parser": "generic", "raw": {"version": "1.0"}}]'::jsonb,
+      'has_unparsed', false, 'exact_only', true, 'normalizer_version', '1',
+      'entry_sha256', repeat('a', 64))));
+$$;
+
+-- ------------------------------------------------------------------ fixtures
+
+insert into public.vendors (slug, name) values ('u16v', 'U16 Vendor');
+
+-- A kev, B since_2024, C none (all stored); D is not stored.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values
+  ('CVE-2022-91001', 'kev',        pg_temp.raw('CVE-2022-91001'), repeat('1', 64)),
+  ('CVE-2026-91002', 'since_2024', pg_temp.raw('CVE-2026-91002'), repeat('2', 64)),
+  ('CVE-2022-91003', 'none',       pg_temp.raw('CVE-2022-91003'), repeat('3', 64)),
+  ('CVE-2026-91006', 'none',       pg_temp.raw('CVE-2026-91006'), repeat('6', 64)),
+  ('CVE-2022-91000', 'none',       pg_temp.raw('CVE-2022-91000'), repeat('7', 64));
+
+-- ======================================================== KEV: start, held
+
+select is(pg_temp.start('kev', 'k1'), 'ok', 'K1 ingest_kev_start() takes the run');
+select is((select count(*)::int from public.ingest_runs where id = pg_temp.run_id('k1') and source = 'kev' and status = 'running'), 1,
+  'K2 start inserted one running ingest_runs row with source kev');
+select is(pg_temp.res('start') - 'run_id', '{"cursor": null}'::jsonb, 'K3 the first start returns a null cursor');
+select is(pg_temp.start('kev', 'k1b'), 'null', 'K4 a second start while the lock is held returns SQL null');
+select is((select count(*)::int from public.ingest_runs where source = 'kev' and status = 'running'), 1,
+  'K5 the refused start inserted no run row');
+
+select is(pg_temp.sr('h', $q$select public.ingest_kev_held(array['CVE-2022-91001', 'CVE-2026-91002', 'CVE-2022-91003', 'CVE-2022-91004'])$q$), 'ok',
+  'K6 ingest_kev_held answers');
+select is(pg_temp.res('h'),
+  '[{"cve_id": "CVE-2022-91001", "in_scope": "kev"}, {"cve_id": "CVE-2022-91003", "in_scope": "none"}, {"cve_id": "CVE-2026-91002", "in_scope": "since_2024"}]'::jsonb,
+  'K7 held lists the stored ids with their in_scope, ordered by id, and omits the id that is not stored');
+select is(pg_temp.sr('h2', $q$select public.ingest_kev_held('{}')$q$), 'ok', 'K8a held with no ids answers');
+select is(pg_temp.res('h2'), '[]'::jsonb, 'K8b held with no ids is an empty array');
+select is(pg_temp.sr('', $q$select public.ingest_kev_held(array['CVE-2022-91001', 'bogus'])$q$), '22023',
+  'K9 held with an id that is not a CVE id is refused (22023)');
+
+-- ======================================================== KEV: first apply
+
+-- A, B, C, D listed; P (pre-2024) and Q (since 2024, held as none) pulled in.
+select is(pg_temp.kev_apply('k1', null, 'v1|4|complete',
+  jsonb_build_array(pg_temp.ent('CVE-2022-91001', '2022-10-11', '2022-11-01', true),
+                    pg_temp.ent('CVE-2026-91002', '2026-11-30', '2026-12-14', false),
+                    pg_temp.ent('CVE-2022-91003', '2022-08-22', '2022-09-12', false),
+                    pg_temp.ent('CVE-2022-91004', '2023-01-01', '2023-01-22', true),
+                    pg_temp.ent('CVE-2022-91005', '2023-10-16', '2023-10-20', false),
+                    pg_temp.ent('CVE-2026-91006', '2026-12-01', '2026-12-15', true)),
+  jsonb_build_array(pg_temp.rec('CVE-2022-91005', 'before_2024', repeat('5', 64),
+                                pg_temp.raw('CVE-2022-91005', pg_temp.opts('active', 'yes', 'total'))),
+                    pg_temp.rec('CVE-2026-91006', 'since_2024', repeat('6', 64), pg_temp.raw('CVE-2026-91006'))),
+  '[{"kind": "vendor_near_miss", "cve_id": "CVE-2022-91099", "vendor_raw": "U16 Vendr", "product_raw": "Widget", "raw_value": "U16 Vendor"},
+    {"kind": "invalid_signal", "cve_id": "CVE-2022-91098", "vendor_raw": "", "product_raw": "", "raw_value": "dateAdded is not a date"}]',
+  '{"duration_ms": 5, "pulled": 2}'),
+  'ok', 'KA1 ingest_kev_apply takes the first batch');
+select is(pg_temp.res('a') ->> 'replay', 'false', 'KA2 the first apply is not a replay');
+
+select is((select in_scope || ' ' || state from public.cve_records where cve_id = 'CVE-2022-91005'), 'kev published',
+  'KA3 a pulled pre-2024 record that was not stored lands as in_scope kev');
+select is((select count(*)::int from public.affected_entries where cve_id = 'CVE-2022-91005' and container = 'cna'
+            and vendor_id = (select id from public.vendors where slug = 'u16v')), 1,
+  'KA4 the pulled record has its affected_entries row, with the catalog vendor id');
+select is((select in_scope from public.cve_records where cve_id = 'CVE-2026-91006'), 'since_2024',
+  'KA5 a record held as none and pulled back with a since_2024 window returns as since_2024');
+select is((select in_scope from public.cve_records where cve_id = 'CVE-2022-91003'), 'none',
+  'KA6 a none record that is not pulled stays none');
+
+select results_eq($$ select kev_added::text, kev_due::text, kev_ransomware from public.cve_signals where cve_id = 'CVE-2022-91001' $$,
+  $$ values ('2022-10-11', '2022-11-01', true) $$, 'KA7 the held kev record gets kev_added, kev_due and kev_ransomware');
+select results_eq($$ select kev_added::text, kev_due::text, kev_ransomware from public.cve_signals where cve_id = 'CVE-2026-91002' $$,
+  $$ values ('2026-11-30', '2026-12-14', false) $$, 'KA8 the held since_2024 record gets its KEV fields too');
+select results_eq($$ select kev_added::text, kev_ransomware from public.cve_signals where cve_id = 'CVE-2022-91003' $$,
+  $$ values ('2022-08-22', false) $$, 'KA9 a held none record that is not pulled still gets its KEV fields');
+select is((select count(*)::int from public.cve_signals where cve_id = 'CVE-2022-91004')
+        + (select count(*)::int from public.cve_records where cve_id = 'CVE-2022-91004'), 0,
+  'KA10 a KEV entry that is not held and not pulled creates no record and no signals row');
+select results_eq($$ select kev_added::text, ssvc_exploitation, ssvc_automatable, ssvc_technical_impact from public.cve_signals where cve_id = 'CVE-2022-91005' $$,
+  $$ values ('2023-10-16', 'active', 'yes', 'total') $$,
+  'KA11 a pulled record has its KEV fields and its SSVC fields from the same transaction');
+
+select is((select count(*)::int from public.jobs where kind = 'publish_vendor' and dedup_key = 'vendor:u16v' and status = 'pending'), 1,
+  'KA12 the pull-ins queued one publish_vendor job for the record''s vendor (dedup)');
+select is((select count(*)::int from public.jobs where kind = 'publish_signals' and dedup_key = 'signals' and status = 'pending'), 1,
+  'KA13 the changes queued one publish_signals job (dedup_key signals)');
+select is((select count(*)::int from public.ingest_issues where cve_id in ('CVE-2022-91099', 'CVE-2022-91098')), 2,
+  'KA14 both issues are stored: vendor_near_miss and the new invalid_signal kind');
+select is((select cursor from public.ingest_state where source = 'kev'), 'v1|4|complete', 'KA15 the cursor moved with the batch');
+select is((select (locked_until is null)::text || ' ' || (last_ok_at is not null)::text from public.ingest_state where source = 'kev'), 'true true',
+  'KA16 the lock is cleared and last_ok_at is set');
+select is((select status || ' ' || (stats->>'pulled') from public.ingest_runs where id = pg_temp.run_id('k1')), 'ok 2',
+  'KA17 the run is ok and keeps its stats');
+
+-- ================================================ KEV: replay and no-change
+
+update public.jobs set status = 'done' where dedup_key in ('signals', 'vendor:u16v');
+create temp table snap1 on commit drop as
+  select cve_id, ctid::text as ct from public.cve_signals where cve_id like 'CVE-20__-910%';
+create temp table snap1r on commit drop as
+  select cve_id, ctid::text as ct from public.cve_records where cve_id like 'CVE-20__-910%';
+
+select is(pg_temp.start('kev', 'k2'), 'ok', 'KR1 the next start works once the lock is clear');
+select is(pg_temp.res('start') ->> 'cursor', 'v1|4|complete', 'KR2 start returns the stored cursor');
+select is(pg_temp.kev_apply('k2', null, 'v1|4|complete', '[]', '[]'), 'ok', 'KR3 a batch whose cursor_to is already stored is accepted as a replay');
+select is(pg_temp.res('a') ->> 'replay', 'true', 'KR4 and it says replay');
+select is((select count(*)::int from public.jobs where status = 'pending' and dedup_key in ('signals', 'vendor:u16v')), 0,
+  'KR5 a replay queued no job (and its empty entry list cleared no KEV field)');
+select is_empty($$ select s.cve_id from snap1 s join public.cve_signals c using (cve_id) where c.ctid::text <> s.ct $$,
+  'KR6 a replay wrote no cve_signals row');
+select is((select status from public.ingest_runs where id = pg_temp.run_id('k2')), 'ok', 'KR7 the replay run is closed ok');
+
+-- The same feed again under a new cursor: equal values change nothing.
+select is(pg_temp.start('kev', 'k3'), 'ok', 'KN1 start');
+select is(pg_temp.kev_apply('k3', 'v1|4|complete', 'v2|4|complete',
+  jsonb_build_array(pg_temp.ent('CVE-2022-91001', '2022-10-11', '2022-11-01', true),
+                    pg_temp.ent('CVE-2026-91002', '2026-11-30', '2026-12-14', false),
+                    pg_temp.ent('CVE-2022-91003', '2022-08-22', '2022-09-12', false),
+                    pg_temp.ent('CVE-2022-91004', '2023-01-01', '2023-01-22', true),
+                    pg_temp.ent('CVE-2022-91005', '2023-10-16', '2023-10-20', false),
+                    pg_temp.ent('CVE-2026-91006', '2026-12-01', '2026-12-15', true)),
+  jsonb_build_array(pg_temp.rec('CVE-2022-91005', 'before_2024', repeat('5', 64),
+                                pg_temp.raw('CVE-2022-91005', pg_temp.opts('active', 'yes', 'total')))),
+  '[]'), 'ok', 'KN2 the same entries and an unchanged pulled record are accepted');
+select is(pg_temp.res('a') ->> 'replay', 'false', 'KN3 not a replay');
+select is_empty($$ select s.cve_id from snap1 s join public.cve_signals c using (cve_id) where c.ctid::text <> s.ct $$,
+  'KN4 equal values wrote no cve_signals row (no updated_at bump)');
+select is_empty($$ select s.cve_id from snap1r s join public.cve_records c using (cve_id) where c.ctid::text <> s.ct $$,
+  'KN5 an unchanged pulled record wrote no cve_records row');
+select is((select count(*)::int from public.jobs where status = 'pending' and dedup_key in ('signals', 'vendor:u16v')), 0,
+  'KN6 equal values queued no job');
+select is((select cursor from public.ingest_state where source = 'kev'), 'v2|4|complete', 'KN7 the cursor still moved');
+
+-- ================================================ KEV: removal
+
+select is(pg_temp.start('kev', 'k4'), 'ok', 'KD1 start');
+select is(pg_temp.kev_apply('k4', 'v2|4|complete', 'v3|3|pending',
+  jsonb_build_array(pg_temp.ent('CVE-2026-91002', '2026-11-30', '2026-12-14', false),
+                    pg_temp.ent('CVE-2022-91005', '2023-10-16', '2023-10-20', false)),
+  '[]'), 'ok', 'KD2 a batch without CVE-2022-91001, CVE-2022-91003 and CVE-2026-91006');
+select results_eq($$ select kev_added, kev_due, kev_ransomware from public.cve_signals where cve_id in ('CVE-2022-91001', 'CVE-2022-91003', 'CVE-2026-91006') $$,
+  $$ values (null::date, null::date, null::boolean), (null, null, null), (null, null, null) $$,
+  'KD3 held records that left KEV have kev_added, kev_due and kev_ransomware cleared');
+select is((select kev_added::text from public.cve_signals where cve_id = 'CVE-2026-91002'), '2026-11-30', 'KD4 a record still listed keeps its fields');
+select is((select ssvc_exploitation from public.cve_signals where cve_id = 'CVE-2022-91005'), 'active', 'KD5 removal clears KEV fields only, not SSVC');
+select is((select count(*)::int from public.jobs where kind = 'publish_signals' and dedup_key = 'signals' and status = 'pending'), 1,
+  'KD6 a removal queues publish_signals');
+select is((select count(*)::int from public.cve_records where cve_id in ('CVE-2022-91001', 'CVE-2022-91003', 'CVE-2026-91006')), 3,
+  'KD7 a record that left KEV is kept, never deleted (D-47)');
+select is((select cursor from public.ingest_state where source = 'kev'), 'v3|3|pending', 'KD8 the cursor is stored as given (opaque text)');
+
+-- ================================================ KEV: refusals
+
+select is(pg_temp.start('kev', 'k5'), 'ok', 'KE1 start');
+select is(pg_temp.kev_apply('k5', 'zzz', 'v9|9|complete', '[]', '[]'), '40001', 'KE2 a stale cursor_from is refused (40001)');
+select is(pg_temp.kev_apply('k5', 'v3|3|pending', 'v9|9|complete',
+  '[{"cve_id": "bogus", "date_added": "2022-10-11", "due_date": "2022-11-01", "ransomware": true}]', '[]'), '22023',
+  'KE3 an entry with a bad cve_id is refused (22023)');
+select is(pg_temp.kev_apply('k5', 'v3|3|pending', 'v9|9|complete',
+  '[{"cve_id": "CVE-2022-91001", "date_added": "2022-13-45", "due_date": "2022-11-01", "ransomware": true}]', '[]'), '22023',
+  'KE4 an entry with a bad date is refused (22023)');
+select is(pg_temp.kev_apply('k5', 'v3|3|pending', 'v9|9|complete',
+  '[{"cve_id": "CVE-2022-91001", "date_added": "2022-10-11", "due_date": "2022-11-01", "ransomware": "yes"}]', '[]'), '22023',
+  'KE5 an entry whose ransomware is not a boolean is refused (22023)');
+select is(pg_temp.kev_apply('k5', 'v3|3|pending', 'v9|9|complete', '[]',
+  '[{"cve_id": "bogus", "state": "published", "window": "before_2024", "raw": {}, "raw_sha256": "x", "entries": []}]'), '22023',
+  'KE6 a pulled record that fails the 0007 record checks is refused (22023)');
+select is(pg_temp.kev_apply('k5', 'v3|3|pending', 'v9|9|complete', '{}', '[]'), '22023', 'KE7 entries that are not an array are refused (22023)');
+select is((select cursor from public.ingest_state where source = 'kev'), 'v3|3|pending', 'KE8 no refused call moved the cursor');
+select is((select kev_added::text from public.cve_signals where cve_id = 'CVE-2026-91002'), '2026-11-30', 'KE9 no refused call wrote anything');
+
+-- skip: closes the run ok, cursor and signals untouched
+select is(pg_temp.sr('', format($q$select public.ingest_signals_skip('kev', %L, '{"skipped": true}')$q$, pg_temp.run_id('k5'))), 'ok',
+  'KS1 ingest_signals_skip closes the run');
+select is((select status || ' ' || (stats->>'skipped') from public.ingest_runs where id = pg_temp.run_id('k5')), 'ok true', 'KS2 the run is ok with its stats');
+select is((select cursor || ' ' || (locked_until is null)::text from public.ingest_state where source = 'kev'), 'v3|3|pending true',
+  'KS3 skip leaves the cursor and clears the lock');
+
+-- fail: clips the error, keeps the cursor
+select is(pg_temp.start('kev', 'k6'), 'ok', 'KF1 start');
+select is(pg_temp.sr('', format($q$select public.ingest_signals_fail('kev', %L, %L, '{"duration_ms": 9}')$q$, pg_temp.run_id('k6'), repeat('x', 5000))), 'ok',
+  'KF2 ingest_signals_fail marks the run failed');
+select is((select status || ' ' || length(error) from public.ingest_runs where id = pg_temp.run_id('k6')), 'failed 4000', 'KF3 the error is clipped to 4000 characters');
+select is((select cursor || ' ' || (locked_until is null)::text from public.ingest_state where source = 'kev'), 'v3|3|pending true',
+  'KF4 fail leaves the cursor and clears the lock');
+select is(pg_temp.sr('', format($q$select public.ingest_signals_fail('kev', %L, 'again', '{}')$q$, pg_temp.run_id('k6'))), 'ok',
+  'KF5 failing a run that is no longer running is a no-op');
+select is((select error from public.ingest_runs where id = pg_temp.run_id('k6')) like 'xxx%', true, 'KF6 and it keeps the first error');
+
+select is(pg_temp.sr('', format($q$select public.ingest_signals_skip('cvelist', %L, '{}')$q$, pg_temp.run_id('k6'))), '22023',
+  'KS4 skip refuses a source other than kev or epss (22023)');
+select is(pg_temp.sr('', format($q$select public.ingest_signals_fail('bogus', %L, 'x', '{}')$q$, pg_temp.run_id('k6'))), '22023',
+  'KF7 fail refuses a source other than kev or epss (22023)');
+select is((select count(*)::int from public.ingest_state where source = 'cvelist'), 0, 'KS5 the refused calls touched no cvelist state');
+
+-- an applied or failed run cannot be applied again
+select is(pg_temp.kev_apply('k6', 'v3|3|pending', 'v9|9|complete', '[]', '[]'), '22023', 'KE10 apply on a run that is not running is refused (22023)');
+
+-- lease expiry: a killed function leaves a running run; the next start marks it failed
+select is(pg_temp.start('kev', 'k7'), 'ok', 'KL1 start (this run is then "killed")');
+update public.ingest_state set locked_until = now() - interval '1 second' where source = 'kev';
+select is(pg_temp.start('kev', 'k8'), 'ok', 'KL2 a start after the lease expired takes the lock');
+select is((select status from public.ingest_runs where id = pg_temp.run_id('k7')), 'failed', 'KL3 the killed run is marked failed');
+select is((select error like 'lease expired%' from public.ingest_runs where id = pg_temp.run_id('k7')), true, 'KL4 with the lease-expired reason');
+select is(pg_temp.sr('', format($q$select public.ingest_signals_skip('kev', %L, '{}')$q$, pg_temp.run_id('k8'))), 'ok', 'KL5 release the lock');
+
+-- A none record from before 2024 that KEV lists again is pulled back as kev (0007: such a record was only ever stored as kev).
+select is(pg_temp.start('kev', 'k9'), 'ok', 'KB1 start');
+select is(pg_temp.kev_apply('k9', 'v3|3|pending', 'v4|1|complete',
+  jsonb_build_array(pg_temp.ent('CVE-2022-91000', '2022-05-01', '2022-05-22', false)),
+  jsonb_build_array(pg_temp.rec('CVE-2022-91000', 'before_2024', repeat('7', 64), pg_temp.raw('CVE-2022-91000')))),
+  'ok', 'KB2 a pull-back of a none record is accepted');
+select is((select in_scope from public.cve_records where cve_id = 'CVE-2022-91000'), 'kev',
+  'KB3 a none record pulled back with a before_2024 window returns as kev (not since_2024)');
+
+-- ============================================================ EPSS: held ids
+
+-- Held with in_scope <> 'none': A (91001), P (91005), B (91002 of 2026), Q (91006 of 2026 now since_2024). C is none.
+select is(pg_temp.sr('e1', $q$select public.ingest_epss_held_ids('', 100)$q$), 'ok', 'EH1 ingest_epss_held_ids answers');
+select is(pg_temp.res('e1') @> '["CVE-2022-91001", "CVE-2022-91005", "CVE-2026-91002", "CVE-2026-91006"]'::jsonb
+      and not pg_temp.res('e1') @> '["CVE-2022-91003"]'::jsonb, true,
+  'EH2 held ids list every stored record that is not none, and no none record');
+select is(pg_temp.sr('e2', $q$select public.ingest_epss_held_ids('CVE-2022-91001', 2)$q$), 'ok', 'EH3 a limited, keyset call answers');
+select is(pg_temp.res('e2'), '["CVE-2022-91005", "CVE-2026-91002"]'::jsonb,
+  'EH4 ids come in ascending order, strictly after p_after, at most p_limit');
+select is(pg_temp.sr('e3', $q$select public.ingest_epss_held_ids('CVE-2026-91006', 100)$q$), 'ok', 'EH5 past the last id answers');
+select is(pg_temp.res('e3') @> '["CVE-2026-91006"]'::jsonb, false, 'EH6 the id equal to p_after is excluded');
+select is(pg_temp.sr('', $q$select public.ingest_epss_held_ids('x; drop table jobs', 10)$q$), '22023', 'EH7 a p_after that is not "" or a CVE id is refused (22023)');
+select is(pg_temp.sr('', $q$select public.ingest_epss_held_ids('', 0)$q$), '22023', 'EH8 p_limit 0 is refused (22023)');
+select is(pg_temp.sr('', $q$select public.ingest_epss_held_ids('', 100000)$q$), '22023', 'EH9 an unreasonable p_limit is refused (22023)');
+
+-- ============================================================ EPSS: apply
+
+update public.jobs set status = 'done' where dedup_key = 'signals';
+select is(pg_temp.start('epss', 'e1'), 'ok', 'EA1 ingest_epss_start() takes the run');
+select is(pg_temp.res('start') ->> 'cursor', null, 'EA2 the first start has a null cursor');
+select is(pg_temp.start('epss', 'e1b'), 'null', 'EA3 a second start while the lock is held returns SQL null');
+select is((select count(*)::int from public.ingest_runs where source = 'epss' and status = 'running'), 1, 'EA4 one running epss run');
+
+select is(pg_temp.epss_apply('e1', null, '2026-12-03|CVE-2022-91005',
+  jsonb_build_array(pg_temp.sc('CVE-2022-91001', 0.99984, 0.99982, '2026-12-03'),
+                    pg_temp.sc('CVE-2022-91005', 0.00857, 0.59651, '2026-12-03'),
+                    pg_temp.sc('CVE-2022-91003', 0.5, 0.5, '2026-12-03'),
+                    pg_temp.sc('CVE-2022-91004', 0.5, 0.5, '2026-12-03')),
+  '[{"kind": "invalid_signal", "cve_id": "CVE-2022-91097", "vendor_raw": "", "product_raw": "", "raw_value": "epss out of range"}]'),
+  'ok', 'EA5 ingest_epss_apply takes a batch');
+select is(pg_temp.res('a') ->> 'replay', 'false', 'EA6 not a replay');
+select results_eq($$ select epss::text, epss_percentile::text, epss_date::text from public.cve_signals where cve_id = 'CVE-2022-91001' $$,
+  $$ values ('0.99984', '0.99982', '2026-12-03') $$, 'EA7 a held record gets epss, epss_percentile and epss_date');
+select is((select kev_added::text from public.cve_signals where cve_id = 'CVE-2022-91001'), null,
+  'EA8 the EPSS update leaves KEV fields as they were (A left KEV above)');
+select is((select kev_added::text from public.cve_signals where cve_id = 'CVE-2022-91005'), '2023-10-16',
+  'EA9 and leaves the KEV and SSVC fields of a record that is still listed');
+select is((select count(*)::int from public.cve_signals where cve_id = 'CVE-2022-91003' and epss is not null), 0,
+  'EA10 a none record gets no EPSS');
+select is((select count(*)::int from public.cve_signals where cve_id = 'CVE-2022-91004')
+        + (select count(*)::int from public.cve_records where cve_id = 'CVE-2022-91004'), 0,
+  'EA11 an id that is not held gets nothing and is not created');
+select is((select count(*)::int from public.jobs where kind = 'publish_signals' and dedup_key = 'signals' and status = 'pending'), 1,
+  'EA12 several changed rows queued publish_signals once for the run');
+select is((select cursor from public.ingest_state where source = 'epss'), '2026-12-03|CVE-2022-91005', 'EA13 the cursor moved with the batch');
+select is((select count(*)::int from public.ingest_issues where cve_id = 'CVE-2022-91097'), 1, 'EA14 the issue is stored');
+select is((select status from public.ingest_runs where id = pg_temp.run_id('e1')), 'ok', 'EA15 the run is ok');
+
+-- replay and equal values
+update public.jobs set status = 'done' where dedup_key = 'signals';
+drop table snap1;
+create temp table snap1 on commit drop as
+  select cve_id, ctid::text as ct from public.cve_signals where cve_id like 'CVE-20__-910%';
+
+select is(pg_temp.start('epss', 'e2'), 'ok', 'EP1 start');
+select is(pg_temp.epss_apply('e2', null, '2026-12-03|CVE-2022-91005', '[]'), 'ok', 'EP2 a replay of the stored cursor_to is accepted');
+select is(pg_temp.res('a') ->> 'replay', 'true', 'EP3 and says replay');
+
+select is(pg_temp.start('epss', 'e3'), 'ok', 'EP4 start');
+select is(pg_temp.epss_apply('e3', '2026-12-03|CVE-2022-91005', '2026-12-03|done',
+  jsonb_build_array(pg_temp.sc('CVE-2022-91001', 0.99984, 0.99982, '2026-12-03'),
+                    pg_temp.sc('CVE-2022-91005', 0.00857, 0.59651, '2026-12-03'))),
+  'ok', 'EP5 the same values under a new cursor are accepted');
+select is_empty($$ select s.cve_id from snap1 s join public.cve_signals c using (cve_id) where c.ctid::text <> s.ct $$,
+  'EP6 equal values wrote no row (no updated_at bump)');
+select is((select count(*)::int from public.jobs where kind = 'publish_signals' and status = 'pending'), 0, 'EP7 equal values queued no job');
+select is((select cursor from public.ingest_state where source = 'epss'), '2026-12-03|done', 'EP8 the cursor moved to done');
+
+select is(pg_temp.start('epss', 'e4'), 'ok', 'EC1 start');
+select is(pg_temp.epss_apply('e4', '2026-12-03|done', '2026-12-04|done',
+  jsonb_build_array(pg_temp.sc('CVE-2022-91001', 0.5, 0.9, '2026-12-04'))), 'ok', 'EC2 a new day changes a value');
+select is((select epss::text || ' ' || epss_date::text from public.cve_signals where cve_id = 'CVE-2022-91001'), '0.50000 2026-12-04', 'EC3 the new value is stored');
+select is((select count(*)::int from public.jobs where kind = 'publish_signals' and status = 'pending'), 1, 'EC4 a changed value queues publish_signals');
+select is((select c.ctid::text <> s.ct from snap1 s join public.cve_signals c using (cve_id) where cve_id = 'CVE-2022-91001'), true,
+  'EC5 the changed row was written');
+select is((select (c.ctid::text = s.ct)::text from snap1 s join public.cve_signals c using (cve_id) where cve_id = 'CVE-2022-91005'), 'true',
+  'EC6 an unlisted row was not');
+
+-- refusals
+select is(pg_temp.start('epss', 'e5'), 'ok', 'EE1 start');
+select is(pg_temp.epss_apply('e5', 'wrong', '2026-12-05|done', '[]'), '40001', 'EE2 a stale cursor_from is refused (40001)');
+select is(pg_temp.epss_apply('e5', '2026-12-04|done', '2026-12-05|done', jsonb_build_array(pg_temp.sc('CVE-2022-91001', 1.5, 0.5, '2026-12-05'))), '22023',
+  'EE3 epss above 1 is refused (22023)');
+select is(pg_temp.epss_apply('e5', '2026-12-04|done', '2026-12-05|done', jsonb_build_array(pg_temp.sc('CVE-2022-91001', 0.5, -0.1, '2026-12-05'))), '22023',
+  'EE4 a negative percentile is refused (22023)');
+select is(pg_temp.epss_apply('e5', '2026-12-04|done', '2026-12-05|done', jsonb_build_array(pg_temp.sc('bogus', 0.5, 0.5, '2026-12-05'))), '22023',
+  'EE5 a bad cve_id is refused (22023)');
+select is(pg_temp.epss_apply('e5', '2026-12-04|done', '2026-12-05|done', jsonb_build_array(pg_temp.sc('CVE-2022-91001', 0.5, 0.5, '2026-02-30'))), '22023',
+  'EE6 a bad date is refused (22023)');
+select is(pg_temp.epss_apply('e5', '2026-12-04|done', '2026-12-05|done', '{}'), '22023', 'EE7 scores that are not an array are refused (22023)');
+select is((select cursor from public.ingest_state where source = 'epss'), '2026-12-04|done', 'EE8 no refused call moved the cursor');
+select is((select epss::text from public.cve_signals where cve_id = 'CVE-2022-91001'), '0.50000', 'EE9 no refused call wrote a value');
+select is(pg_temp.sr('', format($q$select public.ingest_signals_skip('epss', %L, '{"skipped": true}')$q$, pg_temp.run_id('e5'))), 'ok', 'EE10 skip closes an epss run');
+select is((select status from public.ingest_runs where id = pg_temp.run_id('e5')), 'ok', 'EE11 the run is ok');
+
+-- a skip or fail for one source cannot close the other source's run
+select is(pg_temp.start('epss', 'e6'), 'ok', 'EX1 start');
+select is(pg_temp.sr('', format($q$select public.ingest_signals_fail('kev', %L, 'x', '{}')$q$, pg_temp.run_id('e6'))), 'ok',
+  'EX2 a fail naming the wrong source is accepted as a no-op');
+select is((select status from public.ingest_runs where id = pg_temp.run_id('e6')), 'running', 'EX3 and does not close the epss run');
+select is(pg_temp.sr('', format($q$select public.ingest_signals_fail('epss', %L, 'boom', '{}')$q$, pg_temp.run_id('e6'))), 'ok', 'EX4 fail for the right source');
+select is((select status from public.ingest_runs where id = pg_temp.run_id('e6')), 'failed', 'EX5 closes it');
+
+-- ====================================================== SSVC from cve_records
+
+update public.jobs set status = 'done' where dedup_key = 'signals';
+
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values
+  ('CVE-2026-91101', 'since_2024', pg_temp.raw('CVE-2026-91101', pg_temp.opts('Active', 'YES', 'Total')), repeat('a', 64)),
+  ('CVE-2026-91102', 'since_2024', pg_temp.raw('CVE-2026-91102'), repeat('b', 64)),
+  ('CVE-2026-91103', 'since_2024', pg_temp.raw('CVE-2026-91103', pg_temp.opts('maybe', 'no', 'partial')), repeat('c', 64)),
+  ('CVE-2026-91104', 'since_2024', pg_temp.raw('CVE-2026-91104', pg_temp.opts('active', 'yes', 'total'), 'siemens-SADP'), repeat('d', 64)),
+  ('CVE-2026-91105', 'since_2024', pg_temp.raw('CVE-2026-91105', pg_temp.opts('active', 'yes', 'total'), 'CISA-ADP', 'other'), repeat('e', 64)),
+  ('CVE-2026-91106', 'since_2024',
+     pg_temp.raw('CVE-2026-91106', '[{"Exploitation": "poc"}, {"Automatable": "yes"}, {"Surprise": "x"}]'::jsonb), repeat('f', 64)),
+  ('CVE-2026-91107', 'since_2024',
+     pg_temp.raw('CVE-2026-91107', '[{"Exploitation": 5}, {"Automatable": ["yes"]}, {"Technical Impact": "TOTAL"}]'::jsonb), repeat('0', 64));
+
+select results_eq($$ select ssvc_exploitation, ssvc_automatable, ssvc_technical_impact from public.cve_signals where cve_id = 'CVE-2026-91101' $$,
+  $$ values ('active', 'yes', 'total') $$, 'V1 an insert with a CISA-ADP SSVC block stores the three values, lower case, whatever the case in the record');
+select is((select count(*)::int from public.cve_signals where cve_id = 'CVE-2026-91102'
+            and (ssvc_exploitation is not null or ssvc_automatable is not null or ssvc_technical_impact is not null)), 0,
+  'V2 a record without the CISA SSVC block has null SSVC fields');
+select results_eq($$ select ssvc_exploitation, ssvc_automatable, ssvc_technical_impact from public.cve_signals where cve_id = 'CVE-2026-91103' $$,
+  $$ values (null, 'no', 'partial') $$, 'V3 an unknown value is stored null, the other fields are kept');
+select is((select count(*)::int from public.ingest_issues where kind = 'invalid_signal' and cve_id = 'CVE-2026-91103' and raw_value like '%maybe%'), 1,
+  'V4 the unknown value is logged in ingest_issues (invalid_signal, naming the CVE and the value)');
+select is((select count(*)::int from public.cve_signals where cve_id = 'CVE-2026-91104' and (ssvc_exploitation is not null or ssvc_automatable is not null or ssvc_technical_impact is not null)), 0,
+  'V5 an SSVC block in an ADP container other than CISA-ADP is ignored');
+select is((select count(*)::int from public.cve_signals where cve_id = 'CVE-2026-91105' and (ssvc_exploitation is not null or ssvc_automatable is not null or ssvc_technical_impact is not null)), 0,
+  'V6 a CISA-ADP metric whose type is not ssvc is ignored');
+select results_eq($$ select ssvc_exploitation, ssvc_automatable, ssvc_technical_impact from public.cve_signals where cve_id = 'CVE-2026-91106' $$,
+  $$ values ('poc', 'yes', null) $$, 'V7 a missing option is null and an unknown option name is ignored');
+select is((select count(*)::int from public.ingest_issues where cve_id = 'CVE-2026-91106'), 0, 'V8 a missing option or unknown option name is not an issue');
+select results_eq($$ select ssvc_exploitation, ssvc_automatable, ssvc_technical_impact from public.cve_signals where cve_id = 'CVE-2026-91107' $$,
+  $$ values (null, null, 'total') $$, 'V9 a value that is not a string is stored null');
+select is((select count(*)::int from public.ingest_issues where kind = 'invalid_signal' and cve_id = 'CVE-2026-91107'), 2,
+  'V10 each non-string value is logged');
+select is((select count(*)::int from public.jobs where kind = 'publish_signals' and dedup_key = 'signals' and status = 'pending'), 1,
+  'V11 the SSVC changes queued publish_signals once');
+
+-- an update of raw
+update public.jobs set status = 'done' where dedup_key = 'signals';
+drop table snap1;
+create temp table snap1 on commit drop as
+  select cve_id, ctid::text as ct from public.cve_signals where cve_id like 'CVE-2026-911%';
+
+update public.cve_records set raw = raw || '{"touched": true}'::jsonb where cve_id = 'CVE-2026-91101';
+select is((select c.ctid::text = s.ct from snap1 s join public.cve_signals c using (cve_id) where cve_id = 'CVE-2026-91101'), true,
+  'V12 a raw update that leaves the SSVC block as it was writes no signals row');
+select is((select count(*)::int from public.jobs where kind = 'publish_signals' and status = 'pending'), 0, 'V13 and queues no job');
+
+update public.cve_records set raw = pg_temp.raw('CVE-2026-91101', pg_temp.opts('none', 'no', 'partial')) where cve_id = 'CVE-2026-91101';
+select results_eq($$ select ssvc_exploitation, ssvc_automatable, ssvc_technical_impact from public.cve_signals where cve_id = 'CVE-2026-91101' $$,
+  $$ values ('none', 'no', 'partial') $$, 'V14 a raw update that changes the SSVC block changes the fields');
+select is((select count(*)::int from public.jobs where kind = 'publish_signals' and status = 'pending'), 1, 'V15 and queues publish_signals');
+
+update public.cve_records set raw = pg_temp.raw('CVE-2026-91101') where cve_id = 'CVE-2026-91101';
+select results_eq($$ select ssvc_exploitation, ssvc_automatable, ssvc_technical_impact from public.cve_signals where cve_id = 'CVE-2026-91101' $$,
+  $$ values (null::text, null::text, null::text) $$, 'V16 a raw update that drops the block nulls the fields');
+
+-- a row's KEV fields survive an SSVC refresh
+update public.cve_signals set kev_added = '2026-12-01', kev_due = '2026-12-15', kev_ransomware = false where cve_id = 'CVE-2026-91101';
+update public.cve_records set raw = pg_temp.raw('CVE-2026-91101', pg_temp.opts('poc', 'no', 'total')) where cve_id = 'CVE-2026-91101';
+select results_eq($$ select kev_added::text, ssvc_exploitation from public.cve_signals where cve_id = 'CVE-2026-91101' $$,
+  $$ values ('2026-12-01', 'poc') $$, 'V17 an SSVC refresh keeps the KEV fields of the row');
+
+-- backfill
+delete from public.cve_signals where cve_id in ('CVE-2026-91106', 'CVE-2026-91103');
+select is(pg_temp.pg('bf', $q$select to_jsonb(ops.ssvc_refresh_all())$q$), 'ok', 'V18 ops.ssvc_refresh_all() runs (as postgres: service_role has no usage on ops)');
+select results_eq($$ select ssvc_exploitation, ssvc_automatable, ssvc_technical_impact from public.cve_signals where cve_id = 'CVE-2026-91106' $$,
+  $$ values ('poc', 'yes', null) $$, 'V19 the backfill restores SSVC for stored records');
+select is((select (pg_temp.res('bf'))::text::int >= 2), true, 'V20 and returns how many rows it changed (at least the two it restored)');
+select is(pg_temp.pg('bf2', $q$select to_jsonb(ops.ssvc_refresh_all())$q$), 'ok', 'V21 a second backfill runs');
+select is(pg_temp.res('bf2')::text::int, 0, 'V22 and changes nothing');
+
+-- the helpers are not reachable from the Data API
+select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname like '%ssvc%'), 0, 'V23 no SSVC function lives in public (nothing new is exposed by PostgREST)');
+
+-- ========================================================== schedules
+
+select is((select format('%s %s %s', active::text, schedule, command) from cron.job where jobname = 'ingest-kev'),
+  'false 0 21 * * * select ops.call_function(''ingest-kev'')',
+  'S1 the ingest-kev schedule is registered disabled, daily at 21:00 UTC (docs/research/phase-0-verify.md section 1), through ops.call_function');
+select is((select format('%s %s %s', active::text, schedule, command) from cron.job where jobname = 'ingest-epss'),
+  'false 0 14-17 * * * select ops.call_function(''ingest-epss'')',
+  'S2 the ingest-epss schedule is registered disabled, hourly 14:00-17:00 UTC (FIRST posts the day''s file about 13:30 UTC), through ops.call_function');
+
+select * from finish();
+rollback;
