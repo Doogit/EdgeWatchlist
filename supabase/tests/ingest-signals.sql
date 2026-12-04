@@ -18,7 +18,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(234);
+select plan(244);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -745,6 +745,42 @@ select is((select e->>'tried' from jsonb_array_elements(pg_temp.res('h5')) e whe
 select is((select (e->>'tried' is distinct from 'true' and e ? 'flaky_at')::text from jsonb_array_elements(pg_temp.res('h5')) e
             where e->>'cve_id' = 'CVE-2026-91242'), 'true',
   'RO7 the reopened record_fetch_failed is flaky, not tried (its 7 days start again)');
+
+-- r6 SF-1: c-11 resolves an invalid_record issue that ingest-cves wrote; when ingest-cves sends the
+-- same issue again (0007's upsert only bumps last_seen_at) it must be open again, whichever writer
+-- sights it. A resolved issue of another kind keeps 0007's rule (not reopened).
+create function pg_temp.cv_apply(k text, to_c text, issues jsonb) returns text
+language sql as $$
+  select pg_temp.sr('a', format(
+    'select public.ingest_cvelist_apply(%L, (select cursor from public.ingest_state where source = ''cvelist''), %L, ''[]''::jsonb, %L::jsonb, ''[]''::jsonb, ''{"duration_ms": 5}''::jsonb)',
+    pg_temp.run_id(k), to_c, issues));
+$$;
+update public.ingest_state set locked_until = null where source in ('kev', 'epss', 'cvelist');
+select is(pg_temp.start('cvelist', 'c6a'), 'ok', 'RC1 ingest-cves start');
+select is(pg_temp.cv_apply('c6a', 'r6a', '[{"kind": "invalid_record", "cve_id": "CVE-2026-91270", "raw_value": "record has no CNA container"}]'),
+  'ok', 'RC2 ingest-cves sends an invalid_record issue');
+select is((select (resolved_at is null)::text from public.ingest_issues where kind = 'invalid_record' and cve_id = 'CVE-2026-91270'), 'true',
+  'RC3 the issue is open');
+select is(pg_temp.start('kev', 'k6a'), 'ok', 'RC4 ingest-kev start');
+select is(pg_temp.kev_apply('k6a', (select cursor from public.ingest_state where source = 'kev'), 'w6|1|complete', '[]',
+  jsonb_build_array(pg_temp.rec('CVE-2026-91270', 'since_2024', repeat('a', 64), pg_temp.raw('CVE-2026-91270'))),
+  '[]', '{"duration_ms": 5}', '["*"]'), 'ok', 'RC5 the KEV pull stores the record');
+select is((select (resolved_at is not null)::text from public.ingest_issues where kind = 'invalid_record' and cve_id = 'CVE-2026-91270'), 'true',
+  'RC6 c-11 resolved ingest-cves''s issue');
+update public.ingest_issues set last_seen_at = now() - interval '1 day' where cve_id = 'CVE-2026-91270';
+insert into public.ingest_issues (kind, cve_id, raw_value, resolved_at, last_seen_at) values
+  ('vendor_near_miss', 'CVE-2026-91271', 'U16 Vendor', now() - interval '2 days', now() - interval '2 days');
+update public.ingest_state set locked_until = null where source in ('kev', 'epss', 'cvelist');
+select is(pg_temp.start('cvelist', 'c6b'), 'ok', 'RC7 ingest-cves start again');
+select is(pg_temp.cv_apply('c6b', 'r6b', '[{"kind": "invalid_record", "cve_id": "CVE-2026-91270", "raw_value": "record has no CNA container"},
+  {"kind": "vendor_near_miss", "cve_id": "CVE-2026-91271", "raw_value": "U16 Vendor"}]'),
+  'ok', 'RC8 ingest-cves sends the same issue again');
+select is((select (resolved_at is null and last_seen_at = now())::text from public.ingest_issues
+            where kind = 'invalid_record' and cve_id = 'CVE-2026-91270'), 'true',
+  'RC9 the resolved invalid_record is open again, whichever writer sighted it');
+select is((select (resolved_at is not null and last_seen_at = now())::text from public.ingest_issues
+            where kind = 'vendor_near_miss' and cve_id = 'CVE-2026-91271'), 'true',
+  'RC10 a resolved issue of another kind sighted by ingest-cves stays resolved (last seen bumped)');
 
 -- r5-security-data-1: K4 holds against a writer that stores the CVE between the guard and the
 -- pull's insert. A BEFORE INSERT trigger on cve_records stands in for ingest-cves or the backfill
