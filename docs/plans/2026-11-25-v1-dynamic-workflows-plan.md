@@ -119,7 +119,7 @@ Code gates run from inside the unit's worktree, never from the main checkout (a 
 | K-CSV | Reviews the CSV spec (U4.1); can start now (Kevin 2026-12-04) | U4.4 |
 | K-PILOT | Recruits MSPs, runs sessions, answers Q-02 and the console question (U4.10) | Phase 4 exit, Phase 5; the first session unblocks OP-4 W7 to W9, and, with Phase 4's code units merged, OP-6 and U5.2 onward (Kevin 2026-12-04, §5a). Kevin's own-gear session is the first session, held the day U4.9 merges |
 | K-CONSOLE | Real console account with at least two client accounts (U5.5) | Phase 5 exit |
-| K-Q01 | Project name | Phase 6 |
+| K-Q01 | Project name. **Done 2026-12-04:** "Edge Watchlist", domain `edgewatchlist.com` (Q-01) | Phase 6 |
 | K-NETLIFY | Netlify site and its settings (F-09) | U6.1 deploy |
 | K-TESTER | Finds a first-time tester (U6.5) | Phase 6 exit |
 | K-EOL | Opens every `source_url` in U3.10's rows and confirms the date on the vendor's page; rows he has not checked merge only as product-level `unknown` | U3.10 merge (never U3.11 or U4.13) |
