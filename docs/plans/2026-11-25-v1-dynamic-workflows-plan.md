@@ -439,6 +439,7 @@ Two lanes. **Platform lane:** U2.1 → {U2.2, U2.3, U2.12} → U2.4 (K-CATALOG) 
 - **U2.15's golden file is read-only by default.** The test only compares; writing is an explicit update mode that needs no extra Deno permission in CI.
 - **Second to merge re-proves the pair.** Whichever of U2.14 and U2.15 merges second first merges `origin/main` into its branch and re-runs the Deno fixtures step and CI. After both merge, the full gate runs on `main`.
 - **No rebase after a push** (a force-push needs Kevin). To pick up `main` or a lock change: merge `origin/main` into the branch, then commit an `npm install` lock regeneration.
+- **U2.6b runs now, alone (Kevin, 2026-12-03).** U1.4 has merged (PR #49), which is all U2.6b needs: it swaps the constant in `supabase/functions/ingest-cves/parse.ts` for the matcher import. It does not wait for the rest of Phase 1 or for U2.1. U2.7 follows once U2.6b merges. U2.1 and the platform lane still wait for Phase 1; if U2.1 later writes `supabase/functions/ingest-cves/**`, it merges `origin/main` first.
 
 **U2.1** Alias resolution
 > Dispatch: sonnet · medium · owns the resolution code in ingest/worker *(prov.)*, the unmapped-age rule in `scripts/ops-check.ts` · reads `product_aliases` schema, D-13 · gate G-DB + G-DENO + G-NODE · deps Phase 1 · why sonnet: lookup plus an issue row.
