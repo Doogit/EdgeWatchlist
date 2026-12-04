@@ -67,7 +67,8 @@ Two units in one wave may run in parallel only if their `owns` sets are disjoint
 | Root `package.json` and `package-lock.json` | Only one unit per wave may own them. A later PR that also changes the lock rebases on `main` and regenerates it with `npm install`; never hand-merge a lock. Across concurrent sessions the same rule holds: in OP-P only P0 changes the lock, and if a Phase 1 or 2 unit (U1.7, U1.8, U2.3, U2.14) has an open PR that changes it too, whichever merges second rebases and regenerates. U7.6 (new workspace) likewise against OP-6's lock owners (U6.1, U6.7, U6.6). |
 | `packages/display` (OP-P) | Pure display helpers (pivot plan 6a): no I/O, no clock read (`today` is passed in), no runtime dependencies, never imported by `packages/matcher` (U0.14's purity check already fails any matcher import that is not `./name.ts`). P0 owns the manifest and `tsconfig.json`. One file per concern under `src/` and **no barrel file** (no `src/index.ts`): consumers import `packages/display/src/<name>.ts`. Owners: P1 `priority.ts` and `cvss.ts`, P2 `eol.ts`, P3b `condition.ts`, U3.6 `train.ts` if it puts `trainOf` there. A later unit that must change one of these files is its next single owner. |
 | `packages/model-text` | Created by U7.6 (manifest, root lock, guards). U7.7, `apps/web` and `scripts/model-text/` only import it. Not built beside a wave that owns the root lock. |
-| `scripts/ops-check.ts` | Serial owners, in order: U1.8 creates it; U2.1 adds the unmapped-age rule; U3.11 adds the end-of-life train warning (C-07); U7.4 adds the monitoring alerts (after U3.11, U3.5 and U2.1 merge; Kevin 2026-12-04, §5a); U7.7 adds the model-text run check, after U7.4 has merged, and with it the `ops-check.yml` lines that check needs (`actions: read`, `vars.MODEL_TEXT`). One open PR on it at a time. |
+| `supabase/functions/worker/**` writers | Serial, one open PR at a time: U2.1 → U2.12, then U3.5 and the later publish handlers. The `publish_*` job hold is a queue rule owned by U2.12 (`claim_jobs` `p_kinds`; Kevin 2026-12-04, §5a item 1): no worker run claims a kind it has no handler for, and no worker schedule or invoke on hosted before U2.12's HQ step. |
+| `scripts/ops-check.ts`, `supabase/functions/ops-status/**`, `ops.refresh_status()` | Serial owners, in order: U1.8 creates it; U2.1 adds the unmapped-age rule; U2.12 adds `held_jobs` and `oldest_held_at` (information, not an alert); U3.11 adds the end-of-life train warning (C-07); U7.4 adds the monitoring alerts (after U3.11, U3.5 and U2.1 merge; Kevin 2026-12-04, §5a); U7.7 adds the model-text run check, after U7.4 has merged, and with it the `ops-check.yml` lines that check needs (`actions: read`, `vars.MODEL_TEXT`). One open PR on it at a time. Each owner redefines `ops.refresh_status()` in a new migration from the latest applied version. |
 | `scripts/check-workflows.ts`, `.gitleaks.toml` | U0.8 and U0.2b created them. P5 now: rule 4 and the two environment allowlists, and a gitleaks `sk-ant-` rule only if the defaults miss it. U7.7 later (anything beyond P5). Every workflow that declares `supabase-prod` must be on P5's allowlist: U1.7's `backfill.yml` is named (keep that exact file name); U2.3's `catalog-seed.yml` *(prov.)* is not (F-19). |
 | `scripts/check-catalog.ts` | U0.14 created it. P4 now (lifecycle-row lint; fixtures in `scripts/test/fixtures/catalog/`). U2.4 next, only if its new catalog fields need a lint change. U3.9 adds nothing to the lint (P4 did it) but its seed tests run it. |
 | `scripts/package.json` | Same rule as the root lock (scripts workspace dependencies land in the root lock). One named owner per wave; Phase 0: U0.8 creates it, U0.5 adds deps and `test:db` after U0.8 merges. Phase 2 W2: U2.3 owns it; U2.2 and U2.12 add no dependencies. |
@@ -104,7 +105,7 @@ Code gates run from inside the unit's worktree, never from the main checkout (a 
 
 | Gate | What Kevin does | Unblocks |
 |---|---|---|
-| K-GO | Go-ahead at run time for one outward-facing action, or for a destructive hosted action (D-70, 2026-12-02: non-destructive hosted actions need none) | Destructive HQ steps, release tags |
+| K-GO | Go-ahead at run time for one outward-facing action, or for a destructive hosted action (D-70, 2026-12-02: non-destructive hosted actions need none) | Destructive HQ steps, release tags, the U3.1 hosted probe bucket and its deletion |
 | K-SUPA | Runs `npx supabase login` and `npx supabase link --project-ref ujrvslhtxmigiztsiwdo` in his own terminal, and `npx supabase db push --remote` when an HQ step needs it (Supabase CLI 3 targets the local database without `--remote`) (password typed by him); re-authorises the Supabase MCP connection, which currently lacks access to the new org | All HQ steps |
 | K-VARS | Project URL and anon key as GitHub repository variables `SUPABASE_URL`, `SUPABASE_ANON_KEY` (public values) | U0.6 hosted layer, U0.9 hosted check |
 | K-ENV | GitHub environment `supabase-prod`, deployment branch `main` only (required reviewers are not available on private Pro; D-58, 2026-11-27); `SUPABASE_SERVICE_ROLE_KEY` stored only there | U0.5 hosted seed, U0.6 service-role row, U0.7 |
@@ -117,7 +118,7 @@ Code gates run from inside the unit's worktree, never from the main checkout (a 
 | K-CATALOG | Reviews catalog patterns (U2.4), one field at a time in U2.4's per-field PRs (Kevin 2026-12-04, §5a): `version_pattern`, then `platforms`, then `own_filer_org_ids`, then aliases | U2.8 (`version_pattern` PR), U2.11 (`platforms` PR), U2.10 (`own_filer_org_ids` PR), U2.5 (all four) |
 | K-LABELS | Reviews labelled-set labels (U2.13a, U7.1); can start now (Kevin 2026-12-04) | Those units |
 | K-CSV | Reviews the CSV spec (U4.1); can start now (Kevin 2026-12-04) | U4.4 |
-| K-PILOT | Recruits MSPs, runs sessions, answers Q-02 and the console question (U4.10) | Phase 4 exit, Phase 5; the first session unblocks OP-4 W7 to W9, and, with Phase 4's code units merged, OP-6 and U5.2 onward (Kevin 2026-12-04, §5a). Kevin's own-gear session is the first session, held the day U4.9 merges |
+| K-PILOT | Recruits MSPs, runs sessions, answers Q-02 and the console question (U4.10) | Phase 4 exit, Phase 5; the first session unblocks OP-4 W7 to W9, and, with Phase 4's code units (U4.1 to U4.9, U4.11, U4.13 and U4.18; not U4.12, U4.14 or U4.16, D-66) merged, OP-6 and U5.2 onward (Kevin 2026-12-04, §5a). Kevin's own-gear session is the first session, held on the first tagged release binary from U4.9 (K-GO tag) after U4.9, U4.11, U4.13 and U4.18 have all merged; it counts as run only when its write-up, checked against Kevin's own patch record, is merged in `docs/pilot/` (amended 2026-12-04, §5a item 9) |
 | K-CONSOLE | Real console account with at least two client accounts (U5.5) | Phase 5 exit |
 | K-Q01 | Project name. **Done 2026-12-04:** "Edge Watchlist", domain `edgewatchlist.com` (Q-01) | Phase 6 |
 | K-NETLIFY | Netlify site and its settings (F-09) | U6.1 deploy |
@@ -135,7 +136,7 @@ Code gates run from inside the unit's worktree, never from the main checkout (a 
 |---|---|---|---|
 | BG-SCHED | after U1.4 deploy | under an hour | Phase 1 exit |
 | BG-FULLFILL | K-BACKFILL, full window since 2024-01-01 | hours to days | Phase 1 exit |
-| BG-LAG | U3.5's hosted deploy (publish schedules enabled in U3.5's HQ step; U3.8's script reads the history; Kevin 2026-12-04) | 7 days | Phase 3 exit |
+| BG-LAG | U3.7 merged and the publish schedules enabled in that HQ step; the first catch-up drain of held jobs is left out (U3.8's script reads the history; Kevin 2026-12-04, amended the same day) | 7 days | Phase 3 exit |
 | BG-PILOT | U4.10 | weeks | Phase 4 exit; the console answer (G-CONSOLE-ANSWER) unblocks U5.1 earlier |
 | BG-TESTER | U6.5 | days | Phase 6 exit |
 
@@ -161,30 +162,32 @@ About 48 agent waves across 9 orchestrator phases, plus OP-0's hosted (HQ) lane.
 
 ### 5a. Early starts and lane layout (Kevin, 2026-12-04)
 
-Kevin approved these changes on 2026-12-04 from two reviews of the critical path. Where this note and an older line in this plan or the execution plan disagree, this note wins. **None of them relaxes a quality rule:** every unit is still one PR, tests first (Red then Green), with a full independent review and every must-fix and should-fix closed before merge.
+Kevin approved these changes on 2026-12-04 from two reviews of the critical path (amended 2026-12-04 after doc review: items 1, 2, 4, 5, 8, 9, 11 and 12, the closing note and the lane table). Where this note and an older line in this plan or the execution plan disagree, this note wins. **None of them relaxes a quality rule:** every unit is still one PR, tests first (Red then Green), with a full independent review and every must-fix and should-fix closed before merge.
 
-1. **U2.1 starts when U1.8 (#52) merges**, not at the Phase 1 exit. Its Spec settles the `publish_vendor` hazard: the worker fails a kind with no handler, and the handler arrives only in U3.5, so before U3.5 the job is neither failed nor dropped, and U3.5 consumes the held jobs. U2.3 has the same constraint.
-2. **U2.12 starts now**, serial after U2.1 on `supabase/functions/worker/**`. The G-DB pipeline order becomes U2.12 → U2.3 → U2.2.
+1. **U2.1 starts when U1.8 (#52) merges**, not at the Phase 1 exit. The `publish_*` hold is a queue rule, not a U2.1 rule (amended 2026-12-04, Kevin): U1.4 (merged; the `ingest-cves` schedule is enabled), the backfill and U1.6 already enqueue `publish_vendor` and `publish_signals`, and the worker fails any kind with no handler. Before U3.5, no worker run may claim a kind it has no handler for. Owner: U2.12. No worker schedule or invoke on hosted before U2.12's HQ step; U2.12 registers the worker schedule. U2.1 and U2.3 only enqueue. U3.5 registers the publish handlers; because draining writes public files, U3.7's HQ step deploys them, drains the held jobs and reads back `failed_jobs = 0` and held = 0 (item 12).
+2. **U2.12 starts as soon as U2.1 merges** (serial on `supabase/functions/worker/**`), no longer at the Phase 1 exit. The G-DB pipeline order becomes U2.12 → U2.3 → U2.2. After any merge that changes `NORMALIZER_VERSION`, HQ redeploys `worker` and `ingest-cves` from `main` and reads back the deployed version before re-normalisation for it is queued; U2.12 has a test that a job run by a worker whose `NORMALIZER_VERSION` differs from the queued one fails and never stamps.
 3. **U3.3 runs in the matcher lane after U2.9**, before U2.8. It must not change what the matcher returns on the 402 records.
-4. **U2.13 splits.** U2.13a: the labelled set (K-LABELS), now; the labeller is not the matcher-lane implementer. U2.13b: the runner, the D-63 gate and the `ci.yml` step, after U2.11.
-5. **U3.1 is partly done now:** CORS and `cacheControl` checks, locally first. A hosted probe bucket needs K-GO; the egress measurement waits for BG-FULLFILL.
+4. **U2.13 splits.** U2.13a: the labelled set (K-LABELS), now, under `docs/labels/` with a format test written first; the labeller is not the matcher-lane implementer and never runs or reads matcher output (independence rules in U2.13a's dispatch, §8). U2.13b: the runner, the D-63 gate and the `ci.yml` step, after U2.11.
+5. **U3.1 is partly done now:** a docs pass (Supabase Storage CORS and `cacheControl` docs, dated) in Lane C, with no stack. Any local probe runs in Lane B's stack slot and proves only origin headers. The D-50 **verify** markers stay until the hosted probe has run. The hosted probe bucket needs K-GO and runs as an HQ step in Lane B's order; deleting it is also K-GO, with a read-back. The egress measurement waits for BG-FULLFILL.
 6. **U4.1 and K-CSV start now.**
 7. **U7.4's deps become U3.11, U3.5 and U2.1** (was Phase 3 exit).
-8. **Phase 6 code units, and Phase 5 from U5.2 on, start once Phase 4's code units have merged and the first pilot session has run.** The Phase 4 exit still closes before the Phase 5 and Phase 6 exits (D-46 order unchanged). U6.1 still needs K-Q01.
-9. **Kevin's own-gear session is the first pilot session**, held the day U4.9 merges. It releases OP-4 W7 to W9 and item 8.
+8. **Phase 6 code units, and Phase 5 from U5.2 on, start once Phase 4's code units have merged and the first pilot session has run.** Phase 4's code units = U4.1 to U4.9, U4.11, U4.13 and U4.18 (not U4.12, U4.14 or U4.16; D-66). The Phase 4 exit still closes before the Phase 5 and Phase 6 exits (D-46 order unchanged). U6.1 still needs K-Q01.
+9. **Kevin's own-gear session is the first pilot session** (amended 2026-12-04, Kevin). It is held on the first tagged release binary from U4.9 (K-GO tag), after U4.9, U4.11, U4.13 and U4.18 have all merged. It counts as run only when its write-up is merged in `docs/pilot/` and lists each device's verdict checked against Kevin's own record of what is patched (the oracle). If a device Kevin knows is affected shows as `not_listed` or `not_affected`, that is a must-fix and blocks item 8 and W7 to W9 until the fix merges. It does not count toward the Phase 4 exit's 3 MSP sessions or the pilot MSP's Windows first-run check. It releases OP-4 W7 to W9 and item 8; W7 to W9 specs are re-read against the first MSP session's write-up before U4.16's agent doc ships.
 10. **U2.4 splits by field into PRs:** `version_pattern` (unblocks U2.8), then `platforms` (U2.11), then `own_filer_org_ids` (U2.10), then aliases after U2.2. U2.5 waits for all four.
-11. **U4.2 starts now, Deno-only** (no npm workspace, out of the root lock). The `ci.yml` owner chain (§3) lets U4.2 take its turn whenever no other `ci.yml` PR is open.
-12. **BG-LAG starts at U3.5's hosted deploy:** the publish schedules are enabled in U3.5's HQ step, and U3.8's script reads the history later.
+11. **U4.2 starts now, Deno-only** (no npm workspace, out of the root lock). The `ci.yml` owner chain (§3) lets U4.2 take its turn whenever no other `ci.yml` PR is open; U4.2 merges only with its own `ci.yml` Deno step in the same PR.
+12. **BG-LAG starts when U3.7 has merged** and the publish schedules are enabled in that HQ step (amended 2026-12-04, Kevin). Public publishing is not enabled before U3.7 merges. The first catch-up drain of held jobs is left out of the 7 days. U3.8's script reads the history later.
 
-**Lane layout for three concurrent sessions.** Rules held: one matcher unit in flight; one local Supabase stack (G-DB units pipeline); HQ serial; `scripts/ops-check.ts` order U1.8 → U2.1 → U3.11 → U7.4; one `ci.yml` owner at a time; one root lock owner; migration numbers assigned at merge.
+Units not named above keep their phase dependency. U3.4 and U3.6 wait for the Phase 2 exit (U2.11 and U2.13b merged). U4.3, U4.4 and U4.8 wait for U3.4 merged. U3.2 waits for U3.1's hosted results.
+
+**Lane layout for three concurrent sessions.** Rules held: one matcher unit in flight; one local Supabase stack (G-DB units pipeline); HQ serial; `scripts/ops-check.ts` order U1.8 → U2.1 → U2.12 → U3.11 → U7.4; one `ci.yml` owner at a time; one root lock owner; migration numbers assigned at merge.
 
 | Lane | Units, in order | Holds |
 |---|---|---|
-| A Matcher | U2.7b → U2.9 (with finding 2) → U3.3 → U2.8, U2.10, U2.11 as their U2.4 field PRs land → U2.13b | matcher `src/`; no stack, no HQ |
-| B Platform | finish OP-1 W4 (U1.6, #52 U1.8, #54 U1.7, then the backfill: BG-FULLFILL) → U2.1 → U2.12 → U2.3 → U2.2 (G-DB pipeline) → U3.2's local part after U3.1 | the only local stack and the HQ sequence |
-| C Early start | U4.1 (K-CSV) → U2.13a (K-LABELS, no `ci.yml` step) → U3.1's local part (hosted probe only with K-GO) → U4.2 (optional; Deno-only) | no stack, no matcher `src/`, no root lock; `ci.yml` only for U4.2 when free |
+| A Matcher | U2.7b → U2.9 (with U2.14 finding 2, §8) → U3.3 → U2.8 → U2.11 → U2.10 (each as its U2.4 field PR lands) → U2.13b | matcher `src/`; no stack, no HQ |
+| B Platform | U1.8 (#52) merged → U2.1 → U2.12 → U2.3 → U2.2 (G-DB pipeline); beside it on HQ: U1.6 (renames its migration 0008 to the next free number when it merges origin/main; 0009 is on main), U1.7's backfill (BG-FULLFILL); any U3.1 local probe in the stack slot; the U3.1 hosted probe bucket (K-GO) as an HQ step | the only local stack and the HQ sequence |
+| C Early start | U4.1 (K-CSV) → U2.13a (K-LABELS, no `ci.yml` step) → U3.1 docs part (no stack; probes go to Lane B) → U4.2 (Deno-only, with its own `ci.yml` step) | no stack, no matcher `src/`, no root lock; `ci.yml` only for U4.2 when free |
 
-Lane C touches no file owned by A or B. U2.13a adds no `src/` change and no pinned-count change, so it is not a matcher-lane unit.
+Lane C touches no file owned by A or B, except U4.2's own `ci.yml` step, taken when no other `ci.yml` PR is open. U2.13a's files are `docs/labels/**` and its format test in `scripts/test/`; it adds no `src/` change and no pinned-count change, so it is not a matcher-lane unit.
 
 **Critical-path prep (no unit, no code; each turns a later Kevin wait into one sitting):**
 
@@ -192,7 +195,7 @@ Lane C touches no file owned by A or B. U2.13a adds no `src/` change and no pinn
 |---|---|---|---|
 | CP-1 | Pilot recruitment note and intake form (vendors, trains, consoles, OS; asks for no inventory) | agent drafts, Kevin sends | now |
 | CP-2 | Console answer (G-CONSOLE-ANSWER) taken from the intake form, so U5.1 can run early | Kevin, dated line | when MSPs are recruited |
-| CP-3 | Q-01 naming panel, then K-NETLIFY on a default `*.netlify.app` site | panel, Kevin picks and creates | now |
+| CP-3 | Q-01 done 2026-12-04 (Edge Watchlist, `edgewatchlist.com`); K-NETLIFY: site and DNS for that domain | Kevin | now |
 | CP-4 | First `ingest-cves` invoke and schedule enable (BG-SCHED) | HQ | now |
 | CP-5 | Backfill dispatch the moment U1.7 (#54) merges: count-oracle window, then the full window | HQ | at #54 merge |
 | CP-6 | K-CATALOG review sheet per field, with sources, nothing pre-ticked | agent drafts, Kevin reviews | now (aliases after CP-5) |
@@ -459,21 +462,21 @@ The function URL comes from Vault or settings, never from migration text, so the
 
 ## 8. Phase 2: Catalog, identity and version patterns (OP-2)
 
-Two lanes (re-ordered by Kevin 2026-12-04, §5a). **Platform lane:** U2.1 (at U1.8 merge) → U2.12 → U2.3 → U2.2 → U2.4 (K-CATALOG, per-field PRs; only the aliases PR waits for U2.2) → U2.5. **Matcher lane (serial, §3):** U2.6 → U2.15 → U2.7 → U2.9 → U3.3 → U2.8 → U2.10 → U2.11 → U2.13b. U2.8, U2.10 and U2.11 each also wait for their own U2.4 field PR (`version_pattern`, `own_filer_org_ids`, `platforms`). U2.13a (labels) runs from now beside both lanes; it is not a matcher-lane unit. U2.15 goes first so every later matcher PR shows its changed golden rows. U2.14 adds test files only and runs beside the lane in W3; it rebases after each matcher merge, and a property a later matcher unit breaks is that unit's defect.
+Two lanes (re-ordered by Kevin 2026-12-04, §5a). **Platform lane:** U2.1 (at U1.8 merge) → U2.12 → U2.3 → U2.2 → U2.4 (K-CATALOG, per-field PRs; only the aliases PR waits for U2.2) → U2.5. **Matcher lane (serial, §3):** U2.6 → U2.15 → U2.7 → U2.9 → U3.3 → U2.8 → U2.11 → U2.10 → U2.13b (the U2.4 field PR order). U2.8, U2.11 and U2.10 each also wait for their own U2.4 field PR (`version_pattern`, `platforms`, `own_filer_org_ids`). U2.13a (labels) runs from now beside both lanes; it is not a matcher-lane unit. U2.15 goes first so every later matcher PR shows its changed golden rows. U2.14 adds test files only and runs beside the lane in W3; it rebases after each matcher merge, and a property a later matcher unit breaks is that unit's defect.
 
 | Wave | Units |
 |---|---|
-| W1 | U2.1, U2.6 (if both write `supabase/functions/ingest-cves/**`, U2.1 merges first and U2.6 rebases) |
+| W1 | U2.1 (at U1.8 merge; U2.6 merged as #45/#51) |
 | W2 | U2.12 → U2.3 → U2.2 as a G-DB pipeline (one run, one local stack; U2.12 is serial after U2.1 on `supabase/functions/worker/**`; U2.3 owns `scripts/package.json`), U2.15 → U2.7 in parallel (matcher lane, no stack) |
 | W3 | U2.4 (long, Kevin review; per-field PRs `version_pattern` → `platforms` → `own_filer_org_ids` → aliases after U2.2), U2.9 then U3.3 (matcher lane), U2.14 (root lock owner: matcher devDependency) |
 | W4 | U2.5, U2.8 |
-| W5 | U2.10 |
-| W6 | U2.11 |
+| W5 | U2.11 |
+| W6 | U2.10 |
 | W7 | U2.13b (U2.13a runs from now, beside every wave) |
 
 **Early matcher slices (2026-12-03, Kevin; panel of three reviewed the split, one must-fix settled below).** Three matcher units run now, beside OP-1, because they do not change what the matcher returns. Where this note and the rows below disagree, this note wins.
 
-- **U2.6 is split.** **U2.6a** (now): `packages/matcher/src/version.ts` exporting `NORMALIZER_VERSION` and `RULES_FORMAT`, `test/normalizer-version.test.ts` and the checked-in hash file. Gate G-MATCHER only; deps none. **U2.6b** (after Phase 1, W1 with U2.1; U2.1 merges first): the `normalizer_version` write in ingest. It replaces the provisional local constant in `supabase/functions/ingest-cves/parse.ts` (U1.4) with the matcher import. Gate G-DENO.
+- **U2.6 is split.** **U2.6a** (now): `packages/matcher/src/version.ts` exporting `NORMALIZER_VERSION` and `RULES_FORMAT`, `test/normalizer-version.test.ts` and the checked-in hash file. Gate G-MATCHER only; deps none. **U2.6b** (after Phase 1, W1 with U2.1; U2.1 merges first): the `normalizer_version` write in ingest. It replaces the provisional local constant in `supabase/functions/ingest-cves/parse.ts` (U1.4) with the matcher import. Gate G-DENO. *Superseded 2026-12-03 and 2026-12-04 (§5a item 1).*
 - **`NORMALIZER_VERSION` is the string `"1"`**, the same value and type U1.4's provisional constant writes, so U2.6b's swap changes no stored value.
 - **Lane order:** U2.6a → {U2.15, U2.14 in parallel} → U2.6b → U2.7 → the rest as before. U2.7 and every later unit that changes matcher output wait for U1.4 **and** U2.6b to merge: until U2.6b, ingest writes its own `"1"` whatever the matcher says. U2.12 depends on U2.6b and U1.5. U2.14 and U2.15 need only U2.6a. U2.14 beside U2.15 does not break §3's "one matcher unit in flight": neither touches `src/`, and their files are disjoint.
 - **U2.6a hash check.** Hashed: `JSON.stringify` of each record's normalised rules, in fixture order, UTF-8, sha256 by `node:crypto` in the test (never in `src/`, which the purity check scans, comments included). The test fails unless the checked-in `normalizer_version` equals the export **and** `rules_sha256` equals the computed hash. The hash file lives under `packages/matcher/test/`, exists with the real hash in the tests commit, and is a protected file: a later matcher unit refreshes it in its tests commit or a `test: fix` commit. Red at the tests commit comes from the stub's wrong constant values, so every test asserts through an export. New fixture records go in new files, not `pilot-cves.json`, or the hash moves with no normalisation change.
@@ -486,16 +489,16 @@ Two lanes (re-ordered by Kevin 2026-12-04, §5a). **Platform lane:** U2.1 (at U1
 - **Where the U2.14 findings land (orchestrator call, 2026-12-03, after U2.6b merged as PR #51).** Evidence: `docs/reviews/2026-12-03-u2-7-groundwork.md`. Findings 1 and 4 show in real records and change evaluation only, so they go first as their own PR, **U2.7a** (owns `packages/matcher/src/compare.ts`, `evaluate.ts`, tests; no `NORMALIZER_VERSION` bump expected). **U2.7b** is U2.7 as written (the C1 shapes, `normalize.ts`). Finding 2 is synthetic only and sits in `scopeTrains`, so it goes into U2.9; a bound that is a token prefix of another gets soft mode (`unverified` out of train), because no advisory confirms that shape. Finding 3 stays open (not reachable from `evaluate`). Still one matcher unit in flight at a time: U2.7a → U2.7b → U2.9.
 
 **U2.1** Alias resolution
-> Dispatch: sonnet · medium · owns the resolution code in ingest/worker *(prov.)*, the unmapped-age rule in `scripts/ops-check.ts` · reads `product_aliases` schema, D-13 · gate G-DB + G-DENO + G-NODE · deps U1.8 (#52) merged (Kevin 2026-12-04, §5a) · why sonnet: lookup plus an issue row. **Spec must settle the `publish_vendor` hazard:** the worker fails a kind with no handler (`supabase/functions/worker/loop.ts`), and the handler only arrives in U3.5, so before U3.5 a queued `publish_vendor` job must be neither failed nor dropped (U1.8's ops check goes red on any `failed` job); U3.5 consumes the held jobs.
+> Dispatch: sonnet · medium · owns the resolution code in ingest/worker *(prov.)*, the unmapped-age rule in `scripts/ops-check.ts` · reads `product_aliases` schema, D-13 · gate G-DB + G-DENO + G-NODE · deps U1.8 (#52) merged (Kevin 2026-12-04, §5a) · why sonnet: lookup plus an issue row. U2.1 only enqueues; it does not run the worker on hosted. The `publish_vendor` and `publish_signals` hold is a queue rule owned by U2.12 (amended 2026-12-04, Kevin, §5a item 1); U3.5 consumes the held jobs.
 
 **U2.2** Unresolved-strings list
 > Dispatch: sonnet · low · owns `scripts/list-unresolved.ts` *(prov.)* · reads `ingest_issues` schema · gate G-NODE + G-DB · deps U2.1 · why sonnet: one query and a sort.
 
 **U2.3** Catalog seed Action
-> Dispatch: opus · medium · owns `.github/workflows/catalog-seed.yml` *(prov.)*, the `publish_vendor` enqueue in `scripts/seed-catalog.ts` · reads `seed.yml`, D-13, D-58 · gate G-WF + G-NODE + G-DB · deps U2.1; must merge before U2.4 (U2.4's merge is the exit's "catalog merge reaches the database" test) · why opus: a service-role workflow (key handling). After P5, `supabase-prod` is allowed only on the named workflows: add the `push` trigger to `seed.yml` rather than a new file, or extend P5's allowlist with a dated D-58 line (F-19). Same `publish_vendor` constraint as U2.1 (Kevin 2026-12-04): before U3.5 the job is neither failed nor dropped, and U3.5 consumes the held jobs.
+> Dispatch: opus · medium · owns `.github/workflows/catalog-seed.yml` *(prov.)*, the `publish_vendor` enqueue in `scripts/seed-catalog.ts` · reads `seed.yml`, D-13, D-58 · gate G-WF + G-NODE + G-DB · deps U2.1; must merge before U2.4 (U2.4's merge is the exit's "catalog merge reaches the database" test) · why opus: a service-role workflow (key handling). After P5, `supabase-prod` is allowed only on the named workflows: add the `push` trigger to `seed.yml` rather than a new file, or extend P5's allowlist with a dated D-58 line (F-19). U2.3 only enqueues `publish_vendor` and `publish_signals`; the hold is U2.12's queue rule (amended 2026-12-04, Kevin, §5a item 1), and U3.5 consumes the held jobs.
 
 **U2.4** Catalog review
-> Dispatch: sonnet · high · owns `catalog/vendors/*.json` · reads U2.2 output, C4/C7 notes · gate G-NODE + K-CATALOG · deps U2.3 merged; the aliases PR also U2.2 · why sonnet: data entry from reviewed sources; Kevin is the oracle. **Split by field into PRs (Kevin 2026-12-04, §5a):** U2.4 `version_pattern`, then U2.4 `platforms`, then U2.4 `own_filer_org_ids`, then U2.4 aliases (reads U2.2's output). The first three do not read U2.2's output. The exit's "catalog merge reaches the database" test is the last of them to merge.
+> Dispatch: sonnet · high · owns `catalog/vendors/*.json` · reads U2.2 output, C4/C7 notes · gate G-NODE + K-CATALOG · deps U2.3 merged; the aliases PR also U2.2 · why sonnet: data entry from reviewed sources; Kevin is the oracle. **Split by field into PRs (Kevin 2026-12-04, §5a):** U2.4 `version_pattern`, then U2.4 `platforms`, then U2.4 `own_filer_org_ids`, then U2.4 aliases (reads U2.2's output). The first three do not read U2.2's output. `kind` and `version_hint` go in the `version_pattern` PR. The aliases PR adds a product only if it fills every field for it (`kind`, `version_pattern`, `version_hint`, `platforms`, `own_filer_org_ids`) and Kevin reviews each one in that PR; that PR shows the U2.15 golden diff for any verdict change (2026-12-04 doc review). The exit's "catalog merge reaches the database" test is the last of them to merge.
 
 **U2.5** NOT NULL migration
 > Dispatch: opus · medium · owns one new migration, the missing-pattern check in `scripts/seed-catalog.ts` · reads `0001_init.sql` products · gate G-DB; HQ apply after U2.4's seed has run · deps U2.4 · why opus: migration.
@@ -507,27 +510,31 @@ Two lanes (re-ordered by Kevin 2026-12-04, §5a). **Platform lane:** U2.1 (at U1
 > Dispatch: opus · high · owns `packages/matcher/src/normalize.ts`, new synthetic fixtures, tests · reads `test/fixtures.test.ts` · gate G-MATCHER · deps U2.6 · why opus: CVE data shapes in the verdict path.
 
 **U2.8** Version patterns
-> Dispatch: sonnet · medium · owns matcher evaluate/compare files and tests · reads D-22, `catalog/vendors/*.json` patterns · gate G-MATCHER · deps U2.4 `version_pattern` PR, U2.6, matcher lane · why sonnet: rule is fully specified by D-22.
+> Dispatch: sonnet · medium · owns matcher evaluate/compare files and tests · reads D-22, `catalog/vendors/*.json` patterns · gate G-MATCHER · deps U2.4 `version_pattern` PR, U2.6, matcher lane · why sonnet: rule is fully specified by D-22. A new rule kind, status or profile id goes in U3.3's known list in the same PR, with a fixture showing an older reader returns `unverified` for it (2026-12-04 doc review).
 
 **U2.9** SonicWall train scoping
 > Dispatch: opus · high · owns `packages/matcher/src/profiles.ts`, Gen6 and between-train fixtures · reads D-24 · gate G-MATCHER · deps U2.6, matcher lane · why opus: asymmetric heuristic that could hide an affected device.
 
 **U2.10** Exact-only non-vendor records
-> Dispatch: opus · high · owns matcher normalize/evaluate files, fixture from CVE-2026-92182 · reads D-26, `own_filer_org_ids` in the catalog · gate G-MATCHER · deps U2.4 `own_filer_org_ids` PR, U2.6, matcher lane · why opus: CVE data shapes; the PR must state what the `defaultStatus` check found.
+> Dispatch: opus · high · owns matcher normalize/evaluate files, fixture from CVE-2026-92182 · reads D-26, `own_filer_org_ids` in the catalog · gate G-MATCHER · deps U2.4 `own_filer_org_ids` PR, U2.6, matcher lane · why opus: CVE data shapes; the PR must state what the `defaultStatus` check found. A new rule kind, status or profile id goes in U3.3's known list in the same PR, with a fixture showing an older reader returns `unverified` for it (2026-12-04 doc review).
 
 **U2.11** Platforms
-> Dispatch: sonnet · medium · owns matcher evaluate/types files and tests · reads D-25, catalog `platforms` · gate G-MATCHER · deps U2.4 `platforms` PR, U2.6, matcher lane · why sonnet: closed-list lookup with an `unverified` fallback.
+> Dispatch: sonnet · medium · owns matcher evaluate/types files and tests · reads D-25, catalog `platforms` · gate G-MATCHER · deps U2.4 `platforms` PR, U2.6, matcher lane · why sonnet: closed-list lookup with an `unverified` fallback. A new rule kind, status or profile id goes in U3.3's known list in the same PR, with a fixture showing an older reader returns `unverified` for it (2026-12-04 doc review).
 
 **U2.12** Re-normalisation jobs
-> Dispatch: sonnet · medium · owns the `renormalize_cve` job handler in `supabase/functions/worker/**` · reads U2.6 export, `claim_jobs` · gate G-DB + G-DENO · deps U2.6, U1.5; starts now, serial after U2.1 on `supabase/functions/worker/**` (Kevin 2026-12-04, §5a) · why sonnet: batch enqueue on a settled queue.
+> Dispatch: sonnet · medium · owns the `renormalize_cve` job handler in `supabase/functions/worker/**`, the job hold (one new migration: `claim_jobs` gains `p_kinds text[] default null`, dropped and recreated so PostgREST sees one function), `held_jobs` and `oldest_held_at` in `ops.refresh_status()` and `ops-status`, and registering the worker schedule in its HQ step · reads U2.6 export, `claim_jobs` · gate G-DB + G-DENO · deps U2.6, U1.5; starts as soon as U2.1 merges, serial after it on `supabase/functions/worker/**` (Kevin 2026-12-04, §5a item 2) · why sonnet: batch enqueue on a settled queue.
+>
+> **Job hold (owner, Kevin 2026-12-04, §5a item 1).** U1.4, the backfill and U1.6 already enqueue `publish_vendor` and `publish_signals`. The worker passes its HANDLERS keys as `p_kinds`; the no-handler fail path stays as a guard. No worker schedule or invoke on hosted before this unit's HQ step. Tests first: (+) a pending `publish_vendor` job is never claimed, failed or purged across N runs of a worker with only `renormalize_cve`, and is claimed once a `publish_vendor` handler is registered; (+) held jobs do not delay other kinds in a batch; (+) at most one held job per dedup key; (+) `anon-check.sh` still claims its self-test row with the 2-argument call; (+) a job run by a worker whose `NORMALIZER_VERSION` differs from the queued one fails and never stamps (§5a item 2). `ops_status` gains `held_jobs` and `oldest_held_at` (information, not an alert).
 
 **U2.13** Labelled set and property check: split into U2.13a and U2.13b (Kevin 2026-12-04, §5a).
 
 **U2.13a** Labelled set (labels)
-> Dispatch: sonnet · high · owns the labelled-set data file *(prov.; under `packages/matcher/test/` or `docs/`, no `src/` change, no pinned-count change)* · reads D-45, vendor advisories named in labels · gate G-NODE + K-LABELS · deps none; starts now · why sonnet: each label is copied from a cited advisory quote and Kevin confirms against the quote. The labeller is never the matcher-lane implementer (independent oracle). No `ci.yml` step.
+> Dispatch: sonnet · high · owns the labelled-set data file under `docs/labels/` *(prov. name; no `src/` change, no pinned-count change)* and its format test in `scripts/test/` · reads D-45, vendor advisories named in labels · gate G-NODE + K-LABELS · deps none; starts now · why sonnet: each label is copied from a cited advisory quote and Kevin confirms against the quote. No `ci.yml` step.
+>
+> **Independent oracle (2026-12-04 doc review).** The labeller is never the matcher-lane implementer. The labeller never runs the matcher, `proof.ts` or any matcher test, and never reads matcher output, golden files or fixtures under `packages/matcher/test/`. Before any label is written, the PR states how records were chosen (a seeded random sample per vendor from CVE ids in the window, not limited to `pilot-cves.json`) and lists the seed and the candidate list. Each label gives the advisory URL, the quoted text and the version range. The reviewer checks that the labeller read no matcher output. **Tests first:** a format test in `scripts/test/`, written first and red on an empty or malformed file, fails any label without an advisory URL, quote, product, version and expected verdict, and any record id that is not a CVE id; it runs in `npm test -w scripts`.
 
 **U2.13b** Runner and property check
-> Dispatch: opus · high · owns the runner *(prov.)*, the D-63 gate and its `ci.yml` step (U2.13b is the Phase 2 `ci.yml` owner after U2.14) · reads D-45, D-63, U2.13a's file · gate G-MATCHER · deps U2.13a, U2.7 to U2.11 (after U2.11) · why opus: accuracy method and interval maths are the D-45 oracle.
+> Dispatch: opus · high · owns the runner *(prov.)*, the D-63 gate and its `ci.yml` step (U2.13b is the Phase 2 `ci.yml` owner after U2.14) · reads D-45, D-63, U2.13a's file · gate G-MATCHER · deps U2.13a, U2.7 to U2.11 (after U2.10, the last in lane order) · why opus: accuracy method and interval maths are the D-45 oracle.
 
 **U2.14** Matcher properties (CI plan section 7)
 > Dispatch: opus · high · owns new property test files under `packages/matcher/test/` *(prov.)*, `packages/matcher/package.json` (fast-check, exact-pinned devDependency, D-62), root `package-lock.json`, the `ci.yml` step that runs the fixtures regression under Deno · reads `packages/matcher/src/compare.ts`, `normalize.ts`, `evaluate.ts`, `profiles.ts` (read-only), `test/fixtures.test.ts`, D-62 · gate G-MATCHER + G-DENO · deps U2.6 · why opus: properties must state the vendor profiles' real padding rules; a weak property passes broken code.
@@ -545,36 +552,37 @@ Two lanes (re-ordered by Kevin 2026-12-04, §5a). **Platform lane:** U2.1 (at U1
 
 | Wave | Units |
 |---|---|
-| W1 | U3.1 (its local part and hosted probe may run early; §5a), U3.3 (runs early in OP-2's matcher lane after U2.9; §5a) |
+| W1 | U3.1 (its docs part runs early in Lane C; local probe and hosted probe in Lane B; §5a), U3.3 (runs early in OP-2's matcher lane after U2.9; §5a) |
 | W2 | U3.2 (G-DB), U3.6 → U3.4 (U3.6 first; U3.4 reads its row shape for the `safe-versions.json` schema) |
 | W3 | U3.5 → U3.9 as a G-DB pipeline (one run; U3.9 needs U3.4 and P4 merged) |
-| W4 | U3.7 and U3.11 as a G-DB pipeline, U3.8 (reads BG-LAG history; BG-LAG starts at U3.5's hosted deploy), U3.10 (catalog files only; K-EOL) |
+| W4 | U3.7 and U3.11 as a G-DB pipeline, U3.8 (reads BG-LAG history; BG-LAG starts when U3.7 has merged and the publish schedules are enabled in that HQ step; §5a item 12), U3.10 (catalog files only; K-EOL) |
 
 U3.6 → U3.5 is a shared-interface edge: `publish_safe_versions` in U3.5 calls U3.6's table builder (F-14). U3.6 → U3.4 is a second edge: the safe-versions schema follows the builder's rows, so U3.6 merges first and U3.4 reads it. P1 → U3.5: U3.5 derives `cvss_cna` and `cvss_adp` with P1's per-container pick (`packages/display/src/cvss.ts`). U3.10 and U3.11 run in parallel: whichever merges second runs U3.11's train-key test over U3.10's rows. U3.10 never blocks U3.11 or U4.13: unchecked vendors ship as product-level `unknown` rows.
 
 **U3.1** D-50 verify items
-> Dispatch: sonnet · medium · owns `docs/research/phase-3-verify.md` *(prov.)* · reads D-50 · urls: supabase.com/docs (Storage, CDN, egress) · gate G-DOCS; hosted probes via HQ, with CORS tested against a placeholder origin (the real page origin exists only after K-NETLIFY and K-Q01; U6.1 re-checks it) · deps: partly now (Kevin 2026-12-04, §5a): the CORS and `cacheControl` checks run locally first; a hosted probe bucket needs K-GO; the egress measurement waits for BG-FULLFILL · why sonnet: measurements and doc reading.
+> Dispatch: sonnet · medium · owns `docs/research/phase-3-verify.md` *(prov.)* · reads D-50 · urls: supabase.com/docs (Storage, CDN, egress) · gate G-DOCS; hosted probes via HQ, with CORS tested against a placeholder origin (the real page origin exists only after K-NETLIFY and K-Q01; U6.1 re-checks it) · deps: partly now (Kevin 2026-12-04, §5a item 5): a docs pass in Lane C with no stack; any local probe runs in Lane B's stack slot and proves only origin headers, and its results are recorded as local only; the D-50 **verify** markers for CORS and `cacheControl` stay until the hosted probe has run; the hosted probe bucket needs K-GO and runs as an HQ step in Lane B, and its deletion is also K-GO, with a read-back; the egress measurement waits for BG-FULLFILL · why sonnet: measurements and doc reading.
 
 **U3.2** Bucket setup
-> Dispatch: opus · high · owns bucket config (migration or script, prov.), additions to `supabase/tests/access.sql` and `anon-check.yml` · reads D-50, U3.1 results · gate G-DB + G-WF; HQ apply · deps U3.1 · why opus: access control on the public write path.
+> Dispatch: opus · high · owns bucket config (migration or script, prov.), additions to `supabase/tests/access.sql` and `anon-check.yml` · reads D-50, U3.1 results · gate G-DB + G-WF; HQ apply · deps U3.1's hosted CORS and `cacheControl` results recorded (§5a) · why opus: access control on the public write path.
 
 **U3.3** Unknown-kind matcher change
 > Dispatch: opus · high · owns matcher evaluate files, unknown-kind/status/profile fixtures · reads D-47 · gate G-MATCHER · deps U2.9; runs in the matcher lane before U2.8 (Kevin 2026-12-04, §5a) · why opus: verdict-path contract.
 
 **U3.4** JSON Schemas
-> Dispatch: opus · high · owns `schemas/v1/*.json` *(prov.)*, schema check script, a CI step (U3.4 is the Phase 3 `ci.yml` owner) · reads D-47, D-53, D-54, ARCHITECTURE section 4 · gate G-NODE · deps U3.3 · why opus: the published data contract.
+> Dispatch: opus · high · owns `schemas/v1/*.json` *(prov.)*, schema check script, a CI step (U3.4 is the Phase 3 `ci.yml` owner) · reads D-47, D-53, D-54, ARCHITECTURE section 4 · gate G-NODE · deps U3.3, the Phase 2 exit (U2.11 and U2.13b merged; §5a) · why opus: the published data contract.
 > Spec addition (pivot plan section 7, D-54 2026-12-02): (+) the vendor schema and samples carry optional `cvss_cna` and `cvss_adp` objects (`score`, `version`, `vector`); (-) a vendor file with neither validates; (-) frozen 1.0 samples still validate.
 
 **U3.5** Publish jobs
 > Dispatch: opus · high · owns publish handlers in `supabase/functions/worker/**` · reads U3.4 schemas, U3.6 builder, D-53, D-54, `packages/display/src/cvss.ts` (P1; imported by relative path, as `matcher-stub/case.ts` imports the matcher) · gate G-DENO + G-DB; deploy via HQ · deps U3.2, U3.4, U3.6, P1 · why opus: external contract and write-once hashed files.
 > Spec addition (pivot plan section 7): (+) `cvss_cna` and `cvss_adp` derived from `cve_records.raw` at publish time with P1's per-container pick, no migration; (+) an ADP-only record publishes `cvss_adp` only; (-) a container with no metric gives no object, never an empty one.
+> Spec addition (Kevin 2026-12-04, §5a item 1): U3.5 registers the publish handlers, so the worker's `p_kinds` now include them; (+) held jobs are released and each publishes once (tested on the local stack). Draining the held jobs writes public files, so U3.5's hosted worker deploy waits: U3.7's HQ step deploys the worker with the publish handlers, drains the held jobs, enables the publish schedules, and reads back `failed_jobs = 0` and held = 0. No public file is written before U3.7 merges (§5a item 12; orchestrator, 2026-12-04, resolving items 1 and 12).
 
 **U3.6** Safe-version table
-> Dispatch: opus · high · owns the table builder module and its property test *(prov.)*, and `packages/display/src/train.ts` if it puts `trainOf` there · reads D-39 (1), D-21 · gate G-MATCHER or G-NODE · deps U3.3 · why opus: a wrong "safe" version is a silent miss.
+> Dispatch: opus · high · owns the table builder module and its property test *(prov.)*, and `packages/display/src/train.ts` if it puts `trainOf` there · reads D-39 (1), D-21 · gate G-MATCHER or G-NODE · deps U3.3, the Phase 2 exit (U2.11 and U2.13b merged; §5a) · why opus: a wrong "safe" version is a silent miss.
 > Spec addition (pivot plan section 7, F-08): exports `trainOf(product, version)` as a pure function, the rule the builder uses; (+) a version maps to its own train, not a neighbour's; U3.10, U3.11 and U4.13 test against it. Its home (`packages/display/src/train.ts` if it needs no matcher profile) is U3.6's choice.
 
 **U3.7** Hostile-record fixture
-> Dispatch: sonnet · low · owns one fixture and its test · reads C23 · gate G-DENO + G-DB · deps U3.5 · why sonnet: one fixture.
+> Dispatch: sonnet · low · owns one fixture and its test · reads C23 · gate G-DENO + G-DB · deps U3.5 · why sonnet: one fixture. After it merges, the HQ step enables the publish schedules, and BG-LAG starts (Kevin 2026-12-04, §5a item 12).
 
 **U3.8** Publish-lag measurement
 > Dispatch: sonnet · low · owns `scripts/publish-lag.ts` *(prov.)*, report in `docs/` · reads `publish_log` schema, D-11 · gate G-NODE; result after BG-LAG · deps U3.5 · why sonnet: one query and a percentile.
@@ -606,7 +614,7 @@ U3.6 → U3.5 is a shared-interface edge: `publish_safe_versions` in U3.5 calls 
 | W4 | U4.18 → U4.5 (U4.18's adapter merges first; U4.5 wires it) |
 | W5 | U4.6, U4.7 (disjoint files; both plug into interfaces U4.5 leaves) |
 | W6 | U4.9, U4.13, U4.11 (U4.13 edits `output*` after U4.7 merged; U4.11 owns test files and its `ci.yml` step) |
-| then | U4.10 (K-PILOT, BG-PILOT); the first session needs U4.13 and U4.18 merged |
+| then | U4.10 (K-PILOT, BG-PILOT); the first session (Kevin's own gear) is held on the first tagged release binary from U4.9, after U4.9, U4.11, U4.13 and U4.18 have merged (§5a item 9) |
 | W7 | after the first pilot session: U4.14 (needs P3b) |
 | W8 | U4.12 |
 | W9 | U4.16 (before any MSP is told about agent use) |
@@ -617,10 +625,10 @@ U4.14, U4.12 and U4.16 run in that order because each edits CLI output. None gat
 > Dispatch: sonnet · medium · owns `docs/csv-spec.md` *(prov.)* · reads D-55 · gate G-DOCS + K-CSV · deps none; starts now (Kevin 2026-12-04, §5a) · why sonnet: writes down a decided spec.
 
 **U4.2** CLI scaffold and directories
-> Dispatch: sonnet · medium · owns `packages/cli/**` scaffold including stub command files, root `package.json` if the CLI joins workspaces · reads D-51, D-56 · gate G-CLI · deps none; starts now, Deno-only, out of the root lock, and takes its `ci.yml` turn when no other `ci.yml` PR is open (Kevin 2026-12-04, §3, §5a) · why sonnet: scaffold plus folder modes.
+> Dispatch: sonnet · medium · owns `packages/cli/**` scaffold including stub command files and `packages/cli/deno.json`, and its own `ci.yml` Deno step; no root `package.json` or lock change · reads D-51, D-56 · gate G-CLI · deps none; starts now, Deno-only, out of the root lock (Kevin 2026-12-04, §3, §5a) · why sonnet: scaffold plus folder modes. U4.2 merges only with its own `ci.yml` Deno step in the same PR (`deno check` and `deno test` in `packages/cli`, with its own config or `--no-config`, failing on zero tests like the matcher step); the PR shows a non-zero test count and one failing run. It waits for any open `ci.yml` PR rather than merging without the step (2026-12-04 doc review).
 
 **U4.3** `sync`
-> Dispatch: opus · high · owns `packages/cli/src/sync*` *(prov.)* · reads ARCHITECTURE 4.1, D-53, D-59, U3.4 schemas · gate G-CLI · deps U4.2 · why opus: published-data contract and the no-inventory-in-requests rule.
+> Dispatch: opus · high · owns `packages/cli/src/sync*` *(prov.)* · reads ARCHITECTURE 4.1, D-53, D-59, U3.4 schemas · gate G-CLI · deps U4.2, U3.4 merged (§5a) · why opus: published-data contract and the no-inventory-in-requests rule.
 > Spec addition (pivot plan section 7, D-53 2026-12-02): (-) `index.json` listing `v1/texts.<sha>.json` and `v1/model-text.<sha>.json`: the path allowlist accepts them, sync never fetches them and does not fail. Lands before the first CLI release.
 
 **U4.4** CSV and resolution
@@ -637,13 +645,13 @@ U4.14, U4.12 and U4.16 run in that order because each edits CLI output. None gat
 > Dispatch: opus · high · owns `packages/cli/src/output*` *(prov.)* · reads D-47, D-48, C23 · gate G-CLI · deps U4.5 · why opus: output contract, hostile names, no-secrets-in-logs.
 
 **U4.8** `safe-versions`
-> Dispatch: sonnet · low · owns `packages/cli/src/safe-versions*` *(prov.)* · reads U3.6 output shape · gate G-CLI · deps U4.3 · why sonnet: prints a published table.
+> Dispatch: sonnet · low · owns `packages/cli/src/safe-versions*` *(prov.)* · reads U3.6 output shape · gate G-CLI · deps U4.3, U3.4 merged (§5a) · why sonnet: prints a published table.
 
 **U4.9** Release workflow
 > Dispatch: opus · high · owns `.github/workflows/release.yml`, first-run guide · reads D-51, C24 · gate G-WF + G-CLI; tag push after K-GO · deps U4.7 · why opus: supply chain, attestations, key scan.
 
 **U4.10** Pilot
-> Dispatch: none · gate K-PILOT · deps U4.9, U4.13, U4.18 (via U4.5) · Kevin only; the orchestrator files write-ups Kevin provides in `docs/pilot/` and records Q-02 and the console answer as dated lines.
+> Dispatch: none · gate K-PILOT · deps U4.9, U4.11, U4.13, U4.18 (via U4.5); the first session (Kevin's own gear) runs on the first tagged release binary from U4.9 (K-GO tag) and counts only per §5a item 9 · Kevin only; the orchestrator files write-ups Kevin provides in `docs/pilot/` and records Q-02 and the console answer as dated lines.
 
 **U4.11** Privacy tests (rule 3; CI plan section 7)
 > Dispatch: opus · high · owns CLI privacy tests under `packages/cli/test/privacy/` *(prov.)*, the inventory canary fixture, the `fetch(` lint *(prov.)*, and the no-network `ci.yml` step · reads `packages/cli/src/sync*` and `output*`, ARCHITECTURE 4.1, CLAUDE.md rule 3 · gate G-CLI + G-WF · deps U4.3, U4.7 · why opus: privacy rule; each test must catch a real leak.
@@ -679,13 +687,13 @@ U4.14, U4.12 and U4.16 run in that order because each edits CLI output. None gat
 
 ## 11. Phase 5: First console connector (OP-5, concurrent with OP-6)
 
-Linear: U5.1 → U5.2 → U5.3 → U5.4 → U5.5. U5.1 may start at the console answer during BG-PILOT (source phase map, "Needs before starting"); U5.2 onward start once Phase 4's code units have merged and the first pilot session has run (Kevin 2026-12-04, §5a; the Phase 4 exit still closes before the Phase 5 exit). Owns only connector files under `packages/cli`, disjoint from OP-6.
+Linear: U5.1 → U5.2 → U5.3 → U5.4 → U5.5. U5.1 may start at the console answer during BG-PILOT (source phase map, "Needs before starting"); U5.2 onward start once Phase 4's code units (U4.1 to U4.9, U4.11, U4.13 and U4.18; not U4.12, U4.14 or U4.16, D-66) have merged and the first pilot session has run (Kevin 2026-12-04, §5a; the Phase 4 exit still closes before the Phase 5 exit). Owns only connector files under `packages/cli`, disjoint from OP-6.
 
 **U5.1** Console API re-check
 > Dispatch: opus · medium · owns a dated section in `docs/research/console-apis.md` · reads that file · urls: the chosen vendor's public API documentation · gate G-DOCS · deps console answer from U4.10 · why opus: external contract (console APIs).
 
 **U5.2** Key handling
-> Dispatch: opus · high · owns `packages/cli/src/connectors/<vendor>/key*` *(prov.)* · reads D-56, D-57 · gate G-CLI · deps U5.1, Phase 4's code units merged and the first pilot session run (Kevin 2026-12-04, §5a) · why opus: key handling.
+> Dispatch: opus · high · owns `packages/cli/src/connectors/<vendor>/key*` *(prov.)* · reads D-56, D-57 · gate G-CLI · deps U5.1, Phase 4's code units (U4.1 to U4.9, U4.11, U4.13 and U4.18; not U4.12, U4.14 or U4.16, D-66) merged and the first pilot session run (Kevin 2026-12-04, §5a) · why opus: key handling.
 
 **U5.3** Connector
 > Dispatch: opus · high · owns `packages/cli/src/connectors/<vendor>/**` and scrubbed recorded responses · reads U5.1 notes · gate G-CLI · deps U5.2 · why opus: external contract.
@@ -700,7 +708,7 @@ Linear: U5.1 → U5.2 → U5.3 → U5.4 → U5.5. U5.1 may start at the console 
 
 ## 12. Phase 6: In-browser page and coverage page (OP-6, concurrent with OP-5)
 
-Needs K-Q01 and K-NETLIFY. Code units start once Phase 4's code units have merged and the first pilot session has run (Kevin 2026-12-04, §5a); the Phase 4 exit still closes before the Phase 6 exit. Owns `apps/web/**` plus one root `workspaces` entry in W1, and U6.11's publish code (`supabase/functions/worker/**`, `schemas/v1/texts.schema.json`), which OP-5 does not touch. Does not edit `packages/cli`. Shared display helpers come from `packages/display` (OP-P; X-09). Whether the CLI's sync checks become shared code is still F-13: an extraction is a phase-prompt decision taken while OP-5 is idle on CLI files.
+Needs K-Q01 and K-NETLIFY. Code units start once Phase 4's code units (U4.1 to U4.9, U4.11, U4.13 and U4.18; not U4.12, U4.14 or U4.16, D-66) have merged and the first pilot session has run (Kevin 2026-12-04, §5a); the Phase 4 exit still closes before the Phase 6 exit. Owns `apps/web/**` plus one root `workspaces` entry in W1, and U6.11's publish code (`supabase/functions/worker/**`, `schemas/v1/texts.schema.json`), which OP-5 does not touch. Does not edit `packages/cli`. Shared display helpers come from `packages/display` (OP-P; X-09). Whether the CLI's sync checks become shared code is still F-13: an extraction is a phase-prompt decision taken while OP-5 is idle on CLI files.
 
 | Wave | Units |
 |---|---|
@@ -715,7 +723,7 @@ Needs K-Q01 and K-NETLIFY. Code units start once Phase 4's code units have merge
 U6.5 and U6.6 run after U6.7, U6.9 and U6.10, so the accessibility check, the tester and the route tests cover the home page and the CVE page (X-03); both are part of the Phase 6 exit. U6.9 merging opens the optional OP-7 model-text wave (§13).
 
 **U6.1** Web scaffold and CSP
-> Dispatch: sonnet · medium · owns `apps/web/**` scaffold, root `package.json` workspaces entry, lock · reads C23, C24, U3.1's CORS results (re-check them against the real page origin here) · gate G-WEB · deps Phase 4's code units merged and the first pilot session run (Kevin 2026-12-04, §5a), K-Q01, K-NETLIFY · why sonnet: standard Vite scaffold.
+> Dispatch: sonnet · medium · owns `apps/web/**` scaffold, root `package.json` workspaces entry, lock · reads C23, C24, U3.1's CORS results (re-check them against the real page origin here) · gate G-WEB · deps Phase 4's code units (U4.1 to U4.9, U4.11, U4.13 and U4.18; not U4.12, U4.14 or U4.16, D-66) merged and the first pilot session run (Kevin 2026-12-04, §5a), K-Q01, K-NETLIFY · why sonnet: standard Vite scaffold.
 > Spec addition (pivot plan section 7, D-68): (-) CSP `connect-src` is the data host only and names no third-party script domain; (-) a lint fails on any analytics package in `package.json`; (+) `_headers` sets `Referrer-Policy: no-referrer`. Also decides (**verify**) how the build reads the `MODEL_TEXT` variable and how a job triggers a rebuild (F-23).
 
 **U6.2** Browser sync
@@ -826,7 +834,11 @@ flowchart LR
   U011[U0.11 KEV cadence] --> U16[U1.6]
   U011 --> U18[U1.8]
   U213a[U2.13a labels] --> U213b[U2.13b runner]
-  U211[U2.11] --> U213b
+  U210[U2.10] --> U213b
+  U212 -->|job hold released| U35
+  U37[U3.7] --> LAG[BG-LAG]
+  U49[U4.9 tagged release] --> U410
+  U411[U4.11] --> U410
   U213a --> U71[U7.1]
   U213b --> U71
   U17[U1.7] --> U72[U7.2]
@@ -853,7 +865,7 @@ flowchart LR
   SP5 -.->|F-19 allowlist| U23[U2.3 catalog seed Action]
 ```
 
-Sources: phase order D-46 and the source phase map; U5.1's console-answer start is from the source tables; U2.1, U2.12, U3.3, U2.13a/b, U7.4 and the dotted OP-5/OP-6 edges from Kevin's 2026-12-04 note (§5a); U0.11 edges from the source U1.6/U1.8 rows; OP-P and pivot edges from pivot plan sections 6a, 7 and 14 (X-04, X-14); WM from D-65 (2026-12-02). Nodes with no inbound edge today: U0.10, U0.11, U0.12, U0.1's merge, and OP-P's W1 slices (P0, P3a, P4, P5, P6).
+Sources: phase order D-46 and the source phase map; U5.1's console-answer start is from the source tables; U2.1, U2.12, U3.3, U2.13a/b, U7.4 and the dotted OP-5/OP-6 edges from Kevin's 2026-12-04 note (§5a), and U2.12 → U3.5 (job hold), U3.7 → BG-LAG and U4.9/U4.11 → U4.10 from its amendments the same day; U3.1 (docs part), U4.1 and U4.2 start ahead of the OP-2→OP-3→OP-4 edges (§5a); U0.11 edges from the source U1.6/U1.8 rows; OP-P and pivot edges from pivot plan sections 6a, 7 and 14 (X-04, X-14); WM from D-65 (2026-12-02). Nodes with no inbound edge today: U0.10, U0.11, U0.12, U0.1's merge, and OP-P's W1 slices (P0, P3a, P4, P5, P6), U2.13a, U2.9.
 
 ---
 
