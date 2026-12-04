@@ -11,5 +11,8 @@
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit -p .",
     "proof": "tsx scripts/proof.ts"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   }
 }
