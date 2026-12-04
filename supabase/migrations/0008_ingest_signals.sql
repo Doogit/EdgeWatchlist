@@ -11,7 +11,7 @@
 --     holds it, insert a running ingest_runs row and return the stored cursor.
 --     SQL null, and no row, while the lock is held. A stale running run of the
 --     same source is marked failed (lease expired), as in 0007.
---   ingest_kev_held(p_cve_ids) -> jsonb [{"cve_id", "in_scope"}]
+--   ingest_kev_held(p_cve_ids) -> jsonb [{"cve_id", "in_scope"[, "tried": true]}]
 --   ingest_epss_held_ids(p_after, p_limit) -> jsonb ["CVE-...", ...]
 --   ingest_kev_apply(...) -> jsonb {"replay", "signals_changed", "cleared", "pulled"}
 --     One transaction: pulled-in records (as 0007's apply, in_scope 'kev' for a
@@ -265,10 +265,23 @@ begin
      or exists (select 1 from pg_catalog.unnest(p_cve_ids) x where x is null or x !~ '^CVE-[0-9]{4}-[0-9]{4,}$') then
     raise exception 'p_cve_ids must be a list of CVE ids' using errcode = '22023';
   end if;
+  -- "tried": the id has an open invalid_record issue seen within the last 7
+  -- days (a pull-in that failed: no catalog vendor, 404, withdrawn). The
+  -- handler skips such candidates so they cannot take every pull-in slot; after
+  -- 7 days without a new sighting they are tried again.
   return coalesce(
-    (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('cve_id', r.cve_id, 'in_scope', r.in_scope) order by r.cve_id)
-       from public.cve_records r
-      where r.cve_id = any (p_cve_ids)),
+    (select pg_catalog.jsonb_agg(
+              pg_catalog.jsonb_build_object('cve_id', x.cve_id, 'in_scope', x.in_scope)
+              || case when x.tried then '{"tried": true}'::jsonb else '{}'::jsonb end
+              order by x.cve_id)
+       from (select i.cve_id,
+                    r.in_scope,
+                    exists (select 1 from public.ingest_issues q
+                             where q.kind = 'invalid_record' and q.cve_id = i.cve_id and q.resolved_at is null
+                               and q.last_seen_at > pg_catalog.now() - interval '7 days') as tried
+               from (select distinct u as cve_id from pg_catalog.unnest(p_cve_ids) u) i
+               left join public.cve_records r on r.cve_id = i.cve_id) x
+      where x.in_scope is not null or x.tried),
     '[]'::jsonb);
 end;
 $$;
@@ -300,7 +313,7 @@ $$;
 
 create function public.ingest_kev_apply(
   p_run_id bigint, p_cursor_from text, p_cursor_to text,
-  p_entries jsonb, p_pulled jsonb, p_issues jsonb, p_stats jsonb)
+  p_entries jsonb, p_pulled jsonb, p_issues jsonb, p_stats jsonb, p_keep jsonb)
 returns jsonb
 language plpgsql
 set search_path = ''
@@ -327,6 +340,15 @@ begin
      or pg_catalog.jsonb_typeof(p_issues) is distinct from 'array'
      or pg_catalog.jsonb_typeof(p_stats) is distinct from 'object' then
     raise exception 'entries, pulled and issues must be arrays and stats an object' using errcode = '22023';
+  end if;
+  -- p_keep: ids of KEV rows that were rejected but name a CVE. Their KEV fields
+  -- are neither written nor cleared (a rejected row says nothing about whether
+  -- the CVE is still listed).
+  if pg_catalog.jsonb_typeof(p_keep) is distinct from 'array'
+     or exists (select 1 from pg_catalog.jsonb_array_elements(p_keep) k
+                 where pg_catalog.jsonb_typeof(k) is distinct from 'string'
+                    or (k #>> '{}') !~ '^CVE-[0-9]{4}-[0-9]{4,}$') then
+    raise exception 'keep must be an array of CVE ids' using errcode = '22023';
   end if;
 
   perform 1 from public.ingest_runs
@@ -495,11 +517,13 @@ begin
   )
   select (select pg_catalog.count(*) from upd) + (select pg_catalog.count(*) from ins) into v_changed;
 
-  -- A held record that left the catalog loses its KEV fields (the row stays).
+  -- A held record that left the catalog loses its KEV fields (the row stays),
+  -- unless its KEV row was rejected for another reason (p_keep).
   update public.cve_signals s
      set kev_added = null, kev_due = null, kev_ransomware = null, updated_at = pg_catalog.now()
    where s.kev_added is not null
-     and not exists (select 1 from pg_catalog.jsonb_array_elements(p_entries) x where x->>'cve_id' = s.cve_id);
+     and not exists (select 1 from pg_catalog.jsonb_array_elements(p_entries) x where x->>'cve_id' = s.cve_id)
+     and not exists (select 1 from pg_catalog.jsonb_array_elements_text(p_keep) k where k = s.cve_id);
   get diagnostics v_cleared = row_count;
 
   if v_changed + v_cleared > 0 then
@@ -707,7 +731,7 @@ $$;
 
 revoke all on function public.ingest_kev_start() from public, anon, authenticated;
 revoke all on function public.ingest_kev_held(text[]) from public, anon, authenticated;
-revoke all on function public.ingest_kev_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.ingest_kev_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb, jsonb) from public, anon, authenticated;
 revoke all on function public.ingest_epss_start() from public, anon, authenticated;
 revoke all on function public.ingest_epss_held_ids(text, integer) from public, anon, authenticated;
 revoke all on function public.ingest_epss_apply(bigint, text, text, jsonb, jsonb, jsonb) from public, anon, authenticated;
@@ -715,7 +739,7 @@ revoke all on function public.ingest_signals_skip(text, bigint, jsonb) from publ
 revoke all on function public.ingest_signals_fail(text, bigint, text, jsonb) from public, anon, authenticated;
 grant execute on function public.ingest_kev_start() to service_role;
 grant execute on function public.ingest_kev_held(text[]) to service_role;
-grant execute on function public.ingest_kev_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb) to service_role;
+grant execute on function public.ingest_kev_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb, jsonb) to service_role;
 grant execute on function public.ingest_epss_start() to service_role;
 grant execute on function public.ingest_epss_held_ids(text, integer) to service_role;
 grant execute on function public.ingest_epss_apply(bigint, text, text, jsonb, jsonb, jsonb) to service_role;

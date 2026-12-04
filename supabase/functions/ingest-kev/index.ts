@@ -45,10 +45,11 @@ function restDb(): Db {
       return r === null ? null : { runId: r.run_id, cursor: r.cursor };
     },
     async catalog(): Promise<Catalog> {
-      const vendors = await rows("/vendors?select=id,slug,name,own_filers,own_filer_org_ids&order=id");
-      const aliases = await rows(
-        "/product_aliases?select=vendor_id,vendor_string,product_string,product_id,out_of_scope_reason&source=eq.cna&order=id",
-      );
+      // In parallel: the two reads cost one RPC timeout, not two (time budget in handler.ts).
+      const [vendors, aliases] = await Promise.all([
+        rows("/vendors?select=id,slug,name,own_filers,own_filer_org_ids&order=id"),
+        rows("/product_aliases?select=vendor_id,vendor_string,product_string,product_id,out_of_scope_reason&source=eq.cna&order=id"),
+      ]);
       return {
         vendors: vendors.map((v) => ({
           id: v.id as number,
@@ -70,7 +71,7 @@ function restDb(): Db {
     async held(cveIds) {
       const r = await rpc("ingest_kev_held", { p_cve_ids: cveIds });
       if (!Array.isArray(r)) throw new Error("ingest_kev_held did not return rows");
-      return r as { cve_id: string; in_scope: string }[];
+      return r as { cve_id: string; in_scope: string | null; tried?: boolean }[];
     },
     apply(a: KevApplyArgs) {
       return rpc("ingest_kev_apply", {
@@ -81,6 +82,7 @@ function restDb(): Db {
         p_pulled: a.pulled,
         p_issues: a.issues,
         p_stats: a.stats,
+        p_keep: a.keep,
       });
     },
     async skip(runId, stats) {

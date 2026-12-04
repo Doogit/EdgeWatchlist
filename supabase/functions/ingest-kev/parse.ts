@@ -41,6 +41,7 @@ export interface KevFeed {
   count: number; // the feed's own count, equal to the length of vulnerabilities
   entries: KevEntry[]; // valid rows, in feed order, duplicates of one cveID removed (first wins)
   issues: SignalIssue[]; // one 'invalid_signal' per rejected row (cve_id = its cveID or "", raw_value = why)
+  keep: string[]; // cveIDs of rejected rows that name a valid CVE and have no valid row: the database must not clear their KEV fields
 }
 
 const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
@@ -139,7 +140,8 @@ export function parseKevFeed(text: string): KevFeed {
       ransomware: r === "Known",
     });
   });
-  return { catalogVersion: root.catalogVersion, count: root.count, entries, issues };
+  const keep = [...new Set(issues.map((i) => i.cve_id).filter((id) => id !== "" && !seen.has(id)))];
+  return { catalogVersion: root.catalogVersion, count: root.count, entries, issues, keep };
 }
 
 /** "<catalogVersion>|<count>": what the stored cursor remembers of the last feed. */
