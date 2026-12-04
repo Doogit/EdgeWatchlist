@@ -56,5 +56,6 @@ export function normalizeForEquality(v: string): string {
 export function startsWithTokens(v: string, prefix: string): boolean {
   const tv = tokenize(v);
   const tp = tokenize(prefix);
-  return tp.every((t, i) => tv[i] === t);
+  // A missing installed component counts as zero, as in compareVersions ("7" is in the "7.0" train).
+  return tp.every((t, i) => (tv[i] ?? 0) === t);
 }
