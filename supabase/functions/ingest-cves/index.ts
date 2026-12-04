@@ -1,0 +1,102 @@
+// U1.4 ingest-cves Edge Function entry: wires real Deps (PostgREST RPCs with
+// the service-role key, fetch, console). No client library: plain fetch.
+// Needs `[functions.ingest-cves] verify_jwt = false` (see 0004_function_auth.sql).
+import { SECRET_ENV } from "../_shared/auth.ts";
+import { type ApplyArgs, type Db, FETCH_TIMEOUT_MS, handle, MAX_ITEMS, RPC_TIMEOUT_MS } from "./handler.ts";
+import type { Catalog } from "./parse.ts";
+
+const CATALOG_ROW_LIMIT = 1000; // PostgREST max_rows; a full page may be truncated
+
+function env(name: string): string {
+  const v = Deno.env.get(name);
+  if (!v) throw new Error(`${name} is not set`);
+  return v;
+}
+
+function restDb(): Db {
+  // Read on first use, so a call without the secret is rejected before the env is touched.
+  async function call(path: string, init: RequestInit = {}): Promise<unknown> {
+    const base = `${env("SUPABASE_URL").replace(/\/+$/, "")}/rest/v1`;
+    const key = env("SUPABASE_SERVICE_ROLE_KEY");
+    const headers: Record<string, string> = { apikey: key, "Content-Type": "application/json" };
+    // A legacy service_role JWT also goes in Authorization; a new sb_secret_ key must not.
+    if (key.split(".").length === 3) headers.Authorization = `Bearer ${key}`;
+    const res = await fetch(`${base}${path}`, { ...init, headers, signal: AbortSignal.timeout(RPC_TIMEOUT_MS) });
+    const text = await res.text();
+    if (!res.ok) {
+      // PostgREST's error body names the SQLSTATE and message; it never holds the key.
+      throw new Error(`${path.split("?")[0]} returned HTTP ${res.status}: ${text.slice(0, 1000)}`);
+    }
+    return text === "" ? null : JSON.parse(text);
+  }
+  const rpc = (name: string, args: Record<string, unknown>) => call(`/rpc/${name}`, { method: "POST", body: JSON.stringify(args) });
+
+  async function rows(path: string): Promise<Record<string, unknown>[]> {
+    const r = await call(path);
+    if (!Array.isArray(r)) throw new Error(`${path.split("?")[0]} did not return rows`);
+    if (r.length >= CATALOG_ROW_LIMIT) throw new Error(`${path.split("?")[0]} may be truncated at ${r.length} rows`);
+    return r;
+  }
+
+  return {
+    async start() {
+      const r = (await rpc("ingest_cvelist_start", {})) as { run_id: number; cursor: string | null } | null;
+      return r === null ? null : { runId: r.run_id, cursor: r.cursor };
+    },
+    async catalog(): Promise<Catalog> {
+      const vendors = await rows("/vendors?select=id,slug,name,own_filers,own_filer_org_ids&order=id");
+      const aliases = await rows(
+        "/product_aliases?select=vendor_id,vendor_string,product_string,product_id,out_of_scope_reason&source=eq.cna&order=id",
+      );
+      return {
+        vendors: vendors.map((v) => ({
+          id: v.id as number,
+          slug: v.slug as string,
+          name: v.name as string,
+          vendorStrings: [...new Set(aliases.filter((a) => a.vendor_id === v.id).map((a) => a.vendor_string as string))],
+          ownFilers: v.own_filers as string[],
+          ownFilerOrgIds: v.own_filer_org_ids as string[],
+        })),
+        aliases: aliases.map((a) => ({
+          vendorId: a.vendor_id as number,
+          vendorString: a.vendor_string as string,
+          productString: a.product_string as string,
+          productId: (a.product_id as number | null) ?? null,
+          outOfScope: a.out_of_scope_reason !== null,
+        })),
+      };
+    },
+    apply(a: ApplyArgs) {
+      return rpc("ingest_cvelist_apply", {
+        p_run_id: a.runId,
+        p_cursor_from: a.cursorFrom,
+        p_cursor_to: a.cursorTo,
+        p_records: a.records,
+        p_issues: a.issues,
+        p_changes: a.changes,
+        p_stats: a.stats,
+        p_descoped: a.descoped,
+      });
+    },
+    async fail(runId, error, stats) {
+      await rpc("ingest_cvelist_fail", { p_run_id: runId, p_error: error, p_stats: stats });
+    },
+  };
+}
+
+async function fetchText(url: string): Promise<{ status: number; text: string }> {
+  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  return { status: res.status, text: await res.text() };
+}
+
+Deno.serve((req) =>
+  handle(req, {
+    secret: Deno.env.get(SECRET_ENV),
+    db: restDb(),
+    fetchText,
+    log: (line) => console.log(line),
+    maxItems: MAX_ITEMS,
+    now: () => performance.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  }),
+);

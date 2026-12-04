@@ -107,8 +107,8 @@ $$, 'service_role has no usage on schema ops and no execute on its functions (AC
 
 -- ------------------------------------------------------- N9: no schedules
 
-select is((select count(*)::int from cron.job), 0,
-  'cron.job is empty after migrations (this unit registers no schedule)');
+select is((select count(*)::int from cron.job where active), 0,
+  'no schedule is active after migrations (function units register theirs disabled)');
 
 -- ------------------------------------- N12: call_function needs both secrets
 
@@ -238,8 +238,10 @@ select is(pg_temp.state($q$select ops.register_schedule('u13-bad-2', '*/15 * * *
 select is(pg_temp.state($q$select ops.register_schedule('u13-bad-3', '*/15 * * * *', '')$q$),
   '22023', 'register_schedule raises 22023 for an empty function name');
 
-select is((select array_agg(jobname order by jobname) from cron.job), array['u13-test']::text[],
-  'the rejected names added no cron row (only u13-test exists)');
+-- Only the names this file uses (u13-*): schedules registered by migrations
+-- (0007 registers ingest-cves, disabled) are not this test's business.
+select is((select array_agg(jobname order by jobname) from cron.job where jobname like 'u13-%'), array['u13-test']::text[],
+  'the rejected names added no cron row (only u13-test exists among the u13-* names)');
 
 -- ------------------- review round 2: p_active semantics and the job name
 
