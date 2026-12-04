@@ -164,7 +164,7 @@ run_anon() {
   denied "anon rpc ingest_cvelist_apply" "permission denied for function ingest_cvelist_apply"
   api POST /rest/v1/rpc/ingest_cvelist_fail '{"p_run_id":-1,"p_error":"anon-check","p_stats":{}}'
   denied "anon rpc ingest_cvelist_fail" "permission denied for function ingest_cvelist_fail"
-  # The ingest-kev and ingest-epss RPCs (0008, U1.6): service_role only. The
+  # The ingest-kev and ingest-epss RPCs (0010, U1.6): service_role only. The
   # payloads match the signatures (names and types), or PostgREST answers 404 PGRST202.
   api POST /rest/v1/rpc/ingest_kev_start '{}'
   denied "anon rpc ingest_kev_start" "permission denied for function ingest_kev_start"
