@@ -18,7 +18,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(217);
+select plan(234);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -654,8 +654,12 @@ select 'CVE-2026-' || n, '2022-01-01', '2022-01-22', false from generate_series(
 
 update public.ingest_state set locked_until = null where source in ('kev', 'epss');
 select is(pg_temp.start('kev', 'r2'), 'ok', 'R2a start');
-select is(pg_temp.kev_apply('r2', (select cursor from public.ingest_state where source = 'kev'), 'w2|1|complete', '[]', '[]'), '22023',
-  'K2a clearing KEV fields on 14 held records in one call is refused (22023)');
+select is(pg_temp.kev_apply('r2', (select cursor from public.ingest_state where source = 'kev'), 'w2|1|complete',
+  jsonb_build_array(jsonb_build_object('cve_id', 'CVE-2026-91210', 'date_added', '2026-12-01'),
+                    jsonb_build_object('cve_id', 'CVE-2026-91211', 'date_added', '2022-01-01'),
+                    jsonb_build_object('cve_id', 'CVE-2026-91212', 'date_added', '2022-02-01')),
+  '[]'), '22023',
+  'K2a clearing KEV fields on exactly 11 held records in one call is refused (22023)');
 select is((select count(*)::int from public.cve_signals where kev_added is not null), 14,
   'K2b and the refused call cleared nothing');
 select is(pg_temp.kev_apply('r2', (select cursor from public.ingest_state where source = 'kev'), 'w2|4|complete',
@@ -708,6 +712,84 @@ select is((select (resolved_at is null)::text from public.ingest_issues where ki
   'N3 other issue kinds of that record stay open');
 select is((select (resolved_at is null)::text from public.ingest_issues where cve_id = 'CVE-2026-91244'), 'true',
   'N4 an issue of a record that was not pulled stays open');
+select is((select stats->>'pull_skipped' || ' ' || (stats->>'pulled') from public.ingest_runs where id = pg_temp.run_id('r3')), '2 2',
+  'K4i the run row''s stats hold the apply''s pulled and pull_skipped counts (r5-security-data-3)');
+
+-- r5 SF-1: a pull-in failure resolved by c-11 that comes back is reopened (resolved_at null,
+-- last_seen_at now; a record_fetch_failed one also restarts first_seen_at, so the 7-day rule
+-- counts from the reopening), and ingest_kev_held sees it again. Other kinds stay as the
+-- other issue writers leave them (a resolved one is not reopened).
+update public.cve_records set in_scope = 'none' where cve_id = 'CVE-2026-91243'; -- descoped again (0007)
+update public.ingest_issues set first_seen_at = now() - interval '10 days', last_seen_at = now() - interval '10 days'
+ where cve_id in ('CVE-2026-91242', 'CVE-2026-91243') and kind in ('record_fetch_failed', 'invalid_record');
+insert into public.ingest_issues (kind, cve_id, raw_value, resolved_at) values
+  ('vendor_near_miss', 'CVE-2026-91245', 'U16 Vendor', now() - interval '1 day');
+update public.ingest_state set locked_until = null where source in ('kev', 'epss');
+select is(pg_temp.start('kev', 'r3b'), 'ok', 'R4b start');
+select is(pg_temp.kev_apply('r3b', (select cursor from public.ingest_state where source = 'kev'), 'w3|2|complete', '[]', '[]',
+  '[{"kind": "invalid_record", "cve_id": "CVE-2026-91243", "raw_value": "record fetch returned HTTP 404"},
+    {"kind": "record_fetch_failed", "cve_id": "CVE-2026-91242", "raw_value": "record fetch failed (transient)"},
+    {"kind": "vendor_near_miss", "cve_id": "CVE-2026-91245", "raw_value": "U16 Vendor"}]',
+  '{"duration_ms": 5}', '["*"]'), 'ok', 'RO1 a batch that sends the resolved issues again is accepted');
+select is((select (resolved_at is null and last_seen_at = now())::text from public.ingest_issues
+            where kind = 'invalid_record' and cve_id = 'CVE-2026-91243'), 'true',
+  'RO2 a resolved invalid_record that recurs is open again, last seen now');
+select is((select (resolved_at is null and first_seen_at = now() and last_seen_at = now())::text from public.ingest_issues
+            where kind = 'record_fetch_failed' and cve_id = 'CVE-2026-91242'), 'true',
+  'RO3 a resolved record_fetch_failed that recurs is open again, first and last seen now');
+select is((select (resolved_at is not null)::text from public.ingest_issues where kind = 'vendor_near_miss' and cve_id = 'CVE-2026-91245'), 'true',
+  'RO4 a resolved issue of another kind is not reopened');
+select is(pg_temp.sr('h5', $q$select public.ingest_kev_held(array['CVE-2026-91242', 'CVE-2026-91243'])$q$), 'ok', 'RO5 held answers');
+select is((select e->>'tried' from jsonb_array_elements(pg_temp.res('h5')) e where e->>'cve_id' = 'CVE-2026-91243'), 'true',
+  'RO6 the reopened invalid_record makes the CVE tried again (not re-fetched every hour)');
+select is((select (e->>'tried' is distinct from 'true' and e ? 'flaky_at')::text from jsonb_array_elements(pg_temp.res('h5')) e
+            where e->>'cve_id' = 'CVE-2026-91242'), 'true',
+  'RO7 the reopened record_fetch_failed is flaky, not tried (its 7 days start again)');
+
+-- r5-security-data-1: K4 holds against a writer that stores the CVE between the guard and the
+-- pull's insert. A BEFORE INSERT trigger on cve_records stands in for ingest-cves or the backfill
+-- committing the row while the KEV apply waits on the unique index.
+create function public.u16_race_rec() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if coalesce(pg_catalog.current_setting('u16.racing', true), '') = '1' then
+    return new; -- the nested insert below
+  end if;
+  perform pg_catalog.set_config('u16.racing', '1', true);
+  if new.cve_id = 'CVE-2026-91260' then
+    insert into public.cve_records (cve_id, in_scope, state, withdrawn_at, record_updated_at, raw, raw_sha256)
+    values (new.cve_id, 'since_2024', 'withdrawn', '2026-12-04', '2026-12-04', '{"v": "racing-withdrawn"}', repeat('8', 64));
+  elsif new.cve_id = 'CVE-2026-91261' then
+    insert into public.cve_records (cve_id, in_scope, record_updated_at, raw, raw_sha256)
+    values (new.cve_id, 'none', '2026-12-04', '{"v": "racing-newer-none"}', repeat('9', 64));
+  end if;
+  perform pg_catalog.set_config('u16.racing', '', true);
+  return new;
+end;
+$$;
+create trigger u16_race_rec before insert on public.cve_records for each row execute function public.u16_race_rec();
+insert into public.ingest_issues (kind, cve_id, raw_value) values
+  ('invalid_record', 'CVE-2026-91260', 'record fetch returned HTTP 404');
+update public.jobs set status = 'done' where dedup_key = 'vendor:u16v' and status = 'pending';
+update public.ingest_state set locked_until = null where source in ('kev', 'epss');
+select is(pg_temp.start('kev', 'r3c'), 'ok', 'R4c start');
+select is(pg_temp.kev_apply('r3c', (select cursor from public.ingest_state where source = 'kev'), 'w3|3|complete', '[]',
+  jsonb_build_array(pg_temp.rec('CVE-2026-91260', 'since_2024', repeat('a', 64), pg_temp.raw('CVE-2026-91260')),
+                    pg_temp.rec('CVE-2026-91261', 'since_2024', repeat('b', 64), pg_temp.raw('CVE-2026-91261'))),
+  '[]', '{"duration_ms": 5}', '["*"]'), 'ok', 'KR1 a pull that meets a row stored by another writer at insert time is accepted');
+drop trigger u16_race_rec on public.cve_records;
+drop function public.u16_race_rec();
+select is((select state || ' ' || in_scope || ' ' || (raw->>'v') from public.cve_records where cve_id = 'CVE-2026-91260'),
+  'withdrawn since_2024 racing-withdrawn', 'KR2 the in-scope withdrawn row the other writer stored is not overwritten');
+select is((select in_scope || ' ' || (raw->>'v') || ' ' || record_updated_at::date::text from public.cve_records where cve_id = 'CVE-2026-91261'),
+  'none racing-newer-none 2026-12-04', 'KR3 a none row with a newer record_updated_at stored by the other writer is not overwritten');
+select is(pg_temp.res('a') ->> 'pull_skipped' || ' ' || (pg_temp.res('a') ->> 'pulled'), '2 0',
+  'KR4 the result counts both as pull_skipped and none as pulled');
+select is((select count(*)::int from public.affected_entries where cve_id in ('CVE-2026-91260', 'CVE-2026-91261')), 0,
+  'KR5 the skipped pulls wrote no affected_entries');
+select is((select count(*)::int from public.jobs where dedup_key = 'vendor:u16v' and status = 'pending'), 0,
+  'KR6 and queued no publish_vendor job');
+select is((select (resolved_at is null)::text from public.ingest_issues where kind = 'invalid_record' and cve_id = 'CVE-2026-91260'), 'true',
+  'KR7 and resolved none of their issues');
 
 -- sd-7: an older score date never replaces a newer one.
 update public.ingest_state set locked_until = null where source in ('kev', 'epss');

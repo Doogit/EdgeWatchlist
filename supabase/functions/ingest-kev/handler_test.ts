@@ -71,6 +71,7 @@ function fakeDeps(opts: {
   fetch?: (url: string, base: () => Promise<Fetched>) => Promise<Fetched>;
   now?: () => number;
   applyFails?: boolean;
+  applyResult?: unknown; // what ingest_kev_apply returns (default { replay: false })
 } = {}): { deps: Deps; calls: Calls } {
   const calls: Calls = { start: 0, catalog: 0, held: [], apply: [], skip: [], fail: [], fetched: [], logs: [], sleeps: [] };
   const texts = new Map<string, string>();
@@ -105,7 +106,7 @@ function fakeDeps(opts: {
     },
     apply: (args) => {
       calls.apply.push(args);
-      return opts.applyFails ? Promise.reject(new Error("apply_rpc returned HTTP 500: boom")) : Promise.resolve({ replay: false });
+      return opts.applyFails ? Promise.reject(new Error("apply_rpc returned HTTP 500: boom")) : Promise.resolve(opts.applyResult ?? { replay: false });
     },
     skip: (runId: number, stats: KevRunStats) => {
       calls.skip.push({ runId, stats });
@@ -352,6 +353,34 @@ Deno.test("K2d a first run (no stored cursor) is never refused by the regression
   eq(calls.apply.length, 1, "applied");
 });
 
+// r5-security-data-2: a version that is not YYYY.MM.DD (either side) turns the older-feed check off; that is shown.
+Deno.test("K2e a stored or fetched catalogVersion that is not YYYY.MM.DD is applied, logged and marked version_unchecked", async () => {
+  const feeds = [
+    { cursor: "2026-12-02|10|complete", feed: undefined },
+    { cursor: "2026.12.02|10|complete", feed: feedWith((f) => (f.catalogVersion = "2026.12.03.1")) },
+  ];
+  for (const { cursor, feed } of feeds) {
+    const { deps, calls } = fakeDeps({ cursor, feed });
+    const res = await handle(req(SECRET), deps);
+    eq(res.status, 200, `${cursor}: status`);
+    eq(calls.apply.length, 1, `${cursor}: applied`);
+    eq((await res.json()).stats.version_unchecked, true, `${cursor}: stats.version_unchecked`);
+    ok(calls.logs.some((l) => l.includes("not compared")), `${cursor}: a log line says the versions were not compared: ${calls.logs.join(" / ")}`);
+  }
+  const { deps } = fakeDeps({ cursor: "2026.12.02|10|complete" });
+  eq((await (await handle(req(SECRET), deps)).json()).stats.version_unchecked, undefined, "two dotted dates: no flag");
+});
+
+// r5-security-data-3: the apply's own counts reach the response and the log.
+Deno.test("K4r the apply result's pulled and pull_skipped are in the response stats and the log line", async () => {
+  const { deps, calls } = fakeDeps({ applyResult: { replay: false, signals_changed: 0, cleared: 0, pulled: 1, pull_skipped: 2 } });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  const stats = (await res.json()).stats;
+  eq([stats.pulled, stats.pull_skipped], [1, 2], "pulled and pull_skipped from the apply");
+  ok(calls.logs.some((l) => l.includes('"pull_skipped":2')), `the log names pull_skipped: ${calls.logs.join(" / ")}`);
+});
+
 // ------------------------------------------- K3: only cveID and dateAdded reject a row
 
 Deno.test("K3a a new CVE with an unknown ransomware value stays in entries without ransomware, with one invalid_signal issue naming CVE and field", async () => {
@@ -407,7 +436,7 @@ Deno.test("S2 an unchanged catalog with pull-ins still pending is not skipped", 
   eq(calls.apply[0].cursorTo, CURSOR_DONE, "now complete");
 });
 
-Deno.test("S3 a changed catalogVersion or count is not skipped", async () => {
+Deno.test("S3 a changed catalogVersion or count is applied once and not skipped", async () => {
   // r4 K2: a stored count of 1811 against the 10-row sample is now a refused shrink (K2b), so the count case uses a feed that grew.
   for (const cursor of ["2026.12.02|10|complete", "2026.12.03|9|complete"]) {
     const { deps, calls } = fakeDeps({ cursor });
@@ -552,7 +581,7 @@ Deno.test("F2d a rejected row with an unrecoverable cveID applies adds and updat
     const a = calls.apply[0];
     ok(a.keep.includes("*"), `keep has * for ${JSON.stringify(bad)}`);
     eq(a.entries.length, 9, "the other nine entries are still applied");
-    eq(a.cursorTo, `${FP}|pending`, "pending, so removals are retried and the unchanged-catalog skip does not hide it");
+    eq(a.cursorTo, `${FP}|pending`, "pending, so ops status shows the removals were not applied");
     ok(a.issues.some((i) => i.kind === "invalid_signal"), "the bad row is logged");
   }
 });
