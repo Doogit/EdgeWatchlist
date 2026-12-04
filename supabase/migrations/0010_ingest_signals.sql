@@ -11,7 +11,7 @@
 --     holds it, insert a running ingest_runs row and return the stored cursor.
 --     SQL null, and no row, while the lock is held. A stale running run of the
 --     same source is marked failed (lease expired), as in 0007.
---   ingest_kev_held(p_cve_ids) -> jsonb [{"cve_id", "in_scope"[, "tried": true]}]
+--   ingest_kev_held(p_cve_ids) -> jsonb [{"cve_id", "in_scope"[, "tried": true][, "flaky_at"]}]
 --   ingest_epss_held_ids(p_after, p_limit) -> jsonb ["CVE-...", ...]
 --   ingest_kev_apply(...) -> jsonb {"replay", "signals_changed", "cleared", "pulled"}
 --     One transaction: pulled-in records (as 0007's apply, in_scope 'kev' for a
@@ -28,9 +28,12 @@
 -- two schedules (disabled until the functions are deployed).
 
 -- A KEV, EPSS or SSVC value that fails validation is logged, not dropped (rule 2).
+-- A KEV pull-in whose record fetch failed transiently (5xx after retries, 403,
+-- timeout) is 'record_fetch_failed': retried later, not counted as tried.
 alter table ingest_issues drop constraint ingest_issues_kind_check;
 alter table ingest_issues add constraint ingest_issues_kind_check
-  check (kind in ('unparsed_version', 'unmapped_product', 'vendor_near_miss', 'invalid_record', 'invalid_signal'));
+  check (kind in ('unparsed_version', 'unmapped_product', 'vendor_near_miss', 'invalid_record', 'invalid_signal',
+                  'record_fetch_failed'));
 
 -- ======================================================================= SSVC
 
@@ -269,19 +272,26 @@ begin
   -- days (a pull-in that failed: no catalog vendor, 404, withdrawn). The
   -- handler skips such candidates so they cannot take every pull-in slot; after
   -- 7 days without a new sighting they are tried again.
+  -- "flaky_at": the last sighting of an open record_fetch_failed issue within
+  -- the last 7 days (a transient fetch failure). Not tried: the handler retries
+  -- such ids after fresh candidates, oldest flaky_at first.
   return coalesce(
     (select pg_catalog.jsonb_agg(
               pg_catalog.jsonb_build_object('cve_id', x.cve_id, 'in_scope', x.in_scope)
               || case when x.tried then '{"tried": true}'::jsonb else '{}'::jsonb end
+              || case when x.flaky_at is not null then pg_catalog.jsonb_build_object('flaky_at', x.flaky_at) else '{}'::jsonb end
               order by x.cve_id)
        from (select i.cve_id,
                     r.in_scope,
                     exists (select 1 from public.ingest_issues q
                              where q.kind = 'invalid_record' and q.cve_id = i.cve_id and q.resolved_at is null
-                               and q.last_seen_at > pg_catalog.now() - interval '7 days') as tried
+                               and q.last_seen_at > pg_catalog.now() - interval '7 days') as tried,
+                    (select pg_catalog.max(q.last_seen_at) from public.ingest_issues q
+                      where q.kind = 'record_fetch_failed' and q.cve_id = i.cve_id and q.resolved_at is null
+                        and q.last_seen_at > pg_catalog.now() - interval '7 days') as flaky_at
                from (select distinct u as cve_id from pg_catalog.unnest(p_cve_ids) u) i
                left join public.cve_records r on r.cve_id = i.cve_id) x
-      where x.in_scope is not null or x.tried),
+      where x.in_scope is not null or x.tried or x.flaky_at is not null),
     '[]'::jsonb);
 end;
 $$;
@@ -343,12 +353,13 @@ begin
   end if;
   -- p_keep: ids of KEV rows that were rejected but name a CVE. Their KEV fields
   -- are neither written nor cleared (a rejected row says nothing about whether
-  -- the CVE is still listed).
+  -- the CVE is still listed). "*" means a rejected row could not be tied to a
+  -- CVE id: no record's KEV fields are cleared this run.
   if pg_catalog.jsonb_typeof(p_keep) is distinct from 'array'
      or exists (select 1 from pg_catalog.jsonb_array_elements(p_keep) k
                  where pg_catalog.jsonb_typeof(k) is distinct from 'string'
-                    or (k #>> '{}') !~ '^CVE-[0-9]{4}-[0-9]{4,}$') then
-    raise exception 'keep must be an array of CVE ids' using errcode = '22023';
+                    or ((k #>> '{}') !~ '^CVE-[0-9]{4}-[0-9]{4,}$' and (k #>> '{}') <> '*')) then
+    raise exception 'keep must be an array of CVE ids or "*"' using errcode = '22023';
   end if;
 
   perform 1 from public.ingest_runs
@@ -518,10 +529,12 @@ begin
   select (select pg_catalog.count(*) from upd) + (select pg_catalog.count(*) from ins) into v_changed;
 
   -- A held record that left the catalog loses its KEV fields (the row stays),
-  -- unless its KEV row was rejected for another reason (p_keep).
+  -- unless its KEV row was rejected for another reason (p_keep), or p_keep
+  -- holds "*" (a rejected row with no usable id: nothing is cleared).
   update public.cve_signals s
      set kev_added = null, kev_due = null, kev_ransomware = null, updated_at = pg_catalog.now()
    where s.kev_added is not null
+     and not (p_keep @> '["*"]'::jsonb)
      and not exists (select 1 from pg_catalog.jsonb_array_elements(p_entries) x where x->>'cve_id' = s.cve_id)
      and not exists (select 1 from pg_catalog.jsonb_array_elements_text(p_keep) k where k = s.cve_id);
   get diagnostics v_cleared = row_count;

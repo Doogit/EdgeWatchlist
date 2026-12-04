@@ -106,14 +106,15 @@ export function parseKevFeed(text: string): KevFeed {
   const seen = new Set<string>();
   // Ids of rejected rows, normalised (trim, upper case) so a formatting slip of
   // a real id ("cve-2021-44228", a trailing or non-breaking space) still keeps
-  // that CVE's KEV fields from being cleared.
+  // that CVE's KEV fields from being cleared. Any other id is counted in
+  // `unidentified`: the handler then clears no KEV fields this run.
   const rejected: string[] = [];
+  let unidentified = 0;
   const reject = (i: number, id: unknown, why: string): void => {
     issues.push(badRow(i, id, why));
-    if (typeof id === "string") {
-      const n = id.trim().toUpperCase();
-      if (CVE_ID.test(n)) rejected.push(n);
-    }
+    const n = typeof id === "string" ? id.trim().toUpperCase() : "";
+    if (CVE_ID.test(n)) rejected.push(n);
+    else unidentified++;
   };
   rows.forEach((row: Json, i: number) => {
     if (!isObject(row)) {
@@ -153,7 +154,7 @@ export function parseKevFeed(text: string): KevFeed {
     });
   });
   const keep = [...new Set(rejected.filter((id) => !seen.has(id)))];
-  return { catalogVersion: root.catalogVersion, count: root.count, entries, issues, keep, unidentified: 0 };
+  return { catalogVersion: root.catalogVersion, count: root.count, entries, issues, keep, unidentified };
 }
 
 /** "<catalogVersion>|<count>": what the stored cursor remembers of the last feed. */
