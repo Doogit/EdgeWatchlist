@@ -6,16 +6,13 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { SECRET_ENV } from "../_shared/auth.ts";
 import { handle } from "./handler.ts";
-import { type Handler, type Job, type JobsDb, runWorker } from "./loop.ts";
+import { BATCH, type Handler, type Job, type JobsDb, LEASE_SECONDS, runWorker } from "./loop.ts";
 
 // Note for the unit that registers the worker schedule: once a schedule exists
 // the worker can claim the anon-check self-test row first. That unit must either
 // pause the schedule while anon-check runs or make anon-check tolerate it.
 const HANDLERS: Record<string, Handler> = {};
 
-// One job per claim: a budget cutoff mid-batch would otherwise leave claimed jobs to expire.
-const BATCH = 1;
-const LEASE_SECONDS = 120;
 const RETRY_SECONDS = 300;
 const PURGE_AFTER_DAYS = 7;
 
