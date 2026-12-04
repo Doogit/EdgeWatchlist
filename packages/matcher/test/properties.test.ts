@@ -315,8 +315,9 @@ test("property: padding an installed version with .0 never changes its verdict, 
   );
 });
 
-// Found by the property above. compareVersions says "7" == "7.0", but startsWithTokens puts only "7.0"
-// in the "7.0.x" train, so the shorter spelling of an affected version reads as not affected.
+// Found by the property above. compareVersions says "7" == "7.0", but startsWithTokens used to put only
+// "7.0" in the "7.0.x" train, so the shorter spelling of an affected version read as not affected.
+// Fixed in U2.7a.
 test("regression record: a train treats '7' and '7.0' alike", () => {
   const entry: CnaAffected = { vendor: "Fortinet", defaultStatus: "unaffected", versions: [{ version: "7.0.x", status: "affected" }] };
   assert.equal(verdictOf([entry], "7"), verdictOf([entry], "7.0"));
@@ -566,7 +567,7 @@ const needsComparison = (norm: NormalizedEntry) => norm.rules.some((r) => r.stat
 // kind "all" are left out: what such a string gives there is an open question.
 const hasNoDigit = (id: string, version: string) => !/\d/.test((profileById(id).clean ?? genericClean)(version).value);
 
-test("property: an installed version that cannot be compared is unverified against any rule that needs a comparison", () => {
+test("property: an installed version that cannot be compared is unverified (no digit: against any entry; otherwise against any rule that needs a comparison)", () => {
   const check = (e: EntrySpec, version: string) => {
     const norm = normalizeEntry(toEntry(e));
     const r = evaluate([norm], { version });

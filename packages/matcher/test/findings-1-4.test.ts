@@ -46,6 +46,7 @@ test("finding 1: an installed version shorter than a train's prefix is inside th
   assert.equal(verdictOf([seven0], "7"), "affected", '"7" is "7.0", inside the 7.0.x train');
   assert.equal(verdictOf([seven0], "7.0"), "affected");
   assert.equal(verdictOf([seven0], "7.0.0"), "affected");
+  assert.equal(verdictOf([train("7.0.0.x")], "7"), "affected", "two components shorter than the train");
   // negative: other trains stay out
   assert.equal(verdictOf([seven0], "7.1"), "not_affected", '"7.1" is outside the 7.0.x train');
   assert.equal(verdictOf([seven0], "8"), "not_affected", '"8" is outside the 7.0.x train');
@@ -128,6 +129,15 @@ test("finding 4: real record CVE-2026-126258 (FortiOS, exact 8.0.0 and 7.6.7, de
   const cisco: CnaAffected = { vendor: "Cisco", product: "Example Product", versions: [{ version: "9.3(7a)", status: "affected" }] };
   assert.equal(verdictOf([cisco], "9.3(7a)"), "affected");
   assert.equal(verdictOf([cisco], "9.3(7b)"), "not_listed", "today's answer, pinned");
+});
+
+// Review round 2: the digit may come after a word. Cisco lists exact versions such as "RoomOS 11.5.4.6".
+test("finding 4: an installed string that starts with a word and holds a digit still matches an exact rule", () => {
+  const cisco: CnaAffected = { vendor: "Cisco", product: "Example Product", versions: [{ version: "RoomOS 11.5.4.6", status: "affected" }] };
+  assert.equal(verdictOf([cisco], "RoomOS 11.5.4.6"), "affected");
+  // negative: another version is not matched, and a string with no digit is unverified
+  assert.equal(verdictOf([cisco], "RoomOS 11.5.4.7"), "not_listed");
+  assert.equal(verdictOf([cisco], "RoomOS"), "unverified");
 });
 
 // Review round 1: pfSense's clean turns "-RELEASE-p3" into "", so the raw string holds a digit and
