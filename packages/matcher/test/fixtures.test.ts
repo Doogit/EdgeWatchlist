@@ -7,6 +7,8 @@ import { normalizeEntry } from "../src/normalize.ts";
 import { evaluate } from "../src/evaluate.ts";
 import type { CnaAffected, NormalizedEntry } from "../src/types.ts";
 
+import { GOLDEN_HEADER, GOLDEN_URL, diffRows, goldenRows } from "../scripts/golden-verdicts.ts";
+
 interface Fixture { id: string; cohort: string; affected: CnaAffected[] }
 const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/pilot-cves.json", import.meta.url), "utf8"));
 
@@ -45,4 +47,40 @@ test("sample watchlist verdict counts (Oct-Nov cohort)", () => {
   assert.deepEqual(count("File Station 5", "5.5.6.5243"), [0, 3, 0, 0]);
   assert.deepEqual(count("pfSense CE", "2.8.1"), [17, 0, 0, 0]);
   assert.deepEqual(count("pfSense Plus", "26.07.1"), [0, 17, 0, 0]);
+});
+
+// Per-record golden verdicts (U2.15). Read-only here. To accept an intended change, run
+//   npx tsx packages/matcher/scripts/golden-verdicts.ts --write
+// and review the diff of test/golden-verdicts.tsv in the same change.
+const goldenLines = (): string[] => {
+  const lines = readFileSync(GOLDEN_URL, "utf8").split("\n");
+  if (lines.pop() !== "") assert.fail("golden file must end with a newline");
+  assert.equal(lines.shift(), GOLDEN_HEADER);
+  return lines;
+};
+
+test("golden verdicts: one row per (record, sample device), none changed, missing or extra", () => {
+  const golden = goldenLines();
+  const current = goldenRows();
+  assert.equal(current.length, new Set(current.map((l) => l.split("\t").slice(0, 2).join("\t"))).size, "duplicate (cve, device) rows");
+  assert.deepEqual(current, [...current].sort(), "rows are in stable sorted order");
+  const diff = diffRows(golden, current);
+  assert.deepEqual(diff, [], `${diff.length} golden verdict row(s) differ:\n${diff.join("\n")}\n`);
+});
+
+test("golden diff: changes that cancel out in a count still print as changed rows", () => {
+  const golden = ["CVE-1\tV|P|1\taffected\tr1", "CVE-2\tV|P|1\tnot_affected\tr2"];
+  const swapped = ["CVE-1\tV|P|1\tnot_affected\tr2", "CVE-2\tV|P|1\taffected\tr1"];
+  assert.deepEqual(diffRows(golden, swapped), [
+    "CHANGED CVE-1 @ V|P|1: affected | r1 -> not_affected | r2",
+    "CHANGED CVE-2 @ V|P|1: not_affected | r2 -> affected | r1",
+  ]);
+});
+
+test("golden diff: missing and extra rows fail, identical rows do not", () => {
+  const row = "CVE-1\tV|P|1\taffected\tr1";
+  assert.deepEqual(diffRows([row], [row]), []);
+  assert.equal(diffRows([row], []).length, 1);
+  assert.match(diffRows([row], [])[0], /^MISSING /);
+  assert.match(diffRows([], [row])[0], /^EXTRA /);
 });
