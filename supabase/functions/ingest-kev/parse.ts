@@ -1,10 +1,10 @@
-// U1.6 ingest-kev: pure parsing and planning (no network, no DB). STUB: the
-// test stage fixed the interface; every body throws until the build stage.
+// U1.6 ingest-kev: pure parsing and planning (no network, no DB).
 // The KEV feed is untrusted data (rule 5): validate shapes, formats and
 // lengths; a bad row becomes an ingest_issues row ('invalid_signal'), never a
-// silent drop and never a crash of the whole run.
+// silent drop and never a crash of the whole run. Free text of the feed
+// (shortDescription, notes, requiredAction) is never read or kept.
 
-import type { Catalog, IssueKind, IssueRow } from "../ingest-cves/parse.ts";
+import { type Catalog, classifyVendor, clip, type IssueKind, type IssueRow } from "../ingest-cves/parse.ts";
 
 // Fetched only from this constant (no redirects, no URL taken from the feed).
 export const KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
@@ -22,6 +22,8 @@ export const KEV_LIMITS = {
   maxEntries: 20_000, // more entries than this fails the run
   maxTextChars: 255, // vendorProject, product, catalogVersion
 };
+
+const MAX_ISSUE_TEXT = 1000; // ingest_issues text columns are clipped to this
 
 export class KevFeedError extends Error {}
 
@@ -41,6 +43,33 @@ export interface KevFeed {
   issues: SignalIssue[]; // one 'invalid_signal' per rejected row (cve_id = its cveID or "", raw_value = why)
 }
 
+const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
+const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const VERSION = /^[A-Za-z0-9._ -]{1,255}$/; // no "|": the cursor is split on it; the live value is "2026.12.03"
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+// biome-ignore lint/suspicious/noExplicitAny: fetched JSON of unknown shape, checked field by field
+type Json = any;
+const isObject = (x: unknown): x is Record<string, Json> => typeof x === "object" && x !== null && !Array.isArray(x);
+
+/** A real calendar date, YYYY-MM-DD, from 1900 on (Postgres has no year 0). */
+function isRealDate(s: unknown): s is string {
+  if (typeof s !== "string" || !DATE.test(s) || s < "1900-01-01") return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/** Clipped text that Postgres jsonb accepts: U+0000 and unpaired surrogates become U+FFFD. */
+function cleanText(x: unknown, n: number): string {
+  if (typeof x !== "string") return "";
+  return clip(x, n).split("\u0000").join("�").replace(LONE_SURROGATE, "�");
+}
+
+function badRow(i: number, cveId: unknown, why: string): SignalIssue {
+  const id = typeof cveId === "string" && CVE_ID.test(cveId) ? cveId : "";
+  return { kind: "invalid_signal", cve_id: id, vendor_raw: "", product_raw: "", raw_value: clip(`KEV row ${i}: ${why}`, MAX_ISSUE_TEXT) };
+}
+
 /**
  * Parses and validates the feed text. Throws KevFeedError when the whole file
  * cannot be trusted: not JSON, not an object, no `vulnerabilities` array,
@@ -50,13 +79,72 @@ export interface KevFeed {
  * date, an unknown knownRansomwareCampaignUse value, a non-object row) is
  * skipped and reported in `issues`. Unknown fields are ignored.
  */
-export function parseKevFeed(_text: string): KevFeed {
-  throw new Error("not implemented");
+export function parseKevFeed(text: string): KevFeed {
+  if (typeof text !== "string") throw new KevFeedError("KEV feed is not text");
+  if (text.length > KEV_LIMITS.maxFeedChars) throw new KevFeedError(`KEV feed is longer than ${KEV_LIMITS.maxFeedChars} characters`);
+  let root: Json;
+  try {
+    root = JSON.parse(text);
+  } catch {
+    throw new KevFeedError("KEV feed is not JSON");
+  }
+  if (!isObject(root)) throw new KevFeedError("KEV feed is not a JSON object");
+  const rows = root.vulnerabilities;
+  if (!Array.isArray(rows)) throw new KevFeedError("KEV feed has no vulnerabilities list");
+  if (typeof root.catalogVersion !== "string" || !VERSION.test(root.catalogVersion)) {
+    throw new KevFeedError("KEV feed catalogVersion is missing or malformed");
+  }
+  if (!Number.isInteger(root.count) || root.count !== rows.length) {
+    throw new KevFeedError(`KEV feed count ${JSON.stringify(root.count)} does not match its ${rows.length} rows`);
+  }
+  if (rows.length > KEV_LIMITS.maxEntries) throw new KevFeedError(`KEV feed has more than ${KEV_LIMITS.maxEntries} rows`);
+
+  const entries: KevEntry[] = [];
+  const issues: SignalIssue[] = [];
+  const seen = new Set<string>();
+  rows.forEach((row: Json, i: number) => {
+    if (!isObject(row)) {
+      issues.push(badRow(i, null, "row is not an object"));
+      return;
+    }
+    const id = row.cveID;
+    if (typeof id !== "string" || !CVE_ID.test(id)) {
+      issues.push(badRow(i, id, "cveID is not a CVE id"));
+      return;
+    }
+    if (!isRealDate(row.dateAdded)) {
+      issues.push(badRow(i, id, "dateAdded is not a YYYY-MM-DD date"));
+      return;
+    }
+    if (!isRealDate(row.dueDate)) {
+      issues.push(badRow(i, id, "dueDate is not a YYYY-MM-DD date"));
+      return;
+    }
+    const r = row.knownRansomwareCampaignUse;
+    if (r !== "Known" && r !== "Unknown") {
+      issues.push(badRow(i, id, "knownRansomwareCampaignUse is neither Known nor Unknown"));
+      return;
+    }
+    if (seen.has(id)) {
+      issues.push(badRow(i, id, "CVE listed more than once; the first row is used"));
+      return;
+    }
+    seen.add(id);
+    entries.push({
+      cve_id: id,
+      vendor: cleanText(row.vendorProject, KEV_LIMITS.maxTextChars),
+      product: cleanText(row.product, KEV_LIMITS.maxTextChars),
+      date_added: row.dateAdded,
+      due_date: row.dueDate,
+      ransomware: r === "Known",
+    });
+  });
+  return { catalogVersion: root.catalogVersion, count: root.count, entries, issues };
 }
 
 /** "<catalogVersion>|<count>": what the stored cursor remembers of the last feed. */
-export function kevFingerprint(_feed: Pick<KevFeed, "catalogVersion" | "count">): string {
-  throw new Error("not implemented");
+export function kevFingerprint(feed: Pick<KevFeed, "catalogVersion" | "count">): string {
+  return `${feed.catalogVersion}|${feed.count}`;
 }
 
 /**
@@ -64,12 +152,17 @@ export function kevFingerprint(_feed: Pick<KevFeed, "catalogVersion" | "count">)
  * "<fingerprint>|pending" (pull-ins were deferred by the cap). null gives
  * {fingerprint: null, complete: false}. Anything else throws KevFeedError.
  */
-export function parseKevCursor(_cursor: string | null): { fingerprint: string | null; complete: boolean } {
-  throw new Error("not implemented");
+export function parseKevCursor(cursor: string | null): { fingerprint: string | null; complete: boolean } {
+  if (cursor === null) return { fingerprint: null, complete: false };
+  const parts = typeof cursor === "string" ? cursor.split("|") : [];
+  if (parts.length !== 3 || !VERSION.test(parts[0]) || !/^[0-9]+$/.test(parts[1]) || (parts[2] !== "complete" && parts[2] !== "pending")) {
+    throw new KevFeedError("the stored KEV cursor is not <catalogVersion>|<count>|complete or pending");
+  }
+  return { fingerprint: `${parts[0]}|${parts[1]}`, complete: parts[2] === "complete" };
 }
 
-export function formatKevCursor(_fingerprint: string, _complete: boolean): string {
-  throw new Error("not implemented");
+export function formatKevCursor(fingerprint: string, complete: boolean): string {
+  return `${fingerprint}|${complete ? "complete" : "pending"}`;
 }
 
 /**
@@ -82,9 +175,27 @@ export function formatKevCursor(_fingerprint: string, _complete: boolean): strin
  * candidate. Candidates keep feed order.
  */
 export function planPullIns(
-  _entries: readonly KevEntry[],
-  _held: ReadonlyMap<string, string>,
-  _catalog: Catalog,
+  entries: readonly KevEntry[],
+  held: ReadonlyMap<string, string>,
+  catalog: Catalog,
 ): { candidates: KevEntry[]; issues: SignalIssue[] } {
-  throw new Error("not implemented");
+  const candidates: KevEntry[] = [];
+  const issues: SignalIssue[] = [];
+  for (const e of entries) {
+    const h = held.get(e.cve_id);
+    if (h !== undefined && h !== "none") continue;
+    const cls = classifyVendor(e.vendor, catalog);
+    if (cls.kind === "match") {
+      candidates.push(e);
+    } else if (cls.kind === "near_miss") {
+      issues.push({
+        kind: "vendor_near_miss",
+        cve_id: e.cve_id,
+        vendor_raw: clip(e.vendor, MAX_ISSUE_TEXT),
+        product_raw: clip(e.product, MAX_ISSUE_TEXT),
+        raw_value: clip(cls.pattern, MAX_ISSUE_TEXT),
+      });
+    }
+  }
+  return { candidates, issues };
 }
