@@ -571,8 +571,8 @@ Phase 2
 - [ ] U2.11 Platforms
 - [ ] U2.12 Re-normalisation jobs
 - [ ] U2.13 Labelled set and property check
-- [ ] U2.14 Matcher properties
-- [ ] U2.15 Per-record golden verdicts
+- [x] U2.14 Matcher properties (PR #47, merged 2026-12-03)
+- [x] U2.15 Per-record golden verdicts (PR #46, merged 2026-12-03)
 - [ ] Phase 2 exit checked
 
 Phase 3
@@ -674,3 +674,4 @@ Phase 7
 | 2026-12-03 | **Early matcher slices start beside OP-1** (Kevin asked for more parallel sessions). U2.6 is split: U2.6a (matcher constants and the rules-hash check, now) and U2.6b (the ingest write, after Phase 1). U2.15 and U2.14 follow U2.6a in parallel. U2.7 onward wait for U1.4 and U2.6b; U2.12 depends on U2.6b. A three-reviewer panel checked the split: 1 must-fix (U2.14 and U2.15 change no `src/`, so they cannot be red at a tests commit; Kevin chose the `Tests-First: n/a` trailer with red shown on a throwaway broken compare), 12 should-fix, all written into the note under section 8 of the workflows plan, which holds the rules. |
 | 2026-12-03 | **U2.6a is PR #45, ready for Kevin.** Three commits (tests `b576c6d`, constants `61923dd`, `test: fix` `f27b580`); all seven checks green; two review rounds (0 must-fix, 1 should-fix fixed, 6 nits in `docs/reviews/nits.md`). U2.15 and U2.14 start when #45 merges. |
 | 2026-12-03 | **#45 merged (U2.6a). U2.15 is PR #46 and U2.14 is PR #47, both ready for Kevin.** #46: two commits (`dad49af`, review fix `16932e9`), two review rounds (0 must-fix, 1 should-fix fixed, 3 nits). #47: three commits (`ca94dd2`, review fixes `09fa622`, `e84954a`), three review rounds (0 must-fix, 4 should-fix fixed, 3 nits). All seven checks green on both. Both use the `Tests-First: n/a` trailer. #47's properties found four possible matcher bugs, two of which can hide an affected device: `docs/reviews/2026-12-03-u2-14-matcher-findings.md`, for U2.7 onward. Whichever merges second first merges `main` and re-runs the Deno fixtures step. |
+| 2026-12-03 | **#46 and #47 merged (U2.15, U2.14).** #47 merged 32 seconds after #46 without first merging `main`, so the pair was re-proved after the merge, on `main` at `ada73d2`: lint and typecheck pass; display 109, matcher 38 pass and 3 todo, scripts 266; the Deno fixtures step prints `ok | 5 passed | 0 failed`; `check-workflows` 0 violations. The early matcher slices are done. Next in the matcher lane: U2.6b, after Phase 1 (with U2.1), then U2.7 onward, which starts with the findings file. |
