@@ -69,6 +69,20 @@ async function clearIngest(cursor: string | null = CURSOR): Promise<void> {
   });
 }
 
+/** A live ingest run that ended ok at LAST_OK (no backfill flag), as ingest_cvelist_apply leaves it; returns its id. */
+async function seedLiveRun(): Promise<number> {
+  const res = await rest("ingest_runs", {
+    method: "POST",
+    headers: { "content-type": "application/json", prefer: "return=representation" },
+    body: JSON.stringify({ source: "cvelist", status: "ok", stats: { stored: 0 }, started_at: LAST_OK, finished_at: LAST_OK }),
+  });
+  return ((await res.json()) as Row[])[0].id as number;
+}
+
+async function setLastOkAt(at: string | null): Promise<void> {
+  await rest("ingest_state?source=eq.cvelist", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ last_ok_at: at }) });
+}
+
 /** Every ingest-side row; with exact = false, ids and server timestamps are left out. */
 async function snapshot(exact = true) {
   const drop = (r: Row, keys: string[]) => (exact ? r : Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k))));
@@ -135,6 +149,7 @@ after(async () => {
 
 test("db: Oct 1 - Nov 24 stores the four in-window fixture records with their CNA entries; cursor and last_ok_at unchanged, lock clear, publish_log untouched", async () => {
   await clearIngest();
+  const liveId = await seedLiveRun();
   const report = await run(cfg("2026-10-01", "2026-11-24"));
   const s = await snapshot();
   assert.deepEqual(s.records.map((r) => r.cve_id).sort(), [...OCT_NOV].sort());
@@ -152,7 +167,7 @@ test("db: Oct 1 - Nov 24 stores the four in-window fixture records with their CN
   assert.deepEqual(s.publish_log, []);
   const jobs = s.jobs.filter((j) => j.kind === "publish_vendor").map((j) => j.dedup_key).sort();
   assert.deepEqual(jobs, ["vendor:pfsense", "vendor:qnap", "vendor:sonicwall", "vendor:ubiquiti"]);
-  const runs = await rows("ingest_runs", "select=source,status,stats", "id");
+  const runs = (await rows("ingest_runs", "select=id,source,status,stats", "id")).filter((r) => r.id !== liveId);
   assert.ok(runs.length >= 1);
   assert.ok(runs.every((r) => r.source === "cvelist" && r.status === "ok" && (r.stats as Row).backfill === true));
 });
@@ -242,6 +257,37 @@ test("db: an out-of-scope record that is not stored costs no ingest run: no lock
   const s = await snapshot();
   assert.deepEqual(s.records, []);
   assert.deepEqual(s.state, [{ source: "cvelist", cursor: CURSOR, locked_until: null, last_ok_at: LAST_OK }]);
+});
+
+// Review U1.7-R2-1: last_ok_at goes back to the newest live ingest run's stamp, never to one a backfill left.
+test("db: last_ok_at (lost response): an apply that commits but loses its response is retried; last_ok_at ends as the live run's", async () => {
+  await clearIngest();
+  await seedLiveRun();
+  let applies = 0;
+  const lossy = (async (input: string | URL | Request, init?: RequestInit) => {
+    const res = await fetch(input, init);
+    if (String(input).endsWith("/rpc/ingest_cvelist_apply") && ++applies === 1) throw new TypeError("response lost");
+    return res;
+  }) as typeof fetch;
+  await run(cfg("2026-10-01", "2026-11-24"), { fetch: lossy });
+  assert.equal(applies, 2, "the lost apply and its retry");
+  const s = await snapshot();
+  assert.deepEqual(s.records.map((r) => r.cve_id).sort(), [...OCT_NOV].sort());
+  assert.deepEqual(s.state, [{ source: "cvelist", cursor: CURSOR, locked_until: null, last_ok_at: LAST_OK }]);
+});
+
+test("db: last_ok_at (killed run): a stamp left by a backfill killed before its restore is replaced by the live run's on the re-run", async () => {
+  await clearIngest();
+  await seedLiveRun();
+  await setLastOkAt("2026-12-02T00:00:09+00:00"); // the killed backfill's own stamp
+  await run(cfg("2026-10-01", "2026-11-24"));
+  assert.deepEqual((await snapshot()).state, [{ source: "cvelist", cursor: CURSOR, locked_until: null, last_ok_at: LAST_OK }]);
+});
+
+test("db: last_ok_at: with no live ingest run on record, a backfill leaves last_ok_at null", async () => {
+  await clearIngest();
+  await run(cfg("2026-10-01", "2026-11-24"));
+  assert.deepEqual((await snapshot()).state, [{ source: "cvelist", cursor: CURSOR, locked_until: null, last_ok_at: null }]);
 });
 
 test("db: a malformed record lands in ingest_issues as invalid_record and the rest of the window is stored", async () => {
