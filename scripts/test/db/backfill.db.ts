@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { before, test } from "node:test";
+import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   backfill,
@@ -31,6 +31,7 @@ const FIX = fileURLToPath(new URL("../fixtures/backfill/cves", import.meta.url))
 const CATALOG_DIR = fileURLToPath(new URL("../../../catalog/vendors", import.meta.url));
 const PILOT = fileURLToPath(new URL("../../../packages/matcher/fixtures/pilot-cves.json", import.meta.url));
 const CURSOR = "2026-12-01T00:00:00.000Z";
+const LAST_OK = "2026-12-01T06:00:00+00:00"; // ingest_state.last_ok_at before each run
 const OCT_NOV = ["CVE-2025-62839", "CVE-2026-107154", "CVE-2026-132802", "CVE-2026-92182"];
 
 type Row = Record<string, unknown>;
@@ -64,7 +65,7 @@ async function clearIngest(cursor: string | null = CURSOR): Promise<void> {
   await rest("ingest_state", {
     method: "POST",
     headers: { "content-type": "application/json", prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ source: "cvelist", cursor, locked_until: null }),
+    body: JSON.stringify({ source: "cvelist", cursor, locked_until: null, last_ok_at: cursor === null ? null : LAST_OK }),
   });
 }
 
@@ -79,7 +80,7 @@ async function snapshot(exact = true) {
     issues: (await rows("ingest_issues", "select=id,kind,cve_id,vendor_raw,product_raw,raw_value,first_seen_at", "id")).map((r) =>
       drop(r, ["id", "first_seen_at"]),
     ),
-    state: await rows("ingest_state", "select=source,cursor,locked_until&source=eq.cvelist", "source"),
+    state: await rows("ingest_state", "select=source,cursor,locked_until,last_ok_at&source=eq.cvelist", "source"),
   };
 }
 
@@ -126,7 +127,13 @@ before(async () => {
   await seedCatalog({ url, key, dir: CATALOG_DIR });
 });
 
-test("db: Oct 1 - Nov 24 stores the four in-window fixture records with their CNA entries; cursor unchanged, lock clear, publish_log untouched", async () => {
+// Leave no CVE rows behind: affected_entries.product_id has no ON DELETE, so
+// seed-catalog.db.ts could not reset products after this file (review U1.7-R2).
+after(async () => {
+  await clearIngest();
+});
+
+test("db: Oct 1 - Nov 24 stores the four in-window fixture records with their CNA entries; cursor and last_ok_at unchanged, lock clear, publish_log untouched", async () => {
   await clearIngest();
   const report = await run(cfg("2026-10-01", "2026-11-24"));
   const s = await snapshot();
@@ -141,7 +148,7 @@ test("db: Oct 1 - Nov 24 stores the four in-window fixture records with their CN
   }
   assert.deepEqual(perVendor, { pfsense: 1, qnap: 1, sonicwall: 1, ubiquiti: 1 });
   assert.deepEqual(report.per_vendor, perVendor);
-  assert.deepEqual(s.state, [{ source: "cvelist", cursor: CURSOR, locked_until: null }]);
+  assert.deepEqual(s.state, [{ source: "cvelist", cursor: CURSOR, locked_until: null, last_ok_at: LAST_OK }], "a backfill does not read as a healthy ingest (R4)");
   assert.deepEqual(s.publish_log, []);
   const jobs = s.jobs.filter((j) => j.kind === "publish_vendor").map((j) => j.dedup_key).sort();
   assert.deepEqual(jobs, ["vendor:pfsense", "vendor:qnap", "vendor:sonicwall", "vendor:ubiquiti"]);
@@ -224,6 +231,17 @@ test("db: a stored newer version is not overwritten by an older file", async () 
   assert.equal(report.skipped_newer, 1);
   const rec = (await rows("cve_records", "select=title,record_updated_at&cve_id=eq.CVE-2025-62839", "cve_id"))[0];
   assert.equal(rec.title, "newer upstream title");
+});
+
+test("db: an out-of-scope record that is not stored costs no ingest run: no lock, no apply, no rows (R5)", async () => {
+  await clearIngest();
+  const report = await run(cfg("2026-12-04", "2026-12-04")); // CVE-2026-144734, twcert
+  assert.equal(report.out_of_scope, 1);
+  assert.equal(report.batches, 0);
+  assert.deepEqual(await rows("ingest_runs", "select=id", "id"), []);
+  const s = await snapshot();
+  assert.deepEqual(s.records, []);
+  assert.deepEqual(s.state, [{ source: "cvelist", cursor: CURSOR, locked_until: null, last_ok_at: LAST_OK }]);
 });
 
 test("db: a malformed record lands in ingest_issues as invalid_record and the rest of the window is stored", async () => {
