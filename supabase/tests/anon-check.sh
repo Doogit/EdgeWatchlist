@@ -164,6 +164,26 @@ run_anon() {
   denied "anon rpc ingest_cvelist_apply" "permission denied for function ingest_cvelist_apply"
   api POST /rest/v1/rpc/ingest_cvelist_fail '{"p_run_id":-1,"p_error":"anon-check","p_stats":{}}'
   denied "anon rpc ingest_cvelist_fail" "permission denied for function ingest_cvelist_fail"
+  # The ingest-kev and ingest-epss RPCs (0010, U1.6): service_role only. The
+  # payloads match the signatures (names and types), or PostgREST answers 404 PGRST202.
+  api POST /rest/v1/rpc/ingest_kev_start '{}'
+  denied "anon rpc ingest_kev_start" "permission denied for function ingest_kev_start"
+  api POST /rest/v1/rpc/ingest_kev_held '{"p_cve_ids":["CVE-2022-1"]}'
+  denied "anon rpc ingest_kev_held" "permission denied for function ingest_kev_held"
+  api POST /rest/v1/rpc/ingest_kev_apply \
+    '{"p_run_id":-1,"p_cursor_from":null,"p_cursor_to":"anon-check","p_entries":[],"p_pulled":[],"p_issues":[],"p_stats":{},"p_keep":[]}'
+  denied "anon rpc ingest_kev_apply" "permission denied for function ingest_kev_apply"
+  api POST /rest/v1/rpc/ingest_epss_start '{}'
+  denied "anon rpc ingest_epss_start" "permission denied for function ingest_epss_start"
+  api POST /rest/v1/rpc/ingest_epss_held_ids '{"p_after":"","p_limit":1}'
+  denied "anon rpc ingest_epss_held_ids" "permission denied for function ingest_epss_held_ids"
+  api POST /rest/v1/rpc/ingest_epss_apply \
+    '{"p_run_id":-1,"p_cursor_from":null,"p_cursor_to":"anon-check","p_scores":[],"p_issues":[],"p_stats":{}}'
+  denied "anon rpc ingest_epss_apply" "permission denied for function ingest_epss_apply"
+  api POST /rest/v1/rpc/ingest_signals_skip '{"p_source":"kev","p_run_id":-1,"p_stats":{}}'
+  denied "anon rpc ingest_signals_skip" "permission denied for function ingest_signals_skip"
+  api POST /rest/v1/rpc/ingest_signals_fail '{"p_source":"kev","p_run_id":-1,"p_error":"anon-check","p_stats":{}}'
+  denied "anon rpc ingest_signals_fail" "permission denied for function ingest_signals_fail"
   # ops.refresh_status (U1.8) lives in the internal ops schema: the API must not
   # find it in public (404 PGRST202), so it cannot be called from outside.
   api POST /rest/v1/rpc/refresh_status '{}'
@@ -263,7 +283,10 @@ run_service_role() {
   local want
   # Each RPC listed here must also have an anon "denied" probe in run_anon.
   want=$(printf '%s\n' "${TABLES[@]}" | jq -Rn '[inputs | "/" + .] + ["/", "/rpc/claim_jobs", "/rpc/complete_job", "/rpc/fail_job", "/rpc/purge_done_jobs", "/rpc/seed_catalog",
-    "/rpc/ingest_cvelist_start", "/rpc/ingest_cvelist_apply", "/rpc/ingest_cvelist_fail"] | sort')
+    "/rpc/ingest_cvelist_start", "/rpc/ingest_cvelist_apply", "/rpc/ingest_cvelist_fail",
+    "/rpc/ingest_kev_start", "/rpc/ingest_kev_held", "/rpc/ingest_kev_apply",
+    "/rpc/ingest_epss_start", "/rpc/ingest_epss_held_ids", "/rpc/ingest_epss_apply",
+    "/rpc/ingest_signals_skip", "/rpc/ingest_signals_fail"] | sort')
   api GET /rest/v1/
   if [ "$STATUS" = 200 ] &&
     jq -e --argjson want "$want" '(.paths // {}) | keys == $want' <<<"$BODY" >/dev/null 2>&1; then
