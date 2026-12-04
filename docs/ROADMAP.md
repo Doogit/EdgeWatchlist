@@ -43,7 +43,7 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Edge Function auth by a shared secret from Vault, not the anon key (C20).
 - `ingest-kev` hourly and `ingest-epss` daily fill `cve_signals`. SSVC is read from the CISA ADP container.
 - Backfill as a Node script, run by hand in the reviewed GitHub environment, from a baseline or shallow clone (C18). It is also the recovery procedure (D-44).
-- Daily GitHub Actions ops check, reading health with no database credential (public status file and/or `ops-status` Edge Function; call auth decided in U1.8; D-58, 2026-11-26): keepalive request, and a failing run (also when the status is missing or stale) when ingestion is more than 2 hours behind or any job is `failed` (D-44, C27, re-review A3).
+- Daily GitHub Actions ops check, reading health with no database credential (one `GET` to the `ops-status` Edge Function, which takes no auth and returns one pg_cron snapshot row; D-58, 2026-11-26 and 2026-12-03): keepalive request, and a failing run (also when the status is missing or stale) when ingestion is more than 2 hours behind or any job is `failed` (D-44, C27, re-review A3).
 - Ingest writes `publish_log` rows with the upstream and ingest times (re-review A7).
 - Re-pull the 402 fixture records from cvelistV5 and diff their `affected` blocks against the fixtures (C7).
 
