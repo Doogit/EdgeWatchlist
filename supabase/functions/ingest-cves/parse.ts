@@ -1,0 +1,686 @@
+// U1.4 ingest-cves: pure parsing and classification (no network, no DB).
+// Fetched data is untrusted (rule 5): validate shapes and lengths; a record
+// that fails becomes an invalid_record issue, never a silent drop. Only CNA
+// `affected` data decides anything (rule 6).
+
+import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
+import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
+
+// cvelistV5 on main. Records are fetched only from recordUrl(), never from a
+// githubLink or any other URL text found in the deltaLog.
+export const RAW_BASE = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/";
+export const DELTALOG_URL = `${RAW_BASE}deltaLog.json`;
+
+// Provisional: packages/matcher exports no normalizer version yet. Bump it
+// whenever normalisation changes, so stored rules are recomputed.
+export const NORMALIZER_VERSION = "1";
+
+export const LIMITS = {
+  maxRecordChars: 1_048_576, // a fetched record longer than this is invalid_record
+  maxRefUrlChars: 2048, // a longer reference URL is dropped
+  maxTitleChars: 500, // clipped; raw keeps the full text
+  maxDescriptionChars: 10_000, // clipped; raw keeps the full text
+  maxAffectedEntries: 1000, // more CNA + ADP entries than this is invalid_record
+  maxIssueText: 1000, // vendor_raw / product_raw / raw_value clipped to this
+  maxErrorText: 4000, // ingest_runs.error clipped to this
+};
+
+const MAX_DELTA_ITEMS = 100_000; // items in one deltaLog entry (largest seen: 3024)
+const MAX_SHORT_TEXT = 255; // CVSS fields, ADP short names, ids from the record
+
+export class DeltaLogError extends Error {}
+
+// ---------------------------------------------------------------- catalog
+
+export interface CatalogVendor {
+  id: number;
+  slug: string;
+  name: string;
+  vendorStrings: string[]; // distinct product_aliases.vendor_string (source cna) for this vendor
+  ownFilers: string[]; // vendors.own_filers (compared with assignerShortName, case ignored)
+  ownFilerOrgIds: string[]; // vendors.own_filer_org_ids (compared with assignerOrgId)
+}
+
+export interface CatalogAlias {
+  vendorId: number;
+  vendorString: string;
+  productString: string;
+  productId: number | null; // null when outOfScope
+  outOfScope: boolean;
+}
+
+export interface Catalog {
+  vendors: CatalogVendor[];
+  aliases: CatalogAlias[]; // source 'cna' only
+}
+
+export type VendorClass =
+  | { kind: "match"; vendorId: number }
+  | { kind: "near_miss"; vendorId: number; pattern: string } // pattern: the catalog string it was close to
+  | { kind: "none" };
+
+// ---------------------------------------------------------------- deltaLog
+
+export interface DeltaItem {
+  cveId: string;
+  upstreamAt: string; // normalizeUpstreamAt(item.dateUpdated): ISO 8601 UTC with Z
+}
+
+export interface InvalidItem {
+  invalid: IssueRow; // kind invalid_record
+}
+
+export interface DeltaEntry {
+  fetchTime: string;
+  items: Array<DeltaItem | InvalidItem>; // `new` items then `updated` items, upstream order
+  errors: unknown[]; // the entry's `error` list, untouched
+}
+
+export interface Cursor {
+  fetchTime: string;
+  offset: number | null; // null: entry fetchTime fully applied; k: its first k items applied
+}
+
+export interface Change {
+  cve_id: string;
+  upstream_at: string;
+}
+
+export interface Batch {
+  fetch: DeltaItem[]; // distinct cveIds, each with its latest upstreamAt
+  changes: Change[]; // distinct (cve_id, upstream_at) pairs of every valid item
+  invalid: IssueRow[]; // invalid items in the batch
+  cursorTo: string | null; // "F" or "F#k"; null when there is nothing pending
+  entries: number; // deltaLog entries the batch drew items from
+  items: number; // items in the batch, valid and invalid
+  slots: Slot[]; // every item in order, with the cursor after it (for cutBatch)
+}
+
+export interface Slot {
+  item: DeltaItem | InvalidItem;
+  cursorAfter: string; // "F" or "F#k"
+}
+
+// ---------------------------------------------------------------- rows (RPC payload)
+
+export type IssueKind = "unparsed_version" | "unmapped_product" | "vendor_near_miss" | "invalid_record";
+
+export interface IssueRow {
+  kind: IssueKind;
+  cve_id: string;
+  vendor_raw: string;
+  product_raw: string;
+  raw_value: string;
+}
+
+export interface Ref {
+  url: string;
+  name?: string;
+  tags?: string[];
+}
+
+export interface EntryRow {
+  container: string; // "cna" or the ADP providerMetadata.shortName
+  vendor_raw: string;
+  product_raw: string;
+  vendor_id: number | null;
+  product_id: number | null;
+  default_status: "affected" | "unaffected" | "unknown";
+  platforms: string[];
+  rules: Rule[];
+  has_unparsed: boolean;
+  exact_only: boolean;
+  normalizer_version: string;
+  entry_sha256: string; // sha256 hex of JSON.stringify(the raw affected entry)
+}
+
+export interface RecordRow {
+  cve_id: string;
+  state: "published" | "withdrawn";
+  window: "since_2024" | "before_2024"; // from datePublished (else the id's year)
+  withdrawn_at: string | null; // dateRejected (else dateUpdated), UTC
+  filed_by: string | null;
+  filed_by_org_id: string | null;
+  title: string | null;
+  description: string | null;
+  published_at: string | null;
+  record_updated_at: string | null; // the record's own cveMetadata.dateUpdated
+  cvss_version: string | null;
+  cvss_score: number | null;
+  cvss_severity: string | null;
+  cvss_vector: string | null;
+  cvss_source: string | null; // "cna" or the ADP shortName
+  refs: Ref[];
+  raw: unknown;
+  raw_sha256: string; // sha256 hex of the fetched text
+  entries: EntryRow[]; // [] for a withdrawn record
+}
+
+// An out-of-scope record, sent so a stored older version loses its entries (R4).
+export interface DescopedRow {
+  cve_id: string;
+  date_updated: string; // the record's cveMetadata.dateUpdated (else the item's), UTC
+  raw_sha256: string; // sha256 hex of the fetched text
+}
+
+export type ParseOutcome =
+  | { kind: "record"; row: RecordRow; issues: IssueRow[]; refsDropped: number }
+  | { kind: "out_of_scope"; issues: IssueRow[]; descoped: DescopedRow }
+  | { kind: "invalid"; issues: IssueRow[] };
+
+// ---------------------------------------------------------------- helpers
+
+const CVE_ID = /^CVE-(\d{4})-(\d{4,12})$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// biome-ignore lint/suspicious/noExplicitAny: fetched JSON of unknown shape, checked field by field
+type Json = any;
+
+const isObject = (x: unknown): x is Record<string, Json> => typeof x === "object" && x !== null && !Array.isArray(x);
+/** Cuts s to at most n code units, never between the two halves of a surrogate pair. */
+export function clip(s: string, n: number): string {
+  if (s.length <= n) return s;
+  const last = s.charCodeAt(n - 1);
+  return s.slice(0, last >= 0xd800 && last <= 0xdbff ? n - 1 : n);
+}
+const str = (x: unknown, n: number): string | null => (typeof x === "string" ? clip(x, n) : null);
+
+function issue(kind: IssueKind, cveId: string, vendorRaw: string, productRaw: string, rawValue: string): IssueRow {
+  const n = LIMITS.maxIssueText;
+  return { kind, cve_id: clip(cveId, n), vendor_raw: clip(vendorRaw, n), product_raw: clip(productRaw, n), raw_value: clip(rawValue, n) };
+}
+
+async function sha256(text: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// ---------------------------------------------------------------- functions
+
+/** Raw URL of a record on cvelistV5 main, or null if cveId is not a CVE id. */
+export function recordUrl(cveId: string): string | null {
+  const m = typeof cveId === "string" ? CVE_ID.exec(cveId) : null;
+  if (!m) return null;
+  return `${RAW_BASE}${m[1]}/${Math.floor(Number(m[2]) / 1000)}xxx/${cveId}.json`;
+}
+
+const TS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})?$/i;
+
+/** ISO 8601 UTC with Z; a value with no zone is read as UTC; null if unparseable. */
+export function normalizeUpstreamAt(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 40) return null;
+  const m = TS.exec(value.trim());
+  if (!m) return null;
+  const [, y, mo, d, h, mi, s = "00", frac = "", zone = "Z"] = m;
+  const year = Number(y);
+  const month = Number(mo);
+  const day = Number(d);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth) return null;
+  if (Number(h) > 23 || Number(mi) > 59 || Number(s) > 59) return null;
+  let z = zone.toUpperCase();
+  if (z !== "Z" && !z.includes(":")) z = `${z.slice(0, 3)}:${z.slice(3)}`;
+  if (z !== "Z" && (Number(z.slice(1, 3)) > 23 || Number(z.slice(4, 6)) > 59)) return null;
+  const ms = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${s}.${frac.padEnd(3, "0").slice(0, 3)}${z}`);
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
+/** "F" or "F#k" -> Cursor; throws DeltaLogError on anything else. */
+export function parseCursor(cursor: string): Cursor {
+  if (typeof cursor !== "string" || cursor.length > 64) throw new DeltaLogError("malformed cursor");
+  const hash = cursor.indexOf("#");
+  const fetchTime = hash < 0 ? cursor : cursor.slice(0, hash);
+  if (normalizeUpstreamAt(fetchTime) === null) throw new DeltaLogError("malformed cursor");
+  if (hash < 0) return { fetchTime, offset: null };
+  const k = cursor.slice(hash + 1);
+  if (!/^[1-9]\d{0,8}$/.test(k)) throw new DeltaLogError("malformed cursor");
+  return { fetchTime, offset: Number(k) };
+}
+
+const timeOf = (t: string): number => Date.parse(normalizeUpstreamAt(t) as string);
+
+function parseItem(x: unknown): DeltaItem | InvalidItem {
+  const id = isObject(x) && typeof x.cveId === "string" ? x.cveId : "";
+  const at = isObject(x) ? normalizeUpstreamAt(x.dateUpdated) : null;
+  if (CVE_ID.test(id) && at !== null) return { cveId: id, upstreamAt: at };
+  let text: string;
+  try {
+    text = JSON.stringify(x) ?? String(x);
+  } catch {
+    text = String(x);
+  }
+  const why = !CVE_ID.test(id) ? "deltaLog item has no valid cveId" : "deltaLog item has no valid dateUpdated";
+  return { invalid: issue("invalid_record", id, "", "", `${why}: ${text}`) };
+}
+
+function parseEntry(x: unknown, i: number): DeltaEntry {
+  if (!isObject(x)) throw new DeltaLogError(`deltaLog entry ${i} is not an object`);
+  if (normalizeUpstreamAt(x.fetchTime) === null) throw new DeltaLogError(`deltaLog entry ${i} has no valid fetchTime`);
+  for (const key of ["new", "updated", "error"]) {
+    if (!Array.isArray(x[key])) throw new DeltaLogError(`deltaLog entry ${i}: ${key} is not an array`);
+  }
+  const raw = [...x.new, ...x.updated];
+  if (raw.length > MAX_DELTA_ITEMS) throw new DeltaLogError(`deltaLog entry ${i} has too many items`);
+  return { fetchTime: x.fetchTime, items: raw.map(parseItem), errors: x.error };
+}
+
+/**
+ * Entries newer than the cursor (and the cursor's own entry when it is
+ * partial), oldest first. The log is newest first; the scan stops at the
+ * cursor, so older entries are never parsed. Throws DeltaLogError when the log
+ * or a pending entry has the wrong shape, when the cursor is older than the
+ * whole log (a gap: the backfill must run), or when a pending entry, or the
+ * one at the cursor, shares its fetchTime with another (the cursor assumes
+ * fetchTime is unique). A bad item becomes an InvalidItem.
+ */
+export function pendingEntries(log: unknown, cursor: string | null): DeltaEntry[] {
+  if (!Array.isArray(log)) throw new DeltaLogError("deltaLog is not an array");
+  const c = cursor === null ? null : parseCursor(cursor);
+  const cTime = c === null ? null : timeOf(c.fetchTime);
+  const out: DeltaEntry[] = [];
+  const seen = new Set<number>();
+  const dup = (t: number, fetchTime: string): void => {
+    if (seen.has(t)) {
+      throw new DeltaLogError(`duplicate deltaLog fetchTime ${new Date(t).toISOString()} (${fetchTime}); the cursor cannot tell the entries apart`);
+    }
+    seen.add(t);
+  };
+  let stopped = false;
+  for (let i = 0; i < log.length; i++) {
+    const e = parseEntry(log[i], i);
+    const t = timeOf(e.fetchTime);
+    if (cTime !== null && (t < cTime || (t === cTime && c?.offset === null))) {
+      if (c?.offset !== null && t < cTime) {
+        throw new DeltaLogError(`the cursor's deltaLog entry ${c?.fetchTime} is not in the log`);
+      }
+      // The entry at the cursor boundary, and the one after it, must not share a fetchTime.
+      dup(t, e.fetchTime);
+      const next: unknown = log[i + 1];
+      if (isObject(next) && normalizeUpstreamAt(next.fetchTime) !== null) dup(timeOf(next.fetchTime), next.fetchTime);
+      stopped = true;
+      break;
+    }
+    dup(t, e.fetchTime);
+    out.push(e);
+    if (cTime !== null && t === cTime) {
+      const next: unknown = log[i + 1];
+      if (isObject(next) && normalizeUpstreamAt(next.fetchTime) !== null) dup(timeOf(next.fetchTime), next.fetchTime);
+      stopped = true;
+      break;
+    }
+  }
+  if (c !== null && !stopped) {
+    const oldest = out.length > 0 ? out[out.length - 1].fetchTime : "none";
+    throw new DeltaLogError(
+      `gap: the cursor ${cursor} is older than the oldest deltaLog entry (${oldest}); changes in between have aged out of the log, run the backfill`,
+    );
+  }
+  return out.reverse();
+}
+
+/** Text of every pending error item (clipped to LIMITS.maxErrorText), or null. */
+export function deltaErrors(entries: DeltaEntry[]): string | null {
+  const errs = entries.filter((e) => e.errors.length > 0).map((e) => ({ fetchTime: e.fetchTime, error: e.errors }));
+  if (errs.length === 0) return null;
+  return clip(`deltaLog error: ${JSON.stringify(errs)}`, LIMITS.maxErrorText);
+}
+
+/** Up to maxItems items from the pending entries, whole entries where they fit. */
+export function planBatch(entries: DeltaEntry[], cursor: string | null, maxItems: number): Batch {
+  const c = cursor === null ? null : parseCursor(cursor);
+  const cTime = c === null ? null : timeOf(c.fetchTime);
+  const max = Math.max(1, Math.floor(maxItems));
+  const slots: Slot[] = [];
+  let cursorTo: string | null = null;
+  let used = 0;
+  for (const e of entries) {
+    const start = c?.offset && timeOf(e.fetchTime) === cTime ? c.offset : 0;
+    const rest = e.items.slice(start);
+    const room = max - slots.length;
+    if (rest.length > room && slots.length > 0) break;
+    const n = Math.min(rest.length, room);
+    for (let j = 0; j < n; j++) {
+      const k = start + j + 1;
+      slots.push({ item: rest[j], cursorAfter: k === e.items.length ? e.fetchTime : `${e.fetchTime}#${k}` });
+    }
+    used++;
+    cursorTo = n === rest.length ? e.fetchTime : `${e.fetchTime}#${start + n}`;
+    if (n < rest.length) break;
+  }
+  // An entry with no items still moves the cursor past it.
+  return { ...summarize(slots), cursorTo, entries: used };
+}
+
+/**
+ * The longest prefix of the batch whose valid items were all fetched (the
+ * fetch list is in first-seen order, so the first k fetched ids give a clean
+ * cut at an item boundary), with the cursor after its last item. Null when the
+ * prefix is empty.
+ */
+export function cutBatch(batch: Batch, fetchedIds: ReadonlySet<string>): Batch | null {
+  let n = 0;
+  while (n < batch.slots.length) {
+    const it = batch.slots[n].item;
+    if (!("invalid" in it) && !fetchedIds.has(it.cveId)) break;
+    n++;
+  }
+  return n === 0 ? null : summarize(batch.slots.slice(0, n));
+}
+
+function summarize(slots: Slot[]): Batch {
+  const taken = slots.map((s) => s.item);
+  const cursorTo = slots.length > 0 ? slots[slots.length - 1].cursorAfter : null;
+  const used = new Set(slots.map((s) => s.cursorAfter.split("#")[0])).size;
+
+  const fetch = new Map<string, DeltaItem>();
+  const changes = new Map<string, Change>();
+  const invalid: IssueRow[] = [];
+  for (const it of taken) {
+    if ("invalid" in it) {
+      invalid.push(it.invalid);
+      continue;
+    }
+    const seen = fetch.get(it.cveId);
+    if (!seen || Date.parse(it.upstreamAt) > Date.parse(seen.upstreamAt)) fetch.set(it.cveId, it);
+    changes.set(`${it.cveId} ${it.upstreamAt}`, { cve_id: it.cveId, upstream_at: it.upstreamAt });
+  }
+  // Keep first-seen order for the fetch list (Map keeps insertion order on update).
+  return { fetch: [...fetch.values()], changes: [...changes.values()], invalid, cursorTo, entries: used, items: taken.length, slots };
+}
+
+// Lowercase, punctuation to spaces, trailing company suffixes removed.
+const SUFFIX = /\s+(inc|incorporated|corp|corporation|co|company|ltd|limited|llc|gmbh|ag|sa|bv|plc)$/;
+function looseName(s: string): string {
+  let t = s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  for (let prev = ""; prev !== t; ) {
+    prev = t;
+    t = t.replace(SUFFIX, "").trim();
+  }
+  return t;
+}
+
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/** Loose match of a CNA vendor string against the catalog (D-13). */
+export function classifyVendor(vendor: string, catalog: Catalog): VendorClass {
+  const v = typeof vendor === "string" ? looseName(clip(vendor, LIMITS.maxIssueText)) : "";
+  if (v === "") return { kind: "none" };
+  const vCompact = v.replace(/ /g, "");
+  const candidates = catalog.vendors.flatMap((cv) =>
+    [...cv.vendorStrings, cv.slug].map((pattern) => ({ id: cv.id, pattern, loose: looseName(pattern) })).filter((c) => c.loose !== ""),
+  );
+  for (const c of candidates) {
+    if (v === c.loose || vCompact === c.loose.replace(/ /g, "")) return { kind: "match", vendorId: c.id };
+  }
+  // Near miss: a small typo, or the catalog name as a whole word inside a longer string.
+  for (const c of candidates) {
+    const compact = c.loose.replace(/ /g, "");
+    const limit = compact.length >= 5 ? 2 : 1;
+    if (compact.length >= 4 && editDistance(vCompact, compact) <= limit) return { kind: "near_miss", vendorId: c.id, pattern: c.pattern };
+    if (` ${v} `.includes(` ${c.loose} `)) return { kind: "near_miss", vendorId: c.id, pattern: c.pattern };
+  }
+  return { kind: "none" };
+}
+
+/** Keeps only http/https references (review C23). */
+export function filterRefs(refs: unknown): { kept: Ref[]; dropped: number } {
+  if (!Array.isArray(refs)) return { kept: [], dropped: 0 };
+  const kept: Ref[] = [];
+  let dropped = 0;
+  for (const r of refs) {
+    const url = isObject(r) ? r.url : undefined;
+    if (typeof url !== "string" || url.length > LIMITS.maxRefUrlChars || !/^https?:\/\/[^\s]/i.test(url)) {
+      dropped++;
+      continue;
+    }
+    const ref: Ref = { url };
+    const name = str(r.name, LIMITS.maxTitleChars);
+    if (name !== null) ref.name = name;
+    if (Array.isArray(r.tags)) ref.tags = r.tags.filter((t: unknown) => typeof t === "string").map((t: string) => clip(t, MAX_SHORT_TEXT));
+    kept.push(ref);
+  }
+  return { kept, dropped };
+}
+
+class InvalidRecord extends Error {}
+
+function checkAffected(list: unknown, where: string): Json[] {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) throw new InvalidRecord(`${where}.affected is not an array`);
+  for (const a of list) {
+    if (!isObject(a)) throw new InvalidRecord(`${where}.affected has a non-object entry`);
+    for (const k of ["vendor", "product", "defaultStatus"]) {
+      if (a[k] !== undefined && typeof a[k] !== "string") throw new InvalidRecord(`${where}.affected ${k} is not a string`);
+    }
+    if (a.versions !== undefined) {
+      if (!Array.isArray(a.versions)) throw new InvalidRecord(`${where}.affected versions is not an array`);
+      for (const v of a.versions) {
+        if (!isObject(v)) throw new InvalidRecord(`${where}.affected has a non-object version`);
+        for (const k of ["version", "status", "lessThan", "lessThanOrEqual", "versionType"]) {
+          if (v[k] !== undefined && typeof v[k] !== "string") throw new InvalidRecord(`${where}.affected version ${k} is not a string`);
+        }
+      }
+    }
+    if (a.platforms !== undefined && !(Array.isArray(a.platforms) && a.platforms.every((p: unknown) => typeof p === "string"))) {
+      throw new InvalidRecord(`${where}.affected platforms is not a list of strings`);
+    }
+  }
+  return list;
+}
+
+// Only the fields the matcher reads, so nothing else from the record reaches it.
+function cnaAffected(a: Json): CnaAffected {
+  const versions: CnaVersion[] | undefined = a.versions?.map((v: Json) => ({
+    version: v.version,
+    status: v.status,
+    lessThan: v.lessThan,
+    lessThanOrEqual: v.lessThanOrEqual,
+    versionType: v.versionType,
+  }));
+  return { vendor: a.vendor, product: a.product, defaultStatus: a.defaultStatus, versions, platforms: a.platforms };
+}
+
+async function entryRow(a: Json, container: string, vendorId: number | null, productId: number | null): Promise<EntryRow> {
+  const n = normalizeEntry(cnaAffected(a));
+  return {
+    container,
+    vendor_raw: clip(a.vendor ?? "", LIMITS.maxIssueText),
+    product_raw: clip(a.product ?? "", LIMITS.maxIssueText),
+    vendor_id: vendorId,
+    product_id: productId,
+    default_status: n.defaultStatus,
+    platforms: n.platforms ?? [],
+    rules: n.rules,
+    has_unparsed: n.rules.some((r) => r.kind === "unparsed"),
+    exact_only: n.rules.every((r) => r.kind === "exact"),
+    normalizer_version: NORMALIZER_VERSION,
+    entry_sha256: await sha256(JSON.stringify(a)),
+  };
+}
+
+const CVSS_KEYS: [string, string][] = [
+  ["cvssV4_0", "4.0"],
+  ["cvssV3_1", "3.1"],
+  ["cvssV3_0", "3.0"],
+  ["cvssV2_0", "2.0"],
+];
+
+function cvssOf(metrics: unknown): Pick<RecordRow, "cvss_version" | "cvss_score" | "cvss_severity" | "cvss_vector"> | null {
+  if (!Array.isArray(metrics)) return null;
+  for (const [key, version] of CVSS_KEYS) {
+    for (const m of metrics) {
+      const c = isObject(m) ? m[key] : undefined;
+      if (!isObject(c) || typeof c.baseScore !== "number" || !(c.baseScore >= 0 && c.baseScore <= 10)) continue;
+      return {
+        cvss_version: version,
+        cvss_score: Math.round(c.baseScore * 10) / 10,
+        cvss_severity: str(c.baseSeverity, MAX_SHORT_TEXT),
+        cvss_vector: str(c.vectorString, MAX_SHORT_TEXT),
+      };
+    }
+  }
+  return null;
+}
+
+function englishText(list: unknown, n: number): string | null {
+  if (!Array.isArray(list)) return null;
+  const items = list.filter((d) => isObject(d) && typeof d.value === "string");
+  const en = items.find((d) => typeof d.lang === "string" && d.lang.toLowerCase().startsWith("en")) ?? items[0];
+  return en ? clip(en.value, n) : null;
+}
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const badText = (s: string): boolean => s.includes("\u0000") || LONE_SURROGATE.test(s);
+
+function hasBadText(x: unknown): boolean {
+  if (typeof x === "string") return badText(x);
+  if (Array.isArray(x)) return x.some(hasBadText);
+  if (isObject(x)) return Object.entries(x).some(([k, v]) => badText(k) || hasBadText(v));
+  return false;
+}
+
+/** Parses one fetched record for one deltaLog item. */
+export async function parseRecord(text: string, item: DeltaItem, catalog: Catalog): Promise<ParseOutcome> {
+  const invalid = (why: string): ParseOutcome => ({ kind: "invalid", issues: [issue("invalid_record", item.cveId, "", "", why)] });
+  if (typeof text !== "string") return invalid("record is not text");
+  if (text.length > LIMITS.maxRecordChars) return invalid(`record is longer than ${LIMITS.maxRecordChars} characters`);
+  let rec: Json;
+  try {
+    rec = JSON.parse(text);
+  } catch {
+    return invalid("record is not JSON");
+  }
+  try {
+    // Postgres jsonb refuses U+0000 and unpaired surrogates in any key or string.
+    if (hasBadText(rec)) return invalid("record holds U+0000 or an unpaired surrogate");
+    return await parseChecked(rec, text, item, catalog);
+  } catch (e) {
+    if (e instanceof InvalidRecord) return invalid(e.message);
+    return invalid(`record could not be parsed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+async function parseChecked(rec: Json, text: string, item: DeltaItem, catalog: Catalog): Promise<ParseOutcome> {
+  if (!isObject(rec)) throw new InvalidRecord("record is not a JSON object");
+  if (rec.dataType !== "CVE_RECORD") throw new InvalidRecord("record dataType is not CVE_RECORD");
+  const meta = rec.cveMetadata;
+  if (!isObject(meta)) throw new InvalidRecord("record has no cveMetadata");
+  if (meta.cveId !== item.cveId) throw new InvalidRecord("record cveId does not match the deltaLog item");
+  if (meta.state !== "PUBLISHED" && meta.state !== "REJECTED") throw new InvalidRecord("record state is neither PUBLISHED nor REJECTED");
+  if (!isObject(rec.containers) || !isObject(rec.containers.cna)) throw new InvalidRecord("record has no CNA container");
+  const cna = rec.containers.cna;
+  const adps: Json[] = rec.containers.adp === undefined ? [] : rec.containers.adp;
+  if (!Array.isArray(adps) || !adps.every(isObject)) throw new InvalidRecord("record adp is not a list of objects");
+
+  const publishedAt = normalizeUpstreamAt(meta.datePublished);
+  const updatedAt = normalizeUpstreamAt(meta.dateUpdated);
+  const year = publishedAt ? Number(publishedAt.slice(0, 4)) : Number(item.cveId.slice(4, 8));
+  const orgId = typeof meta.assignerOrgId === "string" && UUID.test(meta.assignerOrgId) ? meta.assignerOrgId : null;
+  const base = {
+    cve_id: item.cveId,
+    window: (year < 2024 ? "before_2024" : "since_2024") as RecordRow["window"],
+    filed_by: str(meta.assignerShortName, MAX_SHORT_TEXT),
+    filed_by_org_id: orgId,
+    published_at: publishedAt,
+    record_updated_at: updatedAt,
+    raw: rec,
+    raw_sha256: await sha256(text),
+  };
+  const noCvss = { cvss_version: null, cvss_score: null, cvss_severity: null, cvss_vector: null, cvss_source: null };
+
+  if (meta.state === "REJECTED") {
+    const withdrawnAt = normalizeUpstreamAt(meta.dateRejected) ?? updatedAt;
+    if (withdrawnAt === null) throw new InvalidRecord("REJECTED record has no valid dateRejected or dateUpdated");
+    const row: RecordRow = {
+      ...base,
+      state: "withdrawn",
+      withdrawn_at: withdrawnAt,
+      title: null,
+      description: englishText(cna.rejectedReasons, LIMITS.maxDescriptionChars),
+      ...noCvss,
+      refs: [],
+      entries: [],
+    };
+    return { kind: "record", row, issues: [], refsDropped: 0 };
+  }
+
+  if (!Array.isArray(cna.affected)) throw new InvalidRecord("CNA container has no affected list");
+  const cnaList = checkAffected(cna.affected, "cna");
+  const adpLists = adps.map((a, i) => checkAffected(a.affected, `adp[${i}]`));
+  if (cnaList.length + adpLists.reduce((n, l) => n + l.length, 0) > LIMITS.maxAffectedEntries) {
+    throw new InvalidRecord(`record has more than ${LIMITS.maxAffectedEntries} affected entries`);
+  }
+
+  const issues: IssueRow[] = [];
+  const entries: EntryRow[] = [];
+  let inScope = false;
+  for (const a of cnaList) {
+    const vendorRaw: string = a.vendor ?? "";
+    const productRaw: string = a.product ?? "";
+    const cls = classifyVendor(vendorRaw, catalog);
+    let vendorId: number | null = null;
+    let productId: number | null = null;
+    if (cls.kind === "near_miss") {
+      issues.push(issue("vendor_near_miss", item.cveId, vendorRaw, productRaw, cls.pattern));
+    } else if (cls.kind === "match") {
+      inScope = true;
+      vendorId = cls.vendorId;
+      const p = productRaw.trim().toLowerCase();
+      const alias = catalog.aliases.find((al) => al.vendorId === cls.vendorId && al.productString.trim().toLowerCase() === p);
+      if (!alias) issues.push(issue("unmapped_product", item.cveId, vendorRaw, productRaw, ""));
+      else productId = alias.outOfScope ? null : alias.productId;
+    }
+    const row = await entryRow(a, "cna", vendorId, productId);
+    if (vendorId !== null) {
+      for (const r of row.rules) {
+        if (r.kind !== "unparsed") continue;
+        const value = [r.raw.version, r.raw.upper].filter((x) => x !== undefined).join(" .. ");
+        issues.push(issue("unparsed_version", item.cveId, vendorRaw, productRaw, value));
+      }
+    }
+    entries.push(row);
+  }
+  if (!inScope) {
+    return { kind: "out_of_scope", issues, descoped: { cve_id: item.cveId, date_updated: updatedAt ?? item.upstreamAt, raw_sha256: base.raw_sha256 } };
+  }
+
+  // ADP entries are stored as notes only: no vendor or product match, no issues.
+  for (let i = 0; i < adps.length; i++) {
+    const shortName = str(adps[i].providerMetadata?.shortName, MAX_SHORT_TEXT) ?? `adp${i}`;
+    for (const a of adpLists[i]) entries.push(await entryRow(a, shortName, null, null));
+  }
+
+  // CVSS from the CNA, else from the first ADP container that has one.
+  const cnaCvss = cvssOf(cna.metrics);
+  let cvss = cnaCvss ? { ...cnaCvss, cvss_source: "cna" } : null;
+  for (let i = 0; cvss === null && i < adps.length; i++) {
+    const c = cvssOf(adps[i].metrics);
+    if (c) cvss = { ...c, cvss_source: str(adps[i].providerMetadata?.shortName, MAX_SHORT_TEXT) ?? `adp${i}` };
+  }
+  const { kept, dropped } = filterRefs(cna.references);
+  const row: RecordRow = {
+    ...base,
+    state: "published",
+    withdrawn_at: null,
+    title: str(cna.title, LIMITS.maxTitleChars),
+    description: englishText(cna.descriptions, LIMITS.maxDescriptionChars),
+    ...noCvss,
+    ...(cvss ?? {}),
+    refs: kept,
+    entries,
+  };
+  return { kind: "record", row, issues, refsDropped: dropped };
+}
