@@ -14,6 +14,7 @@ import {
   type Batch,
   type Catalog,
   type Change,
+  clip,
   cutBatch,
   DELTALOG_URL,
   type DescopedRow,
@@ -41,10 +42,11 @@ export const MAX_ITEMS = 100;
 export const FETCH_CONCURRENCY = 8;
 
 // No new record fetch starts after this (from the start of the request).
-// Worst case after it: one retry wait, one fetch still in flight and the apply
-// RPC: 80 + 2 + 30 + 25 = 137 s, inside the 150 s Edge Function wall clock
-// and the 160 s lock lease (test R6b).
-export const DEADLINE_MS = 80_000;
+// Worst case after it: one retry wait, one fetch still in flight, the apply
+// RPC and, if that times out, the fail RPC: 55 + 2 + 30 + 25 + 25 = 137 s,
+// inside the 150 s Edge Function wall clock and the 160 s lock lease (test
+// R6b). A timed-out apply may still commit; the fail RPC is then a no-op.
+export const DEADLINE_MS = 55_000;
 export const FETCH_TIMEOUT_MS = 30_000; // one deltaLog or record fetch
 export const RPC_TIMEOUT_MS = 25_000; // one database call
 
@@ -277,7 +279,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     deps.log(`ingest-cves run ${run.runId} ok: cursor ${cursorTo}, ${JSON.stringify(stats)}`);
     return json(200, { status: "ok", run_id: run.runId, cursor: cursorTo, stats });
   } catch (e) {
-    const text = (e instanceof Error ? e.message : String(e)).slice(0, LIMITS.maxErrorText);
+    const text = clip(e instanceof Error ? e.message : String(e), LIMITS.maxErrorText);
     deps.log(`ingest-cves run ${run.runId} failed: ${text}`);
     try {
       await deps.db.fail(run.runId, text, done());

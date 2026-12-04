@@ -177,7 +177,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Json = any;
 
 const isObject = (x: unknown): x is Record<string, Json> => typeof x === "object" && x !== null && !Array.isArray(x);
-const clip = (s: string, n: number): string => (s.length > n ? s.slice(0, n) : s);
+/** Cuts s to at most n code units, never between the two halves of a surrogate pair. */
+export function clip(s: string, n: number): string {
+  if (s.length <= n) return s;
+  const last = s.charCodeAt(n - 1);
+  return s.slice(0, last >= 0xd800 && last <= 0xdbff ? n - 1 : n);
+}
 const str = (x: unknown, n: number): string | null => (typeof x === "string" ? clip(x, n) : null);
 
 function issue(kind: IssueKind, cveId: string, vendorRaw: string, productRaw: string, rawValue: string): IssueRow {
