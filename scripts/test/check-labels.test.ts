@@ -109,6 +109,34 @@ test("rejects duplicate (cve_id, product, version)", () =>
 test("rejects empty labels array", () => bad(doc({ labels: [] }), /labels/));
 test("rejects wrong schema_version", () => bad(doc({ schema_version: "2.0" }), /schema_version/));
 
+test("rejects missing seed", () => {
+  const d = doc();
+  delete d.seed;
+  bad(d, /seed/);
+});
+test("rejects non-integer seed", () => {
+  bad(doc({ seed: 1.5 }), /seed/);
+  bad(doc({ seed: "42" }), /seed/);
+});
+test("rejects missing sampling", () => {
+  const d = doc();
+  delete d.sampling;
+  bad(d, /sampling/);
+});
+test("rejects missing version_range", () => bad(doc({ labels: [without("version_range")] }), /version_range/));
+test("rejects bad labelled_on", () => {
+  bad(doc({ labels: [label({ labelled_on: "04/12/2026" })] }), /labelled_on/);
+  bad(doc({ labels: [without("labelled_on")] }), /labelled_on/);
+});
+test("rejects a label that is not an object", () => {
+  bad(doc({ labels: ["x"] }), /labels\[0\].*object/);
+  bad(doc({ labels: [null] }), /labels\[0\].*object/);
+  bad(doc({ labels: [[]] }), /labels\[0\].*object/);
+});
+test("rejects top-level data that is not an object", () => {
+  for (const d of [null, [], "x", 5]) bad(d, /object/);
+});
+
 test("rejects malformed JSON file text", () => {
   const errors = validateLabelsText("{ not json", catalog);
   assert.ok(errors.length >= 1);
