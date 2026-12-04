@@ -281,6 +281,15 @@ test("evaluate: cvelist last_ok_at null (never ingested) fails cvelist-lag", () 
   assert.match(out[0], /^cvelist-lag: /);
 });
 
+test("evaluate: cvelist last_ok_at more than FUTURE_SKEW_MS in the future fails cvelist-lag (fails closed); within the skew passes", () => {
+  assert.deepEqual(evaluate(status({ cvelist_last_ok_at: iso(NOW.getTime() + FUTURE_SKEW_MS) }), NOW), []);
+  for (const t of [iso(NOW.getTime() + FUTURE_SKEW_MS + 1000), "2099-01-01T00:00:00Z"]) {
+    const out = evaluate(status({ cvelist_last_ok_at: t }), NOW);
+    assert.equal(out.length, 1, `${t}: ${out.join("; ")}`);
+    assert.match(out[0], /^cvelist-lag: /);
+  }
+});
+
 test("evaluate: any failed job fails failed-jobs", () => {
   const out = evaluate(status({ failed_jobs: 1 }), NOW);
   assert.equal(out.length, 1, out.join("; "));
