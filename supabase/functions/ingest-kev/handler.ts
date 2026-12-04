@@ -3,17 +3,41 @@
 //
 // Flow: checkSecret -> db.start() (null: lock held, 200 skipped) ->
 // fetch KEV_URL (retry 429/5xx, check content type and size) -> parseKevFeed ->
-// fingerprint equal to the stored one and complete: db.skip, done -> db.held +
-// db.catalog -> planPullIns -> fetch up to maxPullIns records from recordUrl()
-// -> parseRecord -> db.apply (one RPC, one transaction: pulled records,
-// signals for every entry, removals, issues, jobs, cursor, run). A fetch or
-// parse failure of the feed calls db.fail and leaves the cursor alone. A record
-// 404 is an invalid_record issue naming the CVE (tried); any other record fetch
-// failure after its retries is a record_fetch_failed issue (retried next run).
+// kevRegression against the stored cursor (older or shrunken feed: fail) ->
+// db.held + db.catalog -> planPullIns -> fetch up to maxPullIns records from
+// recordUrl() -> parseRecord -> db.apply (one RPC, one transaction: pulled
+// records, signals for every entry, removals, issues, jobs, cursor, run). Every
+// run applies the whole feed (K1, hourly, no unchanged-feed skip); the apply is
+// idempotent and writes nothing, and queues no publish, when nothing differs.
+// The cursor "<catalogVersion>|<count>|complete|pending" feeds the K2 guard and
+// ops status; it does not gate work. A fetch or parse failure of the feed calls
+// db.fail and leaves the cursor alone. A record 404 is an invalid_record issue
+// naming the CVE (tried); any other record fetch failure after its retries is a
+// record_fetch_failed issue (retried next run; after 7 days it counts as tried).
+//
+// Recovery from a refused feed (K2): a catalogVersion older than the stored
+// one, a count more than 10 below it, or (in ingest_kev_apply) more than 10
+// held records losing their KEV fields in one call fails the run every hour,
+// and ops-check reports the failures. If CISA really did shrink or roll back
+// the catalog, a maintainer checks the live feed by hand, then: for the
+// handler guard, sets ingest_state('kev').cursor to null (the next run takes
+// the feed as a first run); for the database bound, clears kev_added, kev_due
+// and kev_ransomware by hand on the records the feed no longer lists. The next
+// hourly run then passes.
 
 import { checkSecret } from "../_shared/auth.ts";
 import { type Catalog, clip, LIMITS, parseRecord, type RecordRow, recordUrl } from "../ingest-cves/parse.ts";
-import { formatKevCursor, KEV_URL, type KevEntry, kevFingerprint, parseKevCursor, parseKevFeed, planPullIns, type SignalIssue } from "./parse.ts";
+import {
+  formatKevCursor,
+  KEV_URL,
+  type KevEntry,
+  kevFingerprint,
+  kevRegression,
+  parseKevCursor,
+  parseKevFeed,
+  planPullIns,
+  type SignalIssue,
+} from "./parse.ts";
 
 // No new step starts after this (from the start of the request) except the
 // closing apply or fail. The feed fetch is checked after it ends and a held
@@ -56,15 +80,14 @@ export interface KevRunStats {
   pull_deferred: number; // candidates not attempted because of the cap or the deadline
   near_miss: number;
   pull_skipped_tried: number; // candidates left out because their pull-in failed within the last 7 days
-  skipped?: boolean; // feed unchanged and no pending pull-ins
   deadline_cut?: boolean;
 }
 
 export interface KevApplyEntry {
   cve_id: string;
   date_added: string;
-  due_date: string;
-  ransomware: boolean;
+  due_date?: string; // absent: unknown, the database keeps its stored value (null for a new row)
+  ransomware?: boolean; // absent: as due_date
 }
 
 export interface KevApplyArgs {
@@ -86,7 +109,6 @@ export interface Db {
   // tried true) or whose record fetch failed transiently (flaky_at: when last seen)
   held(cveIds: string[]): Promise<{ cve_id: string; in_scope: string | null; tried?: boolean; flaky_at?: string }[]>;
   apply(args: KevApplyArgs): Promise<unknown>; // ingest_kev_apply
-  skip(runId: number, stats: KevRunStats): Promise<void>; // ingest_signals_skip('kev', ...)
   fail(runId: number, error: string, stats: KevRunStats): Promise<void>; // ingest_signals_fail('kev', ...)
 }
 
@@ -198,13 +220,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     // The database clears the KEV fields of held records the batch does not list,
     // so a feed with no usable row must fail the run, not wipe every record.
     if (feed.entries.length === 0) throw new RunError(`KEV feed holds no valid entry (${feed.issues.length} rows rejected)`);
-
-    if (cursor.fingerprint === fingerprint && cursor.complete) {
-      stats.skipped = true;
-      await deps.db.skip(run.runId, done());
-      deps.log(`ingest-kev run ${run.runId} skipped: catalog ${fingerprint} unchanged`);
-      return json(200, { status: "skipped", run_id: run.runId });
-    }
+    // An older or shrunken feed is refused (K2); the cursor is left as it is.
+    const regression = kevRegression(cursor.fingerprint, feed);
+    if (regression !== null) throw new RunError(regression);
 
     // Which KEV ids are stored, and which of the others to pull in.
     const held = new Map<string, string>();
@@ -293,15 +311,20 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     }
     stats.pulled = pulled.length;
 
-    // Pending, so the next run is not skipped, while pull-ins wait, a record
-    // fetch failed transiently, or a rejected row had no usable id (then "*" in
-    // keep stops the database clearing any KEV fields, as a removal cannot be told).
+    // Pending (shown in ops status) while pull-ins wait, a record fetch failed
+    // transiently, or a rejected row had no usable id (then "*" in keep stops
+    // the database clearing any KEV fields, as a removal cannot be told).
     const cursorTo = formatKevCursor(fingerprint, stats.pull_deferred === 0 && transient === 0 && feed.unidentified === 0);
     await deps.db.apply({
       runId: run.runId,
       cursorFrom: run.cursor,
       cursorTo,
-      entries: feed.entries.map((e) => ({ cve_id: e.cve_id, date_added: e.date_added, due_date: e.due_date, ransomware: e.ransomware })),
+      entries: feed.entries.map((e) => {
+        const a: KevApplyEntry = { cve_id: e.cve_id, date_added: e.date_added };
+        if (e.due_date !== undefined) a.due_date = e.due_date;
+        if (e.ransomware !== undefined) a.ransomware = e.ransomware;
+        return a;
+      }),
       keep: feed.unidentified > 0 ? [...feed.keep, "*"] : feed.keep,
       pulled,
       issues,

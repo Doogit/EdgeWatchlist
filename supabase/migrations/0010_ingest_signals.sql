@@ -13,11 +13,12 @@
 --     same source is marked failed (lease expired), as in 0007.
 --   ingest_kev_held(p_cve_ids) -> jsonb [{"cve_id", "in_scope"[, "tried": true][, "flaky_at"]}]
 --   ingest_epss_held_ids(p_after, p_limit) -> jsonb ["CVE-...", ...]
---   ingest_kev_apply(...) -> jsonb {"replay", "signals_changed", "cleared", "pulled"}
+--   ingest_kev_apply(...) -> jsonb {"replay", "signals_changed", "cleared", "pulled", "pull_skipped"}
 --     One transaction: pulled-in records (as 0007's apply, in_scope 'kev' for a
---     pre-2024 record), KEV fields of every held record listed, KEV fields
---     cleared on held records no longer listed, issues, publish jobs, the
---     cursor and the run's end. A cursor already at p_cursor_to is a replay.
+--     pre-2024 record; never over a held or newer record), KEV fields of every
+--     held record listed, KEV fields cleared on held records no longer listed
+--     (more than 10 in one call is refused), issues, publish jobs, the cursor
+--     and the run's end. A cursor already at p_cursor_to is a replay.
 --   ingest_epss_apply(...) -> jsonb {"replay", "changed"}
 --   ingest_signals_skip(p_source, p_run_id, p_stats) / ingest_signals_fail(...)
 --
@@ -46,7 +47,8 @@ alter table ingest_issues add constraint ingest_issues_kind_check
 -- option, an unknown option name or no CISA block is silent null. The row of
 -- cve_signals is created only when a value is non-null or the row exists, and
 -- written only when a field differs (so updated_at is not bumped and no job is
--- queued). KEV and EPSS columns are never touched. Returns true if it changed.
+-- queued); the insert is an upsert, so a row another writer created first is
+-- merged. KEV and EPSS columns are never touched. Returns true if it changed.
 create function ops.ssvc_refresh(p_cve_id text)
 returns boolean
 language plpgsql
@@ -124,19 +126,32 @@ begin
     end loop;
   end if;
 
-  if exists (select 1 from public.cve_signals s where s.cve_id = p_cve_id) then
+  if v_expl is null and v_auto is null and v_impact is null then
     update public.cve_signals s
-       set ssvc_exploitation = v_expl, ssvc_automatable = v_auto, ssvc_technical_impact = v_impact,
+       set ssvc_exploitation = null, ssvc_automatable = null, ssvc_technical_impact = null,
            updated_at = pg_catalog.now()
      where s.cve_id = p_cve_id
-       and (s.ssvc_exploitation is distinct from v_expl
-            or s.ssvc_automatable is distinct from v_auto
-            or s.ssvc_technical_impact is distinct from v_impact);
+       and (s.ssvc_exploitation is not null or s.ssvc_automatable is not null or s.ssvc_technical_impact is not null);
     v_changed := found;
-  elsif v_expl is not null or v_auto is not null or v_impact is not null then
+  else
+    -- Upsert (K5): insert, or merge into a row another writer inserted first
+    -- (its columns kept). Two statements, not ON CONFLICT DO UPDATE: the
+    -- update's fresh snapshot also sees a row inserted earlier in this
+    -- transaction by a later command, which DO UPDATE refuses (21000).
     insert into public.cve_signals (cve_id, ssvc_exploitation, ssvc_automatable, ssvc_technical_impact)
-    values (p_cve_id, v_expl, v_auto, v_impact);
-    v_changed := true;
+    values (p_cve_id, v_expl, v_auto, v_impact)
+    on conflict (cve_id) do nothing;
+    v_changed := found;
+    if not v_changed then
+      update public.cve_signals s
+         set ssvc_exploitation = v_expl, ssvc_automatable = v_auto, ssvc_technical_impact = v_impact,
+             updated_at = pg_catalog.now()
+       where s.cve_id = p_cve_id
+         and (s.ssvc_exploitation is distinct from v_expl
+              or s.ssvc_automatable is distinct from v_auto
+              or s.ssvc_technical_impact is distinct from v_impact);
+      v_changed := found;
+    end if;
   end if;
 
   if v_changed then
@@ -274,7 +289,9 @@ begin
   -- 7 days without a new sighting they are tried again.
   -- "flaky_at": the last sighting of an open record_fetch_failed issue within
   -- the last 7 days (a transient fetch failure). Not tried: the handler retries
-  -- such ids after fresh candidates, oldest flaky_at first.
+  -- such ids after fresh candidates, oldest flaky_at first. One that has kept
+  -- failing for over 7 days (first seen before then, last seen within them)
+  -- counts as tried; its issue stays open.
   return coalesce(
     (select pg_catalog.jsonb_agg(
               pg_catalog.jsonb_build_object('cve_id', x.cve_id, 'in_scope', x.in_scope)
@@ -284,8 +301,11 @@ begin
        from (select i.cve_id,
                     r.in_scope,
                     exists (select 1 from public.ingest_issues q
-                             where q.kind = 'invalid_record' and q.cve_id = i.cve_id and q.resolved_at is null
-                               and q.last_seen_at > pg_catalog.now() - interval '7 days') as tried,
+                             where q.cve_id = i.cve_id and q.resolved_at is null
+                               and q.last_seen_at > pg_catalog.now() - interval '7 days'
+                               and (q.kind = 'invalid_record'
+                                    or (q.kind = 'record_fetch_failed'
+                                        and q.first_seen_at <= pg_catalog.now() - interval '7 days'))) as tried,
                     (select pg_catalog.max(q.last_seen_at) from public.ingest_issues q
                       where q.kind = 'record_fetch_failed' and q.cve_id = i.cve_id and q.resolved_at is null
                         and q.last_seen_at > pg_catalog.now() - interval '7 days') as flaky_at
@@ -333,11 +353,13 @@ declare
   v_stored  text;
   v_rec     jsonb;
   v_id      text;
-  v_exists  boolean;
-  v_same    boolean;
+  v_scope   text;
+  v_updated timestamptz;
   v_bad     boolean;
   v_vendors bigint[];
   v_pulled  integer := 0;
+  v_skipped integer := 0;
+  v_n       integer;
   v_changed integer := 0;
   v_cleared integer := 0;
 begin
@@ -369,13 +391,15 @@ begin
     raise exception 'run % is not a running kev run', p_run_id using errcode = '22023';
   end if;
 
-  -- Everything is checked before anything is written.
+  -- Everything is checked before anything is written. cve_id and date_added
+  -- are required; due_date and ransomware may be absent ("unknown": a new row
+  -- gets null, a stored value is kept), but a present one must be valid (K3).
   for v_rec in select e from pg_catalog.jsonb_array_elements(p_entries) e loop
     v_bad := pg_catalog.jsonb_typeof(v_rec) is distinct from 'object'
       or coalesce(v_rec->>'cve_id', '') !~ '^CVE-[0-9]{4}-[0-9]{4,}$'
       or coalesce(v_rec->>'date_added', '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-      or coalesce(v_rec->>'due_date', '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-      or pg_catalog.jsonb_typeof(v_rec->'ransomware') is distinct from 'boolean';
+      or (v_rec ? 'due_date' and coalesce(v_rec->>'due_date', '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      or (v_rec ? 'ransomware' and pg_catalog.jsonb_typeof(v_rec->'ransomware') is distinct from 'boolean');
     if not v_bad then
       begin
         perform (v_rec->>'date_added')::date, (v_rec->>'due_date')::date;
@@ -411,42 +435,50 @@ begin
       update public.ingest_state
          set locked_until = null, last_ok_at = pg_catalog.now()
        where source = 'kev';
-      return pg_catalog.jsonb_build_object('replay', true, 'signals_changed', 0, 'cleared', 0, 'pulled', 0);
+      return pg_catalog.jsonb_build_object('replay', true, 'signals_changed', 0, 'cleared', 0, 'pulled', 0, 'pull_skipped', 0);
     end if;
     raise exception 'stale cursor: stored %, batch from % to %',
       coalesce(v_stored, '<null>'), coalesce(p_cursor_from, '<null>'), p_cursor_to
       using errcode = '40001';
   end if;
 
+  -- ---------------------------------------------------------- clear bound (K2)
+  -- Defence in depth beside the handler's older/shrunken feed check: a feed
+  -- that keeps its count but swaps rows would otherwise clear many listings.
+  -- More than 10 held records losing their KEV fields in one call is refused;
+  -- the run fails every hour until a maintainer checks the feed (handler.ts).
+  select pg_catalog.count(*) into v_cleared
+    from public.cve_signals s
+   where s.kev_added is not null
+     and not (p_keep @> '["*"]'::jsonb)
+     and not exists (select 1 from pg_catalog.jsonb_array_elements(p_entries) x where x->>'cve_id' = s.cve_id)
+     and not exists (select 1 from pg_catalog.jsonb_array_elements_text(p_keep) k where k = s.cve_id);
+  if v_cleared > 10 then
+    raise exception 'KEV batch would clear the KEV fields of % held records (more than 10); refused', v_cleared
+      using errcode = '22023';
+  end if;
+
   -- ---------------------------------------------------------- pulled records
   -- As 0007's apply. A new row gets 'kev' for a pre-2024 record; a stored row
-  -- keeps its scope, except 'none', which comes back as kev or since_2024.
+  -- 'none' comes back as kev or since_2024. With the row locked, a pull never
+  -- overwrites a record ingest-cves owns (in_scope <> 'none') or one whose
+  -- stored record_updated_at is newer than the pulled one (a stored null
+  -- loses; a pulled null against a stored date does not win). Skipped pulls
+  -- are counted in pull_skipped (K4).
   for v_rec in select r from pg_catalog.jsonb_array_elements(p_pulled) r loop
     v_id := v_rec->>'cve_id';
-    perform 1 from public.cve_records r where r.cve_id = v_id for update;
-    v_exists := found;
+    select r.in_scope, r.record_updated_at into v_scope, v_updated
+      from public.cve_records r where r.cve_id = v_id for update;
+    if found and (v_scope <> 'none'
+                  or (v_updated is not null
+                      and (v_rec->>'record_updated_at' is null or v_updated > (v_rec->>'record_updated_at')::timestamptz))) then
+      v_skipped := v_skipped + 1;
+      continue;
+    end if;
 
     select coalesce(pg_catalog.array_agg(distinct e.vendor_id), '{}') into v_vendors
       from public.affected_entries e
      where e.cve_id = v_id and e.container = 'cna' and e.vendor_id is not null;
-
-    -- Unchanged record and entries: leave every row (and its id) alone.
-    select exists (
-             select 1 from public.cve_records r
-              where r.cve_id = v_id and r.state = 'published' and r.in_scope <> 'none'
-                and r.raw_sha256 = v_rec->>'raw_sha256')
-       and (select coalesce(pg_catalog.string_agg(
-                     e.container || ':' || e.entry_sha256 || ':' || e.normalizer_version, ','
-                     order by e.container, e.entry_sha256, e.normalizer_version), '')
-              from public.affected_entries e where e.cve_id = v_id)
-         = (select coalesce(pg_catalog.string_agg(
-                     (x->>'container') || ':' || (x->>'entry_sha256') || ':' || (x->>'normalizer_version'), ','
-                     order by x->>'container', x->>'entry_sha256', x->>'normalizer_version'), '')
-              from pg_catalog.jsonb_array_elements(v_rec->'entries') x)
-      into v_same;
-    if v_same then
-      continue;
-    end if;
 
     insert into public.cve_records (
       cve_id, state, withdrawn_at, in_scope, filed_by, filed_by_org_id, title, description,
@@ -493,6 +525,11 @@ begin
       from pg_catalog.jsonb_array_elements(v_rec->'entries') x
      where x->>'container' = 'cna' and x->>'vendor_id' is not null;
 
+    -- The record is stored: its open pull-in failures are resolved (c-11).
+    update public.ingest_issues
+       set resolved_at = pg_catalog.now()
+     where cve_id = v_id and kind in ('record_fetch_failed', 'invalid_record') and resolved_at is null;
+
     v_pulled := v_pulled + 1;
     insert into public.jobs (kind, payload, dedup_key)
     select 'publish_vendor', pg_catalog.jsonb_build_object('vendor', v.slug), 'vendor:' || v.slug
@@ -502,31 +539,48 @@ begin
   end loop;
 
   -- ---------------------------------------------------------- KEV fields
-  -- Every held record listed gets its three fields (the row is created if
-  -- missing); a row is written only when a value differs. The pull-ins above
-  -- are held by now, and the SSVC trigger has already made their signals rows.
+  -- Every held record listed gets its KEV fields, upserted (K5: a row another
+  -- writer inserted first is merged, its columns kept): insert the missing
+  -- rows (on conflict do nothing), then update the rows whose values differ.
+  -- Two statements, not ON CONFLICT DO UPDATE: the update's fresh snapshot
+  -- also sees a row inserted earlier in this transaction by a later command,
+  -- which DO UPDATE refuses (21000). An absent due_date or ransomware is null
+  -- in a new row and keeps the stored value (a present one is never null).
+  -- The pull-ins above are held by now.
+  with e as (
+    select distinct on (x->>'cve_id')
+           x->>'cve_id' as cve_id, (x->>'date_added')::date as added,
+           (x->>'due_date')::date as due, (x->>'ransomware')::boolean as ransom
+      from pg_catalog.jsonb_array_elements(p_entries) x
+     where exists (select 1 from public.cve_records r where r.cve_id = x->>'cve_id')
+     order by x->>'cve_id'
+  ), ins as (
+    insert into public.cve_signals (cve_id, kev_added, kev_due, kev_ransomware)
+    select e.cve_id, e.added, e.due, e.ransom from e
+    on conflict (cve_id) do nothing
+    returning 1
+  )
+  select pg_catalog.count(*) from ins into v_changed;
+
   with e as (
     select distinct on (x->>'cve_id')
            x->>'cve_id' as cve_id, (x->>'date_added')::date as added,
            (x->>'due_date')::date as due, (x->>'ransomware')::boolean as ransom
       from pg_catalog.jsonb_array_elements(p_entries) x
      order by x->>'cve_id'
-  ), upd as (
-    update public.cve_signals s
-       set kev_added = e.added, kev_due = e.due, kev_ransomware = e.ransom, updated_at = pg_catalog.now()
-      from e
-     where s.cve_id = e.cve_id
-       and (s.kev_added is distinct from e.added or s.kev_due is distinct from e.due or s.kev_ransomware is distinct from e.ransom)
-    returning 1
-  ), ins as (
-    insert into public.cve_signals (cve_id, kev_added, kev_due, kev_ransomware)
-    select e.cve_id, e.added, e.due, e.ransom
-      from e
-     where exists (select 1 from public.cve_records r where r.cve_id = e.cve_id)
-       and not exists (select 1 from public.cve_signals s where s.cve_id = e.cve_id)
-    returning 1
   )
-  select (select pg_catalog.count(*) from upd) + (select pg_catalog.count(*) from ins) into v_changed;
+  update public.cve_signals s
+     set kev_added = e.added,
+         kev_due = coalesce(e.due, s.kev_due),
+         kev_ransomware = coalesce(e.ransom, s.kev_ransomware),
+         updated_at = pg_catalog.now()
+    from e
+   where s.cve_id = e.cve_id
+     and (s.kev_added is distinct from e.added
+          or s.kev_due is distinct from coalesce(e.due, s.kev_due)
+          or s.kev_ransomware is distinct from coalesce(e.ransom, s.kev_ransomware));
+  get diagnostics v_n = row_count;
+  v_changed := v_changed + v_n;
 
   -- A held record that left the catalog loses its KEV fields (the row stays),
   -- unless its KEV row was rejected for another reason (p_keep), or p_keep
@@ -566,7 +620,8 @@ begin
      set status = 'ok', stats = p_stats, finished_at = pg_catalog.now()
    where id = p_run_id;
 
-  return pg_catalog.jsonb_build_object('replay', false, 'signals_changed', v_changed, 'cleared', v_cleared, 'pulled', v_pulled);
+  return pg_catalog.jsonb_build_object('replay', false, 'signals_changed', v_changed, 'cleared', v_cleared, 'pulled', v_pulled,
+                                       'pull_skipped', v_skipped);
 end;
 $$;
 
@@ -583,6 +638,7 @@ declare
   v_rec     jsonb;
   v_bad     boolean;
   v_changed integer := 0;
+  v_n       integer;
 begin
   -- ---------------------------------------------------------- arguments
   if p_cursor_to is null or p_cursor_to = '' then
@@ -642,8 +698,11 @@ begin
   end if;
 
   -- ---------------------------------------------------------- scores
-  -- Only held records with in_scope <> 'none'; a row is written only when a
-  -- value differs. KEV and SSVC columns are never touched.
+  -- Only held records with in_scope <> 'none'; upserted as in ingest_kev_apply
+  -- (K5: insert the missing rows, on conflict do nothing, then update the rows
+  -- that differ, so a row another writer inserted first is merged and its
+  -- columns kept). A stored score is replaced only by one whose date is not
+  -- older (sd-7). KEV and SSVC columns are never touched.
   with s as (
     select distinct on (x->>'cve_id')
            x->>'cve_id' as cve_id, (x->>'epss')::numeric(6, 5) as epss,
@@ -651,21 +710,30 @@ begin
       from pg_catalog.jsonb_array_elements(p_scores) x
       join public.cve_records r on r.cve_id = x->>'cve_id' and r.in_scope <> 'none'
      order by x->>'cve_id'
-  ), upd as (
-    update public.cve_signals c
-       set epss = s.epss, epss_percentile = s.pct, epss_date = s.d, updated_at = pg_catalog.now()
-      from s
-     where c.cve_id = s.cve_id
-       and (c.epss is distinct from s.epss or c.epss_percentile is distinct from s.pct or c.epss_date is distinct from s.d)
-    returning 1
   ), ins as (
     insert into public.cve_signals (cve_id, epss, epss_percentile, epss_date)
-    select s.cve_id, s.epss, s.pct, s.d
-      from s
-     where not exists (select 1 from public.cve_signals c where c.cve_id = s.cve_id)
+    select s.cve_id, s.epss, s.pct, s.d from s
+    on conflict (cve_id) do nothing
     returning 1
   )
-  select (select pg_catalog.count(*) from upd) + (select pg_catalog.count(*) from ins) into v_changed;
+  select pg_catalog.count(*) from ins into v_changed;
+
+  with s as (
+    select distinct on (x->>'cve_id')
+           x->>'cve_id' as cve_id, (x->>'epss')::numeric(6, 5) as epss,
+           (x->>'percentile')::numeric(6, 5) as pct, (x->>'date')::date as d
+      from pg_catalog.jsonb_array_elements(p_scores) x
+     order by x->>'cve_id'
+  )
+  update public.cve_signals c
+     set epss = s.epss, epss_percentile = s.pct, epss_date = s.d, updated_at = pg_catalog.now()
+    from s
+   where c.cve_id = s.cve_id
+     and (c.epss_date is null or s.d >= c.epss_date)
+     and (c.epss is distinct from s.epss or c.epss_percentile is distinct from s.pct or c.epss_date is distinct from s.d)
+     and exists (select 1 from public.cve_records r where r.cve_id = s.cve_id and r.in_scope <> 'none');
+  get diagnostics v_n = row_count;
+  v_changed := v_changed + v_n;
 
   if v_changed > 0 then
     insert into public.jobs (kind, payload, dedup_key)
@@ -762,13 +830,14 @@ grant execute on function public.ingest_signals_fail(text, bigint, text, jsonb) 
 -- ================================================================== schedules
 -- Disabled until the functions are deployed (0004: cron.job holds only
 -- `select ops.call_function('<name>')`).
---  ingest-kev: daily 21:00 UTC. CISA releases the file about 14:22 UTC and the
---    mirror commits about 19:58 UTC (docs/research/phase-0-verify.md section 1).
+--  ingest-kev: hourly at minute 7 UTC, off the */15 minutes of ingest-cves
+--    (D-11: KEV on the same schedule as cvelistV5). Every run applies the whole
+--    feed; an unchanged feed writes nothing.
 --  ingest-epss: hourly 14:00-17:00 UTC. FIRST's dated file is posted about
 --    13:30 UTC (Last-Modified of the 2026-12-01..03 files, primary-source check
 --    2026-12-04). A finished day costs one request and ends as a skip; a pass
 --    that does not fit one run resumes from its cursor on the next hour.
-select ops.register_schedule('ingest-kev', '0 21 * * *', 'ingest-kev');
+select ops.register_schedule('ingest-kev', '7 * * * *', 'ingest-kev');
 select ops.register_schedule('ingest-epss', '0 14-17 * * *', 'ingest-epss');
 
 -- Backfill: SSVC for the records already stored.

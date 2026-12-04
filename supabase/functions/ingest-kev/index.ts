@@ -85,9 +85,6 @@ function restDb(): Db {
         p_keep: a.keep,
       });
     },
-    async skip(runId, stats) {
-      await rpc("ingest_signals_skip", { p_source: "kev", p_run_id: runId, p_stats: stats });
-    },
     async fail(runId, error, stats) {
       await rpc("ingest_signals_fail", { p_source: "kev", p_run_id: runId, p_error: error, p_stats: stats });
     },

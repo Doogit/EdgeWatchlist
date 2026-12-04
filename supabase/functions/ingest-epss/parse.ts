@@ -33,7 +33,7 @@ export interface EpssBatch {
   date: string | null; // the newest valid score date in the response, null if there is none
 }
 
-const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,12}$/;
+const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/; // cve_records.cve_id's own pattern
 const DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const DECIMAL = /^[0-9]{1,3}(?:\.[0-9]{1,20})?$/; // no sign, no exponent, no hex
 const MAX_ISSUE_TEXT = 1000;
@@ -71,7 +71,7 @@ function bad(i: number, cve: unknown, why: string, value?: unknown): SignalIssue
 
 /**
  * The request URL for one batch of ids, or null when ids is empty, longer than
- * batchSize, or holds anything that is not ^CVE-[0-9]{4}-[0-9]{4,12}$. Ids are
+ * batchSize, or holds anything that is not ^CVE-[0-9]{4}-[0-9]{4,}$. Ids are
  * joined with a comma, ?cve=<ids>&limit=<ids.length>; nothing else is added.
  */
 export function epssUrl(ids: readonly string[]): string | null {
