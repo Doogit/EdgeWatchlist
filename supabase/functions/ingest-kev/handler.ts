@@ -8,7 +8,8 @@
 // -> parseRecord -> db.apply (one RPC, one transaction: pulled records,
 // signals for every entry, removals, issues, jobs, cursor, run). A fetch or
 // parse failure of the feed calls db.fail and leaves the cursor alone. A record
-// fetch that fails after its retries is an invalid_record issue naming the CVE.
+// 404 is an invalid_record issue naming the CVE (tried); any other record fetch
+// failure after its retries is a record_fetch_failed issue (retried next run).
 
 import { checkSecret } from "../_shared/auth.ts";
 import { type Catalog, clip, LIMITS, parseRecord, type RecordRow, recordUrl } from "../ingest-cves/parse.ts";
@@ -71,7 +72,7 @@ export interface KevApplyArgs {
   cursorFrom: string | null; // ingest_state('kev').cursor as start() returned it
   cursorTo: string; // formatKevCursor(fingerprint, complete)
   entries: KevApplyEntry[]; // EVERY valid KEV entry (the database clears kev_* of held records not listed)
-  keep: string[]; // ids of rejected rows that name a CVE: the database leaves their kev_* alone
+  keep: string[]; // ids of rejected rows that name a CVE: the database leaves their kev_* alone; "*": clear nothing
   pulled: RecordRow[]; // pulled-in records, in the ingest-cves RecordRow shape
   issues: SignalIssue[];
   stats: KevRunStats;
@@ -81,8 +82,9 @@ export interface KevApplyArgs {
 export interface Db {
   start(): Promise<{ runId: number; cursor: string | null } | null>; // ingest_kev_start
   catalog(): Promise<Catalog>; // vendors + product_aliases (source cna), as ingest-cves
-  // ingest_kev_held: stored ids with their in_scope, plus not-stored ids whose pull-in failed recently (in_scope null, tried true)
-  held(cveIds: string[]): Promise<{ cve_id: string; in_scope: string | null; tried?: boolean }[]>;
+  // ingest_kev_held: stored ids with their in_scope, plus not-stored ids whose pull-in failed recently (in_scope null,
+  // tried true) or whose record fetch failed transiently (flaky_at: when last seen)
+  held(cveIds: string[]): Promise<{ cve_id: string; in_scope: string | null; tried?: boolean; flaky_at?: string }[]>;
   apply(args: KevApplyArgs): Promise<unknown>; // ingest_kev_apply
   skip(runId: number, stats: KevRunStats): Promise<void>; // ingest_signals_skip('kev', ...)
   fail(runId: number, error: string, stats: KevRunStats): Promise<void>; // ingest_signals_fail('kev', ...)
@@ -112,8 +114,8 @@ function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function recordIssue(cveId: string, why: string): SignalIssue {
-  return { kind: "invalid_record", cve_id: cveId, vendor_raw: "", product_raw: "", raw_value: clip(why, LIMITS.maxIssueText) };
+function recordIssue(cveId: string, why: string, kind: "invalid_record" | "record_fetch_failed" = "invalid_record"): SignalIssue {
+  return { kind, cve_id: cveId, vendor_raw: "", product_raw: "", raw_value: clip(why, LIMITS.maxIssueText) };
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
@@ -207,29 +209,38 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     // Which KEV ids are stored, and which of the others to pull in.
     const held = new Map<string, string>();
     const tried = new Set<string>(); // pull-in failed recently: not a candidate for now
+    const flaky = new Map<string, number>(); // record fetch failed transiently: retried after fresh candidates
     const ids = feed.entries.map((e) => e.cve_id);
     for (let i = 0; i < ids.length; i += HELD_CHUNK) {
       checkDeadline("before a database read");
       for (const h of await deps.db.held(ids.slice(i, i + HELD_CHUNK))) {
         if (h.in_scope !== null) held.set(h.cve_id, h.in_scope);
         if (h.tried === true) tried.add(h.cve_id);
+        if (typeof h.flaky_at === "string") flaky.set(h.cve_id, Date.parse(h.flaky_at) || 0);
       }
     }
     stats.held = held.size;
     checkDeadline("before the catalog read");
     const catalog = await deps.db.catalog();
     const plan = timed(() => planPullIns(feed.entries, held, catalog));
-    const eligible = plan.candidates.filter((c) => !tried.has(c.cve_id));
+    // Fresh candidates in feed order, then flaky ones, the oldest failure first,
+    // so a block of ids that always fail cannot hold every slot.
+    const notTried = plan.candidates.filter((c) => !tried.has(c.cve_id));
+    const eligible = [
+      ...notTried.filter((c) => !flaky.has(c.cve_id)),
+      ...notTried.filter((c) => flaky.has(c.cve_id)).sort((a, b) => (flaky.get(a.cve_id) ?? 0) - (flaky.get(b.cve_id) ?? 0)),
+    ];
     stats.candidates = plan.candidates.length;
     stats.pull_skipped_tried = plan.candidates.length - eligible.length;
     stats.near_miss = plan.issues.length;
 
-    // Fetch phase: the first maxPullIns eligible candidates in feed order,
-    // concurrent, under the deadline. Parsing waits until every fetch has settled.
+    // Fetch phase: the first maxPullIns eligible candidates, concurrent, under
+    // the deadline. Parsing waits until every fetch has settled.
     const wanted = eligible.slice(0, Math.max(0, deps.maxPullIns));
-    // A record fetch that fails after its retries (HTTP error, timeout, refused
-    // redirect) is that CVE's own problem: it becomes an invalid_record issue,
-    // so the CVE counts as tried and the KEV feed is still applied.
+    // A record fetch that fails after its retries (5xx, 403, timeout, refused
+    // redirect) is that CVE's own problem and may pass: it becomes a
+    // record_fetch_failed issue, the CVE is not tried, the cursor stays pending
+    // and the KEV feed is still applied.
     const texts: (string | null)[] = []; // by index into wanted; null for a 404
     const fetchErrors: (string | undefined)[] = []; // by index into wanted
     let next = 0;
@@ -254,13 +265,15 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     // Parse phase.
     const pulled: RecordRow[] = [];
     const issues: SignalIssue[] = [...feed.issues, ...plan.issues];
+    let transient = 0;
     for (let i = 0; i < attempted; i++) {
       const id = wanted[i].cve_id;
       const text = texts[i];
       const fetchError = fetchErrors[i];
       if (fetchError !== undefined) {
-        issues.push(recordIssue(id, `record fetch failed: ${fetchError}`));
+        issues.push(recordIssue(id, `record fetch failed: ${fetchError}`, "record_fetch_failed"));
         stats.invalid++;
+        transient++;
         continue;
       }
       if (text === null || text === undefined) {
@@ -280,13 +293,16 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     }
     stats.pulled = pulled.length;
 
-    const cursorTo = formatKevCursor(fingerprint, stats.pull_deferred === 0);
+    // Pending, so the next run is not skipped, while pull-ins wait, a record
+    // fetch failed transiently, or a rejected row had no usable id (then "*" in
+    // keep stops the database clearing any KEV fields, as a removal cannot be told).
+    const cursorTo = formatKevCursor(fingerprint, stats.pull_deferred === 0 && transient === 0 && feed.unidentified === 0);
     await deps.db.apply({
       runId: run.runId,
       cursorFrom: run.cursor,
       cursorTo,
       entries: feed.entries.map((e) => ({ cve_id: e.cve_id, date_added: e.date_added, due_date: e.due_date, ransomware: e.ransomware })),
-      keep: feed.keep,
+      keep: feed.unidentified > 0 ? [...feed.keep, "*"] : feed.keep,
       pulled,
       issues,
       stats: done(),

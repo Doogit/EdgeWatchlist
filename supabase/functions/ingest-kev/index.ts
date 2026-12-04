@@ -71,7 +71,7 @@ function restDb(): Db {
     async held(cveIds) {
       const r = await rpc("ingest_kev_held", { p_cve_ids: cveIds });
       if (!Array.isArray(r)) throw new Error("ingest_kev_held did not return rows");
-      return r as { cve_id: string; in_scope: string | null; tried?: boolean }[];
+      return r as { cve_id: string; in_scope: string | null; tried?: boolean; flaky_at?: string }[];
     },
     apply(a: KevApplyArgs) {
       return rpc("ingest_kev_apply", {
