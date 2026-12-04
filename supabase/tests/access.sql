@@ -247,9 +247,9 @@ select is(pg_temp.attempt('anon', $q$select public.ingest_cvelist_start()$q$),
   '42501', 'anon calling ingest_cvelist_start fails with 42501');
 select is(pg_temp.attempt('authenticated', $q$select public.ingest_cvelist_start()$q$),
   '42501', 'authenticated calling ingest_cvelist_start fails with 42501');
-select is(pg_temp.attempt('anon', $q$select public.ingest_cvelist_apply(1, null, 'x', '[]', '[]', '[]', '{}')$q$),
+select is(pg_temp.attempt('anon', $q$select public.ingest_cvelist_apply(1, null, 'x', '[]', '[]', '[]', '{}', '[]')$q$),
   '42501', 'anon calling ingest_cvelist_apply fails with 42501');
-select is(pg_temp.attempt('authenticated', $q$select public.ingest_cvelist_apply(1, null, 'x', '[]', '[]', '[]', '{}')$q$),
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_cvelist_apply(1, null, 'x', '[]', '[]', '[]', '{}', '[]')$q$),
   '42501', 'authenticated calling ingest_cvelist_apply fails with 42501');
 select is(pg_temp.attempt('anon', $q$select public.ingest_cvelist_fail(1, 'x', '{}')$q$),
   '42501', 'anon calling ingest_cvelist_fail fails with 42501');
@@ -260,14 +260,14 @@ select results_eq($$
   select f, string_agg(distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end, ',' order by
                        case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end)
     from (values ('public.ingest_cvelist_start()'),
-                 ('public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb)'),
+                 ('public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb, jsonb)'),
                  ('public.ingest_cvelist_fail(bigint, text, jsonb)')) v (f)
    cross join lateral aclexplode(coalesce(
            (select proacl from pg_proc where oid = to_regprocedure(v.f)),
            acldefault('f', (select proowner from pg_proc where oid = to_regprocedure(v.f))))) a
    where a.privilege_type = 'EXECUTE'
    group by f order by f
-$$, $$ values ('public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb)', 'postgres,service_role'),
+$$, $$ values ('public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb, jsonb)', 'postgres,service_role'),
               ('public.ingest_cvelist_fail(bigint, text, jsonb)', 'postgres,service_role'),
               ('public.ingest_cvelist_start()', 'postgres,service_role') $$,
   'the ingest-cves RPCs are executable by their owner and service_role only');

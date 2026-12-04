@@ -518,3 +518,84 @@ Deno.test("N12t fetched text is data: a description with instructions is stored 
   eq(row.raw, rec, "raw keeps the full text");
   ok(row.entries.every((e) => e.vendor_id === vendorId("cisco")), "verdict data unchanged");
 });
+
+// ------------------------------------------------------ review round 1
+
+// Throws `kind` with a message matching every pattern.
+function throwsMatching(fn: () => unknown, kind: new (...a: never[]) => Error, patterns: (RegExp | string)[], what: string): void {
+  try {
+    fn();
+  } catch (e) {
+    if (!(e instanceof kind)) throw new Error(`${what}: threw ${(e as Error)?.name}: ${(e as Error)?.message}, wanted ${kind.name}`);
+    for (const p of patterns) {
+      const hit = typeof p === "string" ? e.message.includes(p) : p.test(e.message);
+      if (!hit) throw new Error(`${what}: message ${JSON.stringify(e.message)} does not match ${p}`);
+    }
+    return;
+  }
+  throw new Error(`${what}: did not throw`);
+}
+const pendingBatch = (log: unknown, cursor: string | null) => planBatch(pendingEntries(log, cursor), cursor, 100);
+
+Deno.test("R2b a cursor older than the oldest deltaLog entry is a gap: the run must fail and point to the backfill", () => {
+  for (const cursor of ["2026-11-01T00:00:00.000Z", "2026-11-01T00:00:00.000Z#2", "2026-11-18T17:08:59.999Z"]) {
+    throwsMatching(() => pendingBatch(clone(deltaLog), cursor), DeltaLogError, [/gap/i, /backfill/i], `cursor ${cursor}`);
+  }
+});
+
+Deno.test("R2c no gap when the cursor is the oldest entry, or null", () => {
+  eq(pendingBatch(clone(deltaLog), "2026-11-18T17:09:00.000Z").cursorTo, "2026-11-20T05:46:00.000Z", "cursor at the oldest entry");
+  eq(pendingBatch(clone(deltaLog), null).cursorTo, "2026-11-20T05:46:00.000Z", "no cursor (first run)");
+});
+
+Deno.test("R3e a record with U+0000 or an unpaired surrogate anywhere is invalid_record", async () => {
+  const cases: [string, (r: Json) => void][] = [
+    ["NUL in the description", (r) => (r.containers.cna.descriptions[0].value = "a\u0000b")],
+    ["high surrogate alone in the title", (r) => (r.containers.cna.title = "x\uD83Dy")],
+    ["low surrogate alone in a product", (r) => (r.containers.cna.affected[0].product = "\uDE00Catalyst")],
+    ["NUL in a field nothing reads", (r) => (r.containers.cna.x_note = "z\u0000")],
+    ["NUL in a key", (r) => (r.containers.cna["bad\u0000key"] = 1)],
+    ["lone surrogate in an ADP container", (r) => (r.containers.adp = [{ providerMetadata: { shortName: "x\uDBFF" } }])],
+  ];
+  for (const [what, mutate] of cases) {
+    const rec = clone(ciscoRec) as Json;
+    mutate(rec);
+    const o = await parse(rec);
+    eq(o.kind, "invalid", `${what}: kind`);
+    eq(o.issues.map((i) => [i.kind, i.cve_id]), [["invalid_record", "CVE-2026-20191"]], `${what}: issue`);
+  }
+  const rejected = clone(rejectedRec) as Json;
+  rejected.containers.cna.rejectedReasons[0].value = "dup\u0000";
+  eq((await parse(rejected)).kind, "invalid", "NUL in a REJECTED record's reason");
+});
+
+Deno.test("R3f a well-formed surrogate pair (an emoji) is still a record", async () => {
+  const rec = clone(ciscoRec) as Json;
+  rec.containers.cna.title = "Catalyst 😀 issue";
+  eq(asRecord(await parse(rec), "emoji title").title, "Catalyst 😀 issue", "title kept");
+});
+
+Deno.test("R9b two pending deltaLog entries with one fetchTime fail, naming it", () => {
+  const log: Json[] = clone(deltaLog);
+  log[1].fetchTime = log[0].fetchTime;
+  for (const cursor of [null, "2026-11-18T17:09:00.000Z"]) {
+    throwsMatching(() => pendingBatch(clone(log), cursor), DeltaLogError, [/duplicate/i, "2026-11-20T05:46:00.000Z"], `cursor ${cursor}`);
+  }
+});
+
+Deno.test("R9c an entry that shares the cursor's fetchTime fails, naming it (nothing is skipped)", () => {
+  // The oldest entry gets the middle entry's fetchTime; the cursor is that fetchTime.
+  const log: Json[] = clone(deltaLog);
+  log[2].fetchTime = log[1].fetchTime;
+  for (const cursor of ["2026-11-19T20:03:00.000Z"]) {
+    throwsMatching(() => pendingBatch(clone(log), cursor), DeltaLogError, [/duplicate/i, "2026-11-19T20:03:00.000Z"], `cursor ${cursor}`);
+  }
+});
+
+Deno.test("R9d duplicates wholly older than the cursor are not parsed and do not fail", () => {
+  const log: Json[] = clone(deltaLog);
+  log.push(clone(log[2]), clone(log[2])); // two more entries at 2026-11-18T17:09, older side
+  log[3].fetchTime = "2026-11-10T00:00:00.000Z";
+  log[4].fetchTime = "2026-11-10T00:00:00.000Z";
+  eq(pendingBatch(log, "2026-11-19T20:03:00.000Z").cursorTo, "2026-11-20T05:46:00.000Z", "runs normally");
+});

@@ -9,7 +9,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(47);
+select plan(85);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -43,7 +43,9 @@ begin
 end;
 $$;
 
--- ingest_cvelist_apply for run k with payload b, as service_role.
+-- ingest_cvelist_apply for run k with payload b, as service_role. A payload
+-- with a 'descoped' key passes it as p_descoped (R4); one without leaves the
+-- parameter to its default, as a caller that predates R4 would.
 create function pg_temp.apply(k text, p_from text, p_to text, b text) returns text
 language plpgsql as $$
 declare
@@ -53,7 +55,12 @@ declare
 begin
   execute 'set local role service_role';
   begin
-    perform public.ingest_cvelist_apply(r, p_from, p_to, p->'records', p->'issues', p->'changes', p->'stats');
+    if p ? 'descoped' then
+      perform public.ingest_cvelist_apply(r, p_from, p_to, p->'records', p->'issues', p->'changes', p->'stats',
+                                          p_descoped => p->'descoped');
+    else
+      perform public.ingest_cvelist_apply(r, p_from, p_to, p->'records', p->'issues', p->'changes', p->'stats');
+    end if;
   exception when others then
     st := sqlstate;
   end;
@@ -160,10 +167,16 @@ values ('CVE-2023-900011', 'kev', 'old title', '{}', repeat('0', 64));
 
 select has_function('public', 'ingest_cvelist_start', array[]::text[], 'S0a ingest_cvelist_start() exists');
 select has_function('public', 'ingest_cvelist_apply',
-  array['bigint', 'text', 'text', 'jsonb', 'jsonb', 'jsonb', 'jsonb'], 'S0b ingest_cvelist_apply(...) exists');
+  array['bigint', 'text', 'text', 'jsonb', 'jsonb', 'jsonb', 'jsonb', 'jsonb'], 'S0b ingest_cvelist_apply(...) exists (R4: p_descoped last)');
 select has_function('public', 'ingest_cvelist_fail', array['bigint', 'text', 'jsonb'], 'S0c ingest_cvelist_fail(...) exists');
-select ok(has_function_privilege('service_role', 'public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb)', 'execute'),
+select ok(coalesce(has_function_privilege('service_role',
+             to_regprocedure('public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb, jsonb)'), 'execute'), false),
   'S0d service_role can execute ingest_cvelist_apply');
+select is((select count(*)::int from pg_proc where proname = 'ingest_cvelist_apply' and pronamespace = 'public'::regnamespace), 1,
+  'R4j ingest_cvelist_apply has one signature (no 7-argument overload left beside the new one)');
+select is((select pg_get_expr(proargdefaults, 0) from pg_proc
+            where oid = to_regprocedure('public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb, jsonb)')),
+  '''[]''::jsonb', 'R4k p_descoped defaults to ''[]''');
 
 -- ------------------------------------------------------- S1, S2 start/lock
 
@@ -181,9 +194,9 @@ select is((select format('%s %s %s', state, in_scope, title) from public.cve_rec
   'published since_2024 first title', 'S3b the record is stored');
 select is((select cursor from public.ingest_state where source = 'cvelist'), '2026-11-20T05:46:00.000Z',
   'S3c the cursor moved in the same call');
-select is((select format('%s %s', status, finished_at is not null) from public.ingest_runs where id = (select id from t_run where k = 'r1')),
+select is((select format('%s %s', status, (finished_at is not null)::text) from public.ingest_runs where id = (select id from t_run where k = 'r1')),
   'ok true', 'S3d the run is ok and finished');
-select is((select format('%s %s', locked_until is null or locked_until <= now(), last_ok_at is not null)
+select is((select format('%s %s', (locked_until is null or locked_until <= now())::text, (last_ok_at is not null)::text)
              from public.ingest_state where source = 'cvelist'),
   'true true', 'S3e the lock is cleared and last_ok_at set');
 select is((select array_agg(upstream_at order by upstream_at) from public.publish_log where cve_id = 'CVE-2026-900001'),
@@ -207,7 +220,7 @@ select results_eq($$
   select kind, cve_id from public.ingest_issues where cve_id like 'CVE-2026-9000%' order by kind $$,
   $$ values ('invalid_record'::text, 'CVE-2026-900003'::text), ('vendor_near_miss', 'CVE-2026-900002') $$,
   'S9 near-miss and invalid-record issues are logged');
-select is((select format('%s %s', stats ? 'duration_ms', stats ? 'cpu_ms') from public.ingest_runs
+select is((select format('%s %s', (stats ? 'duration_ms')::text, (stats ? 'cpu_ms')::text) from public.ingest_runs
             where id = (select id from t_run where k = 'r1')),
   'true true', 'S14 run stats record duration_ms and cpu_ms');
 
@@ -232,13 +245,14 @@ create temp table t_before_fail as
   select last_ok_at from public.ingest_state where source = 'cvelist';
 select is(pg_temp.fail('r3', 'deltaLog error: [{"message":"synthetic upstream error"}] ' || repeat('x', 5000)), 'ok',
   'S13a fail succeeds as service_role');
-select is((select format('%s %s %s', status, finished_at is not null, error like 'deltaLog error: %synthetic upstream error%')
+select is((select format('%s %s %s', status, (finished_at is not null)::text,
+                         (error like 'deltaLog error: %synthetic upstream error%')::text)
              from public.ingest_runs where id = (select id from t_run where k = 'r3')),
   'failed true true', 'S13b the run is failed with the error text');
 select cmp_ok((select length(error) from public.ingest_runs where id = (select id from t_run where k = 'r3')), '<=', 4000,
   'S13c the error text is clipped to 4000 characters');
-select is((select format('%s %s %s', cursor, last_ok_at = (select last_ok_at from t_before_fail),
-                         locked_until is null or locked_until <= now())
+select is((select format('%s %s %s', cursor, (last_ok_at = (select last_ok_at from t_before_fail))::text,
+                         (locked_until is null or locked_until <= now())::text)
              from public.ingest_state where source = 'cvelist'),
   '2026-11-20T05:46:00.000Z true true', 'S13d fail leaves the cursor and last_ok_at, and clears the lock');
 
@@ -253,7 +267,7 @@ insert into t_payload values ('bad', jsonb_build_object(
 select is(pg_temp.start_run('r4'), 'ok', 'N13a run 4 starts');
 select is(pg_temp.apply('r4', '2026-11-20T05:46:00.000Z', '2026-11-22T00:00:00.000Z', 'bad'), '22023',
   'N13b a record with a bad cve_id is refused with 22023');
-select is((select format('%s %s', (select count(*) from public.cve_records where cve_id = 'CVE-2026-900020'), cursor))
+select is((select format('%s %s', (select count(*) from public.cve_records where cve_id = 'CVE-2026-900020'), cursor)
              from public.ingest_state where source = 'cvelist'),
   '0 2026-11-20T05:46:00.000Z', 'N13c nothing from the batch is written, and the cursor did not move');
 select is(pg_temp.fail('r4', 'apply refused'), 'ok', 'N13d the refused run is failed, which clears the lock');
@@ -282,7 +296,7 @@ set local timezone = 'America/New_York';
 select is(pg_temp.start_run('r5'), 'ok', 'S6a run 5 starts');
 select is(pg_temp.apply('r5', '2026-11-20T05:46:00.000Z', '2026-11-26T00:00:00.000Z', 'b2'), 'ok', 'S6b apply of batch 2 succeeds');
 
-select is((select format('%s %s', state, withdrawn_at = '2026-11-25T10:00:00.000Z'::timestamptz)
+select is((select format('%s %s', state, (withdrawn_at = '2026-11-25T10:00:00.000Z'::timestamptz)::text)
              from public.cve_records where cve_id = 'CVE-2026-900001'),
   'withdrawn true', 'S6c a REJECTED record is kept as withdrawn, not deleted');
 select is((select count(*)::int from public.affected_entries where cve_id = 'CVE-2026-900001'), 2,
@@ -306,13 +320,165 @@ reset timezone;
 
 -- ---------------------------------------------------------- S15 schedule
 
-select is((select format('%s %s %s', active, schedule, command) from cron.job where jobname = 'ingest-cves'),
+select is((select format('%s %s %s', active::text, schedule, command) from cron.job where jobname = 'ingest-cves'),
   'false */15 * * * * select ops.call_function(''ingest-cves'')',
   'S15a the ingest-cves schedule is registered disabled, every 15 minutes, through ops.call_function');
 select is((select count(*)::int from cron.job
             where jobname = 'ingest-cves'
               and command !~* '(x-edge-secret|vault|decrypted_secret|http://|https://|bearer)'), 1,
   'S15b cron.job holds no secret, header, Vault read or URL for ingest-cves');
+
+-- ------------------------------------------------- R4 descoped update
+--
+-- A stored CVE whose new version names no catalog vendor any more. The
+-- function cannot know what is stored, so it sends every out-of-scope record of
+-- the batch as {cve_id, date_updated, raw_sha256} in p_descoped. A stored one
+-- loses its affected_entries, is marked out of scope (cve_records.in_scope =
+-- 'none'; see the open question in the U1.4 test-stage return), gets a
+-- publish_log row and queues the publish job of its previous vendor. One that
+-- is not stored changes nothing.
+
+update public.ingest_state set cursor = '2026-11-26T00:00:00.000Z', locked_until = null where source = 'cvelist';
+
+insert into t_payload values ('b4', jsonb_build_object(
+  'records', jsonb_build_array(pg_temp.rec('CVE-2026-900040', 'published', 'since_2024', 'in scope', repeat('a', 64),
+    jsonb_build_array(
+      pg_temp.entry('cna', 'U14 Vendor', 'U14 Product', 'u14v', 'u14p'),
+      pg_temp.entry('siemens-SADP', 'U14 Other', 'U14 Other Product', 'u14w', 'u14q')))),
+  'issues', '[]'::jsonb,
+  'changes', jsonb_build_array(jsonb_build_object('cve_id', 'CVE-2026-900040', 'upstream_at', '2026-11-26T12:00:00.000Z')),
+  'stats', '{"duration_ms": 1, "cpu_ms": 0}'::jsonb));
+
+insert into t_payload values ('b5', jsonb_build_object(
+  'records', '[]'::jsonb,
+  'issues', '[]'::jsonb,
+  'changes', jsonb_build_array(
+    jsonb_build_object('cve_id', 'CVE-2026-900040', 'upstream_at', '2026-11-27T12:00:00.000Z'),
+    jsonb_build_object('cve_id', 'CVE-2026-900041', 'upstream_at', '2026-11-27T12:00:00.000Z')),
+  'stats', '{"duration_ms": 1, "cpu_ms": 0}'::jsonb,
+  'descoped', jsonb_build_array(
+    jsonb_build_object('cve_id', 'CVE-2026-900040', 'date_updated', '2026-11-27T12:00:00.000Z', 'raw_sha256', repeat('b', 64)),
+    jsonb_build_object('cve_id', 'CVE-2026-900041', 'date_updated', '2026-11-27T12:00:00.000Z', 'raw_sha256', repeat('c', 64)))));
+
+select is(pg_temp.start_run('r40'), 'ok', 'R4 setup: run 40 starts');
+select is(pg_temp.apply('r40', '2026-11-26T00:00:00.000Z', '2026-11-27T00:00:00.000Z', 'b4'), 'ok',
+  'R4 setup: CVE-2026-900040 is stored with a CNA entry for u14v');
+update public.jobs set status = 'done', finished_at = now() where dedup_key like 'vendor:u14%' and status = 'pending';
+
+select is(pg_temp.start_run('r41'), 'ok', 'R4 setup: run 41 starts');
+select is(pg_temp.apply('r41', '2026-11-27T00:00:00.000Z', '2026-11-28T00:00:00.000Z', 'b5'), 'ok',
+  'R4a apply with p_descoped succeeds');
+select is((select count(*)::int from public.affected_entries where cve_id = 'CVE-2026-900040'), 0,
+  'R4b a stored descoped CVE keeps none of its old affected_entries');
+select is((select format('%s %s', state, in_scope) from public.cve_records where cve_id = 'CVE-2026-900040'),
+  'published none', 'R4c the stored record is kept and marked out of scope (in_scope = none)');
+select is((select count(*)::int from public.publish_log
+            where cve_id = 'CVE-2026-900040' and upstream_at = '2026-11-27T12:00:00.000Z'::timestamptz), 1,
+  'R4d the descope writes a publish_log row like any change');
+select is((select format('%s %s', kind, payload->>'vendor') from public.jobs
+            where dedup_key = 'vendor:u14v' and status = 'pending'),
+  'publish_vendor u14v', 'R4e the previous CNA vendor gets a publish_vendor job');
+select is((select count(*)::int from public.jobs where dedup_key = 'vendor:u14w' and status = 'pending'), 0,
+  'R4f the ADP-only vendor gets no job');
+select is((select format('%s %s', (select count(*) from public.cve_records where cve_id = 'CVE-2026-900041'),
+                         (select count(*) from public.publish_log where cve_id = 'CVE-2026-900041'))),
+  '0 0', 'R4g a descoped CVE that is not stored changes nothing');
+select is((select cursor from public.ingest_state where source = 'cvelist'), '2026-11-28T00:00:00.000Z',
+  'R4h the cursor moved with the descope batch');
+
+-- Replay (cursor already at the batch end): no change at all.
+create temp table t_snap_r4 as select pg_temp.snap() as s;
+select is(pg_temp.start_run('r42'), 'ok', 'R4 setup: run 42 starts');
+select is(pg_temp.apply('r42', '2026-11-27T00:00:00.000Z', '2026-11-28T00:00:00.000Z', 'b5'), 'ok',
+  'R4i1 a replay of the descope batch is accepted');
+select is(pg_temp.snap(), (select s from t_snap_r4), 'R4i2 the replay changes nothing');
+
+-- The same descope again in a later batch (the job already ran): no new job,
+-- no row change; only the cursor moves.
+update public.jobs set status = 'done', finished_at = now() where dedup_key like 'vendor:u14%' and status = 'pending';
+create temp table t_snap_r4b as select pg_temp.snap() as s;
+select is(pg_temp.start_run('r43'), 'ok', 'R4 setup: run 43 starts');
+select is(pg_temp.apply('r43', '2026-11-28T00:00:00.000Z', '2026-11-29T00:00:00.000Z', 'b5'), 'ok',
+  'R4i3 the same descope in a later batch is accepted');
+select is(pg_temp.snap(), replace((select s from t_snap_r4b), '2026-11-28T00:00:00.000Z', '2026-11-29T00:00:00.000Z'),
+  'R4i4 an already-descoped CVE is not touched again: no new job, only the cursor moved');
+
+-- Back in scope later: the mark is cleared and the entries come back.
+insert into t_payload values ('b7', jsonb_build_object(
+  'records', jsonb_build_array(pg_temp.rec('CVE-2026-900040', 'published', 'since_2024', 'in scope again', repeat('d', 64),
+    jsonb_build_array(pg_temp.entry('cna', 'U14 Vendor', 'U14 Product', 'u14v', 'u14p')))),
+  'issues', '[]'::jsonb,
+  'changes', jsonb_build_array(jsonb_build_object('cve_id', 'CVE-2026-900040', 'upstream_at', '2026-11-29T12:00:00.000Z')),
+  'stats', '{"duration_ms": 1, "cpu_ms": 0}'::jsonb));
+select is(pg_temp.start_run('r44'), 'ok', 'R4 setup: run 44 starts');
+select is(pg_temp.apply('r44', '2026-11-29T00:00:00.000Z', '2026-11-30T00:00:00.000Z', 'b7'), 'ok',
+  'R4l a descoped CVE that matches the catalog again is applied');
+select is((select format('%s %s', in_scope, (select count(*) from public.affected_entries e where e.cve_id = r.cve_id))
+             from public.cve_records r where r.cve_id = 'CVE-2026-900040'),
+  'since_2024 1', 'R4m it is back in scope (since_2024) with its new entry');
+
+-- ---------------------------------------- R8 unchanged record, new batch
+--
+-- The same record (same raw_sha256 and entries) in a later batch: the
+-- affected_entries ids stay, no job is queued, only the cursor and the run change.
+
+-- Set the cursor and free the lock as postgres, so this section does not
+-- depend on the R4 section above.
+update public.ingest_state set cursor = '2026-11-30T00:00:00.000Z', locked_until = null where source = 'cvelist';
+
+insert into t_payload values ('b8', jsonb_build_object(
+  'records', jsonb_build_array(pg_temp.rec('CVE-2026-900050', 'published', 'since_2024', 'unchanged', repeat('e', 64),
+    jsonb_build_array(pg_temp.entry('cna', 'U14 Vendor', 'U14 Product', 'u14v', 'u14p')))),
+  'issues', '[]'::jsonb,
+  'changes', jsonb_build_array(jsonb_build_object('cve_id', 'CVE-2026-900050', 'upstream_at', '2026-11-30T12:00:00.000Z')),
+  'stats', '{"duration_ms": 1, "cpu_ms": 0}'::jsonb));
+select is(pg_temp.start_run('r50'), 'ok', 'R8 setup: run 50 starts');
+select is(pg_temp.apply('r50', '2026-11-30T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 'b8'), 'ok',
+  'R8 setup: CVE-2026-900050 is stored');
+update public.jobs set status = 'done', finished_at = now() where dedup_key like 'vendor:u14%' and status = 'pending';
+create temp table t_ids_r8 as
+  select array_agg(id order by id) as ids from public.affected_entries where cve_id = 'CVE-2026-900050';
+create temp table t_snap_r8 as select pg_temp.snap() as s;
+
+select is(pg_temp.start_run('r51'), 'ok', 'R8 setup: run 51 starts');
+select is(pg_temp.apply('r51', '2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z', 'b8'), 'ok',
+  'R8a the same record in a later batch is accepted');
+select is((select array_agg(id order by id) from public.affected_entries where cve_id = 'CVE-2026-900050'),
+  (select ids from t_ids_r8), 'R8b its affected_entries ids are unchanged');
+select is((select count(*)::int from public.jobs where dedup_key like 'vendor:u14%' and status = 'pending'), 0,
+  'R8c no new pending publish job');
+select is(pg_temp.snap(), replace((select s from t_snap_r8), '2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'),
+  'R8d records, entries, jobs, publish_log and issues are unchanged; only the cursor moved');
+select is((select status from public.ingest_runs where id = (select id from t_run where k = 'r51')), 'ok',
+  'R8e the run is ok');
+
+-- ------------------------------------------------ R6a expired lease takeover
+--
+-- A run killed mid-way leaves its row 'running' and the lock set. The next
+-- start that takes over the expired lock closes every cvelist run still running.
+
+-- Free the lock as postgres, so this section does not depend on the ones above.
+update public.ingest_state set locked_until = null where source = 'cvelist';
+
+select is(pg_temp.start_run('r60'), 'ok', 'R6 setup: run 60 starts (and is then killed)');
+with k as (insert into public.ingest_runs (source, status) values ('kev', 'running') returning id)
+insert into t_run select 'kev', id from k;
+select is(pg_temp.start_run('r60-held'), 'null', 'R6a1 while the lease is live, a start returns null');
+select is((select status from public.ingest_runs where id = (select id from t_run where k = 'r60')), 'running',
+  'R6a2 and leaves the live run running');
+update public.ingest_state set locked_until = now() - interval '1 second' where source = 'cvelist';
+select is(pg_temp.start_run('r61'), 'ok', 'R6a3 a start after the lease expired takes over');
+select is((select format('%s %s %s', status, error, (finished_at is not null)::text)
+             from public.ingest_runs where id = (select id from t_run where k = 'r60')),
+  'failed lease expired (function killed or timed out) true',
+  'R6a4 the killed run is marked failed with the lease-expired error');
+select is((select count(*)::int from public.ingest_runs
+            where source = 'cvelist' and status = 'running'), 1,
+  'R6a5 only the new run is still running');
+select is((select status from public.ingest_runs where id = (select id from t_run where k = 'r61')), 'running',
+  'R6a6 the new run is running');
+select is((select status from public.ingest_runs where id = (select id from t_run where k = 'kev')), 'running',
+  'R6a7 a running run of another source is not touched');
 
 select * from finish();
 rollback;
