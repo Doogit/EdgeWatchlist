@@ -23,9 +23,13 @@
 --     last_seen_at (as ingest's upsert does), so a writer that sends the issue
 --     the entry write already opened does not fail or duplicate it.
 --
--- Alias changes and entry writes are serialised by one transaction-scoped
--- advisory lock (key 2110001, used nowhere else), taken before any read, so
--- neither side decides from a snapshot the other is about to change.
+-- The triggers take no lock (a global lock deadlocked seed against ingest and
+-- ingest against ingest), so an alias change and an entry write committing at
+-- the same moment can each decide from a snapshot the other is about to change.
+-- ops.alias_reconcile() corrects that: one set-based pass that puts every CNA
+-- entry and unmapped_product issue back in line with the current aliases. pg_cron
+-- runs it every 15 minutes (job alias-reconcile), so a wrong mapping lasts at
+-- most that long and is never permanent.
 --
 -- Other issue kinds are never touched. The functions live in ops, are security
 -- definer (they run from service_role's writes: ingest and seed_catalog) and
@@ -64,7 +68,7 @@ create index affected_entries_cna_key
   where container = 'cna';
 
 -- Recomputes the CNA entries of one (vendor, ops.alias_key(string)) key from
--- the current aliases. Callers hold the advisory lock.
+-- the current aliases.
 create function ops.alias_resolve_key(p_vendor_id bigint, p_key text)
 returns void
 language plpgsql
@@ -143,7 +147,6 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform pg_catalog.pg_advisory_xact_lock(2110001);
   if tg_op in ('UPDATE', 'DELETE') and old.source = 'cna' then
     perform ops.alias_resolve_key(old.vendor_id, ops.alias_key(old.product_string));
   end if;
@@ -183,7 +186,6 @@ declare
   v_key     text;
   v_product bigint;
 begin
-  perform pg_catalog.pg_advisory_xact_lock(2110001);
   v_key := ops.alias_key(new.product_raw);
   select a.product_id into v_product
     from public.product_aliases a
@@ -237,7 +239,6 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform pg_catalog.pg_advisory_xact_lock(2110001);
   update public.ingest_issues o
      set last_seen_at = pg_catalog.now()
    where o.kind = new.kind and o.cve_id = new.cve_id and o.raw_value = new.raw_value
@@ -304,19 +305,124 @@ $$;
 revoke all on function ops.refresh_status() from public, anon, authenticated, service_role;
 
 -- ============================================================ reconcile
--- Entries stored before this migration: recompute every CNA key once from the
--- current aliases, then make the snapshot row real.
-do $$
+-- The sweep. Three set-based statements, each one pass (hash joins on the
+-- matching key; issue lookups use ingest_issues_key and ingest_issues_open):
+--   1. every CNA entry of a catalog vendor gets the product_id of its first cna
+--      alias by id (null for out-of-scope or none); publish_vendor is queued only
+--      for vendors with an entry whose product_id changed;
+--   2. open unmapped_product issues are resolved unless some CNA entry with the
+--      same (cve, vendor string, key) still has no alias: an aliased entry's
+--      issue, and an orphan whose record changed its product string or lost its
+--      entries;
+--   3. each CNA entry of a catalog vendor with no alias gets an open issue (a
+--      resolved one is reopened, its 24 hours starting again).
+-- On consistent data it writes nothing and every count is 0. Issue strings are
+-- cut to 1000 characters as ingest's write RPC does.
+create function ops.alias_reconcile()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
 declare
-  r record;
+  v_mapped   integer;
+  v_unmapped integer;
+  v_vendors  integer;
+  v_resolved integer;
+  v_orphans  integer;
+  v_opened   integer;
 begin
-  perform pg_catalog.pg_advisory_xact_lock(2110001);
-  for r in select distinct e.vendor_id, ops.alias_key(e.product_raw) as k
-             from public.affected_entries e
-            where e.container = 'cna' and e.vendor_id is not null loop
-    perform ops.alias_resolve_key(r.vendor_id, r.k);
-  end loop;
+  with first_alias as (
+    select distinct on (a.vendor_id, ops.alias_key(a.product_string))
+           a.vendor_id, ops.alias_key(a.product_string) as k, a.product_id
+      from public.product_aliases a
+     where a.source = 'cna'
+     order by a.vendor_id, ops.alias_key(a.product_string), a.id
+  ), changed as (
+    update public.affected_entries e
+       set product_id = t.want
+      from (select x.id, f.product_id as want
+              from public.affected_entries x
+              left join first_alias f
+                on f.vendor_id = x.vendor_id and f.k = ops.alias_key(x.product_raw)
+             where x.container = 'cna' and x.vendor_id is not null) t
+     where e.id = t.id and e.product_id is distinct from t.want
+    returning e.vendor_id, e.product_id
+  ), queued as (
+    insert into public.jobs (kind, payload, dedup_key)
+    select 'publish_vendor', pg_catalog.jsonb_build_object('vendor', v.slug), 'vendor:' || v.slug
+      from public.vendors v
+     where v.id in (select c.vendor_id from changed c)
+    on conflict (dedup_key) where status = 'pending' do nothing
+    returning 1
+  )
+  select pg_catalog.count(*) filter (where c.product_id is not null),
+         pg_catalog.count(*) filter (where c.product_id is null),
+         pg_catalog.count(distinct c.vendor_id)
+    into v_mapped, v_unmapped, v_vendors
+    from changed c;
+
+  with r as (
+    update public.ingest_issues i
+       set resolved_at = pg_catalog.now()
+     where i.kind = 'unmapped_product' and i.resolved_at is null
+       and not exists (
+             select 1 from public.affected_entries e
+              where e.cve_id = i.cve_id and e.container = 'cna'
+                and pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)) = pg_catalog.lower(i.vendor_raw)
+                and ops.alias_key(pg_catalog.left(e.product_raw, 1000)) = ops.alias_key(i.product_raw)
+                and not exists (
+                      select 1 from public.product_aliases a
+                       where a.source = 'cna' and a.vendor_id = e.vendor_id
+                         and ops.alias_key(a.product_string) = ops.alias_key(e.product_raw)))
+    returning i.cve_id, i.vendor_raw, i.product_raw
+  )
+  select pg_catalog.count(*),
+         pg_catalog.count(*) filter (where not exists (
+           select 1 from public.affected_entries e
+            where e.cve_id = r.cve_id and e.container = 'cna'
+              and pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)) = pg_catalog.lower(r.vendor_raw)
+              and ops.alias_key(pg_catalog.left(e.product_raw, 1000)) = ops.alias_key(r.product_raw)))
+    into v_resolved, v_orphans
+    from r;
+
+  insert into public.ingest_issues as t (kind, cve_id, vendor_raw, product_raw, raw_value)
+  select distinct on (e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)))
+         'unmapped_product', e.cve_id, pg_catalog.left(e.vendor_raw, 1000), pg_catalog.left(e.product_raw, 1000), ''
+    from public.affected_entries e
+   where e.container = 'cna' and e.vendor_id is not null
+     and not exists (
+           select 1 from public.product_aliases a
+            where a.source = 'cna' and a.vendor_id = e.vendor_id
+              and ops.alias_key(a.product_string) = ops.alias_key(e.product_raw))
+     and not exists (
+           select 1 from public.ingest_issues o
+            where o.kind = 'unmapped_product' and o.cve_id = e.cve_id and o.resolved_at is null
+              and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000))
+              and ops.alias_key(o.product_raw) = ops.alias_key(pg_catalog.left(e.product_raw, 1000)))
+   order by e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)), e.id
+  on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
+  do update set resolved_at = null, alerted_at = null,
+                first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
+   where t.resolved_at is not null;
+  get diagnostics v_opened = row_count;
+
+  return pg_catalog.jsonb_build_object(
+    'entries_mapped', v_mapped,
+    'entries_unmapped', v_unmapped,
+    'vendors_queued', v_vendors,
+    'issues_resolved', v_resolved - v_orphans,
+    'orphan_issues_resolved', v_orphans,
+    'issues_opened', v_opened);
 end;
 $$;
+revoke all on function ops.alias_reconcile() from public, anon, authenticated, service_role;
 
+-- Registered disabled like 0009's ops-status-refresh (function-auth.sql N9: no
+-- schedule is active after migrations); enable it after deploy.
+select cron.schedule('alias-reconcile', '*/15 * * * *', 'select ops.alias_reconcile()');
+select cron.alter_job((select jobid from cron.job where jobname = 'alias-reconcile'), active := false);
+
+-- Entries and issues stored before this migration, then make the snapshot row real.
+select ops.alias_reconcile();
 select ops.refresh_status();
