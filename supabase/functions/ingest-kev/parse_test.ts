@@ -117,6 +117,28 @@ Deno.test("P7b a cveID that is a lower-case or padded CVE id is rejected but kep
   eq(g.keep, [], "an id that cannot be identified has nothing to keep");
 });
 
+// r3-security-1 / r3-correctness-1: a rejected row whose id cannot be recovered
+// is counted, so the handler can refuse to clear any KEV fields for the run.
+Deno.test("P7c a rejected row whose cveID cannot be recovered as an exact CVE id is counted in unidentified", () => {
+  for (const bad of ["​CVE-2022-40684", "CVE‑2022‑40684", "CVE-2022-40684.", "CVE-26-1", "", null, 7, undefined]) {
+    const f = parseKevFeed(feed((j) => (j.vulnerabilities[2].cveID = bad)));
+    eq(f.unidentified, 1, `unidentified for ${JSON.stringify(bad)}`);
+    eq(f.keep, [], `nothing to keep for ${JSON.stringify(bad)}`);
+  }
+  const noKey = parseKevFeed(feed((j) => delete j.vulnerabilities[2].cveID));
+  eq(noKey.unidentified, 1, "a row without cveID");
+  const notObj = parseKevFeed(feed((j) => (j.vulnerabilities[2] = 5)));
+  eq(notObj.unidentified, 1, "a row that is not an object");
+});
+
+Deno.test("P7d recoverable rejected rows and a clean feed have unidentified 0", () => {
+  eq(parseKevFeed(feed(() => {})).unidentified, 0, "clean feed");
+  const bad = parseKevFeed(feed((j) => (j.vulnerabilities[2].dateAdded = "2022-13-01")));
+  eq(bad.unidentified, 0, "bad date with a valid id");
+  const lower = parseKevFeed(feed((j) => (j.vulnerabilities[2].cveID = "cve-2022-40684 ")));
+  eq(lower.unidentified, 0, "lower case, padded id");
+});
+
 Deno.test("P8 a bad dateAdded or dueDate skips the row and reports it", () => {
   for (const [field, bad] of [
     ["dateAdded", "2022-13-01"],

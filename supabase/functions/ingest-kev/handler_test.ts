@@ -63,6 +63,7 @@ function fakeDeps(opts: {
   contentType?: string | null;
   held?: Record<string, string>; // cve_id -> in_scope already stored
   tried?: string[]; // ids with a recent failed pull-in (held reports them tried)
+  flaky?: Record<string, string>; // ids with a recent transient fetch failure -> when last seen (ISO)
   records?: Record<string, Json>; // extra or replacement record objects by cve id
   recordTexts?: Record<string, string>; // raw record text by cve id (wins over records)
   recordStatus?: number; // status for every record fetch except the planned 404s
@@ -89,11 +90,15 @@ function fakeDeps(opts: {
     held: (ids) => {
       calls.held.push(ids);
       const tried = new Set(opts.tried ?? []);
-      const out: { cve_id: string; in_scope: string | null; tried?: boolean }[] = [];
+      const out: { cve_id: string; in_scope: string | null; tried?: boolean; flaky_at?: string }[] = [];
       for (const id of ids) {
         const inScope = (opts.held ?? {})[id] ?? null;
-        if (inScope === null && !tried.has(id)) continue;
-        out.push(tried.has(id) ? { cve_id: id, in_scope: inScope, tried: true } : { cve_id: id, in_scope: inScope });
+        const flakyAt = (opts.flaky ?? {})[id];
+        if (inScope === null && !tried.has(id) && flakyAt === undefined) continue;
+        const row: { cve_id: string; in_scope: string | null; tried?: boolean; flaky_at?: string } = { cve_id: id, in_scope: inScope };
+        if (tried.has(id)) row.tried = true;
+        if (flakyAt !== undefined) row.flaky_at = flakyAt;
+        out.push(row);
       }
       return Promise.resolve(out);
     },
@@ -399,7 +404,7 @@ Deno.test("F2b a rejected row with a valid cveID is sent as keep, so the databas
   eq((await handle(req(SECRET), deps)).status, 200, "status");
   const a = calls.apply[0];
   const ids = [kevSample.vulnerabilities[1].cveID, kevSample.vulnerabilities[4].cveID];
-  eq([...a.keep].sort(), [...ids].sort(), "keep lists the two identifiable rejected rows");
+  eq([...a.keep].sort(), [...ids, "*"].sort(), "keep lists the two identifiable rejected rows, plus * for the one that cannot be identified");
   ok(a.entries.every((e) => !ids.includes(e.cve_id)), "and they are not in entries");
 });
 
@@ -414,6 +419,40 @@ Deno.test("F2c a rejected row whose cveID is lower case or padded is sent as kee
     eq(a.keep, [id], `keep names ${JSON.stringify(bad)}`);
     ok(!a.entries.some((e) => e.cve_id === id), "not in entries");
   }
+});
+
+// r3-security-1 / r3-correctness-1: a rejected row whose id cannot be recovered
+// as an exact CVE id means no removal can be trusted this run.
+Deno.test("F2d a rejected row with an unrecoverable cveID applies adds and updates, clears nothing (keep *) and leaves the cursor pending", async () => {
+  for (const bad of ["\u200bCVE-2022-40684", "CVE\u20112022\u201140684", "CVE-2022-40684.", null, 7, ""]) {
+    const feed = feedWith((f) => (f.vulnerabilities[2].cveID = bad));
+    const { deps, calls } = fakeDeps({ feed });
+    eq((await handle(req(SECRET), deps)).status, 200, `status for ${JSON.stringify(bad)}`);
+    eq(calls.fail.length, 0, "not failed");
+    const a = calls.apply[0];
+    ok(a.keep.includes("*"), `keep has * for ${JSON.stringify(bad)}`);
+    eq(a.entries.length, 9, "the other nine entries are still applied");
+    eq(a.cursorTo, `${FP}|pending`, "pending, so removals are retried and the unchanged-catalog skip does not hide it");
+    ok(a.issues.some((i) => i.kind === "invalid_signal"), "the bad row is logged");
+  }
+});
+
+Deno.test("F2e a pending cursor with an unchanged fingerprint is not skipped", async () => {
+  const { deps, calls } = fakeDeps({ cursor: `${FP}|pending` });
+  await handle(req(SECRET), deps);
+  eq(calls.skip.length, 0, "not skipped");
+  eq(calls.apply.length, 1, "applied");
+});
+
+Deno.test("F2f rejected rows whose ids are all recoverable do not send * and the cursor completes", async () => {
+  const feed = feedWith((f) => {
+    f.vulnerabilities[1].dateAdded = "2026-13-45";
+    f.vulnerabilities[2].cveID = "cve-2023-27997 ";
+  });
+  const { deps, calls } = fakeDeps({ feed });
+  await handle(req(SECRET), deps);
+  ok(!calls.apply[0].keep.includes("*"), "no *");
+  eq(calls.apply[0].cursorTo, CURSOR_DONE, "complete");
 });
 
 Deno.test("F3 a malformed feed fails the run and nothing is applied", async () => {
@@ -469,7 +508,11 @@ Deno.test("F8 a record fetch that fails with HTTP 500 after its retries is an in
   eq(a.pulled.length, 0, "nothing pulled");
   const wanted = calls.fetched.filter(isRecordUrl).map(idOf);
   ok(wanted.length > 0, "records were attempted");
-  for (const id of new Set(wanted)) ok(a.issues.some((i) => i.kind === "invalid_record" && i.cve_id === id), `issue names ${id}`);
+  for (const id of new Set(wanted)) {
+    ok(a.issues.some((i) => i.kind === "record_fetch_failed" && i.cve_id === id), `transient issue names ${id}`);
+    ok(!a.issues.some((i) => i.kind === "invalid_record" && i.cve_id === id), `and it is not marked tried (${id})`);
+  }
+  eq(a.cursorTo, `${FP}|pending`, "pending: transient failures are retried by the next run");
   ok(calls.sleeps.length > 0, "the 5xx was retried first");
 });
 
@@ -488,8 +531,77 @@ Deno.test("F8b a record that always answers 403 or throws still lets the feed ap
     eq(calls.apply.length, 1, `${mode}: feed applied`);
     const ids = new Set(calls.fetched.filter(isRecordUrl).map(idOf));
     ok(ids.size > 0, `${mode}: attempted`);
-    for (const id of ids) ok(calls.apply[0].issues.some((i) => i.kind === "invalid_record" && i.cve_id === id), `${mode}: issue names ${id}`);
+    for (const id of ids) {
+      ok(calls.apply[0].issues.some((i) => i.kind === "record_fetch_failed" && i.cve_id === id), `${mode}: transient issue names ${id}`);
+      ok(!calls.apply[0].issues.some((i) => i.kind === "invalid_record" && i.cve_id === id), `${mode}: not marked tried (${id})`);
+    }
+    eq(calls.apply[0].cursorTo, `${FP}|pending`, `${mode}: pending`);
   }
+});
+
+Deno.test("F8c a 404 is still marked tried (invalid_record); only the transient one stays pending", async () => {
+  const { deps, calls } = fakeDeps({
+    fetch: (url, base) => (url === recordUrl("CVE-2023-27997") ? Promise.resolve({ status: 503, text: "busy", contentType: "text/plain" }) : base()),
+  });
+  await handle(req(SECRET), deps);
+  const a = calls.apply[0];
+  ok(a.issues.some((i) => i.kind === "invalid_record" && i.cve_id === "CVE-2020-2506"), "404 is invalid_record");
+  ok(a.issues.some((i) => i.kind === "record_fetch_failed" && i.cve_id === "CVE-2023-27997"), "503 is transient");
+  ok(!a.issues.some((i) => i.kind === "invalid_record" && i.cve_id === "CVE-2023-27997"), "503 is not tried");
+  eq(a.pulled.map((r) => r.cve_id).sort(), ["CVE-2022-40684", "CVE-2023-20198"], "the others are pulled");
+  eq(a.cursorTo, `${FP}|pending`, "pending");
+});
+
+Deno.test("F8d a run with no transient failure completes and logs no transient issue", async () => {
+  const { deps, calls } = fakeDeps();
+  await handle(req(SECRET), deps);
+  eq(calls.apply[0].cursorTo, CURSOR_DONE, "complete");
+  ok(!calls.apply[0].issues.some((i) => i.kind === "record_fetch_failed"), "no transient issue");
+});
+
+// Transient-failed candidates go behind fresh ones, oldest failure first, so a
+// block of permanently flaky ids cannot hold every slot.
+Deno.test("F8e flaky candidates are tried after fresh ones, so they cannot starve them", async () => {
+  const { deps, calls } = fakeDeps({
+    maxPullIns: 2,
+    flaky: { [CANDIDATES[0]]: "2026-12-03T10:00:00+00:00", [CANDIDATES[1]]: "2026-12-03T11:00:00+00:00", [CANDIDATES[2]]: "2026-12-03T12:00:00+00:00" },
+  });
+  await handle(req(SECRET), deps);
+  eq(calls.fetched.filter(isRecordUrl).map(idOf).sort(), [CANDIDATES[3], CANDIDATES[4]].sort(), "the two fresh candidates took the slots");
+});
+
+Deno.test("F8f among flaky candidates the one failed longest ago goes first, so they rotate", async () => {
+  const { deps, calls } = fakeDeps({
+    maxPullIns: 2,
+    flaky: {
+      [CANDIDATES[0]]: "2026-12-03T14:00:00+00:00",
+      [CANDIDATES[1]]: "2026-12-03T09:00:00+00:00",
+      [CANDIDATES[2]]: "2026-12-03T13:00:00+00:00",
+      [CANDIDATES[3]]: "2026-12-03T10:00:00+00:00",
+      [CANDIDATES[4]]: "2026-12-03T12:00:00+00:00",
+    },
+  });
+  await handle(req(SECRET), deps);
+  eq(calls.fetched.filter(isRecordUrl).map(idOf).sort(), [CANDIDATES[1], CANDIDATES[3]].sort(), "the two oldest failures were retried");
+});
+
+Deno.test("F8g twenty permanently flaky ids listed first do not keep later fresh candidates out", async () => {
+  const flaky: Record<string, string> = {};
+  const ids: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    const id = `CVE-2019-${1000 + i}`;
+    ids.push(id);
+    flaky[id] = `2026-12-03T10:${String(i).padStart(2, "0")}:00+00:00`;
+  }
+  const feed = feedWith((f) => {
+    const base = f.vulnerabilities[2]; // a Fortinet row: a catalog vendor, so a pull-in candidate
+    f.vulnerabilities = [...ids.map((id) => ({ ...base, cveID: id })), ...f.vulnerabilities];
+    f.count = f.vulnerabilities.length;
+  });
+  const { deps, calls } = fakeDeps({ feed, flaky, maxPullIns: 20, cursor: "2026.12.03|30|pending" });
+  await handle(req(SECRET), deps);
+  const fetched = calls.fetched.filter(isRecordUrl).map(idOf);
+  for (const id of CANDIDATES) ok(fetched.includes(id), `fresh candidate ${id} was fetched ahead of the flaky block`);
 });
 
 Deno.test("F9 a record that is not JSON, or has U+0000, is an invalid_record issue and is not pulled", async () => {

@@ -18,7 +18,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(166);
+select plan(176);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -212,6 +212,21 @@ select is(pg_temp.res('h3'),
   '[{"cve_id": "CVE-2022-91001", "in_scope": "kev", "tried": true}, {"cve_id": "CVE-2022-91003", "in_scope": "none"}, {"cve_id": "CVE-2022-91004", "in_scope": null, "tried": true}]'::jsonb,
   'K11 held marks a recent failure tried (stored or not), and an 8-day-old one is neither listed nor tried');
 
+-- r3-correctness-2: a transient record-fetch failure is its own issue kind. It is not "tried"; held reports
+-- when it was last seen ("flaky_at") so the handler can put the oldest first and rotate.
+select lives_ok($q$insert into public.ingest_issues (kind, cve_id, raw_value, last_seen_at) values
+  ('record_fetch_failed', 'CVE-2022-91201', 'record fetch failed (transient)', now() - interval '1 day'),
+  ('record_fetch_failed', 'CVE-2022-91202', 'record fetch failed (transient)', now() - interval '8 days'),
+  ('record_fetch_failed', 'CVE-2022-91004', 'record fetch failed (transient)', now())$q$,
+  'K12 the issue kind record_fetch_failed is allowed');
+select is(pg_temp.sr('h4', $q$select public.ingest_kev_held(array['CVE-2022-91004', 'CVE-2022-91201', 'CVE-2022-91202'])$q$), 'ok',
+  'K13 held answers for ids with transient failures');
+select is((select jsonb_agg(e - 'flaky_at' order by e->>'cve_id') from jsonb_array_elements(pg_temp.res('h4')) e),
+  '[{"cve_id": "CVE-2022-91004", "in_scope": null, "tried": true}, {"cve_id": "CVE-2022-91201", "in_scope": null}]'::jsonb,
+  'K14 a recent transient failure is listed but not tried, an 8-day-old one is not listed, and tried is unaffected');
+select is((select count(*)::int from jsonb_array_elements(pg_temp.res('h4')) e where (e->>'flaky_at')::timestamptz > now() - interval '2 days'), 2,
+  'K15 both recent transient failures carry flaky_at');
+
 -- ======================================================== KEV: first apply
 
 -- A, B, C, D listed; P (pre-2024) and Q (since 2024, held as none) pulled in.
@@ -400,6 +415,19 @@ select is(pg_temp.kev_apply('k10', 'v4|1|complete', 'v5|1|complete', '[]', '[]',
 select is(pg_temp.kev_apply('k10', 'v4|1|complete', 'v5|1|complete', '[]', '[]', '[]', '{}', '{"a": 1}'), '22023',
   'KB8 a keep value that is not an array is refused (22023)');
 select is(pg_temp.sr('', format($q$select public.ingest_signals_skip('kev', %L, '{}')$q$, pg_temp.run_id('k10'))), 'ok', 'KB9 release the lock');
+
+-- r3-security-1 / r3-correctness-1: the keep value "*" means "a rejected row could not be tied to a CVE id":
+-- adds and updates apply, but no record's KEV fields are cleared.
+select is(pg_temp.start('kev', 'k11'), 'ok', 'KB10 start');
+select is(pg_temp.kev_apply('k11', 'v4|1|complete', 'v5|1|pending',
+  jsonb_build_array(pg_temp.ent('CVE-2022-91000', '2022-05-01', '2022-05-22', false)), '[]', '[]', '{}', '["*"]'),
+  'ok', 'KB11 a keep list with "*" is accepted');
+select is((select kev_added::text from public.cve_signals where cve_id = 'CVE-2022-91005'), '2023-10-16',
+  'KB12 with "*" no held record that the entries do not list loses its KEV fields');
+select is(pg_temp.res('a') ->> 'cleared', '0', 'KB13 and the apply reports nothing cleared');
+select is(pg_temp.kev_apply('k11', 'v5|1|pending', 'v6|1|complete', '[]', '[]', '[]', '{}', '["*", "bogus"]'), '22023',
+  'KB14 "*" next to an id that is not a CVE id is still refused (22023)');
+select is(pg_temp.sr('', format($q$select public.ingest_signals_skip('kev', %L, '{}')$q$, pg_temp.run_id('k11'))), 'ok', 'KB15 release the lock');
 
 -- ============================================================ EPSS: held ids
 

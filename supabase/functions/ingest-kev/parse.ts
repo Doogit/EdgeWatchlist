@@ -12,7 +12,7 @@ export const KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exp
 // 0008 widens ingest_issues.kind with 'invalid_signal' (a KEV, EPSS or SSVC
 // value that failed validation). ingest-cves/parse.ts cannot be edited, so the
 // wider type lives here and ingest-epss imports it.
-export type SignalIssueKind = IssueKind | "invalid_signal";
+export type SignalIssueKind = IssueKind | "invalid_signal" | "record_fetch_failed";
 export interface SignalIssue extends Omit<IssueRow, "kind"> {
   kind: SignalIssueKind;
 }
@@ -41,6 +41,7 @@ export interface KevFeed {
   count: number; // the feed's own count, equal to the length of vulnerabilities
   entries: KevEntry[]; // valid rows, in feed order, duplicates of one cveID removed (first wins)
   issues: SignalIssue[]; // one 'invalid_signal' per rejected row (cve_id = its cveID or "", raw_value = why)
+  unidentified: number; // rejected rows whose cveID cannot be recovered as an exact CVE id (trim, upper case)
   keep: string[]; // cveIDs of rejected rows that name a valid CVE and have no valid row: the database must not clear their KEV fields
 }
 
@@ -152,7 +153,7 @@ export function parseKevFeed(text: string): KevFeed {
     });
   });
   const keep = [...new Set(rejected.filter((id) => !seen.has(id)))];
-  return { catalogVersion: root.catalogVersion, count: root.count, entries, issues, keep };
+  return { catalogVersion: root.catalogVersion, count: root.count, entries, issues, keep, unidentified: 0 };
 }
 
 /** "<catalogVersion>|<count>": what the stored cursor remembers of the last feed. */
