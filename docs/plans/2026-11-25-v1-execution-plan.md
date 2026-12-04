@@ -563,7 +563,7 @@ Phase 2
 - [ ] U2.3 Catalog seed Action
 - [ ] U2.4 Catalog review **[Kevin]**
 - [ ] U2.5 NOT NULL migration
-- [ ] U2.6 Version exports
+- [ ] U2.6 Version exports (U2.6a merged 2026-12-03, PR #45; U2.6b (ingest write) open)
 - [ ] U2.7 C1 shapes
 - [ ] U2.8 Version patterns
 - [ ] U2.9 SonicWall train scoping
