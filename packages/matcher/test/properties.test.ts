@@ -305,11 +305,8 @@ test("property: padding an installed version with .0 never changes its verdict, 
     fc.property(
       caseFor(),
       ([e, { core, d }]) => {
-        // Narrowed (found by this property, seed 20261203): a train longer than the installed
-        // version ("7.0.x" against "7") is checked by token prefix, so "7" is outside it while "7.0"
-        // is inside. See the regression record below; reported as a possible matcher bug.
-        const size = (s: string) => s.match(/\d+/g)?.length ?? 0;
-        fc.pre(!e.specs.some((s) => s.k === "train" && size(s.v) > size(core)));
+        // Not narrowed: a train longer than the installed version ("7.0.x" against "7") holds it, as
+        // compareVersions counts missing components as zero (U2.7a finding 1; regression record below).
         const entry = toEntry(e);
         assert.equal(verdictOf([entry], d(`${core}.0`)), verdictOf([entry], d(core)), `${e.id}: ${d(core)} vs ${d(`${core}.0`)}`);
       },
@@ -318,9 +315,10 @@ test("property: padding an installed version with .0 never changes its verdict, 
   );
 });
 
-// Found by the property above. compareVersions says "7" == "7.0", but startsWithTokens puts only "7.0"
-// in the "7.0.x" train, so the shorter spelling of an affected version reads as not affected.
-test("regression record: a train treats '7' and '7.0' alike", { todo: "possible matcher bug in train prefix matching" }, () => {
+// Found by the property above. compareVersions says "7" == "7.0", but startsWithTokens used to put only
+// "7.0" in the "7.0.x" train, so the shorter spelling of an affected version read as not affected.
+// Fixed in U2.7a.
+test("regression record: a train treats '7' and '7.0' alike", () => {
   const entry: CnaAffected = { vendor: "Fortinet", defaultStatus: "unaffected", versions: [{ version: "7.0.x", status: "affected" }] };
   assert.equal(verdictOf([entry], "7"), verdictOf([entry], "7.0"));
 });
@@ -558,17 +556,27 @@ const knownUnparseable = fc.oneof(
 );
 
 // A rule that needs a comparison: a range, a train, or one the vendor gave no usable version for.
-// Narrowed: an entry of exact versions only matches by equality, so today "latest" against
-// Fortinet's list of exact "7.4.8" falls to the default (not_listed or not_affected). That is
-// how Cisco's enumerated versions work, but for an installed string with no version in it
-// it is a possible rule-2 gap; reported in the U2.14 open questions.
+// Narrowed for installed strings that hold a digit ("9.3(8)", "7.4.8 GA"): an entry of exact
+// versions only matches those by equality, as Cisco's enumerated versions work, so a miss falls
+// to the vendor default.
 const needsComparison = (norm: NormalizedEntry) => norm.rules.some((r) => r.status !== "unaffected" && r.kind !== "exact" && r.kind !== "all");
 
-test("property: an installed version that cannot be compared is unverified against any rule that needs a comparison", () => {
+// An installed string with no digit after the profile's clean ("latest", "", "n/a") names no version
+// at all, so no rule can match it and the vendor default cannot apply: the only honest answer is
+// unverified, against every entry, exact-only ones included (U2.7a finding 4). Entries with a rule of
+// kind "all" are left out: what such a string gives there is an open question.
+const hasNoDigit = (id: string, version: string) => !/\d/.test((profileById(id).clean ?? genericClean)(version).value);
+
+test("property: an installed version that cannot be compared is unverified (no digit: against any entry; otherwise against any rule that needs a comparison)", () => {
   const check = (e: EntrySpec, version: string) => {
     const norm = normalizeEntry(toEntry(e));
-    fc.pre(needsComparison(norm));
     const r = evaluate([norm], { version });
+    if (hasNoDigit(e.id, version)) {
+      fc.pre(!norm.rules.some((rule) => rule.kind === "all"));
+      assert.equal(r.status, "unverified", `${e.id}: ${JSON.stringify(version)} -> ${r.status} (${r.reason})`);
+      return;
+    }
+    fc.pre(needsComparison(norm));
     assert.ok(allowedPast(r), `${e.id}: ${JSON.stringify(version)} -> ${r.status} (${r.reason})`);
   };
   fc.assert(fc.property(entrySpec(), knownUnparseable, check), { ...RUN, numRuns: 500 });

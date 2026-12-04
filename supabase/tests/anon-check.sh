@@ -12,12 +12,13 @@
 # on any status or body it does not expect. Needs bash, curl and jq.
 set -euo pipefail
 
-# The 11 tables from 0001_init.sql. A new table must be added here; the pgTAP
+# The 11 tables from 0001_init.sql and ops_status (U1.8). A new table must be added here; the pgTAP
 # test (access.sql) covers new objects without edits. The service-role step
 # fails if the API lists any table or function not named here (the anon
 # OpenAPI root may be denied on hosted, so it cannot be relied on).
 TABLES=(vendors products product_aliases cve_records cve_signals affected_entries
-        jobs ingest_state ingest_runs ingest_issues publish_log)
+        jobs ingest_state ingest_runs ingest_issues publish_log
+        ops_status)  # U1.8 (0009): the one-row ops snapshot; service_role select only
 
 # The self-test job uses a kind the jobs CHECK allows (0001 has no 'selftest'),
 # marked by this dedup_key prefix. It is idempotent if a worker ever ran it,
@@ -118,7 +119,9 @@ run_anon() {
     # unfiltered PATCH is refused by safeupdate, 21000). The OpenAPI root
     # below lists such a grant when anon may read it; access.sql catches it
     # from the catalog and by a real attempt (local stack only).
-    # The update sets a plain column (an identity column gives 400 428C9).
+    # The update sets a plain column (an identity column gives 400 428C9), to
+    # a value of its type (ops_status has only timestamps and counts).
+    val='"anon-check"'
     case $t in
       vendors | products) col=name ;;
       product_aliases) col=product_string ;;
@@ -130,8 +133,9 @@ run_anon() {
       ingest_runs) col=error ;;
       ingest_issues) col=raw_value ;;
       publish_log) col=cve_id ;;
+      ops_status) col=failed_jobs val=0 ;;
     esac
-    api PATCH "/rest/v1/$t?$pk=eq.-1" "{\"$col\":\"anon-check\"}" 'Prefer: return=minimal'
+    api PATCH "/rest/v1/$t?$pk=eq.-1" "{\"$col\":$val}" 'Prefer: return=minimal'
     denied "anon update $t" "$msg"
     api DELETE "/rest/v1/$t?$pk=eq.-1" '' 'Prefer: return=minimal'
     denied "anon delete $t" "$msg"
@@ -180,6 +184,14 @@ run_anon() {
   denied "anon rpc ingest_signals_skip" "permission denied for function ingest_signals_skip"
   api POST /rest/v1/rpc/ingest_signals_fail '{"p_source":"kev","p_run_id":-1,"p_error":"anon-check","p_stats":{}}'
   denied "anon rpc ingest_signals_fail" "permission denied for function ingest_signals_fail"
+  # ops.refresh_status (U1.8) lives in the internal ops schema: the API must not
+  # find it in public (404 PGRST202), so it cannot be called from outside.
+  api POST /rest/v1/rpc/refresh_status '{}'
+  if [ "$STATUS" = 404 ] && jq -e '.code == "PGRST202"' <<<"$BODY" >/dev/null 2>&1; then
+    pass "anon rpc refresh_status is not exposed (404 PGRST202)"
+  else
+    fail "anon rpc refresh_status is not exposed (wanted 404 PGRST202)"
+  fi
 
   # OpenAPI root: denied, or lists no table, view or function. If it is denied,
   # only TABLES are probed as anon; the service-role step checks that list.
