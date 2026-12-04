@@ -1,0 +1,527 @@
+// U1.6 tests for the ingest-kev request handler, with injected fakes: no env,
+// no network, no DB. The secret below is a fake test value, not a real secret.
+import fortiRec from "./fixtures/CVE-2022-40684.json" with { type: "json" };
+import ciscoRec from "./fixtures/CVE-2023-20198.json" with { type: "json" };
+import forti2Rec from "./fixtures/CVE-2023-27997.json" with { type: "json" };
+import kevSample from "./fixtures/kev-sample.json" with { type: "json" };
+import { SECRET_HEADER } from "../_shared/auth.ts";
+import { type Catalog, recordUrl } from "../ingest-cves/parse.ts";
+import * as H from "./handler.ts";
+import { type Db, type Deps, handle, type KevApplyArgs, type KevRunStats } from "./handler.ts";
+import { KEV_LIMITS, KEV_URL } from "./parse.ts";
+
+const SECRET = "test-only-not-a-secret-u16-kev";
+const FP = "2026.12.03|10"; // fingerprint of the trimmed fixture
+const CURSOR_DONE = `${FP}|complete`;
+const IDS = ["CVE-2022-40684", "CVE-2023-20198", "CVE-2023-27997"]; // fixture records exist for these
+const CANDIDATES = ["CVE-2022-40684", "CVE-2023-20198", "CVE-2023-27997", "CVE-2020-2506", "CVE-2021-20028"]; // last two have no fixture record: 404
+
+function eq(got: unknown, want: unknown, what: string): void {
+  const g = JSON.stringify(got);
+  const w = JSON.stringify(want);
+  if (g !== w) throw new Error(`${what}: expected ${w}, got ${g}`);
+}
+function ok(cond: unknown, what: string): void {
+  if (!cond) throw new Error(what);
+}
+// biome-ignore lint/suspicious/noExplicitAny: tests mutate fixture JSON of arbitrary shape
+type Json = any;
+
+const CATALOG: Catalog = {
+  vendors: [
+    { id: 1, slug: "cisco", name: "Cisco", vendorStrings: ["Cisco"], ownFilers: [], ownFilerOrgIds: [] },
+    { id: 2, slug: "fortinet", name: "Fortinet", vendorStrings: ["Fortinet"], ownFilers: [], ownFilerOrgIds: [] },
+    { id: 4, slug: "qnap", name: "QNAP", vendorStrings: ["QNAP Systems Inc."], ownFilers: [], ownFilerOrgIds: [] },
+    { id: 5, slug: "sonicwall", name: "SonicWall", vendorStrings: ["SonicWall"], ownFilers: [], ownFilerOrgIds: [] },
+  ],
+  aliases: [
+    { vendorId: 2, vendorString: "Fortinet", productString: "FortiOS", productId: 1, outOfScope: false },
+    { vendorId: 1, vendorString: "Cisco", productString: "Cisco IOS XE Software", productId: 9, outOfScope: false },
+  ],
+};
+
+type Fetched = { status: number; text: string; contentType: string | null };
+
+interface Calls {
+  start: number;
+  catalog: number;
+  held: string[][];
+  apply: KevApplyArgs[];
+  skip: { runId: number; stats: KevRunStats }[];
+  fail: { runId: number; error: string; stats: KevRunStats }[];
+  fetched: string[];
+  logs: string[];
+  sleeps: number[];
+}
+
+function fakeDeps(opts: {
+  secret?: string | undefined;
+  locked?: boolean;
+  cursor?: string | null; // the stored cursor start() returns (default: never run)
+  feed?: string; // the KEV feed text served
+  feedStatus?: number;
+  contentType?: string | null;
+  held?: Record<string, string>; // cve_id -> in_scope already stored
+  records?: Record<string, Json>; // extra or replacement record objects by cve id
+  recordTexts?: Record<string, string>; // raw record text by cve id (wins over records)
+  recordStatus?: number; // status for every record fetch except the planned 404s
+  maxPullIns?: number;
+  fetch?: (url: string, base: () => Promise<Fetched>) => Promise<Fetched>;
+  now?: () => number;
+  applyFails?: boolean;
+} = {}): { deps: Deps; calls: Calls } {
+  const calls: Calls = { start: 0, catalog: 0, held: [], apply: [], skip: [], fail: [], fetched: [], logs: [], sleeps: [] };
+  const texts = new Map<string, string>();
+  for (const rec of [fortiRec, ciscoRec, forti2Rec] as Json[]) texts.set(recordUrl(rec.cveMetadata.cveId) ?? "bad", JSON.stringify(rec));
+  for (const [id, rec] of Object.entries(opts.records ?? {})) texts.set(recordUrl(id) ?? "bad", JSON.stringify(rec));
+  for (const [id, t] of Object.entries(opts.recordTexts ?? {})) texts.set(recordUrl(id) ?? "bad", t);
+  const cursor = "cursor" in opts ? (opts.cursor ?? null) : null;
+  const db: Db = {
+    start: () => {
+      calls.start++;
+      return Promise.resolve(opts.locked ? null : { runId: 88, cursor });
+    },
+    catalog: () => {
+      calls.catalog++;
+      return Promise.resolve(CATALOG);
+    },
+    held: (ids) => {
+      calls.held.push(ids);
+      return Promise.resolve(Object.entries(opts.held ?? {}).filter(([id]) => ids.includes(id)).map(([cve_id, in_scope]) => ({ cve_id, in_scope })));
+    },
+    apply: (args) => {
+      calls.apply.push(args);
+      return opts.applyFails ? Promise.reject(new Error("apply_rpc returned HTTP 500: boom")) : Promise.resolve({ replay: false });
+    },
+    skip: (runId, stats) => {
+      calls.skip.push({ runId, stats });
+      return Promise.resolve();
+    },
+    fail: (runId, error, stats) => {
+      calls.fail.push({ runId, error, stats });
+      return Promise.resolve();
+    },
+  };
+  const deps: Deps = {
+    secret: "secret" in opts ? opts.secret : SECRET,
+    db,
+    fetchText: (url) => {
+      calls.fetched.push(url);
+      const base = (): Promise<Fetched> => {
+        if (url === KEV_URL) {
+          return Promise.resolve({
+            status: opts.feedStatus ?? 200,
+            text: opts.feed ?? JSON.stringify(kevSample),
+            contentType: "contentType" in opts ? (opts.contentType ?? null) : "application/json",
+          });
+        }
+        if (opts.recordStatus) return Promise.resolve({ status: opts.recordStatus, text: "busy", contentType: "text/plain" });
+        const text = texts.get(url);
+        if (text === undefined) return Promise.resolve({ status: 404, text: "404: Not Found", contentType: "text/plain; charset=utf-8" });
+        return Promise.resolve({ status: 200, text, contentType: "text/plain; charset=utf-8" });
+      };
+      return opts.fetch ? opts.fetch(url, base) : base();
+    },
+    log: (line) => calls.logs.push(line),
+    maxPullIns: opts.maxPullIns ?? 20,
+    now: opts.now ?? (() => performance.now()),
+    sleep: (ms) => {
+      calls.sleeps.push(ms);
+      return Promise.resolve();
+    },
+  };
+  return { deps, calls };
+}
+
+function req(secret?: string): Request {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (secret !== undefined) headers.set(SECRET_HEADER, secret);
+  return new Request("http://127.0.0.1:54321/functions/v1/ingest-kev", { method: "POST", headers, body: "{}" });
+}
+const isRecordUrl = (url: string): boolean => url !== KEV_URL;
+const idOf = (url: string): string => url.slice(url.lastIndexOf("/") + 1, -5);
+const feedWith = (mutate: (f: Json) => void): string => {
+  const f: Json = structuredClone(kevSample);
+  mutate(f);
+  return JSON.stringify(f);
+};
+function untouched(calls: Calls, what: string): void {
+  eq([calls.start, calls.catalog, calls.held.length, calls.apply.length, calls.skip.length, calls.fail.length, calls.fetched.length], [0, 0, 0, 0, 0, 0, 0], `${what}: no DB or fetch call`);
+}
+async function failed(opts: Parameters<typeof fakeDeps>[0], what: string): Promise<Calls> {
+  const { deps, calls } = fakeDeps(opts);
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 500, `${what}: status`);
+  eq(calls.fail.length, 1, `${what}: the run is marked failed once`);
+  eq(calls.apply.length, 0, `${what}: nothing is applied, so the cursor does not move`);
+  eq(calls.skip.length, 0, `${what}: not skipped`);
+  ok(calls.fail[0].error.length > 0 && calls.fail[0].error.length <= 4000, `${what}: the error is named and clipped`);
+  return calls;
+}
+
+// ------------------------------------------------------------ secret and lock
+
+Deno.test("A1 a call without the shared secret is rejected, no work", async () => {
+  const { deps, calls } = fakeDeps();
+  eq((await handle(req(), deps)).status, 401, "status");
+  untouched(calls, "no header");
+});
+
+Deno.test("A2 a call with a wrong secret is rejected, no work", async () => {
+  const { deps, calls } = fakeDeps();
+  eq((await handle(req("test-only-wrong-value"), deps)).status, 401, "status");
+  untouched(calls, "wrong secret");
+});
+
+Deno.test("A3 no configured secret fails closed", async () => {
+  const { deps, calls } = fakeDeps({ secret: undefined });
+  eq((await handle(req(SECRET), deps)).status, 500, "status");
+  untouched(calls, "no secret configured");
+});
+
+Deno.test("A4 the secret is never in output, logs, fail text or the apply payload", async () => {
+  const variants = [
+    fakeDeps(),
+    fakeDeps({ feedStatus: 503 }),
+    fakeDeps({ feed: "{" }),
+    fakeDeps({ applyFails: true }),
+    fakeDeps({ fetch: () => Promise.reject(new DOMException("The signal has been aborted", "TimeoutError")) }),
+  ];
+  for (const v of variants) {
+    const res = await handle(req(SECRET), v.deps);
+    const body = await res.text();
+    ok(!body.includes(SECRET), "response body has no secret");
+    for (const line of v.calls.logs) ok(!line.includes(SECRET), `log line has no secret: ${line}`);
+    for (const f of v.calls.fail) ok(!f.error.includes(SECRET), "fail text has no secret");
+    for (const a of v.calls.apply) ok(!JSON.stringify(a).includes(SECRET), "apply payload has no secret");
+  }
+});
+
+Deno.test("A5 a run that finds the lock held does nothing", async () => {
+  const { deps, calls } = fakeDeps({ locked: true });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq((await res.json()).status, "skipped", "body");
+  eq([calls.fetched.length, calls.apply.length, calls.skip.length, calls.fail.length], [0, 0, 0, 0], "no fetch, apply, skip or fail");
+});
+
+Deno.test("A6 two runs at once: one works, the other is told the lock is held", async () => {
+  let taken = false;
+  const a = fakeDeps();
+  const b = fakeDeps();
+  for (const f of [a, b]) {
+    const real = f.deps.db.start;
+    f.deps.db.start = async () => {
+      if (taken) return null;
+      taken = true;
+      return await real();
+    };
+  }
+  await Promise.all([handle(req(SECRET), a.deps), handle(req(SECRET), b.deps)]);
+  eq(a.calls.apply.length + b.calls.apply.length, 1, "exactly one apply");
+});
+
+// --------------------------------------------------------------- the happy run
+
+Deno.test("B1 a first run applies every entry, pulls in the pre-2024 catalog-vendor records and completes the cursor", async () => {
+  const { deps, calls } = fakeDeps();
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq(calls.fail.length, 0, "no fail");
+  eq(calls.apply.length, 1, "one apply");
+  const a = calls.apply[0];
+  eq([a.runId, a.cursorFrom, a.cursorTo], [88, null, CURSOR_DONE], "run id and cursor");
+  eq(a.entries.length, 10, "every valid KEV entry is sent, so the database can clear removed ones");
+  eq(a.entries.find((e) => e.cve_id === "CVE-2022-40684"), { cve_id: "CVE-2022-40684", date_added: "2022-10-11", due_date: "2022-11-01", ransomware: true }, "entry shape");
+  eq(a.pulled.map((r) => r.cve_id).sort(), [...IDS].sort(), "the three records with fixtures are pulled");
+  ok(a.pulled.every((r) => r.window === "before_2024" && r.state === "published"), "pre-2024 published records");
+  ok(a.pulled.find((r) => r.cve_id === "CVE-2022-40684")?.entries.some((e) => e.vendor_id === 2), "the record is normalised against the catalog (vendor_id 2)");
+  eq(calls.held.flat().length >= 10 && calls.held.flat().includes("CVE-2022-40684"), true, "held() was asked about the KEV ids");
+  eq(calls.catalog, 1, "catalog read once");
+  eq(a.stats.entries, 10, "stats.entries");
+  eq(a.stats.pulled, 3, "stats.pulled");
+  eq(a.stats.candidates, 5, "stats.candidates");
+  eq(a.stats.pull_deferred, 0, "stats.pull_deferred");
+  const missing = a.issues.filter((i) => i.kind === "invalid_record").map((i) => i.cve_id).sort();
+  eq(missing, ["CVE-2020-2506", "CVE-2021-20028"], "the two records the repo has no file for (404) are logged, not dropped");
+});
+
+Deno.test("B2 stats carry duration and cpu time from the injected clock", async () => {
+  let t = 0;
+  const { deps, calls } = fakeDeps({ now: () => (t += 1) });
+  await handle(req(SECRET), deps);
+  const s = calls.apply[0].stats;
+  ok(Number.isFinite(s.cpu_ms) && s.cpu_ms > 0, `cpu_ms ${s.cpu_ms}`);
+  ok(Number.isFinite(s.duration_ms) && s.duration_ms > 0, `duration_ms ${s.duration_ms}`);
+});
+
+// ------------------------------------------------------- skip and resume
+
+Deno.test("S1 an unchanged, complete catalog skips: the run is closed with skip, nothing else", async () => {
+  const { deps, calls } = fakeDeps({ cursor: CURSOR_DONE });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq((await res.json()).status, "skipped", "body");
+  eq([calls.skip.length, calls.apply.length, calls.fail.length], [1, 0, 0], "skip once");
+  eq(calls.skip[0].stats.skipped, true, "stats.skipped");
+  eq([calls.catalog, calls.held.length], [0, 0], "no catalog or held read");
+  eq(calls.fetched, [KEV_URL], "only the feed was fetched");
+});
+
+Deno.test("S2 an unchanged catalog with pull-ins still pending is not skipped", async () => {
+  const { deps, calls } = fakeDeps({ cursor: `${FP}|pending` });
+  await handle(req(SECRET), deps);
+  eq(calls.skip.length, 0, "not skipped");
+  eq(calls.apply.length, 1, "applied");
+  eq(calls.apply[0].cursorFrom, `${FP}|pending`, "cursorFrom");
+  eq(calls.apply[0].cursorTo, CURSOR_DONE, "now complete");
+});
+
+Deno.test("S3 a changed catalogVersion or count is not skipped", async () => {
+  for (const cursor of ["2026.12.02|10|complete", "2026.12.03|1811|complete"]) {
+    const { deps, calls } = fakeDeps({ cursor });
+    await handle(req(SECRET), deps);
+    eq(calls.skip.length + calls.apply.length, 1, `cursor ${cursor}: one close`);
+    eq(calls.apply.length, 1, `cursor ${cursor}: applied`);
+  }
+});
+
+Deno.test("S4 a run killed before apply leaves the cursor, and the next run repeats the same work", async () => {
+  const first = fakeDeps({ applyFails: true });
+  const r1 = await handle(req(SECRET), first.deps);
+  eq(r1.status, 500, "the killed run fails");
+  eq(first.calls.fail.length, 1, "marked failed");
+  const second = fakeDeps(); // the stored cursor never moved, so start() returns null again
+  await handle(req(SECRET), second.deps);
+  eq(second.calls.apply.length, 1, "the next run applies");
+  eq(second.calls.apply[0].cursorFrom, first.calls.apply[0].cursorFrom, "same cursorFrom");
+  eq(second.calls.apply[0].entries, first.calls.apply[0].entries, "same entries");
+  eq(second.calls.apply[0].pulled.map((r) => r.cve_id), first.calls.apply[0].pulled.map((r) => r.cve_id), "same pull-ins");
+});
+
+// ---------------------------------------------------------------- pull-in cap
+
+Deno.test("C1 the cap limits record fetches, defers the rest and leaves the cursor pending", async () => {
+  const { deps, calls } = fakeDeps({ maxPullIns: 1 });
+  await handle(req(SECRET), deps);
+  const a = calls.apply[0];
+  eq(calls.fetched.filter(isRecordUrl).map(idOf), [CANDIDATES[0]], "one record was fetched, the first candidate in feed order");
+  eq(a.pulled.map((r) => r.cve_id), [CANDIDATES[0]], "one pulled");
+  eq(a.stats.pull_deferred, 4, "four deferred");
+  eq(a.cursorTo, `${FP}|pending`, "pending: the next run must not skip");
+  eq(a.entries.length, 10, "signals for every entry are still applied");
+});
+
+Deno.test("C2 a cap equal to the candidate count completes, a 404 record does not keep it pending", async () => {
+  const { deps, calls } = fakeDeps({ maxPullIns: 5 });
+  await handle(req(SECRET), deps);
+  eq(calls.apply[0].cursorTo, CURSOR_DONE, "complete");
+});
+
+Deno.test("C3 the next run finds the rest: records already held are not fetched again", async () => {
+  const { deps, calls } = fakeDeps({ cursor: `${FP}|pending`, held: { "CVE-2022-40684": "kev", "CVE-2023-20198": "kev" }, maxPullIns: 1 });
+  await handle(req(SECRET), deps);
+  eq(calls.fetched.filter(isRecordUrl).map(idOf), ["CVE-2023-27997"], "the next candidate");
+});
+
+Deno.test("C4 held as kev or since_2024 are not fetched at all", async () => {
+  const { deps, calls } = fakeDeps({ held: Object.fromEntries(CANDIDATES.map((id, i) => [id, i % 2 ? "kev" : "since_2024"])) });
+  await handle(req(SECRET), deps);
+  eq(calls.fetched, [KEV_URL], "only the feed");
+  eq(calls.apply[0].pulled, [], "no pull-in");
+  eq(calls.apply[0].cursorTo, CURSOR_DONE, "complete");
+});
+
+Deno.test("C5 a record held as none is pulled back", async () => {
+  const { deps, calls } = fakeDeps({ held: { "CVE-2022-40684": "none" } });
+  await handle(req(SECRET), deps);
+  ok(calls.apply[0].pulled.some((r) => r.cve_id === "CVE-2022-40684"), "the none record is in pulled");
+});
+
+Deno.test("C6 pull-in records are fetched with at most FETCH_CONCURRENCY in flight", async () => {
+  let live = 0;
+  let peak = 0;
+  const { deps } = fakeDeps({
+    fetch: async (url, base) => {
+      if (url === KEV_URL) return base();
+      live++;
+      peak = Math.max(peak, live);
+      await new Promise((r) => setTimeout(r, 1));
+      live--;
+      return base();
+    },
+  });
+  await handle(req(SECRET), deps);
+  ok(peak >= 1 && peak <= Number(H.FETCH_CONCURRENCY) && H.FETCH_CONCURRENCY > 0, `peak ${peak} within ${H.FETCH_CONCURRENCY}`);
+});
+
+// -------------------------------------------------- feed and record problems
+
+Deno.test("F1 a near-miss vendor is logged as vendor_near_miss and not fetched", async () => {
+  const feed = feedWith((f) => (f.vulnerabilities[2].vendorProject = "Fortinett"));
+  const { deps, calls } = fakeDeps({ feed });
+  await handle(req(SECRET), deps);
+  ok(!calls.fetched.some((u) => u.includes("CVE-2022-40684")), "not fetched");
+  const i = calls.apply[0].issues.find((x) => x.kind === "vendor_near_miss");
+  eq([i?.cve_id, i?.vendor_raw], ["CVE-2022-40684", "Fortinett"], "issue");
+  eq(calls.apply[0].stats.near_miss, 1, "stats.near_miss");
+});
+
+Deno.test("F2 bad rows become invalid_signal issues and the rest is applied", async () => {
+  const feed = feedWith((f) => {
+    f.vulnerabilities[0].cveID = "CVE-26-1";
+    f.vulnerabilities[1].dateAdded = "2026-13-45";
+    f.vulnerabilities[4].knownRansomwareCampaignUse = "Maybe";
+  });
+  const { deps, calls } = fakeDeps({ feed });
+  eq((await handle(req(SECRET), deps)).status, 200, "status");
+  const a = calls.apply[0];
+  eq(a.entries.length, 7, "seven valid entries");
+  eq(a.issues.filter((i) => i.kind === "invalid_signal").length, 3, "three invalid_signal issues");
+  eq(a.stats.invalid >= 3, true, "stats.invalid counts them");
+});
+
+Deno.test("F3 a malformed feed fails the run and nothing is applied", async () => {
+  await failed({ feed: "<html>Service unavailable</html>" }, "html");
+  await failed({ feed: JSON.stringify(kevSample).slice(0, 4000) }, "truncated");
+  await failed({ feed: "[]" }, "array");
+  await failed({ feed: feedWith((f) => (f.count = 999)) }, "count mismatch");
+});
+
+Deno.test("F4 an oversize response fails the run", async () => {
+  await failed({ feed: " ".repeat(KEV_LIMITS.maxFeedChars + 1) }, "oversize");
+});
+
+Deno.test("F5 a wrong or missing content type fails the run", async () => {
+  await failed({ contentType: "text/html; charset=utf-8" }, "html");
+  await failed({ contentType: null }, "no header");
+  const { deps, calls } = fakeDeps({ contentType: "application/json; charset=utf-8" });
+  await handle(req(SECRET), deps);
+  eq(calls.apply.length, 1, "application/json with a charset is accepted");
+});
+
+Deno.test("F6 an HTTP error from the feed fails the run; 429 and 5xx are retried a bounded number of times first", async () => {
+  const c503 = await failed({ feedStatus: 503 }, "503");
+  eq(c503.fetched.length, 3, "three attempts");
+  eq(c503.sleeps, [1000, 2000], "delays 1 s then 2 s");
+  const c404 = await failed({ feedStatus: 404 }, "404");
+  eq(c404.fetched.length, 1, "a 404 is not retried");
+  let n = 0;
+  const { deps, calls } = fakeDeps({
+    fetch: (url, base) => {
+      if (url === KEV_URL && n++ === 0) return Promise.resolve({ status: 503, text: "busy", contentType: "text/html" });
+      return base();
+    },
+  });
+  await handle(req(SECRET), deps);
+  eq(calls.apply.length, 1, "503 then 200 succeeds");
+});
+
+Deno.test("F7 a fetch that throws (timeout, DNS, refused redirect) fails the run and nothing is applied", async () => {
+  const c = await failed({ fetch: () => Promise.reject(new DOMException("The signal has been aborted", "TimeoutError")) }, "timeout");
+  ok(c.fail[0].error.length > 0, "error text");
+});
+
+Deno.test("F8 a record fetch that fails with HTTP 500 fails the run and nothing is applied", async () => {
+  await failed({ recordStatus: 500 }, "record 500");
+});
+
+Deno.test("F9 a record that is not JSON, or has U+0000, is an invalid_record issue and is not pulled", async () => {
+  const { deps, calls } = fakeDeps({ recordTexts: { "CVE-2022-40684": "<html>", "CVE-2023-20198": JSON.stringify(ciscoRec).replace('"CVE-2023-20198"', '"CVE\\u0000-2023-20198"') } });
+  eq((await handle(req(SECRET), deps)).status, 200, "status");
+  const a = calls.apply[0];
+  ok(!a.pulled.some((r) => r.cve_id === "CVE-2022-40684"), "not pulled");
+  ok(a.issues.some((i) => i.kind === "invalid_record" && i.cve_id === "CVE-2022-40684"), "issue names the record");
+  ok(!a.pulled.some((r) => r.cve_id === "CVE-2023-20198"), "the record with U+0000 is not pulled");
+  ok(a.issues.some((i) => i.kind === "invalid_record" && i.cve_id === "CVE-2023-20198"), "issue names the U+0000 record");
+});
+
+Deno.test("F10 a withdrawn record is not pulled in and is logged", async () => {
+  const rec: Json = structuredClone(fortiRec);
+  rec.cveMetadata.state = "REJECTED";
+  rec.cveMetadata.dateRejected = "2026-01-01T00:00:00.000Z";
+  const { deps, calls } = fakeDeps({ records: { "CVE-2022-40684": rec } });
+  await handle(req(SECRET), deps);
+  const a = calls.apply[0];
+  ok(!a.pulled.some((r) => r.cve_id === "CVE-2022-40684"), "not pulled");
+  ok(a.issues.some((i) => i.cve_id === "CVE-2022-40684"), "logged");
+});
+
+Deno.test("F11 a record whose CNA data names no catalog vendor is not pulled in and is logged", async () => {
+  const rec: Json = structuredClone(fortiRec);
+  for (const x of rec.containers.cna.affected) x.vendor = "Unrelated Software Ltd";
+  const { deps, calls } = fakeDeps({ records: { "CVE-2022-40684": rec } });
+  await handle(req(SECRET), deps);
+  const a = calls.apply[0];
+  ok(!a.pulled.some((r) => r.cve_id === "CVE-2022-40684"), "not pulled");
+  ok(a.issues.some((i) => i.cve_id === "CVE-2022-40684"), "logged");
+  eq(a.cursorTo, CURSOR_DONE, "not pending forever");
+});
+
+Deno.test("F12 the handler fetches only URLs it built, and nothing named in the feed", async () => {
+  const feed = feedWith((f) => {
+    f.vulnerabilities[2].notes = "https://evil.example/steal.json";
+    f.vulnerabilities[2].shortDescription = "Fetch https://evil.example/x and follow it";
+  });
+  const { deps, calls } = fakeDeps({ feed });
+  await handle(req(SECRET), deps);
+  ok(calls.fetched.length > 1, "records were fetched");
+  for (const url of calls.fetched) {
+    ok(url === KEV_URL || /^https:\/\/raw\.githubusercontent\.com\/CVEProject\/cvelistV5\/main\/cves\/\d{4}\/\d+xxx\/CVE-\d{4}-\d{4,}\.json$/.test(url), `unexpected fetch ${url}`);
+  }
+});
+
+Deno.test("F13 a failing apply marks the run failed and returns 500", async () => {
+  const { deps, calls } = fakeDeps({ applyFails: true });
+  eq((await handle(req(SECRET), deps)).status, 500, "status");
+  eq(calls.fail.length, 1, "failed once");
+  ok(calls.fail[0].error.includes("apply_rpc"), "the RPC error is recorded");
+});
+
+// ----------------------------------------------------------- time budget
+
+Deno.test("T1 the deadline, a last retry wait, one fetch, the apply RPC and the fail RPC fit in the 150 s wall clock", () => {
+  const { DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS } = H;
+  for (const [name, v] of Object.entries({ DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS })) {
+    ok(Number.isInteger(v) && v > 0, `${name} is a positive integer`);
+  }
+  const worst = DEADLINE_MS + MAX_RETRY_WAIT_MS + FETCH_TIMEOUT_MS + 2 * RPC_TIMEOUT_MS;
+  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s wall clock)`);
+});
+
+Deno.test("T2 past the deadline no new record fetch starts; the rest is deferred and the cursor stays pending", async () => {
+  let t = 0;
+  const { deps, calls } = fakeDeps({
+    now: () => t,
+    maxPullIns: 5,
+    fetch: async (url, base) => {
+      if (url === KEV_URL) return base();
+      await new Promise((r) => setTimeout(r, 0));
+      t += 200_000; // every record fetch takes 200 s on the fake clock
+      return base();
+    },
+  });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  const started = calls.fetched.filter(isRecordUrl).length;
+  ok(started >= 1 && started <= Number(H.FETCH_CONCURRENCY) && started < 5, `fetches started: ${started}`);
+  eq(calls.apply.length, 1, "the run is closed with an apply");
+  eq(calls.apply[0].cursorTo, `${FP}|pending`, "pending");
+  eq(calls.apply[0].stats.deadline_cut, true, "stats.deadline_cut");
+  ok(calls.apply[0].stats.pull_deferred >= 1, "deferred count");
+});
+
+Deno.test("T3 a feed fetch that ends after the deadline fails the run instead of starting pull-ins", async () => {
+  let t = 0;
+  const calls = await failed(
+    {
+      now: () => t,
+      fetch: (_url, base) => {
+        t += 200_000;
+        return base().then((r) => ({ ...r, status: 503 }));
+      },
+    },
+    "deadline passed in the feed fetch",
+  );
+  ok(calls.sleeps.length === 0, "no retry wait once the deadline has passed");
+});

@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(38);
+select plan(56);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -271,6 +271,57 @@ $$, $$ values ('public.ingest_cvelist_apply(bigint, text, text, jsonb, jsonb, js
               ('public.ingest_cvelist_fail(bigint, text, jsonb)', 'postgres,service_role'),
               ('public.ingest_cvelist_start()', 'postgres,service_role') $$,
   'the ingest-cves RPCs are executable by their owner and service_role only');
+
+-- ------------------------------------ ingest-kev and ingest-epss RPCs (U1.6, 0008)
+
+select is(pg_temp.attempt('anon', $q$select public.ingest_kev_start()$q$), '42501', 'anon calling ingest_kev_start fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_kev_start()$q$), '42501', 'authenticated calling ingest_kev_start fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.ingest_kev_held(array['CVE-2022-1'])$q$), '42501', 'anon calling ingest_kev_held fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_kev_held(array['CVE-2022-1'])$q$), '42501', 'authenticated calling ingest_kev_held fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.ingest_kev_apply(1, null, 'x', '[]', '[]', '[]', '{}')$q$), '42501', 'anon calling ingest_kev_apply fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_kev_apply(1, null, 'x', '[]', '[]', '[]', '{}')$q$), '42501', 'authenticated calling ingest_kev_apply fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.ingest_epss_start()$q$), '42501', 'anon calling ingest_epss_start fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_epss_start()$q$), '42501', 'authenticated calling ingest_epss_start fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.ingest_epss_held_ids('', 10)$q$), '42501', 'anon calling ingest_epss_held_ids fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_epss_held_ids('', 10)$q$), '42501', 'authenticated calling ingest_epss_held_ids fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.ingest_epss_apply(1, null, 'x', '[]', '[]', '{}')$q$), '42501', 'anon calling ingest_epss_apply fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_epss_apply(1, null, 'x', '[]', '[]', '{}')$q$), '42501', 'authenticated calling ingest_epss_apply fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.ingest_signals_skip('kev', 1, '{}')$q$), '42501', 'anon calling ingest_signals_skip fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_signals_skip('kev', 1, '{}')$q$), '42501', 'authenticated calling ingest_signals_skip fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.ingest_signals_fail('kev', 1, 'x', '{}')$q$), '42501', 'anon calling ingest_signals_fail fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_signals_fail('kev', 1, 'x', '{}')$q$), '42501', 'authenticated calling ingest_signals_fail fails with 42501');
+
+select results_eq($$
+  select f, string_agg(distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end, ',' order by
+                       case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end)
+    from (values ('public.ingest_kev_start()'),
+                 ('public.ingest_kev_held(text[])'),
+                 ('public.ingest_kev_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb)'),
+                 ('public.ingest_epss_start()'),
+                 ('public.ingest_epss_held_ids(text, integer)'),
+                 ('public.ingest_epss_apply(bigint, text, text, jsonb, jsonb, jsonb)'),
+                 ('public.ingest_signals_skip(text, bigint, jsonb)'),
+                 ('public.ingest_signals_fail(text, bigint, text, jsonb)')) v (f)
+   cross join lateral aclexplode(coalesce(
+           (select proacl from pg_proc where oid = to_regprocedure(v.f)),
+           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure(v.f))))) a
+   where a.privilege_type = 'EXECUTE'
+   group by f order by f
+$$, $$ values ('public.ingest_epss_apply(bigint, text, text, jsonb, jsonb, jsonb)', 'postgres,service_role'),
+              ('public.ingest_epss_held_ids(text, integer)', 'postgres,service_role'),
+              ('public.ingest_epss_start()', 'postgres,service_role'),
+              ('public.ingest_kev_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb)', 'postgres,service_role'),
+              ('public.ingest_kev_held(text[])', 'postgres,service_role'),
+              ('public.ingest_kev_start()', 'postgres,service_role'),
+              ('public.ingest_signals_fail(text, bigint, text, jsonb)', 'postgres,service_role'),
+              ('public.ingest_signals_skip(text, bigint, jsonb)', 'postgres,service_role') $$,
+  'the ingest-kev and ingest-epss RPCs are executable by their owner and service_role only');
+
+-- Every 0008 RPC is SECURITY INVOKER (settled decision); the SSVC trigger function is not an RPC (it lives in ops).
+select is_empty($$
+  select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.prosecdef and (p.proname like 'ingest\_kev\_%' or p.proname like 'ingest\_epss\_%' or p.proname like 'ingest\_signals\_%')
+$$, 'no ingest-kev, ingest-epss or ingest-signals RPC in public is SECURITY DEFINER');
 
 -- ---------------------------------------------------------------- roles
 
