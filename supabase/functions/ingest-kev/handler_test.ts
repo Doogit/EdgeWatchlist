@@ -62,6 +62,7 @@ function fakeDeps(opts: {
   feedStatus?: number;
   contentType?: string | null;
   held?: Record<string, string>; // cve_id -> in_scope already stored
+  tried?: string[]; // ids with a recent failed pull-in (held reports them tried)
   records?: Record<string, Json>; // extra or replacement record objects by cve id
   recordTexts?: Record<string, string>; // raw record text by cve id (wins over records)
   recordStatus?: number; // status for every record fetch except the planned 404s
@@ -87,7 +88,14 @@ function fakeDeps(opts: {
     },
     held: (ids) => {
       calls.held.push(ids);
-      return Promise.resolve(Object.entries(opts.held ?? {}).filter(([id]) => ids.includes(id)).map(([cve_id, in_scope]) => ({ cve_id, in_scope })));
+      const tried = new Set(opts.tried ?? []);
+      const out: { cve_id: string; in_scope: string | null; tried?: boolean }[] = [];
+      for (const id of ids) {
+        const inScope = (opts.held ?? {})[id] ?? null;
+        if (inScope === null && !tried.has(id)) continue;
+        out.push(tried.has(id) ? { cve_id: id, in_scope: inScope, tried: true } : { cve_id: id, in_scope: inScope });
+      }
+      return Promise.resolve(out);
     },
     apply: (args) => {
       calls.apply.push(args);
@@ -381,6 +389,20 @@ Deno.test("F2 bad rows become invalid_signal issues and the rest is applied", as
   eq(a.stats.invalid >= 3, true, "stats.invalid counts them");
 });
 
+Deno.test("F2b a rejected row with a valid cveID is sent as keep, so the database does not clear that record's KEV fields", async () => {
+  const feed = feedWith((f) => {
+    f.vulnerabilities[0].cveID = "CVE-26-1"; // no usable id: nothing to keep
+    f.vulnerabilities[1].dateAdded = "2026-13-45";
+    f.vulnerabilities[4].knownRansomwareCampaignUse = "Suspected";
+  });
+  const { deps, calls } = fakeDeps({ feed });
+  eq((await handle(req(SECRET), deps)).status, 200, "status");
+  const a = calls.apply[0];
+  const ids = [kevSample.vulnerabilities[1].cveID, kevSample.vulnerabilities[4].cveID];
+  eq([...a.keep].sort(), [...ids].sort(), "keep lists the two identifiable rejected rows");
+  ok(a.entries.every((e) => !ids.includes(e.cve_id)), "and they are not in entries");
+});
+
 Deno.test("F3 a malformed feed fails the run and nothing is applied", async () => {
   await failed({ feed: "<html>Service unavailable</html>" }, "html");
   await failed({ feed: JSON.stringify(kevSample).slice(0, 4000) }, "truncated");
@@ -487,6 +509,51 @@ Deno.test("T1 the deadline, a last retry wait, one fetch, the apply RPC and the 
   }
   const worst = DEADLINE_MS + MAX_RETRY_WAIT_MS + FETCH_TIMEOUT_MS + 2 * RPC_TIMEOUT_MS;
   ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s wall clock)`);
+});
+
+Deno.test("T4 a feed fetch that succeeds after the deadline fails the run before any database read or pull-in", async () => {
+  let t = 0;
+  const calls = await failed(
+    {
+      now: () => t,
+      fetch: (url, base) => {
+        if (url === KEV_URL) t += 200_000;
+        return base();
+      },
+    },
+    "feed answered after the deadline",
+  );
+  eq([calls.held.length, calls.catalog, calls.fetched.length], [0, 0, 1], "no held, no catalog, only the feed fetched");
+});
+
+Deno.test("T5 a database read that ends after the deadline fails the run before the next read", async () => {
+  let t = 0;
+  const { deps, calls } = fakeDeps({ now: () => t });
+  const held = deps.db.held;
+  deps.db.held = (ids) => {
+    t += 200_000;
+    return held(ids);
+  };
+  eq((await handle(req(SECRET), deps)).status, 500, "status");
+  eq([calls.catalog, calls.apply.length, calls.fail.length], [0, 0, 1], "catalog not read, nothing applied, failed once");
+});
+
+Deno.test("S1 candidates whose pull-in failed recently are not tried again, so later candidates get the slots", async () => {
+  const { deps, calls } = fakeDeps({ maxPullIns: 2, held: { [CANDIDATES[0]]: "none" }, tried: [CANDIDATES[0], CANDIDATES[1]] }); // one held as none, one not stored
+  eq((await handle(req(SECRET), deps)).status, 200, "status");
+  const fetched = calls.fetched.filter(isRecordUrl).map(idOf).sort();
+  eq(fetched, [CANDIDATES[2], CANDIDATES[3]].sort(), "the two tried candidates are skipped; the next two are fetched");
+  eq(calls.apply[0].pulled.map((r) => r.cve_id), [CANDIDATES[2]], "the third is pulled in");
+  eq(calls.apply[0].stats.pull_deferred, 1, "one eligible candidate is left for the next run");
+  eq([calls.apply[0].stats.candidates, calls.apply[0].stats.pull_skipped_tried], [5, 2], "all five are candidates, two skipped as tried");
+  eq(calls.apply[0].cursorTo, `${FP}|pending`, "pending");
+});
+
+Deno.test("S2 when every candidate is tried the cursor reaches complete and nothing is fetched", async () => {
+  const { deps, calls } = fakeDeps({ tried: CANDIDATES });
+  await handle(req(SECRET), deps);
+  eq(calls.fetched.filter(isRecordUrl).length, 0, "no record fetch");
+  eq(calls.apply[0].cursorTo, CURSOR_DONE, "complete");
 });
 
 Deno.test("T2 past the deadline no new record fetch starts; the rest is deferred and the cursor stays pending", async () => {

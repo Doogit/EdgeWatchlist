@@ -234,9 +234,9 @@ Deno.test("B2 a run is capped at maxIds; the cursor holds the last id and the pa
 });
 
 Deno.test("B3 a resumed run starts after the cursor's last id and completes the pass", async () => {
-  const { deps, calls } = fakeDeps({ maxIds: 60, cursor: `${DATE}|${idAt(59)}` });
+  const { deps, calls } = fakeDeps({ maxIds: 61, cursor: `${DATE}|${idAt(59)}` }); // 60 ids remain: fewer than the cap of 61
   await handle(req(SECRET), deps);
-  eq(calls.heldIds, [{ after: idAt(59), limit: 60 }], "heldIds after the cursor");
+  eq(calls.heldIds, [{ after: idAt(59), limit: 61 }], "heldIds after the cursor");
   eq(calls.apply[0].cursorFrom, `${DATE}|${idAt(59)}`, "cursorFrom");
   eq(calls.apply[0].cursorTo, `${DATE}|done`, "done: fewer ids than the cap remained");
   eq(calls.apply[0].scores.map((s) => s.cve_id).sort(), ALL.slice(60).sort(), "the second half");

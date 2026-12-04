@@ -278,8 +278,8 @@ select is(pg_temp.attempt('anon', $q$select public.ingest_kev_start()$q$), '4250
 select is(pg_temp.attempt('authenticated', $q$select public.ingest_kev_start()$q$), '42501', 'authenticated calling ingest_kev_start fails with 42501');
 select is(pg_temp.attempt('anon', $q$select public.ingest_kev_held(array['CVE-2022-1'])$q$), '42501', 'anon calling ingest_kev_held fails with 42501');
 select is(pg_temp.attempt('authenticated', $q$select public.ingest_kev_held(array['CVE-2022-1'])$q$), '42501', 'authenticated calling ingest_kev_held fails with 42501');
-select is(pg_temp.attempt('anon', $q$select public.ingest_kev_apply(1, null, 'x', '[]', '[]', '[]', '{}')$q$), '42501', 'anon calling ingest_kev_apply fails with 42501');
-select is(pg_temp.attempt('authenticated', $q$select public.ingest_kev_apply(1, null, 'x', '[]', '[]', '[]', '{}')$q$), '42501', 'authenticated calling ingest_kev_apply fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.ingest_kev_apply(1, null, 'x', '[]', '[]', '[]', '{}', '[]')$q$), '42501', 'anon calling ingest_kev_apply fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.ingest_kev_apply(1, null, 'x', '[]', '[]', '[]', '{}', '[]')$q$), '42501', 'authenticated calling ingest_kev_apply fails with 42501');
 select is(pg_temp.attempt('anon', $q$select public.ingest_epss_start()$q$), '42501', 'anon calling ingest_epss_start fails with 42501');
 select is(pg_temp.attempt('authenticated', $q$select public.ingest_epss_start()$q$), '42501', 'authenticated calling ingest_epss_start fails with 42501');
 select is(pg_temp.attempt('anon', $q$select public.ingest_epss_held_ids('', 10)$q$), '42501', 'anon calling ingest_epss_held_ids fails with 42501');
@@ -296,7 +296,7 @@ select results_eq($$
                        case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end)
     from (values ('public.ingest_kev_start()'),
                  ('public.ingest_kev_held(text[])'),
-                 ('public.ingest_kev_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb)'),
+                 ('public.ingest_kev_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb, jsonb)'),
                  ('public.ingest_epss_start()'),
                  ('public.ingest_epss_held_ids(text, integer)'),
                  ('public.ingest_epss_apply(bigint, text, text, jsonb, jsonb, jsonb)'),
@@ -310,7 +310,7 @@ select results_eq($$
 $$, $$ values ('public.ingest_epss_apply(bigint, text, text, jsonb, jsonb, jsonb)', 'postgres,service_role'),
               ('public.ingest_epss_held_ids(text, integer)', 'postgres,service_role'),
               ('public.ingest_epss_start()', 'postgres,service_role'),
-              ('public.ingest_kev_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb)', 'postgres,service_role'),
+              ('public.ingest_kev_apply(bigint, text, text, jsonb, jsonb, jsonb, jsonb, jsonb)', 'postgres,service_role'),
               ('public.ingest_kev_held(text[])', 'postgres,service_role'),
               ('public.ingest_kev_start()', 'postgres,service_role'),
               ('public.ingest_signals_fail(text, bigint, text, jsonb)', 'postgres,service_role'),

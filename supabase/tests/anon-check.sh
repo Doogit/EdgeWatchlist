@@ -167,7 +167,7 @@ run_anon() {
   api POST /rest/v1/rpc/ingest_kev_held '{"p_cve_ids":["CVE-2022-1"]}'
   denied "anon rpc ingest_kev_held" "permission denied for function ingest_kev_held"
   api POST /rest/v1/rpc/ingest_kev_apply \
-    '{"p_run_id":-1,"p_cursor_from":null,"p_cursor_to":"anon-check","p_entries":[],"p_pulled":[],"p_issues":[],"p_stats":{}}'
+    '{"p_run_id":-1,"p_cursor_from":null,"p_cursor_to":"anon-check","p_entries":[],"p_pulled":[],"p_issues":[],"p_stats":{},"p_keep":[]}'
   denied "anon rpc ingest_kev_apply" "permission denied for function ingest_kev_apply"
   api POST /rest/v1/rpc/ingest_epss_start '{}'
   denied "anon rpc ingest_epss_start" "permission denied for function ingest_epss_start"
