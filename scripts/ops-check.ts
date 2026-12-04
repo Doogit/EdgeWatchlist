@@ -30,6 +30,7 @@ export interface OpsStatus {
   epss_last_ok_at: string | null;
   failed_jobs: number;
   function_failures: number;
+  unmapped_over_24h: number; // open unmapped_product issues first seen over 24 hours ago (U2.1, D-13)
 }
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
 export interface Rule {
@@ -69,6 +70,10 @@ export const RULES: Rule[] = [
   },
   { id: "failed-jobs", check: (s) => (s.failed_jobs > 0 ? `${s.failed_jobs} failed jobs` : null) },
   { id: "function-failures", check: (s) => (s.function_failures > 0 ? `${s.function_failures} function failures` : null) },
+  {
+    id: "unmapped-products",
+    check: (s) => (s.unmapped_over_24h > 0 ? `${s.unmapped_over_24h} unmapped product strings older than 24 hours` : null),
+  },
 ];
 
 export function statusUrl(u: string | undefined): string {
@@ -118,16 +123,33 @@ export function parseStatus(body: string): ParseResult {
   };
   ts("generated_at", false);
   for (const k of ["cvelist_last_ok_at", "kev_last_ok_at", "epss_last_ok_at"]) ts(k, true);
-  for (const k of ["failed_jobs", "function_failures"]) {
+  for (const k of ["failed_jobs", "function_failures", "unmapped_over_24h"]) {
     const v = o[k];
     if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) p.push(k);
   }
   if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
-  const { schema_version, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures } =
-    o as unknown as OpsStatus;
+  const {
+    schema_version,
+    generated_at,
+    cvelist_last_ok_at,
+    kev_last_ok_at,
+    epss_last_ok_at,
+    failed_jobs,
+    function_failures,
+    unmapped_over_24h,
+  } = o as unknown as OpsStatus;
   return {
     ok: true,
-    status: { schema_version, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures },
+    status: {
+      schema_version,
+      generated_at,
+      cvelist_last_ok_at,
+      kev_last_ok_at,
+      epss_last_ok_at,
+      failed_jobs,
+      function_failures,
+      unmapped_over_24h,
+    },
   };
 }
 
