@@ -2,7 +2,18 @@
 // Run: deno test --allow-env=EDGE_FUNCTION_SECRET supabase/functions/worker/
 // All secret values below are fake test values.
 import { handle } from "./handler.ts";
+import * as LOOP from "./loop.ts";
 import { isSelftest, type Job, type JobsDb, type RunOptions, runWorker, type RunSummary } from "./loop.ts";
+
+// Review round 2, S1. Read through the namespace so a missing export fails the
+// test, not the type check of the whole file.
+Deno.test("S1 the shipped lease outlasts the 150 s wall clock, and one job is claimed at a time", () => {
+  const c = LOOP as unknown as Record<string, unknown>;
+  eq(c.BATCH, 1, "BATCH");
+  if (!(typeof c.LEASE_SECONDS === "number" && c.LEASE_SECONDS >= 160)) {
+    throw new Error(`LEASE_SECONDS ${c.LEASE_SECONDS} must be at least 160 (150 s wall clock plus a margin)`);
+  }
+});
 import { SECRET_HEADER } from "../_shared/auth.ts";
 
 // Object keys are sorted before comparing, so a summary's field order does not matter.
