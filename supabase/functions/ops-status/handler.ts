@@ -11,6 +11,7 @@ export const SNAPSHOT_FIELDS = [
   "epss_last_ok_at",
   "failed_jobs",
   "function_failures",
+  "unmapped_over_24h",
 ] as const;
 export const FAILED_BODY = '{"error":"status unavailable"}';
 export type SnapshotField = (typeof SNAPSHOT_FIELDS)[number];
