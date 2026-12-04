@@ -312,6 +312,7 @@ Each item goes into the named unit's Test scenarios when its phase prompt is wri
   - Per-vendor rates stay report-only (D-45).
   - The per-record gate fails CI.
   - U2.13 owns Phase 2's `ci.yml` changes.
+  - 2026-12-04: U2.13 split; the gate and the `ci.yml` step are U2.13b's (overlay §5a).
 - **U2.14 matcher properties** (new, opus).
   - fast-check as a matcher **devDependency** (D-b).
   - Properties:
