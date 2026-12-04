@@ -474,14 +474,15 @@ Deno.test("R5 stats.cpu_ms is the summed injected-clock time of the parse sectio
 
 // ------------------------------------------------------- R6 deadline
 
-Deno.test("R6b the deadline, a last retry wait, one in-flight fetch and the apply RPC fit in the 150 s wall clock", () => {
+Deno.test("R6b the deadline, a last retry wait, one in-flight fetch, the apply RPC and the fail RPC after it fit in the 150 s wall clock", () => {
   const { DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS } = H;
   for (const [name, v] of Object.entries({ DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS })) {
     ok(Number.isInteger(v) && v > 0, `${name} is a positive integer`);
   }
-  // 10 s are left for the parse phase and the response.
-  const worst = DEADLINE_MS + MAX_RETRY_WAIT_MS + FETCH_TIMEOUT_MS + RPC_TIMEOUT_MS;
-  ok(worst <= 140_000, `worst case ${worst} ms is at most 140,000 ms (150 s wall clock, 160 s lock lease)`);
+  // A timed-out apply is followed by the fail RPC, so the RPC timeout counts
+  // twice. 5 s are left for the parse phase and the response.
+  const worst = DEADLINE_MS + MAX_RETRY_WAIT_MS + FETCH_TIMEOUT_MS + 2 * RPC_TIMEOUT_MS;
+  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s wall clock, 160 s lock lease)`);
 });
 
 Deno.test("R6c past the deadline no new fetch starts and the fetched prefix is applied with the matching cursor", async () => {

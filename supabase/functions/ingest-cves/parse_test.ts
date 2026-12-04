@@ -575,6 +575,19 @@ Deno.test("R3f a well-formed surrogate pair (an emoji) is still a record", async
   eq(asRecord(await parse(rec), "emoji title").title, "Catalyst 😀 issue", "title kept");
 });
 
+// Review round 2, S2: a clip that lands inside a surrogate pair must not leave
+// half of it (Postgres jsonb rejects a lone surrogate, which fails the batch).
+Deno.test("R3g clipping never leaves a lone surrogate (emoji across the title and description limits)", async () => {
+  const rec = clone(ciscoRec) as Json;
+  rec.containers.cna.title = `${"a".repeat(499)}😀 tail`;
+  rec.containers.cna.descriptions[0].value = `${"b".repeat(9_999)}😀 tail`;
+  const row = asRecord(await parse(rec), "emoji at the clip limit");
+  eq(row.title, "a".repeat(499), "title is cut before the pair");
+  eq(row.description, "b".repeat(9_999), "description is cut before the pair");
+  // JSON.stringify writes a lone surrogate as a \udXXX escape and a whole pair as itself.
+  eq(/\\u[dD][89a-fA-F]/.test(JSON.stringify(row)), false, "no lone surrogate anywhere in the row");
+});
+
 Deno.test("R9b two pending deltaLog entries with one fetchTime fail, naming it", () => {
   const log: Json[] = clone(deltaLog);
   log[1].fetchTime = log[0].fetchTime;

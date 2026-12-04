@@ -9,7 +9,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(91);
+select plan(92);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -372,6 +372,10 @@ select is((select count(*)::int from public.affected_entries where cve_id = 'CVE
   'R4b a stored descoped CVE keeps none of its old affected_entries');
 select is((select format('%s %s', state, in_scope) from public.cve_records where cve_id = 'CVE-2026-900040'),
   'published none', 'R4c the stored record is kept and marked out of scope (in_scope = none)');
+select is((select format('%s / %s / %s', raw->'cveMetadata'->>'cveId', raw_sha256 = repeat('b', 64),
+                         record_updated_at = '2026-11-27T12:00:00.000Z'::timestamptz)
+             from public.cve_records where cve_id = 'CVE-2026-900040'),
+  'CVE-2026-900040 / t / t', 'R4c2 raw is kept; raw_sha256 and record_updated_at follow the descoping version');
 select is((select count(*)::int from public.publish_log
             where cve_id = 'CVE-2026-900040' and upstream_at = '2026-11-27T12:00:00.000Z'::timestamptz), 1,
   'R4d the descope writes a publish_log row like any change');
