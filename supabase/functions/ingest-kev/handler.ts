@@ -6,9 +6,9 @@
 // fingerprint equal to the stored one and complete: db.skip, done -> db.held +
 // db.catalog -> planPullIns -> fetch up to maxPullIns records from recordUrl()
 // -> parseRecord -> db.apply (one RPC, one transaction: pulled records,
-// signals for every entry, removals, issues, jobs, cursor, run). Any fetch or
-// parse failure of the feed or of a record fetch calls db.fail and leaves the
-// cursor alone.
+// signals for every entry, removals, issues, jobs, cursor, run). A fetch or
+// parse failure of the feed calls db.fail and leaves the cursor alone. A record
+// fetch that fails after its retries is an invalid_record issue naming the CVE.
 
 import { checkSecret } from "../_shared/auth.ts";
 import { type Catalog, clip, LIMITS, parseRecord, type RecordRow, recordUrl } from "../ingest-cves/parse.ts";
@@ -227,11 +227,14 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     // Fetch phase: the first maxPullIns eligible candidates in feed order,
     // concurrent, under the deadline. Parsing waits until every fetch has settled.
     const wanted = eligible.slice(0, Math.max(0, deps.maxPullIns));
+    // A record fetch that fails after its retries (HTTP error, timeout, refused
+    // redirect) is that CVE's own problem: it becomes an invalid_record issue,
+    // so the CVE counts as tried and the KEV feed is still applied.
     const texts: (string | null)[] = []; // by index into wanted; null for a 404
+    const fetchErrors: (string | undefined)[] = []; // by index into wanted
     let next = 0;
-    let failure: unknown = null;
     const worker = async (): Promise<void> => {
-      while (failure === null && next < wanted.length && deps.now() < deadline) {
+      while (next < wanted.length && deps.now() < deadline) {
         const i = next++;
         try {
           const url = recordUrl(wanted[i].cve_id);
@@ -239,12 +242,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
           const r = await fetchRetry(url, `record fetch for ${wanted[i].cve_id}`, true);
           texts[i] = r === null ? null : r.text;
         } catch (e) {
-          if (failure === null) failure = e;
+          fetchErrors[i] = e instanceof Error ? e.message : String(e);
         }
       }
     };
     await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, wanted.length) }, worker));
-    if (failure !== null) throw failure;
     const attempted = next;
     if (attempted < wanted.length) stats.deadline_cut = true;
     stats.pull_deferred = eligible.length - attempted;
@@ -255,6 +257,12 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     for (let i = 0; i < attempted; i++) {
       const id = wanted[i].cve_id;
       const text = texts[i];
+      const fetchError = fetchErrors[i];
+      if (fetchError !== undefined) {
+        issues.push(recordIssue(id, `record fetch failed: ${fetchError}`));
+        stats.invalid++;
+        continue;
+      }
       if (text === null || text === undefined) {
         issues.push(recordIssue(id, "record fetch returned HTTP 404"));
         stats.invalid++;

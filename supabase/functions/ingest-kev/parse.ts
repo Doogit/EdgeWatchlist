@@ -103,31 +103,42 @@ export function parseKevFeed(text: string): KevFeed {
   const entries: KevEntry[] = [];
   const issues: SignalIssue[] = [];
   const seen = new Set<string>();
+  // Ids of rejected rows, normalised (trim, upper case) so a formatting slip of
+  // a real id ("cve-2021-44228", a trailing or non-breaking space) still keeps
+  // that CVE's KEV fields from being cleared.
+  const rejected: string[] = [];
+  const reject = (i: number, id: unknown, why: string): void => {
+    issues.push(badRow(i, id, why));
+    if (typeof id === "string") {
+      const n = id.trim().toUpperCase();
+      if (CVE_ID.test(n)) rejected.push(n);
+    }
+  };
   rows.forEach((row: Json, i: number) => {
     if (!isObject(row)) {
-      issues.push(badRow(i, null, "row is not an object"));
+      reject(i, null, "row is not an object");
       return;
     }
     const id = row.cveID;
     if (typeof id !== "string" || !CVE_ID.test(id)) {
-      issues.push(badRow(i, id, "cveID is not a CVE id"));
+      reject(i, id, "cveID is not a CVE id");
       return;
     }
     if (!isRealDate(row.dateAdded)) {
-      issues.push(badRow(i, id, "dateAdded is not a YYYY-MM-DD date"));
+      reject(i, id, "dateAdded is not a YYYY-MM-DD date");
       return;
     }
     if (!isRealDate(row.dueDate)) {
-      issues.push(badRow(i, id, "dueDate is not a YYYY-MM-DD date"));
+      reject(i, id, "dueDate is not a YYYY-MM-DD date");
       return;
     }
     const r = row.knownRansomwareCampaignUse;
     if (r !== "Known" && r !== "Unknown") {
-      issues.push(badRow(i, id, "knownRansomwareCampaignUse is neither Known nor Unknown"));
+      reject(i, id, "knownRansomwareCampaignUse is neither Known nor Unknown");
       return;
     }
     if (seen.has(id)) {
-      issues.push(badRow(i, id, "CVE listed more than once; the first row is used"));
+      reject(i, id, "CVE listed more than once; the first row is used");
       return;
     }
     seen.add(id);
@@ -140,7 +151,7 @@ export function parseKevFeed(text: string): KevFeed {
       ransomware: r === "Known",
     });
   });
-  const keep = [...new Set(issues.map((i) => i.cve_id).filter((id) => id !== "" && !seen.has(id)))];
+  const keep = [...new Set(rejected.filter((id) => !seen.has(id)))];
   return { catalogVersion: root.catalogVersion, count: root.count, entries, issues, keep };
 }
 
