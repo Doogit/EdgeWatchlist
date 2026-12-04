@@ -156,7 +156,7 @@ run_anon() {
   api POST /rest/v1/rpc/ingest_cvelist_start '{}'
   denied "anon rpc ingest_cvelist_start" "permission denied for function ingest_cvelist_start"
   api POST /rest/v1/rpc/ingest_cvelist_apply \
-    '{"p_run_id":-1,"p_cursor_from":null,"p_cursor_to":"anon-check","p_records":[],"p_issues":[],"p_changes":[],"p_stats":{}}'
+    '{"p_run_id":-1,"p_cursor_from":null,"p_cursor_to":"anon-check","p_records":[],"p_issues":[],"p_changes":[],"p_stats":{},"p_descoped":[]}'
   denied "anon rpc ingest_cvelist_apply" "permission denied for function ingest_cvelist_apply"
   api POST /rest/v1/rpc/ingest_cvelist_fail '{"p_run_id":-1,"p_error":"anon-check","p_stats":{}}'
   denied "anon rpc ingest_cvelist_fail" "permission denied for function ingest_cvelist_fail"

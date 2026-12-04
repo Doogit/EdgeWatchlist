@@ -238,8 +238,10 @@ select is(pg_temp.state($q$select ops.register_schedule('u13-bad-2', '*/15 * * *
 select is(pg_temp.state($q$select ops.register_schedule('u13-bad-3', '*/15 * * * *', '')$q$),
   '22023', 'register_schedule raises 22023 for an empty function name');
 
-select is((select array_agg(jobname order by jobname) from cron.job), array['u13-test']::text[],
-  'the rejected names added no cron row (only u13-test exists)');
+-- Only the names this file uses (u13-*): schedules registered by migrations
+-- (0007 registers ingest-cves, disabled) are not this test's business.
+select is((select array_agg(jobname order by jobname) from cron.job where jobname like 'u13-%'), array['u13-test']::text[],
+  'the rejected names added no cron row (only u13-test exists among the u13-* names)');
 
 -- ------------------- review round 2: p_active semantics and the job name
 
