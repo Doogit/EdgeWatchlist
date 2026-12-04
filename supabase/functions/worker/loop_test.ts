@@ -5,10 +5,28 @@ import { handle } from "./handler.ts";
 import { isSelftest, type Job, type JobsDb, type RunOptions, runWorker, type RunSummary } from "./loop.ts";
 import { SECRET_HEADER } from "../_shared/auth.ts";
 
+// Object keys are sorted before comparing, so a summary's field order does not matter.
+function canon(v: unknown): string {
+  return JSON.stringify(v, (_k, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x);
+}
+
 function eq<T>(got: T, want: T, what: string): void {
-  const a = JSON.stringify(got);
-  const b = JSON.stringify(want);
+  const a = canon(got);
+  const b = canon(want);
   if (a !== b) throw new Error(`${what}: expected ${b}, got ${a}`);
+}
+
+const ZERO: RunSummary = {
+  claimed: 0, done: 0, failed: 0, retried: 0, ignored: 0, lost: 0, superseded: 0, unstarted: 0, purged: 0,
+};
+
+// R2/R4 invariant: every claimed job is accounted for exactly once.
+function balanced(s: RunSummary): void {
+  const sum = s.done + s.failed + s.retried + s.ignored + s.lost + s.superseded + s.unstarted;
+  if (s.claimed !== sum) throw new Error(`claimed ${s.claimed} != accounted ${sum}: ${canon(s)}`);
 }
 
 function job(id: number, kind: string, extra: Partial<Job> = {}): Job {
@@ -18,8 +36,9 @@ function job(id: number, kind: string, extra: Partial<Job> = {}): Job {
 interface Fake extends JobsDb {
   calls: string[];
   claimArgs: [number, number][];
-  failed: { id: number; error: string; retry: number }[];
+  failed: { id: number; attempts: number; error: string; retry: number }[];
   completed: number[];
+  completedArgs: [number, number][];
   purgeArgs: number[];
 }
 
@@ -30,20 +49,22 @@ function fakeDb(batches: Job[][], over: Partial<JobsDb> = {}): Fake {
     claimArgs: [],
     failed: [],
     completed: [],
+    completedArgs: [],
     purgeArgs: [],
     claimJobs(batch, lease) {
       f.calls.push("claim");
       f.claimArgs.push([batch, lease]);
       return Promise.resolve(batches.shift() ?? []);
     },
-    completeJob(id) {
+    completeJob(id, attempts) {
       f.calls.push(`complete:${id}`);
       f.completed.push(id);
+      f.completedArgs.push([id, attempts]);
       return Promise.resolve(true);
     },
-    failJob(id, error, retry) {
+    failJob(id, attempts, error, retry) {
       f.calls.push(`fail:${id}`);
-      f.failed.push({ id, error, retry });
+      f.failed.push({ id, attempts, error, retry });
       return Promise.resolve("pending");
     },
     purgeDoneJobs(days) {
@@ -68,7 +89,7 @@ Deno.test("L1 a handler success completes the job, with the configured batch and
   eq(seen.map((j) => j.id), [1], "handler got the job");
   eq(db.completed, [1], "completed");
   eq(db.failed, [], "not failed");
-  eq(s, { claimed: 1, done: 1, failed: 0, retried: 0, ignored: 0, purged: 3 } as RunSummary, "summary");
+  eq(s, { ...ZERO, claimed: 1, done: 1, purged: 3 }, "summary");
 });
 
 Deno.test("L2 each job goes to the handler for its own kind", async () => {
@@ -186,10 +207,79 @@ Deno.test("N5 a db error propagates; it is never swallowed into a success summar
   eq(msg, "db down", "rejection message");
 });
 
+// ------------------------------------------------- R1, R2, R4 (review round 1)
+
+Deno.test("R1 the loop passes job.attempts as the claim token to completeJob and failJob", async () => {
+  const db = fakeDb([[job(1, "publish_index", { attempts: 3 }), job(2, "collect_old_files", { attempts: 4 })]]);
+  await runWorker(db, opts({
+    publish_index: () => Promise.resolve(),
+    collect_old_files: () => Promise.reject(new Error("boom")),
+  }));
+  eq(db.completedArgs, [[1, 3]], "completeJob(id, attempts)");
+  eq(db.failed.map((f) => [f.id, f.attempts]), [[2, 4]], "failJob(id, attempts, ...)");
+  eq(db.failed[0].error, "boom", "failJob error is the third argument");
+  eq(db.failed[0].retry, 300, "failJob retry seconds is the fourth argument");
+});
+
+Deno.test("R2a completeJob returning false (stale owner) counts as lost, not done", async () => {
+  const db = fakeDb([[job(1, "publish_index")]], { completeJob: () => Promise.resolve(false) });
+  const s = await runWorker(db, opts({ publish_index: () => Promise.resolve() }));
+  eq(s, { ...ZERO, claimed: 1, lost: 1, purged: 3 }, "summary");
+  balanced(s);
+});
+
+Deno.test("R2b failJob returning null (stale owner) counts as lost", async () => {
+  const db = fakeDb([[job(1, "publish_index")]], { failJob: () => Promise.resolve(null) });
+  const s = await runWorker(db, opts({ publish_index: () => Promise.reject(new Error("boom")) }));
+  eq(s, { ...ZERO, claimed: 1, lost: 1, purged: 3 }, "summary");
+  balanced(s);
+});
+
+Deno.test("R2c failJob returning done counts as superseded, not failed or retried", async () => {
+  const db = fakeDb([[job(1, "publish_index", { dedup_key: "publish:vendor:cisco" })]], {
+    failJob: () => Promise.resolve("done"),
+  });
+  const s = await runWorker(db, opts({ publish_index: () => Promise.reject(new Error("boom")) }));
+  eq(s, { ...ZERO, claimed: 1, superseded: 1, purged: 3 }, "summary");
+  balanced(s);
+});
+
+Deno.test("R2d a mixed batch: every claimed job is counted exactly once", async () => {
+  // 1 ok, 2 ok but stale, 3 fails -> pending, 4 fails -> failed, 5 fails -> null,
+  // 6 fails -> done (superseded), 7 selftest.
+  const failResult: Record<number, string | null> = { 3: "pending", 4: "failed", 5: null, 6: "done" };
+  const db = fakeDb([[
+    job(1, "ok"), job(2, "ok"), job(3, "bad"), job(4, "bad"), job(5, "bad"), job(6, "bad"),
+    job(7, "ok", { dedup_key: "anon-check-selftest-u15", max_attempts: 1 }),
+  ]], {
+    completeJob: (id) => Promise.resolve(id !== 2),
+    failJob: (id) => Promise.resolve(failResult[id]),
+  });
+  const s = await runWorker(db, opts({ ok: () => Promise.resolve(), bad: () => Promise.reject(new Error("x")) }));
+  eq(s, { ...ZERO, claimed: 7, done: 1, retried: 1, failed: 1, lost: 2, superseded: 1, ignored: 1, purged: 3 }, "summary");
+  balanced(s);
+});
+
+Deno.test("R4 the budget is checked before each job; unstarted jobs of a batch are left untouched", async () => {
+  let t = 0;
+  let calls = 0;
+  const db = fakeDb([[job(1, "publish_index"), job(2, "publish_index"), job(3, "publish_index")]]);
+  const s = await runWorker(db, opts(
+    { publish_index: () => { calls++; t += 100_001; return Promise.resolve(); } },
+    { budgetMs: 100_000, now: () => t },
+  ));
+  eq(calls, 1, "handler calls");
+  eq(db.completed, [1], "only job 1 completed");
+  eq(db.failed, [], "no failJob for the unstarted jobs");
+  eq(db.claimArgs.length, 1, "no further claim");
+  eq(s, { ...ZERO, claimed: 3, done: 1, unstarted: 2, purged: 3 }, "summary");
+  balanced(s);
+});
+
 // ------------------------------------------------------------------ handler
 
 const SECRET = "test-only-not-a-secret-u15-deno";
-const summary: RunSummary = { claimed: 0, done: 0, failed: 0, retried: 0, ignored: 0, purged: 0 };
+const summary: RunSummary = ZERO;
 
 function req(secret?: string, method = "POST"): Request {
   const headers = new Headers();
@@ -239,4 +329,58 @@ Deno.test("A6 a failing run gives 500 with a fixed body that echoes neither the 
   eq(res.status, 500, "status");
   const body = await res.text();
   eq(body, JSON.stringify({ error: "worker failed" }), "body");
+});
+
+// ------------------------------------------------------- R3 (review round 1)
+
+const FAILED_BODY = JSON.stringify({ error: "worker failed" });
+const FAKE_SERVICE_KEY = "test-only-fake-service-role-key-u15";
+
+Deno.test("R3a a failing run logs one line with the error message; the body is unchanged", async () => {
+  const lines: string[] = [];
+  const res = await handle(req(SECRET), SECRET, () => Promise.reject(new Error("claim_jobs failed: timeout")), {
+    log: (l) => lines.push(l),
+  });
+  eq(res.status, 500, "status");
+  eq(await res.text(), FAILED_BODY, "body");
+  eq(lines.length, 1, "log calls");
+  if (!lines[0].includes("claim_jobs failed: timeout")) throw new Error(`message not logged: ${lines[0]}`);
+});
+
+Deno.test("R3b the expected secret is redacted from the logged line", async () => {
+  const lines: string[] = [];
+  const res = await handle(req(SECRET), SECRET, () => Promise.reject(new Error(`connect failed key=${SECRET} again ${SECRET}`)), {
+    log: (l) => lines.push(l),
+  });
+  eq(await res.text(), FAILED_BODY, "body");
+  eq(lines.length, 1, "log calls");
+  if (lines[0].includes(SECRET)) throw new Error(`secret logged: ${lines[0]}`);
+  if (!lines[0].includes("connect failed key=[redacted] again [redacted]")) throw new Error(`not redacted: ${lines[0]}`);
+});
+
+Deno.test("R3c each redact value (e.g. the service role key) is redacted from the logged line", async () => {
+  const lines: string[] = [];
+  const res = await handle(req(SECRET), SECRET, () => Promise.reject(new Error(`bad auth ${FAKE_SERVICE_KEY}`)), {
+    log: (l) => lines.push(l),
+    redact: [FAKE_SERVICE_KEY],
+  });
+  eq(await res.text(), FAILED_BODY, "body");
+  eq(lines.length, 1, "log calls");
+  if (lines[0].includes(FAKE_SERVICE_KEY)) throw new Error(`service key logged: ${lines[0]}`);
+  if (!lines[0].includes("bad auth [redacted]")) throw new Error(`not redacted: ${lines[0]}`);
+});
+
+Deno.test("R3d with no options the line goes to console.error, once, redacted", async () => {
+  const orig = console.error;
+  const lines: string[] = [];
+  console.error = (...a: unknown[]) => { lines.push(a.map(String).join(" ")); };
+  try {
+    const res = await handle(req(SECRET), SECRET, () => Promise.reject(new Error(`boom ${SECRET}`)));
+    eq(await res.text(), FAILED_BODY, "body");
+  } finally {
+    console.error = orig;
+  }
+  eq(lines.length, 1, "console.error calls");
+  if (lines[0].includes(SECRET)) throw new Error(`secret logged: ${lines[0]}`);
+  if (!lines[0].includes("boom [redacted]")) throw new Error(`message not logged: ${lines[0]}`);
 });
