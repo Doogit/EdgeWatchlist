@@ -9,6 +9,7 @@ export const SNAPSHOT_FIELDS = [
   "cvelist_last_ok_at",
   "kev_last_ok_at",
   "epss_last_ok_at",
+  "alias_reconcile_last_ok_at",
   "failed_jobs",
   "function_failures",
   "unmapped_over_24h",
