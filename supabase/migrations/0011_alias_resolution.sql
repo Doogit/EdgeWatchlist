@@ -33,7 +33,9 @@
 -- ops.alias_reconcile() corrects that: one set-based pass that puts every CNA
 -- entry and unmapped_product issue back in line with the current aliases, then
 -- drains ops.alias_publish_queue into publish_vendor jobs (last, so it never
--- holds a pending job while it waits on an entry or issue lock). pg_cron runs
+-- holds a pending job while it locks an entry or issue). It skips rows another
+-- transaction holds and cuts every other wait at 100 ms, so it never waits
+-- long on seed or ingest (see its comment). pg_cron runs
 -- it every 15 minutes (job alias-reconcile), so a wrong mapping lasts at most
 -- that long and is never permanent; the republish it queues follows once the
 -- worker drains the job.
@@ -374,9 +376,9 @@ $$;
 revoke all on function ops.refresh_status() from public, anon, authenticated, service_role;
 
 -- ============================================================ reconcile
--- The sweep. Three set-based statements, each one pass (hash joins on the
--- matching key; issue lookups use ingest_issues_key and ingest_issues_open),
--- then the queue drain:
+-- The sweep. Three set-based steps, each one pass (hash joins on the matching
+-- key; issue lookups use ingest_issues_key and ingest_issues_open), then the
+-- queue drain:
 --   1. every CNA entry of a catalog vendor gets the product_id of its first cna
 --      alias by id (null for out-of-scope or none); vendors with an entry whose
 --      product_id changed go on ops.alias_publish_queue, so step 4 turns them
@@ -389,14 +391,28 @@ revoke all on function ops.refresh_status() from public, anon, authenticated, se
 --   3. each CNA entry of a catalog vendor with no alias gets an open issue (a
 --      resolved one is reopened, its 24 hours starting again);
 --   4. ops.alias_publish_queue is drained into one publish_vendor job per
---      vendor (vendor-id order), last and without waiting (see the step's
---      comment), so the sweep never holds a pending job while it waits on an
---      entry or issue lock.
--- On consistent data with an empty queue it writes no entry, issue or job and
--- every count is 0; it
--- always records its success in ops.alias_reconcile_state, which
--- ops.refresh_status() copies to ops_status.alias_reconcile_last_ok_at. Issue
--- strings are cut to 1000 characters as ingest's write RPC does.
+--      vendor (vendor-id order), last, so the sweep never holds a pending job
+--      while it locks an entry or issue.
+-- Locks: steps 1 to 3 first lock their target rows with FOR UPDATE SKIP
+-- LOCKED in id order, as ops.alias_resolve_key does, and write only those; a
+-- row an ingest batch or seed holds is skipped (its writer's resolve-at-write
+-- trigger decides it, and the next sweep fixes anything stale). The waits that
+-- remain are cut at lock_timeout = 100 ms, far below deadlock_timeout: step
+-- 3's insert on an issue row or key another writer holds (the step stops for
+-- this run, counted in issues_deferred), step 4's job insert on another
+-- writer's pending job (the vendor is requeued, counted in publish_deferred),
+-- and anything rarer (an FK check on a product row seed is deleting, DDL),
+-- which fails the run. So the sweep never waits long on a lock: if a writer
+-- waits on a row the sweep holds, the sweep finishes or gives up in about
+-- 100 ms per wait and commits or rolls back, and no cycle forms. The one wait
+-- left without the cut is the final ops.alias_reconcile_state write, which
+-- only another sweep holds, and only for the moment before its commit.
+-- Deferred work is normal: the run still counts as a success. On consistent
+-- data with an empty queue it writes no entry, issue or job and every count is
+-- 0; it always records its success in ops.alias_reconcile_state, which
+-- ops.refresh_status() copies to ops_status.alias_reconcile_last_ok_at (only a
+-- run that raises leaves it unset). Issue strings are cut to 1000 characters
+-- as ingest's write RPC does.
 create function ops.alias_reconcile()
 returns jsonb
 language plpgsql
@@ -409,13 +425,37 @@ declare
   v_vendors  integer;
   v_resolved integer;
   v_orphans  integer;
-  v_opened   integer;
+  v_opened   integer := 0;
+  v_ids      bigint[];
   v_queue    bigint[];
   v_vendor   record;
   v_lock     text := pg_catalog.current_setting('lock_timeout');
   v_pub      integer := 0;
   v_deferred integer := 0;
+  v_issues_deferred integer := 0;
 begin
+  -- No lock wait below lasts longer than this (see the function comment).
+  perform pg_catalog.set_config('lock_timeout', '100ms', true);
+
+  -- 1. Lock the drifted entries nobody else holds, in id order; update only those.
+  with first_alias as (
+    select distinct on (a.vendor_id, ops.alias_key(a.product_string))
+           a.vendor_id, ops.alias_key(a.product_string) as k, a.product_id
+      from public.product_aliases a
+     where a.source = 'cna'
+     order by a.vendor_id, ops.alias_key(a.product_string), a.id
+  )
+  select pg_catalog.array_agg(l.id order by l.id) into v_ids
+    from (select e.id from public.affected_entries e
+           where e.id in (select x.id
+                            from public.affected_entries x
+                            left join first_alias f
+                              on f.vendor_id = x.vendor_id and f.k = ops.alias_key(x.product_raw)
+                           where x.container = 'cna' and x.vendor_id is not null
+                             and x.product_id is distinct from f.product_id)
+           order by e.id
+             for update of e skip locked) l;
+
   with first_alias as (
     select distinct on (a.vendor_id, ops.alias_key(a.product_string))
            a.vendor_id, ops.alias_key(a.product_string) as k, a.product_id
@@ -429,7 +469,8 @@ begin
               from public.affected_entries x
               left join first_alias f
                 on f.vendor_id = x.vendor_id and f.k = ops.alias_key(x.product_raw)
-             where x.container = 'cna' and x.vendor_id is not null) t
+             where x.id = any (v_ids)
+               and x.container = 'cna' and x.vendor_id is not null) t
      where e.id = t.id and e.product_id is distinct from t.want
     returning e.vendor_id, e.product_id
   ), queued as (
@@ -442,19 +483,26 @@ begin
     into v_mapped, v_unmapped, v_vendors
     from changed c;
 
+  -- 2. Lock the issues to resolve that nobody else holds, in id order; resolve only those.
+  select pg_catalog.array_agg(l.id order by l.id) into v_ids
+    from (select i.id from public.ingest_issues i
+           where i.kind = 'unmapped_product' and i.resolved_at is null
+             and not exists (
+                   select 1 from public.affected_entries e
+                    where e.cve_id = i.cve_id and e.container = 'cna' and e.vendor_id is not null
+                      and pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)) = pg_catalog.lower(i.vendor_raw)
+                      and ops.alias_key(pg_catalog.left(e.product_raw, 1000)) = ops.alias_key(i.product_raw)
+                      and not exists (
+                            select 1 from public.product_aliases a
+                             where a.source = 'cna' and a.vendor_id = e.vendor_id
+                               and ops.alias_key(a.product_string) = ops.alias_key(e.product_raw)))
+           order by i.id
+             for update of i skip locked) l;
+
   with r as (
     update public.ingest_issues i
        set resolved_at = pg_catalog.now()
-     where i.kind = 'unmapped_product' and i.resolved_at is null
-       and not exists (
-             select 1 from public.affected_entries e
-              where e.cve_id = i.cve_id and e.container = 'cna' and e.vendor_id is not null
-                and pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)) = pg_catalog.lower(i.vendor_raw)
-                and ops.alias_key(pg_catalog.left(e.product_raw, 1000)) = ops.alias_key(i.product_raw)
-                and not exists (
-                      select 1 from public.product_aliases a
-                       where a.source = 'cna' and a.vendor_id = e.vendor_id
-                         and ops.alias_key(a.product_string) = ops.alias_key(e.product_raw)))
+     where i.id = any (v_ids) and i.resolved_at is null
     returning i.cve_id, i.vendor_raw, i.product_raw
   )
   select pg_catalog.count(*),
@@ -466,40 +514,63 @@ begin
     into v_resolved, v_orphans
     from r;
 
-  -- Checked set-based below (open duplicates excluded, unaliased entries only),
-  -- so ingest_issues_resolve stands aside (see its comment).
-  perform pg_catalog.set_config('ewl.issue_checked', 'on', true);
-  insert into public.ingest_issues as t (kind, cve_id, vendor_raw, product_raw, raw_value)
-  select distinct on (e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)))
-         'unmapped_product', e.cve_id, pg_catalog.left(e.vendor_raw, 1000), pg_catalog.left(e.product_raw, 1000), ''
-    from public.affected_entries e
-   where e.container = 'cna' and e.vendor_id is not null
-     and not exists (
-           select 1 from public.product_aliases a
-            where a.source = 'cna' and a.vendor_id = e.vendor_id
-              and ops.alias_key(a.product_string) = ops.alias_key(e.product_raw))
-     and not exists (
-           select 1 from public.ingest_issues o
-            where o.kind = 'unmapped_product' and o.cve_id = e.cve_id and o.resolved_at is null
-              and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000))
-              and ops.alias_key(o.product_raw) = ops.alias_key(pg_catalog.left(e.product_raw, 1000)))
-   order by e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)), e.id
-  on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
-  do update set resolved_at = null, alerted_at = null,
-                first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
-   where t.resolved_at is not null;
-  get diagnostics v_opened = row_count;
-  perform pg_catalog.set_config('ewl.issue_checked', '', true);
+  -- 3. Lock the unaliased entries with no open issue that nobody else holds
+  -- (an entry step 1 skipped is still held, so it is skipped here too), then
+  -- open their issues in a subtransaction: the insert can wait on an issue row
+  -- or key another writer holds; past lock_timeout the step stops for this
+  -- run (counted in issues_deferred) and the next sweep retries.
+  select pg_catalog.array_agg(l.id order by l.id) into v_ids
+    from (select e.id from public.affected_entries e
+           where e.container = 'cna' and e.vendor_id is not null
+             and not exists (
+                   select 1 from public.product_aliases a
+                    where a.source = 'cna' and a.vendor_id = e.vendor_id
+                      and ops.alias_key(a.product_string) = ops.alias_key(e.product_raw))
+             and not exists (
+                   select 1 from public.ingest_issues o
+                    where o.kind = 'unmapped_product' and o.cve_id = e.cve_id and o.resolved_at is null
+                      and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000))
+                      and ops.alias_key(o.product_raw) = ops.alias_key(pg_catalog.left(e.product_raw, 1000)))
+           order by e.id
+             for update of e skip locked) l;
+
+  if v_ids is not null then
+    begin
+      -- Checked set-based below (open duplicates excluded, unaliased entries
+      -- only), so ingest_issues_resolve stands aside (see its comment).
+      perform pg_catalog.set_config('ewl.issue_checked', 'on', true);
+      insert into public.ingest_issues as t (kind, cve_id, vendor_raw, product_raw, raw_value)
+      select distinct on (e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)))
+             'unmapped_product', e.cve_id, pg_catalog.left(e.vendor_raw, 1000), pg_catalog.left(e.product_raw, 1000), ''
+        from public.affected_entries e
+       where e.id = any (v_ids)
+         and not exists (
+               select 1 from public.ingest_issues o
+                where o.kind = 'unmapped_product' and o.cve_id = e.cve_id and o.resolved_at is null
+                  and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000))
+                  and ops.alias_key(o.product_raw) = ops.alias_key(pg_catalog.left(e.product_raw, 1000)))
+       order by e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)), e.id
+      on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
+      do update set resolved_at = null, alerted_at = null,
+                    first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
+       where t.resolved_at is not null;
+      get diagnostics v_opened = row_count;
+      perform pg_catalog.set_config('ewl.issue_checked', '', true);
+    exception when lock_not_available then
+      perform pg_catalog.set_config('ewl.issue_checked', '', true);
+      v_issues_deferred := pg_catalog.cardinality(v_ids);
+    end;
+  end if;
 
   -- 4. Drain the publish queue (alias changes, and step 1's drift fixes just
   -- appended) into jobs, last, after every entry and issue statement. Taking
   -- entry or issue locks while holding an uncommitted pending job would
   -- deadlock with ingest, which locks a record's entries and issues and then
-  -- queues the same job. Here the job insert is the only wait the sweep can
-  -- enter while holding those locks, and it does not wait: a vendor whose
-  -- insert would block longer than lock_timeout (another writer's pending job
-  -- for it, which is the same job) goes back on the queue for the next sweep
-  -- and counts in publish_deferred.
+  -- queues the same job. The job insert is the only wait the sweep enters
+  -- while holding a pending job, and it is cut at lock_timeout: a vendor whose
+  -- insert would block longer (another writer's pending job for it, which is
+  -- the same job) goes back on the queue for the next sweep and counts in
+  -- publish_deferred.
   with q as (
     delete from ops.alias_publish_queue d
      where d.id in (select x.id from ops.alias_publish_queue x for update skip locked)
@@ -507,7 +578,6 @@ begin
   )
   select pg_catalog.array_agg(distinct q.vendor_id) into v_queue from q;
 
-  perform pg_catalog.set_config('lock_timeout', '100ms', true);
   for v_vendor in
     select v.id, v.slug from public.vendors v where v.id = any (v_queue) order by v.id
   loop
@@ -535,7 +605,8 @@ begin
     'vendors_queued', v_vendors,
     'issues_resolved', v_resolved - v_orphans,
     'orphan_issues_resolved', v_orphans,
-    'issues_opened', v_opened);
+    'issues_opened', v_opened,
+    'issues_deferred', v_issues_deferred);
 end;
 $$;
 revoke all on function ops.alias_reconcile() from public, anon, authenticated, service_role;
