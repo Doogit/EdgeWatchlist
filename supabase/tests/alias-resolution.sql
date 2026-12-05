@@ -13,7 +13,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(89);
+select plan(109);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -90,8 +90,22 @@ language sql as $$ select count(*)::int from public.ingest_issues where cve_id =
 create function pg_temp.jobs_n(v text) returns int
 language sql as $$ select count(*)::int from public.jobs where kind = 'publish_vendor' and status = 'pending' and dedup_key = 'vendor:' || v $$;
 
+-- Clears pending publish work: jobs rows and (R5-1) the alias publish queue. The queue table
+-- may not exist yet (red run), so it is reached through dynamic SQL.
 create function pg_temp.clear_jobs() returns void
-language sql as $$ delete from public.jobs where kind = 'publish_vendor' $$;
+language plpgsql as $$
+begin
+  delete from public.jobs where kind = 'publish_vendor';
+  begin
+    execute 'delete from ops.alias_publish_queue';
+  exception when others then null;
+  end;
+end;
+$$;
+
+-- Rows in the alias publish queue for vendor slug v (text; 'ERR ...' if the table is missing).
+create function pg_temp.queue_n(v text) returns text
+language sql as $$ select pg_temp.val('select count(*)::text from ops.alias_publish_queue where vendor_id = ' || pg_temp.vid(v)) $$;
 
 -- Ingest's write RPC (as service_role) for one record with one CNA entry, with or
 -- without the unmapped_product issue ingest would send. Returns 'ok' or the SQLSTATE.
@@ -166,9 +180,9 @@ select is(pg_temp.open_n('CVE-2026-92102') + pg_temp.open_n('CVE-2026-92103'), 0
 select is((select count(*)::int from public.ingest_issues
             where cve_id in ('CVE-2026-92102', 'CVE-2026-92103') and resolved_at is not null), 2,
   'P2c resolved_at is set on each of them');
-select is(pg_temp.jobs_n('u21v'), 1, 'P2d exactly one pending publish_vendor job for the vendor (dedup with the existing one)');
+select is(pg_temp.queue_n('u21v'), '1', 'P2d the alias insert writes exactly one ops.alias_publish_queue row for the vendor (R5-1: not a job)');
 select is((select count(*)::int from public.jobs where kind = 'publish_vendor' and dedup_key = 'vendor:u21v'), 1,
-  'P2e and no second job row of any status');
+  'P2e and no second job row of any status (only the one inserted by hand)');
 
 -- ------------------------------------------------ P3 out-of-scope alias
 
@@ -179,7 +193,7 @@ select 'alias: ' || pg_temp.state($q$select pg_temp.alias('u21v', 'p3str', null,
 
 select is(pg_temp.product_of('CVE-2026-92104'), 'null', 'P3a an out-of-scope alias leaves product_id null');
 select is(pg_temp.open_n('CVE-2026-92104'), 0, 'P3b and resolves the entry''s issue');
-select is(pg_temp.jobs_n('u21v'), 1, 'P3c and queues publish_vendor for the vendor');
+select ok(pg_temp.queue_n('u21v') ~ '^[1-9]' and pg_temp.jobs_n('u21v') = 0, 'P3c and writes a queue row for the vendor, no job (R5-1)');
 
 -- ------------------------------------------------- P4 alias product changes
 
@@ -191,7 +205,7 @@ update public.product_aliases set product_id = pg_temp.pid('u21p2')
 
 select is(pg_temp.product_of('CVE-2026-92105'), pg_temp.pid('u21p2')::text,
   'P4a updating an alias''s product_id moves matching entries to the new product');
-select is(pg_temp.jobs_n('u21v'), 1, 'P4b and queues publish_vendor');
+select ok(pg_temp.queue_n('u21v') ~ '^[1-9]' and pg_temp.jobs_n('u21v') = 0, 'P4b and writes a queue row for the vendor, no job (R5-1)');
 
 -- --------------------------------------------------------- P5 alias deleted
 
@@ -207,7 +221,7 @@ select is(pg_temp.product_of('CVE-2026-92106') || '|' || pg_temp.product_of('CVE
   'P5a deleting an alias returns matching entries to product_id null (never mapped to a gone alias)');
 select is(pg_temp.open_n('CVE-2026-92106'), 1, 'P5b the entry whose issue was resolved gets it reopened (exactly one open)');
 select is(pg_temp.open_n('CVE-2026-92107'), 1, 'P5c the entry that never had an issue gets one inserted (exactly one open)');
-select is(pg_temp.jobs_n('u21v'), 1, 'P5d and publish_vendor is queued');
+select ok(pg_temp.queue_n('u21v') ~ '^[1-9]' and pg_temp.jobs_n('u21v') = 0, 'P5d and a queue row is written for the vendor, no job (R5-1)');
 
 -- ------------------------------------------------------------ P6 the race
 
@@ -388,7 +402,7 @@ select is(pg_temp.seed(), 'ok', 'R2-3a seed_catalog (catalog names u21v and u21w
 select is(pg_temp.product_of('CVE-2026-92119'), pg_temp.pid('u21p1')::text,
   'P7a seed_catalog with a new alias resolves the existing unmapped entry');
 select is(pg_temp.open_n('CVE-2026-92119'), 0, 'P7b resolves its issue');
-select is(pg_temp.jobs_n('u21v'), 1, 'P7c and queues publish_vendor');
+select ok(pg_temp.queue_n('u21v') ~ '^[1-9]' and pg_temp.jobs_n('u21v') = 0, 'P7c and writes a queue row for the vendor, no job (R5-1)');
 
 select pg_temp.clear_jobs();
 create temp table before_entries on commit drop as
@@ -445,10 +459,8 @@ select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R3-1 ops.alias_r
 
 select is(pg_temp.product_of('CVE-2026-92130'), 'null', 'R3-1a1 reconcile unmaps an entry left mapped to a deleted alias');
 select is(pg_temp.open_n('CVE-2026-92130'), 1, 'R3-1a2 and opens exactly one unmapped_product issue for it');
-select is(pg_temp.jobs_n('u21v'), 1, 'R3-1a3 and queues exactly one publish_vendor job for the vendor');
 select is(pg_temp.product_of('CVE-2026-92131'), pg_temp.pid('u21q1')::text, 'R3-1b1 reconcile maps an entry left null while an alias exists');
 select is(pg_temp.open_n('CVE-2026-92131'), 0, 'R3-1b2 and resolves its open issue');
-select is(pg_temp.jobs_n('u21w'), 1, 'R3-1b3 and queues publish_vendor for that vendor');
 
 select is(pg_temp.open_n('CVE-2026-92132'), 0, 'R3-2a an open issue for a product string the record no longer has is resolved');
 select is(pg_temp.open_n('CVE-2026-92133'), 0, 'R3-2b an open issue for a record with no entries is resolved');
@@ -461,6 +473,14 @@ select is(pg_temp.val('select unmapped_over_24h::text from public.ops_status'), 
 select ok(pg_temp.val($q$select (alias_reconcile_last_ok_at >= now() and alias_reconcile_last_ok_at <= clock_timestamp())::text
                           from public.ops_status$q$) = 'true',
   'R4-5a after a successful sweep and a refresh, ops_status.alias_reconcile_last_ok_at is the time of the sweep');
+
+-- R3-1a3/b3 (R5-1): the sweep's drift fixes reach the queue, not jobs under entry locks; the next
+-- sweep (or the same one, if step 0 runs after) turns them into one job per vendor. Either way, after
+-- one more sweep each vendor has exactly one pending job. This sweep also settles the queue for R3-3.
+select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R3-1c a second sweep runs after the drift fixes');
+select is(pg_temp.jobs_n('u21v'), 1, 'R3-1a3 the drift fix for vendor u21v ends as exactly one pending publish_vendor job');
+select is(pg_temp.jobs_n('u21w'), 1, 'R3-1b3 the drift fix for vendor u21w ends as exactly one pending publish_vendor job');
+select is(pg_temp.val('select count(*)::text from ops.alias_publish_queue'), '0', 'R3-1d and the queue is empty after it');
 
 -- R3-3: idempotent on consistent data
 select pg_temp.clear_jobs();
@@ -484,6 +504,62 @@ select ok(coalesce((select command ~ 'ops\.alias_reconcile\(\)' from cron.job wh
 select is(pg_temp.attempt('anon', 'select ops.alias_reconcile()'), '42501', 'R3-5a anon cannot execute ops.alias_reconcile()');
 select is(pg_temp.attempt('authenticated', 'select ops.alias_reconcile()'), '42501', 'R3-5b authenticated cannot execute it');
 select is(pg_temp.attempt('service_role', 'select ops.alias_reconcile()'), '42501', 'R3-5c service_role cannot execute it');
+
+-- ---------------------------------- R5-1 alias changes queue, the sweep publishes
+-- The alias trigger path never inserts into jobs (a seed vs ingest deadlock on pending job rows);
+-- it appends to ops.alias_publish_queue and the sweep turns the queue into jobs.
+
+select pg_temp.ent('CVE-2026-92140', 'cna', 'u21v', 'r5astr');
+select pg_temp.clear_jobs();
+select pg_temp.alias('u21v', 'r5astr', 'u21p1');
+select is(pg_temp.queue_n('u21v'), '1', 'R5-1a1 an alias insert writes one ops.alias_publish_queue row for its vendor');
+select is((select count(*)::int from public.jobs where kind = 'publish_vendor'), 0, 'R5-1a2 and no jobs row');
+
+select pg_temp.clear_jobs();
+delete from public.product_aliases where source = 'cna' and product_string = 'r5astr' and vendor_id = pg_temp.vid('u21v');
+select is(pg_temp.queue_n('u21v'), '1', 'R5-1b1 an alias delete writes one queue row for its vendor');
+select is((select count(*)::int from public.jobs where kind = 'publish_vendor'), 0, 'R5-1b2 and no jobs row');
+
+-- the sweep: 2 queue rows for u21v and 1 for u21w become exactly 2 pending jobs and an empty queue
+select pg_temp.clear_jobs();
+select pg_temp.state($q$insert into ops.alias_publish_queue (vendor_id) values (pg_temp.vid('u21v')), (pg_temp.vid('u21v')), (pg_temp.vid('u21w'))$q$);
+select is(pg_temp.val('select count(*)::text from ops.alias_publish_queue'), '3', 'R5-1c0 three queue rows are in place before the sweep');
+select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R5-1c1 the sweep runs');
+select is(pg_temp.jobs_n('u21v'), 1, 'R5-1c2 two queue rows for one vendor become one pending publish_vendor job');
+select is(pg_temp.jobs_n('u21w'), 1, 'R5-1c3 and one queue row for another becomes one job');
+select is((select count(*)::int from public.jobs where kind = 'publish_vendor' and status = 'pending'), 2, 'R5-1c4 exactly 2 pending publish_vendor jobs in total');
+select is(pg_temp.val('select count(*)::text from ops.alias_publish_queue'), '0', 'R5-1c5 and the queue is empty');
+
+delete from public.jobs where kind = 'publish_vendor';
+select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R5-1d1 a second sweep runs');
+select is((select count(*)::int from public.jobs where kind = 'publish_vendor'), 0, 'R5-1d2 and queues nothing');
+
+select is(pg_temp.val($q$select relrowsecurity::text from pg_class where oid = 'ops.alias_publish_queue'::regclass$q$), 'true',
+  'R5-1e1 ops.alias_publish_queue has row-level security on');
+select is(pg_temp.val($q$select count(*)::text from unnest(array['anon', 'authenticated']) r,
+                          unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+                         where has_table_privilege(r, 'ops.alias_publish_queue', p)$q$), '0',
+  'R5-1e2 and anon and authenticated have no privilege on it');
+
+-- ------------------------- R5-2 an issue whose only matching entry has vendor_id null
+-- No alias can ever fix such an entry (aliases match entries with the alias's vendor_id), so the
+-- issue is an orphan and the sweep resolves it.
+
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values ('CVE-2026-92141', 'since_2024', '{}'::jsonb, repeat('a', 64));
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
+values ('CVE-2026-92141', 'cna', 'U21V', 'r5nullp', null, '[]'::jsonb, 'u21', repeat('b', 64));
+select pg_temp.iss('CVE-2026-92141', 'u21v', 'r5nullp', 'unmapped_product', interval '2 days');
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+create temp table r5_base on commit drop as
+select pg_temp.val('select unmapped_over_24h::text from public.ops_status') as n;
+select is(pg_temp.open_n('CVE-2026-92141'), 1, 'R5-2a0 the issue is open before the sweep');
+
+select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R5-2a1 the sweep runs');
+select is(pg_temp.open_n('CVE-2026-92141'), 0, 'R5-2a the open issue whose only matching entry has vendor_id null is resolved');
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+select is(pg_temp.val('select unmapped_over_24h::text from public.ops_status'),
+  (select case when n ~ '^[0-9]+$' then (n::int - 1)::text else 'base unreadable: ' || n end from r5_base),
+  'R5-2b unmapped_over_24h no longer counts it after the sweep and a refresh');
 
 -- ------------------------------------------------- N7 deny by default
 
