@@ -15,7 +15,9 @@
 //       but outside its train is not matched by it when it sits in another stated train of the same
 //       entry (the Gen7 fix 7.3.4 under the Gen8 statement). Otherwise, below the lowest stated train or
 //       between trains, the vendor did not mention its train: unverified, with a reason that says
-//       "train". This holds whatever the vendor default, because the statement literally covers it.
+//       "train". This holds with default "unknown" or "unaffected", because the statement literally
+//       covers it. With default "affected" both readings agree (the statement covers it; the vendor's
+//       default covers an unmentioned train), so it is affected (review round 1, SF1).
 //   R5. A single open-ended statement is not scoped (Gen6 under one "7.3.3-7015 and older" is affected).
 //   R6. NORMALIZER_VERSION goes from "2" to "3" (normalisation changes; normalizer-version.test.ts).
 //   R7. Nothing moves on the 402 real records: every real SonicWall entry has defaultStatus "unknown"
@@ -307,4 +309,18 @@ test("U2.9 R7: the sample watchlist's SonicWall versions keep their verdicts on 
     want.push(`${id}: 12.5.0-03100 -> not_listed`);
   }
   assert.deepEqual(got, want);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Review round 1 (adversarial review of the U2.9 build)
+
+test("U2.9 review SF1: Gen7 + Gen8 statements, default affected: Gen6 and a between-train version are affected", () => {
+  expectTable(
+    [sonic("SonicOS", GEN7_GEN8, "affected")],
+    [
+      ["6.5.4", "affected"],
+      ["7.1.1-7058", "affected"],
+    ],
+  );
+  expectTable([sonic("SonicOS", ["7.3.3-7015", "9.1.0-9000"], "affected")], [["8.0.1", "affected"]]);
 });
