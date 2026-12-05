@@ -65,13 +65,15 @@ test("finding 1: real record CVE-2026-50619 (QNAP Qsirch 7.0.x .. < 7.0.3.0): in
 
 // Review round 1: a train with a prefix and no lower bound (SonicWall hard scoping). Only zero padding
 // puts a shorter version in a longer train: "7" is "7.0", which is in neither the 7.3 nor the 7.4 train.
+// D-24 (U2.9): "7.0" is below the lowest stated train (7.3) and in no stated train, so it is unverified,
+// not unmatched.
 test("finding 1: a shorter installed version is not in a longer train that differs from its zero padding", () => {
   const sonic: CnaAffected = {
     vendor: "SonicWall",
     versions: ["7.3.3-7015", "7.4.1-7015"].map((h) => ({ version: `${h} and older versions`, status: "affected" })),
   };
-  assert.equal(verdictOf([sonic], "7"), "not_listed");
-  assert.equal(verdictOf([sonic], "7.0"), "not_listed");
+  assert.equal(verdictOf([sonic], "7"), "unverified");
+  assert.equal(verdictOf([sonic], "7.0"), "unverified");
   assert.equal(verdictOf([sonic], "7.3"), "affected");
 });
 
