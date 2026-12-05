@@ -23,6 +23,7 @@
 //       counts (fixtures.test.ts) and golden-verdicts.tsv stay as they are.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { evaluate } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
@@ -204,6 +205,83 @@ test("U2.9 F: '8.2.2-8015' and '8.2.2-8015.0' are one bound, so the entry has tw
       ["7.3.4", "not_listed"],
       ["6.5", "unverified"],
     ],
+  );
+});
+
+// ---------------------------------------------------------------------------------------------
+// Independent check of the U2.9 tests: S1, S2, N1 to N4
+
+test("U2.9 S2: a version between two stated trains is unverified with a reason that names the train", () => {
+  const got = verdict([sonic("SonicOS", ["7.3.3-7015", "9.1.0-9000"])], "8.0.1");
+  assert.equal(got.status, "unverified");
+  assert.match(got.reason, /train/);
+});
+
+test("U2.9 N1: two bounds that compare equal alone are one bound: not scoped, Gen6 is affected", () => {
+  expectTable(
+    [sonic("SonicOS", ["8.2.2-8015", "8.2.2-8015.0"])],
+    [
+      ["6.5.4", "affected"],
+      ["8.2.3-8015", "not_listed"],
+    ],
+  );
+});
+
+test("U2.9 N2: a prefix collision makes the whole entry soft, including a third, unrelated bound", () => {
+  expectTable(
+    [sonic("SonicOS", ["2", "2.3", "3.1"], "unknown", "earlier")],
+    [
+      ["2.3.5", "unverified"], // inside the 3.1 bound, in train 2.3 above its bound
+      ["2.3", "affected"],
+      ["3.0.5", "affected"],
+    ],
+  );
+});
+
+test("U2.9 N3: statement order does not matter (Gen8 listed before Gen7)", () => {
+  expectTable(
+    [sonic("SonicOS", ["8.2.2-8015", "7.3.3-7015"])],
+    [
+      ["7.1.1-7058", "affected"],
+      ["7.3.4-7013", "not_listed"],
+      ["6.5.4", "unverified"],
+    ],
+  );
+});
+
+test("U2.9 N4: structured open-ended ranges ({version: '0', lessThanOrEqual}) are scoped like the prose form", () => {
+  const structured: CnaAffected = {
+    vendor: "SonicWall",
+    product: "SonicOS",
+    defaultStatus: "unknown",
+    versions: GEN7_GEN8.map((b) => ({ version: "0", lessThanOrEqual: b, status: "affected" })),
+  };
+  expectTable(
+    [structured],
+    [
+      ["7.1.1-7058", "affected"],
+      ["7.3.4-7013", "not_listed"],
+      ["6.5.4", "unverified"],
+    ],
+  );
+});
+
+// S1. Metamorphic: padding each bound independently with ".0" never changes a verdict.
+const S1_BASES = ["1", "2", "2.0", "2.3", "2.3.5", "3", "3.1", "3.1.0", "8.2.2-8015", "8.2.2-8015.1"];
+const S1_GRID = ["0.5", "1", "1.5", "2", "2.0.1", "2.2", "2.3", "2.3.0.5", "2.3.1", "2.3.5", "2.4", "3", "3.0.5", "3.1", "3.1.2", "4", "7.1.1", "8.2.2-8015", "8.2.2-8015.0.5", "8.2.3-8015", "9.0"];
+test("U2.9 S1: property: padding SonicWall 'and older' bounds with .0, each on its own, never changes a verdict", () => {
+  fc.assert(
+    fc.property(
+      fc.array(fc.tuple(fc.constantFrom(...S1_BASES), fc.integer({ min: 0, max: 2 })), { minLength: 2, maxLength: 4 }),
+      fc.array(fc.integer({ min: 0, max: 2 }), { minLength: 4, maxLength: 4 }),
+      fc.constantFrom("unknown", "unaffected"),
+      (bounds, extra, ds) => {
+        const plain = bounds.map(([b, p]) => b + ".0".repeat(p));
+        const padded = bounds.map(([b, p], i) => b + ".0".repeat(p + extra[i]));
+        assert.deepEqual(table([sonic("SonicOS", padded, ds)], S1_GRID), table([sonic("SonicOS", plain, ds)], S1_GRID), `${plain.join(" | ")} vs ${padded.join(" | ")}`);
+      },
+    ),
+    { seed: 20261203, numRuns: 500 },
   );
 });
 
