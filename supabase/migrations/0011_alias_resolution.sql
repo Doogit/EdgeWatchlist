@@ -12,8 +12,10 @@
 --     out-of-scope alias or none), their open unmapped_product issues are
 --     resolved while an alias exists, and an entry left with no alias gets an
 --     open unmapped_product issue (a resolved one is reopened, its 24 hours
---     starting again). When any entry matched, publish_vendor is queued for the
---     vendor as 0007 does. Console, csv and manual aliases change nothing.
+--     starting again). When any entry matched, the vendor is appended to
+--     ops.alias_publish_queue and the next ops.alias_reconcile() sweep queues
+--     publish_vendor for it as 0007 does (within 15 minutes, not at once).
+--     Console, csv and manual aliases change nothing.
 --   * Resolve at write: every CNA entry inserted with a vendor_id gets its
 --     product_id from the current aliases, whatever the writer sent. With an
 --     alias, the entry's open unmapped_product issues are resolved; with none,
@@ -72,6 +74,19 @@ create index affected_entries_cna_key
     E' \t\n\u000B\f\r                 　﻿')))
   where container = 'cna';
 
+-- Vendors whose published files an alias change or a sweep fix made stale.
+-- A plain append-only table with no unique index, so an insert never waits on
+-- another transaction; ops.alias_reconcile() drains it into publish_vendor jobs.
+-- Internal: ops is not usable by anon, authenticated or service_role.
+create table ops.alias_publish_queue (
+  id        bigserial primary key,
+  vendor_id bigint not null,
+  queued_at timestamptz not null default pg_catalog.now()
+);
+alter table ops.alias_publish_queue enable row level security;
+revoke all on ops.alias_publish_queue from public, anon, authenticated, service_role;
+revoke all on sequence ops.alias_publish_queue_id_seq from public, anon, authenticated, service_role;
+
 -- Recomputes the CNA entries of one (vendor, ops.alias_key(string)) key from
 -- the current aliases.
 --
@@ -81,9 +96,11 @@ create index affected_entries_cna_key
 -- issues. A skipped entry is being rewritten; the writer's own resolve-at-write
 -- trigger decides it from the aliases it sees, and ops.alias_reconcile() fixes
 -- any stale result. So seed never holds an entry lock while waiting on ingest,
--- and the two cannot deadlock. publish_vendor is queued first, before any entry
--- lock is taken, because that insert can wait on a concurrent writer's pending
--- job for the same vendor.
+-- and the two cannot deadlock. It never inserts into jobs either (an insert
+-- there waits on a concurrent writer's pending job for the same vendor, and
+-- seed against ingest deadlocked on two vendors' pending jobs): it appends the
+-- vendor to ops.alias_publish_queue, which nothing can make it wait on, and
+-- ops.alias_reconcile() turns the queue into publish_vendor jobs.
 create function ops.alias_resolve_key(p_vendor_id bigint, p_key text)
 returns void
 language plpgsql
@@ -102,11 +119,7 @@ begin
     return;
   end if;
 
-  insert into public.jobs (kind, payload, dedup_key)
-  select 'publish_vendor', pg_catalog.jsonb_build_object('vendor', v.slug), 'vendor:' || v.slug
-    from public.vendors v
-   where v.id = p_vendor_id
-  on conflict (dedup_key) where status = 'pending' do nothing;
+  insert into ops.alias_publish_queue (vendor_id) values (p_vendor_id);
 
   select pg_catalog.array_agg(l.id order by l.id) into v_ids
     from (select e.id from public.affected_entries e
@@ -358,18 +371,23 @@ $$;
 revoke all on function ops.refresh_status() from public, anon, authenticated, service_role;
 
 -- ============================================================ reconcile
--- The sweep. Three set-based statements, each one pass (hash joins on the
+-- The sweep. Step 0 drains ops.alias_publish_queue into one publish_vendor job
+-- per vendor (vendor-id order), before any entry or issue lock; then three
+-- set-based statements, each one pass (hash joins on the
 -- matching key; issue lookups use ingest_issues_key and ingest_issues_open):
 --   1. every CNA entry of a catalog vendor gets the product_id of its first cna
---      alias by id (null for out-of-scope or none); publish_vendor is queued only
---      for vendors with an entry whose product_id changed;
---   2. open unmapped_product issues are resolved unless some CNA entry with the
---      same (cve, vendor string, key) still has no alias: an aliased entry's
---      issue, and an orphan whose record changed its product string or lost its
---      entries;
+--      alias by id (null for out-of-scope or none); vendors with an entry whose
+--      product_id changed go on ops.alias_publish_queue (never straight into
+--      jobs while entry locks are held), so they become jobs at the next sweep;
+--   2. open unmapped_product issues are resolved unless some CNA entry of a
+--      catalog vendor with the same (cve, vendor string, key) still has no
+--      alias: an aliased entry's issue, and an orphan whose record changed its
+--      product string or vendor (an entry with vendor_id null can never get an
+--      alias) or lost its entries;
 --   3. each CNA entry of a catalog vendor with no alias gets an open issue (a
 --      resolved one is reopened, its 24 hours starting again).
--- On consistent data it writes no entry, issue or job and every count is 0; it
+-- On consistent data with an empty queue it writes no entry, issue or job and
+-- every count is 0; it
 -- always records its success in ops.alias_reconcile_state, which
 -- ops.refresh_status() copies to ops_status.alias_reconcile_last_ok_at. Issue
 -- strings are cut to 1000 characters as ingest's write RPC does.
@@ -386,7 +404,43 @@ declare
   v_resolved integer;
   v_orphans  integer;
   v_opened   integer;
+  v_queue    bigint[];
+  v_vendor   record;
+  v_lock     text := pg_catalog.current_setting('lock_timeout');
+  v_pub      integer := 0;
+  v_deferred integer := 0;
 begin
+  -- 0. Drain the publish queue into jobs before any entry or issue lock is
+  -- taken. A job insert can wait on another writer's pending job for the same
+  -- vendor; holding no entry lock, that wait cannot close a cycle with seed or
+  -- ingest through entries. It could still close one through two vendors'
+  -- pending jobs with an ingest batch that queues them in another order, so the
+  -- sweep does not wait: a vendor whose insert would block longer than
+  -- lock_timeout goes back on the queue for the next sweep (the writer it
+  -- waited on is queuing the same job).
+  with q as (
+    delete from ops.alias_publish_queue d
+     where d.id in (select x.id from ops.alias_publish_queue x for update skip locked)
+    returning d.vendor_id
+  )
+  select pg_catalog.array_agg(distinct q.vendor_id) into v_queue from q;
+
+  perform pg_catalog.set_config('lock_timeout', '100ms', true);
+  for v_vendor in
+    select v.id, v.slug from public.vendors v where v.id = any (v_queue) order by v.id
+  loop
+    begin
+      insert into public.jobs (kind, payload, dedup_key)
+      values ('publish_vendor', pg_catalog.jsonb_build_object('vendor', v_vendor.slug), 'vendor:' || v_vendor.slug)
+      on conflict (dedup_key) where status = 'pending' do nothing;
+      v_pub := v_pub + 1;
+    exception when lock_not_available then
+      insert into ops.alias_publish_queue (vendor_id) values (v_vendor.id);
+      v_deferred := v_deferred + 1;
+    end;
+  end loop;
+  perform pg_catalog.set_config('lock_timeout', v_lock, true);
+
   with first_alias as (
     select distinct on (a.vendor_id, ops.alias_key(a.product_string))
            a.vendor_id, ops.alias_key(a.product_string) as k, a.product_id
@@ -404,12 +458,8 @@ begin
      where e.id = t.id and e.product_id is distinct from t.want
     returning e.vendor_id, e.product_id
   ), queued as (
-    insert into public.jobs (kind, payload, dedup_key)
-    select 'publish_vendor', pg_catalog.jsonb_build_object('vendor', v.slug), 'vendor:' || v.slug
-      from public.vendors v
-     where v.id in (select c.vendor_id from changed c)
-    on conflict (dedup_key) where status = 'pending' do nothing
-    returning 1
+    insert into ops.alias_publish_queue (vendor_id)
+    select distinct c.vendor_id from changed c
   )
   select pg_catalog.count(*) filter (where c.product_id is not null),
          pg_catalog.count(*) filter (where c.product_id is null),
@@ -423,7 +473,7 @@ begin
      where i.kind = 'unmapped_product' and i.resolved_at is null
        and not exists (
              select 1 from public.affected_entries e
-              where e.cve_id = i.cve_id and e.container = 'cna'
+              where e.cve_id = i.cve_id and e.container = 'cna' and e.vendor_id is not null
                 and pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)) = pg_catalog.lower(i.vendor_raw)
                 and ops.alias_key(pg_catalog.left(e.product_raw, 1000)) = ops.alias_key(i.product_raw)
                 and not exists (
@@ -435,7 +485,7 @@ begin
   select pg_catalog.count(*),
          pg_catalog.count(*) filter (where not exists (
            select 1 from public.affected_entries e
-            where e.cve_id = r.cve_id and e.container = 'cna'
+            where e.cve_id = r.cve_id and e.container = 'cna' and e.vendor_id is not null
               and pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)) = pg_catalog.lower(r.vendor_raw)
               and ops.alias_key(pg_catalog.left(e.product_raw, 1000)) = ops.alias_key(r.product_raw)))
     into v_resolved, v_orphans
@@ -471,6 +521,8 @@ begin
   on conflict (id) do update set last_ok_at = excluded.last_ok_at;
 
   return pg_catalog.jsonb_build_object(
+    'publish_queued', v_pub,
+    'publish_deferred', v_deferred,
     'entries_mapped', v_mapped,
     'entries_unmapped', v_unmapped,
     'vendors_queued', v_vendors,
