@@ -33,7 +33,7 @@ export interface Rule {
   hi?: string; // undefined = no upper bound
   hiInclusive?: boolean;
   value?: string; // for kind "exact"
-  prefix?: string; // restricts a range to one release train, e.g. "5.8" from "5.8.x"
+  prefix?: string; // restricts a range to one release train, e.g. "5.8" from "5.8.x"; with no lo, a SonicWall statement's train (D-24)
   softPrefix?: string; // the train we *assume* an open-ended "X and older" statement refers to
   qualifier?: string; // platform or edition the vendor attached, e.g. "QuTS hero"
   parser: string; // which normalizer produced the rule

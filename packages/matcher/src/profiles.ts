@@ -17,7 +17,8 @@ export interface Profile {
   prose?: (s: string) => Pick<Rule, "kind" | "lo" | "hi" | "hiInclusive" | "qualifier"> | null;
   /**
    * Several "X and older" statements in one entry are one per release train.
-   * "hard": outside the train is not matched. "soft": outside the train is reported as unverified.
+   * "hard": a version in another stated train is not matched; one in no stated train is unverified.
+   * "soft": outside the train is reported as unverified. See scopeTrains in normalize.ts.
    */
   scopeTrains?: "hard" | "soft";
   /** True when a rule's qualifier names a platform the user must be on (QNAP OS flavours). */
