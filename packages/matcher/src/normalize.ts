@@ -1,5 +1,5 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
-import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
+import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { genericClean, profileFor, type Profile } from "./profiles.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
@@ -113,12 +113,12 @@ export function normalizeEntry(entry: CnaAffected): NormalizedEntry {
 // "hard" mode (advisories confirm the vendor's habit) sets `prefix`: evaluate does not match a version
 // that sits in another stated train, and reports one in no stated train as unverified.
 // "soft" mode sets `softPrefix`: every version inside the bound but outside its train is unverified.
-// An entry where one bound, trailing zeros dropped, is a token prefix of another ("2" or "2.0" beside
-// "2.3") is always soft: no advisory shows that shape (D-24, 2026-12-05). So is an entry where a train
-// needs more than two components ("7.3.2" beside "7.3.3"): advisories confirm only major and major.minor trains.
-// So is an entry with an exclusive bound: "< 7.4.0" gives the train "7.4", which the bound itself leaves out.
-// So is an entry where a bound, trailing zeros dropped, is no longer than its train ("6" or "12.4.0" beside
-// "12.5.0-02952"): the bound is the train's first version, and hard mode would hide the rest of that train.
+// Hard mode applies only to the confirmed shape (D-24, 2026-12-05): every bound, trailing zeros dropped, is a
+// full build of four components or more ("7.3.3-7015", "12.4.3-03526"). A shorter bound ("6", "6.5",
+// "12.4", "7.3.3") may mean the whole line, and hard mode would hide the rest of it. Any other shape is soft.
+// Full builds are still soft when a train needs more than two components ("7.3.2-7010" beside "7.3.3-7015",
+// or one build a prefix of another): advisories confirm only major and major.minor trains. And they are soft
+// when a bound is exclusive: "< 7.4.0" gives the train "7.4", which the bound itself leaves out.
 function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
   const open = rules.filter((r) => r.kind === "range" && r.lo === undefined && r.hi !== undefined && r.status === "affected");
   const bounds: string[] = [];
@@ -129,12 +129,11 @@ function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
     const t = tokenize(b);
     return [...t, ...Array<number>(width - t.length).fill(0)];
   });
-  const trimmed = toks.map((t) => {
+  const fullBuilds = toks.every((t) => {
     let n = t.length;
     while (n > 0 && t[n - 1] === 0) n--;
-    return t.slice(0, n);
+    return n >= 4;
   });
-  const isPrefix = (a: Token[], b: Token[]) => a.length < b.length && a.every((t, k) => t === b[k]);
   const trains = toks.map((mine, i) => {
     for (let k = 1; k < width; k++) {
       const p = mine.slice(0, k);
@@ -142,11 +141,9 @@ function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
     }
     return mine;
   });
-  const collision = trimmed.some((a) => trimmed.some((b) => isPrefix(a, b)));
   const deep = trains.some((t) => t.length > 2);
   const exclusive = open.some((r) => !r.hiInclusive);
-  const trainStart = trimmed.some((t, i) => t.length <= trains[i].length);
-  const soft = mode === "soft" || collision || deep || exclusive || trainStart;
+  const soft = mode === "soft" || !fullBuilds || deep || exclusive;
   for (const r of open) {
     const train = trains[bounds.findIndex((b) => compareVersions(b, r.hi!) === 0)].join(".");
     if (soft) r.softPrefix = train;
