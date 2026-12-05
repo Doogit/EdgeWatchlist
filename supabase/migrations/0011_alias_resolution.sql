@@ -419,10 +419,11 @@ revoke all on function ops.refresh_status() from public, anon, authenticated, se
 -- the keys of its batch). So under normal contention each of steps 3 and 4
 -- waits on locks for about 100 ms at most, whatever the number of entries or
 -- vendors, well below deadlock_timeout (1 s by default). The bound is not
--- hard: lock_timeout applies per lock attempt, and a one-key insert with ON
--- CONFLICT makes a fresh attempt each time the key's holder commits, so when
--- several writers commit on the same issue key during one step-3 retry the
--- wait can exceed the budget. In that rare case an ingest batch may be the
+-- hard: lock_timeout applies per lock attempt, and an insert with ON CONFLICT
+-- makes a fresh attempt each time the conflicting row's holder commits, so
+-- when several writers commit on the same issue key during one step-3 retry,
+-- or on the same vendor's pending job during one step-4 try, the wait can
+-- exceed the budget. In that rare case an ingest batch may be the
 -- deadlock victim; it rolls back and is retried on its next run, with no data
 -- lost or duplicated (accepted 2026-12-05). A writer that waits on a row the
 -- sweep holds otherwise waits for the sweep's scans plus at most those budgets.
@@ -659,8 +660,10 @@ begin
   -- vendor, which is the same job), and it runs within step 4's 100 ms budget:
   -- each try's lock_timeout is what is left of it, and once it is spent, or a
   -- try times out, the drain stops and every vendor not yet drained goes back
-  -- on the queue for the next sweep, counted in publish_deferred. So step 4
-  -- waits about 100 ms at most in total, whatever the number of vendors.
+  -- on the queue for the next sweep, counted in publish_deferred. So under
+  -- normal contention step 4 waits about 100 ms in total, whatever the number
+  -- of vendors; several writers committing on the same vendor's pending job
+  -- during one try can stretch it past that (see the function comment).
   -- Vendors are drained in queue order and a vendor whose try timed out is
   -- requeued last, so one held vendor does not hold back the others' next
   -- drain. Two sweeps draining overlapping vendors in different orders can
