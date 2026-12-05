@@ -350,3 +350,45 @@ test("U2.9 review SF2: one train below major.minor makes the whole entry soft", 
     ],
   );
 });
+
+// "< 7.4.0" gives the train "7.4", yet no 7.4.x version is below 7.4.0: the statement could only push
+// other versions out. The confirmed habit is "X and older" (inclusive), so an exclusive bound is soft.
+const structuredLessThan = (bounds: string[]): CnaAffected => ({
+  vendor: "SonicWall",
+  product: "SonicOS",
+  defaultStatus: "unknown",
+  versions: bounds.map((b) => ({ version: "0", lessThan: b, status: "affected" })),
+});
+
+test("U2.9 review SF3: structured exclusive bounds (< 7.1.0, < 7.4.0) are scoped soft: 7.1.2 is not hidden", () => {
+  expectTable(
+    [structuredLessThan(["7.1.0", "7.4.0"])],
+    [
+      ["7.1.2", "unverified"],
+      ["7.4.0", "not_listed"],
+    ],
+  );
+});
+
+test("U2.9 review SF3: structured exclusive bounds (< 8.0.0, < 9.0.0) are scoped soft: 8.4 is not hidden", () => {
+  expectTable(
+    [structuredLessThan(["8.0.0", "9.0.0"])],
+    [
+      ["8.4", "unverified"],
+      ["9.0.0", "not_listed"],
+    ],
+  );
+});
+
+test("U2.9 review SF3: one exclusive bound beside an inclusive one makes the entry soft", () => {
+  const mixed: CnaAffected = {
+    vendor: "SonicWall",
+    product: "SonicOS",
+    defaultStatus: "unknown",
+    versions: [
+      { version: "0", lessThanOrEqual: "7.3.3-7015", status: "affected" },
+      { version: "0", lessThan: "9.0.0", status: "affected" },
+    ],
+  };
+  expectTable([mixed], [["7.3.4", "unverified"]]);
+});
