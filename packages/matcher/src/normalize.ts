@@ -114,7 +114,8 @@ export function normalizeEntry(entry: CnaAffected): NormalizedEntry {
 // that sits in another stated train, and reports one in no stated train as unverified.
 // "soft" mode sets `softPrefix`: every version inside the bound but outside its train is unverified.
 // An entry where one bound, trailing zeros dropped, is a token prefix of another ("2" or "2.0" beside
-// "2.3") is always soft: no advisory shows that shape (D-24, 2026-12-05).
+// "2.3") is always soft: no advisory shows that shape (D-24, 2026-12-05). So is an entry where a train
+// needs more than two components ("7.3.2" beside "7.3.3"): advisories confirm only major and major.minor trains.
 function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
   const open = rules.filter((r) => r.kind === "range" && r.lo === undefined && r.hi !== undefined && r.status === "affected");
   const bounds: string[] = [];
@@ -131,16 +132,16 @@ function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
     return t.slice(0, n);
   });
   const isPrefix = (a: Token[], b: Token[]) => a.length < b.length && a.every((t, k) => t === b[k]);
-  const soft = mode === "soft" || trimmed.some((a) => trimmed.some((b) => isPrefix(a, b)));
   const trains = toks.map((mine, i) => {
     for (let k = 1; k < width; k++) {
-      const p = mine.slice(0, k).join(".");
-      if (toks.every((t, j) => j === i || t.slice(0, k).join(".") !== p)) return p;
+      const p = mine.slice(0, k);
+      if (toks.every((t, j) => j === i || t.slice(0, k).join(".") !== p.join("."))) return p;
     }
-    return mine.join(".");
+    return mine;
   });
+  const soft = mode === "soft" || trimmed.some((a) => trimmed.some((b) => isPrefix(a, b))) || trains.some((t) => t.length > 2);
   for (const r of open) {
-    const train = trains[bounds.findIndex((b) => compareVersions(b, r.hi!) === 0)];
+    const train = trains[bounds.findIndex((b) => compareVersions(b, r.hi!) === 0)].join(".");
     if (soft) r.softPrefix = train;
     else r.prefix = train;
   }
