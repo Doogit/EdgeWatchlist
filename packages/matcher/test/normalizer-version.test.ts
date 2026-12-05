@@ -59,7 +59,7 @@ test("rules hash of the 402 pilot records equals the checked-in hash", () => {
 });
 
 test("changed hash with unchanged version is rejected: bump NORMALIZER_VERSION", () => {
-  assert.deepEqual(check({ normalizer_version: "1", rules_sha256: HASH_A }, NORMALIZER_VERSION, HASH_B), [BUMP(HASH_B)]);
+  assert.deepEqual(check({ normalizer_version: NORMALIZER_VERSION, rules_sha256: HASH_A }, NORMALIZER_VERSION, HASH_B), [BUMP(HASH_B)]);
 });
 
 test("version export differing from the file is rejected: refresh the file", () => {
@@ -67,7 +67,7 @@ test("version export differing from the file is rejected: refresh the file", () 
 });
 
 test("malformed checked-in file is rejected, never a pass", () => {
-  assert.deepEqual(check({ normalizer_version: "1", rules_sha256: HASH_A }, NORMALIZER_VERSION, HASH_A), []);
+  assert.deepEqual(check({ normalizer_version: NORMALIZER_VERSION, rules_sha256: HASH_A }, NORMALIZER_VERSION, HASH_A), []);
   const bad: unknown[] = [
     null,
     "text",
