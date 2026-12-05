@@ -451,6 +451,26 @@ Deno.test("U19 an unmapped product of a catalog vendor is logged", async () => {
     `unmapped issue: ${JSON.stringify(row._issues)}`);
 });
 
+// U2.7b (C1): a changes array can switch an "unaffected" range to affected partway through, so the
+// matcher must see it and block. Ingest used to copy only version/status/bounds/versionType.
+for (const changes of [[{ at: "1.5", status: "affected" }], { at: "1.5", status: "affected" }, null]) {
+  Deno.test(`U2.7b changes ${JSON.stringify(changes)} reaches the matcher: the unaffected range is stored unparsed`, async () => {
+    const rec = clone(fortinetRec) as Json;
+    rec.containers.cna.affected[0].versions = [{ version: "1.0", lessThan: "2.0", status: "unaffected", versionType: "semver", changes }];
+    const row = asRecord(await parse(rec), "fortinet changes");
+    const e = row.entries.find((x) => x.container === "cna")!;
+    eq(e.rules.map((r) => [r.kind, r.status]), [["unparsed", "unknown"]], "one blocking unparsed rule");
+    eq(e.has_unparsed, true, "has_unparsed");
+  });
+}
+
+Deno.test("U2.7b an empty changes array is no change", async () => {
+  const rec = clone(fortinetRec) as Json;
+  rec.containers.cna.affected[0].versions = [{ version: "1.0", lessThan: "2.0", status: "unaffected", versionType: "semver", changes: [] }];
+  const e = asRecord(await parse(rec), "fortinet empty changes").entries.find((x) => x.container === "cna")!;
+  eq(e.rules.map((r) => [r.kind, r.status, r.lo, r.hi]), [["range", "unaffected", "1.0", "2.0"]], "plain range");
+});
+
 Deno.test("U20 a REJECTED record becomes withdrawn", async () => {
   const row = asRecord(await parse(rejectedRec), "rejected");
   eq(row.state, "withdrawn", "state");
