@@ -117,6 +117,8 @@ export function normalizeEntry(entry: CnaAffected): NormalizedEntry {
 // "2.3") is always soft: no advisory shows that shape (D-24, 2026-12-05). So is an entry where a train
 // needs more than two components ("7.3.2" beside "7.3.3"): advisories confirm only major and major.minor trains.
 // So is an entry with an exclusive bound: "< 7.4.0" gives the train "7.4", which the bound itself leaves out.
+// So is an entry where a bound, trailing zeros dropped, is no longer than its train ("6" or "12.4.0" beside
+// "12.5.0-02952"): the bound is the train's first version, and hard mode would hide the rest of that train.
 function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
   const open = rules.filter((r) => r.kind === "range" && r.lo === undefined && r.hi !== undefined && r.status === "affected");
   const bounds: string[] = [];
@@ -140,7 +142,11 @@ function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
     }
     return mine;
   });
-  const soft = mode === "soft" || trimmed.some((a) => trimmed.some((b) => isPrefix(a, b))) || trains.some((t) => t.length > 2) || open.some((r) => !r.hiInclusive);
+  const collision = trimmed.some((a) => trimmed.some((b) => isPrefix(a, b)));
+  const deep = trains.some((t) => t.length > 2);
+  const exclusive = open.some((r) => !r.hiInclusive);
+  const trainStart = trimmed.some((t, i) => t.length <= trains[i].length);
+  const soft = mode === "soft" || collision || deep || exclusive || trainStart;
   for (const r of open) {
     const train = trains[bounds.findIndex((b) => compareVersions(b, r.hi!) === 0)].join(".");
     if (soft) r.softPrefix = train;
