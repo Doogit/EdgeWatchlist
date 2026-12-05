@@ -13,7 +13,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(109);
+select plan(112);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -462,6 +462,11 @@ select is(pg_temp.open_n('CVE-2026-92130'), 1, 'R3-1a2 and opens exactly one unm
 select is(pg_temp.product_of('CVE-2026-92131'), pg_temp.pid('u21q1')::text, 'R3-1b1 reconcile maps an entry left null while an alias exists');
 select is(pg_temp.open_n('CVE-2026-92131'), 0, 'R3-1b2 and resolves its open issue');
 
+-- R6-1: the drain runs last, so this same sweep turns its own drift fixes into jobs
+select is(pg_temp.jobs_n('u21v'), 1, 'R6-1a the first sweep already queued one pending publish_vendor job for u21v (drain after steps 1-3)');
+select is(pg_temp.jobs_n('u21w'), 1, 'R6-1b and one for u21w');
+select is(pg_temp.val('select count(*)::text from ops.alias_publish_queue'), '0', 'R6-1c and left the queue empty');
+
 select is(pg_temp.open_n('CVE-2026-92132'), 0, 'R3-2a an open issue for a product string the record no longer has is resolved');
 select is(pg_temp.open_n('CVE-2026-92133'), 0, 'R3-2b an open issue for a record with no entries is resolved');
 
@@ -474,9 +479,9 @@ select ok(pg_temp.val($q$select (alias_reconcile_last_ok_at >= now() and alias_r
                           from public.ops_status$q$) = 'true',
   'R4-5a after a successful sweep and a refresh, ops_status.alias_reconcile_last_ok_at is the time of the sweep');
 
--- R3-1a3/b3 (R5-1): the sweep's drift fixes reach the queue, not jobs under entry locks; the next
--- sweep (or the same one, if step 0 runs after) turns them into one job per vendor. Either way, after
--- one more sweep each vendor has exactly one pending job. This sweep also settles the queue for R3-3.
+-- R3-1a3/b3 (R5-1): the sweep's drift fixes reach the queue, not jobs under entry locks; the drain
+-- (step 4, last) turns them into one job per vendor. After one more sweep each vendor still has exactly
+-- one pending job (no duplicate). This sweep also settles the queue for R3-3.
 select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R3-1c a second sweep runs after the drift fixes');
 select is(pg_temp.jobs_n('u21v'), 1, 'R3-1a3 the drift fix for vendor u21v ends as exactly one pending publish_vendor job');
 select is(pg_temp.jobs_n('u21w'), 1, 'R3-1b3 the drift fix for vendor u21w ends as exactly one pending publish_vendor job');
