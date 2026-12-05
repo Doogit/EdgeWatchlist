@@ -267,3 +267,15 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-04 | #61 U2.13a | `docs/labels/labelled-set.json` | Cisco quotes were bare table cells with no column header (r1 N5) | fixed (#61) |
 | 2026-12-04 | #61 U2.13a | `docs/labels/labelled-set.json` | `version_range` coverage is uneven: Fortinet gives only the labelled train, others give every train; SKIPS.md lists unreached candidates only for Ubiquiti (r1 N6) | open |
 | 2026-12-04 | #61 U2.13a | `docs/labels/README.md` | The `...` rule did not say whether a quote may cut text at its start or end unmarked (r2 N1) | fixed (#61) |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/src/evaluate.ts` | `describe()` and the `unparsed_version` issue call a well-formed range that `changes` or versionType blocked "unparsed 1.0 .. 2.0", with no reason; `rule.parser` could be appended (r1-r3, r5 N4) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/src/evaluate.ts` | A biome regex tidy changed `[\/,]` to `[/,]` in `selectByPlatform`; unrelated to the unit (r1-r3) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/src/evaluate.ts` | `describe()` drops the train for a wildcard range (r1-r3, r4) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/test/c1-shapes.test.ts` | The C1-E pilot scan uses `v.changes && v.changes.length`, so it misses a `changes` object (r1-r3) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/test/c1-shapes.test.ts` | No versionType test uses a value that is not a string (r1-r3) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/src/normalize.ts` | Zero padding in `startsWithTokens` makes `7.0.x .. < 7` and `7.0.x .. <= 7.0` empty or near-empty ranges, so 7.0.5 is not_affected (r1-r3, r5 N2) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/src/normalize.ts` | A range with `hi <= lo` is empty instead of unparsed (r4) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/src/normalize.ts` | A version with both `lessThan` and `lessThanOrEqual` silently uses `lessThan`; predates #59 (r4) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/src/profiles.ts` | SonicWall clean strips `5xxx`; predates #59 (r4) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/src/normalize.ts` | `{7.0.x, lessThan 7.1}` was affected on main and is now unverified; keeping lo..hi without a prefix would be exact (r5 N1) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/src/normalize.ts` | An unaffected rule with a foreign versionType does not block (gives not_listed with no default), unlike `changes`, which rewrites it to unknown (r5 N3) | open |
+| 2026-12-04 | #59 U2.7b | `packages/matcher/src/normalize.ts` | The comment "for every reader, old or new" does not hold for plain unknown-status rules; an evaluator without the unknown-hit check returns not_affected. Revisit before the first CLI release (rules_format) (r5 N5) | open |
