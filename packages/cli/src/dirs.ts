@@ -1,0 +1,92 @@
+export type DirsOpts = {
+  os: "windows" | "darwin" | "linux";
+  env: Record<string, string | undefined>;
+  home: string;
+  stateDir?: string;
+};
+
+const isWindows = () => Deno.build.os === "windows";
+
+// Per-OS: on Unix only a leading "/" is absolute; on Windows a drive path or a UNC path is.
+// "\x" and "/x" are drive-relative on Windows and "C:/x" is relative on Unix, so neither counts.
+// Device-namespace paths (\\.\ and \\?\) are rejected.
+export function isAbsolute(p: string, os: DirsOpts["os"]): boolean {
+  if (os === "windows") {
+    if (/^\\\\[.?]\\/.test(p)) return false;
+    return /^[A-Za-z]:[\\/]/.test(p) || /^\\\\[^\\]+\\[^\\]+/.test(p);
+  }
+  return p.startsWith("/");
+}
+
+function xdg(env: DirsOpts["env"], name: string, fallback: string): string {
+  const v = env[name];
+  return v?.startsWith("/") ? v : fallback;
+}
+
+function requireHome(home: string, os: DirsOpts["os"]): void {
+  if (!home || !isAbsolute(home, os)) throw new Error("HOME is not set or not an absolute path");
+}
+
+export function resolveDirs(opts: DirsOpts): { data: string; state: string; config: string } {
+  const { os, env, home } = opts;
+  if (opts.stateDir !== undefined && !isAbsolute(opts.stateDir, os)) {
+    throw new Error("--state-dir must be an absolute path");
+  }
+  let dirs: { data: string; state: string; config: string };
+  if (os === "windows") {
+    const base = env.LOCALAPPDATA;
+    if (!base) throw new Error("LOCALAPPDATA is not set");
+    if (!isAbsolute(base, os)) throw new Error("LOCALAPPDATA is not an absolute path");
+    const root = `${base}\\EdgeWatchlist`;
+    dirs = { data: `${root}\\data`, state: `${root}\\state`, config: `${root}\\config` };
+  } else if (os === "darwin") {
+    requireHome(home, os);
+    const root = `${home}/Library/Application Support/EdgeWatchlist`;
+    dirs = { data: `${root}/data`, state: `${root}/state`, config: `${root}/config` };
+  } else {
+    requireHome(home, os);
+    dirs = {
+      data: `${xdg(env, "XDG_DATA_HOME", `${home}/.local/share`)}/edge-watchlist`,
+      state: `${xdg(env, "XDG_STATE_HOME", `${home}/.local/state`)}/edge-watchlist`,
+      config: `${xdg(env, "XDG_CONFIG_HOME", `${home}/.config`)}/edge-watchlist`,
+    };
+  }
+  if (opts.stateDir !== undefined) dirs.state = opts.stateDir;
+  return dirs;
+}
+
+// D-56: Unix dirs 0700, set explicitly with chmod so a pre-existing looser leaf dir is tightened too
+// (intermediates made by `recursive` get at most 0700 from mkdir, since the umask only clears bits).
+// Windows relies on profile ACLs.
+export function ensureDir(path: string): void {
+  Deno.mkdirSync(path, { recursive: true, mode: 0o700 });
+  if (!isWindows()) Deno.chmodSync(path, 0o700);
+}
+
+// D-56: the content goes into a new 0600 temp file in the same dir, then replaces the target by rename.
+// A pre-existing loose file or symlink at `path` is never written through.
+// Not the full D-56 write yet: fsync, the .bak copy and Windows EPERM/EBUSY retries come in U4.6.
+export function writePrivateFile(path: string, data: string | Uint8Array): void {
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+  const tmp = `${path}.${crypto.randomUUID()}.tmp`;
+  try {
+    Deno.writeFileSync(tmp, bytes, { createNew: true, mode: 0o600 });
+    if (!isWindows()) Deno.chmodSync(tmp, 0o600);
+    Deno.renameSync(tmp, path);
+  } catch (e) {
+    try {
+      Deno.removeSync(tmp);
+    } catch {
+      // temp file was never created or is already gone
+    }
+    throw e;
+  }
+}
+
+// D-56 warning: returns the messages; U4.6 prints them (no caller surfaces them in this scaffold).
+export function checkPerms(path: string): string[] {
+  if (isWindows()) return [];
+  const mode = (Deno.statSync(path).mode ?? 0) & 0o777;
+  if ((mode & 0o077) === 0) return [];
+  return [`${path}: permissions are ${mode.toString(8)}, expected owner-only (0700 for dirs, 0600 for files)`];
+}
