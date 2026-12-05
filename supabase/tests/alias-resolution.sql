@@ -13,7 +13,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(87);
+select plan(89);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -432,6 +432,14 @@ select pg_temp.iss('CVE-2026-92133', 'u21v', 'r3descoped', 'unmapped_product', i
 select is(pg_temp.product_of('CVE-2026-92130') || '|' || pg_temp.product_of('CVE-2026-92131') || '|' || pg_temp.open_n('CVE-2026-92130') || '|' || pg_temp.open_n('CVE-2026-92131'),
   pg_temp.pid('u21p1') || '|null|0|1', 'R3-setup the simulated drift is in place before the sweep');
 
+-- R4-2: expected counts are concrete, not recomputed with refresh_status's own query. Open
+-- unmapped_product issues over 24 h before the sweep: the P8 one (no entries, an orphan) and
+-- the two 3-day-old orphans above = 3. The issue the sweep opens for 92130 is first seen now,
+-- and the 92131 issue is also new, so neither counts; every old one is an orphan the sweep resolves = 0.
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+select is(pg_temp.val('select unmapped_over_24h::text from public.ops_status'), '3',
+  'R4-2a before the sweep unmapped_over_24h counts the three open issues older than 24 hours (P8 and both orphans)');
+
 select pg_temp.clear_jobs();
 select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R3-1 ops.alias_reconcile() runs');
 
@@ -445,11 +453,14 @@ select is(pg_temp.jobs_n('u21w'), 1, 'R3-1b3 and queues publish_vendor for that 
 select is(pg_temp.open_n('CVE-2026-92132'), 0, 'R3-2a an open issue for a product string the record no longer has is resolved');
 select is(pg_temp.open_n('CVE-2026-92133'), 0, 'R3-2b an open issue for a record with no entries is resolved');
 
-select pg_temp.state('select ops.refresh_status()');
-select is(pg_temp.val('select unmapped_over_24h::text from public.ops_status'),
-  (select count(*)::text from public.ingest_issues
-    where kind = 'unmapped_product' and resolved_at is null and first_seen_at < now() - interval '24 hours'),
-  'R3-2c unmapped_over_24h counts neither orphan');
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+select is(pg_temp.val('select unmapped_over_24h::text from public.ops_status'), '0',
+  'R4-2b after the sweep unmapped_over_24h is 0: the resolved orphans no longer count and the newly opened issues are under 24 hours old');
+
+-- R4-5: the sweep records its success, refresh_status copies it
+select ok(pg_temp.val($q$select (alias_reconcile_last_ok_at >= now() and alias_reconcile_last_ok_at <= clock_timestamp())::text
+                          from public.ops_status$q$) = 'true',
+  'R4-5a after a successful sweep and a refresh, ops_status.alias_reconcile_last_ok_at is the time of the sweep');
 
 -- R3-3: idempotent on consistent data
 select pg_temp.clear_jobs();
