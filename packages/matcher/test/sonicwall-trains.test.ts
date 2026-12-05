@@ -392,3 +392,38 @@ test("U2.9 review SF3: one exclusive bound beside an inclusive one makes the ent
   };
   expectTable([mixed], [["7.3.4", "unverified"]]);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Review round 2
+
+// Soft mode with default "affected" agrees with hard mode (round 1 SF1): read literally, the statement
+// covers the version; read with train scoping, no statement matches it and the default covers it.
+test("U2.9 review round 2 SF-A: soft-scoped entries with default affected: a version outside its statement's train is affected", () => {
+  expectTable(
+    [sonic("SonicOS", ["2", "2.3"], "affected")],
+    [
+      ["1.5", "affected"],
+      ["2.2", "affected"],
+    ],
+  );
+  expectTable(
+    [sonic("SonicOS", ["7.3.2-7010", "7.3.3-7015"], "affected")],
+    [
+      ["7.3.2-7012", "affected"],
+      ["7.2.9", "affected"],
+    ],
+  );
+  expectTable([{ ...structuredLessThan(["7.1.0", "7.4.0"]), defaultStatus: "affected" }], [["7.1.2", "affected"]]);
+  expectTable(
+    [{ ...structuredLessThan(["8.0.0", "9.0.0"]), defaultStatus: "affected" }],
+    [
+      ["8.4", "affected"],
+      ["6.5", "affected"],
+    ],
+  );
+});
+
+test("U2.9 review round 2 SF-A: soft-scoped entries with default unknown or unaffected stay unverified outside a train", () => {
+  expectTable([sonic("SonicOS", ["2", "2.3"], "unaffected")], [["2.2", "unverified"]]);
+  expectTable([{ ...structuredLessThan(["8.0.0", "9.0.0"]), defaultStatus: "unaffected" }], [["8.4", "unverified"]]);
+});
