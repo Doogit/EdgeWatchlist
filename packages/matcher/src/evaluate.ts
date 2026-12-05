@@ -51,6 +51,7 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   const trains = entry.rules.filter(isTrainScoped).map((r) => r.prefix!);
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
+  let offTrain: Rule | undefined;
   const block = (rule: Rule): Verdict => ({ status: "unverified", reason: `could not evaluate: ${describe(rule)}`, rule });
   for (const rule of entry.rules) {
     const hit = contains(rule, v, qualifier, trains);
@@ -66,12 +67,16 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
     // The vendor says nothing about this version's status: show it, do not guess.
     if (hit === true && rule.status === "unknown") blocker ??= block(rule);
     if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule);
-    if (hit === "off-train") {
-      blocker ??= { status: "unverified", reason: `vendor did not mention this version's train: ${describe(rule)} is stated for the ${rule.prefix}.x train`, rule };
-    }
+    if (hit === "off-train") offTrain ??= rule;
   }
   if (unaffectedHit) return { status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit };
   if (blocker) return blocker;
+  if (offTrain) {
+    // The statement literally covers this version and the vendor default covers a train it did not
+    // mention, so with default affected both readings agree (D-24).
+    if (entry.defaultStatus === "affected") return { status: "affected", reason: `vendor default is affected and ${describe(offTrain)} covers this version`, rule: offTrain };
+    return { status: "unverified", reason: `vendor did not mention this version's train: ${describe(offTrain)} is stated for the ${offTrain.prefix}.x train`, rule: offTrain };
+  }
   if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
   if (entry.defaultStatus === "unaffected") return { status: "not_affected", reason: "outside every affected range; vendor default is unaffected" };
   return { status: "not_listed", reason: "outside every stated version; vendor declared no default" };
