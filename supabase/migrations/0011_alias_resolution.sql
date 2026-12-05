@@ -95,14 +95,15 @@ revoke all on sequence ops.alias_publish_queue_id_seq from public, anon, authent
 -- Recomputes the CNA entries of one (vendor, ops.alias_key(string)) key from
 -- the current aliases.
 --
--- It never waits on an entry or issue row another transaction holds (an ingest
--- batch rewriting a record of the key): it locks the key's entries with
+-- It never waits on an entry row another transaction holds (an ingest batch
+-- rewriting a record of the key): it locks the key's entries with
 -- FOR UPDATE SKIP LOCKED in id order and writes only those entries and their
 -- issues. A skipped entry is being rewritten; the writer's own resolve-at-write
 -- trigger decides it from the aliases it sees, and ops.alias_reconcile() fixes
--- any stale result. So seed never holds an entry lock while waiting on ingest,
--- and the two cannot deadlock. It never inserts into jobs either (an insert
--- there waits on a concurrent writer's pending job for the same vendor, and
+-- any stale result. So seed and ingest cannot deadlock on entry or job rows.
+-- Its issue insert can still wait on an issue key a concurrent writer holds (a
+-- rare cycle on issue rows alone, when ingest reports a key whose alias seed is
+-- removing). It never inserts into jobs (an insert there waits on a concurrent writer's pending job for the same vendor, and
 -- seed against ingest deadlocked on two vendors' pending jobs): it appends the
 -- vendor to ops.alias_publish_queue, which nothing can make it wait on, and
 -- ops.alias_reconcile() turns the queue into publish_vendor jobs.
@@ -397,16 +398,18 @@ revoke all on function ops.refresh_status() from public, anon, authenticated, se
 -- LOCKED in id order, as ops.alias_resolve_key does, and write only those; a
 -- row an ingest batch or seed holds is skipped (its writer's resolve-at-write
 -- trigger decides it, and the next sweep fixes anything stale). The waits that
--- remain are cut at lock_timeout = 100 ms, far below deadlock_timeout: step
--- 3's insert on an issue row or key another writer holds (the step stops for
--- this run, counted in issues_deferred), step 4's job insert on another
--- writer's pending job (the vendor is requeued, counted in publish_deferred),
--- and anything rarer (an FK check on a product row seed is deleting, DDL),
--- which fails the run. So the sweep never waits long on a lock: if a writer
--- waits on a row the sweep holds, the sweep finishes or gives up in about
--- 100 ms per wait and commits or rolls back, and no cycle forms. The one wait
--- left without the cut is the final ops.alias_reconcile_state write, which
--- only another sweep holds, and only for the moment before its commit.
+-- remain are cut at lock_timeout = 100 ms: step 3's insert on an issue row or
+-- key another writer holds (the step stops at its first timeout for this run,
+-- counted in issues_deferred), step 4's job insert on another writer's pending
+-- job (the drain stops at its first timeout and requeues that vendor and every
+-- vendor not yet drained, counted in publish_deferred), and anything rarer
+-- (DDL), which fails the run. Each of steps 3 and 4 stops at its first
+-- timeout, so a sweep spends at most about 200 ms waiting on locks in total,
+-- whatever the number of entries or vendors, well below deadlock_timeout (1 s
+-- by default). A writer that waits on a row the sweep holds then waits for the
+-- sweep's scans plus at most that, not for a wait per vendor. The one wait left
+-- without the cut is the final ops.alias_reconcile_state write, which only
+-- another sweep holds, and only for the moment before its commit.
 -- Deferred work is normal: the run still counts as a success. On consistent
 -- data with an empty queue it writes no entry, issue or job and every count is
 -- 0; it always records its success in ops.alias_reconcile_state, which
@@ -432,6 +435,7 @@ declare
   v_lock     text := pg_catalog.current_setting('lock_timeout');
   v_pub      integer := 0;
   v_deferred integer := 0;
+  v_stopped  boolean := false;
   v_issues_deferred integer := 0;
 begin
   -- No lock wait below lasts longer than this (see the function comment).
@@ -570,7 +574,10 @@ begin
   -- while holding a pending job, and it is cut at lock_timeout: a vendor whose
   -- insert would block longer (another writer's pending job for it, which is
   -- the same job) goes back on the queue for the next sweep and counts in
-  -- publish_deferred.
+  -- publish_deferred. The drain stops trying at its first timeout (a writer
+  -- with pending jobs is in flight): that vendor and every vendor not yet
+  -- drained go back on the queue untried, so step 4 waits about 100 ms at most
+  -- in total, whatever the number of vendors.
   with q as (
     delete from ops.alias_publish_queue d
      where d.id in (select x.id from ops.alias_publish_queue x for update skip locked)
@@ -581,6 +588,11 @@ begin
   for v_vendor in
     select v.id, v.slug from public.vendors v where v.id = any (v_queue) order by v.id
   loop
+    if v_stopped then
+      insert into ops.alias_publish_queue (vendor_id) values (v_vendor.id);
+      v_deferred := v_deferred + 1;
+      continue;
+    end if;
     begin
       insert into public.jobs (kind, payload, dedup_key)
       values ('publish_vendor', pg_catalog.jsonb_build_object('vendor', v_vendor.slug), 'vendor:' || v_vendor.slug)
@@ -589,6 +601,7 @@ begin
     exception when lock_not_available then
       insert into ops.alias_publish_queue (vendor_id) values (v_vendor.id);
       v_deferred := v_deferred + 1;
+      v_stopped := true;
     end;
   end loop;
   perform pg_catalog.set_config('lock_timeout', v_lock, true);
