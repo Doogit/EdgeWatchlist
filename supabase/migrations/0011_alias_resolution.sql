@@ -34,8 +34,9 @@
 -- entry and unmapped_product issue back in line with the current aliases, then
 -- drains ops.alias_publish_queue into publish_vendor jobs (last, so it never
 -- holds a pending job while it locks an entry or issue). It skips rows another
--- transaction holds and cuts every other wait at 100 ms, so it never waits
--- long on seed or ingest (see its comment). pg_cron runs
+-- transaction holds and gives its other waits a 100 ms budget per step, so it
+-- does not wait long on seed or ingest (see its comment for the rare case
+-- that can exceed it). pg_cron runs
 -- it every 15 minutes (job alias-reconcile), so a wrong mapping lasts at most
 -- that long and is never permanent; the republish it queues follows once the
 -- worker drains the job.
@@ -103,9 +104,10 @@ revoke all on sequence ops.alias_publish_queue_id_seq from public, anon, authent
 -- any stale result. So seed and ingest cannot deadlock on entry or job rows.
 -- Its issue insert can still wait on an issue key a concurrent writer holds (a
 -- rare cycle on issue rows alone, when ingest reports a key whose alias seed is
--- removing). It never inserts into jobs (an insert there waits on a concurrent writer's pending job for the same vendor, and
--- seed against ingest deadlocked on two vendors' pending jobs): it appends the
--- vendor to ops.alias_publish_queue, which nothing can make it wait on, and
+-- removing). It never inserts into jobs (an insert there waits on a
+-- concurrent writer's pending job for the same vendor, and seed against
+-- ingest deadlocked on two vendors' pending jobs): it appends the vendor to
+-- ops.alias_publish_queue, which nothing can make it wait on, and
 -- ops.alias_reconcile() turns the queue into publish_vendor jobs.
 create function ops.alias_resolve_key(p_vendor_id bigint, p_key text)
 returns void
@@ -377,8 +379,9 @@ $$;
 revoke all on function ops.refresh_status() from public, anon, authenticated, service_role;
 
 -- ============================================================ reconcile
--- The sweep. Three set-based steps, each one pass (hash joins on the matching
--- key; issue lookups use ingest_issues_key and ingest_issues_open), then the
+-- The sweep. Three set-based steps (hash joins on the matching key; issue
+-- lookups use ingest_issues_key and ingest_issues_open; steps 1 and 2 are one
+-- pass each, step 3 one collection pass then batched inserts), then the
 -- queue drain:
 --   1. every CNA entry of a catalog vendor gets the product_id of its first cna
 --      alias by id (null for out-of-scope or none); vendors with an entry whose
@@ -402,21 +405,27 @@ revoke all on function ops.refresh_status() from public, anon, authenticated, se
 -- attempt on its own, so short waits that end in the holder's commit would
 -- add up): step 3's issue inserts (on an issue row or key another writer
 -- holds) and step 4's job inserts (on another writer's pending job) each get
--- a 100 ms budget, and every try runs with lock_timeout set to what is left of
--- it. Step 4's budget is its elapsed time: once 100 ms have passed since it
--- began, or a try times out, the drain stops and requeues the vendors not yet
+-- a 100 ms budget. Step 4's budget is its elapsed time: once 100 ms have passed since it
+-- began, or a try times out, the drain stops (each try's lock_timeout is what
+-- is left of it) and requeues the vendors not yet
 -- drained (counted in publish_deferred). Step 3's budget counts waits only
 -- (its work on a large backlog takes longer than 100 ms). It inserts batches
 -- of up to 500 issue keys, each in one insert with lock_timeout = 1 ms; a
 -- batch that times out (1 ms counted) is undone and retried one key at a
--- time, where an insert that takes over 1 ms counts in full as a wait. Once
+-- time, each with lock_timeout set to what is left of the budget, where an
+-- insert that takes over 1 ms counts in full as a wait. Once
 -- the waits add up to 100 ms, or a one-key try times out, the step stops for
 -- this run (keys not opened counted in issues_deferred; that timeout undoes
--- the keys of its batch). So a sweep waits on locks for about 200 ms at most
--- in total, whatever the number of entries or vendors, plus under 1 ms for
--- each issue key another writer commits during step 3's try of it; well
--- below deadlock_timeout (1 s by default). A writer that waits on
--- a row the sweep holds then waits for the sweep's scans plus at most that.
+-- the keys of its batch). So under normal contention each of steps 3 and 4
+-- waits on locks for about 100 ms at most, whatever the number of entries or
+-- vendors, well below deadlock_timeout (1 s by default). The bound is not
+-- hard: lock_timeout applies per lock attempt, and a one-key insert with ON
+-- CONFLICT makes a fresh attempt each time the key's holder commits, so when
+-- several writers commit on the same issue key during one step-3 retry the
+-- wait can exceed the budget. In that rare case an ingest batch may be the
+-- deadlock victim; it rolls back and is retried on its next run, with no data
+-- lost or duplicated (accepted 2026-12-05). A writer that waits on a row the
+-- sweep holds otherwise waits for the sweep's scans plus at most those budgets.
 -- Anything rarer (DDL) fails the run. The one wait left without the cut is
 -- the final ops.alias_reconcile_state write, which only another sweep holds,
 -- and only for the moment before its commit.
