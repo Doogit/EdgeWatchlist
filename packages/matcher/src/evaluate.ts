@@ -4,7 +4,8 @@ import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens } 
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
 
-type Hit = true | false | "incomparable";
+// "off-train": inside a train-scoped statement's bound, but in no train the entry states (D-24).
+type Hit = true | false | "incomparable" | "off-train";
 
 export interface Installed {
   version: string;
@@ -12,7 +13,10 @@ export interface Installed {
   platform?: string; // hardware model or platform, e.g. "T35"; picks between model-specific entries
 }
 
-function contains(rule: Rule, v: string, qualifier: string | undefined): Hit {
+// A prefix on a range with no lower bound comes only from scopeTrains (hard mode): the statement's train.
+const isTrainScoped = (rule: Rule): boolean => rule.kind === "range" && rule.lo === undefined && rule.prefix !== undefined;
+
+function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[]): Hit {
   if (rule.kind === "all") return true;
   if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
   if (rule.qualifier && qualifier && normalizeForEquality(rule.qualifier) !== normalizeForEquality(qualifier)) return false;
@@ -23,12 +27,16 @@ function contains(rule: Rule, v: string, qualifier: string | undefined): Hit {
   }
   // range
   if (!isOrderable(v)) return "incomparable";
-  if (rule.prefix && !startsWithTokens(v, rule.prefix)) return false;
+  const scoped = isTrainScoped(rule);
+  if (rule.prefix && !scoped && !startsWithTokens(v, rule.prefix)) return false;
   if (rule.lo !== undefined && compareVersions(v, rule.lo) < 0) return false;
   if (rule.hi !== undefined) {
     const c = compareVersions(v, rule.hi);
     if (rule.hiInclusive ? c > 0 : c >= 0) return false;
   }
+  // Inside the bound, outside the statement's train: another stated train's version is not matched
+  // here; a version in no stated train was not mentioned by the vendor.
+  if (scoped && !startsWithTokens(v, rule.prefix!)) return trains.some((t) => startsWithTokens(v, t)) ? false : "off-train";
   if (rule.softPrefix && !startsWithTokens(v, rule.softPrefix)) return "incomparable";
   return true;
 }
@@ -40,25 +48,30 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   const qualifier = installed.qualifier ?? cleaned.qualifier;
   if (!/\d/.test(v)) return { status: "unverified", reason: "installed version has no version number" };
 
+  const trains = entry.rules.filter(isTrainScoped).map((r) => r.prefix!);
   let unaffectedHit: Rule | undefined;
-  let blocker: Rule | undefined;
+  let blocker: Verdict | undefined;
+  const block = (rule: Rule): Verdict => ({ status: "unverified", reason: `could not evaluate: ${describe(rule)}`, rule });
   for (const rule of entry.rules) {
-    const hit = contains(rule, v, qualifier);
+    const hit = contains(rule, v, qualifier, trains);
     if (hit === true && rule.status === "affected") {
       // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
       if (rule.qualifier && !qualifier && profile.qualifierRestricts) {
-        blocker ??= rule;
+        blocker ??= block(rule);
         continue;
       }
       return { status: "affected", reason: describe(rule), rule };
     }
     if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
     // The vendor says nothing about this version's status: show it, do not guess.
-    if (hit === true && rule.status === "unknown") blocker ??= rule;
-    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= rule;
+    if (hit === true && rule.status === "unknown") blocker ??= block(rule);
+    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule);
+    if (hit === "off-train") {
+      blocker ??= { status: "unverified", reason: `vendor did not mention this version's train: ${describe(rule)} is stated for the ${rule.prefix}.x train`, rule };
+    }
   }
   if (unaffectedHit) return { status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit };
-  if (blocker) return { status: "unverified", reason: `could not evaluate: ${describe(blocker)}`, rule: blocker };
+  if (blocker) return blocker;
   if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
   if (entry.defaultStatus === "unaffected") return { status: "not_affected", reason: "outside every affected range; vendor default is unaffected" };
   return { status: "not_listed", reason: "outside every stated version; vendor declared no default" };

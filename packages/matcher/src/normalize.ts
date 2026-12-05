@@ -1,5 +1,5 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
-import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
+import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
 import { genericClean, profileFor, type Profile } from "./profiles.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
@@ -106,24 +106,42 @@ export function normalizeEntry(entry: CnaAffected): NormalizedEntry {
 }
 
 // "7.3.3-7015 and older versions" + "8.2.2-8015 and older versions" in one entry almost
-// certainly means one statement per release train, but the text does not say so.
-// Each statement is tied to the shortest version prefix that tells it apart from the others.
-// In "soft" mode a version inside the bound but outside that train is reported as unverified;
-// in "hard" mode (used once advisories confirm the vendor's habit) it is simply not matched.
+// certainly means one statement per release train, but the text does not say so (D-24).
+// Bounds that compare equal are one bound, and a single bound is not scoped. With two or more, each
+// statement is tied to the shortest prefix that tells it apart from the others, worked out on bounds
+// padded with zeros to one length ("2" beside "2.3" gives the trains "2.0" and "2.3").
+// "hard" mode (advisories confirm the vendor's habit) sets `prefix`: evaluate does not match a version
+// that sits in another stated train, and reports one in no stated train as unverified.
+// "soft" mode sets `softPrefix`: every version inside the bound but outside its train is unverified.
+// An entry where one bound, trailing zeros dropped, is a token prefix of another ("2" or "2.0" beside
+// "2.3") is always soft: no advisory shows that shape (D-24, 2026-12-05).
 function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
   const open = rules.filter((r) => r.kind === "range" && r.lo === undefined && r.hi !== undefined && r.status === "affected");
-  const distinct = [...new Set(open.map((r) => r.hi!))].sort(compareVersions);
-  if (distinct.length < 2) return;
-  const toks = distinct.map((h) => tokenize(h));
-  for (const r of open) {
-    const i = distinct.indexOf(r.hi!);
-    for (let k = 1; k <= toks[i].length; k++) {
-      const mine = toks[i].slice(0, k).join(".");
-      if (toks.every((t, j) => j === i || t.slice(0, k).join(".") !== mine)) {
-        if (mode === "hard") r.prefix = mine;
-        else r.softPrefix = mine;
-        break;
-      }
+  const bounds: string[] = [];
+  for (const r of open) if (!bounds.some((b) => compareVersions(b, r.hi!) === 0)) bounds.push(r.hi!);
+  if (bounds.length < 2) return;
+  const width = Math.max(...bounds.map((b) => tokenize(b).length));
+  const toks = bounds.map((b) => {
+    const t = tokenize(b);
+    return [...t, ...Array<number>(width - t.length).fill(0)];
+  });
+  const trimmed = toks.map((t) => {
+    let n = t.length;
+    while (n > 0 && t[n - 1] === 0) n--;
+    return t.slice(0, n);
+  });
+  const isPrefix = (a: Token[], b: Token[]) => a.length < b.length && a.every((t, k) => t === b[k]);
+  const soft = mode === "soft" || trimmed.some((a) => trimmed.some((b) => isPrefix(a, b)));
+  const trains = toks.map((mine, i) => {
+    for (let k = 1; k < width; k++) {
+      const p = mine.slice(0, k).join(".");
+      if (toks.every((t, j) => j === i || t.slice(0, k).join(".") !== p)) return p;
     }
+    return mine.join(".");
+  });
+  for (const r of open) {
+    const train = trains[bounds.findIndex((b) => compareVersions(b, r.hi!) === 0)];
+    if (soft) r.softPrefix = train;
+    else r.prefix = train;
   }
 }
