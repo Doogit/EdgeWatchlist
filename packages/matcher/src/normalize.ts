@@ -1,5 +1,5 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
-import { compareVersions, isOrderable, tokenize } from "./compare.ts";
+import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { genericClean, profileFor, type Profile } from "./profiles.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
@@ -21,6 +21,17 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   const raw = { version: v.version, upper: rawUpper };
   const clean = profile.clean ?? genericClean;
   const fail = (parser: string): Rule => ({ kind: "unparsed", status, parser, raw });
+
+  // 0. Shapes we do not interpret.
+  // "changes" can flip the status partway through a range. Status "unknown" (not the stated one) makes the
+  // rule block even when it says "unaffected", for every reader, old or new. Fetched data is untrusted: a
+  // "changes" that is not an array (an object, null, a string) is not understood either, so it blocks too.
+  // Only an absent key or an empty array means "no changes". This check runs first, so a rule with both
+  // "changes" and a foreign versionType still blocks.
+  const changes: unknown = v.changes;
+  if (changes !== undefined && !(Array.isArray(changes) && changes.length === 0)) return { ...fail("generic:changes"), status: status === "unaffected" ? "unknown" : status };
+  // A version scheme other than semver/custom has its own ordering.
+  if (v.versionType !== undefined && v.versionType !== "semver" && v.versionType !== "custom") return fail("generic:versionType");
 
   // 1. One string, no upper bound.
   if (rawUpper === undefined) {
@@ -46,6 +57,26 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   const hi = upperTrim === "*" || isNA(upperTrim) ? undefined : clean(upperTrim);
   if (!lo && !hi) return { kind: "all", status, parser: "generic", raw };
   if ((lo && !isOrderable(lo.value)) || (hi && !isOrderable(hi.value))) return fail("generic:range");
+  // "QTS 5.1.0 .. < QuTS hero h5.1.8" spans two platforms; neither qualifier alone describes it.
+  if (lo?.qualifier && hi?.qualifier && normalizeForEquality(lo.qualifier) !== normalizeForEquality(hi.qualifier)) return fail("generic:range");
+  if (hi?.wildcard) {
+    // "7.0.0 .. <= 7.0.*" is the 7.0 train from the lower bound up. A strict bound on a wildcard, a lower
+    // bound outside the train, or no lower bound is ambiguous.
+    if (!hiInclusive || !lo || !startsWithTokens(lo.value, hi.value)) return fail("generic:range");
+    return {
+      kind: "range",
+      status,
+      lo: lo.value,
+      prefix: hi.value,
+      qualifier: lo.qualifier ?? hi.qualifier,
+      parser: "generic:range",
+      raw,
+    };
+  }
+  // "6.x .. < 7.0.5": the train prefix would cut off 7.0.0 to 7.0.4, which are inside the stated range.
+  // A wildcard lower bound is only understood when the upper bound is in its train. With no upper bound,
+  // "7.0.x .. *" could mean the 7.0 train or 7.0 onward.
+  if (lo?.wildcard && (!hi || !startsWithTokens(hi.value, lo.value))) return fail("generic:range");
   return {
     kind: "range",
     status,
