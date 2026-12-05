@@ -241,7 +241,7 @@ test("parseStatus refuses an unsupported schema_version major", () => {
 test("RULES is a table with one row per rule, in order", () => {
   assert.deepEqual(
     RULES.map((r) => r.id),
-    ["snapshot-fresh", "cvelist-lag", "failed-jobs", "function-failures", "unmapped-products"],
+    ["snapshot-fresh", "cvelist-lag", "failed-jobs", "function-failures", "unmapped-products", "alias-reconcile-stale"],
   );
 });
 
@@ -316,7 +316,55 @@ test("evaluate: every failing rule is reported, not just the first", () => {
 test("evaluate: a row added to the rules table is run (later units extend RULES)", () => {
   const extra = { id: "u2-1-example", check: () => "always fails" };
   assert.deepEqual(evaluate(HEALTHY, NOW, [...RULES, extra]), ["u2-1-example: always fails"]);
-  assert.equal(RULES.length, 5, "RULES holds the four U1.8 rules and U2.1's unmapped-products");
+  assert.equal(RULES.length, 6, "RULES holds the four U1.8 rules, U2.1's unmapped-products and alias-reconcile-stale");
+});
+
+// ------------------------------------------------------------------ U2.1 R4-5
+
+const HOUR_MS = 3600 * 1000;
+
+test("R4-5a evaluate: alias_reconcile_last_ok_at null (sweep never succeeded) fails alias-reconcile-stale", () => {
+  const out = evaluate(status({ alias_reconcile_last_ok_at: null }), NOW);
+  assert.equal(out.length, 1, out.join("; "));
+  assert.match(out[0], /^alias-reconcile-stale: /);
+});
+
+test("R4-5b evaluate: alias_reconcile_last_ok_at 61 minutes old fails alias-reconcile-stale", () => {
+  const out = evaluate(status({ alias_reconcile_last_ok_at: iso(NOW.getTime() - 61 * 60_000) }), NOW);
+  assert.equal(out.length, 1, out.join("; "));
+  assert.match(out[0], /^alias-reconcile-stale: /);
+});
+
+test("R4-5c evaluate: alias_reconcile_last_ok_at 14 minutes old passes; exactly 1 hour passes", () => {
+  assert.deepEqual(evaluate(status({ alias_reconcile_last_ok_at: iso(NOW.getTime() - 14 * 60_000) }), NOW), []);
+  assert.deepEqual(evaluate(status({ alias_reconcile_last_ok_at: iso(NOW.getTime() - HOUR_MS) }), NOW), []);
+});
+
+test("R4-5d evaluate: alias_reconcile_last_ok_at more than FUTURE_SKEW_MS ahead fails (fails closed); within the skew passes", () => {
+  assert.deepEqual(evaluate(status({ alias_reconcile_last_ok_at: iso(NOW.getTime() + FUTURE_SKEW_MS) }), NOW), []);
+  const out = evaluate(status({ alias_reconcile_last_ok_at: iso(NOW.getTime() + FUTURE_SKEW_MS + 1000) }), NOW);
+  assert.equal(out.length, 1, out.join("; "));
+  assert.match(out[0], /^alias-reconcile-stale: /);
+});
+
+test("R4-5e parseStatus refuses a missing or malformed alias_reconcile_last_ok_at and names it; null is accepted", () => {
+  const missing = parseStatus(bodyOf({}, ["alias_reconcile_last_ok_at"]));
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.ok(missing.problems.some((p) => p.includes("alias_reconcile_last_ok_at")), missing.problems.join("; "));
+  for (const v of ["soon", {}, 5, true]) {
+    assert.equal(parseStatus(bodyOf({ alias_reconcile_last_ok_at: v })).ok, false, JSON.stringify(v));
+  }
+  const r = parseStatus(bodyOf({ alias_reconcile_last_ok_at: null }));
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal(r.status.alias_reconcile_last_ok_at, null);
+});
+
+test("R4-5f runOpsCheck: a stale sweep exits 1 with an alias-reconcile-stale FAIL line; a null one too", async () => {
+  for (const v of [iso(NOW.getTime() - 61 * 60_000), null]) {
+    const r = await run(ok(bodyOf({ alias_reconcile_last_ok_at: v })));
+    assert.equal(r.code, 1, r.log);
+    assert.ok(r.lines.some((l) => l.startsWith("FAIL alias-reconcile-stale: ")), r.log);
+  }
 });
 
 // ------------------------------------------------------------ U2.1 (P8, N5, N6)
