@@ -53,6 +53,8 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
       return { status: "affected", reason: describe(rule), rule };
     }
     if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
+    // The vendor says nothing about this version's status: show it, do not guess.
+    if (hit === true && rule.status === "unknown") blocker ??= rule;
     if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= rule;
   }
   if (unaffectedHit) return { status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit };
@@ -85,7 +87,7 @@ export function evaluate(all: NormalizedEntry[], installed: Installed): Verdict 
 function selectByPlatform(entries: NormalizedEntry[], platform: string | undefined): NormalizedEntry[] {
   if (!platform) return entries;
   const want = platform.toLowerCase();
-  const names = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[\/,]/).map((s) => s.trim()));
+  const names = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[/,]/).map((s) => s.trim()));
   const specific = entries.filter((e) => names(e).includes(want));
   if (specific.length) return specific;
   const generic = entries.filter((e) => !e.platforms || names(e).includes("default"));
