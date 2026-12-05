@@ -599,7 +599,7 @@ Phase 3
 
 Phase 4
 - [ ] U4.1 CSV spec
-- [ ] U4.2 CLI scaffold and directories
+- [x] U4.2 CLI scaffold and directories (#55, merged 2026-12-04)
 - [ ] U4.3 `sync`
 - [ ] U4.4 CSV and resolution
 - [ ] U4.5 `check`
