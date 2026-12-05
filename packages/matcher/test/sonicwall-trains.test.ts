@@ -19,7 +19,8 @@
 //       covers it. With default "affected" both readings agree (the statement covers it; the vendor's
 //       default covers an unmentioned train), so it is affected (review round 1, SF1). The same holds in
 //       soft mode (review round 2, SF-A). A bound no longer than its train ("6", "12.4") also makes the
-//       entry soft (review round 2, SF-B).
+//       entry soft (review round 2, SF-B), and so does any bound that is not a full build of four
+//       components or more ("6.5", "7.3.3"; review round 3, SF-C).
 //   R5. A single open-ended statement is not scoped (Gen6 under one "7.3.3-7015 and older" is affected).
 //   R6. NORMALIZER_VERSION goes from "2" to "3" (normalisation changes; normalizer-version.test.ts).
 //   R7. Nothing moves on the 402 real records: every real SonicWall entry has defaultStatus "unknown"
@@ -455,4 +456,26 @@ test("U2.9 review round 2 SF-B: a full build bound inside its train stays hard (
       ["6.5.4.15", "affected"],
     ],
   );
+});
+
+// ---------------------------------------------------------------------------------------------
+// Review round 3
+
+// The confirmed habit (SNWLID-2026-0014, -0017) is a full build in every statement: 7.3.3-7015,
+// 8.2.2-8015, 12.4.3-03526, 12.5.0-02952, four components each. A bound that is not a full build
+// ("6.5", "7.3", "12.4", "6.5.4", "7.3.3") may mean the whole line, so hard mode could hide the rest of it.
+// The entry is scoped hard only when every bound, trailing zeros dropped, has four components or more.
+test("U2.9 review round 3 SF-C: a bound that is not a full build makes the entry soft, whatever train the other bound is in", () => {
+  expectTable(
+    [sonic("SonicOS", ["6.5", "7.3.3-7015"])],
+    [
+      ["6.5.4", "unverified"],
+      ["6.5.5.1-6n", "unverified"],
+    ],
+  );
+  expectTable([sonic("SonicOS", ["7.3", "8.2.2-8015"])], [["7.3.4", "unverified"]]);
+  expectTable([sonic("SMA1000", ["12.4", "13.0.1-00100"])], [["12.4.3-03526", "unverified"]]);
+  expectTable([sonic("SMA1000", ["12.4", "12.5.0-02952"])], [["12.4.3-03526", "unverified"]]);
+  expectTable([sonic("SonicOS", ["6.5.4", "7.3.3-7015"])], [["6.5.4.15-117n", "unverified"]]);
+  expectTable([sonic("SonicOS", ["7.3.3", "8.2.2-8015"])], [["7.3.3-7015", "unverified"]]);
 });
