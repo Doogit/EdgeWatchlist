@@ -4,7 +4,8 @@ import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens } 
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
 
-// "off-train": inside a train-scoped statement's bound, but in no train the entry states (D-24).
+// "off-train": inside a train-scoped statement's bound, but in no train the entry states (hard mode)
+// or outside the statement's assumed train (soft mode) (D-24).
 type Hit = true | false | "incomparable" | "off-train";
 
 export interface Installed {
@@ -37,7 +38,7 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
   // Inside the bound, outside the statement's train: another stated train's version is not matched
   // here; a version in no stated train was not mentioned by the vendor.
   if (scoped && !startsWithTokens(v, rule.prefix!)) return trains.some((t) => startsWithTokens(v, t)) ? false : "off-train";
-  if (rule.softPrefix && !startsWithTokens(v, rule.softPrefix)) return "incomparable";
+  if (rule.softPrefix && !startsWithTokens(v, rule.softPrefix)) return "off-train";
   return true;
 }
 
@@ -75,6 +76,7 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
     // The statement literally covers this version and the vendor default covers a train it did not
     // mention, so with default affected both readings agree (D-24).
     if (entry.defaultStatus === "affected") return { status: "affected", reason: `vendor default is affected and ${describe(offTrain)} covers this version`, rule: offTrain };
+    if (offTrain.softPrefix) return block(offTrain);
     return { status: "unverified", reason: `vendor did not mention this version's train: ${describe(offTrain)} is stated for the ${offTrain.prefix}.x train`, rule: offTrain };
   }
   if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
