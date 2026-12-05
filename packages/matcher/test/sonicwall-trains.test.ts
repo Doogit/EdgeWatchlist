@@ -144,6 +144,19 @@ test("U2.9 C: real records (SMA1000 12.4.3-03526 and 12.5.0-02952 and older): 12
 });
 
 // ---------------------------------------------------------------------------------------------
+// D. A single open-ended statement is not scoped (R5)
+
+test("U2.9 D: a single '7.3.3-7015 and older' statement is not scoped: Gen6 is affected", () => {
+  expectTable(
+    [sonic("SonicOS", ["7.3.3-7015"])],
+    [
+      ["6.5.4", "affected"],
+      ["7.3.4", "not_listed"],
+    ],
+  );
+});
+
+// ---------------------------------------------------------------------------------------------
 // E. Finding 2: a bound that is a prefix of another ("2" next to "2.3") puts the entry in soft mode,
 // and every spelling of the shorter bound gives the same verdicts.
 
@@ -192,4 +205,28 @@ test("U2.9 F: '8.2.2-8015' and '8.2.2-8015.0' are one bound, so the entry has tw
       ["6.5", "unverified"],
     ],
   );
+});
+
+// ---------------------------------------------------------------------------------------------
+// R7. The 402 real records do not move (the pins themselves live in fixtures.test.ts and
+// golden-verdicts.tsv; these check the premises that keep them still).
+
+test("U2.9 R7: every real SonicWall entry has defaultStatus 'unknown'", () => {
+  const defaults = new Set<string>();
+  for (const f of fixtures) for (const e of f.affected) if (/sonicwall/i.test(e.vendor ?? "")) defaults.add(String(e.defaultStatus));
+  assert.deepEqual([...defaults], ["unknown"]);
+});
+
+test("U2.9 R7: the sample watchlist's SonicWall versions keep their verdicts on the real two-statement records", () => {
+  const got: string[] = [];
+  const want: string[] = [];
+  for (const id of GEN7_GEN8_RECORDS) {
+    got.push(`${id}: 7.1.3-7015 -> ${verdict(record(id), "7.1.3-7015").status}`, `${id}: 7.3.4-7020 -> ${verdict(record(id), "7.3.4-7020").status}`);
+    want.push(`${id}: 7.1.3-7015 -> affected`, `${id}: 7.3.4-7020 -> not_listed`);
+  }
+  for (const id of SMA_RECORDS) {
+    got.push(`${id}: 12.5.0-03100 -> ${verdict(record(id), "12.5.0-03100").status}`);
+    want.push(`${id}: 12.5.0-03100 -> not_listed`);
+  }
+  assert.deepEqual(got, want);
 });
