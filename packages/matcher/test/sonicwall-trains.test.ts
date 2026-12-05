@@ -324,3 +324,29 @@ test("U2.9 review SF1: Gen7 + Gen8 statements, default affected: Gen6 and a betw
   );
   expectTable([sonic("SonicOS", ["7.3.3-7015", "9.1.0-9000"], "affected")], [["8.0.1", "affected"]]);
 });
+
+// D-24 was confirmed only on major (Gen7/Gen8) and major.minor (12.4/12.5) trains. A train that needs a
+// third component (7.3.2 beside 7.3.3) is not a confirmed habit, so the entry is scoped soft.
+test("U2.9 review SF2: trains below major.minor (7.3.2 beside 7.3.3) are scoped soft: a version the later statement covers is unverified", () => {
+  expectTable(
+    [sonic("SonicOS", ["7.3.2-7010", "7.3.3-7015"])],
+    [
+      ["7.3.2-7005", "affected"],
+      ["7.3.2-7012", "unverified"], // above the 7.3.2 bound, inside "7.3.3-7015 and older"
+      ["7.3.3-7015", "affected"],
+      ["7.2.9", "unverified"],
+      ["7.3.4", "not_listed"],
+    ],
+  );
+});
+
+test("U2.9 review SF2: one train below major.minor makes the whole entry soft", () => {
+  expectTable(
+    [sonic("SonicOS", ["7.3.2-7010", "7.3.3-7015", "8.2.2-8015"])],
+    [
+      ["7.3.2-7012", "unverified"],
+      ["7.3.4", "unverified"], // inside the 8 bound, outside the 8 train
+      ["8.1.0", "affected"],
+    ],
+  );
+});
