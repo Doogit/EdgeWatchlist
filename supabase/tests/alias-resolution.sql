@@ -522,7 +522,7 @@ select is((select count(*)::int from public.jobs where kind = 'publish_vendor'),
 
 -- the sweep: 2 queue rows for u21v and 1 for u21w become exactly 2 pending jobs and an empty queue
 select pg_temp.clear_jobs();
-select pg_temp.state($q$insert into ops.alias_publish_queue (vendor_id) values (pg_temp.vid('u21v')), (pg_temp.vid('u21v')), (pg_temp.vid('u21w'))$q$);
+select 'queue: ' || pg_temp.state($q$insert into ops.alias_publish_queue (vendor_id) values (pg_temp.vid('u21v')), (pg_temp.vid('u21v')), (pg_temp.vid('u21w'))$q$);
 select is(pg_temp.val('select count(*)::text from ops.alias_publish_queue'), '3', 'R5-1c0 three queue rows are in place before the sweep');
 select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R5-1c1 the sweep runs');
 select is(pg_temp.jobs_n('u21v'), 1, 'R5-1c2 two queue rows for one vendor become one pending publish_vendor job');
