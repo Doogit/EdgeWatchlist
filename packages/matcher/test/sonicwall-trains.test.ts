@@ -427,3 +427,30 @@ test("U2.9 review round 2 SF-A: soft-scoped entries with default unknown or unaf
   expectTable([sonic("SonicOS", ["2", "2.3"], "unaffected")], [["2.2", "unverified"]]);
   expectTable([{ ...structuredLessThan(["8.0.0", "9.0.0"]), defaultStatus: "unaffected" }], [["8.4", "unverified"]]);
 });
+
+// A bound at the start of its own train ("6", "6.0", "12.4") gives a train whose only covered version is
+// the bound itself: hard mode would read "6 and older" as the 6.x train's last build and push 6.5.4 out of
+// "7.3.3-7015 and older". The confirmed habit is a full build inside its train, so the entry is soft.
+test("U2.9 review round 2 SF-B: a bound at the start of its own train makes the entry soft: the rest of that train is not hidden", () => {
+  expectTable([sonic("SonicOS", ["6", "7.3.3-7015"])], [["6.5.4", "unverified"]]);
+  expectTable([sonic("SonicOS", ["6.0", "7.3.3-7015"])], [["6.5.4", "unverified"]]);
+  const structured: CnaAffected = {
+    vendor: "SonicWall",
+    product: "SonicOS",
+    defaultStatus: "unknown",
+    versions: ["6", "7.3.3-7015"].map((b) => ({ version: "0", lessThanOrEqual: b, status: "affected" })),
+  };
+  expectTable([structured], [["6.5.4", "unverified"]]);
+  expectTable([sonic("SMA1000", ["12.4", "12.5.0-02952"])], [["12.4.3-03526", "unverified"]]);
+  expectTable([sonic("SMA1000", ["12.4.0", "12.5.0-02952"])], [["12.4.3-03526", "unverified"]]);
+});
+
+test("U2.9 review round 2 SF-B: a full build bound inside its train stays hard (the confirmed habit)", () => {
+  expectTable(
+    [sonic("SonicOS", ["6.5.4.15", "7.3.3-7015"])],
+    [
+      ["6.5.4.16", "not_listed"],
+      ["6.5.4.15", "affected"],
+    ],
+  );
+});
