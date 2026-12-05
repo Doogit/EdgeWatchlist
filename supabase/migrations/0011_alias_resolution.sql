@@ -23,9 +23,11 @@
 --     last_seen_at (as ingest's upsert does), so a writer that sends the issue
 --     the entry write already opened does not fail or duplicate it.
 --
--- The triggers take no lock (a global lock deadlocked seed against ingest and
--- ingest against ingest), so an alias change and an entry write committing at
--- the same moment can each decide from a snapshot the other is about to change.
+-- The triggers take no global lock (one deadlocked seed against ingest and
+-- ingest against ingest), and an alias change skips entries another
+-- transaction holds (FOR UPDATE SKIP LOCKED) rather than wait on them, so an
+-- alias change and an entry write committing at the same moment can each
+-- decide from a snapshot the other is about to change.
 -- ops.alias_reconcile() corrects that: one set-based pass that puts every CNA
 -- entry and unmapped_product issue back in line with the current aliases. pg_cron
 -- runs it every 15 minutes (job alias-reconcile), so a wrong mapping lasts at
@@ -36,7 +38,10 @@
 -- nobody may execute them directly.
 --
 -- ops_status gains unmapped_over_24h: open unmapped_product issues first seen
--- more than 24 hours ago (the ops check fails when it is above 0).
+-- more than 24 hours ago (the ops check fails when it is above 0), and
+-- alias_reconcile_last_ok_at: when ops.alias_reconcile() last succeeded (the
+-- ops check fails when it is null or more than an hour old, so a sweep that is
+-- disabled or failing is not silent).
 
 -- The matching key: String.prototype.trim (WhiteSpace and LineTerminator) then
 -- lower-case. Plain SQL, so the planner inlines it in every lookup and can
@@ -69,6 +74,16 @@ create index affected_entries_cna_key
 
 -- Recomputes the CNA entries of one (vendor, ops.alias_key(string)) key from
 -- the current aliases.
+--
+-- It never waits on an entry or issue row another transaction holds (an ingest
+-- batch rewriting a record of the key): it locks the key's entries with
+-- FOR UPDATE SKIP LOCKED in id order and writes only those entries and their
+-- issues. A skipped entry is being rewritten; the writer's own resolve-at-write
+-- trigger decides it from the aliases it sees, and ops.alias_reconcile() fixes
+-- any stale result. So seed never holds an entry lock while waiting on ingest,
+-- and the two cannot deadlock. publish_vendor is queued first, before any entry
+-- lock is taken, because that insert can wait on a concurrent writer's pending
+-- job for the same vendor.
 create function ops.alias_resolve_key(p_vendor_id bigint, p_key text)
 returns void
 language plpgsql
@@ -78,11 +93,28 @@ as $$
 declare
   v_found   boolean;
   v_product bigint;
+  v_ids     bigint[];
 begin
   if not exists (
        select 1 from public.affected_entries e
         where e.container = 'cna' and e.vendor_id = p_vendor_id
           and ops.alias_key(e.product_raw) = p_key) then
+    return;
+  end if;
+
+  insert into public.jobs (kind, payload, dedup_key)
+  select 'publish_vendor', pg_catalog.jsonb_build_object('vendor', v.slug), 'vendor:' || v.slug
+    from public.vendors v
+   where v.id = p_vendor_id
+  on conflict (dedup_key) where status = 'pending' do nothing;
+
+  select pg_catalog.array_agg(l.id order by l.id) into v_ids
+    from (select e.id from public.affected_entries e
+           where e.container = 'cna' and e.vendor_id = p_vendor_id
+             and ops.alias_key(e.product_raw) = p_key
+           order by e.id
+             for update skip locked) l;
+  if v_ids is null then
     return;
   end if;
 
@@ -96,29 +128,35 @@ begin
 
   update public.affected_entries e
      set product_id = v_product
-   where e.container = 'cna' and e.vendor_id = p_vendor_id
-     and ops.alias_key(e.product_raw) = p_key
+   where e.id = any (v_ids)
      and e.product_id is distinct from v_product;
 
   if v_found then
     update public.ingest_issues i
        set resolved_at = pg_catalog.now()
-      from public.affected_entries e
-     where e.container = 'cna' and e.vendor_id = p_vendor_id
-       and ops.alias_key(e.product_raw) = p_key
-       and i.kind = 'unmapped_product' and i.resolved_at is null
-       and i.cve_id = e.cve_id
-       and pg_catalog.lower(i.vendor_raw) = pg_catalog.lower(e.vendor_raw)
-       and ops.alias_key(i.product_raw) = p_key;
+     where i.id in (
+             select o.id
+               from public.ingest_issues o
+               join public.affected_entries e
+                 on e.id = any (v_ids)
+                and o.cve_id = e.cve_id
+                and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(e.vendor_raw)
+              where o.kind = 'unmapped_product' and o.resolved_at is null
+                and ops.alias_key(o.product_raw) = p_key
+              order by o.id
+                for update of o skip locked);
   else
     -- Never silently mapped to a gone alias: each entry has an open issue.
     -- Issue strings are cut to 1000 characters, as ingest's write RPC does.
+    -- This insert already skips open duplicates and inserts only for entries
+    -- with no alias, so ingest_issues_resolve (whose per-row lookup would make
+    -- a bulk insert slow) is told to stand aside for it.
+    perform pg_catalog.set_config('ewl.issue_checked', 'on', true);
     insert into public.ingest_issues as t (kind, cve_id, vendor_raw, product_raw, raw_value)
     select distinct on (e.cve_id, pg_catalog.lower(e.vendor_raw), pg_catalog.lower(e.product_raw))
            'unmapped_product', e.cve_id, pg_catalog.left(e.vendor_raw, 1000), pg_catalog.left(e.product_raw, 1000), ''
       from public.affected_entries e
-     where e.container = 'cna' and e.vendor_id = p_vendor_id
-       and ops.alias_key(e.product_raw) = p_key
+     where e.id = any (v_ids)
        and not exists (
              select 1 from public.ingest_issues o
               where o.kind = 'unmapped_product' and o.cve_id = e.cve_id and o.raw_value = ''
@@ -130,13 +168,8 @@ begin
     do update set resolved_at = null, alerted_at = null,
                   first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
      where t.resolved_at is not null;
+    perform pg_catalog.set_config('ewl.issue_checked', '', true);
   end if;
-
-  insert into public.jobs (kind, payload, dedup_key)
-  select 'publish_vendor', pg_catalog.jsonb_build_object('vendor', v.slug), 'vendor:' || v.slug
-    from public.vendors v
-   where v.id = p_vendor_id
-  on conflict (dedup_key) where status = 'pending' do nothing;
 end;
 $$;
 
@@ -232,6 +265,13 @@ create trigger affected_entries_resolve
 -- entry write opened it), touch last_seen_at and skip the insert, as ingest's
 -- upsert does on conflict; else, if its entry has a matching alias, store it
 -- resolved (an existing resolved row is left to the writer's upsert).
+-- The per-row lookups are fine for ingest's few rows but quadratic for a bulk
+-- insert when the table's stats are stale (a cached seq-scan plan). The two
+-- bulk writers in this file (ops.alias_resolve_key and ops.alias_reconcile)
+-- already exclude open duplicates and insert only for entries with no alias,
+-- so they set ewl.issue_checked = 'on' (transaction-local) around their insert
+-- and the trigger does not fire for them. A writer that set it by hand would
+-- only skip the "store resolved" step; the sweep resolves such an issue.
 create function ops.ingest_issues_resolve_trg()
 returns trigger
 language plpgsql
@@ -267,7 +307,8 @@ $$;
 create trigger ingest_issues_resolve
   before insert on public.ingest_issues
   for each row
-  when (new.kind = 'unmapped_product' and new.resolved_at is null)
+  when (new.kind = 'unmapped_product' and new.resolved_at is null
+        and pg_catalog.current_setting('ewl.issue_checked', true) is distinct from 'on')
   execute function ops.ingest_issues_resolve_trg();
 
 revoke all on function ops.alias_key(text) from public, anon, authenticated, service_role;
@@ -281,12 +322,22 @@ revoke all on function ops.ingest_issues_resolve_trg() from public, anon, authen
 -- until the refresh below, and keeps a direct insert that names only the 0009
 -- columns failing on its own check rather than on this column.
 alter table public.ops_status add column unmapped_over_24h integer not null default 0;
+alter table public.ops_status add column alias_reconcile_last_ok_at timestamptz;
 
--- 0009's definition with unmapped_over_24h added; nothing else changes.
+-- Where ops.alias_reconcile() records its last success (one row). Internal:
+-- ops is not usable by anon, authenticated or service_role.
+create table ops.alias_reconcile_state (
+  id smallint primary key default 1 check (id = 1),
+  last_ok_at timestamptz
+);
+revoke all on ops.alias_reconcile_state from public, anon, authenticated, service_role;
+
+-- 0009's definition with unmapped_over_24h and alias_reconcile_last_ok_at
+-- added; nothing else changes.
 create or replace function ops.refresh_status() returns void
 language sql security definer set search_path = '' as $$
   insert into public.ops_status (id, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures,
-                                 unmapped_over_24h)
+                                 unmapped_over_24h, alias_reconcile_last_ok_at)
   select 1, pg_catalog.now(),
     (select last_ok_at from public.ingest_state where source = 'cvelist'),
     (select last_ok_at from public.ingest_state where source = 'kev'),
@@ -295,12 +346,14 @@ language sql security definer set search_path = '' as $$
     (select count(*) from ops.function_failures()),
     (select count(*) from public.ingest_issues
       where kind = 'unmapped_product' and resolved_at is null
-        and first_seen_at < pg_catalog.now() - interval '24 hours')
+        and first_seen_at < pg_catalog.now() - interval '24 hours'),
+    (select last_ok_at from ops.alias_reconcile_state where id = 1)
   on conflict (id) do update set
     generated_at = excluded.generated_at, cvelist_last_ok_at = excluded.cvelist_last_ok_at,
     kev_last_ok_at = excluded.kev_last_ok_at, epss_last_ok_at = excluded.epss_last_ok_at,
     failed_jobs = excluded.failed_jobs, function_failures = excluded.function_failures,
-    unmapped_over_24h = excluded.unmapped_over_24h;
+    unmapped_over_24h = excluded.unmapped_over_24h,
+    alias_reconcile_last_ok_at = excluded.alias_reconcile_last_ok_at;
 $$;
 revoke all on function ops.refresh_status() from public, anon, authenticated, service_role;
 
@@ -316,8 +369,10 @@ revoke all on function ops.refresh_status() from public, anon, authenticated, se
 --      entries;
 --   3. each CNA entry of a catalog vendor with no alias gets an open issue (a
 --      resolved one is reopened, its 24 hours starting again).
--- On consistent data it writes nothing and every count is 0. Issue strings are
--- cut to 1000 characters as ingest's write RPC does.
+-- On consistent data it writes no entry, issue or job and every count is 0; it
+-- always records its success in ops.alias_reconcile_state, which
+-- ops.refresh_status() copies to ops_status.alias_reconcile_last_ok_at. Issue
+-- strings are cut to 1000 characters as ingest's write RPC does.
 create function ops.alias_reconcile()
 returns jsonb
 language plpgsql
@@ -386,6 +441,9 @@ begin
     into v_resolved, v_orphans
     from r;
 
+  -- Checked set-based below (open duplicates excluded, unaliased entries only),
+  -- so ingest_issues_resolve stands aside (see its comment).
+  perform pg_catalog.set_config('ewl.issue_checked', 'on', true);
   insert into public.ingest_issues as t (kind, cve_id, vendor_raw, product_raw, raw_value)
   select distinct on (e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)))
          'unmapped_product', e.cve_id, pg_catalog.left(e.vendor_raw, 1000), pg_catalog.left(e.product_raw, 1000), ''
@@ -406,6 +464,11 @@ begin
                 first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
    where t.resolved_at is not null;
   get diagnostics v_opened = row_count;
+  perform pg_catalog.set_config('ewl.issue_checked', '', true);
+
+  insert into ops.alias_reconcile_state as s (id, last_ok_at)
+  values (1, pg_catalog.clock_timestamp())
+  on conflict (id) do update set last_ok_at = excluded.last_ok_at;
 
   return pg_catalog.jsonb_build_object(
     'entries_mapped', v_mapped,

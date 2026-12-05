@@ -10,7 +10,8 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
-// U2.1 added the unmapped-products rule and unmapped_over_24h. Later units
+// U2.1 added the unmapped-products and alias-reconcile-stale rules with
+// unmapped_over_24h and alias_reconcile_last_ok_at. Later units
 // (U3.11, U7.4) each add one row to RULES and, if they need a
 // new snapshot field, one optional field to OpsStatus.
 import { realpathSync } from "node:fs";
@@ -21,6 +22,7 @@ export const FETCH_TIMEOUT_MS = 15_000;
 export const STALE_AFTER_MS = 30 * 60 * 1000;
 export const FUTURE_SKEW_MS = 5 * 60 * 1000;
 export const CVELIST_MAX_LAG_MS = 2 * 60 * 60 * 1000;
+export const ALIAS_RECONCILE_MAX_AGE_MS = 60 * 60 * 1000; // the sweep runs every 15 minutes
 export const MAX_EXCERPT = 200;
 
 export interface OpsStatus {
@@ -29,6 +31,7 @@ export interface OpsStatus {
   cvelist_last_ok_at: string | null;
   kev_last_ok_at: string | null;
   epss_last_ok_at: string | null;
+  alias_reconcile_last_ok_at: string | null; // last successful ops.alias_reconcile() sweep (U2.1)
   failed_jobs: number;
   function_failures: number;
   unmapped_over_24h: number; // open unmapped_product issues first seen over 24 hours ago (U2.1, D-13)
@@ -74,6 +77,15 @@ export const RULES: Rule[] = [
   {
     id: "unmapped-products",
     check: (s) => (s.unmapped_over_24h > 0 ? `${s.unmapped_over_24h} open unmapped_product issues older than 24 hours` : null),
+  },
+  {
+    id: "alias-reconcile-stale",
+    check: (s, now) => {
+      if (s.alias_reconcile_last_ok_at === null) return "alias reconcile sweep never succeeded";
+      const age = now.getTime() - ms(s.alias_reconcile_last_ok_at);
+      if (-age > FUTURE_SKEW_MS) return "alias reconcile last_ok_at is in the future";
+      return age > ALIAS_RECONCILE_MAX_AGE_MS ? `alias reconcile last succeeded ${Math.round(age / 60000)} min ago` : null;
+    },
   },
 ];
 
@@ -123,7 +135,7 @@ export function parseStatus(body: string): ParseResult {
     if (typeof v !== "string" || !TS.test(v) || Number.isNaN(Date.parse(v))) p.push(k);
   };
   ts("generated_at", false);
-  for (const k of ["cvelist_last_ok_at", "kev_last_ok_at", "epss_last_ok_at"]) ts(k, true);
+  for (const k of ["cvelist_last_ok_at", "kev_last_ok_at", "epss_last_ok_at", "alias_reconcile_last_ok_at"]) ts(k, true);
   for (const k of ["failed_jobs", "function_failures", "unmapped_over_24h"]) {
     const v = o[k];
     if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) p.push(k);
@@ -135,6 +147,7 @@ export function parseStatus(body: string): ParseResult {
     cvelist_last_ok_at,
     kev_last_ok_at,
     epss_last_ok_at,
+    alias_reconcile_last_ok_at,
     failed_jobs,
     function_failures,
     unmapped_over_24h,
@@ -147,6 +160,7 @@ export function parseStatus(body: string): ParseResult {
       cvelist_last_ok_at,
       kev_last_ok_at,
       epss_last_ok_at,
+      alias_reconcile_last_ok_at,
       failed_jobs,
       function_failures,
       unmapped_over_24h,
