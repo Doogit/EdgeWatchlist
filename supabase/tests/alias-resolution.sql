@@ -13,7 +13,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(112);
+select plan(116);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -583,6 +583,29 @@ select is(pg_temp.attempt('anon', $q$insert into public.product_aliases (vendor_
   'N7d anon cannot insert an alias (42501)');
 select is(pg_temp.attempt('authenticated', 'select 1 from public.affected_entries limit 1'), '42501',
   'N7e authenticated cannot read affected_entries (42501)');
+
+-- R10-1: step 3 opens issues in batches of 500 keys. 1200 unaliased entries with no
+-- open issue (own vendor u21z, own CVE ids CVE-2026-93xxxx) span three batches (500,
+-- 500, 200); one sweep must open exactly one issue per key, skip none, defer none.
+insert into public.vendors (slug, name) values ('u21z', 'U21 Z');
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+select 'CVE-2026-93' || lpad(g::text, 4, '0'), 'since_2024', '{}'::jsonb, repeat('a', 64) from generate_series(1, 1200) g;
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
+select 'CVE-2026-93' || lpad(g::text, 4, '0'), 'cna', 'U21Z', 'r10nokey', v.id, '[]'::jsonb, 'u21', repeat('b', 64)
+  from generate_series(1, 1200) g cross join public.vendors v where v.slug = 'u21z';
+delete from public.ingest_issues where cve_id like 'CVE-2026-93%';
+create temp table r10_sweep on commit drop as
+select ops.alias_reconcile() as r;
+
+select is((select (r ->> 'issues_opened')::int from r10_sweep), 1200,
+  'R10-1a a sweep over 1200 unaliased entries (three batches) reports 1200 issues opened');
+select is((select (r ->> 'issues_deferred')::int from r10_sweep), 0, 'R10-1b and defers none');
+select is((select count(*)::int from public.ingest_issues
+            where kind = 'unmapped_product' and cve_id like 'CVE-2026-93%' and resolved_at is null), 1200,
+  'R10-1c 1200 open issues exist, one per entry, none skipped at a batch boundary');
+select is((select count(distinct cve_id)::int from public.ingest_issues
+            where kind = 'unmapped_product' and cve_id like 'CVE-2026-93%'), 1200,
+  'R10-1d each key has exactly one issue row (none duplicated)');
 
 -- R3-6: no advisory lock. Transaction locks live until the end of this test, so
 -- this covers every entry insert, alias change, ingest write and seed above.
