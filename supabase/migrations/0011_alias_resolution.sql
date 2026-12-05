@@ -392,24 +392,34 @@ revoke all on function ops.refresh_status() from public, anon, authenticated, se
 --   3. each CNA entry of a catalog vendor with no alias gets an open issue (a
 --      resolved one is reopened, its 24 hours starting again);
 --   4. ops.alias_publish_queue is drained into one publish_vendor job per
---      vendor (vendor-id order), last, so the sweep never holds a pending job
+--      vendor (queue order), last, so the sweep never holds a pending job
 --      while it locks an entry or issue.
 -- Locks: steps 1 to 3 first lock their target rows with FOR UPDATE SKIP
 -- LOCKED in id order, as ops.alias_resolve_key does, and write only those; a
 -- row an ingest batch or seed holds is skipped (its writer's resolve-at-write
 -- trigger decides it, and the next sweep fixes anything stale). The waits that
--- remain are cut at lock_timeout = 100 ms: step 3's insert on an issue row or
--- key another writer holds (the step stops at its first timeout for this run,
--- counted in issues_deferred), step 4's job insert on another writer's pending
--- job (the drain stops at its first timeout and requeues that vendor and every
--- vendor not yet drained, counted in publish_deferred), and anything rarer
--- (DDL), which fails the run. Each of steps 3 and 4 stops at its first
--- timeout, so a sweep spends at most about 200 ms waiting on locks in total,
--- whatever the number of entries or vendors, well below deadlock_timeout (1 s
--- by default). A writer that waits on a row the sweep holds then waits for the
--- sweep's scans plus at most that, not for a wait per vendor. The one wait left
--- without the cut is the final ops.alias_reconcile_state write, which only
--- another sweep holds, and only for the moment before its commit.
+-- remain are bounded by time, not per lock attempt (lock_timeout counts each
+-- attempt on its own, so short waits that end in the holder's commit would
+-- add up): step 3's issue inserts (on an issue row or key another writer
+-- holds) and step 4's job inserts (on another writer's pending job) each get
+-- a 100 ms budget, and every try runs with lock_timeout set to what is left of
+-- it. Step 4's budget is its elapsed time: once 100 ms have passed since it
+-- began, or a try times out, the drain stops and requeues the vendors not yet
+-- drained (counted in publish_deferred). Step 3's budget counts waits only
+-- (its work on a large backlog takes longer than 100 ms). It inserts batches
+-- of up to 500 issue keys, each in one insert with lock_timeout = 1 ms; a
+-- batch that times out (1 ms counted) is undone and retried one key at a
+-- time, where an insert that takes over 1 ms counts in full as a wait. Once
+-- the waits add up to 100 ms, or a one-key try times out, the step stops for
+-- this run (keys not opened counted in issues_deferred; that timeout undoes
+-- the keys of its batch). So a sweep waits on locks for about 200 ms at most
+-- in total, whatever the number of entries or vendors, plus under 1 ms for
+-- each issue key another writer commits during step 3's try of it; well
+-- below deadlock_timeout (1 s by default). A writer that waits on
+-- a row the sweep holds then waits for the sweep's scans plus at most that.
+-- Anything rarer (DDL) fails the run. The one wait left without the cut is
+-- the final ops.alias_reconcile_state write, which only another sweep holds,
+-- and only for the moment before its commit.
 -- Deferred work is normal: the run still counts as a success. On consistent
 -- data with an empty queue it writes no entry, issue or job and every count is
 -- 0; it always records its success in ops.alias_reconcile_state, which
@@ -437,6 +447,21 @@ declare
   v_deferred integer := 0;
   v_stopped  boolean := false;
   v_issues_deferred integer := 0;
+  v_cves     text[];
+  v_vraws    text[];
+  v_praws    text[];
+  v_n        integer;
+  v_i        integer := 1;
+  v_done     integer := 0;
+  v_e        integer;
+  v_slow     boolean;
+  v_chunk    integer;
+  v_rows     integer;
+  v_t0       timestamptz;
+  v_t        timestamptz;
+  v_ms       double precision;
+  v_waited   double precision := 0;
+  v_late     bigint;
 begin
   -- No lock wait below lasts longer than this (see the function comment).
   perform pg_catalog.set_config('lock_timeout', '100ms', true);
@@ -520,9 +545,10 @@ begin
 
   -- 3. Lock the unaliased entries with no open issue that nobody else holds
   -- (an entry step 1 skipped is still held, so it is skipped here too), then
-  -- open their issues in a subtransaction: the insert can wait on an issue row
-  -- or key another writer holds; past lock_timeout the step stops for this
-  -- run (counted in issues_deferred) and the next sweep retries.
+  -- open their issues in batches of up to 500 keys: an insert can wait on an
+  -- issue row or key another writer holds; once the waits spend the step's
+  -- 100 ms budget, or a one-key try times out, the step stops for this run
+  -- (keys not opened counted in issues_deferred) and the next sweep retries.
   select pg_catalog.array_agg(l.id order by l.id) into v_ids
     from (select e.id from public.affected_entries e
            where e.container = 'cna' and e.vendor_id is not null
@@ -539,31 +565,80 @@ begin
              for update of e skip locked) l;
 
   if v_ids is not null then
-    begin
-      -- Checked set-based below (open duplicates excluded, unaliased entries
-      -- only), so ingest_issues_resolve stands aside (see its comment).
-      perform pg_catalog.set_config('ewl.issue_checked', 'on', true);
-      insert into public.ingest_issues as t (kind, cve_id, vendor_raw, product_raw, raw_value)
-      select distinct on (e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)))
-             'unmapped_product', e.cve_id, pg_catalog.left(e.vendor_raw, 1000), pg_catalog.left(e.product_raw, 1000), ''
-        from public.affected_entries e
-       where e.id = any (v_ids)
-         and not exists (
-               select 1 from public.ingest_issues o
-                where o.kind = 'unmapped_product' and o.cve_id = e.cve_id and o.resolved_at is null
-                  and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000))
-                  and ops.alias_key(o.product_raw) = ops.alias_key(pg_catalog.left(e.product_raw, 1000)))
-       order by e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)), e.id
-      on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
-      do update set resolved_at = null, alerted_at = null,
-                    first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
-       where t.resolved_at is not null;
-      get diagnostics v_opened = row_count;
-      perform pg_catalog.set_config('ewl.issue_checked', '', true);
-    exception when lock_not_available then
-      perform pg_catalog.set_config('ewl.issue_checked', '', true);
-      v_issues_deferred := pg_catalog.cardinality(v_ids);
-    end;
+    -- One row per issue key (open duplicates excluded, unaliased entries only).
+    select pg_catalog.array_agg(k.cve_id order by k.cve_id, pg_catalog.lower(k.vr), pg_catalog.lower(k.pr)),
+           pg_catalog.array_agg(k.vr order by k.cve_id, pg_catalog.lower(k.vr), pg_catalog.lower(k.pr)),
+           pg_catalog.array_agg(k.pr order by k.cve_id, pg_catalog.lower(k.vr), pg_catalog.lower(k.pr))
+      into v_cves, v_vraws, v_praws
+      from (select distinct on (e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)))
+                   e.cve_id, pg_catalog.left(e.vendor_raw, 1000) as vr, pg_catalog.left(e.product_raw, 1000) as pr
+              from public.affected_entries e
+             where e.id = any (v_ids)
+               and not exists (
+                     select 1 from public.ingest_issues o
+                      where o.kind = 'unmapped_product' and o.cve_id = e.cve_id and o.resolved_at is null
+                        and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000))
+                        and ops.alias_key(o.product_raw) = ops.alias_key(pg_catalog.left(e.product_raw, 1000)))
+             order by e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)), e.id) k;
+    v_n := coalesce(pg_catalog.cardinality(v_cves), 0);
+    -- Checked above, so ingest_issues_resolve stands aside (see its comment).
+    perform pg_catalog.set_config('ewl.issue_checked', 'on', true);
+    <<keys>>
+    while v_i <= v_n loop
+      exit keys when v_waited >= 100;
+      v_e := least(v_i + 499, v_n);
+      -- Fast path: the batch in one insert that may not wait 1 ms on any lock.
+      v_slow := false;
+      begin
+        perform pg_catalog.set_config('lock_timeout', '1ms', true);
+        insert into public.ingest_issues as t (kind, cve_id, vendor_raw, product_raw, raw_value)
+        select 'unmapped_product', u.c, u.v, u.p, ''
+          from unnest(v_cves[v_i:v_e], v_vraws[v_i:v_e], v_praws[v_i:v_e]) as u(c, v, p)
+        on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
+        do update set resolved_at = null, alerted_at = null,
+                      first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
+         where t.resolved_at is not null;
+        get diagnostics v_rows = row_count;
+        v_opened := v_opened + v_rows;
+        v_done := v_e;
+      exception when lock_not_available then
+        v_waited := v_waited + 1;
+        v_slow := true;
+      end;
+      -- Slow path, only for a batch that would wait: one key at a time, each
+      -- try's lock_timeout what is left of the budget.
+      v_chunk := 0;
+      if v_slow then begin
+        for v_j in v_i .. v_e loop
+          exit keys when v_waited >= 100;
+          perform pg_catalog.set_config('lock_timeout',
+            greatest(1, pg_catalog.ceil(100 - v_waited))::integer || 'ms', true);
+          v_t := pg_catalog.clock_timestamp();
+          insert into public.ingest_issues as t (kind, cve_id, vendor_raw, product_raw, raw_value)
+          values ('unmapped_product', v_cves[v_j], v_vraws[v_j], v_praws[v_j], '')
+          on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
+          do update set resolved_at = null, alerted_at = null,
+                        first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
+           where t.resolved_at is not null;
+          get diagnostics v_rows = row_count;
+          v_chunk := v_chunk + v_rows;
+          v_opened := v_opened + v_rows;
+          v_done := v_j;
+          v_ms := extract(epoch from pg_catalog.clock_timestamp() - v_t) * 1000;
+          if v_ms > 1 then
+            v_waited := v_waited + v_ms;
+          end if;
+        end loop;
+      exception when lock_not_available then
+        -- The batch's inserts are undone; it and the rest wait for the next sweep.
+        v_opened := v_opened - v_chunk;
+        v_done := v_i - 1;
+        exit keys;
+      end; end if;
+      v_i := v_e + 1;
+    end loop;
+    perform pg_catalog.set_config('ewl.issue_checked', '', true);
+    v_issues_deferred := v_n - v_done;
   end if;
 
   -- 4. Drain the publish queue (alias changes, and step 1's drift fixes just
@@ -571,39 +646,56 @@ begin
   -- entry or issue locks while holding an uncommitted pending job would
   -- deadlock with ingest, which locks a record's entries and issues and then
   -- queues the same job. The job insert is the only wait the sweep enters
-  -- while holding a pending job, and it is cut at lock_timeout: a vendor whose
-  -- insert would block longer (another writer's pending job for it, which is
-  -- the same job) goes back on the queue for the next sweep and counts in
-  -- publish_deferred. The drain stops trying at its first timeout (a writer
-  -- with pending jobs is in flight): that vendor and every vendor not yet
-  -- drained go back on the queue untried, so step 4 waits about 100 ms at most
-  -- in total, whatever the number of vendors.
+  -- while holding a pending job (another writer's pending job for the same
+  -- vendor, which is the same job), and it runs within step 4's 100 ms budget:
+  -- each try's lock_timeout is what is left of it, and once it is spent, or a
+  -- try times out, the drain stops and every vendor not yet drained goes back
+  -- on the queue for the next sweep, counted in publish_deferred. So step 4
+  -- waits about 100 ms at most in total, whatever the number of vendors.
+  -- Vendors are drained in queue order and a vendor whose try timed out is
+  -- requeued last, so one held vendor does not hold back the others' next
+  -- drain. Two sweeps draining overlapping vendors in different orders can
+  -- wait on each other; the budget cuts that well before deadlock_timeout.
   with q as (
     delete from ops.alias_publish_queue d
      where d.id in (select x.id from ops.alias_publish_queue x for update skip locked)
-    returning d.vendor_id
+    returning d.id, d.vendor_id
   )
-  select pg_catalog.array_agg(distinct q.vendor_id) into v_queue from q;
+  select pg_catalog.array_agg(f.vendor_id order by f.first_id) into v_queue
+    from (select q.vendor_id, pg_catalog.min(q.id) as first_id from q group by q.vendor_id) f;
 
+  v_t0 := pg_catalog.clock_timestamp();
   for v_vendor in
-    select v.id, v.slug from public.vendors v where v.id = any (v_queue) order by v.id
+    select v.id, v.slug
+      from pg_catalog.unnest(v_queue) with ordinality as u(vendor_id, n)
+      join public.vendors v on v.id = u.vendor_id
+     order by u.n
   loop
+    v_ms := extract(epoch from pg_catalog.clock_timestamp() - v_t0) * 1000;
+    if not v_stopped and v_ms >= 100 then
+      v_stopped := true;
+    end if;
     if v_stopped then
       insert into ops.alias_publish_queue (vendor_id) values (v_vendor.id);
       v_deferred := v_deferred + 1;
       continue;
     end if;
+    perform pg_catalog.set_config('lock_timeout',
+      greatest(1, pg_catalog.ceil(100 - v_ms))::integer || 'ms', true);
     begin
       insert into public.jobs (kind, payload, dedup_key)
       values ('publish_vendor', pg_catalog.jsonb_build_object('vendor', v_vendor.slug), 'vendor:' || v_vendor.slug)
       on conflict (dedup_key) where status = 'pending' do nothing;
       v_pub := v_pub + 1;
     exception when lock_not_available then
-      insert into ops.alias_publish_queue (vendor_id) values (v_vendor.id);
+      v_late := v_vendor.id;
       v_deferred := v_deferred + 1;
       v_stopped := true;
     end;
   end loop;
+  if v_late is not null then
+    insert into ops.alias_publish_queue (vendor_id) values (v_late);
+  end if;
   perform pg_catalog.set_config('lock_timeout', v_lock, true);
 
   insert into ops.alias_reconcile_state as s (id, last_ok_at)
