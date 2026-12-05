@@ -435,7 +435,8 @@ test("C1-E: none of the 402 pilot records has an unknown status, a wildcard uppe
   assert.deepEqual(found, []);
 });
 
-test('C1-E: the checked-in normalizer_version is "2"', () => {
+// U2.9 (D-24) moved it on to "3"; the exact value is pinned in normalizer-version.test.ts.
+test('C1-E: the checked-in normalizer_version is at least "2"', () => {
   const file = JSON.parse(readFileSync(new URL("./normalizer-version.json", import.meta.url), "utf8")) as { normalizer_version?: unknown };
-  assert.equal(file.normalizer_version, "2");
+  assert.ok(Number(file.normalizer_version) >= 2, `normalizer_version ${String(file.normalizer_version)}`);
 });
