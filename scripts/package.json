@@ -14,7 +14,8 @@
     "check-workflows": "tsx check-workflows.ts",
     "check-migrations": "tsx check-migrations.ts",
     "check-tests-first": "tsx check-tests-first.ts",
-    "classify-changes": "tsx classify-changes.ts"
+    "classify-changes": "tsx classify-changes.ts",
+    "unmapped-report": "tsx unmapped-report.ts"
   },
   "dependencies": {
     "yaml": "2.9.1"
