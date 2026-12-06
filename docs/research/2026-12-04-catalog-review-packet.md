@@ -2,6 +2,8 @@
 
 Date: 2026-12-04. Updated 2026-12-05 for the owner's answers. Status: draft; no catalog rows changed.
 
+2026-12-05: consensus panel run; record `docs/reviews/2026-12-05-k-catalog-panel.md` (37 passed, 43 for the owner).
+
 ## Decisions applied (the owner, 2026-12-05)
 
 The owner took the panel's recommendations and delegated the open questions to research (`docs/reviews/2026-12-04-owner-gates-persona-review.md`, "The owner's answers"; `docs/research/2026-12-05-gate-questions-research.md`).
