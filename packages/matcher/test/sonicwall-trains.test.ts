@@ -555,14 +555,14 @@ test("U2.9 review round 5 SF-3: quoted vendor text is one clean line of at most 
       { version: "8.2.2-8015 and older versions", status: "affected" },
     ],
   });
-  const bad = /[\u0000-\u001f\u007f-\u009f]/;
+  const bad = { test: (s: string) => Array.from(s).some((c) => (c.codePointAt(0) ?? 0) < 0x20 || ((c.codePointAt(0) ?? 0) >= 0x7f && (c.codePointAt(0) ?? 0) <= 0x9f)) };
   const got = verdict([entry("7.3.3-7015\r\n\r\n        and older versions")], "6.5.4");
   assert.equal(got.status, "unverified");
-  assert.doesNotMatch(got.reason, bad, JSON.stringify(got.reason));
+  assert.ok(!bad.test(got.reason), JSON.stringify(got.reason));
   assert.ok(got.reason.includes('"7.3.3-7015 and older versions"'), got.reason);
   const l = verdict([entry(`7.3.3-7015 (x\u001b[2J\u0007\t${"A".repeat(300)}) and older versions`)], "6.5.4");
   assert.equal(l.status, "unverified");
-  assert.doesNotMatch(l.reason, bad, JSON.stringify(l.reason));
+  assert.ok(!bad.test(l.reason), JSON.stringify(l.reason));
   const quoted = /says "([^"]*)"/.exec(l.reason)?.[1] ?? "";
   assert.ok(quoted.length > 0 && quoted.length <= 120, `${quoted.length}: ${l.reason}`);
   assert.ok(quoted.endsWith("…"), quoted);
