@@ -323,12 +323,10 @@ test("regression record: a train treats '7' and '7.0' alike", () => {
   assert.equal(verdictOf([entry], "7"), verdictOf([entry], "7.0"));
 });
 
-// Narrowed for profiles with train scoping (SonicWall): open-ended "X and older" statements are not
-// padded there. scopeTrains compares bounds as joined token strings, so "2" and "2.0" give different
-// trains; see the regression record below. Reported as a possible matcher bug.
-// A lone version "0" is also not padded: CNAs write it as a placeholder for "no version", and
+// Holds for profiles with train scoping (SonicWall) too: since U2.9 (finding 2) scopeTrains compares
+// bounds as versions, so "2" and "2.0" give the same trains; see the regression record below.
+// A lone version "0" is not padded: CNAs write it as a placeholder for "no version", and
 // normalize.ts reads it so (an unspecified rule), while "0.0" is a real version.
-const openEnded = (s: Spec) => s.k === "prose" || (s.k === "range" && s.lo === undefined && s.hi !== undefined);
 const placeholder = (s: Spec) => s.k === "exact" && s.v === "0";
 
 test("property: padding a rule's bounds with .0 never changes a verdict, in every profile's format", () => {
@@ -337,8 +335,7 @@ test("property: padding a rule's bounds with .0 never changes a verdict, in ever
       caseFor(),
       ([e, { core, d }]) => {
         const v = d(core);
-        const scoped = profileById(e.id).scopeTrains;
-        const pad = (s: Spec) => !placeholder(s) && !(scoped && openEnded(s));
+        const pad = (s: Spec) => !placeholder(s);
         assert.equal(verdictOf([toEntry(e, pad)], v), verdictOf([toEntry(e)], v), `${e.id}: ${v}`);
       },
     ),
@@ -347,11 +344,13 @@ test("property: padding a rule's bounds with .0 never changes a verdict, in ever
 });
 
 // Found by the property above (seed 20261203). "2 and earlier" is a prefix of "2.3 and earlier", so
-// scopeTrains finds no train for it and leaves it unscoped; written "2.0" it gets the train "2.0", and
-// in hard mode 1.5 drops out. Todo until scopeTrains treats padded bounds alike.
-test("regression record: SonicWall train scoping treats '2' and '2.0' alike", { todo: "possible matcher bug in scopeTrains" }, () => {
+// scopeTrains found no train for it and left it unscoped; written "2.0" it got the train "2.0", and
+// in hard mode 1.5 dropped out. U2.9 (D-24 and finding 2): a bound that is a prefix of another puts the
+// entry in soft mode, and 1.5 is below the lowest train, so both spellings give unverified.
+test("regression record: SonicWall train scoping treats '2' and '2.0' alike (1.5 is unverified)", () => {
   const sonic = (his: string[]): CnaAffected => ({ vendor: "SonicWall", versions: his.map((h) => ({ version: `${h} and earlier versions`, status: "affected" })) });
-  assert.equal(verdictOf([sonic(["2.0", "2.3"])], "1.5"), verdictOf([sonic(["2", "2.3"])], "1.5"));
+  assert.equal(verdictOf([sonic(["2", "2.3"])], "1.5"), "unverified");
+  assert.equal(verdictOf([sonic(["2.0", "2.3"])], "1.5"), "unverified");
 });
 
 // ---------------------------------------------------------------------------------------------
