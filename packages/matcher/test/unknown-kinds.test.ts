@@ -127,6 +127,13 @@ test("R3 an unreadable Default entry still takes part in platform selection (r3 
   assertUpdateCli(v);
 });
 
+test("R4 an unreadable platforms list makes the product unverified, whatever other entries say (r4 R4-1)", () => {
+  const own = entry({ platforms: ["T15", 7], defaultStatus: "unaffected", rules: [rule({ status: "unaffected", lo: "0", hi: "9" })] });
+  const def = entry({ platforms: ["Default"], rules: [rule({ hi: "7.0" })] });
+  assertUpdateCli(safeRun(() => evaluate([own, def], { version: "6.5", platform: "T15" })));
+  assertUpdateCli(safeRun(() => evaluate([null as unknown as NormalizedEntry, def], { version: "6.5" })));
+});
+
 test("R2 an entry list that is not an array is unverified and does not throw (r2 N-2)", () => {
   assertUpdateCli(safeRun(() => evaluate(null as unknown as NormalizedEntry[], { version: "5.0" })));
 });
