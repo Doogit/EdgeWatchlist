@@ -142,7 +142,7 @@ run_anon() {
   done
   # A granted EXECUTE (claim_jobs is SECURITY INVOKER) fails on the jobs table
   # inside it instead, so the message must name the function.
-  api POST /rest/v1/rpc/claim_jobs '{"p_batch":1,"p_lease":"1 minute"}'
+  api POST /rest/v1/rpc/claim_jobs '{"p_batch":1,"p_lease":"1 minute","p_kinds":["publish_vendor"]}'
   denied "anon rpc claim_jobs" "permission denied for function claim_jobs"
   # seed_catalog (0003) is SECURITY INVOKER too; execute is granted to service_role only.
   api POST /rest/v1/rpc/seed_catalog '{"p_catalog":{}}'
@@ -188,7 +188,7 @@ run_anon() {
   api POST /rest/v1/rpc/queue_renormalize '{"p_version":"0","p_limit":1}'
   denied "anon rpc queue_renormalize" "permission denied for function queue_renormalize"
   api POST /rest/v1/rpc/renormalize_cve_apply \
-    '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_entries":[],"p_issues":[]}'
+    '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_entries":[],"p_issues":[]}'
   denied "anon rpc renormalize_cve_apply" "permission denied for function renormalize_cve_apply"
   # ops.refresh_status (U1.8) lives in the internal ops schema: the API must not
   # find it in public (404 PGRST202), so it cannot be called from outside.
@@ -270,9 +270,9 @@ run_anon() {
   fi
 }
 
-# The claim below passes no p_kinds (claim_jobs 0012: null claims any kind), so
-# this refuses to call it while any other pending or running job exists: it
-# must never claim (or fail) a real job.
+# The claim below names only SELFTEST_KIND (claim_jobs 0012 requires p_kinds),
+# and this still refuses to call it while any other pending or running job
+# exists: it must never claim (or fail) a real job.
 run_service_role() {
   : "${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY is not set}"
   : "${SELFTEST_DEDUP_KEY:?SELFTEST_DEDUP_KEY is not set}"
@@ -333,7 +333,7 @@ run_service_role() {
     return 0
   fi
 
-  api POST /rest/v1/rpc/claim_jobs '{"p_batch":1,"p_lease":"1 minute"}'
+  api POST /rest/v1/rpc/claim_jobs "$(jq -cn --arg kind "$SELFTEST_KIND" '{p_batch: 1, p_lease: "1 minute", p_kinds: [$kind]}')"
   if [ "$STATUS" = 200 ] && jq -e --argjson id "$id" --arg k "$SELFTEST_DEDUP_KEY" \
     'length == 1 and .[0].id == $id and .[0].dedup_key == $k and .[0].status == "running"' \
     <<<"$BODY" >/dev/null 2>&1; then

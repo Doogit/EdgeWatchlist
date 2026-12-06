@@ -12,8 +12,8 @@ export interface Job {
 
 // Thin wrapper over the RPCs claim_jobs, complete_job, fail_job, purge_done_jobs.
 export interface JobsDb {
-  // kinds: claim only jobs of these kinds (claim_jobs p_kinds); undefined claims any kind.
-  claimJobs(batch: number, leaseSeconds: number, kinds?: string[]): Promise<Job[]>;
+  // kinds: claim only jobs of these kinds (claim_jobs p_kinds, required: there is no "any kind").
+  claimJobs(batch: number, leaseSeconds: number, kinds: string[]): Promise<Job[]>;
   // attempts is the ownership token from claimJobs (job.attempts). false: not running or stale owner.
   completeJob(id: number, attempts: number): Promise<boolean>;
   // Returns the new status ("pending" | "failed" | "done") or null if the job was not running or the token is stale.

@@ -45,7 +45,7 @@ function makeDb(rpc: Rpc): JobsDb {
       const rows = await rpc<Job[] | null>("claim_jobs", {
         p_batch: batch,
         p_lease: `${leaseSeconds} seconds`,
-        p_kinds: kinds ?? null,
+        p_kinds: kinds,
       });
       return rows ?? [];
     },
@@ -103,9 +103,11 @@ function makeHandlers(sb: ReturnType<typeof makeClient>["sb"], rpc: Rpc): Record
     renormalize_cve: makeRenormalizeHandler({
       version: NORMALIZER_VERSION,
       async loadRecord(cveId) {
-        const { data, error } = await sb.from("cve_records").select("raw").eq("cve_id", cveId).maybeSingle();
+        const { data, error } = await sb.from("cve_records").select("raw,raw_sha256").eq("cve_id", cveId).maybeSingle();
         if (error) throw new Error(`cve_records read failed: ${error.message}`);
-        return data === null ? null : (data as { raw: unknown }).raw;
+        if (data === null) return null;
+        const d = data as { raw: unknown; raw_sha256: string };
+        return { raw: d.raw, rawSha256: d.raw_sha256 };
       },
       loadCatalog() {
         catalog ??= readCatalog();
@@ -117,6 +119,7 @@ function makeHandlers(sb: ReturnType<typeof makeClient>["sb"], rpc: Rpc): Record
           p_attempts: a.attempts,
           p_cve_id: a.cveId,
           p_version: a.version,
+          p_raw_sha256: a.rawSha256,
           p_entries: a.entries,
           p_issues: a.issues,
         }),

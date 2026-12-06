@@ -1,8 +1,9 @@
 -- U2.12 job hold and renormalize_cve (pgTAP, run by `supabase test db`). Spec for
 -- migration 0012. Written before the code (CI plan section 4a).
---   claim_jobs(p_batch integer, p_lease interval, p_kinds text[] default null)
---       E1 replaces the two-argument form. E2 null = any kind, non-null = only
---       those kinds, empty = nothing. E4 held jobs are untouched by any number
+--   claim_jobs(p_batch integer, p_lease interval, p_kinds text[])
+--       E1 replaces the two-argument form; p_kinds has no default, so a
+--       two-argument call fails (review r1). E2 null raises 22023, non-null =
+--       only those kinds, empty = nothing. E4 held jobs are untouched by any number
 --       of claims (not claimed, failed or purged). E5 held jobs at the head of
 --       the queue do not shrink a batch. E6 one pending row per dedup key.
 --   public.queue_renormalize(p_version text, p_limit integer) returns integer
@@ -11,12 +12,16 @@
 --       integer string; key renormalize_cve:<cve_id>; payload
 --       {cve_id, normalizer_version}. Returns how many it queued, at most p_limit.
 --   public.renormalize_cve_apply(p_job_id bigint, p_attempts integer,
---       p_cve_id text, p_version text, p_entries jsonb, p_issues jsonb) returns integer
+--       p_cve_id text, p_version text, p_raw_sha256 text, p_entries jsonb,
+--       p_issues jsonb) returns integer
 --       E10: replaces the CVE's affected_entries with p_entries (EntryRow
 --       objects); raises, changing nothing, unless the job is running with
---       that claim token, its payload names this CVE and p_version, every
---       entry carries p_version, and no stored entry is already at p_version or
---       above. E8: a changed vendor set queues publish_vendor as ingest does.
+--       that claim token, its payload names this CVE and p_version, and every
+--       entry carries p_version. Review r1: returns 0, changing nothing, when
+--       every stored entry is already at p_version or above or the record is no
+--       longer in scope (ingest got there first); raises 40001, changing
+--       nothing, when the stored raw_sha256 is not p_raw_sha256. E8: a changed
+--       vendor set queues publish_vendor as ingest does.
 --   ops_status.held_jobs / oldest_held_at (E12) and the lock pattern (E13) are
 --   checked at the end; two-session lock behaviour is in job-hold-concurrency.sh.
 -- Rolled back. Calls that may not exist yet go through pg_temp helpers, so a
@@ -27,7 +32,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(43);
+select plan(50);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -81,7 +86,7 @@ select hasnt_function('public', 'claim_jobs', array['integer', 'interval'],
   'E1 the two-argument claim_jobs is gone (an overload would make a two-argument call ambiguous)');
 select has_function('public', 'queue_renormalize', array['text', 'integer'], 'queue_renormalize(text, integer) exists');
 select has_function('public', 'renormalize_cve_apply',
-  array['bigint', 'integer', 'text', 'text', 'jsonb', 'jsonb'], 'renormalize_cve_apply(bigint, integer, text, text, jsonb, jsonb) exists');
+  array['bigint', 'integer', 'text', 'text', 'text', 'jsonb', 'jsonb'], 'renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb) exists');
 
 -- --------------------------------------------------------- E2 kinds filter
 
@@ -97,8 +102,14 @@ select is(pg_temp.claim(5, 'array[''renormalize_cve'']'), 'ren-a',
   'E2 kinds renormalize_cve claims only the renormalize_cve job');
 select is(pg_temp.claim(5, 'array[''publish_signals'']'), '-',
   'E2 a kind with no pending job claims nothing');
-select is(pg_temp.claim(5, 'null::text[]'), 'held-a',
-  'E2 null kinds keeps today''s behaviour: any kind is claimed');
+-- Review r1: no "any kind". An older worker that names no kinds must not claim
+-- (and then fail) held jobs it has no handler for.
+select is(left(pg_temp.claim(5, 'null::text[]'), 9), 'ERR 22023',
+  'E2 null kinds is refused with 22023');
+select is(left(pg_temp.val($q$select count(*)::text from public.claim_jobs(5, interval '5 minutes')$q$), 9), 'ERR 42883',
+  'E2 a two-argument call (an older worker) finds no function and claims nothing');
+select is((select status from public.jobs where dedup_key = 'held-a'), 'pending',
+  'E2 the held job is still pending after both refused calls');
 
 -- ------------------------------------------- E4 held jobs are never touched
 
@@ -218,15 +229,17 @@ language sql as $$
     'entry_sha256', repeat('c', 64)));
 $$;
 
-create function pg_temp.apply(p_cve text, p_attempts_delta int, p_version text, p_entries jsonb) returns text
+-- p_raw: the raw_sha256 the caller parsed (the setup stores repeat('a', 64)).
+create function pg_temp.apply(p_cve text, p_attempts_delta int, p_version text, p_entries jsonb,
+                              p_raw text default repeat('a', 64)) returns text
 language plpgsql as $$
 declare
   t record;
   r text;
 begin
   select id, attempts into t from t_claim where dedup_key = 'renormalize_cve:' || p_cve;
-  r := pg_temp.val(format('select public.renormalize_cve_apply(%s, %s, %L, %L, %L::jsonb, ''[]''::jsonb)',
-                          coalesce(t.id, -1), coalesce(t.attempts, 0) + p_attempts_delta, p_cve, p_version, p_entries));
+  r := pg_temp.val(format('select public.renormalize_cve_apply(%s, %s, %L, %L, %L, %L::jsonb, ''[]''::jsonb)',
+                          coalesce(t.id, -1), coalesce(t.attempts, 0) + p_attempts_delta, p_cve, p_version, p_raw, p_entries));
   -- A missing function is not a refusal: it must not satisfy a "refused" test.
   return case when r like 'ERR 42883%' then 'MISSING ' || r else r end;
 end;
@@ -250,12 +263,31 @@ select is(pg_temp.apply('CVE-2099-0001', -1, '3', pg_temp.entries('3')) like 'ER
   'E10 a stale claim token (attempts) is refused');
 select is(pg_temp.esnap('CVE-2099-0001'), (select h from t_e1), 'E10 and changes no entry');
 
--- A job for a CVE whose entries are already at p_version: refused (never stamp twice, never go down).
+-- Review r1: the record changed since the worker read it (ingest stored another
+-- raw): refused with 40001, so the retried job parses the new raw.
+select is(left(pg_temp.apply('CVE-2099-0001', 0, '3', pg_temp.entries('3'), repeat('f', 64)), 9), 'ERR 40001',
+  'r1 entries parsed from a raw that is no longer stored are refused with 40001');
+select is(pg_temp.esnap('CVE-2099-0001'), (select h from t_e1), 'r1 and change no entry');
+
+-- A job for a CVE whose entries are already at p_version (ingest rewrote them
+-- after the job was queued): nothing to do, returns 0 without stamping (never
+-- stamp twice, never go down). Review r1: not an error, which would leave a
+-- failed job behind for a normal race.
 insert into public.jobs (kind, payload, dedup_key, status, attempts, locked_until)
 values ('renormalize_cve', '{"cve_id": "CVE-2099-0004", "normalizer_version": "3"}', 'renormalize_cve:CVE-2099-0004', 'running', 1, now() + interval '5 minutes');
 insert into t_claim select id, attempts, dedup_key from public.jobs where dedup_key = 'renormalize_cve:CVE-2099-0004';
-select is(pg_temp.apply('CVE-2099-0004', 0, '3', pg_temp.entries('3')) like 'ERR%', true,
-  'E10 a CVE whose stored entries are already at the version is refused');
+create temp table t_e4 as select pg_temp.esnap('CVE-2099-0004') h;
+select is(pg_temp.apply('CVE-2099-0004', 0, '3', pg_temp.entries('3')), '0',
+  'E10 a CVE whose stored entries are already at the version returns 0 (nothing to do)');
+select is(pg_temp.esnap('CVE-2099-0004'), (select h from t_e4), 'E10 and changes no entry');
+
+-- Review r1: a record descoped (or withdrawn) after the job was queued: nothing to do.
+create temp table t_e2 as select pg_temp.esnap('CVE-2099-0002') h;
+update public.cve_records set in_scope = 'none' where cve_id = 'CVE-2099-0002';
+select is(pg_temp.apply('CVE-2099-0002', 0, '3', pg_temp.entries('3')), '0',
+  'r1 a record no longer in scope returns 0 (nothing to do)');
+select is(pg_temp.esnap('CVE-2099-0002'), (select h from t_e2), 'r1 and changes no entry');
+update public.cve_records set in_scope = 'since_2024' where cve_id = 'CVE-2099-0002';
 
 -- Happy path (E8, E9).
 delete from public.jobs where dedup_key = 'renormalize_cve:CVE-2099-0004';
@@ -288,8 +320,10 @@ select is(pg_temp.val($q$select (oldest_held_at = (select min(created_at) from p
 
 -- Two-session behaviour is checked by job-hold-concurrency.sh; here the code
 -- must at least use the 0011 pattern.
-select is(pg_temp.val($q$select (prosrc ~* 'skip locked' and prosrc ~* 'lock_timeout')::text from pg_proc
-                          where oid = to_regprocedure('public.renormalize_cve_apply(bigint, integer, text, text, jsonb, jsonb)')$q$), 'true',
+-- The set_config call itself, not just the word (a comment would match that).
+select is(pg_temp.val($q$select (prosrc ~* 'skip locked'
+                                 and prosrc ~* $r$set_config\('lock_timeout', '100ms', true\)$r$)::text from pg_proc
+                          where oid = to_regprocedure('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb)')$q$), 'true',
   'E13 renormalize_cve_apply takes its row locks with SKIP LOCKED and a bounded lock_timeout');
 select is(pg_temp.val($q$select (prosrc ~* 'skip locked')::text from pg_proc
                           where oid = to_regprocedure('public.queue_renormalize(text, integer)')$q$), 'true',
