@@ -2,6 +2,7 @@
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens } from "./compare.ts";
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
+import { RULE_FIELDS, RULE_KINDS, STATUSES } from "./types.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
 
 // "off-train": inside a train-scoped statement's bound, but in no train the entry states (hard mode)
@@ -42,7 +43,54 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
   return true;
 }
 
+const has = (list: readonly string[], value: unknown): boolean => typeof value === "string" && list.includes(value);
+const PROFILE_IDS = [...PROFILES.map((p) => p.id), GENERIC.id];
+const STRING_FIELDS = ["lo", "hi", "value", "prefix", "softPrefix", "qualifier"] as const;
+const BOUNDS = ["lo", "hi", "prefix"] as const;
+const show = (value: unknown): string => `"${safe(typeof value === "string" ? value : JSON.stringify(value) ?? String(value))}"`;
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const FORM = "is not in a form this version reads";
+
+// Published data is checked before use: a value this version does not know, or a field in a form it
+// does not read, makes the whole entry `unverified` for every device (D-47). The generic-profile
+// fallback is server-side only (normalizeEntry); here an unknown profile id is not guessed.
+function unknownIn(entry: unknown): string | undefined {
+  if (!isObject(entry)) return `a published entry ${FORM}`;
+  if (!has(PROFILE_IDS, entry.profile)) return `vendor profile ${show(entry.profile)} is not known to this version`;
+  if (!has(STATUSES, entry.defaultStatus)) return `default status ${show(entry.defaultStatus)} is not known to this version`;
+  if (entry.platforms !== undefined && !(Array.isArray(entry.platforms) && entry.platforms.every((p) => typeof p === "string"))) {
+    return `the published platforms list ${FORM}`;
+  }
+  if (!Array.isArray(entry.rules) || entry.rules.length === 0) return `the published rules list ${FORM}`;
+  for (const r of entry.rules as unknown[]) {
+    if (!isObject(r)) return `a published rule ${FORM}`;
+    if (!has(RULE_KINDS, r.kind)) return `rule kind ${show(r.kind)} is not known to this version`;
+    if (!has(STATUSES, r.status)) return `rule status ${show(r.status)} is not known to this version`;
+    // A rule key this version does not know may change how a bound compares (loExclusive, versionType).
+    const key = Object.keys(r).find((k) => !(RULE_FIELDS as readonly string[]).includes(k));
+    if (key !== undefined) return `rule field ${show(key)} is not known to this version`;
+    if (r.hiInclusive !== undefined && typeof r.hiInclusive !== "boolean") return `bound comparison ${show(r.hiInclusive)} is not known to this version`;
+    const bad = STRING_FIELDS.find((f) => r[f] !== undefined && typeof r[f] !== "string");
+    if (bad) return `rule field ${bad} ${FORM}`;
+    if (!isObject(r.raw) || [r.raw.version, r.raw.upper].some((x) => x !== undefined && typeof x !== "string")) {
+      return `a published rule's vendor text ${FORM}`;
+    }
+    // The normaliser never emits these; reading them would default towards "not affected".
+    if (r.kind === "exact" && !/\d/.test((r.value as string | undefined) ?? "")) return `an exact rule with no version number ${FORM}`;
+    if (r.kind === "range") {
+      if (r.lo === undefined && r.hi === undefined) return `a range with no bound ${FORM}`;
+      const bound = BOUNDS.find((f) => r[f] !== undefined && !isOrderable(r[f] as string));
+      if (bound) return `range bound ${show(r[bound])} ${FORM}`;
+    }
+  }
+  return undefined;
+}
+
+const unverifiedData = (why: string): Verdict => ({ status: "unverified", reason: `${why}; update the CLI` });
+
 export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Verdict {
+  const unknown = unknownIn(entry);
+  if (unknown) return unverifiedData(unknown);
   const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
   const cleaned = (profile.clean ?? genericClean)(installed.version);
   const v = cleaned.value;
@@ -93,10 +141,32 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
 const RANK: Record<VerdictStatus, number> = { affected: 3, unverified: 2, not_listed: 1, not_affected: 0 };
 
 /** A CVE can carry several entries for the same product; the most serious verdict wins. */
-export function evaluate(all: NormalizedEntry[], installed: Installed): Verdict {
+export function evaluate(published: NormalizedEntry[], installed: Installed): Verdict {
+  // Any entry this version cannot read makes the answer at least unverified (D-47); an applicable entry
+  // that says affected still wins. If an entry or its platforms cannot be read, we cannot tell which
+  // entry applies to the device, so no other entry decides. Otherwise every entry takes part in
+  // platform selection, so an unreadable "Default" entry cannot hand a device to another model's entry.
+  if (!Array.isArray(published)) return unverifiedData(`the published entries list ${FORM}`);
+  const problem = published.map(unknownIn).find((p) => p !== undefined);
+  const readable = (e: unknown) =>
+    isObject(e) && (e.platforms === undefined || (Array.isArray(e.platforms) && e.platforms.every((p) => typeof p === "string")));
+  if (problem !== undefined && !published.every(readable)) {
+    // Only an entry that certainly applies may still say affected: any entry when no platform is
+    // given (as below), else one that names the device's platform.
+    const ok = (published as unknown[]).filter(readable) as NormalizedEntry[];
+    const want = installed.platform ? installed.platform.toLowerCase() : undefined;
+    const applies = want === undefined ? ok : ok.filter((e) => platformNames(e).includes(want));
+    const hit = applies.map((e) => evaluateEntry(e, installed)).find((v) => v.status === "affected");
+    // With no platform given, the unreadable entry may be another model's, so say so as below.
+    if (hit && want === undefined) {
+      hit.note = `answer depends on the model: ${ok.map((e) => (e.platforms ?? ["any"]).map(safe).join("/")).join(" vs ")} vs an entry this version cannot read`;
+    }
+    return hit ?? unverifiedData(problem);
+  }
+  const all = published;
   const entries = selectByPlatform(all, installed.platform);
   const split = !installed.platform && new Set(all.map((e) => (e.platforms ?? []).join("|"))).size > 1;
-  let best: Verdict | undefined;
+  let best: Verdict | undefined = problem === undefined ? undefined : unverifiedData(problem);
   const seen = new Set<string>();
   for (const e of entries) {
     seen.add(evaluateEntry(e, installed).status);
@@ -104,16 +174,18 @@ export function evaluate(all: NormalizedEntry[], installed: Installed): Verdict 
     if (!best || RANK[verdict.status] > RANK[best.status]) best = verdict;
   }
   if (best && split && seen.size > 1) {
-    best.note = `answer depends on the model: ${all.map((e) => (e.platforms ?? ["any"]).join("/")).join(" vs ")}`;
+    best.note = `answer depends on the model: ${all.map((e) => (e.platforms ?? ["any"]).map(safe).join("/")).join(" vs ")}`;
   }
   return best ?? { status: "unverified", reason: "no affected data for this product" };
 }
 
 // Vendors sometimes publish one entry per hardware family ("Default" vs "T15/T35").
+const platformNames = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[/,]/).map((s) => s.trim()));
+
 function selectByPlatform(entries: NormalizedEntry[], platform: string | undefined): NormalizedEntry[] {
   if (!platform) return entries;
   const want = platform.toLowerCase();
-  const names = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[/,]/).map((s) => s.trim()));
+  const names = platformNames;
   const specific = entries.filter((e) => names(e).includes(want));
   if (specific.length) return specific;
   const generic = entries.filter((e) => !e.platforms || names(e).includes("default"));

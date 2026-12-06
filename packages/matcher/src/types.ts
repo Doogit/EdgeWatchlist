@@ -17,14 +17,23 @@ export interface CnaAffected {
   platforms?: string[];
 }
 
-export type Status = "affected" | "unaffected" | "unknown";
+// The values this matcher knows. Published data with any other value is `unverified` ("update the CLI", D-47);
+// a unit that adds a kind or status adds it here in the same PR.
+export const STATUSES = ["affected", "unaffected", "unknown"] as const;
+export type Status = (typeof STATUSES)[number];
 
-export type RuleKind =
-  | "range" // lo <= v < hi (or <= hi)
-  | "exact" // one enumerated version
-  | "all" // every version
-  | "unspecified" // vendor gave no usable version ("n/a")
-  | "unparsed"; // a string we could not turn into a rule
+export const RULE_KINDS = [
+  "range", // lo <= v < hi (or <= hi)
+  "exact", // one enumerated version
+  "all", // every version
+  "unspecified", // vendor gave no usable version ("n/a")
+  "unparsed", // a string we could not turn into a rule
+] as const;
+export type RuleKind = (typeof RULE_KINDS)[number];
+
+// Every key a Rule may carry. Any other key in a published rule is an unknown comparison and makes the
+// entry `unverified` (D-47); a unit that adds a Rule field adds it here in the same PR.
+export const RULE_FIELDS = ["kind", "status", "lo", "hi", "hiInclusive", "value", "prefix", "softPrefix", "qualifier", "parser", "raw"] as const;
 
 export interface Rule {
   kind: RuleKind;
