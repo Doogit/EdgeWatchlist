@@ -57,11 +57,21 @@ export function validateLabels(data: unknown, catalog: LabelCatalog): string[] {
     if (!nonEmpty(l.quote)) errors.push(`${at}.quote is required`);
     if (!nonEmpty(l.version_range)) errors.push(`${at}.version_range is required`);
     if (typeof l.labelled_on !== "string" || !DATE.test(l.labelled_on)) errors.push(`${at}.labelled_on must be YYYY-MM-DD`);
+    if (l.advisory_revision !== "unknown" && (typeof l.advisory_revision !== "string" || !DATE.test(l.advisory_revision)))
+      errors.push(`${at}.advisory_revision must be YYYY-MM-DD or "unknown"`);
+    if (typeof l.retrieved_on !== "string" || !DATE.test(l.retrieved_on)) errors.push(`${at}.retrieved_on must be YYYY-MM-DD`);
+    if (l.conditions !== undefined && !nonEmpty(l.conditions)) errors.push(`${at}.conditions must be non-empty text when present`);
     const key = `${l.cve_id}|${l.product}|${l.version}`;
     if (seen.has(key)) errors.push(`${at} is a duplicate of an earlier (cve_id, product, version)`);
     seen.add(key);
   });
   return errors;
+}
+
+/** Labels whose advisory revision is not yet confirmed (a known gap, reported but not an error). */
+export function revisionGaps(data: unknown): number {
+  if (!isObj(data) || !Array.isArray(data.labels)) return 0;
+  return data.labels.filter((l: unknown) => isObj(l) && l.advisory_revision === "unknown").length;
 }
 
 export function validateLabelsText(text: string, catalog: LabelCatalog): string[] {
@@ -77,7 +87,12 @@ export function validateLabelsText(text: string, catalog: LabelCatalog): string[
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
   const root = fileURLToPath(new URL("../", import.meta.url));
-  const errors = validateLabelsText(readFileSync(join(root, "docs/labels/labelled-set.json"), "utf8"), loadCatalog(root));
+  const text = readFileSync(join(root, "docs/labels/labelled-set.json"), "utf8");
+  const errors = validateLabelsText(text, loadCatalog(root));
   for (const e of errors) console.error(e);
+  if (!errors.length) {
+    const gaps = revisionGaps(JSON.parse(text));
+    if (gaps) console.error(`warning: ${gaps} label(s) have advisory_revision "unknown" (revision not yet confirmed)`);
+  }
   process.exit(errors.length ? 1 : 0);
 }
