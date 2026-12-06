@@ -193,7 +193,7 @@ Lane C touches no file owned by A or B, except U4.2's own `ci.yml` step, taken w
 
 | ID | What | Who | When |
 |---|---|---|---|
-| CP-1 | Pilot recruitment note and intake form (vendors, trains, consoles, OS; asks for no inventory) | agent drafts, Kevin sends | now |
+| CP-1 | Pilot recruitment note and intake form (vendors, trains, consoles, OS; asks for no inventory) | agent drafts now; Kevin sends | only once a complete build meets the v1 goals and requirements (Kevin, 2026-12-05: no outreach before then). Until then CP-2 has no answer, so the console order stays at the D-39 default |
 | CP-2 | Console answer (G-CONSOLE-ANSWER) taken from the intake form, so U5.1 can run early | Kevin, dated line | when MSPs are recruited |
 | CP-3 | Q-01 done 2026-12-04 (Edge Watchlist, `edgewatchlist.com`); K-NETLIFY: site and DNS for that domain | Kevin | now |
 | CP-4 | First `ingest-cves` invoke and schedule enable (BG-SCHED) | HQ | Done 2026-12-04 (e642c6f; BG-SCHED started) |

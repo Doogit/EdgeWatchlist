@@ -150,3 +150,19 @@ Dropped after checking: the claim that 9 QNAP products are missing from catalog 
 
 **Time.** About 20 minutes to accept the recommendations and the short list, once the fixes are in. A full 108-product review would take hours.
 
+## Kevin's answers (2026-12-05)
+
+Rule: where the panel agreed, take its recommendation. Where it did not, settle the question with external research, recorded in `docs/research/2026-12-05-gate-questions-research.md`.
+
+**Accepted as recommended (panel consensus):**
+- K-CSV: decision 3 (every conflicting duplicate row is `unverified`; exact repeats only warn), decision 5 (a) to (d), and every "Fix before sign-off" item.
+- K-LABELS: decisions 1, 2, 3 and 5, and every "Fix before sign-off" item. The top-up before Phase 7 is a later unit.
+- Catalog and EOL packets: decisions 1, 2 and 5, the one-line calls, and every "Fix before sign-off" item.
+
+**Settled by external research (no consensus):**
+- K-CSV decision 1 (device key), decision 2 (criticality scale) and decision 4 (exit code when rows are `unverified`).
+- K-LABELS decision 4 (CVEs whose advisory states no range).
+- Catalog packet decision 3 (who proposes version patterns, and for which products) and decision 4 (which end-of-life date users see; raised by one persona only).
+
+**Pilot (CP-1):** no outreach to any MSP until a complete build meets the v1 goals and requirements. The note and form stay as drafts in #60. Pilot decisions 1 to 5 are deferred and will be applied when outreach is near. This is recorded in the CP table of the dynamic-workflows plan.
+
