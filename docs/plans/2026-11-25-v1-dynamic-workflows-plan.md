@@ -193,7 +193,7 @@ Lane C touches no file owned by A or B, except U4.2's own `ci.yml` step, taken w
 
 | ID | What | Who | When |
 |---|---|---|---|
-| CP-1 | Pilot recruitment note and intake form (vendors, trains, consoles, OS; asks for no inventory) | agent drafts, Kevin sends | now |
+| CP-1 | Pilot recruitment note and intake form (vendors, trains, consoles, OS; asks for no inventory) | agent drafts now; Kevin sends | only once a complete build meets the v1 goals and requirements (Kevin, 2026-12-05: no outreach before then). Until then CP-2 has no answer, so the console order stays at the D-39 default |
 | CP-2 | Console answer (G-CONSOLE-ANSWER) taken from the intake form, so U5.1 can run early | Kevin, dated line | when MSPs are recruited |
 | CP-3 | Q-01 done 2026-12-04 (Edge Watchlist, `edgewatchlist.com`); K-NETLIFY: site and DNS for that domain | Kevin | now |
 | CP-4 | First `ingest-cves` invoke and schedule enable (BG-SCHED) | HQ | Done 2026-12-04 (e642c6f; BG-SCHED started) |
@@ -905,3 +905,4 @@ Sources: phase order D-46 and the source phase map; U5.1's console-answer start 
 | F-26 | buildable | Before `MODEL_TEXT=on` (K-MODELREAD), record whether U6.5 testers opened per-CVE pages (pivot plan Phase 7 note; pilot users cannot, since no CVE page exists in Phase 4); a "no" is a reason not to switch on and to cut WM. | U6.5 | Orchestrator, docs lane |
 | F-27 | buildable | `trainOf`'s home: `packages/display/src/train.ts` if it needs no matcher profile, else the matcher; U3.6 decides and is not blocked. | U3.6 | U3.6 |
 | F-28 | owner decision | D-58's 2026-11-27 clause (`check-workflows` fails a `supabase-prod` workflow with any trigger but `workflow_dispatch` or `schedule`) is not built, and `anon-check.yml` already has a `pull_request` trigger (its `supabase-prod` job is limited by `if: github.event_name == 'workflow_dispatch'`). P5 builds the limit for `model-text.yml` only. Kevin: keep `pull_request` on `anon-check.yml` by a dated D-58 line, or split the workflow; then the clause gets an owner. | Kevin | Dated D-58 line, then a `check-workflows` unit |
+| F-29 | buildable | U2.9 follow-on (Kevin, 2026-12-05): the daily ops check counts SonicWall entries whose train scoping fell back to soft (a bound that is not a full build, e.g. "2.3 and older"; D-24 U2.9 dated line) and alerts when the count is above zero, so someone reads that advisory once. If the advisory confirms what the vendor meant, a matcher unit adds a rule for that shape. Owns `scripts/ops-check.ts` and the status it reads. | U2.9 merge | Lane B, after U2.9 |
