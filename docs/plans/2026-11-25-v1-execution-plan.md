@@ -592,7 +592,7 @@ Phase 2
 Phase 3
 - [ ] U3.1 D-50 verify items
 - [ ] U3.2 Bucket setup
-- [ ] U3.3 Unknown-kind matcher change
+- [x] U3.3 Unknown-kind matcher change (PR #67, merged 2026-12-06)
 - [ ] U3.4 JSON Schemas
 - [ ] U3.5 Publish jobs
 - [ ] U3.6 Safe-version table
