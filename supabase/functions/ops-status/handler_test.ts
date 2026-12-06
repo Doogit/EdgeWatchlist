@@ -18,8 +18,10 @@ const ROW: Snapshot = {
   cvelist_last_ok_at: "2026-12-03T05:45:12.345+00:00",
   kev_last_ok_at: null,
   epss_last_ok_at: null,
+  alias_reconcile_last_ok_at: "2026-12-03T05:49:00+00:00",
   failed_jobs: 0,
   function_failures: 2,
+  unmapped_over_24h: 3,
 };
 const URL_BASE = "http://localhost/functions/v1/ops-status";
 
@@ -59,6 +61,31 @@ Deno.test("GET returns the snapshot row as JSON with schema_version", async () =
   eq(read.calls.length, 1, "one read");
   ok((res.headers.get("content-type") ?? "").startsWith("application/json"), "content-type is JSON");
   eq(res.headers.get("cache-control"), "no-store", "cache-control");
+});
+
+Deno.test("U2.1 P8 the served snapshot fields include unmapped_over_24h and keep the old ones (add only)", async () => {
+  const fields: readonly string[] = SNAPSHOT_FIELDS;
+  for (const f of ["generated_at", "cvelist_last_ok_at", "kev_last_ok_at", "epss_last_ok_at", "failed_jobs", "function_failures"]) {
+    ok(fields.includes(f), `${f} is still served`);
+  }
+  ok(fields.includes("unmapped_over_24h"), "unmapped_over_24h is served");
+  const res = await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })));
+  const body = await res.json();
+  eq(body.unmapped_over_24h, 3, "unmapped_over_24h in the body");
+});
+
+Deno.test("R4-5 the served snapshot fields include alias_reconcile_last_ok_at (add only)", async () => {
+  const fields: readonly string[] = SNAPSHOT_FIELDS;
+  ok(fields.includes("alias_reconcile_last_ok_at"), "alias_reconcile_last_ok_at is served");
+  for (const f of ["epss_last_ok_at", "unmapped_over_24h", "failed_jobs"]) ok(fields.includes(f), `${f} is still served`);
+  const res = await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })));
+  const body = await res.json();
+  eq(body.alias_reconcile_last_ok_at, "2026-12-03T05:49:00+00:00", "alias_reconcile_last_ok_at in the body");
+  const nul = await handle(
+    new Request(URL_BASE),
+    reader(() => Promise.resolve({ ...ROW, alias_reconcile_last_ok_at: null })),
+  );
+  eq((await nul.json()).alias_reconcile_last_ok_at, null, "a null last_ok_at is served as null");
 });
 
 Deno.test("GET serves only the known snapshot fields, never an extra column", async () => {
