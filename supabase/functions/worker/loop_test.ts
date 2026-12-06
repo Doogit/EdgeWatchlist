@@ -287,6 +287,45 @@ Deno.test("R4 the budget is checked before each job; unstarted jobs of a batch a
   balanced(s);
 });
 
+// Review r3 A1: a CPU-safe cap on jobs per run, besides the wall budget.
+Deno.test("C1 the shipped per-run job cap is set and CPU-safe (at most 50)", () => {
+  const c = LOOP as unknown as Record<string, unknown>;
+  if (!(typeof c.MAX_JOBS_PER_RUN === "number" && c.MAX_JOBS_PER_RUN >= 1 && c.MAX_JOBS_PER_RUN <= 50)) {
+    throw new Error(`MAX_JOBS_PER_RUN ${c.MAX_JOBS_PER_RUN} must be between 1 and 50 (2 s CPU, loop.ts)`);
+  }
+});
+
+// An endless queue of handled jobs; the clock never moves, so only the cap stops the run.
+function endlessDb(): Fake {
+  let next = 1;
+  const f = fakeDb([], {
+    claimJobs(batch, lease) {
+      f.claimArgs.push([batch, lease]);
+      if (next > 10_000) throw new Error("no cap: the run kept claiming");
+      return Promise.resolve(Array.from({ length: batch }, () => job(next++, "renormalize_cve")));
+    },
+  });
+  return f;
+}
+
+Deno.test("C2 by default a run stops claiming after MAX_JOBS_PER_RUN jobs, though the wall budget is not spent", async () => {
+  const cap = (LOOP as unknown as Record<string, number>).MAX_JOBS_PER_RUN;
+  const db = endlessDb();
+  const s = await runWorker(db, opts({ renormalize_cve: () => Promise.resolve() }, { batch: 1, now: () => 0 }));
+  eq(s.claimed, cap, "claimed");
+  eq(s.done, cap, "done");
+  eq(db.claimArgs.length, cap, "claim calls");
+  balanced(s);
+});
+
+Deno.test("C3 maxJobs also bounds the last batch: no claim asks for more than is left", async () => {
+  const db = endlessDb();
+  const s = await runWorker(db, opts({ renormalize_cve: () => Promise.resolve() }, { batch: 5, maxJobs: 7, now: () => 0 }));
+  eq(db.claimArgs.map((a) => a[0]), [5, 2], "batch sizes");
+  eq(s.claimed, 7, "claimed");
+  eq(s.unstarted, 0, "nothing claimed and left");
+});
+
 // ------------------------------------------------------------------ handler
 
 const SECRET = "test-only-not-a-secret-u15-deno";

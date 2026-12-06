@@ -23,7 +23,8 @@
 --     in cve_id order. Never for entries newer than p_version (a rolled-back
 --     worker queues nothing for them). Skips a CVE that has a pending or running
 --     renormalize_cve job, or a failed one for this version (the ops check
---     already alerts on it; requeueing it would churn), and a CVE whose record
+--     already alerts on it; requeueing it would churn) unless that job failed
+--     only because a worker of another version refused it, and a CVE whose record
 --     another transaction holds (FOR NO KEY UPDATE SKIP LOCKED: ingest is
 --     rewriting it). Withdrawn records keep their old entries (D-47) and their
 --     stored raw has no affected list, so they are not queued. Returns how many
@@ -52,6 +53,11 @@
 --     never waits on ingest or the alias sweep. Other waits (issue keys, a
 --     pending publish_vendor another writer holds) get lock_timeout 100 ms, as
 --     in 0011, well below deadlock_timeout.
+--
+--   affected_entries_version_floor (review r3): an insert whose integer
+--     normalizer_version is below the highest stored one raises 22023, so a
+--     function bundle built before a normalizer bump cannot write old-version
+--     entries next to newer ones (see the section below).
 --
 --   ops_status.held_jobs / oldest_held_at: pending jobs whose kind has no worker
 --   handler (today every kind but renormalize_cve; U3.5 redefines this when it
@@ -138,7 +144,10 @@ begin
                    select 1 from public.jobs j
                     where j.dedup_key = 'renormalize_cve:' || r.cve_id
                       and (j.status in ('pending', 'running')
-                           or (j.status = 'failed' and j.payload->>'normalizer_version' = p_version)))
+                           or (j.status = 'failed' and j.payload->>'normalizer_version' = p_version
+                               -- A job a worker of another version refused (worker/renormalize.ts
+                               -- throws this text) never ran: it does not block (review r3 A2).
+                               and coalesce(j.last_error, '') not like 'renormalize_cve job for normalizer version %')))
            order by r.cve_id
            limit p_limit
              for no key update of r skip locked) l;
@@ -322,6 +331,52 @@ revoke all on function public.queue_renormalize(text, integer) from public, anon
 revoke all on function public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb) from public, anon, authenticated;
 grant execute on function public.queue_renormalize(text, integer) to service_role;
 grant execute on function public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb) to service_role;
+
+-- ============================================================ version floor
+-- Review r3 C1. No insert into affected_entries may carry an integer
+-- normalizer_version below the highest one stored. A function bundle built
+-- before a normalizer bump (ingest-cves, ingest-kev or the worker) then fails
+-- its write loudly (the run or job fails, the cursor stays, nothing is lost)
+-- instead of rewriting entries with the old normalizer while a newer worker
+-- re-stamps them, back and forth. Deploy every function that imports
+-- NORMALIZER_VERSION from one commit; never roll the version back (roll
+-- forward with a new number). Non-integer versions are ignored here
+-- (queue_renormalize treats them as stale). One statement-level check per
+-- insert statement; the expression index makes the max one index lookup.
+create index affected_entries_int_version
+  on public.affected_entries ((case when normalizer_version ~ '^[0-9]{1,9}$' then normalizer_version::bigint end));
+
+create function ops.affected_entries_version_floor_trg()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_new bigint;
+  v_max bigint;
+begin
+  select pg_catalog.min(case when n.normalizer_version ~ '^[0-9]{1,9}$' then n.normalizer_version::bigint end)
+    into v_new from new_rows n;
+  if v_new is null then
+    return null;
+  end if;
+  select pg_catalog.max(case when e.normalizer_version ~ '^[0-9]{1,9}$' then e.normalizer_version::bigint end)
+    into v_max from public.affected_entries e;
+  if v_max > v_new then
+    raise exception 'normalizer_version % is older than stored version %: deploy every function that imports NORMALIZER_VERSION from one commit',
+      v_new, v_max using errcode = '22023';
+  end if;
+  return null;
+end;
+$$;
+revoke all on function ops.affected_entries_version_floor_trg() from public, anon, authenticated, service_role;
+
+create trigger affected_entries_version_floor
+  after insert on public.affected_entries
+  referencing new table as new_rows
+  for each statement
+  execute function ops.affected_entries_version_floor_trg();
 
 -- ============================================================ ops_status
 -- Add only (the snapshot is a data contract).

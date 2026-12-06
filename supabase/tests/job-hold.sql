@@ -32,7 +32,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(52);
+select plan(69);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -166,6 +166,21 @@ select is((select count(*)::int from public.jobs where dedup_key = 'vendor:x' an
 -- ======================================================= renormalize setup
 
 delete from public.jobs;
+-- The setup stores entries newer than the version under test (CVE 0005 at 4)
+-- next to stale ones, to test the rollback rules. The r3 version floor makes
+-- that state unreachable by insert, so it is off until its own section below.
+-- (Guarded, so a missing trigger fails its own tests, not the whole file.)
+create function pg_temp.floor_trigger(p_on boolean) returns void
+language plpgsql as $$
+begin
+  if exists (select 1 from pg_trigger where tgname = 'affected_entries_version_floor'
+                and tgrelid = 'public.affected_entries'::regclass) then
+    execute format('alter table public.affected_entries %s trigger affected_entries_version_floor',
+                   case when p_on then 'enable' else 'disable' end);
+  end if;
+end;
+$$;
+select pg_temp.floor_trigger(false);
 insert into public.vendors (slug, name) values ('u212v', 'U212 Vendor');
 insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
 select c, 'since_2024', '{}', repeat('a', 64)
@@ -209,6 +224,21 @@ select is(pg_temp.val($q$select public.queue_renormalize('3', 100)$q$), '2',
 select is((select string_agg(dedup_key, ',' order by dedup_key) from public.jobs where kind = 'renormalize_cve' and status = 'pending'),
   'renormalize_cve:CVE-2099-0002,renormalize_cve:CVE-2099-0003',
   'r2 a failed job for this version blocks its CVE; a failed job for an older version does not');
+
+-- Review r3 A2: a job for this version that failed only because a worker of
+-- another version refused it (rolled back, then forward) never ran, so it does
+-- not block. The text is the one worker/renormalize.ts throws.
+delete from public.jobs;
+insert into public.jobs (kind, payload, dedup_key, status, attempts, finished_at, last_error)
+values ('renormalize_cve', '{"cve_id": "CVE-2099-0001", "normalizer_version": "3"}', 'renormalize_cve:CVE-2099-0001', 'failed', 5, now(),
+        'renormalize_cve job for normalizer version 3, worker runs 2'),
+       ('renormalize_cve', '{"cve_id": "CVE-2099-0002", "normalizer_version": "3"}', 'renormalize_cve:CVE-2099-0002', 'failed', 5, now(),
+        'record CVE-2099-0002 cannot be re-normalised: invalid');
+select is(pg_temp.val($q$select public.queue_renormalize('3', 100)$q$), '2',
+  'r3 a version-mismatch failure for this version does not block its CVE; another failure does');
+select is((select string_agg(dedup_key, ',' order by dedup_key) from public.jobs where kind = 'renormalize_cve' and status = 'pending'),
+  'renormalize_cve:CVE-2099-0001,renormalize_cve:CVE-2099-0003',
+  'r3 CVE 0001 (refused by a worker of version 2) is queued again; CVE 0002 (a real failure) is not');
 
 -- E11 batches and resume.
 delete from public.jobs;
@@ -313,6 +343,97 @@ select is(pg_temp.apply('CVE-2099-0002', 0, '3', pg_temp.entries('3')), '1', 'E9
 select is(pg_temp.apply('CVE-2099-0003', 0, '3', pg_temp.entries('3')), '1', 'E9 third CVE re-normalised');
 select is(pg_temp.val($q$select public.queue_renormalize('3', 100)$q$), '0',
   'E9 after the jobs complete no entry has an old version and a second run queues nothing');
+
+-- ------------------------------------------- review r3 C2: apply mutations
+-- Each case below fails when the named part of renormalize_cve_apply is removed.
+
+-- A running renormalize_cve job for p_cve at version 3, claimed (in t_claim).
+create function pg_temp.running(p_cve text) returns void
+language sql as $$
+  insert into public.jobs (kind, payload, dedup_key, status, attempts, locked_until)
+  values ('renormalize_cve', jsonb_build_object('cve_id', p_cve, 'normalizer_version', '3'),
+          'renormalize_cve:' || p_cve, 'running', 1, now() + interval '5 minutes');
+  insert into t_claim select id, attempts, dedup_key from public.jobs where dedup_key = 'renormalize_cve:' || p_cve;
+$$;
+
+insert into public.vendors (slug, name) values ('u212a', 'U212 Other');
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+select c, 'since_2024', '{}', repeat('a', 64)
+  from unnest(array['CVE-2099-0006', 'CVE-2099-0007', 'CVE-2099-0008', 'CVE-2099-0009']) c;
+-- All at version 1; CVE 0006 names vendor u212a, the rest u212v.
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
+select c, 'cna', 'U212', 'Prod' || n, (select id from public.vendors where slug = s), '[]', '1', repeat('b', 64)
+  from (values ('CVE-2099-0006', 1, 'u212a'), ('CVE-2099-0007', 1, 'u212v'), ('CVE-2099-0008', 1, 'u212v'),
+               ('CVE-2099-0009', 1, 'u212v'), ('CVE-2099-0009', 2, 'u212v')) t (c, n, s);
+delete from public.jobs;
+select pg_temp.running(c) from unnest(array['CVE-2099-0006', 'CVE-2099-0007', 'CVE-2099-0008', 'CVE-2099-0009']) c;
+
+-- (a) The vendors named before the change get publish_vendor too: an entry that
+-- moved from vendor u212a to u212v must republish u212a's file.
+select is(pg_temp.apply('CVE-2099-0006', 0, '3', pg_temp.entries('3')), '1',
+  'r3 a an entry that moves from vendor u212a to u212v is applied');
+select is((select string_agg(dedup_key, ',' order by dedup_key) from public.jobs where kind = 'publish_vendor' and status = 'pending'),
+  'vendor:u212a,vendor:u212v',
+  'r3 a publish_vendor is queued for the vendor before (u212a) and after (u212v)');
+
+-- (b) Issues are upserted as on ingest: one row, and a second apply bumps last_seen_at.
+create function pg_temp.apply_issue(p_cve text) returns text
+language plpgsql as $$
+declare
+  t record;
+begin
+  select id, attempts into t from t_claim where dedup_key = 'renormalize_cve:' || p_cve;
+  return pg_temp.val(format(
+    'select public.renormalize_cve_apply(%s, %s, %L, ''3'', repeat(''a'', 64), %L::jsonb, %L::jsonb)',
+    t.id, t.attempts, p_cve, pg_temp.entries('3'),
+    jsonb_build_array(jsonb_build_object('kind', 'unparsed_version', 'cve_id', p_cve,
+      'vendor_raw', 'U212 Vendor', 'product_raw', 'Prod1', 'raw_value', 'r3-b-version'))));
+end;
+$$;
+select is(pg_temp.apply_issue('CVE-2099-0007'), '1', 'r3 b apply with one issue writes the entry');
+select is((select count(*)::int from public.ingest_issues where cve_id = 'CVE-2099-0007' and kind = 'unparsed_version'
+                                                           and raw_value = 'r3-b-version'), 1,
+  'r3 b the issue is stored in ingest_issues');
+update public.ingest_issues set last_seen_at = now() - interval '1 day' where cve_id = 'CVE-2099-0007';
+update public.affected_entries set normalizer_version = '1' where cve_id = 'CVE-2099-0007';
+select is(pg_temp.apply_issue('CVE-2099-0007'), '1', 'r3 b a second apply (entries stale again) writes the entry');
+select is((select count(*)::int from public.ingest_issues where cve_id = 'CVE-2099-0007' and kind = 'unparsed_version'), 1,
+  'r3 b the second apply does not duplicate the issue');
+select is((select (last_seen_at > now() - interval '1 hour')::text from public.ingest_issues
+            where cve_id = 'CVE-2099-0007' and kind = 'unparsed_version'), 'true',
+  'r3 b the second apply bumps its last_seen_at');
+
+-- (c) A record withdrawn after the job was queued (still in scope): nothing to do.
+update public.cve_records set state = 'withdrawn', withdrawn_at = now() where cve_id = 'CVE-2099-0008';
+create temp table t_e8 as select pg_temp.esnap('CVE-2099-0008') h;
+select is(pg_temp.apply('CVE-2099-0008', 0, '3', pg_temp.entries('3')), '0',
+  'r3 c a record withdrawn since the job was queued returns 0');
+select is(pg_temp.esnap('CVE-2099-0008'), (select h from t_e8), 'r3 c and changes no entry');
+
+-- (d) Entries partly at the version and partly below: refused, nothing changed.
+update public.affected_entries set normalizer_version = '3' where cve_id = 'CVE-2099-0009' and product_raw = 'Prod1';
+create temp table t_e9 as select pg_temp.esnap('CVE-2099-0009') h;
+select is(left(pg_temp.apply('CVE-2099-0009', 0, '3', pg_temp.entries('3')), 9), 'ERR 22023',
+  'r3 d entries partly at the version (one at 3, one at 1) are refused with 22023');
+select is(pg_temp.esnap('CVE-2099-0009'), (select h from t_e9), 'r3 d and change no entry');
+
+-- --------------------------------------------- review r3 C1: version floor
+
+select pg_temp.floor_trigger(true);
+delete from public.affected_entries where cve_id like 'CVE-2099-%';
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, rules, normalizer_version, entry_sha256)
+values ('CVE-2099-0001', 'cna', 'U212', 'F1', '[]', '2', repeat('b', 64));
+select is(pg_temp.val($q$insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, rules, normalizer_version, entry_sha256)
+                         values ('CVE-2099-0002', 'cna', 'U212', 'F2', '[]', '1', repeat('b', 64)) returning 'inserted'$q$) like 'ERR 22023%', true,
+  'r3 floor an entry at version 1 next to a stored version 2 is refused with 22023 (an old bundle cannot write)');
+select is((select count(*)::int from public.affected_entries where cve_id = 'CVE-2099-0002'), 0, 'r3 floor and nothing is written');
+select is(pg_temp.val($q$insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, rules, normalizer_version, entry_sha256)
+                         values ('CVE-2099-0002', 'cna', 'U212', 'F2', '[]', '2', repeat('b', 64)),
+                                ('CVE-2099-0002', 'cna', 'U212', 'F3', '[]', 'abc', repeat('b', 64)) returning 'inserted'$q$), 'inserted',
+  'r3 floor the same version, and a non-integer version, are written');
+select is(pg_temp.val($q$insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, rules, normalizer_version, entry_sha256)
+                         values ('CVE-2099-0003', 'cna', 'U212', 'F4', '[]', '10', repeat('b', 64)) returning 'inserted'$q$), 'inserted',
+  'r3 floor a newer version is written (compared as integers: 10 > 2)');
 
 -- ------------------------------------------------------- E12 ops_status
 
