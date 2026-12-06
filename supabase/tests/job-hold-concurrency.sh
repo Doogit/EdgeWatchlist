@@ -68,14 +68,27 @@ if [[ $out == *"RESULT 55P03"* ]]; then
   [ "$v" = "1" ] && pass "S1 the refused apply changed no entry" || fail "S1 the refused apply changed entries: $v"
 fi
 
-# ----------------------------------- S2: queue_renormalize under an entry lock
-psql_ -c "update public.affected_entries set normalizer_version = '1' where cve_id = '$CVE'" >/dev/null
-hold "select 1 from public.affected_entries where cve_id = '$CVE' for update"
+# ---------------------------------- S2: queue_renormalize under a record lock
+# Review r2 C4: ingest holds the record row while it rewrites it (its upsert
+# takes FOR UPDATE). queue_renormalize must skip that CVE without waiting, and
+# queue it once the lock is gone. JOB is set done for this step, so no open
+# job blocks the queue, and put back afterwards for the steps below.
+psql_ -c "update public.affected_entries set normalizer_version = '1' where cve_id = '$CVE';
+          update public.jobs set status = 'done', locked_until = null where id = $JOB" >/dev/null
+queued() { psql_ -c "select count(*) from public.jobs where dedup_key = 'renormalize_cve:$CVE' and status = 'pending'"; }
+hold "select 1 from public.cve_records where cve_id = '$CVE' for update"
 t0=$(now_ms)
-out=$(psql_ -c "select public.queue_renormalize('3', 100)")
+out=$(psql_ -c "select public.queue_renormalize('3', 1000)")
 ms=$(($(now_ms) - t0))
+n=$(queued)
 wait "$HOLDER"
-if [ "$ms" -lt 3000 ] && [[ $out =~ ^[0-9]+$ ]]; then pass "S2 queue_renormalize returns without waiting on a locked entry (${ms} ms, queued $out)"; else fail "S2 queue_renormalize under an entry lock: ${ms} ms, output: $out"; fi
+if [ "$ms" -lt 3000 ] && [[ $out =~ ^[0-9]+$ ]]; then pass "S2 queue_renormalize returns without waiting on a locked record (${ms} ms, queued $out)"; else fail "S2 queue_renormalize under a record lock: ${ms} ms, output: $out"; fi
+[ "$n" = "0" ] && pass "S2 the locked record was skipped, not queued" || fail "S2 the locked record was queued while held: $n"
+out=$(psql_ -c "select public.queue_renormalize('3', 1000)")
+n=$(queued)
+[ "$n" = "1" ] && pass "S2 the record is queued once the lock is gone" || fail "S2 after the lock: pending $n, output: $out"
+psql_ -c "delete from public.jobs where dedup_key = 'renormalize_cve:$CVE' and status = 'pending';
+          update public.jobs set status = 'running', attempts = 1, locked_until = now() + interval '5 minutes' where id = $JOB" >/dev/null
 
 # ------------------------------------- S3: claim_jobs skips a locked held job
 psql_ -c "update public.jobs set status = 'pending', attempts = 0, locked_until = null where dedup_key in ('jh-conc-ren', 'jh-conc-held')" >/dev/null

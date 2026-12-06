@@ -61,7 +61,11 @@ function makeDb(rpc: Rpc): JobsDb {
   };
 }
 
-function makeHandlers(sb: ReturnType<typeof makeClient>["sb"], rpc: Rpc): Record<string, Handler> {
+type Sb = ReturnType<typeof makeClient>["sb"];
+
+// Same shape as ingest-cves' catalog (index.ts). Read once per run, before any
+// job is claimed: a failed read fails the run, not every job (review r2 C2).
+async function readCatalog(sb: Sb): Promise<Catalog> {
   async function rows(table: string, select: string, filter?: [string, string]): Promise<Record<string, unknown>[]> {
     let q = sb.from(table).select(select).order("id");
     if (filter) q = q.eq(filter[0], filter[1]);
@@ -72,46 +76,41 @@ function makeHandlers(sb: ReturnType<typeof makeClient>["sb"], rpc: Rpc): Record
     return r;
   }
 
-  // Same shape as ingest-cves' catalog (index.ts), read once per run.
-  let catalog: Promise<Catalog> | null = null;
-  async function readCatalog(): Promise<Catalog> {
-    const vendors = await rows("vendors", "id,slug,name,own_filers,own_filer_org_ids");
-    const aliases = await rows("product_aliases", "vendor_id,vendor_string,product_string,product_id,out_of_scope_reason", [
-      "source",
-      "cna",
-    ]);
-    return {
-      vendors: vendors.map((v) => ({
-        id: v.id as number,
-        slug: v.slug as string,
-        name: v.name as string,
-        vendorStrings: [...new Set(aliases.filter((a) => a.vendor_id === v.id).map((a) => a.vendor_string as string))],
-        ownFilers: v.own_filers as string[],
-        ownFilerOrgIds: v.own_filer_org_ids as string[],
-      })),
-      aliases: aliases.map((a) => ({
-        vendorId: a.vendor_id as number,
-        vendorString: a.vendor_string as string,
-        productString: a.product_string as string,
-        productId: (a.product_id as number | null) ?? null,
-        outOfScope: a.out_of_scope_reason !== null,
-      })),
-    };
-  }
+  const vendors = await rows("vendors", "id,slug,name,own_filers,own_filer_org_ids");
+  const aliases = await rows("product_aliases", "vendor_id,vendor_string,product_string,product_id,out_of_scope_reason", [
+    "source",
+    "cna",
+  ]);
+  return {
+    vendors: vendors.map((v) => ({
+      id: v.id as number,
+      slug: v.slug as string,
+      name: v.name as string,
+      vendorStrings: [...new Set(aliases.filter((a) => a.vendor_id === v.id).map((a) => a.vendor_string as string))],
+      ownFilers: v.own_filers as string[],
+      ownFilerOrgIds: v.own_filer_org_ids as string[],
+    })),
+    aliases: aliases.map((a) => ({
+      vendorId: a.vendor_id as number,
+      vendorString: a.vendor_string as string,
+      productString: a.product_string as string,
+      productId: (a.product_id as number | null) ?? null,
+      outOfScope: a.out_of_scope_reason !== null,
+    })),
+  };
+}
 
+function makeHandlers(sb: Sb, rpc: Rpc, catalog: Catalog): Record<string, Handler> {
   return {
     renormalize_cve: makeRenormalizeHandler({
       version: NORMALIZER_VERSION,
+      catalog,
       async loadRecord(cveId) {
         const { data, error } = await sb.from("cve_records").select("raw,raw_sha256").eq("cve_id", cveId).maybeSingle();
         if (error) throw new Error(`cve_records read failed: ${error.message}`);
         if (data === null) return null;
         const d = data as { raw: unknown; raw_sha256: string };
         return { raw: d.raw, rawSha256: d.raw_sha256 };
-      },
-      loadCatalog() {
-        catalog ??= readCatalog();
-        return catalog;
       },
       apply: (a: ApplyArgs) =>
         rpc<number>("renormalize_cve_apply", {
@@ -132,12 +131,14 @@ async function run() {
   // Queue stale entries for this worker's normalizer version first; a later run
   // queues the rest (resumable, never for entries newer than this version).
   await rpc<number>("queue_renormalize", { p_version: NORMALIZER_VERSION, p_limit: RENORMALIZE_QUEUE_LIMIT });
+  // Throws before any claim if the catalog cannot be read (review r2 C2).
+  const catalog = await readCatalog(sb);
   return runWorker(makeDb(rpc), {
     batch: BATCH,
     leaseSeconds: LEASE_SECONDS,
     retrySeconds: RETRY_SECONDS,
     purgeAfterDays: PURGE_AFTER_DAYS,
-    handlers: makeHandlers(sb, rpc),
+    handlers: makeHandlers(sb, rpc, catalog),
   });
 }
 

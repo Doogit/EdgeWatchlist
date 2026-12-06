@@ -271,8 +271,9 @@ run_anon() {
 }
 
 # The claim below names only SELFTEST_KIND (claim_jobs 0012 requires p_kinds),
-# and this still refuses to call it while any other pending or running job
-# exists: it must never claim (or fail) a real job.
+# so it can only take (or fail) a job of that kind. It refuses to call it while
+# any other pending or running SELFTEST_KIND job exists; jobs of other kinds,
+# such as held publish jobs (U2.12), do not block it (review r2 C3).
 run_service_role() {
   : "${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY is not set}"
   : "${SELFTEST_DEDUP_KEY:?SELFTEST_DEDUP_KEY is not set}"
@@ -303,14 +304,14 @@ run_service_role() {
     fail "the API lists only TABLES and the known RPCs"
   fi
 
-  local open='/rest/v1/jobs?select=id,kind,status&status=in.(pending,running)'
+  local open="/rest/v1/jobs?select=id,kind,status&status=in.(pending,running)&kind=eq.$SELFTEST_KIND"
 
   api GET "$open&limit=1"
   if [ "$STATUS" != 200 ] || ! jq -e 'length == 0' <<<"$BODY" >/dev/null 2>&1; then
-    fail "no pending or running job before the self-test (claim_jobs cannot skip real jobs)"
+    fail "no pending or running $SELFTEST_KIND job before the self-test (the claim cannot skip a real one)"
     return 0
   fi
-  pass "no pending or running job before the self-test"
+  pass "no pending or running $SELFTEST_KIND job before the self-test"
 
   # run_after -infinity: claim_jobs orders by run_after, so a real job that
   # appears between the check below and the claim is not taken instead.
@@ -329,7 +330,7 @@ run_service_role() {
 
   api GET "$open&id=neq.$id&limit=1"
   if [ "$STATUS" != 200 ] || ! jq -e 'length == 0' <<<"$BODY" >/dev/null 2>&1; then
-    fail "no other pending or running job appeared before the claim"
+    fail "no other pending or running $SELFTEST_KIND job appeared before the claim"
     return 0
   fi
 

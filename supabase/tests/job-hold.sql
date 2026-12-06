@@ -32,7 +32,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(50);
+select plan(52);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -197,6 +197,18 @@ update public.jobs set status = 'running', attempts = 1, locked_until = now() + 
  where dedup_key = 'renormalize_cve:CVE-2099-0001';
 select is(pg_temp.val($q$select public.queue_renormalize('3', 100)$q$), '0',
   'E8 a CVE whose job is running is not queued again');
+
+-- Review r2 C5: a failed job for this version stops the CVE being queued again
+-- (no fail-requeue loop); a failed job for an older version does not.
+delete from public.jobs;
+insert into public.jobs (kind, payload, dedup_key, status, attempts, finished_at)
+values ('renormalize_cve', '{"cve_id": "CVE-2099-0001", "normalizer_version": "3"}', 'renormalize_cve:CVE-2099-0001', 'failed', 5, now()),
+       ('renormalize_cve', '{"cve_id": "CVE-2099-0002", "normalizer_version": "2"}', 'renormalize_cve:CVE-2099-0002', 'failed', 5, now());
+select is(pg_temp.val($q$select public.queue_renormalize('3', 100)$q$), '2',
+  'r2 with failed jobs for CVE 0001 (version 3) and 0002 (version 2), queue_renormalize(3) queues two');
+select is((select string_agg(dedup_key, ',' order by dedup_key) from public.jobs where kind = 'renormalize_cve' and status = 'pending'),
+  'renormalize_cve:CVE-2099-0002,renormalize_cve:CVE-2099-0003',
+  'r2 a failed job for this version blocks its CVE; a failed job for an older version does not');
 
 -- E11 batches and resume.
 delete from public.jobs;
