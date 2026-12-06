@@ -336,6 +336,14 @@ test("E6: hostile strings give a valid Markdown table: one row per group, the sa
   assert.ok(!hasControl(md.replaceAll("\n", "")), "control characters are replaced");
   for (const l of md.split("\n")) assert.ok(l.length < 2000, "no line carries a 10 kB cell");
   assert.ok(md.includes("…"), "the capped cell is marked with an ellipsis");
+  assert.ok(!md.includes("<") && !md.includes(">"), "no raw angle brackets reach the Markdown");
+  assert.ok(md.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "angle brackets are HTML-escaped");
+});
+
+test("E6: ampersand and backslash are escaped first, so entities and pipes stay literal", () => {
+  const md = renderMarkdown(buildReport([row("CVE-2026-7100", "V", "a&lt;b"), row("CVE-2026-7101", "V", "x\\|y")]), NOW);
+  assert.ok(md.includes("a&amp;lt;b"), "an existing entity is shown literally, not decoded");
+  assert.ok(md.includes("x\\\\\\|y"), "a backslash is doubled and the pipe is escaped");
 });
 
 // Minimal RFC 4180 parser for the round trip.
