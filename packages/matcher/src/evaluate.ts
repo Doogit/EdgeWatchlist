@@ -76,9 +76,12 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
     // The statement literally covers this version and the vendor default covers a train it did not
     // mention, so with default affected both readings agree (D-24).
     if (entry.defaultStatus === "affected") return { status: "affected", reason: `${quoteBound(offTrain)} literally covers ${v}, and the vendor default is affected`, rule: offTrain };
+    const why = offTrain.softPrefix
+      ? "the vendor's statements are not full builds, so we cannot tell which train each covers"
+      : "the vendor writes one statement per release train and did not state this version's train";
     return {
       status: "unverified",
-      reason: `${quoteBound(offTrain)} literally covers ${v}, but the vendor writes one statement per release train and did not state this version's train. Check the advisory.`,
+      reason: `${quoteBound(offTrain)} literally covers ${v}, but ${why}. Check the advisory.`,
       rule: offTrain,
     };
   }
@@ -120,7 +123,10 @@ function selectByPlatform(entries: NormalizedEntry[], platform: string | undefin
 // The vendor's own words for a bound: the prose it wrote, or the structured upper bound.
 function quoteBound(rule: Rule): string {
   const text = rule.raw.upper !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${rule.raw.upper}` : (rule.raw.version ?? describe(rule));
-  return `The vendor says "${text}"; that`;
+  // Fetched text is data: one line, no control characters, bounded length.
+  const clean = text.replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, " ").trim();
+  const capped = clean.length > 120 ? `${clean.slice(0, 119)}…` : clean;
+  return `The vendor says "${capped}"; that`;
 }
 
 export function describe(rule: Rule): string {
@@ -132,7 +138,7 @@ export function describe(rule: Rule): string {
     case "range": {
       const lo = rule.lo !== undefined ? `>= ${rule.lo}` : "";
       const hi = rule.hi !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${rule.hi}` : "";
-      const q = (rule.qualifier ? ` (${rule.qualifier})` : "") + (rule.softPrefix ? ` [assumed ${rule.softPrefix}.x only]` : "");
+      const q = rule.qualifier ? ` (${rule.qualifier})` : "";
       return [lo, hi].filter(Boolean).join(" and ") + q || `the ${rule.prefix} train`;
     }
     case "unspecified":
