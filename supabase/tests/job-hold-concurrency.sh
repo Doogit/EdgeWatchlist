@@ -98,6 +98,9 @@ end loop; end \$\$"
 psql_ -c "$loop" >"${TMPDIR:-.}/jh-a.out" & A=$!
 psql_ -c "$loop" >"${TMPDIR:-.}/jh-b.out" & B=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do
+  # Back to a stale version each time, so every apply is a real rewrite (E10
+  # refuses entries already at the version).
+  psql_ -c "update public.affected_entries set normalizer_version = '1' where cve_id = '$CVE'" >/dev/null
   psql_ -c "$APPLY" >>"${TMPDIR:-.}/jh-c.out"
 done
 wait "$A" "$B"

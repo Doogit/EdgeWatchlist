@@ -205,7 +205,8 @@ delete from public.jobs;
 select pg_temp.val($q$select public.queue_renormalize('3', 100)$q$);
 create temp table t_claim (id bigint, attempts int, dedup_key text) on commit drop;
 select pg_temp.val($q$insert into t_claim select id, attempts, dedup_key
-                        from public.claim_jobs(10, interval '5 minutes', array['renormalize_cve'])$q$);
+                        from public.claim_jobs(10, interval '5 minutes', array['renormalize_cve'])
+                        returning dedup_key$q$);
 
 create function pg_temp.entries(p_version text) returns jsonb
 language sql as $$
