@@ -12,7 +12,10 @@
 			"advisory_url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-meraki-mx-vpn-dos-by-QWUkqV7X",
 			"quote": "Cisco Meraki MX Firmware Release First Fixed Release ... 18.1 18.107.13",
 			"version_range": "Meraki MX firmware 18.1 releases earlier than first fixed 18.107.13 (with AnyConnect VPN enabled)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04",
+			"conditions": "Only when AnyConnect VPN is enabled on the device."
 		},
 		{
 			"cve_id": "CVE-2024-20478",
@@ -23,7 +26,9 @@
 			"advisory_url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-capic-priv-esc-uYQJjnuU",
 			"quote": "Cisco APIC Software Release First Fixed Release ... 6.0 6.0(6c)",
 			"version_range": "APIC 6.0 releases earlier than first fixed 6.0(6c)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-20180",
@@ -34,7 +39,9 @@
 			"advisory_url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-ise-rce-4fverepv",
 			"quote": "Cisco ISE Release First Fixed Release ... 3.4 3.4 Patch 4",
 			"version_range": "ISE 3.4 earlier than 3.4 Patch 4 (3.2 and 3.3 also affected below their fixed patches; 3.5 not vulnerable)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-76487",
@@ -45,7 +52,9 @@
 			"advisory_url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-cucm-access-PW9e8Jt2",
 			"quote": "Cisco Unified CM and Unified CM SME Release First Fixed Release ... 15 15SU5",
 			"version_range": "Unified CM 15 releases earlier than first fixed 15SU5; release 14 affected (migrate to a fixed release)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-76447",
@@ -56,7 +65,9 @@
 			"advisory_url": "https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-ise-multiauth-bypass-sgD2HbL4",
 			"quote": "Cisco ISE or ISE-PIC Release First Fixed Release for CVE-2026-76439, CVE-2026-76446, and CVE-2026-76447 ... 3.3 3.3 Patch 12",
 			"version_range": "ISE 3.3 earlier than first fixed 3.3 Patch 12; 3.2 and earlier affected (migrate to a fixed release)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2025-68648",
@@ -67,7 +78,9 @@
 			"advisory_url": "https://fortiguard.fortinet.com/psirt/FG-IR-26-092",
 			"quote": "FortiAnalyzer 7.4 7.4.0 through 7.4.7 Upgrade to 7.4.8 or above",
 			"version_range": "7.4.0 through 7.4.7",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2024-31491",
@@ -78,7 +91,9 @@
 			"advisory_url": "https://fortiguard.com/psirt/FG-IR-24-054",
 			"quote": "FortiSandbox 4.4 4.4.0 through 4.4.4 Upgrade to 4.4.5 or above",
 			"version_range": "4.4.0 through 4.4.4",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-26083",
@@ -89,7 +104,9 @@
 			"advisory_url": "https://fortiguard.fortinet.com/psirt/FG-IR-26-136",
 			"quote": "FortiSandbox 4.4 4.4.0 through 4.4.8 Upgrade to 4.4.9 or above",
 			"version_range": "4.4.0 through 4.4.8",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2023-25610",
@@ -100,7 +117,10 @@
 			"advisory_url": "https://fortiguard.com/psirt/FG-IR-23-001",
 			"quote": "FortiOS 7.2 7.2.0 through 7.2.3 (Special note for FortiOS in Additional Note section) Upgrade to 7.2.4 or above",
 			"version_range": "7.2.0 through 7.2.3",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04",
+			"conditions": "The advisory has a special note for FortiOS in its Additional Note section."
 		},
 		{
 			"cve_id": "CVE-2024-23671",
@@ -111,7 +131,9 @@
 			"advisory_url": "https://fortiguard.com/psirt/FG-IR-23-454",
 			"quote": "FortiSandbox 4.0 4.0.0 through 4.0.4 Upgrade to 4.0.5 or above",
 			"version_range": "4.0.0 through 4.0.4",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-111224",
@@ -122,7 +144,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_35.openvpn.asc",
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-111224",
@@ -133,7 +157,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_35.openvpn.asc",
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-111228",
@@ -144,7 +170,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_41.webgui.asc",
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-111228",
@@ -155,7 +183,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_41.webgui.asc",
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-111220",
@@ -166,7 +196,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_37.webgui.asc",
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-111220",
@@ -177,7 +209,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_37.webgui.asc",
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-111216",
@@ -188,7 +222,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_32.webgui.asc",
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-111216",
@@ -199,7 +235,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_32.webgui.asc",
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-56128",
@@ -210,7 +248,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_11.webgui.asc",
 			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "<= 2.8.1 (CE); fixed in 2.9.0",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-56128",
@@ -221,7 +261,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_11.webgui.asc",
 			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "<= 2.8.1 (CE); fixed in 2.9.0",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-56128",
@@ -232,7 +274,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_11.webgui.asc",
 			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "< 26.07 (Plus)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-56128",
@@ -243,7 +287,9 @@
 			"advisory_url": "https://docs.netgate.com/downloads/pfSense-SA-26_11.webgui.asc",
 			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "< 26.07 (Plus)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2025-53595",
@@ -254,7 +300,9 @@
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-35",
 			"quote": "Affected Product Fixed Version Qsync Central 5.0.0 Qsync Central 5.0.0.2 (2025/07/31) and later",
 			"version_range": "5.0.0 up to before 5.0.0.2",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2025-53595",
@@ -265,7 +313,9 @@
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-35",
 			"quote": "Affected Product Fixed Version Qsync Central 5.0.0 Qsync Central 5.0.0.2 (2025/07/31) and later",
 			"version_range": "5.0.0 up to before 5.0.0.2",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2025-58467",
@@ -276,7 +326,9 @@
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-26-02",
 			"quote": "Affected Product Fixed Version Qsync Central 5.0.x Qsync Central 5.0.0.4 (2026/01/20) and later",
 			"version_range": "5.0.x before 5.0.0.4",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2025-58467",
@@ -287,7 +339,9 @@
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-26-02",
 			"quote": "Affected Product Fixed Version Qsync Central 5.0.x Qsync Central 5.0.0.4 (2026/01/20) and later",
 			"version_range": "5.0.x before 5.0.0.4",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2025-29871",
@@ -298,7 +352,9 @@
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-16",
 			"quote": "Affected Product Fixed Version File Station 5 version 5.5.x File Station 5 version 5.5.6.4847 and later",
 			"version_range": "5.5.x before 5.5.6.4847",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2025-29871",
@@ -309,7 +365,9 @@
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-16",
 			"quote": "Affected Product Fixed Version File Station 5 version 5.5.x File Station 5 version 5.5.6.4847 and later",
 			"version_range": "5.5.x before 5.5.6.4847",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2023-47219",
@@ -320,7 +378,9 @@
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-23-32",
 			"quote": "Affected Product Fixed Version QuMagie 2.2.x QuMagie 2.2.1 and later",
 			"version_range": "2.2.x before 2.2.1",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2023-47219",
@@ -331,7 +391,9 @@
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-23-32",
 			"quote": "Affected Product Fixed Version QuMagie 2.2.x QuMagie 2.2.1 and later",
 			"version_range": "2.2.x before 2.2.1",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2025-30275",
@@ -342,7 +404,9 @@
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-22",
 			"quote": "Affected Product Fixed Version Qsync Central 4.5.x Qsync Central 4.5.0.7 (2025/04/23) and later",
 			"version_range": "4.5.x before 4.5.0.7",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2025-30275",
@@ -353,7 +417,9 @@
 			"advisory_url": "https://www.qnap.com/en/security-advisory/qsa-25-22",
 			"quote": "Affected Product Fixed Version Qsync Central 4.5.x Qsync Central 4.5.0.7 (2025/04/23) and later",
 			"version_range": "4.5.x before 4.5.0.7",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-102257",
@@ -364,7 +430,9 @@
 			"advisory_url": "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0017",
 			"quote": "SMA1000 Models - 6210, 7210, 8200v 12.4.3-03526 (platform-hotfix) and older versions.",
 			"version_range": "12.4.3-03526 (platform-hotfix) and older; 12.5.0-02952 (platform-hotfix) and older; fixed 12.4.3-03670 and higher, 12.5.0-03082 and higher",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-109593",
@@ -375,7 +443,9 @@
 			"advisory_url": "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0019",
 			"quote": "GMS - Virtual Appliance and Windows 9.5.2 and earlier versions",
 			"version_range": "9.5.2 and earlier (no fix, end-of-life)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-66145",
@@ -386,7 +456,9 @@
 			"advisory_url": "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0011",
 			"quote": "GMS - Virtual Appliance and Windows 9.5.1 and earlier versions ... Fixed Product Fixed Version(s) GMS - Virtual Appliance and Windows 9.5.2",
 			"version_range": "9.5.1 and earlier; fixed in 9.5.2",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2024-22397",
@@ -397,7 +469,9 @@
 			"advisory_url": "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2024-0005",
 			"quote": "SonicOS 7.0.1-5145, 7.1.1-7047 and earlier versions",
 			"version_range": "SonicOS Gen7 7.0.1-5145 and earlier, 7.1.1-7047 and earlier; fixed 7.0.1-5151, 7.1.1-7051 and later",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-0402",
@@ -408,7 +482,9 @@
 			"advisory_url": "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0001",
 			"quote": "7.0.1-5169 and older versions 7.3.1-7013 and older versions Gen8 Firewalls - TZ80, ... NSa 5800 8.1.0-8017 and older versions",
 			"version_range": "Gen7: 7.0.1-5169 and older, 7.3.1-7013 and older; Gen8: 8.1.0-8017 and older; fixed Gen7 7.3.2-7010 and higher, Gen8 8.2.0-8009 and higher",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-21633",
@@ -419,7 +495,9 @@
 			"advisory_url": "https://community.ui.com/releases/Security-Advisory-Bulletin-058-058/6922ff20-8cd7-4724-8d8c-676458a2d0f9",
 			"quote": "UniFi Protect Application (Version 6.1.79 and earlier). Mitigation: Update your UniFi Protect Application to Version 6.2.72 or later.",
 			"version_range": "6.1.79 and earlier; fixed 6.2.72 or later",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-77537",
@@ -430,7 +508,9 @@
 			"advisory_url": "https://community.ui.com/releases/Security-Advisory-Bulletin-067/fc4a3488-7c43-4628-8bab-f715e96dbfc9",
 			"quote": "UniFi Protect Application (Version 7.1.87 and earlier) Mitigation: Update your UniFi Protect Application to Version 7.2.105 or later.",
 			"version_range": "7.1.87 and earlier; fixed 7.2.105 or later",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-56842",
@@ -441,7 +521,9 @@
 			"advisory_url": "https://community.ui.com/releases/Security-Advisory-Bulletin-066-066/984eceb3-49c8-4227-942d-671c289b3afc",
 			"quote": "UniFi Network Application (Version 10.3.58 and earlier) Mitigation: Update your UniFi Network Application to Version 10.4.57 or later.",
 			"version_range": "10.3.58 and earlier; fixed 10.4.57 or later",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-116838",
@@ -452,7 +534,9 @@
 			"advisory_url": "https://uisp.community.ui.com/releases/Security-Advisory-Bulletin-071/7d4d42cf-09e4-44d3-9c19-649cac8c6af3",
 			"quote": "airMAX M (Version 6.3.24 and earlier) Mitigation: Update your airMAX M to Version 6.3.26 or later.",
 			"version_range": "6.3.24 and earlier; fixed 6.3.26 or later",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-34911",
@@ -463,7 +547,9 @@
 			"advisory_url": "https://community.ui.com/releases/Security-Advisory-Bulletin-064-064/84811c09-4cf4-42ab-bd61-cc994445963b",
 			"quote": "UniFi OS Server (Version 5.0.6 and earlier) ... Update your UniFi OS Server to Version 5.0.8 or later.",
 			"version_range": "5.0.6 and earlier; fixed 5.0.8 or later",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-78616",
@@ -474,7 +560,9 @@
 			"advisory_url": "https://psirt.watchguard.com/CVE-2026-78616",
 			"quote": "Product status # Product Affected Not affected Dimension >= 2.0, < 2.3.1 >= 2.3.1",
 			"version_range": ">= 2.0, < 2.3.1",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2025-13937",
@@ -485,7 +573,9 @@
 			"advisory_url": "https://psirt.watchguard.com/CVE-2025-13937",
 			"quote": "Product status # Product Affected Not affected Fireware OS Default >= 2025.1, < 2025.1.3, >= 12.0, < 12.11.5 >= 2025.1.3, >= 12.11.5 T15/T35 >= 12.0, < 12.5.14 >= 12.5.14",
 			"version_range": "Default: >= 2025.1, < 2025.1.3 and >= 12.0, < 12.11.5; T15/T35: >= 12.0, < 12.5.14",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04"
 		},
 		{
 			"cve_id": "CVE-2026-138722",
@@ -496,7 +586,10 @@
 			"advisory_url": "https://psirt.watchguard.com/CVE-2026-138722",
 			"quote": "Product status # Product Affected Not affected Endpoint Security Windows >= 0, < 8.00.26.00013 >= 8.00.26.00013",
 			"version_range": ">= 0, < 8.00.26.00013 (Windows)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04",
+			"conditions": "Windows only."
 		},
 		{
 			"cve_id": "CVE-2026-142041",
@@ -507,7 +600,10 @@
 			"advisory_url": "https://psirt.watchguard.com/CVE-2026-142041",
 			"quote": "Product status # Product Affected Not affected Endpoint Security Windows >= 0, < 8.00.26.00013 >= 8.00.26.00013",
 			"version_range": ">= 0, < 8.00.26.00013 (Windows)",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04",
+			"conditions": "Windows only."
 		},
 		{
 			"cve_id": "CVE-2026-4266",
@@ -518,7 +614,10 @@
 			"advisory_url": "https://psirt.watchguard.com/CVE-2026-4266",
 			"quote": "Product status # Product Affected Not affected Fireware OS Default >= 2025.1, < 2026.2, >= 12.1, < 12.12 >= 2026.2, >= 12.12 EUCC >= 12.1, < 12.11.9 >= 12.11.9",
 			"version_range": "Default: >= 2025.1, < 2026.2 and >= 12.1, < 12.12; EUCC: >= 12.1, < 12.11.9",
-			"labelled_on": "2026-12-04"
+			"labelled_on": "2026-12-04",
+			"advisory_revision": "unknown",
+			"retrieved_on": "2026-12-04",
+			"conditions": "Access Portal only; not T15 or T35."
 		}
 	]
 }

@@ -10,6 +10,10 @@ Drawn 2026-12-04, before any label was written. The sample was drawn without rea
 - Draw: per vendor, in vendor slug order, sort the pool ids as strings, shuffle (Fisher-Yates) with mulberry32 seeded 20261204 (one PRNG stream across vendors), keep the first 15 (all if fewer).
 - Reproduce: `node docs/labels/sample-candidates.mjs <extracted cves/ dir> <out.json> cve_2026-12-04_1800Z 2026-12-04_all_CVEs_at_midnight.zip.zip`. Two runs gave byte-identical output. The output is `candidates.json`.
 
+Each vendor got the same number of random picks (15). The draw is not weighted by what MSPs run.
+
+The loose product match let in a wrong vendor product once (CVE-2024-45319, SMA 100 against SMA 1000; see `SKIPS.md`). The pool sizes below therefore include some false matches.
+
 ## Pool sizes
 
 | Vendor | Pool |

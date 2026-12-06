@@ -26,7 +26,10 @@
       "advisory_url": "https://...",
       "quote": "text copied from the advisory",
       "version_range": "7.4.0 through 7.4.2",
-      "labelled_on": "2026-12-04"
+      "labelled_on": "2026-12-04",
+      "advisory_revision": "2024-02-08",
+      "retrieved_on": "2026-12-04",
+      "conditions": "optional text, only where the advisory states conditions"
     }
   ]
 }
@@ -48,5 +51,26 @@
 | `quote` | Non-empty text copied from the advisory that supports the label. |
 | `version_range` | The affected range as the advisory states it. |
 | `labelled_on` | `YYYY-MM-DD`. |
+| `advisory_revision` | The advisory's revision or last-updated date, `YYYY-MM-DD`, or `"unknown"` if not yet confirmed. Vendors edit advisories; this pins the label to one version of the page. |
+| `retrieved_on` | `YYYY-MM-DD`: the day the advisory was read. |
+| `conditions` | Optional, non-empty text. Settings, platform or feature conditions the advisory attaches to the range (for example "Windows only"). |
 
 Each `(cve_id, product, version)` appears once. The file covers 30 to 40 distinct `cve_id` values and has at least one label.
+
+## What the set holds
+
+35 CVEs and 47 labels: 36 `affected` and 11 `not_affected`, across 7 vendors. D-45 counts records, so its "30 to 40" refers to the 35 CVEs, not the 47 labels.
+
+## What the labels mean
+
+- `affected`: the version is inside the advisory's stated range. Settings, platform and feature conditions are ignored; where the advisory has some, they are written in `conditions`.
+- `not_affected`: the version is at or above the stated fixed version in the same release train. Today every negative sits on the fixed version. None is a version the vendor never listed.
+
+## Limits
+
+- The set covers only advisories that state a version range. Candidates whose advisory states no range are left out. There is no third label value for them. The count of skipped candidates is published next to any rate computed from this set (D-45). Today 13 candidates are skipped for this reason (`SKIPS.md` has 15 rows; the other 2 are usable Ubiquiti advisories not reached because the vendor quota was full). 2 Cisco advisories defer to the Software Checker. Several pfSense and QNAP CVEs have no usable advisory. The rest are noted per row.
+- Cisco and WatchGuard have no `not_affected` labels.
+- About 5 CVEs per vendor. pfSense's 12 labels come from 5 CVEs, and 4 of those share the same range line.
+- The set leans toward advisories with simple ranges. It barely covers FortiGate, Meraki, SonicOS, UniFi gateways and Firebox, which is gear MSPs run. It has few versions on trains the advisory does not list.
+- It is a seed. It is fit for the CI regression check (D-63). It is not big enough to publish a miss rate. A vendor counts as validated only at 20 `affected` labels; until then all 7 show "unvalidated". Before any rate is published, the set needs a top-up: edge products, a fixed-version label for each Cisco and WatchGuard CVE, and versions on trains the advisory does not list.
+- `advisory_revision` is `"unknown"` for every label for now. The advisory pages were read, but their revision dates were not recorded. The validator prints a warning with the count. Fill them in when the advisories are next read.
