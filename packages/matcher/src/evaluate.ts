@@ -75,9 +75,12 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   if (offTrain) {
     // The statement literally covers this version and the vendor default covers a train it did not
     // mention, so with default affected both readings agree (D-24).
-    if (entry.defaultStatus === "affected") return { status: "affected", reason: `vendor default is affected and ${describe(offTrain)} covers this version`, rule: offTrain };
-    if (offTrain.softPrefix) return block(offTrain);
-    return { status: "unverified", reason: `vendor did not mention this version's train: ${describe(offTrain)} is stated for the ${offTrain.prefix}.x train`, rule: offTrain };
+    if (entry.defaultStatus === "affected") return { status: "affected", reason: `${quoteBound(offTrain)} literally covers ${v}, and the vendor default is affected`, rule: offTrain };
+    return {
+      status: "unverified",
+      reason: `${quoteBound(offTrain)} literally covers ${v}, but the vendor writes one statement per release train and did not state this version's train. Check the advisory.`,
+      rule: offTrain,
+    };
   }
   if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
   if (entry.defaultStatus === "unaffected") return { status: "not_affected", reason: "outside every affected range; vendor default is unaffected" };
@@ -112,6 +115,12 @@ function selectByPlatform(entries: NormalizedEntry[], platform: string | undefin
   if (specific.length) return specific;
   const generic = entries.filter((e) => !e.platforms || names(e).includes("default"));
   return generic.length ? generic : entries;
+}
+
+// The vendor's own words for a bound: the prose it wrote, or the structured upper bound.
+function quoteBound(rule: Rule): string {
+  const text = rule.raw.upper !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${rule.raw.upper}` : (rule.raw.version ?? describe(rule));
+  return `The vendor says "${text}"; that`;
 }
 
 export function describe(rule: Rule): string {
