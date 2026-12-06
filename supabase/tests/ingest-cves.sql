@@ -142,6 +142,10 @@ insert into public.products (vendor_id, slug, name)
 select id, 'u14p', 'U14 Product' from public.vendors where slug = 'u14v';
 insert into public.products (vendor_id, slug, name)
 select id, 'u14q', 'U14 Other Product' from public.vendors where slug = 'u14w';
+-- a cna alias keeps the CNA entry mapped (U2.1 opens an unmapped_product issue otherwise)
+insert into public.product_aliases (vendor_id, product_id, source, vendor_string, product_string)
+select v.id, p.id, 'cna', 'U14 Vendor', 'U14 Product'
+  from public.vendors v join public.products p on p.vendor_id = v.id and p.slug = 'u14p' where v.slug = 'u14v';
 
 -- Batch 1: one published record with a CNA entry (vendor u14v) and an ADP entry
 -- that names the other catalog vendor (u14w), two issues, one change.
