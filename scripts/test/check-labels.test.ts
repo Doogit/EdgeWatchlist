@@ -7,7 +7,9 @@
 //     "cve_id": "CVE-YYYY-NNNN+", "vendor": <catalog vendor id>, "product": <catalog product id of that vendor>,
 //     "version": "<non-empty>", "expected": "affected" | "not_affected",
 //     "advisory_url": "https://...", "quote": "<non-empty text copied from the advisory>",
-//     "version_range": "<affected range as the advisory states it>", "labelled_on": "YYYY-MM-DD"
+//     "version_range": "<affected range as the advisory states it>", "labelled_on": "YYYY-MM-DD",
+//     "advisory_revision": "YYYY-MM-DD" | "unknown", "retrieved_on": "YYYY-MM-DD",
+//     "conditions": "<optional non-empty text: settings, platform or feature conditions>"
 //   } ]
 // }
 // Unique on (cve_id, product, version). 30 to 40 distinct cve_ids in the real file.
@@ -15,7 +17,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { loadCatalog, validateLabels, validateLabelsText } from "../check-labels.ts";
+import { loadCatalog, revisionGaps, validateLabels, validateLabelsText } from "../check-labels.ts";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const realPath = fileURLToPath(new URL("../../docs/labels/labelled-set.json", import.meta.url));
@@ -40,6 +42,8 @@ const label = (o: Json = {}): Json => ({
   quote: "FortiOS 7.4.0 through 7.4.2 are affected.",
   version_range: "7.4.0 through 7.4.2",
   labelled_on: "2026-12-04",
+  advisory_revision: "2024-02-08",
+  retrieved_on: "2026-12-04",
   ...o,
 });
 
@@ -128,6 +132,33 @@ test("rejects bad labelled_on", () => {
   bad(doc({ labels: [label({ labelled_on: "04/12/2026" })] }), /labelled_on/);
   bad(doc({ labels: [without("labelled_on")] }), /labelled_on/);
 });
+test("rejects missing or malformed advisory_revision", () => {
+  bad(doc({ labels: [without("advisory_revision")] }), /advisory_revision/);
+  bad(doc({ labels: [label({ advisory_revision: "Feb 2024" })] }), /advisory_revision/);
+});
+test("accepts advisory_revision unknown, and revisionGaps counts it", () => {
+  const d = doc({ labels: [label({ advisory_revision: "unknown" }), label({ version: "7.4.1" })] });
+  assert.deepEqual(validateLabels(d, catalog), []);
+  assert.equal(revisionGaps(d), 1);
+});
+test("rejects missing or malformed retrieved_on", () => {
+  bad(doc({ labels: [without("retrieved_on")] }), /retrieved_on/);
+  bad(doc({ labels: [label({ retrieved_on: "yesterday" })] }), /retrieved_on/);
+});
+test("conditions is optional but must be non-empty text when present", () => {
+  assert.deepEqual(validateLabels(doc({ labels: [label({ conditions: "Only with VPN enabled" })] }), catalog), []);
+  bad(doc({ labels: [label({ conditions: "" })] }), /conditions/);
+  bad(doc({ labels: [label({ conditions: 5 })] }), /conditions/);
+});
+test("real labelled-set.json records conditions for the known conditional CVEs", () => {
+  const j = JSON.parse(readFileSync(realPath, "utf8"));
+  for (const id of ["CVE-2024-20509", "CVE-2026-4266", "CVE-2023-25610", "CVE-2026-138722", "CVE-2026-142041"]) {
+    const ls = (j.labels as { cve_id: string; conditions?: string }[]).filter((l) => l.cve_id === id);
+    assert.ok(ls.length > 0, id);
+    for (const l of ls) assert.ok(l.conditions, `${id} needs conditions`);
+  }
+});
+
 test("rejects a label that is not an object", () => {
   bad(doc({ labels: ["x"] }), /labels\[0\].*object/);
   bad(doc({ labels: [null] }), /labels\[0\].*object/);
