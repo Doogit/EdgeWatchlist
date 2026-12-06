@@ -187,7 +187,28 @@ test("E5: an error page fails the fetch, and the error never contains the key", 
 
 test("E5: fewer rows than the server's Content-Range total fails (no partial report as complete)", async () => {
   await assert.rejects(fetchIssues({ url: URL_BASE, key: KEY, fetch: issuesApi(ten(5), { truncateAfter: 3 }).f, pageSize: 2 }), (e: unknown) => {
-    return e instanceof Error && e.message !== "not implemented";
+    return e instanceof Error && /returned 1 rows but the server reports 3 remaining/.test(e.message);
+  });
+});
+
+test("E5: a page that is empty while the server reports more remaining fails with the rows-vs-remaining message", async () => {
+  await assert.rejects(fetchIssues({ url: URL_BASE, key: KEY, fetch: issuesApi(ten(5), { truncateAfter: 4 }).f, pageSize: 2 }), (e: unknown) => {
+    return e instanceof Error && /returned 0 rows but the server reports 1 remaining/.test(e.message);
+  });
+});
+
+test("E5: a response without a Content-Range total fails", async () => {
+  const f: FetchLike = async () => new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+  await assert.rejects(fetchIssues({ url: URL_BASE, key: KEY, fetch: f, pageSize: 2 }), (e: unknown) => {
+    return e instanceof Error && /no total in Content-Range/.test(e.message);
+  });
+});
+
+test("E5: a full page whose last id does not advance fails instead of looping", async () => {
+  const f: FetchLike = async () =>
+    new Response(JSON.stringify([{ id: 1 }, { id: 1 }]), { status: 200, headers: { "content-range": "0-1/9" } });
+  await assert.rejects(fetchIssues({ url: URL_BASE, key: KEY, fetch: f, pageSize: 2 }), (e: unknown) => {
+    return e instanceof Error && /no usable id for paging/.test(e.message);
   });
 });
 
