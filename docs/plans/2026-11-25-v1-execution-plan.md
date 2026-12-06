@@ -573,7 +573,7 @@ Phase 2
 - [x] U2.6 Version exports (U2.6a PR #45, U2.6b PR #51; both merged 2026-12-03)
 - [x] U2.7 C1 shapes (U2.7a #53; U2.7b #59, merged 2026-12-04; NORMALIZER_VERSION "2", HQ redeploys worker and ingest-cves)
 - [ ] U2.8 Version patterns
-- [ ] U2.9 SonicWall train scoping
+- [x] U2.9 SonicWall train scoping (PR #64, merged 2026-12-05, `8416bf8`; NORMALIZER_VERSION "3", HQ redeploys worker and ingest-cves)
 - [ ] U2.10 Exact-only non-vendor records
 - [ ] U2.11 Platforms
 - [ ] U2.12 Re-normalisation jobs
