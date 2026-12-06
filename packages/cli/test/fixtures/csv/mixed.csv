@@ -1,0 +1,9 @@
+client,device,vendor,product,version,model,internet_facing,criticality,notes
+Acme,fw-1,Fortinet,FortiOS,7.2.5,60F,yes,high,SENTINEL-NOTE-7f3a
+Acme,fw-2,Fortinet,FortiOS,,60F,yes,high,blank version
+Acme,fw-3,Fortinet,FortiOS,7.2.5,60F,yes
+Acme,fw-4,SonicWall,SonicOS,7.0.1,,maybe,urgent,warns
+
+Beta,sw-1,Cisco,NX-OS,10.3(4a),,no,low,ok
+Beta,sw-1,Cisco,NX-OS,10.3(5),,no,low,conflicting version
+Beta,,Cisco,NX-OS,1.0,,,,blank device

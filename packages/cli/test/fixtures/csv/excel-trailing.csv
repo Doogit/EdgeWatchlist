@@ -1,0 +1,4 @@
+Client,Device,Vendor,Product,Version,,,
+Acme,fw-1,Fortinet,FortiOS,7.2.5,,,
+,,,,,,,
+Acme,fw-2,Fortinet,FortiOS,7.2.6,,,
