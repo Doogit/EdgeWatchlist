@@ -17,7 +17,9 @@
 //       between trains, the vendor did not mention its train: unverified, with a reason that says
 //       "train". This holds with default "unknown" or "unaffected", because the statement literally
 //       covers it. With default "affected" both readings agree (the statement covers it; the vendor's
-//       default covers an unmentioned train), so it is affected (review round 1, SF1).
+//       default covers an unmentioned train), so it is affected (review round 1, SF1). The same holds in
+//       soft mode (review round 2, SF-A). A bound no longer than its train ("6", "12.4") also makes the
+//       entry soft (review round 2, SF-B).
 //   R5. A single open-ended statement is not scoped (Gen6 under one "7.3.3-7015 and older" is affected).
 //   R6. NORMALIZER_VERSION goes from "2" to "3" (normalisation changes; normalizer-version.test.ts).
 //   R7. Nothing moves on the 402 real records: every real SonicWall entry has defaultStatus "unknown"
