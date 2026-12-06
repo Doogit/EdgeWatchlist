@@ -113,15 +113,17 @@ Deno.test("E10 a missing record fails the job and never calls the stamping RPC",
 });
 
 Deno.test("E8 happy path re-parses the stored record and applies it with the job's own version", async () => {
-  const d = deps("2");
-  await makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "2" }));
+  // The entries come from the real parser, which stamps the matcher's
+  // NORMALIZER_VERSION, so the worker here must run that same version.
+  const d = deps(NORMALIZER_VERSION);
+  await makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: NORMALIZER_VERSION }));
   eq(d.loads, [CVE], "loaded the record for the job's CVE");
   eq(d.applied.length, 1, "apply called once");
   const a = d.applied[0];
-  eq([a.jobId, a.attempts, a.cveId, a.version, a.rawSha256], [41, 2, CVE, "2", RAW_SHA],
+  eq([a.jobId, a.attempts, a.cveId, a.version, a.rawSha256], [41, 2, CVE, NORMALIZER_VERSION, RAW_SHA],
     "job id, claim token, CVE, version and the hash of the raw it parsed");
   if (a.entries.length === 0) throw new Error("no entries re-parsed from the fortinet fixture");
-  for (const e of a.entries) eq(e.normalizer_version, "2", "every entry carries the worker's version");
+  for (const e of a.entries) eq(e.normalizer_version, NORMALIZER_VERSION, "every entry carries the worker's version");
 });
 
 // cve_records.raw is jsonb, which hands keys back shorter first, then by bytes.
