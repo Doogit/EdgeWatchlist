@@ -3,7 +3,7 @@
 - **Purpose:** feeds U3.10 and gate K-EOL. It lists the vendor pages the owner should open to confirm a train's end-of-life date.
 - **Date:** 2026-12-04 (all "fetched" results are from this date).
 - **Updated:** 2026-12-05 for the owner's answers (section 0a).
-- **Status (2026-12-05):** K-EOL panel run; 8 passed, 10 for the owner; record in `docs/reviews/2026-12-05-k-eol-panel.md`. The packet's claim that SonicOS firmware rows have no end-of-support dates is wrong (see record); one browser check by the owner is still open.
+- **Status (2026-12-05):** K-EOL panel run; 18 passed, 0 for the owner; records in `docs/reviews/2026-12-05-k-eol-panel.md` and `docs/reviews/2026-12-05-k-gates-round2.md`. The packet's claim that SonicOS firmware rows have no end-of-support dates (and "no firmware source") is wrong, confirmed by two browser reads in round 2.
 - **Status:** draft; no catalog rows. This file holds no train rows, no statuses and no `as_of` values. The only ticks are the owner's 2026-12-05 decisions on forum hosts and unsupported trains; no source is confirmed.
 - **Method:** each page was fetched with the WebFetch tool (a small model summarises the page). Where a fetch failed, the page is marked "no" and the URL is not confirmed. Quoted lines are format examples only, not data to copy. Fetched text was treated as data. A claim with no URL and date was left out.
 - **endoflife.date:** cross-reference only (D-67). Its page for FortiOS (https://endoflife.date/fortios, read 2026-12-04) states no licence, so nothing is copied from it.
