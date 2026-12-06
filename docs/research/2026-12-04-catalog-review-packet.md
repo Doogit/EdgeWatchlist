@@ -1,6 +1,21 @@
 # U2.4 K-CATALOG review packet (catalog fields, by field)
 
-Date: 2026-12-04. Status: draft; no catalog rows changed.
+Date: 2026-12-04. Updated 2026-12-05 for Kevin's answers. Status: draft; no catalog rows changed.
+
+## Decisions applied (Kevin, 2026-12-05)
+
+Kevin took the panel's recommendations and delegated the open questions to research (`docs/reviews/2026-12-04-kevin-gates-persona-review.md`, "Kevin's answers"; `docs/research/2026-12-05-gate-questions-research.md`).
+
+1. **Short list only.** Review the 15 products MSPs run (listed in Part 1A). Every other product stays at "keep none" for `version_pattern`, `kind` and `version_hint`. Parts 1 and 2 rows for other products (about 90: Cisco enterprise, QNAP apps, Fortinet cloud) can be skipped for now.
+2. **Who counts as "the vendor filed this" (Part 3).** Only the vendor's own org id. VulnCheck (Cisco) and HackerOne (Ubiquiti) are excluded. Netgate: keep none. Reason: trusting a re-filer could mark a vulnerable version "not affected". Excluding only gives more `unverified`, which is the safe side.
+3. **Version patterns (replaces this packet's old "nothing proposed" rule; Kevin waived it by delegating to the research).** An agent proposes each pattern. It is tested against every version string seen in the pilot CVE fixture and against the forms users type. Kevin accepts or rejects each one. Only the 15 short-list products get a proposal; the rest stay at "keep none". A string that fails a pattern is kept as typed and shown as `unverified`. It is never dropped, and a pattern never decides a verdict. See Part 1A.
+4. **End-of-life date.** `eol_date` means the per-vendor "fixes stop" date (D-67, dated line 2026-12-05). The mapping per vendor is in the K-EOL packet, which asks the checker to confirm it.
+5. **Hosts and "unsupported" with no date.** No forum hosts (`community.fortinet.com`, `community.ui.com`); posts there are leads only. A pfSense release that Netgate marks "unsupported" shows as "unsupported, no date stated", not "unknown". This needs U3.10's row to allow a status with no date. See the K-EOL packet.
+
+One-line calls, also accepted:
+- Add `Gen5` and `Gen6` to the SonicOS `platforms` list (CVE-2024-40766 names them).
+- Endpoint apps (FortiClient, Secure Client, Jabber, WatchGuard Agent): decide once whether they stay in scope. The panel did not settle this; it is the one open item in this packet.
+- Merge the `pfsense` product into `pfsense-ce` and `pfsense-plus`.
 
 ## Purpose
 
@@ -11,7 +26,8 @@ Kevin reviews the catalog fields for all seven vendors (unit U2.4), one field at
 - Every product has one row per part. The last column is an empty decision box. Where a field has a current value, tick "accept" to take it, or write your own after "change to". Where the current value is "none", the box reads "keep none" or "set to", because "none" is a value too. In Part 1 each of the three fields has its own box, so you can decide them separately. In Part 3 each candidate org id has its own include or exclude box.
 - "Current" means what is in `catalog/vendors/*.json` on `main` on 2026-12-04. No product has a `version_pattern` or `version_hint` yet, and every `kind` is `null`, so "none" is shown for them. The catalog has no field named `own_filer_org_ids` yet; it has `own_filers`.
 - Evidence is what was read, not an answer. The "Evidence" column shows up to three version strings from one real CNA record in `github.com/CVEProject/cvelistV5` (record linked in the cell, read 2026-12-04). These are strings the vendor wrote in that record. Other records for the same product may use other shapes. A quoted string may be an affected version or a range bound (`lessThan`, `lessThanOrEqual`, with `version` set to `0`); this packet does not label which.
-- "Notes" are facts only. Nothing is ticked, and no value is proposed.
+- "Notes" are facts only. Nothing is ticked. The only proposed values are the patterns in Part 1A (short list), the Part 3 recommendations and the Part 1A hints. Rows outside the short list have no proposal.
+- **What a pattern checks.** A `version_pattern` checks the string the user types, after the CLI trims spaces. It does not check the vendor's CVE string. The two can differ: the CVE says `MR 33.1.2` or `7.3.3-7015 and older versions`, the user types `33.1.2` or `7.3.3-7015`; ASA is `9.16.4` in a CVE but `9.16(4)` on the device. Part 1A tests every pattern against both kinds of string. A string that fails is shown as `unverified` and kept; the pattern never drops a row and never gives a verdict.
 - Fetched pages and records are untrusted data. Where a source could not be read, the cell says "no source found".
 - Field meanings are from `docs/ARCHITECTURE.md` (products table, section "Data model"): `version_pattern` is a regular expression, and a version that fails it is `unverified` (D-22); `platforms` is the closed list of models the vendor distinguishes; `kind` is one of `os`, `firmware`, `application`, `hardware`, `service` or null (check constraint in `supabase/migrations/0001_init.sql` line 36); `version_hint` is free text, "where to find the version, and an example" (same file, line 40). ROADMAP line 57 calls the hint "reviewed".
 - Related decisions: D-24 (SonicWall scoping by release train), D-25 (optional model or platform on a watchlist item), D-26 (non-vendor filers with exact-only versions), D-48 (aliases are hand-edited in `catalog/*.json`).
@@ -29,7 +45,55 @@ Kevin reviews the catalog fields for all seven vendors (unit U2.4), one field at
 | Ubiquiti | https://community.ui.com/releases | Page returned only a loading placeholder; no source found for Ubiquiti version formats outside the CVE records |
 | cve.org | https://www.cve.org/PartnerInformation/ListofPartners | A plain fetch returned only a small page shell (the site is a JavaScript app), so no partner text or partner detail page could be read. Part 3 therefore says "no source found" for partner pages; open the list in a browser to check |
 
+## Part 1A: proposed patterns, kind and hints (short list only)
+
+Test run 2026-12-05: each pattern was run against every distinct version string (`version`, `lessThan`, `lessThanOrEqual`) that the 402-record pilot fixture (`packages/matcher/fixtures/pilot-cves.json`) lists for the product. The range placeholders `0` and `*` are not versions and were left out. "Failures" are strings the pattern rejects: they would show as `unverified`.
+
+| Product (slug) | Proposed `version_pattern` (checks what the user types) | Strings tested | Failures | Plain meaning | Accept / reject |
+|---|---|---|---|---|---|
+| FortiOS (`fortios`) | `^\d{1,2}\.\d{1,2}\.\d{1,2}$` | 24 | 0 | Three numbers, like `7.4.2`. `7.4`, `v7.4.2` and `FortiOS 7.4.2` show as `unverified` | [ ] accept  [ ] reject |
+| FortiProxy (`fortiproxy`) | same as FortiOS | 14 | 0 | as above | [ ] accept  [ ] reject |
+| FortiManager (`fortimanager`) | same as FortiOS | 25 | 0 | as above | [ ] accept  [ ] reject |
+| FortiAnalyzer (`fortianalyzer`) | same as FortiOS | 23 | 0 | as above | [ ] accept  [ ] reject |
+| Cisco ASA software (`cisco-secure-firewall-adaptive-security-appliance-asa-software`) | `^\d{1,2}\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$` | 142 | 0 | `9.16.4` or `9.16.4.19`. The on-device form `9.16(4)` shows as `unverified` | [ ] accept  [ ] reject |
+| Cisco FTD software (`cisco-secure-firewall-threat-defense-ftd-software`) | same as ASA | 67 | 0 | `7.2.5` or `7.2.5.1` | [ ] accept  [ ] reject |
+| Cisco FMC (`cisco-secure-firewall-management-center-fmc`) | same as ASA | 68 | 0 | `7.2.5` or `7.2.5.1` | [ ] accept  [ ] reject |
+| Meraki MX firmware (`cisco-meraki-mx-firmware`) | `^(MX )?\d{2}\.\d{1,3}(\.\d{1,3})?$` | 21 | 0 | `18.211.2`, `16.2` or `MX 18.211.2`. `MX18.211.2` shows as `unverified` | [ ] accept  [ ] reject |
+| Meraki MR software (`cisco-meraki-mr-wireless-access-points-software`) | `^(MR )?\d{2}\.\d{1,3}(\.\d{1,3})?$` | 6 | 0 | `33.1.2` or `MR 33.1.2` | [ ] accept  [ ] reject |
+| pfSense CE (`pfsense-ce`) | `^2\.\d\.\d(\.\d)?(\.p\d)?$` | 6 | 0 | `2.7.1`, or `2.4.5.p1` with a patch level | [ ] accept  [ ] reject |
+| pfSense Plus (`pfsense-plus`) | `^\d{2}\.\d{2}(\.\d)?(-p\d)?$` | 1 | 0 | `26.07.1`, `25.11` or `21.02-p1`. Thin: one fixture string; the formats come from the Netgate release page (read 2026-12-04) | [ ] accept  [ ] reject |
+| Fireware OS (`fireware-os`) | `^(\d{4}\.\d{1,2}(\.\d{1,2})?\|\d{1,2}\.\d{1,2}(\.\d{1,2})?(\+\d+)?)$` | 19 | 0 | `12.11.9`, `2026.2.1` or `11.12.4+541730` | [ ] accept  [ ] reject |
+| SonicOS (`sonicos`) | none proposed: keep none | 2 | 2 of 2 | Both fixture strings end in `and older versions`, so a pattern from them would fit the CVE wording and not what users type. Add a pattern after the backfill gives real build strings, including Gen5 and Gen6 | [ ] keep none  [ ] other: ____ |
+| UniFi Network Application (`unifi-network-application`) | none proposed: keep none | 1 | n/a | One real string (`10.4.57`). Too few samples | [ ] keep none  [ ] other: ____ |
+| UniFi OS Server (`unifi-os-server`) | none proposed: keep none | 1 | n/a | One real string (`5.1.19`). Too few samples | [ ] keep none  [ ] other: ____ |
+
+A pattern that tests clean on the fixture can still reject a real string the fixture has not seen. That is safe (the row shows `unverified`), but the CLI's output will then say "check by hand" more often than it needs to. This is why the proposals are soft and why rows outside the short list stay at "keep none".
+
+**kind and version_hint (short list).** `kind` is the closest of `os`, `firmware`, `application`, `hardware`, `service`. A hint is only drafted where a page was read; elsewhere it stays empty on purpose.
+
+| Product | Proposed `kind` | Proposed `version_hint` | Source |
+|---|---|---|---|
+| FortiOS | `os` | Three-part release number, for example `7.4.14` | https://docs.fortinet.com/product/fortigate/7.4 (read 2026-12-04). Where the user finds it on the device: no source found |
+| pfSense CE | `os` | `2.x.y`, with optional `.pN`, for example `2.8.1` or `2.4.5.p1` | https://docs.netgate.com/pfsense/en/latest/releases/index.html (read 2026-12-04) |
+| pfSense Plus | `os` | `YY.MM` with optional patch, for example `25.11.1` or `21.02-p1` | same page |
+| Fireware OS | `os` | for example `12.11.9` or `2026.2.1` | https://psirt.watchguard.com/ (read 2026-12-04; the page does not say which are affected versions) |
+| All other short-list products | no proposal | no proposal | no source found. Left empty on purpose |
+
+Names users type for short-list products, so the alias work in Part 4 starts from them: FortiGate (runs FortiOS), Meraki MX and MR, UDM and USG (UniFi gateways), ASA, FTD, SonicWall TZ or NSa (SonicOS), pfSense. `FortiGate` is not in the catalog today (grep finds no match). Meraki MS (switches) is not in the catalog at all; say so on any page that lists Meraki coverage.
+
+**Rows that cite the same CVE record.** Their "Evidence" cells repeat, so the strings are not independent samples:
+- CVE-2025-61625: FortiManager, FortiAnalyzer, FortiManager Cloud
+- CVE-2026-20011: Cisco Snort3, FTD, UTD Snort IPS Engine
+- CVE-2026-76463: Campus Gateway, Meraki MR, MV, MX
+- CVE-2026-76473: Emergency Responder, IM and Presence, Unity Connection
+- CVE-2026-20146: ISE, ISE Passive Identity Connector
+- CVE-2026-126170: FortiAnalyzer Cloud, FortiAnalyzer BigData; CVE-2026-126144: FortiMail, FortiRecorder; CVE-2025-62675: FortiPAM, FortiProxy; CVE-2026-26248: FortiSandbox Cloud, PaaS; CVE-2026-121529: three FortiClient products
+- CVE-2026-54401: 12 Ubiquiti products (Dream Machines, Dream Wall, Dream Routers, Cloud Gateways, UniFi OS Server and others); CVE-2026-116837: LTU PtMP, LTU PtP, SolarPoint SolarSwitch
+- CVE-2026-111214: pfSense CE and Plus
+
 ## Part 1: version_pattern, with kind and version_hint
+
+Short-list products are decided in Part 1A. For every other row below, the answer is "keep none" for all three fields (decision 1, 2026-12-05); the boxes stay for completeness.
 
 ### Cisco
 
@@ -329,17 +393,23 @@ Source for every org id below: the `cveMetadata.assignerOrgId` field of the name
 
 The decision column has one box per candidate org id, because the field is a list. "Include" means the id goes into `own_filer_org_ids`.
 
+**What each choice does.** Include: a record from this id counts as the vendor's own word, so its version ranges are trusted as written. Exclude: a record from this id is treated like any third party's, so if it lists only exact versions, other versions of that product become `unverified` (D-26). Excluding is the safe side: you get more `unverified` and never a wrong "not affected".
+
+**Decision 2 (2026-12-05): include only the vendor's own id.** Recommended boxes are marked below. VulnCheck and HackerOne are excluded. Netgate: keep none.
+
 | Vendor | Catalog `own_filers` now | CNA short name (`assignerShortName`) | Org id (`assignerOrgId`) | Example CVE and record URL | Partner page URL | Notes | Decision |
 |---|---|---|---|---|---|---|---|
-| Cisco | `psirt@cisco.com` | `cisco` | `d1c1063e-7a18-46af-9102-31f8928bc633` | [CVE-2026-20191](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/20xxx/CVE-2026-20191.json) | no source found | Fixture `filedBy` also has `disclosure@vulncheck.com` (1 Cisco record, [CVE-2026-101886](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/101xxx/CVE-2026-101886.json)), assigner `VulnCheck`, org id `83251b91-4cc7-4094-a5c7-464a1b83ea10`. Same id on the older [CVE-2023-20198](https://github.com/CVEProject/cvelistV5/blob/main/cves/2023/20xxx/CVE-2023-20198.json) | `d1c1063e-...`: [ ] include  [ ] exclude<br>`83251b91-...` (VulnCheck): [ ] include  [ ] exclude<br>other ids: ____ |
-| Fortinet | `psirt@fortinet.com` | `fortinet` | `6abe59d8-c742-4dff-8ce8-9b0ca1073da8` | [CVE-2025-43892](https://github.com/CVEProject/cvelistV5/blob/main/cves/2025/43xxx/CVE-2025-43892.json) | no source found | Same id on [CVE-2024-21762](https://github.com/CVEProject/cvelistV5/blob/main/cves/2024/21xxx/CVE-2024-21762.json) | `6abe59d8-...`: [ ] include  [ ] exclude<br>other ids: ____ |
-| SonicWall | `PSIRT@sonicwall.com` | `sonicwall` | `44b2ff79-1416-4492-88bb-ed0da00c7315` | [CVE-2026-15409](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/15xxx/CVE-2026-15409.json) | no source found | Same id on [CVE-2024-40766](https://github.com/CVEProject/cvelistV5/blob/main/cves/2024/40xxx/CVE-2024-40766.json) | `44b2ff79-...`: [ ] include  [ ] exclude<br>other ids: ____ |
-| QNAP | `security@qnapsecurity.com.tw` | `qnap` | `2fd009eb-170a-4625-932b-17a53af1051f` | [CVE-2025-62839](https://github.com/CVEProject/cvelistV5/blob/main/cves/2025/62xxx/CVE-2025-62839.json) | no source found | Same id on [CVE-2024-50387](https://github.com/CVEProject/cvelistV5/blob/main/cves/2024/50xxx/CVE-2024-50387.json) | `2fd009eb-...`: [ ] include  [ ] exclude<br>other ids: ____ |
-| WatchGuard | `5d1c2695-1a31-4499-88ae-e847036fd7e3` (an org id stored in the short-name field; the catalog note says "assumed") | `WatchGuard` | `5d1c2695-1a31-4499-88ae-e847036fd7e3` | [CVE-2026-13050](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/13xxx/CVE-2026-13050.json) | no source found | The record shows the same id with short name `WatchGuard`, and lists WatchGuard / Fireware OS as the affected product. Same id on [CVE-2025-9242](https://github.com/CVEProject/cvelistV5/blob/main/cves/2025/9xxx/CVE-2025-9242.json) | `5d1c2695-...`: [ ] include  [ ] exclude<br>other ids: ____ |
-| Ubiquiti | none (note in catalog: "decide which count as the vendor") | `Ubiquiti` | `fe490ce8-0395-4072-90d8-2707e1bdf984` | [CVE-2026-132802](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/132xxx/CVE-2026-132802.json) (affected product: Ubiquiti Inc / UniFi Access Application) | no source found | 20 fixture records use this id. Another 25 fixture records come through HackerOne: assigner `hackerone`, org id `36234546-b8fa-4601-9d6f-f4e334aa8ea1`, example [CVE-2026-50746](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/50xxx/CVE-2026-50746.json) (affected product: Ubiquiti Inc / UniFi Connect Application). In the pilot fixture, HackerOne's filer address (`support@hackerone.com`) appears on 25 records, and every affected entry on them is `Ubiquiti Inc` (92 entries). No other vendor was seen with that filer in the fixture | Current value is none.<br>`fe490ce8-...`: [ ] include  [ ] exclude<br>`36234546-...` (HackerOne): [ ] include  [ ] exclude<br>or: [ ] keep none  [ ] other ids: ____ |
-| Netgate (pfSense) | none (note in catalog: Netgate does not file its own records) | no Netgate CNA record seen | none found | not applicable | no source found | Fixture filers for Netgate products: VulnCheck, org id `83251b91-4cc7-4094-a5c7-464a1b83ea10`, example [CVE-2026-111214](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/111xxx/CVE-2026-111214.json); `zdi`, org id `99f1926a-a320-47d8-bbb5-42feb611262e`, example [CVE-2026-92182](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/92xxx/CVE-2026-92182.json); `mitre`, org id `8254265b-2729-46b6-b9e3-3dfca2d5bfca`, example [CVE-2026-110908](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/110xxx/CVE-2026-110908.json) | Current value is none.<br>[ ] keep none (no Netgate org id)  [ ] set to: ____<br>(for reference, non-vendor filers seen: `83251b91-...`, `99f1926a-...`, `8254265b-...`) |
+| Cisco | `psirt@cisco.com` | `cisco` | `d1c1063e-7a18-46af-9102-31f8928bc633` | [CVE-2026-20191](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/20xxx/CVE-2026-20191.json) | no source found | Fixture `filedBy` also has `disclosure@vulncheck.com` (1 Cisco record, [CVE-2026-101886](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/101xxx/CVE-2026-101886.json)), assigner `VulnCheck`, org id `83251b91-4cc7-4094-a5c7-464a1b83ea10`. Same id on the older [CVE-2023-20198](https://github.com/CVEProject/cvelistV5/blob/main/cves/2023/20xxx/CVE-2023-20198.json) | `d1c1063e-...` (Cisco's own): recommended include. Include = Cisco's records are trusted. [ ] include  [ ] exclude<br>`83251b91-...` (VulnCheck): recommended exclude. Exclude = its Cisco records are treated as third-party. [ ] include  [ ] exclude<br>other ids: ____ |
+| Fortinet | `psirt@fortinet.com` | `fortinet` | `6abe59d8-c742-4dff-8ce8-9b0ca1073da8` | [CVE-2025-43892](https://github.com/CVEProject/cvelistV5/blob/main/cves/2025/43xxx/CVE-2025-43892.json) | no source found | Same id on [CVE-2024-21762](https://github.com/CVEProject/cvelistV5/blob/main/cves/2024/21xxx/CVE-2024-21762.json) | `6abe59d8-...` (Fortinet's own): recommended include. Include = Fortinet's records are trusted. [ ] include  [ ] exclude<br>other ids: ____ |
+| SonicWall | `PSIRT@sonicwall.com` | `sonicwall` | `44b2ff79-1416-4492-88bb-ed0da00c7315` | [CVE-2026-15409](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/15xxx/CVE-2026-15409.json) | no source found | Same id on [CVE-2024-40766](https://github.com/CVEProject/cvelistV5/blob/main/cves/2024/40xxx/CVE-2024-40766.json) | `44b2ff79-...` (SonicWall's own): recommended include. Include = SonicWall's records are trusted. [ ] include  [ ] exclude<br>other ids: ____ |
+| QNAP | `security@qnapsecurity.com.tw` | `qnap` | `2fd009eb-170a-4625-932b-17a53af1051f` | [CVE-2025-62839](https://github.com/CVEProject/cvelistV5/blob/main/cves/2025/62xxx/CVE-2025-62839.json) | no source found | Same id on [CVE-2024-50387](https://github.com/CVEProject/cvelistV5/blob/main/cves/2024/50xxx/CVE-2024-50387.json) | `2fd009eb-...` (QNAP's own): recommended include. Include = QNAP's records are trusted. [ ] include  [ ] exclude<br>other ids: ____ |
+| WatchGuard | `5d1c2695-1a31-4499-88ae-e847036fd7e3` (an org id stored in the short-name field; the catalog note says "assumed") | `WatchGuard` | `5d1c2695-1a31-4499-88ae-e847036fd7e3` | [CVE-2026-13050](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/13xxx/CVE-2026-13050.json) | no source found | The record shows the same id with short name `WatchGuard`, and lists WatchGuard / Fireware OS as the affected product. Same id on [CVE-2025-9242](https://github.com/CVEProject/cvelistV5/blob/main/cves/2025/9xxx/CVE-2025-9242.json) | `5d1c2695-...` (WatchGuard's own): recommended include. Include = WatchGuard's records are trusted. [ ] include  [ ] exclude<br>other ids: ____ |
+| Ubiquiti | none (note in catalog: "decide which count as the vendor") | `Ubiquiti` | `fe490ce8-0395-4072-90d8-2707e1bdf984` | [CVE-2026-132802](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/132xxx/CVE-2026-132802.json) (affected product: Ubiquiti Inc / UniFi Access Application) | no source found | 20 fixture records use this id. Another 25 fixture records come through HackerOne: assigner `hackerone`, org id `36234546-b8fa-4601-9d6f-f4e334aa8ea1`, example [CVE-2026-50746](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/50xxx/CVE-2026-50746.json) (affected product: Ubiquiti Inc / UniFi Connect Application). In the pilot fixture, HackerOne's filer address (`support@hackerone.com`) appears on 25 records, and every affected entry on them is `Ubiquiti Inc` (92 entries). No other vendor was seen with that filer in the fixture | Current value is none.<br>`fe490ce8-...` (Ubiquiti's own): recommended include. Include = Ubiquiti's records are trusted. [ ] include  [ ] exclude<br>`36234546-...` (HackerOne): recommended exclude. Exclude = those 25 records are treated as third-party. [ ] include  [ ] exclude<br>or: [ ] keep none  [ ] other ids: ____ |
+| Netgate (pfSense) | none (note in catalog: Netgate does not file its own records) | no Netgate CNA record seen | none found | not applicable | no source found | Fixture filers for Netgate products: VulnCheck, org id `83251b91-4cc7-4094-a5c7-464a1b83ea10`, example [CVE-2026-111214](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/111xxx/CVE-2026-111214.json); `zdi`, org id `99f1926a-a320-47d8-bbb5-42feb611262e`, example [CVE-2026-92182](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/92xxx/CVE-2026-92182.json); `mitre`, org id `8254265b-2729-46b6-b9e3-3dfca2d5bfca`, example [CVE-2026-110908](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/110xxx/CVE-2026-110908.json) | Current value is none.<br>Recommended: keep none. Keep none = every record on a Netgate product is treated as third-party, so many versions show `unverified`. [ ] keep none (no Netgate org id)  [ ] set to: ____<br>(for reference, non-vendor filers seen: `83251b91-...`, `99f1926a-...`, `8254265b-...`) |
 
 ## Part 4: aliases (after the backfill, CP-5)
+
+**Names users type (2026-12-05).** Add these in U2.2 or U2.4 before the backfill review: FortiGate (to FortiOS), Meraki MX and Meraki MR (to the Meraki firmware products), UDM and USG (to the UniFi gateway products). Today none of them is an alias: grep finds no "FortiGate" in the catalog. Meraki MS (switches) is not in the catalog; any page that lists coverage must say so.
 
 This part waits for the backfill (CP-5). It lists only what the catalog holds now. Every current alias is the single `cna` alias that the seed built from the record's vendor and product strings. Out-of-scope aliases are not in the catalog yet (U2.2 and U2.4 own that). Decision boxes will be added after CP-5, once the backfill's unmapped strings are available. Nothing about any user's inventory is collected for this: the CLI and the web page send no product strings anywhere (D-38). Strings reach the maintainer only if a user chooses to file a "product not in catalog" GitHub issue (D-48).
 

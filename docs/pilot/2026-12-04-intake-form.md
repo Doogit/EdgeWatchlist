@@ -1,5 +1,7 @@
 # Pilot intake form (draft for Kevin to build and send)
 
+On hold until a complete build meets the v1 goals (Kevin, 2026-12-05). Pilot decisions 1 to 5 are applied when outreach is near.
+
 **Please do not send device lists, client names or exact versions.**
 
 Status: draft, 2026-12-04. Nothing is pre-ticked or pre-decided.
