@@ -3,8 +3,12 @@
 // affected, not_affected or not_listed from that entry.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { evaluate, evaluateEntry } from "../src/evaluate.ts";
-import type { NormalizedEntry, Rule, Verdict } from "../src/types.ts";
+import { normalizeEntry } from "../src/normalize.ts";
+import { GENERIC, PROFILES } from "../src/profiles.ts";
+import { RULE_KINDS, STATUSES } from "../src/types.ts";
+import type { CnaAffected, NormalizedEntry, Rule, Verdict } from "../src/types.ts";
 
 const rule = (over: Record<string, unknown> = {}): Rule =>
   ({ kind: "range", status: "affected", parser: "test", raw: {}, ...over }) as unknown as Rule;
@@ -76,6 +80,36 @@ test("T10 a hostile unknown value is sanitised in the reason", () => {
   assert.ok(quoted, `no quoted value in: ${v.reason}`);
   assert.ok(Array.from(quoted[1]).length <= 120);
   assert.equal((v.reason.match(/"/g) ?? []).length, 2);
+});
+
+// Guards that already held before the build (added after the tests commit).
+test("G1 an affected entry still beats an unknown entry", () => {
+  const unknown = entry({ rules: [rule({ kind: "regex" })] });
+  const affected = entry({ rules: [rule({ kind: "all", status: "affected" })] });
+  assert.equal(evaluate([unknown, affected], { version: "5.0" }).status, "affected");
+});
+
+test("G2 normalizer output over the 402 records never trips the unknown check", () => {
+  const fixtures: { id: string; affected: CnaAffected[] }[] = JSON.parse(
+    readFileSync(new URL("../fixtures/pilot-cves.json", import.meta.url), "utf8"),
+  );
+  assert.equal(fixtures.length, 402);
+  const known = new Set<string>([...PROFILES.map((p) => p.id), GENERIC.id]);
+  const hits: string[] = [];
+  for (const f of fixtures)
+    for (const e of f.affected.map(normalizeEntry)) {
+      assert.ok(known.has(e.profile));
+      for (const r of e.rules) assert.ok((RULE_KINDS as readonly string[]).includes(r.kind) && (STATUSES as readonly string[]).includes(r.status));
+      for (const version of ["1.0", "n/a"]) {
+        const v = evaluateEntry(e, { version });
+        if (/update the CLI/.test(v.reason)) hits.push(`${f.id} ${e.product}: ${v.reason}`);
+      }
+    }
+  assert.deepEqual(hits, []);
+});
+
+test("G3 the generic profile id is known", () => {
+  assert.equal(ev(entry({ profile: "generic", rules: [rule({ kind: "all" })] })).status, "affected");
 });
 
 test("T11 the platform note is sanitised", () => {
