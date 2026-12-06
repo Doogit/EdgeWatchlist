@@ -37,7 +37,12 @@ test("E10 the job runs in supabase-prod with read-only contents and a serial con
   const jobs = Object.values(wf.jobs) as { environment?: unknown; permissions?: unknown }[];
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].environment, "supabase-prod");
-  assert.equal(jobs[0].permissions, undefined, "no job-level permission widening");
+  // Review r3 SF1: the merged-PR guard reads commits/{sha}/pulls, which needs pull-requests: read.
+  assert.deepEqual(
+    jobs[0].permissions,
+    { contents: "read", "pull-requests": "read" },
+    "job adds only pull-requests: read, nothing writable",
+  );
   assert.equal(wf.concurrency.group, "seed-catalog");
   assert.equal(wf.concurrency["cancel-in-progress"], false);
 });
@@ -63,6 +68,100 @@ test("E10 the seed step takes the retire list only from the dispatch input", () 
 test("E10/E11 the file says to retire vendors through manual dispatch", () => {
   assert.match(text, /^\s*#.*(dispatch)/im);
   assert.match(text, /^\s*#.*push/im, "a comment explains the push trigger");
+});
+
+// Review r3 SF1 and SF2: two guards run before npm ci and before any step that gets the
+// service role key. SF2 (r4 #1, #2): the catalog/ tree at the commit must equal the catalog/
+// tree at the head of main, on push and on dispatch, so a rerun of an old run whose catalog is
+// stale fails without seeding, while an unrelated later commit on main does not block it.
+// SF1: on push, the commit must belong to a PR merged into main, so a direct push does not seed.
+// biome-ignore lint/suspicious/noExplicitAny: parsed steps
+const guardSteps = (Object.values(wf.jobs)[0] as any).steps as any[];
+const runText = (s: { run?: unknown }) => (typeof s.run === "string" ? s.run : "");
+const headGuard = guardSteps.findIndex((s) => /git\/trees\//.test(runText(s)));
+const prGuard = guardSteps.findIndex((s) => /commits\/\$\{?SHA\}?\/pulls/.test(runText(s)));
+
+test("SF1/SF2 both guards exist", () => {
+  assert.ok(headGuard >= 0, "a step compares catalog trees (repos/$REPO/git/trees/...)");
+  assert.ok(prGuard >= 0, "a step looks up the merged PR for the commit (repos/$REPO/commits/$SHA/pulls)");
+  assert.match(runText(guardSteps[prGuard]), /merged_at/, "the PR guard requires merged_at");
+  assert.match(runText(guardSteps[prGuard]), /base\.ref/, "the PR guard requires base.ref main");
+  assert.match(runText(guardSteps[prGuard]), /"main"/, "the PR guard compares base.ref with main");
+});
+
+test("SF2 r4 #2 the stale guard compares the catalog/ tree at the commit with the one at the head of main", () => {
+  const run = runText(guardSteps[headGuard]);
+  assert.match(run, /commits\/\$\{?SHA\}?\b/, "reads the commit's tree");
+  assert.match(run, /commits\/main\b/, "reads the head of main's tree");
+  assert.match(run, /\.path == "catalog"/, "picks the catalog entry");
+  assert.match(run, /\.type == "tree"/, "the catalog entry must be a tree");
+  assert.match(run, /!=/, "fails when the trees differ");
+});
+
+test("SF2 r4 #2 the stale guard fails closed: strict shell and an explicit empty check", () => {
+  const run = runText(guardSteps[headGuard]);
+  assert.match(run, /^set -euo pipefail$/m, "set -euo pipefail");
+  assert.match(run, /\[ -z "\$\w+" \]/, "an empty tree hash fails the step");
+});
+
+test("SF2 r4 #1 the stale guard runs on push and dispatch; the merged-PR guard only on push", () => {
+  assert.ok(headGuard >= 0 && prGuard >= 0);
+  assert.equal(guardSteps[headGuard].if, undefined, "the stale guard has no if: it runs for dispatch too");
+  assert.equal(guardSteps[prGuard].if, "github.event_name == 'push'");
+});
+
+test("r4 #3 the guards actually block: failing exit, no continue-on-error, no always()-style step after", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: parsed job
+  const job = Object.values(wf.jobs)[0] as any;
+  assert.equal(job["continue-on-error"], undefined, "the job does not continue on error");
+  for (const i of [headGuard, prGuard]) {
+    assert.ok(i >= 0);
+    assert.equal(guardSteps[i]["continue-on-error"], undefined, "a guard never continues on error");
+    assert.match(runText(guardSteps[i]), /^\s*exit 1$/m, "a guard ends with a failing exit");
+  }
+  for (const s of guardSteps) {
+    const cond = typeof s.if === "string" ? s.if : "";
+    assert.ok(!/always\(\)|failure\(\)|cancelled\(\)/.test(cond), `step "${s.name ?? s.uses ?? s.run}" runs after a failure`);
+  }
+});
+
+test("r4 #4 the merged-PR guard tolerates a transient API error and retries", () => {
+  const run = runText(guardSteps[prGuard]);
+  assert.match(run, /n=\$\(gh api[^\n]*\)\s*\|\|\s*n=0/, "a failed gh api call counts as not found yet, then retries");
+});
+
+test("r4 #1 #5 the comments match the guards", () => {
+  assert.ok(!/Dispatch skips both guards/.test(text), "dispatch no longer skips the stale guard");
+  assert.match(text, /^\s*#.*ruleset/im, "the comment names the main ruleset as an extra layer");
+});
+
+test("SF1/SF2 the guards run before npm ci and before any step that has the service role key", () => {
+  const npmCi = guardSteps.findIndex((s) => /\bnpm ci\b/.test(runText(s)));
+  const keyed = guardSteps
+    .map((s, i) => (JSON.stringify(s).includes("SUPABASE_SERVICE_ROLE_KEY") ? i : -1))
+    .filter((i) => i >= 0);
+  assert.ok(npmCi >= 0 && keyed.length > 0);
+  for (const i of [headGuard, prGuard]) {
+    assert.ok(i >= 0);
+    assert.ok(i < npmCi, "guard runs before npm ci");
+    for (const k of keyed) assert.ok(i < k, "guard runs before every step with the key");
+    assert.ok(!JSON.stringify(guardSteps[i]).includes("SUPABASE_SERVICE_ROLE_KEY"), "guard never sees the key");
+  }
+});
+
+test("SF1/SF2 the guards take github values through env, not ${{ }} in the script", () => {
+  for (const i of [headGuard, prGuard]) {
+    assert.ok(i >= 0);
+    const s = guardSteps[i];
+    assert.ok(!/\$\{\{/.test(s.run), "no expression inside the run script");
+    assert.equal(s.env.GH_TOKEN, "${{ github.token }}");
+    assert.equal(s.env.REPO, "${{ github.repository }}");
+    assert.equal(s.env.SHA, "${{ github.sha }}");
+  }
+});
+
+test("SF1 the comment no longer claims the push trigger assumes U0.13", () => {
+  assert.ok(!/assumes U0\.13/.test(text));
 });
 
 test("E10 npm run check-workflows passes on the repo with the push trigger", () => {
