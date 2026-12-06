@@ -18,7 +18,8 @@ import { type ApplyArgs, makeRenormalizeHandler } from "./renormalize.ts";
 const RETRY_SECONDS = 300;
 const PURGE_AFTER_DAYS = 7;
 // renormalize_cve jobs queued per run (queue_renormalize p_limit). One set-based
-// RPC; the jobs themselves are drained one per claim within the budget.
+// RPC; the jobs themselves are drained one per claim, at most MAX_JOBS_PER_RUN
+// (loop.ts, the CPU cap) within the wall budget.
 const RENORMALIZE_QUEUE_LIMIT = 200;
 const CATALOG_ROW_LIMIT = 1000; // PostgREST max_rows; a full page may be truncated
 

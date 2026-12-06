@@ -29,6 +29,15 @@ export const BATCH = 1;
 // Longer than the 150 s Edge Function wall clock, so a lease cannot expire
 // while the invocation that holds it is still alive (review round 2, S1).
 export const LEASE_SECONDS = 160;
+// At most this many jobs are claimed per run, so a backlog cannot pass the
+// 2 s CPU limit (review r3 A1). The wall budget alone allows hundreds of jobs.
+// Measured (2026-12-05, local Deno) for one renormalize_cve job's synchronous
+// work (JSON.parse of the stored raw, JSON.stringify, parseRecord with its
+// entry hashes, the RPC body): at most 1.2 ms for the largest real fixture
+// (22 KB, GC outliers to 9 ms), 41 ms median for a synthetic record at the
+// 1 MiB limit. 50 jobs at a 15 ms allowance each (parse, outliers and three
+// supabase-js requests) is 750 ms. 50 a minute drains 3,000 CVEs an hour.
+export const MAX_JOBS_PER_RUN = 50;
 
 export interface RunOptions {
   batch: number;
@@ -39,6 +48,8 @@ export interface RunOptions {
   handlers: Record<string, Handler>;
   // Stop claiming new batches after this many ms (the 150 s wall clock). Default 100000.
   budgetMs?: number;
+  // Stop claiming once this many jobs were claimed in the run. Default MAX_JOBS_PER_RUN.
+  maxJobs?: number;
   // Clock for the budget, injectable in tests. Default Date.now.
   now?: () => number;
 }
@@ -71,7 +82,7 @@ function errorText(e: unknown): string {
 }
 
 // Purges done jobs once, then claims batches of the handled kinds until
-// claimJobs returns none or the budget is spent. Selftest jobs are claimed-and-left: no handler, no
+// claimJobs returns none, the budget is spent or maxJobs were claimed. Selftest jobs are claimed-and-left: no handler, no
 // completeJob, no failJob; the lease expires and claim_jobs fails them (their
 // max_attempts is 1). A kind with no handler is failed with an error naming
 // the kind, never marked done. A handler that throws fails only its own job,
@@ -93,8 +104,10 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
   // p_kinds). No handlers means an empty list, which claims nothing.
   const kinds = Object.keys(opts.handlers);
 
-  while (now() - start < budgetMs) {
-    const jobs = await db.claimJobs(opts.batch, opts.leaseSeconds, kinds);
+  const maxJobs = opts.maxJobs ?? MAX_JOBS_PER_RUN;
+
+  while (now() - start < budgetMs && s.claimed < maxJobs) {
+    const jobs = await db.claimJobs(Math.min(opts.batch, maxJobs - s.claimed), opts.leaseSeconds, kinds);
     if (jobs.length === 0) break;
     s.claimed += jobs.length;
     for (const job of jobs) {

@@ -72,6 +72,9 @@ Deno.test("E10 a payload newer than the worker also fails without stamping (a ro
   const msg = await rejects(makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "3" })), "newer version");
   notStub(msg);
   eq(d.applied, [], "apply was never called");
+  // Review r3 A2: queue_renormalize (0012) matches this text to tell a refused
+  // job from a real failure; job-hold.sql uses the same string.
+  eq(msg, "renormalize_cve job for normalizer version 3, worker runs 2", "version-mismatch text queue_renormalize matches");
 });
 
 // Review r2 A1: a record withdrawn after the job was queued is a no-op, not a

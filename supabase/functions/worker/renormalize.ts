@@ -42,7 +42,9 @@ const CVE_ID = /^CVE-\d{4}-\d{4,12}$/;
 // A job queued for another version fails and never stamps (execution plan
 // U2.12, Kevin; review r2 C1 restored this over r1's "complete as superseded").
 // A failed job for an older version does not block queue_renormalize from
-// queuing the CVE for the running version.
+// queuing the CVE for the running version, nor does a job that failed with this
+// text (0012 matches its "renormalize_cve job for normalizer version " prefix;
+// renormalize_test.ts pins it, review r3 A2).
 //
 // A stored record that parses as withdrawn (withdrawn after the job was
 // queued) is a no-op: the handler resolves without calling apply, so the loop

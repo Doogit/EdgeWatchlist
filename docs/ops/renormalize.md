@@ -1,0 +1,37 @@
+# Normalizer version bump and re-normalisation (U2.12)
+
+When `NORMALIZER_VERSION` in `packages/matcher/src/version.ts` changes, every stored `affected_entries` row must be re-normalised. The `worker` does that: each run calls `queue_renormalize` with its own version, then drains `renormalize_cve` jobs, at most 50 per run (`MAX_JOBS_PER_RUN`). See ARCHITECTURE, "affected_entries.normalizer_version is older than the deployed matcher".
+
+## Deploy order
+
+Every function that imports `NORMALIZER_VERSION` writes entries: `ingest-cves`, `ingest-kev` and `worker`. The backfill workflow runs from `main`, so it is always current. (`ingest-epss` imports ingest's parser too but writes no entries.) Deploy all three from the same commit, in this order:
+
+1. Apply any new migration.
+2. Deploy `ingest-cves` and `ingest-kev`.
+3. Deploy `worker`.
+
+The database refuses an entry whose integer version is below the highest stored one (trigger `affected_entries_version_floor`, migration `0012`). If a function built before the bump is still deployed once newer entries exist, its writes fail with `normalizer_version N is older than stored version M`. The ingest run fails and its cursor stays where it was, so nothing is lost. Deploy that function from the current commit and the next run catches up.
+
+Never roll the version back. To undo a normalizer change, revert the code and bump to a new, higher number.
+
+Read back after the worker has drained (no pending `renormalize_cve` jobs):
+
+```sql
+select normalizer_version, count(*), count(distinct cve_id) from affected_entries group by 1;
+-- expect one row, the deployed version
+select status, count(*) from jobs where kind = 'renormalize_cve' group by 1;
+```
+
+## Failed renormalize_cve jobs
+
+Failed jobs are never purged, so the daily ops check alerts on `failed-jobs` until they are deleted.
+
+- **Version mismatch.** A job queued for one version and claimed by a worker of another fails after its retries with `last_error` starting `renormalize_cve job for normalizer version`. This happens to a backlog that is still pending when the next version deploys, and after a rollback. It does not stop the CVE from being queued again by a worker of the right version. Delete these rows once the current worker is deployed:
+
+  ```sql
+  delete from jobs
+   where kind = 'renormalize_cve' and status = 'failed'
+     and last_error like 'renormalize_cve job for normalizer version %';
+  ```
+
+- **Any other failure** (a record that no longer parses, an RPC refusal): read `last_error`, fix the cause, then delete the row. A failed job for the running version stops `queue_renormalize` from queuing that CVE again, so deleting it is what re-queues the CVE.
