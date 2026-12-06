@@ -90,6 +90,9 @@ test("R1 malformed platforms, entries and rules are unverified and do not throw 
     ["platforms object", entry({ platforms: {}, rules: [rule({ kind: "unparsed", status: "unaffected" })] })],
     ["platform not a string", entry({ platforms: [5], rules: [ok] })],
     ["exact with no value", entry({ rules: [rule({ kind: "exact" })] })],
+    ["exact value empty", entry({ defaultStatus: "unaffected", rules: [rule({ kind: "exact", value: "" })] })],
+    ["exact value with no digit", entry({ defaultStatus: "unaffected", rules: [rule({ kind: "exact", value: "abc" })] })],
+    ["empty rules list", entry({ defaultStatus: "unaffected", rules: [] })],
     ["range hi not orderable", entry({ defaultStatus: "unaffected", rules: [rule({ lo: "1.0", hi: "abc" })] })],
     ["range hi empty", entry({ defaultStatus: "unaffected", rules: [rule({ lo: "1.0", hi: "" })] })],
     ["range lo not orderable", entry({ defaultStatus: "affected", rules: [rule({ status: "unaffected", lo: "zzz" })] })],
@@ -115,6 +118,10 @@ test("R1 malformed platforms, entries and rules are unverified and do not throw 
     }
     if (e !== null && typeof (e as NormalizedEntry).platforms === "undefined") assertUpdateCli(ev(e as NormalizedEntry));
   }
+});
+
+test("R2 an entry list that is not an array is unverified and does not throw (r2 N-2)", () => {
+  assertUpdateCli(safeRun(() => evaluate(null as unknown as NormalizedEntry[], { version: "5.0" })));
 });
 
 test("R1 an unknown key in a rule is an unknown comparison (S-2)", () => {
