@@ -64,7 +64,8 @@ test("SonicWall: prose upper bounds, no declared default", () => {
   assert.equal(verdict(two, "8.1.0-8017"), "affected");
   assert.equal(verdict(two, "7.3.4-7013"), "not_listed"); // the Gen7 fix; must not fall under the Gen8 statement
   assert.equal(verdict(two, "8.2.3-8015"), "not_listed");
-  assert.equal(verdict(two, "6.5.5.1-6n"), "not_listed"); // Gen6 is outside both trains
+  // D-24 (U2.9): Gen6 is below the lowest stated train; the vendor did not mention it, so unverified.
+  assert.equal(verdict(two, "6.5.5.1-6n"), "unverified");
   const sma: CnaAffected = {
     vendor: "SonicWall", product: "SMA1000",
     versions: [

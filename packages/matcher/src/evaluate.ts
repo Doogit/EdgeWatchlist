@@ -4,7 +4,9 @@ import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens } 
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
 
-type Hit = true | false | "incomparable";
+// "off-train": inside a train-scoped statement's bound, but in no train the entry states (hard mode)
+// or outside the statement's assumed train (soft mode) (D-24).
+type Hit = true | false | "incomparable" | "off-train";
 
 export interface Installed {
   version: string;
@@ -12,7 +14,10 @@ export interface Installed {
   platform?: string; // hardware model or platform, e.g. "T35"; picks between model-specific entries
 }
 
-function contains(rule: Rule, v: string, qualifier: string | undefined): Hit {
+// A prefix on a range with no lower bound comes only from scopeTrains (hard mode): the statement's train.
+const isTrainScoped = (rule: Rule): boolean => rule.kind === "range" && rule.lo === undefined && rule.prefix !== undefined;
+
+function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[]): Hit {
   if (rule.kind === "all") return true;
   if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
   if (rule.qualifier && qualifier && normalizeForEquality(rule.qualifier) !== normalizeForEquality(qualifier)) return false;
@@ -23,13 +28,17 @@ function contains(rule: Rule, v: string, qualifier: string | undefined): Hit {
   }
   // range
   if (!isOrderable(v)) return "incomparable";
-  if (rule.prefix && !startsWithTokens(v, rule.prefix)) return false;
+  const scoped = isTrainScoped(rule);
+  if (rule.prefix && !scoped && !startsWithTokens(v, rule.prefix)) return false;
   if (rule.lo !== undefined && compareVersions(v, rule.lo) < 0) return false;
   if (rule.hi !== undefined) {
     const c = compareVersions(v, rule.hi);
     if (rule.hiInclusive ? c > 0 : c >= 0) return false;
   }
-  if (rule.softPrefix && !startsWithTokens(v, rule.softPrefix)) return "incomparable";
+  // Inside the bound, outside the statement's train: another stated train's version is not matched
+  // here; a version in no stated train was not mentioned by the vendor.
+  if (scoped && !startsWithTokens(v, rule.prefix!)) return trains.some((t) => startsWithTokens(v, t)) ? false : "off-train";
+  if (rule.softPrefix && !startsWithTokens(v, rule.softPrefix)) return "off-train";
   return true;
 }
 
@@ -40,25 +49,42 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   const qualifier = installed.qualifier ?? cleaned.qualifier;
   if (!/\d/.test(v)) return { status: "unverified", reason: "installed version has no version number" };
 
+  const trains = entry.rules.filter(isTrainScoped).map((r) => r.prefix!);
   let unaffectedHit: Rule | undefined;
-  let blocker: Rule | undefined;
+  let blocker: Verdict | undefined;
+  let offTrain: Rule | undefined;
+  const block = (rule: Rule): Verdict => ({ status: "unverified", reason: `could not evaluate: ${describe(rule)}`, rule });
   for (const rule of entry.rules) {
-    const hit = contains(rule, v, qualifier);
+    const hit = contains(rule, v, qualifier, trains);
     if (hit === true && rule.status === "affected") {
       // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
       if (rule.qualifier && !qualifier && profile.qualifierRestricts) {
-        blocker ??= rule;
+        blocker ??= block(rule);
         continue;
       }
       return { status: "affected", reason: describe(rule), rule };
     }
     if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
     // The vendor says nothing about this version's status: show it, do not guess.
-    if (hit === true && rule.status === "unknown") blocker ??= rule;
-    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= rule;
+    if (hit === true && rule.status === "unknown") blocker ??= block(rule);
+    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule);
+    if (hit === "off-train") offTrain ??= rule;
   }
   if (unaffectedHit) return { status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit };
-  if (blocker) return { status: "unverified", reason: `could not evaluate: ${describe(blocker)}`, rule: blocker };
+  if (blocker) return blocker;
+  if (offTrain) {
+    // The statement literally covers this version and the vendor default covers a train it did not
+    // mention, so with default affected both readings agree (D-24).
+    if (entry.defaultStatus === "affected") return { status: "affected", reason: `${quoteBound(offTrain)} literally covers ${v}, and the vendor default is affected`, rule: offTrain };
+    const why = offTrain.softPrefix
+      ? "we cannot tell which release train each statement covers"
+      : "the vendor writes one statement per release train and did not state this version's train";
+    return {
+      status: "unverified",
+      reason: `${quoteBound(offTrain)} literally covers ${v}, but ${why}. Check the advisory.`,
+      rule: offTrain,
+    };
+  }
   if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
   if (entry.defaultStatus === "unaffected") return { status: "not_affected", reason: "outside every affected range; vendor default is unaffected" };
   return { status: "not_listed", reason: "outside every stated version; vendor declared no default" };
@@ -94,21 +120,39 @@ function selectByPlatform(entries: NormalizedEntry[], platform: string | undefin
   return generic.length ? generic : entries;
 }
 
+// The vendor's own words for a bound: the prose it wrote, or the structured upper bound.
+function quoteBound(rule: Rule): string {
+  const text = rule.raw.upper !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${rule.raw.upper}` : (rule.raw.version ?? describe(rule));
+  return `The vendor says "${safe(text)}"; that`;
+}
+
+// Fetched text is data: one line with no control, format (bidi, zero-width), separator or lone
+// surrogate characters, no `"` that could end a quotation, at most 120 code points.
+function safe(text: string): string {
+  const clean = text
+    .replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/"/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  const points = Array.from(clean);
+  return points.length > 120 ? `${points.slice(0, 119).join("")}…` : clean;
+}
+
 export function describe(rule: Rule): string {
   switch (rule.kind) {
     case "all":
       return "all versions";
     case "exact":
-      return `version ${rule.value}`;
+      return `version ${safe(rule.value ?? "")}`;
     case "range": {
-      const lo = rule.lo !== undefined ? `>= ${rule.lo}` : "";
-      const hi = rule.hi !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${rule.hi}` : "";
-      const q = (rule.qualifier ? ` (${rule.qualifier})` : "") + (rule.softPrefix ? ` [assumed ${rule.softPrefix}.x only]` : "");
-      return [lo, hi].filter(Boolean).join(" and ") + q || `the ${rule.prefix} train`;
+      const lo = rule.lo !== undefined ? `>= ${safe(rule.lo)}` : "";
+      const hi = rule.hi !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${safe(rule.hi)}` : "";
+      const q = rule.qualifier ? ` (${safe(rule.qualifier)})` : "";
+      return [lo, hi].filter(Boolean).join(" and ") + q || `the ${safe(rule.prefix ?? "")} train`;
     }
     case "unspecified":
       return "vendor gave no version";
     default:
-      return `unparsed "${rule.raw.version ?? ""}${rule.raw.upper ? " .. " + rule.raw.upper : ""}"`;
+      return `unparsed "${safe(rule.raw.version ?? "")}${rule.raw.upper ? ` .. ${safe(rule.raw.upper)}` : ""}"`;
   }
 }
