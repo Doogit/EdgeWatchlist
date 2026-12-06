@@ -248,6 +248,22 @@ jobs:
             echo "matcher fixtures under Deno: no test ran" >&2
             exit 1
           fi
+      # U4.2: the CLI under Deno with its own config (the root deno.json excludes packages/). Runs on
+      # ubuntu so the Unix file-mode tests (0700/0600) run. The grep fails the step if no test ran.
+      - name: CLI (Deno)
+        env:
+          NO_COLOR: "1"
+        run: |
+          set -euo pipefail
+          deno check --config packages/cli/deno.json packages/cli/src/main.ts
+          status=0
+          out=$(deno test --config packages/cli/deno.json --allow-read --allow-write --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME packages/cli/ 2>&1) || status=$?
+          printf '%s\n' "$out"
+          [ "$status" = 0 ]
+          if ! grep -Eq '^ok \| [1-9][0-9]* passed \| 0 failed' <<<"$out"; then
+            echo "cli under Deno: no test ran" >&2
+            exit 1
+          fi
 
   db:
     name: DB (local Supabase stack)
