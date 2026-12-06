@@ -31,6 +31,10 @@ export const RULE_KINDS = [
 ] as const;
 export type RuleKind = (typeof RULE_KINDS)[number];
 
+// Every key a Rule may carry. Any other key in a published rule is an unknown comparison and makes the
+// entry `unverified` (D-47); a unit that adds a Rule field adds it here in the same PR.
+export const RULE_FIELDS = ["kind", "status", "lo", "hi", "hiInclusive", "value", "prefix", "softPrefix", "qualifier", "parser", "raw"] as const;
+
 export interface Rule {
   kind: RuleKind;
   status: Status;

@@ -2,7 +2,7 @@
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens } from "./compare.ts";
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
-import { RULE_KINDS, STATUSES } from "./types.ts";
+import { RULE_FIELDS, RULE_KINDS, STATUSES } from "./types.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
 
 // "off-train": inside a train-scoped statement's bound, but in no train the entry states (hard mode)
@@ -46,34 +46,51 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
 const has = (list: readonly string[], value: unknown): boolean => typeof value === "string" && list.includes(value);
 const PROFILE_IDS = [...PROFILES.map((p) => p.id), GENERIC.id];
 const STRING_FIELDS = ["lo", "hi", "value", "prefix", "softPrefix", "qualifier"] as const;
+const BOUNDS = ["lo", "hi", "prefix"] as const;
 const show = (value: unknown): string => `"${safe(typeof value === "string" ? value : JSON.stringify(value) ?? String(value))}"`;
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const FORM = "is not in a form this version reads";
 
 // Published data is checked before use: a value this version does not know, or a field in a form it
 // does not read, makes the whole entry `unverified` for every device (D-47). The generic-profile
 // fallback is server-side only (normalizeEntry); here an unknown profile id is not guessed.
-function unknownIn(entry: NormalizedEntry): string | undefined {
+function unknownIn(entry: unknown): string | undefined {
+  if (!isObject(entry)) return `a published entry ${FORM}`;
   if (!has(PROFILE_IDS, entry.profile)) return `vendor profile ${show(entry.profile)} is not known to this version`;
   if (!has(STATUSES, entry.defaultStatus)) return `default status ${show(entry.defaultStatus)} is not known to this version`;
-  if (!Array.isArray(entry.rules)) return "the published rules are not in a form this version reads";
-  for (const rule of entry.rules as unknown[]) {
-    if (typeof rule !== "object" || rule === null) return "a published rule is not in a form this version reads";
-    const r = rule as Record<string, unknown>;
+  if (entry.platforms !== undefined && !(Array.isArray(entry.platforms) && entry.platforms.every((p) => typeof p === "string"))) {
+    return `the published platforms list ${FORM}`;
+  }
+  if (!Array.isArray(entry.rules)) return `the published rules list ${FORM}`;
+  for (const r of entry.rules as unknown[]) {
+    if (!isObject(r)) return `a published rule ${FORM}`;
     if (!has(RULE_KINDS, r.kind)) return `rule kind ${show(r.kind)} is not known to this version`;
     if (!has(STATUSES, r.status)) return `rule status ${show(r.status)} is not known to this version`;
+    // A rule key this version does not know may change how a bound compares (loExclusive, versionType).
+    const key = Object.keys(r).find((k) => !(RULE_FIELDS as readonly string[]).includes(k));
+    if (key !== undefined) return `rule field ${show(key)} is not known to this version`;
     if (r.hiInclusive !== undefined && typeof r.hiInclusive !== "boolean") return `bound comparison ${show(r.hiInclusive)} is not known to this version`;
     const bad = STRING_FIELDS.find((f) => r[f] !== undefined && typeof r[f] !== "string");
-    if (bad) return `rule field ${bad} is not in a form this version reads`;
-    const raw = r.raw as Record<string, unknown> | undefined;
-    if (typeof raw !== "object" || raw === null || [raw.version, raw.upper].some((x) => x !== undefined && typeof x !== "string")) {
-      return "a published rule's vendor text is not in a form this version reads";
+    if (bad) return `rule field ${bad} ${FORM}`;
+    if (!isObject(r.raw) || [r.raw.version, r.raw.upper].some((x) => x !== undefined && typeof x !== "string")) {
+      return `a published rule's vendor text ${FORM}`;
+    }
+    // The normaliser never emits these; reading them would default towards "not affected".
+    if (r.kind === "exact" && r.value === undefined) return `an exact rule with no version ${FORM}`;
+    if (r.kind === "range") {
+      if (r.lo === undefined && r.hi === undefined) return `a range with no bound ${FORM}`;
+      const bound = BOUNDS.find((f) => r[f] !== undefined && !isOrderable(r[f] as string));
+      if (bound) return `range bound ${show(r[bound])} ${FORM}`;
     }
   }
   return undefined;
 }
 
+const unverifiedData = (why: string): Verdict => ({ status: "unverified", reason: `${why}; update the CLI` });
+
 export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Verdict {
   const unknown = unknownIn(entry);
-  if (unknown) return { status: "unverified", reason: `${unknown}; update the CLI` };
+  if (unknown) return unverifiedData(unknown);
   const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
   const cleaned = (profile.clean ?? genericClean)(installed.version);
   const v = cleaned.value;
@@ -124,10 +141,15 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
 const RANK: Record<VerdictStatus, number> = { affected: 3, unverified: 2, not_listed: 1, not_affected: 0 };
 
 /** A CVE can carry several entries for the same product; the most serious verdict wins. */
-export function evaluate(all: NormalizedEntry[], installed: Installed): Verdict {
+export function evaluate(published: NormalizedEntry[], installed: Installed): Verdict {
+  // An entry this version cannot read takes no part in platform selection; it is unverified on its own,
+  // so another entry that says affected still wins (D-47).
+  const problems = published.map(unknownIn);
+  const all = published.filter((_, i) => problems[i] === undefined);
+  const problem = problems.find((p) => p !== undefined);
   const entries = selectByPlatform(all, installed.platform);
   const split = !installed.platform && new Set(all.map((e) => (e.platforms ?? []).join("|"))).size > 1;
-  let best: Verdict | undefined;
+  let best: Verdict | undefined = problem === undefined ? undefined : unverifiedData(problem);
   const seen = new Set<string>();
   for (const e of entries) {
     seen.add(evaluateEntry(e, installed).status);
@@ -135,7 +157,7 @@ export function evaluate(all: NormalizedEntry[], installed: Installed): Verdict 
     if (!best || RANK[verdict.status] > RANK[best.status]) best = verdict;
   }
   if (best && split && seen.size > 1) {
-    best.note = `answer depends on the model: ${all.map((e) => (e.platforms ?? ["any"]).map((p) => safe(String(p))).join("/")).join(" vs ")}`;
+    best.note = `answer depends on the model: ${all.map((e) => (e.platforms ?? ["any"]).map(safe).join("/")).join(" vs ")}`;
   }
   return best ?? { status: "unverified", reason: "no affected data for this product" };
 }
