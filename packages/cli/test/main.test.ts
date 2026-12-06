@@ -1,0 +1,163 @@
+import { strict as assert } from "node:assert";
+import { run } from "../src/main.ts";
+
+// Capture console output. No args prints usage and returns 1 (a missing command is a usage error).
+async function capture(args: string[]): Promise<{ code: number; out: string; err: string }> {
+  const o = console.log;
+  const e = console.error;
+  let out = "";
+  let err = "";
+  console.log = (...a: unknown[]) => {
+    out += `${a.join(" ")}\n`;
+  };
+  console.error = (...a: unknown[]) => {
+    err += `${a.join(" ")}\n`;
+  };
+  try {
+    const code = await run(args);
+    return { code, out, err };
+  } finally {
+    console.log = o;
+    console.error = e;
+  }
+}
+
+const commands = ["sync", "check", "ack", "safe-versions"];
+
+Deno.test("--help prints usage listing the four commands and returns 0", async () => {
+  const r = await capture(["--help"]);
+  assert.equal(r.code, 0);
+  for (const c of commands) assert.ok(r.out.includes(c), c);
+});
+
+Deno.test("no args prints usage and returns 1", async () => {
+  const r = await capture([]);
+  assert.equal(r.code, 1);
+  for (const c of commands) assert.ok((r.out + r.err).includes(c), c);
+});
+
+Deno.test("unknown command returns 1 with usage on stderr", async () => {
+  const r = await capture(["bogus"]);
+  assert.equal(r.code, 1);
+  for (const c of commands) assert.ok(r.err.includes(c), c);
+});
+
+for (const c of commands) {
+  Deno.test(`command ${c} dispatches to its file (not implemented, 2)`, async () => {
+    const r = await capture([c]);
+    assert.equal(r.code, 2);
+    assert.ok(r.err.includes(`${c}: not implemented yet`));
+  });
+}
+
+// Seam (review r3 S1/S2): run(argv, deps?) where deps = { commands?, env?, home? }.
+//  - commands replaces the command map, so a stub can record what it receives: (args, dirs).
+//  - env and home feed resolveDirs, so the expected dirs are deterministic.
+// run() must call resolveDirs({ os, env, home, stateDir }) and pass the result to the command as the 2nd argument.
+// The cast keeps these files compiling against a run() that does not take deps yet, so the tests fail by assertion.
+type Dirs = { data: string; state: string; config: string };
+type Cmd = (args: string[], dirs: Dirs) => Promise<number>;
+type Deps = { commands?: Record<string, Cmd>; env?: Record<string, string | undefined>; home?: string };
+const runWith = run as unknown as (args: string[], deps?: Deps) => Promise<number>;
+
+const isWin = Deno.build.os === "windows";
+const home = isWin ? "C:\\Users\\a" : "/home/a";
+const env = isWin ? { LOCALAPPDATA: "C:\\Users\\a\\AppData\\Local" } : {};
+const abs = isWin ? "C:\\ew-state" : "/srv/ew-state";
+const defaultDirs: Dirs = isWin
+  ? {
+      data: "C:\\Users\\a\\AppData\\Local\\EdgeWatchlist\\data",
+      state: "C:\\Users\\a\\AppData\\Local\\EdgeWatchlist\\state",
+      config: "C:\\Users\\a\\AppData\\Local\\EdgeWatchlist\\config",
+    }
+  : {
+      data: "/home/a/.local/share/edge-watchlist",
+      state: "/home/a/.local/state/edge-watchlist",
+      config: "/home/a/.config/edge-watchlist",
+    };
+
+function stub(code: number) {
+  const calls: { args: string[]; dirs: Dirs }[] = [];
+  const fn: Cmd = (args, dirs) => {
+    calls.push({ args, dirs });
+    return Promise.resolve(code);
+  };
+  return { calls, fn };
+}
+
+async function runStubbed(args: string[], names: string[], code = 7) {
+  const stubs = Object.fromEntries(names.map((n) => [n, stub(code)]));
+  const commands = Object.fromEntries(names.map((n) => [n, stubs[n].fn]));
+  const r = await capture2(() => runWith(args, { commands, env, home }));
+  return { ...r, stubs };
+}
+
+async function capture2(f: () => Promise<number>): Promise<{ code: number; out: string; err: string }> {
+  const o = console.log;
+  const e = console.error;
+  let out = "";
+  let err = "";
+  console.log = (...a: unknown[]) => {
+    out += `${a.join(" ")}\n`;
+  };
+  console.error = (...a: unknown[]) => {
+    err += `${a.join(" ")}\n`;
+  };
+  try {
+    return { code: await f(), out, err };
+  } finally {
+    console.log = o;
+    console.error = e;
+  }
+}
+
+Deno.test("S1: --state-dir reaches the command as dirs.state; data and config are unchanged", async () => {
+  const r = await runStubbed(["--state-dir", abs, "sync"], ["sync"]);
+  assert.equal(r.code, 7);
+  const calls = r.stubs.sync.calls;
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].args, []);
+  assert.equal(calls[0].dirs.state, abs);
+  assert.equal(calls[0].dirs.data, defaultDirs.data);
+  assert.equal(calls[0].dirs.config, defaultDirs.config);
+});
+
+Deno.test("S1: without --state-dir the command gets the default dirs", async () => {
+  const r = await runStubbed(["sync"], ["sync"]);
+  assert.equal(r.code, 7);
+  assert.deepEqual(r.stubs.sync.calls[0].dirs, defaultDirs);
+});
+
+Deno.test("S2: global options after the command name belong to the command", async () => {
+  const r = await runStubbed(["ack", "--state-dir", "rel"], ["ack"]);
+  assert.equal(r.code, 7);
+  assert.deepEqual(r.stubs.ack.calls[0].args, ["--state-dir", "rel"]);
+  assert.equal(r.stubs.ack.calls[0].dirs.state, defaultDirs.state);
+});
+
+Deno.test("S2: ack --help reaches ack, not the global usage", async () => {
+  const r = await runStubbed(["ack", "--help"], ["ack"]);
+  assert.equal(r.code, 7);
+  assert.deepEqual(r.stubs.ack.calls[0].args, ["--help"]);
+  assert.equal(r.out, "");
+});
+
+Deno.test("S2: --state-dir=<abs> before the command is supported", async () => {
+  const r = await runStubbed([`--state-dir=${abs}`, "sync"], ["sync"]);
+  assert.equal(r.code, 7);
+  assert.equal(r.stubs.sync.calls[0].dirs.state, abs);
+  assert.ok(!r.err.includes("Unknown command"));
+});
+
+Deno.test("S2: a global option's own errors stay on the global side", async () => {
+  const r = await runStubbed(["--state-dir"], ["sync"]);
+  assert.equal(r.code, 1);
+  assert.ok(r.err.includes("absolute"));
+  assert.equal(r.stubs.sync.calls.length, 0);
+});
+
+Deno.test("--state-dir with a relative value returns 1", async () => {
+  const r = await capture(["--state-dir", "rel", "sync"]);
+  assert.equal(r.code, 1);
+  assert.ok(r.err.includes("absolute"));
+});

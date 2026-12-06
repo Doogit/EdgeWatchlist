@@ -4,6 +4,8 @@
   "cvelist_last_ok_at": "2026-12-03T05:45:12.345Z",
   "kev_last_ok_at": "2026-12-03T04:00:00.000Z",
   "epss_last_ok_at": null,
+  "alias_reconcile_last_ok_at": "2026-12-03T05:49:00.000Z",
   "failed_jobs": 0,
-  "function_failures": 0
+  "function_failures": 0,
+  "unmapped_over_24h": 0
 }
