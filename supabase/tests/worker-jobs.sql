@@ -46,9 +46,9 @@ create temp table t_ids (name text primary key, id bigint);
 -- Runs first, on an empty jobs table, so claim_jobs can only take these two.
 -- Both leave nothing claimable behind (r1a done, r1b pending a day out).
 insert into t_ids values ('r1a', pg_temp.mkjob()), ('r1b', pg_temp.mkjob());
-create temp table t_r1_first as select id, attempts from public.claim_jobs(2, interval '5 minutes');
+create temp table t_r1_first as select id, attempts from public.claim_jobs(2, interval '5 minutes', array['publish_vendor']);
 update public.jobs set locked_until = now() - interval '1 minute' where id in (select id from t_r1_first);
-create temp table t_r1_second as select id, attempts from public.claim_jobs(2, interval '7 minutes');
+create temp table t_r1_second as select id, attempts from public.claim_jobs(2, interval '7 minutes', array['publish_vendor']);
 select is((select string_agg(f.attempts || '>' || s.attempts, ',' order by i.name)
              from t_ids i join t_r1_first f using (id) join t_r1_second s using (id)
             where i.name in ('r1a', 'r1b')),
@@ -81,20 +81,20 @@ select ok((select status = 'pending' and last_error = 'boom' and attempts = 2
 -- C1: two claims of one job each never overlap.
 create temp table t_claim (n int, id bigint);
 do $$ begin perform pg_temp.mkjob(), pg_temp.mkjob(), pg_temp.mkjob(); end $$;
-insert into t_claim select 1, id from public.claim_jobs(1, interval '5 minutes');
-insert into t_claim select 2, id from public.claim_jobs(1, interval '5 minutes');
+insert into t_claim select 1, id from public.claim_jobs(1, interval '5 minutes', array['publish_vendor']);
+insert into t_claim select 2, id from public.claim_jobs(1, interval '5 minutes', array['publish_vendor']);
 select isnt((select id from t_claim where n = 1), (select id from t_claim where n = 2),
   'C1 two claims of one job each take different jobs');
-select is((select count(*)::int from public.claim_jobs(5, interval '5 minutes')), 1,
+select is((select count(*)::int from public.claim_jobs(5, interval '5 minutes', array['publish_vendor'])), 1,
   'C1b a third claim gets only the one job left, not the two already leased');
-select is((select count(*)::int from public.claim_jobs(5, interval '5 minutes')), 0,
+select is((select count(*)::int from public.claim_jobs(5, interval '5 minutes', array['publish_vendor'])), 0,
   'C1c a fourth claim gets nothing while every lease is live');
 
 -- C2: a lease that expires on the last attempt fails the job.
 insert into t_ids values
   ('last_expired', pg_temp.mkjob('running', 2, 2, now() - interval '1 hour', now() - interval '1 minute')),
   ('last_live',    pg_temp.mkjob('running', 2, 2, now() - interval '1 hour', now() + interval '10 minutes'));
-do $$ begin perform count(*) from public.claim_jobs(10, interval '5 minutes'); end $$;
+do $$ begin perform count(*) from public.claim_jobs(10, interval '5 minutes', array['publish_vendor']); end $$;
 select is((select status || ' / ' || coalesce(last_error, '') from public.jobs
             where id = (select id from t_ids where name = 'last_expired')),
   'failed / lease expired on last attempt',
@@ -108,7 +108,7 @@ insert into t_ids values
   ('live_dup',    pg_temp.mkjob('pending', 0, 5, '-infinity', null, 'k-live')),
   ('exp_holder',  pg_temp.mkjob('running', 1, 5, now() - interval '1 hour', now() - interval '1 minute', 'k-exp')),
   ('exp_dup',     pg_temp.mkjob('pending', 0, 5, '-infinity', null, 'k-exp'));
-create temp table t_got as select id from public.claim_jobs(10, interval '5 minutes');
+create temp table t_got as select id from public.claim_jobs(10, interval '5 minutes', array['publish_vendor']);
 select is((select status from public.jobs where id = (select id from t_ids where name = 'live_dup')),
   'pending', 'C3 a pending duplicate is not claimed while its dedup key holds a live lease');
 select ok(not exists (select 1 from t_got where id = (select id from t_ids where name = 'exp_dup'))
@@ -119,7 +119,7 @@ select ok(not exists (select 1 from t_got where id = (select id from t_ids where
 -- is claimed once; after its lease expires it fails and is not claimed again.
 insert into t_ids values
   ('selftest', pg_temp.mkjob('running', 1, 1, '-infinity', now() - interval '1 minute', 'anon-check-selftest-u15'));
-do $$ begin perform count(*) from public.claim_jobs(10, interval '5 minutes'); end $$;
+do $$ begin perform count(*) from public.claim_jobs(10, interval '5 minutes', array['publish_vendor']); end $$;
 select is((select status from public.jobs where id = (select id from t_ids where name = 'selftest')),
   'failed', 'C4 a leftover selftest job fails on lease expiry and is never reclaimed');
 

@@ -128,7 +128,7 @@ export interface EntryRow {
   has_unparsed: boolean;
   exact_only: boolean;
   normalizer_version: string;
-  entry_sha256: string; // sha256 hex of JSON.stringify(the raw affected entry)
+  entry_sha256: string; // sha256 hex of canonicalJson(the raw affected entry): key order does not count
 }
 
 export interface RecordRow {
@@ -190,6 +190,22 @@ function issue(kind: IssueKind, cveId: string, vendorRaw: string, productRaw: st
 async function sha256(text: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * JSON text with object keys sorted at every level (array order kept). The
+ * worker re-parses cve_records.raw, a jsonb value whose keys come back in
+ * another order than the fetched text, so entry_sha256 hashes this form: the
+ * same entry then has one hash on both paths (U2.12 review r1).
+ */
+export function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const keys = Object.keys(o).filter((k) => o[k] !== undefined).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
 }
 
 // ---------------------------------------------------------------- functions
@@ -506,7 +522,7 @@ async function entryRow(a: Json, container: string, vendorId: number | null, pro
     has_unparsed: n.rules.some((r) => r.kind === "unparsed"),
     exact_only: n.rules.every((r) => r.kind === "exact"),
     normalizer_version: NORMALIZER_VERSION,
-    entry_sha256: await sha256(JSON.stringify(a)),
+    entry_sha256: await sha256(canonicalJson(a)),
   };
 }
 
