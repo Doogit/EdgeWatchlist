@@ -27,7 +27,9 @@ export interface RenormalizeDeps {
   version: string;
   // The CVE's stored record; null if the row is gone.
   loadRecord(cveId: string): Promise<StoredRecord | null>;
-  loadCatalog(): Promise<Catalog>;
+  // Read once before the run claims any job (index.ts), so a failed catalog
+  // read fails the run and charges no job an attempt (review r2 C2).
+  catalog: Catalog;
   // Calls renormalize_cve_apply; resolves to the number of entries written.
   apply(args: ApplyArgs): Promise<number>;
 }
@@ -37,15 +39,19 @@ const CVE_ID = /^CVE-\d{4}-\d{4,12}$/;
 // Re-parses the stored record with ingest-cves' own parser and the current
 // catalog, then applies it with the job's version and the raw's hash.
 //
-// A job queued for another version is superseded, not a fault: it resolves
-// without calling apply, so the loop completes it. The CVE is queued again for
-// the running worker's version by queue_renormalize if its entries are still
-// below it (review r1: failing these left failed jobs that never clear).
+// A job queued for another version fails and never stamps (execution plan
+// U2.12, Kevin; review r2 C1 restored this over r1's "complete as superseded").
+// A failed job for an older version does not block queue_renormalize from
+// queuing the CVE for the running version.
+//
+// A stored record that parses as withdrawn (withdrawn after the job was
+// queued) is a no-op: the handler resolves without calling apply, so the loop
+// completes it (review r2 A1).
 //
 // Anything else unexpected throws, so the loop fails the job (retried, then
 // failed for the ops check): a malformed payload, a missing record, a record
-// that no longer parses or is no longer published and in scope, and any RPC
-// refusal. Nothing is applied in those cases.
+// that no longer parses or is no longer in scope, and any RPC refusal.
+// Nothing is applied in those cases.
 export function makeRenormalizeHandler(deps: RenormalizeDeps): Handler {
   return async (job) => {
     const p = job.payload as Record<string, unknown> | null;
@@ -54,12 +60,14 @@ export function makeRenormalizeHandler(deps: RenormalizeDeps): Handler {
     if (typeof cveId !== "string" || !CVE_ID.test(cveId) || typeof version !== "string") {
       throw new Error("renormalize_cve payload must be {cve_id, normalizer_version}");
     }
-    if (version !== deps.version) return;
+    if (version !== deps.version) {
+      throw new Error(`renormalize_cve job for normalizer version ${version}, worker runs ${deps.version}`);
+    }
     const rec = await deps.loadRecord(cveId);
     if (rec === null || rec === undefined) throw new Error(`record ${cveId} not found`);
-    const catalog = await deps.loadCatalog();
     // upstreamAt is only read for an out-of-scope record, which is refused below.
-    const out = await parseRecord(JSON.stringify(rec.raw), { cveId, upstreamAt: "" }, catalog);
+    const out = await parseRecord(JSON.stringify(rec.raw), { cveId, upstreamAt: "" }, deps.catalog);
+    if (out.kind === "record" && out.row.state === "withdrawn") return;
     if (out.kind !== "record" || out.row.state !== "published") {
       const why = out.kind === "invalid" ? out.issues[0]?.raw_value ?? "invalid" : out.kind === "record" ? out.row.state : out.kind;
       throw new Error(`record ${cveId} cannot be re-normalised: ${why}`);

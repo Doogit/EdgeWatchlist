@@ -32,7 +32,7 @@ function deps(version: string, over: Partial<RenormalizeDeps> = {}): Renormalize
       d.loads.push(cveId);
       return Promise.resolve({ raw: fortinetRec as unknown, rawSha256: RAW_SHA });
     },
-    loadCatalog: () => Promise.resolve(CATALOG),
+    catalog: CATALOG,
     apply(a: ApplyArgs) {
       d.applied.push(a);
       return Promise.resolve(a.entries.length);
@@ -56,19 +56,40 @@ function notStub(msg: string): void {
   if (msg === "not implemented") throw new Error("handler is still a stub");
 }
 
-// Review r1: a job queued for another version is superseded, not a fault. The
-// handler resolves (the loop completes it, so no failed row is left behind to
-// alert forever or block a re-queue) and never calls the stamping RPC.
-Deno.test("E10 a job queued for an older version completes as superseded and never calls the stamping RPC", async () => {
+// Execution plan U2.12 (Kevin): a worker whose NORMALIZER_VERSION differs from
+// the queued one fails the job and never stamps (review r2 C1 restored this).
+Deno.test("E10 a job queued for an older version fails and never calls the stamping RPC", async () => {
   const d = deps("3");
-  await makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "2" }));
+  const msg = await rejects(makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "2" })), "older version");
+  notStub(msg);
+  if (!msg.includes("normalizer version 2")) throw new Error(`error does not name the job's version: ${msg}`);
   eq(d.applied, [], "apply was never called");
   eq(d.loads, [], "the record was not even read");
 });
 
-Deno.test("E10 a payload newer than the worker also completes without stamping (a rolled-back worker never stamps)", async () => {
+Deno.test("E10 a payload newer than the worker also fails without stamping (a rolled-back worker never stamps)", async () => {
   const d = deps("2");
-  await makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "3" }));
+  const msg = await rejects(makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "3" })), "newer version");
+  notStub(msg);
+  eq(d.applied, [], "apply was never called");
+});
+
+// Review r2 A1: a record withdrawn after the job was queued is a no-op, not a
+// failure (no false failed_jobs alert). The stored raw is a REJECTED record.
+Deno.test("r2 a record withdrawn since the job was queued completes without calling the stamping RPC", async () => {
+  const rejected = {
+    ...fortinetRec,
+    cveMetadata: { ...fortinetRec.cveMetadata, state: "REJECTED", dateRejected: "2026-12-01T00:00:00.000Z" },
+    containers: {
+      cna: { providerMetadata: fortinetRec.containers.cna.providerMetadata, rejectedReasons: [{ lang: "en", value: "Rejected." }] },
+    },
+  };
+  const ingest = await parseRecord(JSON.stringify(rejected), { cveId: CVE, upstreamAt: "" }, CATALOG);
+  if (ingest.kind !== "record" || ingest.row.state !== "withdrawn") {
+    throw new Error(`test setup: the rejected fixture did not parse as withdrawn: ${ingest.kind}`);
+  }
+  const d = deps("2", { loadRecord: () => Promise.resolve({ raw: rejected, rawSha256: RAW_SHA }) });
+  await makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "2" }));
   eq(d.applied, [], "apply was never called");
 });
 
