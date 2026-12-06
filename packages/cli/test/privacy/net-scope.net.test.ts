@@ -1,0 +1,16 @@
+// The *.net.test.ts step gets --allow-net=127.0.0.1 and nothing wider (U4.11a). If the step is
+// given --allow-net, -A or another host, these fail.
+import { strict as assert } from "node:assert";
+
+Deno.test("net step: only 127.0.0.1 is granted", () => {
+  assert.equal(Deno.permissions.querySync({ name: "net", host: "127.0.0.1" }).state, "granted");
+  for (const host of [undefined, "localhost", "example.com", "1.1.1.1", "[::1]"]) {
+    const d: Deno.NetPermissionDescriptor = host === undefined ? { name: "net" } : { name: "net", host };
+    assert.notEqual(Deno.permissions.querySync(d).state, "granted", `net ${host ?? "(any host)"} is granted`);
+  }
+});
+
+// .invalid: a wrongly granted fetch fails at DNS and sends nothing.
+Deno.test("net step: a fetch to an outside host is denied before it leaves", async () => {
+  await assert.rejects(fetch("https://data.example.invalid/v1/index.json"), Deno.errors.NotCapable);
+});

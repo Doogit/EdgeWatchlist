@@ -1,0 +1,69 @@
+// Runs the static net-flag check on the real packages/cli/deno.json and .github/workflows/ci.yml,
+// and shows it flags each leaking shape (U4.11a).
+import { strict as assert } from "node:assert";
+import { checkSources, denoCommands, netProblems } from "./net-flags.ts";
+
+const read = (rel: string) => Deno.readTextFileSync(new URL(rel, import.meta.url));
+
+Deno.test("deno.json tasks and ci.yml CLI steps grant no network beyond the recorder step", () => {
+  const problems = checkSources(read("../../deno.json"), read("../../../../.github/workflows/ci.yml"));
+  assert.deepEqual(problems, []);
+});
+
+Deno.test("allowed: no-net test, 127.0.0.1 on *.net.test.ts, plain run", () => {
+  for (const ok of [
+    "deno test --config packages/cli/deno.json --allow-read --ignore=**/*.net.test.ts packages/cli/",
+    "out=$(deno test --config packages/cli/deno.json --allow-net=127.0.0.1 'packages/cli/**/*.net.test.ts' 2>&1) || status=$?",
+    "deno check --config packages/cli/deno.json packages/cli/src/main.ts",
+  ]) {
+    assert.deepEqual(netProblems(ok), [], ok);
+  }
+});
+
+Deno.test("flagged: each way a CLI test step could get network", () => {
+  const cases: [string, RegExp][] = [
+    ["deno test --allow-net packages/cli/", /--allow-net \(only/],
+    ["deno test --allow-net=127.0.0.1,example.com x.net.test.ts", /only --allow-net=127.0.0.1 is allowed/],
+    ["deno test --allow-net=0.0.0.0 x.net.test.ts", /only --allow-net=127.0.0.1 is allowed/],
+    ["deno test --allow-net=127.0.0.1 packages/cli/", /only on `deno test` of \*\.net\.test\.ts/],
+    ["deno test --allow-net=127.0.0.1 a.net.test.ts packages/cli/", /only on `deno test` of \*\.net\.test\.ts/],
+    ["deno run --allow-net=127.0.0.1 x.net.test.ts", /only on `deno test`/],
+    ["deno test -A packages/cli/", /grants every permission/],
+    ["deno test --allow-all packages/cli/", /grants every permission/],
+    ["deno test -RWN packages/cli/", /is --allow-net/],
+    ["deno test -N=127.0.0.1 x.net.test.ts", /is --allow-net/],
+    ["deno test --allow-import packages/cli/", /remote imports/],
+    ["deno test -P packages/cli/", /permissions from the config file/],
+    ["deno test --permission-set=ci packages/cli/", /permissions from the config file/],
+    ["deno test '--allow-net' packages/cli/", /--allow-net \(only/],
+  ];
+  for (const [cmd, expected] of cases) {
+    const p = netProblems(cmd);
+    assert.ok(p.some((x) => expected.test(x)), `${cmd}: ${JSON.stringify(p)}`);
+  }
+});
+
+Deno.test("denoCommands joins continuations and skips comments", () => {
+  const text = "# deno test --allow-net\nrun: |\n  deno test \\\n    --allow-net packages/cli/\n";
+  assert.deepEqual(denoCommands(text), ["deno test --allow-net packages/cli/"]);
+});
+
+const goodCi = [
+  "run: deno test --config packages/cli/deno.json --allow-read --ignore=**/*.net.test.ts packages/cli/",
+  "run: deno test --config packages/cli/deno.json --allow-net=127.0.0.1 'packages/cli/**/*.net.test.ts'",
+  "run: bash packages/cli/test/privacy/no-network-run.sh",
+].join("\n");
+const goodJson = '{"tasks":{"test":"deno test --allow-read ."}}';
+
+Deno.test("checkSources: flags a task, a permission set, a missing step and a missing namespace run", () => {
+  assert.deepEqual(checkSources(goodJson, goodCi), []);
+  assert.match(checkSources('{"tasks":{"test":"deno test -A ."}}', goodCi).join("\n"), /task test: -A grants/);
+  assert.match(checkSources('{"tasks":{"t":{"command":"deno test --allow-net ."}}}', goodCi).join("\n"), /task t: --allow-net/);
+  assert.match(checkSources('{"permissions":{"default":{"net":true}}}', goodCi).join("\n"), /`permissions` key/);
+  const noNet = goodCi.replace(/^.*--allow-net=127\.0\.0\.1.*$/m, "");
+  assert.match(checkSources(goodJson, noNet).join("\n"), /no CLI `deno test` step with --allow-net=127\.0\.0\.1/);
+  const onlyNet = goodCi.replace(/^.*--ignore.*$/m, "");
+  assert.match(checkSources(goodJson, onlyNet).join("\n"), /no CLI `deno test` step without network/);
+  const noScript = goodCi.replace(/^run: bash.*$/m, "# run: bash packages/cli/test/privacy/no-network-run.sh");
+  assert.match(checkSources(goodJson, noScript).join("\n"), /does not run packages\/cli\/test\/privacy\/no-network-run\.sh/);
+});

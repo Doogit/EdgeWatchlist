@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# U4.11a: run the CLI inside a fresh network namespace that has no network (Linux; needs sudo,
+# unshare, setpriv and ip; CI runs it, never on Windows). The step fails if the namespace has any
+# route or any link but lo, or if a command's exit code or output is not what the scaffold documents.
+# Usage, from the repo root: bash packages/cli/test/privacy/no-network-run.sh
+# Inside the namespace the CLI gets --allow-net, as the shipped binary will: here the namespace is
+# the guard, not Deno's permissions. It runs as the calling user, not root.
+set -euo pipefail
+
+if [ "${1:-}" != --inside ]; then
+  [ -f packages/cli/src/main.ts ] || { echo "no-network run: run from the repo root" >&2; exit 1; }
+  exec sudo unshare --net -- bash "$0" --inside "$(id -u)" "$(id -g)" "$(command -v deno)" "$HOME" "$PWD"
+fi
+
+uid=$2
+gid=$3
+deno_bin=$4
+home=$5
+root=$6
+
+# 1. The namespace has nothing to route through: only lo (down) and no route of any kind.
+links=$(ip -o link show | awk -F': ' '{print $2}')
+echo "namespace links: $(printf '%s' "$links" | tr '\n' ' ')"
+if [ "$links" != lo ]; then
+  echo "no-network run: the namespace has a link other than lo" >&2
+  exit 1
+fi
+routes=$(ip -4 route show table all; ip -6 route show table all)
+if [ -n "$routes" ]; then
+  printf 'namespace routes:\n%s\n' "$routes"
+  echo "no-network run: the namespace has a route" >&2
+  exit 1
+fi
+echo "namespace routes: none"
+
+# 2. The CLI, as the calling user, with a clean environment.
+fail=0
+run_cli() { # expected-exit expected-output-fragment args...
+  local want=$1 expect=$2 status=0 out
+  shift 2
+  out=$(setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
+    env -i HOME="$home" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 \
+    timeout 60 "$deno_bin" run --config "$root/packages/cli/deno.json" \
+    --allow-net --allow-read --allow-write \
+    --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME \
+    "$root/packages/cli/src/main.ts" "$@" 2>&1) || status=$?
+  local verdict=ok
+  if [ "$status" != "$want" ] || [[ "$out" != *"$expect"* ]] || [[ "$out" == *Uncaught* ]]; then
+    verdict=FAIL
+    fail=1
+    printf '%s\n' "$out"
+  fi
+  echo "cli $*: exit $status (want $want) -> $verdict"
+}
+
+# Exit codes the U4.2 scaffold documents: --help 0, no command 1 (usage), unknown option 1,
+# each stub command 2 ("not implemented yet"). The scaffold has no --version yet, so it is an
+# unknown option; when a unit adds --version, this case changes to exit 0.
+run_cli 0 "Usage: edge-watchlist" --help
+run_cli 1 "Usage: edge-watchlist"
+run_cli 1 "Unknown option: --version" --version
+for c in sync check ack safe-versions; do
+  run_cli 2 "$c: not implemented yet" "$c"
+done
+exit "$fail"
