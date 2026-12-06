@@ -550,7 +550,7 @@ Site pivot early slices (OP-P)
 - [x] P1 Priority table (U4.18 early) (PR #41, merged 2026-12-03)
 - [x] P2 End-of-life display (U3.11 early) (PR #40, merged 2026-12-03)
 - [x] P3a CVSS vector fixture and label sheet (U4.14 early) (PR #35, merged 2026-12-03)
-- [ ] P3b Condition mapping (U4.14 early; after K-VECTORS) **[the owner labels]**
+- [ ] P3b Condition mapping (U4.14 early; K-VECTORS passed by panel 2026-12-05, 977b34f; Lane C2)
 - [x] P4 Catalog lint for lifecycle rows (U3.9 early) (PR #38, merged 2026-12-03)
 - [x] P5 Workflow rule 4 and environment allowlists (U7.7 early) (PR #39, merged 2026-12-03)
 - [x] P6 Texts file size measurement (U6.11 early, optional) (PR #37, merged 2026-12-03)
