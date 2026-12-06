@@ -139,6 +139,22 @@ test("R4 an unreadable platforms list makes the product unverified, whatever oth
   assertUpdateCli(safeRun(() => evaluate([null as unknown as NormalizedEntry, def], { version: "8.0" })));
 });
 
+test("R6 beside an unreadable entry, an affected answer with no platform given says it depends on the model (r6 S-1)", () => {
+  const t15 = entry({ platforms: ["T15"], rules: [rule({ hi: "7.0" })] });
+  const badPlatforms = entry({ platforms: ["T35", 7], rules: [rule({ hi: "7.0" })] });
+  for (const other of [null, badPlatforms]) {
+    const v = safeRun(() => evaluate([t15, other as unknown as NormalizedEntry], { version: "6.5" }));
+    assert.equal(v.status, "affected", v.reason);
+    assert.match(v.note ?? "", /answer depends on the model: T15 vs an entry this version cannot read/);
+  }
+});
+
+test("R6 an empty platform reads as no platform beside an unreadable entry (r6 N-1)", () => {
+  const any = entry({ rules: [rule({ hi: "7.0" })] });
+  const v = safeRun(() => evaluate([null as unknown as NormalizedEntry, any], { version: "6.5", platform: "" }));
+  assert.equal(v.status, "affected", v.reason);
+});
+
 test("R2 an entry list that is not an array is unverified and does not throw (r2 N-2)", () => {
   assertUpdateCli(safeRun(() => evaluate(null as unknown as NormalizedEntry[], { version: "5.0" })));
 });
