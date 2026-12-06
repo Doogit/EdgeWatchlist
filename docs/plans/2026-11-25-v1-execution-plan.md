@@ -577,7 +577,7 @@ Phase 2
 - [ ] U2.10 Exact-only non-vendor records
 - [ ] U2.11 Platforms
 - [ ] U2.12 Re-normalisation jobs
-- [ ] U2.13a Labelled set (labels) **[the owner]**
+- [x] U2.13a Labelled set (labels) **[the owner]** (PR #65, replacing #61, merged 2026-12-05; K-LABELS accepted)
 - [ ] U2.13b Runner and property check
 - [x] U2.14 Matcher properties (PR #47, merged 2026-12-03)
 - [x] U2.15 Per-record golden verdicts (PR #46, merged 2026-12-03)
@@ -598,7 +598,7 @@ Phase 3
 - [ ] Phase 3 exit checked
 
 Phase 4
-- [ ] U4.1 CSV spec
+- [x] U4.1 CSV spec (PR #56, merged 2026-12-05; K-CSV accepted)
 - [x] U4.2 CLI scaffold and directories (#55, merged 2026-12-04)
 - [ ] U4.3 `sync`
 - [ ] U4.4 CSV and resolution
