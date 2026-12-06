@@ -142,12 +142,14 @@ const RANK: Record<VerdictStatus, number> = { affected: 3, unverified: 2, not_li
 
 /** A CVE can carry several entries for the same product; the most serious verdict wins. */
 export function evaluate(published: NormalizedEntry[], installed: Installed): Verdict {
-  // An entry this version cannot read takes no part in platform selection; it is unverified on its own,
-  // so another entry that says affected still wins (D-47).
+  // Any entry this version cannot read makes the answer at least unverified (D-47); an applicable entry
+  // that says affected still wins. Every entry whose platforms can be read takes part in platform
+  // selection, so dropping an unreadable "Default" entry cannot hand a device to another model's entry.
   if (!Array.isArray(published)) return unverifiedData(`the published entries list ${FORM}`);
-  const problems = published.map(unknownIn);
-  const all = published.filter((_, i) => problems[i] === undefined);
-  const problem = problems.find((p) => p !== undefined);
+  const problem = published.map(unknownIn).find((p) => p !== undefined);
+  const all = published.filter(
+    (e) => isObject(e) && (e.platforms === undefined || (Array.isArray(e.platforms) && e.platforms.every((p) => typeof p === "string"))),
+  );
   const entries = selectByPlatform(all, installed.platform);
   const split = !installed.platform && new Set(all.map((e) => (e.platforms ?? []).join("|"))).size > 1;
   let best: Verdict | undefined = problem === undefined ? undefined : unverifiedData(problem);
