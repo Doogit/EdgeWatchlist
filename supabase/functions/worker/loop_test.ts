@@ -287,6 +287,45 @@ Deno.test("R4 the budget is checked before each job; unstarted jobs of a batch a
   balanced(s);
 });
 
+// Review r3 A1: a CPU-safe cap on jobs per run, besides the wall budget.
+Deno.test("C1 the shipped per-run job cap is set and CPU-safe (at most 50)", () => {
+  const c = LOOP as unknown as Record<string, unknown>;
+  if (!(typeof c.MAX_JOBS_PER_RUN === "number" && c.MAX_JOBS_PER_RUN >= 1 && c.MAX_JOBS_PER_RUN <= 50)) {
+    throw new Error(`MAX_JOBS_PER_RUN ${c.MAX_JOBS_PER_RUN} must be between 1 and 50 (2 s CPU, loop.ts)`);
+  }
+});
+
+// An endless queue of handled jobs; the clock never moves, so only the cap stops the run.
+function endlessDb(): Fake {
+  let next = 1;
+  const f = fakeDb([], {
+    claimJobs(batch, lease) {
+      f.claimArgs.push([batch, lease]);
+      if (next > 10_000) throw new Error("no cap: the run kept claiming");
+      return Promise.resolve(Array.from({ length: batch }, () => job(next++, "renormalize_cve")));
+    },
+  });
+  return f;
+}
+
+Deno.test("C2 by default a run stops claiming after MAX_JOBS_PER_RUN jobs, though the wall budget is not spent", async () => {
+  const cap = (LOOP as unknown as Record<string, number>).MAX_JOBS_PER_RUN;
+  const db = endlessDb();
+  const s = await runWorker(db, opts({ renormalize_cve: () => Promise.resolve() }, { batch: 1, now: () => 0 }));
+  eq(s.claimed, cap, "claimed");
+  eq(s.done, cap, "done");
+  eq(db.claimArgs.length, cap, "claim calls");
+  balanced(s);
+});
+
+Deno.test("C3 maxJobs also bounds the last batch: no claim asks for more than is left", async () => {
+  const db = endlessDb();
+  const s = await runWorker(db, opts({ renormalize_cve: () => Promise.resolve() }, { batch: 5, maxJobs: 7, now: () => 0 }));
+  eq(db.claimArgs.map((a) => a[0]), [5, 2], "batch sizes");
+  eq(s.claimed, 7, "claimed");
+  eq(s.unstarted, 0, "nothing claimed and left");
+});
+
 // ------------------------------------------------------------------ handler
 
 const SECRET = "test-only-not-a-secret-u15-deno";
@@ -394,4 +433,66 @@ Deno.test("R3d with no options the line goes to console.error, once, redacted", 
   eq(lines.length, 1, "console.error calls");
   if (lines[0].includes(SECRET)) throw new Error(`secret logged: ${lines[0]}`);
   if (!lines[0].includes("boom [redacted]")) throw new Error(`message not logged: ${lines[0]}`);
+});
+
+// ------------------------------------------------------------ U2.12 job hold
+
+// A fake queue that honours kinds like claim_jobs(p_kinds): a job of a kind
+// outside the list is never returned. Records every kinds argument.
+function queueDb(queue: Job[]): Fake & { kindsSeen: (string[] | undefined)[]; left: Job[] } {
+  const kindsSeen: (string[] | undefined)[] = [];
+  const left = [...queue];
+  const f = fakeDb([], {
+    claimJobs(batch, lease, kinds) {
+      f.claimArgs.push([batch, lease]);
+      kindsSeen.push(kinds);
+      const take = left.filter((j) => kinds === undefined || kinds.includes(j.kind)).slice(0, batch);
+      for (const j of take) left.splice(left.indexOf(j), 1);
+      return Promise.resolve(take);
+    },
+  });
+  return Object.assign(f, { kindsSeen, left });
+}
+
+Deno.test("E3 runWorker passes the handler kinds to claimJobs", async () => {
+  const db = queueDb([]);
+  const h = () => Promise.resolve();
+  await runWorker(db, opts({ renormalize_cve: h, collect_old_files: h }));
+  eq(db.kindsSeen.length > 0, true, "claimJobs was called");
+  for (const k of db.kindsSeen) eq([...(k ?? ["<undefined>"])].sort(), ["collect_old_files", "renormalize_cve"], "kinds argument");
+});
+
+Deno.test("E3 no handlers means an empty kinds list, never undefined (which would claim everything)", async () => {
+  const db = queueDb([job(1, "publish_vendor")]);
+  await runWorker(db, opts({}));
+  eq(db.kindsSeen.length > 0, true, "claimJobs was called");
+  for (const k of db.kindsSeen) eq(k, [], "kinds argument");
+  eq(db.failed, [], "nothing failed");
+});
+
+Deno.test("E4 held jobs are never claimed, failed or completed across many runs", async () => {
+  const db = queueDb([job(1, "publish_vendor"), job(2, "publish_signals"), job(3, "renormalize_cve")]);
+  const seen: number[] = [];
+  const handlers = { renormalize_cve: (j: Job) => { seen.push(j.id); return Promise.resolve(); } };
+  for (let i = 0; i < 10; i++) await runWorker(db, opts(handlers));
+  eq(seen, [3], "only the handled job ran, once");
+  eq(db.failed, [], "no held job was failed");
+  eq(db.completed, [3], "no held job was completed");
+  eq(db.left.map((j) => j.id), [1, 2], "held jobs are still queued");
+});
+
+Deno.test("E5 held jobs at the head of the queue do not stop handled jobs being claimed", async () => {
+  const db = queueDb([job(1, "publish_vendor"), job(2, "publish_vendor"), job(3, "renormalize_cve"), job(4, "renormalize_cve")]);
+  const s = await runWorker(db, opts({ renormalize_cve: () => Promise.resolve() }, { batch: 2 }));
+  eq(s.done, 2, "both handled jobs done");
+  eq(db.left.map((j) => j.id), [1, 2], "held jobs untouched");
+});
+
+Deno.test("E7 guard: a claimed job of a kind with no handler still fails naming the kind", async () => {
+  // A db that ignores kinds (e.g. p_kinds null) must not make the worker complete the job.
+  const db = fakeDb([[job(9, "publish_vendor")]]);
+  await runWorker(db, opts({ renormalize_cve: () => Promise.resolve() }));
+  eq(db.completed, [], "never completed");
+  eq(db.failed.length, 1, "failed once");
+  if (!db.failed[0].error.includes("publish_vendor")) throw new Error(`error does not name the kind: ${db.failed[0].error}`);
 });

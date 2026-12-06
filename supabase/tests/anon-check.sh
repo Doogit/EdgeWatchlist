@@ -142,7 +142,7 @@ run_anon() {
   done
   # A granted EXECUTE (claim_jobs is SECURITY INVOKER) fails on the jobs table
   # inside it instead, so the message must name the function.
-  api POST /rest/v1/rpc/claim_jobs '{"p_batch":1,"p_lease":"1 minute"}'
+  api POST /rest/v1/rpc/claim_jobs '{"p_batch":1,"p_lease":"1 minute","p_kinds":["publish_vendor"]}'
   denied "anon rpc claim_jobs" "permission denied for function claim_jobs"
   # seed_catalog (0003) is SECURITY INVOKER too; execute is granted to service_role only.
   api POST /rest/v1/rpc/seed_catalog '{"p_catalog":{}}'
@@ -184,6 +184,12 @@ run_anon() {
   denied "anon rpc ingest_signals_skip" "permission denied for function ingest_signals_skip"
   api POST /rest/v1/rpc/ingest_signals_fail '{"p_source":"kev","p_run_id":-1,"p_error":"anon-check","p_stats":{}}'
   denied "anon rpc ingest_signals_fail" "permission denied for function ingest_signals_fail"
+  # The renormalize RPCs (0012, U2.12): service_role only.
+  api POST /rest/v1/rpc/queue_renormalize '{"p_version":"0","p_limit":1}'
+  denied "anon rpc queue_renormalize" "permission denied for function queue_renormalize"
+  api POST /rest/v1/rpc/renormalize_cve_apply \
+    '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_entries":[],"p_issues":[]}'
+  denied "anon rpc renormalize_cve_apply" "permission denied for function renormalize_cve_apply"
   # ops.refresh_status (U1.8) lives in the internal ops schema: the API must not
   # find it in public (404 PGRST202), so it cannot be called from outside.
   api POST /rest/v1/rpc/refresh_status '{}'
@@ -264,8 +270,10 @@ run_anon() {
   fi
 }
 
-# claim_jobs cannot filter by kind, so this refuses to call it while any other
-# pending or running job exists: it must never claim (or fail) a real job.
+# The claim below names only SELFTEST_KIND (claim_jobs 0012 requires p_kinds),
+# so it can only take (or fail) a job of that kind. It refuses to call it while
+# any other pending or running SELFTEST_KIND job exists; jobs of other kinds,
+# such as held publish jobs (U2.12), do not block it (review r2 C3).
 run_service_role() {
   : "${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY is not set}"
   : "${SELFTEST_DEDUP_KEY:?SELFTEST_DEDUP_KEY is not set}"
@@ -286,7 +294,7 @@ run_service_role() {
     "/rpc/ingest_cvelist_start", "/rpc/ingest_cvelist_apply", "/rpc/ingest_cvelist_fail",
     "/rpc/ingest_kev_start", "/rpc/ingest_kev_held", "/rpc/ingest_kev_apply",
     "/rpc/ingest_epss_start", "/rpc/ingest_epss_held_ids", "/rpc/ingest_epss_apply",
-    "/rpc/ingest_signals_skip", "/rpc/ingest_signals_fail"] | sort')
+    "/rpc/ingest_signals_skip", "/rpc/ingest_signals_fail", "/rpc/queue_renormalize", "/rpc/renormalize_cve_apply"] | sort')
   api GET /rest/v1/
   if [ "$STATUS" = 200 ] &&
     jq -e --argjson want "$want" '(.paths // {}) | keys == $want' <<<"$BODY" >/dev/null 2>&1; then
@@ -296,22 +304,20 @@ run_service_role() {
     fail "the API lists only TABLES and the known RPCs"
   fi
 
-  local open='/rest/v1/jobs?select=id,kind,status&status=in.(pending,running)'
+  local open="/rest/v1/jobs?select=id,kind,status&status=in.(pending,running)&kind=eq.$SELFTEST_KIND"
 
   api GET "$open&limit=1"
   if [ "$STATUS" != 200 ] || ! jq -e 'length == 0' <<<"$BODY" >/dev/null 2>&1; then
-    fail "no pending or running job before the self-test (claim_jobs cannot skip real jobs)"
+    fail "no pending or running $SELFTEST_KIND job before the self-test (the claim cannot skip a real one)"
     return 0
   fi
-  pass "no pending or running job before the self-test"
+  pass "no pending or running $SELFTEST_KIND job before the self-test"
 
   # run_after -infinity: claim_jobs orders by run_after, so a real job that
   # appears between the check below and the claim is not taken instead.
-  # Race (U1.5 review R5): once a worker schedule exists, the worker can claim
-  # this self-test row before the claim below does (it ignores the row, so the
-  # claim here then returns nothing and the check fails). The unit that enables
-  # the worker schedule must either pause it while anon-check runs or make
-  # anon-check tolerate a row the worker already claimed.
+  # U1.5 review R5 race, closed by U2.12: the worker claims only the kinds it
+  # has handlers for (claim_jobs p_kinds), and SELFTEST_KIND has none, so a
+  # running worker schedule never takes this row.
   local row id
   row=$(jq -cn --arg kind "$SELFTEST_KIND" --arg k "$SELFTEST_DEDUP_KEY" \
     '{kind: $kind, payload: {selftest: true, source: "anon-check"}, dedup_key: $k, max_attempts: 1, run_after: "-infinity"}')
@@ -324,11 +330,11 @@ run_service_role() {
 
   api GET "$open&id=neq.$id&limit=1"
   if [ "$STATUS" != 200 ] || ! jq -e 'length == 0' <<<"$BODY" >/dev/null 2>&1; then
-    fail "no other pending or running job appeared before the claim"
+    fail "no other pending or running $SELFTEST_KIND job appeared before the claim"
     return 0
   fi
 
-  api POST /rest/v1/rpc/claim_jobs '{"p_batch":1,"p_lease":"1 minute"}'
+  api POST /rest/v1/rpc/claim_jobs "$(jq -cn --arg kind "$SELFTEST_KIND" '{p_batch: 1, p_lease: "1 minute", p_kinds: [$kind]}')"
   if [ "$STATUS" = 200 ] && jq -e --argjson id "$id" --arg k "$SELFTEST_DEDUP_KEY" \
     'length == 1 and .[0].id == $id and .[0].dedup_key == $k and .[0].status == "running"' \
     <<<"$BODY" >/dev/null 2>&1; then
