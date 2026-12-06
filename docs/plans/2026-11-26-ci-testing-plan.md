@@ -63,7 +63,7 @@ This file adds to `2026-11-25-v1-execution-plan.md` (unit content) and `2026-11-
    - The ruleset has no bypass (D-60), so a red or pending `ci-ok` stops every merge.
 8. After the merge, `main` CI must go green. A red `main` is fixed before anything else merges.
 
-**Docs lane (D-60, decided by Kevin 2026-11-27).** Once U0.13 is done, docs commits go through a PR too: branch, push, open the PR **ready, not draft**, then `gh pr merge --auto --merge`.
+**Docs lane (D-60, decided by Kevin 2026-11-27).** Once U0.13 is done, docs commits go through a PR too: branch, push, open the PR **ready, not draft**, then `gh pr merge --auto --merge`. *Changed 2026-12-05 (D-60 dated line): auto-merge is off; the owner merges every PR, and agents do not run `gh pr merge`.*
 - GitHub cannot auto-merge a draft. This is the one exception to the global "open PRs as draft" rule.
 - `--auto` is allowed only on a PR whose `changes` output is `code=false`. Code and gate-file PRs follow steps 2 to 7.
 - Docs PRs need no spec or tests (section 4a does not apply).
