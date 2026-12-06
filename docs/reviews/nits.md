@@ -363,3 +363,24 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-05 | #64 U2.9 | `packages/matcher/test/sonicwall-trains.test.ts` | Sanitising of `lo` and `prefix` in `describe()`, and the quote on the default-affected path, have no tests (r7 N-3) | open |
 | 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | Truncation can leave a space before "…" and can split a grapheme cluster such as a flag emoji (r7 N-4) | open |
 | 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | With vendor default "unaffected", the off-train reason does not mention the default (r7 N-5) | open |
+| 2026-12-06 | #66 U2.12 | `supabase/functions/worker/index.ts` | A `queue_renormalize` error aborts the whole run (no purge, claim or drain) | open |
+| 2026-12-06 | #66 U2.12 | `supabase/functions/ops-status/handler.ts`, `scripts/ops-check.ts` | `held_jobs` and `oldest_held_at` are in `ops_status` but not in SNAPSHOT_FIELDS or the ops check; SQL read-back only | open |
+| 2026-12-06 | #66 U2.12 | `supabase/functions/worker/renormalize.ts` | A record the current catalog descopes, or one that now parses `invalid`, fails its job permanently; its issues are not upserted and an `unparsed_version` issue fixed by a bump stays open (ingest would descope) | open |
+| 2026-12-06 | #66 U2.12 | `supabase/tests/anon-check.sh` | Hosted service-role step refused to run while any job was open; held publish jobs stay pending until U3.5 | fixed (#66, ef50d5a; precondition narrowed to `publish_index`) |
+| 2026-12-06 | #66 U2.12 | `supabase/migrations/0012_job_hold.sql` | `renormalize_cve_apply` copies 0007's replace-entries and upsert-issues SQL (third copy) | open |
+| 2026-12-06 | #66 U2.12 | `supabase/functions/worker/index.ts` | A rejected catalog promise was cached for the whole run | fixed (#66, ef50d5a) |
+| 2026-12-06 | #66 U2.12 | `supabase/functions/worker/index.ts`, `ingest-cves/index.ts`, `ingest-kev/index.ts` | Catalog read is copied three times; consider `_shared/catalog.ts` | open |
+| 2026-12-06 | #66 U2.12 | `supabase/migrations/0012_job_hold.sql` | Recreated `claim_jobs` has no `set search_path = ''` and uses unqualified `now()` (as in 0001) | open |
+| 2026-12-06 | #66 U2.12 | `supabase/migrations/0012_job_hold.sql` | A job that fails 5 times on a transient 55P03 is skipped by `queue_renormalize` for that version (still alerts via `failed_jobs`) | open |
+| 2026-12-06 | #66 U2.12 | `supabase/functions/worker/loop.ts` | No per-run cap or CPU measurement for renormalize jobs (E11) | fixed (#66, 5e57d65; 50 jobs per run, measured) |
+| 2026-12-06 | #66 U2.12 | `supabase/tests/job-hold-concurrency.sh` | S1 accepts "RESULT ok", and the "changed no entry" check runs only for 55P03 | open |
+| 2026-12-06 | #66 U2.12 | `docs/ops/renormalize.md` | `entry_sha256` formula change needs `ingest-cves` and `ingest-kev` redeployed with the worker | fixed (#66, 5e57d65; HQ order and runbook) |
+| 2026-12-06 | #66 U2.12 | `supabase/migrations/0012_job_hold.sql` | `renormalize_cve_apply` does not bump `cve_records.last_changed_at` | open |
+| 2026-12-06 | #66 U2.12 | `supabase/migrations/0012_job_hold.sql` | `entry_sha256` change without a version bump: each stored record is rewritten once on its next re-ingest (one-time churn, no wrong data) | open |
+| 2026-12-06 | #66 U2.12 | `docs/ops/renormalize.md` | Every normalizer bump leaves failed version-mismatch jobs and a `failed_jobs` alert until deleted | open (documented in the runbook, 5e57d65) |
+| 2026-12-06 | #66 U2.12 | `supabase/tests/job-hold-concurrency.sh` | Writes `jh-*.out` to the working directory when `TMPDIR` is unset; use `mktemp -d` in the cleanup trap | open |
+| 2026-12-06 | #66 U2.12 | `supabase/migrations/0012_job_hold.sql` | A held-kind job stuck in `running` is never failed and `held_jobs` counts pending only | open |
+| 2026-12-06 | #66 U2.12 | `supabase/migrations/0012_job_hold.sql` | Version floor: an old bundle can stamp down a CVE that holds every newest-version entry (rows deleted before the max is computed); trigger comment overclaims | open |
+| 2026-12-06 | #66 U2.12 | `docs/ops/renormalize.md` | Read-back "expect one row" wrong once a CVE is withdrawn (withdrawn keep old entries, D-47) | fixed (#66, b166b1b) |
+| 2026-12-06 | #66 U2.12 | `docs/ops/renormalize.md` | "Backfill is always current" but backfill can run ahead of the deployed ingest functions; add a do-not-dispatch line | fixed (#66, b166b1b) |
+| 2026-12-06 | #66 U2.12 | `supabase/migrations/0012_job_hold.sql` | A stale "refused by another version" `last_error` on a genuinely failed job can make it re-queue forever (`queue_renormalize` matches on the text prefix) | open |
