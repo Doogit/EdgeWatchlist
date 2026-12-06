@@ -479,3 +479,64 @@ test("U2.9 review round 3 SF-C: a bound that is not a full build makes the entry
   expectTable([sonic("SonicOS", ["6.5.4", "7.3.3-7015"])], [["6.5.4.15-117n", "unverified"]]);
   expectTable([sonic("SonicOS", ["7.3.3", "8.2.2-8015"])], [["7.3.3-7015", "unverified"]]);
 });
+
+// ---------------------------------------------------------------------------------------------
+// Reason text says what the statement literally covers (Kevin 2026-12-05). Only the reason changes.
+
+const noOddTrains = (reason: string): void => {
+  assert.doesNotMatch(reason, /\.x\]/, reason);
+  assert.doesNotMatch(reason, /\d\.x\b/, reason);
+  assert.doesNotMatch(reason, /assumed/, reason);
+};
+const trainReason = (reason: string, quote: string, covers: string): void => {
+  assert.ok(reason.includes(`"${quote}"`), `quotes the vendor bound: ${reason}`);
+  assert.ok(reason.includes(`literally covers ${covers}`), `says it literally covers ${covers}: ${reason}`);
+  assert.match(reason, /one statement per release train/);
+  assert.match(reason, /did not state this version's train/);
+  assert.ok(reason.includes("Check the advisory"), reason);
+  noOddTrains(reason);
+};
+
+test("U2.9 reason: hard mode, below the lowest train: quotes the bound and says it literally covers the version", () => {
+  const got = verdict([sonic("SonicOS", GEN7_GEN8)], "6.5.4");
+  assert.equal(got.status, "unverified");
+  trainReason(got.reason, "7.3.3-7015 and older versions", "6.5.4");
+});
+
+test("U2.9 reason: hard mode, between two trains: quotes the bound and says it literally covers the version", () => {
+  const got = verdict([sonic("SonicOS", ["7.3.3-7015", "9.1.0-9000"])], "8.0.1");
+  assert.equal(got.status, "unverified");
+  trainReason(got.reason, "9.1.0-9000 and older versions", "8.0.1");
+});
+
+test("U2.9 reason: soft collision ('2' and '2.3', 2.2): quotes the bound and says it literally covers the version", () => {
+  const got = verdict([sonic("SonicOS", ["2", "2.3"], "unknown", "earlier")], "2.2");
+  assert.equal(got.status, "unverified");
+  trainReason(got.reason, "2.3 and earlier versions", "2.2");
+});
+
+test("U2.9 reason: structured bound is quoted too", () => {
+  const structured: CnaAffected = {
+    vendor: "SonicWall",
+    product: "SonicOS",
+    defaultStatus: "unknown",
+    versions: GEN7_GEN8.map((b) => ({ version: "0", lessThanOrEqual: b, status: "affected" })),
+  };
+  const got = verdict([structured], "6.5.4");
+  assert.equal(got.status, "unverified");
+  assert.match(got.reason, /7\.3\.3-7015/);
+  assert.ok(got.reason.includes("literally covers 6.5.4"), got.reason);
+  noOddTrains(got.reason);
+});
+
+test("U2.9 reason: default affected, off train: says the statement literally covers the version and the default is affected", () => {
+  const soft = verdict([sonic("SonicOS", ["2", "2.3"], "affected")], "2.2");
+  assert.equal(soft.status, "affected");
+  assert.ok(soft.reason.includes("literally covers 2.2"), soft.reason);
+  assert.match(soft.reason, /vendor default is affected/);
+  noOddTrains(soft.reason);
+  const hard = verdict([sonic("SonicOS", GEN7_GEN8, "affected")], "6.5.4");
+  assert.equal(hard.status, "affected");
+  assert.ok(hard.reason.includes("literally covers 6.5.4"), hard.reason);
+  noOddTrains(hard.reason);
+});
