@@ -358,8 +358,8 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | The 120 cap counted UTF-16 units and could split a surrogate pair (r6 N6) | fixed (6ab4514) |
 | 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | Bidi and zero-width characters were not stripped from quoted vendor text (r6 N7) | fixed (6ab4514) |
 | 2026-12-05 | #64 U2.9 | `packages/matcher/test/sonicwall-trains.test.ts` | The control-character check repeated `codePointAt`; fixed in source, but the round 5 SF-3 test still has its own copy (`bad`) (r6 N8) | open |
-| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | `describe()` throws on a non-string vendor field where it used to return text; `normalizeEntry` cannot produce one today. Validate rule field types when the CLI reads published rules (r7 N-1) | open |
-| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | `verdict.note` shows the vendor's `platforms` text without the sanitiser (older code) (r7 N-2) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | `describe()` throws on a non-string vendor field where it used to return text; `normalizeEntry` cannot produce one today. Validate rule field types when the CLI reads published rules (r7 N-1) | fixed (#67: `evaluateEntry` rejects non-string rule fields before `describe()`) |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | `verdict.note` shows the vendor's `platforms` text without the sanitiser (older code) (r7 N-2) | fixed (#67, 2ecfbf3) |
 | 2026-12-05 | #64 U2.9 | `packages/matcher/test/sonicwall-trains.test.ts` | Sanitising of `lo` and `prefix` in `describe()`, and the quote on the default-affected path, have no tests (r7 N-3) | open |
 | 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | Truncation can leave a space before "…" and can split a grapheme cluster such as a flag emoji (r7 N-4) | open |
 | 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | With vendor default "unaffected", the off-train reason does not mention the default (r7 N-5) | open |
@@ -384,3 +384,10 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-06 | #66 U2.12 | `docs/ops/renormalize.md` | Read-back "expect one row" wrong once a CVE is withdrawn (withdrawn keep old entries, D-47) | fixed (#66, b166b1b) |
 | 2026-12-06 | #66 U2.12 | `docs/ops/renormalize.md` | "Backfill is always current" but backfill can run ahead of the deployed ingest functions; add a do-not-dispatch line | fixed (#66, b166b1b) |
 | 2026-12-06 | #66 U2.12 | `supabase/migrations/0012_job_hold.sql` | A stale "refused by another version" `last_error` on a genuinely failed job can make it re-queue forever (`queue_renormalize` matches on the text prefix) | open |
+| 2026-12-06 | #67 U3.3 | `packages/matcher/src/normalize.ts` | `toStatus` kept its own status list beside `STATUSES` (r1 N-1) | fixed (#67, cfb6aae) |
+| 2026-12-06 | #67 U3.3 | `packages/matcher/src/evaluate.ts` | The platform note has no overall length cap; `safe()` caps each name at 120 but 50 long names give a 6,000-character note (r1 N-2) | open |
+| 2026-12-06 | #67 U3.3 | `packages/matcher/src/evaluate.ts` | "update the CLI" is also the advice for malformed data (wrong types, empty rules), which is a server or file defect, not a newer format (r1 N-3) | open |
+| 2026-12-06 | #67 U3.3 | `packages/matcher/test/unknown-kinds.test.ts` | Several shape branches had no test (non-object rule, `raw`, other string fields, non-string profile, unknown default with a matching rule) (r1 N-4) | fixed (#67, 66610e7) |
+| 2026-12-06 | #67 U3.3 | `packages/matcher/src/evaluate.ts` | An empty `rules` list read as `not_listed`/`not_affected` (r2 N-1) | fixed (#67, cdbe90a) |
+| 2026-12-06 | #67 U3.3 | `packages/matcher/src/evaluate.ts` | `evaluate` threw on a non-array entry list (r2 N-2) | fixed (#67, cdbe90a) |
+| 2026-12-06 | #67 U3.3 | `supabase/functions/ingest-cves/parse.ts`, `packages/matcher/src/evaluate.ts` | The server stores no platforms as `[]`; `selectByPlatform` treats only an absent list as generic. Never less severe (max over a superset), but the publisher (U3.5) should emit the field absent or the matcher treat `[]` as absent (r2 N-3) | open |
