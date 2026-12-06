@@ -158,7 +158,7 @@ Totals for section 3: 5 + 1 = 6.
 
 ## Round 2 (2026-12-05)
 
-Kevin ruled on 2026-12-05 that where round 1 had no consensus, a second round decides. Two more blind Opus reviewers (run id `wf_1d126319-ea2`) read each of the 18 items without seeing round 1's answers. One used external research on vendor primary sources, with a browser for script-rendered pages. The other ran matcher probes. A fresh Opus judge then decided an item only if both reviewers agreed, their value agreed with the round-1 majority (or round 1 had none), and every concrete objection was answered by evidence. Result: 12 decided (moved to section 2, Part 5) and 6 for Kevin (section 3). The full record is `docs/reviews/2026-12-05-k-gates-round2.md`.
+Kevin ruled on 2026-12-05 that where round 1 had no consensus, a second round decides. Two more blind Opus reviewers (run id `wf_1d126319-ea2`) read each of the 18 items without seeing round 1's answers. One used external research on vendor primary sources, with a browser for script-rendered pages. The other ran matcher probes. A fresh Opus judge then decided an item only if both reviewers agreed, their value agreed with the round-1 majority (or round 1 had none), and every concrete objection was answered by evidence. Result: 12 decided (moved to section 2, Part 5) and 6 for the owner, who decided them the same day (section 3). The full record is `docs/reviews/2026-12-05-k-gates-round2.md`.
 
 ### Matcher findings for Lane A (round 2)
 

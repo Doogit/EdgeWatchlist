@@ -66,6 +66,7 @@ Judge spot-checks (re-run, read-only):
 - Research (medium): "YY.MM with an optional .N ..., for example 25.11.1 or 24.11-RELEASE; a patch level such as 21.02-p1 shows as unverified".
 - Safety (high): "YY.MM or YY.MM.N, for example 25.11 or 25.11.1 (-RELEASE also accepted); a patch level such as 21.02-p1 shows as unverified". versions.html: patch part omitted when 0. Probe: 21.02-p1 unverified on all 17 Plus records.
 - Status: **decided** on the core: "YY.MM or YY.MM.N, for example 25.11 or 25.11.1; a patch level such as 21.02-p1 shows as unverified". Matches the round-1 majority and both reviewers. The "(-RELEASE also accepted)" clause is added only if Kevin picks the new P2 pattern. The -p1 clause holds under either P2 option, because the matcher gives unverified on every real Plus record (probe).
+- Owner's decision on P2 (2026-12-05): the new pattern, so the hint includes "(-RELEASE also accepted)".
 
 ## W1 fireware-os version_pattern
 
