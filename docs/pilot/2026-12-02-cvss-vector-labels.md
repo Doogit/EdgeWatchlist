@@ -33,25 +33,27 @@ Coverage in the 20 rows: 3 ADP-only, 9 v4.0, all four AV values (N, A, L, P), PR
 
 | # | CVE ID | Container | CVSS version | Vector | Expected line |
 |---|---|---|---|---|---|
-| 1 | CVE-2025-29895 | cna | 4.0 | `CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N` | |
-| 2 | CVE-2025-43892 | cna | 3.1 | `CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N/E:P/RL:O/RC:C` | |
-| 3 | CVE-2025-62675 | cna | 3.1 | `CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:N/I:L/A:N/E:P/RL:O/RC:C` | |
-| 4 | CVE-2025-62839 | cna | 4.0 | `CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N` | |
-| 5 | CVE-2025-68403 | cna | 4.0 | `CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N` | |
-| 6 | CVE-2025-68404 | cna | 4.0 | `CVSS:4.0/AV:A/AC:L/AT:P/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N` | |
-| 7 | CVE-2026-100232 | adp:CISA-ADP | 3.1 | `CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H` | |
-| 8 | CVE-2026-101886 | cna | 3.1 | `CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N` | |
-| 9 | CVE-2026-101886 | cna | 4.0 | `CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N` | |
-| 10 | CVE-2026-102255 | adp:CISA-ADP | 3.1 | `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H` | |
-| 11 | CVE-2026-102256 | adp:CISA-ADP | 3.1 | `CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H` | |
-| 12 | CVE-2026-103579 | cna | 4.0 | `CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N` | |
-| 13 | CVE-2026-103594 | cna | 4.0 | `CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H` | |
-| 14 | CVE-2026-106171 | cna | 3.1 | `CVSS:3.1/AV:A/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H/E:U/RL:O/RC:C` | |
-| 15 | CVE-2026-106175 | cna | 3.1 | `CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:L/E:P/RL:O/RC:C` | |
-| 16 | CVE-2026-111232 | cna | 3.1 | `CVSS:3.1/AV:N/AC:L/PR:H/UI:R/S:C/C:L/I:L/A:N` | |
-| 17 | CVE-2026-111232 | cna | 4.0 | `CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:P/VC:L/VI:L/VA:N/SC:L/SI:L/SA:N` | |
-| 18 | CVE-2026-39991 | cna | 4.0 | `CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:A/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N` | |
-| 19 | CVE-2026-59839 | cna | 3.1 | `CVSS:3.1/AV:P/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H/E:P/RL:O/RC:C` | |
-| 20 | CVE-2026-92182 | cna | 3.0 | `CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H` | |
+| 1 | CVE-2025-29895 | cna | 4.0 | `CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N` | network, needs any valid account (for example a VPN user) |
+| 2 | CVE-2025-43892 | cna | 3.1 | `CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N/E:P/RL:O/RC:C` | network, needs any valid account (for example a VPN user) |
+| 3 | CVE-2025-62675 | cna | 3.1 | `CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:N/I:L/A:N/E:P/RL:O/RC:C` | network, no login, needs a user action |
+| 4 | CVE-2025-62839 | cna | 4.0 | `CVSS:4.0/AV:A/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N` | adjacent network, no login |
+| 5 | CVE-2025-68403 | cna | 4.0 | `CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N` | local, needs an admin account |
+| 6 | CVE-2025-68404 | cna | 4.0 | `CVSS:4.0/AV:A/AC:L/AT:P/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N` | adjacent network, no login, needs a user action |
+| 7 | CVE-2026-100232 | adp:CISA-ADP | 3.1 | `CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H` | network, needs an admin account |
+| 8 | CVE-2026-101886 | cna | 3.1 | `CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N` | local, no login |
+| 9 | CVE-2026-101886 | cna | 4.0 | `CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N` | local, no login |
+| 10 | CVE-2026-102255 | adp:CISA-ADP | 3.1 | `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H` | network, no login |
+| 11 | CVE-2026-102256 | adp:CISA-ADP | 3.1 | `CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H` | local, needs any valid account (for example a VPN user) |
+| 12 | CVE-2026-103579 | cna | 4.0 | `CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N` | network, needs an admin account |
+| 13 | CVE-2026-103594 | cna | 4.0 | `CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H` | network, no login |
+| 14 | CVE-2026-106171 | cna | 3.1 | `CVSS:3.1/AV:A/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H/E:U/RL:O/RC:C` | adjacent network, needs an admin account |
+| 15 | CVE-2026-106175 | cna | 3.1 | `CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:N/A:L/E:P/RL:O/RC:C` | local, needs an admin account |
+| 16 | CVE-2026-111232 | cna | 3.1 | `CVSS:3.1/AV:N/AC:L/PR:H/UI:R/S:C/C:L/I:L/A:N` | network, needs an admin account, needs a user action |
+| 17 | CVE-2026-111232 | cna | 4.0 | `CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:P/VC:L/VI:L/VA:N/SC:L/SI:L/SA:N` | network, needs an admin account, needs a user action |
+| 18 | CVE-2026-39991 | cna | 4.0 | `CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:A/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N` | network, needs any valid account (for example a VPN user), needs a user action |
+| 19 | CVE-2026-59839 | cna | 3.1 | `CVSS:3.1/AV:P/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H/E:P/RL:O/RC:C` | physical access, needs an admin account |
+| 20 | CVE-2026-92182 | cna | 3.0 | `CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H` | network, needs any valid account (for example a VPN user) |
+
+Labels filled 2026-12-05 by the K-VECTORS consensus panel (the owner 2026-12-05, DECISIONS dated line; record `docs/reviews/2026-12-05-k-vectors-panel.md`). All 20 rows were unanimous across three blind labellers. Phrase order: reach, login, user action.
 
 Notes from the owner:
