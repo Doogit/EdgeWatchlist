@@ -124,7 +124,8 @@ function selectByPlatform(entries: NormalizedEntry[], platform: string | undefin
 function quoteBound(rule: Rule): string {
   const text = rule.raw.upper !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${rule.raw.upper}` : (rule.raw.version ?? describe(rule));
   // Fetched text is data: one line, no control characters, bounded length.
-  const clean = text.replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, " ").trim();
+  const noControls = Array.from(text, (c) => ((c.codePointAt(0) ?? 0) < 0x20 || ((c.codePointAt(0) ?? 0) >= 0x7f && (c.codePointAt(0) ?? 0) <= 0x9f) ? " " : c)).join("");
+  const clean = noControls.replace(/\s+/g, " ").trim();
   const capped = clean.length > 120 ? `${clean.slice(0, 119)}…` : clean;
   return `The vendor says "${capped}"; that`;
 }
