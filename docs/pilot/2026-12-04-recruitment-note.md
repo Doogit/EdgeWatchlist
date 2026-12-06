@@ -1,5 +1,7 @@
 # Pilot recruitment note (draft for the owner to send)
 
+On hold until a complete build meets the v1 goals (the owner, 2026-12-05). Pilot decisions 1 to 5 are applied when outreach is near.
+
 Status: draft, 2026-12-04. The owner sends it. Nothing here is sent or decided.
 
 Sources (read 2026-12-04): repo files `docs/DECISIONS.md` D-38 (local-first), D-49 (3 to 5 sessions), D-51 (unsigned binary); `docs/ROADMAP.md` Phase 4 (pilot, "2 or 3 MSPs"); `catalog/vendors/*.json` (the seven vendors). The SmartScreen and Gatekeeper claim is not verified against a primary source: no Microsoft or Apple page was read for this draft, and D-51 still marks it **verify**. The note therefore says only "may warn". The owner: check it on a real build before sending, and add the Microsoft and Apple doc URLs here with the date you read them.
