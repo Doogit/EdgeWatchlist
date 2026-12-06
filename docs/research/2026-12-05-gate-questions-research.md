@@ -1,6 +1,6 @@
 # Gate questions settled by external research (2026-12-05)
 
-Kevin's rule (2026-12-05, in `docs/reviews/2026-12-04-kevin-gates-persona-review.md`, "Kevin's answers"): where the panel agreed, take its recommendation. Where it did not, settle the question with external research. This file records that research for the six questions without consensus.
+The owner's rule (2026-12-05, in `docs/reviews/2026-12-04-owner-gates-persona-review.md`, "Owner's answers"): where the panel agreed, take its recommendation. Where it did not, settle the question with external research. This file records that research for the six questions without consensus.
 
 Method: one research pass per question, then a spot-check of at least one cited URL per question in a separate pass. Every spot-checked quote matched. Sources marked "snippet" were seen only in search results and were not opened; check them before quoting them anywhere else in the repo.
 
@@ -14,7 +14,7 @@ This file does not edit `docs/DECISIONS.md`. The last column names the entries t
 | K-CSV 2: criticality scale | B, tightened: accept `low`/`medium`/`high` (documented first, as the main form) and `1`/`2`/`3` with 3 = high. State the direction in the column table. Print a one-line note on every run that uses numbers | Medium | No. Spec wording only; D-34 and D-55 unchanged |
 | K-CSV 4: exit code with `unverified` rows | B: exit 0 by default, a summary line on every run, `--strict` returns a distinct non-zero code. The spec lists every exit code, with separate codes for findings (if used), unverified-under-strict, and hard failure | Medium | No. No entry covers exit codes |
 | K-LABELS 4: CVEs with no stated range | Leave them out of the labelled set and publish the skip count. No third label value | Medium | Optional dated line on D-45: the skip count is published next to any rate |
-| Catalog 3: version patterns | Agent proposes each pattern, tested against every version string seen; Kevin accepts or rejects. Only for the 15 to 20 short-list products; "keep none" elsewhere. A failing string is kept and shown as `unverified`, never dropped and never a verdict input | Medium | No. Needs Kevin's waiver of the packet's "nothing proposed" rule, which is a packet rule, not a decision |
+| Catalog 3: version patterns | Agent proposes each pattern, tested against every version string seen; the owner accepts or rejects. Only for the 15 to 20 short-list products; "keep none" elsewhere. A failing string is kept and shown as `unverified`, never dropped and never a verdict input | Medium | No. Needs the owner's waiver of the packet's "nothing proposed" rule, which is a packet rule, not a decision |
 | Catalog 4: which end-of-life date | Show "fixes stop" as the main date, set per vendor by a checked mapping. Where the vendor gives a second date, show it labelled. For FortiOS, "fixes stop" is End of Support, not End of Engineering Support. If a vendor's meaning is unclear, show "unknown" | Medium | Yes. Dated line on D-67 defining `eol_date` as the per-vendor "fixes stop" date |
 
 ## K-CSV decision 1: device key
@@ -42,7 +42,7 @@ This file does not edit `docs/DECISIONS.md`. The last column names the entries t
 
 **Why.** The two families of tools run in opposite directions. Ticket priority in ITSM tools puts 1 at the top (ServiceNow's default lookup maps the most severe case to "1 - Critical"). Security asset-criticality scores put the high number at the top: Qualys runs 1 to 5 with 5 most critical, and Tenable runs 1 to 10 with higher more critical. Words cannot be misread, and several tools use only words (Elastic, Autotask). Words only (option C) would make scanner users translate their numbers. B matches the scanners and the merged `packages/display` code, and the printed note makes the reading visible on every run, so a PSA-minded user is not misled silently.
 
-**Residual risk.** No numeric form is safe for everyone. If Kevin wants zero ambiguity, C is the only option that cannot be misread.
+**Residual risk.** No numeric form is safe for everyone. If the owner wants zero ambiguity, C is the only option that cannot be misread.
 
 **Confidence.** Medium. Qualys, Tenable, ServiceNow incident priority, Autotask and Elastic were read. The Stanford, Microsoft Defender and ConnectWise items are snippets.
 
@@ -91,11 +91,11 @@ This file does not edit `docs/DECISIONS.md`. The last column names the entries t
 
 ## Catalog decision 3: version format patterns
 
-**Decision.** The panel's option 2 with the technician's scope. An agent proposes each pattern and tests it against every version string seen in the CVE data, the packet's sample strings and the forms users type. Kevin accepts or rejects each one. Patterns are written only for the 15 to 20 short-list products with enough real samples; every other product stays at "keep none". A pattern is a soft flag, not a gate: a string that fails it is kept as typed and shown as `unverified`, never dropped and never treated as "not affected". A pattern never decides a verdict.
+**Decision.** The panel's option 2 with the technician's scope. An agent proposes each pattern and tests it against every version string seen in the CVE data, the packet's sample strings and the forms users type. The owner accepts or rejects each one. Patterns are written only for the 15 to 20 short-list products with enough real samples; every other product stays at "keep none". A pattern is a soft flag, not a gate: a string that fails it is kept as typed and shown as `unverified`, never dropped and never treated as "not affected". A pattern never decides a verdict.
 
 **Why.** No established tool we found keeps per-vendor firmware version grammars. OSV treats ecosystem versions as "arbitrary, uninterpreted strings" and recommends listing versions explicitly. The CVE format has a `custom` version type for vendor-specific ordering. Renovate's regex scheme needs purely numeric capture groups, so it cannot hold `17.9.4a` or `9.16(4)19`. Real strings vary within one vendor (Cisco letter suffixes, ASA interim builds, SonicOS build suffixes), and Cisco is changing its numbering again. Strict patterns from 3 samples would overfit and reject real versions, which breaks rule 2 if a failing row is dropped.
 
-**Needs.** Kevin's waiver of the packet's "nothing proposed" rule. The pattern spec must say which string it checks: the one the user types or the one in the CVE.
+**Needs.** the owner's waiver of the packet's "nothing proposed" rule. The pattern spec must say which string it checks: the one the user types or the one in the CVE.
 
 **Confidence.** Medium. The "no tool has per-vendor grammars" finding is negative and from partial reading. Cisco format claims rest on a community page and a third-party site.
 

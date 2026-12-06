@@ -1,4 +1,4 @@
-// U2.9: expected behaviour for SonicWall release-train scoping (D-24, Kevin 2026-11-24: asymmetric
+// U2.9: expected behaviour for SonicWall release-train scoping (D-24, the owner 2026-11-24: asymmetric
 // scoping) and finding 2 of docs/reviews/2026-12-03-u2-7-groundwork.md (bounds compared as raw strings).
 //
 // SonicWall writes one "X and older versions" statement per release train ("7.3.3-7015 and older" for
@@ -481,7 +481,7 @@ test("U2.9 review round 3 SF-C: a bound that is not a full build makes the entry
 });
 
 // ---------------------------------------------------------------------------------------------
-// Reason text says what the statement literally covers (Kevin 2026-12-05). Only the reason changes.
+// Reason text says what the statement literally covers (owner 2026-12-05). Only the reason changes.
 
 const noOddTrains = (reason: string): void => {
   assert.doesNotMatch(reason, /\.x\]/, reason);

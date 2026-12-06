@@ -1,8 +1,8 @@
-# CVSS vector labels for Kevin (gate K-VECTORS)
+# CVSS vector labels for the owner (gate K-VECTORS)
 
 Date: 2026-12-02.
 
-Purpose: gate K-VECTORS (unit U4.14, decision D-69). Kevin writes the expected condition line for each vector below before any condition code is written. The labels become the oracle the code is tested against.
+Purpose: gate K-VECTORS (unit U4.14, decision D-69). The owner writes the expected condition line for each vector below before any condition code is written. The labels become the oracle the code is tested against.
 
 Source: the fixture `docs/research/data/cvss-vectors-2026-12-02.json` (420 vectors, extracted on 2026-12-02 by `docs/research/scripts/extract-cvss-vectors.mjs`) from the frozen corpus `docs/research/data/priority-corpus-2026-12-02/` (402 CVE JSON 5 records, CVEProject/cvelistV5 `main`, fetched 2026-12-02).
 
@@ -54,6 +54,6 @@ Coverage in the 20 rows: 3 ADP-only, 9 v4.0, all four AV values (N, A, L, P), PR
 | 19 | CVE-2026-59839 | cna | 3.1 | `CVSS:3.1/AV:P/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H/E:P/RL:O/RC:C` | physical access, needs an admin account |
 | 20 | CVE-2026-92182 | cna | 3.0 | `CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H` | network, needs any valid account (for example a VPN user) |
 
-Labels filled 2026-12-05 by the K-VECTORS consensus panel (Kevin 2026-12-05, DECISIONS dated line; record `docs/reviews/2026-12-05-k-vectors-panel.md`). All 20 rows were unanimous across three blind labellers. Phrase order: reach, login, user action.
+Labels filled 2026-12-05 by the K-VECTORS consensus panel (owner 2026-12-05, DECISIONS dated line; record `docs/reviews/2026-12-05-k-vectors-panel.md`). All 20 rows were unanimous across three blind labellers. Phrase order: reach, login, user action.
 
-Notes from Kevin:
+Notes from the owner:

@@ -24,7 +24,7 @@ Note: a search-engine summary quoted "3 projects, 3 users, 3 automations, 15 sub
 | What it is | Alert service drawing on "100+ sources, including vendors, researchers, forums, and blogs". Software is organised into Stacks; Channels are Email, Slack, Teams, Webhook; Alerts filter by Severity, Known Exploited, EPSS, Trending | https://www.bleepingcomputer.com/news/security/stop-waiting-on-nvd-get-real-time-vulnerability-alerts-now/ (sponsored article) |
 | Input | Software added manually, by file (CSV, XLSX, SPDX), or by a local scan script that builds an SBOM. Dashboard reportedly shows "Which software and versions have been affected" | same |
 | Version-level matching | The method is not explained on any page I could read. Docs say data comes from "vendor advisories, package managers, and news forums" | same; https://docs.secalerts.co/getting-started/introducing-secalerts |
-| Price | **$90/month (Starter), or $990/year**: 1,000 software items, 2 users, 2 alert groups. Corporate $390/month or $4,290/year. Enterprise unlisted. USD, 30-day free trial, no card. Kevin's $90/month figure matches. **Caveat:** secalerts.co/pricing returned no text to my fetch tool; these numbers come from a web-search summary of that page, which said it was last indexed about a year ago. Re-confirm in a browser before quoting | https://secalerts.co/pricing (via search summary, not read directly) |
+| Price | **$90/month (Starter), or $990/year**: 1,000 software items, 2 users, 2 alert groups. Corporate $390/month or $4,290/year. Enterprise unlisted. USD, 30-day free trial, no card. The owner's $90/month figure matches. **Caveat:** secalerts.co/pricing returned no text to my fetch tool; these numbers come from a web-search summary of that page, which said it was last indexed about a year ago. Re-confirm in a browser before quoting | https://secalerts.co/pricing (via search summary, not read directly) |
 | Self-host | Not observed | n/a |
 | Not readable | secalerts.co home and /alerting returned empty text | n/a |
 
@@ -32,12 +32,12 @@ Note: a search-engine summary quoted "3 projects, 3 users, 3 automations, 15 sub
 
 | Tool | What it would show per device | Limits observed | Source |
 |---|---|---|---|
-| OpenCVE hosted free tier | Vendor/product subscription alerts and CVE pages with per-CVE version details. Per-version verdict: not stated, to be tested | 5 subscriptions. The sample watchlist spans 7 vendors and 14 distinct products (18 rows), so one account covers only part of it. Needs an account (Kevin creates it) | https://www.opencve.io/pricing |
+| OpenCVE hosted free tier | Vendor/product subscription alerts and CVE pages with per-CVE version details. Per-version verdict: not stated, to be tested | 5 subscriptions. The sample watchlist spans 7 vendors and 14 distinct products (18 rows), so one account covers only part of it. Needs an account (owner creates it) | https://www.opencve.io/pricing |
 | OpenCVE self-hosted | Same as hosted, no stated subscription cap in docs I read | Docker host, 4 cores, 4 GB RAM, 25 to 30 GB; BSL licence, internal use only | https://docs.opencve.io/deployment/, https://github.com/opencve/opencve |
 | CVE-Alert (Dataforge) | Vendor and product subscription, email alerts; source is CVE.org cvelistV5. Version: not mentioned, so likely product level only | Free; no limits stated; needs sign-up | https://dev.to/carlvon77/introducing-cve-alert-free-real-time-vulnerability-tracking-by-dataforge-4230, https://cve-alert.app.dataforgecanada.com |
 | SecurityOnline CVE Alerts, free | Vendor-level only, KEV and EPSS alerts | Up to 3 vendors; Pro $7/month, Team $29/month. Not useful for per-device versions | https://securityonline.info/cve-alerts/ |
 
-**Recommendation: OpenCVE hosted free tier.** It is the only free option whose public pages mention versions and a product catalogue, and it is the closest like-for-like to SecAlerts (vendor/product subscriptions, CVE data). With 5 subscriptions, the sample watchlist needs three batches at product level (14 products) or two at vendor level (7 vendors). Fall back to self-hosted OpenCVE if the cap blocks the comparison and Kevin has a spare Linux host. CVE-Alert is a second check for the product-level baseline. Whether OpenCVE tells an owner of a patched version "not affected" is the question U0.12b must answer; no public page says.
+**Recommendation: OpenCVE hosted free tier.** It is the only free option whose public pages mention versions and a product catalogue, and it is the closest like-for-like to SecAlerts (vendor/product subscriptions, CVE data). With 5 subscriptions, the sample watchlist needs three batches at product level (14 products) or two at vendor level (7 vendors). Fall back to self-hosted OpenCVE if the cap blocks the comparison and the owner has a spare Linux host. CVE-Alert is a second check for the product-level baseline. Whether OpenCVE tells an owner of a patched version "not affected" is the question U0.12b must answer; no public page says.
 
 ## 4. Wedge (observed facts only)
 
@@ -47,7 +47,7 @@ Note: a search-engine summary quoted "3 projects, 3 users, 3 automations, 15 sub
 - Our pilot found the cost of product-level matching on a patched device: FortiOS 7.6.8 has 10 CVEs naming the product, 1 affected; Fireware OS 2026.4 has 17 naming it, 0 affected (`docs/research/pilot-proof-results.md`).
 - Limits: this is a reading of public marketing and docs pages. It does not show how any tool behaves on a given version; that is U0.12b.
 
-## 5. Per-device comparison (sample-watchlist.json, not Kevin's real gear)
+## 5. Per-device comparison (sample-watchlist.json, not the owner's real gear)
 
 Our column is from `docs/research/pilot-proof-results.md` section 2 (Oct to Nov 2026 CVEs, 24 Nov 2026). "Named" is CVEs naming the product. Where the pilot doc has no row, the cell is "not in pilot table".
 

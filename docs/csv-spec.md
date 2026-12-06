@@ -1,15 +1,15 @@
 # Inventory CSV spec
 
-Status: Draft for Kevin's sign-off (K-CSV). Kevin's answers of 2026-12-05 are applied.
+Status: Draft for the owner's sign-off (K-CSV). The owner's answers of 2026-12-05 are applied.
 Date: 2026-12-04, updated 2026-12-05
 Spec version: 1.0
 Follows: D-55 (columns and rules), D-38 (local-first), D-47 (versioning), D-66 (agent mode), D-35 (history needs a device key), D-34 (tags feed priority), D-48 (catalog aliases), D-56 (state files per client), CLAUDE.md rules 2 and 3.
 
-Items marked "Proposed, Kevin to confirm" are not fixed by any decision. Everything else traces to the decision named beside it.
+Items marked "Proposed, the owner to confirm" are not fixed by any decision. Everything else traces to the decision named beside it.
 
 ## 0. What cannot change in 1.x
 
-These five points are fixed once Kevin signs off. Changing any of them is a 2.0. Everything else in this spec is changeable in 1.x (message wording, CLI flag names, summary lines, limits that rise, new optional columns, new accepted values).
+These five points are fixed once the owner signs off. Changing any of them is a 2.0. Everything else in this spec is changeable in 1.x (message wording, CLI flag names, summary lines, limits that rise, new optional columns, new accepted values).
 
 1. **Device key.** The key is (`client`, `device`), as D-55 says. HA members and second components get their own rows with their own device names (section 2).
 2. **Criticality.** `low`, `medium` and `high` are the main form. `1`, `2` and `3` are also accepted, and 3 means high (section 6).
@@ -17,13 +17,13 @@ These five points are fixed once Kevin signs off. Changing any of them is a 2.0.
 4. **Exit codes.** The default run exits 0 when rows are `unverified`, `--strict` gives a distinct non-zero code, and the codes in section 10 keep their meaning.
 5. **Reserved names and comparison rules.** Headers starting `x_` are reserved for users. Values in unknown columns are never read into output, logs or state. Keys compare by the one rule in section 3. The `model` column may affect a verdict only in a later 1.x release, never in 1.0 (section 5).
 
-Decisions 1 to 4 and 5 (a) to (d) are Kevin's answers of 2026-12-05. Decision 3 and 5 follow the panel's recommendation. Decisions 1, 2 and 4 follow `docs/research/2026-12-05-gate-questions-research.md`.
+Decisions 1 to 4 and 5 (a) to (d) are the owner's answers of 2026-12-05. Decision 3 and 5 follow the panel's recommendation. Decisions 1, 2 and 4 follow `docs/research/2026-12-05-gate-questions-research.md`.
 
 ## 1. Privacy
 
 The CSV never leaves the user's machine (D-38, rule 3). The CLI reads it locally. It does not upload it, and it has no telemetry. In agent mode, client and device names are hidden behind stable local aliases by default (D-66). This is "name hiding", not privacy: vendors, products and versions still reach the user's AI assistant.
 
-Also in agent mode, row errors and warnings use the same aliases for client and device names. Messages that could repeat cell text (the vendor/product, `internet_facing` and `criticality` messages) print only the line number and a fixed code (section 9). No message prints fetched free text (D-66): messages that would carry catalog text carry a fixed code instead. Aliases in messages and fixed codes were accepted by Kevin on 2026-12-05; the rest of this section restates D-38 and D-66.
+Also in agent mode, row errors and warnings use the same aliases for client and device names. Messages that could repeat cell text (the vendor/product, `internet_facing` and `criticality` messages) print only the line number and a fixed code (section 9). No message prints fetched free text (D-66): messages that would carry catalog text carry a fixed code instead. Aliases in messages and fixed codes were accepted by the owner on 2026-12-05; the rest of this section restates D-38 and D-66.
 
 Values in unknown columns are never read into output, logs or state files, in any mode. The CLI skips them without looking at them. This is a promise within 1.x.
 
@@ -52,24 +52,24 @@ A repeated device name with a different vendor or product is a conflicting dupli
 
 ## 3. File format
 
-- Encoding is UTF-8. A leading BOM is allowed and removed. Any other encoding, or invalid UTF-8, is a file error. D-55 says encoding is checked; making a failure a file error is Proposed, Kevin to confirm.
+- Encoding is UTF-8. A leading BOM is allowed and removed. Any other encoding, or invalid UTF-8, is a file error. D-55 says encoding is checked; making a failure a file error is Proposed, the owner to confirm.
 - The delimiter is a comma. Semicolons and tabs are not accepted. If the header line holds semicolons or tabs, the error says so (section 9).
-- Line endings are CRLF (D-55) or LF (from the work order for this spec, not fixed by a decision; Proposed, Kevin to confirm). A lone CR used as a line ending (old Mac files) is a file error that names the line. A lone CR inside a quoted field is kept as text, so a notes column the CLI ignores cannot fail the whole file. The lone-CR rules were accepted by Kevin on 2026-12-05.
-- Header names are case-insensitive (D-55). Leading and trailing spaces around a header name are ignored. Proposed, Kevin to confirm.
+- Line endings are CRLF (D-55) or LF (from the work order for this spec, not fixed by a decision; Proposed, the owner to confirm). A lone CR used as a line ending (old Mac files) is a file error that names the line. A lone CR inside a quoted field is kept as text, so a notes column the CLI ignores cannot fail the whole file. The lone-CR rules were accepted by the owner on 2026-12-05.
+- Header names are case-insensitive (D-55). Leading and trailing spaces around a header name are ignored. Proposed, the owner to confirm.
 - Unknown columns are ignored (D-55) and their values are never read (section 1).
 - Column order does not matter.
 - Blank optional cells are unset (D-55). A blank required cell is a row error.
-- A header row is required. The CLI does not guess columns from position. Proposed, Kevin to confirm.
-- An empty file, or a file with a header and no rows, is an error, not a clean result. A silent "all clear" on no data would hide a mistake (rule 2). Proposed, Kevin to confirm.
-- Duplicate header names are a file error only when the name is one of the eight known columns (after lower-casing and trimming). Which column wins would be a guess. Duplicate unknown headers and blank header cells are ignored, like any unknown column, so Excel exports with empty trailing columns still work. Proposed, Kevin to confirm.
-- Quoting follows RFC 4180: fields may be wrapped in double quotes, a double quote inside is written as two, and a quoted field may hold commas and line breaks. An unterminated quote is a file error naming the line it began on. Proposed, Kevin to confirm.
-- Whitespace (spaces and tabs) outside the quotes of a field is ignored, so `a, "b"` is accepted. After unquoting, every value is trimmed of leading and trailing spaces, tabs and non-breaking spaces (U+00A0), including ones that were inside the quotes (`" FW-01 "` becomes `FW-01`). Proposed, Kevin to confirm.
-- A line that is empty, or holds only commas and spaces, is not a row. It is ignored, it still counts for line numbers, and it is not counted toward the row limit. This covers a trailing blank line and the empty rows Excel adds. The same applies before the header: the header is the first line that is not blank (after any BOM), and header messages give its real line number. Proposed, Kevin to confirm.
+- A header row is required. The CLI does not guess columns from position. Proposed, the owner to confirm.
+- An empty file, or a file with a header and no rows, is an error, not a clean result. A silent "all clear" on no data would hide a mistake (rule 2). Proposed, the owner to confirm.
+- Duplicate header names are a file error only when the name is one of the eight known columns (after lower-casing and trimming). Which column wins would be a guess. Duplicate unknown headers and blank header cells are ignored, like any unknown column, so Excel exports with empty trailing columns still work. Proposed, the owner to confirm.
+- Quoting follows RFC 4180: fields may be wrapped in double quotes, a double quote inside is written as two, and a quoted field may hold commas and line breaks. An unterminated quote is a file error naming the line it began on. Proposed, the owner to confirm.
+- Whitespace (spaces and tabs) outside the quotes of a field is ignored, so `a, "b"` is accepted. After unquoting, every value is trimmed of leading and trailing spaces, tabs and non-breaking spaces (U+00A0), including ones that were inside the quotes (`" FW-01 "` becomes `FW-01`). Proposed, the owner to confirm.
+- A line that is empty, or holds only commas and spaces, is not a row. It is ignored, it still counts for line numbers, and it is not counted toward the row limit. This covers a trailing blank line and the empty rows Excel adds. The same applies before the header: the header is the first line that is not blank (after any BOM), and header messages give its real line number. Proposed, the owner to confirm.
 - **How keys are compared.** Header names, `client`, `device`, `vendor` and `product` are compared after trimming, after Unicode normalisation to NFC, and without regard to letter case. Case is folded with the Unicode default case folding, which does not depend on the machine's locale (so a Turkish locale does not change how `I` and `i` compare). The same rule applies in every locale and every mode. The first spelling is kept for display.
 
 ## 4. Limits
 
-Lengths, row count and encoding are checked (D-55). The numbers below are Proposed, Kevin to confirm. Lengths count Unicode code points. "MB" means 10,000,000 bytes. Rows are data rows after the header, not counting ignored blank lines. Limits may rise in 1.x. They never fall.
+Lengths, row count and encoding are checked (D-55). The numbers below are Proposed, the owner to confirm. Lengths count Unicode code points. "MB" means 10,000,000 bytes. Rows are data rows after the header, not counting ignored blank lines. Limits may rise in 1.x. They never fall.
 
 | Limit | Value | Reason |
 |---|---|---|
@@ -96,16 +96,16 @@ Rules:
 
 - Every row error and warning names the line and is reported. Blank lines (section 3) are not rows. No row is skipped silently (D-55, rule 2).
 - A row that fails becomes `unverified` with a reason. It is not dropped and never defaults to "not affected" (rule 2).
-- **Conflicting duplicates (Kevin, 2026-12-05).** Rows with the same `client` and `device` (compared by the key rule in section 3) are duplicates. Only the columns that can change a verdict decide a conflict. In 1.0 these are `vendor`, `product` and `version`. If a later 1.x lets `model` affect a verdict, a differing `model` becomes a conflict too. If all of them agree (`vendor` and `product` by key comparison, `version` as trimmed text), the rows are the same device. The first row is used, and each later one gets a warning naming both lines. If any of them differs, the rows conflict, and **every row of the device is `unverified`**, including the first. Each such row gets a row error naming the other lines. This holds when the difference is the vendor or product (two products under one name) or the version (two versions for one device). The CLI never picks one row, because picking the old version could show an affected device as "not affected" (rule 2). To fix a conflict, give each row its own device name (section 2). Rows that agree on those columns but differ in `model`, `internet_facing` or `criticality` do not conflict (in 1.0). Tags are compared by parsed value, not by text (`yes` and `TRUE` agree). A differing `model`, `internet_facing` or `criticality` is dropped (treated as unset) for that device, and each later row gets a warning naming the column and both lines, saying the value was dropped; the verdict stands (panel consensus, 2026-12-05). Two non-blank values differ if they parse to different values, or if either is invalid (an invalid value differs from every valid value). **Blank against set:** a blank cell adds nothing, so it is not a difference and the set value stands. The warning is the quieter kind: it names both lines and says one row was blank. Note that a set `internet_facing=no` next to a blank lowers priority from the assumed-internet-facing default, and the warning says so. Kevin's 2026-12-05 answer covered different vendor, product or version only.
-- **Client spelling.** `Acme` and `ACME` are one client (key rule, section 3). Whenever two spellings are merged, the CLI gives a warning naming both lines and both spellings, so the merge is never silent. Reason: a case-only difference is more likely a typo than a second client, and state files are named from a slug of the client name with a collision check (D-56). A device that differs only in case is a duplicate under the rule above. Proposed, Kevin to confirm.
-- `vendor` and `product` resolve through the catalog (ARCHITECTURE, D-48), by the key rule in section 3. Accepted vendor keys: the vendor `slug`, `name` and `vendor_strings`. Accepted product keys: the product `slug`, `name`, and the `product` side of an alias. So `fortinet,fortios` and `Fortinet,FortiOS` both resolve. The product must belong to the resolved vendor. An alias's `product` string is accepted only when the vendor cell resolves to that alias's vendor by any vendor key (so `fortinet` with an alias product of Fortinet resolves); the alias pair is matched as a pair on the resolved vendor, not on the raw vendor string (D-48). Proposed, Kevin to confirm.
-- If the strings do not resolve, the row is `unverified` with the reason "vendor/product not in catalog". If they match more than one product (for example a vendor string shared by two vendors), the row is `unverified` with the reason "ambiguous vendor/product". The CLI never picks the first match (rule 2). Proposed, Kevin to confirm.
+- **Conflicting duplicates (owner, 2026-12-05).** Rows with the same `client` and `device` (compared by the key rule in section 3) are duplicates. Only the columns that can change a verdict decide a conflict. In 1.0 these are `vendor`, `product` and `version`. If a later 1.x lets `model` affect a verdict, a differing `model` becomes a conflict too. If all of them agree (`vendor` and `product` by key comparison, `version` as trimmed text), the rows are the same device. The first row is used, and each later one gets a warning naming both lines. If any of them differs, the rows conflict, and **every row of the device is `unverified`**, including the first. Each such row gets a row error naming the other lines. This holds when the difference is the vendor or product (two products under one name) or the version (two versions for one device). The CLI never picks one row, because picking the old version could show an affected device as "not affected" (rule 2). To fix a conflict, give each row its own device name (section 2). Rows that agree on those columns but differ in `model`, `internet_facing` or `criticality` do not conflict (in 1.0). Tags are compared by parsed value, not by text (`yes` and `TRUE` agree). A differing `model`, `internet_facing` or `criticality` is dropped (treated as unset) for that device, and each later row gets a warning naming the column and both lines, saying the value was dropped; the verdict stands (panel consensus, 2026-12-05). Two non-blank values differ if they parse to different values, or if either is invalid (an invalid value differs from every valid value). **Blank against set:** a blank cell adds nothing, so it is not a difference and the set value stands. The warning is the quieter kind: it names both lines and says one row was blank. Note that a set `internet_facing=no` next to a blank lowers priority from the assumed-internet-facing default, and the warning says so. The owner's 2026-12-05 answer covered different vendor, product or version only.
+- **Client spelling.** `Acme` and `ACME` are one client (key rule, section 3). Whenever two spellings are merged, the CLI gives a warning naming both lines and both spellings, so the merge is never silent. Reason: a case-only difference is more likely a typo than a second client, and state files are named from a slug of the client name with a collision check (D-56). A device that differs only in case is a duplicate under the rule above. Proposed, the owner to confirm.
+- `vendor` and `product` resolve through the catalog (ARCHITECTURE, D-48), by the key rule in section 3. Accepted vendor keys: the vendor `slug`, `name` and `vendor_strings`. Accepted product keys: the product `slug`, `name`, and the `product` side of an alias. So `fortinet,fortios` and `Fortinet,FortiOS` both resolve. The product must belong to the resolved vendor. An alias's `product` string is accepted only when the vendor cell resolves to that alias's vendor by any vendor key (so `fortinet` with an alias product of Fortinet resolves); the alias pair is matched as a pair on the resolved vendor, not on the raw vendor string (D-48). Proposed, the owner to confirm.
+- If the strings do not resolve, the row is `unverified` with the reason "vendor/product not in catalog". If they match more than one product (for example a vendor string shared by two vendors), the row is `unverified` with the reason "ambiguous vendor/product". The CLI never picks the first match (rule 2). Proposed, the owner to confirm.
 - **Missing-product link.** D-48's link to the GitHub issue template for a missing product is shown by the CLI's output, not set by this spec. The link carries no values from the file (rule 3). The CLI prints next to it: "This goes to a public issue. Use the vendor's product name, not your client's."
-- If the pair matches a catalog alias marked out of scope (for example Cisco Webex), the row is an out-of-scope report. It is not `unverified` and not "not affected". Proposed, Kevin to confirm.
+- If the pair matches a catalog alias marked out of scope (for example Cisco Webex), the row is an out-of-scope report. It is not `unverified` and not "not affected". Proposed, the owner to confirm.
 - `version` is kept as text and never coerced to a number. `7.0` and `7.00` stay distinct strings, and `10.10` is not `10.1`. Parsing happens in the matcher, which reports `unverified` for a string it cannot compare. **Excel warning:** Excel turns `10.10` into `10.1` before the CLI reads the file, and the CLI cannot tell. Format the `version` column as Text before typing or pasting versions.
 - `model` is optional and informational. In 1.0 it never changes a verdict. A later 1.x release may let it affect a verdict (for example where a CVE names hardware models), because that adds behaviour without changing a column or its meaning. Until a release says so, treat it as text for people.
 - `internet_facing` and `criticality` feed prioritisation only, never the verdict (D-34). An unset value means unknown, not "no". D-34 (c): a device with no `internet_facing` tag is treated as internet-facing, and `priority_reasons` says so (`internet_facing_assumed`).
-- **Each tag stands alone.** An invalid `internet_facing` or `criticality` value is a warning, not a row error, and the verdict stands. Only the invalid tag is dropped. A valid `internet_facing=no` is kept when `criticality` is bad, and a valid `criticality` is kept when `internet_facing` is bad. The reason `device_tag_invalid` is added for either bad tag. This needs a change in `packages/display/src/priority.ts` (slice P1's file). U4.18 owns it: see the U4.18 row of `docs/plans/2026-11-25-v1-execution-plan.md` ("U4.18 edits P1's `priority.ts` so each device tag stands alone"). Today an invalid `criticality` ranks the whole device as untagged, which throws away a valid `internet_facing=no` and raises priority, and a non-boolean `internet_facing` adds no `device_tag_invalid` reason. The CLI also passes the raw invalid value to the priority code (not unset). Until U4.18 lands, the CLI must not claim this behaviour. Accepted by Kevin on 2026-12-05.
+- **Each tag stands alone.** An invalid `internet_facing` or `criticality` value is a warning, not a row error, and the verdict stands. Only the invalid tag is dropped. A valid `internet_facing=no` is kept when `criticality` is bad, and a valid `criticality` is kept when `internet_facing` is bad. The reason `device_tag_invalid` is added for either bad tag. This needs a change in `packages/display/src/priority.ts` (slice P1's file). U4.18 owns it: see the U4.18 row of `docs/plans/2026-11-25-v1-execution-plan.md` ("U4.18 edits P1's `priority.ts` so each device tag stands alone"). Today an invalid `criticality` ranks the whole device as untagged, which throws away a valid `internet_facing=no` and raises priority, and a non-boolean `internet_facing` adds no `device_tag_invalid` reason. The CLI also passes the raw invalid value to the priority code (not unset). Until U4.18 lands, the CLI must not claim this behaviour. Accepted by the owner on 2026-12-05.
 **Run summary.** Every run prints a summary after the results, in every mode, even when all counts are zero:
 
 - rows read, and rows with a verdict;
@@ -122,21 +122,21 @@ If any row used a number in `criticality`, the summary also prints: "criticality
 
 `low`, `medium` and `high` (case-insensitive) are the main form. `1`, `2` and `3` are also accepted, where **3 is high and 1 is low**. This matches the merged priority code (`packages/display`, `criticality?: 1 | 2 | 3`) and ARCHITECTURE. Many PSA tools put 1 at the top (P1 is most critical), so a `1` from such a tool would rank a core firewall lowest. For that reason the words come first, the column table states the direction, and the run summary prints a one-line note on every run that uses numbers (section 5). Blank is unset. Any other value is a warning (section 5).
 
-Decided by Kevin on 2026-12-05 from the research record. No change to D-34 or D-55 is needed.
+Decided by the owner on 2026-12-05 from the research record. No change to D-34 or D-55 is needed.
 
 ## 7. CSV output
 
-CLI CSV output prefixes any cell that starts with `=`, `+`, `-`, `@`, tab or carriage return with a single quote, so a hostile CVE title cannot become a spreadsheet formula (D-55, ARCHITECTURE). JSON output holds plain strings. The prefix character is Proposed, Kevin to confirm.
+CLI CSV output prefixes any cell that starts with `=`, `+`, `-`, `@`, tab or carriage return with a single quote, so a hostile CVE title cannot become a spreadsheet formula (D-55, ARCHITECTURE). JSON output holds plain strings. The prefix character is Proposed, the owner to confirm.
 
 ## 8. Spec version
 
-The spec has a version, `1.0`. It is in this file's header and in the CLI's `--help`. The CSV file itself carries no version field. Proposed, Kevin to confirm.
+The spec has a version, `1.0`. It is in this file's header and in the CLI's `--help`. The CSV file itself carries no version field. Proposed, the owner to confirm.
 
-Changes follow D-47: within 1.x, only optional columns and new accepted values may be added. Required columns, column meanings, the device key and existing values do not change. Anything else is 2.0. The CLI ignores unknown columns, so a 1.x file works with an older CLI. Proposed, Kevin to confirm.
+Changes follow D-47: within 1.x, only optional columns and new accepted values may be added. Required columns, column meanings, the device key and existing values do not change. Anything else is 2.0. The CLI ignores unknown columns, so a 1.x file works with an older CLI. Proposed, the owner to confirm.
 
 ## 9. Error cases
 
-Messages name the line. The header is the first non-blank line, usually line 1, and header messages use its real line number (`Line H1` below stands for that number). A quoted multi-line field counts from the line where the record starts. Wording is Proposed, Kevin to confirm. In the messages, `N` and `M` are line numbers, `C` is a cell count, `H` is the header's cell count and `B` is a byte offset.
+Messages name the line. The header is the first non-blank line, usually line 1, and header messages use its real line number (`Line H1` below stands for that number). A quoted multi-line field counts from the line where the record starts. Wording is Proposed, the owner to confirm. In the messages, `N` and `M` are line numbers, `C` is a cell count, `H` is the header's cell count and `B` is a byte offset.
 
 | Case | Level | Message |
 |---|---|---|
@@ -172,7 +172,7 @@ Notes:
 
 Levels are defined in section 5. File errors stop the run with exit code 1 and no results. Row errors are listed in the output, and each such row is `unverified` with its reason. Warnings are listed too, and the row keeps its verdict. Out-of-scope rows are listed as out of scope. The run continues for the other rows.
 
-## 10. Exit codes (Kevin, 2026-12-05)
+## 10. Exit codes (owner, 2026-12-05)
 
 Chosen from `docs/research/2026-12-05-gate-questions-research.md` (decision 4, option B). Every exit code the CLI uses for this file is here.
 

@@ -1,6 +1,6 @@
 # CI and testing rollout plan
 
-Status: **Accepted (D-60, D-b to D-e decided 2026-11-27; D-f decided by Kevin 2026-11-27 as D-64).** D-b to D-e were amended by the panel; where this plan and D-61 to D-63 or the D-58 line disagree, DECISIONS wins. Proposed 2026-11-26. Reviewed the same day by a five-persona panel (feasibility, security, scope, adversarial, coherence) with an independent verifier. The review is in `docs/reviews/2026-11-26-ci-testing-plan-review.md`.
+Status: **Accepted (D-60, D-b to D-e decided 2026-11-27; D-f decided by the owner 2026-11-27 as D-64).** D-b to D-e were amended by the panel; where this plan and D-61 to D-63 or the D-58 line disagree, DECISIONS wins. Proposed 2026-11-26. Reviewed the same day by a five-persona panel (feasibility, security, scope, adversarial, coherence) with an independent verifier. The review is in `docs/reviews/2026-11-26-ci-testing-plan-review.md`.
 
 This file adds to `2026-11-25-v1-execution-plan.md` (unit content) and `2026-11-25-v1-dynamic-workflows-plan.md` (execution). It does not replace either. Where it disagrees with `docs/DECISIONS.md`, DECISIONS wins. The decisions it needs are in section 9. The edits it makes to other files are in section 10.
 
@@ -37,7 +37,7 @@ This file adds to `2026-11-25-v1-execution-plan.md` (unit content) and `2026-11-
    - matcher golden files, pinned counts and labels
 4. **Independent oracles for correctness.** Tests the implementer wrote against fixtures the implementer invented only show the code agrees with itself. The matcher's oracles are:
    - real CVE records
-   - the labelled set from vendor advisories (D-45, U2.13), labelled by Kevin
+   - the labelled set from vendor advisories (D-45, U2.13), labelled by the owner
    - metamorphic properties
 5. **Rules become tests.** Each rule that does not bend gets at least one test that fails when the rule is broken (section 6).
 6. **No secrets in PR CI.** CI uses the local stack's demo keys only. Hosted checks run on demand or on a schedule, in the `supabase-prod` environment (D-58).
@@ -63,12 +63,12 @@ This file adds to `2026-11-25-v1-execution-plan.md` (unit content) and `2026-11-
    - The ruleset has no bypass (D-60), so a red or pending `ci-ok` stops every merge.
 8. After the merge, `main` CI must go green. A red `main` is fixed before anything else merges.
 
-**Docs lane (D-60, decided by Kevin 2026-11-27).** Once U0.13 is done, docs commits go through a PR too: branch, push, open the PR **ready, not draft**, then `gh pr merge --auto --merge`. *Changed 2026-12-05 (D-60 dated line): auto-merge is off; the owner merges every PR, and agents do not run `gh pr merge`.*
+**Docs lane (D-60, decided by the owner 2026-11-27).** Once U0.13 is done, docs commits go through a PR too: branch, push, open the PR **ready, not draft**, then `gh pr merge --auto --merge`. *Changed 2026-12-05 (D-60 dated line): auto-merge is off; the owner merges every PR, and agents do not run `gh pr merge`.*
 - GitHub cannot auto-merge a draft. This is the one exception to the global "open PRs as draft" rule.
 - `--auto` is allowed only on a PR whose `changes` output is `code=false`. Code and gate-file PRs follow steps 2 to 7.
 - Docs PRs need no spec or tests (section 4a does not apply).
 - Edits to CLAUDE.md outside "Where we are" and "Commands" are reviewed before merge, like a gate file.
-- The agent watches until the PR is merged (`gh pr checks --watch`, then `gh pr view --json state`) before treating the doc as landed. If the PR fails, the agent tells Kevin, and the session does not end with the PR still open.
+- The agent watches until the PR is merged (`gh pr checks --watch`, then `gh pr view --json state`) before treating the doc as landed. If the PR fails, the agent tells the owner, and the session does not end with the PR still open.
 - A docs-only change skips the heavy jobs (`changes` job).
 - `ci-ok` then needs about 2 minutes, and the PR merges by itself.
 - "Require branch up to date" is off (U0.13), so concurrent docs PRs from two sessions only collide on a real textual conflict.
@@ -124,7 +124,7 @@ This file adds to `2026-11-25-v1-execution-plan.md` (unit content) and `2026-11-
 - The CI log of that run is the *Red* evidence. The PR body links to it and does not paste it.
 - A PR with no tests commit fails, unless a commit on the branch has a trailer `Tests-First: n/a (<reason>)`. A trailer needs no PR-body parsing and no `edited` trigger.
   - Expected n/a cases: pure refactors, config-only or workflow-only changes, gate-file changes with no runtime behaviour, and dependency bumps.
-  - Also n/a (Kevin, 2026-12-03): a PR that only adds tests over existing code (U2.14, U2.15). Its new tests pass on today's code, so no tests commit can be red. The PR body pastes a red run of each new test against a deliberately broken throwaway change; that run replaces the CI Red log.
+  - Also n/a (owner, 2026-12-03): a PR that only adds tests over existing code (U2.14, U2.15). Its new tests pass on today's code, so no tests commit can be red. The PR body pastes a red run of each new test against a deliberately broken throwaway change; that run replaces the CI Red log.
   - SQL-only or Deno-only changes use `Tests-First: manual (G-DB)` or `manual (G-DENO)`, and the PR body pastes that gate's red output.
   - Review checks every n/a reason.
 - **Limits.**
@@ -206,7 +206,7 @@ PR #12 runs handoff C's scope unchanged. It already has `permissions: contents: 
   - A failing `npm run verify` blocks `git push` through the hook.
   - A docs-only PR is green with `node`, `deno` and `db` skipped. A `workflow_dispatch` run runs every job.
 
-### U0.13 Repository settings **[Kevin]**
+### U0.13 Repository settings **[owner]**
 
 Done once in the GitHub UI after U0.2b merges. Each item is read back with `gh api`, and the result is recorded with a docs PR.
 
@@ -227,22 +227,22 @@ Done once in the GitHub UI after U0.2b merges. Each item is read back with `gh a
    - until U4.9 defines who creates release tags, nobody can, so a tag push cannot trigger a release build
 5. **Environment `supabase-prod`.** Deployment branches: `main` only, selected branches, no tags.
    - Confirmed 2026-11-27: on Free, Pro and Team, required reviewers are only available for public repositories (docs.github.com).
-   - D-58's dated line (2026-11-27) sets the gate: `main` only, the no-bypass ruleset, a `check-workflows` allowlist, and Kevin dispatches every `supabase-prod` run. Whether rulesets enforce on a user-owned private Pro repo is **verify**; step 8's refused direct push settles it.
+   - D-58's dated line (2026-11-27) sets the gate: `main` only, the no-bypass ruleset, a `check-workflows` allowlist, and the owner dispatches every `supabase-prod` run. Whether rulesets enforce on a user-owned private Pro repo is **verify**; step 8's refused direct push settles it.
 6. **Dependabot** alerts and security updates: on.
 7. **Agent identity (recommended).** A fine-grained token for the agents' `gh`, limited to this repo:
    - Contents RW, Pull requests RW, Workflows RW, Actions RW (needed for `workflow_dispatch` and re-runs), Issues RW
    - **no Administration and no Commit statuses**
    - so agents cannot edit rulesets, environments or settings, or post statuses, whatever a hook allows
-   - Kevin keeps the admin account for the UI
-   - The token has an expiry date. Kevin records the date in the docs lane and renews it before it lapses.
-   - **Until this step is done, the controls in this plan guard against mistakes, not against a misbehaving agent.** The agents act as Kevin's admin account and could turn any control off through the API.
+   - The owner keeps the admin account for the UI
+   - The token has an expiry date. The owner records the date in the docs lane and renews it before it lapses.
+   - **Until this step is done, the controls in this plan guard against mistakes, not against a misbehaving agent.** The agents act as the owner's admin account and could turn any control off through the API.
 8. **Verify:**
    - `gh api repos/Doogit/EdgeWatchlist/rulesets` shows both rulesets with empty bypass lists and `ci-ok` pinned to the Actions app.
    - A direct push to `main` is refused.
    - `gh pr merge` on a PR with red `ci-ok` is refused, and so is the same with `--admin`.
    - A forged `ci-ok` status posted through the API does not unblock that PR.
    - A docs PR auto-merges after `ci-ok`.
-9. **Break-glass (Kevin only).** Use this if CI cannot pass for a reason outside the PR: Actions minutes used up (Pro's default spending limit is $0), a GitHub outage, or a broken tool download.
+9. **Break-glass (owner only).** Use this if CI cannot pass for a reason outside the PR: Actions minutes used up (Pro's default spending limit is $0), a GitHub outage, or a broken tool download.
    1. Set the `main` ruleset's enforcement to Disabled in the UI.
    2. Merge the fix.
    3. Set enforcement back to Active.
@@ -271,7 +271,7 @@ These need no matcher source change, so they fit the Phase 0 freeze on `packages
 
 Not included:
 - **A lint warning ratchet.** The 13 warnings are tracked by nits.md (#12 `biome.json` row) and end in Phase 2 with `--error-on-warnings`.
-- **A root-copy check.** Kevin's open re-sync-or-retire decision is in nits.md.
+- **A root-copy check.** the owner's open re-sync-or-retire decision is in nits.md.
 
 **Phase 0 exit.** U0.2b, U0.13 and U0.14 join the exit criteria: `ci-ok` is required on `main` with no bypass, and the checks above pass (section 10).
 
@@ -281,7 +281,7 @@ Not included:
 |---|---|---|---|
 | 1 No model in the verdict path; deterministic, dependency-free, offline | Purity tripwire (U0.14). Determinism property: the same input, run twice and with the rules shuffled, gives identical verdicts (U2.14). From Phase 2, the fixtures regression also runs under Deno | U0.14, U2.14 | New |
 | 2 Never fail silently | Existing "never silently dropped" test and the zero-`unparsed` guard. U2.13 property check. U4.4 row errors become `unverified` | Matcher, U2.13, U4.4 | Partly built |
-| 2b No wrong `not_listed` on records that parse cleanly | **Labelled-record regression gate** (U2.13, D-c): CI fails if any labelled-`affected` record that is `affected` or `unverified` on `main` becomes `not_listed` or `not_affected`, unless it is on the dated, expiring exception list, with each entry approved by Kevin himself (D-63) | U2.13 | New |
+| 2b No wrong `not_listed` on records that parse cleanly | **Labelled-record regression gate** (U2.13, D-c): CI fails if any labelled-`affected` record that is `affected` or `unverified` on `main` becomes `not_listed` or `not_affected`, unless it is on the dated, expiring exception list, with each entry approved by the owner themself (D-63) | U2.13 | New |
 | 3 Inventory never leaves the user | CLI canary, network recorder and no-network run (U4.11). Browser egress and CSP tests (U6.6). Secret redaction (U4.7, U5.2). gitleaks on every PR, docs PRs included (U0.2b) | U4.11, U6.6 | New |
 | 4 Deny by default | U0.6 pgTAP. **Added:** every `public` table has RLS on and zero policies. `claim_jobs` is executable by `service_role` only. U3.2 bucket write test | U0.6 | Add 2 assertions |
 | 5 Fetched data is data | U1.4 `javascript:` drop, U3.7 hostile record, U4.7 formula and name fixtures, U6.1 CSP. **Added:** a lint ban on `innerHTML`, `dangerouslySetInnerHTML`, `eval` and `new Function` in `apps/web` and `packages/cli` | U4.7, U6.1 | Add lint rule |
@@ -393,14 +393,14 @@ Each item goes into the named unit's Test scenarios when its phase prompt is wri
 
 | ID | Question | Recommendation | Why |
 |---|---|---|---|
-| D-a | **Decided (Kevin, 2026-11-27): D-60.** Does the docs lane go through PRs, and does G-MERGE move to GitHub-side merges? | **Yes.** Docs PRs open ready and auto-merge on `ci-ok`. No ruleset bypass at all. Every merge is `gh pr merge --merge` on GitHub; the local `--no-ff` merge and push (OD-3) is dropped | The agents' `gh` identity is Kevin's admin account. Any "Always" bypass therefore lets every agent push anything to `main`, and a hook on `--admin` does not cover `git push` or `gh api`. The cost is about 2 minutes per docs commit. **Kevin decides**, because it changes his global CLAUDE.md wording ("updated on `main` in place"; "open PRs as draft" gets a docs-PR exception) and his closed OD-3 |
+| D-a | **Decided (owner, 2026-11-27): D-60.** Does the docs lane go through PRs, and does G-MERGE move to GitHub-side merges? | **Yes.** Docs PRs open ready and auto-merge on `ci-ok`. No ruleset bypass at all. Every merge is `gh pr merge --merge` on GitHub; the local `--no-ff` merge and push (OD-3) is dropped | The agents' `gh` identity is the owner's admin account. Any "Always" bypass therefore lets every agent push anything to `main`, and a hook on `--admin` does not cover `git push` or `gh api`. The cost is about 2 minutes per docs commit. **The owner decides**, because it changes their global CLAUDE.md wording ("updated on `main` in place"; "open PRs as draft" gets a docs-PR exception) and their closed OD-3 |
 | D-b | **Decided (panel, 2026-11-27): [D-62](../DECISIONS.md), amended:** exact pin, `src` import guard, fixed seed; dated line on D-27. Add fast-check as a matcher devDependency? | **Yes** | Rule 1 is about the runtime. Dev-only tooling keeps the shipped matcher dependency-free |
-| D-c | **Decided (panel, 2026-11-27): [D-63](../DECISIONS.md), amended:** baseline `affected` or `unverified` on `main`; expiring entries; Kevin's own approval quoted, which guards against mistakes only; dated line on D-45. Should one labelled record regressing from `affected` fail CI? | **Yes**, with a dated exception list. An entry is valid only if Kevin approves it in a PR comment that the Independent review section links to | D-45 makes the 95% rate a reported figure, not a launch gate. A per-record regression gate does not contradict that. Agents commit as Kevin, so authorship cannot prove an entry is his; his own comment on the PR is the check |
+| D-c | **Decided (panel, 2026-11-27): [D-63](../DECISIONS.md), amended:** baseline `affected` or `unverified` on `main`; expiring entries; the owner's own approval quoted, which guards against mistakes only; dated line on D-45. Should one labelled record regressing from `affected` fail CI? | **Yes**, with a dated exception list. An entry is valid only if the owner approves it in a PR comment that the Independent review section links to | D-45 makes the 95% rate a reported figure, not a launch gate. A per-record regression gate does not contradict that. Agents commit as the owner, so authorship cannot prove an entry is theirs; their own comment on the PR is the check |
 | D-d | **Decided (panel, 2026-11-27): [D-61](../DECISIONS.md), amended:** gitleaks also runs in `.githooks/pre-push`. Which secret scanner? | **gitleaks CLI** (MIT, no licence key) | GitHub secret scanning is not available for a user-owned private Pro repo at any price (docs.github.com, 2026-11-27). Push protection there is still **verify** |
 | D-e | **Decided (panel, 2026-11-27): dated line on [D-58](../DECISIONS.md), amended:** confirmed that Pro has no required reviewers; `ci-ok` is an automated check, not a review; `check-workflows` allowlists `supabase-prod` workflows before H3; agents never dispatch them. What does `supabase-prod` mean if required reviewers are not available on private Pro? | Deployment branch `main` only, plus the no-bypass `main` ruleset, recorded as a dated D-58 line | "Reviewed environment" would otherwise promise a control that does not exist |
-| D-f | **Decided (Kevin, 2026-11-27): [D-64](../DECISIONS.md).** Should agents use a fine-grained token without admin rights? | **Yes** (U0.13 step 7) | It is the only preventive control on what agents can do to settings. Everything else detects after the fact |
+| D-f | **Decided (owner, 2026-11-27): [D-64](../DECISIONS.md).** Should agents use a fine-grained token without admin rights? | **Yes** (U0.13 step 7) | It is the only preventive control on what agents can do to settings. Everything else detects after the fact |
 
-Once each one is settled, it becomes a dated line in `docs/DECISIONS.md` (rule 8). Per the project rule, D-b, D-c and D-e can go to the panel. D-a and D-f change how Kevin's own accounts and workflow behave, so they go to Kevin.
+Once each one is settled, it becomes a dated line in `docs/DECISIONS.md` (rule 8). Per the project rule, D-b, D-c and D-e can go to the panel. D-a and D-f change how the owner's own accounts and workflow behave, so they go to the owner.
 
 ## 10. Edits to other files, made when the decisions settle
 
@@ -423,7 +423,7 @@ Once each one is settled, it becomes a dated line in `docs/DECISIONS.md` (rule 8
 | 1 | PR #12 (U0.2) merges as is | `gh run list -b main -L 1` shows CI green |
 | 2 | Settle D-a to D-f; apply section 10 | Dated lines in DECISIONS; plan edits on `main` |
 | 3 | U0.2b | Every job green; every red demo in U0.2b's Verify list, the docs-only demo and the pre-push demo recorded |
-| 4 | U0.13 **[Kevin]** | Read-backs show both rulesets with empty bypass lists; direct push refused; a red PR cannot merge; a docs PR auto-merges |
+| 4 | U0.13 **[owner]** | Read-backs show both rulesets with empty bypass lists; direct push refused; a red PR cannot merge; a docs PR auto-merges |
 | 5 | U0.14 | Each check fails its fixture and passes on the tree |
 | 6 | U0.6 (session D) | The two added assertions pass |
 | 7 | Phases 1 to 6 | Section 7 items folded into each phase prompt |
