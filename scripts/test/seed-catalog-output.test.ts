@@ -79,3 +79,15 @@ test("E9 an empty vendors_queued is reported as nothing queued, exit 0", async (
   assert.equal(r.code, 0, r.err);
   assert.match(`${r.out}\n${r.err}`.split("\n").filter((l) => !l.startsWith("seed-catalog: OK ")).join("\n"), /queued: none|no vendors queued|0 vendors queued/i);
 });
+
+test("E9 a result without vendors_queued (older database) still prints OK and exits 0", async () => {
+  const r = await run(baseStats);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /seed-catalog: OK /);
+  assert.ok(!r.err.includes("TypeError"), r.err);
+});
+
+test("E9 the key is never printed", async () => {
+  const r = await run({ ...baseStats, vendors_queued: ["cisco"] });
+  assert.ok(!r.out.includes(KEY) && !r.err.includes(KEY));
+});
