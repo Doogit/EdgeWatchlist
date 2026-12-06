@@ -61,7 +61,7 @@ function unknownIn(entry: unknown): string | undefined {
   if (entry.platforms !== undefined && !(Array.isArray(entry.platforms) && entry.platforms.every((p) => typeof p === "string"))) {
     return `the published platforms list ${FORM}`;
   }
-  if (!Array.isArray(entry.rules)) return `the published rules list ${FORM}`;
+  if (!Array.isArray(entry.rules) || entry.rules.length === 0) return `the published rules list ${FORM}`;
   for (const r of entry.rules as unknown[]) {
     if (!isObject(r)) return `a published rule ${FORM}`;
     if (!has(RULE_KINDS, r.kind)) return `rule kind ${show(r.kind)} is not known to this version`;
@@ -76,7 +76,7 @@ function unknownIn(entry: unknown): string | undefined {
       return `a published rule's vendor text ${FORM}`;
     }
     // The normaliser never emits these; reading them would default towards "not affected".
-    if (r.kind === "exact" && r.value === undefined) return `an exact rule with no version ${FORM}`;
+    if (r.kind === "exact" && !/\d/.test((r.value as string | undefined) ?? "")) return `an exact rule with no version number ${FORM}`;
     if (r.kind === "range") {
       if (r.lo === undefined && r.hi === undefined) return `a range with no bound ${FORM}`;
       const bound = BOUNDS.find((f) => r[f] !== undefined && !isOrderable(r[f] as string));
@@ -144,6 +144,7 @@ const RANK: Record<VerdictStatus, number> = { affected: 3, unverified: 2, not_li
 export function evaluate(published: NormalizedEntry[], installed: Installed): Verdict {
   // An entry this version cannot read takes no part in platform selection; it is unverified on its own,
   // so another entry that says affected still wins (D-47).
+  if (!Array.isArray(published)) return unverifiedData(`the published entries list ${FORM}`);
   const problems = published.map(unknownIn);
   const all = published.filter((_, i) => problems[i] === undefined);
   const problem = problems.find((p) => p !== undefined);
