@@ -120,6 +120,13 @@ test("R1 malformed platforms, entries and rules are unverified and do not throw 
   }
 });
 
+test("R3 an unreadable Default entry still takes part in platform selection (r3 R3-1)", () => {
+  const t35 = entry({ platforms: ["T35"], defaultStatus: "unaffected", rules: [rule({ hi: "7.0" })] });
+  const def = entry({ platforms: ["Default"], defaultStatus: "unaffected", rules: [rule({ hi: "7.0", loExclusive: true })] });
+  const v = safeRun(() => evaluate([t35, def], { version: "6.5", platform: "T15" }));
+  assertUpdateCli(v);
+});
+
 test("R2 an entry list that is not an array is unverified and does not throw (r2 N-2)", () => {
   assertUpdateCli(safeRun(() => evaluate(null as unknown as NormalizedEntry[], { version: "5.0" })));
 });
