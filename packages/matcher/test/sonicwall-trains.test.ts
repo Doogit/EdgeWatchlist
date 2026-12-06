@@ -582,6 +582,12 @@ test("U2.9 reason: structured bound is quoted too", () => {
   assert.match(got.reason, /7\.3\.3-7015/);
   assert.ok(got.reason.includes("literally covers 6.5.4"), got.reason);
   noOddTrains(got.reason);
+  // Review round 7 SF-1: the quote keeps the vendor's comparator.
+  assert.ok(got.reason.includes('"<= 7.3.3-7015"'), got.reason);
+  const lessThan: CnaAffected = { ...structured, versions: GEN7_GEN8.map((b) => ({ version: "0", lessThan: b, status: "affected" })) };
+  const lt = verdict([lessThan], "6.5.4");
+  assert.equal(lt.status, "unverified");
+  assert.ok(lt.reason.includes('"< 7.3.3-7015"'), lt.reason);
 });
 
 test("U2.9 reason: default affected, off train: says the statement literally covers the version and the default is affected", () => {
@@ -630,6 +636,13 @@ test("U2.9 review round 6 SF-3: the 120 cap counts code points and never splits 
   const quoted = /says "([^"]*)"/.exec(got.reason)?.[1] ?? "";
   assert.equal(Array.from(quoted).length, 120, quoted);
   assert.ok(quoted.endsWith("…"), quoted);
+});
+
+test("U2.9 review round 7 SF-2: a lone surrogate in vendor text does not reach the reason", () => {
+  const got = verdict([offTrainEntry("7.3.3-7015 (x\uD83Dy\uDE00z) and older versions")], "6.5.4");
+  assert.equal(got.status, "unverified");
+  assert.ok(got.reason.includes("x y z"), got.reason);
+  assert.doesNotMatch(got.reason, LONE, JSON.stringify(got.reason));
 });
 
 test("U2.9 review round 6 SF-3: describe() cleans the vendor's qualifier, value and unparsed text", () => {
