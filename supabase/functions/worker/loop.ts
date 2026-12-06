@@ -1,5 +1,4 @@
-// U1.5 worker loop. STUB from the test stage: the types are the contract, every
-// function throws. Pure logic: all I/O goes through the injected JobsDb, so it
+// U1.5 worker loop. Pure logic: all I/O goes through the injected JobsDb, so it
 // runs in Deno tests with a fake and no stack.
 
 export interface Job {
@@ -71,8 +70,8 @@ function errorText(e: unknown): string {
   return text.slice(0, MAX_ERROR_CHARS);
 }
 
-// Purges done jobs once, then claims batches until claimJobs returns none or the
-// budget is spent. Selftest jobs are claimed-and-left: no handler, no
+// Purges done jobs once, then claims batches of the handled kinds until
+// claimJobs returns none or the budget is spent. Selftest jobs are claimed-and-left: no handler, no
 // completeJob, no failJob; the lease expires and claim_jobs fails them (their
 // max_attempts is 1). A kind with no handler is failed with an error naming
 // the kind, never marked done. A handler that throws fails only its own job,
@@ -90,8 +89,12 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
 
   s.purged = await db.purgeDoneJobs(opts.purgeAfterDays);
 
+  // Only the kinds with a handler are claimed; the rest are held (claim_jobs
+  // p_kinds). No handlers means an empty list, which claims nothing.
+  const kinds = Object.keys(opts.handlers);
+
   while (now() - start < budgetMs) {
-    const jobs = await db.claimJobs(opts.batch, opts.leaseSeconds);
+    const jobs = await db.claimJobs(opts.batch, opts.leaseSeconds, kinds);
     if (jobs.length === 0) break;
     s.claimed += jobs.length;
     for (const job of jobs) {

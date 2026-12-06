@@ -270,8 +270,9 @@ run_anon() {
   fi
 }
 
-# claim_jobs cannot filter by kind, so this refuses to call it while any other
-# pending or running job exists: it must never claim (or fail) a real job.
+# The claim below passes no p_kinds (claim_jobs 0012: null claims any kind), so
+# this refuses to call it while any other pending or running job exists: it
+# must never claim (or fail) a real job.
 run_service_role() {
   : "${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY is not set}"
   : "${SELFTEST_DEDUP_KEY:?SELFTEST_DEDUP_KEY is not set}"
@@ -313,11 +314,9 @@ run_service_role() {
 
   # run_after -infinity: claim_jobs orders by run_after, so a real job that
   # appears between the check below and the claim is not taken instead.
-  # Race (U1.5 review R5): once a worker schedule exists, the worker can claim
-  # this self-test row before the claim below does (it ignores the row, so the
-  # claim here then returns nothing and the check fails). The unit that enables
-  # the worker schedule must either pause it while anon-check runs or make
-  # anon-check tolerate a row the worker already claimed.
+  # U1.5 review R5 race, closed by U2.12: the worker claims only the kinds it
+  # has handlers for (claim_jobs p_kinds), and SELFTEST_KIND has none, so a
+  # running worker schedule never takes this row.
   local row id
   row=$(jq -cn --arg kind "$SELFTEST_KIND" --arg k "$SELFTEST_DEDUP_KEY" \
     '{kind: $kind, payload: {selftest: true, source: "anon-check"}, dedup_key: $k, max_attempts: 1, run_after: "-infinity"}')
