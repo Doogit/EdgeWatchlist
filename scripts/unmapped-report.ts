@@ -186,14 +186,16 @@ export async function fetchIssues(opts: { url: string; key: string; fetch: Fetch
   const size = opts.pageSize ?? DEFAULT_PAGE;
   const base = opts.url.replace(/\/+$/, "");
   const all: unknown[] = [];
-  for (let offset = 0; ; offset += size) {
+  // Keyset paging: rows resolved mid-run cannot shift later pages and hide rows.
+  let lastId = 0;
+  for (;;) {
     const q = new URLSearchParams({
       kind: "eq.unmapped_product",
       resolved_at: "is.null",
-      select: "cve_id,vendor_raw,product_raw,first_seen_at",
+      id: `gt.${lastId}`,
+      select: "id,cve_id,vendor_raw,product_raw,first_seen_at",
       order: "id.asc",
       limit: String(size),
-      offset: String(offset),
     });
     let res: Response;
     try {
@@ -213,12 +215,17 @@ export async function fetchIssues(opts: { url: string; key: string; fetch: Fetch
     if (!Array.isArray(page)) throw new Error("ingest_issues response was not a list");
     const m = /\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
     if (!m) throw new Error("ingest_issues response has no total in Content-Range");
-    const total = Number(m[1]);
-    all.push(...page);
-    if (all.length >= total) return all;
-    if (page.length < size) {
-      throw new Error(`ingest_issues returned ${all.length} rows but the server reports ${total}`);
+    const remaining = Number(m[1]);
+    if (page.length < remaining && page.length < size) {
+      throw new Error(`ingest_issues returned ${page.length} rows but the server reports ${remaining} remaining`);
     }
+    all.push(...page);
+    if (remaining <= page.length) return all;
+    const last = (page[page.length - 1] as { id?: unknown } | undefined)?.id;
+    if (typeof last !== "number" || !Number.isSafeInteger(last) || last <= lastId) {
+      throw new Error("ingest_issues rows have no usable id for paging");
+    }
+    lastId = last;
   }
 }
 
