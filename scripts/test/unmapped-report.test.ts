@@ -114,23 +114,35 @@ test("E4: the most common spelling is shown; a tie picks the lexically smallest"
 
 // ---- E5 paging ----
 
-function issuesApi(all: Row[], opts: { failPage?: number; hideTotal?: boolean; truncateAfter?: number } = {}) {
+// The fake serves either offset paging (no id filter) or keyset paging (id=gt.N); rows get ids 1..n.
+// onRequest(n, live) runs before the n-th request (0-based) and may remove rows, as a resolving sweep would.
+function issuesApi(
+  all: Row[],
+  opts: { failPage?: number; hideTotal?: boolean; truncateAfter?: number; onRequest?: (n: number, live: (Row & { id: number })[]) => void } = {},
+) {
   const urls: string[] = [];
   const headers: Record<string, string>[] = [];
+  const live = all.map((r, i) => ({ ...r, id: i + 1 }));
+  let calls = 0;
   const f: FetchLike = async (url, init) => {
     urls.push(url);
     headers.push(Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>)));
+    opts.onRequest?.(calls, live);
     const u = new URL(url);
     const limit = Number(u.searchParams.get("limit"));
-    const offset = Number(u.searchParams.get("offset"));
-    const pageNo = offset / limit;
+    const offset = Number(u.searchParams.get("offset") ?? 0);
+    const gt = /^gt\.(\d+)$/.exec(u.searchParams.get("id") ?? "");
+    const pageNo = gt ? calls : offset / limit;
+    calls++;
     if (opts.failPage === pageNo) return new Response(`boom ${KEY}`, { status: 500 });
-    const limitedAll = opts.truncateAfter === undefined ? all : all.slice(0, opts.truncateAfter);
-    const page = limitedAll.slice(offset, offset + limit);
+    const base = opts.truncateAfter === undefined ? live : live.slice(0, opts.truncateAfter);
+    const matching = gt ? base.filter((r) => r.id > Number(gt[1])) : base;
+    const page = matching.slice(gt ? 0 : offset, (gt ? 0 : offset) + limit);
+    const total = gt ? live.filter((r) => r.id > Number(gt[1])).length : all.length;
     const end = offset + page.length - 1;
     return new Response(JSON.stringify(page), {
       status: 200,
-      headers: { "content-type": "application/json", "content-range": `${page.length ? `${offset}-${end}` : "*"}/${all.length}` },
+      headers: { "content-type": "application/json", "content-range": `${page.length ? `${offset}-${end}` : "*"}/${total}` },
     });
   };
   return { f, urls, headers };
@@ -177,6 +189,29 @@ test("E5: fewer rows than the server's Content-Range total fails (no partial rep
   await assert.rejects(fetchIssues({ url: URL_BASE, key: KEY, fetch: issuesApi(ten(5), { truncateAfter: 3 }).f, pageSize: 2 }), (e: unknown) => {
     return e instanceof Error && e.message !== "not implemented";
   });
+});
+
+test("E5: rows resolved between pages do not make later rows vanish (keyset paging)", async () => {
+  const all = ten(6);
+  const api = issuesApi(all, {
+    onRequest: (n, live) => {
+      if (n === 1) live.splice(0, 2); // the sweep resolves the two rows already fetched
+    },
+  });
+  const got = (await fetchIssues({ url: URL_BASE, key: KEY, fetch: api.f, pageSize: 2 })) as Row[];
+  assert.deepEqual(
+    got.map((r) => r.cve_id),
+    all.map((r) => r.cve_id),
+  );
+  for (const u of api.urls) assert.ok(!new URL(u).searchParams.has("offset"), "no offset paging");
+});
+
+test("E5: the request selects id and orders by it", async () => {
+  const api = issuesApi(ten(1));
+  await fetchIssues({ url: URL_BASE, key: KEY, fetch: api.f, pageSize: 2 });
+  const p = new URL(api.urls[0] as string).searchParams;
+  assert.ok((p.get("select") ?? "").split(",").includes("id"));
+  assert.equal(p.get("order"), "id.asc");
 });
 
 function deps(over: Partial<RunDeps> & { fetch: FetchLike }): RunDeps & { outs: string[]; errs: string[]; files: Record<string, string> } {
