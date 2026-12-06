@@ -154,9 +154,13 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     // Only an entry that certainly applies may still say affected: any entry when no platform is
     // given (as below), else one that names the device's platform.
     const ok = (published as unknown[]).filter(readable) as NormalizedEntry[];
-    const want = installed.platform?.toLowerCase();
+    const want = installed.platform ? installed.platform.toLowerCase() : undefined;
     const applies = want === undefined ? ok : ok.filter((e) => platformNames(e).includes(want));
     const hit = applies.map((e) => evaluateEntry(e, installed)).find((v) => v.status === "affected");
+    // With no platform given, the unreadable entry may be another model's, so say so as below.
+    if (hit && want === undefined) {
+      hit.note = `answer depends on the model: ${ok.map((e) => (e.platforms ?? ["any"]).map(safe).join("/")).join(" vs ")} vs an entry this version cannot read`;
+    }
     return hit ?? unverifiedData(problem);
   }
   const all = published;
