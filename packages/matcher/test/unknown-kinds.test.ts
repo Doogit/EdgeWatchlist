@@ -131,7 +131,12 @@ test("R4 an unreadable platforms list makes the product unverified, whatever oth
   const own = entry({ platforms: ["T15", 7], defaultStatus: "unaffected", rules: [rule({ status: "unaffected", lo: "0", hi: "9" })] });
   const def = entry({ platforms: ["Default"], rules: [rule({ hi: "7.0" })] });
   assertUpdateCli(safeRun(() => evaluate([own, def], { version: "6.5", platform: "T15" })));
-  assertUpdateCli(safeRun(() => evaluate([null as unknown as NormalizedEntry, def], { version: "6.5" })));
+  // r5 R5-1: a readable entry that certainly applies (no platform given, or it names the device's
+  // platform) and says affected still wins; otherwise the product stays unverified.
+  assert.equal(safeRun(() => evaluate([null as unknown as NormalizedEntry, def], { version: "6.5" })).status, "affected");
+  const t15 = entry({ platforms: ["T15"], rules: [rule({ hi: "7.0" })] });
+  assert.equal(safeRun(() => evaluate([own, t15], { version: "6.5", platform: "T15" })).status, "affected");
+  assertUpdateCli(safeRun(() => evaluate([null as unknown as NormalizedEntry, def], { version: "8.0" })));
 });
 
 test("R2 an entry list that is not an array is unverified and does not throw (r2 N-2)", () => {
