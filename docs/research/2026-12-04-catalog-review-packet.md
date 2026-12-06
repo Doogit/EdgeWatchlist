@@ -2,6 +2,8 @@
 
 Date: 2026-12-04. Updated 2026-12-05 for Kevin's answers. Status: draft; no catalog rows changed.
 
+2026-12-05: consensus panel run; record `docs/reviews/2026-12-05-k-catalog-panel.md` (37 passed, 43 for Kevin).
+
 ## Decisions applied (Kevin, 2026-12-05)
 
 Kevin took the panel's recommendations and delegated the open questions to research (`docs/reviews/2026-12-04-kevin-gates-persona-review.md`, "Kevin's answers"; `docs/research/2026-12-05-gate-questions-research.md`).
