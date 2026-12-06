@@ -1,6 +1,6 @@
 # K-CATALOG consensus panel record (U2.4)
 
-Date: 2026-12-05. Run id: `wf_caafde68-7b6`. Source: `docs/research/2026-12-04-catalog-review-packet.md`. Result: 74 items passed (37 in the first run, 25 more from a second verifier, 12 more in round 2, all on the same day), 6 items for the owner. Round 2 record: `docs/reviews/2026-12-05-k-gates-round2.md`.
+Date: 2026-12-05. Run id: `wf_caafde68-7b6`. Source: `docs/research/2026-12-04-catalog-review-packet.md`. Result: 74 items passed (37 in the first run, 25 more from a second verifier, 12 more in round 2, all on the same day), and the 6 left over decided by the owner on 2026-12-05 (section 3). Round 2 record: `docs/reviews/2026-12-05-k-gates-round2.md`.
 
 ## 1. Method
 
@@ -110,7 +110,7 @@ Source for every row: `docs/reviews/2026-12-05-k-gates-round2.md`.
 |---|---|---|
 | `1A:pfsense-ce:version_pattern` | `^2\.\d{1,2}\.\d{1,2}(-RELEASE)?$` | Netgate uses `-pN`, never `.pN`. The round-1 `.pN` pattern gave a wrong not_affected against an exact `-p1` rule in a judge re-run (`2.4.5.p1`, `2.4.5-RELEASE-p1`). Patch-level CE releases are all unsupported. |
 | `1A:pfsense-ce:version_hint` | 2.x.y, for example 2.8.1 (2.8.1-RELEASE also accepted); a patch level such as 2.4.5-p1 shows as unverified | Same as the round-1 majority plus the `-RELEASE` clause the new pattern accepts. |
-| `1A:pfsense-plus:version_hint` | YY.MM or YY.MM.N, for example 25.11 or 25.11.1; a patch level such as 21.02-p1 shows as unverified | Matches round-1 majority. `21.02-p1` is unverified on all 17 real Plus records. Add "(-RELEASE also accepted)" only if the owner takes the new Plus pattern. |
+| `1A:pfsense-plus:version_hint` | YY.MM or YY.MM.N, for example 25.11 or 25.11.1 (-RELEASE also accepted); a patch level such as 21.02-p1 shows as unverified | Matches round-1 majority. `21.02-p1` is unverified on all 17 real Plus records. The "(-RELEASE also accepted)" clause is in because the owner took the new Plus pattern (section 3, 2026-12-05). |
 | `1A:fireware-os:version_pattern` | `^(\d{4}\.\d{1,2}(\.\d{1,2})?\|\d{1,2}\.\d{1,2}(\.\d{1,2})?(\+\d+)?)$`, live only with the D-22 precision guard in the same U2.8 change | Two-part releases are real (Fireware v12.10 notes). Probe: `11.10` gives not_affected where `11.10.4` gives affected, so the guard is a hard condition. |
 | `2:fireware-os:platforms` | `Default, EUCC, FIPS, T15, T35` | The combined `T15/T35` gave wrong not_affected in a re-run probe (CVE-2026-13368, CVE-2026-13722). FIPS has its own entry in CVE-2025-9242. |
 | `scope:endpoint-apps` | out of scope, with out-of-scope aliases | Covers FortiClient Mac, Windows and WindowsPAM, FortiClientEMS, Cisco Secure Client, Cisco Secure Endpoint, Jabber for Android, WatchGuard Agent, Mobile VPN with SSL Client, WatchGuard Endpoint Security, WiFiman Desktop (and for macOS). D-13. Retire a product only in the change that adds its alias. The catalog format cannot hold these yet (`scripts/check-catalog.ts:144`), so format, seed and retirement land in one PR. |
@@ -123,9 +123,20 @@ Source for every row: `docs/reviews/2026-12-05-k-gates-round2.md`.
 
 Totals: Part 1A 19 + Part 2 17 + Part 3 1 + Part 4 25 + Part 5 12 = 74.
 
-## 3. For the owner (6)
+## 3. Decided by the owner (6)
 
-Order: Part 1A version_pattern (these gate U2.8), then version_hint. These six had no consensus after round 2. Both new reviewers agree on a value for each, but the value overturns the round-1 majority, so the owner decides. "Round 1" is the first panel's majority; "Round 2" is the second pair's choice. Detail: `docs/reviews/2026-12-05-k-gates-round2.md`.
+The owner decided all six on 2026-12-05 and took the round-2 value each time:
+
+| Id | Decided value |
+|---|---|
+| `1A:fortios:version_pattern` | `^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`, with a v-strip regression test (CVE-2026-126258: `v8.0.0` and `V8.0.0` give affected) |
+| `1A:fortiproxy:version_pattern` | `^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$` |
+| `1A:fortimanager:version_pattern` | `^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$` |
+| `1A:fortianalyzer:version_pattern` | `^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$` |
+| `1A:pfsense-plus:version_pattern` | `^\d{2}\.\d{2}(\.\d{1,2})?(-RELEASE)?$` |
+| `1A:fortios:version_hint` | Three-part release number, for example 7.4.14 (a leading v is fine; leave off the build number) |
+
+The tables below keep the question as it was put. Order: Part 1A version_pattern (these gate U2.8), then version_hint. These six had no consensus after round 2. Both new reviewers agree on a value for each, but the value overturns the round-1 majority, so it went to the owner. "Round 1" is the first panel's majority; "Round 2" is the second pair's choice. Detail: `docs/reviews/2026-12-05-k-gates-round2.md`.
 
 ### 3a. Part 1A version_pattern (5)
 
@@ -171,11 +182,11 @@ These U2.4 field PRs can be prepared now from the passed items. All of them stil
 The values decided in round 2 (section 2, Part 5) feed these PRs too.
 
 - Part 1A `kind` PR: the 13 passed kinds (FortiOS, FortiProxy, FortiManager, FortiAnalyzer, ASA, FTD, both Meraki, both pfSense, Fireware OS, SonicOS, UniFi Network Application), plus the round-2 kinds: FMC os, UniFi OS Server application, the three UniFi gateway products firmware.
-- Part 1A `version_pattern` PR: ASA, FTD and FMC (Cisco numbering), the three UniFi gateway products (thin evidence, one record), pfSense CE and Fireware OS (Fireware only with the D-22 precision guard). The four Fortinet patterns and pfSense Plus wait on the owner (3a).
+- Part 1A `version_pattern` PR: ASA, FTD and FMC (Cisco numbering), the three UniFi gateway products (thin evidence, one record), pfSense CE and Fireware OS (Fireware only with the D-22 precision guard), and the owner's section 3 values: the four Fortinet patterns (with the D-22 precision guard and the v-strip test) and pfSense Plus.
 - Part 2 `platforms` PR: 16 rows stay "keep none"; SonicOS gets Gen5 to Gen8; Fireware OS gets `Default, EUCC, FIPS, T15, T35`.
 - Endpoint-app scope PR: out-of-scope aliases, with the catalog format change (Part 5).
 - Part 3 `own_filer_org_ids` PR: all seven vendors (Netgate keep none; the six arrays in Part 4). The value is a JSON array of UUID strings; the database column is `uuid[]` (`0001_init.sql:26`). The field cannot land through the catalog yet: `scripts/check-catalog.ts:104` rejects it as an unknown vendor key, and `0003_seed_catalog.sql` does not write it. The PR must extend both.
-- Part 1A `version_hint` PR: the Fireware OS hint, the 13 empty-on-purpose hints, and the round-2 hints for pfSense CE, pfSense Plus and ASA. The FortiOS hint waits on the owner (3b).
+- Part 1A `version_hint` PR: the Fireware OS hint, the 13 empty-on-purpose hints, and the round-2 hints for pfSense CE, pfSense Plus and ASA, and the owner's FortiOS hint (section 3).
 
 Matcher notes for U2.8 from the panel: Meraki needs a prefix step ("MX ", "MR ") with a normalizer_version bump, **and** train handling (or unverified) for the bare two-part MX strings such as `18.2`, which the matcher now reads as exact versions; Meraki MV likely has the same mix. Also: the D-22 precision guard (not built); `selectByPlatform` compares the user's platform whole against the split record value; the pfSense profile reads `-RELEASE-p1` as the base release.
 
