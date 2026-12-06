@@ -1,6 +1,7 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { genericClean, profileFor, type Profile } from "./profiles.ts";
+import { STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
 const NA = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable"]);
@@ -10,7 +11,7 @@ const PROSE = /(<|>|=|\b(and|or|prior|before|earlier|older|later|through|thru|up
 const isNA = (s: string | undefined) => s === undefined || NA.has(s.trim().toLowerCase());
 
 function toStatus(s: string | undefined, fallback: Status): Status {
-  return s === "affected" || s === "unaffected" || s === "unknown" ? s : fallback;
+  return (STATUSES as readonly (string | undefined)[]).includes(s) ? (s as Status) : fallback;
 }
 
 export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
