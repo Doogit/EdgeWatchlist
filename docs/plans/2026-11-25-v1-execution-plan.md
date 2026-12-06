@@ -28,7 +28,7 @@ The design is settled (D-38 to D-59) but only `packages/matcher` exists. v1 need
 | Unit size | One unit = one subagent = one PR, branched from `main` in `.worktrees/<branch-slug>` |
 | Models | `sonnet` by default; `opus` for migrations, security, and external contracts (published data format, console APIs, CVE data shapes) |
 | Docs lane | Decisions, verify results and this plan's checklist are updated on `main` as their own doc commits |
-| owner-only steps | Marked **[owner]**. Creating accounts, projects, secrets, environments, the GitHub remote, and copying legal text. Any outward-facing action needs the owner's go-ahead at run time, even when a unit describes it. Non-destructive changes to the hosted Supabase project do not (D-70, 2026-12-02) |
+| Owner-only steps | Marked **[owner]**. Creating accounts, projects, secrets, environments, the GitHub remote, and copying legal text. Any outward-facing action needs the owner's go-ahead at run time, even when a unit describes it. Non-destructive changes to the hosted Supabase project do not (D-70, 2026-12-02) |
 | Verify markers | Anything not checked against a primary source is marked **verify**. Check it before code depends on it, then remove the marker |
 | Independent oracle | A unit's own tests are not its only check. Each phase exit uses real data (the 402 fixtures, the backfill, the owner's gear, pilot MSPs) or a human |
 
@@ -72,7 +72,7 @@ flowchart LR
   P6 -.->|U6.9 merged: optional model-text units U7.6 to U7.8| P7
 ```
 
-| Phase | Needs before starting | owner-only items |
+| Phase | Needs before starting | Owner-only items |
 |---|---|---|
 | 0 | GitHub remote, Supabase account | Q-07 `NOTICE` text, accounts, project, secrets, reviewed environment, SecAlerts trial, `supabase login`/`link`/`db push` with the database password |
 | 1 | Phase 0 exit | Create the shared secret in Vault and function secrets (U1.3); the backfill is dispatched by the orchestrator since D-70 (2026-12-02) |
