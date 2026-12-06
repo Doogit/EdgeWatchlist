@@ -150,7 +150,15 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
   const problem = published.map(unknownIn).find((p) => p !== undefined);
   const readable = (e: unknown) =>
     isObject(e) && (e.platforms === undefined || (Array.isArray(e.platforms) && e.platforms.every((p) => typeof p === "string")));
-  if (problem !== undefined && !published.every(readable)) return unverifiedData(problem);
+  if (problem !== undefined && !published.every(readable)) {
+    // Only an entry that certainly applies may still say affected: any entry when no platform is
+    // given (as below), else one that names the device's platform.
+    const ok = (published as unknown[]).filter(readable) as NormalizedEntry[];
+    const want = installed.platform?.toLowerCase();
+    const applies = want === undefined ? ok : ok.filter((e) => platformNames(e).includes(want));
+    const hit = applies.map((e) => evaluateEntry(e, installed)).find((v) => v.status === "affected");
+    return hit ?? unverifiedData(problem);
+  }
   const all = published;
   const entries = selectByPlatform(all, installed.platform);
   const split = !installed.platform && new Set(all.map((e) => (e.platforms ?? []).join("|"))).size > 1;
@@ -168,10 +176,12 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
 }
 
 // Vendors sometimes publish one entry per hardware family ("Default" vs "T15/T35").
+const platformNames = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[/,]/).map((s) => s.trim()));
+
 function selectByPlatform(entries: NormalizedEntry[], platform: string | undefined): NormalizedEntry[] {
   if (!platform) return entries;
   const want = platform.toLowerCase();
-  const names = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[/,]/).map((s) => s.trim()));
+  const names = platformNames;
   const specific = entries.filter((e) => names(e).includes(want));
   if (specific.length) return specific;
   const generic = entries.filter((e) => !e.platforms || names(e).includes("default"));
