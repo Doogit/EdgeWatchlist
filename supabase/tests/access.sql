@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(56);
+select plan(62);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -45,8 +45,8 @@ select cmp_ok(
     where n.nspname = 'public' and c.relkind in ('r', 'p')),
   '>=', 11, 'public has at least the 11 tables from 0001');
 
-select has_function('public', 'claim_jobs', array['integer', 'interval'],
-  'public.claim_jobs(integer, interval) exists');
+select has_function('public', 'claim_jobs', array['integer', 'interval', 'text[]'],
+  'public.claim_jobs(integer, interval, text[]) exists (U2.12, 0012)');
 
 select cmp_ok(
   (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -195,14 +195,14 @@ $$, 'no table in any schema has a policy, except pg_cron''s own two');
 select results_eq($$
   select distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
     from aclexplode(coalesce(
-           (select proacl from pg_proc where oid = 'public.claim_jobs(integer, interval)'::regprocedure),
-           acldefault('f', (select proowner from pg_proc where oid = 'public.claim_jobs(integer, interval)'::regprocedure)))) a
+           (select proacl from pg_proc where oid = to_regprocedure('public.claim_jobs(integer, interval, text[])')),
+           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure('public.claim_jobs(integer, interval, text[])'))))) a
    where a.privilege_type = 'EXECUTE'
    order by 1
 $$, $$ values ('postgres'), ('service_role') $$,
   'claim_jobs is executable by its owner and service_role only');
 
-select ok(has_function_privilege('service_role', 'public.claim_jobs(integer, interval)', 'execute'),
+select ok(coalesce(has_function_privilege('service_role', to_regprocedure('public.claim_jobs(integer, interval, text[])'), 'execute'), false),
   'service_role can execute claim_jobs');
 
 -- Dedup race (re-review A3, fixed in PR #2, commit a247a76). An expired running
@@ -322,6 +322,28 @@ select is_empty($$
   select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prosecdef and (p.proname like 'ingest\_kev\_%' or p.proname like 'ingest\_epss\_%' or p.proname like 'ingest\_signals\_%')
 $$, 'no ingest-kev, ingest-epss or ingest-signals RPC in public is SECURITY DEFINER');
+
+-- ------------------------------------ renormalize RPCs (U2.12, 0012)
+
+select is(pg_temp.attempt('anon', $q$select public.queue_renormalize('3', 10)$q$), '42501', 'anon calling queue_renormalize fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.queue_renormalize('3', 10)$q$), '42501', 'authenticated calling queue_renormalize fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.renormalize_cve_apply(1, 1, 'CVE-2099-1', '3', '[]', '[]')$q$), '42501', 'anon calling renormalize_cve_apply fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.renormalize_cve_apply(1, 1, 'CVE-2099-1', '3', '[]', '[]')$q$), '42501', 'authenticated calling renormalize_cve_apply fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.claim_jobs(1, interval '1 minute', array['renormalize_cve'])$q$), '42501', 'anon calling claim_jobs with kinds fails with 42501');
+
+select results_eq($$
+  select f, string_agg(distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end, ',' order by
+                       case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end)
+    from (values ('public.queue_renormalize(text, integer)'),
+                 ('public.renormalize_cve_apply(bigint, integer, text, text, jsonb, jsonb)')) v (f)
+   cross join lateral aclexplode(coalesce(
+           (select proacl from pg_proc where oid = to_regprocedure(v.f)),
+           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure(v.f))))) a
+   where a.privilege_type = 'EXECUTE'
+   group by f order by f
+$$, $$ values ('public.queue_renormalize(text, integer)', 'postgres,service_role'),
+              ('public.renormalize_cve_apply(bigint, integer, text, text, jsonb, jsonb)', 'postgres,service_role') $$,
+  'the renormalize RPCs are executable by their owner and service_role only');
 
 -- ---------------------------------------------------------------- roles
 

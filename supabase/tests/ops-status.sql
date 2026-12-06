@@ -80,8 +80,9 @@ select is(
   'alias_reconcile_last_ok_at timestamp with time zone YES, '
   'cvelist_last_ok_at timestamp with time zone YES, epss_last_ok_at timestamp with time zone YES, '
   'failed_jobs integer NO, function_failures integer NO, generated_at timestamp with time zone NO, '
-  'id smallint NO, kev_last_ok_at timestamp with time zone YES, unmapped_over_24h integer NO',
-  'ops_status has exactly the snapshot columns: timestamps and counts, no text or json (U2.1 adds unmapped_over_24h and alias_reconcile_last_ok_at)');
+  'held_jobs integer NO, id smallint NO, kev_last_ok_at timestamp with time zone YES, '
+  'oldest_held_at timestamp with time zone YES, unmapped_over_24h integer NO',
+  'ops_status has exactly the snapshot columns: timestamps and counts, no text or json (U2.1 adds unmapped_over_24h and alias_reconcile_last_ok_at; U2.12 adds held_jobs and oldest_held_at)');
 
 select is(pg_temp.val($q$select relrowsecurity::text from pg_class where oid = 'public.ops_status'::regclass$q$),
   'true', 'ops_status has row-level security on');

@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# U2.12 E13: two-session lock behaviour for claim_jobs(p_kinds), queue_renormalize
+# and renormalize_cve_apply (migration 0012). pgTAP runs in one transaction, so a
+# second session cannot be opened there; this script opens real sessions with psql
+# inside the local database container. Written before the code (CI plan 4a).
+#
+# Needs the local stack (`npx supabase start ...`). Not for the hosted project.
+# Usage: bash supabase/tests/job-hold-concurrency.sh
+#   DB_CONTAINER   default supabase_db_edgewatchlist
+# Every row it commits uses CVE-2099-9xxx and dedup keys starting jh-conc-; a trap
+# deletes them on exit. Exit 0 if every check passed, 1 otherwise.
+set -u
+DB_CONTAINER=${DB_CONTAINER:-supabase_db_edgewatchlist}
+FAILS=0
+CVE=CVE-2099-9001
+
+psql_() { docker exec -i "$DB_CONTAINER" psql -X -q -A -t -U postgres -d postgres -v ON_ERROR_STOP=0 "$@" 2>&1; }
+pass() { echo "ok - $1"; }
+fail() { echo "not ok - $1"; FAILS=$((FAILS + 1)); }
+now_ms() { echo $(($(date +%s%N) / 1000000)); }
+
+cleanup() {
+  psql_ -c "delete from public.jobs where dedup_key like 'jh-conc-%' or dedup_key like 'renormalize_cve:CVE-2099-9%' or dedup_key like 'vendor:jh-conc%'" >/dev/null
+  psql_ -c "delete from public.cve_records where cve_id like 'CVE-2099-9%'" >/dev/null
+  psql_ -c "delete from public.vendors where slug = 'jhconc'" >/dev/null
+}
+trap cleanup EXIT
+cleanup
+
+# ------------------------------------------------------------------ setup
+psql_ -c "insert into public.vendors (slug, name) values ('jhconc', 'JH Conc')" >/dev/null
+psql_ -c "insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values ('$CVE', 'since_2024', '{}', repeat('a', 64))" >/dev/null
+psql_ -c "insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, rules, normalizer_version, entry_sha256)
+          values ('$CVE', 'cna', 'JH Conc', 'P', '[]', '1', repeat('b', 64))" >/dev/null
+# A held job at the head of the queue and a handled job behind it.
+psql_ -c "insert into public.jobs (kind, payload, dedup_key, run_after) values
+  ('publish_vendor', '{}', 'jh-conc-held', '-infinity'),
+  ('renormalize_cve', '{\"cve_id\": \"CVE-2099-9002\", \"normalizer_version\": \"3\"}', 'jh-conc-ren', now() - interval '1 day')" >/dev/null
+# The job renormalize_cve_apply will run for: queue it, claim it by id (running, attempts 1).
+psql_ -c "insert into public.jobs (kind, payload, dedup_key, status, attempts, locked_until)
+          values ('renormalize_cve', '{\"cve_id\": \"$CVE\", \"normalizer_version\": \"3\"}', 'renormalize_cve:$CVE', 'running', 1, now() + interval '5 minutes')" >/dev/null
+JOB=$(psql_ -c "select id from public.jobs where dedup_key = 'renormalize_cve:$CVE'")
+
+APPLY="do \$\$ begin
+  perform public.renormalize_cve_apply($JOB, 1, '$CVE', '3',
+    '[{\"container\":\"cna\",\"vendor_raw\":\"JH Conc\",\"product_raw\":\"P\",\"vendor_id\":null,\"product_id\":null,\"default_status\":\"unaffected\",\"platforms\":[],\"rules\":[],\"has_unparsed\":false,\"exact_only\":true,\"normalizer_version\":\"3\",\"entry_sha256\":\"$(printf 'c%.0s' {1..64})\"}]'::jsonb, '[]'::jsonb);
+  raise notice 'RESULT ok';
+exception when others then
+  raise notice 'RESULT %', sqlstate;
+end \$\$"
+
+# Holds a lock for 4 s in a background session: \$1 = the locking statement.
+hold() { psql_ -c "begin; $1; select pg_sleep(4); commit" >/dev/null & HOLDER=$!; sleep 1; }
+
+# ---------------------------------------------- S1: apply under an entry lock
+hold "select 1 from public.affected_entries where cve_id = '$CVE' for update"
+t0=$(now_ms)
+out=$(psql_ -c "$APPLY")
+ms=$(($(now_ms) - t0))
+wait "$HOLDER"
+if [ "$ms" -lt 3000 ]; then pass "S1 apply does not wait out a 4 s entry lock (${ms} ms)"; else fail "S1 apply waited ${ms} ms on a locked entry (lock_timeout missing)"; fi
+case $out in
+  *"RESULT 55P03"* | *"RESULT ok"*) pass "S1 apply under a lock fails with lock_not_available (retried later by the job) or skips it, never deadlock: $(echo "$out" | grep RESULT)" ;;
+  *) fail "S1 apply under a lock: unexpected result: $out" ;;
+esac
+v=$(psql_ -c "select string_agg(normalizer_version, ',') from public.affected_entries where cve_id = '$CVE'")
+if [[ $out == *"RESULT 55P03"* ]]; then
+  [ "$v" = "1" ] && pass "S1 the refused apply changed no entry" || fail "S1 the refused apply changed entries: $v"
+fi
+
+# ----------------------------------- S2: queue_renormalize under an entry lock
+psql_ -c "update public.affected_entries set normalizer_version = '1' where cve_id = '$CVE'" >/dev/null
+hold "select 1 from public.affected_entries where cve_id = '$CVE' for update"
+t0=$(now_ms)
+out=$(psql_ -c "select public.queue_renormalize('3', 100)")
+ms=$(($(now_ms) - t0))
+wait "$HOLDER"
+if [ "$ms" -lt 3000 ] && [[ $out =~ ^[0-9]+$ ]]; then pass "S2 queue_renormalize returns without waiting on a locked entry (${ms} ms, queued $out)"; else fail "S2 queue_renormalize under an entry lock: ${ms} ms, output: $out"; fi
+
+# ------------------------------------- S3: claim_jobs skips a locked held job
+psql_ -c "update public.jobs set status = 'pending', attempts = 0, locked_until = null where dedup_key in ('jh-conc-ren', 'jh-conc-held')" >/dev/null
+hold "select 1 from public.jobs where dedup_key = 'jh-conc-ren' for update"
+t0=$(now_ms)
+out=$(psql_ -c "select count(*) from public.claim_jobs(5, interval '1 minute', array['renormalize_cve']) where dedup_key = 'jh-conc-ren'")
+ms=$(($(now_ms) - t0))
+wait "$HOLDER"
+if [ "$ms" -lt 3000 ] && [ "$out" = "0" ]; then pass "S3 claim_jobs skips a job locked by another session without waiting (${ms} ms)"; else fail "S3 claim_jobs: ${ms} ms, claimed: $out"; fi
+held=$(psql_ -c "select status || ',' || attempts from public.jobs where dedup_key = 'jh-conc-held'")
+[ "$held" = "pending,0" ] && pass "S3 the held job is still pending with 0 attempts" || fail "S3 the held job changed: $held"
+
+# ----------------------- S4: concurrent apply, queue and claim never deadlock
+psql_ -c "update public.affected_entries set normalizer_version = '1' where cve_id = '$CVE'" >/dev/null
+loop="do \$\$ declare i int; begin for i in 1..40 loop
+  begin perform public.queue_renormalize('3', 50); exception when others then raise notice 'ERR %', sqlstate; end;
+  begin perform count(*) from public.claim_jobs(3, interval '1 minute', array['renormalize_cve']); exception when others then raise notice 'ERR %', sqlstate; end;
+  begin perform public.fail_job(j.id, j.attempts, 'conc', interval '0 seconds') from public.jobs j where j.kind = 'renormalize_cve' and j.status = 'running' and j.dedup_key like 'jh-conc-%'; exception when others then raise notice 'ERR %', sqlstate; end;
+end loop; end \$\$"
+psql_ -c "$loop" >"${TMPDIR:-.}/jh-a.out" & A=$!
+psql_ -c "$loop" >"${TMPDIR:-.}/jh-b.out" & B=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  psql_ -c "$APPLY" >>"${TMPDIR:-.}/jh-c.out"
+done
+wait "$A" "$B"
+bad=$(cat "${TMPDIR:-.}/jh-a.out" "${TMPDIR:-.}/jh-b.out" "${TMPDIR:-.}/jh-c.out" 2>/dev/null |
+  grep -E "ERR |RESULT |deadlock|ERROR" | grep -vE "ERR 55P03|RESULT (ok|55P03)" | sort | uniq -c)
+if [ -n "$bad" ]; then
+  fail "S4 only lock_not_available (55P03) is an acceptable error, got: $bad"
+else
+  pass "S4 no deadlock across 80 queue, claim and fail rounds and 10 applies"
+fi
+rm -f "${TMPDIR:-.}"/jh-a.out "${TMPDIR:-.}"/jh-b.out "${TMPDIR:-.}"/jh-c.out
+
+echo "failures: $FAILS"
+[ "$FAILS" = 0 ]

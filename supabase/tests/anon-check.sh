@@ -184,6 +184,12 @@ run_anon() {
   denied "anon rpc ingest_signals_skip" "permission denied for function ingest_signals_skip"
   api POST /rest/v1/rpc/ingest_signals_fail '{"p_source":"kev","p_run_id":-1,"p_error":"anon-check","p_stats":{}}'
   denied "anon rpc ingest_signals_fail" "permission denied for function ingest_signals_fail"
+  # The renormalize RPCs (0012, U2.12): service_role only.
+  api POST /rest/v1/rpc/queue_renormalize '{"p_version":"0","p_limit":1}'
+  denied "anon rpc queue_renormalize" "permission denied for function queue_renormalize"
+  api POST /rest/v1/rpc/renormalize_cve_apply \
+    '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_entries":[],"p_issues":[]}'
+  denied "anon rpc renormalize_cve_apply" "permission denied for function renormalize_cve_apply"
   # ops.refresh_status (U1.8) lives in the internal ops schema: the API must not
   # find it in public (404 PGRST202), so it cannot be called from outside.
   api POST /rest/v1/rpc/refresh_status '{}'
@@ -286,7 +292,7 @@ run_service_role() {
     "/rpc/ingest_cvelist_start", "/rpc/ingest_cvelist_apply", "/rpc/ingest_cvelist_fail",
     "/rpc/ingest_kev_start", "/rpc/ingest_kev_held", "/rpc/ingest_kev_apply",
     "/rpc/ingest_epss_start", "/rpc/ingest_epss_held_ids", "/rpc/ingest_epss_apply",
-    "/rpc/ingest_signals_skip", "/rpc/ingest_signals_fail"] | sort')
+    "/rpc/ingest_signals_skip", "/rpc/ingest_signals_fail", "/rpc/queue_renormalize", "/rpc/renormalize_cve_apply"] | sort')
   api GET /rest/v1/
   if [ "$STATUS" = 200 ] &&
     jq -e --argjson want "$want" '(.paths // {}) | keys == $want' <<<"$BODY" >/dev/null 2>&1; then
