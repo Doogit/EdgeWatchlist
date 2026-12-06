@@ -350,3 +350,16 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-05 | #60 | `docs/pilot/2026-12-04-intake-form.md` | The on-hold line names only "Pilot decisions 1 to 5"; CP-1's deferred "Fix before sign-off" list (placeholders, privacy line, AI caveat) should be mentioned too, and the recruitment note likewise (r1 N7) | open |
 | 2026-12-05 | #60 | `docs/pilot/2026-12-04-recruitment-note.md` | Same as above: the on-hold line does not mention CP-1's deferred fix list (r1 N7) | open |
 | 2026-12-05 | #60 | PR #60 body | The "CP-1 / CP-2" label is wrong: CP-1 is the note and form together, CP-2 is the console answer (r2 nit 6) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | The off-train reason shows the cleaned version, not what the user entered (`6.5.5.1-6n` shows as `6.5.5.1-6`, `v6.5.4` as `6.5.4`) (r5 N1) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | A structured bound is shown as `The vendor says "< 7.4.0"`, but the vendor wrote `lessThan: "7.4.0"`; "the vendor's bound is" would be more accurate (r5 N2) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/test/sonicwall-trains.test.ts` | The default-affected off-train test does not check the quote (r5 N3, rest fixed in r6 and r7) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | The `describe(rule)` fallback in `quoteBound` cannot be reached for off-train rules (r5 N4) | open |
+| 2026-12-05 | #64 U2.9 | `docs/DECISIONS.md` | D-24: the "Accepted by the owner 2026-12-05" line is appended to the round 3 sentence and does not start with its date (r5 N5) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | The 120 cap counted UTF-16 units and could split a surrogate pair (r6 N6) | fixed (6ab4514) |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | Bidi and zero-width characters were not stripped from quoted vendor text (r6 N7) | fixed (6ab4514) |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/test/sonicwall-trains.test.ts` | The control-character check repeated `codePointAt`; fixed in source, but the round 5 SF-3 test still has its own copy (`bad`) (r6 N8) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | `describe()` throws on a non-string vendor field where it used to return text; `normalizeEntry` cannot produce one today. Validate rule field types when the CLI reads published rules (r7 N-1) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | `verdict.note` shows the vendor's `platforms` text without the sanitiser (older code) (r7 N-2) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/test/sonicwall-trains.test.ts` | Sanitising of `lo` and `prefix` in `describe()`, and the quote on the default-affected path, have no tests (r7 N-3) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | Truncation can leave a space before "…" and can split a grapheme cluster such as a flag emoji (r7 N-4) | open |
+| 2026-12-05 | #64 U2.9 | `packages/matcher/src/evaluate.ts` | With vendor default "unaffected", the off-train reason does not mention the default (r7 N-5) | open |
