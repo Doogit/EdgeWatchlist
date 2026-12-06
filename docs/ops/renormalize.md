@@ -4,7 +4,7 @@ When `NORMALIZER_VERSION` in `packages/matcher/src/version.ts` changes, every st
 
 ## Deploy order
 
-Every function that imports `NORMALIZER_VERSION` writes entries: `ingest-cves`, `ingest-kev` and `worker`. The backfill workflow runs from `main`, so it is always current. (`ingest-epss` imports ingest's parser too but writes no entries.) Deploy all three from the same commit, in this order:
+Every function that imports `NORMALIZER_VERSION` writes entries: `ingest-cves`, `ingest-kev` and `worker`. The backfill workflow runs from `main`, so it writes the new version as soon as the bump merges; do not dispatch it between the bump's merge and step 2 below, or the deployed ingest functions fail on the floor trigger until they are redeployed. (`ingest-epss` imports ingest's parser too but writes no entries.) Deploy all three from the same commit, in this order:
 
 1. Apply any new migration.
 2. Deploy `ingest-cves` and `ingest-kev`.
@@ -17,8 +17,13 @@ Never roll the version back. To undo a normalizer change, revert the code and bu
 Read back after the worker has drained (no pending `renormalize_cve` jobs):
 
 ```sql
-select normalizer_version, count(*), count(distinct cve_id) from affected_entries group by 1;
--- expect one row, the deployed version
+select e.normalizer_version, count(*), count(distinct e.cve_id)
+  from affected_entries e join cve_records r using (cve_id)
+ where r.state = 'published'
+ group by 1;
+-- expect one row, the deployed version. Withdrawn CVEs are never re-queued
+-- (queue_renormalize takes published records only), so they keep their old
+-- version; that is expected and not counted here.
 select status, count(*) from jobs where kind = 'renormalize_cve' group by 1;
 ```
 
