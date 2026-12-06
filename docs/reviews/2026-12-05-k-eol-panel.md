@@ -12,7 +12,7 @@ Limits that still hold:
 
 - Nothing in `catalog/` or the packet's tables changes in this commit. No train rows, statuses or `as_of` values were written.
 - The run's output file holds verifier notes only for items that reached the owner. For the passed items it does not hold a per-item verifier result, so the passed list rests on the three checkers' agreement.
-- Forum hosts (`community.fortinet.com`, `community.ui.com`) and `endoflife.date` are never sources (the owner, 2026-12-05; D-67). Those items were marked wrong without being opened.
+- Forum hosts (`community.fortinet.com`, `community.ui.com`) and `endoflife.date` are never sources (owner, 2026-12-05; D-67). Those items were marked wrong without being opened.
 
 ## 2. Passed or decided (18)
 

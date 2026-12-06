@@ -1,6 +1,6 @@
 # Site pivot rollout plan
 
-Status: **Accepted (the owner), 2026-12-02.** Reviewed 2026-12-02 by seven reviewers; findings and outcomes are in `docs/reviews/2026-12-02-site-pivot-plan-review.md`. Reviewed a second time on 2026-12-02 (four lenses, each adversarially verified); findings and outcomes are in `docs/reviews/2026-12-02-site-pivot-plan-review-2.md`, and the owner's four decisions from it are applied (D-53, D-54, D-58, D-65, D-66 and D-70 lines of 2026-12-02; section 6a). Written from D-65 to D-69 and the panel record `docs/reviews/2026-12-02-site-pivot-panel.md`. The owner's decisions of the same day are applied: D-69 Decided, the D-34 table adopted with amendments and built in Phase 4, and model text made by a scheduled job (D-65). Where this plan and `docs/DECISIONS.md` disagree, DECISIONS wins.
+Status: **Accepted (owner), 2026-12-02.** Reviewed 2026-12-02 by seven reviewers; findings and outcomes are in `docs/reviews/2026-12-02-site-pivot-plan-review.md`. Reviewed a second time on 2026-12-02 (four lenses, each adversarially verified); findings and outcomes are in `docs/reviews/2026-12-02-site-pivot-plan-review-2.md`, and the owner's four decisions from it are applied (D-53, D-54, D-58, D-65, D-66 and D-70 lines of 2026-12-02; section 6a). Written from D-65 to D-69 and the panel record `docs/reviews/2026-12-02-site-pivot-panel.md`. The owner's decisions of the same day are applied: D-69 Decided, the D-34 table adopted with amendments and built in Phase 4, and model text made by a scheduled job (D-65). Where this plan and `docs/DECISIONS.md` disagree, DECISIONS wins.
 
 This file adds units to `2026-11-25-v1-execution-plan.md` (unit content) and follows `2026-11-26-ci-testing-plan.md` (how units are built and merged: expected behaviour first, `ci-ok`, independent review). It does not replace either. The edits it makes to other files are in section 15.
 
@@ -70,7 +70,7 @@ Model tiers follow the execution plan: `opus` for published contracts, security 
 
 ### U3.10 End-of-life train rows, pilot gear first (sonnet, the owner reviews sources)
 
-- **Decisions:** D-67. **Depends on:** U3.9 (lint and schema merged), U3.6's `trainOf` (train keys, F-08). **Files:** `catalog/vendors/*.json` only. **Owner for sources: [the owner]** checks each `source_url` page. **Gate K-EOL:** the owner's source check; rows he has not checked do not merge as `supported` or `end_of_life`.
+- **Decisions:** D-67. **Depends on:** U3.9 (lint and schema merged), U3.6's `trainOf` (train keys, F-08). **Files:** `catalog/vendors/*.json` only. **Owner for sources: [owner]** checks each `source_url` page. **Gate K-EOL:** the owner's source check; rows they have not checked do not merge as `supported` or `end_of_life`.
 - **Change:** first pass: hand-written rows, each from the vendor's own page, for the trains the owner runs. The pilot MSPs' trains follow as a catalog-only PR once they are recruited after Phase 3 (X-12). Every other product gets the product-level unknown row (U3.9). The rest are filled after the first session. Per product, an `upgrade_url` from the vendor's own page where one exists, and per vendor its `hosts[]` and, where one exists, `hardware_eol_url`. endoflife.date is a cross-check only (D-67).
 - **Never blocks U3.11 or U4.13:** any vendor whose rows the owner has not checked ships as product-level unknown rows.
 - **Exp.**
@@ -132,7 +132,7 @@ Merges the earlier U4.12 and U4.15 into one unit.
   - (+) A device version (for example FortiOS 7.4.9) reaches its train's row, not a neighbouring train's, through `trainOf`.
   - (-) The banner never changes a verdict, a count or an exit code (golden comparison with and without `eol` data).
   - (-) Missing or malformed `eol` data in a published file: `unknown`, run does not fail.
-- **Check:** the sample watchlist golden output is unchanged except the added `eol` keys; the owner reads the output for his own end-of-life gear, if he has any, and for a real old FortiOS train.
+- **Check:** the sample watchlist golden output is unchanged except the added `eol` keys; the owner reads the output for their own end-of-life gear, if they have any, and for a real old FortiOS train.
 
 ### U4.14 Condition line and upgrade-tool link (sonnet) **After the first session**
 
@@ -147,7 +147,7 @@ Merges the earlier U4.12 and U4.15 into one unit.
   - (-) The line is never an input to priority or verdict.
   - (-) A product with no `upgrade_url` prints no link line.
   - (+) Synthetic: CNA and ADP differ, priority used ADP; the line says "(sources differ)" and `priority_reasons` holds `cvss_adp` (C-04, optional).
-- **Check:** one count of AV and PR combinations over P3a's fixture goes into the PR. Gate K-VECTORS: the owner labels 20 real vectors in P3a's sheet before P3b's code is written, including at least 3 ADP-only and 3 v4.0 vectors; P3b's tests and this unit's CLI output are compared to his labels.
+- **Check:** one count of AV and PR combinations over P3a's fixture goes into the PR. Gate K-VECTORS: the owner labels 20 real vectors in P3a's sheet before P3b's code is written, including at least 3 ADP-only and 3 v4.0 vectors; P3b's tests and this unit's CLI output are compared to their labels.
 
 ### U4.15 Merged into U4.12.
 
@@ -329,7 +329,7 @@ Its open design choices were reviewed on 2026-12-02 (review 2, "U7.7 uncovered c
 | Unit | Needed for the pilot sessions? | When |
 |---|---|---|
 | U3.9, U3.11 | Yes. The pilot already needs Phase 3 published data, and EOL fields are cheap to add there | In Phase 3 |
-| U3.10 | First pass only: the owner's trains; every other product a product-level `unknown` row. Never blocks U3.11 or U4.13 | The owner's trains in Phase 3; the pilot MSPs' trains as a catalog-only PR once they are recruited; the rest after the first session |
+| U3.10 | First pass only: the owner's trains; every other product a product-level `unknown` row. Never blocks U3.11 or U4.13 | the owner's trains in Phase 3; the pilot MSPs' trains as a catalog-only PR once they are recruited; the rest after the first session |
 | U4.13 EOL field and banner | Yes: it guards the quietest false negative in the sessions | Before the first session |
 | U4.18 priority table | Yes, as a replacement: U4.5 builds the adopted table instead of the old one. A changed table, not a new feature. The pilot tests it and feeds Q-02 | With U4.5, before the first session |
 | U4.14 condition line and upgrade link | No | After the first session |
@@ -450,10 +450,10 @@ Dependencies: P1, P2 and P3b need P0 merged. P3a, P4, P5 and P6 need nothing. P0
 
 | Unit | Oracle the implementing pass did not author |
 |---|---|
-| U3.10 | The owner opens every `source_url` |
+| U3.10 | the owner opens every `source_url` |
 | U3.11, U4.13 | Published table and CLI output read by the owner for real trains; frozen schema two-way test |
 | U4.12 | Separate adversarial review (diff plus `packages/cli`) against rules 3 and 5 |
-| U4.14, P3b | The owner's 20 hand-labelled vectors (P3a, gate K-VECTORS), written before the code |
+| U4.14, P3b | the owner's 20 hand-labelled vectors (P3a, gate K-VECTORS), written before the code |
 | U4.16 | A fresh agent session using only `SKILL.md`; the owner reads the doc |
 | U6.7 | A first-time tester (U6.5) says what the page does; the owner reads it cold |
 | U6.9, U6.10 | 20 real CVEs compared with raw records by a separate reviewer; the U6.5 tester acts on 3 pages |
@@ -487,27 +487,27 @@ Dependencies: P1, P2 and P3b need P0 merged. P3a, P4, P5 and P6 need nothing. P0
 
 | Item | Status | Owner |
 |---|---|---|
-| D-69 confirmation, including the condition-line wording (U4.14) and the "no workaround" wording (U6.10) | Done, 2026-12-02 | The owner |
+| D-69 confirmation, including the condition-line wording (U4.14) and the "no workaround" wording (U6.10) | Done, 2026-12-02 | owner |
 | Independent re-computation of the priority-table measurement, plus the no-SSVC re-run | Done, 2026-12-02: 26 of 26 figures match (`docs/research/2026-12-02-priority-table-recheck.md`) | Agent that did not write the script |
-| The owner adopts or rejects the measured table (dated D-34 line, including how a record with no SSVC is ranked) | Done, 2026-12-02: adopted with three amendments | The owner |
+| The owner adopts or rejects the measured table (dated D-34 line, including how a record with no SSVC is ranked) | Done, 2026-12-02: adopted with three amendments | owner |
 | Subscription terms check | Done, 2026-12-02; no longer relevant, since the hand-run mode is dropped | Claude |
-| Dated D-65 lines: eligibility from public data, and the scheduled two-part job in place of the hand-run mode | Done, 2026-12-02 | The owner |
-| Prepaid model API key (USD 5, no auto-reload) in the `model-text` GitHub environment (gate K-MODELKEY) | Blocked until the model-text wave starts (after U6.9, D-65 2026-12-02 line); gates U7.7's first real model call | The owner |
-| Review 2 decisions: S-02 (D-58, D-70 lines), C-01 publish both (D-54 line), X-08 early wave (D-65 line), the pull-forward slices (section 6a) | Done, 2026-12-02 | The owner |
+| Dated D-65 lines: eligibility from public data, and the scheduled two-part job in place of the hand-run mode | Done, 2026-12-02 | owner |
+| Prepaid model API key (USD 5, no auto-reload) in the `model-text` GitHub environment (gate K-MODELKEY) | Blocked until the model-text wave starts (after U6.9, D-65 2026-12-02 line); gates U7.7's first real model call | owner |
+| Review 2 decisions: S-02 (D-58, D-70 lines), C-01 publish both (D-54 line), X-08 early wave (D-65 line), the pull-forward slices (section 6a) | Done, 2026-12-02 | owner |
 | Frozen priority corpus (C-02) | Done, 2026-12-02: `docs/research/data/priority-corpus-2026-12-02/`, recheck output byte-identical | Claude |
-| End-of-life source checks (gate K-EOL, U3.10) | Blocked on U3.9 and U3.10's first rows | The owner |
-| 20 vector labels (gate K-VECTORS) | Blocked on P3a's sheet; gates P3b | The owner |
-| 20-item dry-run read before `MODEL_TEXT=on` (gate K-MODELREAD, U7.8) | Blocked on U7.7 | The owner |
+| End-of-life source checks (gate K-EOL, U3.10) | Blocked on U3.9 and U3.10's first rows | owner |
+| 20 vector labels (gate K-VECTORS) | Blocked on P3a's sheet; gates P3b | owner |
+| 20-item dry-run read before `MODEL_TEXT=on` (gate K-MODELREAD, U7.8) | Blocked on U7.7 | owner |
 | Review 2 findings in the workflows plan, the execution plan and `CLAUDE.md` (X-01, X-02, X-13, X-14, X-15, and the workflows-plan side of C-07, X-03 to X-06, X-08, X-09) | Done, 2026-12-02 (review 2 record, Status column) | Second docs agent |
-| endoflife.date data licence in writing | Blocked, optional; only needed to use it as more than a cross-check | The owner to email |
-| Q-01 name and domain | Blocked; gates U6.1 and so U6.7 onward | The owner |
-| Agent units not gating Phase 5 or 6, and the new ROADMAP exit clauses (section 6, section 15) | Done, 2026-12-02: roadmap edits accepted (D-65 line; D-66 line) | The owner |
+| endoflife.date data licence in writing | Blocked, optional; only needed to use it as more than a cross-check | the owner to email |
+| Q-01 name and domain | Blocked; gates U6.1 and so U6.7 onward | owner |
+| Agent units not gating Phase 5 or 6, and the new ROADMAP exit clauses (section 6, section 15) | Done, 2026-12-02: roadmap edits accepted (D-65 line; D-66 line) | owner |
 
 ## 14. Dependency order and parallel work
 
 1. Now, on `main`: the section 13 decisions are settled and the section 15 edits applied (2026-12-02).
 2. Now, in parallel (section 6a): P0, then P1, P2 and P3b; P3a, P4, P5 and P6 at once. P3b waits on K-VECTORS. P0 is not run beside a wave that owns the root lock.
-3. Phase 3: U3.9's remaining part (after P4), then U3.10 (the owner's trains, gate K-EOL) and U3.11 (after P2) in parallel. U3.5 derives `cvss_cna` and `cvss_adp` with P1's pick; U3.6 exports `trainOf`.
+3. Phase 3: U3.9's remaining part (after P4), then U3.10 (owner's trains, gate K-EOL) and U3.11 (after P2) in parallel. U3.5 derives `cvss_cna` and `cvss_adp` with P1's pick; U3.6 exports `trainOf`.
 4. Phase 4: U4.13 with U4.5 to U4.7, and U4.18 (P1's table, adapter and wiring) as U4.5's table, before the first pilot session; U4.5 depends on P1. U4.3 accepts the texts and model-text file kinds before the first release. After the first session: U4.14 (after P3b), U4.12, then U4.16.
 5. Phase 6: U6.11 after U3.5 and U3.7; U6.9 after U6.2, U6.3, U6.11, P2 and P3b; U6.7 after U6.1, U6.3, U6.9, U3.11 and P2; U6.10 after U6.9; U6.5 and U6.6 after U6.7, U6.9 and U6.10.
 6. Model-text wave (D-65, 2026-12-02): U7.6, then U7.7, then U7.8, starting once U6.9 has merged, beside Phases 5 and 6. U7.7 also waits for U6.10, U7.4 and P5. Optional: cut with a reason before the launch notes if `MODEL_TEXT` will not be `on`. U7.7 is built and tested against a fake model API; its first real call needs K-MODELKEY, and `MODEL_TEXT=on` needs K-MODELREAD.
