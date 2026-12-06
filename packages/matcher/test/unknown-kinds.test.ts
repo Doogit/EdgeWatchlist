@@ -82,6 +82,46 @@ test("T10 a hostile unknown value is sanitised in the reason", () => {
   assert.equal((v.reason.match(/"/g) ?? []).length, 2);
 });
 
+// Review round 1: shapes the matcher cannot read are unverified and never throw.
+test("R1 malformed platforms, entries and rules are unverified and do not throw (M-1, M-2, S-1, S-3, N-4)", () => {
+  const ok = rule({ lo: "1.0", hi: "9.0" });
+  const cases: [string, unknown][] = [
+    ["platforms not an array", entry({ platforms: "T35", rules: [ok] })],
+    ["platforms object", entry({ platforms: {}, rules: [rule({ kind: "unparsed", status: "unaffected" })] })],
+    ["platform not a string", entry({ platforms: [5], rules: [ok] })],
+    ["exact with no value", entry({ rules: [rule({ kind: "exact" })] })],
+    ["range hi not orderable", entry({ defaultStatus: "unaffected", rules: [rule({ lo: "1.0", hi: "abc" })] })],
+    ["range hi empty", entry({ defaultStatus: "unaffected", rules: [rule({ lo: "1.0", hi: "" })] })],
+    ["range lo not orderable", entry({ defaultStatus: "affected", rules: [rule({ status: "unaffected", lo: "zzz" })] })],
+    ["range with no bound", entry({ rules: [rule({ status: "unaffected" })] })],
+    ["rule not an object", entry({ rules: [5] })],
+    ["raw missing", entry({ rules: [rule({ kind: "all", raw: undefined })] })],
+    ["raw.version not a string", entry({ rules: [rule({ kind: "all", raw: { version: 5 } })] })],
+    ["raw.upper not a string", entry({ rules: [rule({ kind: "all", raw: { upper: [] } })] })],
+    ["value not a string", entry({ rules: [rule({ kind: "exact", value: 5 })] })],
+    ["qualifier not a string", entry({ rules: [rule({ kind: "all", qualifier: 5 })] })],
+    ["prefix not a string", entry({ rules: [rule({ lo: "1.0", prefix: 5 })] })],
+    ["softPrefix not a string", entry({ rules: [rule({ hi: "9.0", softPrefix: 5 })] })],
+    ["profile not a string", entry({ profile: 5, rules: [ok] })],
+    ["unknown defaultStatus with a matching rule", entry({ defaultStatus: "fixed", rules: [rule({ status: "unaffected", lo: "1.0", hi: "9.0" })] })],
+    ["null entry", null],
+  ];
+  for (const [name, e] of cases) {
+    for (const platform of [undefined, "T35"]) {
+      const other = entry({ platforms: ["X"], rules: [rule({ kind: "all", status: "unaffected" })] });
+      const v = safeRun(() => evaluate([e as NormalizedEntry, other], { version: "5.0", platform }));
+      assert.equal(v.status, "unverified", `${name} (platform ${platform}): ${v.reason}`);
+      assert.match(v.reason, /update the CLI/, name);
+    }
+    if (e !== null && typeof (e as NormalizedEntry).platforms === "undefined") assertUpdateCli(ev(e as NormalizedEntry));
+  }
+});
+
+test("R1 an unknown key in a rule is an unknown comparison (S-2)", () => {
+  assertUpdateCli(ev(entry({ rules: [rule({ lo: "5.0", loExclusive: true, hi: "6.0" })] }), "5.0"));
+  assertUpdateCli(ev(entry({ rules: [rule({ lo: "1.0", hi: "9.0", versionType: "git" })] })));
+});
+
 // Guards that already held before the build (added after the tests commit).
 test("G1 an affected entry still beats an unknown entry", () => {
   const unknown = entry({ rules: [rule({ kind: "regex" })] });
