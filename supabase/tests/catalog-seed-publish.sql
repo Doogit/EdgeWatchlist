@@ -10,14 +10,14 @@
 -- (dedup vendor:<slug>). A seed that changes nothing marks nothing. The result
 -- gains the add-only field vendors_queued (sorted slugs). The seed never claims,
 -- completes or deletes a job, and never queues a kind other than publish_vendor.
--- Own vendors c3a, c3b, c3c. One transaction, rolled back.
+-- Own vendors c3a, c3b, c3c, c3d. One transaction, rolled back.
 
 begin;
 
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(37);
+select plan(42);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -113,6 +113,9 @@ $$;
 create function pg_temp.sweep() returns void language sql as $$ select ops.alias_reconcile() $$;
 create function pg_temp.go(o jsonb) returns void language sql as $$ select pg_temp.seed(o) $$;
 
+-- every job that exists before the first seed (E6e)
+create temp table c3_jobs0 on commit drop as select id from public.jobs;
+
 -- ------------------------------------------------ first seed: three new vendors
 select is(pg_temp.seed(), '["c3a", "c3b", "c3c"]'::jsonb,
   'E3 a seed that inserts vendors marks each of them (sorted)');
@@ -168,6 +171,29 @@ select is((select status from public.vendors where slug = 'c3c'), 'paused', 'E4b
 select is(pg_temp.seed('{"a_prod_name":"New name","a_kind":"firmware","a_platforms":["x"],"a_reviewed":true,"a_vendor_name":"C3A Inc","a_add_product":true,"b_name":"C3B Renamed","c_present":false}', array['c3c']),
   '[]'::jsonb, 'E4c retiring it again changes nothing, so marks nothing');
 
+-- -------------------------------------- E3j, E4d marks where one write is the only one
+-- E3j: c3a-p2 is dropped and its only alias moves to c3b-p1 in the same call. The
+-- alias is not deleted, and its upsert returns only the new vendor (c3b), so the
+-- product retirement alone must mark c3a.
+select is((public.seed_catalog(jsonb_insert(
+    pg_temp.cat('{"a_prod_name":"New name","a_kind":"firmware","a_platforms":["x"],"a_reviewed":true,"a_vendor_name":"C3A Inc","a_add_product":true,"a_drop_p2":true,"b_name":"C3B Renamed","c_present":false}'),
+    '{1,products,0,aliases,-1}', pg_temp.al('C3A', 'c3a-p2x'), true))) -> 'vendors_queued',
+  '["c3a", "c3b"]'::jsonb, 'E3j retiring a product whose only alias moves to another vendor marks both vendors');
+select is((select v.slug from public.product_aliases pa join public.vendors v on v.id = pa.vendor_id
+            where pa.source = 'cna' and pa.vendor_string = 'C3A' and pa.product_string = 'c3a-p2x'),
+  'c3b', 'E3j2 and the alias now belongs to c3b');
+-- E4d: a vendor whose products are all retired and which has no mapped alias;
+-- pausing it is the only write.
+insert into public.vendors (slug, name, profile, own_filers, status) values ('c3d', 'C3D', 'generic', '{}', 'pilot');
+insert into public.products (vendor_id, slug, name, kind, reviewed, platforms, retired_at)
+  select id, 'c3d-p1', 'C3D P1', null, false, '{}', now() from public.vendors where slug = 'c3d';
+select pg_temp.reset_queue();
+select is((public.seed_catalog(jsonb_insert(
+    pg_temp.cat('{"a_prod_name":"New name","a_kind":"firmware","a_platforms":["x"],"a_reviewed":true,"a_vendor_name":"C3A Inc","a_add_product":true,"a_drop_p2":true,"b_name":"C3B Renamed","c_present":false}'),
+    '{1,products,0,aliases,-1}', pg_temp.al('C3A', 'c3a-p2x'), true), array['c3d'])) -> 'vendors_queued',
+  '["c3d"]'::jsonb, 'E4d pausing a vendor whose products are already retired marks it (and nobody else)');
+select is(pg_temp.q('c3d'), 1, 'E4e and c3d is on the publish queue');
+
 -- ------------------------------------------------------------------ E5 dedupe with a pending job
 select pg_temp.reset_queue();
 insert into public.jobs (kind, payload, dedup_key) values ('publish_vendor', '{"vendor":"c3a"}', 'vendor:c3a');
@@ -191,6 +217,11 @@ select is((select count(*)::int from public.jobs j join c3_before b using (id)
   (select count(*)::int from c3_before), 'E6a the seed leaves every other job (held, running) as it was');
 select is((select count(*)::int from public.jobs where dedup_key like 'vendor:c3_'), 0,
   'E6b and the seed itself inserts no job (the sweep does)');
+select is((select count(*)::int from public.jobs
+            where id not in (select id from c3_jobs0)
+              and not (kind = 'publish_vendor' and dedup_key like 'vendor:c3_')
+              and dedup_key not like 'c3-held%' and dedup_key <> 'vendor:c3-held'), 0,
+  'E6e no seed in this file has inserted a job of any other kind or key');
 select pg_temp.sweep();
 select is((select array_agg(distinct kind order by kind) from public.jobs j
             where j.id not in (select id from c3_before) and j.dedup_key like 'vendor:c3_'),

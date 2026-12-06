@@ -30,6 +30,7 @@ cleanup() {
   psql_ -c "delete from ops.alias_publish_queue where vendor_id in (select id from public.vendors where slug = 'c3conc')" >/dev/null
   psql_ -c "delete from public.jobs where dedup_key = 'vendor:c3conc'" >/dev/null
   psql_ -c "delete from public.affected_entries where cve_id = '$CVE'" >/dev/null
+  psql_ -c "delete from public.ingest_issues where cve_id = '$CVE'" >/dev/null
   psql_ -c "delete from public.cve_records where cve_id = '$CVE'" >/dev/null
   psql_ -c "delete from public.product_aliases where vendor_id in (select id from public.vendors where slug = 'c3conc')" >/dev/null
   psql_ -c "delete from public.products where vendor_id in (select id from public.vendors where slug = 'c3conc')" >/dev/null
@@ -44,9 +45,12 @@ if [ "$others" != "0" ]; then
   exit 1
 fi
 
-# The one-vendor catalog; $1 = the product name (a change of it is a real write).
+# The one-vendor catalog; $1 = the product name (a change of it is a real write);
+# $2 (optional) = a second alias product string on c3conc-p1.
 seed_sql() {
-  echo "select public.seed_catalog('[{\"vendor\":{\"slug\":\"c3conc\",\"name\":\"C3 Conc\",\"profile\":\"generic\",\"status\":\"pilot\",\"own_filers\":[]},\"products\":[{\"slug\":\"c3conc-p1\",\"name\":\"$1\",\"kind\":null,\"reviewed\":false,\"platforms\":[],\"aliases\":[{\"source\":\"cna\",\"vendor\":\"C3 Conc\",\"product\":\"c3conc-p1x\"}]}]}]'::jsonb)"
+  extra=""
+  if [ -n "${2:-}" ]; then extra=",{\"source\":\"cna\",\"vendor\":\"C3 Conc\",\"product\":\"$2\"}"; fi
+  echo "select public.seed_catalog('[{\"vendor\":{\"slug\":\"c3conc\",\"name\":\"C3 Conc\",\"profile\":\"generic\",\"status\":\"pilot\",\"own_filers\":[]},\"products\":[{\"slug\":\"c3conc-p1\",\"name\":\"$1\",\"kind\":null,\"reviewed\":false,\"platforms\":[],\"aliases\":[{\"source\":\"cna\",\"vendor\":\"C3 Conc\",\"product\":\"c3conc-p1x\"}$extra]}]}]'::jsonb)"
 }
 VID_SQL="select id from public.vendors where slug = 'c3conc'"
 pending() { psql_ -c "select count(*) from public.jobs where dedup_key = 'vendor:c3conc' and status = 'pending'"; }
@@ -63,7 +67,7 @@ VID=$(psql_ -c "$VID_SQL")
 if [ -z "$VID" ]; then echo "not ok - setup: the seed did not create the vendor: $out"; exit 1; fi
 psql_ -c "insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values ('$CVE', 'since_2024', '{}', repeat('a', 64))" >/dev/null
 psql_ -c "insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
-          values ('$CVE', 'cna', 'C3 Conc', 'unrelated-product', $VID, '[]', '3', repeat('b', 64))" >/dev/null
+          values ('$CVE', 'cna', 'C3 Conc', 'c3conc-p1z', $VID, '[]', '3', repeat('b', 64))" >/dev/null
 reset_marks
 
 # ------------------------- S1: seed under a lock on the pending publish job
@@ -82,16 +86,25 @@ n=$(pending)
 [ "$n" = "1" ] && pass "S1 the sweep leaves exactly one pending job" || fail "S1 pending jobs after the sweep: $n"
 
 # ------------------------- S2: seed under a lock on the vendor's entry row
+# The seed adds the alias c3conc-p1z, which the held entry's product_raw names,
+# so the alias trigger (ops.alias_resolve_key) must reach the locked entry.
 reset_marks
+ENTRY_PID="select coalesce(product_id::text, 'null') from public.affected_entries where cve_id = '$CVE'"
+n=$(psql_ -c "$ENTRY_PID")
+[ "$n" = "null" ] && pass "S2 setup: the entry has no product yet" || fail "S2 setup: entry product_id is $n"
 hold "select 1 from public.affected_entries where cve_id = '$CVE' for update"
 t0=$(now_ms)
-out=$(psql_ -c "$(seed_sql 'C3 P1 s2')")
+out=$(psql_ -c "$(seed_sql 'C3 P1 s2' 'c3conc-p1z')")
 ms=$(($(now_ms) - t0))
+n=$(psql_ -c "$ENTRY_PID")
 wait "$HOLDER"
 if [ "$ms" -lt 2500 ] && ! echo "$out" | grep -qE "ERROR|deadlock"; then pass "S2 the seed commits without waiting on a locked entry (${ms} ms)"; else fail "S2 seed under an entry lock: ${ms} ms, $out"; fi
+[ "$n" = "null" ] && pass "S2 the seed skipped the locked entry (the alias path ran against the lock)" || fail "S2 entry product_id while held: $n"
 psql_ -c "select ops.alias_reconcile()" >/dev/null
 n=$(pending)
 [ "$n" = "1" ] && pass "S2 the vendor still gets its job" || fail "S2 pending jobs after the sweep: $n"
+n=$(psql_ -c "select (e.product_id = p.id)::text from public.affected_entries e, public.products p where e.cve_id = '$CVE' and p.slug = 'c3conc-p1'")
+[ "$n" = "true" ] && pass "S2 after the holder commits, the sweep maps the entry to c3conc-p1" || fail "S2 entry not mapped after the sweep: $n"
 
 # ------------------- S3: seed under a sweep that holds the queue and the job
 # The sweep's transaction holds the pending job's row (an insert for the same
@@ -120,13 +133,15 @@ done
 wait "$A"
 bad=$(cat "${TMPDIR:-.}/cs-a.out" "${TMPDIR:-.}/cs-b.out" 2>/dev/null | grep -E "ERR |ERROR|deadlock|40P01" | sort | uniq -c)
 if [ -n "$bad" ]; then fail "S4 an error ended a seed or a sweep: $bad"; else pass "S4 no error or deadlock across 15 seeds and 30 sweeps"; fi
+n=$(grep -cE '"vendors_queued": ?\["c3conc"\]' "${TMPDIR:-.}/cs-b.out")
+[ "$n" = "15" ] && pass "S4 every one of the 15 seeds marked the vendor" || fail "S4 seeds that marked the vendor: $n of 15"
 rm -f "${TMPDIR:-.}"/cs-a.out "${TMPDIR:-.}"/cs-b.out
-# One last change after both have finished: its mark must turn into a job.
-reset_marks
-psql_ -c "$(seed_sql 'C3 P1 final')" >/dev/null
+# No reset: the marks left by the race itself must turn into one job.
 psql_ -c "select ops.alias_reconcile()" >/dev/null
 n=$(pending)
-[ "$n" = "1" ] && pass "S4 the last change reaches a pending job (no lost mark)" || fail "S4 pending jobs after the last seed and sweep: $n"
+[ "$n" = "1" ] && pass "S4 the marks from the race reach one pending job (no lost mark)" || fail "S4 pending jobs after the race and a sweep: $n"
+n=$(queued)
+[ "$n" = "0" ] && pass "S4 and the queue is empty for the vendor" || fail "S4 queue rows left for the vendor: $n"
 
 echo "failures: $FAILS"
 [ "$FAILS" = 0 ]
