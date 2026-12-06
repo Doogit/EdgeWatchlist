@@ -13,7 +13,7 @@
 			"quote": "Cisco Meraki MX Firmware Release First Fixed Release ... 18.1 18.107.13",
 			"version_range": "Meraki MX firmware 18.1 releases earlier than first fixed 18.107.13 (with AnyConnect VPN enabled)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2025-06-02",
 			"retrieved_on": "2026-12-04",
 			"conditions": "Only when AnyConnect VPN is enabled on the device."
 		},
@@ -27,7 +27,7 @@
 			"quote": "Cisco APIC Software Release First Fixed Release ... 6.0 6.0(6c)",
 			"version_range": "APIC 6.0 releases earlier than first fixed 6.0(6c)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2024-08-28",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -40,7 +40,7 @@
 			"quote": "Cisco ISE Release First Fixed Release ... 3.4 3.4 Patch 4",
 			"version_range": "ISE 3.4 earlier than 3.4 Patch 4 (3.2 and 3.3 also affected below their fixed patches; 3.5 not vulnerable)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-04-15",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -53,7 +53,7 @@
 			"quote": "Cisco Unified CM and Unified CM SME Release First Fixed Release ... 15 15SU5",
 			"version_range": "Unified CM 15 releases earlier than first fixed 15SU5; release 14 affected (migrate to a fixed release)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-10-21",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -66,7 +66,7 @@
 			"quote": "Cisco ISE or ISE-PIC Release First Fixed Release for CVE-2026-76439, CVE-2026-76446, and CVE-2026-76447 ... 3.3 3.3 Patch 12",
 			"version_range": "ISE 3.3 earlier than first fixed 3.3 Patch 12; 3.2 and earlier affected (migrate to a fixed release)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-09-24",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -79,7 +79,7 @@
 			"quote": "FortiAnalyzer 7.4 7.4.0 through 7.4.7 Upgrade to 7.4.8 or above",
 			"version_range": "7.4.0 through 7.4.7",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-03-10",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -92,7 +92,7 @@
 			"quote": "FortiSandbox 4.4 4.4.0 through 4.4.4 Upgrade to 4.4.5 or above",
 			"version_range": "4.4.0 through 4.4.4",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2025-05-07",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -105,7 +105,7 @@
 			"quote": "FortiSandbox 4.4 4.4.0 through 4.4.8 Upgrade to 4.4.9 or above",
 			"version_range": "4.4.0 through 4.4.8",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-05-12",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -118,7 +118,7 @@
 			"quote": "FortiOS 7.2 7.2.0 through 7.2.3 (Special note for FortiOS in Additional Note section) Upgrade to 7.2.4 or above",
 			"version_range": "7.2.0 through 7.2.3",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2023-06-13",
 			"retrieved_on": "2026-12-04",
 			"conditions": "The advisory has a special note for FortiOS in its Additional Note section."
 		},
@@ -132,7 +132,7 @@
 			"quote": "FortiSandbox 4.0 4.0.0 through 4.0.4 Upgrade to 4.0.5 or above",
 			"version_range": "4.0.0 through 4.0.4",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2024-04-09",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -145,7 +145,7 @@
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-11-17",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -158,7 +158,7 @@
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-11-17",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -171,7 +171,7 @@
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-11-17",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -184,7 +184,7 @@
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-11-17",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -197,7 +197,7 @@
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-11-17",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -210,7 +210,7 @@
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-11-17",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -223,7 +223,7 @@
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 2.9.0 (CE)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-11-17",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -236,7 +236,7 @@
 			"quote": "Affects: pfSense Plus software versions <= 26.07 pfSense CE software versions <= 2.9.0",
 			"version_range": "<= 26.07 (Plus)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-11-17",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -249,7 +249,7 @@
 			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "<= 2.8.1 (CE); fixed in 2.9.0",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-08-13",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -262,7 +262,7 @@
 			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "<= 2.8.1 (CE); fixed in 2.9.0",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-08-13",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -275,7 +275,7 @@
 			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "< 26.07 (Plus)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-08-13",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -288,7 +288,7 @@
 			"quote": "Affects: pfSense Plus software versions < 26.07 pfSense CE software versions <= 2.8.1 Corrected: 2026-07-01 19:35:52 UTC (pfSense Plus master, 26.10) 2026-07-01 19:37:28 UTC (pfSense Plus plus-RELENG_26_07, 26.07) 2026-07-01 19:35:52 UTC (pfSense CE master, 2.9.0)",
 			"version_range": "< 26.07 (Plus)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-08-13",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -301,7 +301,7 @@
 			"quote": "Affected Product Fixed Version Qsync Central 5.0.0 Qsync Central 5.0.0.2 (2025/07/31) and later",
 			"version_range": "5.0.0 up to before 5.0.0.2",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2025-10-04",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -314,7 +314,7 @@
 			"quote": "Affected Product Fixed Version Qsync Central 5.0.0 Qsync Central 5.0.0.2 (2025/07/31) and later",
 			"version_range": "5.0.0 up to before 5.0.0.2",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2025-10-04",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -327,7 +327,7 @@
 			"quote": "Affected Product Fixed Version Qsync Central 5.0.x Qsync Central 5.0.0.4 (2026/01/20) and later",
 			"version_range": "5.0.x before 5.0.0.4",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-02-12",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -340,7 +340,7 @@
 			"quote": "Affected Product Fixed Version Qsync Central 5.0.x Qsync Central 5.0.0.4 (2026/01/20) and later",
 			"version_range": "5.0.x before 5.0.0.4",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-02-12",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -353,7 +353,7 @@
 			"quote": "Affected Product Fixed Version File Station 5 version 5.5.x File Station 5 version 5.5.6.4847 and later",
 			"version_range": "5.5.x before 5.5.6.4847",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2025-06-07",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -366,7 +366,7 @@
 			"quote": "Affected Product Fixed Version File Station 5 version 5.5.x File Station 5 version 5.5.6.4847 and later",
 			"version_range": "5.5.x before 5.5.6.4847",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2025-06-07",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -379,7 +379,7 @@
 			"quote": "Affected Product Fixed Version QuMagie 2.2.x QuMagie 2.2.1 and later",
 			"version_range": "2.2.x before 2.2.1",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2024-01-06",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -392,7 +392,7 @@
 			"quote": "Affected Product Fixed Version QuMagie 2.2.x QuMagie 2.2.1 and later",
 			"version_range": "2.2.x before 2.2.1",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2024-01-06",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -405,7 +405,7 @@
 			"quote": "Affected Product Fixed Version Qsync Central 4.5.x Qsync Central 4.5.0.7 (2025/04/23) and later",
 			"version_range": "4.5.x before 4.5.0.7",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2025-08-29",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -418,7 +418,7 @@
 			"quote": "Affected Product Fixed Version Qsync Central 4.5.x Qsync Central 4.5.0.7 (2025/04/23) and later",
 			"version_range": "4.5.x before 4.5.0.7",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2025-08-29",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -561,7 +561,7 @@
 			"quote": "Product status # Product Affected Not affected Dimension >= 2.0, < 2.3.1 >= 2.3.1",
 			"version_range": ">= 2.0, < 2.3.1",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-08-27",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -574,8 +574,9 @@
 			"quote": "Product status # Product Affected Not affected Fireware OS Default >= 2025.1, < 2025.1.3, >= 12.0, < 12.11.5 >= 2025.1.3, >= 12.11.5 T15/T35 >= 12.0, < 12.5.14 >= 12.5.14",
 			"version_range": "Default: >= 2025.1, < 2025.1.3 and >= 12.0, < 12.11.5; T15/T35: >= 12.0, < 12.5.14",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
-			"retrieved_on": "2026-12-04"
+			"advisory_revision": "2026-08-10",
+			"retrieved_on": "2026-12-04",
+			"conditions": "Default platforms; T15/T35 are affected only below 12.5.14."
 		},
 		{
 			"cve_id": "CVE-2026-138722",
@@ -587,7 +588,7 @@
 			"quote": "Product status # Product Affected Not affected Endpoint Security Windows >= 0, < 8.00.26.00013 >= 8.00.26.00013",
 			"version_range": ">= 0, < 8.00.26.00013 (Windows)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-12-02",
 			"retrieved_on": "2026-12-04",
 			"conditions": "Windows only."
 		},
@@ -601,7 +602,7 @@
 			"quote": "Product status # Product Affected Not affected Endpoint Security Windows >= 0, < 8.00.26.00013 >= 8.00.26.00013",
 			"version_range": ">= 0, < 8.00.26.00013 (Windows)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-12-02",
 			"retrieved_on": "2026-12-04",
 			"conditions": "Windows only."
 		},
@@ -615,7 +616,7 @@
 			"quote": "Product status # Product Affected Not affected Fireware OS Default >= 2025.1, < 2026.2, >= 12.1, < 12.12 >= 2026.2, >= 12.12 EUCC >= 12.1, < 12.11.9 >= 12.11.9",
 			"version_range": "Default: >= 2025.1, < 2026.2 and >= 12.1, < 12.12; EUCC: >= 12.1, < 12.11.9",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-08-27",
 			"retrieved_on": "2026-12-04",
 			"conditions": "Access Portal only; not T15 or T35."
 		}
