@@ -431,7 +431,7 @@
 			"quote": "SMA1000 Models - 6210, 7210, 8200v 12.4.3-03526 (platform-hotfix) and older versions.",
 			"version_range": "12.4.3-03526 (platform-hotfix) and older; 12.5.0-02952 (platform-hotfix) and older; fixed 12.4.3-03670 and higher, 12.5.0-03082 and higher",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-10-06",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -444,7 +444,7 @@
 			"quote": "GMS - Virtual Appliance and Windows 9.5.2 and earlier versions",
 			"version_range": "9.5.2 and earlier (no fix, end-of-life)",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-11-03",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -457,7 +457,7 @@
 			"quote": "GMS - Virtual Appliance and Windows 9.5.1 and earlier versions ... Fixed Product Fixed Version(s) GMS - Virtual Appliance and Windows 9.5.2",
 			"version_range": "9.5.1 and earlier; fixed in 9.5.2",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-08-11",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -470,7 +470,7 @@
 			"quote": "SonicOS 7.0.1-5145, 7.1.1-7047 and earlier versions",
 			"version_range": "SonicOS Gen7 7.0.1-5145 and earlier, 7.1.1-7047 and earlier; fixed 7.0.1-5151, 7.1.1-7051 and later",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2024-03-12",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -483,7 +483,7 @@
 			"quote": "7.0.1-5169 and older versions 7.3.1-7013 and older versions Gen8 Firewalls - TZ80, ... NSa 5800 8.1.0-8017 and older versions",
 			"version_range": "Gen7: 7.0.1-5169 and older, 7.3.1-7013 and older; Gen8: 8.1.0-8017 and older; fixed Gen7 7.3.2-7010 and higher, Gen8 8.2.0-8009 and higher",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-03-11",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -496,7 +496,7 @@
 			"quote": "UniFi Protect Application (Version 6.1.79 and earlier). Mitigation: Update your UniFi Protect Application to Version 6.2.72 or later.",
 			"version_range": "6.1.79 and earlier; fixed 6.2.72 or later",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-01-05",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -509,7 +509,7 @@
 			"quote": "UniFi Protect Application (Version 7.1.87 and earlier) Mitigation: Update your UniFi Protect Application to Version 7.2.105 or later.",
 			"version_range": "7.1.87 and earlier; fixed 7.2.105 or later",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-08-26",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -522,7 +522,7 @@
 			"quote": "UniFi Network Application (Version 10.3.58 and earlier) Mitigation: Update your UniFi Network Application to Version 10.4.57 or later.",
 			"version_range": "10.3.58 and earlier; fixed 10.4.57 or later",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-07-26",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -535,7 +535,7 @@
 			"quote": "airMAX M (Version 6.3.24 and earlier) Mitigation: Update your airMAX M to Version 6.3.26 or later.",
 			"version_range": "6.3.24 and earlier; fixed 6.3.26 or later",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-10-26",
 			"retrieved_on": "2026-12-04"
 		},
 		{
@@ -548,7 +548,7 @@
 			"quote": "UniFi OS Server (Version 5.0.6 and earlier) ... Update your UniFi OS Server to Version 5.0.8 or later.",
 			"version_range": "5.0.6 and earlier; fixed 5.0.8 or later",
 			"labelled_on": "2026-12-04",
-			"advisory_revision": "unknown",
+			"advisory_revision": "2026-05-22",
 			"retrieved_on": "2026-12-04"
 		},
 		{
