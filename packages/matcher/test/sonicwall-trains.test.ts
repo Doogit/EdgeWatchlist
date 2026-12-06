@@ -488,11 +488,17 @@ const noOddTrains = (reason: string): void => {
   assert.doesNotMatch(reason, /\d\.x\b/, reason);
   assert.doesNotMatch(reason, /assumed/, reason);
 };
-const trainReason = (reason: string, quote: string, covers: string): void => {
+const trainReason = (reason: string, quote: string, covers: string, soft = false): void => {
   assert.ok(reason.includes(`"${quote}"`), `quotes the vendor bound: ${reason}`);
   assert.ok(reason.includes(`literally covers ${covers}`), `says it literally covers ${covers}: ${reason}`);
-  assert.match(reason, /one statement per release train/);
-  assert.match(reason, /did not state this version's train/);
+  if (soft) {
+    assert.doesNotMatch(reason, /did not state/, reason);
+    assert.match(reason, /not full builds/);
+    assert.match(reason, /cannot tell which train each covers/);
+  } else {
+    assert.match(reason, /one statement per release train/);
+    assert.match(reason, /did not state this version's train/);
+  }
   assert.ok(reason.includes("Check the advisory"), reason);
   noOddTrains(reason);
 };
@@ -512,7 +518,54 @@ test("U2.9 reason: hard mode, between two trains: quotes the bound and says it l
 test("U2.9 reason: soft collision ('2' and '2.3', 2.2): quotes the bound and says it literally covers the version", () => {
   const got = verdict([sonic("SonicOS", ["2", "2.3"], "unknown", "earlier")], "2.2");
   assert.equal(got.status, "unverified");
-  trainReason(got.reason, "2.3 and earlier versions", "2.2");
+  trainReason(got.reason, "2.3 and earlier versions", "2.2", true);
+});
+
+test("U2.9 review round 5 SF-1: soft reason does not claim the vendor did not state the train", () => {
+  const cases: [string[], string][] = [
+    [["7.3.3", "8.2.2-8015"], "7.3.3-7015"],
+    [["2", "2.3"], "2.2"],
+    [["7.3.2-7010", "7.3.3-7015"], "7.3.1-1"],
+  ];
+  for (const [bounds, installed] of cases) {
+    const got = verdict([sonic("SonicOS", bounds)], installed);
+    assert.equal(got.status, "unverified", `${bounds} ${installed}`);
+    assert.doesNotMatch(got.reason, /did not state/, got.reason);
+    assert.match(got.reason, /not full builds/, got.reason);
+    noOddTrains(got.reason);
+  }
+});
+
+test("U2.9 review round 5 SF-2: an affected reason shows no assumed train", () => {
+  const a = verdict([sonic("SonicOS", ["7.3.2-7010", "7.3.3-7015"])], "7.3.3-1");
+  assert.equal(a.status, "affected");
+  noOddTrains(a.reason);
+  const b = verdict([sonic("SonicOS", ["2", "2.3"], "unknown", "earlier")], "2.3");
+  assert.equal(b.status, "affected");
+  noOddTrains(b.reason);
+});
+
+test("U2.9 review round 5 SF-3: quoted vendor text is one clean line of at most 120 characters", () => {
+  const entry = (first: string): CnaAffected => ({
+    vendor: "SonicWall",
+    product: "SonicOS",
+    defaultStatus: "unknown",
+    versions: [
+      { version: first, status: "affected" },
+      { version: "8.2.2-8015 and older versions", status: "affected" },
+    ],
+  });
+  const bad = /[\u0000-\u001f\u007f-\u009f]/;
+  const got = verdict([entry("7.3.3-7015\r\n\r\n        and older versions")], "6.5.4");
+  assert.equal(got.status, "unverified");
+  assert.doesNotMatch(got.reason, bad, JSON.stringify(got.reason));
+  assert.ok(got.reason.includes('"7.3.3-7015 and older versions"'), got.reason);
+  const l = verdict([entry(`7.3.3-7015 (x\u001b[2J\u0007\t${"A".repeat(300)}) and older versions`)], "6.5.4");
+  assert.equal(l.status, "unverified");
+  assert.doesNotMatch(l.reason, bad, JSON.stringify(l.reason));
+  const quoted = /says "([^"]*)"/.exec(l.reason)?.[1] ?? "";
+  assert.ok(quoted.length > 0 && quoted.length <= 120, `${quoted.length}: ${l.reason}`);
+  assert.ok(quoted.endsWith("…"), quoted);
 });
 
 test("U2.9 reason: structured bound is quoted too", () => {
