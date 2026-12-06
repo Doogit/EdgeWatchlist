@@ -77,7 +77,7 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
     // mention, so with default affected both readings agree (D-24).
     if (entry.defaultStatus === "affected") return { status: "affected", reason: `${quoteBound(offTrain)} literally covers ${v}, and the vendor default is affected`, rule: offTrain };
     const why = offTrain.softPrefix
-      ? "the vendor's statements are not full builds, so we cannot tell which train each covers"
+      ? "we cannot tell which release train each statement covers"
       : "the vendor writes one statement per release train and did not state this version's train";
     return {
       status: "unverified",
@@ -123,11 +123,19 @@ function selectByPlatform(entries: NormalizedEntry[], platform: string | undefin
 // The vendor's own words for a bound: the prose it wrote, or the structured upper bound.
 function quoteBound(rule: Rule): string {
   const text = rule.raw.upper !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${rule.raw.upper}` : (rule.raw.version ?? describe(rule));
-  // Fetched text is data: one line, no control characters, bounded length.
-  const noControls = Array.from(text, (c) => ((c.codePointAt(0) ?? 0) < 0x20 || ((c.codePointAt(0) ?? 0) >= 0x7f && (c.codePointAt(0) ?? 0) <= 0x9f) ? " " : c)).join("");
-  const clean = noControls.replace(/\s+/g, " ").trim();
-  const capped = clean.length > 120 ? `${clean.slice(0, 119)}…` : clean;
-  return `The vendor says "${capped}"; that`;
+  return `The vendor says "${safe(text)}"; that`;
+}
+
+// Fetched text is data: one line with no control, format (bidi, zero-width), separator or lone
+// surrogate characters, no `"` that could end a quotation, at most 120 code points.
+function safe(text: string): string {
+  const clean = text
+    .replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/"/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  const points = Array.from(clean);
+  return points.length > 120 ? `${points.slice(0, 119).join("")}…` : clean;
 }
 
 export function describe(rule: Rule): string {
@@ -135,16 +143,16 @@ export function describe(rule: Rule): string {
     case "all":
       return "all versions";
     case "exact":
-      return `version ${rule.value}`;
+      return `version ${safe(rule.value ?? "")}`;
     case "range": {
-      const lo = rule.lo !== undefined ? `>= ${rule.lo}` : "";
-      const hi = rule.hi !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${rule.hi}` : "";
-      const q = rule.qualifier ? ` (${rule.qualifier})` : "";
-      return [lo, hi].filter(Boolean).join(" and ") + q || `the ${rule.prefix} train`;
+      const lo = rule.lo !== undefined ? `>= ${safe(rule.lo)}` : "";
+      const hi = rule.hi !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${safe(rule.hi)}` : "";
+      const q = rule.qualifier ? ` (${safe(rule.qualifier)})` : "";
+      return [lo, hi].filter(Boolean).join(" and ") + q || `the ${safe(rule.prefix ?? "")} train`;
     }
     case "unspecified":
       return "vendor gave no version";
     default:
-      return `unparsed "${rule.raw.version ?? ""}${rule.raw.upper ? " .. " + rule.raw.upper : ""}"`;
+      return `unparsed "${safe(rule.raw.version ?? "")}${rule.raw.upper ? ` .. ${safe(rule.raw.upper)}` : ""}"`;
   }
 }
