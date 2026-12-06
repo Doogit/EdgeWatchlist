@@ -63,14 +63,19 @@ Each `(cve_id, product, version)` appears once. The file covers 30 to 40 distinc
 
 ## What the labels mean
 
+- The meaning of `affected` is recorded in D-45 (dated line 2026-12-05).
 - `affected`: the version is inside the advisory's stated range. Settings, platform and feature conditions are ignored; where the advisory has some, they are written in `conditions`.
 - `not_affected`: the version is at or above the stated fixed version in the same release train. Today every negative sits on the fixed version. None is a version the vendor never listed.
 
 ## Limits
 
-- The set covers only advisories that state a version range. Candidates whose advisory states no range are left out. There is no third label value for them. The count of skipped candidates is published next to any rate computed from this set (D-45). `SKIPS.md` has 15 rows. Today 10 candidates are skipped because the advisory states no range. 3 more are skipped for other reasons: one range cannot be tied to its CVE (CVE-2026-97730), one range contradicts itself (CVE-2025-30263), and one advisory is for a different product (CVE-2024-45319). The last 2 were not reached because the vendor quota was full: CVE-2024-42025 was read and is usable, and CVE-2026-77556 was not examined. 2 Cisco advisories defer to the Software Checker. Several pfSense and QNAP CVEs have no usable advisory. The rest are noted per row.
+- The set covers only advisories that state a version range. Candidates without one are left out. There is no third label value for them.
+- The published skip count is **13**. It is published next to any rate computed from this set (D-45, dated line 2026-12-05). `SKIPS.md` has 15 rows: 13 skipped plus 2 not reached. The 13 are:
+  - 10 with no advisory range or no usable advisory: 2 Cisco advisories that defer to the Software Checker; 4 pfSense CVEs with no Netgate advisory or no version statement; 4 QNAP CVEs with no advisory text reachable or no listing of the CVE.
+  - 3 for other reasons: one range cannot be tied to its CVE (CVE-2026-97730), one range contradicts itself (CVE-2025-30263), and one advisory is for a different product (CVE-2024-45319).
+- The 2 rows not reached are not counted in the 13. The vendor quota was full: CVE-2024-42025 was read and is usable, and CVE-2026-77556 was not examined.
 - Cisco and WatchGuard have no `not_affected` labels.
 - About 5 CVEs per vendor. pfSense's 12 labels come from 5 CVEs, and 4 of those share the same range line.
 - The set leans toward advisories with simple ranges. It barely covers FortiGate, Meraki, SonicOS, UniFi gateways and Firebox, which is gear MSPs run. It has few versions on trains the advisory does not list.
-- It is a seed. It is fit for the CI regression check (D-63). It is not big enough to publish a miss rate. A vendor counts as validated only at 20 `affected` labels; until then all 7 show "unvalidated". Before any rate is published, the set needs a top-up: edge products, a fixed-version label for each Cisco and WatchGuard CVE, and versions on trains the advisory does not list.
-- `advisory_revision` is `"unknown"` for every label for now. The advisory pages were read, but their revision dates were not recorded. The validator prints a warning with the count. Fill them in when the advisories are next read.
+- It is a seed. It is fit for the CI regression check (D-63). It is not big enough to publish a miss rate. A vendor counts as validated only at 20 `affected` labels (D-45, dated line 2026-12-05); until then all 7 show "unvalidated". Before any rate is published, the set needs a top-up: edge products, a fixed-version label for each Cisco and WatchGuard CVE, and versions on trains the advisory does not list.
+- `advisory_revision` is filled for 37 of 47 labels, from each page's last-updated or revision-history date (or its publish date where the page shows no later revision). It is `"unknown"` for 10 labels: 5 SonicWall (CVE-2026-102257, CVE-2026-109593, CVE-2026-66145, CVE-2024-22397, CVE-2026-0402) and 5 Ubiquiti (CVE-2026-21633, CVE-2026-77537, CVE-2026-56842, CVE-2026-116838, CVE-2026-34911). Those pages are rendered by script and showed no date when fetched. The validator prints a warning with the count. Fill them in when a browser read is possible.
