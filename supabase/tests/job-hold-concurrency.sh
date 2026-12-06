@@ -20,7 +20,7 @@ fail() { echo "not ok - $1"; FAILS=$((FAILS + 1)); }
 now_ms() { echo $(($(date +%s%N) / 1000000)); }
 
 cleanup() {
-  psql_ -c "delete from public.jobs where dedup_key like 'jh-conc-%' or dedup_key like 'renormalize_cve:CVE-2099-9%' or dedup_key like 'vendor:jh-conc%'" >/dev/null
+  psql_ -c "delete from public.jobs where dedup_key like 'jh-conc-%' or dedup_key like 'renormalize_cve:CVE-2099-9%' or dedup_key like 'vendor:jh-conc%' or dedup_key = 'vendor:jhconc'" >/dev/null
   psql_ -c "delete from public.cve_records where cve_id like 'CVE-2099-9%'" >/dev/null
   psql_ -c "delete from public.vendors where slug = 'jhconc'" >/dev/null
 }
@@ -42,7 +42,7 @@ psql_ -c "insert into public.jobs (kind, payload, dedup_key, status, attempts, l
 JOB=$(psql_ -c "select id from public.jobs where dedup_key = 'renormalize_cve:$CVE'")
 
 APPLY="do \$\$ begin
-  perform public.renormalize_cve_apply($JOB, 1, '$CVE', '3',
+  perform public.renormalize_cve_apply($JOB, 1, '$CVE', '3', repeat('a', 64),
     '[{\"container\":\"cna\",\"vendor_raw\":\"JH Conc\",\"product_raw\":\"P\",\"vendor_id\":null,\"product_id\":null,\"default_status\":\"unaffected\",\"platforms\":[],\"rules\":[],\"has_unparsed\":false,\"exact_only\":true,\"normalizer_version\":\"3\",\"entry_sha256\":\"$(printf 'c%.0s' {1..64})\"}]'::jsonb, '[]'::jsonb);
   raise notice 'RESULT ok';
 exception when others then
@@ -99,7 +99,7 @@ psql_ -c "$loop" >"${TMPDIR:-.}/jh-a.out" & A=$!
 psql_ -c "$loop" >"${TMPDIR:-.}/jh-b.out" & B=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do
   # Back to a stale version each time, so every apply is a real rewrite (E10
-  # refuses entries already at the version).
+  # does nothing for entries already at the version).
   psql_ -c "update public.affected_entries set normalizer_version = '1' where cve_id = '$CVE'" >/dev/null
   psql_ -c "$APPLY" >>"${TMPDIR:-.}/jh-c.out"
 done
@@ -112,6 +112,64 @@ else
   pass "S4 no deadlock across 80 queue, claim and fail rounds and 10 applies"
 fi
 rm -f "${TMPDIR:-.}"/jh-a.out "${TMPDIR:-.}"/jh-b.out "${TMPDIR:-.}"/jh-c.out
+
+# Apply with entries that name the jhconc vendor, so it queues publish_vendor
+# vendor:jhconc as its last step (the step that can wait on another writer).
+VID=$(psql_ -c "select id from public.vendors where slug = 'jhconc'")
+APPLY_V=${APPLY//\"vendor_id\":null/\"vendor_id\":$VID}
+reset_apply() {
+  psql_ -c "update public.affected_entries set normalizer_version = '1' where cve_id = '$CVE';
+            delete from public.jobs where dedup_key = 'vendor:jhconc';
+            update public.jobs set status = 'running', attempts = 1, locked_until = now() + interval '5 minutes' where id = $JOB" >/dev/null
+}
+
+# ------------------------- S5: the ingest cycle ends in 55P03, never 40P01
+# Review r1. Ingest (A) has queued vendor:jhconc for an earlier record of its
+# batch, uncommitted, and then waits FOR UPDATE on this record, which apply (B)
+# holds. Apply's publish_vendor insert then waits on A: a cycle. Apply's 100 ms
+# lock_timeout must end it as 55P03 and let ingest commit. Without it, B's
+# deadlock check (deadlock_timeout 1 s) would kill one side with 40P01. B
+# starts its apply 1.7 s after A starts waiting, so A's one deadlock check
+# (1 s into its wait) has already run and found no cycle.
+reset_apply
+psql_ -c "begin; select 1 from public.cve_records where cve_id = '$CVE' for no key update; select pg_sleep(2); $APPLY_V; commit" \
+  >"${TMPDIR:-.}/jh-s5b.out" & B=$!
+sleep 0.3
+psql_ -c "begin;
+  insert into public.jobs (kind, payload, dedup_key) values ('publish_vendor', '{\"vendor\":\"jhconc\"}', 'vendor:jhconc');
+  select 1 from public.cve_records where cve_id = '$CVE' for update;
+  commit" >"${TMPDIR:-.}/jh-s5a.out"
+wait "$B"
+outb=$(cat "${TMPDIR:-.}/jh-s5b.out")
+outa=$(cat "${TMPDIR:-.}/jh-s5a.out")
+case $outb in
+  *"RESULT 55P03"*) pass "S5 apply in a cycle with ingest ends with lock_not_available (55P03)" ;;
+  *) fail "S5 apply in a cycle with ingest: $(echo "$outb" | grep -E 'RESULT|ERROR|deadlock')" ;;
+esac
+if echo "$outa$outb" | grep -qE "deadlock|40P01|ERROR"; then fail "S5 a deadlock or error ended a session: $outa / $outb"; else pass "S5 no deadlock, and ingest's transaction committed"; fi
+n=$(psql_ -c "select count(*) from public.jobs where dedup_key = 'vendor:jhconc' and status = 'pending'")
+v=$(psql_ -c "select string_agg(normalizer_version, ',') from public.affected_entries where cve_id = '$CVE'")
+[ "$n" = "1" ] && [ "$v" = "1" ] && pass "S5 ingest's publish job is committed and the refused apply changed no entry" ||
+  fail "S5 after the cycle: pending vendor:jhconc $n, entry versions $v"
+rm -f "${TMPDIR:-.}"/jh-s5a.out "${TMPDIR:-.}"/jh-s5b.out
+
+# -------------- S6: the alias sweep holding the entries and a publish job
+# Review r1. ops.alias_reconcile updates entries (product_id) and queues
+# publish_vendor in one transaction. Apply must not wait on it.
+reset_apply
+hold "insert into public.jobs (kind, payload, dedup_key) values ('publish_vendor', '{\"vendor\":\"jhconc\"}', 'vendor:jhconc');
+      update public.affected_entries set product_id = null where cve_id = '$CVE'"
+t0=$(now_ms)
+out=$(psql_ -c "$APPLY_V")
+ms=$(($(now_ms) - t0))
+wait "$HOLDER"
+if [ "$ms" -lt 3000 ] && [[ $out == *"RESULT 55P03"* ]]; then
+  pass "S6 apply under the alias sweep's locks fails fast with 55P03 (${ms} ms)"
+else
+  fail "S6 apply under the alias sweep's locks: ${ms} ms, $(echo "$out" | grep -E 'RESULT|ERROR')"
+fi
+v=$(psql_ -c "select string_agg(normalizer_version, ',') from public.affected_entries where cve_id = '$CVE'")
+[ "$v" = "1" ] && pass "S6 the refused apply changed no entry" || fail "S6 the refused apply changed entries: $v"
 
 echo "failures: $FAILS"
 [ "$FAILS" = 0 ]

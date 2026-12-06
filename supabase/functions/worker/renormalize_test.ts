@@ -1,11 +1,13 @@
 // U2.12 tests for the renormalize_cve handler. Offline: fakes only, no DB, no env.
 // Run: deno test --allow-env=EDGE_FUNCTION_SECRET supabase/functions/worker/
 import fortinetRec from "../ingest-cves/fixtures/fortinet-CVE-2025-62675.json" with { type: "json" };
-import type { Catalog } from "../ingest-cves/parse.ts";
+import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
+import { type Catalog, parseRecord } from "../ingest-cves/parse.ts";
 import type { Job } from "./loop.ts";
 import { type ApplyArgs, makeRenormalizeHandler, type RenormalizeDeps } from "./renormalize.ts";
 
 const CVE = "CVE-2025-62675";
+const RAW_SHA = "d".repeat(64);
 const CATALOG: Catalog = {
   vendors: [{ id: 1, slug: "fortinet", name: "Fortinet", vendorStrings: ["Fortinet"], ownFilers: ["fortinet"], ownFilerOrgIds: [] }],
   aliases: [],
@@ -28,7 +30,7 @@ function deps(version: string, over: Partial<RenormalizeDeps> = {}): Renormalize
     version,
     loadRecord(cveId: string) {
       d.loads.push(cveId);
-      return Promise.resolve(fortinetRec as unknown);
+      return Promise.resolve({ raw: fortinetRec as unknown, rawSha256: RAW_SHA });
     },
     loadCatalog: () => Promise.resolve(CATALOG),
     apply(a: ApplyArgs) {
@@ -54,18 +56,19 @@ function notStub(msg: string): void {
   if (msg === "not implemented") throw new Error("handler is still a stub");
 }
 
-Deno.test("E10 a job queued for another version fails and never calls the stamping RPC", async () => {
+// Review r1: a job queued for another version is superseded, not a fault. The
+// handler resolves (the loop completes it, so no failed row is left behind to
+// alert forever or block a re-queue) and never calls the stamping RPC.
+Deno.test("E10 a job queued for an older version completes as superseded and never calls the stamping RPC", async () => {
   const d = deps("3");
-  const msg = await rejects(makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "2" })), "version mismatch");
-  notStub(msg);
-  if (!/version/i.test(msg)) throw new Error(`error does not name the version: ${msg}`);
+  await makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "2" }));
   eq(d.applied, [], "apply was never called");
+  eq(d.loads, [], "the record was not even read");
 });
 
-Deno.test("E10 a payload newer than the worker also fails (a rolled-back worker never stamps)", async () => {
+Deno.test("E10 a payload newer than the worker also completes without stamping (a rolled-back worker never stamps)", async () => {
   const d = deps("2");
-  const msg = await rejects(makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "3" })), "newer payload");
-  notStub(msg);
+  await makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "3" }));
   eq(d.applied, [], "apply was never called");
 });
 
@@ -91,9 +94,32 @@ Deno.test("E8 happy path re-parses the stored record and applies it with the job
   eq(d.loads, [CVE], "loaded the record for the job's CVE");
   eq(d.applied.length, 1, "apply called once");
   const a = d.applied[0];
-  eq([a.jobId, a.attempts, a.cveId, a.version], [41, 2, CVE, "2"], "job id, claim token, CVE and version");
+  eq([a.jobId, a.attempts, a.cveId, a.version, a.rawSha256], [41, 2, CVE, "2", RAW_SHA],
+    "job id, claim token, CVE, version and the hash of the raw it parsed");
   if (a.entries.length === 0) throw new Error("no entries re-parsed from the fortinet fixture");
   for (const e of a.entries) eq(e.normalizer_version, "2", "every entry carries the worker's version");
+});
+
+// cve_records.raw is jsonb, which hands keys back shorter first, then by bytes.
+function jsonbOrder(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(jsonbOrder);
+  if (v !== null && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const keys = Object.keys(o).sort((x, y) => x.length - y.length || (x < y ? -1 : x > y ? 1 : 0));
+    return Object.fromEntries(keys.map((k) => [k, jsonbOrder(o[k])]));
+  }
+  return v;
+}
+
+Deno.test("r1 a record read back from jsonb re-normalises to exactly what ingest wrote (rules and entry_sha256)", async () => {
+  const original = JSON.stringify(fortinetRec);
+  const reordered = jsonbOrder(JSON.parse(original));
+  if (JSON.stringify(reordered) === original) throw new Error("test setup: jsonb order did not change the key order");
+  const d = deps(NORMALIZER_VERSION, { loadRecord: () => Promise.resolve({ raw: reordered, rawSha256: RAW_SHA }) });
+  await makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: NORMALIZER_VERSION }));
+  const ingest = await parseRecord(original, { cveId: CVE, upstreamAt: "" }, CATALOG);
+  if (ingest.kind !== "record") throw new Error(`fixture did not parse: ${ingest.kind}`);
+  eq(d.applied[0]?.entries, ingest.row.entries, "entries (with entry_sha256) equal ingest's for the original text");
 });
 
 Deno.test("E10 an RPC refusal fails the job (the error propagates, nothing is swallowed)", async () => {

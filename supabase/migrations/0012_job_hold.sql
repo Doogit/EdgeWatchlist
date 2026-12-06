@@ -1,10 +1,13 @@
 -- U2.12: job hold, claim_jobs p_kinds, renormalize_cve. supabase/tests/job-hold.sql
 -- and job-hold-concurrency.sh are the spec.
 --
---   claim_jobs(p_batch, p_lease, p_kinds text[] default null)
---     Replaces 0001's two-argument form (dropped: an overload would make a
---     two-argument call ambiguous). p_kinds null claims any kind, as before;
---     non-null claims only those kinds (empty claims nothing). A job of another
+--   claim_jobs(p_batch, p_lease, p_kinds text[])
+--     Replaces 0001's two-argument form. p_kinds is required, with no default:
+--     a caller that does not name its kinds (an older worker bundle, or a
+--     rollback to one) gets "function not found" and claims nothing, instead
+--     of claiming and failing held jobs it has no handler for (review r1). A
+--     null p_kinds raises 22023. It claims only those kinds (an empty array
+--     claims nothing). A job of another
 --     kind is "held": never claimed, failed or purged, and it does not shrink a
 --     batch. The worker passes the kinds it has handlers for, so publish jobs
 --     wait (one pending row per dedup key) until U3.5 adds their handlers.
@@ -26,17 +29,24 @@
 --     stored raw has no affected list, so they are not queued. Returns how many
 --     it queued; the next call resumes, as queued CVEs are skipped.
 --
---   renormalize_cve_apply(p_job_id, p_attempts, p_cve_id, p_version, p_entries,
---                         p_issues) -> integer
+--   renormalize_cve_apply(p_job_id, p_attempts, p_cve_id, p_version,
+--                         p_raw_sha256, p_entries, p_issues) -> integer
 --     Replaces the CVE's affected_entries with p_entries (EntryRow objects from
 --     ingest-cves/parse.ts) and upserts p_issues, as ingest_cvelist_apply does;
 --     the 0011 triggers resolve aliases and open unmapped_product issues exactly
 --     as on ingest. Queues publish_vendor for the vendors named before and
 --     after, as ingest does. Raises, changing nothing, unless the job is a
 --     running renormalize_cve job with claim token p_attempts whose payload
---     names this CVE and p_version, every entry carries p_version, the record is
---     published and in scope, and no stored entry is already at p_version or
---     above. Locks: job row, record, entries, in the order ingest uses (record
+--     names this CVE and p_version, and every entry carries p_version.
+--     Returns 0 and changes nothing when there is nothing to do, which is
+--     normal operation, not a fault (ingest got there first, review r1): the
+--     record is no longer published and in scope, or every stored entry is
+--     already at p_version or above. Some entries at or above p_version and
+--     some below raises (no writer leaves that). p_raw_sha256 is the
+--     cve_records.raw_sha256 of the raw the entries were parsed from; if ingest
+--     has since stored another raw it raises 40001, and the retried job parses
+--     the new one (no entries from an old raw stamped current, review r1).
+--     Locks: job row, record, entries, in the order ingest uses (record
 --     then entries). The record and entries are taken with SKIP LOCKED; one held
 --     by another transaction raises 55P03 (the job is retried later), so apply
 --     never waits on ingest or the alias sweep. Other waits (issue keys, a
@@ -52,16 +62,20 @@
 -- ============================================================ claim_jobs
 drop function public.claim_jobs(integer, interval);
 
-create function public.claim_jobs(p_batch integer, p_lease interval, p_kinds text[] default null)
+create function public.claim_jobs(p_batch integer, p_lease interval, p_kinds text[])
 returns setof public.jobs
 language plpgsql as $$
 begin
+  if p_kinds is null then
+    raise exception 'p_kinds must name the kinds to claim' using errcode = '22023';
+  end if;
+
   update public.jobs
      set status = 'failed',
          finished_at = now(),
          last_error = coalesce(last_error, 'lease expired on last attempt')
    where status = 'running' and locked_until < now() and attempts >= max_attempts
-     and (p_kinds is null or kind = any (p_kinds));
+     and kind = any (p_kinds);
 
   return query
   update public.jobs j
@@ -72,7 +86,7 @@ begin
    where j.id in (
      select c.id from public.jobs c
       where c.attempts < c.max_attempts
-        and (p_kinds is null or c.kind = any (p_kinds))
+        and c.kind = any (p_kinds)
         and ((c.status = 'pending' and c.run_after <= now())
           or (c.status = 'running' and c.locked_until < now()))
         and not exists (
@@ -150,7 +164,7 @@ $$;
 -- ============================================================ renormalize_cve_apply
 create function public.renormalize_cve_apply(
   p_job_id bigint, p_attempts integer, p_cve_id text, p_version text,
-  p_entries jsonb, p_issues jsonb)
+  p_raw_sha256 text, p_entries jsonb, p_issues jsonb)
 returns integer
 language plpgsql
 set search_path = ''
@@ -158,8 +172,10 @@ as $$
 declare
   v_lock    text := pg_catalog.current_setting('lock_timeout');
   v_payload jsonb;
+  v_rec     record;
   v_locked  integer;
   v_total   integer;
+  v_current integer;
   v_vendors bigint[];
   v_n       integer;
 begin
@@ -169,6 +185,9 @@ begin
   end if;
   if coalesce(p_cve_id, '') !~ '^CVE-[0-9]{4}-[0-9]{4,}$' then
     raise exception 'invalid cve id' using errcode = '22023';
+  end if;
+  if coalesce(p_raw_sha256, '') !~ '^[0-9a-f]{64}$' then
+    raise exception 'raw_sha256 must be 64 hex characters' using errcode = '22023';
   end if;
   if pg_catalog.jsonb_typeof(p_entries) is distinct from 'array'
      or pg_catalog.jsonb_typeof(p_issues) is distinct from 'array' then
@@ -206,13 +225,18 @@ begin
   end if;
 
   -- ---------------------------------------------------------- record and entries
-  if not exists (select 1 from public.cve_records r
-                  where r.cve_id = p_cve_id and r.state = 'published' and r.in_scope <> 'none') then
-    raise exception 'record % is not a published in-scope record', p_cve_id using errcode = '22023';
-  end if;
-  perform 1 from public.cve_records r where r.cve_id = p_cve_id for no key update skip locked;
+  select r.state, r.in_scope, r.raw_sha256 into v_rec
+    from public.cve_records r where r.cve_id = p_cve_id for no key update skip locked;
   if not found then
-    raise exception 'record % is held by another transaction', p_cve_id using errcode = '55P03';
+    if exists (select 1 from public.cve_records r where r.cve_id = p_cve_id) then
+      raise exception 'record % is held by another transaction', p_cve_id using errcode = '55P03';
+    end if;
+    raise exception 'record % does not exist', p_cve_id using errcode = '22023';
+  end if;
+  -- Withdrawn, rejected or descoped since the job was queued: nothing to do.
+  if v_rec.state <> 'published' or v_rec.in_scope = 'none' then
+    perform pg_catalog.set_config('lock_timeout', v_lock, true);
+    return 0;
   end if;
 
   select pg_catalog.count(*) into v_locked
@@ -225,11 +249,23 @@ begin
     raise exception 'entries of % are held by another transaction', p_cve_id using errcode = '55P03';
   end if;
 
-  -- Never stamp twice, never go down.
-  if exists (select 1 from public.affected_entries e
-              where e.cve_id = p_cve_id and e.normalizer_version ~ '^[0-9]{1,9}$'
-                and e.normalizer_version::bigint >= p_version::bigint) then
-    raise exception 'entries of % are already at version % or above', p_cve_id, p_version using errcode = '22023';
+  -- Never stamp twice, never go down. Every entry already at p_version or
+  -- above (ingest rewrote them since the job was queued): nothing to do.
+  select pg_catalog.count(*) into v_current
+    from public.affected_entries e
+   where e.cve_id = p_cve_id and e.normalizer_version ~ '^[0-9]{1,9}$'
+     and e.normalizer_version::bigint >= p_version::bigint;
+  if v_current > 0 and v_current = v_total then
+    perform pg_catalog.set_config('lock_timeout', v_lock, true);
+    return 0;
+  end if;
+  if v_current > 0 then
+    raise exception 'entries of % are partly at version % or above', p_cve_id, p_version using errcode = '22023';
+  end if;
+
+  -- The entries must come from the raw stored now, not one ingest replaced.
+  if v_rec.raw_sha256 is distinct from p_raw_sha256 then
+    raise exception 'record % changed since it was read', p_cve_id using errcode = '40001';
   end if;
 
   -- ---------------------------------------------------------- replace (as 0007)
@@ -283,9 +319,9 @@ end;
 $$;
 
 revoke all on function public.queue_renormalize(text, integer) from public, anon, authenticated;
-revoke all on function public.renormalize_cve_apply(bigint, integer, text, text, jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb) from public, anon, authenticated;
 grant execute on function public.queue_renormalize(text, integer) to service_role;
-grant execute on function public.renormalize_cve_apply(bigint, integer, text, text, jsonb, jsonb) to service_role;
+grant execute on function public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb) to service_role;
 
 -- ============================================================ ops_status
 -- Add only (the snapshot is a data contract).
