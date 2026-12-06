@@ -26,6 +26,7 @@ Judge spot-checks (re-run, read-only):
 - Research (high): (b) `^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`. Fortinet CLI prints `Version: FortiGate-201F v7.4.1,build4295,230817 (STS)`, GUI Firmware `7.4.1 build4291 (STS)` (docs.fortinet.com/document/fortigate/7.4.5/administration-guide/523817); FortiManager `Version : v6.0.1-build0150 180606 (GA)`. Probe: 108 entries, 0 differences plain vs v.
 - Safety (high): (b), same regex. Probe 1707 cases, 0 differences. Pattern is load-bearing: without it, `X.2571` flips 378 affected to not_affected; `8.0.0 build1234` gives not_affected on CVE-2026-126258. Asks for a regression test: CVE-2026-126258 FortiOS `v8.0.0`/`V8.0.0` -> affected, so the v-strip cannot silently go away.
 - Status: **kevin**. Both new reviewers agree with evidence, and no safety objection to either option, but the value overturns the round-1 majority (strict), so rule (2) fails.
+- Owner's decision (2026-12-05): allow the leading v, `^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$` for all four, with the v-strip regression test.
 - Question: Allow a leading v in the four Fortinet patterns (`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`, as the CLI prints v7.4.2), with a v-strip regression test? Both Opus reviewers say yes (0 verdict differences over 1707 probe cases); round 1's majority said strict.
 
 ## F5 fortios version_hint
@@ -34,6 +35,7 @@ Judge spot-checks (re-run, read-only):
 - Research (high): (b) `Three-part release number, for example 7.4.14; a leading v is fine` (+ optional "leave off the build number").
 - Safety (medium): (b) `Three-part release number, for example 7.4.14 (a leading v is fine)`; suggests "leave out the build number".
 - Status: **kevin**, follows F1. If F1 = v?: "Three-part release number, for example 7.4.14 (a leading v is fine; leave off the build number)". If strict: "Three-part release number, for example 7.4.14 (leave off the v and the build number)". Both reviewers asked for the build-number clause; GUI and CLI both show a build.
+- Owner's decision (2026-12-05): F1 = v?, so the hint is "Three-part release number, for example 7.4.14 (a leading v is fine; leave off the build number)".
 
 ## P1 pfsense-ce version_pattern
 
@@ -48,6 +50,7 @@ Judge spot-checks (re-run, read-only):
 - Research (medium): `^\d{2}\.\d{2}(\.\d{1,2})?(-RELEASE)?$`. 21.02-p1 is the only Plus patch release, unsupported. No vendor page shows Plus `-RELEASE` (forum leads only).
 - Safety (medium): same value. Probe: real records `< 26.07.1` correct for -RELEASE forms; `21.02-p1` -> unverified on all 17 real records.
 - Status: **kevin**. New value overturns the round-1 majority, and no probe shows the original value (which accepts only `21.02-p1`, not `.p1` or `-RELEASE-p1`) giving a wrong not_affected. The wrong-not_affected forms are already rejected by the original.
+- Owner's decision (2026-12-05): switch to `^\d{2}\.\d{2}(\.\d{1,2})?(-RELEASE)?$`. P4's hint therefore gets "(-RELEASE also accepted)".
 - Question: For pfSense Plus, switch to `^\d{2}\.\d{2}(\.\d{1,2})?(-RELEASE)?$` (accept -RELEASE, reject the one unsupported -p1 release; matches CE) or keep round 1's `^\d{2}\.\d{2}(\.\d)?(-p\d)?$`?
 
 ## P3 pfsense-ce version_hint
