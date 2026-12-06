@@ -30,7 +30,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { readFileSync } from "node:fs";
-import { evaluate } from "../src/evaluate.ts";
+import { describe, evaluate } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import type { CnaAffected, Verdict } from "../src/types.ts";
 
@@ -493,8 +493,8 @@ const trainReason = (reason: string, quote: string, covers: string, soft = false
   assert.ok(reason.includes(`literally covers ${covers}`), `says it literally covers ${covers}: ${reason}`);
   if (soft) {
     assert.doesNotMatch(reason, /did not state/, reason);
-    assert.match(reason, /not full builds/);
-    assert.match(reason, /cannot tell which train each covers/);
+    assert.doesNotMatch(reason, /not full builds/);
+    assert.match(reason, /we cannot tell which release train each statement covers/);
   } else {
     assert.match(reason, /one statement per release train/);
     assert.match(reason, /did not state this version's train/);
@@ -531,7 +531,9 @@ test("U2.9 review round 5 SF-1: soft reason does not claim the vendor did not st
     const got = verdict([sonic("SonicOS", bounds)], installed);
     assert.equal(got.status, "unverified", `${bounds} ${installed}`);
     assert.doesNotMatch(got.reason, /did not state/, got.reason);
-    assert.match(got.reason, /not full builds/, got.reason);
+    // Round 6 SF-1: "not full builds" is false for deep and exclusive soft entries (7.3.2-7010 + 7.3.3-7015).
+    assert.doesNotMatch(got.reason, /not full builds/, got.reason);
+    assert.match(got.reason, /we cannot tell which release train each statement covers/, got.reason);
     noOddTrains(got.reason);
   }
 });
@@ -592,4 +594,55 @@ test("U2.9 reason: default affected, off train: says the statement literally cov
   assert.equal(hard.status, "affected");
   assert.ok(hard.reason.includes("literally covers 6.5.4"), hard.reason);
   noOddTrains(hard.reason);
+});
+
+// Review round 6 SF-2 and SF-3: one sanitiser for every piece of vendor text in a reason. It replaces
+// control, format (bidi, zero-width), separator and lone surrogate characters with a space, turns `"`
+// into `'`, collapses whitespace and caps at 120 code points without splitting a surrogate pair.
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const offTrainEntry = (first: string): CnaAffected => ({
+  vendor: "SonicWall",
+  product: "SonicOS",
+  defaultStatus: "unknown",
+  versions: [
+    { version: first, status: "affected" },
+    { version: "8.2.2-8015 and older versions", status: "affected" },
+  ],
+});
+
+test("U2.9 review round 6 SF-2: quoted vendor text has no bidi, zero-width or format characters", () => {
+  const got = verdict([offTrainEntry("7.3.3-7015 (x‮​⁦﻿ y) and older versions")], "6.5.4");
+  assert.equal(got.status, "unverified");
+  assert.doesNotMatch(got.reason, UNSAFE, JSON.stringify(got.reason));
+});
+
+test("U2.9 review round 6 SF-2: a double quote in vendor text cannot close the quotation", () => {
+  const got = verdict([offTrainEntry('7.3.3-7015 ("Gen7") and older versions')], "6.5.4");
+  assert.equal(got.status, "unverified");
+  assert.equal(got.reason.split('"').length - 1, 2, got.reason);
+});
+
+test("U2.9 review round 6 SF-3: the 120 cap counts code points and never splits a surrogate pair", () => {
+  const got = verdict([offTrainEntry(`7.3.3-7015 (${"\u{1F600}".repeat(200)}) and older versions`)], "6.5.4");
+  assert.equal(got.status, "unverified");
+  assert.doesNotMatch(got.reason, LONE, JSON.stringify(got.reason));
+  const quoted = /says "([^"]*)"/.exec(got.reason)?.[1] ?? "";
+  assert.equal(Array.from(quoted).length, 120, quoted);
+  assert.ok(quoted.endsWith("…"), quoted);
+});
+
+test("U2.9 review round 6 SF-3: describe() cleans the vendor's qualifier, value and unparsed text", () => {
+  const dirty = `QuTS‮ "hero"\n​${"x".repeat(300)}`;
+  const texts = [
+    describe({ kind: "range", status: "affected", hi: "5.1", qualifier: dirty, parser: "t", raw: {} }),
+    describe({ kind: "exact", status: "affected", value: dirty, parser: "t", raw: {} }),
+    describe({ kind: "unparsed", status: "affected", parser: "t", raw: { version: dirty, upper: dirty } }),
+  ];
+  for (const text of texts) {
+    assert.doesNotMatch(text, UNSAFE, JSON.stringify(text));
+    assert.doesNotMatch(text, /hero"/, text);
+    assert.ok(!text.includes("x".repeat(120)), text);
+  }
+  assert.match(texts[2], /^unparsed "[^"]*"$/, texts[2]);
 });
