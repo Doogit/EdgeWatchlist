@@ -486,6 +486,8 @@ function cnaAffected(a: Json): CnaAffected {
     lessThan: v.lessThan,
     lessThanOrEqual: v.lessThanOrEqual,
     versionType: v.versionType,
+    // Passed as-is: the matcher blocks on any changes value that is not an empty array.
+    changes: v.changes,
   }));
   return { vendor: a.vendor, product: a.product, defaultStatus: a.defaultStatus, versions, platforms: a.platforms };
 }

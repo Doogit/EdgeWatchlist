@@ -11,7 +11,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(48);
+select plan(50);
 
 -- Runs q and returns its first column as text, or 'ERROR <sqlstate>: <message>'.
 -- The block is a subtransaction, so a failed call leaves nothing behind.
@@ -109,6 +109,17 @@ $$, 'service_role has no usage on schema ops and no execute on its functions (AC
 
 select is((select count(*)::int from cron.job where active), 0,
   'no schedule is active after migrations (function units register theirs disabled)');
+
+-- U1.6: the ingest-kev and ingest-epss schedules (0010) are registered disabled
+-- and carry no secret, header, Vault read or URL (C20).
+select is((select count(*)::int from cron.job
+            where jobname in ('ingest-kev', 'ingest-epss') and not active
+              and command ~ '^select ops\.call_function\(''ingest-(kev|epss)''\)$'
+              and command !~* '(x-edge-secret|vault|decrypted_secret|http://|https://|bearer)'), 2,
+  'the ingest-kev and ingest-epss schedules exist, are disabled and call ops.call_function with no secret in cron.job');
+select is((select count(*)::int from cron.job where jobname = 'ingest-kev' and command like '%''ingest-kev''%')
+        + (select count(*)::int from cron.job where jobname = 'ingest-epss' and command like '%''ingest-epss''%'), 2,
+  'each schedule calls its own function');
 
 -- ------------------------------------- N12: call_function needs both secrets
 
