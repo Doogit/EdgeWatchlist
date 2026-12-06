@@ -9,7 +9,7 @@
 
 ## 0. How many of the 108 products get a date at launch
 
-Very few. At most, if K-EOL confirms the sources: FortiOS, Cisco FTD software and Cisco FMC software get dates. pfSense CE and Plus get a status with no date ("unsupported, no date stated"). SonicWall publishes hardware dates only, QNAP apps, Ubiquiti and WatchGuard have no source found, and 29 of 32 Cisco products have no source found. Every product without a confirmed source shows "unknown". That is about 3 products with a date out of 108.
+Very few. At most, if K-EOL confirms the sources: FortiOS and Cisco FTD software get dates (FTD only once the checker confirms that "End of updates" is the fixes-stop date). Cisco FMC software may get dates: its page was not opened, so it is a lead only. pfSense CE and Plus get a status with no date ("unsupported, no date stated"). SonicWall publishes hardware dates only, QNAP apps, Ubiquiti and WatchGuard have no source found, and 29 of 32 Cisco products have no source found. Every product without a confirmed source shows "unknown". That is about 3 products with a date out of 108.
 
 ## 0a. Decisions applied (Kevin, 2026-12-05)
 
@@ -18,7 +18,7 @@ Very few. At most, if K-EOL confirms the sources: FortiOS, Cisco FTD software an
 | Vendor | `eol_date` means | Shown second, labelled | Not the main date | Confirmed on vendor page by checker |
 |---|---|---|---|---|
 | Fortinet | End of Support (EOS) | End of Engineering Support (EOES), labelled "reduced fixes from". After EOES, Fortinet still builds fixes only for critical and PSIRT issues | End of Order, Last Service Extension Date | [ ] yes  [ ] no, use: ____ |
-| Cisco | End of Vulnerability/Security Support where published, else End of SW Maintenance Releases | none proposed | Last Date of Support (it is about service contracts) | [ ] yes  [ ] no, use: ____ |
+| Cisco | End of Vulnerability/Security Support where published, else End of SW Maintenance Releases. The FTD compatibility table (the only Cisco source read) uses neither term: it has End of sale, End of updates and End of support. Proposed for FTD: "End of updates" is the fixes-stop date. The checker must confirm this | none proposed | Last Date of Support (it is about service contracts) | [ ] yes  [ ] no, use: ____ |
 | SonicWall | End of Support | none proposed | Active Retirement Mode and Limited Retirement Mode begin dates | [ ] yes  [ ] no, use: ____ |
 | Netgate | no date: the page gives only supported or unsupported | none | n/a | [ ] yes  [ ] no, use: ____ |
 | QNAP, Ubiquiti, WatchGuard | unclear: no source found, so "unknown" | none | n/a | n/a |
@@ -99,7 +99,7 @@ Unconfirmed leads (search result seen 2026-12-04, page not opened, not a source)
 | pfsense-pkg-frr | same | same | same | yes | A package, not a release train. This page may not cover it. |
 | pfsense-plus, pfsense-ce | https://docs.netgate.com/pfsense/en/latest/releases/index.html | Release index: "Current and Upcoming Supported Releases" and "Older/Unsupported Releases" | none | yes | States no policy. Links to "pfSense Plus and CE Software Release Details and History". |
 
-Netgate notes: the pages above give a supported or unsupported mark and no end-of-life dates. Ask whether "no date stated" means `unknown` or a status without a date (a U3.10 question; the plan's row shape has `eol_date | null`).
+Netgate notes: the pages above give a supported or unsupported mark and no end-of-life dates. Decided 2026-12-05: a release marked unsupported with no date shows as "unsupported, no date stated", not `unknown`. U3.10's row must allow a status with `eol_date` null.
 
 ### QNAP (15 products)
 
