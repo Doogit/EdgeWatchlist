@@ -103,6 +103,7 @@ export type WarningCode =
   | "duplicate_tag_differs"
   | "duplicate_tag_blank"
   | "duplicate_row_failed"
+  | "row_spans_lines"
   | "client_spelling_merged"
   | "internet_facing_invalid"
   | "criticality_invalid";
@@ -251,6 +252,8 @@ function firstBadUtf8(b: Uint8Array): number {
 type Rec = {
   /** 1-based line where the record starts. */
   line: number;
+  /** 1-based line where the record ends (r2 M2). */
+  endLine: number;
   /** Total cells, stored or not. */
   count: number;
   /** Flat [start, end, quoted] per stored cell. */
@@ -271,7 +274,7 @@ function scan(t: string, limit: { n: number }, onRecord: (r: Rec) => void): Scan
   let i = 0;
   let line = 1;
   while (i < n) {
-    const rec: Rec = { line, count: 0, spans: [], blank: true, malformed: false };
+    const rec: Rec = { line, endLine: line, count: 0, spans: [], blank: true, malformed: false };
     for (;;) {
       let j = i;
       let c = 0;
@@ -325,6 +328,7 @@ function scan(t: string, limit: { n: number }, onRecord: (r: Rec) => void): Scan
       }
       if (rec.count < limit.n) rec.spans.push(s, e, q);
       rec.count++;
+      rec.endLine = line;
       if (i >= n) break;
       c = t.charCodeAt(i);
       if (c === 44) {
@@ -534,8 +538,9 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
         reason: `Line ${rec.line}: "${blank}" is required and is blank.`,
         raw: raw(),
       };
-    } else if (REQUIRED.some((c) => /[\r\n]/.test(v[c]))) {
-      const lb = REQUIRED.find((c) => /[\r\n]/.test(v[c])) as (typeof REQUIRED)[number];
+    } else if (KNOWN_COLUMNS.some((c) => /[\r\n]/.test(v[c]))) {
+      // r2 M2: every known column is a short single value, so a line break is almost always a stray quote.
+      const lb = KNOWN_COLUMNS.find((c) => /[\r\n]/.test(v[c])) as KnownColumn;
       st.own = {
         line: rec.line,
         code: "line_break_in_cell",
@@ -571,6 +576,16 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
       st.eff = { ...st.tags };
     }
   }
+  // r2 M2: a record that spans lines may have swallowed the next row through a stray quote in a
+  // column the CLI does not read. The span is positional, so it is reported without reading the cell.
+  data.forEach((rec, i) => {
+    if (rec.endLine === rec.line || states[i].own?.code === "line_break_in_cell") return;
+    warnings.push({
+      line: rec.line,
+      code: "row_spans_lines",
+      message: `Line ${rec.line}: this row spans lines ${rec.line} to ${rec.endLine}; check for a stray quote.`,
+    });
+  });
 
   // ---- client spellings
   const clients = new Map<string, { canon: string; line: number; seen: Set<string> }>();
@@ -640,10 +655,8 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
     const used = valid[0];
     const cur: Record<TagColumn, Tag> = { ...used.tags };
     const dropped: Record<TagColumn, boolean> = { model: false, internet_facing: false, criticality: false };
-    const earlier: Record<TagColumn, Tag[]> = { model: [], internet_facing: [], criticality: [] };
     // Source line of each current value (r1 S4); a later row's value takes over when it fills a blank.
     const curLine: Record<TagColumn, number> = { model: used.line, internet_facing: used.line, criticality: used.line };
-    for (const col of TAG_COLUMNS) if (used.tags[col].set) earlier[col].push(used.tags[col]);
     const who = (m: RowState) => `device "${esc(m.values.device)}" for client "${esc(used.clientCanon ?? "")}"`;
     for (const m of valid.slice(1)) {
       repeatRows.add(m);
@@ -658,7 +671,8 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
       for (const col of TAG_COLUMNS) {
         const t = m.tags[col];
         if (dropped[col]) {
-          if (t.set && earlier[col].some((e) => !sameTag(e, t))) {
+          // r2 M1: a drop means two set values differ, so any later set value differs from one of them.
+          if (t.set) {
             warnings.push({
               line: m.line,
               code: "duplicate_tag_differs",
@@ -667,10 +681,8 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
               message: `Line ${m.line}: ${who(m)} repeats line ${used.line} but "${col}" differs. The value is ignored for this device.`,
             });
           }
-          if (t.set) earlier[col].push(t);
           continue;
         }
-        if (t.set) earlier[col].push(t);
         if (!t.set && !cur[col].set) continue;
         if (t.set !== cur[col].set) {
           if (t.set) {
