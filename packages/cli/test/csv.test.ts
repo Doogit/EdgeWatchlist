@@ -915,9 +915,61 @@ Deno.test("s3 r1-S2 a line break in a required cell is a row error (stray quote 
     assert.equal(v.unverified[0]?.code, "line_break_in_cell", col);
     assert.equal(v.unverified[0]?.column, col);
   }
-  const m = ok(file(line({ model: '"a\nb"' })));
-  assert.equal(m.rows.length, 1);
-  assert.equal(m.unverified.length, 0);
+  // r2 M2 reverses the old expectation here: a line break in `model` is now a row error too.
+  for (const col of ["model", "internet_facing", "criticality"] as const) {
+    const m = ok(file(line({ [col]: '"a\nb"' })));
+    assert.equal(m.rows.length, 0, col);
+    assert.equal(m.unverified[0]?.code, "line_break_in_cell", col);
+    assert.equal(m.unverified[0]?.column, col);
+  }
+});
+
+Deno.test("s5 r2-M2 a stray quote in model swallows the next device: row error, not silence", () => {
+  const r = ok(
+    `${H}\nAcme,fw-1,Fortinet,FortiOS,7.2.5,"60F,yes,high\nAcme,fw-2,Fortinet,FortiOS,6.0.1,60F",yes,high\n`,
+  );
+  assert.equal(r.rows.length, 0);
+  assert.deepEqual(r.unverified.map((u) => [u.line, u.code, u.column]), [[2, "line_break_in_cell", "model"]]);
+  assert.equal(r.unverified[0].reason, 'Line 2: "model" holds a line break; check for a stray quote.');
+});
+
+Deno.test("s5 r2-M2 a record spanning lines through an unknown column gets a warning naming both lines", () => {
+  const r = ok(
+    `${H},notes\nAcme,fw-1,Fortinet,FortiOS,7.2.5,60F,yes,high,"n1\nAcme,fw-2,Fortinet,FortiOS,6.0.1,60F,yes,high,n2"\n`,
+  );
+  assert.equal(r.rows.length, 1);
+  const w = r.warnings.filter((x) => (x.code as string) === "row_spans_lines");
+  assert.equal(w.length, 1);
+  assert.equal(w[0].line, 2);
+  assert.equal(w[0].message, "Line 2: this row spans lines 2 to 3; check for a stray quote.");
+  // A record on one line gets no such warning.
+  const one = ok(`${H},notes\nAcme,fw-1,Fortinet,FortiOS,7.2.5,60F,yes,high,"n1, n2"\n`);
+  assert.equal(one.warnings.length, 0);
+});
+
+Deno.test("s5 r2-M1 20,000 repeats with a 200-character model and one differing row finish in linear time", () => {
+  const m = `${"m".repeat(199)}a`;
+  const lines: string[] = [];
+  for (let i = 0; i < MAX_ROWS; i++) {
+    const mid = i === MAX_ROWS / 2;
+    lines.push(
+      line({
+        device: "same",
+        model: mid ? `${"m".repeat(199)}b` : m,
+        internet_facing: mid ? "yes" : "no",
+        criticality: mid ? "high" : "low",
+      }),
+    );
+  }
+  const input = enc(file(...lines));
+  const t0 = performance.now();
+  const r = ok(input);
+  const ms = performance.now() - t0;
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.rows[0].model, undefined);
+  assert.equal(r.rows[0].criticality, undefined);
+  assert.equal(r.rows[0].internetFacing, undefined);
+  assert.ok(ms < 2000, `took ${Math.round(ms)} ms`);
 });
 
 Deno.test("s5 r1-S3 a third repeat with another tag value still gets a differs warning", () => {
