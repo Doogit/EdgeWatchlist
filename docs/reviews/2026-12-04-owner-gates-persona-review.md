@@ -1,6 +1,6 @@
-# Persona panel on Kevin's open gates (2026-12-04)
+# Persona panel on the owner's open gates (2026-12-04)
 
-Kevin asked what his sign-off on K-CSV (#56), K-LABELS (#61) and the prep drafts (#60) actually needs, and asked for a review from the users' point of view.
+The owner asked what their sign-off on K-CSV (#56), K-LABELS (#61) and the prep drafts (#60) actually needs, and asked for a review from the users' point of view.
 
 Panel: 5 personas, all sonnet, each reading only the files under review.
 - **Sam:** small-MSP technician.
@@ -22,7 +22,7 @@ How to use this: each section lists at most 5 decisions. Most are marked "fine t
 - MSP owner: not as is. The criticality scale and the device key must be settled first, and Excel files need clearer handling.
 - Privacy reviewer: not as is. Agent-mode messages repeat cell text, and the first-row-wins duplicate rule can hide an affected device.
 
-**Decisions for Kevin**
+**Decisions for the owner**
 1. **Device key.** A: keep (client, device), as D-55 says, and document how to name HA pairs and second components (`fw-01-a`, `fw-01-vpn`) and sites (`site1-fw-01`). B: key on (client, device, vendor, product). Panel recommends A (technician; privacy did not object). Dissent: the owner wants B because one box can carry two watched products. B changes D-55 and needs a dated line. This cannot change after 1.0.
 2. **Criticality scale.** Drafted: `1`, `2`, `3` with 3 = high, plus `low`/`medium`/`high`. Many PSAs use P1 = most critical, so a `1` would silently rank a core firewall lowest. Options: A keep as drafted; B keep it, state the direction in the column table and print a one-line note when numbers are used ("criticality 1 read as low"); C words only. Panel recommends B (the owner prefers C). B matches the merged `packages/display` code. Fine to accept as recommended.
 3. **Duplicate device rows with different versions.** Drafted: the first row gets a verdict and later rows are `unverified`. If the first row is the old version, the device can show "not affected" when it is affected (rule 2). Recommend: mark every row in the conflict `unverified`, and treat an exact repeat as a warning only. Fine to accept.
@@ -54,7 +54,7 @@ How to use this: each section lists at most 5 decisions. Most are marked "fine t
 - MSP tech: sign off with changes. Good as a seed, but it barely covers FortiGate, Meraki, SonicOS and UniFi gateways, which is the gear MSPs run.
 - My check: 4 of 4 labels match their advisories (Cisco APIC 6.0(6b), QNAP File Station 5.5.0.0 and 5.5.6.4847, FortiSandbox 4.4.9, pfSense SA-26_35). The SonicWall and UniFi pages need a browser to load, so a plain fetch could not check them.
 
-**Decisions for Kevin**
+**Decisions for the owner**
 1. **Accept now as a seed, or top up first?** Options: accept as is; accept now and top up before any number is published; redo. Recommend: accept now for the CI regression check, and top up before Phase 7 publishes a rate. The top-up adds edge products (FortiOS, Meraki MX/MR/MS, SonicOS, UniFi gateway or switch, Firebox), a fixed-version label for each Cisco and WatchGuard CVE (they have no `not_affected` labels today), and a few versions on trains the advisory doesn't list. Both personas agree. *Fine to accept.*
 2. **How many labels before a vendor counts as "validated"?** D-45 says there is a minimum but gives no number. Options: 5 (today's set), 10, or 20 `affected` labels. Recommend: 20 `affected` labels per vendor. Until then all 7 vendors show "unvalidated". The tech chose 20. The analyst only said "above 5", so there is no real dissent. *Fine to accept.*
 3. **What does `affected` mean?** Recommend: the version is inside the advisory's stated range. Settings, platform and feature conditions are ignored. An optional free-text `conditions` field records them where the advisory has some. Both personas agree. *Fine to accept.*
@@ -85,7 +85,7 @@ How to use this: each section lists at most 5 decisions. Most are marked "fine t
 - Solo IT person: not as is. Fill every placeholder, state the AI-assistant caveat, and say who can join.
 - Privacy skeptic: not as is. The form itself leaks nothing; the note's privacy wording overpromises in two places.
 
-**Decisions for Kevin**
+**Decisions for the owner**
 1. **When to send?** A) now, saying the program is coming; B) only once a release with first-run steps and checksums exists; C) a short "interested?" note now to a small trusted group, the full ask later. Panel: C, or B if the build is about a month away. All three agree. *Fine to accept as recommended.*
 2. **Where do answers go, and for how long?** A) hosted form tool; B) plain email reply, no form; C) privacy-focused or self-hosted form. Panel: B for this size of pilot, else C; delete answers when the pilot ends, sooner on request. Mild split: owner and solo prefer email, privacy prefers an EU-hosted form. *Fine to accept: email, delete after the pilot.*
 3. **State the AI-assistant caveat (D-66) in the note?** Yes in one sentence, or only in the program's docs. Panel: yes, in the note. All three agree. Rule 3 already says the docs must say products and versions leave the machine. *Fine to accept.*
@@ -96,7 +96,7 @@ Also confirm the drafter's own suggestion in the form's note: Q4 "Not sure" coun
 
 **Fix before sign-off** (panel agrees; checked against the files)
 - Note line 35 and form Q8, "[form tool] ... I am the only person who reads them": name where answers sit, say only you read them, and give the delete date.
-- All placeholders ([30 minutes], [20 minutes], [recipient], [intake form link], [Kevin's name], [contact details], form Q7): fill them; time the run on a real build, and say the 30 minutes excludes making the CSV.
+- All placeholders ([30 minutes], [20 minutes], [recipient], [intake form link], [the owner's name], [contact details], form Q7): fill them; time the run on a real build, and say the 30 minutes excludes making the CSV.
 - Note line 21, "Your inventory never leaves it": add "The program downloads only whole public data files and sends nothing about your gear. If you paste its output into an AI chat, that company sees it."
 - Note line 31, "is meant to be marked unverified": drafting text a reader would see. Say "this is an early build" and explain "unverified" means "check by hand, never safe".
 - Note line 33, unsigned program: say it comes from the GitHub release page, with checksums published there (D-51), not mailed with the file. Check the SmartScreen wording on a real build first.
@@ -107,7 +107,7 @@ Also confirm the drafter's own suggestion in the form's note: Q4 "Not sure" coun
 - Form Q2, Q3, Q6: mark optional; say "release line (for example FortiOS 7.2)" instead of "train".
 
 **Can skip**
-- The source lists and URLs at the top of both files and the "Note for Kevin" block: internal, not sent. Just make sure they are not pasted into the real form (split them out before building it).
+- The source lists and URLs at the top of both files and the "Note for the owner" block: internal, not sent. Just make sure they are not pasted into the real form (split them out before building it).
 - Nits (QNAP missing from Q3 is on purpose, as there is no public QNAP API; macOS chip hint; "Hi [group]" wording): log in nits.md, no decision needed.
 
 **Time.** About 15 minutes to accept the five decisions as recommended. Filling placeholders and the real timing run need a built release, so they come later.
@@ -120,7 +120,7 @@ Also confirm the drafter's own suggestion in the form's note: Q4 "Not sure" coun
 - MSP technician: not as is. Neither packet shows what a user will see, and the names techs type (FortiGate, Meraki MX, UniFi gateways) are missing.
 - Security analyst: not as is. Approve the EOL packet as a list of leads only. Approve the catalog packet once it has tested patterns and a recommendation in the Part 3 boxes.
 
-**Decisions for Kevin**
+**Decisions for the owner**
 1. *Cut the review down?* Options: review all 108 products; review only the 15 to 20 products MSPs run (FortiOS, Meraki, ASA, FTD, SonicOS, pfSense, Fireware, UniFi) and leave the rest at "keep none" for now; or accept "keep none" everywhere until after the pilot. Panel: the short list. **Fine to accept as recommended.**
 2. *Who counts as "the vendor filed this" (Part 3)?* Options: only the vendor's own id; also HackerOne for Ubiquiti; also VulnCheck for Cisco. Panel: only the vendor's own ids (Cisco, Fortinet, SonicWall, QNAP, WatchGuard, Ubiquiti `fe490ce8`). Exclude VulnCheck and HackerOne. Netgate: keep none. Why: trusting a re-filer could mark a vulnerable version "not affected". Excluding only gives more "unverified", which is the safe side. **Fine to accept as recommended.**
 3. *Version format check: who writes it?* Options: you write a pattern for each product from the 3 sample strings; an agent proposes a pattern tested against every version string seen, and you accept or reject it; or no pattern for v1. Panel: the agent proposes tested patterns. Use "keep none" where there are too few samples. Dissent: the technician would set patterns only for the short list. Note: this needs you to waive the packet's "nothing proposed" rule.
@@ -150,7 +150,7 @@ Dropped after checking: the claim that 9 QNAP products are missing from catalog 
 
 **Time.** About 20 minutes to accept the recommendations and the short list, once the fixes are in. A full 108-product review would take hours.
 
-## Kevin's answers (2026-12-05)
+## Owner's answers (2026-12-05)
 
 Rule: where the panel agreed, take its recommendation. Where it did not, settle the question with external research, recorded in `docs/research/2026-12-05-gate-questions-research.md`.
 

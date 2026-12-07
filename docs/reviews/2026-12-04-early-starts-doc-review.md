@@ -1,6 +1,6 @@
 # Early-starts doc review, 2026-12-04
 
-Scope: Kevin's 2026-12-04 early-starts changes to `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` (DW) and `docs/plans/2026-11-25-v1-execution-plan.md` (EX), in commits 511d6b8, 5fb03a3 and 9361129, and the round-2 fix commit that adds this record.
+Scope: the owner's 2026-12-04 early-starts changes to `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` (DW) and `docs/plans/2026-11-25-v1-execution-plan.md` (EX), in commits 511d6b8, 5fb03a3 and 9361129, and the round-2 fix commit that adds this record.
 
 ## Method
 
@@ -14,9 +14,9 @@ Round 1: ce-coherence-reviewer, ce-feasibility-reviewer and ce-adversarial-docum
 | Feasibility | 8 | 1 | 5 | 2 |
 | Adversarial | 13 | 6 | 5 | 2 |
 
-## Kevin's answers (round 1)
+## Owner's answers (round 1)
 
-- **K1, own-gear session:** held on the first tagged release binary from U4.9 (K-GO tag), after U4.9, U4.11, U4.13 and U4.18 have merged. It counts as run only when its write-up in `docs/pilot/` checks each device's verdict against Kevin's own record of what is patched. A known-affected device shown as `not_listed` or `not_affected` is a must-fix and blocks §5a item 8 and OP-4 W7 to W9. It does not count toward the 3 MSP sessions (ADV-1, ADV-3, F4).
+- **K1, own-gear session:** held on the first tagged release binary from U4.9 (K-GO tag), after U4.9, U4.11, U4.13 and U4.18 have merged. It counts as run only when its write-up in `docs/pilot/` checks each device's verdict against the owner's own record of what is patched. A known-affected device shown as `not_listed` or `not_affected` is a must-fix and blocks §5a item 8 and OP-4 W7 to W9. It does not count toward the 3 MSP sessions (ADV-1, ADV-3, F4).
 - **K2, BG-LAG:** starts when U3.7 has merged and its HQ step enables the publish schedules. No public publishing before U3.7 merges; the first catch-up drain is left out of the 7 days (ADV-13).
 - **K3, job hold:** a queue rule owned by U2.12 (`claim_jobs` `p_kinds`), not a U2.1 rule. No worker schedule or invoke on hosted before U2.12's HQ step. U2.1 and U2.3 only enqueue (F1, F2, ADV-4).
 
@@ -39,7 +39,7 @@ Round 1: ce-coherence-reviewer, ce-feasibility-reviewer and ce-adversarial-docum
 ## Not applied (round 1)
 
 - Coherence "Lane A omits U2.7a": wrong; U2.7a merged as #53.
-- Coherence "U3.3 must not change the 402-record output is an added constraint": kept, as it is stricter and matches Kevin's 2026-12-03 slice test.
+- Coherence "U3.3 must not change the 402-record output is an added constraint": kept, as it is stricter and matches the owner's 2026-12-03 slice test.
 
 ## Orchestrator call
 
@@ -57,8 +57,8 @@ Verdict READY WITH FIXES: 6 P2 and 4 P3, all fixed in the round-2 commit.
 - R2-7: §3 HQ row follows D-70: only destructive steps and the K-GO row's items need K-GO.
 - R2-8: OP-2 W1 width is 1.
 - R2-9: EX U3.5 deps add U3.6.
-- R2-10: EX U4.10 Verify counts 3 MSP write-ups plus Kevin's own-gear write-up.
-- Also: §5a says a lane's order is a start order; a unit waiting on a Kevin gate does not hold up the next unit once their files and resources are disjoint.
+- R2-10: EX U4.10 Verify counts 3 MSP write-ups plus the owner's own-gear write-up.
+- Also: §5a says a lane's order is a start order; a unit waiting on a the owner gate does not hold up the next unit once their files and resources are disjoint.
 
 ## Final status
 

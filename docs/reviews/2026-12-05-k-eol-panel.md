@@ -1,18 +1,18 @@
 # K-EOL consensus panel record (U3.10)
 
-Date: 2026-12-05. Run id: `wf_488a59e3-e02`. Source: `docs/research/2026-12-04-eol-source-packet.md`. Result: 8 items passed and 10 went to Kevin; round 2 (2026-12-05, `docs/reviews/2026-12-05-k-gates-round2.md`) decided 3 of the 10, and the other 7 are decided as "drop". Now 18 decided, 0 for Kevin.
+Date: 2026-12-05. Run id: `wf_488a59e3-e02`. Source: `docs/research/2026-12-04-eol-source-packet.md`. Result: 8 items passed and 10 went to the owner; round 2 (2026-12-05, `docs/reviews/2026-12-05-k-gates-round2.md`) decided 3 of the 10, and the other 7 are decided as "drop". Now 18 decided, 0 for the owner.
 
 ## 1. Method
 
 Three independent checkers opened each source page in the packet. They were a page reader, a term definer and a skeptic. Each gave one item per vendor mapping line in section 0a (Fortinet, Cisco, SonicWall, Netgate) and one item per vendor source URL. Each answer was confirmed, wrong or unreadable, with a finding and a quote.
 
-An item passed only if all three agreed and a fresh verifier saw the quote on the page. Everything else goes to Kevin. The checkers used a browser for script-rendered pages. curl and WebFetch see only an empty shell on those.
+An item passed only if all three agreed and a fresh verifier saw the quote on the page. Everything else goes to the owner. The checkers used a browser for script-rendered pages. curl and WebFetch see only an empty shell on those.
 
 Limits that still hold:
 
 - Nothing in `catalog/` or the packet's tables changes in this commit. No train rows, statuses or `as_of` values were written.
-- The run's output file holds verifier notes only for items that reached Kevin. For the passed items it does not hold a per-item verifier result, so the passed list rests on the three checkers' agreement.
-- Forum hosts (`community.fortinet.com`, `community.ui.com`) and `endoflife.date` are never sources (Kevin, 2026-12-05; D-67). Those items were marked wrong without being opened.
+- The run's output file holds verifier notes only for items that reached the owner. For the passed items it does not hold a per-item verifier result, so the passed list rests on the three checkers' agreement.
+- Forum hosts (`community.fortinet.com`, `community.ui.com`) and `endoflife.date` are never sources (owner, 2026-12-05; D-67). Those items were marked wrong without being opened.
 
 ## 2. Passed or decided (18)
 
@@ -26,7 +26,7 @@ Limits that still hold:
 
 SonicWall details the checkers added:
 
-- **The packet is wrong that SonicWall has no firmware source.** All three checkers say the page has SonicOS firmware rows with `end_of_support` dates. Examples: SonicOS 7.3.2 ends 2027-02-23; 7.3.1 and 7.3.0 end 2026-09-30; 7.1.x and 7.0.X end 2025-09-30; 6.5.4.15 and older 6.x end 2025-02-04; 7.3.3 has a blank date. See `src:sonicwall` in section 3. The fresh verifier could not see these strings, because the data is script-rendered. The claim needs one browser check by Kevin.
+- **The packet is wrong that SonicWall has no firmware source.** All three checkers say the page has SonicOS firmware rows with `end_of_support` dates. Examples: SonicOS 7.3.2 ends 2027-02-23; 7.3.1 and 7.3.0 end 2026-09-30; 7.1.x and 7.0.X end 2025-09-30; 6.5.4.15 and older 6.x end 2025-02-04; 7.3.3 has a blank date. See `src:sonicwall` in section 3. The fresh verifier could not see these strings, because the data is script-rendered. The claim needs one browser check by the owner.
 - **A second, labelled date is available.** Hardware LRM (Limited Retirement Mode) allows fixes only for critical bugs and vulnerabilities. Software has a "Limited Support" phase before End of Support: "No new code fixes will be generated except under extreme circumstances". Two checkers suggest showing this as a second date, like Fortinet's EOES. The packet proposes none.
 - **SMA 1000 and GMS software use different fields.** The end-of-support field is empty there. The page data has `limited_support_date` and `support_discontinued_date` instead, and the fixes-stop field is `support_discontinued_date`. Example: GMS 9.4.1 has limited support 2024-12-01 and discontinued 2025-06-01. The on-screen column label is rendered by script and was not seen.
 - No NSM rows were found, so `network-security-manager-nsm` has no source.
@@ -36,7 +36,7 @@ SonicWall details the checkers added:
 | Id | Result | Evidence |
 |---|---|---|
 | `src:` Cisco FTD compatibility (`.../compatibility/threat-defense-compatibility.html`) | Valid source for FTD train dates. | Cisco's own page. "Table 28. Software EOL announcements" has Version, End of sale, End of updates, End of support, Announcement, in YYYY-MM-DD. Rows read 2026-12-05: 7.7 is 2026-09-29, 2027-09-29, 2028-09-30; 7.3 is 2025-11-18, 2026-05-18, 2027-11-30; 7.2 is 2025-11-18, 2026-11-18, 2027-11-30. Terms are not defined on the page. curl gets 403; WebFetch reads it. |
-| `src:` Cisco notice listing (`.../firepower-ngfw/eos-eol-notice-listing.html`) | Valid as an index of notices, not a date table. | Newest entry is FTD/FMC 7.7(x), dated 31/Mar/2026. The linked English notices carry the milestone tables and definitions. Software and hardware notices are mixed (Firepower 2100, 4100 and 9300 hardware sit beside the software ones), so Kevin must open a software notice. French-Canadian copies exist, as the packet says. |
+| `src:` Cisco notice listing (`.../firepower-ngfw/eos-eol-notice-listing.html`) | Valid as an index of notices, not a date table. | Newest entry is FTD/FMC 7.7(x), dated 31/Mar/2026. The linked English notices carry the milestone tables and definitions. Software and hardware notices are mixed (Firepower 2100, 4100 and 9300 hardware sit beside the software ones), so the owner must open a software notice. French-Canadian copies exist, as the packet says. |
 | `src:` Cisco FMC compatibility (`.../compatibility/management-center-compatibility.html`) | Usable FMC source. The packet's "not opened" is wrong. | The page opens and has "Table 21. Software EOL announcements", with the same columns and the same dates as the FTD table. The same term mapping applies. This can move FMC from a lead to a source. |
 | `src:` Netgate versions (`docs.netgate.com/.../releases/versions.html`) | Valid, status only, for `pfsense-plus` and `pfsense-ce`. | Separate Plus and CE tables with a Support icon and no end dates. The string "frr" does not appear, so the page does not cover `pfsense-pkg-frr`, and that row is wrong for it. |
 | `src:` Netgate release index (`docs.netgate.com/.../releases/index.html`) | Valid as a supported/unsupported split, with no dates and no policy text. | Sections "Current and Upcoming Supported Releases" and "Older/Unsupported Releases" for Plus and CE. |
@@ -69,9 +69,9 @@ Round 1 was unanimous on each (wrong or unreadable). The recommendation in each 
 
 Totals: 2a 3 + 2b 5 + 2c 3 + 2d 7 = 18.
 
-## 3. For Kevin (0)
+## 3. For the owner (0)
 
-None. In round 1, 8 items passed and 10 went to Kevin. Round 2 decided 3 of the 10 (section 2c). The other 7 had unanimous round-1 answers and are decided as "drop" (section 2d). Kevin's earlier asks (a browser check of the Fortinet 7.4 to 8.0 rows, a ruling on Extended EOS, a one-row SonicWall check) were answered by the two round-2 browser reads and the judge's re-fetch.
+None. In round 1, 8 items passed and 10 went to the owner. Round 2 decided 3 of the 10 (section 2c). The other 7 had unanimous round-1 answers and are decided as "drop" (section 2d). The owner's earlier asks (a browser check of the Fortinet 7.4 to 8.0 rows, a ruling on Extended EOS, a one-row SonicWall check) were answered by the two round-2 browser reads and the judge's re-fetch.
 
 ## 4. Next
 

@@ -21,7 +21,7 @@
 
 ## 2. Confirmed findings and how the plan resolves them
 
-The root cause behind #1, #4 and seven of the duplicates: the agents' `gh` identity is Kevin's admin account. Any "Always" ruleset bypass is therefore held by every agent, and a hook on `--admin` does not cover `git push` or `gh api`.
+The root cause behind #1, #4 and seven of the duplicates: the agents' `gh` identity is the owner's admin account. Any "Always" ruleset bypass is therefore held by every agent, and a hook on `--admin` does not cover `git push` or `gh api`.
 
 | # | Sev | Finding | Resolution in the plan |
 |---|---|---|---|
@@ -38,11 +38,11 @@ The root cause behind #1, #4 and seven of the duplicates: the agents' `gh` ident
 | 14 | should | Binary checksums fetched at run time prove nothing; osv-scanner was unpinned | Hard-coded sha256 literals for all four tools, with a monthly manual bump |
 | 16 | should | Dependabot review read the changelog, and no cooldown was set | Review the code compare diff; 7-day cooldown |
 | 18 | should | Release path: tags unprotected, caches allowed, permissions unset | `release-tags` ruleset (U0.13 step 4); U4.9 no caches, publish-only write permissions |
-| 30 | should | The labelled set never blocks a merge, so a clean-parse `not_listed` regression can merge | Per-record regression gate with a Kevin-edited exception list (D-c, section 6 row 2b) |
+| 30 | should | The labelled set never blocks a merge, so a clean-parse `not_listed` regression can merge | Per-record regression gate with a the owner-edited exception list (D-c, section 6 row 2b) |
 | 34 | should | The path-based `NORMALIZER_VERSION` check misses `compare.ts`, and the PR-body escape is self-serve | Output-based check: rules hash vs version file, with no escape |
 | 38 | should | U4.10 and U6.4 were already taken | Renamed U4.11 and U6.6 (U6.5 is taken too) |
 | 40 | should | New `ci.yml` changes had no owner; OP-0 and the Phase 0 exit were not updated | Section 10 lists the owner per phase and the edits to OP-0 and the exit |
-| 41 | should | The plan settled the root-copy question for Kevin | Root-copy check dropped; stays with Kevin's open nit |
+| 41 | should | The plan settled the root-copy question for the owner | Root-copy check dropped; stays with the owner's open nit |
 | 8 | nit | `unshare -rn` is blocked on Ubuntu 24.04 | `sudo unshare -n`, a route check first, and Deno permissions as the first oracle |
 | 9 | nit | Job-level `if:` cannot see changed paths | `changes` job |
 | 15 | nit | A job with `issues: write` ran third-party code | `scan` and `notify` split, with a fixed issue body |
@@ -87,17 +87,17 @@ A fresh adversarial reviewer (opus) was given the revision and section 2's findi
 | N3 | should | `*.md` included `.github/pull_request_template.md`; `--auto` was not restricted to docs PRs | `.github/**` and `packages/**` excluded from the docs class. `--auto` only when `code=false`. CLAUDE.md rule edits are reviewed |
 | N5 | should | With no bypass there was no recovery procedure | Break-glass steps (U0.13 step 9) |
 | N6 | should | Drafts cannot auto-merge; a failed docs PR could sit unnoticed | Docs PRs open ready; the agent watches until merged and reports a failure |
-| N7 | should | Replacing `--no-ff` edits Kevin's closed OD-3 | Folded into D-a, which Kevin decides |
+| N7 | should | Replacing `--no-ff` edits the owner's closed OD-3 | Folded into D-a, which the owner decides |
 | #6 (partly) | should | `static` had no fetch depth | `fetch-depth: 0` and the base rule on `static` |
-| #4 (partly) | must | Agents still act as Kevin's admin account until D-f | Stated in U0.13 step 7: until then, the controls guard against mistakes, not against a misbehaving agent |
+| #4 (partly) | must | Agents still act as the owner's admin account until D-f | Stated in U0.13 step 7: until then, the controls guard against mistakes, not against a misbehaving agent |
 | #13 (partly) | should | Docs auto-merge could carry gate files | Resolved by N3 |
-| #30 (partly) | should | Commit authorship cannot prove a "Kevin-edited" exception list entry is Kevin's | D-c: an entry is valid only with Kevin's own PR comment linked from the review section |
+| #30 (partly) | should | Commit authorship cannot prove a "the owner-edited" exception list entry is the owner's | D-c: an entry is valid only with the owner's own PR comment linked from the review section |
 | N8 | nit | Actions read cannot dispatch or re-run; token expiry | Actions RW; expiry date recorded and renewed |
 | N9 | nit | "Dismiss stale approvals" does nothing with 0 approvals | Dropped |
 
 ## 4. Section 4a review (2026-11-27)
 
-Kevin accepted docs PRs (D-60) and asked for expected-behaviour tests to be written before the change, with a push only when they pass. Section 4a was added for this. One feasibility reviewer (opus) checked it. All of the findings below were applied.
+The owner accepted docs PRs (D-60) and asked for expected-behaviour tests to be written before the change, with a push only when they pass. Section 4a was added for this. One feasibility reviewer (opus) checked it. All of the findings below were applied.
 
 | Sev | Finding | Resolution |
 |---|---|---|
@@ -127,9 +127,9 @@ Kevin accepted docs PRs (D-60) and asked for expected-behaviour tests to be writ
 | Item | Votes (security · maintainer · rules · adversarial) | Outcome | Recorded | Dissent |
 |---|---|---|---|---|
 | D-b fast-check | amend · amend · amend · amend | Amend: exact pin, Dependabot only, `src` import guard in U0.14, fixed seed and bounded runs | D-62, D-27 line | Maintainer wanted a scheduled random-seed run; left out as extra scope |
-| D-c labelled-set gate | amend · accept · amend · amend | Amend: baseline `affected` or `unverified` on `main`; expiring entries; list missing or expired fails; active entries printed; Kevin's own approval quoted, stated as a mistake-guard, because agents post as his account | D-63, D-45 line | Adversarial wanted to compare against the label alone; rejected, because that would gate the rate D-45 keeps report-only |
+| D-c labelled-set gate | amend · accept · amend · amend | Amend: baseline `affected` or `unverified` on `main`; expiring entries; list missing or expired fails; active entries printed; the owner's own approval quoted, stated as a mistake-guard, because agents post as their account | D-63, D-45 line | Adversarial wanted to compare against the label alone; rejected, because that would gate the rate D-45 keeps report-only |
 | D-d secret scanner | amend · amend · accept · amend | Amend: gitleaks also in `pre-push`, to prevent leaks, not only detect them. The plan's reason was wrong: secret scanning is not even a paid option on a user-owned private Pro repo | D-61 | Rules lens wanted the **verify** marker kept; the fetched docs settle it. Maintainer wanted a quarterly sha256 bump; the monthly cadence stands |
-| D-e `supabase-prod` | amend · accept · amend · amend | Amend: premise confirmed (no required reviewers on private Pro). `ci-ok` with 0 approvals is not a review; `check-workflows` allowlist before H3; agents never dispatch `supabase-prod` workflows | D-58 line | Maintainer accepted as written: a reviewer would only be Kevin approving his own account |
+| D-e `supabase-prod` | amend · accept · amend · amend | Amend: premise confirmed (no required reviewers on private Pro). `ci-ok` with 0 approvals is not a review; `check-workflows` allowlist before H3; agents never dispatch `supabase-prod` workflows | D-58 line | Maintainer accepted as written: a reviewer would only be the owner approving their own account |
 
 **Still verify:** push protection on a user-owned private Pro repo (D-61); whether rulesets enforce on a user-owned private Pro repo (D-58 line; U0.13 step 8 settles it).
 

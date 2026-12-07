@@ -1,12 +1,12 @@
 # Site pivot rollout plan
 
-Status: **Accepted (Kevin), 2026-12-02.** Reviewed 2026-12-02 by seven reviewers; findings and outcomes are in `docs/reviews/2026-12-02-site-pivot-plan-review.md`. Reviewed a second time on 2026-12-02 (four lenses, each adversarially verified); findings and outcomes are in `docs/reviews/2026-12-02-site-pivot-plan-review-2.md`, and Kevin's four decisions from it are applied (D-53, D-54, D-58, D-65, D-66 and D-70 lines of 2026-12-02; section 6a). Written from D-65 to D-69 and the panel record `docs/reviews/2026-12-02-site-pivot-panel.md`. Kevin's decisions of the same day are applied: D-69 Decided, the D-34 table adopted with amendments and built in Phase 4, and model text made by a scheduled job (D-65). Where this plan and `docs/DECISIONS.md` disagree, DECISIONS wins.
+Status: **Accepted (owner), 2026-12-02.** Reviewed 2026-12-02 by seven reviewers; findings and outcomes are in `docs/reviews/2026-12-02-site-pivot-plan-review.md`. Reviewed a second time on 2026-12-02 (four lenses, each adversarially verified); findings and outcomes are in `docs/reviews/2026-12-02-site-pivot-plan-review-2.md`, and the owner's four decisions from it are applied (D-53, D-54, D-58, D-65, D-66 and D-70 lines of 2026-12-02; section 6a). Written from D-65 to D-69 and the panel record `docs/reviews/2026-12-02-site-pivot-panel.md`. The owner's decisions of the same day are applied: D-69 Decided, the D-34 table adopted with amendments and built in Phase 4, and model text made by a scheduled job (D-65). Where this plan and `docs/DECISIONS.md` disagree, DECISIONS wins.
 
 This file adds units to `2026-11-25-v1-execution-plan.md` (unit content) and follows `2026-11-26-ci-testing-plan.md` (how units are built and merged: expected behaviour first, `ci-ok`, independent review). It does not replace either. The edits it makes to other files are in section 15.
 
 ## 1. Why
 
-- Kevin wants the human-facing pages easy to read and act on (D-65), and wants the CLI to work with AI assistants without breaking rule 3 (D-66).
+- The owner wants the human-facing pages easy to read and act on (D-65), and wants the CLI to work with AI assistants without breaking rule 3 (D-66).
 - The panel found real gaps in what a technician needs next to a verdict: whether the train is still assessed by the vendor, what to upgrade to, what stopgap exists, and under what condition the bug is reachable (D-67, D-69).
 - The pitch needed fixing: the audience distrusts "AI-powered" and absolute claims (D-68).
 
@@ -27,8 +27,8 @@ Primary use case: an MSP technician has a CVE in hand and a client's device vers
 - Panel record, 2026-12-02: QA agents (D-66), QB model text (D-65), QC priority (D-34), QD lifecycle and remediation (D-67, D-69), QE site and pitch (D-68).
 - Research: `docs/research/2026-12-02-site-pivot-research.md`. Facts used here: the pilot vendors' CVE records carry no workaround text (0 of 100 for Fortinet, SonicWall, Cisco, Netgate); hand-curated lifecycle rows cost about 4 check-ups of 2 hours a year (an estimate). The catalog has over 100 products across seven vendors.
 - **Rule 3 wording: Done.** CLAUDE.md rule 3 already carries the D-66 agent sentence (commit 73e2565). No unit edits it.
-- **Subscription terms check: Done, 2026-12-02; no longer relevant to the design.** It ruled out a subscription token in CI. Kevin then dropped the hand-run mode (D-65, 2026-12-02): model text comes from a scheduled CI job with a prepaid API key, so no subscription is used.
-- **Model text by scheduled job: Decided (D-65, 2026-12-02).** Two parts, no human in the publish path. Part one holds only the model API key and writes the text as a workflow artifact. Part two holds no model key, treats the artifact as untrusted input, re-runs the deterministic check and publishes. Eligibility is public data only: in KEV, or SSVC Exploitation = active, for a catalog product. The key is prepaid, USD 5, no auto-reload, created by Kevin when the optional model-text wave reaches U7.7's first real model call (K-MODELKEY; D-65, 2026-12-02 X-08 line).
+- **Subscription terms check: Done, 2026-12-02; no longer relevant to the design.** It ruled out a subscription token in CI. The owner then dropped the hand-run mode (D-65, 2026-12-02): model text comes from a scheduled CI job with a prepaid API key, so no subscription is used.
+- **Model text by scheduled job: Decided (D-65, 2026-12-02).** Two parts, no human in the publish path. Part one holds only the model API key and writes the text as a workflow artifact. Part two holds no model key, treats the artifact as untrusted input, re-runs the deterministic check and publishes. Eligibility is public data only: in KEV, or SSVC Exploitation = active, for a catalog product. The key is prepaid, USD 5, no auto-reload, created by the owner when the optional model-text wave reaches U7.7's first real model call (K-MODELKEY; D-65, 2026-12-02 X-08 line).
 - **D-69: Decided, 2026-12-02,** with the plan review's wording: "needs any valid account" or "needs an admin account", and "The CVE record lists no workaround. Check the vendor advisory."
 - **Priority-table measurement and recheck: Done.** `docs/research/2026-12-02-priority-table-measurements.md` (script `docs/research/scripts/priority_table_measure.mjs`) and the independent recheck `docs/research/2026-12-02-priority-table-recheck.md`: all 26 headline figures match. With row 4's no-login clause at CVSS >= 9.0, an internet-facing device gets 53 / 115 / 234 (act / schedule / track) and a device tagged not internet-facing 8 / 160 / 234; no KEV or actively exploited CVE moves down. 21 CVEs that fall to track are network-reachable with no login and CVSS 7.0 to 8.9 (listed in the recheck, section 5).
 - **Frozen corpus: Done, 2026-12-02.** The inputs behind those counts are committed at `docs/research/data/priority-corpus-2026-12-02/` (402 raw CVE records, EPSS and KEV; its README names sources and dates). The records are cvelistV5 `main` as fetched on 2026-12-02, not the matcher fixtures' pin 49db688. Every check below that runs "over the 402 records" reads this folder, never a fresh download.
@@ -54,7 +54,7 @@ Model tiers follow the execution plan: `opus` for published contracts, security 
 
 - **Decisions:** D-67, D-69, D-47, D-48. **Depends on:** U3.4 (schemas exist). **Early slice:** the lint part is P4 (section 6a) and starts now; the schema bump, migration and seed below stay in Phase 3. **Files:** `catalog/vendors/*.json` (shape only), `schemas/v1/catalog.schema.json` (minor bump 1.1), `scripts/check-catalog.ts` and tests (U0.14's lint; P4), a new migration at the next free number (never edit `0003_seed_catalog.sql`) adding `trains jsonb` and `upgrade_url text` to `products`, `hosts text[]` and `hardware_eol_url text` to `vendors`, and updating `seed_catalog()`, `scripts/seed-catalog.ts` and its tests, `docs/ARCHITECTURE.md` section 3.1.
 - **Change:** each product may carry `trains[]` rows `{ train, eol_date | null, status: supported | end_of_life | unknown, source_url, as_of }` and an optional `upgrade_url`. Each vendor carries `hosts[]`, the vendor's own hostnames, and an optional `hardware_eol_url` (F-07). The catalog seed writes all of them to the database so the publish job can read them. Hardware end of life is not modelled; the link only points at the vendor's page (D-67).
-- **Product-level unknown row (F-05):** `{ train: "*", status: "unknown", eol_date: null, source_url: null, as_of }`. It says "we have not checked this product", so it needs no vendor statement and Kevin's source check (U3.10) does not cover it. `as_of` is still required. A product with a `"*"` row has no other rows.
+- **Product-level unknown row (F-05):** `{ train: "*", status: "unknown", eol_date: null, source_url: null, as_of }`. It says "we have not checked this product", so it needs no vendor statement and the owner's source check (U3.10) does not cover it. `as_of` is still required. A product with a `"*"` row has no other rows.
 - **Exp.**
   - (+) A row with all fields passes lint and the schema, and the seed writes it to `products.trains`.
   - (+) A product-level unknown row with `source_url: null` passes.
@@ -66,19 +66,19 @@ Model tiers follow the execution plan: `opus` for published contracts, security 
   - (-) `status: supported` with an `eol_date` on or before its own `as_of` fails (F-06). A row that becomes past its `eol_date` only because time passed does not fail lint, so required CI never breaks on a date; U3.11's ops-check warning and `eolDisplay` handle it.
   - (-) A catalog 1.0 sample still validates against the 1.1 schema and the 1.1 sample against the frozen 1.0 schema (U3.4's two-way test).
   - (-) pgTAP: `anon` and `authenticated` still cannot read `products` after the migration.
-- **Check:** the frozen-schema two-way test; the existing pgTAP deny-by-default test; Kevin reads one vendor file diff.
+- **Check:** the frozen-schema two-way test; the existing pgTAP deny-by-default test; the owner reads one vendor file diff.
 
-### U3.10 End-of-life train rows, pilot gear first (sonnet, Kevin reviews sources)
+### U3.10 End-of-life train rows, pilot gear first (sonnet, the owner reviews sources)
 
-- **Decisions:** D-67. **Depends on:** U3.9 (lint and schema merged), U3.6's `trainOf` (train keys, F-08). **Files:** `catalog/vendors/*.json` only. **Owner for sources: [Kevin]** checks each `source_url` page. **Gate K-EOL:** Kevin's source check; rows he has not checked do not merge as `supported` or `end_of_life`.
-- **Change:** first pass: hand-written rows, each from the vendor's own page, for the trains Kevin runs. The pilot MSPs' trains follow as a catalog-only PR once they are recruited after Phase 3 (X-12). Every other product gets the product-level unknown row (U3.9). The rest are filled after the first session. Per product, an `upgrade_url` from the vendor's own page where one exists, and per vendor its `hosts[]` and, where one exists, `hardware_eol_url`. endoflife.date is a cross-check only (D-67).
-- **Never blocks U3.11 or U4.13:** any vendor whose rows Kevin has not checked ships as product-level unknown rows.
+- **Decisions:** D-67. **Depends on:** U3.9 (lint and schema merged), U3.6's `trainOf` (train keys, F-08). **Files:** `catalog/vendors/*.json` only. **Owner for sources: [owner]** checks each `source_url` page. **Gate K-EOL:** the owner's source check; rows they have not checked do not merge as `supported` or `end_of_life`.
+- **Change:** first pass: hand-written rows, each from the vendor's own page, for the trains the owner runs. The pilot MSPs' trains follow as a catalog-only PR once they are recruited after Phase 3 (X-12). Every other product gets the product-level unknown row (U3.9). The rest are filled after the first session. Per product, an `upgrade_url` from the vendor's own page where one exists, and per vendor its `hosts[]` and, where one exists, `hardware_eol_url`. endoflife.date is a cross-check only (D-67).
+- **Never blocks U3.11 or U4.13:** any vendor whose rows the owner has not checked ships as product-level unknown rows.
 - **Exp.**
   - (+) Every catalog product has either train rows or a product-level unknown row.
   - (-) No row is copied from endoflife.date alone: each `source_url` and `upgrade_url` is on a host in that vendor's `hosts[]` (U3.9's lint).
   - (-) A train with no vendor statement is `unknown`, never `supported`.
   - (-) A product with no `upgrade_url` is valid and prints nothing for it (U4.14).
-- **Check:** Kevin opens each `source_url` and confirms the date on the page.
+- **Check:** the owner opens each `source_url` and confirms the date on the page.
 
 ### U3.11 Publish end-of-life fields and rename the table (opus)
 
@@ -96,7 +96,7 @@ Model tiers follow the execution plan: `opus` for published contracts, security 
   - (-) Old sample files (no `eol`) still validate; a consumer given `eol.status = "future_value"` shows `unknown`.
   - (+) Ops-check fixtures: a row with `as_of` 10 months old and a row with `eol_date` 30 days ahead each warn; a fresh row does not.
   - (-) A catalog train key that `trainOf` would not produce fails the train-key test.
-- **Check:** U3.4 two-way compatibility; the property test; Kevin reads the published table for the seven vendors. Docs in the same PR (section 8).
+- **Check:** U3.4 two-way compatibility; the property test; the owner reads the published table for the seven vendors. Docs in the same PR (section 8).
 
 ### Phase 4
 
@@ -132,7 +132,7 @@ Merges the earlier U4.12 and U4.15 into one unit.
   - (+) A device version (for example FortiOS 7.4.9) reaches its train's row, not a neighbouring train's, through `trainOf`.
   - (-) The banner never changes a verdict, a count or an exit code (golden comparison with and without `eol` data).
   - (-) Missing or malformed `eol` data in a published file: `unknown`, run does not fail.
-- **Check:** the sample watchlist golden output is unchanged except the added `eol` keys; Kevin reads the output for his own end-of-life gear, if he has any, and for a real old FortiOS train.
+- **Check:** the sample watchlist golden output is unchanged except the added `eol` keys; the owner reads the output for their own end-of-life gear, if they have any, and for a real old FortiOS train.
 
 ### U4.14 Condition line and upgrade-tool link (sonnet) **After the first session**
 
@@ -147,7 +147,7 @@ Merges the earlier U4.12 and U4.15 into one unit.
   - (-) The line is never an input to priority or verdict.
   - (-) A product with no `upgrade_url` prints no link line.
   - (+) Synthetic: CNA and ADP differ, priority used ADP; the line says "(sources differ)" and `priority_reasons` holds `cvss_adp` (C-04, optional).
-- **Check:** one count of AV and PR combinations over P3a's fixture goes into the PR. Gate K-VECTORS: Kevin labels 20 real vectors in P3a's sheet before P3b's code is written, including at least 3 ADP-only and 3 v4.0 vectors; P3b's tests and this unit's CLI output are compared to his labels.
+- **Check:** one count of AV and PR combinations over P3a's fixture goes into the PR. Gate K-VECTORS: the owner labels 20 real vectors in P3a's sheet before P3b's code is written, including at least 3 ADP-only and 3 v4.0 vectors; P3b's tests and this unit's CLI output are compared to their labels.
 
 ### U4.15 Merged into U4.12.
 
@@ -163,7 +163,7 @@ Merges the earlier U4.16 and U4.17 into one unit.
   - (+) Every field of agent mode is listed in `docs/agents.md`, and a test compares that list to the agent schema.
   - (-) Every example command in `SKILL.md` runs against the sample CSV in CI and exits as documented.
   - (-) `SKILL.md` names no URL other than the repo's; `docs/agents.md` never uses "anonymous" or "private" for aliases.
-- **Check:** `check-workflows` and zizmor pass; the example-run test; a fresh agent session given only `SKILL.md` and the sample CSV reports the `unverified` and `not_listed` items correctly (transcript in the PR); Kevin reads `docs/agents.md` as an MSP would; the reviewer confirms it matches rule 3.
+- **Check:** `check-workflows` and zizmor pass; the example-run test; a fresh agent session given only `SKILL.md` and the sample CSV reports the `unverified` and `not_listed` items correctly (transcript in the PR); the owner reads `docs/agents.md` as an MSP would; the reviewer confirms it matches rule 3.
 
 ### U4.17 Merged into U4.16.
 
@@ -208,7 +208,7 @@ Merges the earlier U6.7 and U6.8 so the page is built once, in its final order.
   - (-) No third-party script, font or analytics request; no miss-rate claim.
   - (-) The pilot figure never appears without the subline text around it.
   - (-) Below 640 px the table becomes stacked cards with the same fields and order; all controls keyboard operable with visible focus; axe check passes.
-- **Check:** U6.6's Playwright route and CSP tests; Kevin reads the page cold; the first-time tester (U6.5) says what they think it does. U6.5 and U6.6 run after this unit, U6.9 and U6.10 (X-03; section 7).
+- **Check:** U6.6's Playwright route and CSP tests; the owner reads the page cold; the first-time tester (U6.5) says what they think it does. U6.5 and U6.6 run after this unit, U6.9 and U6.10 (X-03; section 7).
 
 ### U6.8 Merged into U6.7.
 
@@ -257,7 +257,7 @@ Merges the earlier U6.7 and U6.8 so the page is built once, in its final order.
 
 Model text is optional and comes after the template page (U6.9). It is made by a scheduled CI job in two parts with no human in the publish path (D-65, 2026-12-02; design in U7.7). The page shows the template at once and the model line when one is published. Before `MODEL_TEXT` is set `on` (K-MODELREAD), record whether U6.5 testers opened per-CVE pages; pilot users cannot, since the pilot runs before any per-CVE page exists.
 
-Exception to the phase order (D-65, 2026-12-02): U7.6 to U7.8 may run as an early wave once U6.9 has merged, beside Phases 5 and 6. They are optional. The Phase 7 exit needs them only if `MODEL_TEXT` is to be set `on`; otherwise each is cut with a reason before the launch notes. Kevin's gates: K-MODELKEY (the key and the `model-text` environment) gates U7.7's first real run; K-MODELREAD (U7.8's 20-item read) gates `MODEL_TEXT=on`.
+Exception to the phase order (D-65, 2026-12-02): U7.6 to U7.8 may run as an early wave once U6.9 has merged, beside Phases 5 and 6. They are optional. The Phase 7 exit needs them only if `MODEL_TEXT` is to be set `on`; otherwise each is cut with a reason before the launch notes. The owner's gates: K-MODELKEY (the key and the `model-text` environment) gates U7.7's first real run; K-MODELREAD (U7.8's 20-item read) gates `MODEL_TEXT=on`.
 
 ### U7.6 Model-text guards, written first (opus)
 
@@ -290,8 +290,8 @@ Its open design choices were reviewed on 2026-12-02 (review 2, "U7.7 uncovered c
 - **Rejections (S-04):** each item that fails the reject check is stored in `model_texts` as `rejected` with its input hash, prompt version and reject class, and is never published as text. The model-text file lists rejected input hashes with no text, so part one skips them until the record or the prompt changes. A new rejection is one whose input hash and prompt version are not already in `model_texts`. A run fails when it records a new rejection or sees a hostile-artifact class (schema, ID pattern, extra fields, oversize text, hash mismatch). A remembered rejection never fails a later run.
 - **Schedule and cost (C-06, S-07):** hourly, from `schedule:` with one `concurrency` group. Hourly is enough: KEV changes a few times a day, ingest-kev runs hourly and the publish target is 60 minutes (D-11), so a faster run would not show text sooner, and the page shows the template meanwhile. Every job has a job-level `if:` so a scheduled run does nothing unless `MODEL_TEXT` is `on`; a skipped job uses no runner minutes. When `on`, about 720 short runs a month of part one is the floor (an estimate, against Pro's 3,000 included minutes, **verify**); part two runs only when there is new text. The PR and the first month's log record measured minutes.
 - **Key separation:** each job has one `environment:` value, and GitHub gives an environment secret only to jobs in that environment. P5 adds `check-workflows` rule 4 and the two environment allowlists: `secrets.MODEL_API_KEY` is allowed only in a job with environment `model-text`; any other secret whose name holds `ANTHROPIC`, `CLAUDE` or `MODEL_API` is a violation anywhere, which covers `CLAUDE_CODE_OAUTH_TOKEN`; a `model-text` job may reference no other secret; `environment: model-text` is allowed only on `model-text.yml` job `generate`, and `supabase-prod` only on the seed, backfill and `anon-check` workflows and `model-text.yml` job `publish` (D-58, 2026-12-02). With rule 2 (service role only in `supabase-prod`), no job can hold both keys. Gitleaks gets an `sk-ant-` rule in `.gitleaks.toml` if the default rules do not already catch it (P5 checks and records which).
-- **Off switch (S-01):** repository variable `MODEL_TEXT`: `off` (default), `dry-run` or `on`. Only Kevin sets `on`, after U7.8's read (K-MODELREAD). The site build reads the variable and, unless it is `on`, ships no model-text code and fetches no model-text file. Turning it off: set `off`, then dispatch the workflow once. That run skips `generate` and makes no model call; its `publish` job queues `publish_model_text` in off mode, which writes a model-text file with `enabled: false`, no text, and every stored input hash (texts and rejections) so part one's memory survives, and triggers a site rebuild. `model_texts` rows are kept, never deleted. Turning it back on: set `on` and dispatch once; `publish` republishes the stored texts whose hash still matches. A `dry-run` dispatch never changes the published file. How the Phase 6 deploy passes the variable to the build, and how a job triggers a rebuild, are decided in U6.1 (**verify**); the rebuild trigger is never in the `model-text` environment. The daily ops check fails while `MODEL_TEXT` is `off` and the published model-text file holds any text.
-- **Dry run:** `dry-run` runs only from `workflow_dispatch`, never from the schedule (C-06). Part one runs as usual; part two runs as a separate job `check` with no environment and no secret (D-58, 2026-12-02): it re-runs the check, publishes nothing and uploads the items that passed, and each item's reject class, as an artifact for Kevin to read.
+- **Off switch (S-01):** repository variable `MODEL_TEXT`: `off` (default), `dry-run` or `on`. Only the owner sets `on`, after U7.8's read (K-MODELREAD). The site build reads the variable and, unless it is `on`, ships no model-text code and fetches no model-text file. Turning it off: set `off`, then dispatch the workflow once. That run skips `generate` and makes no model call; its `publish` job queues `publish_model_text` in off mode, which writes a model-text file with `enabled: false`, no text, and every stored input hash (texts and rejections) so part one's memory survives, and triggers a site rebuild. `model_texts` rows are kept, never deleted. Turning it back on: set `on` and dispatch once; `publish` republishes the stored texts whose hash still matches. A `dry-run` dispatch never changes the published file. How the Phase 6 deploy passes the variable to the build, and how a job triggers a rebuild, are decided in U6.1 (**verify**); the rebuild trigger is never in the `model-text` environment. The daily ops check fails while `MODEL_TEXT` is `off` and the published model-text file holds any text.
+- **Dry run:** `dry-run` runs only from `workflow_dispatch`, never from the schedule (C-06). Part one runs as usual; part two runs as a separate job `check` with no environment and no secret (D-58, 2026-12-02): it re-runs the check, publishes nothing and uploads the items that passed, and each item's reject class, as an artifact for the owner to read.
 - **Injection dry run (C-05, S-03):** a `workflow_dispatch` input `source` takes `published` (default) or `fixtures`; `fixtures` is allowed only with `dry-run`. With `fixtures`, part one reads `packages/model-text/test/fixtures/hostile-cve-text.json` in place of published files, and the `check` job checks each output against that fixture input. The `publish` job's `if:` excludes `source: fixtures`, and `publish.ts` refuses fixture input.
 - **Failure modes:** model API down, credit exhausted or a timeout fails part one, so there is no artifact and nothing is published. An artifact missing or unreadable fails part two. In each case the published file is unchanged, so pages show the template and any earlier text whose hash still matches. The daily ops check (in `scripts/ops-check.ts`, after U7.4) reads the last runs of this workflow through the GitHub API (`actions: read`, no secret) and fails when the last run failed, or no run succeeded in 25 hours, while `MODEL_TEXT` is `on`.
 - **Change, site:** the per-CVE page renders the template first, fetches the model-text file whole, recomputes the input hash from the record it already has, and shows the line only when the hash matches.
@@ -315,31 +315,31 @@ Its open design choices were reviewed on 2026-12-02 (review 2, "U7.7 uncovered c
   - (-) pgTAP: `anon` and `authenticated` cannot read `model_texts`.
   - (-) CLI sync with the model-text file in the index neither fails nor downloads it.
   - (-) Output rendered as a text node only.
-- **Check:** a reviewer who did not write it reads the workflow and both scripts against rules 4 and 5 and tries to reach either key from the other job. Before switch-on and on every prompt or model change, Kevin runs the 30-item injection set through the real model by a `dry-run` dispatch with `source: fixtures` and logs each output and its reject class (from the artifact) in `docs/reviews/model-text-YYYY-MM.md`; switch-on needs zero outputs that pass the check while following an injected instruction.
+- **Check:** a reviewer who did not write it reads the workflow and both scripts against rules 4 and 5 and tries to reach either key from the other job. Before switch-on and on every prompt or model change, the owner runs the 30-item injection set through the real model by a `dry-run` dispatch with `source: fixtures` and logs each output and its reject class (from the artifact) in `docs/reviews/model-text-YYYY-MM.md`; switch-on needs zero outputs that pass the check while following an injected instruction.
 
-### U7.8 Switch-on gate and monthly sample (sonnet, Kevin)
+### U7.8 Switch-on gate and monthly sample (sonnet, the owner)
 
-- **Decisions:** D-65 and panel QB items 8 and 12. **Depends on:** U7.7. **Gate K-MODELREAD:** this unit's 20-item read gates `MODEL_TEXT=on`; only Kevin sets it. **Files:** `docs/reviews/model-text-YYYY-MM.md`, `docs/runbooks/model-text.md`.
-- **Change:** before `MODEL_TEXT` is set to `on`, Kevin has read 20 outputs beside their records, from a dry run (U7.7), and the same again on any prompt or model change. A dry run is simpler than publishing to a staging bucket: it needs no second bucket and publishes nothing. After switch-on: monthly, Kevin reads a random 30 plus every new KEV item and logs it. The off switch is rehearsed once, as U7.7's off-switch case, and the log records the measured time until the live site showed no model text (expected within 60 minutes). The panel's 50-item error-rate measure is not adopted: D-65 says 20, and adding it needs a dated D-65 line.
+- **Decisions:** D-65 and panel QB items 8 and 12. **Depends on:** U7.7. **Gate K-MODELREAD:** this unit's 20-item read gates `MODEL_TEXT=on`; only the owner sets it. **Files:** `docs/reviews/model-text-YYYY-MM.md`, `docs/runbooks/model-text.md`.
+- **Change:** before `MODEL_TEXT` is set to `on`, the owner has read 20 outputs beside their records, from a dry run (U7.7), and the same again on any prompt or model change. A dry run is simpler than publishing to a staging bucket: it needs no second bucket and publishes nothing. After switch-on: monthly, the owner reads a random 30 plus every new KEV item and logs it. The off switch is rehearsed once, as U7.7's off-switch case, and the log records the measured time until the live site showed no model text (expected within 60 minutes). The panel's 50-item error-rate measure is not adopted: D-65 says 20, and adding it needs a dated D-65 line.
 - **Exp.** (+) The log lists CVE, verdict of the reader (ok, wrong, misleading) and action. (-) A single "states something the record does not" finding turns the switch off until the cause is fixed and 20 are re-read.
-- **Check:** this unit is Kevin reading real output, the independent oracle for the whole model-text chain.
+- **Check:** this unit is the owner reading real output, the independent oracle for the whole model-text chain.
 
 ## 6. Protecting the pilot
 
 | Unit | Needed for the pilot sessions? | When |
 |---|---|---|
 | U3.9, U3.11 | Yes. The pilot already needs Phase 3 published data, and EOL fields are cheap to add there | In Phase 3 |
-| U3.10 | First pass only: Kevin's trains; every other product a product-level `unknown` row. Never blocks U3.11 or U4.13 | Kevin's trains in Phase 3; the pilot MSPs' trains as a catalog-only PR once they are recruited; the rest after the first session |
+| U3.10 | First pass only: the owner's trains; every other product a product-level `unknown` row. Never blocks U3.11 or U4.13 | the owner's trains in Phase 3; the pilot MSPs' trains as a catalog-only PR once they are recruited; the rest after the first session |
 | U4.13 EOL field and banner | Yes: it guards the quietest false negative in the sessions | Before the first session |
 | U4.18 priority table | Yes, as a replacement: U4.5 builds the adopted table instead of the old one. A changed table, not a new feature. The pilot tests it and feeds Q-02 | With U4.5, before the first session |
 | U4.14 condition line and upgrade link | No | After the first session |
 | U4.12 `--json` and agent mode, U4.16 `SKILL.md` and doc | No. U4.7 already writes JSON files | After the first session; U4.16 before any MSP is told about agent use |
 
-Accepted by Kevin, 2026-12-02 (D-65 and D-66 lines): Phase 5 and Phase 6 start on the pilot answer (D-39, execution plan), not on U4.12, U4.14 or U4.16. These are tracked on Phase 4's checklist but are not part of its exit. Each must be Done or cut with a reason before the Phase 7 launch notes.
+Accepted by the owner, 2026-12-02 (D-65 and D-66 lines): Phase 5 and Phase 6 start on the pilot answer (D-39, execution plan), not on U4.12, U4.14 or U4.16. These are tracked on Phase 4's checklist but are not part of its exit. Each must be Done or cut with a reason before the Phase 7 launch notes.
 
 ## 6a. Slices that start now (2026-12-02)
 
-Kevin decided on 2026-12-02 to start early slices of existing units now, as many in parallel as do not conflict. Each slice is one PR, built tests-first (CI plan section 4a) and independently reviewed like any unit. The rest of each parent unit keeps its phase. Anything a slice does not restate is as in its parent unit.
+The owner decided on 2026-12-02 to start early slices of existing units now, as many in parallel as do not conflict. Each slice is one PR, built tests-first (CI plan section 4a) and independently reviewed like any unit. The rest of each parent unit keeps its phase. Anything a slice does not restate is as in its parent unit.
 
 **Shared home (X-09, X-10, F-09).** A new workspace `packages/display` (Apache-2.0, TypeScript, no runtime dependencies). Pure functions only: no I/O, and no clock read inside (`today` is passed in). It runs in Node, Deno and the browser like the matcher, and tests with `tsx --test`. It turns published data into what a reader sees: end-of-life state, condition line, priority level. It never decides a verdict, and `packages/matcher` never imports it. There is no barrel file: consumers import `packages/display/src/<name>.ts`, so parallel slices own disjoint files. The model-text guards get their own workspace, `packages/model-text`, when U7.6 is built. U3.6's `trainOf(product, version)` is also a pure export that the CLI and the site need (F-08); `packages/display/src/train.ts` is a good home if it needs no matcher profile, but U3.6 decides and is not blocked by it.
 
@@ -368,9 +368,9 @@ Dependencies: P1, P2 and P3b need P0 merged. P3a, P4, P5 and P6 need nothing. P0
 
 ### P3 Condition line (U4.14 early), in two steps
 
-- **P3a, now (sonnet):** `docs/pilot/2026-12-02-cvss-vector-labels.md`, a sheet for Kevin listing 20 real vectors from the frozen corpus (at least 3 ADP-only and 3 v4.0), each with its CVE ID, container and an empty "expected line" cell, and D-69's fixed vocabulary to choose from: "network", "adjacent network", "local", "physical access", "no login", "needs any valid account (for example a VPN user)", "needs an admin account", "needs a user action", "CVSS vector not available", "(sources differ)". Also a compact committed fixture of every CVSS vector in the corpus (CVE ID, container, version, vector), `docs/research/data/cvss-vectors-2026-12-02.json`, with the script that made it under `docs/research/scripts/`. This slice owns the fixture; U4.14, P3b and other checks over the corpus vectors share it (F-04).
-- **Gate K-VECTORS:** Kevin fills the "expected line" cells.
-- **P3b, after K-VECTORS (sonnet):** `packages/display/src/condition.ts` and its test. The tests are written from Kevin's labels before the code, plus U4.14's mapping cases. U6.9 depends on this module, not on U4.14's CLI print path (X-10).
+- **P3a, now (sonnet):** `docs/pilot/2026-12-02-cvss-vector-labels.md`, a sheet for the owner listing 20 real vectors from the frozen corpus (at least 3 ADP-only and 3 v4.0), each with its CVE ID, container and an empty "expected line" cell, and D-69's fixed vocabulary to choose from: "network", "adjacent network", "local", "physical access", "no login", "needs any valid account (for example a VPN user)", "needs an admin account", "needs a user action", "CVSS vector not available", "(sources differ)". Also a compact committed fixture of every CVSS vector in the corpus (CVE ID, container, version, vector), `docs/research/data/cvss-vectors-2026-12-02.json`, with the script that made it under `docs/research/scripts/`. This slice owns the fixture; U4.14, P3b and other checks over the corpus vectors share it (F-04).
+- **Gate K-VECTORS:** the owner fills the "expected line" cells.
+- **P3b, after K-VECTORS (sonnet):** `packages/display/src/condition.ts` and its test. The tests are written from the owner's labels before the code, plus U4.14's mapping cases. U6.9 depends on this module, not on U4.14's CLI print path (X-10).
 
 ### P4 Catalog lint for lifecycle rows (U3.9 early; sonnet)
 
@@ -400,7 +400,7 @@ Dependencies: P1, P2 and P3b need P0 merged. P3a, P4, P5 and P6 need nothing. P0
 - U6.9: needs U6.1, U6.2, U6.11, U3.5 and U3.11; only its condition mapping (P3b) is early.
 - U6.10: the pilot vendors' records carry almost no quote text; needs U6.9 and U6.11.
 - U7.6: could be wasted if per-CVE pages go unused, and has little value until `packages/cli` exists.
-- U7.8: Kevin reading real output; needs U7.7 and the key.
+- U7.8: the owner reading real output; needs U7.7 and the key.
 
 ## 7. Additions to existing units
 
@@ -450,15 +450,15 @@ Dependencies: P1, P2 and P3b need P0 merged. P3a, P4, P5 and P6 need nothing. P0
 
 | Unit | Oracle the implementing pass did not author |
 |---|---|
-| U3.10 | Kevin opens every `source_url` |
-| U3.11, U4.13 | Published table and CLI output read by Kevin for real trains; frozen schema two-way test |
+| U3.10 | the owner opens every `source_url` |
+| U3.11, U4.13 | Published table and CLI output read by the owner for real trains; frozen schema two-way test |
 | U4.12 | Separate adversarial review (diff plus `packages/cli`) against rules 3 and 5 |
-| U4.14, P3b | Kevin's 20 hand-labelled vectors (P3a, gate K-VECTORS), written before the code |
-| U4.16 | A fresh agent session using only `SKILL.md`; Kevin reads the doc |
-| U6.7 | A first-time tester (U6.5) says what the page does; Kevin reads it cold |
+| U4.14, P3b | the owner's 20 hand-labelled vectors (P3a, gate K-VECTORS), written before the code |
+| U4.16 | A fresh agent session using only `SKILL.md`; the owner reads the doc |
+| U6.7 | A first-time tester (U6.5) says what the page does; the owner reads it cold |
 | U6.9, U6.10 | 20 real CVEs compared with raw records by a separate reviewer; the U6.5 tester acts on 3 pages |
 | U7.6 | Injection set built by someone other than the check's author; mutation of the check turns a test red |
-| U7.7, U7.8 | A separate reviewer tries to reach either key from the other job; Kevin runs the injection set through the real model in a dry run, reads 20 dry-run outputs beside the record, then a monthly sample |
+| U7.7, U7.8 | A separate reviewer tries to reach either key from the other job; the owner runs the injection set through the real model in a dry run, reads 20 dry-run outputs beside the record, then a monthly sample |
 | U4.18, P1 | The two research files over the frozen corpus `docs/research/data/priority-corpus-2026-12-02/`: per-level counts at the row-4 threshold of 9.0, and the 21 IDs that move at 7.0; then the pilot sessions |
 
 ## 11. Risks, top first
@@ -481,33 +481,33 @@ Dependencies: P1, P2 and P3b need P0 merged. P3a, P4, P5 and P6 need nothing. P0
 |---|---|---|
 | Build, all units | None beyond Actions minutes already in the CI plan (a few extra Node and Playwright jobs; about 100 minutes a month, an estimate) | Not estimated per unit here; units are sized for one PR each |
 | End-of-life rows | None | About 1 day a year (estimate, research) plus first fill in U3.10 |
-| Model text, scheduled job | A prepaid API key, USD 5, no auto-reload, created by Kevin when the model-text wave reaches U7.7's first real model call (K-MODELKEY); nothing is spent before then. Estimated under USD 1 a month at 100 snippets (D-65). While `on`, at least 720 short runs a month of the hourly part one, a floor (estimate; Pro includes 3,000 minutes, **verify**); none while not `on`, since every job is skipped. Measured minutes are recorded (U7.7) | 20-item dry-run read before switch-on. Monthly sample: 30 items plus new KEV items, roughly 1 to 2 hours a month (estimate) |
+| Model text, scheduled job | A prepaid API key, USD 5, no auto-reload, created by the owner when the model-text wave reaches U7.7's first real model call (K-MODELKEY); nothing is spent before then. Estimated under USD 1 a month at 100 snippets (D-65). While `on`, at least 720 short runs a month of the hourly part one, a floor (estimate; Pro includes 3,000 minutes, **verify**); none while not `on`, since every job is skipped. Measured minutes are recorded (U7.7) | 20-item dry-run read before switch-on. Monthly sample: 30 items plus new KEV items, roughly 1 to 2 hours a month (estimate) |
 
 ## 13. Open items
 
 | Item | Status | Owner |
 |---|---|---|
-| D-69 confirmation, including the condition-line wording (U4.14) and the "no workaround" wording (U6.10) | Done, 2026-12-02 | Kevin |
+| D-69 confirmation, including the condition-line wording (U4.14) and the "no workaround" wording (U6.10) | Done, 2026-12-02 | owner |
 | Independent re-computation of the priority-table measurement, plus the no-SSVC re-run | Done, 2026-12-02: 26 of 26 figures match (`docs/research/2026-12-02-priority-table-recheck.md`) | Agent that did not write the script |
-| Kevin adopts or rejects the measured table (dated D-34 line, including how a record with no SSVC is ranked) | Done, 2026-12-02: adopted with three amendments | Kevin |
+| The owner adopts or rejects the measured table (dated D-34 line, including how a record with no SSVC is ranked) | Done, 2026-12-02: adopted with three amendments | owner |
 | Subscription terms check | Done, 2026-12-02; no longer relevant, since the hand-run mode is dropped | Claude |
-| Dated D-65 lines: eligibility from public data, and the scheduled two-part job in place of the hand-run mode | Done, 2026-12-02 | Kevin |
-| Prepaid model API key (USD 5, no auto-reload) in the `model-text` GitHub environment (gate K-MODELKEY) | Blocked until the model-text wave starts (after U6.9, D-65 2026-12-02 line); gates U7.7's first real model call | Kevin |
-| Review 2 decisions: S-02 (D-58, D-70 lines), C-01 publish both (D-54 line), X-08 early wave (D-65 line), the pull-forward slices (section 6a) | Done, 2026-12-02 | Kevin |
+| Dated D-65 lines: eligibility from public data, and the scheduled two-part job in place of the hand-run mode | Done, 2026-12-02 | owner |
+| Prepaid model API key (USD 5, no auto-reload) in the `model-text` GitHub environment (gate K-MODELKEY) | Blocked until the model-text wave starts (after U6.9, D-65 2026-12-02 line); gates U7.7's first real model call | owner |
+| Review 2 decisions: S-02 (D-58, D-70 lines), C-01 publish both (D-54 line), X-08 early wave (D-65 line), the pull-forward slices (section 6a) | Done, 2026-12-02 | owner |
 | Frozen priority corpus (C-02) | Done, 2026-12-02: `docs/research/data/priority-corpus-2026-12-02/`, recheck output byte-identical | Claude |
-| End-of-life source checks (gate K-EOL, U3.10) | Blocked on U3.9 and U3.10's first rows | Kevin |
-| 20 vector labels (gate K-VECTORS) | Blocked on P3a's sheet; gates P3b | Kevin |
-| 20-item dry-run read before `MODEL_TEXT=on` (gate K-MODELREAD, U7.8) | Blocked on U7.7 | Kevin |
+| End-of-life source checks (gate K-EOL, U3.10) | Blocked on U3.9 and U3.10's first rows | owner |
+| 20 vector labels (gate K-VECTORS) | Blocked on P3a's sheet; gates P3b | owner |
+| 20-item dry-run read before `MODEL_TEXT=on` (gate K-MODELREAD, U7.8) | Blocked on U7.7 | owner |
 | Review 2 findings in the workflows plan, the execution plan and `CLAUDE.md` (X-01, X-02, X-13, X-14, X-15, and the workflows-plan side of C-07, X-03 to X-06, X-08, X-09) | Done, 2026-12-02 (review 2 record, Status column) | Second docs agent |
-| endoflife.date data licence in writing | Blocked, optional; only needed to use it as more than a cross-check | Kevin to email |
-| Q-01 name and domain | Blocked; gates U6.1 and so U6.7 onward | Kevin |
-| Agent units not gating Phase 5 or 6, and the new ROADMAP exit clauses (section 6, section 15) | Done, 2026-12-02: roadmap edits accepted (D-65 line; D-66 line) | Kevin |
+| endoflife.date data licence in writing | Blocked, optional; only needed to use it as more than a cross-check | the owner to email |
+| Q-01 name and domain | Blocked; gates U6.1 and so U6.7 onward | owner |
+| Agent units not gating Phase 5 or 6, and the new ROADMAP exit clauses (section 6, section 15) | Done, 2026-12-02: roadmap edits accepted (D-65 line; D-66 line) | owner |
 
 ## 14. Dependency order and parallel work
 
 1. Now, on `main`: the section 13 decisions are settled and the section 15 edits applied (2026-12-02).
 2. Now, in parallel (section 6a): P0, then P1, P2 and P3b; P3a, P4, P5 and P6 at once. P3b waits on K-VECTORS. P0 is not run beside a wave that owns the root lock.
-3. Phase 3: U3.9's remaining part (after P4), then U3.10 (Kevin's trains, gate K-EOL) and U3.11 (after P2) in parallel. U3.5 derives `cvss_cna` and `cvss_adp` with P1's pick; U3.6 exports `trainOf`.
+3. Phase 3: U3.9's remaining part (after P4), then U3.10 (owner's trains, gate K-EOL) and U3.11 (after P2) in parallel. U3.5 derives `cvss_cna` and `cvss_adp` with P1's pick; U3.6 exports `trainOf`.
 4. Phase 4: U4.13 with U4.5 to U4.7, and U4.18 (P1's table, adapter and wiring) as U4.5's table, before the first pilot session; U4.5 depends on P1. U4.3 accepts the texts and model-text file kinds before the first release. After the first session: U4.14 (after P3b), U4.12, then U4.16.
 5. Phase 6: U6.11 after U3.5 and U3.7; U6.9 after U6.2, U6.3, U6.11, P2 and P3b; U6.7 after U6.1, U6.3, U6.9, U3.11 and P2; U6.10 after U6.9; U6.5 and U6.6 after U6.7, U6.9 and U6.10.
 6. Model-text wave (D-65, 2026-12-02): U7.6, then U7.7, then U7.8, starting once U6.9 has merged, beside Phases 5 and 6. U7.7 also waits for U6.10, U7.4 and P5. Optional: cut with a reason before the launch notes if `MODEL_TEXT` will not be `on`. U7.7 is built and tested against a fake model API; its first real call needs K-MODELKEY, and `MODEL_TEXT=on` needs K-MODELREAD.
@@ -516,7 +516,7 @@ Dependencies: P1, P2 and P3b need P0 merged. P3a, P4, P5 and P6 need nothing. P0
 
 | File | Edit |
 |---|---|
-| `docs/ROADMAP.md` | Note at the top; new lines in Phases 3, 4, 6, 7 and After the pilot, each citing its decision; exit changes in Phases 3, 4 (pilot clause only), 6 and 7. Done; accepted by Kevin 2026-12-02, and updated the same day for D-34, D-65 and D-69 |
+| `docs/ROADMAP.md` | Note at the top; new lines in Phases 3, 4, 6, 7 and After the pilot, each citing its decision; exit changes in Phases 3, 4 (pilot clause only), 6 and 7. Done; accepted by the owner 2026-12-02, and updated the same day for D-34, D-65 and D-69 |
 | `docs/ARCHITECTURE.md` section 6 | The adopted D-34 table, its rules and the 2026-11-24 floor. Done 2026-12-02 |
 | `CLAUDE.md` "Where we are" | One bullet pointing here. Done with this plan. Rule 3 already carries the D-66 sentence (73e2565) |
 | `docs/plans/2026-11-25-v1-execution-plan.md` | Add the units above to the phase tables and checklist, the section 7 additions, and a note on U4.5 that its table is U4.18's. Done 2026-12-02: pointer rows and checklist lines; the section 7 additions are a note under each phase table. Updated 2026-12-02 after review 2: an OP-P slice table and checklist, dependencies on P1, P2, P3b and P5, K-gates in the phase map, the early model-text wave, and Phase 3, 4, 6 and 7 exits copied from ROADMAP |

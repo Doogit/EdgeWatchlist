@@ -1,12 +1,12 @@
-# Pilot recruitment note (draft for Kevin to send)
+# Pilot recruitment note (draft for the owner to send)
 
-On hold until a complete build meets the v1 goals (Kevin, 2026-12-05). Pilot decisions 1 to 5 are applied when outreach is near.
+On hold until a complete build meets the v1 goals (owner, 2026-12-05). Pilot decisions 1 to 5 are applied when outreach is near.
 
-Status: draft, 2026-12-04. Kevin sends it. Nothing here is sent or decided.
+Status: draft, 2026-12-04. The owner sends it. Nothing here is sent or decided.
 
-Sources (read 2026-12-04): repo files `docs/DECISIONS.md` D-38 (local-first), D-49 (3 to 5 sessions), D-51 (unsigned binary); `docs/ROADMAP.md` Phase 4 (pilot, "2 or 3 MSPs"); `catalog/vendors/*.json` (the seven vendors). The SmartScreen and Gatekeeper claim is not verified against a primary source: no Microsoft or Apple page was read for this draft, and D-51 still marks it **verify**. The note therefore says only "may warn". Kevin: check it on a real build before sending, and add the Microsoft and Apple doc URLs here with the date you read them.
+Sources (read 2026-12-04): repo files `docs/DECISIONS.md` D-38 (local-first), D-49 (3 to 5 sessions), D-51 (unsigned binary); `docs/ROADMAP.md` Phase 4 (pilot, "2 or 3 MSPs"); `catalog/vendors/*.json` (the seven vendors). The SmartScreen and Gatekeeper claim is not verified against a primary source: no Microsoft or Apple page was read for this draft, and D-51 still marks it **verify**. The note therefore says only "may warn". The owner: check it on a real build before sending, and add the Microsoft and Apple doc URLs here with the date you read them.
 
-Before sending, Kevin:
+Before sending, the owner:
 - The first-run steps and checksums are a Phase 4 deliverable and do not exist yet. Send this note only when they will be ready before sessions.
 - The minutes are placeholders for you to confirm.
 - Choose the form tool, then fix the privacy line at the end of the note to name it. Do not send with "[form tool]" left in.
@@ -37,5 +37,5 @@ The program is not code-signed. Windows SmartScreen or macOS Gatekeeper may warn
 Interested? Please fill in this short form: [intake form link]. It does not ask for device lists, client names or exact versions. Answers are stored in [form tool]. I am the only person who reads them.
 
 Thanks,
-[Kevin's name]
+[the owner's name]
 [contact details]

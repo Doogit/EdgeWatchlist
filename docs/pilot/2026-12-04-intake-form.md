@@ -1,12 +1,12 @@
-# Pilot intake form (draft for Kevin to build and send)
+# Pilot intake form (draft for the owner to build and send)
 
-On hold until a complete build meets the v1 goals (Kevin, 2026-12-05). Pilot decisions 1 to 5 are applied when outreach is near.
+On hold until a complete build meets the v1 goals (owner, 2026-12-05). Pilot decisions 1 to 5 are applied when outreach is near.
 
 **Please do not send device lists, client names or exact versions.**
 
 Status: draft, 2026-12-04. Nothing is pre-ticked or pre-decided.
 
-Sources (read 2026-12-04): repo files `catalog/vendors/*.json` (the seven vendors); `docs/research/console-apis.md` (consoles per vendor, dated 2026-11-24); `docs/DECISIONS.md` D-39 and D-49; `docs/ROADMAP.md` Phase 4 (Windows first-run check). Console vendor pages behind Q3, as cited in `console-apis.md`. Re-read 2026-12-04 by the round 3 review, and the claims in Kevin's note below held: Meraki, WatchGuard, Netgate, QNAP and SonicWall. Not re-read 2026-12-04 (dated 2026-11-24 only): UniFi and the two Fortinet pages.
+Sources (read 2026-12-04): repo files `catalog/vendors/*.json` (the seven vendors); `docs/research/console-apis.md` (consoles per vendor, dated 2026-11-24); `docs/DECISIONS.md` D-39 and D-49; `docs/ROADMAP.md` Phase 4 (Windows first-run check). Console vendor pages behind Q3, as cited in `console-apis.md`. Re-read 2026-12-04 by the round 3 review, and the claims in the owner's note below held: Meraki, WatchGuard, Netgate, QNAP and SonicWall. Not re-read 2026-12-04 (dated 2026-11-24 only): UniFi and the two Fortinet pages.
 - Meraki: https://developer.cisco.com/meraki/api-v1/authorization/
 - UniFi Site Manager: https://developer.ui.com/site-manager/v1.0.0/openapi.json
 - FortiCloud and FortiGate Cloud: https://community.fortinet.com/t5/FortiCloud-Products/Technical-Tip-API-how-to-retrieve-list-of-registered-units-for/ta-p/194760 and https://docs.fortinet.com/document/fortigate-cloud/25.4.0/administration-guide/557024
@@ -31,11 +31,11 @@ Sources (read 2026-12-04): repo files `catalog/vendors/*.json` (the seven vendor
 
 7. **Availability.** Free text: best weeks and times for a [30-minute] run and a [20-minute] call, with your time zone.
 
-8. **How to reach you.** Free text: email or other contact. Answers are stored in [form tool]. [Kevin's name] is the only person who reads them.
+8. **How to reach you.** Free text: email or other contact. Answers are stored in [form tool]. [the owner's name] is the only person who reads them.
 
 ---
 
-## Note for Kevin (not part of the form)
+## Note for the owner (not part of the form)
 
 Where each answer goes (plan `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` section 5a):
 - Q3 and Q4: CP-2, the console answer (G-CONSOLE-ANSWER). You write the dated line. It picks the first connector for U5.1 (D-39: WatchGuard if there is no signal, Meraki second).
