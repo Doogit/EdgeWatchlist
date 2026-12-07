@@ -886,3 +886,11 @@ Deno.test("settled 9: blank against set on a repeated device warns duplicate_tag
     }
   }
 });
+
+Deno.test("s3 r1-S1 sharp s: STRASSE case folding merges clients and devices", () => {
+  const c = ok(file(line({ client: "Straße", device: "d1" }), line({ client: "STRAẞE", device: "d2" })));
+  assert.ok(c.warnings.some((w) => w.code === "client_spelling_merged" && w.line === 3));
+  const d = ok(file(line({ device: "device ß", version: "1.0" }), line({ device: "device ẞ", version: "2.0" })));
+  assert.equal(d.rows.length, 0);
+  assert.deepEqual(d.unverified.map((u) => u.code), ["conflicting_duplicate", "conflicting_duplicate"]);
+});
