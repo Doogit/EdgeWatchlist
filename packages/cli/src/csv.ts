@@ -138,9 +138,13 @@ const BLANK_ORDER = REQUIRED;
 const LENGTH_ORDER = ["client", "device", "vendor", "product", "model", "version", "criticality"] as const;
 const ECHO_MAX = 100;
 
-/** Key rule (spec section 3): NFC, Unicode default case folding (locale independent), NFC. */
+/**
+ * Key rule (spec section 3): NFC, case folding (locale independent), NFC.
+ * Folds through lower, upper, lower so that U+00DF and U+1E9E both become "ss" (full folding).
+ * Deviation, on the safe side: U+0131 (dotless i) also merges with "i"; CaseFolding.txt keeps it apart.
+ */
 function keyOf(s: string): string {
-  return s.normalize("NFC").toUpperCase().toLowerCase().normalize("NFC");
+  return s.normalize("NFC").toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
 }
 
 /** Comma, LF or CR. */
