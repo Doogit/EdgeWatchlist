@@ -10,7 +10,9 @@ come in U4.11b.
   (`--ignore=**/*.net.test.ts`).
 - **127.0.0.1 only.** Files named `*.net.test.ts` (sync and recorder tests), anywhere under
   `packages/cli/`. They run with exactly `--allow-net=127.0.0.1` and nothing wider:
-  `deno task test:net`, or the `CLI net tests (127.0.0.1 only)` step.
+  `deno task test:net`, or the `CLI net tests (127.0.0.1 only)` step. Both set
+  `DENO_AUDIT_PERMISSIONS=<...>/test/privacy/.audit.jsonl` (Deno's permission audit log, gitignored)
+  and may read only that file (`--allow-read=<...>/.audit.jsonl`); the recorder reads it back.
 
 Both steps run with `--cached-only`, and `deno check` of the CLI with `--no-remote --no-npm`.
 Deno's module loader fetches `npm:`, `jsr:` and some https hosts without any `--allow-net`, so a
@@ -27,7 +29,7 @@ step, because Deno denies the listen.
 | No network in the normal step | `net-denied.test.ts` | the step can fetch, listen, connect (127.0.0.1 or outside) or import remote code (`npm:`, `jsr:`, https). Deno 2.8 throws `Deno.errors.NotCapable`, or the cached-only error for an import |
 | Net step limited to 127.0.0.1 | `net-scope.net.test.ts` | the net step is granted any host but 127.0.0.1 |
 | Workflow allowlist | `net-flags.ts`, `yaml-subset.ts`, `net-flags.test.ts` | see "Workflow allowlist" below |
-| No test-file imports | `net-flags.ts`, `net-flags.test.ts` | any `.ts` file under `packages/cli` imports a `*.test.ts` file, or a directory is named `*.test.ts`, so a `*.net.test.ts` cannot pull plain tests into the net step. Any file but a plain `*.test.ts` (which runs with no network) also fails on an `import(...)` of a specifier built at run time, or on `createRequire` |
+| No test-file imports | `net-flags.ts`, `net-flags.test.ts` | any `.ts` file under `packages/cli` imports a test file by Deno's pattern (`*.test.ts`, `*_test.ts`, `test.ts`, and the `js`, `mjs`, `jsx`, `tsx`, `mts` forms), or a directory is named `*.test.ts`, so a `*.net.test.ts` cannot pull plain tests into the net step. Any file but a plain `*.test.ts` (which runs with no network) also fails on an `import(...)` of a specifier built at run time, or on `createRequire` |
 | Network namespace | `no-network-run.sh` (CI, Linux) | the namespace has a link other than `lo` or any route (or an `ip` call fails); strace does not record a test IPv4 connect or a test Unix-socket connect; the CLI makes any IPv4, IPv6 or Unix-socket (`AF_UNIX`) `connect`, `sendto`, `sendmsg` or `sendmmsg` (strace), even one it catches; or the CLI's exit codes or output differ from the scaffold's (`--help` 0, no command 1, `--version` 1 until a unit adds it, each stub 2). Unix sockets count because a namespace does not isolate filesystem sockets, and a host daemon (systemd-resolved, D-Bus) can send a DNS query for a name it is given. The one allowed shape is a connect to a path that fails with `ENOENT` (no socket there, nothing sent), which glibc does for `/var/run/nscd/socket` |
 | Whole-file GET recorder | `recorder.ts`, `recorder.net.test.ts` | a request that is not a plain whole-file GET (below) |
 
@@ -40,7 +42,9 @@ the guard.
 `yaml-subset.ts`, a strict YAML subset: block mappings and sequences, plain and one-line quoted
 scalars, `|` blocks, and one-line `[a, b]` lists. Flow mappings, quoted keys, anchors, aliases, merge
 keys, tags, folded (`>`) scalars, multi-line plain or quoted values, tabs, duplicate keys and `---`
-fail the file with its line number, so nothing GitHub would read is skipped.
+fail the file with its line number, so nothing GitHub would read is skipped. A plain `[...]` item
+that holds `: `, ends in `:`, or starts with `?` or `- ` fails too, since GitHub reads it as a
+mapping or a list inside the list.
 
 A job is checked if its text names `deno`, `denoland` or `packages/cli`, calls a reusable workflow, or
 uses a local (`./`) or `docker://` action; a composite action is checked if its steps name them. In a
@@ -52,9 +56,12 @@ checked job:
   runner's pwsh cannot read a backtick as an escape;
 - only the listed job keys (`name`, `needs`, `if`, `runs-on`, `timeout-minutes`, `steps`, `defaults`,
   `permissions`) and step keys (`name`, `uses`, `with`, `run`, `env`, `shell`) may appear; `if` only as
-  `needs.changes.outputs.code == 'true'`, and `env` only `NO_COLOR: "1"`.
+  `needs.changes.outputs.code == 'true'`, and `env` only `NO_COLOR: "1"`;
+- the file (and ci.yml always) has no workflow-level `env` or `defaults`, which would reach every
+  step (`BASH_ENV` can redefine `deno`).
 
-ci.yml must also keep the two CLI test steps and the namespace run. ci.yml's `ci-ok` gate names the
+ci.yml must also keep the two CLI test steps and the namespace run, in a job that `ci-ok` needs, so
+a red step fails the gate. ci.yml's `ci-ok` gate names the
 deno job but runs no deno; it is pinned whole (`CI_OK_JOB`), so any change to it fails until that copy
 is updated. Each allowlisted run, and each `packages/cli/deno.json` task, must also pass the deno flag
 rules: only `deno test` or `deno check`; only `--config`, `--no-config`, `--allow-read`,
@@ -85,15 +92,21 @@ they run with no network and `--cached-only`.
   `<major>.<minor>.<patch>` with at most `-alpha.<n>`, `-beta.<n>` or `-rc.<n>`, so no free text fits;
 - a request body, or a `content-length` or `transfer-encoding` header;
 - any header except `host`, `user-agent`, `accept` (`*/*` or `application/json`), `accept-encoding`
-  (gzip, br, deflate, identity), `accept-language` (`*`), `connection`, and `if-none-match` holding
-  an ETag the recorder issued, on `/v1/index.json` only. So `range`, `cookie`, `authorization`,
-  `referer` and any `x-*` fail;
-- any `fetch`, `Deno.connect` or `Deno.connectTls` in the test process, while the recorder is open,
-  to a target other than the recorder, even one the step's permissions refused and the caller
-  caught. A subprocess's attempts are not seen here; the namespace run covers the CLI binary.
+  (exactly `gzip,br`, what Deno's fetch sends), `accept-language` (`*`), `connection` (`keep-alive`
+  or `close`, case-sensitive), and `if-none-match` holding an ETag the recorder issued, on
+  `/v1/index.json` only. So `range`, `cookie`, `authorization`, `referer` and any `x-*` fail;
+- any network permission check in the test process, while the recorder is open, to a target other
+  than the recorder, even one the step's permissions refused and the caller caught. This is read
+  from Deno's permission audit log, so it covers every API (fetch, a fetch captured before the
+  test, `node:http`, `node:https`, `node:net`, WebSocket, `Deno.resolveDns`, `Deno.connect`), and
+  another port on 127.0.0.1. A `run`, `ffi` or other non-file permission check fails too. If the
+  log is not on (no listen by the recorder in it) or cannot be read, the check fails. A
+  subprocess's attempts are not seen here; the namespace run covers the CLI binary.
 
-`assertFetchedExactly(paths)` throws unless the GETs fetched exactly those paths, each once, so a
-sync that fetches only the vendors the inventory needs, or fetches some twice, fails (ARCHITECTURE
-4.1: every vendor file, every time). Order is not checked.
+`assertFetchedExactly(paths)` runs every check above and throws unless the GETs fetched exactly
+those paths, each once, in that order. `paths` must start with `/v1/index.json`, then list the data
+files in the order index.json lists them. So a sync that fetches only the vendors the inventory
+needs, fetches some twice, or fetches the user's vendors first fails (ARCHITECTURE 4.1: every
+vendor file, every time). The CLI therefore fetches one file at a time, in index order.
 
 The base URL in tests is `http://127.0.0.1:<port>/`, so paths are checked from `/v1/`.

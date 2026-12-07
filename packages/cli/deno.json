@@ -3,7 +3,7 @@
   "nodeModulesDir": "none",
   "tasks": {
     "test": "deno test --cached-only --allow-read --allow-write --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME '--ignore=**/*.net.test.ts' .",
-    "test:net": "deno test --cached-only --allow-net=127.0.0.1 '**/*.net.test.ts'",
+    "test:net": "DENO_AUDIT_PERMISSIONS=test/privacy/.audit.jsonl deno test --cached-only --allow-net=127.0.0.1 --allow-read=test/privacy/.audit.jsonl '**/*.net.test.ts'",
     "check": "deno check --no-remote --no-npm src/main.ts"
   }
 }

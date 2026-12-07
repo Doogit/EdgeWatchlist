@@ -25,10 +25,13 @@ export const CLI_RUN = [
   '[ "$status" = 0 ]',
   grepRan("cli under Deno"),
 ].join("\n");
+// Review r4 M1: Deno's permission audit log records every network attempt for the recorder to check
+// (recorder.ts); the step may read only that file.
+const AUDIT = "packages/cli/test/privacy/.audit.jsonl";
 export const NET_RUN = [
   "set -euo pipefail",
   "status=0",
-  `out=$(deno test --config packages/cli/deno.json --cached-only ${ALLOWED_NET} 'packages/cli/**/*.net.test.ts' 2>&1) || status=$?`,
+  `out=$(DENO_AUDIT_PERMISSIONS=${AUDIT} deno test --config packages/cli/deno.json --cached-only ${ALLOWED_NET} --allow-read=${AUDIT} 'packages/cli/**/*.net.test.ts' 2>&1) || status=$?`,
   "printf '%s\\n' \"$out\"",
   '[ "$status" = 0 ]',
   grepRan("cli net tests"),
@@ -64,9 +67,10 @@ export const ALLOWED_USES: Readonly<Record<string, Record<string, string>>> = {
 // here until this copy is updated in a reviewed PR (a looser rule would let a gate step run deno).
 const expr = (e: string) => `\${{ ${e} }}`;
 const need = (j: string) => expr(`needs.${j}.result`);
+const CI_OK_NEEDS = ["changes", "static", "node", "deno", "db", "tests-first"];
 export const CI_OK_JOB: Yaml = {
   name: "CI OK",
-  needs: ["changes", "static", "node", "deno", "db", "tests-first"],
+  needs: CI_OK_NEEDS,
   if: "always()",
   "runs-on": "ubuntu-latest",
   "timeout-minutes": "5",
@@ -238,7 +242,8 @@ function callProblems(args: string[], cli: boolean): string[] {
 // but a plain test file (which runs with no network) may import a specifier built at run time.
 export function testImportProblems(files: Record<string, string>): string[] {
   const out: string[] = [];
-  const importOf = /\b(?:from|import)\s*\(?\s*["'`]([^"'`]+\.test\.ts)["'`]/g;
+  // Deno's own test-file pattern (review r4 N2): *.test.ts, *_test.ts, test.ts, and the js/mjs/jsx/tsx/mts forms.
+  const importOf = /\b(?:from|import)\s*\(?\s*["'`]([^"'`]*[/._]test\.(?:ts|tsx|mts|js|mjs|jsx))["'`]/g;
   for (const [path, src] of Object.entries(files)) {
     for (const m of src.matchAll(importOf)) out.push(`${path} imports ${m[1]} (a test file)`);
     if (/\.test\.ts$/.test(path) && !NET_TEST.test(path)) continue;
@@ -301,6 +306,9 @@ function fileProblems(yml: string, runs: string[], ci = false): string[] {
   const out: string[] = [];
   if (isObj(doc.runs) && MENTION.test(JSON.stringify(doc.runs))) out.push(...stepProblems(doc.runs.steps, "runs", false, runs));
   if (!isObj(doc.jobs)) return out;
+  // Review r4 S1: a run counts as kept only in a job ci-ok needs, so a red step fails the gate.
+  const gated = new Set(CI_OK_NEEDS);
+  let checked = ci;
   for (const [name, job] of Object.entries(doc.jobs)) {
     if (ci && name === "ci-ok" && same(job, CI_OK_JOB)) continue;
     // needs names other jobs, not what this job runs.
@@ -308,6 +316,7 @@ function fileProblems(yml: string, runs: string[], ci = false): string[] {
     const steps = isObj(job) && Array.isArray(job.steps) ? job.steps : [];
     const usesOther = isObj(job) && (job.uses !== undefined || steps.some((s) => isObj(s) && typeof s.uses === "string" && /^(\.\/|docker:)/.test(s.uses)));
     if (!MENTION.test(text) && !usesOther) continue;
+    checked = true;
     const where = `job ${name}`;
     if (!isObj(job)) {
       out.push(`${where}: not a mapping`);
@@ -317,8 +326,10 @@ function fileProblems(yml: string, runs: string[], ci = false): string[] {
     if (job.if !== undefined && !JOB_IFS.has(String(job.if))) out.push(`${where}: if ${JSON.stringify(job.if)} is not on the allowlist`);
     const bash = job.defaults !== undefined;
     if (bash && !same(job.defaults, { run: { shell: "bash" } })) out.push(`${where}: defaults must be exactly run.shell: bash`);
-    if (job.steps !== undefined) out.push(...stepProblems(job.steps, where, bash, runs));
+    if (job.steps !== undefined) out.push(...stepProblems(job.steps, where, bash, ci && gated.has(name) ? runs : []));
   }
+  // Review r4 S2: workflow-level env (BASH_ENV, DENO_DIR, a proxy) and defaults reach every step.
+  if (checked) for (const k of ["env", "defaults"]) if (doc[k] !== undefined) out.unshift(`workflow-level ${k} is not allowed`);
   return out;
 }
 
@@ -336,7 +347,7 @@ export function checkSources(denoJson: string, ciYml: string, others: Record<str
   const runs: string[] = [];
   for (const p of fileProblems(ciYml, runs, true)) out.push(`ci.yml: ${p}`);
   for (const [label, run] of [["CLI (no network)", CLI_RUN], ["CLI net (127.0.0.1)", NET_RUN], ["namespace run", NAMESPACE_RUN]]) {
-    if (!runs.includes(run)) out.push(`ci.yml: no job runs the allowlisted step ${label}`);
+    if (!runs.includes(run)) out.push(`ci.yml: no job runs the allowlisted step ${label} in a job ci-ok needs`);
   }
   return out;
 }

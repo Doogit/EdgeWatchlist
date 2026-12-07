@@ -21,9 +21,10 @@ export const USER_AGENT = new RegExp(`^edge-watchlist-cli/${CLI_VERSION.source.s
 // The defaults Deno's fetch sends are listed, so a plain fetch with only the User-Agent set passes.
 const HEADER_VALUES: Record<string, RegExp> = {
   accept: /^(\*\/\*|application\/json)$/,
-  "accept-encoding": /^(gzip|br|deflate|identity)( ?, ?(gzip|br|deflate|identity))*$/,
+  // Review r4 S4: exactly what Deno's fetch sends, so the list cannot carry bits.
+  "accept-encoding": /^gzip,br$/,
   "accept-language": /^\*$/,
-  connection: /^(keep-alive|close)$/i,
+  connection: /^(keep-alive|close)$/,
 };
 
 export type Recorded = {
@@ -76,9 +77,45 @@ export function violations(r: Recorded, expect: Expect): string[] {
   return out;
 }
 
-// Stub (review r4 M1 tests first): not yet implemented.
-export function auditViolations(_text: string, _host: string): string[] {
-  return [];
+// Review r4 M1: Deno's permission audit log is the source of truth for outbound attempts. Deno writes
+// one JSON line per permission check, granted or denied, whatever API made it (fetch, node:http,
+// node:net, WebSocket, Deno.resolveDns, a fetch captured before the test). The net step and the
+// test:net task set DENO_AUDIT_PERMISSIONS to this file and may read only it (README.md).
+export const AUDIT_LOG = new URL("./.audit.jsonl", import.meta.url);
+const NOT_NETWORK = new Set(["read", "write", "env", "sys"]);
+
+// Problems in the audit lines written while one recorder was open (host: the recorder's
+// 127.0.0.1:<port>). The recorder's own listen on 127.0.0.1:0 must be there, so a run without the
+// audit log fails instead of passing.
+export function auditViolations(text: string, host: string): string[] {
+  const out: string[] = [];
+  let live = false;
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    let e: { permission?: unknown; value?: unknown };
+    try {
+      e = JSON.parse(line);
+    } catch {
+      out.push(`unreadable audit entry ${JSON.stringify(line.slice(0, 200))}`);
+      continue;
+    }
+    const value = String(e.value);
+    if (e.permission === "net") {
+      if (value === "127.0.0.1:0") live = true;
+      else if (value !== host && !value.startsWith(`http://${host}/`)) out.push(`outbound attempt to ${value}`);
+    } else if (!NOT_NETWORK.has(String(e.permission))) out.push(`${String(e.permission)} ${value} while the recorder is open`);
+  }
+  if (!live) out.push("the permission audit log has no listen by the recorder: run with DENO_AUDIT_PERMISSIONS set (README.md)");
+  return out;
+}
+
+function auditSize(): number {
+  try {
+    return Deno.statSync(AUDIT_LOG).size;
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return 0;
+    throw e;
+  }
 }
 
 export type Recorder = {
@@ -87,8 +124,9 @@ export type Recorder = {
   etag(path: string): string;
   // Throws listing every violation; with minRequests, also when fewer requests were made.
   assertWholeFileGets(minRequests?: number): void;
-  // Throws unless the GET requests fetched exactly these paths: a sync fetches every file, not only
-  // the vendors the inventory needs (ARCHITECTURE 4.1).
+  // Throws on everything assertWholeFileGets(paths.length) does, and unless the GET requests fetched
+  // exactly these paths, each once, in this order: a sync fetches every file, not only the vendors
+  // the inventory needs (ARCHITECTURE 4.1). paths starts with /v1/index.json.
   assertFetchedExactly(paths: readonly string[]): void;
   close(): Promise<void>;
 };
@@ -115,6 +153,8 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
   }
   const etags = new Set([...served.values()].map((f) => f.etag));
   const requests: Recorded[] = [];
+  // Audit lines from here on belong to this recorder (tests in a file run one at a time).
+  const auditFrom = auditSize();
   const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, async (req) => {
     const bodyBytes = req.body ? (await req.arrayBuffer()).byteLength : 0;
     requests.push({ method: req.method, url: req.url, headers: [...req.headers], bodyBytes });
@@ -125,34 +165,26 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
     return new Response(file.body, { headers: { "content-type": "application/json", etag: file.etag } });
   });
   const host = `127.0.0.1:${server.addr.port}`;
-  // Review r3 S2: a request the step's permissions refuse never reaches the server, so a caller that
-  // catches the error would look clean. While the recorder is open, every fetch, Deno.connect and
-  // Deno.connectTls in this process is recorded by target; any target but the recorder fails
-  // assertWholeFileGets. A subprocess is not seen (README.md).
-  const attempts: string[] = [];
-  const real = { fetch: globalThis.fetch, connect: Deno.connect, connectTls: Deno.connectTls };
-  const targetOf = (input: string | URL | Request) => {
-    const url = input instanceof Request ? input.url : String(input);
+  // Review r3 S2 / r4 M1: a request the step's permissions refuse never reaches the server, so a
+  // caller that catches the error would look clean. Every network permission check in this process
+  // while the recorder is open is read back from the audit log; any target but the recorder fails.
+  // A subprocess is not seen (README.md).
+  const problems = (minRequests: number) => {
+    const expect = { host, etags, served: new Set(served.keys()), userAgent };
+    const lines = requests.flatMap((r, i) => violations(r, expect).map((v) => `#${i} ${r.method} ${r.url}: ${v}`));
+    let audit = "";
     try {
-      return new URL(url).host;
-    } catch {
-      return url;
+      audit = new TextDecoder().decode(Deno.readFileSync(AUDIT_LOG).subarray(auditFrom));
+    } catch (e) {
+      lines.push(`cannot read the permission audit log: ${(e as Error).message}`);
     }
+    lines.push(...auditViolations(audit, host));
+    if (requests.length < minRequests) lines.push(`${requests.length} requests, expected at least ${minRequests}`);
+    return lines;
   };
-  const hostPort = (o: { hostname?: string; port?: number; transport?: string; path?: string }) =>
-    o.transport === "unix" ? `unix:${o.path}` : `${o.hostname ?? "127.0.0.1"}:${o.port}`;
-  globalThis.fetch = (input, init) => {
-    attempts.push(targetOf(input));
-    return real.fetch(input, init);
+  const fail = (lines: string[]) => {
+    if (lines.length > 0) throw new Error(`privacy recorder: ${lines.length} violation(s)\n${lines.join("\n")}`);
   };
-  Deno.connect = ((o: Deno.ConnectOptions) => {
-    attempts.push(hostPort(o));
-    return real.connect(o);
-  }) as typeof Deno.connect;
-  Deno.connectTls = ((o: Deno.ConnectTlsOptions) => {
-    attempts.push(hostPort(o));
-    return real.connectTls(o);
-  }) as typeof Deno.connectTls;
   return {
     baseUrl: `http://${host}/`,
     requests,
@@ -162,33 +194,26 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
       return f.etag;
     },
     assertWholeFileGets(minRequests = 0) {
-      const expect = { host, etags, served: new Set(served.keys()), userAgent };
-      const lines = requests.flatMap((r, i) => violations(r, expect).map((v) => `#${i} ${r.method} ${r.url}: ${v}`));
-      for (const t of attempts) if (t !== host) lines.push(`outbound attempt to ${t}`);
-      if (requests.length < minRequests) lines.push(`${requests.length} requests, expected at least ${minRequests}`);
-      if (lines.length > 0) throw new Error(`privacy recorder: ${lines.length} violation(s)\n${lines.join("\n")}`);
+      fail(problems(minRequests));
     },
     assertFetchedExactly(paths) {
-      const want = new Set(paths);
+      // Review r4 S5: a fixed order (index.json, then the data files as index.json lists them), so the
+      // order cannot put the user's vendors first.
+      if (paths[0] !== "/v1/index.json") throw new Error("assertFetchedExactly: the expected list must start with /v1/index.json");
+      const got = requests.filter((r) => r.method === "GET").map((r) => new URL(r.url).pathname);
       const counts = new Map<string, number>();
-      for (const r of requests) {
-        if (r.method !== "GET") continue;
-        const p = new URL(r.url).pathname;
-        counts.set(p, (counts.get(p) ?? 0) + 1);
-      }
+      for (const p of got) counts.set(p, (counts.get(p) ?? 0) + 1);
+      const want = new Set(paths);
       // A file fetched twice tells the host which vendors the user has (review r3 S3).
       const lines = [
+        ...problems(paths.length),
         ...[...want].filter((p) => !counts.has(p)).map((p) => `not fetched: ${p}`),
         ...[...counts.keys()].filter((p) => !want.has(p)).map((p) => `fetched but not expected: ${p}`),
         ...[...counts].filter(([, n]) => n > 1).map(([p, n]) => `fetched ${n} times: ${p}`),
       ];
-      if (lines.length > 0) throw new Error(`privacy recorder: fetched set differs\n${lines.join("\n")}`);
+      if (lines.length === 0 && got.join("\n") !== paths.join("\n")) lines.push(`fetched out of order: ${got.join(", ")}`);
+      fail(lines);
     },
-    close: () => {
-      globalThis.fetch = real.fetch;
-      Deno.connect = real.connect;
-      Deno.connectTls = real.connectTls;
-      return server.shutdown();
-    },
+    close: () => server.shutdown(),
   };
 }

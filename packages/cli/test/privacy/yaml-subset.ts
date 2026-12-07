@@ -6,7 +6,9 @@
 export type Yaml = string | Yaml[] | { [key: string]: Yaml };
 
 const KEY = /^([A-Za-z0-9_][\w.-]*):(?: +(.*))?$/;
-const ITEM = /^(?:"[^"\\,]*"|'[^',]*'|[^\s'"[\]{},&*!#|>%@`][^'"[\]{},#]*)$/;
+// A plain flow item may not hold ": " or end in ":", nor start with "?" or "- ": GitHub reads those
+// as a mapping or a nested list inside the list (review r4 S3).
+const ITEM = /^(?:"[^"\\,]*"|'[^',]*'|(?!-( |$))(?!.*:( |$))[^\s'"[\]{},&*!#|>%@`?][^'"[\]{},#]*)$/;
 
 export function parseYamlSubset(src: string): Yaml {
   const raw = src.replace(/^\uFEFF/, "").split(/\r?\n/);
