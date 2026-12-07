@@ -281,9 +281,10 @@ Deno.test("s3 s9 an old-Mac file (CR only everywhere) is a lone-CR error on line
 
 Deno.test("s3 a lone CR inside a quoted field is text and gives no message", () => {
   const r = ok(`${H},x_n\n${line({ model: '"a\rb"' })},"x\ry"\n${line({ device: "c" })},z\n`);
-  assert.equal(r.unverified.length, 0);
-  assert.equal(r.rows[0].model, "a\rb"); // model, not device: a line break in a required cell is an error (r1 S2)
-  assert.equal(r.rows[1].line, 3); // a lone CR inside quotes is not a line end
+  // r2 M2: a CR in any known column (model too) is now line_break_in_cell; the unknown x_n cell gives no message.
+  assert.deepEqual(r.unverified.map((u) => [u.line, u.code, u.column]), [[2, "line_break_in_cell", "model"]]);
+  assert.equal(r.warnings.length, 0);
+  assert.equal(r.rows[0].line, 3); // a lone CR inside quotes is not a line end
 });
 
 Deno.test("s3 s9 quoting: commas, doubled quotes and line breaks inside quotes; line number is where the record starts", () => {
@@ -1044,11 +1045,12 @@ const UNSAFE = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-
 const allText = (r: CsvParseOk): string[] => [...r.warnings.map((w) => w.message), ...r.unverified.map((u) => u.reason)];
 
 Deno.test("r1 S7: control characters in an invalid tag value are escaped in the warning", () => {
-  const r = ok(file(line({ internet_facing: '"\u001b[2J\nLine 9: fake"' })));
+  // r2 M2: a line break in internet_facing is now a row error, so BEL stands in for the forged line start.
+  const r = ok(file(line({ internet_facing: '"\u001b[2J\u0007Line 9: fake"' })));
   const w = r.warnings.find((x) => x.code === "internet_facing_invalid");
   assert.ok(w);
   assert.equal(UNSAFE.test(w.message), false, JSON.stringify(w.message));
-  assert.ok(w.message.includes("\\u001b[2J\\u000aLine 9: fake"), w.message);
+  assert.ok(w.message.includes("\\u001b[2J\\u0007Line 9: fake"), w.message);
 });
 
 Deno.test("r1 S7: client and device names with line breaks, ESC, bidi and quotes are escaped in every message", () => {
