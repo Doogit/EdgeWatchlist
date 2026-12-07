@@ -2,7 +2,7 @@
 
 Working name. Tells MSPs and small organisations which vulnerabilities apply to the exact versions of the firewalls, VPN appliances, switches, access points and NAS devices they run.
 
-**Status (December 2026):** in development, not ready for use. The matcher works and is tested against real CVE records. Ingestion of CVE, KEV and EPSS data runs on a schedule. Rules are not published yet, and the CLI is a stub.
+**Status (December 2026):** in development, not ready for use. The matcher works and is tested against real CVE records. Ingestion of CVE, KEV and EPSS data runs on a schedule. Rules are not published yet, the hosted database is not publicly readable, and the CLI is in progress (its commands are stubs).
 
 ## Why
 
@@ -12,7 +12,7 @@ Working name. Tells MSPs and small organisations which vulnerabilities apply to 
 
 ## How it works
 
-The server ingests CVE records and publishes normalised rules as static public files. Matching runs on your side: a single-binary CLI for MSPs (CSV or console input) and an in-browser page for small shops. Your inventory never leaves your machine. The CLI and the page fetch whole published files, never per-product queries, and send no telemetry.
+This is the design; parts of it are still being built. The server ingests CVE records and publishes normalised rules as static public files. Matching runs on your side: a single-binary CLI for MSPs (CSV or console input) and an in-browser page for small shops. Your inventory never leaves your machine. The CLI and the page fetch whole published files, never per-product queries, and send no telemetry.
 
 Anything the matcher cannot parse or compare is reported as `unverified`, never silently dropped or treated as "not affected".
 
@@ -23,7 +23,7 @@ Anything the matcher cannot parse or compare is reported as `unverified`, never 
 | `packages/matcher/` | Turns a CVE record's `affected` data into rules and decides whether a given version is affected. TypeScript, no runtime dependencies, runs offline |
 | `packages/display/` | Display helpers: end-of-life state, condition line, priority level. No verdicts |
 | `packages/cli/` | The CLI MSPs will run (in progress) |
-| `catalog/` | Vendors and products with the names filers actually use. CC0 |
+| `catalog/` | Vendors and products with the names filers actually use. CC0. See [catalog/README.md](catalog/README.md) |
 | `supabase/` | Database schema and the Edge Functions that ingest CVE, KEV and EPSS data |
 | `scripts/` | Backfill, daily ops check and repo policy checks, run in GitHub Actions |
 | `docs/` | Decisions, architecture, requirements, roadmap, data sources, costs, research |
@@ -40,6 +40,8 @@ npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist
 ```
 
 The last command evaluates a sample watchlist against two months of real CVE records and prints, per device, how many CVEs name the product and how many actually apply to the installed version.
+
+In code (from a file inside `packages/matcher/`):
 
 ```ts
 import { normalizeEntry } from "./src/normalize.ts";
@@ -63,10 +65,12 @@ Fortinet, SonicWall, Cisco, Ubiquiti, WatchGuard, QNAP, pfSense.
 
 ## Where to start reading
 
-1. `docs/DECISIONS.md`
-2. `docs/ARCHITECTURE.md`
-3. `docs/ROADMAP.md`
-4. `docs/research/pilot-proof-results.md`
+1. [docs/DECISIONS.md](docs/DECISIONS.md)
+2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+3. [docs/ROADMAP.md](docs/ROADMAP.md)
+4. [docs/research/pilot-proof-results.md](docs/research/pilot-proof-results.md)
+
+These docs cite files under `docs/plans/` and `docs/reviews/`. Those are working notes kept out of the repository, so those links don't resolve here.
 
 ## Reporting a security issue
 
