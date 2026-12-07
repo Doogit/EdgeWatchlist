@@ -1,9 +1,27 @@
 name: Seed catalog
 
-# Seeds catalog/vendors/*.json into the hosted database. Manual only. The service
-# role key is available only in the supabase-prod environment (D-58) and reaches
-# the database through the Data API (seed_catalog RPC); there is no DB_URL secret.
+# Seeds catalog/vendors/*.json into the hosted database. Runs on a push to main
+# that changes catalog/** (a merged catalog change), and on manual dispatch. The
+# service role key is available only in the supabase-prod environment (D-58) and
+# reaches the database through the Data API (seed_catalog RPC); there is no
+# DB_URL secret. seed_catalog marks every vendor it changed, and the next
+# alias-reconcile sweep queues one publish_vendor job for each (U2.3).
+# A push never retires anything: a push that removes a vendor file fails loudly
+# and changes nothing. Retire a vendor through manual dispatch, listing its slug
+# in retire_vendors.
+# Two guards run before npm ci and before the key is in reach. On push and on
+# dispatch, the catalog/ tree at the commit must equal the catalog/ tree at the
+# head of main, so re-running an old run whose catalog has since changed fails
+# instead of seeding a stale catalog (which would retire newer products); a later
+# commit on main that leaves catalog/ alone does not block it. On push only, the
+# commit must belong to a PR merged into main; that guard is what keeps a direct
+# push from seeding, and the main ruleset (U0.13: PRs required, no force push)
+# is an extra layer. A run that fails a guard changes nothing; dispatch again
+# from main instead.
 on:
+  push:
+    branches: [main]
+    paths: ["catalog/**"]
   workflow_dispatch:
     inputs:
       retire_vendors:
@@ -24,7 +42,52 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: supabase-prod
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      - name: Require the catalog to match the head of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # The same as comparing `git rev-parse <commit>:catalog`, read through the API
+          # because no checkout exists yet.
+          pick='.tree[] | select(.path == "catalog" and .type == "tree") | .sha'
+          mine_root=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.tree.sha)
+          head_root=$(gh api "repos/$REPO/commits/main" --jq .commit.tree.sha)
+          if [ -z "$mine_root" ] || [ -z "$head_root" ]; then
+            echo "::error::could not read the commit trees; not seeding"
+            exit 1
+          fi
+          mine=$(gh api "repos/$REPO/git/trees/$mine_root" --jq "$pick")
+          head=$(gh api "repos/$REPO/git/trees/$head_root" --jq "$pick")
+          if [ -z "$mine" ] || [ -z "$head" ]; then
+            echo "::error::could not read the catalog tree; not seeding"
+            exit 1
+          fi
+          if [ "$mine" != "$head" ]; then
+            echo "::error::the catalog at $SHA differs from the head of main; not seeding a stale catalog"
+            exit 1
+          fi
+      - name: Require the commit to come from a PR merged into main
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          # The commit-to-PR link can lag a merge by a few seconds, and the API can fail
+          # for a moment; retry briefly. A failed call counts as not found.
+          for try in 1 2 3; do
+            n=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | length') || n=0
+            if [ "$n" -gt 0 ]; then exit 0; fi
+            if [ "$try" -lt 3 ]; then sleep 10; fi
+          done
+          echo "::error::$SHA is not from a PR merged into main; a direct push does not seed"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
