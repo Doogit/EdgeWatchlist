@@ -894,3 +894,35 @@ Deno.test("s3 r1-S1 sharp s: STRASSE case folding merges clients and devices", (
   assert.equal(d.rows.length, 0);
   assert.deepEqual(d.unverified.map((u) => u.code), ["conflicting_duplicate", "conflicting_duplicate"]);
 });
+
+Deno.test("s3 r1-S2 a line break in a required cell is a row error (stray quote swallow)", () => {
+  const r = ok(`${H}\nAcme,"fw-1,Fortinet,FortiOS,7.2.5,,,\nAcme,fw-2",Fortinet,FortiOS,7.2.5,,,\n`);
+  assert.equal(r.rows.length, 0);
+  assert.equal(r.unverified.length, 1);
+  assert.equal(r.unverified[0].line, 2);
+  assert.equal(r.unverified[0].code, "line_break_in_cell");
+  assert.equal(r.unverified[0].column, "device");
+  assert.equal(r.unverified[0].reason, 'Line 2: "device" holds a line break; check for a stray quote.');
+  for (const col of ["client", "vendor", "product", "version"] as const) {
+    const v = ok(file(line({ [col]: '"a\nb"' })));
+    assert.equal(v.unverified[0]?.code, "line_break_in_cell", col);
+    assert.equal(v.unverified[0]?.column, col);
+  }
+  const m = ok(file(line({ model: '"a\nb"' })));
+  assert.equal(m.rows.length, 1);
+  assert.equal(m.unverified.length, 0);
+});
+
+Deno.test("s5 r1-S3 a third repeat with another tag value still gets a differs warning", () => {
+  const r = ok(
+    file(
+      line({ device: "fw-01", criticality: "high" }),
+      line({ device: "fw-01", criticality: "low" }),
+      line({ device: "fw-01", criticality: "medium" }),
+    ),
+  );
+  const d = r.warnings.filter((w) => w.code === "duplicate_tag_differs");
+  assert.deepEqual(d.map((w) => w.line), [3, 4]);
+  assert.ok(d.every((w) => w.otherLine === 2 && w.column === "criticality"));
+  assert.equal(r.rows[0].criticality, undefined);
+});
