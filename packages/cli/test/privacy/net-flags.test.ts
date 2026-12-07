@@ -71,3 +71,16 @@ Deno.test("checkSources: flags a task, a permission set, a missing step and a mi
   const noScript = goodCi.replace(/^run: bash.*$/m, "# run: bash packages/cli/test/privacy/no-network-run.sh");
   assert.match(checkSources(goodJson, noScript).join("\n"), /does not run packages\/cli\/test\/privacy\/no-network-run\.sh/);
 });
+
+// Review r1 M2: a step can reach packages/cli through working-directory, and `deno task` appends
+// its extra arguments to the task's command.
+Deno.test("checkSources: every deno command in ci.yml is checked, not only lines naming packages/cli", () => {
+  const cases: [string, RegExp][] = [
+    ["      - working-directory: packages/cli\n        run: deno test --allow-net .", /--allow-net \(only/],
+    ["      - working-directory: packages/cli\n        run: deno task test -A", /-A grants/],
+    ["      - working-directory: packages/cli\n        run: deno task test", /deno task: only `deno test` and `deno check`/],
+  ];
+  for (const [step, expected] of cases) {
+    assert.match(checkSources(goodJson, `${goodCi}\n${step}`).join("\n"), expected, step);
+  }
+});
