@@ -89,7 +89,87 @@ test("empty database: 7 vendors and every catalog product and alias", async () =
   assert.equal(s.products.length, want.products);
   assert.equal(s.aliases.length, want.aliases);
   assert.ok(s.products.every((p) => p.retired_at === null));
-  assert.ok(s.vendors.every((v) => Array.isArray(v.own_filer_org_ids) && (v.own_filer_org_ids as unknown[]).length === 0));
+  // own_filer_org_ids is seeded from the catalog (U2.4); before U2.4 it was never written and stayed empty
+  const byFile = Object.fromEntries(
+    readdirSync(realDir)
+      .filter((n) => n.endsWith(".json"))
+      .map((n) => JSON.parse(readFileSync(join(realDir, n), "utf8")).vendor)
+      .map((v) => [v.slug, v.own_filer_org_ids]),
+  );
+  assert.deepEqual(Object.fromEntries(s.vendors.map((v) => [v.slug, v.own_filer_org_ids])), byFile);
+});
+
+test("own_filer_org_ids and version_hint: written from the catalog, a change queues the vendor, removal clears", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    const org = "00000000-0000-4000-8000-0000000000aa";
+    edit(dir, "pfsense.json", (j) => {
+      j.vendor.own_filer_org_ids = [org];
+      j.products[0].version_hint = "Status > Dashboard, for example 2.7.2";
+    });
+    await seedCatalog({ url, key, dir });
+    let s = await snapshot();
+    const v = s.vendors.find((x) => x.slug === "pfsense");
+    assert.deepEqual(v?.own_filer_org_ids, [org]);
+    const p0 = JSON.parse(readFileSync(join(dir, "pfsense.json"), "utf8")).products[0].slug;
+    assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.version_hint, "Status > Dashboard, for example 2.7.2");
+    assert.ok(s.products.filter((p) => p.slug !== p0).every((p) => p.version_hint === null));
+
+    // a changed hint alone is a real write and queues only that vendor
+    edit(dir, "pfsense.json", (j) => {
+      j.products[0].version_hint = "Status > Dashboard, for example 2.8.0";
+    });
+    let stats = await seedCatalog({ url, key, dir });
+    assert.equal(stats.products_written, 1);
+    assert.deepEqual(stats.vendors_queued, ["pfsense"]);
+
+    // a changed org id list alone is a real write and queues only that vendor
+    edit(dir, "qnap.json", (j) => {
+      j.vendor.own_filer_org_ids = [];
+    });
+    stats = await seedCatalog({ url, key, dir });
+    assert.equal(stats.vendors_written, 1);
+    assert.deepEqual(stats.vendors_queued, ["qnap"]);
+    s = await snapshot();
+    assert.deepEqual(s.vendors.find((x) => x.slug === "qnap")?.own_filer_org_ids, []);
+
+    // a hint removed from the catalog (key absent) is cleared, not kept
+    edit(dir, "pfsense.json", (j) => {
+      delete j.products[0].version_hint;
+    });
+    stats = await seedCatalog({ url, key, dir });
+    assert.deepEqual(stats.vendors_queued, ["pfsense"]);
+    s = await snapshot();
+    assert.ok(s.products.every((p) => p.version_hint === null));
+
+    // and a repeat run writes nothing
+    const again = await snapshot();
+    stats = await seedCatalog({ url, key, dir });
+    assert.deepEqual(stats.vendors_queued, []);
+    assert.deepEqual(await snapshot(), again);
+  });
+});
+
+test("an RPC payload without own_filer_org_ids or version_hint (an older seed client) leaves both unchanged", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    edit(dir, "pfsense.json", (j) => {
+      j.products[0].version_hint = "Status > Dashboard";
+    });
+    await seedCatalog({ url, key, dir });
+    const seeded = await snapshot();
+    const files = readdirSync(dir)
+      .filter((n) => n.endsWith(".json"))
+      .sort()
+      .map((n) => JSON.parse(readFileSync(join(dir, n), "utf8")) as Row);
+    for (const f of files) {
+      delete (f.vendor as Row).own_filer_org_ids;
+      for (const p of f.products as Row[]) delete p.version_hint;
+    }
+    const res = await rpc({ p_catalog: files });
+    assert.equal(res.ok, true, await res.text());
+    assert.deepEqual(await snapshot(), seeded);
+  });
 });
 
 test("every seeded product has a null version_pattern (D-22)", async () => {
@@ -406,6 +486,18 @@ test("the RPC rejects a malformed payload (backstop) and writes nothing", async 
     }],
     ["product platforms not an array", (fs) => {
       delete (fs[0].products as Row[])[0].platforms;
+      return { p_catalog: fs };
+    }],
+    ["own_filer_org_ids not an array", (fs) => {
+      (fs[0].vendor as Row).own_filer_org_ids = "d1c1063e-7a18-46af-9102-31f8928bc633";
+      return { p_catalog: fs };
+    }],
+    ["own_filer_org_ids entry not a UUID", (fs) => {
+      (fs[0].vendor as Row).own_filer_org_ids = ["not-a-uuid"];
+      return { p_catalog: fs };
+    }],
+    ["version_hint not a string or null", (fs) => {
+      (fs[0].products as Row[])[0].version_hint = 3;
       return { p_catalog: fs };
     }],
   ];
