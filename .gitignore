@@ -10,5 +10,8 @@ supabase/.temp/
 *.results.json
 .worktrees/
 .claude/settings.local.json
+.claude/scheduled_tasks.lock
 docs/handoffs/
+docs/plans/
 docs/progress.md
+deno.lock

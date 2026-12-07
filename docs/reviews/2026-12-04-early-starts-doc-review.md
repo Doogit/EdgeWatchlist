@@ -14,7 +14,7 @@ Round 1: ce-coherence-reviewer, ce-feasibility-reviewer and ce-adversarial-docum
 | Feasibility | 8 | 1 | 5 | 2 |
 | Adversarial | 13 | 6 | 5 | 2 |
 
-## The owner's answers (round 1)
+## Owner's answers (round 1)
 
 - **K1, own-gear session:** held on the first tagged release binary from U4.9 (K-GO tag), after U4.9, U4.11, U4.13 and U4.18 have merged. It counts as run only when its write-up in `docs/pilot/` checks each device's verdict against the owner's own record of what is patched. A known-affected device shown as `not_listed` or `not_affected` is a must-fix and blocks §5a item 8 and OP-4 W7 to W9. It does not count toward the 3 MSP sessions (ADV-1, ADV-3, F4).
 - **K2, BG-LAG:** starts when U3.7 has merged and its HQ step enables the publish schedules. No public publishing before U3.7 merges; the first catch-up drain is left out of the 7 days (ADV-13).

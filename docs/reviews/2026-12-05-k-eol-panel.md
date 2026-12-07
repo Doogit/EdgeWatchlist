@@ -1,6 +1,6 @@
 # K-EOL consensus panel record (U3.10)
 
-Date: 2026-12-05. Run id: `wf_488a59e3-e02`. Source: `docs/research/2026-12-04-eol-source-packet.md`. Result: 8 items passed, 10 items for the owner.
+Date: 2026-12-05. Run id: `wf_488a59e3-e02`. Source: `docs/research/2026-12-04-eol-source-packet.md`. Result: 8 items passed and 10 went to the owner; round 2 (2026-12-05, `docs/reviews/2026-12-05-k-gates-round2.md`) decided 3 of the 10, and the other 7 are decided as "drop". Now 18 decided, 0 for the owner.
 
 ## 1. Method
 
@@ -12,9 +12,9 @@ Limits that still hold:
 
 - Nothing in `catalog/` or the packet's tables changes in this commit. No train rows, statuses or `as_of` values were written.
 - The run's output file holds verifier notes only for items that reached the owner. For the passed items it does not hold a per-item verifier result, so the passed list rests on the three checkers' agreement.
-- Forum hosts (`community.fortinet.com`, `community.ui.com`) and `endoflife.date` are never sources (the owner, 2026-12-05; D-67). Those items were marked wrong without being opened.
+- Forum hosts (`community.fortinet.com`, `community.ui.com`) and `endoflife.date` are never sources (owner, 2026-12-05; D-67). Those items were marked wrong without being opened.
 
-## 2. Passed (8)
+## 2. Passed or decided (18)
 
 ### 2a. Vendor mapping lines (3)
 
@@ -43,29 +43,40 @@ SonicWall details the checkers added:
 
 Totals: 3 mapping + 5 source = 8.
 
-## 3. For the owner (10)
+### 2c. Decided in round 2 (3)
 
-"Answers" are page reader / term definer / skeptic, in that order.
+Record: `docs/reviews/2026-12-05-k-gates-round2.md`. Two fresh reviewers (research and safety) both read the pages in a browser and agreed; a judge re-fetched the Fortinet data and it matched.
 
-| Id | Answers | What they disagree on | Recommendation |
-|---|---|---|---|
-| `map:fortinet` | confirmed / confirmed / unreadable | The first two read the Fortinet lifecycle page in a browser: Software tab, FortiOS table, columns EOES and EOS, "Software information last updated date: 2026-11-27". Policy text: engineering support runs 36 months from GA, then "Must Fix" support for 18 more months after EOES. So EOS is the fixes-stop date and EOES is "reduced fixes from". The skeptic got only a script shell and no terms (curl and WebFetch), the policy PDF needs login, and the only definitions it could find were on the forum host. Two open points: (1) LTS trains show a second value, "Extended EOS" (6.4: EOS 2024-09-30, Extended 2026-03-31; 7.2: 2026-09-30, Extended 2028-03-31; 7.6: 2030-01-25, Extended 2031-07-29). The page does not define it. (2) The checkers disagree on rows. The page reader lists 7.4 (EOES 2027-05-11, EOS 2028-11-11) and 8.0 (EOS 2030-10-21). The term definer says the table stops at 7.2. | Majority, not consensus. Accept EOS as `eol_date` and EOES as the second date, as in packet section 0a. Do not use Extended EOS as `eol_date` without a ruling (D-67: unclear means unknown). The owner: open the Software tab once, confirm the 7.4 to 8.0 rows and say what to do with Extended EOS. |
-| `src:https://support.fortinet.com/welcome/#/lifecycle` | confirmed / confirmed / unreadable | Same split as above. Both readers saw FortiOS 3.3 up to at least 7.2 with GA, EOES and EOS, no login needed. They disagree on whether 7.4, 7.6 and 8.0 rows exist. The page is script-rendered, so curl and WebFetch show only "Welcome". Page reader: the data is behind `POST .../app/common/api/nonesec/app/landing/init/support/prodlifecycle`; body shape not found. | The page is the right source. U3.10 cannot fetch it with plain HTTP; it needs a browser or the page's API. The owner: check the 7.4 to 8.0 rows. |
-| `src:https://support.fortinet.com/Information/ProductLifeCycle.aspx` | unreadable / unreadable / unreadable | None. All three got only a "Ticketing" app shell. The packet records no source for this address. | Drop it. Use the `/welcome/#/lifecycle` address. |
-| `src:https://support.fortinet.com/Download/Fortinet_Life_Cycle_Policy.pdf` | unreadable / unreadable / unreadable | None. It redirects to Fortinet SSO login. | Drop it as a public `source_url`. A login-only page cannot be a public source. |
-| `src:https://community.fortinet.com/customer-service-42/customer-service-tip-product-life-cycle-information-on-fortinet-products-96482` | wrong / wrong / wrong | None. Forum host; a lead only. | Drop it. The policy wording is now on the vendor's own lifecycle page. |
-| `src:https://community.fortinet.com/fortigate-3/technical-tip-fortios-end-of-support-change-for-fortios-v7-4-and-v7-6-224876` | wrong / wrong / wrong | None. Forum host; not opened. | Drop it. Keep it as a lead: it suggests the 7.4 and 7.6 end-of-support dates changed, which is one more reason to check the 7.4 to 8.0 rows. |
-| `src:https://endoflife.date/fortios` | wrong / wrong / wrong | None. Cross-reference only (D-67), no licence stated. | Drop it as a source. |
-| `src:https://www.cisco.com/c/en/us/products/eos-eol-listing.html` | wrong / wrong / wrong | None. It redirects to `.../support/eol/index.html`, a category index with no dates. Its only ASA entries are hardware (ASA 5500-X Firewalls, ASA 5500-X w/FirePOWER Services, ASA 5500 modules). No ASA software train has a date. | Drop it as a source for ASA software. Cisco ASA software stays "unknown". |
-| `src:https://www.sonicwall.com/support/product-lifecycle-tables` | confirmed / confirmed / confirmed, but the verifier could not confirm | All three say the packet is wrong: the Firmware view has SonicOS rows with `end_of_support`, and the page has Software sets for GMS and SMA 1000. The fresh verifier could not see it. curl is blocked by Incapsula, and WebFetch strips the script data. The strings "SonicOS", "end_of_support", "GMS" and "support_discontinued_date" were not found. It did see the lead-in "SonicWall software has three post-release phases" with Release Date, Limited Support and End of Support, and a "Firmware" tab. So the core claim is not confirmed by an independent read. | Likely right, since all three checkers saw the data. The owner: open the Firmware tab in a browser and check one SonicOS row (for example SonicOS 7.3.2, End of Support 2027-02-23). If it holds, correct the packet and add SonicOS train rows. NSM, SMA 1000 and GMS firmware rows still need a check. |
-| `src:https://community.ui.com/questions/UniFi-Video-Products-End-of-Life-Announcement/dc529d39-0e58-43cc-96f0-8f0eed0d002c` | wrong / wrong / wrong | None. Forum host. The post is also about UniFi Video, which is no catalog product. | Drop it. Ubiquiti stays "unknown". |
+| Id | Decided value | Evidence |
+|---|---|---|
+| `map:fortinet` | `eol_date` = EOS. The second labelled date = EOES ("reduced fixes from"). EEOS (Extended EOS) is never `eol_date`; an optional note "Extended EOS, FortiCare Elite only". | Policy text: 36 months of engineering support, then 18 months of "Must Fix" support. The policy PDF says Extended EOS access needs a FortiCare Elite contract. FortiOS rows (GA, EOES, EOS, EEOS): 6.4 2020-03-31, 2023-03-31, 2024-09-30, 2026-03-31; 7.0 2021-03-30, 2024-03-30, 2025-09-30, none; 7.2 2022-03-31, 2025-03-31, 2026-09-30, 2028-03-31; 7.4 2023-05-11, 2027-05-11, 2028-11-11, none; 7.6 2024-07-25, 2028-07-25, 2030-01-25, 2031-07-29; 8.0 2026-04-21, 2029-04-21, 2030-10-21, none. This settles the 7.4 to 8.0 row dispute. |
+| `src:https://support.fortinet.com/welcome/#/lifecycle` | Valid source. U3.10 fetches `POST https://support.fortinet.com/app/common/api/nonesec/app/landing/init/support/prodlifecycle` with body `{"type":"Software"}`. `as_of` = `lastUpdateTime` (2026-11-27 on the judge's fetch). Dates are read from the table, never computed from the policy (7.4 EOES is GA plus 48 months). Fail loudly if the shape changes. | Unauthenticated POST returned 200, 154498 bytes. The hardware tab works with `{"type":"Hardware"}`. |
+| `src:https://www.sonicwall.com/support/product-lifecycle-tables` | Valid SonicOS source (Firmware view per series). `eol_date` = "EOS Date". No Limited Support date (none published). A blank EOS means no announced end (null date). Map by exact release label; the most specific row wins; else the catch-all "and older" row by `<=`; else unknown. Not fetchable headless (Incapsula): a browser or a manual read, with `as_of`. | Two browser reads quoted rows, for example "SonicOS 7.3.2 ... Release Date 2026-02-23 EOS Date 2027-02-23". One reader found 7.0.1-5169 with EOS 2026-09-30 and a blank EOS for 6.5.5.1. The packet's "no firmware source" is wrong. |
 
-Totals for section 3: 10. Section 2 plus section 3: 8 + 10 = 18 items, the number in the run's JSON.
+### 2d. Dropped (7)
+
+Round 1 was unanimous on each (wrong or unreadable). The recommendation in each row of the old section 3 was to drop, and it is now decided.
+
+| Id | Decision | Evidence |
+|---|---|---|
+| `src:https://support.fortinet.com/Information/ProductLifeCycle.aspx` | Drop. Use the `/welcome/#/lifecycle` address. | All three checkers got only a "Ticketing" app shell. |
+| `src:https://support.fortinet.com/Download/Fortinet_Life_Cycle_Policy.pdf` | Drop as a public `source_url`. | Redirects to Fortinet SSO login. A login-only page cannot be a public source. |
+| `src:https://community.fortinet.com/customer-service-42/customer-service-tip-product-life-cycle-information-on-fortinet-products-96482` | Drop. | Forum host, a lead only (D-67). The policy wording is on the vendor's lifecycle page. |
+| `src:https://community.fortinet.com/fortigate-3/technical-tip-fortios-end-of-support-change-for-fortios-v7-4-and-v7-6-224876` | Drop. | Forum host, not opened. The 7.4 to 8.0 rows are now checked against the vendor page. |
+| `src:https://endoflife.date/fortios` | Drop as a source. | Cross-reference only (D-67); no licence stated. |
+| `src:https://www.cisco.com/c/en/us/products/eos-eol-listing.html` | Drop as a source for ASA software. ASA software stays "unknown". | Redirects to a category index with no dates; its only ASA entries are hardware. |
+| `src:https://community.ui.com/questions/UniFi-Video-Products-End-of-Life-Announcement/dc529d39-0e58-43cc-96f0-8f0eed0d002c` | Drop. Ubiquiti stays "unknown". | Forum host; the post is about UniFi Video, which is no catalog product. |
+
+Totals: 2a 3 + 2b 5 + 2c 3 + 2d 7 = 18.
+
+## 3. For the owner (0)
+
+None. In round 1, 8 items passed and 10 went to the owner. Round 2 decided 3 of the 10 (section 2c). The other 7 had unanimous round-1 answers and are decided as "drop" (section 2d). The owner's earlier asks (a browser check of the Fortinet 7.4 to 8.0 rows, a ruling on Extended EOS, a one-row SonicWall check) were answered by the two round-2 browser reads and the judge's re-fetch.
 
 ## 4. Next
 
 - **Cisco FTD and FMC:** the "End of updates" mapping passed. U3.10 can use the FTD (Table 28) and FMC (Table 21) pages as sources. Cisco ASA and the other Cisco products stay "unknown".
-- **SonicWall:** the mapping passed. Add SonicOS firmware rows only after the owner's one-row browser check. Decide whether to show LRM or "Limited Support" as the second labelled date.
+- **SonicWall:** the mapping passed and the firmware source is decided (section 2c). Add SonicOS rows from a browser or manual read, with `as_of`; no second labelled date, since Limited Support has none published. NSM, SMA 1000 and GMS rows still need a check.
 - **Netgate:** status only, no date. `pfsense-pkg-frr` is not covered by the versions page and needs another source or stays "unknown".
-- **Fortinet:** needs the owner's browser check of the lifecycle page (7.4 to 8.0 rows) and a ruling on Extended EOS. U3.10's fetch for Fortinet needs a browser or the page's API.
-- **Packet cleanup (not done here):** the packet's "hardware only" SonicWall line and its "FMC page not opened" line are wrong. Drop the dead and forum addresses listed in section 3. Only a one-line status was added to the packet in this commit.
+- **Fortinet:** decided (section 2c). U3.10 fetches the page's API with `{"type":"Software"}` and takes EOS as `eol_date`, EOES as the second date.
+- **Packet cleanup (not done here):** the packet's "hardware only" SonicWall line and its "FMC page not opened" line are wrong. Drop the dead and forum addresses listed in section 2d. Only a one-line status was updated in the packet.
