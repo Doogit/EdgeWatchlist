@@ -280,11 +280,15 @@ jobs:
             echo "cli net tests: no test ran" >&2
             exit 1
           fi
-      # U4.11a: the CLI in a network namespace with no route and only lo.
+      # U4.11a: the CLI in a network namespace with no route and only lo, traced with strace so a
+      # caught connect attempt still fails the step.
       - name: CLI in a network namespace (no network)
         env:
           NO_COLOR: "1"
-        run: bash packages/cli/test/privacy/no-network-run.sh
+        run: |
+          set -euo pipefail
+          command -v strace >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq strace; }
+          bash packages/cli/test/privacy/no-network-run.sh
 
   db:
     name: DB (local Supabase stack)

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # U4.11a: run the CLI inside a fresh network namespace that has no network (Linux; needs sudo,
-# unshare, setpriv and ip; CI runs it, never on Windows). The step fails if the namespace has any
-# route or any link but lo, or if a command's exit code or output is not what the scaffold documents.
+# unshare, setpriv, ip and strace; CI runs it, never on Windows). The step fails if the namespace has
+# any route or any link but lo, if the CLI makes any IPv4 or IPv6 connect or send (strace), or if a
+# command's exit code or output is not what the scaffold documents.
 # Usage, from the repo root: bash packages/cli/test/privacy/no-network-run.sh
 # Inside the namespace the CLI gets --allow-net, as the shipped binary will: here the namespace is
 # the guard, not Deno's permissions. It runs as the calling user, not root.
@@ -9,6 +10,7 @@ set -euo pipefail
 
 if [ "${1:-}" != --inside ]; then
   [ -f packages/cli/src/main.ts ] || { echo "no-network run: run from the repo root" >&2; exit 1; }
+  command -v strace >/dev/null || { echo "no-network run: needs strace" >&2; exit 1; }
   exec sudo unshare --net -- bash "$0" --inside "$(id -u)" "$(id -g)" "$(command -v deno)" "$HOME" "$PWD"
 fi
 
@@ -53,7 +55,8 @@ fail=0
 run_cli() { # expected-exit expected-output-fragment args...
   local want=$1 expect=$2 status=0 out
   shift 2
-  out=$(setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
+  out=$(strace -f -qq -e trace=connect,sendto,sendmsg -o "$trace" \
+    setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
     env -i HOME="$home" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 \
     timeout 60 "$deno_bin" run --config "$root/packages/cli/deno.json" \
     --allow-net --allow-read --allow-write \
@@ -64,6 +67,12 @@ run_cli() { # expected-exit expected-output-fragment args...
     verdict=FAIL
     fail=1
     printf '%s\n' "$out"
+  fi
+  if grep -q AF_INET "$trace"; then
+    verdict=FAIL
+    fail=1
+    echo "the CLI tried to reach the network:"
+    grep AF_INET "$trace"
   fi
   echo "cli $*: exit $status (want $want) -> $verdict"
 }
