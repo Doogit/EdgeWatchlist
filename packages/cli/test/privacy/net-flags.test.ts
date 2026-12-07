@@ -385,3 +385,18 @@ Deno.test("checkSources: which jobs and files are held to the allowlist", () => 
   const local = "jobs:\n  l:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/x\n      - run: npm test\n";
   assert.match(checkSources(goodJson, ciWith(), { ".github/workflows/l.yml": local }).join("\n"), /job l, step 1: uses \.\/\.github\/actions\/x is not on the allowlist/);
 });
+
+// ci.yml's ci-ok gate names deno but is pinned whole (CI_OK_JOB); any change to it is checked.
+Deno.test("checkSources: the ci-ok gate passes only as pinned", () => {
+  const real = read("../../../../.github/workflows/ci.yml");
+  const added = real.replace('          exit "$fail"', '          deno test -A packages/cli/\n          exit "$fail"');
+  assert.notEqual(added, real);
+  assert.match(checkSources(goodJson, added).join("\n"), /ci\.yml: job ci-ok, step 1: run is not on the allowlist/);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: workflow text, not a template
+  const envAdded = real.replace("          R_DENO: ${{ needs.deno.result }}", "          R_DENO: ${{ needs.deno.result }}\n          DENO_DIR: /x");
+  assert.notEqual(envAdded, real);
+  assert.match(checkSources(goodJson, envAdded).join("\n"), /ci\.yml: job ci-ok, step 1: env DENO_DIR is not allowed/);
+  // Only ci.yml's ci-ok is pinned: the same job in another file is held to the allowlist.
+  const ciOk = real.slice(real.indexOf("  ci-ok:"));
+  assert.match(checkSources(goodJson, ciWith(), { ".github/workflows/g.yml": `jobs:\n${ciOk}` }).join("\n"), /g\.yml: job ci-ok/);
+});

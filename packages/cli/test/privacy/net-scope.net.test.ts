@@ -15,14 +15,6 @@ Deno.test("net step: a fetch to an outside host is denied before it leaves", asy
   await assert.rejects(fetch("https://data.example.invalid/v1/index.json"), Deno.errors.NotCapable);
 });
 
-// Review r3 M1: this step also runs with --cached-only, so the module loader cannot fetch npm:, jsr:
-// or a default https host (net-denied.test.ts has the reasoning).
-Deno.test("net step: remote imports never leave the cache", async () => {
-  for (const specifier of [
-    ["https://raw.githubusercontent.com/denoland/deno/main", "no-such-file-u411a.ts"].join("/"),
-    ["npm:no-such-pkg", "u411a"].join("-"),
-    ["jsr:@std/no-such", "u411a"].join("-"),
-  ]) {
-    await assert.rejects(import(specifier), /--cached-only/, specifier);
-  }
-});
+// Review r3 M1: this step also runs with --cached-only, so the module loader cannot fetch. A net test
+// file may not build an import at run time (net-flags.ts), so that is checked statically: NET_RUN, the
+// only allowlisted net step, carries --cached-only (net-flags.test.ts).
