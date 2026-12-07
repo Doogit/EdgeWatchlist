@@ -104,6 +104,33 @@ const leaks: [string, RegExp, (base: string) => Promise<void>][] = [
   ],
 ];
 
+// Review r3 S2: a request the step's permissions refuse never reaches the recorder, so a CLI that
+// catches the error would look clean. The recorder also watches every outbound attempt in the process.
+leaks.push(
+  [
+    "a denied fetch to another host, caught",
+    /outbound attempt to data\.example\.invalid/,
+    async (b) => {
+      await fetch("https://data.example.invalid/v1/index.json?fortigate=7.2.4").catch(() => {});
+      await get(`${b}v1/index.json`);
+    },
+  ],
+  [
+    "a denied connect to another host, caught",
+    /outbound attempt to 192\.0\.2\.1:443/,
+    async (b) => {
+      await Deno.connect({ hostname: "192.0.2.1", port: 443 }).catch(() => {});
+      await get(`${b}v1/index.json`);
+    },
+  ],
+  // Review r3 S3: a conditional GET of a data file tells the host which vendors the user has.
+  [
+    "If-None-Match on a data file",
+    /if-none-match is only allowed on \/v1\/index\.json/,
+    (b) => get(`${b}${VENDOR.slice(1)}`, { headers: { "if-none-match": '"x"' } }),
+  ],
+);
+
 for (const [name, expected, send] of leaks) {
   Deno.test(`leak flagged: ${name}`, async () => {
     const v = await verdict(send);
@@ -187,4 +214,6 @@ Deno.test("assertFetchedExactly: passes on the full set, fails on a missing or e
   assert.equal(await run(all), null);
   assert.match((await run(["/v1/index.json", VENDOR])) ?? "", /not fetched: \/v1\/catalog\.fedcba9876543210\.json/);
   assert.match((await run([...all, "/v1/signals.0123456789abcdef.json"])) ?? "", /fetched but not expected: \/v1\/signals\.0123456789abcdef\.json/);
+  // Review r3 S3: a vendor fetched twice tells the host which vendors the user has.
+  assert.match((await run([...all, VENDOR])) ?? "", /fetched 2 times: \/v1\/vendors\/fortinet\.0123456789abcdef\.json/);
 });

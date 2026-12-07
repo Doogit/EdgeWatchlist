@@ -4,14 +4,12 @@ import { strict as assert } from "node:assert";
 
 const hosts = ["127.0.0.1", "localhost", "example.com", "1.1.1.1"];
 
-Deno.test("no-net step: no host is granted net or import permission", () => {
+// Import permission is not checked here: under --cached-only Deno reports it granted for every host,
+// because no import can leave the cache (see the module-loader test below).
+Deno.test("no-net step: no host is granted net permission", () => {
   assert.notEqual(Deno.permissions.querySync({ name: "net" }).state, "granted", "net (any host) is granted");
   for (const host of hosts) {
     assert.notEqual(Deno.permissions.querySync({ name: "net", host }).state, "granted", `net ${host} is granted`);
-  }
-  for (const host of ["esm.sh", "jsr.io", "deno.land", "example.com"]) {
-    const d = { name: "import", host } as unknown as Deno.PermissionDescriptor;
-    assert.notEqual(Deno.permissions.querySync(d).state, "granted", `import ${host} is granted`);
   }
 });
 
@@ -27,9 +25,19 @@ Deno.test("no-net step: listening and raw connections are denied", async () => {
   await assert.rejects(Deno.connect({ hostname: "127.0.0.1", port: 9 }), Deno.errors.NotCapable);
 });
 
-// .invalid never resolves, so even a wrongly granted import makes no real request. The specifier is
-// built at runtime so the module graph does not try to fetch it before the test runs.
-Deno.test("no-net step: a remote dynamic import is refused", async () => {
-  const url = ["https://example.invalid", "x.js"].join("/");
-  await assert.rejects(import(url), /Requires import access/);
+// Review r3 M1: Deno's module loader fetches npm:, jsr: and a default list of https hosts with no net
+// or import permission, so a specifier could carry data off the machine. Both CLI test steps run with
+// --cached-only, so each import fails from the cache and nothing is fetched. The specifiers are built
+// at run time so the module graph does not try to load them before the test runs. If the flag is
+// dropped, these get the registry's answer ("does not exist", "Module not found") and fail.
+Deno.test("no-net step: remote imports never leave the cache", async () => {
+  for (const specifier of [
+    ["https://example.invalid", "x.js"].join("/"),
+    ["https://raw.githubusercontent.com/denoland/deno/main", "no-such-file-u411a.ts"].join("/"),
+    ["https://jsr.io/@std/no-such-u411a", "mod.ts"].join("/"),
+    ["npm:no-such-pkg", "u411a"].join("-"),
+    ["jsr:@std/no-such", "u411a"].join("-"),
+  ]) {
+    await assert.rejects(import(specifier), /--cached-only/, specifier);
+  }
 });
