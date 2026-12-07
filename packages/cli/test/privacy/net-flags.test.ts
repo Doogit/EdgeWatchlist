@@ -40,6 +40,18 @@ Deno.test("flagged: each way a CLI test step could get network", () => {
     ["deno check packages/cli/src/main.ts && deno test --allow-net packages/cli/", /--allow-net \(only/],
     ["deno check packages/cli/src/main.ts; deno test -A packages/cli/", /grants every permission/],
     ["deno check packages/cli/src/main.ts | deno test -A packages/cli/", /grants every permission/],
+    // Review r1 M3: flags that reach the network another way, a deno run through a path or a
+    // `-c` string, a variable that can hide a flag, and an --ignore that drops the privacy tests.
+    ["deno test --allow-run packages/cli/", /--allow-run is not an allowed flag/],
+    ["deno test --allow-ffi packages/cli/", /--allow-ffi is not an allowed flag/],
+    ["deno test --allow-sys packages/cli/", /--allow-sys is not an allowed flag/],
+    ["deno test -R packages/cli/", /-R is not an allowed flag/],
+    ["~/.deno/bin/deno test --allow-net packages/cli/", /--allow-net \(only/],
+    ["C:/deno/deno.exe test -A packages/cli/", /grants every permission/],
+    ["bash -c 'deno test --allow-net packages/cli/'", /--allow-net \(only/],
+    ['sh -c "cd x; deno test -A packages/cli/"', /grants every permission/],
+    ["deno test $NET packages/cli/", /\$NET: a variable can hide a flag/],
+    ["deno test --ignore=**/privacy/** packages/cli/", /--ignore=\*\*\/privacy\/\*\* is not an allowed flag/],
   ];
   for (const [cmd, expected] of cases) {
     const p = netProblems(cmd);
@@ -83,4 +95,19 @@ Deno.test("checkSources: every deno command in ci.yml is checked, not only lines
   for (const [step, expected] of cases) {
     assert.match(checkSources(goodJson, `${goodCi}\n${step}`).join("\n"), expected, step);
   }
+});
+
+// Review r1 M3: YAML folds a `run: >` value, or a plain value that goes on to the next line, into
+// one shell line, so the line-by-line check cannot see the whole command. Both are rejected.
+Deno.test("checkSources: rejects a run: value the line check cannot read whole", () => {
+  const cases: [string, RegExp][] = [
+    ["      - run: >\n          deno test\n          --allow-net packages/cli/", /run: > \(folded\)/],
+    ["      - run: >-\n          deno test --allow-read packages/cli/", /run: >- \(folded\)/],
+    ["      - run: deno test\n          --allow-net packages/cli/", /run: value goes on to the next line/],
+  ];
+  for (const [step, expected] of cases) {
+    assert.match(checkSources(goodJson, `${goodCi}\n${step}`).join("\n"), expected, step);
+  }
+  const fine = "      - run: deno check packages/cli/src/main.ts\n        env:\n          NO_COLOR: '1'";
+  assert.deepEqual(checkSources(goodJson, `${goodCi}\n${fine}`), []);
 });
