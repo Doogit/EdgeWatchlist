@@ -926,3 +926,55 @@ Deno.test("s5 r1-S3 a third repeat with another tag value still gets a differs w
   assert.ok(d.every((w) => w.otherLine === 2 && w.column === "criticality"));
   assert.equal(r.rows[0].criticality, undefined);
 });
+
+Deno.test("s5 r1-S4 differs warning names the line the other value came from", () => {
+  const r = ok(
+    file(
+      line({ device: "d", criticality: "" }),
+      line({ device: "d", criticality: "high" }),
+      line({ device: "d", criticality: "low" }),
+    ),
+  );
+  const d = r.warnings.find((w) => w.code === "duplicate_tag_differs");
+  assert.equal(d?.line, 4);
+  assert.equal(d?.otherLine, 3);
+  assert.match(d?.message ?? "", /repeats line 3 but "criticality" differs/);
+});
+
+Deno.test("s5 r1-S5 blank versus internet_facing=no says priority is lowered", () => {
+  const no = ok(file(line({ device: "d" }), line({ device: "d", internet_facing: "no" })));
+  const w = no.warnings.find((x) => x.code === "duplicate_tag_blank");
+  assert.match(w?.message ?? "", /lowers priority/);
+  const yes = ok(file(line({ device: "d" }), line({ device: "d", internet_facing: "yes" })));
+  const w2 = yes.warnings.find((x) => x.code === "duplicate_tag_blank");
+  assert.doesNotMatch(w2?.message ?? "", /lowers priority/);
+});
+
+Deno.test("s5 r1-S6 own error row in an agreeing group: warning on the valid row, no conflict", () => {
+  const r = ok(file(line({ device: "d", model: "x".repeat(201) }), line({ device: "d" })));
+  assert.deepEqual(r.unverified.map((u) => [u.line, u.code]), [[2, "cell_too_long"]]);
+  assert.equal(r.rows.length, 1);
+  const w = r.warnings.find((x) => (x.code as string) === "duplicate_row_failed");
+  assert.equal(w?.line, 3);
+  assert.equal(w?.otherLine, 2);
+  assert.match(w?.message ?? "", /line 2/);
+});
+
+Deno.test("s5 rulings 2 and 4: own error wins over conflict; blank required cell is not a conflict", () => {
+  const r = ok(
+    file(line({ device: "d", model: "x".repeat(201) }), line({ device: "d" }), line({ device: "d", vendor: "" })),
+  );
+  assert.deepEqual(r.unverified.map((u) => [u.line, u.code]), [[2, "cell_too_long"], [4, "required_blank"]]);
+  assert.equal(r.rows.length, 1);
+});
+
+Deno.test("s5 ruling 3: identical invalid tags do not differ", () => {
+  const r = ok(
+    file(line({ device: "d", internet_facing: "maybe" }), line({ device: "d", internet_facing: "maybe" })),
+  );
+  assert.equal(r.warnings.filter((w) => w.code === "duplicate_tag_differs").length, 0);
+  const r2 = ok(
+    file(line({ device: "d", internet_facing: "maybe" }), line({ device: "d", internet_facing: "perhaps" })),
+  );
+  assert.equal(r2.warnings.filter((w) => w.code === "duplicate_tag_differs").length, 1);
+});
