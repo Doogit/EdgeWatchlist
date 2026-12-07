@@ -979,3 +979,96 @@ Deno.test("s5 ruling 3: identical invalid tags do not differ", () => {
   );
   assert.equal(r2.warnings.filter((w) => w.code === "duplicate_tag_differs").length, 1);
 });
+
+// ---------------------------------------------------------------- r1 S7, S8, S9
+
+const UNSAFE = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]");
+const allText = (r: CsvParseOk): string[] => [...r.warnings.map((w) => w.message), ...r.unverified.map((u) => u.reason)];
+
+Deno.test("r1 S7: control characters in an invalid tag value are escaped in the warning", () => {
+  const r = ok(file(line({ internet_facing: '"\u001b[2J\nLine 9: fake"' })));
+  const w = r.warnings.find((x) => x.code === "internet_facing_invalid");
+  assert.ok(w);
+  assert.equal(UNSAFE.test(w.message), false, JSON.stringify(w.message));
+  assert.ok(w.message.includes("\\u001b[2J\\u000aLine 9: fake"), w.message);
+});
+
+Deno.test("r1 S7: client and device names with line breaks, ESC, bidi and quotes are escaped in every message", () => {
+  const evil = 'x\u001b[2J\nLine 9: "y"‮';
+  const q = (s: string) => `"${s.replaceAll('"', '""')}"`;
+  const r = ok(
+    file(
+      `${q(evil)},${q(evil)},Fortinet,FortiOS,7.2.5,,,`,
+      `${q(evil)},${q(evil)},Fortinet,FortiOS,7.2.5,,,`,
+      `${q(evil.toUpperCase())},d2,Fortinet,FortiOS,7.2.5,,,`,
+      `Acme,${q(evil)}2,Fortinet,FortiOS,7.2.5,,,`,
+      `Acme,${q(evil)}2,Fortinet,FortiOS,7.2.6,,,`,
+    ),
+  );
+  const texts = allText(r);
+  assert.ok(texts.length >= 3);
+  for (const t of texts) assert.equal(UNSAFE.test(t), false, JSON.stringify(t));
+  for (const t of texts) assert.equal(/Line 9: "/.test(t), false, t);
+});
+
+Deno.test("r1 S8: keyOf is exported and follows the section 3 key rule", async () => {
+  const m = (await import("../src/csv.ts")) as unknown as { keyOf?: (s: string) => string };
+  assert.equal(typeof m.keyOf, "function");
+  assert.equal(m.keyOf?.("CAFÉ"), m.keyOf?.("café"));
+  assert.equal(m.keyOf?.("Straße"), m.keyOf?.("STRASSE"));
+});
+
+Deno.test("r1 S8: warnings carry structured client and device, and the merged spelling", () => {
+  const r = ok(
+    file(line({ client: "Acme", device: "d" }), line({ client: "Acme", device: "d" }), line({ client: "ACME", device: "e" })),
+  );
+  const rep = r.warnings.find((w) => w.code === "duplicate_repeat");
+  assert.ok(rep);
+  assert.equal(rep.client, "Acme");
+  assert.equal(rep.device, "d");
+  const sp = r.warnings.find((w) => w.code === "client_spelling_merged");
+  assert.ok(sp);
+  assert.equal(sp.client, "Acme");
+  assert.equal(sp.spelling, "ACME");
+});
+
+Deno.test("r1 S9: a large duplicate group finishes quickly", () => {
+  const rows: string[] = [];
+  for (let i = 0; i < 5000; i++) rows.push(line({ device: "same", version: i === 4999 ? "9.9" : "7.2.5" }));
+  const t0 = performance.now();
+  const r = ok(file(...rows));
+  assert.equal(r.rows.length, 0);
+  assert.equal(r.unverified.length, 5000);
+  assert.ok(performance.now() - t0 < 5000);
+});
+
+Deno.test("r1 S9: U+1E9E folds like ss in a key", () => {
+  const r = ok(file(line({ device: "STRAẞE" }), line({ device: "strasse" })));
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.warnings.filter((w) => w.code === "duplicate_repeat").length, 1);
+});
+
+Deno.test("r1 S9: blank-versus-set repeat gives exactly one duplicate_tag_blank warning naming line 2", () => {
+  for (const [a, b] of [["high", ""], ["", "high"]]) {
+    const r = ok(file(line({ device: "d", criticality: a }), line({ device: "d", criticality: b })));
+    const w = r.warnings.filter((x) => x.code === "duplicate_tag_blank");
+    assert.equal(w.length, 1);
+    assert.equal(w[0].line, 3);
+    assert.equal(w[0].otherLine, 2);
+    assert.equal(w[0].column, "criticality");
+  }
+});
+
+Deno.test("r1 S9: conflict reason names several lines", () => {
+  const r = ok(file(line({ device: "x" }), line({ device: "x" }), line({ device: "x", version: "9.9" })));
+  assert.equal(
+    r.unverified[0].reason,
+    'Line 2: device "x" for client "Acme" conflicts with lines 3, 4. All rows of this device are unverified.',
+  );
+});
+
+Deno.test("r1 S9: a line break in a key cell is a row error and does not merge devices", () => {
+  const r = ok(file('Acme,"d\nx",Fortinet,FortiOS,7.2.5,,,', line({ device: "dx" })));
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.unverified.length, 1);
+});
