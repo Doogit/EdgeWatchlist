@@ -430,3 +430,10 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-06 | #72 U2.3 | `.github/workflows/seed.yml` | Header comment said "direct push never seeds" without noting that the ruleset also holds it (r4 5) | fixed (#72, 05315e4) |
 | 2026-12-06 | #72 U2.3 | `.github/workflows/seed.yml` | `gh api repos/$REPO/commits/main` may resolve to a tag named `main`, and the tag ruleset does not cover it (r5 1) | open |
 | 2026-12-05 | #77 owner name scrub | `docs/plans/*.md` | Table cells mix "owner" (21) and "Owner" (1); "owner decision" cells in the dynamic-workflows plan F-08 to F-28 are lowercase | won't fix (lowercase reads fine as a value in a "who" column) |
+| 2026-12-06 | #85 P3b | `packages/display/src/condition.ts` | Parser and base-metric tables duplicated from `cvss.ts` (r1 N1, N2; r2 N1); export `parseVector` and `CvssVersion` from `cvss.ts` and reuse them | open |
+| 2026-12-06 | #85 P3b | `packages/display/src/condition.ts` | A whitespace-only ADP source name passes the source-name check (r2 N2) | open |
+| 2026-12-06 | #85 P3b | `packages/display/src/condition.ts` | A CNA vector that is present but unparseable is not surfaced in the line (r2 N3) | open |
+| 2026-12-06 | #85 P3b | `packages/display/test/condition.test.ts` | Header comment contradicts the mixed v2/v3 rule (r2 N4) | open |
+| 2026-12-06 | #85 P3b | `packages/display/src/condition.ts` | An ADP source named "CNA" gives "CNA and CNA" (r2 N5) | open |
+| 2026-12-06 | #85 P3b | `packages/display/src/condition.ts` | Header comment out of date (r1 N3) | fixed (#85) |
+| 2026-12-06 | #85 P3b | branch | Worktree behind origin/main (r1 N4) | fixed (rebased before #85) |
