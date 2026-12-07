@@ -836,10 +836,11 @@ Deno.test("settled 7: the invalid UTF-8 offset is the raw byte offset and counts
 // settled by orchestrator 2026-12-05, spec silent
 Deno.test("settled 8: a row with a row error still takes part in conflict detection when client and device are usable", () => {
   const r = ok(file(line({ device: "fw", version: "1.0" }), line({ device: "fw", version: "v".repeat(101) })));
-  assert.equal(r.rows.length, 0);
-  assert.deepEqual(r.unverified.map((u) => u.line), [2, 3]); // exactly one entry per row
-  assert.equal(r.unverified[0].code, "conflicting_duplicate");
-  assert.deepEqual(r.unverified[0].otherLines, [3]);
+  // Ruling (2), 2026-12-07: the row's own error wins over a conflict. The failed row is
+  // unverified for its own reason; the valid row keeps its verdict and gets a warning naming it.
+  assert.equal(r.rows.length, 1);
+  assert.deepEqual(r.unverified.map((u) => [u.line, u.code]), [[3, "cell_too_long"]]); // one entry per row
+  assert.deepEqual(r.warnings.filter((w) => w.code === "duplicate_row_failed").map((w) => [w.line, w.otherLine]), [[2, 3]]);
 });
 
 // settled by orchestrator 2026-12-05, spec silent

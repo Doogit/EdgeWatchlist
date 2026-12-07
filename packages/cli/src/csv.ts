@@ -102,6 +102,7 @@ export type WarningCode =
   | "duplicate_repeat"
   | "duplicate_tag_differs"
   | "duplicate_tag_blank"
+  | "duplicate_row_failed"
   | "client_spelling_merged"
   | "internet_facing_invalid"
   | "criticality_invalid";
@@ -355,7 +356,8 @@ function parseCriticality(v: string): Tag {
 }
 
 /** Two set values agree only if both are valid and equal (an invalid value differs from everything). */
-const sameTag = (a: Tag, b: Tag): boolean => a.key !== undefined && a.key === b.key;
+const sameTag = (a: Tag, b: Tag): boolean =>
+  a.key !== undefined ? a.key === b.key : a.invalid !== undefined && a.invalid === b.invalid;
 
 // ---------------------------------------------------------------- parser
 
@@ -577,24 +579,39 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
   const repeatRows = new Set<RowState>();
   for (const members of groups.values()) {
     if (members.length < 2) continue;
+    // A row's own error wins over a conflict (r1 rulings 2 and 4): only error-free rows are compared.
+    const valid = members.filter((m) => !m.own);
+    const failed = members.filter((m) => m.own);
     const sig = (m: RowState) => `${keyOf(m.values.vendor)}\u0000${keyOf(m.values.product)}\u0000${m.values.version}`;
-    const first = sig(members[0]);
-    const agree = members.every((m) => sig(m) === first);
+    const first = valid.length ? sig(valid[0]) : "";
+    const agree = valid.every((m) => sig(m) === first);
     if (!agree) {
       // Bounded per row (r1 M2): at most MAX_OTHER_LINES lines are named; the total is kept.
-      const head = members.slice(0, MAX_OTHER_LINES + 1);
-      for (const m of members) {
+      const head = valid.slice(0, MAX_OTHER_LINES + 1);
+      for (const m of valid) {
         m.conflictWith = head.filter((o) => o !== m).slice(0, MAX_OTHER_LINES).map((o) => o.line);
-        m.conflictTotal = members.length - 1;
+        m.conflictTotal = valid.length - 1;
       }
       continue;
     }
-    const valid = members.filter((m) => !m.own);
+    if (valid.length >= 1) {
+      // r1 S6: the used row says which lines of the same device failed.
+      for (const f of failed.slice(0, MAX_OTHER_LINES)) {
+        warnings.push({
+          line: valid[0].line,
+          code: "duplicate_row_failed",
+          otherLine: f.line,
+          message: `Line ${valid[0].line}: device "${valid[0].values.device}" for client "${valid[0].clientCanon}" also appears on line ${f.line}, which failed. Check that line.`,
+        });
+      }
+    }
     if (valid.length < 2) continue;
     const used = valid[0];
     const cur: Record<TagColumn, Tag> = { ...used.tags };
     const dropped: Record<TagColumn, boolean> = { model: false, internet_facing: false, criticality: false };
     const earlier: Record<TagColumn, Tag[]> = { model: [], internet_facing: [], criticality: [] };
+    // Source line of each current value (r1 S4); a later row's value takes over when it fills a blank.
+    const curLine: Record<TagColumn, number> = { model: used.line, internet_facing: used.line, criticality: used.line };
     for (const col of TAG_COLUMNS) if (used.tags[col].set) earlier[col].push(used.tags[col]);
     const who = (m: RowState) => `device "${m.values.device}" for client "${used.clientCanon}"`;
     for (const m of valid.slice(1)) {
@@ -623,23 +640,31 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
         if (t.set) earlier[col].push(t);
         if (!t.set && !cur[col].set) continue;
         if (t.set !== cur[col].set) {
-          if (t.set) cur[col] = t;
+          if (t.set) {
+            cur[col] = t;
+            curLine[col] = m.line;
+          }
+          const lowers =
+            col === "internet_facing" && cur[col].key === "false"
+              ? " This lowers priority: a blank would be treated as internet-facing."
+              : "";
           warnings.push({
             line: m.line,
             code: "duplicate_tag_blank",
             otherLine: used.line,
             column: col,
-            message: `Line ${m.line}: ${who(m)} repeats line ${used.line}; "${col}" is blank on one row. The set value is used.`,
+            message: `Line ${m.line}: ${who(m)} repeats line ${used.line}; "${col}" is blank on one row. The set value is used.${lowers}`,
           });
         } else if (!sameTag(cur[col], t)) {
           dropped[col] = true;
+          const other = curLine[col];
           cur[col] = UNSET;
           warnings.push({
             line: m.line,
             code: "duplicate_tag_differs",
-            otherLine: used.line,
+            otherLine: other,
             column: col,
-            message: `Line ${m.line}: ${who(m)} repeats line ${used.line} but "${col}" differs. The value is ignored for this device.`,
+            message: `Line ${m.line}: ${who(m)} repeats line ${other} but "${col}" differs. The value is ignored for this device.`,
           });
         }
       }
