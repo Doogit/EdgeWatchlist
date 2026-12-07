@@ -9,11 +9,12 @@ const files = {
   [VENDOR]: '{"schema_version":"1.0.0","cves":[]}',
   "/v1/catalog.fedcba9876543210.json": '{"schema_version":"1.0.0"}',
 };
-const UA = "edge-watchlist-cli/0.1.0";
+const VERSION = "0.1.0";
+const UA = `edge-watchlist-cli/${VERSION}`;
 
 // Starts a recorder, runs the requests, then returns the recorder's verdict (null when clean).
 async function verdict(send: (base: string, etag: (p: string) => string) => Promise<void>): Promise<string | null> {
-  const rec = await startRecorder(files);
+  const rec = await startRecorder(files, VERSION);
   try {
     await send(rec.baseUrl, rec.etag);
     rec.assertWholeFileGets(1);
@@ -69,6 +70,19 @@ const leaks: [string, RegExp, (base: string) => Promise<void>][] = [
   ["unhashed vendor file", /is not a published file/, (b) => get(`${b}v1/vendors/fortinet.json`)],
   ["UA with extra text", /not version-only/, (b) => get(`${b}v1/index.json`, { headers: { "user-agent": `${UA} (client=acme)` } })],
   ["default Deno UA", /not version-only/, (b) => get(`${b}v1/index.json`, { headers: { "user-agent": "Deno/2.8.1" } })],
+  // Review r2 M3: a pre-release part that carries a product, a version and a client.
+  [
+    "UA with data in the pre-release part",
+    /is not the version-only edge-watchlist-cli\/0\.1\.0/,
+    (b) => get(`${b}v1/index.json`, { headers: { "user-agent": "edge-watchlist-cli/0.1.0-fortigate.7.2.4.acme" } }),
+  ],
+  // Review r2 M2: names the allowlist pattern accepts but the recorder never served.
+  [
+    "a product and version as the vendor slug",
+    /path \/v1\/vendors\/fortinet-fortigate-7-2-4\.0123456789abcdef\.json is not a served file/,
+    (b) => get(`${b}v1/vendors/fortinet-fortigate-7-2-4.0123456789abcdef.json`),
+  ],
+  ["a made-up hash", /path \/v1\/signals\.deadbeefcafef00d\.json is not a served file/, (b) => get(`${b}v1/signals.deadbeefcafef00d.json`)],
   ["Range header", /header range not allowed/, (b) => get(`${b}v1/index.json`, { headers: { range: "bytes=0-10" } })],
   ["Cookie header", /header cookie not allowed/, (b) => get(`${b}v1/index.json`, { headers: { cookie: "c=acme" } })],
   ["custom header", /header x-client not allowed/, (b) => get(`${b}v1/index.json`, { headers: { "x-client": "acme" } })],
@@ -115,15 +129,29 @@ Deno.test("leak flagged: fragment (pure check)", () => {
     ],
     bodyBytes: 0,
   };
-  assert.deepEqual(violations(r, { host: "127.0.0.1:1", etags: new Set() }), ["fragment in /v1/index.json#fortigate"]);
+  const expect = { host: "127.0.0.1:1", etags: new Set<string>(), served: new Set(["/v1/index.json"]), userAgent: UA };
+  assert.deepEqual(violations(r, expect), ["fragment in /v1/index.json#fortigate"]);
 });
 
 Deno.test("startRecorder refuses a fixture path off the allowlist", async () => {
-  await assert.rejects(startRecorder({ "/v1/products/fortigate.json": "{}" }), /not a published file/);
+  await assert.rejects(startRecorder({ "/v1/products/fortigate.json": "{}" }, VERSION), /not a published file/);
+});
+
+// Review r2 M3: the User-Agent is compared to the CLI's own version, which must itself be a plain one.
+Deno.test("startRecorder refuses a CLI version that could carry data", async () => {
+  for (const bad of ["0.1.0-fortigate.7.2.4", "0.1.0-acme", "0.1.0+acme", "0.1", ""]) {
+    await assert.rejects(startRecorder(files, bad), /not a plain CLI version/, bad);
+  }
 });
 
 Deno.test("USER_AGENT accepts a version only", () => {
-  for (const ok of ["edge-watchlist-cli/0.1.0", "edge-watchlist-cli/1.12.3", "edge-watchlist-cli/1.0.0-rc.1"]) {
+  for (const ok of [
+    "edge-watchlist-cli/0.1.0",
+    "edge-watchlist-cli/1.12.3",
+    "edge-watchlist-cli/1.0.0-rc.1",
+    "edge-watchlist-cli/1.0.0-beta.2",
+    "edge-watchlist-cli/1.0.0-alpha.10",
+  ]) {
     assert.ok(USER_AGENT.test(ok), ok);
   }
   for (const bad of [
@@ -132,7 +160,31 @@ Deno.test("USER_AGENT accepts a version only", () => {
     "edge-watchlist-cli/1.0.0+acme",
     "edge-watchlist-cli/1.0.0\n",
     "Deno/2.8.1",
+    // Review r2 M3: free text in the pre-release part.
+    "edge-watchlist-cli/0.1.0-fortigate.7.2.4.acme",
+    "edge-watchlist-cli/1.0.0-rc.1.acme",
+    "edge-watchlist-cli/1.0.0-acme",
   ]) {
     assert.ok(!USER_AGENT.test(bad), bad);
   }
+});
+
+// Review r2 N3: a sync must fetch every file it was given, not only the ones the inventory needs.
+Deno.test("assertFetchedExactly: passes on the full set, fails on a missing or extra file", async () => {
+  const all = Object.keys(files);
+  const run = async (paths: string[]) => {
+    const rec = await startRecorder(files, VERSION);
+    try {
+      for (const p of paths) await get(`${rec.baseUrl}${p.slice(1)}`);
+      rec.assertFetchedExactly(all);
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    } finally {
+      await rec.close();
+    }
+  };
+  assert.equal(await run(all), null);
+  assert.match((await run(["/v1/index.json", VENDOR])) ?? "", /not fetched: \/v1\/catalog\.fedcba9876543210\.json/);
+  assert.match((await run([...all, "/v1/signals.0123456789abcdef.json"])) ?? "", /fetched but not expected: \/v1\/signals\.0123456789abcdef\.json/);
 });
