@@ -177,10 +177,12 @@ Deno.test("checkSources: flags each review r2 probe that hid deno from the check
   const probes = [
     "      - run: DENO_BIN=deno; $DENO_BIN test -A packages/cli/",
     "      - run: $D test -A packages/cli/",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text, not a template
     '      - run: "${DENO_BIN:-deno}" test -A packages/cli/',
     "      - run: d\\eno test -A packages/cli/",
     "      - run: eval deno\\ test\\ -A\\ packages/cli/",
     "      - run: echo -A | xargs deno test packages/cli/",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text, not a template
     '      - run: |\n          t() { "$1" "$2" -A "${@:3}"; }\n          t deno test packages/cli/',
     '      - shell: python\n        run: |\n          import subprocess\n          subprocess.run(["deno","test","-A","packages/cli/"])',
   ];
@@ -195,6 +197,7 @@ Deno.test("checkSources: flags each review r2 probe that hid deno from the check
 Deno.test("checkSources: fails closed on a deno the check cannot read", () => {
   const cases: [string, RegExp][] = [
     ["      - run: $D test packages/cli/", /a variable or expansion as the command word: \$D/],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text, not a template
     ['      - run: "${DENO_BIN:-deno}" test packages/cli/', /a variable or expansion as the command word/],
     ["      - run: $(command -v deno) test packages/cli/", /a variable or expansion as the command word/],
     ["      - run: d\\eno test --allow-run packages/cli/", /--allow-run is not an allowed flag/],

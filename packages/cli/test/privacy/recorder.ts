@@ -11,8 +11,10 @@ export const ALLOWED_PATHS: readonly RegExp[] = [
   /^\/v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/,
 ];
 
-// The User-Agent carries the CLI version and nothing else.
-export const USER_AGENT = /^edge-watchlist-cli\/\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+// The User-Agent carries the CLI version and nothing else: a plain version, with at most an
+// alpha, beta or rc number, so no free text fits. The recorder compares it to the CLI's own version.
+const CLI_VERSION = /^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$/;
+export const USER_AGENT = new RegExp(`^edge-watchlist-cli/${CLI_VERSION.source.slice(1)}`);
 
 // Headers a request may carry, each with the only values allowed. Anything else (Range, Cookie,
 // Authorization, Referer, X-*, Content-Type, Content-Length, If-Modified-Since, ...) is a violation.
@@ -31,7 +33,8 @@ export type Recorded = {
   bodyBytes: number;
 };
 
-export type Expect = { host: string; etags: ReadonlySet<string> };
+// served: the paths the recorder serves; userAgent: the exact User-Agent the CLI must send.
+export type Expect = { host: string; etags: ReadonlySet<string>; served: ReadonlySet<string>; userAgent: string };
 
 // Every way one request breaks the whole-file-GET rule; empty when it is clean.
 export function violations(r: Recorded, expect: Expect): string[] {
@@ -44,6 +47,8 @@ export function violations(r: Recorded, expect: Expect): string[] {
   if (rest.includes("#")) out.push(`fragment in ${rest}`);
   const path = rest.split(/[?#]/)[0];
   if (!ALLOWED_PATHS.some((p) => p.test(path))) out.push(`path ${path} is not a published file`);
+  // A name the pattern accepts can still carry data (a made-up hash, a product in the vendor slug).
+  else if (!expect.served.has(path)) out.push(`path ${path} is not a served file`);
   if (r.bodyBytes > 0) out.push(`request body of ${r.bodyBytes} bytes`);
   let ua = false;
   for (const [name, value] of r.headers) {
@@ -51,7 +56,9 @@ export function violations(r: Recorded, expect: Expect): string[] {
       if (value !== expect.host) out.push(`host header ${value} (expected ${expect.host})`);
     } else if (name === "user-agent") {
       ua = true;
-      if (!USER_AGENT.test(value)) out.push(`user-agent ${JSON.stringify(value)} is not version-only`);
+      if (value !== expect.userAgent) {
+        out.push(`user-agent ${JSON.stringify(value)} is not version-only: expected exactly ${expect.userAgent}`);
+      }
     } else if (name === "if-none-match") {
       // Conditional GET of index.json (ARCHITECTURE 4.1): only an ETag this server issued.
       if (!expect.etags.has(value)) out.push(`if-none-match ${JSON.stringify(value)} is not an issued ETag`);
@@ -73,6 +80,9 @@ export type Recorder = {
   etag(path: string): string;
   // Throws listing every violation; with minRequests, also when fewer requests were made.
   assertWholeFileGets(minRequests?: number): void;
+  // Throws unless the GET requests fetched exactly these paths: a sync fetches every file, not only
+  // the vendors the inventory needs (ARCHITECTURE 4.1).
+  assertFetchedExactly(paths: readonly string[]): void;
   close(): Promise<void>;
 };
 
@@ -86,7 +96,10 @@ async function sha256Hex(bytes: Bytes): Promise<string> {
 }
 
 // files maps a path (e.g. "/v1/index.json") to its body. Every path must be on the allowlist.
-export async function startRecorder(files: Record<string, string | Bytes>): Promise<Recorder> {
+// version is the CLI's own version; the User-Agent must be exactly edge-watchlist-cli/<version>.
+export async function startRecorder(files: Record<string, string | Bytes>, version: string): Promise<Recorder> {
+  if (!CLI_VERSION.test(version)) throw new Error(`${JSON.stringify(version)} is not a plain CLI version`);
+  const userAgent = `edge-watchlist-cli/${version}`;
   const served = new Map<string, { body: Bytes; etag: string }>();
   for (const [path, content] of Object.entries(files)) {
     if (!ALLOWED_PATHS.some((p) => p.test(path))) throw new Error(`fixture path ${path} is not a published file`);
@@ -114,9 +127,19 @@ export async function startRecorder(files: Record<string, string | Bytes>): Prom
       return f.etag;
     },
     assertWholeFileGets(minRequests = 0) {
-      const lines = requests.flatMap((r, i) => violations(r, { host, etags }).map((v) => `#${i} ${r.method} ${r.url}: ${v}`));
+      const expect = { host, etags, served: new Set(served.keys()), userAgent };
+      const lines = requests.flatMap((r, i) => violations(r, expect).map((v) => `#${i} ${r.method} ${r.url}: ${v}`));
       if (requests.length < minRequests) lines.push(`${requests.length} requests, expected at least ${minRequests}`);
       if (lines.length > 0) throw new Error(`privacy recorder: ${lines.length} violation(s)\n${lines.join("\n")}`);
+    },
+    assertFetchedExactly(paths) {
+      const want = new Set(paths);
+      const got = new Set(requests.filter((r) => r.method === "GET").map((r) => new URL(r.url).pathname));
+      const lines = [
+        ...[...want].filter((p) => !got.has(p)).map((p) => `not fetched: ${p}`),
+        ...[...got].filter((p) => !want.has(p)).map((p) => `fetched but not expected: ${p}`),
+      ];
+      if (lines.length > 0) throw new Error(`privacy recorder: fetched set differs\n${lines.join("\n")}`);
     },
     close: () => server.shutdown(),
   };

@@ -43,7 +43,7 @@ echo "namespace routes: none"
 # run is traced with strace instead. First prove the trace sees an attempt: a connect to a TEST-NET
 # address (RFC 5737) must be recorded.
 trace=$(mktemp)
-strace -f -qq -e trace=connect,sendto,sendmsg -o "$trace" bash -c 'exec 3<>/dev/tcp/192.0.2.1/80' 2>/dev/null || true
+strace -f -qq -e trace=connect,sendto,sendmsg,sendmmsg -o "$trace" bash -c 'exec 3<>/dev/tcp/192.0.2.1/80' 2>/dev/null || true
 if ! grep -q AF_INET "$trace"; then
   echo "no-network run: strace did not record a test connect, so it cannot catch the CLI's" >&2
   exit 1
@@ -55,7 +55,7 @@ fail=0
 run_cli() { # expected-exit expected-output-fragment args...
   local want=$1 expect=$2 status=0 out
   shift 2
-  out=$(strace -f -qq -e trace=connect,sendto,sendmsg -o "$trace" \
+  out=$(strace -f -qq -e trace=connect,sendto,sendmsg,sendmmsg -o "$trace" \
     setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
     env -i HOME="$home" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 \
     timeout 60 "$deno_bin" run --config "$root/packages/cli/deno.json" \

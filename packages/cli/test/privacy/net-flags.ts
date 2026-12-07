@@ -1,7 +1,8 @@
 // Static check of how the CLI tests are run (U4.11a): every deno command in packages/cli/deno.json
-// tasks and in every ci.yml job that checks out the repo. Fails closed: only `deno test` and
-// `deno check`, only the flags below, no $VAR in the arguments, and network only as exactly
-// --allow-net=127.0.0.1 on `deno test` of *.net.test.ts files.
+// tasks and in every workflow and local action that can have the repo. Fails closed: only
+// `deno test` and `deno check`, only the flags below, no $VAR in the arguments, and network only as
+// exactly --allow-net=127.0.0.1 on `deno test` of *.net.test.ts files. A step that could run the CLI
+// tests also fails on any shape that could hide a deno command, and on a permission flag on any command.
 
 export const ALLOWED_NET = "--allow-net=127.0.0.1";
 export const NET_TEST = /\.net\.test\.ts$/;
@@ -128,21 +129,97 @@ function hasKey(v: unknown, key: string): boolean {
   return Object.entries(v).some(([k, x]) => k === key || hasKey(x, key));
 }
 
-// The part of ci.yml whose deno commands are checked: every job that checks out the repository
-// (a job with no checkout and no git has no packages/cli to run), or all of it if there is no jobs: key.
-function checkedJobs(ciYml: string): string {
-  const lines = ciYml.split(/\r?\n/);
+// The checked parts of a workflow or action file: each job that can have the repository, or the
+// whole file if it has no jobs: key (a local action). A job is skipped only if it uses no action
+// (checkout, download-artifact, ...) and runs no git, gh, curl or wget, so it has no packages/cli
+// to run (ci-ok).
+function checkedUnits(yml: string): string[] {
+  const lines = yml.split(/\r?\n/);
   const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
-  if (start < 0) return ciYml;
+  if (start < 0) return [yml];
   const jobs: string[][] = [];
   for (const l of lines.slice(start + 1)) {
     if (jobs.length === 0 || /^ {2}[A-Za-z0-9_-]+:\s*$/.test(l)) jobs.push([]);
     jobs[jobs.length - 1].push(l);
   }
-  return jobs
-    .map((j) => j.join("\n"))
-    .filter((j) => /actions\/checkout|\bgit\b/.test(j))
-    .join("\n");
+  return jobs.map((j) => j.join("\n")).filter((j) => /^\s*(?:-\s+)?uses:|\b(?:git|gh|curl|wget)\b/m.test(j));
+}
+
+// The shell text of every run: value, a block (run: |) or one line.
+function runBlocks(yml: string): string[] {
+  const lines = yml.split(/\r?\n/);
+  const out: string[] = [];
+  lines.forEach((l, i) => {
+    const m = /^(\s*(?:-\s+)?)run:\s*(.*?)\s*$/.exec(l);
+    if (!m) return;
+    if (!/^[|>]/.test(m[2])) {
+      out.push(m[2]);
+      return;
+    }
+    const body: string[] = [];
+    for (const x of lines.slice(i + 1)) {
+      if (x.trim() !== "" && x.search(/\S/) <= m[1].length) break;
+      body.push(x);
+    }
+    out.push(body.join("\n"));
+  });
+  return out;
+}
+
+// Shell lines of a run block: continuations joined, comments dropped, backslashes removed (so d\eno
+// reads as deno).
+function shellLines(block: string): string[] {
+  return block
+    .replace(/\s*\\\r?\n\s*/g, " ")
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/\\/g, ""))
+    .filter((l) => l !== "" && !l.startsWith("#"));
+}
+
+// deno named as a word (also "deno", /deno, deno.exe); not deno.lock, setup-deno or $DENO_BIN.
+const MENTION = /(?<![\w.-])deno(?:\.exe)?(?![\w.-])/g;
+const mentionsDeno = (s: string) => (s.match(MENTION)?.length ?? 0) > 0;
+// Words that may come before the command word of a simple command.
+const PREFIX = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time", "exec", "sudo", "command", "nohup", "builtin", "{", "}"]);
+// A permission flag wherever it appears in the line, whatever the command.
+const FLAG = /(?<![\w-])(-[A-Za-z]+|--[A-Za-z][\w-]*)(=[^\s'"\])]*)?/g;
+const FORBIDDEN_LONG = new Set(["--allow-all", "--allow-net", "--allow-run", "--allow-ffi", "--allow-import", "--permission-set"]);
+
+// Fail closed in a step that could run the CLI tests: the deno-call check only sees deno it can
+// find, so any shape that could hide one, and any permission flag on any command, is a problem.
+function hiddenProblems(line: string): string[] {
+  const out: string[] = [];
+  const ws = words(line);
+  if ((line.match(MENTION)?.length ?? 0) > denoCalls(line).length) out.push("deno is named but not run as a deno command");
+  for (const w of ws) if (w === "eval" || w === "xargs") out.push(`${w} can hide a deno command`);
+  if (ws.includes("function") || /[\w-]+\s*\(\s*\)/.test(line)) out.push("a shell function can hide a deno command");
+  ws.forEach((w, i) => {
+    if (w === "-c" && ws[i + 1]?.includes("$")) out.push("-c with a variable can hide a deno command");
+  });
+  let atCommand = true;
+  for (const w of ws) {
+    if (OPERATOR.test(w)) atCommand = true;
+    else if (atCommand && !/^[A-Za-z_]\w*=/.test(w) && !PREFIX.has(w)) {
+      if (w.includes("$")) out.push(`a variable or expansion as the command word: ${w}`);
+      atCommand = false;
+    }
+  }
+  for (const m of line.matchAll(FLAG)) {
+    const [tok, name] = m;
+    const bad = name.startsWith("--") ? FORBIDDEN_LONG.has(name) && tok !== ALLOWED_NET : /[ANP]/.test(name);
+    if (bad) out.push(`flag ${tok} grants a permission the CLI tests may not have`);
+  }
+  return out;
+}
+
+// A shell other than bash (python, pwsh, sh) runs text the shell-word check cannot read.
+function shellProblems(yml: string): string[] {
+  const out: string[] = [];
+  for (const l of yml.split(/\r?\n/)) {
+    const m = /^\s*(?:-\s+)?shell:\s*(.*?)\s*$/.exec(l);
+    if (m && m[1] !== "bash") out.push(`shell: ${m[1]} (only bash)`);
+  }
+  return out;
 }
 
 // YAML joins the lines of a folded (run: >) value, and of a plain or quoted value that goes on to
@@ -154,11 +231,11 @@ function runScalarProblems(yml: string): string[] {
     const m = /^(\s*(?:-\s+)?)run:\s*(.*?)\s*$/.exec(l);
     if (!m) return;
     const value = m[2];
-    if (value.startsWith(">")) out.push(`ci.yml: run: ${value} (folded) joins lines; use run: |`);
+    if (value.startsWith(">")) out.push(`run: ${value} (folded) joins lines; use run: |`);
     else if (value && !/^\|[-+]?$/.test(value)) {
       const next = lines.slice(i + 1).find((x) => x.trim() !== "");
       if (next && next.search(/\S/) > m[1].length && !next.trim().startsWith("#")) {
-        out.push(`ci.yml: run: value goes on to the next line; use run: |: ${l.trim()}`);
+        out.push(`run: value goes on to the next line; use run: |: ${l.trim()}`);
       }
     }
   });
@@ -176,8 +253,31 @@ export function testImportProblems(files: Record<string, string>): string[] {
   return out;
 }
 
-// Every problem in the CLI's deno.json and ci.yml.
-export function checkSources(denoJson: string, ciYml: string): string[] {
+// Problems in one workflow or action file, and the shell lines of its checked run steps. Every run
+// line gets the deno-call check; in a job that sets up deno, or a run step that names deno or
+// packages/cli, every line also gets the fail-closed check (hiddenProblems).
+function workflowProblems(yml: string): { problems: string[]; lines: string[] } {
+  const problems: string[] = [];
+  const all: string[] = [];
+  for (const unit of checkedUnits(yml)) {
+    problems.push(...runScalarProblems(unit), ...shellProblems(unit));
+    const denoJob = /setup-deno/.test(unit);
+    for (const block of runBlocks(unit)) {
+      const lines = shellLines(block);
+      const scanned = denoJob || lines.some((l) => mentionsDeno(l) || l.includes("packages/cli"));
+      for (const line of lines) {
+        all.push(line);
+        for (const p of netProblems(line)) problems.push(`${p}: ${line}`);
+        if (scanned) for (const p of hiddenProblems(line)) problems.push(`${p}: ${line}`);
+      }
+    }
+  }
+  return { problems, lines: all };
+}
+
+// Every problem in the CLI's deno.json, ci.yml and the other workflow and action files (keyed by
+// path from the repo root). ci.yml must also keep both CLI test steps and the namespace run.
+export function checkSources(denoJson: string, ciYml: string, others: Record<string, string> = {}): string[] {
   const out: string[] = [];
   const config = JSON.parse(denoJson) as { tasks?: Record<string, string | { command?: string }> };
   if (hasKey(config, "permissions")) out.push("deno.json: a `permissions` key is not allowed (pass flags on the command)");
@@ -185,11 +285,12 @@ export function checkSources(denoJson: string, ciYml: string): string[] {
     const cmd = typeof task === "string" ? task : (task.command ?? "");
     for (const line of denoCommands(cmd)) for (const p of netProblems(line)) out.push(`deno.json task ${name}: ${p}`);
   }
-  const jobs = checkedJobs(ciYml);
-  out.push(...runScalarProblems(jobs));
-  const ci = denoCommands(jobs);
-  for (const line of ci) for (const p of netProblems(line)) out.push(`ci.yml: ${p}: ${line}`);
-  const tests = ci.flatMap(denoCalls).filter((a) => isTest(a) && a.some((w) => w.includes("packages/cli")));
+  for (const [path, yml] of Object.entries(others)) {
+    for (const p of workflowProblems(yml).problems) out.push(`${path}: ${p}`);
+  }
+  const { problems, lines } = workflowProblems(ciYml);
+  for (const p of problems) out.push(`ci.yml: ${p}`);
+  const tests = lines.flatMap(denoCalls).filter((a) => isTest(a) && a.some((w) => w.includes("packages/cli")));
   if (!tests.some((l) => !isNetTest(l))) out.push("ci.yml: no CLI `deno test` step without network");
   if (!tests.some(isNetTest)) out.push(`ci.yml: no CLI \`deno test\` step with ${ALLOWED_NET} for *.net.test.ts`);
   const runsScript = ciYml.split(/\r?\n/).some((l) => !l.trim().startsWith("#") && l.includes(NAMESPACE_SCRIPT));

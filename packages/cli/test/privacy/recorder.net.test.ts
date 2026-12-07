@@ -73,7 +73,7 @@ const leaks: [string, RegExp, (base: string) => Promise<void>][] = [
   // Review r2 M3: a pre-release part that carries a product, a version and a client.
   [
     "UA with data in the pre-release part",
-    /is not the version-only edge-watchlist-cli\/0\.1\.0/,
+    /not version-only: expected exactly edge-watchlist-cli\/0\.1\.0$/m,
     (b) => get(`${b}v1/index.json`, { headers: { "user-agent": "edge-watchlist-cli/0.1.0-fortigate.7.2.4.acme" } }),
   ],
   // Review r2 M2: names the allowlist pattern accepts but the recorder never served.
