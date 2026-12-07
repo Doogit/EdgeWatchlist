@@ -77,6 +77,9 @@ export function netProblems(line: string): string[] {
 // Problems in one deno command, given its arguments.
 function callProblems(args: string[]): string[] {
   const problems: string[] = [];
+  if (args[0] !== "test" && args[0] !== "check") {
+    problems.push(`deno ${args[0] ?? ""}: only \`deno test\` and \`deno check\` are allowed`);
+  }
   let net = false;
   const targets: string[] = [];
   for (let i = 1; i < args.length; i++) {
@@ -116,6 +119,23 @@ function hasKey(v: unknown, key: string): boolean {
   return Object.entries(v).some(([k, x]) => k === key || hasKey(x, key));
 }
 
+// The part of ci.yml whose deno commands are checked: every job that checks out the repository
+// (a job with no checkout and no git has no packages/cli to run), or all of it if there is no jobs: key.
+function checkedJobs(ciYml: string): string {
+  const lines = ciYml.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  if (start < 0) return ciYml;
+  const jobs: string[][] = [];
+  for (const l of lines.slice(start + 1)) {
+    if (jobs.length === 0 || /^ {2}[A-Za-z0-9_-]+:\s*$/.test(l)) jobs.push([]);
+    jobs[jobs.length - 1].push(l);
+  }
+  return jobs
+    .map((j) => j.join("\n"))
+    .filter((j) => /actions\/checkout|\bgit\b/.test(j))
+    .join("\n");
+}
+
 // Every problem in the CLI's deno.json and ci.yml.
 export function checkSources(denoJson: string, ciYml: string): string[] {
   const out: string[] = [];
@@ -125,7 +145,7 @@ export function checkSources(denoJson: string, ciYml: string): string[] {
     const cmd = typeof task === "string" ? task : (task.command ?? "");
     for (const line of denoCommands(cmd)) for (const p of netProblems(line)) out.push(`deno.json task ${name}: ${p}`);
   }
-  const ci = denoCommands(ciYml).filter((l) => l.includes("packages/cli"));
+  const ci = denoCommands(checkedJobs(ciYml));
   for (const line of ci) for (const p of netProblems(line)) out.push(`ci.yml: ${p}: ${line}`);
   const tests = ci.flatMap(denoCalls).filter((a) => isTest(a) && a.some((w) => w.includes("packages/cli")));
   if (!tests.some((l) => !isNetTest(l))) out.push("ci.yml: no CLI `deno test` step without network");
