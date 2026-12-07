@@ -19,7 +19,7 @@
   {
    "slug": "fortimanager",
    "name": "FortiManager",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
@@ -44,7 +44,7 @@
   {
    "slug": "fortianalyzer",
    "name": "FortiAnalyzer",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
@@ -169,7 +169,7 @@
   {
    "slug": "fortios",
    "name": "FortiOS",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
@@ -219,7 +219,7 @@
   {
    "slug": "fortiproxy",
    "name": "FortiProxy",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {

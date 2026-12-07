@@ -41,7 +41,7 @@
   {
    "slug": "dream-machines",
    "name": "Dream Machines",
-   "kind": null,
+   "kind": "firmware",
    "reviewed": false,
    "aliases": [
     {
@@ -83,7 +83,7 @@
   {
    "slug": "dream-routers",
    "name": "Dream Routers",
-   "kind": null,
+   "kind": "firmware",
    "reviewed": false,
    "aliases": [
     {
@@ -104,7 +104,7 @@
   {
    "slug": "cloud-gateways",
    "name": "Cloud Gateways",
-   "kind": null,
+   "kind": "firmware",
    "reviewed": false,
    "aliases": [
     {
@@ -272,7 +272,7 @@
   {
    "slug": "unifi-os-server",
    "name": "UniFi OS Server",
-   "kind": null,
+   "kind": "application",
    "reviewed": false,
    "aliases": [
     {
@@ -314,7 +314,7 @@
   {
    "slug": "unifi-network-application",
    "name": "UniFi Network Application",
-   "kind": null,
+   "kind": "application",
    "reviewed": false,
    "aliases": [
     {

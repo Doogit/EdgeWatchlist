@@ -20,7 +20,7 @@
   {
    "slug": "fireware-os",
    "name": "Fireware OS",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
