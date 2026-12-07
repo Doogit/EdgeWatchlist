@@ -4,7 +4,8 @@
 -- seed_catalog is 0013's function (signature, rules, result fields, publish
 -- marks, security definer, empty search_path, grants) with two columns added:
 --   * vendors.own_filer_org_ids from vendor.own_filer_org_ids (array of UUID
---     strings; a string that is not a UUID fails the whole call, 22P02).
+--     strings; a null or non-string entry is refused, and a string that is not
+--     a UUID fails the whole call, 22P02).
 --   * products.version_hint from product.version_hint (string or null).
 -- A key that is absent from the payload leaves the stored value unchanged (a
 -- new row gets the column default: '{}' or null). That keeps a payload from a
@@ -63,8 +64,11 @@ begin
        or jsonb_typeof(jf->'vendor'->'own_filers') is distinct from 'array' then
       raise exception 'seed_catalog: %.vendor: needs string slug, name, profile, status and array own_filers', loc;
     end if;
-    if jf->'vendor' ? 'own_filer_org_ids' and jsonb_typeof(jf->'vendor'->'own_filer_org_ids') is distinct from 'array' then
-      raise exception 'seed_catalog: %.vendor.own_filer_org_ids: must be an array when present', loc;
+    if jf->'vendor' ? 'own_filer_org_ids'
+       and (jsonb_typeof(jf->'vendor'->'own_filer_org_ids') is distinct from 'array'
+            or exists (select 1 from jsonb_array_elements(jf->'vendor'->'own_filer_org_ids') e
+                        where jsonb_typeof(e) <> 'string')) then
+      raise exception 'seed_catalog: %.vendor.own_filer_org_ids: must be an array of strings when present', loc;
     end if;
     if jsonb_typeof(jf->'products') is distinct from 'array' or jsonb_array_length(jf->'products') = 0 then
       raise exception 'seed_catalog: %.products: must be a non-empty array', loc;
