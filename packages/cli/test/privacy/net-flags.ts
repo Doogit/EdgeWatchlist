@@ -26,15 +26,21 @@ export const CLI_RUN = [
   grepRan("cli under Deno"),
 ].join("\n");
 // Review r4 M1: Deno's permission audit log records every network attempt for the recorder to check
-// (recorder.ts); the step may read only that file.
+// (recorder.ts); the step may read only that file. Review r5 M1: the log starts empty, and after the
+// net tests audit-scan.ts checks the whole log for attempts no recorder assert read.
 const AUDIT = "packages/cli/test/privacy/.audit.jsonl";
 export const NET_RUN = [
   "set -euo pipefail",
+  `rm -f ${AUDIT}`,
   "status=0",
   `out=$(DENO_AUDIT_PERMISSIONS=${AUDIT} deno test --config packages/cli/deno.json --cached-only ${ALLOWED_NET} --allow-read=${AUDIT} 'packages/cli/**/*.net.test.ts' 2>&1) || status=$?`,
   "printf '%s\\n' \"$out\"",
   '[ "$status" = 0 ]',
   grepRan("cli net tests"),
+  `out=$(deno test --config packages/cli/deno.json --cached-only --allow-read=${AUDIT} packages/cli/test/privacy/audit-scan.ts 2>&1) || status=$?`,
+  "printf '%s\\n' \"$out\"",
+  '[ "$status" = 0 ]',
+  grepRan("whole audit log scan"),
 ].join("\n");
 export const NAMESPACE_RUN = [
   "set -euo pipefail",

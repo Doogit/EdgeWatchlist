@@ -82,36 +82,115 @@ export function violations(r: Recorded, expect: Expect): string[] {
 // node:net, WebSocket, Deno.resolveDns, a fetch captured before the test). The net step and the
 // test:net task set DENO_AUDIT_PERMISSIONS to this file and may read only it (README.md).
 export const AUDIT_LOG = new URL("./.audit.jsonl", import.meta.url);
-const NOT_NETWORK = new Set(["read", "write", "env", "sys"]);
+
+// Review r5 M1: the recorder marks its window in the audit log with a denied stat of a marker path
+// (logged as a read of the path as given): open/<port> after it listens, checked/<port> before an
+// assert reads the log. The whole-log scan (audit-scan.ts) uses them to find attempts no assert read.
+const MARKER = /\/__privacy_recorder__\/(open|checked)\/(\d+)$/;
+const slashes = (v: string) => v.replaceAll("\\", "/");
+
+function mark(what: string): void {
+  try {
+    Deno.statSync(`/__privacy_recorder__/${what}`);
+  } catch {
+    // Denied or not found; the audit line is what counts.
+  }
+}
+
+function marker(v: string): { kind: string; port: string } | null {
+  const m = MARKER.exec(slashes(v));
+  return m ? { kind: m[1], port: m[2] } : null;
+}
+
+const isAuditFile = (v: string) => slashes(v).endsWith("test/privacy/.audit.jsonl");
+
+type Entry = { permission?: unknown; value?: unknown };
+
+// One audit entry's problem, or null. hosts: the recorder hosts (127.0.0.1:<port>) it may reach.
+// Review r5 S1: a Unix-socket connect is logged as a read or write of the socket path, so any read or
+// write but a marker or the audit log itself is a problem.
+function entryProblem(e: Entry, hosts: ReadonlySet<string>): string | null {
+  const perm = String(e.permission);
+  const value = String(e.value);
+  if (perm === "env" || perm === "sys") return null;
+  if (perm === "net") {
+    if (value === "127.0.0.1:0" || hosts.has(value)) return null;
+    for (const h of hosts) if (value.startsWith(`http://${h}/`)) return null;
+    return `net ${value}`;
+  }
+  if ((perm === "read" || perm === "write") && (marker(value) || isAuditFile(value))) return null;
+  return `${perm} ${value}`;
+}
+
+function parseLine(line: string): Entry | string {
+  try {
+    const e = JSON.parse(line);
+    if (e === null || typeof e !== "object") throw new Error();
+    return e as Entry;
+  } catch {
+    return `unreadable audit entry ${JSON.stringify(line.slice(0, 200))}`;
+  }
+}
 
 // Problems in the audit lines written while one recorder was open (host: the recorder's
-// 127.0.0.1:<port>). The recorder's own listen on 127.0.0.1:0 must be there, so a run without the
-// audit log fails instead of passing.
+// 127.0.0.1:<port>). The recorder's own open marker must be there, so a run without the audit log
+// fails instead of passing.
 export function auditViolations(text: string, host: string): string[] {
   const out: string[] = [];
+  const port = host.slice(host.lastIndexOf(":") + 1);
+  const hosts = new Set([host]);
   let live = false;
   for (const line of text.split("\n")) {
     if (line.trim() === "") continue;
-    let e: { permission?: unknown; value?: unknown };
-    try {
-      e = JSON.parse(line);
-    } catch {
-      out.push(`unreadable audit entry ${JSON.stringify(line.slice(0, 200))}`);
+    const e = parseLine(line);
+    if (typeof e === "string") {
+      out.push(e);
       continue;
     }
-    const value = String(e.value);
-    if (e.permission === "net") {
-      if (value === "127.0.0.1:0") live = true;
-      else if (value !== host && !value.startsWith(`http://${host}/`)) out.push(`outbound attempt to ${value}`);
-    } else if (!NOT_NETWORK.has(String(e.permission))) out.push(`${String(e.permission)} ${value} while the recorder is open`);
+    const m = (e.permission === "read" || e.permission === "write") && marker(String(e.value));
+    if (m && m.kind === "open" && m.port === port) live = true;
+    const p = entryProblem(e, hosts);
+    if (p !== null) out.push(e.permission === "net" ? `outbound attempt to ${String(e.value)}` : p);
   }
-  if (!live) out.push("the permission audit log has no listen by the recorder: run with DENO_AUDIT_PERMISSIONS set (README.md)");
+  if (!live) out.push("the permission audit log has no open marker by the recorder: run with DENO_AUDIT_PERMISSIONS set (README.md)");
   return out;
 }
 
-// Stub (review r5 M1 tests first): not yet implemented.
-export function scanWholeLog(_text: string): string[] {
-  return [];
+// Review r5 M1: the whole log of a net step, read after every test has run. An entry counts as judged
+// only if it lies inside a recorder window that an assert then checked (open/<p> ... checked/<p>).
+// Anything else (an attempt before the first recorder, between windows, or after the last assert,
+// such as a ping the sync does not await) is a problem. Fails closed if no recorder ever opened.
+export function scanWholeLog(text: string): string[] {
+  const out: string[] = [];
+  const hosts = new Set<string>();
+  let pending: string[] = [];
+  let opened = false;
+  const flush = () => {
+    for (const p of pending) out.push(`outside a checked recorder window: ${p}`);
+    pending = [];
+  };
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    const e = parseLine(line);
+    if (typeof e === "string") {
+      out.push(e);
+      continue;
+    }
+    const m = (e.permission === "read" || e.permission === "write") && marker(String(e.value));
+    if (m && m.kind === "open") {
+      flush();
+      opened = true;
+      hosts.add(`127.0.0.1:${m.port}`);
+    } else if (m && m.kind === "checked") {
+      pending = [];
+    } else {
+      const p = entryProblem(e, hosts);
+      if (p !== null) pending.push(p);
+    }
+  }
+  flush();
+  if (!opened) out.push("no recorder opened in the permission audit log: run with DENO_AUDIT_PERMISSIONS set (README.md)");
+  return out;
 }
 
 function auditSize(): number {
@@ -170,6 +249,7 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
     return new Response(file.body, { headers: { "content-type": "application/json", etag: file.etag } });
   });
   const host = `127.0.0.1:${server.addr.port}`;
+  mark(`open/${server.addr.port}`);
   // Review r3 S2 / r4 M1: a request the step's permissions refuse never reaches the server, so a
   // caller that catches the error would look clean. Every network permission check in this process
   // while the recorder is open is read back from the audit log; any target but the recorder fails.
@@ -177,6 +257,8 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
   const problems = (minRequests: number) => {
     const expect = { host, etags, served: new Set(served.keys()), userAgent };
     const lines = requests.flatMap((r, i) => violations(r, expect).map((v) => `#${i} ${r.method} ${r.url}: ${v}`));
+    // Before the read, so the whole-log scan knows every line up to here was judged.
+    mark(`checked/${server.addr.port}`);
     let audit = "";
     try {
       audit = new TextDecoder().decode(Deno.readFileSync(AUDIT_LOG).subarray(auditFrom));

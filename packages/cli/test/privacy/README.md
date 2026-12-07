@@ -12,7 +12,9 @@ come in U4.11b.
   `packages/cli/`. They run with exactly `--allow-net=127.0.0.1` and nothing wider:
   `deno task test:net`, or the `CLI net tests (127.0.0.1 only)` step. Both set
   `DENO_AUDIT_PERMISSIONS=<...>/test/privacy/.audit.jsonl` (Deno's permission audit log, gitignored)
-  and may read only that file (`--allow-read=<...>/.audit.jsonl`); the recorder reads it back.
+  and may read only that file (`--allow-read=<...>/.audit.jsonl`); the recorder reads it back. Both
+  delete the log first, and after the net tests run `audit-scan.ts` (a separate `deno test` that may
+  only read the log; not a `*.test.ts` name, so the normal step skips it) to scan the whole log.
 
 Both steps run with `--cached-only`, and `deno check` of the CLI with `--no-remote --no-npm`.
 Deno's module loader fetches `npm:`, `jsr:` and some https hosts without any `--allow-net`, so a
@@ -32,6 +34,7 @@ step, because Deno denies the listen.
 | No test-file imports | `net-flags.ts`, `net-flags.test.ts` | any `.ts` file under `packages/cli` imports a test file by Deno's pattern (`*.test.ts`, `*_test.ts`, `test.ts`, and the `js`, `mjs`, `jsx`, `tsx`, `mts` forms), or a directory is named `*.test.ts`, so a `*.net.test.ts` cannot pull plain tests into the net step. Any file but a plain `*.test.ts` (which runs with no network) also fails on an `import(...)` of a specifier built at run time, or on `createRequire` |
 | Network namespace | `no-network-run.sh` (CI, Linux) | the namespace has a link other than `lo` or any route (or an `ip` call fails); strace does not record a test IPv4 connect or a test Unix-socket connect; the CLI makes any IPv4, IPv6 or Unix-socket (`AF_UNIX`) `connect`, `sendto`, `sendmsg` or `sendmmsg` (strace), even one it catches; or the CLI's exit codes or output differ from the scaffold's (`--help` 0, no command 1, `--version` 1 until a unit adds it, each stub 2). Unix sockets count because a namespace does not isolate filesystem sockets, and a host daemon (systemd-resolved, D-Bus) can send a DNS query for a name it is given. The one allowed shape is a connect to a path that fails with `ENOENT` (no socket there, nothing sent), which glibc does for `/var/run/nscd/socket` |
 | Whole-file GET recorder | `recorder.ts`, `recorder.net.test.ts` | a request that is not a plain whole-file GET (below) |
+| Whole audit log | `audit-scan.ts` (net step, last) | any attempt in the log that no recorder assert judged (below) |
 
 Inside the namespace the CLI gets `--allow-net`, as the shipped binary will; there the namespace is
 the guard.
@@ -99,9 +102,28 @@ they run with no network and `--cached-only`.
   than the recorder, even one the step's permissions refused and the caller caught. This is read
   from Deno's permission audit log, so it covers every API (fetch, a fetch captured before the
   test, `node:http`, `node:https`, `node:net`, WebSocket, `Deno.resolveDns`, `Deno.connect`), and
-  another port on 127.0.0.1. A `run`, `ffi` or other non-file permission check fails too. If the
-  log is not on (no listen by the recorder in it) or cannot be read, the check fails. A
+  another port on 127.0.0.1. A `run`, `ffi` or other permission check fails too, and so does any
+  `read` or `write` but the recorder's own (the audit log and its markers): a Unix-socket connect is
+  logged as a read or write of the socket path (review r5 S1). Only `env` and `sys` are ignored. If
+  the log is not on (no open marker by this recorder in it) or cannot be read, the check fails. A
   subprocess's attempts are not seen here; the namespace run covers the CLI binary.
+
+### Recorder windows and the whole-log scan
+
+The recorder marks its window in the audit log with a denied `stat` of a marker path, which Deno
+logs as a `read` of the path as given: `/__privacy_recorder__/open/<port>` once it listens, and
+`/__privacy_recorder__/checked/<port>` each time an assert reads the log. An assert only reads the
+log up to that moment, so an attempt before `startRecorder` (a module-level update check) or after
+the last assert (a ping the sync does not await) would escape it (review r5 M1). `audit-scan.ts`
+runs after the net tests and reads the whole log in order: an entry counts as judged only if a
+`checked` marker follows it inside a window. Any other attempt (net to anything but a recorder that
+opened, a read or write, a `run`) fails with `outside a checked recorder window: ...`. A log with no
+`open` marker, or a line that is not JSON, fails too. So a deliberate attempt in a self-test must sit
+inside a recorder window that an assert then checks (see `net-scope.net.test.ts`).
+`Deno.permissions.querySync` writes no audit line.
+
+The audit log does not cover a `deno compile` binary (nothing is written); it covers only the
+in-process `deno test` run.
 
 `assertFetchedExactly(paths)` runs every check above and throws unless the GETs fetched exactly
 those paths, each once, in that order. `paths` must start with `/v1/index.json`, then list the data
