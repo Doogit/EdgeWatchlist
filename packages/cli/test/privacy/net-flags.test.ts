@@ -1,9 +1,40 @@
 // Runs the static net-flag check on the real packages/cli/deno.json and .github/workflows/ci.yml,
 // and shows it flags each leaking shape (U4.11a).
 import { strict as assert } from "node:assert";
-import { checkSources, denoCommands, netProblems } from "./net-flags.ts";
+import { checkSources, denoCommands, netProblems, testImportProblems } from "./net-flags.ts";
 
 const read = (rel: string) => Deno.readTextFileSync(new URL(rel, import.meta.url));
+
+// Every .ts file under packages/cli, keyed by its path from there.
+function cliSources(dir = new URL("../../", import.meta.url), prefix = ""): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const e of Deno.readDirSync(dir)) {
+    const url = new URL(e.isDirectory ? `${e.name}/` : e.name, dir);
+    if (e.isDirectory) Object.assign(out, cliSources(url, `${prefix}${e.name}/`));
+    else if (e.name.endsWith(".ts")) out[`${prefix}${e.name}`] = Deno.readTextFileSync(url);
+  }
+  return out;
+}
+
+// Review r1 S3: a *.net.test.ts that imports another test file runs that file's tests with network.
+Deno.test("no file in packages/cli imports a test file", () => {
+  assert.deepEqual(testImportProblems(cliSources()), []);
+});
+
+Deno.test("testImportProblems: flags each way a module can pull in a test file", () => {
+  assert.deepEqual(testImportProblems({ "a.net.test.ts": 'import { startRecorder } from "./recorder.ts";' }), []);
+  const cases: [string, RegExp][] = [
+    ['import "./sync.test.ts";', /a\.net\.test\.ts imports \.\/sync\.test\.ts/],
+    ["import { x } from '../sync.test.ts';", /imports \.\.\/sync\.test\.ts/],
+    ['export * from "./b.net.test.ts";', /imports \.\/b\.net\.test\.ts/],
+    ['await import("./sync.test.ts");', /imports \.\/sync\.test\.ts/],
+  ];
+  for (const [src, expected] of cases) {
+    assert.match(testImportProblems({ "a.net.test.ts": src }).join("\n"), expected, src);
+  }
+  // A helper that imports a test file is flagged too, so the import cannot go through it.
+  assert.match(testImportProblems({ "helper.ts": 'import "./sync.test.ts";' }).join("\n"), /helper\.ts imports/);
+});
 
 Deno.test("deno.json tasks and ci.yml CLI steps grant no network beyond the recorder step", () => {
   const problems = checkSources(read("../../deno.json"), read("../../../../.github/workflows/ci.yml"));
