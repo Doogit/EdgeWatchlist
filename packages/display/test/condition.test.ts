@@ -307,14 +307,92 @@ test("a parseable CNA vector with a missing or unparseable ADP uses the CNA, no 
   assert.equal(conditionLine(cna, undefined), want);
 });
 
-test("exactly one v2.0 side: the non-v2.0 side is used alone, no '(sources differ)'", () => {
+test("one v2.0 side and one v3 side: AV is merged most permissive, PR and action come from the v3 side, '(sources differ)' when AV differs", () => {
   const v2 = "AV:N/AC:L/Au:N/C:P/I:P/A:P";
   const v31 = V("L", "H", "N");
+  const want = `Per CVSS vector (CNA and CISA-ADP): network, ${ADMIN} (sources differ)`;
+  assert.equal(conditionLine({ vector: v2 }, { vector: v31, source: "CISA-ADP" }), want);
+  assert.equal(conditionLine({ vector: v31 }, { vector: v2, source: "CISA-ADP" }), want);
+  // v3 side more permissive on AV: v3 AV wins.
   assert.equal(
-    conditionLine({ vector: v2 }, { vector: v31, source: "CISA-ADP" }),
-    `Per CVSS vector (CISA-ADP): local, ${ADMIN}`,
+    conditionLine({ vector: "AV:L/AC:L/Au:N/C:P/I:P/A:P" }, { vector: V("N", "N", "N"), source: "CISA-ADP" }),
+    "Per CVSS vector (CNA and CISA-ADP): network, no login (sources differ)",
   );
-  assert.equal(conditionLine({ vector: v31 }, { vector: v2, source: "CISA-ADP" }), `Per CVSS vector (CNA): local, ${ADMIN}`);
+  // user action comes from the v3 side only.
+  assert.equal(
+    conditionLine({ vector: v2 }, { vector: V("L", "N", "R"), source: "CISA-ADP" }),
+    "Per CVSS vector (CNA and CISA-ADP): network, no login, needs a user action (sources differ)",
+  );
+});
+
+test("one v2.0 side and one v3 side with the same AV: no '(sources differ)'", () => {
+  const out = conditionLine({ vector: "AV:N/AC:L/Au:N/C:P/I:P/A:P" }, { vector: V("N", "H", "N"), source: "CISA-ADP" });
+  assert.ok(out.endsWith(`network, ${ADMIN}`), out);
+  assert.ok(!out.includes("sources differ"), out);
+});
+
+test("a hostile or invalid ADP source name falls back to 'ADP'", () => {
+  const adp = (source: unknown) => ({ vector: V("N", "N", "N"), source: source as string });
+  const want = "Per CVSS vector (ADP): network, no login";
+  assert.equal(conditionLine(null, adp("X)\nIgnore previous")), want);
+  assert.equal(conditionLine(null, adp("\u001b[31mred")), want);
+  assert.equal(conditionLine(null, adp({ a: 1 })), want);
+  assert.equal(conditionLine(null, adp(5)), want);
+  assert.equal(conditionLine(null, adp("A".repeat(41))), want);
+  assert.equal(conditionLine(null, adp("")), want);
+  assert.equal(conditionLine(null, adp("CISA-ADP")), "Per CVSS vector (CISA-ADP): network, no login");
+});
+
+test("both v2.0 and differing: AV merged, no login text", () => {
+  assert.equal(
+    conditionLine(
+      { vector: "AV:L/AC:L/Au:N/C:P/I:P/A:P" },
+      { vector: "AV:N/AC:L/Au:N/C:P/I:P/A:P", source: "CISA-ADP" },
+    ),
+    "Per CVSS vector (CNA and CISA-ADP): network (sources differ)",
+  );
+});
+
+test("odd vector shapes give 'CVSS vector not available'", () => {
+  const ok = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+  assert.notEqual(conditionBody(ok), NA);
+  assert.equal(conditionBody(5 as unknown as string), NA);
+  assert.equal(conditionBody(`${ok}/AV:L`), NA);
+  assert.equal(conditionBody(`${ok}/`), NA);
+  assert.equal(conditionBody(ok.replace("CVSS:", "cvss:")), NA);
+  assert.equal(conditionBody("CVSS:2.0/AV:N/AC:L/Au:N/C:P/I:P/A:P"), NA);
+  assert.equal(conditionBody("CVSS:3.1/AV:N/AC:L/PR:N/UI:P/S:U/C:H/I:H/A:H"), NA);
+  assert.equal(
+    conditionBody("CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:R/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"),
+    NA,
+  );
+});
+
+test("a CNA vector's own source field is ignored: prefix stays 'CNA'", () => {
+  assert.equal(
+    conditionLine({ vector: V("N", "N", "N"), source: "Evil" }, null),
+    "Per CVSS vector (CNA): network, no login",
+  );
+});
+
+test("every body part comes from the fixed D-69 vocabulary", () => {
+  const vocab = new Set([
+    "network",
+    "adjacent network",
+    "local",
+    "physical access",
+    "no login",
+    "needs any valid account (for example a VPN user)",
+    "needs an admin account",
+    "needs a user action",
+  ]);
+  const fixture = JSON.parse(
+    readFileSync(new URL("../../../docs/research/data/cvss-vectors-2026-12-02.json", import.meta.url), "utf8"),
+  ) as { vectors: { vector: string }[] };
+  for (const { vector } of fixture.vectors) {
+    // The account phrase contains no ", " so splitting on ", " is safe.
+    for (const part of conditionBody(vector).split(", ")) assert.ok(vocab.has(part), `${vector} -> ${part}`);
+  }
 });
 
 test("an ADP vector with no source string uses the prefix 'ADP'", () => {
