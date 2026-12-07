@@ -274,9 +274,9 @@ Deno.test("s3 s9 an old-Mac file (CR only everywhere) is a lone-CR error on line
 });
 
 Deno.test("s3 a lone CR inside a quoted field is text and gives no message", () => {
-  const r = ok(`${H},x_n\n${line({ device: '"a\rb"' })},"x\ry"\n${line({ device: "c" })},z\n`);
+  const r = ok(`${H},x_n\n${line({ model: '"a\rb"' })},"x\ry"\n${line({ device: "c" })},z\n`);
   assert.equal(r.unverified.length, 0);
-  assert.equal(r.rows[0].device, "a\rb");
+  assert.equal(r.rows[0].model, "a\rb"); // model, not device: a line break in a required cell is an error (r1 S2)
   assert.equal(r.rows[1].line, 3); // a lone CR inside quotes is not a line end
 });
 
