@@ -131,7 +131,560 @@ export type CsvParseOk = {
 export type CsvParseFailed = { ok: false; error: FileError };
 export type CsvParseResult = CsvParseOk | CsvParseFailed;
 
+// ---------------------------------------------------------------- helpers
+
+const REQUIRED = ["client", "device", "vendor", "product", "version"] as const;
+const BLANK_ORDER = REQUIRED;
+const LENGTH_ORDER = ["client", "device", "vendor", "product", "model", "version", "criticality"] as const;
+const ECHO_MAX = 100;
+
+/** Key rule (spec section 3): NFC, Unicode default case folding (locale independent), NFC. */
+function keyOf(s: string): string {
+  return s.normalize("NFC").toUpperCase().toLowerCase().normalize("NFC");
+}
+
+/** Comma, LF or CR. */
+const isTerminator = (c: number): boolean => c === 44 || c === 10 || c === 13;
+
+const isWs =(c: number): boolean => c === 32 || c === 9 || c === 0xa0;
+
+/** Trim spaces, tabs and NBSP. Linear time, even for long runs of blanks. */
+function trim(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && isWs(s.charCodeAt(a))) a++;
+  while (b > a && isWs(s.charCodeAt(b - 1))) b--;
+  return a === 0 && b === s.length ? s : s.slice(a, b);
+}
+
+/** True if `s` has more than `max` Unicode code points. */
+function overLimit(s: string, max: number): boolean {
+  if (s.length <= max) return false;
+  if (s.length > 2 * max) return true;
+  let n = 0;
+  for (const _ of s) if (++n > max) return true;
+  return false;
+}
+
+/** At most `n` code points, so a hostile cell is never echoed whole. */
+function clip(s: string, n: number): string {
+  if (s.length <= n) return s;
+  let out = "";
+  let k = 0;
+  for (const ch of s) {
+    if (k++ >= n) return `${out}...`;
+    out += ch;
+  }
+  return out;
+}
+
+/** Offset of the first byte that is not valid UTF-8, or -1. */
+function firstBadUtf8(b: Uint8Array): number {
+  const n = b.length;
+  let i = 0;
+  while (i < n) {
+    const c = b[i];
+    if (c < 0x80) {
+      i++;
+      continue;
+    }
+    let need: number;
+    let lo = 0x80;
+    let hi = 0xbf;
+    if (c >= 0xc2 && c <= 0xdf) need = 1;
+    else if (c >= 0xe0 && c <= 0xef) {
+      need = 2;
+      if (c === 0xe0) lo = 0xa0;
+      else if (c === 0xed) hi = 0x9f;
+    } else if (c >= 0xf0 && c <= 0xf4) {
+      need = 3;
+      if (c === 0xf0) lo = 0x90;
+      else if (c === 0xf4) hi = 0x8f;
+    } else return i;
+    if (i + need >= n) return i;
+    const d = b[i + 1];
+    if (d < lo || d > hi) return i;
+    for (let k = 2; k <= need; k++) {
+      const x = b[i + k];
+      if (x < 0x80 || x > 0xbf) return i;
+    }
+    i += need + 1;
+  }
+  return -1;
+}
+
+// ---------------------------------------------------------------- scanner
+
+type Rec = {
+  /** 1-based line where the record starts. */
+  line: number;
+  /** Total cells, stored or not. */
+  count: number;
+  /** Flat [start, end, quoted] per stored cell. */
+  spans: number[];
+  /** Every cell unquoted and only spaces or tabs: not a row (spec section 3). */
+  blank: boolean;
+  /** A quoted cell has text after its closing quote. */
+  malformed: boolean;
+};
+type ScanFail = { code: "lone_cr" | "unterminated_quote"; line: number };
+
+/**
+ * Split text into records. Cells are kept as spans so that values of columns the CLI
+ * ignores are never turned into strings. `limit.n` caps the stored cells per record.
+ */
+function scan(t: string, limit: { n: number }, onRecord: (r: Rec) => void): ScanFail | undefined {
+  const n = t.length;
+  let i = 0;
+  let line = 1;
+  while (i < n) {
+    const rec: Rec = { line, count: 0, spans: [], blank: true, malformed: false };
+    for (;;) {
+      let j = i;
+      let c = 0;
+      while (j < n && (t.charCodeAt(j) === 32 || t.charCodeAt(j) === 9)) j++;
+      let s: number;
+      let e: number;
+      let q = 0;
+      if (j < n && t.charCodeAt(j) === 34) {
+        const quoteLine = line;
+        let k = j + 1;
+        let closed = false;
+        for (; k < n; k++) {
+          c = t.charCodeAt(k);
+          if (c === 34) {
+            if (k + 1 < n && t.charCodeAt(k + 1) === 34) {
+              k++;
+              continue;
+            }
+            closed = true;
+            break;
+          }
+          if (c === 10) line++;
+          else if (c === 13 && k + 1 < n && t.charCodeAt(k + 1) === 10) {
+            line++;
+            k++;
+          }
+        }
+        if (!closed) return { code: "unterminated_quote", line: quoteLine };
+        s = j + 1;
+        e = k;
+        q = 1;
+        rec.blank = false;
+        k++;
+        while (k < n && (t.charCodeAt(k) === 32 || t.charCodeAt(k) === 9)) k++;
+        if (k < n && !isTerminator(t.charCodeAt(k))) {
+          rec.malformed = true;
+          while (k < n && !isTerminator(t.charCodeAt(k))) k++;
+        }
+        i = k;
+      } else {
+        let k = i;
+        while (k < n) {
+          c = t.charCodeAt(k);
+          if (c === 44 || c === 10 || c === 13) break;
+          if (c !== 32 && c !== 9) rec.blank = false;
+          k++;
+        }
+        s = i;
+        e = k;
+        i = k;
+      }
+      if (rec.count < limit.n) rec.spans.push(s, e, q);
+      rec.count++;
+      if (i >= n) break;
+      c = t.charCodeAt(i);
+      if (c === 44) {
+        i++;
+        continue;
+      }
+      if (c === 10) {
+        i++;
+        line++;
+        break;
+      }
+      // c is CR: only CRLF is a line end.
+      if (i + 1 < n && t.charCodeAt(i + 1) === 10) {
+        i += 2;
+        line++;
+        break;
+      }
+      return { code: "lone_cr", line };
+    }
+    onRecord(rec);
+  }
+  return undefined;
+}
+
+function cellText(t: string, rec: Rec, idx: number): string {
+  const s = rec.spans[idx * 3];
+  const e = rec.spans[idx * 3 + 1];
+  let v = t.slice(s, e);
+  if (rec.spans[idx * 3 + 2] === 1 && v.includes('""')) v = v.replaceAll('""', '"');
+  return trim(v);
+}
+
+// ---------------------------------------------------------------- tags
+
+/** A parsed optional cell. `key` is the canonical value when valid. */
+type Tag = { set: boolean; key?: string; invalid?: string };
+const UNSET: Tag = { set: false };
+const TAG_COLUMNS = ["model", "internet_facing", "criticality"] as const;
+type TagColumn = (typeof TAG_COLUMNS)[number];
+
+function parseInternetFacing(v: string): Tag {
+  if (v === "") return UNSET;
+  const l = v.length <= 5 ? v.toLowerCase() : "";
+  if (l === "yes" || l === "true" || l === "1") return { set: true, key: "true" };
+  if (l === "no" || l === "false" || l === "0") return { set: true, key: "false" };
+  return { set: true, invalid: clip(v, ECHO_MAX) };
+}
+
+function parseCriticality(v: string): Tag {
+  if (v === "") return UNSET;
+  const l = v.length <= 6 ? v.toLowerCase() : "";
+  if (l === "low" || l === "1") return { set: true, key: "1" };
+  if (l === "medium" || l === "2") return { set: true, key: "2" };
+  if (l === "high" || l === "3") return { set: true, key: "3" };
+  return { set: true, invalid: clip(v, ECHO_MAX) };
+}
+
+/** Two set values agree only if both are valid and equal (an invalid value differs from everything). */
+const sameTag = (a: Tag, b: Tag): boolean => a.key !== undefined && a.key === b.key;
+
+// ---------------------------------------------------------------- parser
+
+type RowState = {
+  line: number;
+  values: Record<KnownColumn, string>;
+  /** The row's own error, if any. */
+  own?: UnverifiedRow;
+  clientKey?: string;
+  deviceKey?: string;
+  /** First spelling of this client (spec section 3). */
+  clientCanon?: string;
+  tags: Record<TagColumn, Tag>;
+  /** Tags after duplicate handling. */
+  eff: Record<TagColumn, Tag>;
+  conflictWith?: number[];
+};
+
+const fileError = (e: FileError): CsvParseFailed => ({ ok: false, error: e });
+
 /** Parse an inventory CSV from raw file bytes. Pure: no I/O. Never throws on bad input. */
-export function parseInventoryCsv(_bytes: Uint8Array): CsvParseResult {
-  throw new Error("not implemented");
+export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
+  if (bytes.length > MAX_FILE_BYTES) {
+    return fileError({ code: "file_too_large", message: "File is larger than 10 MB. Split it by client." });
+  }
+  const bad = firstBadUtf8(bytes);
+  if (bad >= 0) {
+    return fileError({
+      code: "invalid_utf8",
+      offset: bad,
+      message: `Not valid UTF-8 (first bad byte at offset ${bad}). In Excel choose CSV UTF-8 (Comma delimited).`,
+    });
+  }
+  // The default decoder removes one leading BOM.
+  const text = new TextDecoder("utf-8").decode(bytes);
+
+  let header: Rec | undefined;
+  const data: Rec[] = [];
+  let dataCount = 0;
+  const limit = { n: Number.POSITIVE_INFINITY };
+  const failed = scan(text, limit, (r) => {
+    if (r.blank) return;
+    if (!header) {
+      header = r;
+      limit.n = r.count;
+      return;
+    }
+    dataCount++;
+    if (dataCount <= MAX_ROWS) data.push(r);
+  });
+  if (failed) {
+    const message =
+      failed.code === "lone_cr"
+        ? `Line ${failed.line}: this line ends with a lone CR. Use CRLF or LF line endings. In Excel choose CSV UTF-8 (Comma delimited).`
+        : `Line ${failed.line}: quoted field is never closed.`;
+    return fileError({ code: failed.code, line: failed.line, message });
+  }
+  const head: Rec | undefined = header;
+  if (!head) return fileError({ code: "empty_file", message: "File is empty. Expected a header row." });
+
+  // ---- header
+  const names: string[] = [];
+  for (let k = 0; k < head.count; k++) names.push(cellText(text, head, k));
+  const index = new Map<KnownColumn, number>();
+  const dupes: KnownColumn[] = [];
+  names.forEach((nm, k) => {
+    const key = keyOf(nm) as KnownColumn;
+    if (!(KNOWN_COLUMNS as readonly string[]).includes(key)) return;
+    if (index.has(key)) dupes.push(key);
+    else index.set(key, k);
+  });
+  const missing = REQUIRED.find((c) => !index.has(c));
+  if (missing) {
+    if (names.some((nm) => nm.includes(";") || nm.includes("\t"))) {
+      return fileError({
+        code: "header_delimiter",
+        line: head.line,
+        message: `Line ${head.line}: the header uses semicolons or tabs. Only commas are accepted. In Excel choose CSV UTF-8 (Comma delimited).`,
+      });
+    }
+    const found = names.filter((nm) => nm !== "");
+    const shown = found.slice(0, 50).map((nm) => clip(nm, ECHO_MAX));
+    const more = found.length > 50 ? ` and ${found.length - 50} more` : "";
+    return fileError({
+      code: "missing_column",
+      line: head.line,
+      column: missing,
+      message: `Line ${head.line}: missing required column "${missing}". Found: ${shown.join(", ")}${more}.`,
+    });
+  }
+  if (dupes.length > 0) {
+    return fileError({
+      code: "duplicate_header",
+      line: head.line,
+      column: dupes[0],
+      message: `Line ${head.line}: column "${dupes[0]}" appears twice.`,
+    });
+  }
+  if (dataCount === 0) return fileError({ code: "header_only", message: "No data rows after the header." });
+  if (dataCount > MAX_ROWS) {
+    return fileError({ code: "too_many_rows", message: `More than ${MAX_ROWS} rows. Split the file.` });
+  }
+
+  // ---- rows, pass 1: each row on its own
+  const warnings: CsvWarning[] = [];
+  const states: RowState[] = [];
+  const unverified: UnverifiedRow[] = [];
+  let numbersUsed = false;
+  const fail = (u: UnverifiedRow): UnverifiedRow => u;
+
+  for (const rec of data) {
+    const empty = {} as Record<KnownColumn, string>;
+    const st: RowState = { line: rec.line, values: empty, tags: { ...emptyTags() }, eff: { ...emptyTags() } };
+    states.push(st);
+    if (rec.malformed) {
+      st.own = fail({
+        line: rec.line,
+        code: "malformed_quote",
+        reason: `Line ${rec.line}: a quoted cell has text after its closing quote.`,
+      });
+      continue;
+    }
+    if (rec.count !== head.count) {
+      st.own = fail({
+        line: rec.line,
+        code: "wrong_cell_count",
+        reason: `Line ${rec.line}: expected ${head.count} cells (the header has ${head.count}), found ${rec.count}.`,
+      });
+      continue;
+    }
+    for (const col of KNOWN_COLUMNS) {
+      const idx = index.get(col);
+      st.values[col] = idx === undefined ? "" : cellText(text, rec, idx);
+    }
+    const v = st.values;
+    const raw = () => rawKnown(v);
+    const blank = BLANK_ORDER.find((c) => v[c] === "");
+    if (blank) {
+      st.own = fail({
+        line: rec.line,
+        code: "required_blank",
+        column: blank,
+        reason: `Line ${rec.line}: "${blank}" is required and is blank.`,
+        raw: raw(),
+      });
+    } else {
+      const long = LENGTH_ORDER.find((c) => overLimit(v[c], MAX_LENGTH[c]));
+      if (long) {
+        st.own = fail({
+          line: rec.line,
+          code: "cell_too_long",
+          column: long,
+          reason: `Line ${rec.line}: "${long}" is longer than ${MAX_LENGTH[long]} characters.`,
+          raw: raw(),
+        });
+      }
+    }
+    // Rows with a usable client and device take part in duplicate detection.
+    const usable = (c: "client" | "device") => v[c] !== "" && !overLimit(v[c], MAX_LENGTH[c]);
+    if (usable("client") && usable("device")) {
+      st.clientKey = keyOf(v.client);
+      st.deviceKey = keyOf(v.device);
+      st.clientCanon = v.client;
+    }
+    if (!st.own) {
+      st.tags.model = v.model === "" ? UNSET : { set: true, key: v.model };
+      st.tags.internet_facing = parseInternetFacing(v.internet_facing);
+      st.tags.criticality = parseCriticality(v.criticality);
+      const k = st.tags.criticality.key;
+      if (k !== undefined && /^[123]$/.test(v.criticality)) numbersUsed = true;
+      st.eff = { ...st.tags };
+    }
+  }
+
+  // ---- client spellings
+  const clients = new Map<string, { canon: string; line: number; seen: Set<string> }>();
+  for (const st of states) {
+    if (st.clientKey === undefined || st.clientCanon === undefined) continue;
+    const first = clients.get(st.clientKey);
+    if (!first) {
+      clients.set(st.clientKey, { canon: st.clientCanon, line: st.line, seen: new Set([st.clientCanon]) });
+      continue;
+    }
+    if (!first.seen.has(st.clientCanon)) {
+      first.seen.add(st.clientCanon);
+      warnings.push({
+        line: st.line,
+        code: "client_spelling_merged",
+        otherLine: first.line,
+        message: `Line ${st.line}: client "${st.clientCanon}" is treated as "${first.canon}" from line ${first.line}.`,
+      });
+    }
+    st.clientCanon = first.canon;
+  }
+
+  // ---- duplicates
+  const groups = new Map<string, RowState[]>();
+  for (const st of states) {
+    if (st.clientKey === undefined || st.deviceKey === undefined) continue;
+    const gk = `${st.clientKey.length}:${st.clientKey}${st.deviceKey}`;
+    const g = groups.get(gk);
+    if (g) g.push(st);
+    else groups.set(gk, [st]);
+  }
+  const repeatRows = new Set<RowState>();
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    const sig = (m: RowState) => `${keyOf(m.values.vendor)}\u0000${keyOf(m.values.product)}\u0000${m.values.version}`;
+    const first = sig(members[0]);
+    const agree = members.every((m) => sig(m) === first);
+    if (!agree) {
+      for (const m of members) m.conflictWith = members.filter((o) => o !== m).map((o) => o.line);
+      continue;
+    }
+    const valid = members.filter((m) => !m.own);
+    if (valid.length < 2) continue;
+    const used = valid[0];
+    const cur: Record<TagColumn, Tag> = { ...used.tags };
+    const dropped: Record<TagColumn, boolean> = { model: false, internet_facing: false, criticality: false };
+    const who = (m: RowState) => `device "${m.values.device}" for client "${used.clientCanon}"`;
+    for (const m of valid.slice(1)) {
+      repeatRows.add(m);
+      warnings.push({
+        line: m.line,
+        code: "duplicate_repeat",
+        otherLine: used.line,
+        message: `Line ${m.line}: ${who(m)} repeats line ${used.line}. This row is ignored.`,
+      });
+      for (const col of TAG_COLUMNS) {
+        const t = m.tags[col];
+        if (dropped[col]) continue;
+        if (!t.set && !cur[col].set) continue;
+        if (t.set !== cur[col].set) {
+          if (t.set) cur[col] = t;
+          warnings.push({
+            line: m.line,
+            code: "duplicate_tag_blank",
+            otherLine: used.line,
+            column: col,
+            message: `Line ${m.line}: ${who(m)} repeats line ${used.line}; "${col}" is blank on one row. The set value is used.`,
+          });
+        } else if (!sameTag(cur[col], t)) {
+          dropped[col] = true;
+          cur[col] = UNSET;
+          warnings.push({
+            line: m.line,
+            code: "duplicate_tag_differs",
+            otherLine: used.line,
+            column: col,
+            message: `Line ${m.line}: ${who(m)} repeats line ${used.line} but "${col}" differs. The value is ignored for this device.`,
+          });
+        }
+      }
+    }
+    used.eff = cur;
+  }
+
+  // ---- assemble in file order
+  const rows: ValidRow[] = [];
+  for (const st of states) {
+    if (st.conflictWith) {
+      const v = st.values;
+      const others = st.conflictWith;
+      const lines = others.length === 1 ? `line ${others[0]}` : `lines ${others.join(", ")}`;
+      unverified.push({
+        line: st.line,
+        code: "conflicting_duplicate",
+        otherLines: others,
+        reason: `Line ${st.line}: device "${v.device}" for client "${st.clientCanon}" conflicts with ${lines}. All rows of this device are unverified.`,
+        raw: rawKnown(v),
+      });
+      continue;
+    }
+    if (st.own) {
+      unverified.push(st.own);
+      continue;
+    }
+    const tagIf = st.tags;
+    if (tagIf.internet_facing.invalid !== undefined) {
+      warnings.push({
+        line: st.line,
+        code: "internet_facing_invalid",
+        column: "internet_facing",
+        message: `Line ${st.line}: "internet_facing" must be yes, no, true, false, 1 or 0, not "${tagIf.internet_facing.invalid}". This tag is ignored.`,
+      });
+    }
+    if (tagIf.criticality.invalid !== undefined) {
+      warnings.push({
+        line: st.line,
+        code: "criticality_invalid",
+        column: "criticality",
+        message: `Line ${st.line}: "criticality" must be low, medium, high, 1, 2 or 3, not "${tagIf.criticality.invalid}". This tag is ignored.`,
+      });
+    }
+    if (repeatRows.has(st)) continue;
+    const v = st.values;
+    const row: ValidRow = {
+      line: st.line,
+      client: st.clientCanon ?? v.client,
+      device: v.device,
+      vendor: v.vendor,
+      product: v.product,
+      version: v.version,
+    };
+    const e = st.eff;
+    if (e.model.set && e.model.key !== undefined) row.model = e.model.key;
+    if (e.internet_facing.key !== undefined) row.internetFacing = e.internet_facing.key === "true";
+    if (e.criticality.key !== undefined) row.criticality = Number(e.criticality.key) as 1 | 2 | 3;
+    if (e.internet_facing.invalid !== undefined) row.internetFacingInvalid = e.internet_facing.invalid;
+    if (e.criticality.invalid !== undefined) row.criticalityInvalid = e.criticality.invalid;
+    rows.push(row);
+  }
+
+  warnings.sort((a, b) => a.line - b.line);
+  return {
+    ok: true,
+    rows,
+    unverified,
+    warnings,
+    rowsRead: data.length,
+    criticalityNumbersUsed: numbersUsed,
+  };
+}
+
+function emptyTags(): Record<TagColumn, Tag> {
+  return { model: UNSET, internet_facing: UNSET, criticality: UNSET };
+}
+
+/** Known-column values that are short enough to show; over-long ones are left out. */
+function rawKnown(v: Record<KnownColumn, string>): Partial<Record<KnownColumn, string>> {
+  const out: Partial<Record<KnownColumn, string>> = {};
+  for (const col of KNOWN_COLUMNS) {
+    const max = (MAX_LENGTH as Record<string, number | undefined>)[col] ?? ECHO_MAX;
+    if (!overLimit(v[col], max)) out[col] = v[col];
+  }
+  return out;
 }
