@@ -30,6 +30,8 @@
    ],
    "cpe": [],
    "platforms": [
+    "Gen5",
+    "Gen6",
     "Gen7",
     "Gen8"
    ],
