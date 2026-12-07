@@ -141,6 +141,8 @@ Data files are content-addressed (`<sha>` is the first 16 hex characters of the 
 
 The CLI keeps a local copy. Each run it fetches `index.json` (conditional on `ETag`) and then every file whose `sha256` differs from its copy. It always fetches every vendor file, not only the vendors in the inventory, so the request pattern reveals nothing about what the user runs. There is no per-vendor option. Every `files[].path` must match `^v1/(vendors/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$` or the sync fails, so a hostile index cannot write outside the data folder. From U4.3, an entry of a site-only kind (`texts`, `model-text`; Phases 6 and 7) is skipped: never fetched, and the sync does not fail (D-53, 2026-12-02).
 
+Sync fetches `index.json` first, then the data files one at a time in the order `index.json` lists them, so the order cannot put the user's vendors first. Parallel fetches are ruled out for v1 because their order would vary; the U4.11a privacy recorder enforces this order (2026-12-07, PR #69 review r5).
+
 Sync checks:
 
 | Check | Result |
