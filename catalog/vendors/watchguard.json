@@ -20,7 +20,7 @@
   {
    "slug": "fireware-os",
    "name": "Fireware OS",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
@@ -33,7 +33,9 @@
    "platforms": [
     "Default",
     "EUCC",
-    "T15/T35"
+    "FIPS",
+    "T15",
+    "T35"
    ],
    "observed": {
     "cves": 33,

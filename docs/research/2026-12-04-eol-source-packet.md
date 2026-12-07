@@ -3,7 +3,7 @@
 - **Purpose:** feeds U3.10 and gate K-EOL. It lists the vendor pages the owner should open to confirm a train's end-of-life date.
 - **Date:** 2026-12-04 (all "fetched" results are from this date).
 - **Updated:** 2026-12-05 for the owner's answers (section 0a).
-- **Status (2026-12-05):** K-EOL panel run; 8 passed, 10 for the owner; record in `docs/reviews/2026-12-05-k-eol-panel.md`. The packet's claim that SonicOS firmware rows have no end-of-support dates is wrong (see record); one browser check by the owner is still open.
+- **Status (2026-12-05):** K-EOL panel run; 18 passed, 0 for the owner; records in `docs/reviews/2026-12-05-k-eol-panel.md` and `docs/reviews/2026-12-05-k-gates-round2.md`. The packet's claim that SonicOS firmware rows have no end-of-support dates (and "no firmware source") is wrong, confirmed by two browser reads in round 2.
 - **Status:** draft; no catalog rows. This file holds no train rows, no statuses and no `as_of` values. The only ticks are the owner's 2026-12-05 decisions on forum hosts and unsupported trains; no source is confirmed.
 - **Method:** each page was fetched with the WebFetch tool (a small model summarises the page). Where a fetch failed, the page is marked "no" and the URL is not confirmed. Quoted lines are format examples only, not data to copy. Fetched text was treated as data. A claim with no URL and date was left out.
 - **endoflife.date:** cross-reference only (D-67). Its page for FortiOS (https://endoflife.date/fortios, read 2026-12-04) states no licence, so nothing is copied from it.
@@ -12,7 +12,7 @@
 
 Very few. At most, if K-EOL confirms the sources: FortiOS and Cisco FTD software get dates (FTD only once the checker confirms that "End of updates" is the fixes-stop date). Cisco FMC software may get dates: its page was not opened, so it is a lead only. pfSense CE and Plus get a status with no date ("unsupported, no date stated"). SonicWall publishes hardware dates only, QNAP apps, Ubiquiti and WatchGuard have no source found, and 29 of 32 Cisco products have no source found. Every product without a confirmed source shows "unknown". That is about 3 products with a date out of 108.
 
-## 0a. Decisions applied (the owner, 2026-12-05)
+## 0a. Decisions applied (owner, 2026-12-05)
 
 - **Which date `eol_date` holds.** `eol_date` means the per-vendor "fixes stop" date (D-67, dated line 2026-12-05). Other dates a vendor gives are shown second, labelled, in an optional added field (allowed within 1.x). Where a vendor's meaning is unclear, the answer is "unknown", never the later date by guess. The mapping below comes from research (`docs/research/2026-12-05-gate-questions-research.md`) and rests on snippets and third-party copies of vendor wording. **The checker must confirm each line on the vendor's own page, and mark it confirmed or wrong.**
 

@@ -114,6 +114,7 @@ test("a second run changes no rows (full snapshot, including ids and updated_at)
     retired_products: [],
     retired_vendors: [],
     removed_aliases: [],
+    vendors_queued: [],
   });
 });
 
