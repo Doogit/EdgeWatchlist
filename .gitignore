@@ -9,8 +9,7 @@ supabase/.temp/
 .DS_Store
 *.results.json
 .worktrees/
-.claude/settings.local.json
-.claude/scheduled_tasks.lock
+.claude/
 docs/handoffs/
 docs/plans/
 docs/progress.md
