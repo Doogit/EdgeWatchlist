@@ -38,6 +38,7 @@ export type FileErrorCode =
   | "file_too_large"
   | "too_many_rows"
   | "header_delimiter"
+  | "header_malformed_quote"
   | "missing_column"
   | "duplicate_header"
   | "unterminated_quote";
@@ -46,7 +47,7 @@ export type FileError = {
   code: FileErrorCode;
   /** Section 9 wording. */
   message: string;
-  /** 1-based line the message names (lone_cr, header_*, missing_column, duplicate_header, unterminated_quote). */
+  /** 1-based line the message names (lone_cr, header_delimiter, header_malformed_quote, missing_column, duplicate_header, unterminated_quote). */
   line?: number;
   /** invalid_utf8: byte offset of the first bad byte. */
   offset?: number;
@@ -92,7 +93,7 @@ export type ValidRow = {
   internetFacing?: boolean;
   /** low=1, medium=2, high=3. Undefined when blank, invalid or dropped. */
   criticality?: 1 | 2 | 3;
-  /** The raw text of an invalid tag (kept for the priority code, spec section 5). */
+  /** The full trimmed text of an invalid tag, not clipped or escaped (kept for the priority code, spec section 5). */
   internetFacingInvalid?: string;
   criticalityInvalid?: string;
 };
@@ -178,8 +179,9 @@ function overLimit(s: string, max: number): boolean {
 }
 
 /**
- * Makes cell text safe to print (r1 S7): escapes C0 and C1 controls, DEL, U+2028, U+2029, bidi controls,
- * the quote and the backslash, so a cell cannot clear the screen or forge a message line.
+ * Makes cell text safe to print (r1 S7): escapes C0 and C1 controls, DEL, U+2028, U+2029, bidi controls
+ * (with LRM, RLM and ALM, r2 S4), zero-width marks U+200B to U+200D, U+FEFF, the quote and the backslash,
+ * so a cell cannot clear the screen, forge a message line or hide a difference.
  */
 export function esc(s: string): string {
   let out = "";
@@ -189,6 +191,9 @@ export function esc(s: string): string {
     else if (
       c < 0x20 ||
       (c >= 0x7f && c <= 0x9f) ||
+      c === 0x061c ||
+      (c >= 0x200b && c <= 0x200f) ||
+      c === 0xfeff ||
       c === 0x2028 ||
       c === 0x2029 ||
       (c >= 0x202a && c <= 0x202e) ||
@@ -278,7 +283,7 @@ function scan(t: string, limit: { n: number }, onRecord: (r: Rec) => void): Scan
     for (;;) {
       let j = i;
       let c = 0;
-      while (j < n && (t.charCodeAt(j) === 32 || t.charCodeAt(j) === 9)) j++;
+      while (j < n && isWs(t.charCodeAt(j))) j++; // r2 N7: NBSP too, as in the value trim
       let s: number;
       let e: number;
       let q = 0;
@@ -308,7 +313,7 @@ function scan(t: string, limit: { n: number }, onRecord: (r: Rec) => void): Scan
         q = 1;
         rec.blank = false;
         k++;
-        while (k < n && (t.charCodeAt(k) === 32 || t.charCodeAt(k) === 9)) k++;
+        while (k < n && isWs(t.charCodeAt(k))) k++;
         if (k < n && !isTerminator(t.charCodeAt(k))) {
           rec.malformed = true;
           while (k < n && !isTerminator(t.charCodeAt(k))) k++;
@@ -363,8 +368,11 @@ function cellText(t: string, rec: Rec, idx: number): string {
 
 // ---------------------------------------------------------------- tags
 
-/** A parsed optional cell. `key` is the canonical value when valid. */
-type Tag = { set: boolean; key?: string; invalid?: string };
+/**
+ * A parsed optional cell. `key` is the canonical value when valid. `invalid` is the full trimmed text of an
+ * invalid value (r2 S3: compared whole, clipped only when echoed). `num`: criticality written as 1, 2 or 3.
+ */
+type Tag = { set: boolean; key?: string; invalid?: string; num?: boolean };
 const UNSET: Tag = { set: false };
 const TAG_COLUMNS = ["model", "internet_facing", "criticality"] as const;
 type TagColumn = (typeof TAG_COLUMNS)[number];
@@ -374,16 +382,15 @@ function parseInternetFacing(v: string): Tag {
   const l = v.length <= 5 ? v.toLowerCase() : "";
   if (l === "yes" || l === "true" || l === "1") return { set: true, key: "true" };
   if (l === "no" || l === "false" || l === "0") return { set: true, key: "false" };
-  return { set: true, invalid: clip(v, ECHO_MAX) };
+  return { set: true, invalid: v };
 }
 
 function parseCriticality(v: string): Tag {
   if (v === "") return UNSET;
   const l = v.length <= 6 ? v.toLowerCase() : "";
-  if (l === "low" || l === "1") return { set: true, key: "1" };
-  if (l === "medium" || l === "2") return { set: true, key: "2" };
-  if (l === "high" || l === "3") return { set: true, key: "3" };
-  return { set: true, invalid: clip(v, ECHO_MAX) };
+  if (l === "low" || l === "high" || l === "medium") return { set: true, key: l === "low" ? "1" : l === "medium" ? "2" : "3" };
+  if (l === "1" || l === "2" || l === "3") return { set: true, key: l, num: true };
+  return { set: true, invalid: v };
 }
 
 /** Two set values agree only if both are valid and equal (an invalid value differs from everything). */
@@ -456,7 +463,19 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
 
   // ---- header
   const names: string[] = [];
-  for (let k = 0; k < head.count; k++) names.push(cellText(text, head, k).replace(/﻿/g, ""));
+  if (head.malformed) {
+    // r2 N1: a header cell cannot be read, so which columns exist would be a guess.
+    return fileError({
+      code: "header_malformed_quote",
+      line: head.line,
+      message: `Line ${head.line}: a quoted header cell has text after its closing quote.`,
+    });
+  }
+  // r2 N9: only a BOM at the very start of the first header cell is removed (the decoder takes one already).
+  for (let k = 0; k < head.count; k++) {
+    const nm = cellText(text, head, k);
+    names.push(k === 0 ? nm.replace(/^﻿+/, "") : nm);
+  }
   const index = new Map<KnownColumn, number>();
   const dupes: KnownColumn[] = [];
   names.forEach((nm, k) => {
@@ -571,8 +590,6 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
       st.tags.model = v.model === "" ? UNSET : { set: true, key: v.model };
       st.tags.internet_facing = parseInternetFacing(v.internet_facing);
       st.tags.criticality = parseCriticality(v.criticality);
-      const k = st.tags.criticality.key;
-      if (k !== undefined && /^[123]$/.test(v.criticality)) numbersUsed = true;
       st.eff = { ...st.tags };
     }
   }
@@ -593,11 +610,13 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
     if (st.clientKey === undefined || st.clientCanon === undefined) continue;
     const first = clients.get(st.clientKey);
     if (!first) {
-      clients.set(st.clientKey, { canon: st.clientCanon, line: st.line, seen: new Set([st.clientCanon]) });
+      clients.set(st.clientKey, { canon: st.clientCanon, line: st.line, seen: new Set([st.clientCanon.normalize("NFC")]) });
       continue;
     }
-    if (!first.seen.has(st.clientCanon)) {
-      first.seen.add(st.clientCanon);
+    // r2 N6: spellings equal after NFC look the same, so they are one spelling. One warning per spelling (spec 5).
+    const nfc = st.clientCanon.normalize("NFC");
+    if (!first.seen.has(nfc)) {
+      first.seen.add(nfc);
       warnings.push({
         line: st.line,
         code: "client_spelling_merged",
@@ -639,8 +658,8 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
       continue;
     }
     if (valid.length >= 1) {
-      // r1 S6: the used row says which lines of the same device failed.
-      for (const f of failed.slice(0, MAX_OTHER_LINES)) {
+      // r1 S6: the used row says which lines of the same device failed, once per failed line (r2 S1).
+      for (const f of failed) {
         warnings.push({
           line: valid[0].line,
           code: "duplicate_row_failed",
@@ -654,7 +673,9 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
     if (valid.length < 2) continue;
     const used = valid[0];
     const cur: Record<TagColumn, Tag> = { ...used.tags };
-    const dropped: Record<TagColumn, boolean> = { model: false, internet_facing: false, criticality: false };
+    // The two differing values that caused a drop: the first value and its line, and the line of the second.
+    type Drop = { first: Tag; firstLine: number; secondLine: number };
+    const dropped: Partial<Record<TagColumn, Drop>> = {};
     // Source line of each current value (r1 S4); a later row's value takes over when it fills a blank.
     const curLine: Record<TagColumn, number> = { model: used.line, internet_facing: used.line, criticality: used.line };
     const who = (m: RowState) => `device "${esc(m.values.device)}" for client "${esc(used.clientCanon ?? "")}"`;
@@ -670,15 +691,18 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
       });
       for (const col of TAG_COLUMNS) {
         const t = m.tags[col];
-        if (dropped[col]) {
-          // r2 M1: a drop means two set values differ, so any later set value differs from one of them.
+        const d = dropped[col];
+        if (d) {
+          // r2 M1: the two values that caused the drop differ, so any later set value differs from one of them.
+          // r2 S2: name that one (the first, unless the new value equals it).
           if (t.set) {
+            const other = sameTag(d.first, t) ? d.secondLine : d.firstLine;
             warnings.push({
               line: m.line,
               code: "duplicate_tag_differs",
-              otherLine: used.line,
+              otherLine: other,
               column: col, client: used.clientCanon, device: m.values.device,
-              message: `Line ${m.line}: ${who(m)} repeats line ${used.line} but "${col}" differs. The value is ignored for this device.`,
+              message: `Line ${m.line}: ${who(m)} repeats line ${other} but "${col}" differs. The value is ignored for this device.`,
             });
           }
           continue;
@@ -701,8 +725,8 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
             message: `Line ${m.line}: ${who(m)} repeats line ${used.line}; "${col}" is blank on one row. The set value is used.${lowers}`,
           });
         } else if (!sameTag(cur[col], t)) {
-          dropped[col] = true;
           const other = curLine[col];
+          dropped[col] = { first: cur[col], firstLine: other, secondLine: m.line };
           cur[col] = UNSET;
           warnings.push({
             line: m.line,
@@ -747,7 +771,7 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
         column: "internet_facing",
         client: st.clientCanon,
         device: st.values.device,
-        message: `Line ${st.line}: "internet_facing" must be yes, no, true, false, 1 or 0, not "${esc(tagIf.internet_facing.invalid)}". This tag is ignored.`,
+        message: `Line ${st.line}: "internet_facing" must be yes, no, true, false, 1 or 0, not "${esc(clip(tagIf.internet_facing.invalid, ECHO_MAX))}". This tag is ignored.`,
       });
     }
     if (tagIf.criticality.invalid !== undefined) {
@@ -757,7 +781,7 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
         column: "criticality",
         client: st.clientCanon,
         device: st.values.device,
-        message: `Line ${st.line}: "criticality" must be low, medium, high, 1, 2 or 3, not "${esc(tagIf.criticality.invalid)}". This tag is ignored.`,
+        message: `Line ${st.line}: "criticality" must be low, medium, high, 1, 2 or 3, not "${esc(clip(tagIf.criticality.invalid, ECHO_MAX))}". This tag is ignored.`,
       });
     }
     if (repeatRows.has(st)) continue;
@@ -774,6 +798,8 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
     if (e.model.set && e.model.key !== undefined) row.model = e.model.key;
     if (e.internet_facing.key !== undefined) row.internetFacing = e.internet_facing.key === "true";
     if (e.criticality.key !== undefined) row.criticality = Number(e.criticality.key) as 1 | 2 | 3;
+    // r2 N4: only a number that reaches a used row needs the summary note.
+    if (e.criticality.num) numbersUsed = true;
     if (e.internet_facing.invalid !== undefined) row.internetFacingInvalid = e.internet_facing.invalid;
     if (e.criticality.invalid !== undefined) row.criticalityInvalid = e.criticality.invalid;
     rows.push(row);
