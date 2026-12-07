@@ -182,6 +182,23 @@ for (const r of ROWS) {
   });
 }
 
+test("the label sheet still has the same 20 rows (drift check)", () => {
+  const sheet = readFileSync(new URL("../../../docs/pilot/2026-12-02-cvss-vector-labels.md", import.meta.url), "utf8");
+  const found: Row[] = [];
+  for (const line of sheet.split(/\r?\n/)) {
+    const cells = line.split("|").map((c) => c.trim());
+    if (cells.length < 8 || !/^\d+$/.test(cells[1])) continue;
+    found.push({
+      n: Number(cells[1]),
+      cve: cells[2],
+      container: cells[3],
+      vector: cells[5].replace(/^`|`$/g, ""),
+      expected: cells[6],
+    });
+  }
+  assert.deepEqual(found, ROWS);
+});
+
 test("each AV value prints its mapped text", () => {
   const av = (a: string) => conditionBody(`CVSS:3.1/AV:${a}/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H`);
   assert.equal(av("N"), "network, no login");
