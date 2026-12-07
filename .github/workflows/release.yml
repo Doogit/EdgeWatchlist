@@ -2,7 +2,8 @@ name: Release
 
 # U4.9a (D-51): the CLI release pipeline. A pushed version tag runs every job, including publish.
 # A pull request that touches this file or packages/cli runs the same build, checksum, scan, size
-# and attestation jobs as a dry run; the publish job's `if:` keeps it from running.
+# and attestation jobs as a dry run; the publish job's `if:` keeps it from running. While the repo
+# is private the attest job is skipped and a notice job says so (D-51, 2026-12-06).
 # The first tagged release, and the final baked permissions, are U4.9b.
 on:
   push:
@@ -155,9 +156,27 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # Artifact attestations on a user-owned private repo need GitHub Enterprise Cloud
+  # (docs.github.com, checked 2026-12-05; PR #70's run failed with "Feature not available for
+  # user-owned private repositories"). The job is skipped while the repo is private (D-51,
+  # 2026-12-06), and publish needs it, so no release can go out without attestations.
+  attest-skipped-notice:
+    name: Attestations skipped (private repo)
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Explain the skipped attest job
+        run: |
+          msg="Attestations skipped: the repo is private, and GitHub attestations on a user-owned private repo need Enterprise Cloud. U4.9b's first tag needs a public repo or another signature (D-51, 2026-12-06)."
+          echo "::warning::$msg"
+          { echo "## Attestation"; echo; echo "$msg"; } >> "$GITHUB_STEP_SUMMARY"
+
   attest:
     name: Attest and verify provenance
     needs: build
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -187,15 +206,6 @@ jobs:
             gh attestation verify "$f" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" \
               --deny-self-hosted-runners
           done
-      # Artifact attestations on a private repo need GitHub Enterprise Cloud (docs.github.com,
-      # checked 2026-12-05). The job stays red rather than passing without them.
-      - name: Explain attestation failure
-        if: failure() && steps.attest.outcome == 'failure'
-        run: |
-          msg="Attestation failed. GitHub offers artifact attestations on private repos only with Enterprise Cloud; on Free, Pro or Team they need a public repo."
-          echo "::error::$msg"
-          { echo "## Attestation"; echo; echo "$msg"; } >> "$GITHUB_STEP_SUMMARY"
-          exit 1
 
   publish:
     name: Publish draft release (tags only)
