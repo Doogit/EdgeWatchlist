@@ -195,6 +195,12 @@ Deno.test("s3 encoding: a leading BOM is allowed and removed", () => {
   assert.equal(r.rows[0].client, "Acme"); // header 'client' was recognised, so the BOM is gone
 });
 
+Deno.test("r1 N6: a second BOM does not hide the first header name", () => {
+  const bytes = new Uint8Array([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf, ...enc(file(line()))]);
+  const r = ok(bytes);
+  assert.equal(r.rows[0].client, "Acme");
+});
+
 Deno.test("s3 s9 invalid UTF-8 is a file error with the byte offset", () => {
   const head = enc(`${H}\n`);
   const e = fail(new Uint8Array([...head, 0xc3, 0x28, ...enc("\n")]));
@@ -298,7 +304,7 @@ Deno.test("s3 s9 an unterminated quote is a file error naming the line it began 
 
 Deno.test("s3 whitespace outside quotes is ignored; values are trimmed of spaces, tabs and NBSP, also inside quotes", () => {
   const r = ok(
-    `${H}\nAcme, "fw-1" ,\tFortinet\t," FortiOS ", 7.2.5 ,,,\n` + `" Acme ",d2," Fortinet ",FortiOS,7.2.5,,,\n`,
+    `${H}\nAcme, "fw-1" ,\tFortinet\t," FortiOS ", 7.2.5 ,,,\n" Acme ",d2," Fortinet ",FortiOS,7.2.5,,,\n`,
   );
   assert.equal(r.unverified.length, 0);
   assert.deepEqual(

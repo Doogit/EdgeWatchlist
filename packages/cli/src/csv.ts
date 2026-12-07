@@ -141,7 +141,6 @@ export type CsvParseResult = CsvParseOk | CsvParseFailed;
 // ---------------------------------------------------------------- helpers
 
 const REQUIRED = ["client", "device", "vendor", "product", "version"] as const;
-const BLANK_ORDER = REQUIRED;
 const LENGTH_ORDER = ["client", "device", "vendor", "product", "model", "version", "criticality"] as const;
 const ECHO_MAX = 100;
 
@@ -157,7 +156,7 @@ export function keyOf(s: string): string {
 /** Comma, LF or CR. */
 const isTerminator = (c: number): boolean => c === 44 || c === 10 || c === 13;
 
-const isWs =(c: number): boolean => c === 32 || c === 9 || c === 0xa0;
+const isWs = (c: number): boolean => c === 32 || c === 9 || c === 0xa0;
 
 /** Trim spaces, tabs and NBSP. Linear time, even for long runs of blanks. */
 function trim(s: string): string {
@@ -453,7 +452,7 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
 
   // ---- header
   const names: string[] = [];
-  for (let k = 0; k < head.count; k++) names.push(cellText(text, head, k));
+  for (let k = 0; k < head.count; k++) names.push(cellText(text, head, k).replace(/﻿/g, ""));
   const index = new Map<KnownColumn, number>();
   const dupes: KnownColumn[] = [];
   names.forEach((nm, k) => {
@@ -499,26 +498,25 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
   const states: RowState[] = [];
   const unverified: UnverifiedRow[] = [];
   let numbersUsed = false;
-  const fail = (u: UnverifiedRow): UnverifiedRow => u;
 
   for (const rec of data) {
     const empty = {} as Record<KnownColumn, string>;
     const st: RowState = { line: rec.line, values: empty, tags: { ...emptyTags() }, eff: { ...emptyTags() } };
     states.push(st);
     if (rec.malformed) {
-      st.own = fail({
+      st.own = {
         line: rec.line,
         code: "malformed_quote",
         reason: `Line ${rec.line}: a quoted cell has text after its closing quote.`,
-      });
+      };
       continue;
     }
     if (rec.count !== head.count) {
-      st.own = fail({
+      st.own = {
         line: rec.line,
         code: "wrong_cell_count",
         reason: `Line ${rec.line}: expected ${head.count} cells (the header has ${head.count}), found ${rec.count}.`,
-      });
+      };
       continue;
     }
     for (const col of KNOWN_COLUMNS) {
@@ -527,34 +525,34 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
     }
     const v = st.values;
     const raw = () => rawKnown(v);
-    const blank = BLANK_ORDER.find((c) => v[c] === "");
+    const blank = REQUIRED.find((c) => v[c] === "");
     if (blank) {
-      st.own = fail({
+      st.own = {
         line: rec.line,
         code: "required_blank",
         column: blank,
         reason: `Line ${rec.line}: "${blank}" is required and is blank.`,
         raw: raw(),
-      });
-    } else if (BLANK_ORDER.some((c) => /[\r\n]/.test(v[c]))) {
-      const lb = BLANK_ORDER.find((c) => /[\r\n]/.test(v[c])) as (typeof BLANK_ORDER)[number];
-      st.own = fail({
+      };
+    } else if (REQUIRED.some((c) => /[\r\n]/.test(v[c]))) {
+      const lb = REQUIRED.find((c) => /[\r\n]/.test(v[c])) as (typeof REQUIRED)[number];
+      st.own = {
         line: rec.line,
         code: "line_break_in_cell",
         column: lb,
         reason: `Line ${rec.line}: "${lb}" holds a line break; check for a stray quote.`,
         raw: raw(),
-      });
+      };
     } else {
       const long = LENGTH_ORDER.find((c) => overLimit(v[c], MAX_LENGTH[c]));
       if (long) {
-        st.own = fail({
+        st.own = {
           line: rec.line,
           code: "cell_too_long",
           column: long,
           reason: `Line ${rec.line}: "${long}" is longer than ${MAX_LENGTH[long]} characters.`,
           raw: raw(),
-        });
+        };
       }
     }
     // Rows with a usable client and device take part in duplicate detection.
