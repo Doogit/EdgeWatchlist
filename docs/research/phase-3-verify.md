@@ -72,7 +72,7 @@ Placeholders: `<PROJECT_URL>` (the project's `https://<ref>.supabase.co`), `<PRO
 6. Repeat the step 4 curl on `with-cc.json` once more and record `Age` and any cache status header (to be observed).
 7. Replace and poll, last. Upload `with-cc.json` with `upsert=true` and different content. Then GET it every 10 seconds for 2 minutes and record when the new content appears, plus `Cache-Control`, `Age` and any cache status header (such as `cf-cache-status`, if present) each time.
 8. (K-GO) Delete all four objects and the bucket. Read back the deletion: a GET on the public object URL must return not found, and a bucket lookup (`GET <PROJECT_URL>/storage/v1/bucket/<PROBE_BUCKET>`, which is not anonymous) must return not found. The service key for that call comes from the environment and is never echoed. Log the action with its read-back.
-9. Write the recorded headers, with the date and the plan (Free), into this file under a new dated section. Then, and only then, D-50's verify markers can be reviewed by Kevin.
+9. Write the recorded headers, with the date and the plan (Free), into this file under a new dated section. Then, and only then, D-50's verify markers can be reviewed by the owner.
 
 Not done in the probe: egress measurement (waits for BG-FULLFILL).
 

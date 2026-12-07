@@ -56,7 +56,7 @@ function notStub(msg: string): void {
   if (msg === "not implemented") throw new Error("handler is still a stub");
 }
 
-// Execution plan U2.12 (Kevin): a worker whose NORMALIZER_VERSION differs from
+// Execution plan U2.12 (owner): a worker whose NORMALIZER_VERSION differs from
 // the queued one fails the job and never stamps (review r2 C1 restored this).
 Deno.test("E10 a job queued for an older version fails and never calls the stamping RPC", async () => {
   const d = deps("3");

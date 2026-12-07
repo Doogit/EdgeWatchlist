@@ -1,6 +1,6 @@
 # K-VECTORS consensus panel (2026-12-05)
 
-Gate K-VECTORS (P3b, U4.14, D-69), decided by a consensus panel instead of Kevin's own labels (Kevin 2026-12-05, DECISIONS dated line).
+Gate K-VECTORS (P3b, U4.14, D-69), decided by a consensus panel instead of the owner's own labels (owner 2026-12-05, DECISIONS dated line).
 
 ## Method
 
@@ -12,9 +12,9 @@ Gate K-VECTORS (P3b, U4.14, D-69), decided by a consensus panel instead of Kevin
 
 ## Result
 
-All 20 rows were unanimous, and none goes to Kevin. The labels are in the sheet's "Expected line" column. P3b's W3 condition is met.
+All 20 rows were unanimous, and none goes to the owner. The labels are in the sheet's "Expected line" column. P3b's W3 condition is met.
 
-## Vocabulary gaps for Kevin (D-69 is unchanged; not applied)
+## Vocabulary gaps for the owner (D-69 is unchanged; not applied)
 
 The labellers raised these. Changing the vocabulary is a decision, so they are listed, not applied:
 

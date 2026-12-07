@@ -29,7 +29,7 @@ Sources: `https://supabase.com/docs/guides/platform/backups` and `https://supaba
 - Pricing page: on Free, automatic backups and point-in-time recovery are "Not included".
 - Pausing (pricing page): "Free projects are paused after 1 week of inactivity."
 
-This matches D-44: no backups on Free, recovery is a backfill re-run, and the daily keepalive is the pause mitigation. The dashboard check of the actual project's backup and pause settings is Kevin's; I have no hosted access.
+This matches D-44: no backups on Free, recovery is a backfill re-run, and the daily keepalive is the pause mitigation. The dashboard check of the actual project's backup and pause settings is the owner's; I have no hosted access.
 
 ## 3. GitHub 60-day rule for scheduled workflows
 

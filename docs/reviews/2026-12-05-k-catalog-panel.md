@@ -4,9 +4,9 @@ Date: 2026-12-05. Run id: `wf_caafde68-7b6`. Source: `docs/research/2026-12-04-c
 
 ## 1. Method
 
-Kevin asked for a consensus panel on 2026-12-05 (dated line in `docs/DECISIONS.md`). Three blind reviewers each read the packet's short list: Part 1A patterns, kind and hint; Part 2 platforms; Part 3 own filers; and the endpoint-app scope question. The reviewers were a vendor-format expert, a matcher-safety reviewer and a data tester. The data tester ran each regex over `pilot-cves.json` and the priority corpus.
+The owner asked for a consensus panel on 2026-12-05 (dated line in `docs/DECISIONS.md`). Three blind reviewers each read the packet's short list: Part 1A patterns, kind and hint; Part 2 platforms; Part 3 own filers; and the endpoint-app scope question. The reviewers were a vendor-format expert, a matcher-safety reviewer and a data tester. The data tester ran each regex over `pilot-cves.json` and the priority corpus.
 
-An item passed only if all three gave the same decision and the same value, and a fresh adversarial verifier confirmed it. Everything else goes to Kevin. Items where the reviewers agreed in substance but wrote the value differently (for example "(empty on purpose)" and "empty") did not reach the verifier. For those 25 items, the values were then normalised (for example, every own-filer value written as a JSON array) and given to one more fresh verifier (opus), who did not read this record. It confirmed all 25 and refuted none. They are in section 2, Part 4.
+An item passed only if all three gave the same decision and the same value, and a fresh adversarial verifier confirmed it. Everything else goes to the owner. Items where the reviewers agreed in substance but wrote the value differently (for example "(empty on purpose)" and "empty") did not reach the verifier. For those 25 items, the values were then normalised (for example, every own-filer value written as a JSON array) and given to one more fresh verifier (opus), who did not read this record. It confirmed all 25 and refuted none. They are in section 2, Part 4.
 
 Limit that still holds: the full-corpus re-test after the backfill (CP-5) runs before any pattern lands in `catalog/` (packet decision 3). Nothing in `catalog/` changes in this commit. Pattern results here are fixture and corpus results only.
 
@@ -140,7 +140,7 @@ The tables below keep the question as it was put. Order: Part 1A version_pattern
 
 ### 3a. Part 1A version_pattern (5)
 
-| Id | Round 1 | Round 2 | Question for Kevin |
+| Id | Round 1 | Round 2 | Question for the owner |
 |---|---|---|---|
 | `1A:fortios:version_pattern` | strict `^\d{1,2}\.\d{1,2}\.\d{1,2}$` (3-3 split) | `^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`, both reviewers; 0 verdict differences over 1707 probe cases | Allow a leading v (the CLI prints `v7.4.2`), with a v-strip regression test (CVE-2026-126258, `v8.0.0` and `V8.0.0` give affected)? |
 | `1A:fortiproxy:version_pattern` | strict | same as FortiOS | Same question. |
@@ -150,7 +150,7 @@ The tables below keep the question as it was put. Order: Part 1A version_pattern
 
 ### 3b. Part 1A version_hint (1)
 
-| Id | Round 1 | Round 2 | Question for Kevin |
+| Id | Round 1 | Round 2 | Question for the owner |
 |---|---|---|---|
 | `1A:fortios:version_hint` | `Three-part release number, for example 7.4.14` | Both reviewers add the build-number clause; the v clause follows the pattern item | If the v? pattern is taken: "Three-part release number, for example 7.4.14 (a leading v is fine; leave off the build number)". If strict: "Three-part release number, for example 7.4.14 (leave off the v and the build number)". |
 
@@ -158,7 +158,7 @@ Totals for section 3: 5 + 1 = 6.
 
 ## Round 2 (2026-12-05)
 
-Kevin ruled on 2026-12-05 that where round 1 had no consensus, a second round decides. Two more blind Opus reviewers (run id `wf_1d126319-ea2`) read each of the 18 items without seeing round 1's answers. One used external research on vendor primary sources, with a browser for script-rendered pages. The other ran matcher probes. A fresh Opus judge then decided an item only if both reviewers agreed, their value agreed with the round-1 majority (or round 1 had none), and every concrete objection was answered by evidence. Result: 12 decided (moved to section 2, Part 5) and 6 for the owner, who decided them the same day (section 3). The full record is `docs/reviews/2026-12-05-k-gates-round2.md`.
+The owner ruled on 2026-12-05 that where round 1 had no consensus, a second round decides. Two more blind Opus reviewers (run id `wf_1d126319-ea2`) read each of the 18 items without seeing round 1's answers. One used external research on vendor primary sources, with a browser for script-rendered pages. The other ran matcher probes. A fresh Opus judge then decided an item only if both reviewers agreed, their value agreed with the round-1 majority (or round 1 had none), and every concrete objection was answered by evidence. Result: 12 decided (moved to section 2, Part 5) and 6 for the owner, who decided them the same day (section 3). The full record is `docs/reviews/2026-12-05-k-gates-round2.md`.
 
 ### Matcher findings for Lane A (round 2)
 

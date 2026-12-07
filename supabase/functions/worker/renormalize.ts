@@ -40,7 +40,7 @@ const CVE_ID = /^CVE-\d{4}-\d{4,12}$/;
 // catalog, then applies it with the job's version and the raw's hash.
 //
 // A job queued for another version fails and never stamps (execution plan
-// U2.12, Kevin; review r2 C1 restored this over r1's "complete as superseded").
+// U2.12, the owner; review r2 C1 restored this over r1's "complete as superseded").
 // A failed job for an older version does not block queue_renormalize from
 // queuing the CVE for the running version, nor does a job that failed with this
 // text (0012 matches its "renormalize_cve job for normalizer version " prefix;

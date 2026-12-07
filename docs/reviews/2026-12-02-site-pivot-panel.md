@@ -9,7 +9,7 @@ Date: 2 Dec 2026. Source of truth: `docs/DECISIONS.md`. Nothing in this record i
 | Personas | `msp-technician`, `adversarial-security`, `maintainer-cost`, `product-adoption`. 4 of 4 returned |
 | Inputs | `docs/research/2026-12-02-site-pivot-research.md` (r1 to r7), D-65 and the 2026-12-02 dated line on D-34, `CLAUDE.md` rules |
 | Method | Each persona took a position (accept, amend, reject) on a strawman per question, with a recommendation, reasons and a biggest risk. The recorder built each outcome from what the most personas could accept. Where personas conflicted on a point that `CLAUDE.md` rule 1, 3, 4 or 5 governs, the stricter reading won; the outcome says so. Points only one persona raised, and none opposed, are adopted and marked "uncontested" |
-| Result | 5 questions, all 4 personas voted amend on each. Items for Kevin are listed per question |
+| Result | 5 questions, all 4 personas voted amend on each. Items for the owner are listed per question |
 
 ## QA. Agent access and rule 3
 
@@ -34,15 +34,15 @@ Date: 2 Dec 2026. Source of truth: `docs/DECISIONS.md`. Nothing in this record i
 - maintainer-cost and product-adoption: aliasing in any default mode adds local state, collision bugs and support work, and should ship only if the pilot asks. Overruled under rule 3 for agent mode only.
 - msp-technician: aliases give false comfort because versions and the unpatched list still leak. Answered by item 5.
 
-**Needs Kevin.** The rule 3 rewording in `CLAUDE.md` (rule change).
+**Needs the owner.** The rule 3 rewording in `CLAUDE.md` (rule change).
 
 **Proposed DECISIONS.md text.**
 
 ```
-| D-66 | Agent access (Phase 4): `--json`, a published JSON Schema and `SKILL.md` ship with the CLI. A read-only stdio `mcp serve` follows the pilot only if MSPs ask; no hosted MCP. Agent mode (`--for-agent` and every MCP tool) emits only IDs, enums, versions, dates, numbers and advisory URLs, never CVE free text, and replaces client and device names with local aliases by default; the alias map stays in local state. Plain `--json` keeps names. MCP tools take no secrets, URLs or paths as arguments. Docs say what leaves the machine and call aliasing "name hiding". `SKILL.md` is listed in `SHA256SUMS`. | Rule 3 covers what our software sends; an agent harness the user runs is the user's act, but agent-facing defaults should not hand names or attacker-written text to a hosted model. | Proposed (panel), 2026-12-02. Rule 3 rewording needs Kevin. |
+| D-66 | Agent access (Phase 4): `--json`, a published JSON Schema and `SKILL.md` ship with the CLI. A read-only stdio `mcp serve` follows the pilot only if MSPs ask; no hosted MCP. Agent mode (`--for-agent` and every MCP tool) emits only IDs, enums, versions, dates, numbers and advisory URLs, never CVE free text, and replaces client and device names with local aliases by default; the alias map stays in local state. Plain `--json` keeps names. MCP tools take no secrets, URLs or paths as arguments. Docs say what leaves the machine and call aliasing "name hiding". `SKILL.md` is listed in `SHA256SUMS`. | Rule 3 covers what our software sends; an agent harness the user runs is the user's act, but agent-facing defaults should not hand names or attacker-written text to a hosted model. | Proposed (panel), 2026-12-02. Rule 3 rewording needs the owner. |
 ```
 
-Proposed rule 3 wording (for Kevin): "The CLI and the in-browser page send inventory, versions, client or device names nowhere, and have no telemetry. Output files stay local. If the user passes output to a third party, a hosted model included, that is the user's choice; the docs list exactly which fields that output contains." The rest of rule 3 (whole-file fetches, secrets never in logs or output) is unchanged.
+Proposed rule 3 wording (for the owner): "The CLI and the in-browser page send inventory, versions, client or device names nowhere, and have no telemetry. Output files stay local. If the user passes output to a third party, a hosted model included, that is the user's choice; the docs list exactly which fields that output contains." The rest of rule 3 (whole-file fetches, secrets never in logs or output) is unchanged.
 
 ## QB. Design of model-written text (D-65)
 
@@ -59,7 +59,7 @@ Proposed rule 3 wording (for Kevin): "The CLI and the in-browser page send inven
 5. Inputs are hashed. Text is generated once per CVE per input hash. If the record changes, the text is hidden until regenerated. Rejected and withdrawn CVEs get no text.
 6. Fail closed. Any check failure, cap hit or job error means no text and a template-only page, never a fallback text. (3 of 4 said this; none opposed.)
 7. Scope: CVEs that are in KEV, or that reach "act" under the QC table, for at least one catalog product (3 of 4 narrowed scope; this is their common core). Other CVEs get template-only pages.
-8. Review. No blocking per-item review (all four). Before text is first enabled, and on every prompt or model change, someone reads 20 outputs (product-adoption). After that, Kevin reads a random 30 plus every new KEV item each month and logs it in `docs/reviews/` (adversarial-security; maintainer-cost and msp-technician also asked for KEV or weekly sampling). A kill switch unpublishes all model text (msp-technician).
+8. Review. No blocking per-item review (all four). Before text is first enabled, and on every prompt or model change, someone reads 20 outputs (product-adoption). After that, the owner reads a random 30 plus every new KEV item each month and logs it in `docs/reviews/` (adversarial-security; maintainer-cost and msp-technician also asked for KEV or weekly sampling). A kill switch unpublishes all model text (msp-technician).
 9. Key. The model API key lives only in a new GitHub environment `model-text`, deployment branch `main`. Never in Supabase, Edge Functions or the CLI (all four). That job holds no Supabase key and hands text to the publish job as an artifact (rule 4, stricter reading). The key is a separate provider key with a hard spend cap.
 10. Cost ceiling: USD 20 a month, hard cap at the provider, the job aborts at the cap and fails closed (3 of 4).
 11. Page layout: template facts first; model text below, labelled, beside the source quote (msp-technician). Label wording is in QE.
@@ -71,12 +71,12 @@ Proposed rule 3 wording (for Kevin): "The CLI and the in-browser page send inven
 - maintainer-cost: wanted a USD 10 cap and to drop KEV review if the post-check rejects under 2 percent in month one.
 - msp-technician: wanted the per-CVE page in Phase 5. product-adoption: wanted model text live in Phase 6.
 
-**Needs Kevin.** Spend of up to USD 20 a month; a model provider account and a new secret in a new GitHub environment `model-text`; adding the per-CVE page to Phase 6 and model text to Phase 7 in `docs/ROADMAP.md`; agreeing to the monthly review time.
+**Needs the owner.** Spend of up to USD 20 a month; a model provider account and a new secret in a new GitHub environment `model-text`; adding the per-CVE page to Phase 6 and model text to Phase 7 in `docs/ROADMAP.md`; agreeing to the monthly review time.
 
 **Proposed DECISIONS.md text.**
 
 ```
-D-65 dated line: 2026-12-02 (panel, proposed): A scheduled GitHub Actions job writes one model field per CVE, "what the bug is", at most 280 characters, from CVE record fields and our rule output only; no vendor CSAF in v1. Who is affected and what to do come from templates and labelled CNA quotes. Text only for CVEs in KEV or at "act" for a catalog product. Post-check rejects versions, CVE IDs, URLs, IPs, paths, command tokens, markup and narrowing words not in the input; rendered as text only; regenerated per input hash; none for rejected or withdrawn CVEs; fail closed. No blocking review: 20 read before enabling and on each prompt or model change, then a monthly sample of 30 plus every new KEV item in `docs/reviews/`; a kill switch. Key in GitHub environment `model-text` (branch `main`), no Supabase key in that job, USD 20 a month hard cap. Per-CVE page template-only in Phase 6; model text in Phase 7 after a measured error rate on 50 labelled items. Spend, account, secret and roadmap need Kevin.
+D-65 dated line: 2026-12-02 (panel, proposed): A scheduled GitHub Actions job writes one model field per CVE, "what the bug is", at most 280 characters, from CVE record fields and our rule output only; no vendor CSAF in v1. Who is affected and what to do come from templates and labelled CNA quotes. Text only for CVEs in KEV or at "act" for a catalog product. Post-check rejects versions, CVE IDs, URLs, IPs, paths, command tokens, markup and narrowing words not in the input; rendered as text only; regenerated per input hash; none for rejected or withdrawn CVEs; fail closed. No blocking review: 20 read before enabling and on each prompt or model change, then a monthly sample of 30 plus every new KEV item in `docs/reviews/`; a kill switch. Key in GitHub environment `model-text` (branch `main`), no Supabase key in that job, USD 20 a month hard cap. Per-CVE page template-only in Phase 6; model text in Phase 7 after a measured error rate on 50 labelled items. Spend, account, secret and roadmap need the owner.
 ```
 
 ## QC. Revised priority table (D-34)
@@ -120,7 +120,7 @@ Measure on the 402-record corpus before any threshold moves (Q-02 stays open unt
 - adversarial-security: keep CVSS >= 7 as a "schedule" safety net and a criticality row; add a CVSS vector fallback when Automatable is missing, because Vulnrichment gaps can quietly drop an exposed, unauthenticated bug.
 - maintainer-cost: EPSS 0.10 in row 4.
 
-**Needs Kevin.** None. Q-02 thresholds stay with Kevin after the pilot, as already recorded.
+**Needs the owner.** None. Q-02 thresholds stay with the owner after the pilot, as already recorded.
 
 **Proposed DECISIONS.md text.**
 
@@ -140,7 +140,7 @@ D-34 dated line: 2026-12-02 (panel, proposed): Table replaced by five rows, firs
    - Display only, never a verdict input (all four). Hand-curated rows in `catalog/vendors/*.json` with `source_url` and `as_of`. endoflife.date only after its data licence is confirmed in writing (all four).
    - "Unknown" is never blank and never green. A row whose `as_of` is over 12 months old shows "unknown (stale)" (adversarial-security; msp-technician also asked for a visible stale date).
    - When a train is end of life and the verdict is `not_listed`, show: "Vendor may no longer assess this release for new CVEs. No listing is not evidence of safety." The verdict does not change (adversarial-security; uncontested).
-   - Phase and hardware: the panel split. msp-technician and adversarial-security want rows in Phase 3 (CLI display Phase 4) with hardware end of life in scope, keyed on the optional `model` column. maintainer-cost (Phase 5 or later, at most 10 rows) and product-adoption (Phase 7 or later) want it later and hardware out of v1. Kevin decides; see below.
+   - Phase and hardware: the panel split. msp-technician and adversarial-security want rows in Phase 3 (CLI display Phase 4) with hardware end of life in scope, keyed on the optional `model` column. maintainer-cost (Phase 5 or later, at most 10 rows) and product-adoption (Phase 7 or later) want it later and hardware out of v1. The owner decides; see below.
 2. Upgrade target, Phase 3 table and Phase 4 CLI (3 of 4).
    - The fixed-in version from our rules comes first, for every vendor (msp-technician).
    - The CVE `solutions` text appears as a labelled vendor quote and is never parsed into a value. Rule 5 governs, so the stricter reading wins.
@@ -160,12 +160,12 @@ D-34 dated line: 2026-12-02 (panel, proposed): Table replaced by five rows, firs
 - product-adoption: end of life Phase 7 or later, hardware out.
 - adversarial-security: upgrade and workaround text in Phase 6, not Phase 3.
 
-**Needs Kevin.** Roadmap placement: adding upgrade-target and workaround fields to Phase 3 and 4, and the condition line to Phases 4 and 6. Pick the end-of-life phase and whether hardware end of life is in scope (panel split 2 to 2).
+**Needs the owner.** Roadmap placement: adding upgrade-target and workaround fields to Phase 3 and 4, and the condition line to Phases 4 and 6. Pick the end-of-life phase and whether hardware end of life is in scope (panel split 2 to 2).
 
 **Proposed DECISIONS.md text.**
 
 ```
-| D-67 | Lifecycle and remediation fields. End of life is display only, hand-curated in `catalog/vendors/*.json` with `source_url` and `as_of`; over 12 months old shows "unknown (stale)"; "unknown" is never blank or green; an end-of-life train with a `not_listed` verdict shows a banner that no listing is not evidence of safety. endoflife.date only after a written licence. Upgrade target: our fixed-in version first, CVE `solutions` as a labelled quote never parsed into a value, "fixes this CVE" kept apart from "lowest version with no listed CVE", mismatches flagged, vendor upgrade tool linked (Phase 3 table, Phase 4 CLI). Workaround: CVE `workarounds` verbatim, labelled "mitigates, does not fix", else "none listed by vendor" with the advisory link; never changes priority or verdict (Phase 3, Phase 4). Condition: neutral facts from the CVSS vector, never "not remotely exploitable" or feature-enabled claims (Phase 4 CLI, Phase 6 page). Cut: upgrade hops, regressions. | Technicians need the fix and any stopgap first; these come from fields we already ingest. Vendors often stop assessing end-of-life trains, so `not_listed` there is the quietest false negative. CNA text is untrusted (rule 5). | Proposed (panel), 2026-12-02. End-of-life phase and hardware scope: Kevin. |
+| D-67 | Lifecycle and remediation fields. End of life is display only, hand-curated in `catalog/vendors/*.json` with `source_url` and `as_of`; over 12 months old shows "unknown (stale)"; "unknown" is never blank or green; an end-of-life train with a `not_listed` verdict shows a banner that no listing is not evidence of safety. endoflife.date only after a written licence. Upgrade target: our fixed-in version first, CVE `solutions` as a labelled quote never parsed into a value, "fixes this CVE" kept apart from "lowest version with no listed CVE", mismatches flagged, vendor upgrade tool linked (Phase 3 table, Phase 4 CLI). Workaround: CVE `workarounds` verbatim, labelled "mitigates, does not fix", else "none listed by vendor" with the advisory link; never changes priority or verdict (Phase 3, Phase 4). Condition: neutral facts from the CVSS vector, never "not remotely exploitable" or feature-enabled claims (Phase 4 CLI, Phase 6 page). Cut: upgrade hops, regressions. | Technicians need the fix and any stopgap first; these come from fields we already ingest. Vendors often stop assessing end-of-life trains, so `not_listed` there is the quietest false negative. CNA text is untrusted (rule 5). | Proposed (panel), 2026-12-02. End-of-life phase and hardware scope: the owner. |
 ```
 
 ## QE. Site orientation and pitch
@@ -190,7 +190,7 @@ D-34 dated line: 2026-12-02 (panel, proposed): Table replaced by five rows, firs
 - msp-technician and maintainer-cost: wanted the pilot number in the hero line itself, because a concrete figure sells better. Overruled because "1 applies" as a headline trains readers to dismiss the other nine.
 - msp-technician: wanted a minimal one-product checker in Phase 3, since it reuses the matcher.
 
-**Needs Kevin.** None.
+**Needs the owner.** None.
 
 **Proposed DECISIONS.md text.**
 

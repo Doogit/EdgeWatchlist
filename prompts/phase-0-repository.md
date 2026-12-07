@@ -36,7 +36,7 @@ Out of scope: ingestion, schedules, publishing, the CLI, the web app. Do not cre
 - `packages/matcher` source, tests and fixtures do not change.
 - Do not edit a migration after it has been applied; add a new one.
 - One unit = one subagent = one PR, in `.worktrees/<branch-slug>` from `origin/main`. `sonnet` by default; `opus` for migrations, access tests and key handling.
-- **Kevin only:** creating the GitHub remote, the Supabase account and project, any secret, variable or GitHub environment, turning off hosted Auth signup, the SecAlerts trial account, and the `NOTICE` text. Each is an outward-facing action; ask Kevin before it, every time. No subagent writes the CVE Terms of Use text.
+- **The owner only:** creating the GitHub remote, the Supabase account and project, any secret, variable or GitHub environment, turning off hosted Auth signup, the SecAlerts trial account, and the `NOTICE` text. Each is an outward-facing action; ask the owner before it, every time. No subagent writes the CVE Terms of Use text.
 - The service role key never appears in a workflow job outside the reviewed environment, in logs, or in test output. No `postgres` connection string is stored anywhere and no custom Postgres LOGIN role exists (D-42, D-58, 2026-11-26).
 - Anything not checked against a primary source stays marked **verify** until checked.
 - Start U0.11 on day one. The pg_cron pausing test is cut (D-44, 2026-11-25); the daily keepalive is the mitigation.
@@ -44,7 +44,7 @@ Out of scope: ingestion, schedules, publishing, the CLI, the web app. Do not cre
 ## Steps
 
 1. Confirm the branch is `main` and the tree is clean. Read the files under Context.
-2. Already done: U0.1 (PR #1, merged), the GitHub remote (private, Pro) and the Supabase project (`ujrvslhtxmigiztsiwdo`, us-west-1). Ask Kevin only for what is still missing (see the overlay's human gates).
+2. Already done: U0.1 (PR #1, merged), the GitHub remote (private, Pro) and the Supabase project (`ujrvslhtxmigiztsiwdo`, us-west-1). Ask the owner only for what is still missing (see the overlay's human gates).
 3. Run the units in the order and waves of section 6 of `docs/plans/2026-11-25-v1-dynamic-workflows-plan.md` (the execution order; it supersedes the plan's Phase 0 diagram). U0.10, U0.11 and U0.12 run alongside.
 4. OQ-1 and OQ-2 are settled (D-58 dated line): `public` stays on the Data API; Edge Functions and CI use supabase-js with the service role key.
 5. After each merged unit, tick it in the plan's progress checklist and add a log line, on `main`.
