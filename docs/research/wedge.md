@@ -32,7 +32,7 @@ Note: a search-engine summary quoted "3 projects, 3 users, 3 automations, 15 sub
 
 | Tool | What it would show per device | Limits observed | Source |
 |---|---|---|---|
-| OpenCVE hosted free tier | Vendor/product subscription alerts and CVE pages with per-CVE version details. Per-version verdict: not stated, to be tested | 5 subscriptions. The sample watchlist spans 7 vendors and 14 distinct products (18 rows), so one account covers only part of it. Needs an account (the owner creates it) | https://www.opencve.io/pricing |
+| OpenCVE hosted free tier | Vendor/product subscription alerts and CVE pages with per-CVE version details. Per-version verdict: not stated, to be tested | 5 subscriptions. The sample watchlist spans 7 vendors and 14 distinct products (18 rows), so one account covers only part of it. Needs an account (owner creates it) | https://www.opencve.io/pricing |
 | OpenCVE self-hosted | Same as hosted, no stated subscription cap in docs I read | Docker host, 4 cores, 4 GB RAM, 25 to 30 GB; BSL licence, internal use only | https://docs.opencve.io/deployment/, https://github.com/opencve/opencve |
 | CVE-Alert (Dataforge) | Vendor and product subscription, email alerts; source is CVE.org cvelistV5. Version: not mentioned, so likely product level only | Free; no limits stated; needs sign-up | https://dev.to/carlvon77/introducing-cve-alert-free-real-time-vulnerability-tracking-by-dataforge-4230, https://cve-alert.app.dataforgecanada.com |
 | SecurityOnline CVE Alerts, free | Vendor-level only, KEV and EPSS alerts | Up to 3 vendors; Pro $7/month, Team $29/month. Not useful for per-device versions | https://securityonline.info/cve-alerts/ |

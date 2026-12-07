@@ -12,7 +12,7 @@
 
 Very few. At most, if K-EOL confirms the sources: FortiOS and Cisco FTD software get dates (FTD only once the checker confirms that "End of updates" is the fixes-stop date). Cisco FMC software may get dates: its page was not opened, so it is a lead only. pfSense CE and Plus get a status with no date ("unsupported, no date stated"). SonicWall publishes hardware dates only, QNAP apps, Ubiquiti and WatchGuard have no source found, and 29 of 32 Cisco products have no source found. Every product without a confirmed source shows "unknown". That is about 3 products with a date out of 108.
 
-## 0a. Decisions applied (the owner, 2026-12-05)
+## 0a. Decisions applied (owner, 2026-12-05)
 
 - **Which date `eol_date` holds.** `eol_date` means the per-vendor "fixes stop" date (D-67, dated line 2026-12-05). Other dates a vendor gives are shown second, labelled, in an optional added field (allowed within 1.x). Where a vendor's meaning is unclear, the answer is "unknown", never the later date by guess. The mapping below comes from research (`docs/research/2026-12-05-gate-questions-research.md`) and rests on snippets and third-party copies of vendor wording. **The checker must confirm each line on the vendor's own page, and mark it confirmed or wrong.**
 

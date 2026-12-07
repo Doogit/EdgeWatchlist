@@ -1,6 +1,6 @@
 # Gate questions settled by external research (2026-12-05)
 
-The owner's rule (2026-12-05, in `docs/reviews/2026-12-04-owner-gates-persona-review.md`, "The owner's answers"): where the panel agreed, take its recommendation. Where it did not, settle the question with external research. This file records that research for the six questions without consensus.
+The owner's rule (2026-12-05, in `docs/reviews/2026-12-04-owner-gates-persona-review.md`, "Owner's answers"): where the panel agreed, take its recommendation. Where it did not, settle the question with external research. This file records that research for the six questions without consensus.
 
 Method: one research pass per question, then a spot-check of at least one cited URL per question in a separate pass. Every spot-checked quote matched. Sources marked "snippet" were seen only in search results and were not opened; check them before quoting them anywhere else in the repo.
 

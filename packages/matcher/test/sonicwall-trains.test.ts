@@ -481,7 +481,7 @@ test("U2.9 review round 3 SF-C: a bound that is not a full build makes the entry
 });
 
 // ---------------------------------------------------------------------------------------------
-// Reason text says what the statement literally covers (the owner 2026-12-05). Only the reason changes.
+// Reason text says what the statement literally covers (owner 2026-12-05). Only the reason changes.
 
 const noOddTrains = (reason: string): void => {
   assert.doesNotMatch(reason, /\.x\]/, reason);

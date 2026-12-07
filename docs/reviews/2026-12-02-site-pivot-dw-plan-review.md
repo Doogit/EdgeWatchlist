@@ -37,10 +37,10 @@
 | CO-06 | should | Pivot U7.7 Files; overlay U7.7 owns and section 3 ops-check row | The model-text run check needs `ops-check.yml` changes no unit owned. | Fixed: U7.7 owns `.github/workflows/ops-check.yml` (only `actions: read` and `vars.MODEL_TEXT`) in all three places |
 | CO-07 | should | ROADMAP Phase 3 | ROADMAP put `upgrade_url` on the vendor; the plan puts it on the product. | Fixed: "optional product `upgrade_url`" |
 | CO-08 | should | Pivot U6.11, U7.7, section 8; overlay U6.11, U7.7 | U7.7 cited ARCHITECTURE 3.5 for republishing, but 3.5 has no rows for the new files and no unit owned them. | Fixed: U6.11 and U7.7 each add their 3.5 row (index last) in their PR; section 8 lists 3.5 |
-| CL-08 | nit | DECISIONS D-53, D-54, D-66 lines | Three lines credit the owner with more than he decided. | Refuted in part: D-53 and D-66 content was in the plan the owner accepted (review 2 S-08, C-08). Fixed for D-54: the CVSS order is labelled as review 2's C-03 fix. Logged |
+| CL-08 | nit | DECISIONS D-53, D-54, D-66 lines | Three lines credit the owner with more than the owner decided. | Refuted in part: D-53 and D-66 content was in the plan the owner accepted (review 2 S-08, C-08). Fixed for D-54: the CVSS order is labelled as review 2's C-03 fix. Logged |
 | DP-07 | nit | Overlay tests-first note | Tests-first runs from the repo root, so a cwd-relative `package.json` read checks the wrong file. | Fixed: paths from `import.meta.url` (note item 2). Logged |
 | DP-08 | nit | Pivot P1 Exp.; overlay P1 Spec | P1 claimed the golden-verdict case and had no sort export or criticality key. | Fixed: golden case stays with U4.18; `comparePriority` added (KEV due date, then criticality). Logged |
 | CO-09 | nit | Overlay U4.12 owns | U4.12 extends U4.11's canary but did not own `packages/cli/test/privacy/`. | Fixed. Logged |
 | CO-10 | nit | Overlay and pivot U7.6 tripwire | Tripwire scope unstated; `packages/cli/SKILL.md` would trip it. | Fixed: source files only. Logged |
 | CO-11 | nit | Execution plan phase map row 4 | K-VECTORS listed at Phase 4 though P3b runs now. | Fixed: moved to the OP-P note. Logged |
-| CO-12 | nit | `CLAUDE.md` "Where we are" | The owner's open items omitted K-EOL and K-MODELREAD. | Fixed. Logged |
+| CO-12 | nit | `CLAUDE.md` "Where we are" | the owner's open items omitted K-EOL and K-MODELREAD. | Fixed. Logged |

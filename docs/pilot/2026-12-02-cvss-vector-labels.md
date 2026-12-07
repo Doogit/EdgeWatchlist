@@ -54,6 +54,6 @@ Coverage in the 20 rows: 3 ADP-only, 9 v4.0, all four AV values (N, A, L, P), PR
 | 19 | CVE-2026-59839 | cna | 3.1 | `CVSS:3.1/AV:P/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H/E:P/RL:O/RC:C` | physical access, needs an admin account |
 | 20 | CVE-2026-92182 | cna | 3.0 | `CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H` | network, needs any valid account (for example a VPN user) |
 
-Labels filled 2026-12-05 by the K-VECTORS consensus panel (the owner 2026-12-05, DECISIONS dated line; record `docs/reviews/2026-12-05-k-vectors-panel.md`). All 20 rows were unanimous across three blind labellers. Phrase order: reach, login, user action.
+Labels filled 2026-12-05 by the K-VECTORS consensus panel (owner 2026-12-05, DECISIONS dated line; record `docs/reviews/2026-12-05-k-vectors-panel.md`). All 20 rows were unanimous across three blind labellers. Phrase order: reach, login, user action.
 
 Notes from the owner:

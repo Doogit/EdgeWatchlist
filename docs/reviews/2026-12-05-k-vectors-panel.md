@@ -1,6 +1,6 @@
 # K-VECTORS consensus panel (2026-12-05)
 
-Gate K-VECTORS (P3b, U4.14, D-69), decided by a consensus panel instead of the owner's own labels (the owner 2026-12-05, DECISIONS dated line).
+Gate K-VECTORS (P3b, U4.14, D-69), decided by a consensus panel instead of the owner's own labels (owner 2026-12-05, DECISIONS dated line).
 
 ## Method
 

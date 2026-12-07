@@ -91,7 +91,7 @@ A fresh adversarial reviewer (opus) was given the revision and section 2's findi
 | #6 (partly) | should | `static` had no fetch depth | `fetch-depth: 0` and the base rule on `static` |
 | #4 (partly) | must | Agents still act as the owner's admin account until D-f | Stated in U0.13 step 7: until then, the controls guard against mistakes, not against a misbehaving agent |
 | #13 (partly) | should | Docs auto-merge could carry gate files | Resolved by N3 |
-| #30 (partly) | should | Commit authorship cannot prove a "The owner-edited" exception list entry is the owner's | D-c: an entry is valid only with the owner's own PR comment linked from the review section |
+| #30 (partly) | should | Commit authorship cannot prove a "the owner-edited" exception list entry is the owner's | D-c: an entry is valid only with the owner's own PR comment linked from the review section |
 | N8 | nit | Actions read cannot dispatch or re-run; token expiry | Actions RW; expiry date recorded and renewed |
 | N9 | nit | "Dismiss stale approvals" does nothing with 0 approvals | Dropped |
 
@@ -127,9 +127,9 @@ The owner accepted docs PRs (D-60) and asked for expected-behaviour tests to be 
 | Item | Votes (security · maintainer · rules · adversarial) | Outcome | Recorded | Dissent |
 |---|---|---|---|---|
 | D-b fast-check | amend · amend · amend · amend | Amend: exact pin, Dependabot only, `src` import guard in U0.14, fixed seed and bounded runs | D-62, D-27 line | Maintainer wanted a scheduled random-seed run; left out as extra scope |
-| D-c labelled-set gate | amend · accept · amend · amend | Amend: baseline `affected` or `unverified` on `main`; expiring entries; list missing or expired fails; active entries printed; the owner's own approval quoted, stated as a mistake-guard, because agents post as his account | D-63, D-45 line | Adversarial wanted to compare against the label alone; rejected, because that would gate the rate D-45 keeps report-only |
+| D-c labelled-set gate | amend · accept · amend · amend | Amend: baseline `affected` or `unverified` on `main`; expiring entries; list missing or expired fails; active entries printed; the owner's own approval quoted, stated as a mistake-guard, because agents post as their account | D-63, D-45 line | Adversarial wanted to compare against the label alone; rejected, because that would gate the rate D-45 keeps report-only |
 | D-d secret scanner | amend · amend · accept · amend | Amend: gitleaks also in `pre-push`, to prevent leaks, not only detect them. The plan's reason was wrong: secret scanning is not even a paid option on a user-owned private Pro repo | D-61 | Rules lens wanted the **verify** marker kept; the fetched docs settle it. Maintainer wanted a quarterly sha256 bump; the monthly cadence stands |
-| D-e `supabase-prod` | amend · accept · amend · amend | Amend: premise confirmed (no required reviewers on private Pro). `ci-ok` with 0 approvals is not a review; `check-workflows` allowlist before H3; agents never dispatch `supabase-prod` workflows | D-58 line | Maintainer accepted as written: a reviewer would only be the owner approving his own account |
+| D-e `supabase-prod` | amend · accept · amend · amend | Amend: premise confirmed (no required reviewers on private Pro). `ci-ok` with 0 approvals is not a review; `check-workflows` allowlist before H3; agents never dispatch `supabase-prod` workflows | D-58 line | Maintainer accepted as written: a reviewer would only be the owner approving their own account |
 
 **Still verify:** push protection on a user-owned private Pro repo (D-61); whether rulesets enforce on a user-owned private Pro repo (D-58 line; U0.13 step 8 settles it).
 

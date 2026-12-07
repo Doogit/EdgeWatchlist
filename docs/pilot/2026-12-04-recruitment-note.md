@@ -1,6 +1,6 @@
 # Pilot recruitment note (draft for the owner to send)
 
-On hold until a complete build meets the v1 goals (the owner, 2026-12-05). Pilot decisions 1 to 5 are applied when outreach is near.
+On hold until a complete build meets the v1 goals (owner, 2026-12-05). Pilot decisions 1 to 5 are applied when outreach is near.
 
 Status: draft, 2026-12-04. The owner sends it. Nothing here is sent or decided.
 
