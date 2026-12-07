@@ -23,17 +23,19 @@ Deno.test("no file in packages/cli imports a test file", () => {
 
 Deno.test("testImportProblems: flags each way a module can pull in a test file", () => {
   assert.deepEqual(testImportProblems({ "a.net.test.ts": 'import { startRecorder } from "./recorder.ts";' }), []);
+  // Built from T so this file's own source holds no test-file import for the check above to find.
+  const T = ".test.ts";
   const cases: [string, RegExp][] = [
-    ['import "./sync.test.ts";', /a\.net\.test\.ts imports \.\/sync\.test\.ts/],
-    ["import { x } from '../sync.test.ts';", /imports \.\.\/sync\.test\.ts/],
-    ['export * from "./b.net.test.ts";', /imports \.\/b\.net\.test\.ts/],
-    ['await import("./sync.test.ts");', /imports \.\/sync\.test\.ts/],
+    [`import "./sync${T}";`, /a\.net\.test\.ts imports \.\/sync\.test\.ts/],
+    [`import { x } from '../sync${T}';`, /imports \.\.\/sync\.test\.ts/],
+    [`export * from "./b.net${T}";`, /imports \.\/b\.net\.test\.ts/],
+    [`await import("./sync${T}");`, /imports \.\/sync\.test\.ts/],
   ];
   for (const [src, expected] of cases) {
     assert.match(testImportProblems({ "a.net.test.ts": src }).join("\n"), expected, src);
   }
   // A helper that imports a test file is flagged too, so the import cannot go through it.
-  assert.match(testImportProblems({ "helper.ts": 'import "./sync.test.ts";' }).join("\n"), /helper\.ts imports/);
+  assert.match(testImportProblems({ "helper.ts": `import "./sync${T}";` }).join("\n"), /helper\.ts imports/);
 });
 
 Deno.test("deno.json tasks and ci.yml CLI steps grant no network beyond the recorder step", () => {

@@ -165,6 +165,17 @@ function runScalarProblems(yml: string): string[] {
   return out;
 }
 
+// A module that imports a *.test.ts file registers that file's tests in its own run, so a
+// *.net.test.ts could run plain tests with network. No module may import a test file.
+export function testImportProblems(files: Record<string, string>): string[] {
+  const out: string[] = [];
+  const importOf = /\b(?:from|import)\s*\(?\s*["'`]([^"'`]+\.test\.ts)["'`]/g;
+  for (const [path, src] of Object.entries(files)) {
+    for (const m of src.matchAll(importOf)) out.push(`${path} imports ${m[1]} (a test file)`);
+  }
+  return out;
+}
+
 // Every problem in the CLI's deno.json and ci.yml.
 export function checkSources(denoJson: string, ciYml: string): string[] {
   const out: string[] = [];
