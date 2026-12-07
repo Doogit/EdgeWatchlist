@@ -43,6 +43,13 @@ const expectFail: Record<string, number> = {
   "fail-model-text-padded-env.yml": 4,
   "fail-id-token-on-pr.yml": 6,
   "fail-id-token-workflow-level.yml": 6,
+  "fail-id-token-push-workflow-level.yml": 6,
+  "fail-id-token-workflow-run.yml": 6,
+  "fail-id-token-issue-comment.yml": 6,
+  "fail-id-token-pr-review.yml": 6,
+  "fail-id-token-pr-review-comment.yml": 6,
+  "fail-id-token-merge-group.yml": 6,
+  "fail-id-token-workflow-dispatch.yml": 6,
   "fail-alias-bomb.yml": 0,
   "fail-unparseable.yml": 0,
   "fail-merge-key.yml": 0,
@@ -141,7 +148,30 @@ test("rule 6: in a workflow a pull request can trigger, only a tag-only job may 
     checkFile(`${fx}fail-id-token-workflow-level.yml`).map((x) => x.job),
     ["(workflow)"],
   );
-  assert.deepEqual(checkFile(`${fx}ok-id-token-push-only.yml`), []);
+  assert.deepEqual(checkFile(`${fx}ok-id-token-tag-only.yml`), []);
+});
+
+test("rule 6 fails closed: id-token: write is allowed only with push and pull_request triggers, never at the workflow level", () => {
+  assert.deepEqual(
+    checkFile(`${fx}fail-id-token-push-workflow-level.yml`).map((x) => x.job),
+    ["(workflow)"],
+  );
+  for (const [name, trigger] of [
+    ["workflow-run", "workflow_run"],
+    ["issue-comment", "issue_comment"],
+    ["pr-review", "pull_request_review"],
+    ["pr-review-comment", "pull_request_review_comment"],
+    ["merge-group", "merge_group"],
+    ["workflow-dispatch", "workflow_dispatch"],
+  ]) {
+    const v = checkFile(`${fx}fail-id-token-${name}.yml`);
+    assert.deepEqual(
+      v.map((x) => `${x.job}:${x.rule}`),
+      ["sign:6"],
+      name,
+    );
+    assert.match(v[0].message, new RegExp(`\\b${trigger}\\b`), name);
+  }
 });
 
 test("every fail fixture is covered by a table", () => {
