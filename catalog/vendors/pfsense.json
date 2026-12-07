@@ -20,7 +20,7 @@
   {
    "slug": "pfsense-ce",
    "name": "pfSense CE",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
@@ -41,7 +41,7 @@
   {
    "slug": "pfsense-plus",
    "name": "pfSense Plus",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {

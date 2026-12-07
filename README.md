@@ -1,8 +1,8 @@
 # Edge Watchlist
 
-Working name. Tells small organisations which new vulnerabilities apply to the exact versions of the firewalls, VPN appliances, switches, access points and NAS devices they run.
+Working name. Tells MSPs and small organisations which vulnerabilities apply to the exact versions of the firewalls, VPN appliances, switches, access points and NAS devices they run.
 
-**Status (24 Nov 2026):** design complete, matcher built and tested, nothing deployed.
+**Status (December 2026):** in development, not ready for use. The matcher works and is tested against real CVE records. Ingestion of CVE, KEV and EPSS data runs on a schedule. Rules are not published yet, the hosted database is not publicly readable, and the CLI is in progress (its commands are stubs).
 
 ## Why
 
@@ -10,28 +10,38 @@ Working name. Tells small organisations which new vulnerabilities apply to the e
 - Free alert services match by product, so a patched device still gets every alert.
 - The information needed is already in the CVE record, written by the vendor, in formats that differ per vendor. This project reads those formats.
 
+## How it works
+
+This is the design; parts of it are still being built. The server ingests CVE records and publishes normalised rules as static public files. Matching runs on your side: a single-binary CLI for MSPs (CSV or console input) and an in-browser page for small shops. Your inventory never leaves your machine. The CLI and the page fetch whole published files, never per-product queries, and send no telemetry.
+
+Anything the matcher cannot parse or compare is reported as `unverified`, never silently dropped or treated as "not affected".
+
 ## What is here
 
 | Path | What |
 |---|---|
-| `packages/matcher/` | Turns a CVE record's `affected` data into rules and decides whether a given version is affected. TypeScript, no dependencies, 13 tests over 402 real records |
-| `catalog/` | Vendors and products with the names filers actually use. CC0 |
-| `supabase/migrations/` | Database schema (draft) |
+| `packages/matcher/` | Turns a CVE record's `affected` data into rules and decides whether a given version is affected. TypeScript, no runtime dependencies, runs offline |
+| `packages/display/` | Display helpers: end-of-life state, condition line, priority level. No verdicts |
+| `packages/cli/` | The CLI MSPs will run (in progress) |
+| `catalog/` | Vendors and products with the names filers actually use. CC0. See [catalog/README.md](catalog/README.md) |
+| `supabase/` | Database schema and the Edge Functions that ingest CVE, KEV and EPSS data |
+| `scripts/` | Backfill, daily ops check and repo policy checks, run in GitHub Actions |
 | `docs/` | Decisions, architecture, requirements, roadmap, data sources, costs, research |
-| `prompts/` | Kickoff prompts for each build phase (pending) |
-| `CLAUDE.md` | Working rules for Claude Code |
 
 ## Try the matcher
 
 Needs Node 22 or later.
 
 ```bash
+npm ci
 cd packages/matcher
-npx tsx --test test/*.test.ts
+npm test
 npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov
 ```
 
-The second command evaluates a sample watchlist against two months of real CVE records and prints, per device, how many CVEs name the product and how many actually apply to the installed version.
+The last command evaluates a sample watchlist against two months of real CVE records and prints, per device, how many CVEs name the product and how many actually apply to the installed version.
+
+In code (from a file inside `packages/matcher/`):
 
 ```ts
 import { normalizeEntry } from "./src/normalize.ts";
@@ -55,9 +65,16 @@ Fortinet, SonicWall, Cisco, Ubiquiti, WatchGuard, QNAP, pfSense.
 
 ## Where to start reading
 
-1. `docs/DECISIONS.md`
-2. `docs/ARCHITECTURE.md`
-3. `docs/research/pilot-proof-results.md`
+1. [docs/DECISIONS.md](docs/DECISIONS.md)
+2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+3. [docs/ROADMAP.md](docs/ROADMAP.md)
+4. [docs/research/pilot-proof-results.md](docs/research/pilot-proof-results.md)
+
+These docs cite files under `docs/plans/` and `docs/reviews/`. Those are working notes kept out of the repository, so those links don't resolve here.
+
+## Reporting a security issue
+
+Please don't open a public issue. Use GitHub's private vulnerability reporting on this repository (Security tab, "Report a vulnerability").
 
 ## Licences
 

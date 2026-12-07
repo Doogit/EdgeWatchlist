@@ -19,7 +19,7 @@
   {
    "slug": "sonicos",
    "name": "SonicOS",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
@@ -30,6 +30,8 @@
    ],
    "cpe": [],
    "platforms": [
+    "Gen5",
+    "Gen6",
     "Gen7",
     "Gen8"
    ],
