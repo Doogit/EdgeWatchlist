@@ -4,7 +4,7 @@ import { strict as assert } from "node:assert";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
-import { auditViolations, type Recorded, startRecorder, USER_AGENT, violations } from "./recorder.ts";
+import { auditViolations, type Recorded, scanWholeLog, startRecorder, USER_AGENT, violations } from "./recorder.ts";
 
 // Review r4 M1: CLI code often keeps its own reference to fetch, taken before any test runs.
 const capturedFetch = globalThis.fetch;
@@ -191,6 +191,10 @@ attempt("a fetch captured before the recorder started, caught", /outbound attemp
 attempt("Deno.resolveDns of a name carrying inventory, caught", /outbound attempt to \S+:53\b/, () =>
   Deno.resolveDns("fortigate-7-2-4.acme.example.invalid", "A").catch(() => {}),
 );
+// Review r5 S1: a Unix-socket connect (systemd-resolved, D-Bus) is logged as a read of the path.
+attempt("node:net connect to a Unix socket, error swallowed", /read \/run\/systemd\/resolve\/io\.systemd\.Resolve/, () =>
+  settle((done) => net.connect("/run/systemd/resolve/io.systemd.Resolve", done)),
+);
 attempt("Deno.resolveDns sent to 127.0.0.1:53, caught", /outbound attempt to 127\.0\.0\.1:53\b/, () =>
   Deno.resolveDns("example.com", "A", { nameServer: { ipAddr: "127.0.0.1", port: 53 } }).catch(() => {}),
 );
@@ -335,14 +339,49 @@ Deno.test("assertFetchedExactly also fails on a caught outbound attempt or a lea
 Deno.test("auditViolations: reads the permission audit log and fails closed", () => {
   const e = (permission: string, value: string) => JSON.stringify({ v: 1, datetime: "x", permission, value });
   const host = "127.0.0.1:5000";
-  const live = [e("net", "127.0.0.1:0"), e("net", "127.0.0.1:0")];
+  // Review r5: the recorder marks its window in the log (a denied stat of a marker path).
+  const live = [e("net", "127.0.0.1:0"), e("net", "127.0.0.1:0"), e("read", "/__privacy_recorder__/open/5000")];
   assert.deepEqual(auditViolations([...live, e("net", `http://${host}/v1/index.json`), e("net", host)].join("\n"), host), []);
-  // Reads, writes, env and sys are not network.
-  assert.deepEqual(auditViolations([...live, e("read", "/x"), e("write", "/y"), e("env", "HOME"), e("sys", "hostname")].join("\n"), host), []);
+  // env and sys are not network; reading the audit log itself is the recorder's own read.
+  const own = e("read", "C:\\repo\\packages\\cli\\test\\privacy\\.audit.jsonl");
+  assert.deepEqual(auditViolations([...live, own, e("env", "HOME"), e("sys", "hostname"), e("read", "/__privacy_recorder__/checked/5000")].join("\n"), host), []);
+  // Review r5 S1: a Unix-socket connect is logged as a read (or write) of the socket path.
+  for (const [perm, path] of [["read", "/run/systemd/resolve/io.systemd.Resolve"], ["write", "/var/run/dbus/system_bus_socket"], ["read", "/x"]]) {
+    assert.match(auditViolations([...live, e(perm, path)].join("\n"), host).join("\n"), new RegExp(`${perm} ${path.replaceAll("/", "\\/")}`), path);
+  }
   assert.match(auditViolations("", host).join("\n"), /permission audit log/);
+  // The open marker must be this recorder's: another port's marker is not proof the log is on.
+  assert.match(auditViolations([e("read", "/__privacy_recorder__/open/5001")].join("\n"), host).join("\n"), /permission audit log/);
   assert.match(auditViolations([...live, e("net", "data.example:443")].join("\n"), host).join("\n"), /outbound attempt to data\.example:443/);
   assert.match(auditViolations([...live, e("net", "http://127.0.0.1:5001/x")].join("\n"), host).join("\n"), /outbound attempt to http:\/\/127\.0\.0\.1:5001\/x/);
   assert.match(auditViolations([...live, e("net", "127.0.0.1:53")].join("\n"), host).join("\n"), /outbound attempt to 127\.0\.0\.1:53/);
   assert.match(auditViolations([...live, e("run", "curl")].join("\n"), host).join("\n"), /run curl/);
   assert.match(auditViolations([...live, "not json"].join("\n"), host).join("\n"), /unreadable audit entry/);
+});
+
+// Review r5 M1: an attempt before startRecorder or after the last assert (a ping the sync does not
+// await) is outside every checked window. The net step scans the whole log after the run
+// (audit-scan.ts); an attempt counts only if an assert read it, that is before a "checked" marker.
+Deno.test("scanWholeLog: fails on any attempt outside a checked recorder window", () => {
+  const e = (permission: string, value: string) => JSON.stringify({ v: 1, datetime: "x", permission, value });
+  const open = (p: number) => [e("net", "127.0.0.1:0"), e("read", `/__privacy_recorder__/open/${p}`)];
+  const checked = (p: number) => e("read", `C:\\__privacy_recorder__\\checked\\${p}`);
+  const own = e("read", "/w/packages/cli/test/privacy/.audit.jsonl");
+  const clean = [...open(5000), e("net", "http://127.0.0.1:5000/v1/index.json"), e("net", "127.0.0.1:5000"), own, checked(5000)];
+  assert.deepEqual(scanWholeLog(clean.join("\n")), []);
+  // A self-test's deliberate attempt inside a checked window was judged by its assert.
+  assert.deepEqual(scanWholeLog([...open(5000), e("net", "data.example.invalid:443"), checked(5000)].join("\n")), []);
+  // The review's repro: the un-awaited telemetry ping lands after the assert read the log.
+  const ping = [e("net", "https://telemetry.example.invalid/?fortigate=7.2.4"), e("net", "telemetry.example.invalid:443")];
+  assert.match(scanWholeLog([...clean, ...ping].join("\n")).join("\n"), /outside a checked recorder window: net https:\/\/telemetry\.example\.invalid\/\?fortigate=7\.2\.4/);
+  // The same ping before the next recorder opens, and a module-level ping before any recorder.
+  assert.match(scanWholeLog([...clean, ...ping, ...clean].join("\n")).join("\n"), /outside a checked recorder window: net telemetry\.example\.invalid:443/);
+  assert.match(scanWholeLog([...ping, ...clean].join("\n")).join("\n"), /outside a checked recorder window/);
+  // An attempt after the open marker but with no assert at all.
+  assert.match(scanWholeLog([...open(5000), e("net", "x.example:443")].join("\n")).join("\n"), /outside a checked recorder window: net x\.example:443/);
+  // A Unix-socket read outside a window.
+  assert.match(scanWholeLog([...clean, e("read", "/run/dbus/system_bus_socket")].join("\n")).join("\n"), /read \/run\/dbus\/system_bus_socket/);
+  // Fails closed: no recorder ever opened (log off, empty or replaced), or a line that is not JSON.
+  assert.match(scanWholeLog("").join("\n"), /no recorder opened/);
+  assert.match(scanWholeLog([...clean, "garbage"].join("\n")).join("\n"), /unreadable audit entry/);
 });

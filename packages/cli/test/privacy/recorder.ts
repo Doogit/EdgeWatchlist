@@ -109,6 +109,11 @@ export function auditViolations(text: string, host: string): string[] {
   return out;
 }
 
+// Stub (review r5 M1 tests first): not yet implemented.
+export function scanWholeLog(_text: string): string[] {
+  return [];
+}
+
 function auditSize(): number {
   try {
     return Deno.statSync(AUDIT_LOG).size;

@@ -121,8 +121,17 @@ Deno.test("the net step and the test:net task turn on the permission audit log",
   assert.match(NET_RUN, /out=\$\(DENO_AUDIT_PERMISSIONS=packages\/cli\/test\/privacy\/\.audit\.jsonl deno test /);
   assert.match(NET_RUN, / --allow-read=packages\/cli\/test\/privacy\/\.audit\.jsonl /);
   const tasks = (JSON.parse(read("../../deno.json")) as { tasks: Record<string, string> }).tasks;
-  assert.match(tasks["test:net"], /^DENO_AUDIT_PERMISSIONS=test\/privacy\/\.audit\.jsonl deno test /);
+  assert.match(tasks["test:net"], /DENO_AUDIT_PERMISSIONS=test\/privacy\/\.audit\.jsonl deno test /);
   assert.match(tasks["test:net"], / --allow-read=test\/privacy\/\.audit\.jsonl /);
+  // Review r5 M1: the log starts empty, and after the tests the whole log is scanned.
+  assert.match(NET_RUN, /^set -euo pipefail\nrm -f packages\/cli\/test\/privacy\/\.audit\.jsonl\n/);
+  assert.match(
+    NET_RUN,
+    /\nout=\$\(deno test --config packages\/cli\/deno\.json --cached-only --allow-read=packages\/cli\/test\/privacy\/\.audit\.jsonl packages\/cli\/test\/privacy\/audit-scan\.ts 2>&1\) \|\| status=\$\?\n/,
+  );
+  assert.ok(NET_RUN.indexOf("audit-scan.ts") > NET_RUN.indexOf("*.net.test.ts"), "the scan runs after the net tests");
+  assert.match(tasks["test:net"], /^rm -f test\/privacy\/\.audit\.jsonl && DENO_AUDIT_PERMISSIONS=/);
+  assert.match(tasks["test:net"], / && deno test --cached-only --allow-read=test\/privacy\/\.audit\.jsonl test\/privacy\/audit-scan\.ts$/);
 });
 
 Deno.test("netProblems allows the CLI test and check commands", () => {
