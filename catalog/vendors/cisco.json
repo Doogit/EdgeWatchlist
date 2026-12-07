@@ -66,7 +66,7 @@
   {
    "slug": "cisco-secure-firewall-threat-defense-ftd-software",
    "name": "Cisco Secure Firewall Threat Defense (FTD) Software",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
@@ -333,7 +333,7 @@
   {
    "slug": "cisco-meraki-mr-wireless-access-points-software",
    "name": "Cisco Meraki MR Wireless Access Points Software",
-   "kind": null,
+   "kind": "firmware",
    "reviewed": false,
    "aliases": [
     {
@@ -377,7 +377,7 @@
   {
    "slug": "cisco-meraki-mx-firmware",
    "name": "Cisco Meraki MX Firmware",
-   "kind": null,
+   "kind": "firmware",
    "reviewed": false,
    "aliases": [
     {
@@ -532,7 +532,7 @@
   {
    "slug": "cisco-secure-firewall-management-center-fmc",
    "name": "Cisco Secure Firewall Management Center (FMC)",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
@@ -642,7 +642,7 @@
   {
    "slug": "cisco-secure-firewall-adaptive-security-appliance-asa-software",
    "name": "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
