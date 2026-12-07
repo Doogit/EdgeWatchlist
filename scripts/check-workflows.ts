@@ -24,10 +24,12 @@
 //   model-text.yml job generate; supabase-prod only on seed.yml, anon-check.yml, backfill.yml,
 //   unmapped-report.yml and model-text.yml job publish; an environment name from an expression is a violation;
 //   model-text.yml has no trigger but schedule and workflow_dispatch.
-// (6) in a workflow with a pull_request or pull_request_target trigger, `id-token: write` (or
-//   `write-all`) is a violation at the workflow level, and in a job unless its `if:` is exactly
-//   `github.event_name == 'push' && github.ref_type == 'tag'` (whitespace and ${{ }} aside), so a
-//   pull request never gets an OIDC token to sign with (PR #70 review, U4.9b).
+// (6) fail closed on `id-token: write` (or `write-all`): always a violation at the workflow level;
+//   in a job, allowed only if the job's `if:` is exactly
+//   `github.event_name == 'push' && github.ref_type == 'tag'` (whitespace and ${{ }} aside) and the
+//   workflow has no trigger but push and pull_request. So only a tag push gets an OIDC token to sign
+//   with; any other event, including the ones that run PR code or PR artifacts, does not (PR #70
+//   review r1 S2 and r2 R2-S1, U4.9b).
 // Secret and environment names are compared case-insensitively, as GitHub does.
 // Expressions are the `${{ ... }}` spans of each string, plus the whole value of every `if:`.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -282,7 +284,7 @@ const triggers = (on: unknown): unknown[] =>
   typeof on === "string" ? [on] : Array.isArray(on) ? on : isObj(on) ? Object.keys(on) : [on];
 
 // Rule 6 helpers.
-const PR_TRIGGERS = ["pull_request", "pull_request_target"];
+const ID_TOKEN_TRIGGERS = ["push", "pull_request"];
 const TAG_ONLY_IF = "github.event_name == 'push' && github.ref_type == 'tag'";
 const grantsIdToken = (p: unknown): boolean =>
   (typeof p === "string" && p.trim() === "write-all") || (isObj(p) && String(p["id-token"]).trim() === "write");
@@ -353,9 +355,11 @@ export function checkFile(path: string, kind: Kind = "workflow", file = basename
   const modelJob = isObj(jobs) && Object.values(jobs).some((j) => isObj(j) && envKey(j.environment) === MODEL_ENV);
   checkSecrets(top, file, "(workflow)", undefined, out, modelJob);
   if (repoRoot !== undefined && file === MODEL_WF) checkModelTriggers(top.on, file, out);
-  const prTriggered = triggers(top.on).some((e) => PR_TRIGGERS.includes(e as string));
-  if (prTriggered && grantsIdToken(top.permissions)) {
-    out.push({ file, job: "(workflow)", rule: 6, message: "id-token: write at the workflow level of a pull-request workflow" });
+  const badTriggers = triggers(top.on)
+    .filter((e) => !ID_TOKEN_TRIGGERS.includes(e as string))
+    .map(String);
+  if (grantsIdToken(top.permissions)) {
+    out.push({ file, job: "(workflow)", rule: 6, message: "id-token: write is not allowed at the workflow level" });
   }
   if (!isObj(jobs)) {
     out.push({ file, job: "-", rule: 0, message: "`jobs` is missing or not a mapping" });
@@ -366,8 +370,17 @@ export function checkFile(path: string, kind: Kind = "workflow", file = basename
       out.push({ file, job: id, rule: 0, message: "job is not a mapping" });
       continue;
     }
-    if (prTriggered && grantsIdToken(job.permissions) && normIf(job.if) !== TAG_ONLY_IF) {
-      out.push({ file, job: id, rule: 6, message: `id-token: write in a pull-request workflow needs \`if: ${TAG_ONLY_IF}\`` });
+    if (grantsIdToken(job.permissions)) {
+      if (normIf(job.if) !== TAG_ONLY_IF) {
+        out.push({ file, job: id, rule: 6, message: `id-token: write needs \`if: ${TAG_ONLY_IF}\`` });
+      } else if (badTriggers.length > 0) {
+        out.push({
+          file,
+          job: id,
+          rule: 6,
+          message: `id-token: write is not allowed in a workflow with trigger ${badTriggers.join(", ")} (only push and pull_request)`,
+        });
+      }
     }
     if ("uses" in job) checkUses(job.uses, file, id, out, repoRoot, true);
     if (typeof job.secrets === "string" && job.secrets.trim().toLowerCase() === "inherit") {
