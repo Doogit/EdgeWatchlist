@@ -46,6 +46,20 @@ function fail(input: string | Uint8Array): FileError {
 
 // ---------------------------------------------------------------- section 11 and fixtures
 
+Deno.test("s5 s9 r1-M2 20,000 conflicting rows of one device finish, with bounded reasons and line lists", () => {
+  const lines: string[] = [];
+  for (let i = 0; i < MAX_ROWS; i++) lines.push(line({ version: `7.${i}` }));
+  const r = ok(file(...lines));
+  assert.equal(r.rows.length, 0);
+  assert.equal(r.unverified.length, MAX_ROWS);
+  for (const u of r.unverified) {
+    assert.equal(u.code, "conflicting_duplicate");
+    assert.ok(u.reason.length < 400, `reason has ${u.reason.length} chars`);
+    assert.ok((u.otherLines?.length ?? 0) <= 10);
+  }
+  assert.match(r.unverified[0].reason, /more/);
+});
+
 Deno.test("s11 example: five rows parse (catalog resolution is U4.4b), none unverified", () => {
   const r = ok(fixture("example.csv"));
   assert.deepEqual(r.rows.map((x) => x.line), [2, 3, 4, 5, 6]);
