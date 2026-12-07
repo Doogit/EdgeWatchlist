@@ -1,13 +1,12 @@
 name: Release
 
 # U4.9a (D-51): the CLI release pipeline. A pushed version tag runs every job, including publish.
-# A pull request that touches this file or packages/cli runs the same build, checksum, scan, size
-# and attestation jobs as a dry run; the publish job's `if:` keeps it from running. The repo is
-# public (D-51, 2026-12-07), so attest always runs and the dry run proves the attest path; if the
-# repo went private again, attest would fail and so would the run. Only an attestation whose source
-# ref is a vX.Y.Z tag (refs/tags/vX.Y.Z) and whose signer is this workflow is a release; the release
-# notes give the verify command that pins both.
-# The first tagged release, and the final baked permissions, are U4.9b.
+# A pull request that touches this file or packages/cli runs the same build, checksum, scan and size
+# steps as a dry run. Attestation lives in the publish job, which alone holds `id-token: write` and
+# runs only on a tag push, so a pull request never signs anything (check-workflows rule 6). Publish
+# attests and verifies before it creates the release, so a tag run without a verified attestation
+# cannot publish. The release notes give the verify command, which pins the tag and this workflow.
+# The first tagged release (which first proves attestation), and the final baked permissions, are U4.9b.
 on:
   push:
     tags:
@@ -29,7 +28,7 @@ env:
 
 jobs:
   # On a tag, the tag must be vX.Y.Z and point to a commit on main before anything is built, so
-  # attest never signs a non-release tag. On a pull request this job only says it is a dry run.
+  # publish never signs a non-release tag. On a pull request this job only says it is a dry run.
   # The step lives in the tagged commit's own release.yml, so a tag on a commit that edits this
   # file could remove it: the real guard is the `release-tags` ruleset (and U4.9b's tag policy).
   check-tag:
@@ -236,16 +235,17 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # Attestations need a public repo (on a user-owned private repo GitHub refuses them). No `if:`:
-  # the job runs on every pull request and tag, and publish needs it, so no release goes out
-  # without attestations (D-51, 2026-12-07).
-  attest:
-    name: Attest and verify provenance
+  # Tag pushes only: the only job with `id-token: write` (U4.9b; check-workflows rule 6 requires this
+  # exact `if:`). Steps run in order and each failure stops the job, so the release is created only
+  # after the attestation is made and verified. Attestations need a public repo (D-51, 2026-12-07).
+  publish:
+    name: Attest, verify and publish draft release (tags only)
     needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write
       id-token: write
       attestations: write
     steps:
@@ -257,7 +257,6 @@ jobs:
         working-directory: dist
         run: sha256sum --strict -c SHA256SUMS
       - name: Attest build provenance
-        id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/SHA256SUMS
@@ -271,24 +270,8 @@ jobs:
           for f in dist/edge-watchlist-*; do
             gh attestation verify "$f" --repo "$REPO" --source-ref "$SOURCE_REF" \
               --signer-workflow "$REPO/.github/workflows/release.yml" --deny-self-hosted-runners
+            echo "verified $f: source ref $SOURCE_REF, signer $REPO/.github/workflows/release.yml"
           done
-
-  publish:
-    name: Publish draft release (tags only)
-    needs: [build, attest]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: cli-binaries
-          path: dist
-      - name: Verify SHA256SUMS
-        working-directory: dist
-        run: sha256sum --strict -c SHA256SUMS
       # A draft: a person publishes it after checking the run (U4.9b decides whether that stays).
       # The tag was checked (vX.Y.Z, on main) by check-tag, which build needs.
       - name: Create draft release
@@ -299,7 +282,7 @@ jobs:
         run: |
           set -euo pipefail
           notes="Verify with SHA256SUMS and: gh attestation verify <binary> --repo $REPO --source-ref refs/tags/$TAG --signer-workflow $REPO/.github/workflows/release.yml --deny-self-hosted-runners"
-          notes="$notes"$'\n\n'"Only an attestation with source ref refs/tags/vX.Y.Z from release.yml is a release. Pull-request dry runs are attested too, and fail this check."
+          notes="$notes"$'\n\n'"Only an attestation with source ref refs/tags/vX.Y.Z from release.yml is a release."
           gh release create "$TAG" --repo "$REPO" --draft --verify-tag --title "$TAG" \
             --notes "$notes" \
             dist/edge-watchlist-* dist/SHA256SUMS

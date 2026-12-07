@@ -24,6 +24,10 @@
 //   model-text.yml job generate; supabase-prod only on seed.yml, anon-check.yml, backfill.yml,
 //   unmapped-report.yml and model-text.yml job publish; an environment name from an expression is a violation;
 //   model-text.yml has no trigger but schedule and workflow_dispatch.
+// (6) in a workflow with a pull_request or pull_request_target trigger, `id-token: write` (or
+//   `write-all`) is a violation at the workflow level, and in a job unless its `if:` is exactly
+//   `github.event_name == 'push' && github.ref_type == 'tag'` (whitespace and ${{ }} aside), so a
+//   pull request never gets an OIDC token to sign with (PR #70 review, U4.9b).
 // Secret and environment names are compared case-insensitively, as GitHub does.
 // Expressions are the `${{ ... }}` spans of each string, plus the whole value of every `if:`.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -274,10 +278,24 @@ function checkEnvironment(env: unknown, file: string, job: string, out: Violatio
   }
 }
 
+const triggers = (on: unknown): unknown[] =>
+  typeof on === "string" ? [on] : Array.isArray(on) ? on : isObj(on) ? Object.keys(on) : [on];
+
+// Rule 6 helpers.
+const PR_TRIGGERS = ["pull_request", "pull_request_target"];
+const TAG_ONLY_IF = "github.event_name == 'push' && github.ref_type == 'tag'";
+const grantsIdToken = (p: unknown): boolean =>
+  (typeof p === "string" && p.trim() === "write-all") || (isObj(p) && String(p["id-token"]).trim() === "write");
+function normIf(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const s = v.trim();
+  const m = /^\$\{\{([\s\S]*)\}\}$/.exec(s);
+  return (m ? m[1] : s).trim().replace(/\s+/g, " ");
+}
+
 // Rule 5: model-text.yml runs only on schedule and workflow_dispatch.
 function checkModelTriggers(on: unknown, file: string, out: Violation[]): void {
-  const events = typeof on === "string" ? [on] : Array.isArray(on) ? on : isObj(on) ? Object.keys(on) : [on];
-  for (const e of events) {
+  for (const e of triggers(on)) {
     if (!MODEL_TRIGGERS.includes(e as string)) {
       out.push({ file, job: "(workflow)", rule: 5, message: `trigger ${String(e)} is not allowed; only schedule and workflow_dispatch` });
     }
@@ -335,6 +353,10 @@ export function checkFile(path: string, kind: Kind = "workflow", file = basename
   const modelJob = isObj(jobs) && Object.values(jobs).some((j) => isObj(j) && envKey(j.environment) === MODEL_ENV);
   checkSecrets(top, file, "(workflow)", undefined, out, modelJob);
   if (repoRoot !== undefined && file === MODEL_WF) checkModelTriggers(top.on, file, out);
+  const prTriggered = triggers(top.on).some((e) => PR_TRIGGERS.includes(e as string));
+  if (prTriggered && grantsIdToken(top.permissions)) {
+    out.push({ file, job: "(workflow)", rule: 6, message: "id-token: write at the workflow level of a pull-request workflow" });
+  }
   if (!isObj(jobs)) {
     out.push({ file, job: "-", rule: 0, message: "`jobs` is missing or not a mapping" });
     return out;
@@ -343,6 +365,9 @@ export function checkFile(path: string, kind: Kind = "workflow", file = basename
     if (!isObj(job)) {
       out.push({ file, job: id, rule: 0, message: "job is not a mapping" });
       continue;
+    }
+    if (prTriggered && grantsIdToken(job.permissions) && normIf(job.if) !== TAG_ONLY_IF) {
+      out.push({ file, job: id, rule: 6, message: `id-token: write in a pull-request workflow needs \`if: ${TAG_ONLY_IF}\`` });
     }
     if ("uses" in job) checkUses(job.uses, file, id, out, repoRoot, true);
     if (typeof job.secrets === "string" && job.secrets.trim().toLowerCase() === "inherit") {
