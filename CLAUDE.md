@@ -19,7 +19,7 @@ Draft. Your global `~/.claude/CLAUDE.md` still applies; this file adds the proje
 
 ## What this is
 
-A non-commercial tool that tells MSPs and small organisations which vulnerabilities apply to the exact versions of the edge and network gear they run. The server ingests CVE data and publishes normalised rules as static public files. Matching runs on the user's side: a single-binary CLI for MSPs (CSV or console connector input) and an in-browser page for small shops. The server never sees an inventory. The catalog, matcher and rules are open for other projects to reuse.
+A non-commercial tool that tells MSPs and small organisations which vulnerabilities apply to the exact versions of the edge and network gear they run. The server ingests CVE data and publishes normalised rules as static public files. Matching runs on the user's side: a single-binary CLI for MSPs (CSV input in v1; a console connector comes after v1) and an in-browser page for small shops. The server never sees an inventory. The catalog, matcher and rules are open for other projects to reuse.
 
 Read these before changing anything substantial:
 
