@@ -33,7 +33,9 @@
    "platforms": [
     "Default",
     "EUCC",
-    "T15/T35"
+    "FIPS",
+    "T15",
+    "T35"
    ],
    "observed": {
     "cves": 33,
