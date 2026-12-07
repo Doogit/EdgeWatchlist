@@ -437,3 +437,5 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-06 | #85 P3b | `packages/display/src/condition.ts` | An ADP source named "CNA" gives "CNA and CNA" (r2 N5) | open |
 | 2026-12-06 | #85 P3b | `packages/display/src/condition.ts` | Header comment out of date (r1 N3) | fixed (#85) |
 | 2026-12-06 | #85 P3b | branch | Worktree behind origin/main (r1 N4) | fixed (rebased before #85) |
+| 2026-12-06 | #88 U2.4 kind | PR body | Reviewer did not confirm the `0013_catalog_seed_publish.sql:165` citation | moot (line 165 is `kind = excluded.kind`) |
+| 2026-12-06 | #89 U2.4 platforms | `scripts/check-catalog.ts` | No lint yet against `/` or `,` inside catalog platform values (panel round-2 finding 1) | open (Lane A, U2.8) |
