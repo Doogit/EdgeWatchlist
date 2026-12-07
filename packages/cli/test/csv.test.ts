@@ -1176,7 +1176,8 @@ Deno.test("s5 r2-S3 invalid tags compare by full text; the row keeps the full ra
   const one = ok(file(line({ internet_facing: a })));
   assert.equal(one.rows[0].internetFacingInvalid, a);
   const w = one.warnings.find((x) => x.code === "internet_facing_invalid");
-  assert.ok(w && w.message.includes("...") && !w.message.includes(a), w?.message);
+  assert.ok(w);
+  assert.ok(w.message.includes("...") && !w.message.includes(a), w.message);
 });
 
 Deno.test("s9 r2-S4 esc writes LRM, RLM, ALM, zero-width marks and BOM as \\uXXXX", async () => {
