@@ -323,4 +323,4 @@ The server holds no user data. What is sensitive now lives on the user's side, s
 
 ## 10. Not in v1
 
-Server-side watchlists, tokens, feeds or any write endpoint (D-38). Sign-in and email. Webhooks, Slack, Teams (D-48). A hosted push feed. SBOM or package matching. General-purpose Linux. Scraping vendor advisories. Any model in the verdict path. npm/JSR publishing of the matcher before launch feedback (D-48; the pilot is skipped). Signed data files.
+Server-side watchlists, tokens, feeds or any write endpoint (D-38). Sign-in and email. Webhooks, Slack, Teams (D-48). A hosted push feed. SBOM or package matching. General-purpose Linux. Scraping vendor advisories. Any model in the verdict path. npm/JSR publishing of the matcher by launch (U7.5) (D-48; follows from the pilot skip, 2026-12-07). Signed data files.
