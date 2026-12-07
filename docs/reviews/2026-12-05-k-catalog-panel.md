@@ -1,6 +1,6 @@
 # K-CATALOG consensus panel record (U2.4)
 
-Date: 2026-12-05. Run id: `wf_caafde68-7b6`. Source: `docs/research/2026-12-04-catalog-review-packet.md`. Result: 74 items passed (37 in the first run, 25 more from a second verifier, 12 more in round 2, all on the same day), 6 items for the owner. Round 2 record: `docs/reviews/2026-12-05-k-gates-round2.md`.
+Date: 2026-12-05. Run id: `wf_caafde68-7b6`. Source: `docs/research/2026-12-04-catalog-review-packet.md`. Result: 74 items passed (37 in the first run, 25 more from a second verifier, 12 more in round 2, all on the same day); the owner decided the last 6 on 2026-12-06 (section 3), so all 80 are decided. Round 2 record: `docs/reviews/2026-12-05-k-gates-round2.md`.
 
 ## 1. Method
 
@@ -123,7 +123,9 @@ Source for every row: `docs/reviews/2026-12-05-k-gates-round2.md`.
 
 Totals: Part 1A 19 + Part 2 17 + Part 3 1 + Part 4 25 + Part 5 12 = 74.
 
-## 3. For the owner (6)
+## 3. For the owner (6), decided 2026-12-06
+
+**Owner, 2026-12-06: round 2's value for all six.** The four Fortinet patterns are `^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`, with a v-strip regression test (CVE-2026-126258: `v8.0.0` and `V8.0.0` give affected). The FortiOS hint is "Three-part release number, for example 7.4.14 (a leading v is fine; leave off the build number)". The pfSense Plus pattern is `^\d{2}\.\d{2}(\.\d{1,2})?(-RELEASE)?$`, and its hint (Part 5) adds "(-RELEASE also accepted)". Dated line in `docs/DECISIONS.md`. The tables below keep the question as it was asked.
 
 Order: Part 1A version_pattern (these gate U2.8), then version_hint. These six had no consensus after round 2. Both new reviewers agree on a value for each, but the value overturns the round-1 majority, so the owner decides. "Round 1" is the first panel's majority; "Round 2" is the second pair's choice. Detail: `docs/reviews/2026-12-05-k-gates-round2.md`.
 
@@ -171,11 +173,11 @@ These U2.4 field PRs can be prepared now from the passed items. All of them stil
 The values decided in round 2 (section 2, Part 5) feed these PRs too.
 
 - Part 1A `kind` PR: the 13 passed kinds (FortiOS, FortiProxy, FortiManager, FortiAnalyzer, ASA, FTD, both Meraki, both pfSense, Fireware OS, SonicOS, UniFi Network Application), plus the round-2 kinds: FMC os, UniFi OS Server application, the three UniFi gateway products firmware.
-- Part 1A `version_pattern` PR: ASA, FTD and FMC (Cisco numbering), the three UniFi gateway products (thin evidence, one record), pfSense CE and Fireware OS (Fireware only with the D-22 precision guard). The four Fortinet patterns and pfSense Plus wait on the owner (3a).
+- Part 1A `version_pattern` PR: ASA, FTD and FMC (Cisco numbering), the three UniFi gateway products (thin evidence, one record), pfSense CE and Fireware OS (Fireware only with the D-22 precision guard). Also the four Fortinet patterns (with the v-strip test) and pfSense Plus, as the owner decided on 2026-12-06 (section 3).
 - Part 2 `platforms` PR: 16 rows stay "keep none"; SonicOS gets Gen5 to Gen8; Fireware OS gets `Default, EUCC, FIPS, T15, T35`.
 - Endpoint-app scope PR: out-of-scope aliases, with the catalog format change (Part 5).
 - Part 3 `own_filer_org_ids` PR: all seven vendors (Netgate keep none; the six arrays in Part 4). The value is a JSON array of UUID strings; the database column is `uuid[]` (`0001_init.sql:26`). The field cannot land through the catalog yet: `scripts/check-catalog.ts:104` rejects it as an unknown vendor key, and `0003_seed_catalog.sql` does not write it. The PR must extend both.
-- Part 1A `version_hint` PR: the Fireware OS hint, the 13 empty-on-purpose hints, and the round-2 hints for pfSense CE, pfSense Plus and ASA. The FortiOS hint waits on the owner (3b).
+- Part 1A `version_hint` PR: the Fireware OS hint, the 13 empty-on-purpose hints, and the round-2 hints for pfSense CE, pfSense Plus and ASA. Also the FortiOS hint the owner chose on 2026-12-06 (section 3), and "(-RELEASE also accepted)" on the pfSense Plus hint.
 
 Matcher notes for U2.8 from the panel: Meraki needs a prefix step ("MX ", "MR ") with a normalizer_version bump, **and** train handling (or unverified) for the bare two-part MX strings such as `18.2`, which the matcher now reads as exact versions; Meraki MV likely has the same mix. Also: the D-22 precision guard (not built); `selectByPlatform` compares the user's platform whole against the split record value; the pfSense profile reads `-RELEASE-p1` as the base release.
 
