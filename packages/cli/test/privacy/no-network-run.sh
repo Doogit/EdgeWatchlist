@@ -25,7 +25,11 @@ if [ "$links" != lo ]; then
   echo "no-network run: the namespace has a link other than lo" >&2
   exit 1
 fi
-routes=$(ip -4 route show table all; ip -6 route show table all)
+# Two assignments, so set -e stops the run if either ip call fails (a failed call inside one
+# $( ...; ... ) would only leave it empty and read as "no routes").
+r4=$(ip -4 route show table all)
+r6=$(ip -6 route show table all)
+routes="$r4$r6"
 if [ -n "$routes" ]; then
   printf 'namespace routes:\n%s\n' "$routes"
   echo "no-network run: the namespace has a route" >&2
