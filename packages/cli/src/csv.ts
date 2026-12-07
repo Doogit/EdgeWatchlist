@@ -367,7 +367,12 @@ type RowState = {
   /** Tags after duplicate handling. */
   eff: Record<TagColumn, Tag>;
   conflictWith?: number[];
+  /** All other rows of the conflicting device (conflictWith lists only the first few). */
+  conflictTotal?: number;
 };
+
+/** Most other lines a conflicting row names (r1 M2). */
+const MAX_OTHER_LINES = 10;
 
 const fileError = (e: FileError): CsvParseFailed => ({ ok: false, error: e });
 
@@ -562,7 +567,12 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
     const first = sig(members[0]);
     const agree = members.every((m) => sig(m) === first);
     if (!agree) {
-      for (const m of members) m.conflictWith = members.filter((o) => o !== m).map((o) => o.line);
+      // Bounded per row (r1 M2): at most MAX_OTHER_LINES lines are named; the total is kept.
+      const head = members.slice(0, MAX_OTHER_LINES + 1);
+      for (const m of members) {
+        m.conflictWith = head.filter((o) => o !== m).slice(0, MAX_OTHER_LINES).map((o) => o.line);
+        m.conflictTotal = members.length - 1;
+      }
       continue;
     }
     const valid = members.filter((m) => !m.own);
@@ -614,7 +624,9 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
     if (st.conflictWith) {
       const v = st.values;
       const others = st.conflictWith;
-      const lines = others.length === 1 ? `line ${others[0]}` : `lines ${others.join(", ")}`;
+      const more = (st.conflictTotal ?? others.length) - others.length;
+      const named = others.length === 1 ? `line ${others[0]}` : `lines ${others.join(", ")}`;
+      const lines = more > 0 ? `${named} and ${more} more` : named;
       unverified.push({
         line: st.line,
         code: "conflicting_duplicate",
