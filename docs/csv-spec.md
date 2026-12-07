@@ -152,10 +152,12 @@ Messages name the line. The header is the first non-blank line, usually line 1, 
 | Unterminated quote | file | `Line N: quoted field is never closed.` |
 | Wrong cell count | row | `Line N: expected H cells (the header has H), found C.` |
 | Blank required cell | row | `Line N: "version" is required and is blank.` |
+| Line break in a required cell | row | `Line N: "version" holds a line break; check for a stray quote.` |
 | Cell too long | row | `Line N: "version" is longer than 100 characters.` |
 | Conflicting duplicate | row | `Line N: device "fw-01" for client "Acme" conflicts with line M. All rows of this device are unverified.` |
 | Repeat of a device | warning | `Line N: device "fw-01" for client "Acme" repeats line M. This row is ignored.` |
 | Repeat differs in a tag or model | warning | `Line N: device "fw-01" for client "Acme" repeats line M but "criticality" differs. The value is ignored for this device.` Agent mode: `Line N: duplicate_tag_differs.` |
+| Another row of the device failed | warning | `Line N: device "fw-01" for client "Acme" also appears on line M, which failed. Check that line.` Code `duplicate_row_failed`. Added to the row that is used, once per failed line. |
 | Unknown vendor or product | row | `Line N: vendor/product "Foo / Bar" is not in the catalog. Unverified.` Agent mode: `Line N: vendor_product_unknown.` |
 | Ambiguous vendor or product | row | `Line N: vendor/product "Foo / Bar" matches more than one catalog product. Unverified.` Agent mode: `Line N: vendor_product_ambiguous.` |
 | Out-of-scope product | report | `Line N: vendor/product "Cisco / Webex" is out of scope: <catalog reason>.` Agent mode: `Line N: out_of_scope.` |
@@ -168,6 +170,10 @@ Notes:
 - **Missing column.** The message lists the headers that were found, so a user who wrote `customer` for `client` sees why. A `--map customer=client` option is possible CLI work and is not part of this contract. In agent mode the list holds only the known column names that were found, plus a count of the other columns (for example `and 2 other columns`), because other header cells are user text.
 - **Duplicate-device and spelling messages in agent mode** show the client and device aliases (section 1), not the names.
 - **Header with semicolons or tabs.** This message replaces "missing required column" when the header line holds a semicolon or a tab and fewer than the required columns were found.
+- **A row's own error wins over a conflict.** Rows of one device that fail on their own (wrong cell count, blank required cell, line break, too long, bad quote) are not compared. They keep their own error. A conflict is judged only among the rows that have no error of their own. If the rows without errors agree, the first is used and gets a `duplicate_row_failed` warning for each failed line. A blank required cell in a repeat is that row's own error, not a difference.
+- **Invalid tags.** Two invalid `internet_facing` or `criticality` values with the same trimmed text do not differ. An invalid value still differs from every valid value and from an invalid value with other text.
+- **Echoed cell text is escaped.** Any cell text printed in a message or reason has control characters, DEL, line and paragraph separators and bidi controls written as `\uXXXX`, and `"` and `\` get a backslash. A cell cannot clear the screen or forge a message line.
+- **Structured fields.** Warnings carry `client`, `device` and (for spelling merges) both spellings as fields, raw and not escaped, so callers need not read the message. Agent mode still prints only the aliases.
 - **Lone CR.** A lone CR inside a quoted field is text and gives no message. Only a lone CR that ends a line outside quotes is an error, and the message names the line where it was found, counting CRLF and LF line ends.
 
 Levels are defined in section 5. File errors stop the run with exit code 1 and no results. Row errors are listed in the output, and each such row is `unverified` with its reason. Warnings are listed too, and the row keeps its verdict. Out-of-scope rows are listed as out of scope. The run continues for the other rows.
