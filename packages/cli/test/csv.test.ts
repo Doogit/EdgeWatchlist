@@ -1041,7 +1041,18 @@ Deno.test("s5 ruling 3: identical invalid tags do not differ", () => {
 
 // ---------------------------------------------------------------- r1 S7, S8, S9
 
-const UNSAFE = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]");
+/** r2 S4 and N10: a code-point check (no control-character regex), including LRM, RLM, ALM and zero-width marks. */
+const isUnsafe = (c: number): boolean =>
+  c < 0x20 ||
+  (c >= 0x7f && c <= 0x9f) ||
+  c === 0x061c ||
+  (c >= 0x200b && c <= 0x200f) ||
+  c === 0x2028 ||
+  c === 0x2029 ||
+  (c >= 0x202a && c <= 0x202e) ||
+  (c >= 0x2066 && c <= 0x2069) ||
+  c === 0xfeff;
+const UNSAFE = { test: (s: string): boolean => [...s].some((ch) => isUnsafe(ch.codePointAt(0) as number)) };
 const allText = (r: CsvParseOk): string[] => [...r.warnings.map((w) => w.message), ...r.unverified.map((u) => u.reason)];
 
 Deno.test("r1 S7: control characters in an invalid tag value are escaped in the warning", () => {
@@ -1131,4 +1142,82 @@ Deno.test("r1 S9: a line break in a key cell is a row error and does not merge d
   const r = ok(file('Acme,"d\nx",Fortinet,FortiOS,7.2.5,,,', line({ device: "dx" })));
   assert.equal(r.rows.length, 1);
   assert.equal(r.unverified.length, 1);
+});
+
+// ---------------------------------------------------------------- r2 S1 to S4, nits
+
+Deno.test("s9 r2-S1 duplicate_row_failed names every failed line, past 10", () => {
+  const bad = Array.from({ length: 12 }, () => line({ device: "fw", version: "" }));
+  const r = ok(file(line({ device: "fw" }), ...bad));
+  const w = r.warnings.filter((x) => x.code === "duplicate_row_failed");
+  assert.equal(r.unverified.length, 12);
+  assert.deepEqual(w.map((x) => x.otherLine), Array.from({ length: 12 }, (_, i) => i + 3));
+});
+
+Deno.test("s5 r2-S2 after a drop, the differs warning names a line whose value differs", () => {
+  const r = ok(
+    file(
+      line({ device: "fw", criticality: "low" }),
+      line({ device: "fw", criticality: "high" }),
+      line({ device: "fw", criticality: "low" }),
+    ),
+  );
+  const d = r.warnings.filter((w) => w.code === "duplicate_tag_differs");
+  assert.deepEqual(d.map((w) => [w.line, w.otherLine]), [[3, 2], [4, 3]]);
+  assert.match(d[1].message, /repeats line 3 but "criticality" differs/);
+});
+
+Deno.test("s5 r2-S3 invalid tags compare by full text; the row keeps the full raw value", () => {
+  const a = `${"x".repeat(100)}a`;
+  const b = `${"x".repeat(100)}b`;
+  const r = ok(file(line({ device: "d", internet_facing: a }), line({ device: "d", internet_facing: b })));
+  assert.equal(r.warnings.filter((w) => w.code === "duplicate_tag_differs").length, 1);
+  assert.equal(r.rows[0].internetFacingInvalid, undefined);
+  const one = ok(file(line({ internet_facing: a })));
+  assert.equal(one.rows[0].internetFacingInvalid, a);
+  const w = one.warnings.find((x) => x.code === "internet_facing_invalid");
+  assert.ok(w && w.message.includes("...") && !w.message.includes(a), w?.message);
+});
+
+Deno.test("s9 r2-S4 esc writes LRM, RLM, ALM, zero-width marks and BOM as \\uXXXX", async () => {
+  const m = (await import("../src/csv.ts")) as unknown as { esc: (s: string) => string };
+  assert.equal(m.esc("a‎b‏c؜d"), "a\\u200eb\\u200fc\\u061cd");
+  assert.equal(m.esc("a​b‍c﻿d"), "a\\u200bb\\u200dc\\ufeffd");
+  const r = ok(file(line({ internet_facing: "x‎y" })));
+  for (const t of allText(r)) assert.equal(UNSAFE.test(t), false, JSON.stringify(t));
+});
+
+Deno.test("s3 r2-N1 a malformed quoted header cell is a file error, not a dropped column", () => {
+  const e = fail('"client"zzz,device,vendor,product,version\nAcme,d,Fortinet,FortiOS,7.2.5\n');
+  assert.equal(e.code as string, "header_malformed_quote");
+  assert.equal(e.line, 1);
+  assert.equal(e.message, "Line 1: a quoted header cell has text after its closing quote.");
+});
+
+Deno.test("s5 r2-N4 criticalityNumbersUsed counts only values that reach a used row", () => {
+  const conflict = ok(file(line({ device: "d", criticality: "3" }), line({ device: "d", version: "9" })));
+  assert.equal(conflict.criticalityNumbersUsed, false);
+  const dropped = ok(file(line({ device: "d", criticality: "high" }), line({ device: "d", criticality: "1" })));
+  assert.equal(dropped.criticalityNumbersUsed, false);
+  const filled = ok(file(line({ device: "d" }), line({ device: "d", criticality: "3" })));
+  assert.equal(filled.criticalityNumbersUsed, true);
+});
+
+Deno.test("s3 r2-N6 spellings equal after NFC are one spelling: no merge warning", () => {
+  const r = ok(file(line({ client: "Café", device: "a" }), line({ client: "Café", device: "b" })));
+  assert.equal(r.warnings.filter((w) => w.code === "client_spelling_merged").length, 0);
+  assert.deepEqual(r.rows.map((x) => x.client), ["Café", "Café"]);
+});
+
+Deno.test("s3 r2-N7 NBSP before an opening quote is outside the quotes", () => {
+  const r = ok(file(line({ version: ' "7.2"' })));
+  assert.equal(r.rows[0].version, "7.2");
+});
+
+Deno.test("s3 r2-N9 U+FEFF inside a header name is not removed", () => {
+  const e = fail(`cli﻿ent,device,vendor,product,version\nAcme,d,Fortinet,FortiOS,7.2.5\n`);
+  assert.equal(e.code, "missing_column");
+  assert.equal(e.column, "client");
+  const lead = ok(`﻿﻿client,device,vendor,product,version\nAcme,d,Fortinet,FortiOS,7.2.5\n`);
+  assert.equal(lead.rows.length, 1);
 });
