@@ -19,7 +19,7 @@
   {
    "slug": "sonicos",
    "name": "SonicOS",
-   "kind": null,
+   "kind": "os",
    "reviewed": false,
    "aliases": [
     {
