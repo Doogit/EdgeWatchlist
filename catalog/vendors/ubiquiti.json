@@ -12,6 +12,9 @@
    "fe490ce8-0395-4072-90d8-2707e1bdf984"
   ],
   "own_filers": [],
+  "own_filer_org_ids": [
+   "fe490ce8-0395-4072-90d8-2707e1bdf984"
+  ],
   "own_filers_reviewed": false,
   "notes": "Records are filed through HackerOne (shared with other vendors) and one organisation ID; decide which count as the vendor."
  },

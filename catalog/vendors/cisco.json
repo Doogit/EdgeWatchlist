@@ -14,6 +14,9 @@
   "own_filers": [
    "psirt@cisco.com"
   ],
+  "own_filer_org_ids": [
+   "d1c1063e-7a18-46af-9102-31f8928bc633"
+  ],
   "own_filers_reviewed": false
  },
  "products": [
