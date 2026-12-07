@@ -37,6 +37,17 @@ if [ -n "$routes" ]; then
 fi
 echo "namespace routes: none"
 
+# 1b. A connect in here fails, so a CLI that catches the error would still exit as expected. Each
+# run is traced with strace instead. First prove the trace sees an attempt: a connect to a TEST-NET
+# address (RFC 5737) must be recorded.
+trace=$(mktemp)
+strace -f -qq -e trace=connect,sendto,sendmsg -o "$trace" bash -c 'exec 3<>/dev/tcp/192.0.2.1/80' 2>/dev/null || true
+if ! grep -q AF_INET "$trace"; then
+  echo "no-network run: strace did not record a test connect, so it cannot catch the CLI's" >&2
+  exit 1
+fi
+echo "connect canary: recorded"
+
 # 2. The CLI, as the calling user, with a clean environment.
 fail=0
 run_cli() { # expected-exit expected-output-fragment args...
