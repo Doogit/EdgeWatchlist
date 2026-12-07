@@ -39,6 +39,7 @@ export type FileErrorCode =
   | "too_many_rows"
   | "header_delimiter"
   | "header_malformed_quote"
+  | "header_line_break"
   | "missing_column"
   | "duplicate_header"
   | "unterminated_quote";
@@ -47,7 +48,7 @@ export type FileError = {
   code: FileErrorCode;
   /** Section 9 wording. */
   message: string;
-  /** 1-based line the message names (lone_cr, header_delimiter, header_malformed_quote, missing_column, duplicate_header, unterminated_quote). */
+  /** 1-based line the message names (lone_cr, header_delimiter, header_malformed_quote, header_line_break, missing_column, duplicate_header, unterminated_quote). */
   line?: number;
   /** invalid_utf8: byte offset of the first bad byte. */
   offset?: number;
@@ -116,6 +117,8 @@ export type CsvWarning = {
   message: string;
   /** The earlier line named in duplicate and spelling warnings. */
   otherLine?: number;
+  /** row_spans_lines: the line where the record ends (equal to `line` when only a lone CR is inside quotes). */
+  endLine?: number;
   column?: KnownColumn;
   /** Structured fields (r1 S8) so callers need not parse `message`. Raw, not escaped. */
   client?: string;
@@ -263,10 +266,12 @@ type Rec = {
   count: number;
   /** Flat [start, end, quoted] per stored cell. */
   spans: number[];
-  /** Every cell unquoted and only spaces or tabs: not a row (spec section 3). */
+  /** Every cell unquoted and only spaces, tabs or NBSP: not a row (spec section 3). */
   blank: boolean;
   /** A quoted cell has text after its closing quote. */
   malformed: boolean;
+  /** A quoted cell holds a lone CR, which many editors show as a line break (r3 S1). */
+  cr: boolean;
 };
 type ScanFail = { code: "lone_cr" | "unterminated_quote"; line: number };
 
@@ -279,7 +284,7 @@ function scan(t: string, limit: { n: number }, onRecord: (r: Rec) => void): Scan
   let i = 0;
   let line = 1;
   while (i < n) {
-    const rec: Rec = { line, endLine: line, count: 0, spans: [], blank: true, malformed: false };
+    const rec: Rec = { line, endLine: line, count: 0, spans: [], blank: true, malformed: false, cr: false };
     for (;;) {
       let j = i;
       let c = 0;
@@ -302,9 +307,11 @@ function scan(t: string, limit: { n: number }, onRecord: (r: Rec) => void): Scan
             break;
           }
           if (c === 10) line++;
-          else if (c === 13 && k + 1 < n && t.charCodeAt(k + 1) === 10) {
-            line++;
-            k++;
+          else if (c === 13) {
+            if (k + 1 < n && t.charCodeAt(k + 1) === 10) {
+              line++;
+              k++;
+            } else rec.cr = true;
           }
         }
         if (!closed) return { code: "unterminated_quote", line: quoteLine };
@@ -324,7 +331,7 @@ function scan(t: string, limit: { n: number }, onRecord: (r: Rec) => void): Scan
         while (k < n) {
           c = t.charCodeAt(k);
           if (c === 44 || c === 10 || c === 13) break;
-          if (c !== 32 && c !== 9) rec.blank = false;
+          if (!isWs(c)) rec.blank = false;
           k++;
         }
         s = i;
@@ -471,10 +478,20 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
       message: `Line ${head.line}: a quoted header cell has text after its closing quote.`,
     });
   }
+  if (head.endLine !== head.line || head.cr) {
+    // r3 M1: a line break in a header cell may have swallowed device lines into a header name.
+    const span = head.endLine !== head.line ? ` (the header spans lines ${head.line} to ${head.endLine})` : "";
+    return fileError({
+      code: "header_line_break",
+      line: head.line,
+      message: `Line ${head.line}: a header cell holds a line break${span}; check for a stray quote.`,
+    });
+  }
   // r2 N9: only a BOM at the very start of the first header cell is removed (the decoder takes one already).
+  // r3 N2: trimmed again after the BOM, so a space after it is not part of the name.
   for (let k = 0; k < head.count; k++) {
     const nm = cellText(text, head, k);
-    names.push(k === 0 ? nm.replace(/^﻿+/, "") : nm);
+    names.push(k === 0 ? trim(nm.replace(/^﻿+/, "")) : nm);
   }
   const index = new Map<KnownColumn, number>();
   const dupes: KnownColumn[] = [];
@@ -595,13 +612,17 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
   }
   // r2 M2: a record that spans lines may have swallowed the next row through a stray quote in a
   // column the CLI does not read. The span is positional, so it is reported without reading the cell.
+  // r3 S2: given with line_break_in_cell too, so the swallowed lines are named.
+  // r3 S1: a lone CR inside quotes looks like a line end in most editors, so it warns too (unless the
+  // row already has the line-break error, which says the same).
   data.forEach((rec, i) => {
-    if (rec.endLine === rec.line || states[i].own?.code === "line_break_in_cell") return;
-    warnings.push({
-      line: rec.line,
-      code: "row_spans_lines",
-      message: `Line ${rec.line}: this row spans lines ${rec.line} to ${rec.endLine}; check for a stray quote.`,
-    });
+    let message: string;
+    if (rec.endLine !== rec.line) {
+      message = `Line ${rec.line}: this row spans lines ${rec.line} to ${rec.endLine}; check for a stray quote.`;
+    } else if (rec.cr && states[i].own?.code !== "line_break_in_cell") {
+      message = `Line ${rec.line}: a quoted cell holds a lone CR, which many editors show as a line break; check for a stray quote.`;
+    } else return;
+    warnings.push({ line: rec.line, code: "row_spans_lines", endLine: rec.endLine, message });
   });
 
   // ---- client spellings
@@ -709,6 +730,8 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
         }
         if (!t.set && !cur[col].set) continue;
         if (t.set !== cur[col].set) {
+          // r3 S3: a blank repeat names the line the set value came from; a repeat that fills a blank names the used row.
+          const other = t.set ? used.line : curLine[col];
           if (t.set) {
             cur[col] = t;
             curLine[col] = m.line;
@@ -720,9 +743,9 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
           warnings.push({
             line: m.line,
             code: "duplicate_tag_blank",
-            otherLine: used.line,
+            otherLine: other,
             column: col, client: used.clientCanon, device: m.values.device,
-            message: `Line ${m.line}: ${who(m)} repeats line ${used.line}; "${col}" is blank on one row. The set value is used.${lowers}`,
+            message: `Line ${m.line}: ${who(m)} repeats line ${other}; "${col}" is blank on one row. The set value is used.${lowers}`,
           });
         } else if (!sameTag(cur[col], t)) {
           const other = curLine[col];
