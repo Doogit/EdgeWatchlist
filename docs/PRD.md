@@ -70,7 +70,9 @@ Each story has acceptance criteria the build must meet. The phase is the roadmap
 - A match can be acknowledged; the acknowledgement is dated and kept.
 - A CVE record that changes upstream reaches the published data within 60 minutes at the 95th percentile (D-11). How often the user runs the CLI is up to them; the docs recommend hourly.
 
-### S5. Read inventory from a vendor console (Phase 5)
+### S5. Read inventory from a vendor console (Phase 5, deferred to after v1)
+
+2026-12-07 (D-39): v1 is CSV only; console exports go through CSV. The rest of this section describes the later connector.
 - The CLI reads devices, models and firmware versions from the MSP's own console with their read-only key, for one vendor first: whichever console the pilot MSPs run; WatchGuard if there is no signal, Meraki second (D-39 (2)).
 - The key never appears in logs, output, state or error messages.
 - A device whose firmware label cannot be mapped to a catalog version is `unverified`.
