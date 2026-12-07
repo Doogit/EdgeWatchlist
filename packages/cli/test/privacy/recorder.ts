@@ -60,7 +60,9 @@ export function violations(r: Recorded, expect: Expect): string[] {
         out.push(`user-agent ${JSON.stringify(value)} is not version-only: expected exactly ${expect.userAgent}`);
       }
     } else if (name === "if-none-match") {
-      // Conditional GET of index.json (ARCHITECTURE 4.1): only an ETag this server issued.
+      // Conditional GET of index.json only (ARCHITECTURE 4.1), with an ETag this server issued. On a
+      // data file it would tell the host which vendors the user keeps (review r3 S3).
+      if (path !== "/v1/index.json") out.push("if-none-match is only allowed on /v1/index.json");
       if (!expect.etags.has(value)) out.push(`if-none-match ${JSON.stringify(value)} is not an issued ETag`);
     } else if (Object.hasOwn(HEADER_VALUES, name)) {
       if (!HEADER_VALUES[name].test(value)) out.push(`header ${name}: ${JSON.stringify(value)} not allowed`);
@@ -118,6 +120,34 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
     return new Response(file.body, { headers: { "content-type": "application/json", etag: file.etag } });
   });
   const host = `127.0.0.1:${server.addr.port}`;
+  // Review r3 S2: a request the step's permissions refuse never reaches the server, so a caller that
+  // catches the error would look clean. While the recorder is open, every fetch, Deno.connect and
+  // Deno.connectTls in this process is recorded by target; any target but the recorder fails
+  // assertWholeFileGets. A subprocess is not seen (README.md).
+  const attempts: string[] = [];
+  const real = { fetch: globalThis.fetch, connect: Deno.connect, connectTls: Deno.connectTls };
+  const targetOf = (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  };
+  const hostPort = (o: { hostname?: string; port?: number; transport?: string; path?: string }) =>
+    o.transport === "unix" ? `unix:${o.path}` : `${o.hostname ?? "127.0.0.1"}:${o.port}`;
+  globalThis.fetch = (input, init) => {
+    attempts.push(targetOf(input));
+    return real.fetch(input, init);
+  };
+  Deno.connect = ((o: Deno.ConnectOptions) => {
+    attempts.push(hostPort(o));
+    return real.connect(o);
+  }) as typeof Deno.connect;
+  Deno.connectTls = ((o: Deno.ConnectTlsOptions) => {
+    attempts.push(hostPort(o));
+    return real.connectTls(o);
+  }) as typeof Deno.connectTls;
   return {
     baseUrl: `http://${host}/`,
     requests,
@@ -129,18 +159,31 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
     assertWholeFileGets(minRequests = 0) {
       const expect = { host, etags, served: new Set(served.keys()), userAgent };
       const lines = requests.flatMap((r, i) => violations(r, expect).map((v) => `#${i} ${r.method} ${r.url}: ${v}`));
+      for (const t of attempts) if (t !== host) lines.push(`outbound attempt to ${t}`);
       if (requests.length < minRequests) lines.push(`${requests.length} requests, expected at least ${minRequests}`);
       if (lines.length > 0) throw new Error(`privacy recorder: ${lines.length} violation(s)\n${lines.join("\n")}`);
     },
     assertFetchedExactly(paths) {
       const want = new Set(paths);
-      const got = new Set(requests.filter((r) => r.method === "GET").map((r) => new URL(r.url).pathname));
+      const counts = new Map<string, number>();
+      for (const r of requests) {
+        if (r.method !== "GET") continue;
+        const p = new URL(r.url).pathname;
+        counts.set(p, (counts.get(p) ?? 0) + 1);
+      }
+      // A file fetched twice tells the host which vendors the user has (review r3 S3).
       const lines = [
-        ...[...want].filter((p) => !got.has(p)).map((p) => `not fetched: ${p}`),
-        ...[...got].filter((p) => !want.has(p)).map((p) => `fetched but not expected: ${p}`),
+        ...[...want].filter((p) => !counts.has(p)).map((p) => `not fetched: ${p}`),
+        ...[...counts.keys()].filter((p) => !want.has(p)).map((p) => `fetched but not expected: ${p}`),
+        ...[...counts].filter(([, n]) => n > 1).map(([p, n]) => `fetched ${n} times: ${p}`),
       ];
       if (lines.length > 0) throw new Error(`privacy recorder: fetched set differs\n${lines.join("\n")}`);
     },
-    close: () => server.shutdown(),
+    close: () => {
+      globalThis.fetch = real.fetch;
+      Deno.connect = real.connect;
+      Deno.connectTls = real.connectTls;
+      return server.shutdown();
+    },
   };
 }

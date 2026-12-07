@@ -223,6 +223,10 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # U4.11a: every run in this job is on the allowlist in packages/cli/test/privacy/net-flags.ts.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -257,9 +261,9 @@ jobs:
           NO_COLOR: "1"
         run: |
           set -euo pipefail
-          deno check --config packages/cli/deno.json packages/cli/src/main.ts
+          deno check --config packages/cli/deno.json --no-remote --no-npm packages/cli/src/main.ts
           status=0
-          out=$(deno test --config packages/cli/deno.json --allow-read --allow-write --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME --ignore='**/*.net.test.ts' packages/cli/ 2>&1) || status=$?
+          out=$(deno test --config packages/cli/deno.json --cached-only --allow-read --allow-write --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME --ignore='**/*.net.test.ts' packages/cli/ 2>&1) || status=$?
           printf '%s\n' "$out"
           [ "$status" = 0 ]
           if ! grep -Eq '^ok \| [1-9][0-9]* passed \| 0 failed' <<<"$out"; then
@@ -273,7 +277,7 @@ jobs:
         run: |
           set -euo pipefail
           status=0
-          out=$(deno test --config packages/cli/deno.json --allow-net=127.0.0.1 'packages/cli/**/*.net.test.ts' 2>&1) || status=$?
+          out=$(deno test --config packages/cli/deno.json --cached-only --allow-net=127.0.0.1 'packages/cli/**/*.net.test.ts' 2>&1) || status=$?
           printf '%s\n' "$out"
           [ "$status" = 0 ]
           if ! grep -Eq '^ok \| [1-9][0-9]* passed \| 0 failed' <<<"$out"; then

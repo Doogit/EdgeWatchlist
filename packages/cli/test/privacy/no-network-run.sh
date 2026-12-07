@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # U4.11a: run the CLI inside a fresh network namespace that has no network (Linux; needs sudo,
 # unshare, setpriv, ip and strace; CI runs it, never on Windows). The step fails if the namespace has
-# any route or any link but lo, if the CLI makes any IPv4 or IPv6 connect or send (strace), or if a
+# any route or any link but lo, if the CLI makes any IPv4, IPv6 or Unix-socket connect or send (strace), or if a
 # command's exit code or output is not what the scaffold documents.
 # Usage, from the repo root: bash packages/cli/test/privacy/no-network-run.sh
 # Inside the namespace the CLI gets --allow-net, as the shipped binary will: here the namespace is
@@ -42,13 +42,23 @@ echo "namespace routes: none"
 # 1b. A connect in here fails, so a CLI that catches the error would still exit as expected. Each
 # run is traced with strace instead. First prove the trace sees an attempt: a connect to a TEST-NET
 # address (RFC 5737) must be recorded.
+# A network namespace does not isolate filesystem Unix sockets, and a daemon in the host namespace
+# (systemd-resolved, D-Bus, nscd) can send a DNS query for a name it is asked about (review r3 S1).
+# So an AF_UNIX connect or send fails the run too, and a second canary proves the trace sees one.
+NETWORK='AF_INET|AF_UNIX'
 trace=$(mktemp)
 strace -f -qq -e trace=connect,sendto,sendmsg,sendmmsg -o "$trace" bash -c 'exec 3<>/dev/tcp/192.0.2.1/80' 2>/dev/null || true
 if ! grep -q AF_INET "$trace"; then
   echo "no-network run: strace did not record a test connect, so it cannot catch the CLI's" >&2
   exit 1
 fi
-echo "connect canary: recorded"
+strace -f -qq -e trace=connect,sendto,sendmsg,sendmmsg -o "$trace" \
+  python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect("/nonexistent-u411a.sock")' 2>/dev/null || true
+if ! grep -q AF_UNIX "$trace"; then
+  echo "no-network run: strace did not record a test Unix-socket connect, so it cannot catch the CLI's" >&2
+  exit 1
+fi
+echo "connect canaries (AF_INET, AF_UNIX): recorded"
 
 # 2. The CLI, as the calling user, with a clean environment.
 fail=0
@@ -68,11 +78,11 @@ run_cli() { # expected-exit expected-output-fragment args...
     fail=1
     printf '%s\n' "$out"
   fi
-  if grep -q AF_INET "$trace"; then
+  if grep -Eq "$NETWORK" "$trace"; then
     verdict=FAIL
     fail=1
-    echo "the CLI tried to reach the network:"
-    grep AF_INET "$trace"
+    echo "the CLI tried to reach the network or a local socket:"
+    grep -E "$NETWORK" "$trace"
   fi
   echo "cli $*: exit $status (want $want) -> $verdict"
 }
