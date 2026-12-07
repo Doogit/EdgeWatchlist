@@ -66,7 +66,7 @@ Deno.test("s11 example: five rows parse (catalog resolution is U4.4b), none unve
 
 Deno.test("s5 s9 mixed fixture: good rows plus every bad row, file order, none missing", () => {
   const r = ok(fixture("mixed.csv"));
-  assert.equal(r.rowsRead, 8); // the blank line 6 is not a row
+  assert.equal(r.rowsRead, 7); // the blank line 6 is not a row; data lines 2-5 and 7-9
   assert.deepEqual(r.rows.map((x) => x.line), [2, 5]);
   assert.deepEqual(r.unverified.map((x) => [x.line, x.code]), [
     [3, "required_blank"],
