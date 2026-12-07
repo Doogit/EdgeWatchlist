@@ -7,6 +7,9 @@
 //   conditionLine(cna, adp)     CNA first, else ADP; full line with source prefix, e.g.
 //                               "Per CVSS vector (CNA): network, no login" or "... (CISA-ADP): ...".
 //                               Both present and different: most permissive values plus " (sources differ)".
+//                               One v2.0 and one v3/v4: AV merged; PR and user action from the v3/v4 side only.
+//                               Neither parses: "CVSS vector not available" with no source prefix.
+//                               An ADP source name that is not a plain short name is shown as "ADP".
 
 /** A vector with the name of the container it came from (ADP only: e.g. "CISA-ADP"). */
 export interface ConditionVector {
@@ -16,6 +19,8 @@ export interface ConditionVector {
 }
 
 const NOT_AVAILABLE = "CVSS vector not available";
+// Source names come from fetched files (untrusted): accept only plain short names, else "ADP".
+const SOURCE_OK = /^[A-Za-z0-9 ._-]{1,40}$/;
 
 const AV_TEXT: Record<string, string> = {
   N: "network",
@@ -111,7 +116,8 @@ export function conditionLine(
 ): string {
   const c = parse(cna?.vector);
   const a = parse(adp?.vector);
-  const adpName = adp?.source || "ADP";
+  const src = adp?.source;
+  const adpName = typeof src === "string" && SOURCE_OK.test(src) ? src : "ADP";
   const line = (source: string, p: Parsed, suffix = "") => `Per CVSS vector (${source}): ${body(p)}${suffix}`;
 
   if (c && a && c.v2 === a.v2) {
@@ -124,8 +130,17 @@ export function conditionLine(
     };
     return line(`CNA and ${adpName}`, merged, " (sources differ)");
   }
-  // One side missing, unparseable, or exactly one side v2.0: the usable side alone (CNA first).
-  if (c && (!a || c.v2 === false)) return line("CNA", c);
-  if (a && (!c || a.v2 === false)) return line(adpName, a);
+  if (c && a) {
+    // One v2.0 side and one v3/v4 side: AV merged most permissive; PR and action from the
+    // v3/v4 side only (v2.0 has neither). Flag only when AV differs.
+    const v3 = c.v2 ? a : c;
+    const av = AV_RANK[c.av] >= AV_RANK[a.av] ? c.av : a.av;
+    const merged: Parsed = { v2: false, av, pr: v3.pr, action: v3.action };
+    if (c.av !== a.av) return line(`CNA and ${adpName}`, merged, " (sources differ)");
+    return line(c.v2 ? adpName : "CNA", merged);
+  }
+  // One side missing or unparseable: the usable side alone (CNA first).
+  if (c) return line("CNA", c);
+  if (a) return line(adpName, a);
   return NOT_AVAILABLE;
 }
