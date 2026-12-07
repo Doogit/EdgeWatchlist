@@ -60,7 +60,8 @@ export type UnverifiedReasonCode =
   | "required_blank"
   | "cell_too_long"
   | "conflicting_duplicate"
-  | "malformed_quote";
+  | "malformed_quote"
+  | "line_break_in_cell";
 
 export type UnverifiedRow = {
   /** 1-based line where the record starts. */
@@ -505,6 +506,15 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
         reason: `Line ${rec.line}: "${blank}" is required and is blank.`,
         raw: raw(),
       });
+    } else if (BLANK_ORDER.some((c) => /[\r\n]/.test(v[c]))) {
+      const lb = BLANK_ORDER.find((c) => /[\r\n]/.test(v[c])) as (typeof BLANK_ORDER)[number];
+      st.own = fail({
+        line: rec.line,
+        code: "line_break_in_cell",
+        column: lb,
+        reason: `Line ${rec.line}: "${lb}" holds a line break; check for a stray quote.`,
+        raw: raw(),
+      });
     } else {
       const long = LENGTH_ORDER.find((c) => overLimit(v[c], MAX_LENGTH[c]));
       if (long) {
@@ -584,6 +594,8 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
     const used = valid[0];
     const cur: Record<TagColumn, Tag> = { ...used.tags };
     const dropped: Record<TagColumn, boolean> = { model: false, internet_facing: false, criticality: false };
+    const earlier: Record<TagColumn, Tag[]> = { model: [], internet_facing: [], criticality: [] };
+    for (const col of TAG_COLUMNS) if (used.tags[col].set) earlier[col].push(used.tags[col]);
     const who = (m: RowState) => `device "${m.values.device}" for client "${used.clientCanon}"`;
     for (const m of valid.slice(1)) {
       repeatRows.add(m);
@@ -595,7 +607,20 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
       });
       for (const col of TAG_COLUMNS) {
         const t = m.tags[col];
-        if (dropped[col]) continue;
+        if (dropped[col]) {
+          if (t.set && earlier[col].some((e) => !sameTag(e, t))) {
+            warnings.push({
+              line: m.line,
+              code: "duplicate_tag_differs",
+              otherLine: used.line,
+              column: col,
+              message: `Line ${m.line}: ${who(m)} repeats line ${used.line} but "${col}" differs. The value is ignored for this device.`,
+            });
+          }
+          if (t.set) earlier[col].push(t);
+          continue;
+        }
+        if (t.set) earlier[col].push(t);
         if (!t.set && !cur[col].set) continue;
         if (t.set !== cur[col].set) {
           if (t.set) cur[col] = t;
