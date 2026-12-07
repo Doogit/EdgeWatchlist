@@ -36,6 +36,10 @@ Deno.test("flagged: each way a CLI test step could get network", () => {
     ["deno test -P packages/cli/", /permissions from the config file/],
     ["deno test --permission-set=ci packages/cli/", /permissions from the config file/],
     ["deno test '--allow-net' packages/cli/", /--allow-net \(only/],
+    // Review r1 M1: a second deno command on the same line.
+    ["deno check packages/cli/src/main.ts && deno test --allow-net packages/cli/", /--allow-net \(only/],
+    ["deno check packages/cli/src/main.ts; deno test -A packages/cli/", /grants every permission/],
+    ["deno check packages/cli/src/main.ts | deno test -A packages/cli/", /grants every permission/],
   ];
   for (const [cmd, expected] of cases) {
     const p = netProblems(cmd);
