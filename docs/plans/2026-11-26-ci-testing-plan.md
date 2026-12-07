@@ -357,7 +357,7 @@ Each item goes into the named unit's Test scenarios when its phase prompt is wri
   - Build twice and compare hashes once, and record the result. Do not promise reproducible builds.
   - No `cache:` in setup steps and no `actions/cache`.
   - `contents: write` and `id-token: write` on the publish job only.
-  - Artifact attestations on a private repo may need a higher plan (**verify**). If they are not available, sign `SHA256SUMS` with cosign keyless, which needs a dated D-51 line.
+  - Artifact attestations on a private repo may need a higher plan. If they are not available, sign `SHA256SUMS` with cosign keyless, which needs a dated D-51 line. Checked 2026-12-06 (PR #70): attestations on a user-owned private repo need Enterprise Cloud; the attest job is skipped while the repo is private, and U4.9b decides between a public repo and another signature (D-51, 2026-12-06).
   - step-security harden-runner is **verify**: its free tier on a private repo, and what job telemetry it sends to its service. The fallback is to run the build step inside a no-network namespace once dependencies are fetched.
 
 **Phase 5**
