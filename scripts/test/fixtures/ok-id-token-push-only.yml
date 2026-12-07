@@ -1,0 +1,10 @@
+name: id-token write in a workflow no pull request can trigger
+on: [push, workflow_dispatch]
+permissions:
+  id-token: write
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    permissions: write-all
+    steps:
+      - run: echo sign

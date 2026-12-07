@@ -41,6 +41,8 @@ const expectFail: Record<string, number> = {
   "fail-model-text-workflow-secret.yml": 4,
   "fail-model-text-github-token.yml": 4,
   "fail-model-text-padded-env.yml": 4,
+  "fail-id-token-on-pr.yml": 6,
+  "fail-id-token-workflow-level.yml": 6,
   "fail-alias-bomb.yml": 0,
   "fail-unparseable.yml": 0,
   "fail-merge-key.yml": 0,
@@ -128,6 +130,18 @@ test("whitespace fixture reports the name behind both the tab and the newline", 
     ["tab", "newline"],
   );
   for (const x of v) assert.match(x.message, /secrets\.SUPABASE_SERVICE_ROLE_KEY used without environment/);
+});
+
+test("rule 6: in a workflow a pull request can trigger, only a tag-only job may hold id-token: write", () => {
+  assert.deepEqual(
+    checkFile(`${fx}fail-id-token-on-pr.yml`).map((x) => x.job),
+    ["no-if", "loose-if", "or-if", "write-all"],
+  );
+  assert.deepEqual(
+    checkFile(`${fx}fail-id-token-workflow-level.yml`).map((x) => x.job),
+    ["(workflow)"],
+  );
+  assert.deepEqual(checkFile(`${fx}ok-id-token-push-only.yml`), []);
 });
 
 test("every fail fixture is covered by a table", () => {
