@@ -430,6 +430,22 @@ Every nit from a PR review, so none is lost in a PR body or a review digest (CLA
 | 2026-12-06 | #72 U2.3 | `.github/workflows/seed.yml` | Header comment said "direct push never seeds" without noting that the ruleset also holds it (r4 5) | fixed (#72, 05315e4) |
 | 2026-12-06 | #72 U2.3 | `.github/workflows/seed.yml` | `gh api repos/$REPO/commits/main` may resolve to a tag named `main`, and the tag ruleset does not cover it (r5 1) | open |
 | 2026-12-05 | #77 owner name scrub | `docs/plans/*.md` | Table cells mix "owner" (21) and "Owner" (1); "owner decision" cells in the dynamic-workflows plan F-08 to F-28 are lowercase | won't fix (lowercase reads fine as a value in a "who" column) |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | Redundant `\|\| true` after `sort -u` in the scan could mask a grep exit 2 (r1 N1) | fixed (#70, 44b5dc8) |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | Under `pipefail`, a failed `base64 -d` could let the scan miss a JWT it had partly decoded (r1 N2) | fixed (#70, 44b5dc8) |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | `SIZES.md` is a release asset but is not listed in SHA256SUMS (r1 N3) | fixed (#70, 44b5dc8) |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | Notice text said user-owned private repos "need Enterprise Cloud"; they need a public repo (r1 N4) | fixed (#70, 44b5dc8) |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | `pull_request` paths cover only `release.yml` and `packages/cli/**`; add matcher and display paths when the CLI imports them (r1 N5, r2 N4) | open |
+| 2026-12-06 | #70 U4.9a | `docs/plans/2026-11-26-ci-testing-plan.md` | C24 says `id-token: write` on publish only; the PR puts it on attest only, which is tighter. Update the plan text and the U4.9b criterion (r1 N6, r2 N2) | open |
+| 2026-12-06 | #70 U4.9a | `docs/plans/2026-11-26-ci-testing-plan.md` | harden-runner needs the Enterprise tier on private repos; record that in C24 and the U4.9b row and plan the no-network-namespace fallback (r1 N7) | open |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | "Frozen lock" is vacuous (no `packages/cli/deno.lock`), and the "does not enforce --frozen" comment had no source (r1 N8) | fixed (#70, 44b5dc8) |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | Comment now says the ruleset, not the on-main step, is the real tag guard (r1 N9) | fixed (#70, 44b5dc8) |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | `runs-on: ubuntu-latest` moved to 26.04; pin the runner image before U4.9b's build-twice-and-compare (r1 N9) | open |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | The DENORT_BIN download guard (grep for `Download`) has no positive control; set an empty `DENO_DIR` and fail if `dl` exists, or compile with no network (r2 N1) | open |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | Once public, fork PRs get no `id-token` so attest fails the dry run; add a same-repo condition to attest's `if:` and fix the header comment (r2 N3) | open |
+| 2026-12-06 | #70 U4.9a | `.github/workflows/release.yml` | The on-main tag check has never run because the ruleset blocks all tags; add a non-main tag rejection to U4.9b's checklist (r2 N4) | open |
+| 2026-12-06 | #69 U4.11a | `packages/cli/test/privacy/net-flags.ts` | A directory named `x.net.test.ts` passes the net-test target rule (r1 N1) | open (deferred) |
+| 2026-12-06 | #69 U4.11a | `packages/cli/test/privacy/net-flags.ts` | `checkSources` scans only `packages/cli/deno.json` for a `permissions` key, not workspace member configs (r1 N2) | fixed (#69, f7da4df) |
+| 2026-12-06 | #69 U4.11a | `packages/cli/test/privacy/recorder.net.test.ts` | `assertWholeFileGets` checks only a count; add `assertFetchedExactly(paths)` so U4.11b checks every vendor file is fetched (r1 N3) | open (deferred) |
 | 2026-12-06 | #85 P3b | `packages/display/src/condition.ts` | Parser and base-metric tables duplicated from `cvss.ts` (r1 N1, N2; r2 N1); export `parseVector` and `CvssVersion` from `cvss.ts` and reuse them | open |
 | 2026-12-06 | #85 P3b | `packages/display/src/condition.ts` | A whitespace-only ADP source name passes the source-name check (r2 N2) | open |
 | 2026-12-06 | #85 P3b | `packages/display/src/condition.ts` | A CNA vector that is present but unparseable is not surfaced in the line (r2 N3) | open |
