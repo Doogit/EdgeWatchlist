@@ -1222,3 +1222,90 @@ Deno.test("s3 r2-N9 U+FEFF inside a header name is not removed", () => {
   const lead = ok(`﻿﻿client,device,vendor,product,version\nAcme,d,Fortinet,FortiOS,7.2.5\n`);
   assert.equal(lead.rows.length, 1);
 });
+
+Deno.test("s9 r3-M1 a header that spans lines is a file error naming the lines, not a swallowed device", () => {
+  for (const extra of ["notes", "x_notes"]) {
+    const e = fail(
+      `client,device,vendor,product,version,"${extra}\nAcme,fw-01,Fortinet,FortiOS,7.2.5,"\nAcme,fw-02,Fortinet,FortiOS,7.2.5,x\n`,
+    );
+    assert.equal(e.code as string, "header_line_break", extra);
+    assert.equal(e.line, 1);
+    assert.equal(e.message, "Line 1: a header cell holds a line break (the header spans lines 1 to 2); check for a stray quote.");
+  }
+  // The header's real line number after blank lines.
+  const late = fail(`\n,,\nclient,device,vendor,product,version,"n\nAcme,fw-01,Fortinet,FortiOS,7.2.5,"\nA,b,c,d,e,f\n`);
+  assert.equal(late.code as string, "header_line_break");
+  assert.equal(late.line, 3);
+  // A lone CR inside a quoted header cell: many editors show it as a line break.
+  const cr = fail(`client,device,vendor,product,version,"n\rAcme,fw-01,Fortinet,FortiOS,7.2.5,"\nAcme,fw-02,Fortinet,FortiOS,7.2.5,x\n`);
+  assert.equal(cr.code as string, "header_line_break");
+  assert.equal(cr.message, "Line 1: a header cell holds a line break; check for a stray quote.");
+});
+
+Deno.test("s9 r3-S1 a lone CR inside a quoted unknown cell gets the row_spans_lines warning", () => {
+  const r = ok(
+    "client,device,vendor,product,version,x_n\r\nAcme,fw-01,Fortinet,FortiOS,7.2.5,\"note\rAcme,fw-02,Fortinet,FortiOS,6.0.0,\"\r\n",
+  );
+  assert.deepEqual(r.rows.map((x) => x.device), ["fw-01"]);
+  const w = r.warnings.filter((x) => x.code === "row_spans_lines");
+  assert.equal(w.length, 1);
+  assert.equal(w[0].line, 2);
+  assert.equal(
+    w[0].message,
+    "Line 2: a quoted cell holds a lone CR, which many editors show as a line break; check for a stray quote.",
+  );
+});
+
+Deno.test("s9 r3-S2 a line break in a known cell also names the lines the record spans", () => {
+  const r = ok(
+    `${H}\nAcme,fw-01,Fortinet,FortiOS,"7.2.5\nAcme,fw-02,Fortinet,FortiOS,6.0.0",,,\nAcme,fw-03,Fortinet,FortiOS,7.0.1,,,\n`,
+  );
+  assert.deepEqual(r.unverified.map((u) => [u.line, u.code, u.column]), [[2, "line_break_in_cell", "version"]]);
+  assert.deepEqual(r.rows.map((x) => x.line), [4]);
+  const w = r.warnings.filter((x) => x.code === "row_spans_lines");
+  assert.deepEqual(w.map((x) => [x.line, (x as { endLine?: number }).endLine]), [[2, 3]]);
+  assert.equal(w[0].message, "Line 2: this row spans lines 2 to 3; check for a stray quote.");
+});
+
+Deno.test("s5 r3-S3 a blank repeat names the line the set value came from", () => {
+  const r = ok(
+    file(line({ device: "fw" }), line({ device: "fw", internet_facing: "no" }), line({ device: "fw" })),
+  );
+  const w = r.warnings.filter((x) => x.code === "duplicate_tag_blank");
+  assert.deepEqual(w.map((x) => [x.line, x.otherLine]), [[3, 2], [4, 3]]);
+  assert.equal(
+    w[1].message,
+    'Line 4: device "fw" for client "Acme" repeats line 3; "internet_facing" is blank on one row. The set value is used. This lowers priority: a blank would be treated as internet-facing.',
+  );
+  assert.equal(r.rows[0].internetFacing, false);
+});
+
+Deno.test("s9 r3-S4 section 9 names every code and has a duplicate_tag_blank row", () => {
+  const spec = Deno.readTextFileSync(new URL("../../../docs/csv-spec.md", import.meta.url));
+  const s9 = spec.slice(spec.indexOf("## 9."), spec.indexOf("## 10."));
+  const codes = [
+    "invalid_utf8", "lone_cr", "empty_file", "header_only", "file_too_large", "too_many_rows", "header_delimiter",
+    "header_malformed_quote", "header_line_break", "missing_column", "duplicate_header", "unterminated_quote",
+    "wrong_cell_count", "required_blank", "cell_too_long", "conflicting_duplicate", "malformed_quote",
+    "line_break_in_cell", "duplicate_repeat", "duplicate_tag_differs", "duplicate_tag_blank", "duplicate_row_failed",
+    "row_spans_lines", "client_spelling_merged", "internet_facing_invalid", "criticality_invalid",
+  ];
+  for (const c of codes) assert.ok(s9.includes(`| \`${c}\` |`), `section 9 has no code cell for ${c}`);
+  assert.ok(s9.includes("`Line N: duplicate_tag_blank.`"));
+});
+
+Deno.test("s3 r3-N1 a line of only NBSP and commas is blank, like spaces and tabs", () => {
+  const r = ok(file(line(), " , ,,,,,,", "\t,,,,,,,"));
+  assert.equal(r.rowsRead, 1);
+  assert.equal(r.unverified.length, 0);
+});
+
+Deno.test("s3 r3-N2 a space after a leading BOM in the first header name is trimmed", () => {
+  const r = ok("﻿﻿ client,device,vendor,product,version\nAcme,d,Fortinet,FortiOS,7.2.5\n");
+  assert.equal(r.rows.length, 1);
+});
+
+Deno.test("s9 r3-N4 esc writes a line feed as \\u000a", async () => {
+  const m = (await import("../src/csv.ts")) as unknown as { esc: (s: string) => string };
+  assert.equal(m.esc("a\nb\rc"), "a\\u000ab\\u000dc");
+});
