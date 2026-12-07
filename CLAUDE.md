@@ -13,7 +13,7 @@ Draft. Your global `~/.claude/CLAUDE.md` still applies; this file adds the proje
 - **Still open:** Q-01 name, Q-02 priority thresholds (after pilot), Q-04 (the owner). D-50 to D-56 were settled by panel consensus on 2026-11-24 at the owner's request. Open design questions go to a multi-persona panel, not to the owner one by one.
 - **Review output** goes in `docs/reviews/`. Findings that change a decision are applied to `docs/DECISIONS.md` with a dated line.
 - **Review findings (the owner, 2026-11-26):** a PR merges only after every must-fix and every should-fix is fixed on its branch. If a should-fix truly cannot be fixed (impossible, or wrong on evidence), the PR's Independent review section says why, and the owner accepts it before merge. Every nit is logged in `docs/reviews/nits.md` (date, PR, file, note, status) on `main`. Nits are not left only in a PR body or a review digest.
-- **Git:** remote `github.com/Doogit/EdgeWatchlist` (private). `main` holds docs; source work goes in `.worktrees/<branch-slug>` branched from `origin/main`.
+- **Git:** remote `github.com/Doogit/EdgeWatchlist` (private). `main` holds docs; source work goes in `.worktrees/<branch-slug>` branched from `origin/main`. `docs/plans/` is gitignored (owner, 2026-12-07): the plans live only in the main checkout, are edited there in place with no PR, and are not in worktrees or on GitHub after 2026-12-07.
 - `ARCHITECTURE.md` and `DECISIONS.md` at the repo root are byte-identical copies of the `docs/` files. `docs/` is canonical; do not edit the root copies.
 
 ## What this is
