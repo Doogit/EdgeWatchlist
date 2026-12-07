@@ -115,6 +115,11 @@ export type CsvWarning = {
   /** The earlier line named in duplicate and spelling warnings. */
   otherLine?: number;
   column?: KnownColumn;
+  /** Structured fields (r1 S8) so callers need not parse `message`. Raw, not escaped. */
+  client?: string;
+  device?: string;
+  /** The later spelling merged into `client` (client_spelling_merged only). */
+  spelling?: string;
 };
 
 export type CsvParseOk = {
@@ -145,7 +150,7 @@ const ECHO_MAX = 100;
  * Folds through lower, upper, lower so that U+00DF and U+1E9E both become "ss" (full folding).
  * Deviation, on the safe side: U+0131 (dotless i) also merges with "i"; CaseFolding.txt keeps it apart.
  */
-function keyOf(s: string): string {
+export function keyOf(s: string): string {
   return s.normalize("NFC").toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
 }
 
@@ -170,6 +175,29 @@ function overLimit(s: string, max: number): boolean {
   let n = 0;
   for (const _ of s) if (++n > max) return true;
   return false;
+}
+
+/**
+ * Makes cell text safe to print (r1 S7): escapes C0 and C1 controls, DEL, U+2028, U+2029, bidi controls,
+ * the quote and the backslash, so a cell cannot clear the screen or forge a message line.
+ */
+export function esc(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const c = ch.codePointAt(0) as number;
+    if (ch === '"' || ch === "\\") out += `\\${ch}`;
+    else if (
+      c < 0x20 ||
+      (c >= 0x7f && c <= 0x9f) ||
+      c === 0x2028 ||
+      c === 0x2029 ||
+      (c >= 0x202a && c <= 0x202e) ||
+      (c >= 0x2066 && c <= 0x2069)
+    )
+      out += `\\u${c.toString(16).padStart(4, "0")}`;
+    else out += ch;
+  }
+  return out;
 }
 
 /** At most `n` code points, so a hostile cell is never echoed whole. */
@@ -444,7 +472,7 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
       });
     }
     const found = names.filter((nm) => nm !== "");
-    const shown = found.slice(0, 50).map((nm) => clip(nm, ECHO_MAX));
+    const shown = found.slice(0, 50).map((nm) => esc(clip(nm, ECHO_MAX)));
     const more = found.length > 50 ? ` and ${found.length - 50} more` : "";
     return fileError({
       code: "missing_column",
@@ -458,7 +486,7 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
       code: "duplicate_header",
       line: head.line,
       column: dupes[0],
-      message: `Line ${head.line}: column "${dupes[0]}" appears twice.`,
+      message: `Line ${head.line}: column "${esc(dupes[0])}" appears twice.`,
     });
   }
   if (dataCount === 0) return fileError({ code: "header_only", message: "No data rows after the header." });
@@ -561,7 +589,10 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
         line: st.line,
         code: "client_spelling_merged",
         otherLine: first.line,
-        message: `Line ${st.line}: client "${st.clientCanon}" is treated as "${first.canon}" from line ${first.line}.`,
+        client: first.canon,
+        device: st.values.device,
+        spelling: st.clientCanon,
+        message: `Line ${st.line}: client "${esc(st.clientCanon)}" is treated as "${esc(first.canon)}" from line ${first.line}.`,
       });
     }
     st.clientCanon = first.canon;
@@ -601,7 +632,9 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
           line: valid[0].line,
           code: "duplicate_row_failed",
           otherLine: f.line,
-          message: `Line ${valid[0].line}: device "${valid[0].values.device}" for client "${valid[0].clientCanon}" also appears on line ${f.line}, which failed. Check that line.`,
+          client: valid[0].clientCanon,
+          device: valid[0].values.device,
+          message: `Line ${valid[0].line}: device "${esc(valid[0].values.device)}" for client "${esc(valid[0].clientCanon ?? "")}" also appears on line ${f.line}, which failed. Check that line.`,
         });
       }
     }
@@ -613,13 +646,15 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
     // Source line of each current value (r1 S4); a later row's value takes over when it fills a blank.
     const curLine: Record<TagColumn, number> = { model: used.line, internet_facing: used.line, criticality: used.line };
     for (const col of TAG_COLUMNS) if (used.tags[col].set) earlier[col].push(used.tags[col]);
-    const who = (m: RowState) => `device "${m.values.device}" for client "${used.clientCanon}"`;
+    const who = (m: RowState) => `device "${esc(m.values.device)}" for client "${esc(used.clientCanon ?? "")}"`;
     for (const m of valid.slice(1)) {
       repeatRows.add(m);
       warnings.push({
         line: m.line,
         code: "duplicate_repeat",
         otherLine: used.line,
+        client: used.clientCanon,
+        device: m.values.device,
         message: `Line ${m.line}: ${who(m)} repeats line ${used.line}. This row is ignored.`,
       });
       for (const col of TAG_COLUMNS) {
@@ -630,7 +665,7 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
               line: m.line,
               code: "duplicate_tag_differs",
               otherLine: used.line,
-              column: col,
+              column: col, client: used.clientCanon, device: m.values.device,
               message: `Line ${m.line}: ${who(m)} repeats line ${used.line} but "${col}" differs. The value is ignored for this device.`,
             });
           }
@@ -652,7 +687,7 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
             line: m.line,
             code: "duplicate_tag_blank",
             otherLine: used.line,
-            column: col,
+            column: col, client: used.clientCanon, device: m.values.device,
             message: `Line ${m.line}: ${who(m)} repeats line ${used.line}; "${col}" is blank on one row. The set value is used.${lowers}`,
           });
         } else if (!sameTag(cur[col], t)) {
@@ -663,7 +698,7 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
             line: m.line,
             code: "duplicate_tag_differs",
             otherLine: other,
-            column: col,
+            column: col, client: used.clientCanon, device: m.values.device,
             message: `Line ${m.line}: ${who(m)} repeats line ${other} but "${col}" differs. The value is ignored for this device.`,
           });
         }
@@ -685,7 +720,7 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
         line: st.line,
         code: "conflicting_duplicate",
         otherLines: others,
-        reason: `Line ${st.line}: device "${v.device}" for client "${st.clientCanon}" conflicts with ${lines}. All rows of this device are unverified.`,
+        reason: `Line ${st.line}: device "${esc(v.device)}" for client "${esc(st.clientCanon ?? "")}" conflicts with ${lines}. All rows of this device are unverified.`,
         raw: rawKnown(v),
       });
       continue;
@@ -700,7 +735,9 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
         line: st.line,
         code: "internet_facing_invalid",
         column: "internet_facing",
-        message: `Line ${st.line}: "internet_facing" must be yes, no, true, false, 1 or 0, not "${tagIf.internet_facing.invalid}". This tag is ignored.`,
+        client: st.clientCanon,
+        device: st.values.device,
+        message: `Line ${st.line}: "internet_facing" must be yes, no, true, false, 1 or 0, not "${esc(tagIf.internet_facing.invalid)}". This tag is ignored.`,
       });
     }
     if (tagIf.criticality.invalid !== undefined) {
@@ -708,7 +745,9 @@ export function parseInventoryCsv(bytes: Uint8Array): CsvParseResult {
         line: st.line,
         code: "criticality_invalid",
         column: "criticality",
-        message: `Line ${st.line}: "criticality" must be low, medium, high, 1, 2 or 3, not "${tagIf.criticality.invalid}". This tag is ignored.`,
+        client: st.clientCanon,
+        device: st.values.device,
+        message: `Line ${st.line}: "criticality" must be low, medium, high, 1, 2 or 3, not "${esc(tagIf.criticality.invalid)}". This tag is ignored.`,
       });
     }
     if (repeatRows.has(st)) continue;
