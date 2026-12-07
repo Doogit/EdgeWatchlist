@@ -1,14 +1,16 @@
 // Static check of how the CLI tests are run (U4.11a): every deno command in packages/cli/deno.json
-// tasks and every ci.yml command that mentions packages/cli. No network permission except exactly
-// --allow-net=127.0.0.1 on `deno test` of *.net.test.ts files; never -A, --allow-all, -N, remote
-// imports or a permission set from the config file.
+// tasks and in every ci.yml job that checks out the repo. Fails closed: only `deno test` and
+// `deno check`, only the flags below, no $VAR in the arguments, and network only as exactly
+// --allow-net=127.0.0.1 on `deno test` of *.net.test.ts files.
 
 export const ALLOWED_NET = "--allow-net=127.0.0.1";
 export const NET_TEST = /\.net\.test\.ts$/;
 export const NAMESPACE_SCRIPT = "packages/cli/test/privacy/no-network-run.sh";
 
-// Flags whose value may follow as the next word, so that word is not a test path.
-const VALUE_FLAGS = new Set(["--config", "-c", "--filter", "--import-map", "--reporter", "--location", "--lock", "--cert"]);
+// Every other flag fails. --config takes its value as the next word or after =.
+const ALLOWED_FLAGS = new Set(["--config", "--no-config", "--allow-read", "--allow-write", "--allow-env"]);
+// The only --ignore allowed: the no-net step leaves out the net tests and nothing else.
+const ALLOWED_IGNORE = "--ignore=**/*.net.test.ts";
 
 const OPERATOR = /^[;&|()`]$/;
 
@@ -41,9 +43,11 @@ export function words(line: string): string[] {
   return out;
 }
 
-const isDeno = (w: string) => w === "deno";
+// deno by name or through a path (~/.deno/bin/deno, C:\deno\deno.exe).
+const isDeno = (w: string) => /(^|[/\\])deno(\.exe)?$/.test(w);
 
 // The arguments of every deno command in a line (the words after deno, up to a shell operator).
+// A quoted word that holds a command (sh -c '...', "$(...)") is searched too.
 export function denoCalls(line: string): string[][] {
   const calls: string[][] = [];
   let cmd: string[] = [];
@@ -54,7 +58,10 @@ export function denoCalls(line: string): string[][] {
   };
   for (const w of words(line)) {
     if (OPERATOR.test(w)) end();
-    else cmd.push(w);
+    else {
+      if (/[\s;&|()`]/.test(w)) calls.push(...denoCalls(w));
+      cmd.push(w);
+    }
   }
   end();
   return calls;
@@ -74,7 +81,7 @@ export function netProblems(line: string): string[] {
   return denoCalls(line).flatMap(callProblems);
 }
 
-// Problems in one deno command, given its arguments.
+// Problems in one deno command, given its arguments. An allowlist: any flag not listed fails.
 function callProblems(args: string[]): string[] {
   const problems: string[] = [];
   if (args[0] !== "test" && args[0] !== "check") {
@@ -86,22 +93,24 @@ function callProblems(args: string[]): string[] {
     const t = args[i];
     if (/^[0-9]*[<>]/.test(t)) {
       if (/^[0-9]*[<>]+$/.test(t)) i++; // the redirect target is the next word
-    } else if (t.startsWith("--")) {
+    } else if (t.includes("$")) problems.push(`${t}: a variable can hide a flag`);
+    else if (t.startsWith("--")) {
       const name = t.split("=")[0];
-      if (name === "--allow-all") problems.push(`${t} grants every permission`);
-      else if (name === "--allow-net") {
-        if (t === ALLOWED_NET) net = true;
-        else problems.push(`${t} (only ${ALLOWED_NET} is allowed)`);
-      } else if (name === "--allow-import") problems.push(`${t} allows remote imports`);
+      if (t === ALLOWED_NET) net = true;
+      else if (t === "--config") i++;
+      else if (ALLOWED_FLAGS.has(name) || t === ALLOWED_IGNORE) continue;
+      else if (name === "--allow-all") problems.push(`${t} grants every permission`);
+      else if (name === "--allow-net") problems.push(`${t} (only ${ALLOWED_NET} is allowed)`);
+      else if (name === "--allow-import") problems.push(`${t} allows remote imports`);
       else if (name === "--permission-set") problems.push(`${t} loads permissions from the config file`);
-      else if (VALUE_FLAGS.has(t)) i++;
-    } else if (/^-[A-Za-z]/.test(t)) {
+      else problems.push(`${t} is not an allowed flag`);
+    } else if (t.startsWith("-")) {
       const letters = t.slice(1).split("=")[0];
       if (letters.includes("A")) problems.push(`${t} grants every permission`);
       if (letters.includes("N")) problems.push(`${t} is --allow-net (write ${ALLOWED_NET} in full)`);
       if (letters.includes("I")) problems.push(`${t} allows remote imports`);
       if (letters.includes("P")) problems.push(`${t} loads permissions from the config file`);
-      if (VALUE_FLAGS.has(t)) i++;
+      if (!/[ANIP]/.test(letters)) problems.push(`${t} is not an allowed flag`);
     } else targets.push(t);
   }
   if (net && (args[0] !== "test" || targets.length === 0 || !targets.every((t) => NET_TEST.test(t)))) {
@@ -136,6 +145,26 @@ function checkedJobs(ciYml: string): string {
     .join("\n");
 }
 
+// YAML joins the lines of a folded (run: >) value, and of a plain or quoted value that goes on to
+// the next line, into one shell line the line-by-line check cannot see. Only run: | or one line.
+function runScalarProblems(yml: string): string[] {
+  const out: string[] = [];
+  const lines = yml.split(/\r?\n/);
+  lines.forEach((l, i) => {
+    const m = /^(\s*(?:-\s+)?)run:\s*(.*?)\s*$/.exec(l);
+    if (!m) return;
+    const value = m[2];
+    if (value.startsWith(">")) out.push(`ci.yml: run: ${value} (folded) joins lines; use run: |`);
+    else if (value && !/^\|[-+]?$/.test(value)) {
+      const next = lines.slice(i + 1).find((x) => x.trim() !== "");
+      if (next && next.search(/\S/) > m[1].length && !next.trim().startsWith("#")) {
+        out.push(`ci.yml: run: value goes on to the next line; use run: |: ${l.trim()}`);
+      }
+    }
+  });
+  return out;
+}
+
 // Every problem in the CLI's deno.json and ci.yml.
 export function checkSources(denoJson: string, ciYml: string): string[] {
   const out: string[] = [];
@@ -145,7 +174,9 @@ export function checkSources(denoJson: string, ciYml: string): string[] {
     const cmd = typeof task === "string" ? task : (task.command ?? "");
     for (const line of denoCommands(cmd)) for (const p of netProblems(line)) out.push(`deno.json task ${name}: ${p}`);
   }
-  const ci = denoCommands(checkedJobs(ciYml));
+  const jobs = checkedJobs(ciYml);
+  out.push(...runScalarProblems(jobs));
+  const ci = denoCommands(jobs);
   for (const line of ci) for (const p of netProblems(line)) out.push(`ci.yml: ${p}: ${line}`);
   const tests = ci.flatMap(denoCalls).filter((a) => isTest(a) && a.some((w) => w.includes("packages/cli")));
   if (!tests.some((l) => !isNetTest(l))) out.push("ci.yml: no CLI `deno test` step without network");

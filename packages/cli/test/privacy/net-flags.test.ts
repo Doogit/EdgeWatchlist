@@ -109,5 +109,6 @@ Deno.test("checkSources: rejects a run: value the line check cannot read whole",
     assert.match(checkSources(goodJson, `${goodCi}\n${step}`).join("\n"), expected, step);
   }
   const fine = "      - run: deno check packages/cli/src/main.ts\n        env:\n          NO_COLOR: '1'";
-  assert.deepEqual(checkSources(goodJson, `${goodCi}\n${fine}`), []);
+  // Before goodCi: its flat run: lines sit at column 0, so an indented line after them would continue them.
+  assert.deepEqual(checkSources(goodJson, `${fine}\n${goodCi}`), []);
 });
