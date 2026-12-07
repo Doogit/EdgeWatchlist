@@ -1,6 +1,6 @@
 # Persona panel on the owner's open gates (2026-12-04)
 
-The owner asked what his sign-off on K-CSV (#56), K-LABELS (#61) and the prep drafts (#60) actually needs, and asked for a review from the users' point of view.
+The owner asked what their sign-off on K-CSV (#56), K-LABELS (#61) and the prep drafts (#60) actually needs, and asked for a review from the users' point of view.
 
 Panel: 5 personas, all sonnet, each reading only the files under review.
 - **Sam:** small-MSP technician.
@@ -150,7 +150,7 @@ Dropped after checking: the claim that 9 QNAP products are missing from catalog 
 
 **Time.** About 20 minutes to accept the recommendations and the short list, once the fixes are in. A full 108-product review would take hours.
 
-## The owner's answers (2026-12-05)
+## Owner's answers (2026-12-05)
 
 Rule: where the panel agreed, take its recommendation. Where it did not, settle the question with external research, recorded in `docs/research/2026-12-05-gate-questions-research.md`.
 
