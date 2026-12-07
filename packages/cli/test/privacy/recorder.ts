@@ -76,6 +76,11 @@ export function violations(r: Recorded, expect: Expect): string[] {
   return out;
 }
 
+// Stub (review r4 M1 tests first): not yet implemented.
+export function auditViolations(_text: string, _host: string): string[] {
+  return [];
+}
+
 export type Recorder = {
   baseUrl: string; // ends with "/"; the CLI's data base URL in tests
   requests: Recorded[];
