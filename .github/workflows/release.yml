@@ -2,12 +2,11 @@ name: Release
 
 # U4.9a (D-51): the CLI release pipeline. A pushed version tag runs every job, including publish.
 # A pull request that touches this file or packages/cli runs the same build, checksum, scan, size
-# and attestation jobs as a dry run; the publish job's `if:` keeps it from running. While the repo
-# is private the attest job is skipped and a notice job says so; on a tag push the notice job fails
-# the run, so a tag never ends green without a release (D-51, 2026-12-06).
-# Once public, attest also runs on pull requests, so the dry run proves the attest path. Only an
-# attestation whose source ref is a vX.Y.Z tag (refs/tags/vX.Y.Z) and whose signer is this workflow
-# is a release; the release notes give the verify command that pins both.
+# and attestation jobs as a dry run; the publish job's `if:` keeps it from running. The repo is
+# public (D-51, 2026-12-07), so attest always runs and the dry run proves the attest path; if the
+# repo went private again, attest would fail and so would the run. Only an attestation whose source
+# ref is a vX.Y.Z tag (refs/tags/vX.Y.Z) and whose signer is this workflow is a release; the release
+# notes give the verify command that pins both.
 # The first tagged release, and the final baked permissions, are U4.9b.
 on:
   push:
@@ -237,33 +236,12 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # Artifact attestations are not available on a user-owned private repo; they need a public repo
-  # (or an Enterprise Cloud organisation). PR #70's run failed with "Feature not available for
-  # user-owned private repositories". The job is skipped while the repo is private (D-51,
-  # 2026-12-06), and publish needs it, so no release can go out without attestations.
-  attest-skipped-notice:
-    name: Attestations skipped (private repo)
-    if: github.event.repository.private
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions: {}
-    steps:
-      - name: Explain the skipped attest job
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-        run: |
-          msg="Attestations skipped: the repo is private, and GitHub attestations need a public repo (or an Enterprise Cloud organisation). U4.9b's first tag needs a public repo or another signature (D-51, 2026-12-06)."
-          { echo "## Attestation"; echo; echo "$msg"; } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$REF_TYPE" = tag ]; then
-            echo "::error::$msg No release was made for this tag."
-            exit 1
-          fi
-          echo "::warning::$msg"
-
+  # Attestations need a public repo (on a user-owned private repo GitHub refuses them). No `if:`:
+  # the job runs on every pull request and tag, and publish needs it, so no release goes out
+  # without attestations (D-51, 2026-12-07).
   attest:
     name: Attest and verify provenance
     needs: build
-    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
