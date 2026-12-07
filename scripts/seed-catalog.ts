@@ -43,6 +43,8 @@ export interface SeedStats {
   retired_products: string[];
   retired_vendors: string[];
   removed_aliases: { source: string; vendor: string; product: string }[];
+  // Added by migration 0013; absent on an older database.
+  vendors_queued?: string[];
 }
 
 const VENDOR_STATUS = ["pilot", "supported", "paused"];
@@ -142,6 +144,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
       for (const p of stats.retired_products) console.warn(`seed-catalog: product retired: ${p}`);
       for (const a of stats.removed_aliases)
         console.warn(`seed-catalog: alias removed: ${a.source} "${a.vendor}" / "${a.product}"`);
+      if (Array.isArray(stats.vendors_queued))
+        console.log(
+          `seed-catalog: vendors queued: ${stats.vendors_queued.length ? stats.vendors_queued.join(", ") : "none"}`,
+        );
       console.log(`seed-catalog: OK ${JSON.stringify(stats)}`);
     },
     (e: Error) => {
