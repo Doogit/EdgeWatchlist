@@ -45,7 +45,11 @@ echo "namespace routes: none"
 # A network namespace does not isolate filesystem Unix sockets, and a daemon in the host namespace
 # (systemd-resolved, D-Bus, nscd) can send a DNS query for a name it is asked about (review r3 S1).
 # So an AF_UNIX connect or send fails the run too, and a second canary proves the trace sees one.
+# One shape is allowed: a connect to a filesystem path that fails with ENOENT. No socket is there,
+# so nothing is sent. glibc probes /var/run/nscd/socket this way on every user lookup (CI run
+# 47752908270); a successful or refused connect, an abstract socket, or any send still fails.
 NETWORK='AF_INET|AF_UNIX'
+NO_SOCKET='^[0-9]+ +connect\([0-9]+, \{sa_family=AF_UNIX, sun_path="([^"\\]|\\.)*"\}, [0-9]+\) = -1 ENOENT \('
 trace=$(mktemp)
 strace -f -qq -e trace=connect,sendto,sendmsg,sendmmsg -o "$trace" bash -c 'exec 3<>/dev/tcp/192.0.2.1/80' 2>/dev/null || true
 if ! grep -q AF_INET "$trace"; then
@@ -78,11 +82,13 @@ run_cli() { # expected-exit expected-output-fragment args...
     fail=1
     printf '%s\n' "$out"
   fi
-  if grep -Eq "$NETWORK" "$trace"; then
+  local hits
+  hits=$(grep -E "$NETWORK" "$trace" | grep -Ev "$NO_SOCKET" || true)
+  if [ -n "$hits" ]; then
     verdict=FAIL
     fail=1
     echo "the CLI tried to reach the network or a local socket:"
-    grep -E "$NETWORK" "$trace"
+    printf '%s\n' "$hits"
   fi
   echo "cli $*: exit $status (want $want) -> $verdict"
 }
