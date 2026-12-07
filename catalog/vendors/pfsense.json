@@ -13,6 +13,7 @@
    "cve@mitre.org"
   ],
   "own_filers": [],
+  "own_filer_org_ids": [],
   "own_filers_reviewed": false,
   "notes": "Netgate does not file its own CVE records; all are third-party (VulnCheck, ZDI, MITRE). See D-26."
  },
