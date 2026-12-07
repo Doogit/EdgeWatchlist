@@ -10,12 +10,20 @@ export const NAMESPACE_SCRIPT = "packages/cli/test/privacy/no-network-run.sh";
 // Flags whose value may follow as the next word, so that word is not a test path.
 const VALUE_FLAGS = new Set(["--config", "-c", "--filter", "--import-map", "--reporter", "--location", "--lock", "--cert"]);
 
-// Shell words with quotes removed. Enough for the one-line commands in ci.yml and deno.json.
+const OPERATOR = /^[;&|()`]$/;
+
+// Shell words with quotes removed; each of ; & | ( ) ` outside quotes is a word of its own.
+// Enough for the one-line commands in ci.yml and deno.json.
 export function words(line: string): string[] {
   const out: string[] = [];
   let cur = "";
   let quote: string | null = null;
   let quoted = false;
+  const end = () => {
+    if (cur || quoted) out.push(cur);
+    cur = "";
+    quoted = false;
+  };
   for (const c of line) {
     if (quote) {
       if (c === quote) quote = null;
@@ -23,17 +31,34 @@ export function words(line: string): string[] {
     } else if (c === "'" || c === '"') {
       quote = c;
       quoted = true;
-    } else if (/\s/.test(c)) {
-      if (cur || quoted) out.push(cur);
-      cur = "";
-      quoted = false;
+    } else if (/\s/.test(c)) end();
+    else if (OPERATOR.test(c)) {
+      end();
+      out.push(c);
     } else cur += c;
   }
-  if (cur || quoted) out.push(cur);
+  end();
   return out;
 }
 
-const isDeno = (w: string) => /(^|[=(`])deno$/.test(w);
+const isDeno = (w: string) => w === "deno";
+
+// The arguments of every deno command in a line (the words after deno, up to a shell operator).
+export function denoCalls(line: string): string[][] {
+  const calls: string[][] = [];
+  let cmd: string[] = [];
+  const end = () => {
+    const i = cmd.findIndex(isDeno);
+    if (i >= 0) calls.push(cmd.slice(i + 1));
+    cmd = [];
+  };
+  for (const w of words(line)) {
+    if (OPERATOR.test(w)) end();
+    else cmd.push(w);
+  }
+  end();
+  return calls;
+}
 
 // Every shell line that runs deno, with backslash continuations joined. Comment lines are skipped.
 export function denoCommands(text: string): string[] {
@@ -41,33 +66,24 @@ export function denoCommands(text: string): string[] {
     .replace(/\s*\\\r?\n\s*/g, " ")
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter((l) => !l.startsWith("#") && words(l).some(isDeno));
+    .filter((l) => !l.startsWith("#") && denoCalls(l).length > 0);
 }
 
-// The words of the first deno command in the line, up to a shell operator or the end of $( ... ).
-function denoArgs(line: string): string[] {
-  const w = words(line);
-  const args: string[] = [];
-  for (const t of w.slice(w.findIndex(isDeno) + 1)) {
-    if (/^(\||&&|;|[0-9]*>)/.test(t)) break;
-    if (/[);]$/.test(t)) {
-      args.push(t.slice(0, -1));
-      break;
-    }
-    args.push(t);
-  }
-  return args;
-}
-
-// Problems in one deno command; empty when it is allowed.
+// Problems in every deno command in the line; empty when all are allowed.
 export function netProblems(line: string): string[] {
-  const args = denoArgs(line);
+  return denoCalls(line).flatMap(callProblems);
+}
+
+// Problems in one deno command, given its arguments.
+function callProblems(args: string[]): string[] {
   const problems: string[] = [];
   let net = false;
   const targets: string[] = [];
   for (let i = 1; i < args.length; i++) {
     const t = args[i];
-    if (t.startsWith("--")) {
+    if (/^[0-9]*[<>]/.test(t)) {
+      if (/^[0-9]*[<>]+$/.test(t)) i++; // the redirect target is the next word
+    } else if (t.startsWith("--")) {
       const name = t.split("=")[0];
       if (name === "--allow-all") problems.push(`${t} grants every permission`);
       else if (name === "--allow-net") {
@@ -91,7 +107,8 @@ export function netProblems(line: string): string[] {
   return problems;
 }
 
-const isNetTest = (line: string) => denoArgs(line)[0] === "test" && denoArgs(line).includes(ALLOWED_NET);
+const isTest = (args: string[]) => args[0] === "test";
+const isNetTest = (args: string[]) => isTest(args) && args.includes(ALLOWED_NET);
 
 function hasKey(v: unknown, key: string): boolean {
   if (Array.isArray(v)) return v.some((x) => hasKey(x, key));
@@ -110,7 +127,7 @@ export function checkSources(denoJson: string, ciYml: string): string[] {
   }
   const ci = denoCommands(ciYml).filter((l) => l.includes("packages/cli"));
   for (const line of ci) for (const p of netProblems(line)) out.push(`ci.yml: ${p}: ${line}`);
-  const tests = ci.filter((l) => denoArgs(l)[0] === "test");
+  const tests = ci.flatMap(denoCalls).filter((a) => isTest(a) && a.some((w) => w.includes("packages/cli")));
   if (!tests.some((l) => !isNetTest(l))) out.push("ci.yml: no CLI `deno test` step without network");
   if (!tests.some(isNetTest)) out.push(`ci.yml: no CLI \`deno test\` step with ${ALLOWED_NET} for *.net.test.ts`);
   const runsScript = ciYml.split(/\r?\n/).some((l) => !l.trim().startsWith("#") && l.includes(NAMESPACE_SCRIPT));
