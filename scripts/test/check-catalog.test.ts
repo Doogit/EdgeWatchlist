@@ -533,7 +533,7 @@ test("catalog version_hint: 200 characters pass, 201 fail", () => {
   expectIssue([file(j)], "acme.json", /version_hint: must be a non-empty string of at most 200 characters/);
 });
 
-// Oracle: docs/reviews/2026-12-05-k-catalog-panel.md, section 2 Parts 3 and 4 (Netgate: keep none).
+// Oracle: the K-CATALOG panel record of 2026-12-05 (docs/reviews/, main checkout only), section 2 Parts 3 and 4 (Netgate: keep none).
 test("catalog own_filer_org_ids: the real catalog holds the K-CATALOG panel values", () => {
   const want: Record<string, string[]> = {
     cisco: ["d1c1063e-7a18-46af-9102-31f8928bc633"],

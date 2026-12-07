@@ -492,6 +492,10 @@ test("the RPC rejects a malformed payload (backstop) and writes nothing", async 
       (fs[0].vendor as Row).own_filer_org_ids = "d1c1063e-7a18-46af-9102-31f8928bc633";
       return { p_catalog: fs };
     }],
+    ["own_filer_org_ids with a null entry", (fs) => {
+      (fs[0].vendor as Row).own_filer_org_ids = [null];
+      return { p_catalog: fs };
+    }],
     ["own_filer_org_ids entry not a UUID", (fs) => {
       (fs[0].vendor as Row).own_filer_org_ids = ["not-a-uuid"];
       return { p_catalog: fs };
