@@ -39,8 +39,8 @@ function check(file: unknown, version: string, computedHash: string): string[] {
 const HASH_A = "a".repeat(64);
 const HASH_B = "b".repeat(64);
 
-test("NORMALIZER_VERSION is the string 3 (U2.9 SonicWall trains)", () => {
-  assert.equal(NORMALIZER_VERSION, "3");
+test("NORMALIZER_VERSION is the string 4 (U2.10 D-26 exact-only non-vendor records)", () => {
+  assert.equal(NORMALIZER_VERSION, "4");
 });
 
 test("RULES_FORMAT is semver with major 1", () => {

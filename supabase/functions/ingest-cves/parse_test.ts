@@ -391,11 +391,48 @@ Deno.test("U17 every vendor fixture parses to a record", async () => {
       ok(Array.isArray(e.rules) && e.rules.length > 0, `${slug} rules`);
       ok(HEX64.test(e.entry_sha256), `${slug} entry_sha256`);
       eq(e.has_unparsed, e.rules.some((r) => r.kind === "unparsed"), `${slug} has_unparsed`);
-      eq(e.exact_only, e.rules.every((r) => r.kind === "exact"), `${slug} exact_only`);
+      // U2.10: the d26 rule is not a CNA statement, so it does not count against exact_only.
+      eq(e.exact_only, e.rules.filter((r) => r.parser !== "d26:exact-only").every((r) => r.kind === "exact"), `${slug} exact_only`);
     }
     const bad = row._issues.filter((i) => i.kind === "vendor_near_miss" || i.kind === "unmapped_product" || i.kind === "invalid_record");
     eq(bad, [], `${slug} no vendor, product or record issues`);
   }
+});
+
+// U2.10 / D-26: exact-only records from a non-vendor filer get an extra unknown rule.
+const D26_RULE = { kind: "all", status: "unknown", parser: "d26:exact-only", raw: {} };
+const withOwnFilerOrgIds = async (rec: Json, ids: string[]): Promise<ParseOutcome> => {
+  const cat: Catalog = { ...CATALOG, vendors: CATALOG.vendors.map((v) => (v.slug === "pfsense" ? { ...v, ownFilerOrgIds: ids } : v)) };
+  return await parseRecord(JSON.stringify(rec), itemFor(rec), cat);
+};
+
+Deno.test("U2.10 (+) a non-vendor filer's exact-only pfSense record gets the d26 rule; exact_only stays true", async () => {
+  const row = asRecord(await withOwnFilerOrgIds(pfsenseRec, []), "pfsense");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  eq(cna.length, 1, "one CNA entry");
+  eq(cna[0].rules[cna[0].rules.length - 1], D26_RULE, "last rule is d26");
+  eq(cna[0].rules.filter((r) => r.parser === "d26:exact-only").length, 1, "exactly one d26 rule");
+  eq(cna[0].exact_only, true, "exact_only");
+});
+
+Deno.test("U2.10 (-) the vendor's own org id as filer: no d26 rule", async () => {
+  const orgId = (pfsenseRec as Json).cveMetadata.assignerOrgId as string;
+  const row = asRecord(await withOwnFilerOrgIds(pfsenseRec, [orgId]), "pfsense");
+  for (const e of row.entries.filter((x) => x.container === "cna")) {
+    ok(!e.rules.some((r) => r.parser === "d26:exact-only"), "no d26 rule");
+    eq(e.exact_only, true, "exact_only");
+  }
+});
+
+Deno.test("U2.10 (-) an ADP entry never gets the d26 rule", async () => {
+  const rec = clone(pfsenseRec) as Json;
+  rec.containers.adp[0].affected = [
+    { vendor: "Netgate", product: "pfSense", defaultStatus: "unknown", versions: [{ version: "2.8.1", status: "affected" }] },
+  ];
+  const row = asRecord(await withOwnFilerOrgIds(rec, []), "pfsense");
+  const adp = row.entries.filter((e) => e.container !== "cna");
+  ok(adp.length > 0, "the ADP entry is stored");
+  for (const e of adp) ok(!e.rules.some((r) => r.parser === "d26:exact-only"), "no d26 rule on ADP");
 });
 
 Deno.test("U16 CNA and ADP entries are stored separately", async () => {
