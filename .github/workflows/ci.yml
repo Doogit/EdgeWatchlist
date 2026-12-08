@@ -223,6 +223,10 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # U4.11a: every run in this job is on the allowlist in packages/cli/test/privacy/net-flags.ts.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -250,20 +254,54 @@ jobs:
           fi
       # U4.2: the CLI under Deno with its own config (the root deno.json excludes packages/). Runs on
       # ubuntu so the Unix file-mode tests (0700/0600) run. The grep fails the step if no test ran.
+      # U4.11a: no network permission here; *.net.test.ts files run in the next step
+      # (packages/cli/test/privacy/README.md).
       - name: CLI (Deno)
         env:
           NO_COLOR: "1"
         run: |
           set -euo pipefail
-          deno check --config packages/cli/deno.json packages/cli/src/main.ts
+          deno check --config packages/cli/deno.json --no-remote --no-npm packages/cli/src/main.ts
           status=0
-          out=$(deno test --config packages/cli/deno.json --allow-read --allow-write --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME packages/cli/ 2>&1) || status=$?
+          out=$(deno test --config packages/cli/deno.json --cached-only --allow-read --allow-write --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME --ignore='**/*.net.test.ts' packages/cli/ 2>&1) || status=$?
           printf '%s\n' "$out"
           [ "$status" = 0 ]
           if ! grep -Eq '^ok \| [1-9][0-9]* passed \| 0 failed' <<<"$out"; then
             echo "cli under Deno: no test ran" >&2
             exit 1
           fi
+      # U4.11a: sync and recorder tests (*.net.test.ts), network on 127.0.0.1 only. Then the whole
+      # permission audit log is scanned for attempts outside a checked recorder window.
+      - name: CLI net tests (127.0.0.1 only)
+        env:
+          NO_COLOR: "1"
+        run: |
+          set -euo pipefail
+          rm -f packages/cli/test/privacy/.audit.jsonl
+          status=0
+          out=$(DENO_AUDIT_PERMISSIONS=packages/cli/test/privacy/.audit.jsonl deno test --config packages/cli/deno.json --cached-only --allow-net=127.0.0.1 --allow-read=packages/cli/test/privacy/.audit.jsonl 'packages/cli/**/*.net.test.ts' 2>&1) || status=$?
+          printf '%s\n' "$out"
+          [ "$status" = 0 ]
+          if ! grep -Eq '^ok \| [1-9][0-9]* passed \| 0 failed' <<<"$out"; then
+            echo "cli net tests: no test ran" >&2
+            exit 1
+          fi
+          out=$(deno test --config packages/cli/deno.json --cached-only --allow-read=packages/cli/test/privacy/.audit.jsonl packages/cli/test/privacy/audit-scan.ts 2>&1) || status=$?
+          printf '%s\n' "$out"
+          [ "$status" = 0 ]
+          if ! grep -Eq '^ok \| [1-9][0-9]* passed \| 0 failed' <<<"$out"; then
+            echo "whole audit log scan: no test ran" >&2
+            exit 1
+          fi
+      # U4.11a: the CLI in a network namespace with no route and only lo, traced with strace so a
+      # caught connect attempt still fails the step.
+      - name: CLI in a network namespace (no network)
+        env:
+          NO_COLOR: "1"
+        run: |
+          set -euo pipefail
+          command -v strace >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq strace; }
+          bash packages/cli/test/privacy/no-network-run.sh
 
   db:
     name: DB (local Supabase stack)

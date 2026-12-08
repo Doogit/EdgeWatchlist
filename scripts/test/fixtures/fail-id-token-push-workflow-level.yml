@@ -1,0 +1,13 @@
+name: workflow-level id-token write fails even on a tag-only push workflow
+on:
+  push:
+    tags:
+      - "v*"
+permissions:
+  id-token: write
+jobs:
+  sign:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo sign

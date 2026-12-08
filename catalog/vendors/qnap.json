@@ -13,6 +13,9 @@
   "own_filers": [
    "security@qnapsecurity.com.tw"
   ],
+  "own_filer_org_ids": [
+   "2fd009eb-170a-4625-932b-17a53af1051f"
+  ],
   "own_filers_reviewed": false
  },
  "products": [
