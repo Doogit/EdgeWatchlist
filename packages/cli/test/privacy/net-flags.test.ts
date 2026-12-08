@@ -71,6 +71,10 @@ Deno.test("testImportProblems: flags each way a module can pull in a test file",
   assert.match(testImportProblems({ "src/x.ts": "await import(p);" }).join("\n"), /src\/x\.ts: import\(\)/);
   // A plain test file runs in the no-network step, where a built import is harmless (net-denied.test.ts).
   assert.deepEqual(testImportProblems({ "test/privacy/net-denied.test.ts": "await import(url);" }), []);
+  // Review r6 S1: CLI source never names the recorder's marker path (a forged marker; README.md "Limits").
+  const M = "__privacy_" + "recorder__";
+  assert.match(testImportProblems({ "src/x.ts": `Deno.statSync("/${M}/checked/1");` }).join("\n"), /src\/x\.ts: names the recorder marker path/);
+  assert.deepEqual(testImportProblems({ "test/privacy/recorder.ts": `const p = "/${M}/open";` }), []);
 });
 
 // Every file under .github/workflows and .github/actions except ci.yml, keyed by its path from the repo root.
