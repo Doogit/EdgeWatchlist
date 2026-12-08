@@ -6,13 +6,22 @@ Working name. Tells MSPs and small organisations which vulnerabilities apply to 
 
 ## Why
 
-- NIST stopped enriching most CVEs with product and version data in April 2026. Tools that match on that data now miss most new vulnerabilities for this gear.
+- NIST stopped enriching most CVEs with product and version data in April 2026. In [our measurement](docs/research/data-coverage-measurements.md), only 4.3% of 1,206 CVEs for edge and network vendors, published October to November 2026, carry that data. Tools that match on it miss most new vulnerabilities.
 - Free alert services match by product, so a patched device still gets every alert.
 - The information needed is already in the CVE record, written by the vendor, in formats that differ per vendor. This project reads those formats.
 
 ## How it works
 
 This is the design; parts of it are still being built. The server ingests CVE records and publishes normalised rules as static public files. Matching runs on your side: a single-binary CLI for MSPs (CSV or console input) and an in-browser page for small shops. Your inventory never leaves your machine. The CLI and the page fetch whole published files, never per-product queries, and send no telemetry.
+
+Each device and CVE pair gets one of four verdicts:
+
+| Verdict | Meaning |
+|---|---|
+| `affected` | The installed version is inside a range the vendor lists as affected |
+| `not_affected` | The vendor says this version is not affected |
+| `not_listed` | The version is outside every range the vendor lists. Not mentioned is not the same as safe |
+| `unverified` | The matcher could not parse or compare the data. Check by hand |
 
 Anything the matcher cannot parse or compare is reported as `unverified`, never silently dropped or treated as "not affected".
 
@@ -22,7 +31,7 @@ Anything the matcher cannot parse or compare is reported as `unverified`, never 
 |---|---|
 | `packages/matcher/` | Turns a CVE record's `affected` data into rules and decides whether a given version is affected. TypeScript, no runtime dependencies, runs offline |
 | `packages/display/` | Display helpers: end-of-life state, condition line, priority level. No verdicts |
-| `packages/cli/` | The CLI MSPs will run (in progress) |
+| `packages/cli/` | The CLI MSPs will run (in progress; its commands are stubs) |
 | `catalog/` | Vendors and products with the names filers actually use. CC0. See [catalog/README.md](catalog/README.md) |
 | `supabase/` | Database schema and the Edge Functions that ingest CVE, KEV and EPSS data |
 | `scripts/` | Backfill, daily ops check and repo policy checks, run in GitHub Actions |
@@ -39,7 +48,9 @@ npm test
 npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov
 ```
 
-The last command evaluates a sample watchlist against two months of real CVE records and prints, per device, how many CVEs name the product and how many actually apply to the installed version.
+The test run reports one known regression record as a `todo` under "failing tests"; the summary still shows `fail 0`.
+
+The last command evaluates a sample watchlist against two months of real CVE records and prints, per device, how many CVEs name the product and how many of them fall under each verdict (affected, not affected, not listed, unverified) for the installed version.
 
 In code (from a file inside `packages/matcher/`):
 
@@ -55,13 +66,15 @@ const entry = normalizeEntry({
     { version: "8.2.2-8015 and older versions", status: "affected" },
   ],
 });
-evaluate([entry], { version: "7.1.3-7015" }); // { status: "affected", reason: "<= 7.3.3-7015" }
+evaluate([entry], { version: "7.1.3-7015" }); // { status: "affected", reason: "<= 7.3.3-7015", ... }
 evaluate([entry], { version: "7.3.4-7013" }); // { status: "not_listed", ... }
 ```
 
+The second version is `not_listed`, not `affected`, even though 7.3.4 is lower than 8.2.2. SonicWall lists one range per release train, so "8.2.2-8015 and older" covers only the 8.x train.
+
 ## Pilot vendors
 
-Fortinet, SonicWall, Cisco, Ubiquiti, WatchGuard, QNAP, pfSense.
+Fortinet, SonicWall, Cisco, Ubiquiti, WatchGuard, QNAP, Netgate (pfSense).
 
 ## Where to start reading
 
@@ -70,11 +83,15 @@ Fortinet, SonicWall, Cisco, Ubiquiti, WatchGuard, QNAP, pfSense.
 3. [docs/ROADMAP.md](docs/ROADMAP.md)
 4. [docs/research/pilot-proof-results.md](docs/research/pilot-proof-results.md)
 
-These docs cite files under `docs/plans/` and `docs/reviews/`. Those are working notes kept out of the repository, so those links don't resolve here.
+These docs cite files under `docs/plans/` and `docs/reviews/`. Those are working notes kept out of the repository, so those links don't resolve here. `DECISIONS.md` and `ARCHITECTURE.md` at the repository root are copies of the files in `docs/`.
+
+## Issues
+
+A product missing from the catalog, or a verdict you think is wrong: open an issue with the vendor, product, version and CVE ID. To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Reporting a security issue
 
-Please don't open a public issue. Use GitHub's private vulnerability reporting on this repository (Security tab, "Report a vulnerability").
+Please don't open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Licences
 
