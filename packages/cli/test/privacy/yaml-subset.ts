@@ -1,5 +1,6 @@
 // A strict YAML subset reader for the workflow check (U4.11a, review r3 M2). It reads block mappings
-// and sequences, one-line plain and quoted scalars, literal blocks (|, |-, |+), flow lists of words
+// and sequences, one-line plain and quoted scalars, literal blocks (|, |-, and |+ read as |: only the
+// trailing newlines differ), flow lists of words
 // and {}. Anything else (flow mappings, quoted keys, anchors, aliases, merge keys, tags, folded
 // blocks, values over several lines, tabs, ...) throws "line N: ...", so the check fails closed
 // instead of reading a file differently from GitHub.
@@ -16,6 +17,20 @@ export function parseYamlSubset(src: string): Yaml {
   const fail = (j: number, why: string): never => {
     throw new Error(`line ${j + 1}: ${why}`);
   };
+  // GitHub's YAML reader (YamlDotNet) also ends a line at a lone CR, NEL, LS or PS, so text after one
+  // inside a comment would be a step there and a comment here (PR #108 review r1 M1).
+  // YAML whitespace is only space and tab, but JS trim() and \s also match NBSP, U+3000 and more, so a
+  // line led by one is a comment here and a scalar continuation there (r2 M1). Only printable ASCII
+  // and LF (CRLF is split off above) may appear anywhere; the rest fails closed. A tab fails too: after
+  // "key:" it is a separator in YAML 1.2 but a plain-scalar character here (r3 S1, N-a).
+  for (const [j, l] of raw.entries()) {
+    if (/[\r\u0085\u2028\u2029]/.test(l)) fail(j, "a line break other than LF or CRLF");
+    if (l.includes("\t")) fail(j, "a tab");
+    const c = /[^\x20-\x7e]/u.exec(l)?.[0];
+    if (c !== undefined) {
+      fail(j, `a character outside printable ASCII (U+${c.codePointAt(0)?.toString(16).toUpperCase().padStart(4, "0")})`);
+    }
+  }
   const peek = () => {
     let j = i;
     while (j < raw.length && (raw[j].trim() === "" || raw[j].trim().startsWith("#"))) j++;
