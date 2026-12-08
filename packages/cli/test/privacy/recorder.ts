@@ -102,7 +102,17 @@ function marker(v: string): { kind: string; port: string } | null {
   return m ? { kind: m[1], port: m[2] } : null;
 }
 
-const isAuditFile = (v: string) => slashes(v).endsWith("test/privacy/.audit.jsonl");
+// Review r6 N1: the audit log's resolved path, or a relative form of it (no ".."), not any path that
+// ends the same way. Drive letters and Windows paths compare without case.
+const AUDIT_ABS = decodeURIComponent(AUDIT_LOG.pathname).replace(/^\/([A-Za-z]:)/, "$1");
+const IS_WIN = /^[A-Za-z]:/.test(AUDIT_ABS);
+const fold = (v: string) => (IS_WIN ? slashes(v).toLowerCase() : v);
+function isAuditFile(v: string): boolean {
+  const p = fold(v);
+  const abs = fold(AUDIT_ABS);
+  if (p.startsWith("/") || /^[a-z]:/i.test(p)) return p === abs;
+  return !p.split("/").includes("..") && abs.endsWith(`/${p}`);
+}
 
 type Entry = { permission?: unknown; value?: unknown };
 
@@ -160,9 +170,14 @@ export function auditViolations(text: string, host: string): string[] {
 // only if it lies inside a recorder window that an assert then checked (open/<p> ... checked/<p>).
 // Anything else (an attempt before the first recorder, between windows, or after the last assert,
 // such as a ping the sync does not await) is a problem. Fails closed if no recorder ever opened.
+// Review r6 S1: only the open window's recorder may be reached; a checked marker counts only for the
+// open window's port, and each port opens one window (startRecorder never reuses a port), so a stray
+// or repeated marker from the code under test is a problem. A forger that reads the log and replays
+// a fresh open marker is not caught in-process (README.md).
 export function scanWholeLog(text: string): string[] {
   const out: string[] = [];
-  const hosts = new Set<string>();
+  const seen = new Set<string>();
+  let port: string | null = null;
   let pending: string[] = [];
   let opened = false;
   const flush = () => {
@@ -180,11 +195,14 @@ export function scanWholeLog(text: string): string[] {
     if (m && m.kind === "open") {
       flush();
       opened = true;
-      hosts.add(`127.0.0.1:${m.port}`);
+      if (seen.has(m.port)) out.push(`second open marker for port ${m.port}`);
+      seen.add(m.port);
+      port = m.port;
     } else if (m && m.kind === "checked") {
-      pending = [];
+      if (m.port === port) pending = [];
+      else out.push(`stray checked marker for port ${m.port} (open window: ${port ?? "none"})`);
     } else {
-      const p = entryProblem(e, hosts);
+      const p = entryProblem(e, new Set(port === null ? [] : [`127.0.0.1:${port}`]));
       if (p !== null) pending.push(p);
     }
   }
@@ -216,6 +234,7 @@ export type Recorder = {
 };
 
 const encoder = new TextEncoder();
+const usedPorts = new Set<number>();
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -239,7 +258,7 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
   const requests: Recorded[] = [];
   // Audit lines from here on belong to this recorder (tests in a file run one at a time).
   const auditFrom = auditSize();
-  const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, async (req) => {
+  const handler = async (req: Request) => {
     const bodyBytes = req.body ? (await req.arrayBuffer()).byteLength : 0;
     requests.push({ method: req.method, url: req.url, headers: [...req.headers], bodyBytes });
     const path = new URL(req.url).pathname;
@@ -247,7 +266,15 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
     if (!file) return new Response("not found", { status: 404 });
     if (req.headers.get("if-none-match") === file.etag) return new Response(null, { status: 304 });
     return new Response(file.body, { headers: { "content-type": "application/json", etag: file.etag } });
-  });
+  };
+  // Review r6 S1: each port opens one window in the whole-log scan, so a port the OS hands out again
+  // is given back.
+  let server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, handler);
+  while (usedPorts.has(server.addr.port)) {
+    await server.shutdown();
+    server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, handler);
+  }
+  usedPorts.add(server.addr.port);
   const host = `127.0.0.1:${server.addr.port}`;
   mark(`open/${server.addr.port}`);
   // Review r3 S2 / r4 M1: a request the step's permissions refuse never reaches the server, so a
