@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { compareVersions, isOrderable, normalizeForEquality } from "../src/compare.ts";
-import { evaluate } from "../src/evaluate.ts";
+import { evaluate } from "./any-version.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import { GENERIC, genericClean, PROFILES, profileFor, type Profile } from "../src/profiles.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, VerdictStatus } from "../src/types.ts";

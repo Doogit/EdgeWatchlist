@@ -30,7 +30,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { readFileSync } from "node:fs";
-import { describe, evaluate } from "../src/evaluate.ts";
+import { describe } from "../src/evaluate.ts";
+import { evaluate } from "./any-version.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import type { CnaAffected, Verdict } from "../src/types.ts";
 

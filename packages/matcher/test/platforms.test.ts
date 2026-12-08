@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { normalizeEntry } from "../src/normalize.ts";
-import { evaluate } from "../src/evaluate.ts";
+import { evaluate } from "./any-version.ts";
 import type { CnaAffected, NormalizedEntry } from "../src/types.ts";
 
 interface Fixture { id: string; affected: CnaAffected[] }

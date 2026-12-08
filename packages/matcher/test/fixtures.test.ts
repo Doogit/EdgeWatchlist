@@ -7,6 +7,7 @@ import { normalizeEntry } from "../src/normalize.ts";
 import { evaluate } from "../src/evaluate.ts";
 import type { CnaAffected, NormalizedEntry } from "../src/types.ts";
 
+import { catalogPattern } from "../scripts/catalog-pattern.ts";
 import { GOLDEN_HEADER, GOLDEN_URL, diffRows, goldenRows } from "../scripts/golden-verdicts.ts";
 
 interface Fixture { id: string; cohort: string; affected: CnaAffected[] }
@@ -28,11 +29,15 @@ test("every pilot record normalises with no unparsed rules", () => {
 
 test("sample watchlist verdict counts (Oct-Nov cohort)", () => {
   const design = fixtures.filter((f) => f.cohort !== "jul");
+  // The real catalog pattern of the sample device's product (D-22); none means "version pattern not set".
+  const sample: { vendor: string; product: string }[] = JSON.parse(readFileSync(new URL("../scripts/sample-watchlist.json", import.meta.url), "utf8"));
   const count = (product: string, version: string, platform?: string) => {
+    const vendor = sample.find((d) => d.product === product)?.vendor ?? "";
+    const versionPattern = catalogPattern(vendor, product);
     const tally = { affected: 0, not_affected: 0, not_listed: 0, unverified: 0 };
     for (const f of design) {
       const entries: NormalizedEntry[] = f.affected.map(normalizeEntry).filter((e) => e.product === product);
-      if (entries.length) tally[evaluate(entries, { version, platform }).status]++;
+      if (entries.length) tally[evaluate(entries, { version, platform, versionPattern }).status]++;
     }
     return [tally.affected, tally.not_affected, tally.not_listed, tally.unverified];
   };

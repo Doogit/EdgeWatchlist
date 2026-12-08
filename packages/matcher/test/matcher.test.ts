@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compareVersions, isOrderable } from "../src/compare.ts";
 import { normalizeEntry } from "../src/normalize.ts";
-import { evaluate } from "../src/evaluate.ts";
+import { evaluate } from "./any-version.ts";
 import type { CnaAffected } from "../src/types.ts";
 
 const verdict = (entry: CnaAffected, version: string, qualifier?: string) =>
