@@ -152,45 +152,71 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     isObject(e) && (e.platforms === undefined || (Array.isArray(e.platforms) && e.platforms.every((p) => typeof p === "string")));
   if (problem !== undefined && !published.every(readable)) {
     // Only an entry that certainly applies may still say affected: any entry when no platform is
-    // given (as below), else one that names the device's platform.
+    // given (as below), else one that names the device's platform or is product-wide.
     const ok = (published as unknown[]).filter(readable) as NormalizedEntry[];
-    const want = installed.platform ? installed.platform.toLowerCase() : undefined;
-    const applies = want === undefined ? ok : ok.filter((e) => platformNames(e).includes(want));
-    const hit = applies.map((e) => evaluateEntry(e, installed)).find((v) => v.status === "affected");
-    // With no platform given, the unreadable entry may be another model's, so say so as below.
-    if (hit && want === undefined) {
-      hit.note = `answer depends on the model: ${ok.map((e) => (e.platforms ?? ["any"]).map(safe).join("/")).join(" vs ")} vs an entry this version cannot read`;
-    }
-    return hit ?? unverifiedData(problem);
+    const want = platformKey(installed.platform);
+    const own = want === undefined ? [] : ok.filter((e) => platformNames(e).includes(want));
+    const applies = want === undefined ? ok : [...own, ...ok.filter(isWide)];
+    const verdicts = applies.map((e) => evaluateEntry(e, installed));
+    const hit = verdicts.find((v) => v.status === "affected");
+    if (!hit) return unverifiedData(problem);
+    // The unreadable entry may be another model's, so say so as below.
+    const models = `${ok.map(modelLabel).join(" vs ")} vs an entry this version cannot read`;
+    if (want === undefined) hit.note = `answer depends on the model: ${models}`;
+    else if (!own.length) hit.note = `${noEntry(installed.platform)}; answer depends on the model: ${models}`;
+    else if (new Set(verdicts.map((v) => v.status)).size > 1) hit.note = differ(installed.platform);
+    return hit;
   }
   const all = published;
-  const entries = selectByPlatform(all, installed.platform);
-  const split = !installed.platform && new Set(all.map((e) => (e.platforms ?? []).join("|"))).size > 1;
+  const want = platformKey(installed.platform);
+  const specific = want === undefined ? [] : all.filter((e) => platformNames(e).includes(want));
+  // An entry with no platform names is product-wide: it applies to every model, named or not.
+  const wide = all.filter(isWide);
+  const entries = specific.length ? [...specific, ...wide] : all;
+  // A platform no entry names while model-specific entries exist: we cannot tell which entry is the
+  // device's, so every entry takes part and a differing answer is unverified (D-25, review C3).
+  const unnamed = want !== undefined && !specific.length && all.some((e) => !isWide(e) && !platformNames(e).includes("default"));
+  const split = want === undefined && new Set(all.map((e) => platformNames(e).filter(Boolean).sort().join("|"))).size > 1;
   let best: Verdict | undefined = problem === undefined ? undefined : unverifiedData(problem);
   const seen = new Set<string>();
   for (const e of entries) {
-    seen.add(evaluateEntry(e, installed).status);
     const verdict = evaluateEntry(e, installed);
+    seen.add(verdict.status);
     if (!best || RANK[verdict.status] > RANK[best.status]) best = verdict;
   }
-  if (best && split && seen.size > 1) {
-    best.note = `answer depends on the model: ${all.map((e) => (e.platforms ?? ["any"]).map(safe).join("/")).join(" vs ")}`;
+  const models = all.map(modelLabel).join(" vs ");
+  if (specific.length) {
+    // The model's own entries and any product-wide entry all apply, so the most serious answer stands.
+    if (best && seen.size > 1) best.note = differ(installed.platform);
+  } else if (want !== undefined) {
+    const named = noEntry(installed.platform);
+    const note = `${named}; answer depends on the model: ${models}`;
+    if (unnamed && seen.size > 1) {
+      // A product-wide entry certainly applies to the device, so its affected answer stands.
+      const hit = wide.map((e) => evaluateEntry(e, installed)).find((v) => v.status === "affected");
+      if (hit) return { ...hit, note };
+      // An entry this version cannot read keeps its "update the CLI" reason (D-47).
+      if (problem !== undefined) return { ...unverifiedData(problem), note };
+      return { status: "unverified", reason: `${named} and the entries' answers differ. Check the advisory.`, note };
+    }
+    // With only product-wide entries, every entry applies to the device: no doubt about the model.
+    if (best && seen.size > 1 && !all.every(isWide)) best.note = note;
+    else if (best && unnamed) best.note = `${named}; every entry (${models}) gives this answer`;
+  } else if (best && split && seen.size > 1) {
+    best.note = `answer depends on the model: ${models}`;
   }
   return best ?? { status: "unverified", reason: "no affected data for this product" };
 }
 
 // Vendors sometimes publish one entry per hardware family ("Default" vs "T15/T35").
+// The device's platform is one name from the catalog's closed list (no "/" or ","); blank means none.
+const platformKey = (platform: string | undefined): string | undefined => platform?.trim().toLowerCase() || undefined;
 const platformNames = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[/,]/).map((s) => s.trim()));
-
-function selectByPlatform(entries: NormalizedEntry[], platform: string | undefined): NormalizedEntry[] {
-  if (!platform) return entries;
-  const want = platform.toLowerCase();
-  const names = platformNames;
-  const specific = entries.filter((e) => names(e).includes(want));
-  if (specific.length) return specific;
-  const generic = entries.filter((e) => !e.platforms || names(e).includes("default"));
-  return generic.length ? generic : entries;
-}
+// No platforms, an empty list, or only blank names: the entry is product-wide.
+const isWide = (e: NormalizedEntry): boolean => platformNames(e).every((n) => n === "");
+const modelLabel = (e: NormalizedEntry): string => (isWide(e) ? "any" : (e.platforms ?? []).map(safe).join("/"));
+const noEntry = (platform: string | undefined): string => `platform "${safe(platform ?? "")}" matches no entry`;
+const differ = (platform: string | undefined): string => `the entries that apply to platform "${safe(platform ?? "")}" give different answers`;
 
 // The vendor's own words for a bound: the prose it wrote, or the structured upper bound.
 function quoteBound(rule: Rule): string {
