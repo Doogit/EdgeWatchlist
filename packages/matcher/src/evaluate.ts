@@ -164,8 +164,13 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     return hit ?? unverifiedData(problem);
   }
   const all = published;
-  const entries = selectByPlatform(all, installed.platform);
-  const split = !installed.platform && new Set(all.map((e) => (e.platforms ?? []).join("|"))).size > 1;
+  const want = installed.platform ? installed.platform.toLowerCase() : undefined;
+  const specific = want === undefined ? [] : all.filter((e) => platformNames(e).includes(want));
+  const entries = specific.length ? specific : all;
+  // A platform no entry names while model-specific entries exist: we cannot tell which entry is the
+  // device's, so every entry takes part and a differing answer is unverified (D-25, review C3).
+  const unnamed = want !== undefined && !specific.length && all.some((e) => e.platforms && !platformNames(e).includes("default"));
+  const split = want === undefined && new Set(all.map((e) => (e.platforms ?? []).join("|"))).size > 1;
   let best: Verdict | undefined = problem === undefined ? undefined : unverifiedData(problem);
   const seen = new Set<string>();
   for (const e of entries) {
@@ -173,24 +178,24 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     const verdict = evaluateEntry(e, installed);
     if (!best || RANK[verdict.status] > RANK[best.status]) best = verdict;
   }
-  if (best && split && seen.size > 1) {
-    best.note = `answer depends on the model: ${all.map((e) => (e.platforms ?? ["any"]).map(safe).join("/")).join(" vs ")}`;
+  const models = all.map((e) => (e.platforms ?? ["any"]).map(safe).join("/")).join(" vs ");
+  if (unnamed) {
+    const named = `platform "${safe(installed.platform ?? "")}" matches no entry`;
+    if (seen.size > 1) {
+      const note = `${named}; answer depends on the model: ${models}`;
+      // An entry this version cannot read keeps its "update the CLI" reason (D-47).
+      if (problem !== undefined) return { ...unverifiedData(problem), note };
+      return { status: "unverified", reason: `${named} and the entries' answers differ. Check the advisory.`, note };
+    }
+    if (best) best.note = `${named}; every entry (${models}) gives this answer`;
+  } else if (best && split && seen.size > 1) {
+    best.note = `answer depends on the model: ${models}`;
   }
   return best ?? { status: "unverified", reason: "no affected data for this product" };
 }
 
 // Vendors sometimes publish one entry per hardware family ("Default" vs "T15/T35").
 const platformNames = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[/,]/).map((s) => s.trim()));
-
-function selectByPlatform(entries: NormalizedEntry[], platform: string | undefined): NormalizedEntry[] {
-  if (!platform) return entries;
-  const want = platform.toLowerCase();
-  const names = platformNames;
-  const specific = entries.filter((e) => names(e).includes(want));
-  if (specific.length) return specific;
-  const generic = entries.filter((e) => !e.platforms || names(e).includes("default"));
-  return generic.length ? generic : entries;
-}
 
 // The vendor's own words for a bound: the prose it wrote, or the structured upper bound.
 function quoteBound(rule: Rule): string {
