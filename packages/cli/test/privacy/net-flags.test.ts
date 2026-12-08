@@ -452,6 +452,25 @@ Deno.test("checkSources: a character outside printable ASCII fails the file", ()
   }
 });
 
+// PR #108 review r3 S1 and N-a: `- uses:<TAB>./tools/act` read as a string here and as a mapping in
+// YAML 1.2, so the step hid from the usesOther gate. A tab anywhere in a file fails it.
+Deno.test("checkSources: a tab anywhere fails the file", () => {
+  const bad = /line \d+: a tab/;
+  const head = "on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n";
+  const files: Record<string, string> = {
+    "uses local action": `${head}      - uses:\t./tools/act\n`,
+    "uses docker": `${head}      - uses:\tdocker://alpine:3\n`,
+    "run item": `${head}      - run:\tx\n`,
+    "tab in a run block": `${head}      - run: |\n          echo a\tb\n`,
+    "tab as indentation": `${head}\t- run: x\n`,
+    "flow item colon tab": "on: push\njobs:\n  t:\n    needs: [a:\tb]\n    runs-on: ubuntu-latest\n",
+  };
+  for (const [name, src] of Object.entries(files)) {
+    assert.match(checkSources(goodJson, ciWith(), { ".github/workflows/x.yml": src }).join("\n"), bad, name);
+    assert.throws(() => parseYamlSubset(src), bad, name);
+  }
+});
+
 Deno.test("checkSources: which jobs and files are held to the allowlist", () => {
   // A job that names neither deno nor packages/cli is not checked.
   const node = "jobs:\n  n:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: npm test\n      - run: test -f deno.lock || true\n";
