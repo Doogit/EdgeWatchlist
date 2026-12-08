@@ -1,0 +1,73 @@
+// U6.1 expected behaviour: Netlify `_headers` sets a strict CSP whose connect-src is the data host
+// only (ARCHITECTURE 9, C23), names no third-party script domain, and sends no referrer (D-68).
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+import { DATA_HOST } from "../src/config.ts";
+
+const headersPath = new URL("../public/_headers", import.meta.url);
+
+function rootHeaders(): Map<string, string> {
+  assert.ok(existsSync(headersPath), "public/_headers exists");
+  const lines = readFileSync(headersPath, "utf8").split(/\r?\n/);
+  const start = lines.findIndex((l) => l.trim() === "/*");
+  assert.ok(start >= 0, "_headers has a /* block");
+  const out = new Map<string, string>();
+  for (const line of lines.slice(start + 1)) {
+    if (!/^\s+\S/.test(line)) break;
+    const i = line.indexOf(":");
+    out.set(line.slice(0, i).trim().toLowerCase(), line.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function csp(): Map<string, string[]> {
+  const value = rootHeaders().get("content-security-policy");
+  assert.ok(value, "Content-Security-Policy is set");
+  const out = new Map<string, string[]>();
+  for (const part of value.split(";")) {
+    const [name, ...sources] = part.trim().split(/\s+/);
+    if (name) out.set(name, sources);
+  }
+  return out;
+}
+
+test("the data host is an https origin with no path", () => {
+  const url = new URL(DATA_HOST);
+  assert.equal(url.protocol, "https:");
+  assert.equal(url.origin, DATA_HOST);
+});
+
+test("connect-src is the data host only", () => {
+  assert.deepEqual(csp().get("connect-src"), [DATA_HOST]);
+});
+
+test("default-src, object-src, base-uri, form-action and frame-ancestors are locked down", () => {
+  const p = csp();
+  assert.deepEqual(p.get("default-src"), ["'none'"]);
+  assert.deepEqual(p.get("object-src"), ["'none'"]);
+  assert.deepEqual(p.get("base-uri"), ["'none'"]);
+  assert.deepEqual(p.get("form-action"), ["'none'"]);
+  assert.deepEqual(p.get("frame-ancestors"), ["'none'"]);
+});
+
+test("scripts and styles come from the page's own origin only", () => {
+  const p = csp();
+  assert.deepEqual(p.get("script-src"), ["'self'"]);
+  assert.deepEqual(p.get("style-src"), ["'self'"]);
+  for (const [name, sources] of p) {
+    for (const s of sources) {
+      assert.ok(!/unsafe-inline|unsafe-eval|\*/.test(s), `${name} allows ${s}`);
+    }
+  }
+});
+
+// A unit that adds a Web Worker must add worker-src 'self'; default-src 'none' blocks it otherwise.
+
+test("no referrer, no MIME sniffing, no framing", () => {
+  const h = rootHeaders();
+  assert.doesNotMatch(h.get("permissions-policy") ?? "", /interest-cohort/, "obsolete feature logs a console warning");
+  assert.equal(h.get("referrer-policy"), "no-referrer");
+  assert.equal(h.get("x-content-type-options"), "nosniff");
+  assert.equal(h.get("x-frame-options"), "DENY");
+});

@@ -1,0 +1,5 @@
+# Static site only: no Netlify Functions (D-52). The build script runs the C24 bundle scan,
+# so a key in the build environment fails the deploy. Site settings belong to the owner (K-NETLIFY).
+[build]
+  command = "npm run build -w apps/web"
+  publish = "apps/web/dist"
