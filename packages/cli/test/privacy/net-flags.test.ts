@@ -6,6 +6,7 @@ import {
   ALLOWED_USES,
   CLI_RUN,
   checkSources,
+  denoCalls,
   denoCommands,
   NAMESPACE_RUN,
   NET_RUN,
@@ -487,4 +488,53 @@ Deno.test("checkSources: the ci-ok gate passes only as pinned", () => {
   // Only ci.yml's ci-ok is pinned: the same job in another file is held to the allowlist.
   const ciOk = real.slice(real.indexOf("  ci-ok:"));
   assert.match(checkSources(goodJson, ciWith(), { ".github/workflows/g.yml": `jobs:\n${ciOk}` }).join("\n"), /g\.yml: job ci-ok/);
+});
+
+// U4.9a: release.yml's build job compiles the CLI, so it names deno. It runs deno compile, which no
+// allowlisted run may, so it is pinned whole (RELEASE_BUILD_SHA256): any change fails until the pin
+// is updated in a reviewed PR.
+Deno.test("checkSources: release.yml's build job passes only as pinned", () => {
+  const real = read("../../../../.github/workflows/release.yml").replaceAll("\r\n", "\n");
+  const path = ".github/workflows/release.yml";
+  assert.deepEqual(checkSources(goodJson, ciWith(), { [path]: real }), []);
+  const pinned = /release\.yml: job build: not the pinned release build job/;
+  for (const [from, to] of [
+    // compile gains network, or a step runs the CLI's tests with every permission
+    ["--no-remote --no-npm \\\n", "--no-remote --no-npm --allow-net \\\n"],
+    ["          deno --version\n", "          deno --version\n          deno test -A packages/cli/\n"],
+    ["          deno --version\n", "          deno --version\n          deno test --cached-only --allow-net packages/cli/\n"],
+    // the step that checks deno downloaded no runtime is dropped
+    ["            exit 1\n          fi\n          ls -l dist\n", "          ls -l dist\n"],
+  ]) {
+    const changed = real.replace(from, to);
+    assert.notEqual(changed, real, from);
+    assert.match(checkSources(goodJson, ciWith(), { [path]: changed }).join("\n"), pinned, to);
+  }
+  // Workflow-level env reaches the pinned job's steps (BASH_ENV can redefine deno).
+  const env = real.replace("\njobs:\n", "\nenv:\n  BASH_ENV: x\n\njobs:\n");
+  assert.match(checkSources(goodJson, ciWith(), { [path]: env }).join("\n"), /release\.yml: workflow-level env is not allowed/);
+  // Only release.yml's build job is pinned: the same job in another file is held to the allowlist.
+  const other = checkSources(goodJson, ciWith(), { ".github/workflows/r2.yml": real }).join("\n");
+  assert.match(other, /r2\.yml: job build, step \d+: run is not on the allowlist/);
+});
+
+// Behind the pin, the build job's deno commands are only --version, check and compile; check and
+// compile block remote imports and grant no permission but --allow-env.
+Deno.test("release.yml's build job: deno check and compile cannot fetch or grant network", () => {
+  const doc = parseYamlSubset(read("../../../../.github/workflows/release.yml")) as { jobs: { build: { steps: { run?: string }[] } } };
+  const calls = doc.jobs.build.steps.flatMap((s) => (s.run ? denoCommands(s.run).flatMap(denoCalls) : []));
+  // A path after deno (chmod +x bin/deno, sha256sum bin/deno denort-*/denort*) is not a subcommand;
+  // the reader also counts "deno compile ..." inside a quoted echo message, which is harmless.
+  const subs = new Set(calls.map((a) => a[0]).filter((s) => s !== undefined && !s.includes("/")));
+  assert.deepEqual([...subs].sort(), ["--version", "check", "compile"]);
+  for (const args of calls) {
+    assert.deepEqual(
+      args.filter((a) => /^--allow-(?!env=)|^--permission-set|^-[A-Za-z]*[ANIP]/.test(a)),
+      [],
+      args.join(" "),
+    );
+  }
+  const builds = calls.filter((a) => a.includes("packages/cli/src/main.ts"));
+  assert.deepEqual(builds.map((a) => a[0]), ["check", "compile"]);
+  for (const args of builds) assert.ok(args.includes("--no-remote") && args.includes("--no-npm"), args.join(" "));
 });
