@@ -3,7 +3,8 @@
 // that fails becomes an invalid_record issue, never a silent drop. Only CNA
 // `affected` data decides anything (rule 6).
 
-import { EXACT_ONLY_PARSER, normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
+import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
+import { EXACT_ONLY_PARSER } from "../../../packages/matcher/src/types.ts";
 import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 

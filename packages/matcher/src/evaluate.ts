@@ -1,9 +1,8 @@
 // Decide whether one installed version is affected, given normalized rules.
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens } from "./compare.ts";
-import { EXACT_ONLY_PARSER } from "./normalize.ts";
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
-import { RULE_FIELDS, RULE_KINDS, STATUSES } from "./types.ts";
+import { EXACT_ONLY_PARSER, RULE_FIELDS, RULE_KINDS, STATUSES } from "./types.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
 
 // "off-train": inside a train-scoped statement's bound, but in no train the entry states (hard mode)

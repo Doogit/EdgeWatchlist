@@ -31,7 +31,9 @@ select status, count(*) from jobs where kind = 'renormalize_cve' group by 1;
 
 Stored rules now depend on `vendors.own_filer_org_ids`: an exact-only record from a filer that is not in a vendor's list gets an extra `unknown` rule. `queue_renormalize` only re-queues when `NORMALIZER_VERSION` changes. A catalog change to `own_filer_org_ids` therefore does not reach stored rules by itself, and they stay stale until the next bump.
 
-Until an automatic re-queue exists (follow-up F-U2.10-a: the seed queues `renormalize_cve` for the vendor's CVEs when `own_filer_org_ids` changes), a PR that changes `own_filer_org_ids` must also bump `NORMALIZER_VERSION`.
+A PR that changes any vendor's `own_filer_org_ids` must also bump `NORMALIZER_VERSION`. `npm test` enforces this: `packages/matcher/test/normalizer-version.test.ts` hashes every `catalog/vendors/*.json` list and compares it with `own_filer_org_ids_sha256` in `test/normalizer-version.json`. On a mismatch it fails with `own_filer_org_ids changed (D-26): bump NORMALIZER_VERSION ...` and prints the new hash to put in the file. Removing an id is the unsafe direction: stored entries from that filer keep their d26 rule missing, so they say `not_listed` where they should say `unverified`.
+
+Follow-up F-U2.10-a (not built): the seed queues `renormalize_cve` for the vendor's CVEs when `own_filer_org_ids` changes, so no bump is needed.
 
 ## Failed renormalize_cve jobs
 
