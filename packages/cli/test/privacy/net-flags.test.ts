@@ -6,11 +6,12 @@ import {
   ALLOWED_USES,
   CLI_RUN,
   checkSources,
-  denoCalls,
   denoCommands,
   NAMESPACE_RUN,
   NET_RUN,
   netProblems,
+  RELEASE_BUILD_JOB,
+  releaseBuildProblems,
   testImportProblems,
 } from "./net-flags.ts";
 import { parseYamlSubset } from "./yaml-subset.ts";
@@ -401,6 +402,29 @@ Deno.test("checkSources: review r3 YAML probes fail as files outside the YAML su
   }
 });
 
+// PR #108 review r1 M1: GitHub's YAML reader (YamlDotNet) ends a line at a lone CR, NEL, LS or PS,
+// so a step hidden after one inside a comment runs there but was a comment here. The file fails.
+Deno.test("checkSources: a line break other than LF or CRLF fails the file", () => {
+  const head = "jobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n";
+  const real = read("../../../../.github/workflows/release.yml").replaceAll("\r\n", "\n");
+  const release = ".github/workflows/release.yml";
+  const bad = /line \d+: a line break other than LF or CRLF/;
+  for (const c of ["\r", "\u0085", "\u2028", "\u2029"]) {
+    const name = `U+${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+    const inComment = `${head}      - uses: actions/checkout@v4\n      # note${c}      - run: deno test -A packages/cli/\n`;
+    const onValue = `${head}      - run: npm test\n        timeout-minutes: 20 # x${c}        env:${c}          BASH_ENV: /evil\n`;
+    for (const yml of [inComment, onValue]) {
+      assert.match(checkSources(goodJson, ciWith(), { ".github/workflows/x.yml": yml }).join("\n"), bad, name);
+    }
+    // The review's shape: a step hidden in a comment of the pinned release build job.
+    const hidden = real.replace("      # --frozen is vacuous", `      # note${c}      - run: deno test -A packages/cli/\n      # --frozen is vacuous`);
+    assert.notEqual(hidden, real);
+    assert.match(checkSources(goodJson, ciWith(), { [release]: hidden }).join("\n"), bad, name);
+  }
+  // CRLF files still parse.
+  assert.deepEqual(checkSources(goodJson, ciWith(), { [release]: real.replaceAll("\n", "\r\n") }), []);
+});
+
 Deno.test("checkSources: which jobs and files are held to the allowlist", () => {
   // A job that names neither deno nor packages/cli is not checked.
   const node = "jobs:\n  n:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: npm test\n      - run: test -f deno.lock || true\n";
@@ -518,23 +542,54 @@ Deno.test("checkSources: release.yml's build job passes only as pinned", () => {
   assert.match(other, /r2\.yml: job build, step \d+: run is not on the allowlist/);
 });
 
-// Behind the pin, the build job's deno commands are only --version, check and compile; check and
-// compile block remote imports and grant no permission but --allow-env.
-Deno.test("release.yml's build job: deno check and compile cannot fetch or grant network", () => {
-  const doc = parseYamlSubset(read("../../../../.github/workflows/release.yml")) as { jobs: { build: { steps: { run?: string }[] } } };
-  const calls = doc.jobs.build.steps.flatMap((s) => (s.run ? denoCommands(s.run).flatMap(denoCalls) : []));
-  // A path after deno (chmod +x bin/deno, sha256sum bin/deno denort-*/denort*) is not a subcommand;
-  // the reader also counts "deno compile ..." inside a quoted echo message, which is harmless.
-  const subs = new Set(calls.map((a) => a[0]).filter((s) => s !== undefined && !s.includes("/")));
-  assert.deepEqual([...subs].sort(), ["--version", "check", "compile"]);
-  for (const args of calls) {
-    assert.deepEqual(
-      args.filter((a) => /^--allow-(?!env=)|^--permission-set|^-[A-Za-z]*[ANIP]/.test(a)),
-      [],
-      args.join(" "),
-    );
+// PR #108 review r1 S1: the pin is a full, readable copy of the parsed job (as CI_OK_JOB is), so a
+// pin update shows the reviewer the whole job.
+Deno.test("release.yml's build job: the pin is a full copy of the parsed job", () => {
+  const doc = parseYamlSubset(read("../../../../.github/workflows/release.yml")) as { jobs: { build: unknown } };
+  assert.deepEqual(RELEASE_BUILD_JOB, doc.jobs.build);
+});
+
+// Behind the pin, releaseBuildProblems holds the job's shape: deno runs only as `deno --version`,
+// `deno check` or `deno compile` of packages/cli/src/main.ts with --no-remote --no-npm and no
+// permission but --allow-env; no new action, env key or command that hands deno a path.
+Deno.test("releaseBuildProblems: the pinned job passes and each bad shape fails", () => {
+  const real = read("../../../../.github/workflows/release.yml").replaceAll("\r\n", "\n");
+  const build = (yml: string) => (parseYamlSubset(yml) as { jobs: { build: Parameters<typeof releaseBuildProblems>[0] } }).jobs.build;
+  assert.deepEqual(releaseBuildProblems(RELEASE_BUILD_JOB), []);
+  assert.deepEqual(releaseBuildProblems(build(real)), []);
+  const check = "--frozen --no-remote --no-npm packages/cli/src/main.ts\n";
+  const compile = "--frozen --no-remote --no-npm \\\n";
+  const version = "          deno --version\n";
+  const add = (line: string) => `${version}          ${line}\n`;
+  const probes: [string, string, RegExp][] = [
+    // a permission flag but --allow-env
+    [compile, "--frozen --no-remote --no-npm --allow-net \\\n", /--allow-net/],
+    [check, "--frozen --no-remote --no-npm --allow-read packages/cli/src/main.ts\n", /--allow-read/],
+    [check, "--frozen --no-remote --no-npm -A packages/cli/src/main.ts\n", /-A/],
+    [compile, "--frozen --no-remote --no-npm --allow-import \\\n", /--allow-import/],
+    // --no-remote --no-npm dropped from check or compile
+    [check, "--frozen packages/cli/src/main.ts\n", /deno check needs --no-remote/],
+    [compile, "--frozen --no-remote \\\n", /deno compile needs --no-npm/],
+    // deno run, a bare path or a second path argument
+    [version, add("deno run packages/cli/src/main.ts"), /deno run/],
+    [version, add("deno ./tools/x.ts"), /deno \.\/tools\/x\.ts/],
+    [version, add("./bin/deno tools/x.ts"), /deno tools\/x\.ts/],
+    [check, "--frozen --no-remote --no-npm packages/cli/src/main.ts ./tools/x.ts\n", /\.\/tools\/x\.ts/],
+    [version, "          deno --version tools/x.ts\n", /deno --version takes no argument/],
+    // deno inside another command, or a variable that can hide a flag
+    [version, add('bash -c "deno run x.ts"'), /deno run/],
+    [version, add("sudo deno test -A packages/cli/"), /sudo .*deno/],
+    [version, add("deno check --no-remote --no-npm $FLAGS packages/cli/src/main.ts"), /\$FLAGS/],
+    [version, add("DENO_DIR=/x deno --version"), /DENO_DIR=/],
+    // a new action, or an env key the job did not have (DENO_*, BASH_ENV)
+    ["      - name: Check (frozen", "      - uses: ./.github/actions/x\n      - name: Check (frozen", /uses \.\/\.github\/actions\/x/],
+    ["      DENO_NO_UPDATE_CHECK: \"1\"\n", "      DENO_NO_UPDATE_CHECK: \"1\"\n      DENO_DIR: /x\n", /job env DENO_DIR/],
+    ["      DENO_NO_UPDATE_CHECK: \"1\"\n", "      DENO_NO_UPDATE_CHECK: \"1\"\n      BASH_ENV: /x\n", /job env BASH_ENV/],
+    ["          DENO_DL: ", "          DENO_AUTH_TOKENS: x@example.com\n          DENO_DL: ", /env DENO_AUTH_TOKENS/],
+  ];
+  for (const [from, to, want] of probes) {
+    const changed = real.replace(from, to);
+    assert.notEqual(changed, real, to);
+    assert.match(releaseBuildProblems(build(changed)).join("\n"), want, to);
   }
-  const builds = calls.filter((a) => a.includes("packages/cli/src/main.ts"));
-  assert.deepEqual(builds.map((a) => a[0]), ["check", "compile"]);
-  for (const args of builds) assert.ok(args.includes("--no-remote") && args.includes("--no-npm"), args.join(" "));
 });

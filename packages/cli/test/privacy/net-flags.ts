@@ -127,6 +127,11 @@ export const CI_OK_JOB: Yaml = {
 export const RELEASE_BUILD = { path: ".github/workflows/release.yml", job: "build" };
 export const RELEASE_BUILD_SHA256 = "5a9c31c9997199f6ba73f187bf8a1fb81dc407f0c55828a953d9147a6b5cbc5a";
 const sha256 = (v: Yaml) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
+// Stubs for the red tests (review r1 of PR #108, S1); the fix commit fills them in.
+export const RELEASE_BUILD_JOB: Yaml = {};
+export function releaseBuildProblems(_job: Yaml): string[] {
+  return [];
+}
 const JOB_KEYS = new Set(["name", "needs", "if", "runs-on", "timeout-minutes", "steps", "defaults", "permissions"]);
 const JOB_IFS = new Set(["needs.changes.outputs.code == 'true'"]);
 const STEP_KEYS = new Set(["name", "uses", "with", "run", "env", "shell"]);
