@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0.0",
+  "vendors": [
+    {
+      "slug": "fortinet",
+      "name": "Fortinet",
+      "products": [
+        { "slug": "fortios", "name": "FortiOS" },
+        { "slug": "fortimanager", "name": "FortiManager" },
+        { "slug": "fortianalyzer", "name": "FortiAnalyzer" }
+      ]
+    },
+    {
+      "slug": "cisco",
+      "name": "Cisco",
+      "products": [
+        { "slug": "asa", "name": "Adaptive Security Appliance" },
+        { "slug": "ios-xe", "name": "IOS XE" }
+      ],
+      "out_of_scope_aliases": [{ "product": "Webex Meetings", "reason": "Collaboration software, not edge or network gear" }]
+    },
+    {
+      "slug": "pfsense",
+      "name": "Netgate (pfSense)",
+      "products": [
+        { "slug": "pfsense-ce", "name": "pfSense CE" },
+        { "slug": "pfsense-plus", "name": "pfSense Plus" }
+      ]
+    },
+    { "slug": "qnap", "name": "QNAP", "products": [{ "slug": "qts", "name": "QTS" }] },
+    {
+      "slug": "sonicwall",
+      "name": "SonicWall",
+      "products": [
+        { "slug": "sonicos", "name": "SonicOS" },
+        { "slug": "sma1000", "name": "SMA1000" }
+      ]
+    },
+    { "slug": "ubiquiti", "name": "Ubiquiti", "products": [{ "slug": "dream-machines", "name": "Dream Machines" }] },
+    { "slug": "watchguard", "name": "WatchGuard", "products": [{ "slug": "fireware-os", "name": "Fireware OS" }] }
+  ]
+}
