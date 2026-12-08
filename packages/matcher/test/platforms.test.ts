@@ -45,9 +45,42 @@ test("a platform matching no entry, with differing verdicts, is unverified with 
   assert.match(v.note ?? "", /depends on the model/);
   // EUCC is not named in the October record's entries.
   assert.equal(evaluate(twoModels, { version: "12.5.22", platform: "EUCC" }).status, "unverified");
-  // T35 is named by an entry of the record with an unnamed entry, so it is not ambiguous there.
-  assert.equal(evaluate(unnamedEntry, { version: "12.5.19", platform: "T35" }).status, "not_affected");
   assert.equal(evaluate(unnamedEntry, { version: "12.11.9", platform: "M370" }).status, "unverified");
+});
+
+test("an entry with no platforms applies to every model, including a named one", () => {
+  // CVE-2026-13377 at 12.5.19: the unnamed entry (< 12.11.9) says affected, T15/T35 (< 12.5.19) says not.
+  const t35 = evaluate(unnamedEntry, { version: "12.5.19", platform: "T35" });
+  assert.equal(t35.status, "unverified");
+  assert.match(t35.note ?? "", /depends on the model/);
+  // Default (< 12.12.1) and the unnamed entry agree that 12.11.8 is affected.
+  assert.equal(evaluate(unnamedEntry, { version: "12.11.8", platform: "Default" }).status, "affected");
+  // 12.11.9: Default says affected, the unnamed entry says not.
+  assert.equal(evaluate(unnamedEntry, { version: "12.11.9", platform: "Default" }).status, "unverified");
+  // Every entry clear: no doubt to report.
+  assert.equal(evaluate(unnamedEntry, { version: "12.12.1", platform: "T35" }).status, "not_affected");
+});
+
+test("surrounding spaces in the device's platform are ignored; a blank platform is no platform", () => {
+  assert.equal(evaluate(twoModels, { version: "12.5.22", platform: " T35 " }).status, "not_affected");
+  const blank = evaluate(twoModels, { version: "12.5.22", platform: "   " });
+  assert.equal(blank.status, "affected");
+  assert.doesNotMatch(blank.note ?? "", /matches no entry/);
+});
+
+test("an entry naming Default and a model is not model-specific for an unnamed platform", () => {
+  const mixed = [normalizeEntry({ vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", platforms: ["Default", "T35"],
+    versions: [{ version: "12.0", lessThan: "12.12.4", versionType: "custom", status: "affected" }] })];
+  const v = evaluate(mixed, { version: "12.5.22", platform: "M370" });
+  assert.equal(v.status, "affected");
+  assert.equal(v.note, undefined);
+});
+
+test("an empty platforms list is shown as any in the note", () => {
+  const empty = { ...twoModels[0], platforms: [] };
+  const v = evaluate([empty, twoModels[1]], { version: "12.5.22", platform: "M370" });
+  assert.equal(v.status, "unverified");
+  assert.match(v.note ?? "", /model: any vs T15\/T35/);
 });
 
 test("a platform matching no entry, with agreeing verdicts, keeps the verdict and adds a note", () => {
