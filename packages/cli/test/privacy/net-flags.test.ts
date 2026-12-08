@@ -546,7 +546,8 @@ Deno.test("checkSources: release.yml's build job passes only as pinned", () => {
 // pin update shows the reviewer the whole job.
 Deno.test("release.yml's build job: the pin is a full copy of the parsed job", () => {
   const doc = parseYamlSubset(read("../../../../.github/workflows/release.yml")) as { jobs: { build: unknown } };
-  assert.deepEqual(RELEASE_BUILD_JOB, doc.jobs.build);
+  // The reader builds null-prototype objects; compare the data, as checkSources does.
+  assert.deepEqual(RELEASE_BUILD_JOB, JSON.parse(JSON.stringify(doc.jobs.build)));
 });
 
 // Behind the pin, releaseBuildProblems holds the job's shape: deno runs only as `deno --version`,
