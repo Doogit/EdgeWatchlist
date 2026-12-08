@@ -28,7 +28,7 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Check that `service_role` can still call `claim_jobs` over RPC after the revokes.
 - `NOTICE` carries the exact CVE Terms of Use text and copyright line, copied by the owner from cve.org with the retrieval date (Q-07, C28).
 - Dated verify tasks (C29): KEV update cadence (`ETag`/`Last-Modified`), Supabase Free backups, whether pg_cron activity prevents pausing, and GitHub's rule that disables scheduled workflows in public repos after 60 days without activity, with the chosen mitigation (D-44).
-- Hands-on test of SecAlerts (trial) and OpenCVE on the sample watchlist against the pilot results; write down the wedge (C30).
+- Hands-on test of SecAlerts (trial) and OpenCVE on the sample watchlist against the pilot results; write down the wedge (C30). Closed 2026-12-07 (U0.12b) on a modelled comparison, `docs/research/2026-12-07-u0-12b-comparison.md`; the owner waived the "what each tool actually reported" criterion.
 
 **Exit:** a fresh clone runs install, typecheck and test with one command each, and CI runs them; the seeded database holds 7 vendors and their products; the anon-key test passes; the stub Edge Function returns a verdict from the matcher; pg_cron and pg_net are enabled; `service_role` can call `claim_jobs` over RPC and the anon key cannot; no custom Postgres LOGIN role exists, and hosted Auth signup is off; no workflow references the service role key outside the reviewed environment; `NOTICE` has no TODO; each C29 item has a dated result in the docs; the wedge note exists in `docs/research/`.
 

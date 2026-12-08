@@ -2,7 +2,7 @@
 
 ## Outcome (2026-12-07)
 
-U0.12b is closed on this modelled comparison. The owner chose not to run the SecAlerts trial. The exit item "what each tool actually reported per sample device" is not met; the owner waived it on 2026-12-07. The numbers come from public data only: against 214 product-level alerts, we say 138 affected, 65 not affected, 11 not listed and 0 unverified, so 76 alerts (35.5%) drop for this 18-row sample.
+U0.12b is closed on this modelled comparison. The owner chose not to run the SecAlerts trial. The exit item "what each tool actually reported per sample device" is not met; the owner waived it on 2026-12-07. The numbers come from public data only: against the 214 alerts a product-level tool would raise (modelled, not observed), we say 138 affected, 65 not affected, 11 not listed and 0 unverified, so 76 alerts (35.5%) drop for this 18-row sample.
 
 Done without accounts or trials, so nothing here was observed inside OpenCVE or SecAlerts. The baseline is a model of a product-level tool built from our own fixtures. See section 5 for what was not done.
 
@@ -20,7 +20,7 @@ Earlier observations (pricing, tiers, self-host) are in `docs/research/wedge.md`
 - Data: `packages/matcher/fixtures/pilot-cves.json`, cohorts `oct` and `nov` (330 CVEs from seven vendors).
 - Watchlist: `packages/matcher/scripts/sample-watchlist.json` (18 rows, the proof-run sample, not anyone's real gear).
 - Our result: `npx tsx scripts/proof.ts watch ...` (output in section 3).
-- Baseline "product-level tool": it alerts on every CVE whose CNA data names the product, whatever the installed version. This is the stated OpenCVE model (subscribe to a product). It is a model, not an observation of OpenCVE. It uses the fixture's `named` set, which is not the same as OpenCVE's own product list.
+- Baseline "product-level tool": it alerts on every CVE whose CNA data names the product, whatever the installed version. This is an assumption: OpenCVE's pages say users subscribe to products but do not say whether alerts are version-filtered. It is a model, not an observation of OpenCVE, and the 35.5% headline depends on it. It uses the fixture's `named` set, which is not the same as OpenCVE's own product list.
 - NVD CPE is used only as a second baseline column (`hasNvdCpe`, a CVE-level flag captured with the fixtures: the CVE had any NVD CPE configuration). It is never used by the matcher. The flag does not say the CPE is for the watchlist product, and NVD enrichment lags, so it is an upper bound on what a CPE-fed tool could have shown at capture time.
 
 ## 3. Results
@@ -59,7 +59,7 @@ Totals over the 18 rows (summed from the table):
 | We say not listed | 11 (5.1%) |
 | We say unverified | 0 |
 
-Noise reduction: 76 of 214 product-level alerts (35.5%) are not affected or not listed for the installed version. Rows with a patched or newer version show it best: Fireware OS 2026.4 17 to 0, pfSense Plus 26.07.1 17 to 0, FortiOS 7.6.8 10 to 1 (CVE-2026-106175, range `>= 7.6.0 and <= 7.6.8`), File Station 5 3 to 0, airMAX M 4 to 0. Rows with an old version gain nothing (pfSense CE, FTD 7.2.5, NX-OS): the product-level tool and ours agree.
+Noise reduction: 76 of 214 product-level alerts (35.5%) are not affected or not listed for the installed version. Rows with a patched or newer version show it best: Fireware OS 2026.4 17 to 0, pfSense Plus 26.07.1 17 to 0, FortiOS 7.6.8 10 to 1 (CVE-2026-106175, range `>= 7.6.0 and <= 7.6.8`), File Station 5 3 to 0, airMAX M 4 to 0. Rows with an old version gain nothing (e.g. pfSense CE, FTD 7.2.5 and 7.7.11, NX-OS, Meraki, UniFi Access, Hybrid Backup Sync): the product-level tool and ours agree.
 
 Caveat: the 18 rows were picked to include patched and unpatched pairs. The 35.5% is for this sample, not a general rate.
 
@@ -75,21 +75,21 @@ Caveat: the 18 rows were picked to include patched and unpatched pairs. The 35.5
 
 - 35 of the 214 product-level CVEs (16.4%) carry any NVD CPE configuration in the fixtures. A CPE-fed tool could have shown at most those 35 at capture time.
 - Of our 138 affected results, 121 (87.7%) have no NVD CPE flag. Example: FortiManager 7.4.11 has 35 affected, 0 with a CPE flag. Fortinet, Cisco NX-OS and Meraki rows show 0 flagged.
-- Known exploited: 4 named CVEs are KEV-listed (SonicOS 7.1.3, SonicOS 7.3.4, FTD 7.2.5 and 7.7.11 each name 1). We say affected for three of those rows; SonicOS 7.3.4-7020 has its KEV CVE under `not_listed`, which is worth a look.
+- Known exploited: 4 row hits are KEV-listed (SonicOS 7.1.3, SonicOS 7.3.4, FTD 7.2.5 and 7.7.11 each name 1; a CVE named by two rows counts twice). We say affected for three of those rows; SonicOS 7.3.4-7020 has its KEV CVE under `not_listed`, which is worth a look.
 
 This second point depends on the fixture's `hasNvdCpe` flag at capture time; it says nothing about what OpenCVE shows today.
 
 ## 4. What this does and does not show
 
-- Shows: on this sample, version-aware matching removes about a third of the alerts a product-level tool raises, and CNA data covers far more CVEs than NVD CPE did at capture.
+- Shows: on this sample, version-aware matching removes about a third of the alerts a product-level tool raises, and, on these fixtures, more of our affected results had no CVE-level NVD CPE flag at capture than had one (121 of 138; the flag is CVE-level, not product-level).
 - Does not show: what OpenCVE or SecAlerts actually do on these devices. Both may add version logic that their public pages do not describe.
 
 ## 5. Not done (waived by the owner, 2026-12-07)
 
-Per the plan (F-11) an agent does not create accounts, and real inventory is not entered into third-party tools. Not run:
+Project rule: an agent does not create accounts on third-party tools, and real inventory is not entered into them. Not run:
 
-1. OpenCVE free tier (5 subscriptions): subscribe to the sample products and record whether alerts are version-aware. Needs the owner's account.
-2. SecAlerts trial (30 days): add the sample watchlist and record per-device output. Needs the owner's account. The plan earlier dropped SecAlerts for cost; the trial is free.
+1. OpenCVE free tier (a 5-subscription cap, read on https://www.opencve.io/pricing on 2026-11-25; see `docs/research/wedge.md` section 1): subscribe to the sample products and record whether alerts are version-aware. Needs the owner's account.
+2. SecAlerts trial: add the sample watchlist and record per-device output. Needs the owner's account. Trial length and cost are not confirmed here; `docs/research/wedge.md` section 2 gives them only from a search summary, and the pricing page returned no text.
 3. The owner confirms `sample-watchlist.json` is not their real gear before it goes into either tool.
 
-So the U0.12b exit item "what each tool reported per sample device" is unmet and waived. `docs/research/wedge.md` section 5 keeps the tool columns unfilled.
+So the U0.12b exit item "what each tool reported per sample device" is unmet and waived. `docs/research/wedge.md` section 5 marks the tool columns "Not run (waived 2026-12-07)".
