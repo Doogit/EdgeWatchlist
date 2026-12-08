@@ -253,8 +253,15 @@ const hangOnOptions = (s: ReturnType<typeof fakeStorage>, onHang: () => void = (
   if (init.method !== "OPTIONS") return s.fetch(input, init);
   onHang();
   return new Promise<Response>((_, rej) => {
-    if (init.signal?.aborted) rej(init.signal.reason);
-    init.signal?.addEventListener("abort", () => rej(init.signal?.reason ?? new Error("aborted")), { once: true });
+    // A real stalled request holds a socket, which keeps the event loop alive. AbortSignal.timeout()
+    // timers are unref'd in Node, so without this handle the loop can exit with the promise pending.
+    const keepAlive = setTimeout(() => {}, 60_000);
+    const fail = (e: unknown) => {
+      clearTimeout(keepAlive);
+      rej(e);
+    };
+    if (init.signal?.aborted) fail(init.signal.reason);
+    init.signal?.addEventListener("abort", () => fail(init.signal?.reason ?? new Error("aborted")), { once: true });
   });
 };
 
