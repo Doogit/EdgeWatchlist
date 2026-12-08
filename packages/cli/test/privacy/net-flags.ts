@@ -4,7 +4,6 @@
 // every run step runs in bash, and only the job and step keys below may appear. Anything else fails,
 // naming the step. Adding a command means editing this file in a reviewed PR. The deno commands in
 // packages/cli/deno.json tasks, and inside each allowlisted run, must also pass the flag rules.
-import { createHash } from "node:crypto";
 import { parseYamlSubset, type Yaml } from "./yaml-subset.ts";
 
 export const ALLOWED_NET = "--allow-net=127.0.0.1";
@@ -122,16 +121,225 @@ export const CI_OK_JOB: Yaml = {
   ],
 };
 // release.yml's build job (U4.9a) runs deno compile, which no allowlisted run may. Like ci-ok it is
-// pinned whole, here by the sha256 of its parsed JSON: any change fails until this pin is updated in
-// a reviewed PR. net-flags.test.ts also checks the job's deno commands behind the pin.
+// pinned whole, as a copy of the parsed job: any change fails until this copy is updated in a
+// reviewed PR. releaseBuildProblems (below) also holds the job's shape behind the pin.
 export const RELEASE_BUILD = { path: ".github/workflows/release.yml", job: "build" };
-export const RELEASE_BUILD_SHA256 = "5a9c31c9997199f6ba73f187bf8a1fb81dc407f0c55828a953d9147a6b5cbc5a";
-const sha256 = (v: Yaml) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
-// Stubs for the red tests (review r1 of PR #108, S1); the fix commit fills them in.
-export const RELEASE_BUILD_JOB: Yaml = {};
-export function releaseBuildProblems(_job: Yaml): string[] {
-  return [];
-}
+export const RELEASE_BUILD_JOB: Yaml = {
+  name: "Build, checksum, scan",
+  needs: "check-tag",
+  "runs-on": "ubuntu-latest",
+  "timeout-minutes": "20",
+  permissions: {
+    contents: "read",
+  },
+  env: {
+    NO_COLOR: "1",
+    DENO_NO_UPDATE_CHECK: "1",
+  },
+  steps: [
+    {
+      uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      with: {
+        "persist-credentials": "false",
+      },
+    },
+    {
+      name: "Download and verify Deno 2.8.1 and denort",
+      env: {
+        DENO_DL: `${expr("runner.temp")}/deno-dl`,
+      },
+      run: [
+        "set -euo pipefail",
+        'mkdir -p "$DENO_DL"',
+        'cd "$DENO_DL"',
+        "{",
+        '  echo "2d7bb6195226ac832e0bf7109a115f0af65ee69ac797a4bbde5b27a06cc242d9  deno-x86_64-unknown-linux-gnu.zip"',
+        '  echo "d259c3a84424869e3e22a9b947e864ad30c3e4bb1a0eb31c25681b1dafef8909  denort-x86_64-pc-windows-msvc.zip"',
+        '  echo "e734c58770c2a0f1fb03d447b582e008e71ae0949270af911210a08acd168a01  denort-x86_64-apple-darwin.zip"',
+        '  echo "5bfec8dde5a818798fa18f96201068de4f1e51588839d83da59065471667f686  denort-aarch64-apple-darwin.zip"',
+        '  echo "d17a91adaa39d3cd831b908478fd62e21f25803c71542f5d267d50afa2b197d2  denort-x86_64-unknown-linux-gnu.zip"',
+        "} > PINNED.sha256",
+        "while read -r _ name; do",
+        "  curl -fsSL --proto '=https' --retry 3 -o \"$name\" \"https://github.com/denoland/deno/releases/download/v2.8.1/$name\"",
+        "done < PINNED.sha256",
+        "sha256sum --strict -c PINNED.sha256",
+        "unzip -q deno-x86_64-unknown-linux-gnu.zip -d bin",
+        "for target in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu; do",
+        '  unzip -q "denort-$target.zip" -d "denort-$target"',
+        "done",
+        "chmod +x bin/deno",
+        "sha256sum bin/deno denort-*/denort*",
+        'echo "$DENO_DL/bin" >> "$GITHUB_PATH"',
+        "",
+      ].join("\n"),
+    },
+    {
+      name: "Check (frozen lock, no remote imports)",
+      run: [
+        "set -euo pipefail",
+        "deno --version",
+        "deno check --config packages/cli/deno.json --lock=packages/cli/deno.lock --frozen --no-remote --no-npm packages/cli/src/main.ts",
+        "",
+      ].join("\n"),
+    },
+    {
+      name: "Compile four targets",
+      env: {
+        DENO_DL: `${expr("runner.temp")}/deno-dl`,
+      },
+      run: [
+        "set -euo pipefail",
+        "mkdir dist",
+        'log="$RUNNER_TEMP/compile.log"',
+        ': > "$log"',
+        "for target in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu; do",
+        '  out="dist/edge-watchlist-$target"',
+        '  runtime="$DENO_DL/denort-$target/denort"',
+        '  if [ "$target" = x86_64-pc-windows-msvc ]; then out="$out.exe"; runtime="$runtime.exe"; fi',
+        '  test -f "$runtime"',
+        '  DENORT_BIN="$runtime" deno compile --config packages/cli/deno.json --lock=packages/cli/deno.lock --frozen --no-remote --no-npm \\',
+        "    --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME \\",
+        '    --target "$target" --output "$out" packages/cli/src/main.ts 2>&1 | tee -a "$log"',
+        "done",
+        "if grep -qE 'Download |dl\\.deno\\.land' \"$log\"; then",
+        '  echo "compile downloaded a runtime instead of using the verified DENORT_BIN" >&2',
+        "  exit 1",
+        "fi",
+        "ls -l dist",
+        "count=$(find dist -maxdepth 1 -type f -name 'edge-watchlist-*' | wc -l)",
+        'if [ "$count" != 4 ]; then',
+        '  echo "expected 4 binaries, found $count" >&2',
+        "  exit 1",
+        "fi",
+        "",
+      ].join("\n"),
+    },
+    {
+      name: "Smoke test (Linux binary)",
+      run: [
+        "set -euo pipefail",
+        "out=$(./dist/edge-watchlist-x86_64-unknown-linux-gnu --help)",
+        "printf '%s\\n' \"$out\"",
+        "grep -q '^Usage: edge-watchlist' <<<\"$out\"",
+        "",
+      ].join("\n"),
+    },
+    {
+      name: "SHA256SUMS",
+      "working-directory": "dist",
+      run: [
+        "set -euo pipefail",
+        "sha256sum edge-watchlist-* > SHA256SUMS",
+        "cat SHA256SUMS",
+        'if [ "$(wc -l < SHA256SUMS)" != 4 ]; then',
+        '  echo "SHA256SUMS does not list 4 binaries" >&2',
+        "  exit 1",
+        "fi",
+        "",
+      ].join("\n"),
+    },
+    {
+      name: "Service-role key scan (with controls)",
+      env: {
+        CONTROL_DIR: `${expr("runner.temp")}/scan-control`,
+      },
+      run: [
+        "set -euo pipefail",
+        "scan() { # prints each finding; returns 1 if the file is flagged",
+        "  local f=$1 hit=0 tok payload",
+        "  if grep -aqF 'sb_secret_' \"$f\"; then echo \"$f: sb_secret_ prefix\"; hit=1; fi",
+        "  if grep -aqF 'SUPABASE_SERVICE_ROLE_KEY' \"$f\"; then echo \"$f: SUPABASE_SERVICE_ROLE_KEY name\"; hit=1; fi",
+        "  while IFS= read -r tok; do",
+        "    payload=$(cut -d. -f2 <<<\"$tok\" | tr '_-' '/+')",
+        `    while (( \${#payload} % 4 )); do payload+="="; done`,
+        "    if { base64 -d <<<\"$payload\" 2>/dev/null || true; } | tr -d '[:space:]' | grep -q '\"role\":\"service_role\"'; then",
+        '      echo "$f: JWT with role service_role"; hit=1',
+        "    fi",
+        "  done < <(grep -aoE 'eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*' \"$f\" | sort -u)",
+        '  return "$hit"',
+        "}",
+        "b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }",
+        'mkdir -p "$CONTROL_DIR"',
+        "hdr=$(printf '{\"alg\":\"HS256\",\"typ\":\"JWT\"}' | b64url)",
+        "printf 'x %s.%s.sig x' \"$hdr\" \"$(printf '{\"role\":\"%s_%s\"}' service role | b64url)\" > \"$CONTROL_DIR/jwt.bin\"",
+        "printf 'x %s.%s.sig x' \"$hdr\" \"$(printf '{\"role\":\"%s\"}' anon | b64url)\" > \"$CONTROL_DIR/anon.bin\"",
+        "printf 'x %s_%s_%s x' sb secret control > \"$CONTROL_DIR/prefix.bin\"",
+        "printf 'x %s_%s_%s_%s x' SUPABASE SERVICE ROLE KEY > \"$CONTROL_DIR/name.bin\"",
+        "for c in jwt prefix name; do",
+        '  if scan "$CONTROL_DIR/$c.bin"; then',
+        '    echo "scan control $c.bin was NOT flagged; the scan is broken" >&2',
+        "    exit 1",
+        "  fi",
+        "done",
+        'if ! scan "$CONTROL_DIR/anon.bin"; then',
+        '  echo "scan control anon.bin was flagged; the JWT role check is broken" >&2',
+        "  exit 1",
+        "fi",
+        'echo "scan controls: 3 planted shapes flagged, anon JWT not flagged"',
+        "fail=0",
+        "for f in dist/edge-watchlist-*; do",
+        "  # The scan only works if the embedded source is stored as plain text.",
+        "  if ! grep -aqF 'Usage: edge-watchlist' \"$f\"; then",
+        '    echo "$f: embedded source not found as plain text; the scan cannot see inside" >&2',
+        "    fail=1",
+        "  fi",
+        '  if ! scan "$f"; then fail=1; fi',
+        "done",
+        'if [ "$fail" != 0 ]; then',
+        '  echo "service-role key scan failed" >&2',
+        "  exit 1",
+        "fi",
+        'echo "service-role key scan: 4 binaries clean"',
+        "",
+      ].join("\n"),
+    },
+    {
+      name: "Record sizes",
+      "working-directory": "dist",
+      run: [
+        "set -euo pipefail",
+        "{",
+        '  echo "| Binary | Bytes | MiB |"',
+        '  echo "|---|---:|---:|"',
+        "  for f in edge-watchlist-*; do",
+        '    bytes=$(stat -c %s "$f")',
+        "    echo \"| $f | $bytes | $(awk -v b=\"$bytes\" 'BEGIN { printf \"%.1f\", b / 1048576 }') |\"",
+        "  done",
+        "} > SIZES.md",
+        "cat SIZES.md",
+        '{ echo "## CLI binary sizes"; echo; cat SIZES.md; } >> "$GITHUB_STEP_SUMMARY"',
+        "",
+      ].join("\n"),
+    },
+    {
+      name: "Verify SHA256SUMS",
+      "working-directory": "dist",
+      run: "sha256sum --strict -c SHA256SUMS",
+    },
+    {
+      uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      with: {
+        name: "cli-binaries",
+        path: "dist/",
+        "if-no-files-found": "error",
+        "retention-days": "3",
+      },
+    },
+  ],
+};
+// The shape the build job must keep behind the pin, so a pin update that breaks it still fails.
+const RELEASE_JOB_KEYS = new Set(["name", "needs", "runs-on", "timeout-minutes", "permissions", "env", "steps"]);
+const RELEASE_STEP_KEYS = new Set(["name", "uses", "with", "run", "env", "working-directory"]);
+const RELEASE_JOB_ENV = new Set(["NO_COLOR", "DENO_NO_UPDATE_CHECK"]);
+const RELEASE_STEP_ENV = new Set(["DENO_DL", "CONTROL_DIR"]);
+const RELEASE_USES = new Set([
+  "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+  "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+]);
+const RELEASE_FLAGS = new Set(["--config", "--lock", "--frozen", "--no-remote", "--no-npm", "--target", "--output"]);
+const RELEASE_MAIN = "packages/cli/src/main.ts";
+// Commands that may name the deno binary as a file argument (chmod +x bin/deno, sha256sum bin/deno).
+const DENO_AS_FILE = new Set(["chmod", "sha256sum"]);
 const JOB_KEYS = new Set(["name", "needs", "if", "runs-on", "timeout-minutes", "steps", "defaults", "permissions"]);
 const JOB_IFS = new Set(["needs.changes.outputs.code == 'true'"]);
 const STEP_KEYS = new Set(["name", "uses", "with", "run", "env", "shell"]);
@@ -253,6 +461,92 @@ function callProblems(args: string[], cli: boolean): string[] {
   return problems;
 }
 
+// ---- release.yml's build job, behind the pin (PR #108 review r1 S1) ----
+
+// Problems in the pinned build job's shape: only the job and step keys, env keys and actions it has
+// now, and deno only as `deno --version`, or `deno check` / `deno compile` of main.ts that cannot fetch
+// and grants no permission but --allow-env. Scripts the job runs are covered by review of the pin.
+export function releaseBuildProblems(job: Yaml): string[] {
+  if (!isObj(job)) return ["not a mapping"];
+  const out: string[] = [];
+  const envKeys = (env: Yaml | undefined, ok: Set<string>, at: string) => {
+    if (env === undefined) return;
+    if (!isObj(env)) out.push(`${at}env is not a mapping`);
+    else for (const k of Object.keys(env)) if (!ok.has(k)) out.push(`${at}env ${k} is not allowed`);
+  };
+  for (const k of Object.keys(job)) if (!RELEASE_JOB_KEYS.has(k)) out.push(`key ${k} is not allowed`);
+  envKeys(job.env, RELEASE_JOB_ENV, "job ");
+  if (!Array.isArray(job.steps)) return [...out, "steps is not a list"];
+  job.steps.forEach((step, n) => {
+    const at = `step ${n + 1}: `;
+    if (!isObj(step)) {
+      out.push(`${at}not a mapping`);
+      return;
+    }
+    for (const k of Object.keys(step)) if (!RELEASE_STEP_KEYS.has(k)) out.push(`${at}key ${k} is not allowed`);
+    if (step.uses !== undefined && !(typeof step.uses === "string" && RELEASE_USES.has(step.uses))) out.push(`${at}uses ${String(step.uses)} is not allowed`);
+    envKeys(step.env, RELEASE_STEP_ENV, at);
+    if (typeof step.run === "string") for (const line of denoCommands(step.run)) for (const p of releaseDenoProblems(line)) out.push(`${at}${p}`);
+    else if (step.run !== undefined) out.push(`${at}run is not text`);
+  });
+  return out;
+}
+
+// Problems with each word naming deno in a shell line. deno must be the command (after only a
+// DENORT_BIN= prefix), or a file argument of chmod or sha256sum; quoted text is read as commands too.
+function releaseDenoProblems(line: string): string[] {
+  const out: string[] = [];
+  const command = (cmd: string[]) => {
+    let k = 0;
+    while (k < cmd.length && /^[A-Za-z_]\w*=/.test(cmd[k])) k++;
+    cmd.forEach((w, i) => {
+      if (/[\s;&|()`]/.test(w)) out.push(...releaseDenoProblems(w));
+      if (!isDeno(w)) return;
+      if (i !== k) {
+        if (!DENO_AS_FILE.has(cmd[k] ?? "")) out.push(`${cmd.slice(k).join(" ")}: deno is named as an argument of ${cmd[k]}`);
+        return;
+      }
+      for (const a of cmd.slice(0, k)) if (!a.startsWith("DENORT_BIN=")) out.push(`${a}: only DENORT_BIN may be set on a deno command`);
+      out.push(...releaseCallProblems(cmd.slice(k + 1)));
+    });
+  };
+  let cmd: string[] = [];
+  for (const w of words(line)) {
+    if (OPERATOR.test(w)) {
+      command(cmd);
+      cmd = [];
+    } else cmd.push(w);
+  }
+  command(cmd);
+  return out;
+}
+
+function releaseCallProblems(args: string[]): string[] {
+  const sub = args[0] ?? "";
+  if (sub === "--version") return args.length === 1 ? [] : ["deno --version takes no argument"];
+  if (sub !== "check" && sub !== "compile") return [`deno ${sub}: only \`deno --version\`, \`deno check\` and \`deno compile\` are allowed`];
+  const problems: string[] = [];
+  const targets: string[] = [];
+  for (let i = 1; i < args.length; i++) {
+    const t = args[i];
+    const name = t.split("=")[0];
+    if (/^[0-9]*[<>]/.test(t)) {
+      if (/^[0-9]*[<>]+$/.test(t)) i++;
+    } else if (t.includes("$")) problems.push(`${t}: a variable can hide a flag`);
+    else if (name === "--config") {
+      const v = t.includes("=") ? t.slice(t.indexOf("=") + 1) : args[++i];
+      if (v !== "packages/cli/deno.json") problems.push(`--config ${v ?? ""} (only packages/cli/deno.json)`);
+    } else if (name === "--target" || name === "--output") {
+      if (!t.includes("=")) i++;
+    } else if (t.startsWith("--allow-env=") || RELEASE_FLAGS.has(name)) continue;
+    else if (t.startsWith("-")) problems.push(`${t} is not an allowed flag on deno ${sub} (no permission but --allow-env)`);
+    else targets.push(t);
+  }
+  if (targets.join(" ") !== RELEASE_MAIN) problems.push(`deno ${sub} targets ${targets.join(" ") || "nothing"} (only ${RELEASE_MAIN})`);
+  for (const f of ["--no-remote", "--no-npm"]) if (!args.includes(f)) problems.push(`deno ${sub} needs ${f} (the module loader can fetch otherwise)`);
+  return problems;
+}
+
 // ---- test-file imports ----
 
 // A module that imports a *.test.ts file registers that file's tests in its own run, so a
@@ -333,10 +627,10 @@ function fileProblems(yml: string, runs: string[], ci = false, path = ""): strin
     if (ci && name === "ci-ok" && same(job, CI_OK_JOB)) continue;
     if (path === RELEASE_BUILD.path && name === RELEASE_BUILD.job) {
       checked = true; // its steps see workflow-level env too
-      const got = sha256(job);
-      if (got !== RELEASE_BUILD_SHA256) {
-        out.push(`job ${name}: not the pinned release build job (sha256 ${got}); review it against README.md "Workflow allowlist" and update RELEASE_BUILD_SHA256`);
+      if (!same(job, RELEASE_BUILD_JOB)) {
+        out.push(`job ${name}: not the pinned release build job; review the change against README.md "Workflow allowlist" and copy it into RELEASE_BUILD_JOB`);
       }
+      for (const p of releaseBuildProblems(job)) out.push(`job ${name}: ${p}`);
       continue;
     }
     // needs names other jobs, not what this job runs.

@@ -45,7 +45,9 @@ the guard.
 `yaml-subset.ts`, a strict YAML subset: block mappings and sequences, plain and one-line quoted
 scalars, `|` blocks, and one-line `[a, b]` lists. Flow mappings, quoted keys, anchors, aliases, merge
 keys, tags, folded (`>`) scalars, multi-line plain or quoted values, tabs, duplicate keys and `---`
-fail the file with its line number, so nothing GitHub would read is skipped. A plain `[...]` item
+fail the file with its line number, so nothing GitHub would read is skipped. So does any line break
+but LF or CRLF (a lone CR, NEL, LS or PS): GitHub's YAML reader ends a line there, so text after one
+inside a comment would be a step on GitHub and a comment here. A plain `[...]` item
 that holds `: `, ends in `:`, or starts with `?` or `- ` fails too, since GitHub reads it as a
 mapping or a list inside the list.
 
@@ -67,11 +69,18 @@ ci.yml must also keep the two CLI test steps and the namespace run, in a job tha
 a red step fails the gate. ci.yml's `ci-ok` gate names the
 deno job but runs no deno; it is pinned whole (`CI_OK_JOB`), so any change to it fails until that copy
 is updated. release.yml's `build` job (U4.9a) runs `deno compile`, which no allowlisted run may, so
-it is pinned whole the same way, by the sha256 of its parsed JSON (`RELEASE_BUILD_SHA256`); only that
-job in that file is pinned, and the file still may not have workflow-level `env` or `defaults`. A
-second test checks, behind the pin, that its only deno commands are `--version`, `check` and
-`compile`, that both build commands carry `--no-remote --no-npm`, and that none grants a permission
-but `--allow-env`. Each allowlisted run, and each `packages/cli/deno.json` task, must also pass the deno flag
+it is pinned whole the same way, as a full copy of its parsed job (`RELEASE_BUILD_JOB`), so a pin
+update shows the reviewer the whole job; only that job in that file is pinned, and the file still may
+not have workflow-level `env` or `defaults`. Both pins compare the parsed JSON, so reordering keys
+also fails (a nuisance, not a hole). Behind the pin, `releaseBuildProblems` fails the job on any job
+or step key, `env` key or `uses:` it does not have now, and on any deno call but `deno --version` and
+`deno check` or `deno compile` of `packages/cli/src/main.ts` with `--no-remote --no-npm`, the
+`--config`, `--lock`, `--frozen`, `--target` and `--output` flags and no permission but
+`--allow-env`. deno must be the command (after only a `DENORT_BIN=` prefix) or a file argument of
+`chmod` or `sha256sum`; `deno run`, `deno ./x.ts`, a second path, a `$` variable, `sudo deno` or
+`bash -c "deno ..."` fail. The check reads only the job's own text: a script or binary the job runs
+(today only the built CLI, in the smoke test) is covered by review of the pin, not by the check.
+Each allowlisted run, and each `packages/cli/deno.json` task, must also pass the deno flag
 rules: only `deno test` or `deno check`; only `--config`, `--no-config`, `--allow-read`,
 `--allow-write`, `--allow-env`, `--cached-only`, `--no-remote`, `--no-npm`,
 `--ignore=**/*.net.test.ts`, and `--allow-net=127.0.0.1` on `*.net.test.ts` targets only; a CLI

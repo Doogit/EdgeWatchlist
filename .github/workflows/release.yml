@@ -59,8 +59,8 @@ jobs:
           fi
           echo "tag $TAG is vX.Y.Z and on main"
 
-  # The CLI privacy check (packages/cli/test/privacy/net-flags.ts) pins this job whole by hash, so
-  # any change here fails CI until RELEASE_BUILD_SHA256 is updated there in a reviewed PR. Its env sits
+  # The CLI privacy check (packages/cli/test/privacy/net-flags.ts) pins this job whole as a copy, so
+  # any change here fails CI until RELEASE_BUILD_JOB is updated there in a reviewed PR. Its env sits
   # here, not at workflow level, which that check refuses (BASH_ENV there can redefine deno).
   build:
     name: Build, checksum, scan
@@ -135,7 +135,7 @@ jobs:
               --target "$target" --output "$out" packages/cli/src/main.ts 2>&1 | tee -a "$log"
           done
           if grep -qE 'Download |dl\.deno\.land' "$log"; then
-            echo "deno compile downloaded a runtime instead of using the verified DENORT_BIN" >&2
+            echo "compile downloaded a runtime instead of using the verified DENORT_BIN" >&2
             exit 1
           fi
           ls -l dist

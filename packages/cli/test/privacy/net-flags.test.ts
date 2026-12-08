@@ -515,7 +515,7 @@ Deno.test("checkSources: the ci-ok gate passes only as pinned", () => {
 });
 
 // U4.9a: release.yml's build job compiles the CLI, so it names deno. It runs deno compile, which no
-// allowlisted run may, so it is pinned whole (RELEASE_BUILD_SHA256): any change fails until the pin
+// allowlisted run may, so it is pinned whole (RELEASE_BUILD_JOB): any change fails until the pin
 // is updated in a reviewed PR.
 Deno.test("checkSources: release.yml's build job passes only as pinned", () => {
   const real = read("../../../../.github/workflows/release.yml").replaceAll("\r\n", "\n");

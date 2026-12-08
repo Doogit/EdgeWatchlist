@@ -1,5 +1,6 @@
 // A strict YAML subset reader for the workflow check (U4.11a, review r3 M2). It reads block mappings
-// and sequences, one-line plain and quoted scalars, literal blocks (|, |-, |+), flow lists of words
+// and sequences, one-line plain and quoted scalars, literal blocks (|, |-, and |+ read as |: only the
+// trailing newlines differ), flow lists of words
 // and {}. Anything else (flow mappings, quoted keys, anchors, aliases, merge keys, tags, folded
 // blocks, values over several lines, tabs, ...) throws "line N: ...", so the check fails closed
 // instead of reading a file differently from GitHub.
@@ -16,6 +17,9 @@ export function parseYamlSubset(src: string): Yaml {
   const fail = (j: number, why: string): never => {
     throw new Error(`line ${j + 1}: ${why}`);
   };
+  // GitHub's YAML reader (YamlDotNet) also ends a line at a lone CR, NEL, LS or PS, so text after one
+  // inside a comment would be a step there and a comment here (PR #108 review r1 M1).
+  for (const [j, l] of raw.entries()) if (/[\r\u0085\u2028\u2029]/.test(l)) fail(j, "a line break other than LF or CRLF");
   const peek = () => {
     let j = i;
     while (j < raw.length && (raw[j].trim() === "" || raw[j].trim().startsWith("#"))) j++;
