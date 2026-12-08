@@ -4,6 +4,7 @@
 // `affected` data decides anything (rule 6).
 
 import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
+import { EXACT_ONLY_PARSER } from "../../../packages/matcher/src/types.ts";
 import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 
@@ -508,8 +509,14 @@ function cnaAffected(a: Json): CnaAffected {
   return { vendor: a.vendor, product: a.product, defaultStatus: a.defaultStatus, versions, platforms: a.platforms };
 }
 
-async function entryRow(a: Json, container: string, vendorId: number | null, productId: number | null): Promise<EntryRow> {
-  const n = normalizeEntry(cnaAffected(a));
+async function entryRow(
+  a: Json,
+  container: string,
+  vendorId: number | null,
+  productId: number | null,
+  filedByVendor?: boolean,
+): Promise<EntryRow> {
+  const n = normalizeEntry(cnaAffected(a), { filedByVendor });
   return {
     container,
     vendor_raw: clip(a.vendor ?? "", LIMITS.maxIssueText),
@@ -520,7 +527,7 @@ async function entryRow(a: Json, container: string, vendorId: number | null, pro
     platforms: n.platforms ?? [],
     rules: n.rules,
     has_unparsed: n.rules.some((r) => r.kind === "unparsed"),
-    exact_only: n.rules.every((r) => r.kind === "exact"),
+    exact_only: n.rules.every((r) => r.kind === "exact" || r.parser === EXACT_ONLY_PARSER),
     normalizer_version: NORMALIZER_VERSION,
     entry_sha256: await sha256(canonicalJson(a)),
   };
@@ -658,7 +665,9 @@ async function parseChecked(rec: Json, text: string, item: DeltaItem, catalog: C
       if (!alias) issues.push(issue("unmapped_product", item.cveId, vendorRaw, productRaw, ""));
       else productId = alias.outOfScope ? null : alias.productId;
     }
-    const row = await entryRow(a, "cna", vendorId, productId);
+    const own = vendorId === null ? undefined : catalog.vendors.find((cv) => cv.id === vendorId)?.ownFilerOrgIds;
+    const filedByVendor = own === undefined ? undefined : orgId !== null && own.some((o) => o.toLowerCase() === orgId.toLowerCase());
+    const row = await entryRow(a, "cna", vendorId, productId, filedByVendor);
     if (vendorId !== null) {
       for (const r of row.rules) {
         if (r.kind !== "unparsed") continue;

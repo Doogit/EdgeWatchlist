@@ -2,7 +2,7 @@
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens } from "./compare.ts";
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
-import { RULE_FIELDS, RULE_KINDS, STATUSES } from "./types.ts";
+import { EXACT_ONLY_PARSER, RULE_FIELDS, RULE_KINDS, STATUSES } from "./types.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
 
 // "off-train": inside a train-scoped statement's bound, but in no train the entry states (hard mode)
@@ -101,7 +101,14 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
   let offTrain: Rule | undefined;
-  const block = (rule: Rule): Verdict => ({ status: "unverified", reason: `could not evaluate: ${describe(rule)}`, rule });
+  const block = (rule: Rule): Verdict =>
+    rule.parser === EXACT_ONLY_PARSER
+      ? {
+          status: "unverified",
+          reason: "this record was filed by someone other than the vendor and lists only exact versions; check the vendor's advisory",
+          rule,
+        }
+      : { status: "unverified", reason: `could not evaluate: ${describe(rule)}`, rule };
   for (const rule of entry.rules) {
     const hit = contains(rule, v, qualifier, trains);
     if (hit === true && rule.status === "affected") {

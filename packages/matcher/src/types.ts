@@ -20,6 +20,9 @@ export interface CnaAffected {
 // The values this matcher knows. Published data with any other value is `unverified` ("update the CLI", D-47);
 // a unit that adds a kind or status adds it here in the same PR.
 export const STATUSES = ["affected", "unaffected", "unknown"] as const;
+
+// D-26: parser id of the catch-all "unknown" rule added to an exact-only record from a non-vendor filer.
+export const EXACT_ONLY_PARSER = "d26:exact-only";
 export type Status = (typeof STATUSES)[number];
 
 export const RULE_KINDS = [
