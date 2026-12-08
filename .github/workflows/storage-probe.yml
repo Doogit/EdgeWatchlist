@@ -33,9 +33,11 @@ jobs:
       - run: npm ci
       - name: Probe
         working-directory: scripts
+        shell: bash
         run: |
-          npx tsx storage-probe.ts | tee probe.log
+          npx tsx storage-probe.ts 2>&1 | tee probe.log || rc=$?
           { echo '```'; cat probe.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "${rc:-0}"
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
