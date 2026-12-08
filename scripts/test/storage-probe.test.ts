@@ -176,5 +176,5 @@ test("storage-probe.yml: dispatch only, supabase-prod, contents: read, one job, 
   assert.equal(withKey.length, 1);
   assert.match(withKey[0].run ?? "", /storage-probe\.ts/);
   for (const st of steps) assert.ok(!/\$\{\{/.test(st.run ?? ""), `run: has no expression: ${st.name ?? st.uses}`);
-  assert.deepEqual(checkFile(".github/workflows/storage-probe.yml", text, "workflow"), []);
+  assert.deepEqual(checkFile(WF, "workflow", ".github/workflows/storage-probe.yml", REPO), []);
 });
