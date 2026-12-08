@@ -1,0 +1,11 @@
+# U3.1 hosted storage probe: stub for the tests-first commit. The implementation replaces it.
+name: storage-probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "storage-probe: not implemented"
