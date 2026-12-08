@@ -335,6 +335,9 @@ Deno.test("assertFetchedExactly also fails on a caught outbound attempt or a lea
   }
 });
 
+// The audit log's own path as Deno logs it (the OS form), from this file's directory.
+const auditAbs = decodeURIComponent(new URL("./.audit.jsonl", import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, "$1");
+
 // Review r4 M1: the permission audit log (DENO_AUDIT_PERMISSIONS) is the source of truth for attempts.
 Deno.test("auditViolations: reads the permission audit log and fails closed", () => {
   const e = (permission: string, value: string) => JSON.stringify({ v: 1, datetime: "x", permission, value });
@@ -343,7 +346,7 @@ Deno.test("auditViolations: reads the permission audit log and fails closed", ()
   const live = [e("net", "127.0.0.1:0"), e("net", "127.0.0.1:0"), e("read", "/__privacy_recorder__/open/5000")];
   assert.deepEqual(auditViolations([...live, e("net", `http://${host}/v1/index.json`), e("net", host)].join("\n"), host), []);
   // env and sys are not network; reading the audit log itself is the recorder's own read.
-  const own = e("read", "C:\\repo\\packages\\cli\\test\\privacy\\.audit.jsonl");
+  const own = e("read", auditAbs.replaceAll("/", "\\"));
   assert.deepEqual(auditViolations([...live, own, e("env", "HOME"), e("sys", "hostname"), e("read", "/__privacy_recorder__/checked/5000")].join("\n"), host), []);
   // Review r5 S1: a Unix-socket connect is logged as a read (or write) of the socket path.
   for (const [perm, path] of [["read", "/run/systemd/resolve/io.systemd.Resolve"], ["write", "/var/run/dbus/system_bus_socket"], ["read", "/x"]]) {
@@ -366,7 +369,7 @@ Deno.test("scanWholeLog: fails on any attempt outside a checked recorder window"
   const e = (permission: string, value: string) => JSON.stringify({ v: 1, datetime: "x", permission, value });
   const open = (p: number) => [e("net", "127.0.0.1:0"), e("read", `/__privacy_recorder__/open/${p}`)];
   const checked = (p: number) => e("read", `C:\\__privacy_recorder__\\checked\\${p}`);
-  const own = e("read", "/w/packages/cli/test/privacy/.audit.jsonl");
+  const own = e("read", auditAbs);
   const clean = [...open(5000), e("net", "http://127.0.0.1:5000/v1/index.json"), e("net", "127.0.0.1:5000"), own, checked(5000)];
   assert.deepEqual(scanWholeLog(clean.join("\n")), []);
   // A self-test's deliberate attempt inside a checked window was judged by its assert.
@@ -384,4 +387,45 @@ Deno.test("scanWholeLog: fails on any attempt outside a checked recorder window"
   // Fails closed: no recorder ever opened (log off, empty or replaced), or a line that is not JSON.
   assert.match(scanWholeLog("").join("\n"), /no recorder opened/);
   assert.match(scanWholeLog([...clean, "garbage"].join("\n")).join("\n"), /unreadable audit entry/);
+});
+
+// Review r6 S1: code under test forging recorder markers. A checked marker clears pending lines only
+// for the window that is open, and a port opens one window only.
+Deno.test("scanWholeLog: a forged or stray marker does not hide an attempt", () => {
+  const e = (permission: string, value: string) => JSON.stringify({ v: 1, datetime: "x", permission, value });
+  const open = (p: number) => [e("net", "127.0.0.1:0"), e("read", `/__privacy_recorder__/open/${p}`)];
+  const checked = (p: number) => e("read", `/__privacy_recorder__/checked/${p}`);
+  const clean = [...open(5000), e("net", "http://127.0.0.1:5000/v1/index.json"), e("read", auditAbs), checked(5000)];
+  const ping = e("net", "https://telemetry.example.invalid/?fortigate=7.2.4");
+  const hidden = /outside a checked recorder window: net https:\/\/telemetry\.example\.invalid\/\?fortigate=7\.2\.4/;
+  // Repro 1 (f_spoof): a checked marker for a port that never had a recorder, with no window open.
+  const r1 = scanWholeLog([ping, checked(1), ...clean].join("\n")).join("\n");
+  assert.match(r1, /stray checked marker for port 1/);
+  assert.match(r1, hidden);
+  // The same after a window: checked for another port than the open window's.
+  const r2 = scanWholeLog([...clean, ping, checked(5001)].join("\n")).join("\n");
+  assert.match(r2, /stray checked marker for port 5001/);
+  assert.match(r2, hidden);
+  // A second open marker for a port already seen.
+  assert.match(scanWholeLog([...clean, ...open(5000), checked(5000)].join("\n")).join("\n"), /second open marker for port 5000/);
+  // An earlier recorder's port is not allowed in a later window.
+  assert.match(
+    scanWholeLog([...clean, ...open(5001), e("net", "http://127.0.0.1:5000/x"), e("net", "127.0.0.1:5000")].join("\n")).join("\n"),
+    /outside a checked recorder window: net http:\/\/127\.0\.0\.1:5000\/x/,
+  );
+  // Several asserts on one recorder are fine.
+  assert.deepEqual(scanWholeLog([...clean, e("net", "http://127.0.0.1:5000/v1/index.json"), checked(5000)].join("\n")), []);
+});
+
+// Review r6 N1: only the audit log itself is the recorder's own read, not any path ending the same way.
+Deno.test("scanWholeLog: the audit log is matched on its resolved path", () => {
+  const e = (permission: string, value: string) => JSON.stringify({ v: 1, datetime: "x", permission, value });
+  const checked0 = e("read", "/__privacy_recorder__/checked/5000");
+  const win = (line: string) => [e("read", "/__privacy_recorder__/open/5000"), checked0, line].join("\n");
+  for (const own of [auditAbs, auditAbs.replaceAll("/", "\\"), "packages/cli/test/privacy/.audit.jsonl", "test/privacy/.audit.jsonl"]) {
+    assert.deepEqual(scanWholeLog(win(e("read", own))), [], own);
+  }
+  for (const other of ["/anything/test/privacy/.audit.jsonl", "C:\\x\\packages\\cli\\test\\privacy\\.audit.jsonl", "../other/test/privacy/.audit.jsonl"]) {
+    assert.match(scanWholeLog(win(e("read", other))).join("\n"), /outside a checked recorder window: read /, other);
+  }
 });
