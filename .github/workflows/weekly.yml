@@ -35,6 +35,38 @@ jobs:
           fi
           "$dir/$file" scan source "${args[@]}"
 
+  # F-15: GitHub disables scheduled workflows in a public repo after 60 days with no repository
+  # activity, which would stop the daily ops check and its keepalive (D-44) without a sign.
+  # Warn from day 45, while a weekly run can still fire twice before the cut-off.
+  inactivity:
+    name: Warn before the 60-day schedule cut-off
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check the age of the last commit on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          last=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .commit.committer.date)
+          days=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 86400 ))
+          echo "last commit on $BRANCH: $last ($days days ago)"
+          if [ "$days" -lt 45 ]; then
+            exit 0
+          fi
+          title="Scheduled workflows stop at 60 days without activity"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq length)
+          if [ "$open" -gt 0 ]; then
+            echo "warning issue already open"
+            exit 0
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+            --body "The last commit on $BRANCH was $days days ago ($last). At 60 days GitHub disables scheduled workflows, including the daily ops check and its database keepalive (D-44). Push any commit to $BRANCH to reset the clock, then close this issue. If they were already disabled, re-enable them on the Actions tab."
+
   notify:
     name: Open issue on failure
     needs: scan
