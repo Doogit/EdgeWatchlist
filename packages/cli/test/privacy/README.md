@@ -45,7 +45,7 @@ the guard.
 `yaml-subset.ts`, a strict YAML subset: block mappings and sequences, plain and one-line quoted
 scalars, `|` blocks, and one-line `[a, b]` lists. Flow mappings, quoted keys, anchors, aliases, merge
 keys, tags, folded (`>`) scalars, multi-line plain or quoted values, tabs, duplicate keys and `---`
-fail the file with its line number, as does any character outside printable ASCII, tab and LF (CRLF is read), so nothing GitHub would read is skipped. So does any line break
+fail the file with its line number, as does any character outside printable ASCII and LF (CRLF is read; a tab fails as well), so nothing GitHub would read is skipped. So does any line break
 but LF or CRLF (a lone CR, NEL, LS or PS): GitHub's YAML reader ends a line there, so text after one
 inside a comment would be a step on GitHub and a comment here. A plain `[...]` item
 that holds `: `, ends in `:`, or starts with `?` or `- ` fails too, since GitHub reads it as a

@@ -427,7 +427,7 @@ Deno.test("checkSources: a line break other than LF or CRLF fails the file", () 
 
 // PR #108 review r2 M1: JS trim() and \s treat NBSP, U+3000 and other Unicode spaces as blank, but YAML
 // whitespace is only space and tab, so a line led by one is a comment here and a plain-scalar
-// continuation (a bash command) on GitHub. Any character outside printable ASCII, tab and LF fails.
+// continuation (a bash command) on GitHub. Any character outside printable ASCII and LF fails (a tab too, below).
 Deno.test("checkSources: a character outside printable ASCII fails the file", () => {
   const real = read("../../../../.github/workflows/release.yml").replaceAll("\r\n", "\n");
   const release = ".github/workflows/release.yml";
