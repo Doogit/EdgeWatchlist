@@ -35,9 +35,44 @@ jobs:
           fi
           "$dir/$file" scan source "${args[@]}"
 
+  # F-15: GitHub disables scheduled workflows in a public repo after 60 days with no repository
+  # activity, which would stop the daily ops check and its keepalive (D-44) without a sign.
+  # Warn from day 45: one issue, then a comment on it each later Monday (days 52 and 59 at most).
+  # The last commit date is the older, stricter clock, so it warns early rather than late.
+  inactivity:
+    name: Warn before the 60-day schedule cut-off
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check the age of the last commit on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A schedule event's payload has no repository object, so ask the API.
+          BRANCH=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          last=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .commit.committer.date)
+          days=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 86400 ))
+          echo "last commit on $BRANCH: $last ($days days ago)"
+          if [ "$days" -lt 45 ]; then
+            exit 0
+          fi
+          export TITLE="Scheduled workflows stop at 60 days without activity"
+          body="The last commit on $BRANCH was $days days ago ($last). At 60 days GitHub disables scheduled workflows, including the daily ops check and its database keepalive (D-44). Push any commit to $BRANCH to reset the clock, then close this issue. If they were already disabled, re-enable them on the Actions tab."
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
+            --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "Still no commit: $days days. $body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$body"
+          fi
+
   notify:
     name: Open issue on failure
-    needs: scan
+    needs: [scan, inactivity]
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -51,5 +86,5 @@ jobs:
         run: |
           set -euo pipefail
           gh issue create --repo "$GITHUB_REPOSITORY" \
-            --title "Weekly dependency scan failed" \
-            --body "The weekly osv-scanner run failed. See $RUN_URL"
+            --title "Weekly workflow failed" \
+            --body "The weekly run failed: the osv-scanner dependency scan, the 60-day inactivity check (F-15), or both. See $RUN_URL"

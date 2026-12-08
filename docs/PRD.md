@@ -70,8 +70,10 @@ Each story has acceptance criteria the build must meet. The phase is the roadmap
 - A match can be acknowledged; the acknowledgement is dated and kept.
 - A CVE record that changes upstream reaches the published data within 60 minutes at the 95th percentile (D-11). How often the user runs the CLI is up to them; the docs recommend hourly.
 
-### S5. Read inventory from a vendor console (Phase 5)
-- The CLI reads devices, models and firmware versions from the MSP's own console with their read-only key, for one vendor first: whichever console the pilot MSPs run; WatchGuard if there is no signal, Meraki second (D-39 (2)).
+### S5. Read inventory from a vendor console (Phase 5, deferred to after v1)
+
+2026-12-07 (D-39): v1 is CSV only; console exports go through CSV. The rest of this section describes the later connector.
+- The CLI reads devices, models and firmware versions from the MSP's own console with their read-only key, for one vendor first: with no pilot (2026-12-07), WatchGuard first, Meraki second (D-39 (2)).
 - The key never appears in logs, output, state or error messages.
 - A device whose firmware label cannot be mapped to a catalog version is `unverified`.
 
@@ -87,12 +89,12 @@ Each story has acceptance criteria the build must meet. The phase is the roadmap
 
 There is no revenue target. These are the measures instead.
 
-| Measure | Target for the pilot | How it is measured |
+| Measure | Target for v1 | How it is measured |
 |---|---|---|
 | Records for supported vendors that normalise fully | 98% or more over a rolling 30 days | `affected_entries.has_unparsed` |
 | Missed-CVE rate per vendor (D-45) | Reported with an interval and the checked count; vendors below the minimum count are "unvalidated". 95% agreement is reported, not a launch gate | Labelled set of 30 to 40 records in CI from Phase 2, grown by Phase 7 |
 | Time from CVE List publication to published data | Under 60 minutes at the 95th percentile (D-11) | `publish_log`: the deltaLog time of each change against the time it reached a published file; ingest lag and publish lag measured separately |
-| Pilot use (D-49) | 3 to 5 MSP sessions at Phase 4 | Sessions observed or reported by the MSPs |
+| Pilot use (D-49) | None. The external pilot is skipped (owner, 2026-12-07); replaced by the owner's own-gear session plus a synthetic inventory checked against the labelled set | Launch notes (U7.5) state there was no external pilot |
 | Downloads (D-49) | Reported, no target | GitHub release download counts for the CLI; no data-file counts, no IP addresses on our side |
 | `not_listed` per device | Reported, no target | CLI output counts (D-21) |
 | Noise removed | Reported, no target | Share of product-level CVEs that are `not_affected` for the device |
