@@ -7,6 +7,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { evaluate } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
+import { catalogPattern } from "./catalog-pattern.ts";
 import type { CnaAffected } from "../src/types.ts";
 
 interface Fixture {
@@ -38,7 +39,7 @@ export function goldenRows(): string[] {
     for (const d of devices) {
       const named = entries.filter((e) => e.product === d.product);
       if (!named.length) continue;
-      const v = evaluate(named, { version: d.version, qualifier: d.qualifier });
+      const v = evaluate(named, { version: d.version, qualifier: d.qualifier, versionPattern: catalogPattern(d.vendor, d.product) });
       const device = `${d.vendor}|${d.product}|${d.version}${d.qualifier ? `|${d.qualifier}` : ""}`;
       rows.push({ cve: f.id, device, line: [f.id, device, v.status, clean(v.reason), clean(v.note ?? "")].join("\t") });
     }
