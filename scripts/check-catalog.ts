@@ -13,6 +13,8 @@ export interface CatalogFile {
 }
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const VERSION_HINT_MAX = 200;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -101,7 +103,20 @@ function checkShape(j: unknown, todayUtc: string): string[] {
   else {
     unknownKeys(
       v,
-      ["slug", "name", "profile", "status", "vendor_strings", "filed_by", "own_filers", "own_filers_reviewed", "notes", "hosts", "hardware_eol_url"],
+      [
+        "slug",
+        "name",
+        "profile",
+        "status",
+        "vendor_strings",
+        "filed_by",
+        "own_filers",
+        "own_filer_org_ids",
+        "own_filers_reviewed",
+        "notes",
+        "hosts",
+        "hardware_eol_url",
+      ],
       "vendor",
     );
     for (const k of ["slug", "name", "profile", "status"]) str(v, k, "vendor");
@@ -109,6 +124,16 @@ function checkShape(j: unknown, todayUtc: string): string[] {
     strArray(v, "vendor_strings", "vendor", "nonempty");
     strArray(v, "filed_by", "vendor", "entries");
     strArray(v, "own_filers", "vendor", "entries");
+    // Required (may be empty): the seed writes it as given, so a missing key must not read as "none".
+    if (!Array.isArray(v.own_filer_org_ids)) out.push("vendor.own_filer_org_ids: must be an array");
+    else {
+      const seenIds = new Set<string>();
+      v.own_filer_org_ids.forEach((x, i) => {
+        if (typeof x !== "string" || !UUID.test(x)) out.push(`vendor.own_filer_org_ids[${i}]: must be a lowercase UUID`);
+        else if (seenIds.has(x)) out.push(`vendor.own_filer_org_ids[${i}]: "${x}" listed twice`);
+        else seenIds.add(x);
+      });
+    }
     bool(v, "own_filers_reviewed", "vendor");
     if (v.notes !== undefined && typeof v.notes !== "string") out.push("vendor.notes: must be a string");
     if (v.hosts !== undefined) strArray(v, "hosts", "vendor", "nonempty");
@@ -123,7 +148,10 @@ function checkShape(j: unknown, todayUtc: string): string[] {
         out.push(`${pp}: must be an object`);
         return;
       }
-      unknownKeys(p, ["slug", "name", "kind", "reviewed", "aliases", "cpe", "platforms", "observed", "trains", "upgrade_url"], pp);
+      unknownKeys(p, ["slug", "name", "kind", "reviewed", "aliases", "cpe", "platforms", "version_hint", "observed", "trains", "upgrade_url"], pp);
+      // Optional; absent is seeded as null.
+      if (p.version_hint !== undefined && p.version_hint !== null && !(nonEmpty(p.version_hint) && p.version_hint.length <= VERSION_HINT_MAX))
+        out.push(`${pp}.version_hint: must be a non-empty string of at most ${VERSION_HINT_MAX} characters, or null`);
       if (p.upgrade_url !== undefined) checkUrl(p.upgrade_url, `${pp}.upgrade_url`);
       if (p.trains !== undefined) checkTrains(p.trains, `${pp}.trains`);
       str(p, "slug", pp);
