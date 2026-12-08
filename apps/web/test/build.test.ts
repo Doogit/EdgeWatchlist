@@ -11,7 +11,7 @@ const webDir = fileURLToPath(new URL("..", import.meta.url));
 const repoDir = join(webDir, "..", "..");
 const cli = join(webDir, "scripts", "scan-bundle-cli.ts");
 
-function runScan(files: Record<string, string> | null): number | null {
+function runScan(files: Record<string, string> | null): { status: number | null; stderr: string } {
   const dir = mkdtempSync(join(tmpdir(), "scan-bundle-"));
   try {
     if (files) {
@@ -21,7 +21,7 @@ function runScan(files: Record<string, string> | null): number | null {
       }
     }
     const r = spawnSync(process.execPath, ["--import", "tsx", cli, dir], { encoding: "utf8" });
-    return r.status;
+    return { status: r.status, stderr: r.stderr };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -31,15 +31,19 @@ const b64url = (s: string) => Buffer.from(s).toString("base64url");
 const serviceJwt = `${b64url('{"alg":"HS256","typ":"JWT"}')}.${b64url('{"iss":"supabase","role":"service_role"}')}.c2lnbmF0dXJl`;
 
 test("scan-bundle CLI exits 1 on a planted service-role key in a nested asset", () => {
-  assert.equal(runScan({ "index.html": "<html></html>", "assets/index-x.js": `const k="${serviceJwt}"` }), 1);
+  const r = runScan({ "index.html": "<html></html>", "assets/index-x.js": `const k="${serviceJwt}"` });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /index-x\.js: service_role JWT/);
 });
 
 test("scan-bundle CLI exits 1 on an empty dist", () => {
-  assert.equal(runScan({}), 1);
+  const r = runScan({});
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /is empty/);
 });
 
 test("scan-bundle CLI exits 0 on a clean dist", () => {
-  assert.equal(runScan({ "index.html": "<html></html>", "assets/index-x.js": "console.log(1)" }), 0);
+  assert.equal(runScan({ "index.html": "<html></html>", "assets/index-x.js": "console.log(1)" }).status, 0);
 });
 
 test("the web build script runs the bundle scan", () => {

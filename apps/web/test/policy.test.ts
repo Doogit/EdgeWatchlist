@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { findBannedInLock, findBannedPackages } from "../scripts/banned-packages.ts";
+import { dependencyClosure, findBannedInLock, findBannedPackages } from "../scripts/banned-packages.ts";
 import { scanText } from "../scripts/scan-bundle.ts";
 
 const webDir = fileURLToPath(new URL("..", import.meta.url));
@@ -67,13 +67,21 @@ const lock = {
   },
 };
 
-test("the lock walk follows transitive, nested and workspace-linked dependencies of apps/web only", () => {
-  assert.deepEqual(findBannedInLock(lock, "apps/web").sort(), ["@sentry/browser", "mixpanel-browser"]);
+test("the lock walk follows transitive, nested and workspace-linked deps, plus the root's direct deps", () => {
+  assert.deepEqual(findBannedInLock(lock, "apps/web").sort(), ["@sentry/browser", "mixpanel-browser", "posthog-js"]);
+});
+
+test("the lock walk fails closed on a workspace the lock does not have", () => {
+  assert.throws(() => findBannedInLock(lock, "apps/nope"), /apps\/nope/);
 });
 
 test("no package in apps/web's resolved dependency closure is analytics or telemetry", () => {
   const real = JSON.parse(readFileSync(join(webDir, "..", "..", "package-lock.json"), "utf8"));
   assert.deepEqual(findBannedInLock(real, "apps/web"), []);
+  const seen = dependencyClosure(real, "apps/web");
+  for (const key of ["node_modules/react", "node_modules/react-dom", "node_modules/react-router-dom", "node_modules/vite"]) {
+    assert.ok(seen.has(key), `closure includes ${key}`);
+  }
 });
 
 function sourceFiles(dir: string): string[] {
