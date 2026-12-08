@@ -14,13 +14,15 @@ One file per vendor in `vendors/`.
 | `vendor.profile` | The matcher profile to use (`packages/matcher/src/profiles.ts`) |
 | `vendor.vendor_strings` | Vendor names seen in CVE records |
 | `vendor.filed_by` | Who filed the records we saw, most frequent first |
-| `vendor.own_filers` | Which of those filers are the vendor itself (used by decision D-26) |
+| `vendor.own_filers` | Which of those filers are the vendor itself, as seen in the records (for display) |
+| `vendor.own_filer_org_ids` | Required, may be empty: the CVE `assignerOrgId` values that are the vendor itself, as lowercase UUIDs with no duplicates. Decision D-26 will use these |
 | `products[].name`, `slug` | Product as the filer names it |
 | `products[].aliases` | `(source, vendor, product)` strings that mean this product |
 | `products[].cpe` | CPE `vendor:product` pairs the filer supplied, if any |
 | `products[].platforms` | Models or platforms the vendor distinguishes, if any |
 | `products[].observed` | How many CVEs named it, and example version strings |
 | `products[].kind` | To be set in review: `os`, `firmware`, `application`, `hardware`, `service` |
+| `products[].version_hint` | Optional: where the version is shown in the product, and an example. A non-empty string of at most 200 characters, or null. Absent is seeded as null |
 
 ## What review needs to do (roadmap Phase 2)
 

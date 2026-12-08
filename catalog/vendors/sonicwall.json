@@ -13,6 +13,9 @@
   "own_filers": [
    "PSIRT@sonicwall.com"
   ],
+  "own_filer_org_ids": [
+   "44b2ff79-1416-4492-88bb-ed0da00c7315"
+  ],
   "own_filers_reviewed": false
  },
  "products": [

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
@@ -26,6 +26,7 @@ function vendorFile(slug: string, products: Json[] = [product(`${slug}-os`, slug
       vendor_strings: [slug],
       filed_by: [],
       own_filers: [],
+      own_filer_org_ids: [],
       own_filers_reviewed: false,
     },
     products,
@@ -470,4 +471,83 @@ test("catalog lifecycle: as_of two days after today fails as in the future", () 
 test("catalog lifecycle: a row past its eol_date only because time passed passes", () => {
   // eol_date is after as_of, and the injected today is past it.
   assert.deepEqual(checkCatalog(lifecycle([row({ eol_date: "2026-11-15", as_of: "2026-11-01" })]), "2027-01-01"), []);
+});
+
+// --- U2.4 own_filer_org_ids (vendor, required) and version_hint (product, optional) ---
+
+const ORG_A = "d1c1063e-7a18-46af-9102-31f8928bc633";
+const ORG_B = "6abe59d8-c742-4dff-8ce8-9b0ca1073da8";
+
+test("catalog own_filer_org_ids: lowercase UUIDs pass", () => {
+  const j = vendorFile("acme");
+  j.vendor.own_filer_org_ids = [ORG_A, ORG_B];
+  assert.deepEqual(checkCatalog([file(j)]), []);
+});
+
+test("catalog own_filer_org_ids: missing fails, so a deleted line cannot clear the database value", () => {
+  const j = vendorFile("acme");
+  delete j.vendor.own_filer_org_ids;
+  expectIssue([file(j)], "acme.json", /own_filer_org_ids: must be an array/);
+});
+
+test("catalog own_filer_org_ids: a string instead of an array fails", () => {
+  const j = vendorFile("acme");
+  j.vendor.own_filer_org_ids = ORG_A;
+  expectIssue([file(j)], "acme.json", /own_filer_org_ids: must be an array/);
+});
+
+for (const bad of [ORG_A.toUpperCase(), "not-a-uuid", `${ORG_A}0`, "d1c1063e7a1846af910231f8928bc633", "", 7]) {
+  test(`catalog own_filer_org_ids: entry ${JSON.stringify(bad)} fails`, () => {
+    const j = vendorFile("acme");
+    j.vendor.own_filer_org_ids = [bad];
+    expectIssue([file(j)], "acme.json", /own_filer_org_ids\[0\]: must be a lowercase UUID/);
+  });
+}
+
+test("catalog own_filer_org_ids: the same id twice fails", () => {
+  const j = vendorFile("acme");
+  j.vendor.own_filer_org_ids = [ORG_A, ORG_A];
+  expectIssue([file(j)], "acme.json", /own_filer_org_ids\[1\]: .*listed twice/);
+});
+
+test("catalog version_hint: a string or null passes, and absent passes", () => {
+  const j = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS"), product("acme-fw", "Acme", "AcmeFW"), product("acme-ap", "Acme", "AcmeAP")]);
+  j.products[0].version_hint = "System > Status, for example 10.2.1";
+  j.products[1].version_hint = null;
+  assert.deepEqual(checkCatalog([file(j)]), []);
+});
+
+for (const [label, bad] of [["a number", 3], ["an empty string", ""], ["blank", "   "], ["an array", ["x"]]] as const) {
+  test(`catalog version_hint: ${label} fails`, () => {
+    const j = vendorFile("acme");
+    j.products[0].version_hint = bad;
+    expectIssue([file(j)], "acme.json", /products\[0\]\.version_hint: must be a non-empty string of at most 200 characters, or null/);
+  });
+}
+
+test("catalog version_hint: 200 characters pass, 201 fail", () => {
+  const j = vendorFile("acme");
+  j.products[0].version_hint = "x".repeat(200);
+  assert.deepEqual(checkCatalog([file(j)]), []);
+  j.products[0].version_hint = "x".repeat(201);
+  expectIssue([file(j)], "acme.json", /version_hint: must be a non-empty string of at most 200 characters/);
+});
+
+// Oracle: the K-CATALOG panel record of 2026-12-05 (docs/reviews/, main checkout only), section 2 Parts 3 and 4 (Netgate: keep none).
+test("catalog own_filer_org_ids: the real catalog holds the K-CATALOG panel values", () => {
+  const want: Record<string, string[]> = {
+    cisco: ["d1c1063e-7a18-46af-9102-31f8928bc633"],
+    fortinet: ["6abe59d8-c742-4dff-8ce8-9b0ca1073da8"],
+    pfsense: [],
+    qnap: ["2fd009eb-170a-4625-932b-17a53af1051f"],
+    sonicwall: ["44b2ff79-1416-4492-88bb-ed0da00c7315"],
+    ubiquiti: ["fe490ce8-0395-4072-90d8-2707e1bdf984"],
+    watchguard: ["5d1c2695-1a31-4499-88ae-e847036fd7e3"],
+  };
+  const got: Record<string, unknown> = {};
+  for (const slug of Object.keys(want)) {
+    const j = JSON.parse(readFileSync(`${repoRoot}catalog/vendors/${slug}.json`, "utf8"));
+    got[slug] = j.vendor.own_filer_org_ids;
+  }
+  assert.deepEqual(got, want);
 });

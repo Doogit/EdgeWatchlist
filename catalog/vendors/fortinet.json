@@ -13,6 +13,9 @@
   "own_filers": [
    "psirt@fortinet.com"
   ],
+  "own_filer_org_ids": [
+   "6abe59d8-c742-4dff-8ce8-9b0ca1073da8"
+  ],
   "own_filers_reviewed": false
  },
  "products": [
