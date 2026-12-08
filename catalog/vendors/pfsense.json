@@ -23,6 +23,7 @@
    "name": "pfSense CE",
    "kind": "os",
    "reviewed": false,
+   "version_hint": "2.x.y, for example 2.8.1 (2.8.1-RELEASE also accepted); a patch level such as 2.4.5-p1 shows as unverified",
    "aliases": [
     {
      "source": "cna",
@@ -44,6 +45,8 @@
    "name": "pfSense Plus",
    "kind": "os",
    "reviewed": false,
+   "version_pattern": "^\\d{2}\\.\\d{2}(\\.\\d{1,2})?(-RELEASE)?$",
+   "version_hint": "YY.MM or YY.MM.N, for example 25.11 or 25.11.1 (-RELEASE also accepted); a patch level such as 21.02-p1 shows as unverified",
    "aliases": [
     {
      "source": "cna",

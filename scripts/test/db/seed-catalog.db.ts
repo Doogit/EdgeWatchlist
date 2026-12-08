@@ -51,6 +51,21 @@ function catalogCounts() {
   return { vendors: files.length, products, aliases };
 }
 
+// Each product's version_hint as the catalog in `dir` gives it ("vendor/product" -> hint or null).
+function catalogHints(dir: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const f of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+    const j = JSON.parse(readFileSync(join(dir, f), "utf8"));
+    for (const p of j.products) out[`${j.vendor.slug}/${p.slug}`] = p.version_hint ?? null;
+  }
+  return out;
+}
+
+function dbHints(s: { vendors: Row[]; products: Row[] }): Record<string, unknown> {
+  const slugs = new Map(s.vendors.map((v) => [v.id, v.slug]));
+  return Object.fromEntries(s.products.map((p) => [`${slugs.get(p.vendor_id)}/${p.slug}`, p.version_hint]));
+}
+
 function tempCopy(): string {
   const dir = mkdtempSync(join(tmpdir(), "seed-catalog-db-"));
   cpSync(realDir, dir, { recursive: true });
@@ -113,7 +128,8 @@ test("own_filer_org_ids and version_hint: written from the catalog, a change que
     assert.deepEqual(v?.own_filer_org_ids, [org]);
     const p0 = JSON.parse(readFileSync(join(dir, "pfsense.json"), "utf8")).products[0].slug;
     assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.version_hint, "Status > Dashboard, for example 2.7.2");
-    assert.ok(s.products.filter((p) => p.slug !== p0).every((p) => p.version_hint === null));
+    // every other product keeps its catalog hint (null where the catalog has none)
+    assert.deepEqual(dbHints(s), catalogHints(dir));
 
     // a changed hint alone is a real write and queues only that vendor
     edit(dir, "pfsense.json", (j) => {
@@ -140,7 +156,8 @@ test("own_filer_org_ids and version_hint: written from the catalog, a change que
     stats = await seedCatalog({ url, key, dir });
     assert.deepEqual(stats.vendors_queued, ["pfsense"]);
     s = await snapshot();
-    assert.ok(s.products.every((p) => p.version_hint === null));
+    assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.version_hint, null);
+    assert.deepEqual(dbHints(s), catalogHints(dir));
 
     // and a repeat run writes nothing
     const again = await snapshot();
@@ -172,12 +189,39 @@ test("an RPC payload without own_filer_org_ids or version_hint (an older seed cl
   });
 });
 
-test("every seeded product has a null version_pattern (D-22)", async () => {
+test("version_pattern: a seed writes it from the catalog, and a later seed without it clears it to null", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    const pat = "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$";
+    edit(dir, "pfsense.json", (j) => {
+      j.products[0].version_pattern = pat;
+    });
+    await seedCatalog({ url, key, dir });
+    let s = await snapshot();
+    const v = s.vendors.find((x) => x.slug === "pfsense");
+    const p0 = JSON.parse(readFileSync(join(dir, "pfsense.json"), "utf8")).products[0].slug;
+    assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.version_pattern, pat);
+
+    edit(dir, "pfsense.json", (j) => {
+      delete j.products[0].version_pattern;
+    });
+    await seedCatalog({ url, key, dir });
+    s = await snapshot();
+    assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.version_pattern, null);
+  });
+});
+
+test("version_pattern: a non-string, non-null value in the payload raises the named error", async () => {
   await clearAll();
   await seedCatalog({ url, key, dir: realDir });
-  const s = await snapshot();
-  assert.ok(s.products.length > 0);
-  assert.ok(s.products.every((p) => p.version_pattern === null));
+  const files = readdirSync(realDir)
+    .filter((n) => n.endsWith(".json"))
+    .sort()
+    .map((n) => JSON.parse(readFileSync(join(realDir, n), "utf8")) as Row);
+  (files[0].products as Row[])[0].version_pattern = 3;
+  const res = await rpc({ p_catalog: files });
+  assert.equal(res.ok, false);
+  assert.match(await res.text(), /seed_catalog: p_catalog\[0\]\.products\[0\]\.version_pattern: must be a string or null when present/);
 });
 
 test("a second run changes no rows (full snapshot, including ids and updated_at)", async () => {

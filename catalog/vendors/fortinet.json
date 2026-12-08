@@ -24,6 +24,7 @@
    "name": "FortiManager",
    "kind": "os",
    "reviewed": false,
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
    "aliases": [
     {
      "source": "cna",
@@ -49,6 +50,7 @@
    "name": "FortiAnalyzer",
    "kind": "os",
    "reviewed": false,
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
    "aliases": [
     {
      "source": "cna",
@@ -174,6 +176,8 @@
    "name": "FortiOS",
    "kind": "os",
    "reviewed": false,
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 7.4.14 (a leading v is fine; leave off the build number)",
    "aliases": [
     {
      "source": "cna",
@@ -224,6 +228,7 @@
    "name": "FortiProxy",
    "kind": "os",
    "reviewed": false,
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
    "aliases": [
     {
      "source": "cna",

@@ -533,6 +533,70 @@ test("catalog version_hint: 200 characters pass, 201 fail", () => {
   expectIssue([file(j)], "acme.json", /version_hint: must be a non-empty string of at most 200 characters/);
 });
 
+// --- U2.4 version_pattern (product, optional: absent, null or an anchored JavaScript RegExp source) ---
+
+test("catalog version_pattern: absent, null and an anchored pattern all pass", () => {
+  const j = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS"), product("acme-fw", "Acme", "AcmeFW"), product("acme-ap", "Acme", "AcmeAP")]);
+  j.products[0].version_pattern = "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$";
+  j.products[1].version_pattern = null;
+  assert.deepEqual(checkCatalog([file(j)]), []);
+});
+
+const VP_SHAPE = /products\[0\]\.version_pattern: must be a non-empty string of at most 200 characters, or null/;
+
+test("catalog version_pattern: a non-string fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].version_pattern = 3;
+  expectIssue([file(j)], "acme.json", VP_SHAPE);
+});
+
+test("catalog version_pattern: an empty string fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].version_pattern = "";
+  expectIssue([file(j)], "acme.json", VP_SHAPE);
+});
+
+test("catalog version_pattern: 200 characters pass, 201 fail", () => {
+  const j = vendorFile("acme");
+  j.products[0].version_pattern = `^${"a".repeat(198)}$`;
+  assert.deepEqual(checkCatalog([file(j)]), []);
+  j.products[0].version_pattern = `^${"a".repeat(199)}$`;
+  expectIssue([file(j)], "acme.json", VP_SHAPE);
+});
+
+test("catalog version_pattern: one that does not compile as a JavaScript RegExp fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].version_pattern = "^(\\d$";
+  expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must compile as a JavaScript regular expression/);
+});
+
+for (const [label, bad] of [
+  ["no start anchor", "\\d+$"],
+  ["no end anchor", "^\\d+"],
+  ["neither anchor", "\\d+"],
+  ["an escaped dollar instead of the end anchor", "^\\d+\\.\\d+\\$"],
+] as const) {
+  test(`catalog version_pattern: ${label} fails`, () => {
+    const j = vendorFile("acme");
+    j.products[0].version_pattern = bad;
+    expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must start with "\^" and end with "\$"/);
+  });
+}
+
+// A top-level "|" splits the anchors: "^a|b$" matches any string that starts with a.
+test('catalog version_pattern: a "|" outside a group fails', () => {
+  const j = vendorFile("acme");
+  j.products[0].version_pattern = "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}|^v\\d$";
+  expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must not use "\|" outside a group/);
+});
+
+test('catalog version_pattern: a "|" inside a group, a class or escaped passes', () => {
+  const j = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS"), product("acme-fw", "Acme", "AcmeFW")]);
+  j.products[0].version_pattern = "^(?:\\d+\\.\\d+|v\\d)$";
+  j.products[1].version_pattern = "^[|a]\\|\\d$";
+  assert.deepEqual(checkCatalog([file(j)]), []);
+});
+
 // Oracle: the K-CATALOG panel record of 2026-12-05 (docs/reviews/, main checkout only), section 2 Parts 3 and 4 (Netgate: keep none).
 test("catalog own_filer_org_ids: the real catalog holds the K-CATALOG panel values", () => {
   const want: Record<string, string[]> = {
