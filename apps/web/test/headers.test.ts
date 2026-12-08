@@ -62,8 +62,11 @@ test("scripts and styles come from the page's own origin only", () => {
   }
 });
 
+// A unit that adds a Web Worker must add worker-src 'self'; default-src 'none' blocks it otherwise.
+
 test("no referrer, no MIME sniffing, no framing", () => {
   const h = rootHeaders();
+  assert.doesNotMatch(h.get("permissions-policy") ?? "", /interest-cohort/, "obsolete feature logs a console warning");
   assert.equal(h.get("referrer-policy"), "no-referrer");
   assert.equal(h.get("x-content-type-options"), "nosniff");
   assert.equal(h.get("x-frame-options"), "DENY");

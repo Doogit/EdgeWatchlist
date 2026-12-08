@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { findBannedPackages } from "../scripts/banned-packages.ts";
+import { findBannedInLock, findBannedPackages } from "../scripts/banned-packages.ts";
 import { scanText } from "../scripts/scan-bundle.ts";
 
 const webDir = fileURLToPath(new URL("..", import.meta.url));
@@ -32,6 +32,50 @@ test("the banned-package lint catches analytics and telemetry packages in any de
   assert.deepEqual(findBannedPackages({ dependencies: { react: "18.3.1", "react-router-dom": "6" } }), []);
 });
 
+test("the banned-package lint knows SDKs whose names do not say analytics", () => {
+  const names = [
+    "@microsoft/applicationinsights-web",
+    "web-vitals",
+    "@vercel/speed-insights",
+    "@grafana/faro-web-sdk",
+    "@elastic/apm-rum",
+    "@highlight-run/react",
+    "@honeybadger-io/js",
+    "@statsig/js-client",
+    "@growthbook/growthbook",
+    "fathom-client",
+    "@jonkoops/matomo-tracker-react",
+    "@umami/node",
+  ];
+  const pkg = { dependencies: Object.fromEntries(names.map((n) => [n, "1.0.0"])) };
+  assert.deepEqual(findBannedPackages(pkg).sort(), [...names].sort());
+});
+
+const lock = {
+  packages: {
+    "": { workspaces: ["apps/*", "packages/*"], devDependencies: { "posthog-js": "1" } },
+    "apps/web": { dependencies: { react: "18", "@x/display": "*", ui: "1" } },
+    "node_modules/@x/display": { resolved: "packages/display", link: true },
+    "packages/display": { dependencies: { "@sentry/browser": "8" } },
+    "node_modules/react": { dependencies: { "loose-envify": "1" } },
+    "node_modules/loose-envify": {},
+    "node_modules/ui": { dependencies: { helper: "1" } },
+    "node_modules/ui/node_modules/helper": { dependencies: { "mixpanel-browser": "2" } },
+    "node_modules/mixpanel-browser": {},
+    "node_modules/@sentry/browser": {},
+    "node_modules/posthog-js": {},
+  },
+};
+
+test("the lock walk follows transitive, nested and workspace-linked dependencies of apps/web only", () => {
+  assert.deepEqual(findBannedInLock(lock, "apps/web").sort(), ["@sentry/browser", "mixpanel-browser"]);
+});
+
+test("no package in apps/web's resolved dependency closure is analytics or telemetry", () => {
+  const real = JSON.parse(readFileSync(join(webDir, "..", "..", "package-lock.json"), "utf8"));
+  assert.deepEqual(findBannedInLock(real, "apps/web"), []);
+});
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const p = join(dir, name);
@@ -44,7 +88,11 @@ test("no source file renders raw HTML or evaluates strings", () => {
   assert.ok(files.length > 0, "src has source files");
   for (const f of files) {
     const text = readFileSync(f, "utf8");
-    assert.doesNotMatch(text, /dangerouslySetInnerHTML|\.innerHTML|\.outerHTML|insertAdjacentHTML|\beval\(|new Function\(/, f);
+    assert.doesNotMatch(
+      text,
+      /dangerouslySetInnerHTML|\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write|srcDoc|createContextualFragment|parseFromString|\beval\(|new Function\(/,
+      f,
+    );
   }
 });
 
