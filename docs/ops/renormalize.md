@@ -27,6 +27,12 @@ select e.normalizer_version, count(*), count(distinct e.cve_id)
 select status, count(*) from jobs where kind = 'renormalize_cve' group by 1;
 ```
 
+## Catalog changes that need a bump (D-26, U2.10)
+
+Stored rules now depend on `vendors.own_filer_org_ids`: an exact-only record from a filer that is not in a vendor's list gets an extra `unknown` rule. `queue_renormalize` only re-queues when `NORMALIZER_VERSION` changes. A catalog change to `own_filer_org_ids` therefore does not reach stored rules by itself, and they stay stale until the next bump.
+
+Until an automatic re-queue exists (follow-up F-U2.10-a: the seed queues `renormalize_cve` for the vendor's CVEs when `own_filer_org_ids` changes), a PR that changes `own_filer_org_ids` must also bump `NORMALIZER_VERSION`.
+
 ## Failed renormalize_cve jobs
 
 Failed jobs are never purged, so the daily ops check alerts on `failed-jobs` until they are deleted.

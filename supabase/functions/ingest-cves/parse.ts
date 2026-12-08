@@ -665,7 +665,7 @@ async function parseChecked(rec: Json, text: string, item: DeltaItem, catalog: C
       else productId = alias.outOfScope ? null : alias.productId;
     }
     const own = vendorId === null ? undefined : catalog.vendors.find((cv) => cv.id === vendorId)?.ownFilerOrgIds;
-    const filedByVendor = own === undefined ? undefined : orgId !== null && own.includes(orgId);
+    const filedByVendor = own === undefined ? undefined : orgId !== null && own.some((o) => o.toLowerCase() === orgId.toLowerCase());
     const row = await entryRow(a, "cna", vendorId, productId, filedByVendor);
     if (vendorId !== null) {
       for (const r of row.rules) {
