@@ -122,8 +122,28 @@ opened, a read or write, a `run`) fails with `outside a checked recorder window:
 inside a recorder window that an assert then checks (see `net-scope.net.test.ts`).
 `Deno.permissions.querySync` writes no audit line.
 
+Only the open window's recorder may be reached (an earlier recorder's port fails in a later window).
+A `checked` marker counts only for the port of the window that is open; one with no window open or
+for another port fails with `stray checked marker`. Each port opens one window: `startRecorder`
+never reuses a port, and a second `open` marker for a port already seen fails (review r6 S1). The
+audit log itself is matched on its resolved path, not on a path that ends the same way (r6 N1).
+
 The audit log does not cover a `deno compile` binary (nothing is written); it covers only the
 in-process `deno test` run.
+
+### Limits
+
+- **Careless code, not code written to defeat it.** The markers are plain paths that any code can
+  `stat`, and the test process can read the audit log, so it can learn and replay any marker or
+  nonce. Code that forges an `open` marker for a fresh port and then talks to that port after the
+  assert is not caught in-process (review r6 S1, repro `j_openspoof`). Any diff that touches
+  `__privacy_recorder__` outside `recorder.ts` is a review red flag; the namespace run is the guard
+  for the shipped binary.
+- **Delayed work registered at module load.** A `setTimeout` (or similar) set at module level that
+  fires after the last test never runs under `deno test`: the run ends first, and the sanitizers
+  track only ops started inside a test. The shipped CLI (`deno run` or a compiled binary) would wait
+  for it and send (review r6 N3). U4.11b should run `sync` once under `deno run` with the recorder,
+  or in the namespace run, so the process lives as long as the shipped one.
 
 `assertFetchedExactly(paths)` runs every check above and throws unless the GETs fetched exactly
 those paths, each once, in that order. `paths` must start with `/v1/index.json`, then list the data
