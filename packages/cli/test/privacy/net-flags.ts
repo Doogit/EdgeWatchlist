@@ -252,6 +252,8 @@ export function testImportProblems(files: Record<string, string>): string[] {
   const importOf = /\b(?:from|import)\s*\(?\s*["'`]([^"'`]*[/._]test\.(?:ts|tsx|mts|js|mjs|jsx))["'`]/g;
   for (const [path, src] of Object.entries(files)) {
     for (const m of src.matchAll(importOf)) out.push(`${path} imports ${m[1]} (a test file)`);
+    // Review r6 S1: a tripwire, not a guard (README.md "Limits"); built so this file does not match.
+    if (path.startsWith("src/") && src.includes(`__privacy_${"recorder__"}`)) out.push(`${path}: names the recorder marker path`);
     if (/\.test\.ts$/.test(path) && !NET_TEST.test(path)) continue;
     // The messages are built so this file's own source does not match the patterns.
     if (/\bimport\s*\(\s*(?!["'][^"'`$]*["']\s*\))/.test(src)) out.push(`${path}: import${"()"} of a specifier built at run time`);

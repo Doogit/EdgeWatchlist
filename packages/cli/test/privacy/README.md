@@ -138,7 +138,8 @@ in-process `deno test` run.
   nonce. Code that forges an `open` marker for a fresh port and then talks to that port after the
   assert is not caught in-process (review r6 S1, repro `j_openspoof`). Any diff that touches
   `__privacy_recorder__` outside `recorder.ts` is a review red flag; the namespace run is the guard
-  for the shipped binary.
+  for the shipped binary. As a tripwire, `net-flags.test.ts` fails if a file under `src/` holds that
+  string; code that builds it at run time gets past it.
 - **Delayed work registered at module load.** A `setTimeout` (or similar) set at module level that
   fires after the last test never runs under `deno test`: the run ends first, and the sanitizers
   track only ops started inside a test. The shipped CLI (`deno run` or a compiled binary) would wait
