@@ -1,0 +1,144 @@
+// U2.8 / D-22: a catalog version pattern gates the verdict. Tests written before the change.
+// A version that fails the product's pattern, or is less precise than a rule bound, is unverified with
+// reason "version format not recognised"; no pattern is unverified with "version pattern not set".
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { normalizeEntry } from "../src/normalize.ts";
+import { evaluate, evaluateEntry } from "../src/evaluate.ts";
+import type { CnaAffected, NormalizedEntry } from "../src/types.ts";
+
+// Installed gains versionPattern (not in src yet); the cast keeps this file compiling and running before the change.
+type Inst = { version: string; versionPattern?: string | null; qualifier?: string; platform?: string };
+const ev = (e: NormalizedEntry, i: Inst) => evaluateEntry(e, i);
+
+const FORTI = String.raw`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`;
+const BAD_FORMAT = "version format not recognised";
+const NOT_SET = "version pattern not set";
+const UNREADABLE = "version pattern could not be read";
+
+const range = (lo: string, hi: string): NormalizedEntry => ({
+  vendor: "Fortinet",
+  product: "FortiOS",
+  defaultStatus: "unknown",
+  rules: [{ kind: "range", status: "affected", lo, hi, parser: "generic", raw: { version: lo, upper: hi } }],
+  profile: "generic",
+});
+
+test("pattern mismatch is unverified; matching forms (v, V, padded) are still affected", () => {
+  const e = range("7.4.0", "7.4.7");
+  // Positive first: these pass on the old source.
+  for (const version of ["7.4.5", "v7.4.5", " 7.4.5 ", "V7.4.5"]) {
+    assert.equal(ev(e, { version, versionPattern: FORTI }).status, "affected", version);
+  }
+  const v = ev(e, { version: "7.4.5-build2878", versionPattern: FORTI });
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, BAD_FORMAT);
+});
+
+test("pattern not set: undefined, null and empty string are unverified", () => {
+  const e = range("7.4.0", "7.4.7");
+  for (const versionPattern of [undefined, null, ""]) {
+    const v = ev(e, { version: "7.4.5", versionPattern });
+    assert.equal(v.status, "unverified", String(versionPattern));
+    assert.equal(v.reason, NOT_SET, String(versionPattern));
+  }
+});
+
+test("a pattern that does not compile is unverified", () => {
+  const v = ev(range("7.4.0", "7.4.7"), { version: "7.4.5", versionPattern: "^(" });
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, UNREADABLE);
+});
+
+test("the pattern is case-sensitive (no flags)", () => {
+  const e: NormalizedEntry = {
+    vendor: "Netgate",
+    product: "pfSense",
+    defaultStatus: "unknown",
+    rules: [{ kind: "exact", status: "affected", value: "2.7.2", parser: "generic:exact", raw: { version: "2.7.2" } }],
+    profile: "generic",
+  };
+  const pattern = String.raw`^\d+\.\d+\.\d+-RELEASE$`;
+  const v = ev(e, { version: "2.7.2-release", versionPattern: pattern });
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, BAD_FORMAT);
+});
+
+test("precision guard: a version that is a strict token prefix of a bound is unverified", () => {
+  const e = range("7.0.0", "7.4.3");
+  const any = String.raw`^\d+(\.\d+)*$`;
+  const p = ev(e, { version: "7.4", versionPattern: any });
+  assert.equal(p.status, "unverified", "7.4 vs hi 7.4.3");
+  assert.equal(p.reason, BAD_FORMAT);
+  // 7.5 is not a prefix of 7.4.3: evaluated normally, above the bound, so not_listed.
+  assert.equal(ev(e, { version: "7.5", versionPattern: any }).status, "not_listed");
+  // 12.12 against hi 12.12 has equal length: no guard, exclusive bound so not_listed.
+  assert.equal(ev(range("12.0", "12.12"), { version: "12.12", versionPattern: any }).status, "not_listed");
+  // A lo bound counts too: 7.4 vs lo 7.4.1.
+  const lo = ev(range("7.4.1", "7.9.0"), { version: "7.4", versionPattern: any });
+  assert.equal(lo.status, "unverified", "7.4 vs lo 7.4.1");
+  assert.equal(lo.reason, BAD_FORMAT);
+});
+
+test("precision guard on an exact value: 11.12.4 vs 11.12.4_Update1 tokens 11,12,4,update,1", () => {
+  const e: NormalizedEntry = {
+    vendor: "WatchGuard",
+    product: "Fireware OS",
+    defaultStatus: "unknown",
+    rules: [{ kind: "exact", status: "affected", value: "11.12.4_Update1", parser: "generic:exact", raw: { version: "11.12.4_Update1" } }],
+    profile: "generic",
+  };
+  const pattern = String.raw`^\d{2,4}\.\d{1,2}(\.\d{1,2})?(_Update\d+)?$`;
+  const v = ev(e, { version: "11.12.4", versionPattern: pattern });
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, BAD_FORMAT);
+  assert.equal(ev(e, { version: "11.12.4_Update1", versionPattern: pattern }).status, "affected");
+});
+
+// Real record CVE-2026-8247 (WatchGuard Fireware OS): 12.0 up to 12.12.1 (exclusive), 2025.1 up to 2026.2.1.
+interface Rec { containers: { cna: { affected: CnaAffected[] } } }
+const rec: Rec = JSON.parse(readFileSync(new URL("../fixtures/cve-2026-8247-fireware.json", import.meta.url), "utf8"));
+
+test("real record CVE-2026-8247: a version less precise than the 12.12.1 bound is unverified", () => {
+  const e = normalizeEntry(rec.containers.cna.affected[0]);
+  const pattern = String.raw`^\d{2,4}\.\d{1,2}(\.\d{1,2})?(_Update\d+)?$`;
+  // Positive first (passes on the old source): a full version inside the range.
+  assert.equal(ev(e, { version: "12.11.2", versionPattern: pattern }).status, "affected");
+  for (const version of ["12.12", "2026.2"]) {
+    const v = ev(e, { version, versionPattern: pattern });
+    assert.equal(v.status, "unverified", version);
+    assert.equal(v.reason, BAD_FORMAT, version);
+  }
+  // Same version number as the 12.12 case, not less precise than 12.12.1 once it has three parts.
+  assert.equal(ev(e, { version: "12.12.0", versionPattern: pattern }).status, "affected");
+  // Fails the pattern outright.
+  const bad = ev(e, { version: "12.12.0-beta", versionPattern: pattern });
+  assert.equal(bad.status, "unverified");
+  assert.equal(bad.reason, BAD_FORMAT);
+});
+
+test("evaluate(): a version failing the pattern is unverified even when an entry says affected", () => {
+  const entries = [range("7.4.0", "7.4.7"), { ...range("7.0.0", "7.0.2"), product: "FortiOS" }];
+  assert.equal(evaluate(entries, { version: "7.4.5", versionPattern: FORTI } as Inst).status, "affected");
+  const v = evaluate(entries, { version: "7.4.5-build2878", versionPattern: FORTI } as Inst);
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, BAD_FORMAT);
+  const unset = evaluate(entries, { version: "7.4.5" } as Inst);
+  assert.equal(unset.status, "unverified");
+  assert.equal(unset.reason, NOT_SET);
+});
+
+test("published-data problems keep their 'update the CLI' reason ahead of the pattern check", () => {
+  // Control first: the same version and pattern on a readable entry gives the format reason.
+  const control = ev(range("7.4.0", "7.4.7"), { version: "7.4.5-build2878", versionPattern: FORTI });
+  assert.equal(control.reason, BAD_FORMAT);
+  const bad = { ...range("7.4.0", "7.4.7") } as NormalizedEntry;
+  bad.rules = [{ ...bad.rules[0], kind: "mystery" } as unknown as NormalizedEntry["rules"][number]];
+  const v = ev(bad, { version: "7.4.5-build2878", versionPattern: FORTI });
+  assert.equal(v.status, "unverified");
+  assert.match(v.reason, /update the CLI$/);
+  // Positive control on the same shape: the unreadable-kind reason is what evaluate() reports too.
+  const all = evaluate([bad], { version: "7.4.5-build2878", versionPattern: FORTI } as Inst);
+  assert.match(all.reason, /update the CLI$/);
+});
