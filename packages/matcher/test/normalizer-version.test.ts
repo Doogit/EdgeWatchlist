@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { normalizeEntry } from "../src/normalize.ts";
 import { NORMALIZER_VERSION, RULES_FORMAT } from "../src/version.ts";
 import type { CnaAffected } from "../src/types.ts";
@@ -13,34 +13,83 @@ interface Fixture { id: string; affected: CnaAffected[] }
 const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/pilot-cves.json", import.meta.url), "utf8"));
 const checkedIn: unknown = JSON.parse(readFileSync(new URL("./normalizer-version.json", import.meta.url), "utf8"));
 
+// Hash both the plain path and the D-26 path (filedByVendor false), so a change to either is caught.
 const computeHash = (): string => {
   const all = [];
-  for (const f of fixtures) for (const e of f.affected) all.push(normalizeEntry(e));
+  for (const f of fixtures) for (const e of f.affected) all.push([normalizeEntry(e), normalizeEntry(e, { filedByVendor: false })]);
   return createHash("sha256").update(JSON.stringify(all), "utf8").digest("hex");
 };
+
+// D-26: stored rules depend on each vendor's own_filer_org_ids. Removing an id is the unsafe direction
+// (stale entries say not_listed), but any change needs a bump so stored rules are recomputed. Adding a
+// vendor file changes the hash too, and needs a bump as well: its records were unmatched before, so they
+// had no filer check.
+const ownFilerRows = (): [string, string[]][] => {
+  const dir = new URL("../../../catalog/vendors/", import.meta.url);
+  return readdirSync(dir)
+    .filter((n) => n.endsWith(".json"))
+    .sort()
+    .map((n) => {
+      const file = JSON.parse(readFileSync(new URL(n, dir), "utf8")) as { vendor?: { slug?: unknown; own_filer_org_ids?: unknown } };
+      const v = file.vendor;
+      if (typeof v?.slug !== "string" || !Array.isArray(v.own_filer_org_ids)) {
+        throw new Error(`catalog/vendors/${n}: vendor.slug or vendor.own_filer_org_ids is missing`);
+      }
+      return [v.slug, v.own_filer_org_ids.map((x) => String(x).toLowerCase()).sort()];
+    });
+};
+const computeOwnFilerHash = (): string => createHash("sha256").update(JSON.stringify(ownFilerRows()), "utf8").digest("hex");
 
 const BUMP = (hash: string) =>
   `rules changed with the same version: bump NORMALIZER_VERSION and refresh test/normalizer-version.json (rules_sha256 now ${hash})`;
 const REFRESH = (hash: string) =>
   `NORMALIZER_VERSION differs from test/normalizer-version.json: refresh the file (rules_sha256 now ${hash})`;
-const MALFORMED = "test/normalizer-version.json is malformed: needs string normalizer_version and 64-char lowercase hex rules_sha256";
+const OWN_CHANGED = (hash: string) =>
+  `own_filer_org_ids changed (D-26): bump NORMALIZER_VERSION and refresh test/normalizer-version.json (own_filer_org_ids_sha256 now ${hash})`;
+const MALFORMED =
+  "test/normalizer-version.json is malformed: needs string normalizer_version and 64-char lowercase hex rules_sha256 and own_filer_org_ids_sha256";
+
+const HEX = /^[0-9a-f]{64}$/;
 
 // Returns the reasons the check fails; empty when ok.
-function check(file: unknown, version: string, computedHash: string): string[] {
+function check(file: unknown, version: string, computedHash: string, ownHash: string): string[] {
   if (typeof file !== "object" || file === null) return [MALFORMED];
   const f = file as Record<string, unknown>;
-  if (typeof f.normalizer_version !== "string" || typeof f.rules_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(f.rules_sha256))
+  if (
+    typeof f.normalizer_version !== "string" ||
+    typeof f.rules_sha256 !== "string" ||
+    !HEX.test(f.rules_sha256) ||
+    typeof f.own_filer_org_ids_sha256 !== "string" ||
+    !HEX.test(f.own_filer_org_ids_sha256)
+  )
     return [MALFORMED];
   if (f.normalizer_version !== version) return [REFRESH(computedHash)];
   if (f.rules_sha256 !== computedHash) return [BUMP(computedHash)];
+  if (f.own_filer_org_ids_sha256 !== ownHash) return [OWN_CHANGED(ownHash)];
   return [];
 }
 
 const HASH_A = "a".repeat(64);
 const HASH_B = "b".repeat(64);
 
-test("NORMALIZER_VERSION is the string 3 (U2.9 SonicWall trains)", () => {
-  assert.equal(NORMALIZER_VERSION, "3");
+const FILE_A = { normalizer_version: NORMALIZER_VERSION, rules_sha256: HASH_A, own_filer_org_ids_sha256: HASH_A };
+
+test("NORMALIZER_VERSION is the string 4 (U2.10 D-26 exact-only non-vendor records); own_filer_org_ids hash guard", () => {
+  // Positive first: fails on origin/main source (version 3).
+  assert.equal(NORMALIZER_VERSION, "4");
+
+  // Catalog own_filer_org_ids match the checked-in hash (D-26: a change needs a NORMALIZER_VERSION bump).
+  assert.equal((checkedIn as { own_filer_org_ids_sha256?: unknown }).own_filer_org_ids_sha256, computeOwnFilerHash());
+
+  // The hash reads the real ids from the catalog (vendor.own_filer_org_ids).
+  const rows = new Map(ownFilerRows());
+  assert.deepEqual(rows.get("fortinet"), ["6abe59d8-c742-4dff-8ce8-9b0ca1073da8"]);
+  assert.deepEqual(rows.get("pfsense"), []);
+  assert.ok([...rows.values()].filter((ids) => ids.length > 0).length >= 6, "most vendors have their own filer ids");
+
+  // Changed own_filer_org_ids with unchanged version is rejected: bump NORMALIZER_VERSION.
+  assert.deepEqual(check(FILE_A, NORMALIZER_VERSION, HASH_A, HASH_B), [OWN_CHANGED(HASH_B)]);
+  assert.match(OWN_CHANGED(HASH_B), /own_filer_org_ids changed \(D-26\): bump NORMALIZER_VERSION/);
 });
 
 test("RULES_FORMAT is semver with major 1", () => {
@@ -55,30 +104,34 @@ test("checked-in normalizer_version equals the export", () => {
 
 test("rules hash of the 402 pilot records equals the checked-in hash", () => {
   assert.equal(fixtures.length, 402);
-  assert.deepEqual(check(checkedIn, NORMALIZER_VERSION, computeHash()), []);
+  assert.deepEqual(check(checkedIn, NORMALIZER_VERSION, computeHash(), computeOwnFilerHash()), []);
 });
 
 test("changed hash with unchanged version is rejected: bump NORMALIZER_VERSION", () => {
-  assert.deepEqual(check({ normalizer_version: NORMALIZER_VERSION, rules_sha256: HASH_A }, NORMALIZER_VERSION, HASH_B), [BUMP(HASH_B)]);
+  assert.deepEqual(check(FILE_A, NORMALIZER_VERSION, HASH_B, HASH_A), [BUMP(HASH_B)]);
 });
 
 test("version export differing from the file is rejected: refresh the file", () => {
-  assert.deepEqual(check({ normalizer_version: "0", rules_sha256: HASH_A }, NORMALIZER_VERSION, HASH_A), [REFRESH(HASH_A)]);
+  assert.deepEqual(check({ ...FILE_A, normalizer_version: "0" }, NORMALIZER_VERSION, HASH_A, HASH_A), [REFRESH(HASH_A)]);
 });
 
 test("malformed checked-in file is rejected, never a pass", () => {
-  assert.deepEqual(check({ normalizer_version: NORMALIZER_VERSION, rules_sha256: HASH_A }, NORMALIZER_VERSION, HASH_A), []);
+  assert.deepEqual(check(FILE_A, NORMALIZER_VERSION, HASH_A, HASH_A), []);
   const bad: unknown[] = [
     null,
     "text",
     {},
     { normalizer_version: "1" },
     { rules_sha256: HASH_A },
-    { normalizer_version: 1, rules_sha256: HASH_A },
-    { normalizer_version: "1", rules_sha256: 5 },
-    { normalizer_version: "1", rules_sha256: "g".repeat(64) },
-    { normalizer_version: "1", rules_sha256: "A".repeat(64) },
-    { normalizer_version: "1", rules_sha256: "a".repeat(63) },
+    { normalizer_version: 1, rules_sha256: HASH_A, own_filer_org_ids_sha256: HASH_A },
+    { normalizer_version: "1", rules_sha256: 5, own_filer_org_ids_sha256: HASH_A },
+    { normalizer_version: "1", rules_sha256: "g".repeat(64), own_filer_org_ids_sha256: HASH_A },
+    { normalizer_version: "1", rules_sha256: "A".repeat(64), own_filer_org_ids_sha256: HASH_A },
+    { normalizer_version: "1", rules_sha256: "a".repeat(63), own_filer_org_ids_sha256: HASH_A },
+    { normalizer_version: "1", rules_sha256: HASH_A },
+    { normalizer_version: "1", rules_sha256: HASH_A, own_filer_org_ids_sha256: 5 },
+    { normalizer_version: "1", rules_sha256: HASH_A, own_filer_org_ids_sha256: "A".repeat(64) },
+    { normalizer_version: "1", rules_sha256: HASH_A, own_filer_org_ids_sha256: "a".repeat(63) },
   ];
-  for (const b of bad) assert.deepEqual(check(b, NORMALIZER_VERSION, HASH_A), [MALFORMED]);
+  for (const b of bad) assert.deepEqual(check(b, NORMALIZER_VERSION, HASH_A, HASH_A), [MALFORMED]);
 });
