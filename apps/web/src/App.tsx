@@ -1,4 +1,4 @@
-import { HashRouter, Link, Route, Routes } from "react-router-dom";
+import { HashRouter, Link, Route, Routes } from "react-router";
 
 // Hash routes keep the page static: Netlify serves one index.html and no route reaches a server.
 export function App() {
