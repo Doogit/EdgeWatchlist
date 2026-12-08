@@ -128,7 +128,9 @@ test("WatchGuard: model-specific entries", () => {
       versions: [{ version: "12.0", lessThan: "12.5.22", status: "affected" }] }),
   ];
   assert.equal(evaluate(entries, { version: "12.5.22", platform: "T35" }).status, "not_affected");
-  assert.equal(evaluate(entries, { version: "12.5.22", platform: "M370" }).status, "affected");
+  // M370 matches no entry and the two entries differ: unverified, not the Default entry's answer (review C3, U2.11).
+  assert.equal(evaluate(entries, { version: "12.5.22", platform: "M370" }).status, "unverified");
+  assert.equal(evaluate(entries, { version: "12.5.22", platform: "Default" }).status, "affected");
   const blind = evaluate(entries, { version: "12.5.22" });
   assert.equal(blind.status, "affected");
   assert.match(blind.note ?? "", /depends on the model/);
