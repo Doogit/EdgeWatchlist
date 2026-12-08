@@ -1,6 +1,10 @@
 # U0.12b: matcher results vs a product-level alert tool (2026-12-07)
 
-Partial run of U0.12b, done without accounts. Accounts and trials were not used, so nothing here was observed inside OpenCVE or SecAlerts. The baseline is a model of a product-level tool built from our own fixtures. See section 5 for what still needs an account.
+## Outcome (2026-12-07)
+
+U0.12b is closed on this modelled comparison. The owner chose not to run the SecAlerts trial. The exit item "what each tool actually reported per sample device" is not met; the owner waived it on 2026-12-07. The numbers come from public data only: against 214 product-level alerts, we say 138 affected, 65 not affected, 11 not listed and 0 unverified, so 76 alerts (35.5%) drop for this 18-row sample.
+
+Done without accounts or trials, so nothing here was observed inside OpenCVE or SecAlerts. The baseline is a model of a product-level tool built from our own fixtures. See section 5 for what was not done.
 
 ## 1. What each tool publicly says it matches on (re-read 2026-12-07)
 
@@ -80,12 +84,12 @@ This second point depends on the fixture's `hasNvdCpe` flag at capture time; it 
 - Shows: on this sample, version-aware matching removes about a third of the alerts a product-level tool raises, and CNA data covers far more CVEs than NVD CPE did at capture.
 - Does not show: what OpenCVE or SecAlerts actually do on these devices. Both may add version logic that their public pages do not describe.
 
-## 5. Still needs an account (not done)
+## 5. Not done (waived by the owner, 2026-12-07)
 
-Per the plan (F-11) an agent does not create accounts, and real inventory is not entered into third-party tools. Open:
+Per the plan (F-11) an agent does not create accounts, and real inventory is not entered into third-party tools. Not run:
 
 1. OpenCVE free tier (5 subscriptions): subscribe to the sample products and record whether alerts are version-aware. Needs the owner's account.
 2. SecAlerts trial (30 days): add the sample watchlist and record per-device output. Needs the owner's account. The plan earlier dropped SecAlerts for cost; the trial is free.
 3. The owner confirms `sample-watchlist.json` is not their real gear before it goes into either tool.
 
-So the U0.12b exit item "what each tool reported per sample device" is unmet. `docs/research/wedge.md` section 5 stays at In-Progress for the tool columns.
+So the U0.12b exit item "what each tool reported per sample device" is unmet and waived. `docs/research/wedge.md` section 5 keeps the tool columns unfilled.
