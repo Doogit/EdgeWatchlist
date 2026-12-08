@@ -19,7 +19,16 @@ export function parseYamlSubset(src: string): Yaml {
   };
   // GitHub's YAML reader (YamlDotNet) also ends a line at a lone CR, NEL, LS or PS, so text after one
   // inside a comment would be a step there and a comment here (PR #108 review r1 M1).
-  for (const [j, l] of raw.entries()) if (/[\r\u0085\u2028\u2029]/.test(l)) fail(j, "a line break other than LF or CRLF");
+  // YAML whitespace is only space and tab, but JS trim() and \s also match NBSP, U+3000 and more, so a
+  // line led by one is a comment here and a scalar continuation there (r2 M1). Only printable ASCII,
+  // tab and LF (CRLF is split off above) may appear anywhere; the rest fails closed.
+  for (const [j, l] of raw.entries()) {
+    if (/[\r\u0085\u2028\u2029]/.test(l)) fail(j, "a line break other than LF or CRLF");
+    const c = /[^\t\x20-\x7e]/u.exec(l)?.[0];
+    if (c !== undefined) {
+      fail(j, `a character outside printable ASCII (U+${c.codePointAt(0)?.toString(16).toUpperCase().padStart(4, "0")})`);
+    }
+  }
   const peek = () => {
     let j = i;
     while (j < raw.length && (raw[j].trim() === "" || raw[j].trim().startsWith("#"))) j++;
