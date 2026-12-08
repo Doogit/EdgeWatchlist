@@ -6,7 +6,7 @@ export function App() {
     <HashRouter>
       <header>
         <nav>
-          <Link to="/">Edge Watchlist</Link>
+          <Link to="/">Edge Watchlist</Link> <a href="/coverage.html">Coverage</a>
         </nav>
       </header>
       <main>

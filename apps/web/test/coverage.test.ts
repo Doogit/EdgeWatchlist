@@ -140,5 +140,5 @@ test("prerender fails when the built index.html has no stylesheet link", () => {
 
 test("the checker links to the coverage page, and the noscript text does too", () => {
   assert.match(readFileSync(join(webDir, "src", "App.tsx"), "utf8"), /href="\/coverage\.html"/);
-  assert.match(readFileSync(join(webDir, "index.html"), "utf8"), /<noscript>[^]*href="\/coverage\.html"[^]*<\/noscript>/);
+  assert.match(readFileSync(join(webDir, "index.html"), "utf8"), /<noscript>[\s\S]*href="\/coverage\.html"[\s\S]*<\/noscript>/);
 });
