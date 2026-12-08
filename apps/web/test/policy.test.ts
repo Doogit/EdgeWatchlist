@@ -79,9 +79,15 @@ test("no package in apps/web's resolved dependency closure is analytics or telem
   const real = JSON.parse(readFileSync(join(webDir, "..", "..", "package-lock.json"), "utf8"));
   assert.deepEqual(findBannedInLock(real, "apps/web"), []);
   const seen = dependencyClosure(real, "apps/web");
-  for (const key of ["node_modules/react", "node_modules/react-dom", "node_modules/react-router-dom", "node_modules/vite"]) {
+  for (const key of ["node_modules/react", "node_modules/react-dom", "node_modules/react-router", "node_modules/vite"]) {
     assert.ok(seen.has(key), `closure includes ${key}`);
   }
+});
+
+// D-40, 2026-12-07: React Router 7, because the 6.x advisories are fixed only in 7.
+test("react-router resolves to major 7", () => {
+  const real = JSON.parse(readFileSync(join(webDir, "..", "..", "package-lock.json"), "utf8"));
+  assert.match(real.packages["node_modules/react-router"]?.version ?? "", /^7\./);
 });
 
 function sourceFiles(dir: string): string[] {
