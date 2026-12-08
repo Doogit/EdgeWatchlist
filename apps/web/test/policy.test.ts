@@ -29,7 +29,7 @@ test("the banned-package lint catches analytics and telemetry packages in any de
     "posthog-js",
     "react-ga4",
   ]);
-  assert.deepEqual(findBannedPackages({ dependencies: { react: "18.3.1", "react-router-dom": "6" } }), []);
+  assert.deepEqual(findBannedPackages({ dependencies: { react: "18.3.1", "react-router": "7" } }), []);
 });
 
 test("the banned-package lint knows SDKs whose names do not say analytics", () => {
@@ -87,7 +87,9 @@ test("no package in apps/web's resolved dependency closure is analytics or telem
 // D-40, 2026-12-07: React Router 7, because the 6.x advisories are fixed only in 7.
 test("react-router resolves to major 7", () => {
   const real = JSON.parse(readFileSync(join(webDir, "..", "..", "package-lock.json"), "utf8"));
+  assert.match(real.packages["apps/web"]?.dependencies?.["react-router"] ?? "", /^7\./);
   assert.match(real.packages["node_modules/react-router"]?.version ?? "", /^7\./);
+  assert.equal(real.packages["apps/web/node_modules/react-router"], undefined, "no nested react-router copy");
 });
 
 function sourceFiles(dir: string): string[] {
