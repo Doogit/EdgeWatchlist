@@ -172,12 +172,39 @@ test("an RPC payload without own_filer_org_ids or version_hint (an older seed cl
   });
 });
 
-test("every seeded product has a null version_pattern (D-22)", async () => {
+test("version_pattern: a seed writes it from the catalog, and a later seed without it clears it to null", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    const pat = "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$";
+    edit(dir, "pfsense.json", (j) => {
+      j.products[0].version_pattern = pat;
+    });
+    await seedCatalog({ url, key, dir });
+    let s = await snapshot();
+    const v = s.vendors.find((x) => x.slug === "pfsense");
+    const p0 = JSON.parse(readFileSync(join(dir, "pfsense.json"), "utf8")).products[0].slug;
+    assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.version_pattern, pat);
+
+    edit(dir, "pfsense.json", (j) => {
+      delete j.products[0].version_pattern;
+    });
+    await seedCatalog({ url, key, dir });
+    s = await snapshot();
+    assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.version_pattern, null);
+  });
+});
+
+test("version_pattern: a non-string, non-null value in the payload raises the named error", async () => {
   await clearAll();
   await seedCatalog({ url, key, dir: realDir });
-  const s = await snapshot();
-  assert.ok(s.products.length > 0);
-  assert.ok(s.products.every((p) => p.version_pattern === null));
+  const files = readdirSync(realDir)
+    .filter((n) => n.endsWith(".json"))
+    .sort()
+    .map((n) => JSON.parse(readFileSync(join(realDir, n), "utf8")) as Row);
+  (files[0].products as Row[])[0].version_pattern = 3;
+  const res = await rpc({ p_catalog: files });
+  assert.equal(res.ok, false);
+  assert.match(await res.text(), /seed_catalog: p_catalog\[0\]\.products\[0\]\.version_pattern: must be a string or null when present/);
 });
 
 test("a second run changes no rows (full snapshot, including ids and updated_at)", async () => {

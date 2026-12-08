@@ -60,17 +60,69 @@ test("a missing required field fails naming the file and the field", () => {
   }
 });
 
-test("version_pattern in a catalog file is rejected (D-22), naming the field", () => {
+// U2.4 replaces the D-22 test that rejected any version_pattern: an anchored one now loads, a bad one still fails naming the field.
+test("version_pattern in a catalog file loads when anchored and fails naming the field when not", () => {
   const dir = tempCopy();
   try {
     edit(dir, "qnap.json", (j) => {
       j.products[0].version_pattern = "^\\d+$";
+    });
+    assert.doesNotThrow(() => loadCatalog(dir));
+    edit(dir, "qnap.json", (j) => {
+      j.products[0].version_pattern = "\\d+";
     });
     assert.throws(
       () => loadCatalog(dir),
       (e: unknown) =>
         e instanceof SeedValidationError && e.message.includes("qnap.json") && e.message.includes("version_pattern"),
     );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Capture the body seedCatalog would POST, without a network.
+async function sentProducts(dir: string): Promise<Json[]> {
+  const realFetch = globalThis.fetch;
+  let body = "";
+  globalThis.fetch = (async (_u: unknown, init?: { body?: string }) => {
+    body = init?.body ?? "";
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  try {
+    await seedCatalog({ url: "http://127.0.0.1:1", key: "k", dir });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  return (JSON.parse(body).p_catalog as Json[]).flatMap((f) => f.products);
+}
+
+test("seed payload: a product without version_pattern is sent with version_pattern null", async () => {
+  const dir = tempCopy();
+  try {
+    edit(dir, "qnap.json", (j) => {
+      delete j.products[0].version_pattern;
+    });
+    const sent = (await sentProducts(dir)).find((p) => p.slug === JSON.parse(readFileSync(join(dir, "qnap.json"), "utf8")).products[0].slug);
+    assert.ok(sent && "version_pattern" in sent, "key must be present so a removal clears the column");
+    assert.equal(sent.version_pattern, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("seed payload: a product with a version_pattern is sent unchanged", async () => {
+  const dir = tempCopy();
+  try {
+    let slug = "";
+    edit(dir, "qnap.json", (j) => {
+      j.products[0].version_pattern = "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$";
+      slug = j.products[0].slug;
+    });
+    // a rejected payload is the wrong answer, not an inconclusive one
+    const all = await sentProducts(dir).catch((e: Error) => assert.fail(`seed rejected a valid version_pattern: ${e.message}`));
+    const sent = all.find((p) => p.slug === slug);
+    assert.equal(sent?.version_pattern, "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
