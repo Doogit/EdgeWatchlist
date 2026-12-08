@@ -4,13 +4,13 @@ Thanks for your interest. Edge Watchlist is a non-commercial project run by one 
 
 ## Security issues
 
-Do not open a public issue or pull request for a security problem. Follow `SECURITY.md`.
+Do not open a public issue or pull request for a security problem. Use GitHub's private vulnerability reporting (Security tab, "Report a vulnerability"), as `SECURITY.md` describes.
 
 ## Before you start
 
 - Open an issue first for anything bigger than a small fix, so we can agree on the approach before you write code.
 - Read `docs/DECISIONS.md`. If your change contradicts a decision there, say so in the issue; it needs a decision before it can merge.
-- Out of scope: matching on NVD CPE, scraping vendor advisory pages, sign-in, telemetry or analytics, any upload of inventory, server-side watchlists, and workstations, servers or Linux distributions.
+- Out of scope, among others: matching on NVD CPE, scraping vendor advisory pages, VulnCheck community data, sign-in, email, webhooks, telemetry or analytics, write endpoints, any upload of inventory, server-side watchlists, and workstations, servers or Linux distributions.
 
 ## Rules every change keeps
 
@@ -43,8 +43,8 @@ Edge Functions use Deno: `deno check supabase/functions/*/index.ts`.
 - New behaviour comes with tests. A bug fix comes with a test that failed before the fix. Matcher profile changes come with fixtures copied from real CVE records.
 - Lint, typecheck and tests must pass, and the `CI OK` check must be green.
 - Never put tokens, API keys, inventory or personal data in code, fixtures, logs or snapshots.
-- Workflows from first-time contributors run only after the maintainer approves them.
+- Workflows on pull requests from outside contributors run only after the maintainer approves them.
 
 ## Licences
 
-By contributing you agree that your contribution is licensed under the licence of the files you change: Apache-2.0 for code (see `LICENSE`), CC0-1.0 for `catalog/` (see `catalog/LICENSE`).
+By contributing you agree that your contribution is licensed under the licence of the files you change: Apache-2.0 for code (see `LICENSE`), CC0-1.0 for `catalog/` (see `catalog/LICENSE`), and Apache-2.0 for everything else. Fixtures copied from CVE records stay under the CVE Terms of Use (see `NOTICE`); data from a source not listed there needs an issue first.
