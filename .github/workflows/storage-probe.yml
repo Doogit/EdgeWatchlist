@@ -1,0 +1,41 @@
+name: Storage probe (U3.1)
+
+# Runs the hosted storage probe in docs/research/phase-3-verify.md ("Hosted
+# probe plan for Lane B") so the service role key stays in the supabase-prod
+# environment (D-58). It creates a public probe-* bucket, records anonymous CORS
+# and cache headers on four dummy objects, then deletes the bucket and reads the
+# deletion back (K-GO 2026-12-05). Manual only. The headers are printed to the
+# log and the step summary; the key is never printed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storage-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Probe hosted Storage headers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: supabase-prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Probe
+        working-directory: scripts
+        run: |
+          npx tsx storage-probe.ts | tee probe.log
+          { echo '```'; cat probe.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

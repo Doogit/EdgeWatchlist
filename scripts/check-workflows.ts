@@ -22,7 +22,7 @@
 //   workflow level of a file with a model-text job (U7.7 key separation, D-58 2026-12-02).
 // (5) repo scan only, keyed on the repo-relative path: environment model-text only on
 //   model-text.yml job generate; supabase-prod only on seed.yml, anon-check.yml, backfill.yml,
-//   unmapped-report.yml and model-text.yml job publish; an environment name from an expression is a violation;
+//   unmapped-report.yml, storage-probe.yml and model-text.yml job publish; an environment name from an expression is a violation;
 //   model-text.yml has no trigger but schedule and workflow_dispatch.
 // Secret and environment names are compared case-insensitively, as GitHub does.
 // Expressions are the `${{ ... }}` spans of each string, plus the whole value of every `if:`.
@@ -38,7 +38,7 @@ const PROD_ENV = "supabase-prod";
 const MODEL_ENV = "model-text";
 const MODEL_KEY = "MODEL_API_KEY";
 const MODEL_WF = ".github/workflows/model-text.yml";
-const PROD_WFS = ["seed.yml", "anon-check.yml", "backfill.yml", "unmapped-report.yml"].map((n) => `.github/workflows/${n}`);
+const PROD_WFS = ["seed.yml", "anon-check.yml", "backfill.yml", "unmapped-report.yml", "storage-probe.yml"].map((n) => `.github/workflows/${n}`);
 const MODEL_TRIGGERS = ["schedule", "workflow_dispatch"];
 const SHA_PIN = /@[0-9a-f]{40}$/;
 const DIGEST_PIN = /@sha256:[0-9a-f]{64}$/;
