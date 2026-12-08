@@ -62,7 +62,7 @@ Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
 
 Run: `storage-probe.yml` run 48126089647 on `main`, 2026-12-08 18:46 to 18:48 UTC, against the hosted project (`<PROJECT_URL>` below), bucket `probe-cors-cache-20261208`. Script: `scripts/storage-probe.ts`, raw HTTP calls shaped like supabase-js. Every step's full headers are in the run's "Probe" step log and in its final `storage-probe: REPORT {...}` line. Object reads were anonymous, with `Origin: https://example.invalid`. Every object held `{}` except the replaced `with-cc.json`.
 
-Headers seen on every response: `server: cloudflare`, `cf-ray`, and `cf-cache-status` on all but OPTIONS. **Supabase Storage's own CDN in front of `<PROJECT_URL>` is Cloudflare.** This is a fact about the host, recorded for the owner; it is not a decision (see CLAUDE.md rule 7 and D-41).
+Headers seen on every response: `server: cloudflare`, `cf-ray`, and `cf-cache-status` on all but OPTIONS. **Responses from `<PROJECT_URL>` are served through Cloudflare, part of Supabase's own Storage CDN.** This is a fact about the host, recorded for the owner; it is not a decision (see CLAUDE.md rule 7 and D-41).
 
 | Step | Request | Result |
 |---|---|---|
@@ -76,14 +76,15 @@ Headers seen on every response: `server: cloudflare`, `cf-ray`, and `cf-cache-st
 | 8 | Delete the 4 objects and the bucket; read back | Deletes 200. Object GET right after the delete: still 200, `HIT`; 10 s later: 400. Bucket lookup: 400. The workflow's cleanup step found no leftover marker |
 
 What this settles:
-- **CORS (section 1):** public object URLs return `Access-Control-Allow-Origin: *` on GET, HEAD and OPTIONS, and a preflight succeeds. Enough for the in-browser page.
+- **CORS for a plain GET (section 1):** public object URLs return `Access-Control-Allow-Origin: *` on GET, HEAD and OPTIONS, and a preflight that asks only for method GET succeeds. A browser page can fetch a published file with a plain GET and no custom request headers.
 - **Short cache for an index-like object (section 2):** a multipart upload with `cacheControl` `60` is served on GET as `cache-control: public, max-age=60`. The server adds `public`; the source reading in section 2 (`max-age=N`) missed that. This meets D-50's "index `max-age` 60 or less".
 - **`upsert=false` repeat (section 4):** HTTP 400 with `"code":"KeyAlreadyExists"` (body `statusCode` "409"). The docs' "400 Asset Already Exists" has the right status but not the body. A retrying publisher should key on `KeyAlreadyExists`, then compare content.
-- **Smart CDN header on Free:** GETs carry `x-smart-cdn: true` on this Free project. Section 2's docs say Smart CDN is automatic only on Pro and above. Whether invalidation on overwrite actually works on Free is not settled (see below).
 
 What this does not settle (still open):
+- **Conditional requests and reading `ETag` from a page script.** The preflight response had no `access-control-allow-headers`, and the GETs had no `access-control-expose-headers`. So a script cannot read `ETag`, and a script-set `If-None-Match` needs a preflight with `Access-Control-Request-Headers`, which the probe did not send. D-53's `index.json` fetch with `ETag` must be checked before U6 code relies on it (the browser's own HTTP cache may still revalidate without script access).
+- **Smart CDN on Free.** GETs carry `x-smart-cdn: true` on this Free project, while section 2's docs say Smart CDN is automatic only on Pro and above. Whether invalidation on overwrite works on Free is not shown.
 - **The long-cache data-file string.** Step 4 used HEAD, and every HEAD returned `private, no-cache`, even for `with-cc.json`, whose GET later returned `public, max-age=60`. So HEAD does not show the stored `cacheControl`, and the probe never sent a GET to `data-cc.json` or `data-cc-raw.json`. Whether `public, max-age=31536000, immutable` survives (multipart or raw-body path) or gets mangled as section 2 feared is unknown. A follow-up probe must GET both data-file objects before the publisher (U3.5) picks an upload path.
-- **Staleness after replacing a cached object.** The object was never served from the CDN cache before step 7 (only HEADs, all `DYNAMIC`), so the first GET was a cold MISS. Step 7 shows a fresh path read, not how long a cached `index.json` stays stale after a replace. Step 8 hints that a deleted object leaves the cache within about 10 seconds, from one sample.
+- **Staleness after replacing a cached object.** The object was never served from the CDN cache before step 7 (only HEADs, all `DYNAMIC`), so the first GET was a cold MISS. Step 7 shows a fresh path read, not how long a cached `index.json` stays stale after a replace. `HIT` also continued at seconds 70 to 120, past `max-age=60`, with no `Age` header, so how the CDN revalidates is not visible. Step 8 hints that a deleted object leaves the cache within about 10 seconds, from one sample.
 - **Egress** (section 3): waits for BG-FULLFILL, as planned.
 
 ## Hosted probe plan for Lane B
