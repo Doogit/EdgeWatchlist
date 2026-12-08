@@ -152,14 +152,14 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     isObject(e) && (e.platforms === undefined || (Array.isArray(e.platforms) && e.platforms.every((p) => typeof p === "string")));
   if (problem !== undefined && !published.every(readable)) {
     // Only an entry that certainly applies may still say affected: any entry when no platform is
-    // given (as below), else one that names the device's platform.
+    // given (as below), else one that names the device's platform or is product-wide.
     const ok = (published as unknown[]).filter(readable) as NormalizedEntry[];
     const want = platformKey(installed.platform);
-    const applies = want === undefined ? ok : ok.filter((e) => platformNames(e).includes(want));
+    const applies = want === undefined ? ok : ok.filter((e) => !e.platforms?.length || platformNames(e).includes(want));
     const hit = applies.map((e) => evaluateEntry(e, installed)).find((v) => v.status === "affected");
     // With no platform given, the unreadable entry may be another model's, so say so as below.
     if (hit && want === undefined) {
-      hit.note = `answer depends on the model: ${ok.map((e) => (e.platforms ?? ["any"]).map(safe).join("/")).join(" vs ")} vs an entry this version cannot read`;
+      hit.note = `answer depends on the model: ${ok.map((e) => (e.platforms?.length ? e.platforms : ["any"]).map(safe).join("/")).join(" vs ")} vs an entry this version cannot read`;
     }
     return hit ?? unverifiedData(problem);
   }
@@ -187,7 +187,8 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     if (problem !== undefined) return { ...unverifiedData(problem), note };
     return { status: "unverified", reason: `${named} and the entries' answers differ. Check the advisory.`, note };
   };
-  if (wide.length && seen.size > 1) return doubt(`platform "${safe(installed.platform ?? "")}" has its own entry and a product-wide entry`);
+  // Both the model's own entry and a product-wide entry apply, so the most serious answer stands.
+  if (best && wide.length && seen.size > 1) best.note = `platform "${safe(installed.platform ?? "")}" has its own entry and a product-wide entry; their answers differ`;
   if (unnamed) {
     const named = `platform "${safe(installed.platform ?? "")}" matches no entry`;
     if (seen.size > 1) return doubt(named);
