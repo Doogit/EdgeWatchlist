@@ -155,24 +155,24 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     // given (as below), else one that names the device's platform or is product-wide.
     const ok = (published as unknown[]).filter(readable) as NormalizedEntry[];
     const want = platformKey(installed.platform);
-    const applies = want === undefined ? ok : ok.filter((e) => !e.platforms?.length || platformNames(e).includes(want));
+    const applies = want === undefined ? ok : ok.filter((e) => isWide(e) || platformNames(e).includes(want));
     const hit = applies.map((e) => evaluateEntry(e, installed)).find((v) => v.status === "affected");
     // With no platform given, the unreadable entry may be another model's, so say so as below.
     if (hit && want === undefined) {
-      hit.note = `answer depends on the model: ${ok.map((e) => (e.platforms?.length ? e.platforms : ["any"]).map(safe).join("/")).join(" vs ")} vs an entry this version cannot read`;
+      hit.note = `answer depends on the model: ${ok.map(modelLabel).join(" vs ")} vs an entry this version cannot read`;
     }
     return hit ?? unverifiedData(problem);
   }
   const all = published;
   const want = platformKey(installed.platform);
   const specific = want === undefined ? [] : all.filter((e) => platformNames(e).includes(want));
-  // An entry with no platforms is product-wide: it applies to the named model too.
-  const wide = specific.length ? all.filter((e) => !e.platforms?.length) : [];
+  // An entry with no platform names is product-wide: it applies to every model, named or not.
+  const wide = all.filter(isWide);
   const entries = specific.length ? [...specific, ...wide] : all;
   // A platform no entry names while model-specific entries exist: we cannot tell which entry is the
   // device's, so every entry takes part and a differing answer is unverified (D-25, review C3).
-  const unnamed = want !== undefined && !specific.length && all.some((e) => e.platforms?.length && !platformNames(e).includes("default"));
-  const split = want === undefined && new Set(all.map((e) => (e.platforms ?? []).join("|"))).size > 1;
+  const unnamed = want !== undefined && !specific.length && all.some((e) => !isWide(e) && !platformNames(e).includes("default"));
+  const split = want === undefined && new Set(all.map((e) => platformNames(e).join("|"))).size > 1;
   let best: Verdict | undefined = problem === undefined ? undefined : unverifiedData(problem);
   const seen = new Set<string>();
   for (const e of entries) {
@@ -180,19 +180,24 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     seen.add(verdict.status);
     if (!best || RANK[verdict.status] > RANK[best.status]) best = verdict;
   }
-  const models = all.map((e) => (e.platforms?.length ? e.platforms : ["any"]).map(safe).join("/")).join(" vs ");
-  const doubt = (named: string): Verdict => {
+  const models = all.map(modelLabel).join(" vs ");
+  const own = `platform "${safe(installed.platform ?? "")}"`;
+  if (specific.length) {
+    // Both the model's own entry and a product-wide entry apply, so the most serious answer stands.
+    if (best && wide.length && seen.size > 1) best.note = `${own} has its own entry and a product-wide entry; their answers differ`;
+  } else if (want !== undefined) {
+    const named = `${own} matches no entry`;
     const note = `${named}; answer depends on the model: ${models}`;
-    // An entry this version cannot read keeps its "update the CLI" reason (D-47).
-    if (problem !== undefined) return { ...unverifiedData(problem), note };
-    return { status: "unverified", reason: `${named} and the entries' answers differ. Check the advisory.`, note };
-  };
-  // Both the model's own entry and a product-wide entry apply, so the most serious answer stands.
-  if (best && wide.length && seen.size > 1) best.note = `platform "${safe(installed.platform ?? "")}" has its own entry and a product-wide entry; their answers differ`;
-  if (unnamed) {
-    const named = `platform "${safe(installed.platform ?? "")}" matches no entry`;
-    if (seen.size > 1) return doubt(named);
-    if (best) best.note = `${named}; every entry (${models}) gives this answer`;
+    if (unnamed && seen.size > 1) {
+      // A product-wide entry certainly applies to the device, so its affected answer stands.
+      const hit = wide.map((e) => evaluateEntry(e, installed)).find((v) => v.status === "affected");
+      if (hit) return { ...hit, note };
+      // An entry this version cannot read keeps its "update the CLI" reason (D-47).
+      if (problem !== undefined) return { ...unverifiedData(problem), note };
+      return { status: "unverified", reason: `${named} and the entries' answers differ. Check the advisory.`, note };
+    }
+    if (best && seen.size > 1) best.note = note;
+    else if (best && unnamed) best.note = `${named}; every entry (${models}) gives this answer`;
   } else if (best && split && seen.size > 1) {
     best.note = `answer depends on the model: ${models}`;
   }
@@ -203,6 +208,9 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
 // The device's platform is one name from the catalog's closed list (no "/" or ","); blank means none.
 const platformKey = (platform: string | undefined): string | undefined => platform?.trim().toLowerCase() || undefined;
 const platformNames = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[/,]/).map((s) => s.trim()));
+// No platforms, an empty list, or only blank names: the entry is product-wide.
+const isWide = (e: NormalizedEntry): boolean => platformNames(e).every((n) => n === "");
+const modelLabel = (e: NormalizedEntry): string => (isWide(e) ? "any" : (e.platforms ?? []).map(safe).join("/"));
 
 // The vendor's own words for a bound: the prose it wrote, or the structured upper bound.
 function quoteBound(rule: Rule): string {

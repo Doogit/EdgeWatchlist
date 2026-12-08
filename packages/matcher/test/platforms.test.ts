@@ -133,7 +133,8 @@ test("beside an unreadable entry, a product-wide entry that says affected still 
 test("an empty platforms list is shown as any in the note", () => {
   const empty = { ...twoModels[0], platforms: [] };
   const v = evaluate([empty, twoModels[1]], { version: "12.5.22", platform: "M370" });
-  assert.equal(v.status, "unverified");
+  // An empty list is product-wide (r3): it certainly applies to M370 and says affected.
+  assert.equal(v.status, "affected");
   assert.match(v.note ?? "", /model: any vs T15\/T35/);
 });
 
