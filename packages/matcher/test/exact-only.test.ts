@@ -21,9 +21,7 @@ const record = (id: string): CnaAffected[] => {
   return f.affected;
 };
 
-// The opts parameter does not exist yet: call through a loose type so the file loads and fails by assertion.
-type Opts = { filedByVendor?: boolean };
-const norm = normalizeEntry as unknown as (e: CnaAffected, o?: Opts) => NormalizedEntry;
+const norm = (e: CnaAffected, o?: { filedByVendor?: boolean }): NormalizedEntry => normalizeEntry(e, o);
 
 const D26 = { kind: "all", status: "unknown", parser: "d26:exact-only", raw: {} };
 const REASON_A = /filed by someone other than the vendor/i;
@@ -191,6 +189,7 @@ test("(+) property over the pilot records: exact-only + unknown + non-vendor nev
         const after = evaluate([flagged], { version: v });
         assert.notEqual(after.status, "not_listed", `${f.id} ${raw.product} ${v}`);
         if (before.status === "not_listed") assert.equal(after.status, "unverified", `${f.id} ${raw.product} ${v}`);
+        else assert.equal(after.status, before.status, `${f.id} ${raw.product} ${v}`);
       }
     }
   }

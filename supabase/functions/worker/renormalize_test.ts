@@ -169,6 +169,26 @@ Deno.test("U2.10 a renormalize_cve job for an exact-only record from a non-vendo
   eq(cna[0].rules.filter((r) => r.parser === "d26:exact-only").length, 1, "one d26 rule");
 });
 
+Deno.test("U2.10 a renormalize_cve job for an exact-only record filed by the vendor's own org writes no d26 rule", async () => {
+  const rec = {
+    ...fortinetRec,
+    containers: {
+      ...fortinetRec.containers,
+      cna: {
+        ...fortinetRec.containers.cna,
+        affected: [{ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unknown", versions: [{ version: "7.6.0", status: "affected" }] }],
+      },
+    },
+  };
+  const orgId = fortinetRec.cveMetadata.assignerOrgId;
+  const own: Catalog = { ...CATALOG, vendors: [{ ...CATALOG.vendors[0], ownFilerOrgIds: [orgId] }] };
+  const d = deps(NORMALIZER_VERSION, { catalog: own, loadRecord: () => Promise.resolve({ raw: rec, rawSha256: RAW_SHA }) });
+  await makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: NORMALIZER_VERSION }));
+  const cna = d.applied[0].entries.filter((e) => e.container === "cna");
+  if (cna.length !== 1) throw new Error(`expected one CNA entry, got ${cna.length}`);
+  eq(cna[0].rules.filter((r) => r.parser === "d26:exact-only").length, 0, "no d26 rule for the vendor's own filer");
+});
+
 Deno.test("E10 an RPC refusal fails the job (the error propagates, nothing is swallowed)", async () => {
   const d = deps("2", { apply: () => Promise.reject(new Error("renormalize_cve_apply failed: stale")) });
   const msg = await rejects(makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "2" })), "rpc refusal");

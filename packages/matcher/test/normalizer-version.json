@@ -1,4 +1,5 @@
 {
   "normalizer_version": "4",
-  "rules_sha256": "28e0edcb4001afb2fba7c123f382be247566eaf36647842a7ec20237fab7b2d1"
+  "rules_sha256": "82fa0b68a2caf447227f9e32bed5c1e68508529c9cf687197ceb554dd9edd670",
+  "own_filer_org_ids_sha256": "83f6c630e97293a4181d29500354e8f3c49bcee08df4a090dac3423670da0970"
 }
