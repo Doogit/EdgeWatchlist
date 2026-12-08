@@ -1,0 +1,264 @@
+// U3.1 hosted storage probe (docs/research/phase-3-verify.md, "Hosted probe plan for Lane B").
+// Offline: the probe runs against a fake fetch; the workflow test reads the YAML only.
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
+import { checkFile } from "../check-workflows.ts";
+import { runProbe } from "../storage-probe.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: test reads arbitrary YAML shapes
+type Json = any;
+
+const URL_ = "https://example.supabase.co";
+const KEY = "sb_secret_test-key-must-never-be-printed";
+const BUCKET = "probe-cors-cache-20261207";
+
+type Call = { method: string; url: string; headers: Record<string, string>; body: unknown; signal?: AbortSignal | null };
+
+// A fake Storage API. Objects hold their body; a public GET returns it.
+type FakeOpts = {
+  failOn?: (method: string, path: string) => boolean; // throw a network error on this request
+  createStatus?: number; // reply to the create with this status (the bucket is still made unless 409)
+  isPublic?: boolean;
+  badReadback?: boolean; // the bucket lookup after deletion answers 400 with a non-not-found error
+  staleObjectReads?: number; // public GETs that still answer 200 after the object is deleted (CDN cache)
+};
+
+function fakeStorage(opts: FakeOpts = {}) {
+  const calls: Call[] = [];
+  const objects = new Map<string, string>();
+  let bucket = false;
+  let deleted = false;
+  let stale = opts.staleObjectReads ?? 0;
+  const fetch = async (input: string, init: RequestInit = {}): Promise<Response> => {
+    const method = init.method ?? "GET";
+    const headers = Object.fromEntries(new Headers(init.headers).entries());
+    calls.push({ method, url: input, headers, body: init.body, signal: init.signal } as Call);
+    const path = input.slice(URL_.length);
+    if (opts.failOn?.(method, path)) {
+      if (path === "/storage/v1/bucket" && method === "POST") bucket = true; // made on the server, reply lost
+      throw new Error("network down");
+    }
+    const json = (status: number, b: unknown, h: Record<string, string> = {}) =>
+      new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json", ...h } });
+    if (path === "/storage/v1/bucket" && method === "POST") {
+      if (opts.createStatus === 409) return json(409, { error: "Duplicate" });
+      bucket = true;
+      return json(opts.createStatus ?? 200, { name: BUCKET });
+    }
+    if (path === `/storage/v1/bucket/${BUCKET}` && method === "GET") {
+      if (bucket) return json(200, { id: BUCKET, public: opts.isPublic ?? true });
+      if (opts.badReadback) return json(400, { statusCode: "403", error: "Unauthorized", message: "invalid signature" });
+      return json(400, { statusCode: "404", error: "Bucket not found", message: "Bucket not found" });
+    }
+    if (path === `/storage/v1/bucket/${BUCKET}` && method === "DELETE") {
+      bucket = false;
+      return json(200, { message: "Successfully deleted" });
+    }
+    if (path === `/storage/v1/object/${BUCKET}` && method === "DELETE") {
+      for (const p of JSON.parse(String(init.body)).prefixes) objects.delete(p);
+      deleted = true;
+      return json(200, []);
+    }
+    const up = path.match(new RegExp(`^/storage/v1/object/${BUCKET}/(.+)$`));
+    if (up && (method === "POST" || method === "PUT")) {
+      if (objects.has(up[1]) && headers["x-upsert"] !== "true") return json(400, { error: "Duplicate" });
+      objects.set(up[1], init.body instanceof FormData ? String(init.body.get("") ?? "{}") : String(init.body));
+      return json(200, { Key: `${BUCKET}/${up[1]}` });
+    }
+    const pub = path.match(new RegExp(`^/storage/v1/object/public/${BUCKET}/(.+)$`));
+    if (pub) {
+      const h = { "access-control-allow-origin": "*", "cache-control": "max-age=60", "set-cookie": "secret=1" };
+      if (method === "OPTIONS") return new Response(null, { status: 200, headers: h });
+      if (!objects.has(pub[1]) && deleted && stale > 0 && method === "GET") {
+        stale--;
+        return new Response("{}", { status: 200, headers: { ...h, "cf-cache-status": "HIT" } });
+      }
+      if (!objects.has(pub[1])) return json(400, { statusCode: "404", error: "not_found", message: "Object not found" });
+      return new Response(method === "HEAD" ? null : objects.get(pub[1]), { status: 200, headers: h });
+    }
+    return json(500, { error: `unexpected ${method} ${path}` });
+  };
+  return { fetch, calls, objects, isBucket: () => bucket };
+}
+
+const run = (s: ReturnType<typeof fakeStorage>, out: string[]) =>
+  runProbe({ url: URL_, key: KEY, bucket: BUCKET, fetch: s.fetch, log: (l) => out.push(l), sleep: async () => {}, pollSeconds: 30 });
+
+test("probe: runs plan steps 1 to 8 in order and cleans up with a read-back", async () => {
+  const s = fakeStorage();
+  const out: string[] = [];
+  const report = await run(s, out);
+  const seq = s.calls.map((c) => `${c.method} ${c.url.slice(URL_.length)}`);
+  assert.equal(seq[0], "POST /storage/v1/bucket", "step 1 creates the bucket first");
+  assert.equal(seq[1], `GET /storage/v1/bucket/${BUCKET}`, "step 1 reads it back");
+  const uploads = s.calls.filter((c) => /\/object\/probe-[^/]+\/.+/.test(c.url) && c.method === "POST");
+  assert.deepEqual(
+    uploads.map((c) => c.url.split("/").pop()),
+    ["with-cc.json", "data-cc.json", "data-cc-raw.json", "no-cc.json", "with-cc.json", "with-cc.json"],
+    "step 2 uploads four objects, step 3 re-uploads with-cc.json, step 7 replaces it",
+  );
+  assert.deepEqual(
+    uploads.map((c) => c.headers["x-upsert"]),
+    ["false", "false", "false", "false", "false", "true"],
+    "steps 2 and 3 use upsert=false; step 7 is a POST with upsert=true, as supabase-js upload({ upsert: true })",
+  );
+  assert.ok(!s.calls.some((c) => c.method === "PUT"), "no PUT (update route)");
+  assert.ok(seq.some((x) => x.startsWith("OPTIONS /storage/v1/object/public/")), "step 5 preflight");
+  const del = s.calls.find((c) => c.method === "DELETE" && c.url.endsWith(`/object/${BUCKET}`)) as Call;
+  assert.deepEqual(JSON.parse(String(del.body)), {
+    prefixes: ["with-cc.json", "data-cc.json", "data-cc-raw.json", "no-cc.json"],
+  });
+  for (const c of s.calls) assert.ok(c.signal instanceof AbortSignal, `${c.method} ${c.url} has a timeout signal`);
+  assert.equal(s.objects.size, 0, "step 8 deletes every object");
+  assert.equal(s.isBucket(), false, "step 8 deletes the bucket");
+  assert.equal(report.cleanup.bucketGone, true, "read-back: bucket lookup is not found");
+  assert.equal(report.cleanup.objectGone, true, "read-back: public object URL is not found");
+  assert.equal(report.steps.reupload.status, 400, "step 3 records the duplicate status");
+});
+
+test("probe: data-cc.json goes multipart with the D-50 string, data-cc-raw.json as a raw body with the header, no-cc.json with neither", async () => {
+  const s = fakeStorage();
+  await run(s, []);
+  const up = (name: string) => s.calls.find((c) => c.method === "POST" && c.url.endsWith(`/${BUCKET}/${name}`)) as Call;
+  const d50 = "public, max-age=31536000, immutable";
+  assert.ok(up("data-cc.json").body instanceof FormData);
+  assert.equal((up("data-cc.json").body as FormData).get("cacheControl"), d50);
+  assert.equal((up("with-cc.json").body as FormData).get("cacheControl"), "60");
+  assert.equal(typeof up("data-cc-raw.json").body, "string");
+  assert.equal(up("data-cc-raw.json").headers["cache-control"], d50);
+  assert.ok(up("no-cc.json").body instanceof FormData);
+  assert.equal((up("no-cc.json").body as FormData).get("cacheControl"), null);
+  assert.equal(up("no-cc.json").headers["cache-control"], undefined);
+});
+
+test("probe: public requests are anonymous and carry the placeholder Origin", async () => {
+  const s = fakeStorage();
+  await run(s, []);
+  const pub = s.calls.filter((c) => c.url.includes("/object/public/"));
+  assert.ok(pub.length > 0);
+  for (const c of pub) {
+    assert.equal(c.headers.apikey, undefined, `${c.method} ${c.url}: no apikey`);
+    assert.equal(c.headers.authorization, undefined, `${c.method} ${c.url}: no Authorization`);
+    assert.equal(c.headers.origin, "https://example.invalid");
+  }
+});
+
+test("probe: an sb_secret_ key goes only in apikey; a legacy JWT also in Authorization", async () => {
+  const s = fakeStorage();
+  await run(s, []);
+  const admin = s.calls.find((c) => c.method === "POST" && c.url.endsWith("/storage/v1/bucket")) as Call;
+  assert.equal(admin.headers.apikey, KEY);
+  assert.equal(admin.headers.authorization, undefined);
+  const jwt = "aaa.bbb.ccc";
+  const s2 = fakeStorage();
+  await runProbe({ url: URL_, key: jwt, bucket: BUCKET, fetch: s2.fetch, log: () => {}, sleep: async () => {}, pollSeconds: 10 });
+  const admin2 = s2.calls.find((c) => c.method === "POST" && c.url.endsWith("/storage/v1/bucket")) as Call;
+  assert.equal(admin2.headers.authorization, `Bearer ${jwt}`);
+});
+
+test("probe: the key and set-cookie never reach the output", async () => {
+  const s = fakeStorage();
+  const out: string[] = [];
+  const report = await run(s, out);
+  const all = out.join("\n") + JSON.stringify(report);
+  assert.ok(!all.includes(KEY), "the key is not printed");
+  assert.ok(!/set-cookie/i.test(all), "set-cookie is dropped");
+  assert.match(all, /access-control-allow-origin/i, "other headers are recorded");
+});
+
+test("probe: a failure mid-run still deletes the objects and the bucket, then rethrows", async () => {
+  const s = fakeStorage({ failOn: (m) => m === "OPTIONS" });
+  const out: string[] = [];
+  await assert.rejects(run(s, out), /network down/);
+  assert.equal(s.objects.size, 0);
+  assert.equal(s.isBucket(), false);
+  assert.ok(out.some((l) => l.startsWith("8-readback:")), "the read-back is logged on the failure path too");
+});
+
+test("probe: create made the bucket but the reply was lost: cleanup still deletes it", async () => {
+  const s = fakeStorage({ failOn: (m, p) => m === "POST" && p === "/storage/v1/bucket" });
+  await assert.rejects(run(s, []), /network down/);
+  assert.equal(s.isBucket(), false);
+});
+
+test("probe: create answers non-2xx after making the bucket: cleanup still deletes it", async () => {
+  const s = fakeStorage({ createStatus: 500 });
+  await assert.rejects(run(s, []), /create failed/);
+  assert.equal(s.isBucket(), false);
+});
+
+test("probe: create answers 409 (the bucket already existed): nothing is deleted", async () => {
+  const s = fakeStorage({ createStatus: 409 });
+  await assert.rejects(run(s, []), /already exists/);
+  assert.ok(!s.calls.some((c) => c.method === "DELETE"), "no DELETE is sent");
+});
+
+test("probe: the object delete throws: the bucket delete still runs and the first error is kept", async () => {
+  const s = fakeStorage({ failOn: (m, p) => m === "DELETE" && p === `/storage/v1/object/${BUCKET}` });
+  await assert.rejects(run(s, []), /network down/);
+  assert.ok(s.calls.some((c) => c.method === "DELETE" && c.url.endsWith(`/bucket/${BUCKET}`)), "bucket delete sent");
+});
+
+test("probe: a bucket that reads back public: false fails the run, and is cleaned up", async () => {
+  const s = fakeStorage({ isPublic: false });
+  await assert.rejects(run(s, []), /not public/);
+  assert.equal(s.isBucket(), false);
+});
+
+test("probe: a 400 that is not 'not found' on the bucket read-back is not counted as gone", async () => {
+  const s = fakeStorage({ badReadback: true });
+  const report = await run(s, []);
+  assert.equal(report.cleanup.bucketGone, false);
+});
+
+test("probe: a CDN-cached 200 after deletion is retried until not found", async () => {
+  const s = fakeStorage({ staleObjectReads: 3 });
+  const report = await run(s, []);
+  assert.equal(report.cleanup.objectGone, true);
+});
+
+test("probe: the key is masked in every logged line, even if a body echoed it", async () => {
+  const s = fakeStorage();
+  const echo = async (input: string, init: RequestInit = {}) =>
+    (init.method ?? "GET") === "OPTIONS" ? new Response(`bad key ${KEY}`, { status: 401 }) : s.fetch(input, init);
+  const out: string[] = [];
+  await runProbe({ url: URL_, key: KEY, bucket: BUCKET, fetch: echo, log: (l) => out.push(l), sleep: async () => {}, pollSeconds: 10 });
+  assert.ok(!out.join("\n").includes(KEY));
+});
+
+test("probe: refuses a bucket name that is not probe-*", async () => {
+  const s = fakeStorage();
+  await assert.rejects(
+    runProbe({ url: URL_, key: KEY, bucket: "published", fetch: s.fetch, log: () => {}, sleep: async () => {}, pollSeconds: 10 }),
+    /probe-/,
+  );
+  assert.equal(s.calls.length, 0, "nothing is sent");
+});
+
+const REPO = fileURLToPath(new URL("../../", import.meta.url));
+const WF = join(REPO, ".github/workflows/storage-probe.yml");
+
+test("storage-probe.yml: dispatch only, supabase-prod, contents: read, one job, key once in the probe step, passes check-workflows", () => {
+  assert.ok(existsSync(WF), ".github/workflows/storage-probe.yml exists");
+  const text = readFileSync(WF, "utf8");
+  const wf: Json = parseYaml(text);
+  assert.deepEqual(Object.keys(wf.on), ["workflow_dispatch"]);
+  assert.deepEqual(wf.permissions, { contents: "read" });
+  assert.ok(wf.concurrency, "a concurrency group");
+  const jobs = Object.values(wf.jobs) as Json[];
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].environment, "supabase-prod");
+  assert.ok(Number(jobs[0]["timeout-minutes"]) <= 15);
+  assert.equal((text.match(/secrets\.SUPABASE_SERVICE_ROLE_KEY/g) ?? []).length, 1);
+  const steps = jobs[0].steps as Json[];
+  const withKey = steps.filter((st) => JSON.stringify(st.env ?? {}).includes("SUPABASE_SERVICE_ROLE_KEY"));
+  assert.equal(withKey.length, 1);
+  assert.match(withKey[0].run ?? "", /storage-probe\.ts 2>&1 \| tee/);
+  assert.equal(withKey[0].shell, "bash", "shell: bash, so GitHub runs it with -eo pipefail and a failed probe fails the job");
+  for (const st of steps) assert.ok(!/\$\{\{/.test(st.run ?? ""), `run: has no expression: ${st.name ?? st.uses}`);
+  assert.deepEqual(checkFile(WF, "workflow", ".github/workflows/storage-probe.yml", REPO), []);
+});
