@@ -49,9 +49,10 @@ jobs:
       - name: Check the age of the last commit on the default branch
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
+          # A schedule event's payload has no repository object, so ask the API.
+          BRANCH=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
           last=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .commit.committer.date)
           days=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 86400 ))
           echo "last commit on $BRANCH: $last ($days days ago)"
