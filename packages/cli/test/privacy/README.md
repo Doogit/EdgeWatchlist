@@ -66,7 +66,12 @@ checked job:
 ci.yml must also keep the two CLI test steps and the namespace run, in a job that `ci-ok` needs, so
 a red step fails the gate. ci.yml's `ci-ok` gate names the
 deno job but runs no deno; it is pinned whole (`CI_OK_JOB`), so any change to it fails until that copy
-is updated. Each allowlisted run, and each `packages/cli/deno.json` task, must also pass the deno flag
+is updated. release.yml's `build` job (U4.9a) runs `deno compile`, which no allowlisted run may, so
+it is pinned whole the same way, by the sha256 of its parsed JSON (`RELEASE_BUILD_SHA256`); only that
+job in that file is pinned, and the file still may not have workflow-level `env` or `defaults`. A
+second test checks, behind the pin, that its only deno commands are `--version`, `check` and
+`compile`, that both build commands carry `--no-remote --no-npm`, and that none grants a permission
+but `--allow-env`. Each allowlisted run, and each `packages/cli/deno.json` task, must also pass the deno flag
 rules: only `deno test` or `deno check`; only `--config`, `--no-config`, `--allow-read`,
 `--allow-write`, `--allow-env`, `--cached-only`, `--no-remote`, `--no-npm`,
 `--ignore=**/*.net.test.ts`, and `--allow-net=127.0.0.1` on `*.net.test.ts` targets only; a CLI

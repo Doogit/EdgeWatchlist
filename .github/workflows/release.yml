@@ -22,10 +22,6 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  NO_COLOR: "1"
-  DENO_NO_UPDATE_CHECK: "1"
-
 jobs:
   # On a tag, the tag must be vX.Y.Z and point to a commit on main before anything is built, so
   # publish never signs a non-release tag. On a pull request this job only says it is a dry run.
@@ -63,6 +59,9 @@ jobs:
           fi
           echo "tag $TAG is vX.Y.Z and on main"
 
+  # The CLI privacy check (packages/cli/test/privacy/net-flags.ts) pins this job whole by hash, so
+  # any change here fails CI until RELEASE_BUILD_SHA256 is updated there in a reviewed PR. Its env sits
+  # here, not at workflow level, which that check refuses (BASH_ENV there can redefine deno).
   build:
     name: Build, checksum, scan
     needs: check-tag
@@ -70,6 +69,9 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    env:
+      NO_COLOR: "1"
+      DENO_NO_UPDATE_CHECK: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

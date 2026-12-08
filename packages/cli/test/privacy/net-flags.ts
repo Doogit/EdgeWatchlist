@@ -4,6 +4,7 @@
 // every run step runs in bash, and only the job and step keys below may appear. Anything else fails,
 // naming the step. Adding a command means editing this file in a reviewed PR. The deno commands in
 // packages/cli/deno.json tasks, and inside each allowlisted run, must also pass the flag rules.
+import { createHash } from "node:crypto";
 import { parseYamlSubset, type Yaml } from "./yaml-subset.ts";
 
 export const ALLOWED_NET = "--allow-net=127.0.0.1";
@@ -120,6 +121,12 @@ export const CI_OK_JOB: Yaml = {
     },
   ],
 };
+// release.yml's build job (U4.9a) runs deno compile, which no allowlisted run may. Like ci-ok it is
+// pinned whole, here by the sha256 of its parsed JSON: any change fails until this pin is updated in
+// a reviewed PR. net-flags.test.ts also checks the job's deno commands behind the pin.
+export const RELEASE_BUILD = { path: ".github/workflows/release.yml", job: "build" };
+export const RELEASE_BUILD_SHA256 = "5a9c31c9997199f6ba73f187bf8a1fb81dc407f0c55828a953d9147a6b5cbc5a";
+const sha256 = (v: Yaml) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const JOB_KEYS = new Set(["name", "needs", "if", "runs-on", "timeout-minutes", "steps", "defaults", "permissions"]);
 const JOB_IFS = new Set(["needs.changes.outputs.code == 'true'"]);
 const STEP_KEYS = new Set(["name", "uses", "with", "run", "env", "shell"]);
@@ -303,7 +310,7 @@ function stepProblems(steps: Yaml | undefined, where: string, jobBash: boolean, 
 }
 
 // Problems in one workflow or action file; runs collects the run texts of its checked jobs.
-function fileProblems(yml: string, runs: string[], ci = false): string[] {
+function fileProblems(yml: string, runs: string[], ci = false, path = ""): string[] {
   let doc: Yaml;
   try {
     doc = parseYamlSubset(yml);
@@ -319,6 +326,14 @@ function fileProblems(yml: string, runs: string[], ci = false): string[] {
   let checked = ci;
   for (const [name, job] of Object.entries(doc.jobs)) {
     if (ci && name === "ci-ok" && same(job, CI_OK_JOB)) continue;
+    if (path === RELEASE_BUILD.path && name === RELEASE_BUILD.job) {
+      checked = true; // its steps see workflow-level env too
+      const got = sha256(job);
+      if (got !== RELEASE_BUILD_SHA256) {
+        out.push(`job ${name}: not the pinned release build job (sha256 ${got}); review it against README.md "Workflow allowlist" and update RELEASE_BUILD_SHA256`);
+      }
+      continue;
+    }
     // needs names other jobs, not what this job runs.
     const text = JSON.stringify(isObj(job) ? { ...job, needs: undefined } : job);
     const steps = isObj(job) && Array.isArray(job.steps) ? job.steps : [];
@@ -351,7 +366,7 @@ export function checkSources(denoJson: string, ciYml: string, others: Record<str
     const cmd = typeof task === "string" ? task : (task.command ?? "");
     for (const line of denoCommands(cmd)) for (const p of netProblems(line, true)) out.push(`deno.json task ${name}: ${p}`);
   }
-  for (const [path, yml] of Object.entries(others)) for (const p of fileProblems(yml, [])) out.push(`${path}: ${p}`);
+  for (const [path, yml] of Object.entries(others)) for (const p of fileProblems(yml, [], false, path)) out.push(`${path}: ${p}`);
   const runs: string[] = [];
   for (const p of fileProblems(ciYml, runs, true)) out.push(`ci.yml: ${p}`);
   for (const [label, run] of [["CLI (no network)", CLI_RUN], ["CLI net (127.0.0.1)", NET_RUN], ["namespace run", NAMESPACE_RUN]]) {
