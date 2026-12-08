@@ -425,6 +425,33 @@ Deno.test("checkSources: a line break other than LF or CRLF fails the file", () 
   assert.deepEqual(checkSources(goodJson, ciWith(), { [release]: real.replaceAll("\n", "\r\n") }), []);
 });
 
+// PR #108 review r2 M1: JS trim() and \s treat NBSP, U+3000 and other Unicode spaces as blank, but YAML
+// whitespace is only space and tab, so a line led by one is a comment here and a plain-scalar
+// continuation (a bash command) on GitHub. Any character outside printable ASCII, tab and LF fails.
+Deno.test("checkSources: a character outside printable ASCII fails the file", () => {
+  const real = read("../../../../.github/workflows/release.yml").replaceAll("\r\n", "\n");
+  const release = ".github/workflows/release.yml";
+  const bad = /line \d+: a character outside printable ASCII \(U\+[0-9A-F]{4}\)/;
+  const run = "        run: sha256sum --strict -c SHA256SUMS\n";
+  const head = "jobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n";
+  for (const c of ["\u00a0", "\u3000", "\u2003", "\u202f", "\ufeff", "\u000b", "\u000c", "\u0000", "\u001b", "\u00e9"]) {
+    const name = `U+${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+    // Continuation line led by the character, in the pinned release build job.
+    const lead = real.replace(run, `${run}          ${c}#x; deno test -A packages/cli/\n`);
+    // Inline, just before a "#" after a value.
+    const inline = real.replace(run, `        run: sha256sum --strict -c SHA256SUMS${c}#; deno test -A packages/cli/\n`);
+    // Any workflow: an empty run value, then a line led by the character.
+    const other = `${head}      - run:\n          ${c}#x || deno test -A packages/cli/\n`;
+    assert.notEqual(lead, real);
+    assert.notEqual(inline, real);
+    assert.match(checkSources(goodJson, ciWith(), { [release]: lead }).join("\n"), bad, `${name} lead`);
+    assert.match(checkSources(goodJson, ciWith(), { [release]: inline }).join("\n"), bad, `${name} inline`);
+    assert.match(checkSources(goodJson, ciWith(), { ".github/workflows/x.yml": other }).join("\n"), bad, `${name} other`);
+    // Line 1 start: a BOM at the start of the file is only the first-line case; mid-file always fails.
+    assert.match(checkSources(goodJson, ciWith(), { [release]: `${real}${c}\n` }).join("\n"), bad, `${name} end`);
+  }
+});
+
 Deno.test("checkSources: which jobs and files are held to the allowlist", () => {
   // A job that names neither deno nor packages/cli is not checked.
   const node = "jobs:\n  n:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: npm test\n      - run: test -f deno.lock || true\n";
