@@ -25,6 +25,7 @@
    "name": "Fireware OS",
    "kind": "os",
    "reviewed": false,
+   "version_hint": "For example 12.11.9 or 2026.2.1",
    "aliases": [
     {
      "source": "cna",

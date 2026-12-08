@@ -46,6 +46,7 @@
    "name": "Dream Machines",
    "kind": "firmware",
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
    "aliases": [
     {
      "source": "cna",
@@ -88,6 +89,7 @@
    "name": "Dream Routers",
    "kind": "firmware",
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
    "aliases": [
     {
      "source": "cna",
@@ -109,6 +111,7 @@
    "name": "Cloud Gateways",
    "kind": "firmware",
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
    "aliases": [
     {
      "source": "cna",
@@ -277,6 +280,7 @@
    "name": "UniFi OS Server",
    "kind": "application",
    "reviewed": false,
+   "version_hint": "The UniFi OS Server version (for example 5.1.42), not your host's OS version",
    "aliases": [
     {
      "source": "cna",

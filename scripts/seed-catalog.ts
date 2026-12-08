@@ -1,5 +1,5 @@
 // Seeds catalog/vendors/*.json into the database through the seed_catalog RPC
-// (supabase/migrations/0003_seed_catalog.sql, last redefined in 0014), in one transaction.
+// (supabase/migrations/0003_seed_catalog.sql, last redefined in 0015), in one transaction.
 //
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx seed-catalog.ts   (hosted, via seed.yml)
 //   SUPABASE_LOCAL_URL=... SUPABASE_LOCAL_SERVICE_KEY=... npx tsx seed-catalog.ts --local
@@ -91,8 +91,16 @@ export function loadCatalog(dir: string): Catalog {
 // A product with no version_hint in catalog/ is sent as null, so removing a hint
 // clears it. The RPC itself leaves the column unchanged when the key is absent
 // (migration 0014), which keeps a payload from an older client harmless.
+// version_pattern is sent the same way; the RPC clears it when absent (0015).
 function withHints(files: CatalogFile[]): CatalogFile[] {
-  return files.map((f) => ({ ...f, products: f.products.map((p) => ({ ...p, version_hint: p.version_hint ?? null })) }));
+  return files.map((f) => ({
+    ...f,
+    products: f.products.map((p) => ({
+      ...p,
+      version_hint: p.version_hint ?? null,
+      version_pattern: p.version_pattern ?? null,
+    })),
+  }));
 }
 
 export async function seedCatalog(opts: {

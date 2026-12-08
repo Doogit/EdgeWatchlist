@@ -20,6 +20,22 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 
+// True if a regex source has "|" outside every group (ignores escapes and character classes).
+export function hasTopLevelAlternation(src: string): boolean {
+  let depth = 0;
+  let inClass = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\\") i++;
+    else if (inClass) inClass = c !== "]";
+    else if (c === "[") inClass = true;
+    else if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (c === "|" && depth === 0) return true;
+  }
+  return false;
+}
+
 // Collects shape issues for one file; returns issue messages.
 function checkShape(j: unknown, todayUtc: string): string[] {
   const out: string[] = [];
@@ -148,10 +164,26 @@ function checkShape(j: unknown, todayUtc: string): string[] {
         out.push(`${pp}: must be an object`);
         return;
       }
-      unknownKeys(p, ["slug", "name", "kind", "reviewed", "aliases", "cpe", "platforms", "version_hint", "observed", "trains", "upgrade_url"], pp);
+      unknownKeys(p, ["slug", "name", "kind", "reviewed", "aliases", "cpe", "platforms", "version_hint", "version_pattern", "observed", "trains", "upgrade_url"], pp);
       // Optional; absent is seeded as null.
       if (p.version_hint !== undefined && p.version_hint !== null && !(nonEmpty(p.version_hint) && p.version_hint.length <= VERSION_HINT_MAX))
         out.push(`${pp}.version_hint: must be a non-empty string of at most ${VERSION_HINT_MAX} characters, or null`);
+      // Optional; absent is seeded as null. An anchored JavaScript RegExp source (D-22).
+      const vp = p.version_pattern;
+      if (vp !== undefined && vp !== null) {
+        if (!(nonEmpty(vp) && vp.length <= VERSION_HINT_MAX)) out.push(`${pp}.version_pattern: must be a non-empty string of at most ${VERSION_HINT_MAX} characters, or null`);
+        else {
+          try {
+            new RegExp(vp);
+          } catch {
+            out.push(`${pp}.version_pattern: must compile as a JavaScript regular expression`);
+          }
+          // "\$" is a literal dollar, not the end anchor: the final "$" must follow an even run of backslashes.
+          if (!vp.startsWith("^") || !/(^|[^\\])(\\\\)*\$$/.test(vp)) out.push(`${pp}.version_pattern: must start with "^" and end with "$"`);
+          // A top-level "|" splits the anchors: "^a|b$" matches any string that starts with a.
+          if (hasTopLevelAlternation(vp)) out.push(`${pp}.version_pattern: must not use "|" outside a group; wrap alternatives as ^(?:a|b)$`);
+        }
+      }
       if (p.upgrade_url !== undefined) checkUrl(p.upgrade_url, `${pp}.upgrade_url`);
       if (p.trains !== undefined) checkTrains(p.trains, `${pp}.trains`);
       str(p, "slug", pp);

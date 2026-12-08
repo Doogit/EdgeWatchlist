@@ -23,6 +23,7 @@ One file per vendor in `vendors/`.
 | `products[].observed` | How many CVEs named it, and example version strings |
 | `products[].kind` | To be set in review: `os`, `firmware`, `application`, `hardware`, `service` |
 | `products[].version_hint` | Optional: where the version is shown in the product, and an example. A non-empty string of at most 200 characters, or null. Absent is seeded as null |
+| `products[].version_pattern` | Optional: the shape a version string must have, as a JavaScript regular expression source. A non-empty string of at most 200 characters that compiles and starts with `^` and ends with `$`, or null. Absent is seeded as null, so removing it clears it. A version that fails the pattern is `unverified` (D-22) |
 
 ## What review needs to do (roadmap Phase 2)
 
