@@ -1,7 +1,7 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { genericClean, profileFor, type Profile } from "./profiles.ts";
-import { STATUSES } from "./types.ts";
+import { EXACT_ONLY_PARSER, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
 const NA = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable"]);
@@ -91,15 +91,31 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   };
 }
 
-export function normalizeEntry(entry: CnaAffected): NormalizedEntry {
+// D-26: a record filed by someone other than the vendor that lists only exact versions does not say the
+// other versions are safe. The catch-all "unknown" rule makes every other version unverified.
+export { EXACT_ONLY_PARSER };
+
+export interface NormalizeOptions {
+  filedByVendor?: boolean;
+}
+
+// The overloads keep `.map(normalizeEntry)` type-valid: map's index argument is not an options object.
+// Only an explicit `filedByVendor === false` triggers the D-26 rule, so a stray number is harmless.
+export function normalizeEntry(entry: CnaAffected): NormalizedEntry;
+export function normalizeEntry(entry: CnaAffected, opts: NormalizeOptions | undefined): NormalizedEntry;
+export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): NormalizedEntry {
   const profile = profileFor(entry.vendor);
   const versions = entry.versions ?? [];
   const rules = versions.map((v) => normalizeVersion(v, profile));
   if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
+  const defaultStatus = toStatus(entry.defaultStatus, "unknown");
+  if (opts?.filedByVendor === false && rules.length > 0 && defaultStatus === "unknown" && rules.every((r) => r.kind === "exact")) {
+    rules.push({ kind: "all", status: "unknown", parser: EXACT_ONLY_PARSER, raw: {} });
+  }
   return {
     vendor: (entry.vendor ?? "").trim(),
     product: (entry.product ?? "").trim(),
-    defaultStatus: toStatus(entry.defaultStatus, "unknown"),
+    defaultStatus,
     rules: rules.length ? rules : [{ kind: "unspecified", status: "affected", parser: "generic", raw: {} }],
     profile: profile.id,
     platforms: entry.platforms?.length ? entry.platforms : undefined,
