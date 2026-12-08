@@ -1,13 +1,14 @@
 // U3.1 hosted storage probe (docs/research/phase-3-verify.md, "Hosted probe plan for Lane B").
 // Offline: the probe runs against a fake fetch; the workflow test reads the YAML only.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { checkFile } from "../check-workflows.ts";
-import { runProbe } from "../storage-probe.ts";
+import { cleanupOnly, runProbe } from "../storage-probe.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: test reads arbitrary YAML shapes
 type Json = any;
@@ -46,6 +47,8 @@ function fakeStorage(opts: FakeOpts = {}) {
       new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json", ...h } });
     if (path === "/storage/v1/bucket" && method === "POST") {
       if (opts.createStatus === 409) return json(409, { error: "Duplicate" });
+      if (opts.createStatus === 400)
+        return json(400, { statusCode: "409", error: "Duplicate", message: "The resource already exists" });
       bucket = true;
       return json(opts.createStatus ?? 200, { name: BUCKET });
     }
@@ -197,6 +200,12 @@ test("probe: create answers 409 (the bucket already existed): nothing is deleted
   assert.ok(!s.calls.some((c) => c.method === "DELETE"), "no DELETE is sent");
 });
 
+test("probe: create answers 400 with statusCode 409 (hosted shape): nothing is deleted", async () => {
+  const s = fakeStorage({ createStatus: 400 });
+  await assert.rejects(run(s, []), /already exists/);
+  assert.ok(!s.calls.some((c) => c.method === "DELETE"), "no DELETE is sent");
+});
+
 test("probe: the object delete throws: the bucket delete still runs and the first error is kept", async () => {
   const s = fakeStorage({ failOn: (m, p) => m === "DELETE" && p === `/storage/v1/object/${BUCKET}` });
   await assert.rejects(run(s, []), /network down/);
@@ -239,6 +248,118 @@ test("probe: refuses a bucket name that is not probe-*", async () => {
   assert.equal(s.calls.length, 0, "nothing is sent");
 });
 
+// A fake whose OPTIONS request hangs until its signal aborts, as a stalled network would.
+const hangOnOptions = (s: ReturnType<typeof fakeStorage>, onHang: () => void = () => {}) => (input: string, init: RequestInit = {}) => {
+  if (init.method !== "OPTIONS") return s.fetch(input, init);
+  onHang();
+  return new Promise<Response>((_, rej) => {
+    if (init.signal?.aborted) rej(init.signal.reason);
+    init.signal?.addEventListener("abort", () => rej(init.signal?.reason ?? new Error("aborted")), { once: true });
+  });
+};
+
+test("probe: an abort signal (SIGINT/SIGTERM) mid-run stops steps 1-7 and still deletes the bucket", async () => {
+  const s = fakeStorage();
+  const ctl = new AbortController();
+  const out: string[] = [];
+  await assert.rejects(
+    runProbe({
+      url: URL_, key: KEY, bucket: BUCKET, log: (l) => out.push(l), sleep: async () => {}, pollSeconds: 30,
+      fetch: hangOnOptions(s, () => ctl.abort(new Error("storage-probe: SIGTERM received"))),
+      signal: ctl.signal,
+    }),
+    /SIGTERM received/,
+  );
+  assert.equal(s.isBucket(), false, "the bucket is deleted");
+  assert.equal(s.objects.size, 0);
+  assert.ok(out.some((l) => l.startsWith("8-readback:")), "the read-back ran");
+});
+
+test("probe: passing the deadline for steps 1-7 starts the cleanup", async () => {
+  const s = fakeStorage();
+  await assert.rejects(
+    runProbe({
+      url: URL_, key: KEY, bucket: BUCKET, log: () => {}, sleep: async () => {}, pollSeconds: 30,
+      fetch: hangOnOptions(s), deadlineMs: 50,
+    }),
+  );
+  assert.equal(s.isBucket(), false, "the bucket is deleted");
+  assert.equal(s.objects.size, 0);
+});
+
+const markerDir = () => mkdtempSync(join(tmpdir(), "probe-marker-"));
+
+test("marker: written (bucket name only) after a 2xx create, gone after a proven cleanup", async () => {
+  const markerPath = join(markerDir(), "storage-probe.created");
+  const s = fakeStorage();
+  let during: string | null = null;
+  const spy = (input: string, init: RequestInit = {}) => {
+    if (init.method === "OPTIONS") during = existsSync(markerPath) ? readFileSync(markerPath, "utf8") : null;
+    return s.fetch(input, init);
+  };
+  await runProbe({ url: URL_, key: KEY, bucket: BUCKET, fetch: spy, log: () => {}, sleep: async () => {}, pollSeconds: 10, markerPath });
+  assert.equal(during, BUCKET, "the marker holds only the bucket name while the probe runs");
+  assert.equal(existsSync(markerPath), false, "removed after the cleanup proved the bucket gone");
+});
+
+test("marker: kept when the cleanup read-back cannot prove the bucket gone", async () => {
+  const markerPath = join(markerDir(), "storage-probe.created");
+  const s = fakeStorage({ badReadback: true });
+  await runProbe({ url: URL_, key: KEY, bucket: BUCKET, fetch: s.fetch, log: () => {}, sleep: async () => {}, pollSeconds: 10, markerPath });
+  assert.equal(readFileSync(markerPath, "utf8"), BUCKET);
+});
+
+test("marker: not written on the 409 path (the bucket is not ours)", async () => {
+  const markerPath = join(markerDir(), "storage-probe.created");
+  const s = fakeStorage({ createStatus: 409 });
+  await assert.rejects(
+    runProbe({ url: URL_, key: KEY, bucket: BUCKET, fetch: s.fetch, log: () => {}, sleep: async () => {}, pollSeconds: 10, markerPath }),
+    /already exists/,
+  );
+  assert.equal(existsSync(markerPath), false);
+});
+
+test("cleanup-only: deletes the bucket named in the marker, proves it gone, removes the marker", async () => {
+  const markerPath = join(markerDir(), "storage-probe.created");
+  writeFileSync(markerPath, `${BUCKET}\n`);
+  const s = fakeStorage();
+  await s.fetch(`${URL_}/storage/v1/bucket`, { method: "POST" }); // the leftover bucket
+  assert.equal(s.isBucket(), true);
+  const out: string[] = [];
+  await cleanupOnly({ url: URL_, key: KEY, markerPath, fetch: s.fetch, log: (l) => out.push(l), sleep: async () => {} });
+  assert.equal(s.isBucket(), false);
+  assert.equal(existsSync(markerPath), false);
+  assert.ok(!out.join("\n").includes(KEY));
+  const deletes = s.calls.filter((c) => c.method === "DELETE");
+  assert.ok(deletes.length >= 2);
+  for (const c of s.calls.slice(1)) assert.ok(c.signal instanceof AbortSignal, "fresh per-request timeout"); // [0] is the seeding create
+});
+
+test("cleanup-only: refuses a marker that is not a probe-* name and sends nothing", async () => {
+  const markerPath = join(markerDir(), "storage-probe.created");
+  writeFileSync(markerPath, "published");
+  const s = fakeStorage();
+  await assert.rejects(cleanupOnly({ url: URL_, key: KEY, markerPath, fetch: s.fetch, log: () => {}, sleep: async () => {} }), /probe-/);
+  assert.equal(s.calls.length, 0);
+});
+
+test("cleanup-only: exits non-zero (throws) when the bucket is still there", async () => {
+  const markerPath = join(markerDir(), "storage-probe.created");
+  writeFileSync(markerPath, BUCKET);
+  const s = fakeStorage({ badReadback: true });
+  await assert.rejects(cleanupOnly({ url: URL_, key: KEY, markerPath, fetch: s.fetch, log: () => {}, sleep: async () => {} }), /could not prove/);
+  assert.equal(existsSync(markerPath), true, "the marker stays");
+});
+
+test("cleanup-only: a missing marker logs and does nothing", async () => {
+  const markerPath = join(markerDir(), "storage-probe.created");
+  const s = fakeStorage();
+  const out: string[] = [];
+  await cleanupOnly({ url: URL_, key: KEY, markerPath, fetch: s.fetch, log: (l) => out.push(l), sleep: async () => {} });
+  assert.equal(s.calls.length, 0);
+  assert.match(out.join("\n"), /no marker/);
+});
+
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const WF = join(REPO, ".github/workflows/storage-probe.yml");
 
@@ -253,12 +374,25 @@ test("storage-probe.yml: dispatch only, supabase-prod, contents: read, one job, 
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].environment, "supabase-prod");
   assert.ok(Number(jobs[0]["timeout-minutes"]) <= 15);
-  assert.equal((text.match(/secrets\.SUPABASE_SERVICE_ROLE_KEY/g) ?? []).length, 1);
+  // Two steps hold the key (the probe and the always() cleanup), once each.
+  assert.equal((text.match(/secrets\.SUPABASE_SERVICE_ROLE_KEY/g) ?? []).length, 2);
   const steps = jobs[0].steps as Json[];
   const withKey = steps.filter((st) => JSON.stringify(st.env ?? {}).includes("SUPABASE_SERVICE_ROLE_KEY"));
-  assert.equal(withKey.length, 1);
+  assert.equal(withKey.length, 2);
   assert.match(withKey[0].run ?? "", /storage-probe\.ts 2>&1 \| tee/);
   assert.equal(withKey[0].shell, "bash", "shell: bash, so GitHub runs it with -eo pipefail and a failed probe fails the job");
   for (const st of steps) assert.ok(!/\$\{\{/.test(st.run ?? ""), `run: has no expression: ${st.name ?? st.uses}`);
   assert.deepEqual(checkFile(WF, "workflow", ".github/workflows/storage-probe.yml", REPO), []);
+});
+
+test("storage-probe.yml: the last step is an if: always() cleanup that runs --cleanup-only, key once in it", () => {
+  const wf: Json = parseYaml(readFileSync(WF, "utf8"));
+  const steps = (Object.values(wf.jobs)[0] as Json).steps as Json[];
+  const last = steps[steps.length - 1];
+  assert.equal(last.if, "always()");
+  assert.match(last.run ?? "", /storage-probe\.ts --cleanup-only storage-probe\.created/);
+  assert.match(last.run ?? "", /-f storage-probe\.created/, "runs only when the marker exists");
+  assert.equal(last.shell, "bash");
+  assert.equal(JSON.stringify(last.env).match(/secrets\.SUPABASE_SERVICE_ROLE_KEY/g)?.length, 1);
+  assert.equal(steps.filter((st) => st.if === "always()").length, 1);
 });
