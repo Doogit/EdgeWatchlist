@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && tsx scripts/scan-bundle.ts dist",
+    "build": "vite build && tsx scripts/scan-bundle-cli.ts dist",
     "preview": "vite preview",
     "test": "tsx --test test/*.test.ts && npm run build",
     "typecheck": "tsc --noEmit -p ."
