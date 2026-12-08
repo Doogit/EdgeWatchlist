@@ -83,6 +83,44 @@ test("an entry naming Default and a model is not model-specific for an unnamed p
   assert.equal(v.note, undefined);
 });
 
+test("a product-wide entry that says affected decides for a platform no entry names", () => {
+  // CVE-2026-13377 at 12.5.19: the unnamed entry (< 12.11.9) certainly applies to M370 and says affected.
+  const v = evaluate(unnamedEntry, { version: "12.5.19", platform: "M370" });
+  assert.equal(v.status, "affected");
+  assert.match(v.note ?? "", /M370" matches no entry/);
+  // Same with an entry this version cannot read beside it: the applicable affected answer still wins.
+  const odd = { ...unnamedEntry[1], profile: "future-profile" };
+  assert.equal(evaluate([...unnamedEntry, odd], { version: "12.5.19", platform: "M370" }).status, "affected");
+  // Nothing product-wide says affected and the answers differ: unverified, keeping "update the CLI".
+  const v2 = evaluate([...twoModels, { ...twoModels[1], profile: "future-profile" }], { version: "12.5.22", platform: "M370" });
+  assert.equal(v2.status, "unverified");
+  assert.match(v2.reason, /update the CLI/);
+});
+
+test("an entry whose platforms are only blank names is product-wide", () => {
+  const blank = { ...unnamedEntry[0], platforms: ["", "  "] };
+  const t35 = unnamedEntry[2];
+  assert.deepEqual(t35.platforms, ["T15/T35"]);
+  assert.equal(evaluate([blank, t35], { version: "12.5.19", platform: "T35" }).status, "affected");
+  const m370 = evaluate([blank, t35], { version: "12.5.19", platform: "M370" });
+  assert.equal(m370.status, "affected");
+  assert.match(m370.note ?? "", /model: any vs T15\/T35/);
+});
+
+test("a note is added when applicable entries differ for a platform no entry names, with no model-specific entry", () => {
+  // Product-wide (< 12.11.9) and Default (< 12.12.1) at 12.11.9: affected by Default only.
+  const v = evaluate([unnamedEntry[0], unnamedEntry[1]], { version: "12.11.9", platform: "M370" });
+  assert.equal(v.status, "affected");
+  assert.match(v.note ?? "", /M370" matches no entry/);
+});
+
+test("platform names that differ only in case or spacing are one model for the no-platform note", () => {
+  const a = { ...twoModels[1], platforms: ["T15"] };
+  const b = { ...twoModels[1], platforms: ["t15 "], rules: twoModels[0].rules };
+  const v = evaluate([a, b], { version: "12.5.22" });
+  assert.equal(v.note, undefined);
+});
+
 test("beside an unreadable entry, a product-wide entry that says affected still applies to a named platform", () => {
   const wide = normalizeEntry({ vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected",
     versions: [{ version: "12.0", lessThan: "12.6", versionType: "custom", status: "affected" }] });
