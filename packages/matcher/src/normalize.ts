@@ -91,15 +91,23 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   };
 }
 
-export function normalizeEntry(entry: CnaAffected): NormalizedEntry {
+// D-26: a record filed by someone other than the vendor that lists only exact versions does not say the
+// other versions are safe. The catch-all "unknown" rule makes every other version unverified.
+export const EXACT_ONLY_PARSER = "d26:exact-only";
+
+export function normalizeEntry(entry: CnaAffected, opts?: { filedByVendor?: boolean }): NormalizedEntry {
   const profile = profileFor(entry.vendor);
   const versions = entry.versions ?? [];
   const rules = versions.map((v) => normalizeVersion(v, profile));
   if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
+  const defaultStatus = toStatus(entry.defaultStatus, "unknown");
+  if (opts?.filedByVendor === false && rules.length > 0 && defaultStatus === "unknown" && rules.every((r) => r.kind === "exact")) {
+    rules.push({ kind: "all", status: "unknown", parser: EXACT_ONLY_PARSER, raw: {} });
+  }
   return {
     vendor: (entry.vendor ?? "").trim(),
     product: (entry.product ?? "").trim(),
-    defaultStatus: toStatus(entry.defaultStatus, "unknown"),
+    defaultStatus,
     rules: rules.length ? rules : [{ kind: "unspecified", status: "affected", parser: "generic", raw: {} }],
     profile: profile.id,
     platforms: entry.platforms?.length ? entry.platforms : undefined,
