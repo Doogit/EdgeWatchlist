@@ -6,13 +6,21 @@
 // cache status), polls a replaced object, then deletes everything and reads the
 // deletion back. Cleanup runs on every path once the create was sent, unless the
 // bucket already existed (409) (K-GO 2026-12-05 covers the bucket's creation and
-// deletion).
+// deletion). SIGINT/SIGTERM (a cancelled job) and a 5 minute budget for steps 1-7
+// stop the probe and start the cleanup, but the runner signals only the bash step,
+// which does not forward the signal to npx/tsx/node, and SIGKILLs the pipeline about
+// 10 s later; so that path can leave the bucket behind. After a 2xx create the probe
+// therefore writes a marker file (the bucket name only), removes it once its own
+// cleanup proves the bucket gone, and the workflow's last step (if: always()) runs
+// `--cleanup-only <marker>` to delete the bucket if the marker is still there.
+// Still not covered: a runner that dies, or the job timeout (15 minutes).
 //
 // Usage (env SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY):
-//   npx tsx storage-probe.ts [--bucket probe-cors-cache-YYYYMMDD] [--poll-seconds 120]
+//   npx tsx storage-probe.ts [--bucket probe-cors-cache-YYYYMMDD] [--poll-seconds 120] [--marker storage-probe.created]
+//   npx tsx storage-probe.ts --cleanup-only storage-probe.created
 // The key is sent only as a request header, and is masked in every logged line; set-cookie is dropped.
 
-import { realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const ORIGIN = "https://example.invalid";
@@ -33,7 +41,12 @@ export type ProbeOptions = {
   log: (line: string) => void;
   sleep: (ms: number) => Promise<void>;
   pollSeconds: number;
+  signal?: AbortSignal; // SIGINT/SIGTERM: stops steps 1-7 and starts cleanup (cleanup requests ignore it)
+  deadlineMs?: number; // overall budget for steps 1-7, so cleanup starts inside the job timeout
+  markerPath?: string; // written (bucket name only) after a 2xx create, removed once cleanup is proven
 };
+
+const DEADLINE_MS = 300_000;
 
 export type Cleanup = { bucketGone: boolean; objectGone: boolean; bucketStatus: number; objectStatus: number };
 
@@ -70,12 +83,113 @@ async function notFound(res: Response): Promise<boolean> {
   }
 }
 
+// Hosted Storage reports a duplicate bucket as 409, or as 400 with statusCode "409" or an "already exists" error.
+async function alreadyExists(res: Response): Promise<boolean> {
+  if (res.status === 409) return true;
+  if (res.status !== 400) return false;
+  try {
+    const b = JSON.parse(await res.text());
+    return String(b.statusCode) === "409" || /duplicate|already exists/i.test(`${b.error ?? ""} ${b.message ?? ""}`);
+  } catch {
+    return false;
+  }
+}
+
+const BUCKET_RE = /^probe-[a-z0-9-]{1,50}$/;
+
+type Teardown = Pick<ProbeOptions, "url" | "key" | "bucket" | "fetch" | "sleep">;
+
+// Step 8: delete every object and the bucket (each guarded so one failure cannot skip the next),
+// then read the deletion back. Uses only the per-request timeout, never the abort signal.
+async function teardown(o: Teardown, log: (line: string) => void): Promise<{ cleanup: Cleanup; failure?: unknown }> {
+  const base = o.url.replace(/\/+$/, "");
+  const admin: Headers_ = { apikey: o.key };
+  if (o.key.split(".").length === 3) admin.Authorization = `Bearer ${o.key}`;
+  const anon = { Origin: ORIGIN };
+  const bucketUrl = `${base}/storage/v1/bucket/${o.bucket}`;
+  const pubUrl = `${base}/storage/v1/object/public/${o.bucket}/with-cc.json`;
+  const cleanupCall = (input: string, init: RequestInit = {}) => o.fetch(input, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  let failure: unknown;
+  let cleanup: Cleanup = { bucketGone: false, objectGone: false, bucketStatus: 0, objectStatus: 0 };
+  try {
+    const del = await cleanupCall(`${base}/storage/v1/object/${o.bucket}`, {
+      method: "DELETE",
+      headers: { ...admin, "Content-Type": "application/json" },
+      body: JSON.stringify({ prefixes: OBJECTS }),
+    });
+    log(`8-delete-objects: ${del.status}`);
+  } catch (e) {
+    failure ??= e;
+    log(`8-delete-objects: error ${e instanceof Error ? e.message : String(e)}`);
+  }
+  try {
+    const delB = await cleanupCall(bucketUrl, { method: "DELETE", headers: admin });
+    log(`8-delete-bucket: ${delB.status}`);
+  } catch (e) {
+    failure ??= e;
+    log(`8-delete-bucket: error ${e instanceof Error ? e.message : String(e)}`);
+  }
+  // Read the deletion back on every path. The object may linger in the CDN cache: retry.
+  try {
+    let objRes = await cleanupCall(pubUrl, { headers: anon });
+    let objectGone = await notFound(objRes.clone());
+    for (let i = 1; !objectGone && i < READBACK_TRIES; i++) {
+      log(`8-readback-object: still ${objRes.status} (${objRes.headers.get("cf-cache-status") ?? "no cache status"}), retrying`);
+      await o.sleep(10_000);
+      objRes = await cleanupCall(pubUrl, { headers: anon });
+      objectGone = await notFound(objRes.clone());
+    }
+    const bucketRes = await cleanupCall(bucketUrl, { headers: admin });
+    cleanup = {
+      objectGone,
+      bucketGone: await notFound(bucketRes.clone()),
+      objectStatus: objRes.status,
+      bucketStatus: bucketRes.status,
+    };
+  } catch (e) {
+    log(`8-readback: error ${e instanceof Error ? e.message : String(e)}`);
+  }
+  log(`8-readback: ${JSON.stringify(cleanup)}`);
+  return { cleanup, failure };
+}
+
+// `--cleanup-only <marker>`: the always() workflow step. Reads the bucket name the probe left,
+// deletes that bucket and proves it gone. No marker means nothing to do.
+export async function cleanupOnly(o: Omit<Teardown, "bucket"> & { markerPath: string; log: (line: string) => void }): Promise<void> {
+  const log = (line: string) => o.log(line.replaceAll(o.key, "***"));
+  if (!existsSync(o.markerPath)) {
+    log("storage-probe: no marker, nothing to clean up");
+    return;
+  }
+  const bucket = readFileSync(o.markerPath, "utf8").trim();
+  if (!BUCKET_RE.test(bucket)) throw new Error("storage-probe: marker does not hold a probe-* bucket name; not touching it");
+  const t = await teardown({ ...o, bucket }, log);
+  if (t.cleanup.bucketGone && t.cleanup.objectGone) {
+    rmSync(o.markerPath, { force: true });
+    return;
+  }
+  throw new Error(`storage-probe: cleanup-only could not prove ${bucket} gone; delete the probe bucket by hand`);
+}
+
 export async function runProbe(o: ProbeOptions): Promise<ProbeReport> {
-  if (!/^probe-[a-z0-9-]{1,50}$/.test(o.bucket)) throw new Error(`storage-probe: bucket must match probe-*, got ${o.bucket}`);
+  if (!BUCKET_RE.test(o.bucket)) throw new Error(`storage-probe: bucket must match probe-*, got ${o.bucket}`);
   const base = o.url.replace(/\/+$/, "");
   const log = (line: string) => o.log(line.replaceAll(o.key, "***"));
-  const call = (input: string, init: RequestInit = {}) =>
-    o.fetch(input, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const stop = AbortSignal.any([AbortSignal.timeout(o.deadlineMs ?? DEADLINE_MS), ...(o.signal ? [o.signal] : [])]);
+  // Steps 1-7 stop on the signal or the deadline; the cleanup (step 8) uses only the per-request timeout.
+  const rawCall = (input: string, init: RequestInit, signal: AbortSignal) => o.fetch(input, { ...init, signal });
+  const call = (input: string, init: RequestInit = {}) => {
+    stop.throwIfAborted();
+    return rawCall(input, init, AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), stop]));
+  };
+  const pollSleep = (ms: number) =>
+    Promise.race([
+      o.sleep(ms),
+      new Promise<never>((_, rej) => {
+        if (stop.aborted) rej(stop.reason);
+        stop.addEventListener("abort", () => rej(stop.reason), { once: true });
+      }),
+    ]);
   const admin: Headers_ = { apikey: o.key };
   // A legacy service_role JWT also goes in Authorization; a new sb_secret_ key must not (as backfill.ts).
   if (o.key.split(".").length === 3) admin.Authorization = `Bearer ${o.key}`;
@@ -109,10 +223,13 @@ export async function runProbe(o: ProbeOptions): Promise<ProbeReport> {
       headers: { ...admin, "Content-Type": "application/json" },
       body: JSON.stringify({ id: o.bucket, name: o.bucket, public: true }),
     });
-    if (mk.status === 409) ours = false;
+    const exists = await alreadyExists(mk.clone());
+    if (exists) ours = false;
     rec("1-create", await seen(mk));
-    if (mk.status === 409) throw new Error(`storage-probe: bucket ${o.bucket} already exists; not touching it`);
+    if (exists) throw new Error(`storage-probe: bucket ${o.bucket} already exists; not touching it`);
     if (!mk.ok) throw new Error(`storage-probe: bucket create failed (${mk.status})`);
+    // A 2xx create: leave the bucket name for the always() cleanup step, in case this process is killed.
+    if (o.markerPath) writeFileSync(o.markerPath, o.bucket);
     const rb = await call(bucketUrl, { headers: admin });
     const rbSeen = await seen(rb);
     rec("1-readback", rbSeen);
@@ -150,7 +267,7 @@ export async function runProbe(o: ProbeOptions): Promise<ProbeReport> {
     const fresh = JSON.stringify({ replaced: new Date().toISOString() });
     rec("7-replace", await seen(await upload("with-cc.json", multipart(fresh, "60"), true)));
     for (let second = 0; second <= o.pollSeconds; second += 10) {
-      if (second > 0) await o.sleep(10_000);
+      if (second > 0) await pollSleep(10_000);
       const res = await call(pub("with-cc.json"), { headers: anon });
       const text = await res.text();
       const row = { second, changed: text === fresh, status: res.status, headers: keep(res.headers) };
@@ -164,45 +281,11 @@ export async function runProbe(o: ProbeOptions): Promise<ProbeReport> {
   // 8. Delete every object and the bucket; each step is guarded so one failure cannot skip the next.
   let cleanup: Cleanup = { bucketGone: false, objectGone: false, bucketStatus: 0, objectStatus: 0 };
   if (ours) {
-    try {
-      const del = await call(`${base}/storage/v1/object/${o.bucket}`, {
-        method: "DELETE",
-        headers: { ...admin, "Content-Type": "application/json" },
-        body: JSON.stringify({ prefixes: OBJECTS }),
-      });
-      log(`8-delete-objects: ${del.status}`);
-    } catch (e) {
-      failure ??= e;
-      log(`8-delete-objects: error ${e instanceof Error ? e.message : String(e)}`);
-    }
-    try {
-      const delB = await call(bucketUrl, { method: "DELETE", headers: admin });
-      log(`8-delete-bucket: ${delB.status}`);
-    } catch (e) {
-      failure ??= e;
-      log(`8-delete-bucket: error ${e instanceof Error ? e.message : String(e)}`);
-    }
-    // 8. Read the deletion back on every path. The object may linger in the CDN cache: retry.
-    try {
-      let objRes = await call(pub("with-cc.json"), { headers: anon });
-      let objectGone = await notFound(objRes.clone());
-      for (let i = 1; !objectGone && i < READBACK_TRIES; i++) {
-        log(`8-readback-object: still ${objRes.status} (${objRes.headers.get("cf-cache-status") ?? "no cache status"}), retrying`);
-        await o.sleep(10_000);
-        objRes = await call(pub("with-cc.json"), { headers: anon });
-        objectGone = await notFound(objRes.clone());
-      }
-      const bucketRes = await call(bucketUrl, { headers: admin });
-      cleanup = {
-        objectGone,
-        bucketGone: await notFound(bucketRes.clone()),
-        objectStatus: objRes.status,
-        bucketStatus: bucketRes.status,
-      };
-    } catch (e) {
-      log(`8-readback: error ${e instanceof Error ? e.message : String(e)}`);
-    }
-    log(`8-readback: ${JSON.stringify(cleanup)}`);
+    const t = await teardown(o, log);
+    cleanup = t.cleanup;
+    failure ??= t.failure;
+    // The marker goes only once the cleanup has proven the bucket gone.
+    if (o.markerPath && cleanup.bucketGone && cleanup.objectGone) rmSync(o.markerPath, { force: true });
   }
   if (failure !== undefined) throw failure;
   return { date: new Date().toISOString(), bucket: o.bucket, steps: steps as ProbeReport["steps"], poll, cleanup };
@@ -217,8 +300,27 @@ async function main(): Promise<void> {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : undefined;
   };
+  const cleanupMarker = arg("--cleanup-only");
+  if (cleanupMarker) {
+    await cleanupOnly({
+      url,
+      key,
+      markerPath: cleanupMarker,
+      fetch: (input, init) => fetch(input, init),
+      log: (l) => console.log(l),
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    });
+    return;
+  }
   const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+  // A cancelled job sends SIGINT then SIGTERM: stop steps 1-7, run the cleanup, then exit.
+  const ctl = new AbortController();
+  const onSignal = (s: string) => ctl.abort(new Error(`storage-probe: ${s} received`));
+  process.once("SIGINT", () => onSignal("SIGINT"));
+  process.once("SIGTERM", () => onSignal("SIGTERM"));
   const report = await runProbe({
+    signal: ctl.signal,
+    markerPath: arg("--marker") ?? "storage-probe.created",
     url,
     key,
     bucket: arg("--bucket") ?? `probe-cors-cache-${day}`,

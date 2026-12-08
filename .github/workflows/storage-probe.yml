@@ -20,7 +20,7 @@ jobs:
   probe:
     name: Probe hosted Storage headers
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     environment: supabase-prod
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,6 +38,22 @@ jobs:
           npx tsx storage-probe.ts 2>&1 | tee probe.log || rc=$?
           { echo '```'; cat probe.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "${rc:-0}"
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      # On a cancel the runner signals only the bash step above, so the probe may be killed
+      # before its own cleanup. It leaves storage-probe.created (the bucket name) until the
+      # bucket is proven gone; this step deletes that bucket. Keep it the last step.
+      - name: Cleanup leftover probe bucket
+        if: always()
+        working-directory: scripts
+        shell: bash
+        run: |
+          if [ -f storage-probe.created ]; then
+            npx tsx storage-probe.ts --cleanup-only storage-probe.created
+          else
+            echo "no storage-probe.created marker, nothing to clean up"
+          fi
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
