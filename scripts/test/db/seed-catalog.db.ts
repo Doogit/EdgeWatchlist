@@ -51,6 +51,21 @@ function catalogCounts() {
   return { vendors: files.length, products, aliases };
 }
 
+// Each product's version_hint as the catalog in `dir` gives it ("vendor/product" -> hint or null).
+function catalogHints(dir: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const f of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+    const j = JSON.parse(readFileSync(join(dir, f), "utf8"));
+    for (const p of j.products) out[`${j.vendor.slug}/${p.slug}`] = p.version_hint ?? null;
+  }
+  return out;
+}
+
+function dbHints(s: { vendors: Row[]; products: Row[] }): Record<string, unknown> {
+  const slugs = new Map(s.vendors.map((v) => [v.id, v.slug]));
+  return Object.fromEntries(s.products.map((p) => [`${slugs.get(p.vendor_id)}/${p.slug}`, p.version_hint]));
+}
+
 function tempCopy(): string {
   const dir = mkdtempSync(join(tmpdir(), "seed-catalog-db-"));
   cpSync(realDir, dir, { recursive: true });
@@ -113,7 +128,8 @@ test("own_filer_org_ids and version_hint: written from the catalog, a change que
     assert.deepEqual(v?.own_filer_org_ids, [org]);
     const p0 = JSON.parse(readFileSync(join(dir, "pfsense.json"), "utf8")).products[0].slug;
     assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.version_hint, "Status > Dashboard, for example 2.7.2");
-    assert.ok(s.products.filter((p) => p.slug !== p0).every((p) => p.version_hint === null));
+    // every other product keeps its catalog hint (null where the catalog has none)
+    assert.deepEqual(dbHints(s), catalogHints(dir));
 
     // a changed hint alone is a real write and queues only that vendor
     edit(dir, "pfsense.json", (j) => {
@@ -140,7 +156,8 @@ test("own_filer_org_ids and version_hint: written from the catalog, a change que
     stats = await seedCatalog({ url, key, dir });
     assert.deepEqual(stats.vendors_queued, ["pfsense"]);
     s = await snapshot();
-    assert.ok(s.products.every((p) => p.version_hint === null));
+    assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.version_hint, null);
+    assert.deepEqual(dbHints(s), catalogHints(dir));
 
     // and a repeat run writes nothing
     const again = await snapshot();

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkCatalog } from "../check-catalog.ts";
+import { checkCatalog, checkCatalogDir } from "../check-catalog.ts";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const vendorsDir = `${repoRoot}catalog/vendors`;
@@ -173,6 +173,15 @@ for (const c of PATTERNS)
     assert.ok(compiled(c) instanceof RegExp);
   });
 
+// N2 and the Fireware hold
+test("N2: pfSense CE has no version_pattern in this PR (CP-5 finding 1 awaits a panel ruling)", () => {
+  assert.ok(get("pfsense-ce").version_pattern == null);
+});
+
+test("N2b: Fireware OS has no version_pattern: the D-22 precision guard is matcher code (U2.8) and the pattern may only go live with it", () => {
+  assert.ok(get("fireware-os").version_pattern == null);
+});
+
 // P4
 const HINTS: Record<string, string> = {
   "fireware-os": "For example 12.11.9 or 2026.2.1",
@@ -204,6 +213,25 @@ for (const [slug, hint] of Object.entries(HINTS))
   test(`P4: ${slug} version_hint equals the recorded string`, () => {
     assert.equal(get(slug).version_hint, hint);
   });
+
+test("P4: there are 12 empty-on-purpose hints, and each stays empty (null or absent; the lint rejects an empty string)", () => {
+  assert.equal(new Set(EMPTY_HINTS).size, 12);
+  for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
+});
+
+// N3: every product outside the pinned lists keeps today's state, which is "no version_pattern, no version_hint".
+test("N3: products outside the pinned lists keep no version_pattern and no version_hint", () => {
+  const hinted = new Set([...Object.keys(HINTS), ...EMPTY_HINTS]);
+  for (const [slug, p] of products) {
+    if (!PATTERN_SLUGS.has(slug)) assert.ok(p.version_pattern == null, `${slug} gained a version_pattern`);
+    if (!hinted.has(slug)) assert.ok(p.version_hint == null, `${slug} gained a version_hint`);
+  }
+});
+
+// N4
+test("N4: check-catalog passes on the real catalog", () => {
+  assert.deepEqual(checkCatalogDir(vendorsDir), []);
+});
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
   const files = VENDORS.map((v) => {
