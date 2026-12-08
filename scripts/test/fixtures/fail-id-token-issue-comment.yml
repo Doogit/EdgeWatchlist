@@ -1,0 +1,10 @@
+name: id-token write with an issue_comment trigger
+on: [push, issue_comment]
+jobs:
+  sign:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - run: echo sign

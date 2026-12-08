@@ -1,0 +1,16 @@
+name: id-token write with a workflow_run trigger
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+jobs:
+  sign:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - run: echo sign
