@@ -2,7 +2,8 @@
 // with no script, so it reads the same with JavaScript on or off. Until U3.5 publishes data it is
 // built from fixtures shaped like the data contract (ARCHITECTURE 4.1) and says so.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -54,6 +55,10 @@ test("malformed input fails the build with a message naming the field", () => {
     ["catalog schema major 2", (d) => (d.catalog.schema_version = "2.0.0"), /catalog\.schema_version/],
     ["vendors not an array", (d) => (d.catalog.vendors = {}), /vendors/],
     ["vendor without a name", (d) => delete d.catalog.vendors[0].name, /vendors\[0\]\.name/],
+    // r1 review: a missing or renamed list must fail, not drop the out-of-scope section.
+    ["no out_of_scope_aliases", (d) => delete d.catalog.vendors[0].out_of_scope_aliases, /vendors\[0\]\.out_of_scope_aliases/],
+    ["no vendors", (d) => (d.catalog.vendors = []), /vendors.*at least one/],
+    ["since not a real date", (d) => (d.index.coverage.since = "2024-02-30"), /coverage\.since/],
     ["products not an array", (d) => (d.catalog.vendors[0].products = null), /vendors\[0\]\.products/],
     ["out-of-scope alias without a reason", (d) => (d.catalog.vendors[0].out_of_scope_aliases = [{ product: "x" }]), /reason/],
   ];
@@ -80,9 +85,9 @@ test("the page states the window, vendors, accuracy, known gaps and freshness", 
   assert.equal((html.match(/Unvalidated/g) ?? []).length, data.vendors.length);
   assert.match(html, /No miss rate is claimed/);
   // D-49 known gaps
-  assert.match(html, /Fortinet/);
-  assert.match(html, /all versions/);
-  assert.match(html, /OpenSSH/);
+  assert.match(html, /Fortinet records that say &quot;all versions&quot;/);
+  assert.match(html, /may still be affected/);
+  for (const c of ["OpenSSH", "OpenSSL", "FreeBSD"]) assert.ok(html.includes(c), `names ${c}`);
   // freshness
   assert.ok(html.includes(data.generatedAt.slice(0, 10)), "shows the data date");
   // sample notice
@@ -115,10 +120,39 @@ test("text from the data is escaped", () => {
   assert.ok(html.includes("&lt;img src=x&gt;"));
 });
 
+test("prerender fails when the linked stylesheet is not in dist", () => {
+  const dir = mkdtempSync(join(tmpdir(), "prerender-"));
+  try {
+    writeFileSync(join(dir, "index.html"), `<html><head>${cssLink}</head></html>`);
+    assert.throws(() => prerenderCoverage(dir), /index-abc123\.css/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// r1 review: run the real Vite build, so a change in how Vite links the stylesheet fails a test.
+test("a real vite build gives a coverage.html whose stylesheet exists", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vite-build-"));
+  try {
+    const vite = join(webDir, "..", "..", "node_modules", "vite", "bin", "vite.js");
+    const r = spawnSync(process.execPath, [vite, "build", "--outDir", dir, "--emptyOutDir", "--logLevel", "error"], { cwd: webDir, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    prerenderCoverage(dir);
+    const out = readFileSync(join(dir, "coverage.html"), "utf8");
+    const hrefs = [...out.matchAll(/<link rel="stylesheet"[^>]*href="\/([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(hrefs.length > 0, "links a stylesheet");
+    for (const h of hrefs) assert.ok(existsSync(join(dir, h)), `${h} exists`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("prerender writes dist/coverage.html with the built stylesheet", () => {
   const dir = mkdtempSync(join(tmpdir(), "prerender-"));
   try {
     writeFileSync(join(dir, "index.html"), `<html><head><script type="module" src="/assets/a.js"></script>${cssLink}</head></html>`);
+    mkdirSync(join(dir, "assets"));
+    writeFileSync(join(dir, "assets", "index-abc123.css"), "body{}");
     prerenderCoverage(dir);
     const out = readFileSync(join(dir, "coverage.html"), "utf8");
     assert.ok(out.includes(cssLink));

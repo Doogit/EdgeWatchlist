@@ -8,7 +8,8 @@
         { "slug": "fortios", "name": "FortiOS" },
         { "slug": "fortimanager", "name": "FortiManager" },
         { "slug": "fortianalyzer", "name": "FortiAnalyzer" }
-      ]
+      ],
+      "out_of_scope_aliases": []
     },
     {
       "slug": "cisco",
@@ -25,18 +26,30 @@
       "products": [
         { "slug": "pfsense-ce", "name": "pfSense CE" },
         { "slug": "pfsense-plus", "name": "pfSense Plus" }
-      ]
+      ],
+      "out_of_scope_aliases": []
     },
-    { "slug": "qnap", "name": "QNAP", "products": [{ "slug": "qts", "name": "QTS" }] },
+    { "slug": "qnap", "name": "QNAP", "products": [{ "slug": "qts", "name": "QTS" }], "out_of_scope_aliases": [] },
     {
       "slug": "sonicwall",
       "name": "SonicWall",
       "products": [
         { "slug": "sonicos", "name": "SonicOS" },
         { "slug": "sma1000", "name": "SMA1000" }
-      ]
+      ],
+      "out_of_scope_aliases": []
     },
-    { "slug": "ubiquiti", "name": "Ubiquiti", "products": [{ "slug": "dream-machines", "name": "Dream Machines" }] },
-    { "slug": "watchguard", "name": "WatchGuard", "products": [{ "slug": "fireware-os", "name": "Fireware OS" }] }
+    {
+      "slug": "ubiquiti",
+      "name": "Ubiquiti",
+      "products": [{ "slug": "dream-machines", "name": "Dream Machines" }],
+      "out_of_scope_aliases": []
+    },
+    {
+      "slug": "watchguard",
+      "name": "WatchGuard",
+      "products": [{ "slug": "fireware-os", "name": "Fireware OS" }],
+      "out_of_scope_aliases": []
+    }
   ]
 }
