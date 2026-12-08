@@ -124,8 +124,9 @@ inside a recorder window that an assert then checks (see `net-scope.net.test.ts`
 
 Only the open window's recorder may be reached (an earlier recorder's port fails in a later window).
 A `checked` marker counts only for the port of the window that is open; one with no window open or
-for another port fails with `stray checked marker`. Each port opens one window: `startRecorder`
-never reuses a port, and a second `open` marker for a port already seen fails (review r6 S1). The
+for another port fails with `stray checked marker` (review r6 S1). A port may open more than one
+window: each test file is its own isolate, so the OS can hand a port out again to a later file's
+recorder, and the scan allows it (review r7 S1). The
 audit log itself is matched on its resolved path, not on a path that ends the same way (r6 N1).
 
 The audit log does not cover a `deno compile` binary (nothing is written); it covers only the
@@ -135,8 +136,10 @@ in-process `deno test` run.
 
 - **Careless code, not code written to defeat it.** The markers are plain paths that any code can
   `stat`, and the test process can read the audit log, so it can learn and replay any marker or
-  nonce. Code that forges an `open` marker for a fresh port and then talks to that port after the
-  assert is not caught in-process (review r6 S1, repro `j_openspoof`). Any diff that touches
+  nonce. Code that forges an `open` marker for any port and then talks to that port after the
+  assert is not caught in-process (review r6 S1, repro `j_openspoof`). Nor is a forged `checked`
+  marker for the live port, which the code already knows from its base URL and so needs no log read
+  (review r7 N1, repro `k_checkedcur`). The harness catches careless code, not code written to beat it. Any diff that touches
   `__privacy_recorder__` outside `recorder.ts` is a review red flag; the namespace run is the guard
   for the shipped binary. As a tripwire, `net-flags.test.ts` fails if a file under `src/` holds that
   string; code that builds it at run time gets past it.

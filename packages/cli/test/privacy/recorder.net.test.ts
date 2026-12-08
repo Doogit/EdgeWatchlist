@@ -392,7 +392,7 @@ Deno.test("scanWholeLog: fails on any attempt outside a checked recorder window"
 });
 
 // Review r6 S1: code under test forging recorder markers. A checked marker clears pending lines only
-// for the window that is open, and a port opens one window only.
+// for the window that is open.
 Deno.test("scanWholeLog: a forged or stray marker does not hide an attempt", () => {
   const e = (permission: string, value: string) => JSON.stringify({ v: 1, datetime: "x", permission, value });
   const open = (p: number) => [e("net", "127.0.0.1:0"), e("read", `/__privacy_recorder__/open/${p}`)];

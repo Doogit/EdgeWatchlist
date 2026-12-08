@@ -171,12 +171,11 @@ export function auditViolations(text: string, host: string): string[] {
 // Anything else (an attempt before the first recorder, between windows, or after the last assert,
 // such as a ping the sync does not await) is a problem. Fails closed if no recorder ever opened.
 // Review r6 S1: only the open window's recorder may be reached; a checked marker counts only for the
-// open window's port, and each port opens one window (startRecorder never reuses a port), so a stray
-// or repeated marker from the code under test is a problem. A forger that reads the log and replays
-// a fresh open marker is not caught in-process (README.md).
+// open window's port, so a stray marker from the code under test is a problem. A port may open more
+// than one window: each test file is its own isolate and the OS can hand a port out again (R7-S1).
+// A forged open marker, or a checked marker for the live port, is not caught in-process (README.md).
 export function scanWholeLog(text: string): string[] {
   const out: string[] = [];
-  const seen = new Set<string>();
   let port: string | null = null;
   let pending: string[] = [];
   let opened = false;
@@ -195,8 +194,6 @@ export function scanWholeLog(text: string): string[] {
     if (m && m.kind === "open") {
       flush();
       opened = true;
-      if (seen.has(m.port)) out.push(`second open marker for port ${m.port}`);
-      seen.add(m.port);
       port = m.port;
     } else if (m && m.kind === "checked") {
       if (m.port === port) pending = [];
@@ -234,7 +231,6 @@ export type Recorder = {
 };
 
 const encoder = new TextEncoder();
-const usedPorts = new Set<number>();
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -267,14 +263,7 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
     if (req.headers.get("if-none-match") === file.etag) return new Response(null, { status: 304 });
     return new Response(file.body, { headers: { "content-type": "application/json", etag: file.etag } });
   };
-  // Review r6 S1: each port opens one window in the whole-log scan, so a port the OS hands out again
-  // is given back.
-  let server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, handler);
-  while (usedPorts.has(server.addr.port)) {
-    await server.shutdown();
-    server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, handler);
-  }
-  usedPorts.add(server.addr.port);
+  const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, handler);
   const host = `127.0.0.1:${server.addr.port}`;
   mark(`open/${server.addr.port}`);
   // Review r3 S2 / r4 M1: a request the step's permissions refuse never reaches the server, so a
