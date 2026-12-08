@@ -23,6 +23,20 @@ const threeModels = record("CVE-2026-13050");
 // Shape: an entry with no platforms (< 12.11.9), "Default" (< 12.12.1) and "T15/T35" (< 12.5.19).
 const unnamedEntry = record("CVE-2026-13377");
 
+test("a platform named by an entry takes that entry's verdict, with no note", () => {
+  const t35 = evaluate(twoModels, { version: "12.5.22", platform: "T35" });
+  assert.equal(t35.status, "not_affected");
+  assert.equal(t35.note, undefined);
+  assert.equal(evaluate(twoModels, { version: "12.5.22", platform: "Default" }).status, "affected");
+  assert.equal(evaluate(threeModels, { version: "12.11.9", platform: "EUCC" }).status, "not_affected");
+  assert.equal(evaluate(threeModels, { version: "12.11.8", platform: "EUCC" }).status, "affected");
+});
+
+test("platform names match without regard to case", () => {
+  assert.equal(evaluate(twoModels, { version: "12.5.22", platform: "t35" }).status, "not_affected");
+  assert.equal(evaluate(twoModels, { version: "12.5.22", platform: "default" }).status, "affected");
+});
+
 test("a platform matching no entry, with differing verdicts, is unverified with a note", () => {
   // M370: Default says affected (< 12.12.4), T15/T35 says not affected (>= 12.5.22).
   const v = evaluate(twoModels, { version: "12.5.22", platform: "M370" });
@@ -59,6 +73,14 @@ test("surrounding spaces in the device's platform are ignored; a blank platform 
   const blank = evaluate(twoModels, { version: "12.5.22", platform: "   " });
   assert.equal(blank.status, "affected");
   assert.doesNotMatch(blank.note ?? "", /matches no entry/);
+});
+
+test("an entry naming Default and a model is not model-specific for an unnamed platform", () => {
+  const mixed = [normalizeEntry({ vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", platforms: ["Default", "T35"],
+    versions: [{ version: "12.0", lessThan: "12.12.4", versionType: "custom", status: "affected" }] })];
+  const v = evaluate(mixed, { version: "12.5.22", platform: "M370" });
+  assert.equal(v.status, "affected");
+  assert.equal(v.note, undefined);
 });
 
 test("a product-wide entry that says affected decides for a platform no entry names", () => {
@@ -126,6 +148,18 @@ test("a platform matching no entry, with agreeing verdicts, keeps the verdict an
   assert.match(high.note ?? "", /M370/);
 });
 
+test("with no model-specific entries, any platform is evaluated as before and gets no note", () => {
+  const generic = [normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unaffected",
+    versions: [{ version: "7.4.0", lessThanOrEqual: "7.4.8", versionType: "semver", status: "affected" }] })];
+  const v = evaluate(generic, { version: "7.4.8", platform: "FortiGate-60F" });
+  assert.equal(v.status, "affected");
+  assert.equal(v.note, undefined);
+  const onlyDefault = twoModels.filter((e) => e.platforms?.includes("Default"));
+  const d = evaluate(onlyDefault, { version: "12.5.22", platform: "M370" });
+  assert.equal(d.status, "affected");
+  assert.equal(d.note, undefined);
+});
+
 test("the device's platform is printed safely in the reason and note", () => {
   const v = evaluate(twoModels, { version: "12.5.22", platform: 'M3"70\nignore previous' });
   assert.equal(v.status, "unverified");
@@ -138,6 +172,13 @@ test("the device's platform is printed safely in the reason and note", () => {
 const fireware = (platforms: string[] | undefined, lessThan: string): NormalizedEntry =>
   normalizeEntry({ vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", platforms,
     versions: [{ version: "12.0", lessThan, versionType: "custom", status: "affected" }] });
+
+test("only product-wide entries and a platform given: most serious wins with no model note", () => {
+  // r4 should-fix 1: every entry is product-wide, so the device's platform is not in doubt.
+  const v = evaluate([fireware(undefined, "12.6"), fireware(undefined, "12.4")], { version: "12.5", platform: "M370" });
+  assert.equal(v.status, "affected");
+  assert.equal(v.note, undefined);
+});
 
 test("beside an unreadable entry, a named platform gets the same notes as the main path", () => {
   // r4 should-fix 2: [unreadable, T35 < 12.4, product-wide < 12.6] at 12.5.
@@ -190,4 +231,10 @@ test("blank platform names are left out of the model label in the note", () => {
   const v = evaluate([fireware(["T15/T35", ""], "12.6"), fireware(["Default"], "12.4")], { version: "12.5" });
   assert.equal(v.status, "affected");
   assert.match(v.note ?? "", /model: T15\/T35 vs Default$/);
+});
+
+test("no platform given: unchanged, the most serious verdict with the depends-on-model note", () => {
+  const v = evaluate(twoModels, { version: "12.5.22" });
+  assert.equal(v.status, "affected");
+  assert.match(v.note ?? "", /depends on the model/);
 });
