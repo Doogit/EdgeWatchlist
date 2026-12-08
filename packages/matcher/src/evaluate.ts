@@ -154,7 +154,7 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     // Only an entry that certainly applies may still say affected: any entry when no platform is
     // given (as below), else one that names the device's platform.
     const ok = (published as unknown[]).filter(readable) as NormalizedEntry[];
-    const want = installed.platform ? installed.platform.toLowerCase() : undefined;
+    const want = platformKey(installed.platform);
     const applies = want === undefined ? ok : ok.filter((e) => platformNames(e).includes(want));
     const hit = applies.map((e) => evaluateEntry(e, installed)).find((v) => v.status === "affected");
     // With no platform given, the unreadable entry may be another model's, so say so as below.
@@ -164,29 +164,33 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     return hit ?? unverifiedData(problem);
   }
   const all = published;
-  const want = installed.platform ? installed.platform.toLowerCase() : undefined;
+  const want = platformKey(installed.platform);
   const specific = want === undefined ? [] : all.filter((e) => platformNames(e).includes(want));
-  const entries = specific.length ? specific : all;
+  // An entry with no platforms is product-wide: it applies to the named model too.
+  const wide = specific.length ? all.filter((e) => !e.platforms?.length) : [];
+  const entries = specific.length ? [...specific, ...wide] : all;
   // A platform no entry names while model-specific entries exist: we cannot tell which entry is the
   // device's, so every entry takes part and a differing answer is unverified (D-25, review C3).
-  const unnamed = want !== undefined && !specific.length && all.some((e) => e.platforms && !platformNames(e).includes("default"));
+  const unnamed = want !== undefined && !specific.length && all.some((e) => e.platforms?.length && !platformNames(e).includes("default"));
   const split = want === undefined && new Set(all.map((e) => (e.platforms ?? []).join("|"))).size > 1;
   let best: Verdict | undefined = problem === undefined ? undefined : unverifiedData(problem);
   const seen = new Set<string>();
   for (const e of entries) {
-    seen.add(evaluateEntry(e, installed).status);
     const verdict = evaluateEntry(e, installed);
+    seen.add(verdict.status);
     if (!best || RANK[verdict.status] > RANK[best.status]) best = verdict;
   }
-  const models = all.map((e) => (e.platforms ?? ["any"]).map(safe).join("/")).join(" vs ");
+  const models = all.map((e) => (e.platforms?.length ? e.platforms : ["any"]).map(safe).join("/")).join(" vs ");
+  const doubt = (named: string): Verdict => {
+    const note = `${named}; answer depends on the model: ${models}`;
+    // An entry this version cannot read keeps its "update the CLI" reason (D-47).
+    if (problem !== undefined) return { ...unverifiedData(problem), note };
+    return { status: "unverified", reason: `${named} and the entries' answers differ. Check the advisory.`, note };
+  };
+  if (wide.length && seen.size > 1) return doubt(`platform "${safe(installed.platform ?? "")}" has its own entry and a product-wide entry`);
   if (unnamed) {
     const named = `platform "${safe(installed.platform ?? "")}" matches no entry`;
-    if (seen.size > 1) {
-      const note = `${named}; answer depends on the model: ${models}`;
-      // An entry this version cannot read keeps its "update the CLI" reason (D-47).
-      if (problem !== undefined) return { ...unverifiedData(problem), note };
-      return { status: "unverified", reason: `${named} and the entries' answers differ. Check the advisory.`, note };
-    }
+    if (seen.size > 1) return doubt(named);
     if (best) best.note = `${named}; every entry (${models}) gives this answer`;
   } else if (best && split && seen.size > 1) {
     best.note = `answer depends on the model: ${models}`;
@@ -195,6 +199,8 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
 }
 
 // Vendors sometimes publish one entry per hardware family ("Default" vs "T15/T35").
+// The device's platform is one name from the catalog's closed list (no "/" or ","); blank means none.
+const platformKey = (platform: string | undefined): string | undefined => platform?.trim().toLowerCase() || undefined;
 const platformNames = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[/,]/).map((s) => s.trim()));
 
 // The vendor's own words for a bound: the prose it wrote, or the structured upper bound.
