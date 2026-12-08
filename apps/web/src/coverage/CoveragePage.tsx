@@ -75,7 +75,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
         <ul>
           <li>
             Fortinet records that say "all versions" of a product are affected stop at the newest release when the record
-            was filed. Later releases are not covered by that record.
+            was filed. A later release may still be affected, but this tool shows it as not listed.
           </li>
           <li>
             Flaws in bundled components such as OpenSSH, OpenSSL and FreeBSD are often filed against the upstream project,

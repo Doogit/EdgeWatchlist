@@ -47,7 +47,9 @@ export function parseCoverage(indexIn: unknown, catalogIn: unknown, sample: bool
   schemaV1(index.schema_version, "index.schema_version");
   const coverage = obj(index.coverage, "index.coverage");
   const since = coverage.since;
-  if (typeof since !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(since) || Number.isNaN(Date.parse(since))) {
+  // Round-trip check: Date.parse rolls "2024-02-30" over to March, so compare the parsed date back.
+  const sinceMs = typeof since === "string" && /^\d{4}-\d{2}-\d{2}$/.test(since) ? Date.parse(`${since}T00:00:00Z`) : Number.NaN;
+  if (typeof since !== "string" || Number.isNaN(sinceMs) || new Date(sinceMs).toISOString().slice(0, 10) !== since) {
     fail("index.coverage.since", "a YYYY-MM-DD date");
   }
   if (typeof coverage.plus_kev !== "boolean") fail("index.coverage.plus_kev", "a boolean");
@@ -58,7 +60,8 @@ export function parseCoverage(indexIn: unknown, catalogIn: unknown, sample: bool
   const vendors = arr(catalog.vendors, "catalog.vendors").map((vIn, i): CoverageVendor => {
     const at = `catalog.vendors[${i}]`;
     const v = obj(vIn, at);
-    const outOfScope = arr(v.out_of_scope_aliases ?? [], `${at}.out_of_scope_aliases`).map((aIn, j) => {
+    // Required (may be empty): a missing or renamed list must fail, not hide the out-of-scope products.
+    const outOfScope = arr(v.out_of_scope_aliases, `${at}.out_of_scope_aliases`).map((aIn, j) => {
       const a = obj(aIn, `${at}.out_of_scope_aliases[${j}]`);
       return {
         product: text(a.product, `${at}.out_of_scope_aliases[${j}].product`),
@@ -67,6 +70,7 @@ export function parseCoverage(indexIn: unknown, catalogIn: unknown, sample: bool
     });
     return { name: text(v.name, `${at}.name`), products: arr(v.products, `${at}.products`).length, outOfScope };
   });
+  if (vendors.length === 0) fail("catalog.vendors", "an array with at least one vendor");
   vendors.sort((a, b) => a.name.localeCompare(b.name));
 
   return {
