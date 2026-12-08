@@ -53,23 +53,23 @@ Our column is from `docs/research/pilot-proof-results.md` section 2 (Oct to Nov 
 
 | Vendor | Product | Version | Our pilot result (named: affected / not affected / not listed) | OpenCVE free | SecAlerts | CVE-Alert |
 |---|---|---|---|---|---|---|
-| Fortinet | FortiOS | 7.4.8 | 10: 7 / 3 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| Fortinet | FortiOS | 7.6.8 | 10: 1 / 9 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| Fortinet | FortiManager | 7.4.11 | 46: 35 / 11 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| SonicWall | SonicOS | 7.1.3-7015 | 7: 7 / 0 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| SonicWall | SonicOS | 7.3.4-7020 | 7: 0 / 0 / 7 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| SonicWall | SMA1000 | 12.5.0-03100 | 4: 0 / 0 / 4 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| Cisco | Secure Firewall Threat Defense (FTD) | 7.2.5 | 13: 13 / 0 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| Cisco | Secure Firewall Threat Defense (FTD) | 7.7.11 | not in pilot table | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| Cisco | Meraki MX Firmware | 17.6 | not in pilot table | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| Cisco | NX-OS | 9.3(7a) | 13: 13 / 0 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| Ubiquiti | UniFi Access Application | 4.3.20 | 7: 7 / 0 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| Ubiquiti | airMAX M | 6.3.26 | 4: 0 / 4 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| WatchGuard | Fireware OS | 12.11.2 | 17: 16 / 1 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| WatchGuard | Fireware OS | 2026.4 | 17: 0 / 17 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| QNAP | Hybrid Backup Sync | 26.4.0.500 | 2: 2 / 0 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| QNAP | File Station 5 | 5.5.6.5243 | 3: 0 / 3 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| Netgate | pfSense CE | 2.8.1 | 17: 17 / 0 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
-| Netgate | pfSense Plus | 26.07.1 | 17: 0 / 17 / 0 | In-Progress (U0.12b) | In-Progress (U0.12b) | In-Progress (U0.12b) |
+| Fortinet | FortiOS | 7.4.8 | 10: 7 / 3 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| Fortinet | FortiOS | 7.6.8 | 10: 1 / 9 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| Fortinet | FortiManager | 7.4.11 | 46: 35 / 11 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| SonicWall | SonicOS | 7.1.3-7015 | 7: 7 / 0 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| SonicWall | SonicOS | 7.3.4-7020 | 7: 0 / 0 / 7 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| SonicWall | SMA1000 | 12.5.0-03100 | 4: 0 / 0 / 4 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| Cisco | Secure Firewall Threat Defense (FTD) | 7.2.5 | 13: 13 / 0 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| Cisco | Secure Firewall Threat Defense (FTD) | 7.7.11 | not in pilot table | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| Cisco | Meraki MX Firmware | 17.6 | not in pilot table | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| Cisco | NX-OS | 9.3(7a) | 13: 13 / 0 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| Ubiquiti | UniFi Access Application | 4.3.20 | 7: 7 / 0 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| Ubiquiti | airMAX M | 6.3.26 | 4: 0 / 4 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| WatchGuard | Fireware OS | 12.11.2 | 17: 16 / 1 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| WatchGuard | Fireware OS | 2026.4 | 17: 0 / 17 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| QNAP | Hybrid Backup Sync | 26.4.0.500 | 2: 2 / 0 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| QNAP | File Station 5 | 5.5.6.5243 | 3: 0 / 3 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| Netgate | pfSense CE | 2.8.1 | 17: 17 / 0 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
+| Netgate | pfSense Plus | 26.07.1 | 17: 0 / 17 / 0 | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) | Not run (waived 2026-12-07) |
 
-All tool cells: In-Progress (U0.12b). Nothing in them has been observed yet.
+All tool cells: not run. U0.12b closed on a modelled comparison (`docs/research/2026-12-07-u0-12b-comparison.md`); nothing in them was observed.

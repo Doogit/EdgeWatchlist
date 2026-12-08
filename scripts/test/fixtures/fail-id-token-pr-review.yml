@@ -1,0 +1,13 @@
+name: id-token write with a pull_request_review trigger
+on:
+  push:
+  pull_request_review:
+    types: [submitted]
+jobs:
+  sign:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - run: echo sign
