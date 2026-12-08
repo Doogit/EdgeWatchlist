@@ -59,10 +59,22 @@ function resolve(lock: Lock, from: string, name: string): string | undefined {
   }
 }
 
-// Every package name in `workspace`'s dependency closure, per package-lock.json, that is banned.
+// Lock keys in `workspace`'s dependency closure. Throws if the lock has no such workspace.
+export function dependencyClosure(lock: Lock, workspace: string): Set<string> {
+  return walk(lock, workspace, new Set());
+}
+
+// Banned names in `workspace`'s dependency closure, plus the root's direct deps: Vite would
+// bundle a root-hoisted package that apps/web imports without listing it.
 export function findBannedInLock(lock: Lock, workspace: string): string[] {
+  const banned = new Set<string>(depNames(lock.packages[""] ?? {}).filter(isBanned));
+  walk(lock, workspace, banned);
+  return [...banned];
+}
+
+function walk(lock: Lock, workspace: string, banned: Set<string>): Set<string> {
+  if (!lock.packages[workspace]) throw new Error(`package-lock.json has no workspace ${workspace}`);
   const seen = new Set<string>();
-  const banned = new Set<string>();
   const queue = [workspace];
   while (queue.length > 0) {
     const key = queue.pop() as string;
@@ -80,5 +92,5 @@ export function findBannedInLock(lock: Lock, workspace: string): string[] {
       if (dep) queue.push(dep);
     }
   }
-  return [...banned];
+  return seen;
 }
