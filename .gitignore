@@ -14,5 +14,9 @@ docs/handoffs/
 docs/plans/
 docs/progress.md
 docs/reviews/
+docs/STATUS.md
+docs/pilot/2026-12-04-intake-form.md
+docs/pilot/2026-12-04-recruitment-note.md
+prompts/
 deno.lock
 packages/cli/test/privacy/.audit.jsonl
