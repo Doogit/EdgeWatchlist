@@ -87,7 +87,7 @@ These docs cite files under `docs/plans/` and `docs/reviews/`. Those are working
 
 ## Issues
 
-A product missing from the catalog, or a verdict you think is wrong: open an issue with the vendor, product, version and CVE ID.
+A product missing from the catalog, or a verdict you think is wrong: open an issue with the vendor, product, version and CVE ID. To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Reporting a security issue
 
