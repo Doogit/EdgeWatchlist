@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at": "2026-12-07T06:00:00Z",
+  "seq": 1,
+  "rules_format": "1.0.0",
+  "latest_cli_version": "0.1.0",
+  "coverage": { "since": "2024-01-01", "plus_kev": true },
+  "status": { "last_ingest_at": "2026-12-07T05:45:00Z", "ingest_lag_minutes": 15 },
+  "attribution": "CVE records from the CVE Program; KEV from CISA; EPSS from FIRST",
+  "files": [{ "kind": "catalog", "name": "catalog", "path": "v1/catalog.0123456789abcdef.json", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "bytes": 1024 }]
+}

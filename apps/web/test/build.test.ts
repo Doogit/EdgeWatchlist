@@ -46,9 +46,9 @@ test("scan-bundle CLI exits 0 on a clean dist", () => {
   assert.equal(runScan({ "index.html": "<html></html>", "assets/index-x.js": "console.log(1)" }).status, 0);
 });
 
-test("the web build script runs the bundle scan", () => {
+test("the web build script prerenders the coverage page, then runs the bundle scan over everything", () => {
   const pkg = JSON.parse(readFileSync(join(webDir, "package.json"), "utf8"));
-  assert.match(pkg.scripts.build, /^vite build && tsx scripts\/scan-bundle-cli\.ts dist$/);
+  assert.match(pkg.scripts.build, /^vite build && tsx scripts\/prerender-coverage\.ts dist && tsx scripts\/scan-bundle-cli\.ts dist$/);
 });
 
 test("netlify.toml builds through the scanned build script and publishes apps/web/dist", () => {
