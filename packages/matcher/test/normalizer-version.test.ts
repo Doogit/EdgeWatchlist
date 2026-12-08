@@ -21,19 +21,24 @@ const computeHash = (): string => {
 };
 
 // D-26: stored rules depend on each vendor's own_filer_org_ids. Removing an id is the unsafe direction
-// (stale entries say not_listed), but any change needs a bump so stored rules are recomputed.
-const computeOwnFilerHash = (): string => {
+// (stale entries say not_listed), but any change needs a bump so stored rules are recomputed. Adding a
+// vendor file changes the hash too, and needs a bump as well: its records were unmatched before, so they
+// had no filer check.
+const ownFilerRows = (): [string, string[]][] => {
   const dir = new URL("../../../catalog/vendors/", import.meta.url);
-  const rows: [string, string[]][] = readdirSync(dir)
+  return readdirSync(dir)
     .filter((n) => n.endsWith(".json"))
     .sort()
     .map((n) => {
-      const v = JSON.parse(readFileSync(new URL(n, dir), "utf8")) as { slug?: unknown; own_filer_org_ids?: unknown };
-      const ids = Array.isArray(v.own_filer_org_ids) ? v.own_filer_org_ids.map((x) => String(x).toLowerCase()).sort() : [];
-      return [typeof v.slug === "string" ? v.slug : n, ids];
+      const file = JSON.parse(readFileSync(new URL(n, dir), "utf8")) as { vendor?: { slug?: unknown; own_filer_org_ids?: unknown } };
+      const v = file.vendor;
+      if (typeof v?.slug !== "string" || !Array.isArray(v.own_filer_org_ids)) {
+        throw new Error(`catalog/vendors/${n}: vendor.slug or vendor.own_filer_org_ids is missing`);
+      }
+      return [v.slug, v.own_filer_org_ids.map((x) => String(x).toLowerCase()).sort()];
     });
-  return createHash("sha256").update(JSON.stringify(rows), "utf8").digest("hex");
 };
+const computeOwnFilerHash = (): string => createHash("sha256").update(JSON.stringify(ownFilerRows()), "utf8").digest("hex");
 
 const BUMP = (hash: string) =>
   `rules changed with the same version: bump NORMALIZER_VERSION and refresh test/normalizer-version.json (rules_sha256 now ${hash})`;
@@ -87,7 +92,14 @@ test("rules hash of the 402 pilot records equals the checked-in hash", () => {
 });
 
 test("catalog own_filer_org_ids match the checked-in hash (D-26: a change needs a NORMALIZER_VERSION bump)", () => {
-  assert.deepEqual(check(checkedIn, NORMALIZER_VERSION, computeHash(), computeOwnFilerHash()), []);
+  assert.equal((checkedIn as { own_filer_org_ids_sha256?: unknown }).own_filer_org_ids_sha256, computeOwnFilerHash());
+});
+
+test("the own_filer_org_ids hash reads the real ids from the catalog (vendor.own_filer_org_ids)", () => {
+  const rows = new Map(ownFilerRows());
+  assert.deepEqual(rows.get("fortinet"), ["6abe59d8-c742-4dff-8ce8-9b0ca1073da8"]);
+  assert.deepEqual(rows.get("pfsense"), []);
+  assert.ok([...rows.values()].filter((ids) => ids.length > 0).length >= 6, "most vendors have their own filer ids");
 });
 
 const FILE_A = { normalizer_version: NORMALIZER_VERSION, rules_sha256: HASH_A, own_filer_org_ids_sha256: HASH_A };
