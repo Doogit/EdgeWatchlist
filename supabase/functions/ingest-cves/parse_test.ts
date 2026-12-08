@@ -424,6 +424,46 @@ Deno.test("U2.10 (-) the vendor's own org id as filer: no d26 rule", async () =>
   }
 });
 
+const hasD26 = (e: { rules: { parser?: string }[] }): boolean => e.rules.some((r) => r.parser === "d26:exact-only");
+const withOrgId = (orgId: unknown): Json => {
+  const rec = clone(pfsenseRec) as Json;
+  rec.cveMetadata.assignerOrgId = orgId;
+  return rec;
+};
+
+Deno.test("U2.10 (+) a matched vendor with a null or invalid assignerOrgId gets the d26 rule", async () => {
+  const own = [(pfsenseRec as Json).cveMetadata.assignerOrgId as string];
+  for (const bad of [null, "not-a-uuid"]) {
+    const row = asRecord(await withOwnFilerOrgIds(withOrgId(bad), own), "pfsense");
+    const cna = row.entries.filter((e) => e.container === "cna");
+    ok(cna.length > 0 && cna.every(hasD26), `d26 rule for assignerOrgId ${JSON.stringify(bad)}`);
+  }
+});
+
+Deno.test("U2.10 (-) a CNA entry whose vendor matches no catalog vendor gets no d26 rule", async () => {
+  const rec = clone(pfsenseRec) as Json;
+  rec.containers.cna.affected.push({ vendor: "Acme Widgets", product: "Widget", defaultStatus: "unknown", versions: [{ version: "1.0", status: "affected" }] });
+  const row = asRecord(await withOwnFilerOrgIds(rec, []), "pfsense");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  const acme = cna.filter((e) => e.vendor_raw === "Acme Widgets");
+  eq(acme.length, 1, "the unmatched entry is stored");
+  ok(!hasD26(acme[0]), "no d26 rule on the unmatched vendor");
+  ok(cna.filter((e) => e.vendor_raw !== "Acme Widgets").every(hasD26), "the matched vendor's entries still get it");
+});
+
+Deno.test("U2.10 (+) a non-empty own list that lacks the record's org id still gets the d26 rule", async () => {
+  const row = asRecord(await withOwnFilerOrgIds(pfsenseRec, ["00000000-0000-4000-8000-000000000000"]), "pfsense");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  ok(cna.length > 0 && cna.every(hasD26), "d26 rule");
+});
+
+Deno.test("U2.10 (-) an upper-case assignerOrgId matches the lower-case own id: no d26 rule", async () => {
+  const lower = (pfsenseRec as Json).cveMetadata.assignerOrgId as string;
+  const row = asRecord(await withOwnFilerOrgIds(withOrgId(lower.toUpperCase()), [lower]), "pfsense");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  ok(cna.length > 0 && cna.every((e) => !hasD26(e)), "vendor-filed, no d26 rule");
+});
+
 Deno.test("U2.10 (-) an ADP entry never gets the d26 rule", async () => {
   const rec = clone(pfsenseRec) as Json;
   rec.containers.adp[0].affected = [

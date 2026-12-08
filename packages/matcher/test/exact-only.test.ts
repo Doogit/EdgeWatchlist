@@ -148,8 +148,9 @@ test("(+) an exact unaffected listing in an exact-only non-vendor entry: that ve
   assert.match(other.reason, REASON_A);
 });
 
-test("(+) older reader: a published entry with the d26 rule reads cleanly and gives unverified", () => {
+test("(+) published d26 rule passes this evaluator's published-data checks without 'update the CLI' and gives unverified", () => {
   // Plain JSON, as a CLI reads it from a published file: no new kind, status, field or profile id.
+  // Review round 1 also ran origin/main's evaluator on this shape: unverified, reason "could not evaluate: all versions".
   const published = JSON.parse(
     JSON.stringify({
       vendor: "Netgate",

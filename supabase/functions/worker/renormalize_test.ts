@@ -148,6 +148,27 @@ Deno.test("r1 a record read back from jsonb re-normalises to exactly what ingest
   eq(d.applied[0]?.entries, ingest.row.entries, "entries (with entry_sha256) equal ingest's for the original text");
 });
 
+// U2.10 / D-26: re-normalisation uses the catalog's own_filer_org_ids too.
+Deno.test("U2.10 a renormalize_cve job for an exact-only record from a non-vendor filer writes the d26 rule", async () => {
+  const rec = {
+    ...fortinetRec,
+    containers: {
+      ...fortinetRec.containers,
+      cna: {
+        ...fortinetRec.containers.cna,
+        affected: [{ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unknown", versions: [{ version: "7.6.0", status: "affected" }] }],
+      },
+    },
+  };
+  const probe = await parseRecord(JSON.stringify(rec), { cveId: CVE, upstreamAt: "" }, CATALOG);
+  if (probe.kind !== "record") throw new Error(`test setup: ${probe.kind}`);
+  const d = deps(NORMALIZER_VERSION, { loadRecord: () => Promise.resolve({ raw: rec, rawSha256: RAW_SHA }) });
+  await makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: NORMALIZER_VERSION }));
+  const cna = d.applied[0].entries.filter((e) => e.container === "cna");
+  if (cna.length !== 1) throw new Error(`expected one CNA entry, got ${cna.length}`);
+  eq(cna[0].rules.filter((r) => r.parser === "d26:exact-only").length, 1, "one d26 rule");
+});
+
 Deno.test("E10 an RPC refusal fails the job (the error propagates, nothing is swallowed)", async () => {
   const d = deps("2", { apply: () => Promise.reject(new Error("renormalize_cve_apply failed: stale")) });
   const msg = await rejects(makeRenormalizeHandler(d)(job({ cve_id: CVE, normalizer_version: "2" })), "rpc refusal");
