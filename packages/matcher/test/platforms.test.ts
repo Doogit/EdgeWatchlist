@@ -49,14 +49,21 @@ test("a platform matching no entry, with differing verdicts, is unverified with 
 });
 
 test("an entry with no platforms applies to every model, including a named one", () => {
+  // Both entries apply to the device, so the most serious answer wins, with a note.
   // CVE-2026-13377 at 12.5.19: the unnamed entry (< 12.11.9) says affected, T15/T35 (< 12.5.19) says not.
   const t35 = evaluate(unnamedEntry, { version: "12.5.19", platform: "T35" });
-  assert.equal(t35.status, "unverified");
-  assert.match(t35.note ?? "", /depends on the model/);
+  assert.equal(t35.status, "affected");
+  assert.match(t35.note ?? "", /product-wide/);
   // Default (< 12.12.1) and the unnamed entry agree that 12.11.8 is affected.
   assert.equal(evaluate(unnamedEntry, { version: "12.11.8", platform: "Default" }).status, "affected");
   // 12.11.9: Default says affected, the unnamed entry says not.
-  assert.equal(evaluate(unnamedEntry, { version: "12.11.9", platform: "Default" }).status, "unverified");
+  assert.equal(evaluate(unnamedEntry, { version: "12.11.9", platform: "Default" }).status, "affected");
+  // Neither says affected: not_affected vs not_listed is not a doubt about the device's exposure.
+  const own = normalizeEntry({ vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", platforms: ["T15/T35"],
+    versions: [{ version: "12.0", lessThan: "12.1", versionType: "custom", status: "affected" }] });
+  const wide = normalizeEntry({ vendor: "WatchGuard", product: "Fireware OS",
+    versions: [{ version: "12.0", lessThan: "12.1", versionType: "custom", status: "affected" }] });
+  assert.equal(evaluate([own, wide], { version: "12.5", platform: "T35" }).status, "not_listed");
   // Every entry clear: no doubt to report.
   assert.equal(evaluate(unnamedEntry, { version: "12.12.1", platform: "T35" }).status, "not_affected");
 });
@@ -74,6 +81,15 @@ test("an entry naming Default and a model is not model-specific for an unnamed p
   const v = evaluate(mixed, { version: "12.5.22", platform: "M370" });
   assert.equal(v.status, "affected");
   assert.equal(v.note, undefined);
+});
+
+test("beside an unreadable entry, a product-wide entry that says affected still applies to a named platform", () => {
+  const wide = normalizeEntry({ vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected",
+    versions: [{ version: "12.0", lessThan: "12.6", versionType: "custom", status: "affected" }] });
+  const v = evaluate([42 as unknown as NormalizedEntry, wide], { version: "12.5", platform: "T35" });
+  assert.equal(v.status, "affected");
+  const blind = evaluate([42 as unknown as NormalizedEntry, { ...wide, platforms: [] }], { version: "12.5" });
+  assert.match(blind.note ?? "", /model: any vs an entry/);
 });
 
 test("an empty platforms list is shown as any in the note", () => {
