@@ -1,0 +1,158 @@
+# CLI privacy harness (U4.11a)
+
+Checks that the CLI cannot send what a user runs anywhere (CLAUDE.md rule 3). Per-command cases
+come in U4.11b.
+
+## Two test steps
+
+- **No network (the normal step).** Every `*.test.ts` file except `*.net.test.ts`. It runs with no
+  network permission at all: `deno task test`, or the `CLI (Deno)` step in ci.yml
+  (`--ignore=**/*.net.test.ts`).
+- **127.0.0.1 only.** Files named `*.net.test.ts` (sync and recorder tests), anywhere under
+  `packages/cli/`. They run with exactly `--allow-net=127.0.0.1` and nothing wider:
+  `deno task test:net`, or the `CLI net tests (127.0.0.1 only)` step. Both set
+  `DENO_AUDIT_PERMISSIONS=<...>/test/privacy/.audit.jsonl` (Deno's permission audit log, gitignored)
+  and may read only that file (`--allow-read=<...>/.audit.jsonl`); the recorder reads it back. Both
+  delete the log first, and after the net tests run `audit-scan.ts` (a separate `deno test` that may
+  only read the log; not a `*.test.ts` name, so the normal step skips it) to scan the whole log.
+
+Both steps run with `--cached-only`, and `deno check` of the CLI with `--no-remote --no-npm`.
+Deno's module loader fetches `npm:`, `jsr:` and some https hosts without any `--allow-net`, so a
+built import could otherwise carry data out (review r3 M1). The CLI imports only `node:` built-ins,
+so nothing needs caching.
+
+A test that needs a server must be named `*.net.test.ts`. If it is not, it fails in the no-network
+step, because Deno denies the listen.
+
+## The checks
+
+| Check | File | Fails when |
+|---|---|---|
+| No network in the normal step | `net-denied.test.ts` | the step can fetch, listen, connect (127.0.0.1 or outside) or import remote code (`npm:`, `jsr:`, https). Deno 2.8 throws `Deno.errors.NotCapable`, or the cached-only error for an import |
+| Net step limited to 127.0.0.1 | `net-scope.net.test.ts` | the net step is granted any host but 127.0.0.1 |
+| Workflow allowlist | `net-flags.ts`, `yaml-subset.ts`, `net-flags.test.ts` | see "Workflow allowlist" below |
+| No test-file imports | `net-flags.ts`, `net-flags.test.ts` | any `.ts` file under `packages/cli` imports a test file by Deno's pattern (`*.test.ts`, `*_test.ts`, `test.ts`, and the `js`, `mjs`, `jsx`, `tsx`, `mts` forms), or a directory is named `*.test.ts`, so a `*.net.test.ts` cannot pull plain tests into the net step. Any file but a plain `*.test.ts` (which runs with no network) also fails on an `import(...)` of a specifier built at run time, or on `createRequire` |
+| Network namespace | `no-network-run.sh` (CI, Linux) | the namespace has a link other than `lo` or any route (or an `ip` call fails); strace does not record a test IPv4 connect or a test Unix-socket connect; the CLI makes any IPv4, IPv6 or Unix-socket (`AF_UNIX`) `connect`, `sendto`, `sendmsg` or `sendmmsg` (strace), even one it catches; or the CLI's exit codes or output differ from the scaffold's (`--help` 0, no command 1, `--version` 1 until a unit adds it, each stub 2). Unix sockets count because a namespace does not isolate filesystem sockets, and a host daemon (systemd-resolved, D-Bus) can send a DNS query for a name it is given. The one allowed shape is a connect to a path that fails with `ENOENT` (no socket there, nothing sent), which glibc does for `/var/run/nscd/socket` |
+| Whole-file GET recorder | `recorder.ts`, `recorder.net.test.ts` | a request that is not a plain whole-file GET (below) |
+| Whole audit log | `audit-scan.ts` (net step, last) | any attempt in the log that no recorder assert judged (below) |
+
+Inside the namespace the CLI gets `--allow-net`, as the shipped binary will; there the namespace is
+the guard.
+
+## Workflow allowlist
+
+`net-flags.ts` reads every file under `.github/workflows/` and `.github/actions/` with
+`yaml-subset.ts`, a strict YAML subset: block mappings and sequences, plain and one-line quoted
+scalars, `|` blocks, and one-line `[a, b]` lists. Flow mappings, quoted keys, anchors, aliases, merge
+keys, tags, folded (`>`) scalars, multi-line plain or quoted values, tabs, duplicate keys and `---`
+fail the file with its line number, so nothing GitHub would read is skipped. A plain `[...]` item
+that holds `: `, ends in `:`, or starts with `?` or `- ` fails too, since GitHub reads it as a
+mapping or a list inside the list.
+
+A job is checked if its text names `deno`, `denoland` or `packages/cli`, calls a reusable workflow, or
+uses a local (`./`) or `docker://` action; a composite action is checked if its steps name them. In a
+checked job:
+
+- each `run:` must equal one entry of `ALLOWED_RUNS` exactly (the deno job's steps in ci.yml), and
+  each `uses:` one entry of `ALLOWED_USES` (pinned by commit) with exactly its `with:` block;
+- every run step runs in bash (`shell: bash`, or the job's `defaults.run.shell: bash`), so a Windows
+  runner's pwsh cannot read a backtick as an escape;
+- only the listed job keys (`name`, `needs`, `if`, `runs-on`, `timeout-minutes`, `steps`, `defaults`,
+  `permissions`) and step keys (`name`, `uses`, `with`, `run`, `env`, `shell`) may appear; `if` only as
+  `needs.changes.outputs.code == 'true'`, and `env` only `NO_COLOR: "1"`;
+- the file (and ci.yml always) has no workflow-level `env` or `defaults`, which would reach every
+  step (`BASH_ENV` can redefine `deno`).
+
+ci.yml must also keep the two CLI test steps and the namespace run, in a job that `ci-ok` needs, so
+a red step fails the gate. ci.yml's `ci-ok` gate names the
+deno job but runs no deno; it is pinned whole (`CI_OK_JOB`), so any change to it fails until that copy
+is updated. Each allowlisted run, and each `packages/cli/deno.json` task, must also pass the deno flag
+rules: only `deno test` or `deno check`; only `--config`, `--no-config`, `--allow-read`,
+`--allow-write`, `--allow-env`, `--cached-only`, `--no-remote`, `--no-npm`,
+`--ignore=**/*.net.test.ts`, and `--allow-net=127.0.0.1` on `*.net.test.ts` targets only; a CLI
+`deno test` needs `--cached-only` and a CLI `deno check` needs `--no-remote --no-npm`. A `permissions`
+key in `packages/cli/deno.json` fails too. Adding or changing a command means editing the allowlist
+in a reviewed PR.
+
+Limits. The check reads workflow text only. A job that gets deno only through code the workflow does
+not name (an npm script that downloads it, say) is not checked; the namespace run and the runtime
+tests in each step are the backstop for the CLI itself. Plain test files may build imports, since
+they run with no network and `--cached-only`.
+
+## Recorder rules
+
+`startRecorder(files, version)` serves fixture files on `127.0.0.1:0`, records every request, and
+`assertWholeFileGets(min)` throws on any of:
+
+- a method other than GET;
+- a path not in `ALLOWED_PATHS`: `/v1/index.json` and the content-addressed data files from
+  ARCHITECTURE 4.1 (`/v1/(vendors/<vendor>|catalog|signals|safe-versions).<16 hex>.json`);
+- a path the pattern accepts but the recorder does not serve (a made-up hash, or a product and
+  version in the vendor slug);
+- a query string (even an empty `?`) or a fragment;
+- a request target or Host header naming another host;
+- a User-Agent that is not exactly `edge-watchlist-cli/<version>`, or none. `version` must be
+  `<major>.<minor>.<patch>` with at most `-alpha.<n>`, `-beta.<n>` or `-rc.<n>`, so no free text fits;
+- a request body, or a `content-length` or `transfer-encoding` header;
+- any header except `host`, `user-agent`, `accept` (`*/*` or `application/json`), `accept-encoding`
+  (exactly `gzip,br`, what Deno's fetch sends), `accept-language` (`*`), `connection` (`keep-alive`
+  or `close`, case-sensitive), and `if-none-match` holding an ETag the recorder issued, on
+  `/v1/index.json` only. So `range`, `cookie`, `authorization`, `referer` and any `x-*` fail;
+- any network permission check in the test process, while the recorder is open, to a target other
+  than the recorder, even one the step's permissions refused and the caller caught. This is read
+  from Deno's permission audit log, so it covers every API (fetch, a fetch captured before the
+  test, `node:http`, `node:https`, `node:net`, WebSocket, `Deno.resolveDns`, `Deno.connect`), and
+  another port on 127.0.0.1. A `run`, `ffi` or other permission check fails too, and so does any
+  `read` or `write` but the recorder's own (the audit log and its markers): a Unix-socket connect is
+  logged as a read or write of the socket path (review r5 S1). Only `env` and `sys` are ignored. If
+  the log is not on (no open marker by this recorder in it) or cannot be read, the check fails. A
+  subprocess's attempts are not seen here; the namespace run covers the CLI binary.
+
+### Recorder windows and the whole-log scan
+
+The recorder marks its window in the audit log with a denied `stat` of a marker path, which Deno
+logs as a `read` of the path as given: `/__privacy_recorder__/open/<port>` once it listens, and
+`/__privacy_recorder__/checked/<port>` each time an assert reads the log. An assert only reads the
+log up to that moment, so an attempt before `startRecorder` (a module-level update check) or after
+the last assert (a ping the sync does not await) would escape it (review r5 M1). `audit-scan.ts`
+runs after the net tests and reads the whole log in order: an entry counts as judged only if a
+`checked` marker follows it inside a window. Any other attempt (net to anything but a recorder that
+opened, a read or write, a `run`) fails with `outside a checked recorder window: ...`. A log with no
+`open` marker, or a line that is not JSON, fails too. So a deliberate attempt in a self-test must sit
+inside a recorder window that an assert then checks (see `net-scope.net.test.ts`).
+`Deno.permissions.querySync` writes no audit line.
+
+Only the open window's recorder may be reached (an earlier recorder's port fails in a later window).
+A `checked` marker counts only for the port of the window that is open; one with no window open or
+for another port fails with `stray checked marker` (review r6 S1). A port may open more than one
+window: each test file is its own isolate, so the OS can hand a port out again to a later file's
+recorder, and the scan allows it (review r7 S1). The
+audit log itself is matched on its resolved path, not on a path that ends the same way (r6 N1).
+
+The audit log does not cover a `deno compile` binary (nothing is written); it covers only the
+in-process `deno test` run.
+
+### Limits
+
+- **Careless code, not code written to defeat it.** The markers are plain paths that any code can
+  `stat`, and the test process can read the audit log, so it can learn and replay any marker or
+  nonce. Code that forges an `open` marker for any port and then talks to that port after the
+  assert is not caught in-process (review r6 S1, repro `j_openspoof`). Nor is a forged `checked`
+  marker for the live port, which the code already knows from its base URL and so needs no log read
+  (review r7 N1, repro `k_checkedcur`). The harness catches careless code, not code written to beat it. Any diff that touches
+  `__privacy_recorder__` outside `recorder.ts` is a review red flag; the namespace run is the guard
+  for the shipped binary. As a tripwire, `net-flags.test.ts` fails if a file under `src/` holds that
+  string; code that builds it at run time gets past it.
+- **Delayed work registered at module load.** A `setTimeout` (or similar) set at module level that
+  fires after the last test never runs under `deno test`: the run ends first, and the sanitizers
+  track only ops started inside a test. The shipped CLI (`deno run` or a compiled binary) would wait
+  for it and send (review r6 N3). U4.11b should run `sync` once under `deno run` with the recorder,
+  or in the namespace run, so the process lives as long as the shipped one.
+
+`assertFetchedExactly(paths)` runs every check above and throws unless the GETs fetched exactly
+those paths, each once, in that order. `paths` must start with `/v1/index.json`, then list the data
+files in the order index.json lists them. So a sync that fetches only the vendors the inventory
+needs, fetches some twice, or fetches the user's vendors first fails (ARCHITECTURE 4.1: every
+vendor file, every time). The CLI therefore fetches one file at a time, in index order.
+
+The base URL in tests is `http://127.0.0.1:<port>/`, so paths are checked from `/v1/`.
