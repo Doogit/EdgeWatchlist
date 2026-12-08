@@ -337,6 +337,8 @@ Deno.test("assertFetchedExactly also fails on a caught outbound attempt or a lea
 
 // The audit log's own path as Deno logs it (the OS form), from this file's directory.
 const auditAbs = decodeURIComponent(new URL("./.audit.jsonl", import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, "$1");
+// With backslashes on Windows only: on Linux a backslash path names another file.
+const auditOs = Deno.build.os === "windows" ? auditAbs.replaceAll("/", "\\") : auditAbs;
 
 // Review r4 M1: the permission audit log (DENO_AUDIT_PERMISSIONS) is the source of truth for attempts.
 Deno.test("auditViolations: reads the permission audit log and fails closed", () => {
@@ -346,7 +348,7 @@ Deno.test("auditViolations: reads the permission audit log and fails closed", ()
   const live = [e("net", "127.0.0.1:0"), e("net", "127.0.0.1:0"), e("read", "/__privacy_recorder__/open/5000")];
   assert.deepEqual(auditViolations([...live, e("net", `http://${host}/v1/index.json`), e("net", host)].join("\n"), host), []);
   // env and sys are not network; reading the audit log itself is the recorder's own read.
-  const own = e("read", auditAbs.replaceAll("/", "\\"));
+  const own = e("read", auditOs);
   assert.deepEqual(auditViolations([...live, own, e("env", "HOME"), e("sys", "hostname"), e("read", "/__privacy_recorder__/checked/5000")].join("\n"), host), []);
   // Review r5 S1: a Unix-socket connect is logged as a read (or write) of the socket path.
   for (const [perm, path] of [["read", "/run/systemd/resolve/io.systemd.Resolve"], ["write", "/var/run/dbus/system_bus_socket"], ["read", "/x"]]) {
@@ -422,7 +424,7 @@ Deno.test("scanWholeLog: the audit log is matched on its resolved path", () => {
   const e = (permission: string, value: string) => JSON.stringify({ v: 1, datetime: "x", permission, value });
   const checked0 = e("read", "/__privacy_recorder__/checked/5000");
   const win = (line: string) => [e("read", "/__privacy_recorder__/open/5000"), checked0, line].join("\n");
-  for (const own of [auditAbs, auditAbs.replaceAll("/", "\\"), "packages/cli/test/privacy/.audit.jsonl", "test/privacy/.audit.jsonl"]) {
+  for (const own of [auditAbs, auditOs, "packages/cli/test/privacy/.audit.jsonl", "test/privacy/.audit.jsonl"]) {
     assert.deepEqual(scanWholeLog(win(e("read", own))), [], own);
   }
   for (const other of ["/anything/test/privacy/.audit.jsonl", "C:\\x\\packages\\cli\\test\\privacy\\.audit.jsonl", "../other/test/privacy/.audit.jsonl"]) {
