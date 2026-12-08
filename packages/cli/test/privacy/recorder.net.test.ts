@@ -408,8 +408,9 @@ Deno.test("scanWholeLog: a forged or stray marker does not hide an attempt", () 
   const r2 = scanWholeLog([...clean, ping, checked(5001)].join("\n")).join("\n");
   assert.match(r2, /stray checked marker for port 5001/);
   assert.match(r2, hidden);
-  // A second open marker for a port already seen.
-  assert.match(scanWholeLog([...clean, ...open(5000), checked(5000)].join("\n")).join("\n"), /second open marker for port 5000/);
+  // R7-S1: the OS can hand a port out again to a recorder in a later test file (each file is its own
+  // isolate), so the same port opened, checked and opened again later must pass.
+  assert.deepEqual(scanWholeLog([...clean, ...open(5000), e("net", "http://127.0.0.1:5000/v1/index.json"), e("read", auditAbs), checked(5000)].join("\n")), []);
   // An earlier recorder's port is not allowed in a later window.
   assert.match(
     scanWholeLog([...clean, ...open(5001), e("net", "http://127.0.0.1:5000/x"), e("net", "127.0.0.1:5000")].join("\n")).join("\n"),
