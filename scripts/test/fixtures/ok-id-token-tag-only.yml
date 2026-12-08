@@ -1,0 +1,16 @@
+name: the only allowed shape, a tag-only job in a push and pull_request workflow
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+permissions: {}
+jobs:
+  sign:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - run: echo sign

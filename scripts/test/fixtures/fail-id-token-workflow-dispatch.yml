@@ -1,0 +1,10 @@
+name: id-token write with a workflow_dispatch trigger (no current workflow needs it)
+on: workflow_dispatch
+jobs:
+  sign:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - run: echo sign

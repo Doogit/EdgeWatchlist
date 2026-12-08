@@ -1,0 +1,11 @@
+name: id-token write with a pull_request_review_comment trigger
+on:
+  push:
+  pull_request_review_comment:
+jobs:
+  sign:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions: write-all
+    steps:
+      - run: echo sign

@@ -1,0 +1,12 @@
+name: id-token write with a merge_group trigger
+on:
+  push:
+  merge_group:
+jobs:
+  sign:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - run: echo sign

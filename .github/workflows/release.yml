@@ -1,0 +1,288 @@
+name: Release
+
+# U4.9a (D-51): the CLI release pipeline. A pushed version tag runs every job, including publish.
+# A pull request that touches this file or packages/cli runs the same build, checksum, scan and size
+# steps as a dry run. Attestation lives in the publish job, which alone holds `id-token: write` and
+# runs only on a tag push, so a pull request never signs anything (check-workflows rule 6). Publish
+# attests and verifies before it creates the release, so a tag run without a verified attestation
+# cannot publish. The release notes give the verify command, which pins the tag and this workflow.
+# The first tagged release (which first proves attestation), and the final baked permissions, are U4.9b.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packages/cli/**
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NO_COLOR: "1"
+  DENO_NO_UPDATE_CHECK: "1"
+
+jobs:
+  # On a tag, the tag must be vX.Y.Z and point to a commit on main before anything is built, so
+  # publish never signs a non-release tag. On a pull request this job only says it is a dry run.
+  # The step lives in the tagged commit's own release.yml, so a tag on a commit that edits this
+  # file could remove it: the real guard is the `release-tags` ruleset (and U4.9b's tag policy).
+  check-tag:
+    name: Check release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.ref_type == 'tag'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check tag format and that it is on main
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != tag ]; then
+            echo "not a tag push: dry run, nothing to check"
+            exit 0
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "tag $TAG is not vX.Y.Z" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "tag $TAG points to a commit that is not on main" >&2
+            exit 1
+          fi
+          echo "tag $TAG is vX.Y.Z and on main"
+
+  build:
+    name: Build, checksum, scan
+    needs: check-tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Deno 2.8.1 and the four denort runtimes it embeds, pinned by sha256. The hashes are GitHub's
+      # asset digests for github.com/denoland/deno release v2.8.1, cross-checked 2026-12-06 against
+      # the .sha256sum files published with that release. Every zip is checked before use.
+      - name: Download and verify Deno 2.8.1 and denort
+        env:
+          DENO_DL: ${{ runner.temp }}/deno-dl
+        run: |
+          set -euo pipefail
+          mkdir -p "$DENO_DL"
+          cd "$DENO_DL"
+          {
+            echo "2d7bb6195226ac832e0bf7109a115f0af65ee69ac797a4bbde5b27a06cc242d9  deno-x86_64-unknown-linux-gnu.zip"
+            echo "d259c3a84424869e3e22a9b947e864ad30c3e4bb1a0eb31c25681b1dafef8909  denort-x86_64-pc-windows-msvc.zip"
+            echo "e734c58770c2a0f1fb03d447b582e008e71ae0949270af911210a08acd168a01  denort-x86_64-apple-darwin.zip"
+            echo "5bfec8dde5a818798fa18f96201068de4f1e51588839d83da59065471667f686  denort-aarch64-apple-darwin.zip"
+            echo "d17a91adaa39d3cd831b908478fd62e21f25803c71542f5d267d50afa2b197d2  denort-x86_64-unknown-linux-gnu.zip"
+          } > PINNED.sha256
+          while read -r _ name; do
+            curl -fsSL --proto '=https' --retry 3 -o "$name" "https://github.com/denoland/deno/releases/download/v2.8.1/$name"
+          done < PINNED.sha256
+          sha256sum --strict -c PINNED.sha256
+          unzip -q deno-x86_64-unknown-linux-gnu.zip -d bin
+          for target in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu; do
+            unzip -q "denort-$target.zip" -d "denort-$target"
+          done
+          chmod +x bin/deno
+          sha256sum bin/deno denort-*/denort*
+          echo "$DENO_DL/bin" >> "$GITHUB_PATH"
+      # --frozen is vacuous until the CLI has a dependency and a committed deno.lock. --no-remote and
+      # --no-npm block remote imports outright (D-51: none at compile time).
+      - name: Check (frozen lock, no remote imports)
+        run: |
+          set -euo pipefail
+          deno --version
+          deno check --config packages/cli/deno.json --lock=packages/cli/deno.lock --frozen --no-remote --no-npm packages/cli/src/main.ts
+      # Each target gets its verified runtime through DENORT_BIN. Deno 2.8.1 reads DENORT_BIN before
+      # it resolves --target (cli/standalone/binary.rs, get_base_binary), and Deno's own test
+      # tests/specs/compile/cross_compile_intel_mac uses it with --target. The step fails if deno
+      # downloads a runtime anyway.
+      # Permissions: only the env vars the CLI reads today. No --allow-all, run or ffi. The final
+      # read/write/net set is U4.9b.
+      - name: Compile four targets
+        env:
+          DENO_DL: ${{ runner.temp }}/deno-dl
+        run: |
+          set -euo pipefail
+          mkdir dist
+          log="$RUNNER_TEMP/compile.log"
+          : > "$log"
+          for target in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu; do
+            out="dist/edge-watchlist-$target"
+            runtime="$DENO_DL/denort-$target/denort"
+            if [ "$target" = x86_64-pc-windows-msvc ]; then out="$out.exe"; runtime="$runtime.exe"; fi
+            test -f "$runtime"
+            DENORT_BIN="$runtime" deno compile --config packages/cli/deno.json --lock=packages/cli/deno.lock --frozen --no-remote --no-npm \
+              --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME \
+              --target "$target" --output "$out" packages/cli/src/main.ts 2>&1 | tee -a "$log"
+          done
+          if grep -qE 'Download |dl\.deno\.land' "$log"; then
+            echo "deno compile downloaded a runtime instead of using the verified DENORT_BIN" >&2
+            exit 1
+          fi
+          ls -l dist
+          count=$(find dist -maxdepth 1 -type f -name 'edge-watchlist-*' | wc -l)
+          if [ "$count" != 4 ]; then
+            echo "expected 4 binaries, found $count" >&2
+            exit 1
+          fi
+      - name: Smoke test (Linux binary)
+        run: |
+          set -euo pipefail
+          out=$(./dist/edge-watchlist-x86_64-unknown-linux-gnu --help)
+          printf '%s\n' "$out"
+          grep -q '^Usage: edge-watchlist' <<<"$out"
+      - name: SHA256SUMS
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum edge-watchlist-* > SHA256SUMS
+          cat SHA256SUMS
+          if [ "$(wc -l < SHA256SUMS)" != 4 ]; then
+            echo "SHA256SUMS does not list 4 binaries" >&2
+            exit 1
+          fi
+      # Fails if a binary holds a Supabase service-role key or secret shape. The planted controls are
+      # built at runtime from harmless pieces (no key-like string sits in the repo) and must be
+      # flagged; the anon control must not be, so the scan is shown to decode the JWT payload.
+      - name: Service-role key scan (with controls)
+        env:
+          CONTROL_DIR: ${{ runner.temp }}/scan-control
+        run: |
+          set -euo pipefail
+          scan() { # prints each finding; returns 1 if the file is flagged
+            local f=$1 hit=0 tok payload
+            if grep -aqF 'sb_secret_' "$f"; then echo "$f: sb_secret_ prefix"; hit=1; fi
+            if grep -aqF 'SUPABASE_SERVICE_ROLE_KEY' "$f"; then echo "$f: SUPABASE_SERVICE_ROLE_KEY name"; hit=1; fi
+            while IFS= read -r tok; do
+              payload=$(cut -d. -f2 <<<"$tok" | tr '_-' '/+')
+              while (( ${#payload} % 4 )); do payload+="="; done
+              if { base64 -d <<<"$payload" 2>/dev/null || true; } | tr -d '[:space:]' | grep -q '"role":"service_role"'; then
+                echo "$f: JWT with role service_role"; hit=1
+              fi
+            done < <(grep -aoE 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*' "$f" | sort -u)
+            return "$hit"
+          }
+          b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
+          mkdir -p "$CONTROL_DIR"
+          hdr=$(printf '{"alg":"HS256","typ":"JWT"}' | b64url)
+          printf 'x %s.%s.sig x' "$hdr" "$(printf '{"role":"%s_%s"}' service role | b64url)" > "$CONTROL_DIR/jwt.bin"
+          printf 'x %s.%s.sig x' "$hdr" "$(printf '{"role":"%s"}' anon | b64url)" > "$CONTROL_DIR/anon.bin"
+          printf 'x %s_%s_%s x' sb secret control > "$CONTROL_DIR/prefix.bin"
+          printf 'x %s_%s_%s_%s x' SUPABASE SERVICE ROLE KEY > "$CONTROL_DIR/name.bin"
+          for c in jwt prefix name; do
+            if scan "$CONTROL_DIR/$c.bin"; then
+              echo "scan control $c.bin was NOT flagged; the scan is broken" >&2
+              exit 1
+            fi
+          done
+          if ! scan "$CONTROL_DIR/anon.bin"; then
+            echo "scan control anon.bin was flagged; the JWT role check is broken" >&2
+            exit 1
+          fi
+          echo "scan controls: 3 planted shapes flagged, anon JWT not flagged"
+          fail=0
+          for f in dist/edge-watchlist-*; do
+            # The scan only works if the embedded source is stored as plain text.
+            if ! grep -aqF 'Usage: edge-watchlist' "$f"; then
+              echo "$f: embedded source not found as plain text; the scan cannot see inside" >&2
+              fail=1
+            fi
+            if ! scan "$f"; then fail=1; fi
+          done
+          if [ "$fail" != 0 ]; then
+            echo "service-role key scan failed" >&2
+            exit 1
+          fi
+          echo "service-role key scan: 4 binaries clean"
+      - name: Record sizes
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          {
+            echo "| Binary | Bytes | MiB |"
+            echo "|---|---:|---:|"
+            for f in edge-watchlist-*; do
+              bytes=$(stat -c %s "$f")
+              echo "| $f | $bytes | $(awk -v b="$bytes" 'BEGIN { printf "%.1f", b / 1048576 }') |"
+            done
+          } > SIZES.md
+          cat SIZES.md
+          { echo "## CLI binary sizes"; echo; cat SIZES.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify SHA256SUMS
+        working-directory: dist
+        run: sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-binaries
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  # Tag pushes only: the only job with `id-token: write` (U4.9b; check-workflows rule 6 requires this
+  # exact `if:`). Steps run in order and each failure stops the job, so the release is created only
+  # after the attestation is made and verified. Attestations need a public repo (D-51, 2026-12-07).
+  publish:
+    name: Attest, verify and publish draft release (tags only)
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-binaries
+          path: dist
+      - name: Verify SHA256SUMS
+        working-directory: dist
+        run: sha256sum --strict -c SHA256SUMS
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Verify attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SOURCE_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          for f in dist/edge-watchlist-*; do
+            gh attestation verify "$f" --repo "$REPO" --source-ref "$SOURCE_REF" \
+              --signer-workflow "$REPO/.github/workflows/release.yml" --deny-self-hosted-runners
+            echo "verified $f: source ref $SOURCE_REF, signer $REPO/.github/workflows/release.yml"
+          done
+      # A draft: a person publishes it after checking the run (U4.9b decides whether that stays).
+      # The tag was checked (vX.Y.Z, on main) by check-tag, which build needs.
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          notes="Verify with SHA256SUMS and: gh attestation verify <binary> --repo $REPO --source-ref refs/tags/$TAG --signer-workflow $REPO/.github/workflows/release.yml --deny-self-hosted-runners"
+          notes="$notes"$'\n\n'"Only an attestation with source ref refs/tags/vX.Y.Z from release.yml is a release."
+          gh release create "$TAG" --repo "$REPO" --draft --verify-tag --title "$TAG" \
+            --notes "$notes" \
+            dist/edge-watchlist-* dist/SHA256SUMS

@@ -1,0 +1,10 @@
+name: workflow-level id-token write with a pull_request_target trigger
+on: pull_request_target
+permissions:
+  id-token: write
+jobs:
+  inherits:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo sign
