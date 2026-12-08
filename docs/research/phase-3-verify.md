@@ -1,8 +1,8 @@
 # Phase 3 verification: Supabase Storage CORS, cacheControl and egress (U3.1, docs pass)
 
-Date read: 2026-12-04. Every result below is from public docs or source code. **Nothing here was checked against the hosted Supabase project.** Each result has status "docs only; hosted probe pending (Lane B, K-GO)".
+Date read: 2026-12-04. Sections 1 to 4 are from public docs or source code and were not checked against the hosted project when written. Section 5 holds the hosted probe's results (2026-12-08); where they differ from sections 1 to 4, section 5 wins.
 
-**D-50's verify markers stay until the hosted probe has run. This doc does not remove them.** DECISIONS is not edited here. Egress measurement waits for the backfill (BG-FULLFILL).
+Egress measurement waits for the backfill (BG-FULLFILL).
 
 ## 1. CORS on public bucket object URLs
 
@@ -57,6 +57,34 @@ Question: what do the docs say about overwriting an object when `upsert` is fals
 
 Source: https://supabase.com/docs/guides/storage/uploads/standard-uploads ; https://supabase.com/docs/reference/javascript/storage-from-upload .
 Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
+
+## 5. Hosted probe results (2026-12-08, Free plan)
+
+Run: `storage-probe.yml` run 48126089647 on `main`, 2026-12-08 18:46 to 18:48 UTC, against the hosted project (`<PROJECT_URL>` below), bucket `probe-cors-cache-20261208`. Script: `scripts/storage-probe.ts`, raw HTTP calls shaped like supabase-js. Every step's full headers are in the run's "Probe" step log and in its final `storage-probe: REPORT {...}` line. Object reads were anonymous, with `Origin: https://example.invalid`. Every object held `{}` except the replaced `with-cc.json`.
+
+Headers seen on every response: `server: cloudflare`, `cf-ray`, and `cf-cache-status` on all but OPTIONS. **Supabase Storage's own CDN in front of `<PROJECT_URL>` is Cloudflare.** This is a fact about the host, recorded for the owner; it is not a decision (see CLAUDE.md rule 7 and D-41).
+
+| Step | Request | Result |
+|---|---|---|
+| 1 | Create public bucket; read back | 200; read-back `public: true` |
+| 2 | Upload 4 objects, `x-upsert: false`: `with-cc.json` (multipart `cacheControl` `60`), `data-cc.json` (multipart `cacheControl` `public, max-age=31536000, immutable`), `data-cc-raw.json` (raw body, `Cache-Control: public, max-age=31536000, immutable` request header), `no-cc.json` (no option) | 200 for all four |
+| 3 | Upload `with-cc.json` again, `x-upsert: false` | HTTP 400; body `{"statusCode":"409","error":"Duplicate","message":"The resource already exists","code":"KeyAlreadyExists"}` |
+| 4 | HEAD each object on `/storage/v1/object/public/...` | 200 for all four; `access-control-allow-origin: *`; `cache-control: private, no-cache` for **all four**, whatever was sent at upload; `cf-cache-status: DYNAMIC`; `etag` set; no `Age` |
+| 5 | OPTIONS on `with-cc.json` with `Access-Control-Request-Method: GET` | 200; `access-control-allow-origin: *`; `access-control-allow-methods: GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS,TRACE,CONNECT`; `access-control-max-age: 3600` |
+| 6 | HEAD `with-cc.json` again | Same as step 4 (`private, no-cache`, `DYNAMIC`) |
+| 7 | Replace `with-cc.json` (multipart `cacheControl` `60`, `x-upsert: true`, new content), then GET every 10 s for 120 s | Replace 200. Every GET returned the new content (`changed: true` from second 0). Second 0: `cf-cache-status: MISS`; seconds 10 to 120: `HIT`. Every GET: `cache-control: public, max-age=60`, `x-smart-cdn: true`, `access-control-allow-origin: *`, same `etag`; no `Age` |
+| 8 | Delete the 4 objects and the bucket; read back | Deletes 200. Object GET right after the delete: still 200, `HIT`; 10 s later: 400. Bucket lookup: 400. The workflow's cleanup step found no leftover marker |
+
+What this settles:
+- **CORS (section 1):** public object URLs return `Access-Control-Allow-Origin: *` on GET, HEAD and OPTIONS, and a preflight succeeds. Enough for the in-browser page.
+- **Short cache for an index-like object (section 2):** a multipart upload with `cacheControl` `60` is served on GET as `cache-control: public, max-age=60`. The server adds `public`; the source reading in section 2 (`max-age=N`) missed that. This meets D-50's "index `max-age` 60 or less".
+- **`upsert=false` repeat (section 4):** HTTP 400 with `"code":"KeyAlreadyExists"` (body `statusCode` "409"). The docs' "400 Asset Already Exists" has the right status but not the body. A retrying publisher should key on `KeyAlreadyExists`, then compare content.
+- **Smart CDN header on Free:** GETs carry `x-smart-cdn: true` on this Free project. Section 2's docs say Smart CDN is automatic only on Pro and above. Whether invalidation on overwrite actually works on Free is not settled (see below).
+
+What this does not settle (still open):
+- **The long-cache data-file string.** Step 4 used HEAD, and every HEAD returned `private, no-cache`, even for `with-cc.json`, whose GET later returned `public, max-age=60`. So HEAD does not show the stored `cacheControl`, and the probe never sent a GET to `data-cc.json` or `data-cc-raw.json`. Whether `public, max-age=31536000, immutable` survives (multipart or raw-body path) or gets mangled as section 2 feared is unknown. A follow-up probe must GET both data-file objects before the publisher (U3.5) picks an upload path.
+- **Staleness after replacing a cached object.** The object was never served from the CDN cache before step 7 (only HEADs, all `DYNAMIC`), so the first GET was a cold MISS. Step 7 shows a fresh path read, not how long a cached `index.json` stays stale after a replace. Step 8 hints that a deleted object leaves the cache within about 10 seconds, from one sample.
+- **Egress** (section 3): waits for BG-FULLFILL, as planned.
 
 ## Hosted probe plan for Lane B
 
