@@ -31,7 +31,7 @@ Anything the matcher cannot parse or compare is reported as `unverified`, never 
 |---|---|
 | `packages/matcher/` | Turns a CVE record's `affected` data into rules and decides whether a given version is affected. TypeScript, no runtime dependencies, runs offline |
 | `packages/display/` | Display helpers: end-of-life state, condition line, priority level. No verdicts |
-| `packages/cli/` | The CLI MSPs will run (in progress) |
+| `packages/cli/` | The CLI MSPs will run (in progress; its commands are stubs) |
 | `catalog/` | Vendors and products with the names filers actually use. CC0. See [catalog/README.md](catalog/README.md) |
 | `supabase/` | Database schema and the Edge Functions that ingest CVE, KEV and EPSS data |
 | `scripts/` | Backfill, daily ops check and repo policy checks, run in GitHub Actions |
