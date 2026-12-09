@@ -990,3 +990,57 @@ Deno.test("D1-H11 lag: stats.lag_seconds is 0 when the last batch reaches the ne
   const body = await res.json();
   eq([body.stopped, body.stats?.lag_seconds], ["time", 7200], "short: the body reports the time stop and the lag");
 });
+
+// The guard between batches: a later batch plans from the cursor its own start returned, not from
+// where the batch before left it. Another invocation may move the stored cursor on in between.
+Deno.test("D1-H12 the stored cursor moves forward between batches: batch 2 plans from the moved cursor and fetches nothing before it", async () => {
+  const { log, records, ids, times } = multiRun(5, 100);
+  const { deps, calls, store } = fakeDeps({
+    log,
+    records,
+    cursor: LAST_F,
+    maxItems: 100,
+    ...GENEROUS,
+    // After batch 1 (entry 1) commits, another invocation applies entries 2 and 3.
+    afterApply: (_a, n) => {
+      if (n === 1) store.cursor = times[2];
+    },
+  });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq(calls.fail.length, 0, "no fail");
+  eq(calls.apply.map((a) => a.cursorFrom), [LAST_F, times[2], times[3]], "batch 2's cursorFrom is the moved cursor");
+  eq(calls.apply.map((a) => a.cursorTo), [times[0], times[3], times[4]], "cursorTo per batch");
+  const fetchedIds = calls.fetched.filter(isRecordUrl).map(idOfUrl);
+  eq(fetchedIds.filter((id) => ids[1].includes(id) || ids[2].includes(id)), [], "no item of entries 2-3 (before the moved cursor) is fetched");
+  eq(fetchedIds, [...ids[0], ...ids[3], ...ids[4]], "only entries 1, 4 and 5 are fetched");
+  eq(store.cursor, times[4], "caught up");
+  const body = await res.json();
+  eq([body.status, body.cursor, body.batches, body.stopped], ["ok", times[4], 3, "caught_up"], "body");
+});
+
+Deno.test("D1-H13 (-) the stored cursor moves behind (or to null) between batches: batch 2 fails naming both cursors, 500, no further apply", async () => {
+  const { log, records, times } = multiRun(5, 100);
+  for (const moved of [LAST_F, null]) {
+    const { deps, calls, store } = fakeDeps({
+      log,
+      records,
+      cursor: LAST_F,
+      maxItems: 100,
+      ...GENEROUS,
+      afterApply: (_a, n) => {
+        if (n === 1) store.cursor = moved;
+      },
+    });
+    const res = await handle(req(SECRET), deps);
+    eq(res.status, 500, `${moved}: status`);
+    eq(calls.apply.map((a) => a.cursorTo), [times[0]], `${moved}: only batch 1 applied`);
+    eq(calls.start, 2, `${moved}: no batch 3`);
+    eq(calls.fail.map((f) => f.runId), [78], `${moved}: batch 2's run is marked failed`);
+    const err = calls.fail[0].error;
+    ok(/behind/.test(err) && err.includes(String(moved)) && err.includes(times[0]), `${moved}: the error says behind and names both cursors: ${err}`);
+    eq(calls.fetched.filter(isRecordUrl).length, 100, `${moved}: no record fetched after batch 1`);
+    eq(store.cursor, moved, `${moved}: the stored cursor is left as found`);
+    eq((await res.json()).status, "failed", `${moved}: body status`);
+  }
+});
