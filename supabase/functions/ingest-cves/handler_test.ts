@@ -708,7 +708,42 @@ Deno.test("D1-H4 CPU budget: once the summed cpu_ms reaches cpuBudgetMs, no new 
   eq([body.status, body.cursor, body.stopped], ["ok", store.cursor, "cpu"], "body");
 });
 
-Deno.test("D1-H5 (-) a record fetch failure in batch 3: batches 1-2 stay applied, batch 3 fails with the cursor unchanged, no batch 4, 500", async () => {
+// Review r1: the deltaLog parse is paid once per invocation (about 1,400 cpu_ms on hosted, see H10),
+// so it does not count against the budget; otherwise batch 1 alone would use it up and D1 would
+// run one batch per invocation, as before. It still counts in batch 1's stored cpu_ms.
+Deno.test("D1-H4b CPU budget: the once-per-invocation deltaLog parse does not count against cpuBudgetMs", async () => {
+  const { log, records } = bigRun(1000);
+  const logText = JSON.stringify(log); // the text the fake serves
+  const LOG_COST = 5_000;
+  let t = 0;
+  const budget = 250;
+  const { deps, calls } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, now: () => ++t, batchStartMs: 1e12, cpuBudgetMs: budget });
+  const realParse = JSON.parse;
+  JSON.parse = ((text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) => {
+    if (text === logText) t += LOG_COST; // the deltaLog parse takes 5 s of the fake clock
+    return realParse(text, reviver);
+  }) as typeof JSON.parse;
+  let res: Response;
+  try {
+    res = await handle(req(SECRET), deps);
+  } finally {
+    JSON.parse = realParse;
+  }
+  eq(res.status, 200, "status");
+  const cpu = calls.apply.map((a) => a.stats.cpu_ms);
+  ok(cpu[0] >= LOG_COST, `batch 1's stored cpu_ms still includes the deltaLog parse (${cpu[0]})`);
+  ok(cpu.length >= 2 && cpu.length < 10, `the loop ran on past batch 1 and the budget stopped it part way (${cpu.length} batches, cpu_ms ${cpu})`);
+  let work = 0; // summed cpu_ms without the deltaLog parse
+  for (let k = 0; k < cpu.length; k++) {
+    ok(work < budget, `batch ${k + 1} started with ${work} cpu_ms of batch work, under the ${budget} budget`);
+    work += k === 0 ? cpu[k] - LOG_COST : cpu[k];
+  }
+  ok(work >= budget, `the loop stopped because the batch work reached the budget (${work} >= ${budget})`);
+  eq(calls.start, cpu.length, "no start after the budget");
+  eq((await res.json()).stopped, "cpu", "stopped by cpu");
+});
+
+Deno.test("D1-H5(-) a record fetch failure in batch 3: batches 1-2 stay applied, batch 3 fails with the cursor unchanged, no batch 4, 500", async () => {
   const { log, records, ids } = bigRun(500);
   const badUrl = recordUrl(ids[250]) as string;
   const { deps, calls, store } = fakeDeps({
@@ -832,9 +867,15 @@ Deno.test("D1-H9b DEADLINE_MS stays measured from the request start: a late batc
 // H10 target: a new in-scope record behind a 3,024-item mass update is applied within 2 hours
 // (D-44's "more than 2 hours behind", the data-lag threshold of trace section 4), so within
 // N = 8 invocations at one every 15 minutes (8 x 15 min = 2 h). Timing model: each record fetch
-// adds 70 ms of fake wall time (trace section 1: p50 5,948 ms for 85 items at 8 in flight); parse
-// CPU is the real parse time on the test machine. Budgets and MAX_ITEMS are the production values.
+// adds 70 ms of fake wall time (trace section 1: p50 5,948 ms for 85 items at 8 in flight). Parse
+// cost is hosted cpu_ms, not this machine's (review r1): a read-only query of the 474 live ok
+// cvelist runs (2026-12-09) fits cpu_ms = 1,395 + 3.91 x fetched (r2 0.014: the per-run part
+// dominates), so the deltaLog parse is charged LOG_CPU once per invocation and each record parse
+// ITEM_CPU. ITEM_CPU is the pre-D1 figure: it assumes the cheaper out-of-scope parse saves nothing
+// on hosted. Both land in cpu_ms and in wall time. Budgets and MAX_ITEMS are the production values.
 Deno.test("D1-H10 mass update: a new record behind a 3,024-item entry is applied within 8 invocations (2 h at every 15 min)", async () => {
+  const LOG_CPU = 1_400;
+  const ITEM_CPU = 4;
   const N_MAX = 8;
   const MASS = 3024;
   const NEW_F = "2026-11-21T01:00:00.000Z";
@@ -867,15 +908,28 @@ Deno.test("D1-H10 mass update: a new record behind a 3,024-item entry is applied
       return base();
     },
   });
+  const logText = JSON.stringify(log); // the texts the fake serves
+  const recordTexts = new Set(records.map((r) => JSON.stringify(r)));
+  const realParse = JSON.parse;
+  JSON.parse = ((text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) => {
+    if (text === logText) simulated += LOG_CPU;
+    else if (recordTexts.has(text)) simulated += ITEM_CPU;
+    return realParse(text, reviver);
+  }) as typeof JSON.parse;
   let n = 0;
   let applied = false;
-  while (!applied && n < 40) {
-    n++;
-    const res = await handle(req(SECRET), deps);
-    eq(res.status, 200, `invocation ${n}: status`);
-    applied = calls.apply.some((a) => a.records.some((r) => r.cve_id === newId));
+  try {
+    while (!applied && n < 40) {
+      n++;
+      const res = await handle(req(SECRET), deps);
+      eq(res.status, 200, `invocation ${n}: status`);
+      applied = calls.apply.some((a) => a.records.some((r) => r.cve_id === newId));
+    }
+  } finally {
+    JSON.parse = realParse;
   }
   eq(calls.fail.length, 0, "no failed run");
+  ok(calls.apply[0].stats.cpu_ms >= LOG_CPU + 100 * ITEM_CPU, `the hosted cost model reaches cpu_ms (batch 1: ${calls.apply[0].stats.cpu_ms})`);
   ok(applied && n <= N_MAX, `the new record was applied after ${applied ? n : "more than 40"} invocations; the target is ${N_MAX} (2 h)`);
 });
 
