@@ -2,7 +2,8 @@
 //
 // Reads the `ops-status` Edge Function with no credential at all (it is public,
 // verify_jwt = false) and exits 1 when any rule fails, so GitHub emails the
-// owner. The request is the D-44 keepalive.
+// owner. A rule with a valid acknowledgement (ACKS, below) prints WARN and does
+// not fail while it is within its ceiling and window. The request is the D-44 keepalive.
 //
 //   SUPABASE_URL=https://<ref>.supabase.co npx tsx ops-check.ts   (ops-check.yml)
 //
@@ -212,8 +213,10 @@ export interface Ack {
 }
 export const ACK_MAX_DAYS = 14;
 export const ACK_MAX_REASON = 200;
-export const ACKABLE: Record<string, (s: OpsStatus) => number> = {
+// The metric may be missing or null (cvelist_data_lag_seconds); isWithin() then fails closed.
+export const ACKABLE: Record<string, (s: OpsStatus) => number | null | undefined> = {
   "unmapped-products": (s) => s.unmapped_over_24h,
+  "cvelist-data-lag": (s) => s.cvelist_data_lag_seconds,
 };
 // unmapped_over_24h read from the public ops-status body on 2026-12-09 at 08:03Z: 1939.
 // The ceiling is that count, not rounded up (alert-masking panel): growth is a new failure.
