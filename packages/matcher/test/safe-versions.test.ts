@@ -408,10 +408,10 @@ test("safety net: a shorter form written with another separator or zero-padding 
   const one = sw([fix, { version: "7.0.6.1-100", status: "unaffected" }]);
   assert.equal(evaluate([one], { version: "7.0.6-1", versionPattern: SONIC }).status, "unverified");
   expectRow(rowOf(build([[one]], { product: sonic }), "7.0"), "unparsed", null, null, 1, 0);
-  // Two CVEs: the four-part listing is in the other one.
+  // Two CVEs: the four-part listing is in the other one (an unaffected listing alone does not mention the train).
   const other = sw([{ version: "7.0.10.1-1801", status: "unaffected" }]);
   assert.equal(evaluate([other], { version: "7.0.10-1", versionPattern: SONIC }).status, "unverified");
-  expectRow(rowOf(build([[sw([fix])], [other]], { product: sonic }), "7.0"), "unparsed", null, null, 2, 0);
+  expectRow(rowOf(build([[sw([fix])], [other]], { product: sonic }), "7.0"), "unparsed", null, null, 1, 1);
   // pfSense Plus: a bound written without the minor's zero; the installed "26.07.9" is less precise than it (the
   // bound itself fails the pattern, which also blocks the train).
   const plus = { id: "pfsense-plus", vendor: "Netgate", versionPattern: PLUS };
