@@ -96,12 +96,13 @@ const BAD_FORMAT = "version format not recognised";
 const MAX_VERSION = 64;
 
 // True when a group that contains a quantifier or a | is itself quantified (+, *, {): the shape behind
-// catastrophic backtracking, as in ^(\d+)+$ or ^(\d|\d)+$. Conservative: it also refuses harmless cases such as
-// ^(\d+\.)+$. Escapes and character classes are skipped. Twin: hasNestedQuantifier in scripts/check-catalog.ts.
-// Not refused: chains of top-level quantifiers (^\d*\d*\d*$) are polynomial; the 64-character cap and
-// human review of catalog PRs bound them.
+// catastrophic backtracking, as in ^(\d+)+$ or ^(\d|\d)+$. Also true for more than 3 unbounded quantifiers
+// (+, *, {n,}) in the whole pattern: a chain of them is polynomial of high degree. Conservative: it also refuses
+// harmless cases such as ^(\d+\.)+$. Escapes and character classes are skipped. Twin: hasNestedQuantifier in
+// scripts/check-catalog.ts.
 export function hasNestedQuantifier(src: string): boolean {
   const groups: boolean[] = [];
+  let unbounded = 0;
   let inClass = false;
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
@@ -118,9 +119,10 @@ export function hasNestedQuantifier(src: string): boolean {
       if (next === "+" || next === "*" || next === "?" || next === "{") {
         if (groups.length) groups[groups.length - 1] = true;
       } else if (inner && groups.length) groups[groups.length - 1] = true;
-    } else if (groups.length) {
+    } else {
+      if ((c === "+" || c === "*" || (c === "{" && /^\{\d+,\}/.test(src.slice(i)))) && ++unbounded > 3) return true;
       const quantifier = c === "+" || c === "*" || c === "?" || c === "|" || (c === "{" && /^\{\d+,\d*\}/.test(src.slice(i)));
-      if (quantifier) groups[groups.length - 1] = true;
+      if (quantifier && groups.length) groups[groups.length - 1] = true;
     }
   }
   return false;

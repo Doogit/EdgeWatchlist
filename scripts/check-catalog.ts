@@ -37,11 +37,12 @@ export function hasTopLevelAlternation(src: string): boolean {
 }
 
 // True when a group that contains a quantifier or a | is itself quantified (+, *, {): the shape behind
-// catastrophic backtracking, as in ^(\d+)+$ or ^(\d|\d)+$. Conservative. Chains of top-level quantifiers
-// are polynomial and not refused; the 64-character cap and human review bound them. Twin of hasNestedQuantifier in
+// catastrophic backtracking, as in ^(\d+)+$ or ^(\d|\d)+$. Also true for more than 3 unbounded quantifiers
+// (+, *, {n,}) in the whole pattern: a chain of them is polynomial of high degree. Conservative. Twin of hasNestedQuantifier in
 // packages/matcher/src/evaluate.ts (scripts do not import the matcher); keep the two in step.
 export function hasNestedQuantifier(src: string): boolean {
   const groups: boolean[] = [];
+  let unbounded = 0;
   let inClass = false;
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
@@ -58,9 +59,10 @@ export function hasNestedQuantifier(src: string): boolean {
       if (next === "+" || next === "*" || next === "?" || next === "{") {
         if (groups.length) groups[groups.length - 1] = true;
       } else if (inner && groups.length) groups[groups.length - 1] = true;
-    } else if (groups.length) {
+    } else {
+      if ((c === "+" || c === "*" || (c === "{" && /^\{\d+,\}/.test(src.slice(i)))) && ++unbounded > 3) return true;
       const quantifier = c === "+" || c === "*" || c === "?" || c === "|" || (c === "{" && /^\{\d+,\d*\}/.test(src.slice(i)));
-      if (quantifier) groups[groups.length - 1] = true;
+      if (quantifier && groups.length) groups[groups.length - 1] = true;
     }
   }
   return false;
@@ -212,7 +214,7 @@ function checkShape(j: unknown, todayUtc: string): string[] {
           if (!vp.startsWith("^") || !/(^|[^\\])(\\\\)*\$$/.test(vp)) out.push(`${pp}.version_pattern: must start with "^" and end with "$"`);
           // A top-level "|" splits the anchors: "^a|b$" matches any string that starts with a.
           if (hasTopLevelAlternation(vp)) out.push(`${pp}.version_pattern: must not use "|" outside a group; wrap alternatives as ^(?:a|b)$`);
-          if (hasNestedQuantifier(vp)) out.push(`${pp}.version_pattern: must not quantify a group that contains a quantifier (catastrophic backtracking)`);
+          if (hasNestedQuantifier(vp)) out.push(`${pp}.version_pattern: must not quantify a group that contains a quantifier or a |, or use more than 3 unbounded quantifiers (catastrophic backtracking)`);
         }
       }
       if (p.upgrade_url !== undefined) checkUrl(p.upgrade_url, `${pp}.upgrade_url`);
