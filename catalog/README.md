@@ -24,10 +24,11 @@ One file per vendor in `vendors/`.
 | `products[].kind` | To be set in review: `os`, `firmware`, `application`, `hardware`, `service` |
 | `products[].version_hint` | Optional: where the version is shown in the product, and an example. A non-empty string of at most 200 characters, or null. Absent is seeded as null |
 | `products[].version_pattern` | Optional: the shape a version string must have, as a JavaScript regular expression source. A non-empty string of at most 200 characters that compiles and starts with `^` and ends with `$`, or null. Absent is seeded as null, so removing it clears it. A version that fails the pattern is `unverified` (D-22) |
+| `out_of_scope` | Optional top-level array, beside `vendor` and `products`: known strings that mean no product we track. Each entry is `{source, vendor, product, reason}`; `source` takes the same values as product aliases and `reason` is a required non-empty string. An entry must not repeat a product alias or another entry, in this file or any other (same comparison as aliases: case and extra spaces ignored). Seeded as an alias with no product and that reason, so CVEs naming the string are not reported as unmapped. Removing an entry removes its alias on the next seed (D-13) |
 
 ## What review needs to do (roadmap Phase 2)
 
 - Merge products that are the same thing under two names.
 - Set `kind`, and write a `version_hint` for products a small organisation is likely to run: where the version is shown in the product, and an example.
 - Confirm `own_filers`.
-- Drop products that are out of scope (desktop software, cloud services with no version to match).
+- Move products that are out of scope (desktop software, endpoint agents, cloud services with no version to match) out of `products`, and add each of their alias strings to `out_of_scope` with a reason. Do not just delete them: their strings would come back as unmapped products. The seed retires the removed product (its row is kept) and maps its CVE entries to no product.
