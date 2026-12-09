@@ -152,6 +152,14 @@ test("values the database would reject are caught first: status, kind, alias sou
       "products[0].aliases[0].source",
     ],
     [
+      // U2.4: an out-of-scope entry takes its source from the same set as product aliases
+      "pfsense.json",
+      (j) => {
+        j.out_of_scope = [{ source: "nvd", vendor: "Netgate", product: "pfSense Test Agent", reason: "endpoint or host agent" }];
+      },
+      "out_of_scope[0].source",
+    ],
+    [
       "cisco.json",
       (j) => {
         j.vendor.profile = "ciscoo";

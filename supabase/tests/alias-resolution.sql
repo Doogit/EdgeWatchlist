@@ -394,6 +394,9 @@ select pg_temp.ent('CVE-2026-92119', 'cna', 'u21v', 'p7str');
 select pg_temp.iss('CVE-2026-92119', 'u21v', 'p7str');
 select pg_temp.clear_jobs();
 
+-- From 0016 the seed also removes out-of-scope alias rows that are not in its payload, so this
+-- first seed deletes P3's hand-made 'p3str' row and reopens CVE-2026-92104's unmapped issue.
+-- No later assertion reads CVE-2026-92104.
 create function pg_temp.seed() returns text language sql as $q$
   select pg_temp.state($$select public.seed_catalog('[{"vendor":{"slug":"u21v","name":"U21V","profile":"generic","status":"pilot","own_filers":[]},"products":[{"slug":"u21p1","name":"U21 P1","kind":null,"reviewed":false,"platforms":[],"aliases":[{"source":"cna","vendor":"U21V","product":"p7str"}]}]},{"vendor":{"slug":"u21w","name":"U21W","profile":"generic","status":"pilot","own_filers":[]},"products":[{"slug":"u21q1","name":"U21 Q1","kind":null,"reviewed":false,"platforms":[],"aliases":[{"source":"cna","vendor":"U21W","product":"n1str"}]}]}]'::jsonb)$$)
 $q$;
