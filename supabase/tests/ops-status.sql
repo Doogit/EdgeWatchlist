@@ -21,7 +21,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(38);
+select plan(42);
 
 -- Runs a scalar query and returns it as text, or 'ERR <sqlstate> <message>'.
 create function pg_temp.val(q text) returns text
@@ -284,6 +284,38 @@ select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
 
 select is(pg_temp.val('select cvelist_data_lag_seconds::text from public.ops_status'), '(null)',
   'O4 a newer ok live run with no lag_seconds gives null, never the older run''s value');
+
+-- A stored value that is fractional, or unusable, must never make the refresh
+-- raise (every other snapshot field would freeze). Each test shows the refresh
+-- state and the stored lag together: 'ok <value>'. The ingest handler stores
+-- (newest - cursor) / 1000 unrounded, so a fraction is a legal shape.
+insert into public.ingest_runs (source, status, stats, started_at, finished_at)
+values ('cvelist', 'ok', '{"lag_seconds": 4321.6}', now(), now());
+select is(
+  pg_temp.state('select ops.refresh_status()') || ' ' || pg_temp.val('select cvelist_data_lag_seconds::text from public.ops_status'),
+  'ok 4322',
+  'O4 a fractional lag_seconds is rounded to a whole second and the refresh does not raise');
+
+insert into public.ingest_runs (source, status, stats, started_at, finished_at)
+values ('cvelist', 'ok', '{"lag_seconds": "abc"}', now(), now());
+select is(
+  pg_temp.state('select ops.refresh_status()') || ' ' || pg_temp.val('select cvelist_data_lag_seconds::text from public.ops_status'),
+  'ok (null)',
+  'O4 a non-numeric lag_seconds gives null and the refresh does not raise');
+
+insert into public.ingest_runs (source, status, stats, started_at, finished_at)
+values ('cvelist', 'ok', '{"lag_seconds": -5}', now(), now());
+select is(
+  pg_temp.state('select ops.refresh_status()') || ' ' || pg_temp.val('select cvelist_data_lag_seconds::text from public.ops_status'),
+  'ok (null)',
+  'O4 a negative lag_seconds gives null and the refresh does not raise');
+
+insert into public.ingest_runs (source, status, stats, started_at, finished_at)
+values ('cvelist', 'ok', '{"lag_seconds": "123"}', now(), now());
+select is(
+  pg_temp.state('select ops.refresh_status()') || ' ' || pg_temp.val('select cvelist_data_lag_seconds::text from public.ops_status'),
+  'ok (null)',
+  'O4 a lag_seconds stored as a JSON string gives null (only a JSON number is a lag)');
 
 select is(
   pg_temp.val($q$select string_agg(r || ' ' || has_column_privilege(r, 'public.ops_status', 'cvelist_data_lag_seconds', 'select'), ', ' order by r)
