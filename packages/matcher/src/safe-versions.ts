@@ -1,7 +1,16 @@
 // Safe-version table (U3.6, D-39 (1), ARCHITECTURE 4.2): per product and release train, the lowest version with no
 // listed CVE, or null with the reason. Pure: no DB, no IO, no clock. U3.5's publish_safe_versions calls it with
-// data from the database. Stub: the build stage fills in the body.
-import type { NormalizedEntry } from "./types.ts";
+// data from the database.
+//
+// A wrong version here is a silent miss (CLAUDE.md rule 2), so any doubt gives null. Status precedence (first wins):
+// unmapped, pattern_not_set, no_data_in_window, unparsed, no_fix, enumerated_only, then clear_from. Before a version
+// is given, the matcher's own evaluate() checks it (and, for later_than, the next version and every rule bound above
+// it in the train) against every CVE; affected makes the row no_fix, unverified makes it unparsed.
+import { compareVersions, startsWithTokens, tokenize } from "./compare.ts";
+import { evaluate } from "./evaluate.ts";
+import { trainKey, trainOf } from "./train.ts";
+import { RULE_KINDS, STATUSES } from "./types.ts";
+import type { NormalizedEntry, Rule } from "./types.ts";
 
 export const SAFE_VERSION_STATUSES = [
   "clear_from",
@@ -44,6 +53,175 @@ export interface SafeVersionRow {
   coverage: SafeVersionCoverage;
 }
 
-export function buildSafeVersionTable(_input: SafeVersionInput): SafeVersionRow[] {
-  throw new Error("not implemented");
+type Kind = "first_fixed" | "later_than";
+interface Fix {
+  version: string;
+  kind: Kind;
+}
+// What one CVE says about a train. Within a CVE: unparsed > no_fix > fix (its highest) > enumerated.
+type Cause = { cause: "unparsed" | "no_fix" | "enumerated" } | { cause: "fix"; fix: Fix };
+const CVE_RANK = { unparsed: 0, no_fix: 1, fix: 2, enumerated: 3 } as const;
+
+// A train's versions as an interval [lo, next): "7.10" is 7.10 up to (not including) 7.11.
+interface Train {
+  name: string;
+  lo: string;
+  next: string;
+}
+
+function trainRange(name: string): Train | undefined {
+  const m = /^(\d+)\.(\d+)$/.exec(name);
+  return m ? { name, lo: name, next: `${m[1]}.${Number(m[2]) + 1}` } : undefined;
+}
+
+const has = (list: readonly string[], value: unknown): boolean => typeof value === "string" && list.includes(value);
+const cmpTrain = (a: string, b: string): number => compareVersions(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+const inTrain = (v: string, t: Train): boolean => compareVersions(v, t.lo) >= 0 && compareVersions(v, t.next) < 0;
+// At an equal version, later_than (that version is affected) is the higher fix; ties broken by string for determinism.
+const cmpFix = (a: Fix, b: Fix): number =>
+  compareVersions(a.version, b.version) || (a.kind === b.kind ? 0 : a.kind === "later_than" ? 1 : -1) || (a.version < b.version ? -1 : a.version > b.version ? 1 : 0);
+
+// Can a range rule hold a version of train t? Bounds are compared literally; a prefix restricts as evaluate does.
+// Returns the rule's cause in t, or undefined when it holds no version of t.
+function rangeCause(rule: Rule, t: Train, scopedTrains: string[]): Cause | undefined {
+  const overlaps =
+    (rule.lo === undefined || compareVersions(rule.lo, t.next) < 0) &&
+    (rule.hi === undefined || (rule.hiInclusive ? compareVersions(rule.hi, t.lo) >= 0 : compareVersions(rule.hi, t.lo) > 0));
+  if (!overlaps) return undefined;
+  if (rule.prefix !== undefined) {
+    if (rule.lo === undefined) {
+      // A train-scoped statement (D-24, hard mode): it covers its own train; a version of another stated train
+      // is not matched; one in no stated train is unverified in evaluate.
+      const own = tokenize(rule.prefix).length <= 2 && startsWithTokens(t.lo, rule.prefix);
+      if (!own) {
+        const other = scopedTrains.some((p) => p !== rule.prefix && tokenize(p).length <= 2 && startsWithTokens(t.lo, p));
+        return other ? undefined : { cause: "unparsed" };
+      }
+    } else if (!startsWithTokens(t.lo, rule.prefix) && !startsWithTokens(rule.prefix, t.lo)) {
+      return undefined;
+    }
+  }
+  if (rule.status !== "affected") return { cause: "unparsed" }; // status unknown
+  if (rule.hi === undefined || compareVersions(rule.hi, t.next) >= 0) return { cause: "no_fix" };
+  // "<= 26.07" in train 26.07 may mean the whole line as written.
+  if (rule.hiInclusive && tokenize(rule.hi).length <= 2) return { cause: "no_fix" };
+  return { cause: "fix", fix: { version: rule.hi, kind: rule.hiInclusive ? "later_than" : "first_fixed" } };
+}
+
+function ruleCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[]): Cause | undefined {
+  if (typeof rule !== "object" || rule === null || !has(RULE_KINDS, rule.kind) || !has(STATUSES, rule.status)) return { cause: "unparsed" };
+  if (rule.status === "unaffected") return undefined;
+  switch (rule.kind) {
+    case "unspecified":
+    case "unparsed":
+      return { cause: "unparsed" };
+    case "all":
+      return { cause: rule.status === "affected" ? "no_fix" : "unparsed" };
+    case "exact": {
+      const v = rule.value;
+      if (typeof v !== "string") return { cause: "unparsed" };
+      if (!inTrain(v, t) && trainKey(vendor, v) !== t.name) return undefined;
+      return { cause: rule.status === "affected" ? "enumerated" : "unparsed" };
+    }
+    default:
+      if ((rule.lo !== undefined && typeof rule.lo !== "string") || (rule.hi !== undefined && typeof rule.hi !== "string")) return { cause: "unparsed" };
+      return rangeCause(rule, t, scopedTrains);
+  }
+}
+
+const worse = (a: Cause | undefined, b: Cause | undefined): Cause | undefined => {
+  if (!a || !b) return a ?? b;
+  if (a.cause === "fix" && b.cause === "fix") return cmpFix(a.fix, b.fix) >= 0 ? a : b;
+  return CVE_RANK[a.cause] <= CVE_RANK[b.cause] ? a : b;
+};
+
+// What one CVE says about train t; undefined when it does not mention t (D-21: never read as clear).
+function cveCause(entries: NormalizedEntry[], t: Train | undefined, vendor: string): Cause | undefined {
+  if (!Array.isArray(entries) || entries.length === 0 || !t) return { cause: "unparsed" };
+  let out: Cause | undefined;
+  for (const e of entries) {
+    if (typeof e !== "object" || e === null || !Array.isArray(e.rules) || e.rules.length === 0 || !has(STATUSES, e.defaultStatus)) {
+      return { cause: "unparsed" };
+    }
+    if (e.defaultStatus === "affected") out = worse(out, { cause: "no_fix" });
+    const scoped = e.rules.filter((r) => r?.kind === "range" && r.lo === undefined && typeof r.prefix === "string").map((r) => r.prefix as string);
+    for (const r of e.rules) out = worse(out, ruleCause(r, t, vendor, scoped));
+  }
+  // A CVE's own cause is its worst: an exact listing only counts when it has no fix in the train.
+  return out;
+}
+
+// The next version: the last digit run plus one, zero-padded to its width ("7.4.3" -> "7.4.4", "26.07" -> "26.08").
+const succ = (v: string): string => v.replace(/(\d+)(?!.*\d)/, (d) => String(Number(d) + 1).padStart(d.length, "0"));
+
+// The safety net: undefined when the version may be given, else the status the row takes instead.
+function check(input: SafeVersionInput, train: string, fix: Fix): "no_fix" | "unparsed" | undefined {
+  const { product, cves } = input;
+  if (trainOf(product, fix.version) !== train) return "unparsed";
+  const probes = [fix.kind === "first_fixed" ? fix.version : succ(fix.version)];
+  for (const c of cves)
+    for (const e of c.entries)
+      for (const r of e.rules)
+        for (const b of [r.lo, r.hi, r.value])
+          if (typeof b === "string" && trainOf(product, b) === train && compareVersions(b, fix.version) > 0 && !probes.includes(b)) probes.push(b);
+  let affected = false;
+  for (const p of probes) {
+    for (const c of cves) {
+      const s = evaluate(c.entries, { version: p, versionPattern: product.versionPattern }).status;
+      if (s === "unverified") return "unparsed";
+      if (s === "affected") affected = true;
+    }
+  }
+  if (affected) return "no_fix";
+  // later_than: the inclusive bound must really cover the version itself.
+  if (fix.kind === "later_than" && !cves.some((c) => evaluate(c.entries, { version: fix.version, versionPattern: product.versionPattern }).status === "affected")) {
+    return "unparsed";
+  }
+  return undefined;
+}
+
+export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[] {
+  const { product, cves } = input;
+  const names = new Set<string>(input.knownTrains ?? []);
+  for (const c of cves)
+    for (const e of Array.isArray(c.entries) ? c.entries : [])
+      for (const r of Array.isArray(e?.rules) ? e.rules : [])
+        for (const b of [r?.lo, r?.hi, r?.value]) {
+          const t = typeof b === "string" ? trainKey(product.vendor, b) : null;
+          if (t !== null) names.add(t);
+        }
+  const vp = product.versionPattern;
+  const noPattern = typeof vp !== "string" || vp === "";
+
+  return [...names].sort(cmpTrain).map((train): SafeVersionRow => {
+    const range = trainRange(train);
+    const causes = cves.map((c) => cveCause(c.entries, range, product.vendor)).filter((c): c is Cause => c !== undefined);
+    let status: SafeVersionStatus;
+    let fix: Fix | undefined;
+    if (input.unmappedCount !== 0) status = "unmapped";
+    else if (noPattern) status = "pattern_not_set";
+    else if (causes.length === 0) status = "no_data_in_window";
+    else if (causes.some((c) => c.cause === "unparsed")) status = "unparsed";
+    else if (causes.some((c) => c.cause === "no_fix")) status = "no_fix";
+    else if (causes.some((c) => c.cause === "enumerated")) status = "enumerated_only";
+    else {
+      for (const c of causes) if (c.cause === "fix" && (!fix || cmpFix(c.fix, fix) > 0)) fix = c.fix;
+      const blocked = fix ? check(input, train, fix) : "unparsed";
+      if (blocked) {
+        status = blocked;
+        fix = undefined;
+      } else status = "clear_from";
+    }
+    return {
+      product: product.id,
+      train,
+      lowest_clear: fix?.version ?? null,
+      lowest_clear_kind: fix?.kind ?? null,
+      status,
+      cves: causes.length,
+      not_listed: cves.length - causes.length,
+      as_of: input.asOf,
+      coverage: input.coverage,
+    };
+  });
 }
