@@ -165,6 +165,19 @@ test("D2b classify splits fails, warns and notes and leaves evaluate unchanged",
   assert.equal(ops.evaluate(st, NOW).length, 2, "evaluate still reports both");
 });
 
+test("D2b classify fails closed when the metric is not a number", () => {
+  const fire: ops.Rule = { id: "unmapped-products", check: () => "backlog" };
+  const within = ops.classify(JSON.parse(body(NOW)), NOW, [ack({ ceiling: 2000 })] as never, [fire]);
+  assert.equal(within.warns.length, 1, JSON.stringify(within));
+  for (const bad of [null, undefined, Number.NaN, "1"]) {
+    const st = JSON.parse(body(NOW));
+    st.unmapped_over_24h = bad;
+    const c = ops.classify(st, NOW, [ack({ ceiling: 2000 })] as never, [fire]);
+    assert.equal(c.fails.length, 1, `${String(bad)}: ${JSON.stringify(c)}`);
+    assert.deepEqual(c.warns, []);
+  }
+});
+
 // ----------------------------------------------------------- negative: FAIL
 
 test("D2b a metric above the ceiling is FAIL, naming the ceiling", async () => {
