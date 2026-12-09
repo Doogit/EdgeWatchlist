@@ -8,6 +8,11 @@
 -- stats.backfill and are ignored here). Add only: one nullable column, and
 -- 0012's refresh_status() body with that one field added. The value is a count
 -- derived from public data (D-58 dated line 2026-12-09).
+--
+-- Rollout order: apply this migration first, then deploy the ops-status
+-- function. The function selects the new column, so deployed first it returns
+-- 503 until the column exists. If the number 0017 changes at merge, rename the
+-- file and the "0017 (D2)" mention in docs/ARCHITECTURE.md (and its root copy).
 
 alter table public.ops_status add column cvelist_data_lag_seconds integer;
 
@@ -33,7 +38,7 @@ language sql security definer set search_path = '' as $$
     (select count(*) from public.jobs where status = 'pending' and kind <> 'renormalize_cve'),
     (select pg_catalog.min(created_at) from public.jobs where status = 'pending' and kind <> 'renormalize_cve'),
     (select case when r.lag ~ '^[0-9]{1,9}(\.[0-9]+)?$' then pg_catalog.round(r.lag::numeric)::integer end
-       from (select stats->>'lag_seconds' as lag
+       from (select case when pg_catalog.jsonb_typeof(stats->'lag_seconds') = 'number' then stats->>'lag_seconds' end as lag
                from public.ingest_runs
               where source = 'cvelist' and status = 'ok' and finished_at is not null and stats->>'backfill' is null
               order by finished_at desc, id desc
