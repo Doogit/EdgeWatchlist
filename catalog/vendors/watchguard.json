@@ -111,6 +111,36 @@
    "vendor": "WatchGuard",
    "product": "Endpoint Security",
    "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "SSO Agent",
+   "reason": "Windows host agent (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "SSO Client",
+   "reason": "Windows host client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "AuthPoint Password Manager",
+   "reason": "Cloud password manager/app; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "SSO Terminal Services Agent",
+   "reason": "Windows host agent/client for the Authentication Gateway; endpoint/host component out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "Panda Dome",
+   "reason": "consumer antivirus (U2.4 aliases panel 2026-12-08)"
   }
  ]
 }
