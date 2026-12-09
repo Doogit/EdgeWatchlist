@@ -36,8 +36,9 @@ export function hasTopLevelAlternation(src: string): boolean {
   return false;
 }
 
-// True when a group that contains a quantifier is itself quantified (+, *, {): the shape behind
-// catastrophic backtracking, as in ^(\d+)+$. Conservative. Twin of hasNestedQuantifier in
+// True when a group that contains a quantifier or a | is itself quantified (+, *, {): the shape behind
+// catastrophic backtracking, as in ^(\d+)+$ or ^(\d|\d)+$. Conservative. Chains of top-level quantifiers
+// are polynomial and not refused; the 64-character cap and human review bound them. Twin of hasNestedQuantifier in
 // packages/matcher/src/evaluate.ts (scripts do not import the matcher); keep the two in step.
 export function hasNestedQuantifier(src: string): boolean {
   const groups: boolean[] = [];
@@ -47,8 +48,10 @@ export function hasNestedQuantifier(src: string): boolean {
     if (c === "\\") i++;
     else if (inClass) inClass = c !== "]";
     else if (c === "[") inClass = true;
-    else if (c === "(") groups.push(false);
-    else if (c === ")") {
+    else if (c === "(") {
+      groups.push(false);
+      if (src[i + 1] === "?") i++; // group prefix (?:, (?=, (?<n>: not a quantifier
+    } else if (c === ")") {
       const inner = groups.pop() ?? false;
       const next = src[i + 1];
       if (inner && (next === "+" || next === "*" || next === "{")) return true;
@@ -56,7 +59,7 @@ export function hasNestedQuantifier(src: string): boolean {
         if (groups.length) groups[groups.length - 1] = true;
       } else if (inner && groups.length) groups[groups.length - 1] = true;
     } else if (groups.length) {
-      const quantifier = c === "+" || c === "*" || (c === "?" && src[i - 1] !== "(") || (c === "{" && /^\{\d+,\d*\}/.test(src.slice(i)));
+      const quantifier = c === "+" || c === "*" || c === "?" || c === "|" || (c === "{" && /^\{\d+,\d*\}/.test(src.slice(i)));
       if (quantifier) groups[groups.length - 1] = true;
     }
   }

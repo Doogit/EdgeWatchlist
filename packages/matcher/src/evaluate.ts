@@ -95,9 +95,11 @@ const unverifiedData = (why: string): Verdict => ({ status: "unverified", reason
 const BAD_FORMAT = "version format not recognised";
 const MAX_VERSION = 64;
 
-// True when a group that contains a quantifier is itself quantified (+, *, {): the shape behind
-// catastrophic backtracking, as in ^(\d+)+$. Conservative: it also refuses harmless cases such as
+// True when a group that contains a quantifier or a | is itself quantified (+, *, {): the shape behind
+// catastrophic backtracking, as in ^(\d+)+$ or ^(\d|\d)+$. Conservative: it also refuses harmless cases such as
 // ^(\d+\.)+$. Escapes and character classes are skipped. Twin: hasNestedQuantifier in scripts/check-catalog.ts.
+// Not refused: chains of top-level quantifiers (^\d*\d*\d*$) are polynomial; the 64-character cap and
+// human review of catalog PRs bound them.
 export function hasNestedQuantifier(src: string): boolean {
   const groups: boolean[] = [];
   let inClass = false;
@@ -106,8 +108,10 @@ export function hasNestedQuantifier(src: string): boolean {
     if (c === "\\") i++;
     else if (inClass) inClass = c !== "]";
     else if (c === "[") inClass = true;
-    else if (c === "(") groups.push(false);
-    else if (c === ")") {
+    else if (c === "(") {
+      groups.push(false);
+      if (src[i + 1] === "?") i++; // group prefix (?:, (?=, (?<n>: not a quantifier
+    } else if (c === ")") {
       const inner = groups.pop() ?? false;
       const next = src[i + 1];
       if (inner && (next === "+" || next === "*" || next === "{")) return true;
@@ -115,14 +119,15 @@ export function hasNestedQuantifier(src: string): boolean {
         if (groups.length) groups[groups.length - 1] = true;
       } else if (inner && groups.length) groups[groups.length - 1] = true;
     } else if (groups.length) {
-      const quantifier = c === "+" || c === "*" || (c === "?" && src[i - 1] !== "(") || (c === "{" && /^\{\d+,\d*\}/.test(src.slice(i)));
+      const quantifier = c === "+" || c === "*" || c === "?" || c === "|" || (c === "{" && /^\{\d+,\d*\}/.test(src.slice(i)));
       if (quantifier) groups[groups.length - 1] = true;
     }
   }
   return false;
 }
 
-// One compiled RegExp per pattern string; null means the pattern could not be read.
+// One compiled RegExp per pattern string; null means the pattern could not be read. One entry per catalog
+// pattern: callers must pass catalog patterns, never row data, or this grows without limit.
 const compiled = new Map<string, RegExp | null>();
 function compile(pattern: string): RegExp | null {
   let re = compiled.get(pattern);
@@ -142,7 +147,8 @@ function patternVerdict(installed: Installed): Verdict | undefined {
   if (typeof pattern !== "string" || pattern === "") return { status: "unverified", reason: "version pattern not set" };
   const re = compile(pattern);
   if (!re) return { status: "unverified", reason: "version pattern could not be read" };
-  const version = String(installed.version).trim();
+  if (typeof installed.version !== "string") return { status: "unverified", reason: "installed version has no version number" };
+  const version = installed.version.trim();
   return version.length <= MAX_VERSION && re.test(version) ? undefined : { status: "unverified", reason: BAD_FORMAT };
 }
 
