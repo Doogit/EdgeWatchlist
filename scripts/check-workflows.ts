@@ -30,12 +30,15 @@
 //   workflow has no trigger but push and pull_request. So only a tag push gets an OIDC token to sign
 //   with; any other event, including the ones that run PR code or PR artifacts, does not (PR #70
 //   review r1 S2 and r2 R2-S1, U4.9b).
+// (7) repo scan with a watch list (the CLI passes WATCHED from schedule-watch.ts): every workflow with
+//   an `on.schedule` trigger is in WATCHED, and every WATCHED file that is scanned has one (D-44, C29).
 // Secret and environment names are compared case-insensitively, as GitHub does.
 // Expressions are the `${{ ... }}` spans of each string, plus the whole value of every `if:`.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMap, isPair, isScalar, parseAllDocuments, visit } from "yaml";
+import { WATCHED } from "./schedule-watch.ts";
 
 export type Violation = { file: string; job: string; rule: number; message: string };
 export type Kind = "workflow" | "action";
@@ -412,7 +415,24 @@ function actionFiles(dir: string): string[] {
     .sort();
 }
 
-export function checkRepo(root: string): { files: number; violations: Violation[] } {
+// Rule 7 (repo scan with a watch list): a workflow with an `on.schedule` trigger must be in `watched`
+// (the repo-relative paths schedule-watch.ts checks), and a watched file that is scanned must have one.
+// A file that cannot be parsed already has its rule 0 violation, so it is skipped here.
+function checkSchedule(path: string, file: string, watched: readonly string[]): Violation[] {
+  const root = load(path, file);
+  if (Array.isArray(root)) return [];
+  const scheduled = triggers(root.on).includes("schedule");
+  const isWatched = watched.includes(file);
+  if (scheduled && !isWatched) {
+    return [{ file, job: "(workflow)", rule: 7, message: "has a schedule trigger but is not in WATCHED (scripts/schedule-watch.ts); add it so its state is checked" }];
+  }
+  if (!scheduled && isWatched) {
+    return [{ file, job: "(workflow)", rule: 7, message: "is in WATCHED (scripts/schedule-watch.ts) but has no schedule trigger" }];
+  }
+  return [];
+}
+
+export function checkRepo(root: string, watched?: readonly string[]): { files: number; violations: Violation[] } {
   const wfDir = join(root, ".github", "workflows");
   const label = (p: string) => relative(root, p).replaceAll("\\", "/");
   if (!existsSync(wfDir)) {
@@ -424,7 +444,10 @@ export function checkRepo(root: string): { files: number; violations: Violation[
     .map((n) => join(wfDir, n));
   const actions = actionFiles(join(root, ".github", "actions"));
   const violations = [
-    ...workflows.flatMap((p) => checkFile(p, "workflow", label(p), root)),
+    ...workflows.flatMap((p) => [
+      ...checkFile(p, "workflow", label(p), root),
+      ...(watched ? checkSchedule(p, label(p), watched) : []),
+    ]),
     ...actions.flatMap((p) => checkFile(p, "action", label(p), root)),
   ];
   if (workflows.length === 0) {
@@ -436,7 +459,7 @@ export function checkRepo(root: string): { files: number; violations: Violation[
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
   const root = process.argv[2] ?? fileURLToPath(new URL("..", import.meta.url));
-  const { files, violations } = checkRepo(root);
+  const { files, violations } = checkRepo(root, WATCHED);
   for (const v of violations) console.error(`${v.file}: job ${v.job}: rule ${v.rule}: ${v.message}`);
   console.log(`check-workflows: checked ${files} files, ${violations.length} violations`);
   process.exit(violations.length > 0 ? 1 : 0);
