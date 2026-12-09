@@ -68,7 +68,7 @@ test("the pattern is case-sensitive (no flags)", () => {
 test("precision guard: a version that is a strict token prefix of a bound is unverified", () => {
   const e = range("7.0.0", "7.4.3");
   // No quantified group around a quantifier: ^\d+(\.\d+)*$ is now refused as unreadable (U2.8 review r1, S1).
-  const any = String.raw`^\d{1,9}(\.\d{1,9})?(\.\d{1,9})?(\.\d{1,9})?$`; // bounded: 4 unbounded quantifiers are refused (r3)
+  const any = String.raw`^\d{1,9}(\.\d{1,9})?(\.\d{1,9})?(\.\d{1,9})?$`; // 9 x 10^3 = 9000 choices, under the r5 bound
   // Owner decision 2026-12-08, D-22: the guard fires only when the otherwise verdict is not_affected or
   // not_listed; 7.4 is inside 7.0.0 .. 7.4.3, so it stays affected.
   assert.equal(ev(e, { version: "7.4", versionPattern: any }).status, "affected", "7.4 vs hi 7.4.3");
@@ -152,8 +152,9 @@ test("S1: a quantified group that contains a quantifier is unreadable", () => {
     assert.equal(ev(e, { version: "123", versionPattern }).reason, UNREADABLE, versionPattern);
     assert.equal(ev(e, { version: "123", versionPattern }).status, "unverified", versionPattern);
   }
-  // Control: a group with a quantifier inside but none after it is still read.
-  assert.equal(ev(e, { version: "7.4.5", versionPattern: String.raw`^(\d+)\.(\d+)\.(\d+)$` }).status, "affected");
+  // Control: a group with a quantifier inside but none after it is still read. Round 5: ^(\d+)\.(\d+)\.(\d+)$ scores
+  // 65^3 = 274625 choices, over the 10000 bound, so the control keeps one unbounded quantifier (65 x 9 x 9 = 5265).
+  assert.equal(ev(e, { version: "7.4.5", versionPattern: String.raw`^(\d+)\.(\d{1,9})\.(\d{1,9})$` }).status, "affected");
 });
 
 // Round 2, SF1 and N-a: quantified alternation and an escaped-paren look-back slip also backtrack. Short version so nothing hangs on old code.
@@ -171,10 +172,74 @@ test("R2: a quantified group that contains an alternation or an escaped paren qu
 // Round 3, SF-A: a chain of top-level unbounded quantifiers is polynomial of high degree. More than 3 is refused.
 test("R3 SF-A: a pattern with more than 3 unbounded quantifiers is unreadable", () => {
   const e = range("1.2.0", "1.2.9");
-  // Control first: 3 unbounded quantifiers stay readable.
-  assert.equal(ev(e, { version: "1.2.3", versionPattern: String.raw`^\d+\.\d+\.\d+$` }).status, "affected");
+  // Control first: 2 unbounded quantifiers stay readable (65 x 65 = 4225 choices). Round 5 replaced the count of 3 with
+  // the 10000-choice bound, so ^\d+\.\d+\.\d+$ (65^3 = 274625) is now refused; asserted below so the change is visible.
+  assert.notEqual(ev(e, { version: "1.3", versionPattern: String.raw`^\d+\.\d+$` }).reason, UNREADABLE);
+  assert.equal(ev(e, { version: "1.2.3", versionPattern: String.raw`^\d+\.\d+\.\d+$` }).reason, UNREADABLE);
   const versionPattern = String.raw`^[vV]?\d+[.-]?\d*[.-]?\d*[.-]?\d*[.-]?\d*[.-]?\d*[.-]?\d*$`;
   const v = ev(e, { version: "1", versionPattern });
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, UNREADABLE);
+});
+
+// Round 5, SF-1: the product of quantifier and alternation choices is bounded at 10000 (an unbounded quantifier counts
+// as 65, since versions are capped at 64 characters). Lookarounds and backreferences are refused. The reviewer's probe
+// patterns pass every earlier check but take 0.1 to 44 s on a 64-character version; a short version keeps old code fast.
+const D64 = String.raw`\d{0,64}`;
+const R5_PROBES = [
+  `^R${D64.repeat(8)}$`,
+  String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2} ?\(${String.raw`\d{0,9}\.?`.repeat(8)}\)$`,
+  `^${"[A-Za-z]{0,64}".repeat(8)}$`,
+  String.raw`^R${String.raw`\d?`.repeat(28)}$`,
+  `^R${D64.repeat(6)}$`,
+  `^V${D64.repeat(6)}$`,
+  String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}\(${String.raw`\d{0,9}\.?`.repeat(6)}\d{0,9}\)$`,
+  String.raw`^\d{1,2}\.\d{1,2}_Update${D64.repeat(6)}$`,
+  String.raw`^\d{2}\.\d{2}-RELEASE-p${D64.repeat(6)}$`,
+  String.raw`^\d{1,2}\.\d{1,2}${"[a-z]{0,64}".repeat(6)}$`,
+  `^${"[A-Za-z]{0,64}".repeat(6)}$`,
+  String.raw`^\d{1,2} ${D64.repeat(6)}$`,
+  `^${String.raw`\d{0,9},?`.repeat(7)}$`,
+  `^${String.raw`\d{0,9}_?`.repeat(7)}$`,
+  `^${String.raw`[\dx]{0,64}`.repeat(6)}$`,
+  String.raw`^R${String.raw`\d?`.repeat(24)}$`,
+  `^${String.raw`\d{0,64}?`.repeat(6)}$`,
+];
+
+test("R5 SF-1: the reviewer's slow patterns are unreadable", () => {
+  const e = range("7.4.0", "7.4.7");
+  for (const versionPattern of R5_PROBES) {
+    const v = ev(e, { version: "1", versionPattern });
+    assert.equal(v.status, "unverified", versionPattern);
+    assert.equal(v.reason, UNREADABLE, versionPattern);
+  }
+});
+
+test("R5: lookarounds and backreferences are unreadable", () => {
+  const e = range("7.4.0", "7.4.7");
+  // Control first: the same version and shape with no lookaround is read.
+  assert.equal(ev(e, { version: "7.4.5", versionPattern: String.raw`^\d\.\d\.\d$` }).status, "affected");
+  const bad = [
+    String.raw`^(?=\d)\d\.\d\.\d$`,
+    String.raw`^(?!0)\d\.\d\.\d$`,
+    String.raw`^\d\.\d\.(?<=\.)\d$`,
+    String.raw`^\d\.\d\.(?<!-)\d$`,
+    String.raw`^(\d)\.\d\.\d\1?$`,
+    String.raw`^(?<a>\d)\.\d\.\d\k<a>?$`,
+  ];
+  for (const versionPattern of bad) {
+    const v = ev(e, { version: "7.4.5", versionPattern });
+    assert.equal(v.status, "unverified", versionPattern);
+    assert.equal(v.reason, UNREADABLE, versionPattern);
+  }
+});
+
+test("R5: a pattern of exactly 10000 choices is read; 10001 is unreadable", () => {
+  const e = range("7.4.0", "7.4.7");
+  // 100 x 100 = 10000.
+  assert.equal(ev(e, { version: "7.4.5", versionPattern: String.raw`^\d{1,100}\.\d{1,100}\.\d$` }).status, "affected");
+  // 73 x 137 = 10001.
+  const v = ev(e, { version: "7.4.5", versionPattern: String.raw`^\d{1,73}\.\d{1,137}\.\d$` });
   assert.equal(v.status, "unverified");
   assert.equal(v.reason, UNREADABLE);
 });
@@ -196,7 +261,7 @@ test("S1: a version over 64 characters is not recognised; 64 is still tested", (
 });
 
 // N2: guard cases on the not_affected sources and the zero-token exception (may be green on arrival).
-const ANY = String.raw`^\d{1,9}(\.\d{1,9})?(\.\d{1,9})?(\.\d{1,9})?$`; // bounded: 4 unbounded quantifiers are refused (r3)
+const ANY = String.raw`^\d{1,9}(\.\d{1,9})?(\.\d{1,9})?(\.\d{1,9})?$`; // 9 x 10^3 = 9000 choices, under the r5 bound
 
 test("N2: the guard fires on an unaffected-rule hit", () => {
   const e: NormalizedEntry = {
