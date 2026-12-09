@@ -781,7 +781,7 @@
   {
    "source": "cna",
    "vendor": "Ubiquiti Inc",
-   "product": "UniFi Access G2 Reader Pro ",
+   "product": "UniFi Access G2 Reader Pro",
    "reason": "door access hardware; whitespace variant (U2.4 aliases panel 2026-12-08)"
   },
   {
@@ -799,7 +799,7 @@
   {
    "source": "cna",
    "vendor": "Ubiquiti Inc",
-   "product": "UniFi Access Reader Pro ",
+   "product": "UniFi Access Reader Pro",
    "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
   },
   {
@@ -835,7 +835,7 @@
   {
    "source": "cna",
    "vendor": "Ubiquiti Inc",
-   "product": "Update UniFi Connect Display Cast ",
+   "product": "Update UniFi Connect Display Cast",
    "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
   },
   {
