@@ -12,7 +12,9 @@
 // cut the batch or BATCH_START_DEADLINE_MS has passed ("time"), CPU_BUDGET_MS
 // is used up, the deltaLog parse aside ("cpu"), or the lock is held elsewhere ("lock"). Any fetch or
 // deltaLog failure calls db.fail for that batch's run, leaves the cursor where
-// the batch before left it, and ends the invocation (500).
+// the batch before left it, and ends the invocation (500). A start RPC that
+// throws between batches is logged and ends the invocation (500, stopped
+// "start_error"); the batches before it stay applied.
 
 import { checkSecret } from "../_shared/auth.ts";
 import {
@@ -204,7 +206,16 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     else if (cpuUsed - logCpu >= deps.cpuBudgetMs) stopped = "cpu";
     else {
       started = deps.now();
-      const next = await deps.db.start();
+      let next: Run | null;
+      try {
+        next = await deps.db.start();
+      } catch (e) {
+        // No run id to fail. If the start committed and only its response was lost, its run row
+        // stays 'running' until the lease expires and the next start marks it failed.
+        const text = clip(e instanceof Error ? e.message : String(e), LIMITS.maxErrorText);
+        deps.log(`ingest-cves: the start RPC for batch ${batches + 1} failed after ${batches} applied batch(es), cursor ${done.cursor}: ${text}`);
+        return json(500, { status: "failed", cursor: done.cursor, batches, stopped: "start_error" });
+      }
       if (next !== null) {
         run = next;
         prev = done.cursor;
