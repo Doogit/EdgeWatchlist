@@ -4,9 +4,9 @@
 //
 // A wrong version here is a silent miss (CLAUDE.md rule 2), so any doubt gives null. Status precedence (first wins):
 // unmapped, pattern_not_set, no_data_in_window, unparsed, no_fix, enumerated_only, then clear_from. Before a version
-// is given, the matcher's own evaluate() checks it (and, for later_than, the next version) and every rule bound that
-// lies above it in the train by position, whether or not it passes the pattern, against every CVE; affected makes
-// the row no_fix, unverified makes it unparsed.
+// is given, the matcher's own evaluate() checks it against every CVE, with no platform and with a platform no entry
+// names (see check() for the probes); affected makes the row no_fix, unverified makes it unparsed. Rows exist only
+// for trains a bound names and for knownTrains: a train with no row is unknown, never clear.
 import { compareVersions, startsWithTokens, tokenize } from "./compare.ts";
 import { evaluate } from "./evaluate.ts";
 import { trainKey, trainOf } from "./train.ts";
@@ -154,6 +154,16 @@ function cveCause(entries: NormalizedEntry[], t: Train | undefined, vendor: stri
 
 // The next version: the last digit run plus one, zero-padded to its width ("7.4.3" -> "7.4.4", "26.07" -> "26.08").
 const succ = (v: string): string => v.replace(/(\d+)(?!.*\d)/, (d) => String(Number(d) + 1).padStart(d.length, "0"));
+// A version's shorter forms, token by token: "9.18.6.2" -> "9.18", "9.18.6".
+const shorter = (b: string): string[] =>
+  [...b.toLowerCase().matchAll(/\d+|[a-z]+/g)].slice(0, -1).map((m) => b.slice(0, (m.index ?? 0) + m[0].length));
+// Versions just above b: "7.2.6" -> "7.2.6.1", "7.2.7", "7.2.6-1", the lowest above b in the dotted and dashed
+// forms the catalog patterns take. evaluate()'s answer does not change between two bounds, so the lowest of these
+// that passes the pattern stands for the gap above b.
+const justAbove = (b: string): string[] => [`${b}.1`, succ(b), `${b}-1`];
+// A platform no entry names: evaluate() splits an entry's platform names on "/" and ",", so none can be "/".
+// With platform-split entries whose answers differ, such a device is unverified (D-25).
+const NO_ENTRY_PLATFORM = "/";
 
 // The safety net: undefined when the version may be given, else the status the row takes instead.
 function check(input: SafeVersionInput, train: string, fix: Fix): "no_fix" | "unparsed" | undefined {
@@ -174,12 +184,26 @@ function check(input: SafeVersionInput, train: string, fix: Fix): "no_fix" | "un
             !probes.includes(b)
           )
             probes.push(b);
+  // Also probed, when they pass the pattern, lie in the train and are not below the given version (for later_than,
+  // above it): the versions just above the fix and each bound, where an entry's answer can fall back to its
+  // default (platform-split entries can then differ), and the shorter forms of each, since evaluate() calls an
+  // installed version less precise than a bound unverified ("9.18.6" against "9.18.6.2"; the fix "9.18.5.0"
+  // equals an installed "9.18.5").
+  const covered = (s: string): boolean => {
+    const c = compareVersions(s, fix.version);
+    return (fix.kind === "first_fixed" ? c >= 0 : c > 0) && trainOf(product, s) === train;
+  };
+  for (const b of [fix.version, ...probes.slice(1)])
+    for (const s of [...justAbove(b), ...shorter(b)]) if (!probes.includes(s) && covered(s)) probes.push(s);
   let affected = false;
   for (const p of probes) {
     for (const c of cves) {
-      const s = evaluate(c.entries, { version: p, versionPattern: product.versionPattern }).status;
-      if (s === "unverified") return "unparsed";
-      if (s === "affected") affected = true;
+      // No platform covers every entry; a platform no entry names catches entries whose answers differ.
+      for (const platform of [undefined, NO_ENTRY_PLATFORM]) {
+        const s = evaluate(c.entries, { version: p, versionPattern: product.versionPattern, platform }).status;
+        if (s === "unverified") return "unparsed";
+        if (s === "affected") affected = true;
+      }
     }
   }
   if (affected) return "no_fix";
@@ -231,7 +255,7 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
       cves: causes.length,
       not_listed: cves.length - causes.length,
       as_of: input.asOf,
-      coverage: input.coverage,
+      coverage: { ...input.coverage },
     };
   });
 }
