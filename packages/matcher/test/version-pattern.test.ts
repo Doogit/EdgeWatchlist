@@ -68,9 +68,11 @@ test("the pattern is case-sensitive (no flags)", () => {
 test("precision guard: a version that is a strict token prefix of a bound is unverified", () => {
   const e = range("7.0.0", "7.4.3");
   const any = String.raw`^\d+(\.\d+)*$`;
-  const p = ev(e, { version: "7.4", versionPattern: any });
-  assert.equal(p.status, "unverified", "7.4 vs hi 7.4.3");
-  assert.equal(p.reason, BAD_FORMAT);
+  // Owner decision 2026-12-08, D-22: the guard fires only when the otherwise verdict is not_affected or
+  // not_listed; 7.4 is inside 7.0.0 .. 7.4.3, so it stays affected.
+  assert.equal(ev(e, { version: "7.4", versionPattern: any }).status, "affected", "7.4 vs hi 7.4.3");
+  // Missing parts count as zero: 7.4 against a bound 7.4.0 is not less precise.
+  assert.equal(ev(range("7.0.0", "7.4.0"), { version: "7.4", versionPattern: any }).status, "not_listed");
   // 7.5 is not a prefix of 7.4.3: evaluated normally, above the bound, so not_listed.
   assert.equal(ev(e, { version: "7.5", versionPattern: any }).status, "not_listed");
   // 12.12 against hi 12.12 has equal length: no guard, exclusive bound so not_listed.
@@ -105,10 +107,9 @@ test("real record CVE-2026-8247: a version less precise than the 12.12.1 bound i
   const pattern = String.raw`^\d{2,4}\.\d{1,2}(\.\d{1,2})?(_Update\d+)?$`;
   // Positive first (passes on the old source): a full version inside the range.
   assert.equal(ev(e, { version: "12.11.2", versionPattern: pattern }).status, "affected");
+  // Owner decision 2026-12-08, D-22: both land inside a range, so the guard does not fire and they stay affected.
   for (const version of ["12.12", "2026.2"]) {
-    const v = ev(e, { version, versionPattern: pattern });
-    assert.equal(v.status, "unverified", version);
-    assert.equal(v.reason, BAD_FORMAT, version);
+    assert.equal(ev(e, { version, versionPattern: pattern }).status, "affected", version);
   }
   // Same version number as the 12.12 case, not less precise than 12.12.1 once it has three parts.
   assert.equal(ev(e, { version: "12.12.0", versionPattern: pattern }).status, "affected");
