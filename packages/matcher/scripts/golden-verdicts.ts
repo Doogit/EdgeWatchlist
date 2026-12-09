@@ -7,7 +7,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { evaluate } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
-import { catalogPattern } from "./catalog-pattern.ts";
 import type { CnaAffected } from "../src/types.ts";
 
 interface Fixture {
@@ -23,6 +22,7 @@ interface Device {
 }
 
 export const GOLDEN_URL = new URL("../test/golden-verdicts.tsv", import.meta.url);
+export const GOLDEN_ANY_VERSION = "^.+$"; // test-only, never a catalog value
 export const GOLDEN_HEADER = "cve\tdevice\tstatus\treason\tnote";
 
 const lt = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -39,7 +39,9 @@ export function goldenRows(): string[] {
     for (const d of devices) {
       const named = entries.filter((e) => e.product === d.product);
       if (!named.length) continue;
-      const v = evaluate(named, { version: d.version, qualifier: d.qualifier, versionPattern: catalogPattern(d.vendor, d.product) });
+      // Test-only any-version pattern (U2.8 review r3 SF-B): the golden file pins the rule logic, not the
+      // catalog patterns, so it stays comparable with the file from before D-22 gated every verdict on a pattern.
+      const v = evaluate(named, { version: d.version, qualifier: d.qualifier, versionPattern: GOLDEN_ANY_VERSION });
       const device = `${d.vendor}|${d.product}|${d.version}${d.qualifier ? `|${d.qualifier}` : ""}`;
       rows.push({ cve: f.id, device, line: [f.id, device, v.status, clean(v.reason), clean(v.note ?? "")].join("\t") });
     }

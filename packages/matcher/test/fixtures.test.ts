@@ -55,6 +55,31 @@ test("sample watchlist verdict counts (Oct-Nov cohort)", () => {
   assert.deepEqual(count("pfSense Plus", "26.07.1"), [0, 17, 0, 0]);
 });
 
+// U2.8 review r3 SF-B: the rule logic alone, under a test-only any-version pattern. These are the counts
+// from before D-22 gated every verdict on a pattern; they must not move.
+test("sample watchlist verdict counts under an any-version pattern (rule logic only)", () => {
+  const design = fixtures.filter((f) => f.cohort !== "jul");
+  const count = (product: string, version: string, platform?: string) => {
+    const tally = { affected: 0, not_affected: 0, not_listed: 0, unverified: 0 };
+    for (const f of design) {
+      const entries: NormalizedEntry[] = f.affected.map(normalizeEntry).filter((e) => e.product === product);
+      if (entries.length) tally[evaluate(entries, { version, platform, versionPattern: "^.+$" }).status]++;
+    }
+    return [tally.affected, tally.not_affected, tally.not_listed, tally.unverified];
+  };
+  assert.deepEqual(count("FortiOS", "7.4.8"), [7, 3, 0, 0]);
+  assert.deepEqual(count("FortiOS", "7.6.8"), [1, 9, 0, 0]);
+  assert.deepEqual(count("SonicOS", "7.1.3-7015"), [7, 0, 0, 0]);
+  assert.deepEqual(count("SonicOS", "7.3.4-7020"), [0, 0, 7, 0]);
+  assert.deepEqual(count("Cisco NX-OS Software", "9.3(7a)"), [13, 0, 0, 0]);
+  assert.deepEqual(count("UniFi Access Application", "4.3.20"), [7, 0, 0, 0]);
+  assert.deepEqual(count("Fireware OS", "12.11.2"), [16, 1, 0, 0]);
+  assert.deepEqual(count("Fireware OS", "2026.4"), [0, 17, 0, 0]);
+  assert.deepEqual(count("File Station 5", "5.5.6.5243"), [0, 3, 0, 0]);
+  assert.deepEqual(count("pfSense CE", "2.8.1"), [17, 0, 0, 0]);
+  assert.deepEqual(count("pfSense Plus", "26.07.1"), [0, 17, 0, 0]);
+});
+
 // Per-record golden verdicts (U2.15). Read-only here. To accept an intended change, run
 //   npx tsx packages/matcher/scripts/golden-verdicts.ts --write
 // and review the diff of test/golden-verdicts.tsv in the same change.

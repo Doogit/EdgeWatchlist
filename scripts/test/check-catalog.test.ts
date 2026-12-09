@@ -602,15 +602,22 @@ test("catalog version_pattern: a quantified group containing a quantifier fails"
   for (const bad of ["^(\\d+)+$", "^(\\d*)*$", "^(\\d+){2,}$"]) {
     const j = vendorFile("acme");
     j.products[0].version_pattern = bad;
-    expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must not quantify a group that contains a quantifier/);
+    expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must not quantify a group that contains a quantifier or a \|, or use more than 3 unbounded quantifiers/);
   }
+});
+
+// Round 3, SF-A: more than 3 unbounded quantifiers (+, *, {n,}) fail even with no group.
+test("catalog version_pattern: more than 3 unbounded quantifiers fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].version_pattern = "^[vV]?\\d+[.-]?\\d*[.-]?\\d*[.-]?\\d*[.-]?\\d*[.-]?\\d*[.-]?\\d*$";
+  expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must not quantify a group that contains a quantifier or a \|, or use more than 3 unbounded quantifiers/);
 });
 
 test("catalog version_pattern: a quantified alternation group or escaped-paren quantifier fails (round 2)", () => {
   for (const bad of ["^(\\d|\\d)+$", "^(?:\\d|\\d\\d)+$", "^((\\d)|(\\d))*$", "^(\\(?\\(?)+$"]) {
     const j = vendorFile("acme");
     j.products[0].version_pattern = bad;
-    expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must not quantify a group that contains a quantifier/);
+    expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must not quantify a group that contains a quantifier or a \|, or use more than 3 unbounded quantifiers/);
   }
 });
 

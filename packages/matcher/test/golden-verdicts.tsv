@@ -6,73 +6,73 @@ CVE-2025-62675	Fortinet|FortiOS|7.4.8	affected	>= 7.4.0 and <= 7.4.12
 CVE-2025-62675	Fortinet|FortiOS|7.6.8	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2025-62826	Fortinet|FortiOS|7.4.8	affected	>= 7.4.0 and <= 7.4.8	
 CVE-2025-62826	Fortinet|FortiOS|7.6.8	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2025-62839	QNAP Systems Inc.|Hybrid Backup Sync|26.4.0.500	unverified	version pattern not set	
-CVE-2025-62841	QNAP Systems Inc.|Hybrid Backup Sync|26.4.0.500	unverified	version pattern not set	
-CVE-2026-102255	SonicWall|SMA1000|12.5.0-03100	unverified	version pattern not set	
-CVE-2026-102256	SonicWall|SMA1000|12.5.0-03100	unverified	version pattern not set	
-CVE-2026-102257	SonicWall|SMA1000|12.5.0-03100	unverified	version pattern not set	
-CVE-2026-102258	SonicWall|SMA1000|12.5.0-03100	unverified	version pattern not set	
-CVE-2026-103593	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-103593	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-103594	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-103594	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-104381	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-104381	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
+CVE-2025-62839	QNAP Systems Inc.|Hybrid Backup Sync|26.4.0.500	affected	>= 26.4 and < 26.4.0.521	
+CVE-2025-62841	QNAP Systems Inc.|Hybrid Backup Sync|26.4.0.500	affected	>= 26.4 and < 26.4.0.521	
+CVE-2026-102255	SonicWall|SMA1000|12.5.0-03100	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-102256	SonicWall|SMA1000|12.5.0-03100	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-102257	SonicWall|SMA1000|12.5.0-03100	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-102258	SonicWall|SMA1000|12.5.0-03100	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-103593	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-103593	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-103594	WatchGuard|Fireware OS|12.11.2	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-103594	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-104381	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-104381	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-106171	Fortinet|FortiManager|7.4.11	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-106174	Fortinet|FortiOS|7.4.8	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-106174	Fortinet|FortiOS|7.6.8	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-106175	Fortinet|FortiOS|7.4.8	affected	>= 7.4.0 and <= 7.4.13	
 CVE-2026-106175	Fortinet|FortiOS|7.6.8	affected	>= 7.6.0 and <= 7.6.8	
-CVE-2026-107154	SonicWall|SonicOS|7.1.3-7015	unverified	version pattern not set	
-CVE-2026-107154	SonicWall|SonicOS|7.3.4-7020	unverified	version pattern not set	
-CVE-2026-107155	SonicWall|SonicOS|7.1.3-7015	unverified	version pattern not set	
-CVE-2026-107155	SonicWall|SonicOS|7.3.4-7020	unverified	version pattern not set	
-CVE-2026-111107	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-111107	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-111214	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-107154	SonicWall|SonicOS|7.1.3-7015	affected	<= 7.3.3-7015	
+CVE-2026-107154	SonicWall|SonicOS|7.3.4-7020	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-107155	SonicWall|SonicOS|7.1.3-7015	affected	<= 7.3.3-7015	
+CVE-2026-107155	SonicWall|SonicOS|7.3.4-7020	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-111107	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-111107	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-111214	Netgate|pfSense CE|2.8.1	affected	>= 2.7.0 and < 2.9.1	
 CVE-2026-111214	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111215	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111215	Netgate|pfSense CE|2.8.1	affected	< 2.9.1	
 CVE-2026-111215	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111216	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111216	Netgate|pfSense CE|2.8.1	affected	< 2.9.1	
 CVE-2026-111216	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111217	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111217	Netgate|pfSense CE|2.8.1	affected	< 2.9.1	
 CVE-2026-111217	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111218	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111218	Netgate|pfSense CE|2.8.1	affected	>= 2.7.0 and < 2.9.1	
 CVE-2026-111218	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111219	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111219	Netgate|pfSense CE|2.8.1	affected	< 2.9.1	
 CVE-2026-111219	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111220	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111220	Netgate|pfSense CE|2.8.1	affected	< 2.9.1	
 CVE-2026-111220	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111222	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111222	Netgate|pfSense CE|2.8.1	affected	< 2.9.1	
 CVE-2026-111222	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111223	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111223	Netgate|pfSense CE|2.8.1	affected	>= 2.7.0 and < 2.9.1	
 CVE-2026-111223	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111224	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111224	Netgate|pfSense CE|2.8.1	affected	< 2.9.1	
 CVE-2026-111224	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111225	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111225	Netgate|pfSense CE|2.8.1	affected	>= 2.5.0 and < 2.9.1	
 CVE-2026-111225	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111226	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111226	Netgate|pfSense CE|2.8.1	affected	>= 2.4.5 and < 2.9.1	
 CVE-2026-111226	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111227	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111227	Netgate|pfSense CE|2.8.1	affected	< 2.9.1	
 CVE-2026-111227	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111228	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111228	Netgate|pfSense CE|2.8.1	affected	>= 2.7.1 and < 2.9.1	
 CVE-2026-111228	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111230	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111230	Netgate|pfSense CE|2.8.1	affected	< 2.9.1	
 CVE-2026-111230	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111232	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111232	Netgate|pfSense CE|2.8.1	affected	>= 2.3.0 and < 2.9.1	
 CVE-2026-111232	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-111233	Netgate|pfSense CE|2.8.1	unverified	version pattern not set	
+CVE-2026-111233	Netgate|pfSense CE|2.8.1	affected	>= 2.7.1 and < 2.9.1	
 CVE-2026-111233	Netgate|pfSense Plus|26.07.1	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-112709	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-112709	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-112710	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-112710	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-113881	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-113881	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-116836	Ubiquiti Inc|airMAX M|6.3.26	unverified	version pattern not set	
-CVE-2026-116837	Ubiquiti Inc|airMAX M|6.3.26	unverified	version pattern not set	
-CVE-2026-116838	Ubiquiti Inc|airMAX M|6.3.26	unverified	version pattern not set	
-CVE-2026-116839	Ubiquiti Inc|airMAX M|6.3.26	unverified	version pattern not set	
+CVE-2026-112709	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-112709	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-112710	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-112710	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-113881	WatchGuard|Fireware OS|12.11.2	affected	>= 12.9 and < 12.12.4	
+CVE-2026-113881	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-116836	Ubiquiti Inc|airMAX M|6.3.26	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-116837	Ubiquiti Inc|airMAX M|6.3.26	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-116838	Ubiquiti Inc|airMAX M|6.3.26	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-116839	Ubiquiti Inc|airMAX M|6.3.26	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-121528	Fortinet|FortiOS|7.4.8	affected	>= 7.4.0 and <= 7.4.9	
 CVE-2026-121528	Fortinet|FortiOS|7.6.8	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-121530	Fortinet|FortiOS|7.4.8	not_affected	outside every affected range; vendor default is unaffected	
@@ -130,57 +130,57 @@ CVE-2026-126259	Fortinet|FortiOS|7.4.8	affected	>= 7.4.0 and <= 7.4.12
 CVE-2026-126259	Fortinet|FortiOS|7.6.8	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-126261	Fortinet|FortiManager|7.4.11	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-126262	Fortinet|FortiManager|7.4.11	affected	>= 7.4.0 and <= 7.4.11	
-CVE-2026-13050	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13050	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13053	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13053	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13054	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13054	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13084	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13084	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-132802	Ubiquiti Inc|UniFi Access Application|4.3.20	unverified	version pattern not set	
-CVE-2026-132803	Ubiquiti Inc|UniFi Access Application|4.3.20	unverified	version pattern not set	
-CVE-2026-132804	Ubiquiti Inc|UniFi Access Application|4.3.20	unverified	version pattern not set	
-CVE-2026-132805	Ubiquiti Inc|UniFi Access Application|4.3.20	unverified	version pattern not set	
-CVE-2026-132806	Ubiquiti Inc|UniFi Access Application|4.3.20	unverified	version pattern not set	
-CVE-2026-132807	Ubiquiti Inc|UniFi Access Application|4.3.20	unverified	version pattern not set	
-CVE-2026-132808	Ubiquiti Inc|UniFi Access Application|4.3.20	unverified	version pattern not set	
-CVE-2026-13368	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13368	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13371	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13371	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13373	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13373	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13374	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13374	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13375	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13375	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13376	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13376	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13377	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13377	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13383	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13383	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13384	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13384	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13722	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13722	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-13728	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-13728	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-15409	SonicWall|SMA1000|12.5.0-03100	unverified	version pattern not set	
-CVE-2026-15410	SonicWall|SMA1000|12.5.0-03100	unverified	version pattern not set	
-CVE-2026-19703	SonicWall|SonicOS|7.1.3-7015	unverified	version pattern not set	
-CVE-2026-19703	SonicWall|SonicOS|7.3.4-7020	unverified	version pattern not set	
-CVE-2026-19868	SonicWall|SonicOS|7.1.3-7015	unverified	version pattern not set	
-CVE-2026-19868	SonicWall|SonicOS|7.3.4-7020	unverified	version pattern not set	
+CVE-2026-13050	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13050	WatchGuard|Fireware OS|2026.4	affected	>= 11.8	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13053	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13053	WatchGuard|Fireware OS|2026.4	affected	>= 11.0	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13054	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13054	WatchGuard|Fireware OS|2026.4	affected	>= 11.0	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13084	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13084	WatchGuard|Fireware OS|2026.4	affected	>= 11.10.2	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-132802	Ubiquiti Inc|UniFi Access Application|4.3.20	affected	< 4.3.24	
+CVE-2026-132803	Ubiquiti Inc|UniFi Access Application|4.3.20	affected	< 4.3.24	
+CVE-2026-132804	Ubiquiti Inc|UniFi Access Application|4.3.20	affected	< 4.3.24	
+CVE-2026-132805	Ubiquiti Inc|UniFi Access Application|4.3.20	affected	< 4.3.24	
+CVE-2026-132806	Ubiquiti Inc|UniFi Access Application|4.3.20	affected	< 4.3.24	
+CVE-2026-132807	Ubiquiti Inc|UniFi Access Application|4.3.20	affected	< 4.3.24	
+CVE-2026-132808	Ubiquiti Inc|UniFi Access Application|4.3.20	affected	< 4.3.24	
+CVE-2026-13368	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.11.9	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13368	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-13371	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13371	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-13373	WatchGuard|Fireware OS|12.11.2	affected	>= 12.4 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13373	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-13374	WatchGuard|Fireware OS|12.11.2	affected	>= 12.4 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13374	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-13375	WatchGuard|Fireware OS|12.11.2	affected	>= 12.4 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13375	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-13376	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13376	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-13377	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.11.9	answer depends on the model: any vs Default vs T15/T35
+CVE-2026-13377	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-13383	WatchGuard|Fireware OS|12.11.2	affected	>= 12.1 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13383	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-13384	WatchGuard|Fireware OS|12.11.2	affected	>= 12.1 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13384	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-13722	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.1	
+CVE-2026-13722	WatchGuard|Fireware OS|2026.4	affected	>= 12.0	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-13728	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.1	
+CVE-2026-13728	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-15409	SonicWall|SMA1000|12.5.0-03100	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-15410	SonicWall|SMA1000|12.5.0-03100	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-19703	SonicWall|SonicOS|7.1.3-7015	affected	<= 7.3.3-7015	
+CVE-2026-19703	SonicWall|SonicOS|7.3.4-7020	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-19868	SonicWall|SonicOS|7.1.3-7015	affected	<= 7.3.3-7015	
+CVE-2026-19868	SonicWall|SonicOS|7.3.4-7020	not_listed	outside every stated version; vendor declared no default	
 CVE-2026-20011	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.2.5	affected	version 7.2.5	
 CVE-2026-20011	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.7.11	affected	version 7.7.11	
 CVE-2026-20019	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.2.5	affected	version 7.2.5	
 CVE-2026-20019	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.7.11	affected	version 7.7.11	
-CVE-2026-20032	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
+CVE-2026-20032	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
 CVE-2026-20043	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.2.5	affected	version 7.2.5	
 CVE-2026-20043	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.7.11	affected	version 7.7.11	
-CVE-2026-20173	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
+CVE-2026-20173	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
 CVE-2026-20179	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.2.5	affected	version 7.2.5	
 CVE-2026-20179	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.7.11	affected	version 7.7.11	
 CVE-2026-20197	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.2.5	affected	version 7.2.5	
@@ -200,12 +200,12 @@ CVE-2026-23573	Fortinet|FortiOS|7.6.8	not_affected	outside every affected range;
 CVE-2026-23705	Fortinet|FortiManager|7.4.11	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-23706	Fortinet|FortiManager|7.4.11	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-23707	Fortinet|FortiManager|7.4.11	not_affected	outside every affected range; vendor default is unaffected	
-CVE-2026-24721	QNAP Systems Inc.|File Station 5|5.5.6.5243	unverified	version pattern not set	
-CVE-2026-24722	QNAP Systems Inc.|File Station 5|5.5.6.5243	unverified	version pattern not set	
-CVE-2026-24723	QNAP Systems Inc.|File Station 5|5.5.6.5243	unverified	version pattern not set	
-CVE-2026-50748	Ubiquiti Inc|UniFi Access Application|4.3.20	unverified	version pattern not set	
-CVE-2026-54400	Ubiquiti Inc|UniFi Access Application|4.3.20	unverified	version pattern not set	
-CVE-2026-55117	Ubiquiti Inc|UniFi Access Application|4.3.20	unverified	version pattern not set	
+CVE-2026-24721	QNAP Systems Inc.|File Station 5|5.5.6.5243	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-24722	QNAP Systems Inc.|File Station 5|5.5.6.5243	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-24723	QNAP Systems Inc.|File Station 5|5.5.6.5243	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-50748	Ubiquiti Inc|UniFi Access Application|4.3.20	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-54400	Ubiquiti Inc|UniFi Access Application|4.3.20	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-55117	Ubiquiti Inc|UniFi Access Application|4.3.20	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-59837	Fortinet|FortiOS|7.4.8	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-59837	Fortinet|FortiOS|7.6.8	not_affected	outside every affected range; vendor default is unaffected	
 CVE-2026-59839	Fortinet|FortiOS|7.4.8	affected	>= 7.4.0 and <= 7.4.9	
@@ -216,51 +216,51 @@ CVE-2026-76418	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.2.5	a
 CVE-2026-76418	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.7.11	affected	version 7.7.11	
 CVE-2026-76445	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.2.5	affected	version 7.2.5	
 CVE-2026-76445	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.7.11	affected	version 7.7.11	
-CVE-2026-76453	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
-CVE-2026-76455	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
-CVE-2026-76456	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
-CVE-2026-76457	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
-CVE-2026-76458	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
-CVE-2026-76459	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
-CVE-2026-76463	Cisco|Cisco Meraki MX Firmware|17.6	unverified	version pattern not set	
-CVE-2026-76464	Cisco|Cisco Meraki MX Firmware|17.6	unverified	version pattern not set	
-CVE-2026-76465	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
-CVE-2026-76467	Cisco|Cisco Meraki MX Firmware|17.6	unverified	version pattern not set	
-CVE-2026-76468	Cisco|Cisco Meraki MX Firmware|17.6	unverified	version pattern not set	
-CVE-2026-76469	Cisco|Cisco Meraki MX Firmware|17.6	unverified	version pattern not set	
-CVE-2026-76470	Cisco|Cisco Meraki MX Firmware|17.6	unverified	version pattern not set	
-CVE-2026-76471	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
-CVE-2026-76472	Cisco|Cisco Meraki MX Firmware|17.6	unverified	version pattern not set	
-CVE-2026-76485	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
-CVE-2026-76486	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
+CVE-2026-76453	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
+CVE-2026-76455	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
+CVE-2026-76456	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
+CVE-2026-76457	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
+CVE-2026-76458	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
+CVE-2026-76459	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
+CVE-2026-76463	Cisco|Cisco Meraki MX Firmware|17.6	affected	version 17.6	
+CVE-2026-76464	Cisco|Cisco Meraki MX Firmware|17.6	affected	version 17.6	
+CVE-2026-76465	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
+CVE-2026-76467	Cisco|Cisco Meraki MX Firmware|17.6	affected	version 17.6	
+CVE-2026-76468	Cisco|Cisco Meraki MX Firmware|17.6	affected	version 17.6	
+CVE-2026-76469	Cisco|Cisco Meraki MX Firmware|17.6	affected	version 17.6	
+CVE-2026-76470	Cisco|Cisco Meraki MX Firmware|17.6	affected	version 17.6	
+CVE-2026-76471	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
+CVE-2026-76472	Cisco|Cisco Meraki MX Firmware|17.6	affected	version 17.6	
+CVE-2026-76485	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
+CVE-2026-76486	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
 CVE-2026-76489	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.2.5	affected	version 7.2.5	
 CVE-2026-76489	Cisco|Cisco Secure Firewall Threat Defense (FTD) Software|7.7.11	affected	version 7.7.11	
-CVE-2026-76501	Cisco|Cisco NX-OS Software|9.3(7a)	unverified	version pattern not set	
-CVE-2026-77708	SonicWall|SonicOS|7.1.3-7015	unverified	version pattern not set	
-CVE-2026-77708	SonicWall|SonicOS|7.3.4-7020	unverified	version pattern not set	
-CVE-2026-77709	SonicWall|SonicOS|7.1.3-7015	unverified	version pattern not set	
-CVE-2026-77709	SonicWall|SonicOS|7.3.4-7020	unverified	version pattern not set	
-CVE-2026-82308	SonicWall|SonicOS|7.1.3-7015	unverified	version pattern not set	
-CVE-2026-82308	SonicWall|SonicOS|7.3.4-7020	unverified	version pattern not set	
-CVE-2026-82332	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-82332	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-8247	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-8247	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-90442	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-90442	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-90464	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-90464	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-90465	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-90465	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-93434	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-93434	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-93857	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-93857	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-93862	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-93862	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-93864	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-93864	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-93865	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-93865	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
-CVE-2026-93866	WatchGuard|Fireware OS|12.11.2	unverified	version pattern not set	
-CVE-2026-93866	WatchGuard|Fireware OS|2026.4	unverified	version pattern not set	
+CVE-2026-76501	Cisco|Cisco NX-OS Software|9.3(7a)	affected	version 9.3(7a)	
+CVE-2026-77708	SonicWall|SonicOS|7.1.3-7015	affected	<= 7.3.3-7015	
+CVE-2026-77708	SonicWall|SonicOS|7.3.4-7020	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-77709	SonicWall|SonicOS|7.1.3-7015	affected	<= 7.3.3-7015	
+CVE-2026-77709	SonicWall|SonicOS|7.3.4-7020	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-82308	SonicWall|SonicOS|7.1.3-7015	affected	<= 7.3.3-7015	
+CVE-2026-82308	SonicWall|SonicOS|7.3.4-7020	not_listed	outside every stated version; vendor declared no default	
+CVE-2026-82332	WatchGuard|Fireware OS|12.11.2	affected	>= 12.7 and < 12.12.4	
+CVE-2026-82332	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-8247	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.1	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-8247	WatchGuard|Fireware OS|2026.4	affected	>= 11.0	answer depends on the model: Default vs EUCC vs T15/T35
+CVE-2026-90442	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-90442	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-90464	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-90464	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-90465	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-90465	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-93434	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: any vs Default
+CVE-2026-93434	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-93857	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-93857	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-93862	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-93862	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-93864	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-93864	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-93865	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-93865	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	
+CVE-2026-93866	WatchGuard|Fireware OS|12.11.2	affected	>= 12.0 and < 12.12.4	answer depends on the model: Default vs T15/T35
+CVE-2026-93866	WatchGuard|Fireware OS|2026.4	not_affected	outside every affected range; vendor default is unaffected	

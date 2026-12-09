@@ -168,6 +168,17 @@ test("R2: a quantified group that contains an alternation or an escaped paren qu
   assert.equal(ev(e, { version: "7.4.5", versionPattern: String.raw`^\(?\d\.\d\.\d$` }).status, "affected");
 });
 
+// Round 3, SF-A: a chain of top-level unbounded quantifiers is polynomial of high degree. More than 3 is refused.
+test("R3 SF-A: a pattern with more than 3 unbounded quantifiers is unreadable", () => {
+  const e = range("1.2.0", "1.2.9");
+  // Control first: 3 unbounded quantifiers stay readable.
+  assert.equal(ev(e, { version: "1.2.3", versionPattern: String.raw`^\d+\.\d+\.\d+$` }).status, "affected");
+  const versionPattern = String.raw`^[vV]?\d+[.-]?\d*[.-]?\d*[.-]?\d*[.-]?\d*[.-]?\d*[.-]?\d*$`;
+  const v = ev(e, { version: "1", versionPattern });
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, UNREADABLE);
+});
+
 test("R2 N-d: a non-string version is unverified, not a throw", () => {
   const e = range("7.4.0", "7.4.7");
   for (const version of [7.4, undefined, null]) {
