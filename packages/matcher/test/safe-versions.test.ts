@@ -389,6 +389,10 @@ test("safety net: a more precise bound above the fix makes a shorter installed v
   expectRow(rowOf(build([[e]], { product: asa }), "9.18"), "unparsed", null, null, 1, 0);
   // The same from another CVE's bound.
   expectRow(rowOf(build([[cisco([fix])], [cisco([lt("9.18.0", "9.18.3"), { version: "9.18.7.1", status: "unaffected" }])]], { product: asa }), "9.18"), "unparsed", null, null, 2, 0);
+  // The fix written with a trailing zero, "9.18.5.0", equals an installed 9.18.5, which "9.18.5.2" makes unverified.
+  const zeroFix = cisco([lt("9.18.0", "9.18.5.0"), { version: "9.18.5.2", status: "unaffected" }]);
+  assert.equal(evaluate([zeroFix], { version: "9.18.5", versionPattern: ASA }).status, "unverified");
+  expectRow(rowOf(build([[zeroFix]], { product: asa }), "9.18"), "unparsed", null, null, 1, 0);
 });
 
 test("safety net: platform-split entries whose answers differ give no version", () => {
@@ -402,6 +406,14 @@ test("safety net: platform-split entries whose answers differ give no version", 
   const b = split(["T35"], "unknown");
   assert.equal(evaluate([a, b], { version: "7.0.6", versionPattern: FORTI, platform: "T55" }).status, "unverified");
   expectRow(rowOf(build([[a, b]]), "7.0"), "unparsed", null, null, 1, 0);
+  // The answers differ only above a bound: T15 lists "<= 7.0.6" unaffected with default unknown, T35 has
+  // default unaffected. At 7.0.5 and 7.0.6 both say not affected; from 7.0.7 a T55 is unverified.
+  const fix = fortiOS([lt("7.0.0", "7.0.5")]);
+  const t15 = normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unknown", platforms: ["T15"], versions: [{ version: "7.0.0", lessThanOrEqual: "7.0.6", status: "unaffected", versionType: "semver" }] });
+  const t35 = normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unaffected", platforms: ["T35"], versions: [lt("7.0.0", "7.0.3")] });
+  assert.equal(evaluate([t15, t35], { version: "7.0.6", versionPattern: FORTI, platform: "T55" }).status, "not_affected");
+  assert.equal(evaluate([t15, t35], { version: "7.0.7", versionPattern: FORTI, platform: "T55" }).status, "unverified");
+  expectRow(rowOf(build([[fix], [t15, t35]]), "7.0"), "unparsed", null, null, 2, 0);
 });
 
 test("a train no bound names gets no row; the caller's known trains give it one, and it is not clear", () => {
