@@ -47,6 +47,8 @@ function catalogCounts() {
     const j = JSON.parse(readFileSync(join(realDir, f), "utf8"));
     products += j.products.length;
     for (const p of j.products) aliases += p.aliases.length;
+    // U2.4: out-of-scope entries are product_aliases rows too (product_id null)
+    aliases += (j.out_of_scope ?? []).length;
   }
   return { vendors: files.length, products, aliases };
 }
@@ -239,6 +241,8 @@ test("a second run changes no rows (full snapshot, including ids and updated_at)
     retired_vendors: [],
     removed_aliases: [],
     vendors_queued: [],
+    out_of_scope_written: 0,
+    removed_out_of_scope: [],
   });
 });
 
@@ -417,11 +421,14 @@ test("the RPC is one transaction: a failure in the last statement (aliases) roll
   assert.deepEqual(await snapshot(), empty);
 });
 
-test("an alias removed from the catalog is deleted and reported; out-of-scope rows are kept", async () => {
+// U2.4 changes the last assertion: before 0016 the catalog could not hold out-of-scope aliases, so a
+// hand-made out-of-scope row was kept. Now catalog/ owns out-of-scope rows too (D-48: aliases are
+// edited by hand in catalog/, no database-to-repo write-back), so one not in the catalog is removed
+// and reported. Hosted held 0 out-of-scope rows on 2026-12-08 (read-only count), so nothing is lost.
+test("an alias removed from the catalog is deleted and reported; an out-of-scope row not in the catalog is removed and reported", async () => {
   await clearAll();
   await withTemp(async (dir) => {
     await seedCatalog({ url, key, dir });
-    // an out-of-scope row (product_id null) is not catalog-owned and must survive
     const vendorId = (await snapshot()).vendors.find((v) => v.slug === "cisco")?.id;
     await rest("product_aliases", {
       method: "POST",
@@ -439,7 +446,224 @@ test("an alias removed from the catalog is deleted and reported; out-of-scope ro
     const s = await snapshot();
     assert.ok(!s.aliases.some((a) => String(a.product_string).toLowerCase() === String(old?.product).toLowerCase()));
     assert.ok(s.aliases.some((a) => a.product_string === "pfSense Community Edition"));
-    assert.ok(s.aliases.some((a) => a.product_string === "Webex Test" && a.product_id === null));
+    assert.ok(!s.aliases.some((a) => a.product_string === "Webex Test"));
+    assert.deepEqual(stats.removed_out_of_scope, [{ source: "cna", vendor: "Cisco", product: "Webex Test" }]);
+  });
+});
+
+// ---- U2.4 out-of-scope aliases (K-CATALOG scope:endpoint-apps; D-13). Spec for migration 0016.
+
+const OOS_REASON = "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)";
+
+function oosCount(dir: string): number {
+  return readdirSync(dir)
+    .filter((n) => n.endsWith(".json"))
+    .reduce((n, f) => n + (JSON.parse(readFileSync(join(dir, f), "utf8")).out_of_scope ?? []).length, 0);
+}
+
+const sameKey = (a: Row, vendor: string, product: string) =>
+  a.source === "cna" &&
+  String(a.vendor_string).toLowerCase() === vendor.toLowerCase() &&
+  String(a.product_string).toLowerCase() === product.toLowerCase();
+
+test("out_of_scope: a seed writes each entry with product_id null and its reason, and a repeat writes nothing", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    edit(dir, "pfsense.json", (j) => {
+      j.out_of_scope = [...(j.out_of_scope ?? []), { source: "cna", vendor: "Netgate", product: "pfSense Test Agent", reason: OOS_REASON }];
+    });
+    const stats = await seedCatalog({ url, key, dir });
+    assert.equal(stats.out_of_scope_written, oosCount(dir));
+    const s = await snapshot();
+    const v = s.vendors.find((x) => x.slug === "pfsense");
+    const hits = s.aliases.filter((a) => sameKey(a, "Netgate", "pfSense Test Agent"));
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].product_id, null);
+    assert.equal(hits[0].out_of_scope_reason, OOS_REASON);
+    assert.equal(hits[0].vendor_id, v?.id);
+    assert.equal(hits[0].vendor_string, "Netgate");
+    assert.equal(hits[0].product_string, "pfSense Test Agent");
+    assert.equal(s.aliases.filter((a) => a.product_id === null).length, oosCount(dir));
+    assert.ok(stats.vendors_queued?.includes("pfsense"));
+
+    const again = await snapshot();
+    const stats2 = await seedCatalog({ url, key, dir });
+    assert.equal(stats2.out_of_scope_written, 0);
+    assert.deepEqual(stats2.removed_out_of_scope, []);
+    assert.deepEqual(stats2.vendors_queued, []);
+    assert.deepEqual(await snapshot(), again);
+
+    // a changed reason alone is a real write and queues only that vendor
+    edit(dir, "pfsense.json", (j) => {
+      j.out_of_scope.at(-1).reason = "host agent, out of scope";
+    });
+    const stats3 = await seedCatalog({ url, key, dir });
+    assert.equal(stats3.out_of_scope_written, 1);
+    assert.deepEqual(stats3.vendors_queued, ["pfsense"]);
+    const row = (await snapshot()).aliases.find((a) => sameKey(a, "Netgate", "pfSense Test Agent"));
+    assert.equal(row?.out_of_scope_reason, "host agent, out of scope");
+    assert.equal(row?.id, hits[0].id);
+  });
+});
+
+test("out_of_scope: an entry dropped from the catalog (also with the key absent) is removed and reported", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    const entry = { source: "cna", vendor: "Netgate", product: "pfSense Test Agent", reason: OOS_REASON };
+    edit(dir, "pfsense.json", (j) => {
+      j.out_of_scope = [entry];
+    });
+    await seedCatalog({ url, key, dir });
+    assert.ok((await snapshot()).aliases.some((a) => sameKey(a, entry.vendor, entry.product)));
+    edit(dir, "pfsense.json", (j) => {
+      delete j.out_of_scope;
+    });
+    const stats = await seedCatalog({ url, key, dir });
+    assert.deepEqual(stats.removed_out_of_scope, [{ source: "cna", vendor: "Netgate", product: "pfSense Test Agent" }]);
+    assert.equal(stats.out_of_scope_written, 0);
+    assert.deepEqual(stats.removed_aliases, []);
+    assert.deepEqual(stats.vendors_queued, ["pfsense"]);
+    assert.ok(!(await snapshot()).aliases.some((a) => sameKey(a, entry.vendor, entry.product)));
+  });
+});
+
+test("out_of_scope: a product retired with its alias moved to out_of_scope converts the row in place, and back again", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    await seedCatalog({ url, key, dir });
+    const s0 = await snapshot();
+    let slug = "";
+    let alias: { source: string; vendor: string; product: string } = { source: "", vendor: "", product: "" };
+    edit(dir, "qnap.json", (j) => {
+      const p = j.products.pop();
+      slug = p.slug;
+      alias = p.aliases[0];
+      j.out_of_scope = [...(j.out_of_scope ?? []), { ...alias, reason: OOS_REASON }];
+    });
+    const before = s0.aliases.find((a) => sameKey(a, alias.vendor, alias.product));
+    assert.ok(before && before.product_id !== null);
+
+    // a product-mapped row becomes out of scope: no unique-key violation, one row for the key
+    const stats = await seedCatalog({ url, key, dir });
+    assert.deepEqual(stats.retired_products, [`qnap/${slug}`]);
+    assert.equal(stats.out_of_scope_written, 1);
+    let s = await snapshot();
+    let hits = s.aliases.filter((a) => sameKey(a, alias.vendor, alias.product));
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].product_id, null);
+    assert.equal(hits[0].out_of_scope_reason, OOS_REASON);
+    assert.ok(s.products.find((p) => p.slug === slug)?.retired_at !== null);
+    // the converted string is not reported as removed: it is still a known string
+    assert.ok(!stats.removed_aliases.some((a) => a.product.toLowerCase() === alias.product.toLowerCase()));
+
+    // and the reverse: back to the product (catalog wins), reason cleared, product un-retired
+    const back = await seedCatalog({ url, key, dir: realDir });
+    assert.deepEqual(back.removed_out_of_scope, []);
+    s = await snapshot();
+    hits = s.aliases.filter((a) => sameKey(a, alias.vendor, alias.product));
+    assert.equal(hits.length, 1);
+    const prod = s.products.find((p) => p.slug === slug);
+    assert.equal(prod?.retired_at, null);
+    assert.equal(hits[0].product_id, prod?.id);
+    assert.equal(hits[0].out_of_scope_reason, null);
+  });
+});
+
+test("out_of_scope: the same string as a product alias in one payload is refused by the RPC and writes nothing", async () => {
+  await clearAll();
+  await seedCatalog({ url, key, dir: realDir });
+  const seeded = await snapshot();
+  const files = readdirSync(realDir)
+    .filter((n) => n.endsWith(".json"))
+    .sort()
+    .map((n) => JSON.parse(readFileSync(join(realDir, n), "utf8")) as Row);
+  const a = ((files[0].products as Row[])[0].aliases as Row[])[0];
+  files[0].out_of_scope = [{ source: a.source, vendor: a.vendor, product: a.product, reason: OOS_REASON }];
+  const res = await rpc({ p_catalog: files });
+  assert.equal(res.ok, false);
+  assert.deepEqual(await snapshot(), seeded);
+});
+
+test("out_of_scope: a malformed entry in the payload is refused by the RPC backstop and writes nothing", async () => {
+  await clearAll();
+  await seedCatalog({ url, key, dir: realDir });
+  const seeded = await snapshot();
+  const all = readdirSync(realDir).filter((n) => n.endsWith(".json")).sort();
+  const cases: [string, unknown][] = [
+    ["not an array", { source: "cna", vendor: "X", product: "Y", reason: "r" }],
+    ["entry without reason", [{ source: "cna", vendor: "X", product: "Y" }]],
+    ["entry with empty reason", [{ source: "cna", vendor: "X", product: "Y", reason: "" }]],
+    ["entry without product", [{ source: "cna", vendor: "X", reason: "r" }]],
+  ];
+  for (const [name, value] of cases) {
+    const files = all.map((n) => JSON.parse(readFileSync(join(realDir, n), "utf8")) as Row);
+    files[0].out_of_scope = value;
+    const res = await rpc({ p_catalog: files });
+    assert.equal(res.ok, false, name);
+    assert.match(await res.text(), /seed_catalog: p_catalog\[0\]\.out_of_scope/, name);
+    assert.deepEqual(await snapshot(), seeded, name);
+  }
+});
+
+test("out_of_scope: an open unmapped_product issue for the string is resolved by the seed, and reopened when the entry leaves", async () => {
+  await clearAll();
+  const cve = "CVE-2099-990001";
+  const cleanup = async () => {
+    await rest(`ingest_issues?cve_id=eq.${cve}`, { method: "DELETE" });
+    await rest(`cve_records?cve_id=eq.${cve}`, { method: "DELETE" });
+  };
+  await cleanup();
+  await withTemp(async (dir) => {
+    try {
+      await seedCatalog({ url, key, dir });
+      const vendorId = (await snapshot()).vendors.find((v) => v.slug === "fortinet")?.id;
+      const json = { "content-type": "application/json" };
+      await rest("cve_records", {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ cve_id: cve, in_scope: "since_2024", raw: {}, raw_sha256: "test" }),
+      });
+      await rest("affected_entries", {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({
+          cve_id: cve,
+          container: "cna",
+          vendor_raw: "Fortinet",
+          product_raw: "FortiTest Agent",
+          vendor_id: vendorId,
+          rules: [],
+          normalizer_version: "test", // non-integer: the 0012 version floor ignores it
+          entry_sha256: "test",
+        }),
+      });
+      const issues = async () =>
+        (await (await rest(`ingest_issues?cve_id=eq.${cve}&kind=eq.unmapped_product&select=*`)).json()) as Row[];
+      // precondition: the unmapped entry has an open issue (0011's resolve-at-write)
+      let open = await issues();
+      assert.equal(open.length, 1);
+      assert.equal(open[0].resolved_at, null);
+
+      edit(dir, "fortinet.json", (j) => {
+        j.out_of_scope = [...(j.out_of_scope ?? []), { source: "cna", vendor: "Fortinet", product: "fortitest agent", reason: OOS_REASON }];
+      });
+      await seedCatalog({ url, key, dir });
+      open = await issues();
+      assert.equal(open.length, 1);
+      assert.notEqual(open[0].resolved_at, null, "a string that is now out of scope is a known string: its issue is resolved");
+      const entry = ((await (await rest(`affected_entries?cve_id=eq.${cve}&select=product_id`)).json()) as Row[])[0];
+      assert.equal(entry.product_id, null);
+
+      edit(dir, "fortinet.json", (j) => {
+        j.out_of_scope = j.out_of_scope.filter((e: Row) => e.product !== "fortitest agent");
+      });
+      await seedCatalog({ url, key, dir });
+      open = await issues();
+      assert.equal(open.length, 1);
+      assert.equal(open[0].resolved_at, null, "never silently mapped to a gone alias: the issue is open again");
+    } finally {
+      await cleanup();
+    }
   });
 });
 
