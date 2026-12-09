@@ -621,6 +621,21 @@ test("catalog version_pattern: a quantified alternation group or escaped-paren q
   }
 });
 
+// Round 4: polynomial backtracking that passes every structural check is caught by timing the pattern.
+test("catalog version_pattern: a polynomial-backtracking pattern fails as too slow (round 4)", () => {
+  const slow = [
+    `^${"\\d{0,64}".repeat(6)}$`,
+    "^\\d+\\.?\\d*\\.?\\d*\\.?\\d{0,9}\\.?\\d{0,9}\\.?\\d{0,9}$",
+    `^${"\\d?".repeat(20)}$`,
+  ];
+  for (const bad of slow) {
+    assert.ok(bad.length <= 200, bad);
+    const j = vendorFile("acme");
+    j.products[0].version_pattern = bad;
+    expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: too slow on a 64-character input/);
+  }
+});
+
 // N-e: the two copies must not drift. This may be green on arrival.
 test("hasNestedQuantifier is the same text in the matcher and in check-catalog", () => {
   const extract = (path: string) => {
