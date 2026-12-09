@@ -59,7 +59,8 @@ test("the pattern is case-sensitive (no flags)", () => {
     rules: [{ kind: "exact", status: "affected", value: "2.7.2", parser: "generic:exact", raw: { version: "2.7.2" } }],
     profile: "generic",
   };
-  const pattern = String.raw`^\d+\.\d+\.\d+-RELEASE$`;
+  // Bounded parts: ^\d+\.\d+\.\d+-RELEASE$ scores 65^3 = 274625 choices, over the round-5 bound of 10000 (here 729).
+  const pattern = String.raw`^\d{1,9}\.\d{1,9}\.\d{1,9}-RELEASE$`;
   const v = ev(e, { version: "2.7.2-release", versionPattern: pattern });
   assert.equal(v.status, "unverified");
   assert.equal(v.reason, BAD_FORMAT);
@@ -190,7 +191,7 @@ const R5_PROBES = [
   `^R${D64.repeat(8)}$`,
   String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2} ?\(${String.raw`\d{0,9}\.?`.repeat(8)}\)$`,
   `^${"[A-Za-z]{0,64}".repeat(8)}$`,
-  String.raw`^R${String.raw`\d?`.repeat(28)}$`,
+  `^R${String.raw`\d?`.repeat(28)}$`,
   `^R${D64.repeat(6)}$`,
   `^V${D64.repeat(6)}$`,
   String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}\(${String.raw`\d{0,9}\.?`.repeat(6)}\d{0,9}\)$`,
@@ -202,7 +203,7 @@ const R5_PROBES = [
   `^${String.raw`\d{0,9},?`.repeat(7)}$`,
   `^${String.raw`\d{0,9}_?`.repeat(7)}$`,
   `^${String.raw`[\dx]{0,64}`.repeat(6)}$`,
-  String.raw`^R${String.raw`\d?`.repeat(24)}$`,
+  `^R${String.raw`\d?`.repeat(24)}$`,
   `^${String.raw`\d{0,64}?`.repeat(6)}$`,
 ];
 
