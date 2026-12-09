@@ -27,7 +27,7 @@ TABLES=(vendors products product_aliases cve_records cve_signals affected_entrie
 SELFTEST_KIND=publish_index
 SELFTEST_PREFIX=anon-check-selftest-
 
-# The published-data bucket (U3.2, 0017). The storage step puts one canary
+# The published-data bucket (U3.2, 0018). The storage step puts one canary
 # object under CANARY_DIR (never under v1/, the published layout) and cleanup
 # deletes everything there.
 BUCKET=published
