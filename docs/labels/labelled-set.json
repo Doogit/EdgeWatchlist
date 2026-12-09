@@ -579,34 +579,6 @@
 			"conditions": "Default platforms; T15/T35 are affected only below 12.5.14."
 		},
 		{
-			"cve_id": "CVE-2026-138722",
-			"vendor": "watchguard",
-			"product": "endpoint-security",
-			"version": "8.00.25.00001",
-			"expected": "affected",
-			"advisory_url": "https://psirt.watchguard.com/CVE-2026-138722",
-			"quote": "Product status # Product Affected Not affected Endpoint Security Windows >= 0, < 8.00.26.00013 >= 8.00.26.00013",
-			"version_range": ">= 0, < 8.00.26.00013 (Windows)",
-			"labelled_on": "2026-12-04",
-			"advisory_revision": "2026-12-02",
-			"retrieved_on": "2026-12-04",
-			"conditions": "Windows only."
-		},
-		{
-			"cve_id": "CVE-2026-142041",
-			"vendor": "watchguard",
-			"product": "endpoint-security",
-			"version": "8.00.25.00001",
-			"expected": "affected",
-			"advisory_url": "https://psirt.watchguard.com/CVE-2026-142041",
-			"quote": "Product status # Product Affected Not affected Endpoint Security Windows >= 0, < 8.00.26.00013 >= 8.00.26.00013",
-			"version_range": ">= 0, < 8.00.26.00013 (Windows)",
-			"labelled_on": "2026-12-04",
-			"advisory_revision": "2026-12-02",
-			"retrieved_on": "2026-12-04",
-			"conditions": "Windows only."
-		},
-		{
 			"cve_id": "CVE-2026-4266",
 			"vendor": "watchguard",
 			"product": "fireware-os",
