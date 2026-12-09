@@ -59,7 +59,9 @@ Each `(cve_id, product, version)` appears once. The file covers 30 to 40 distinc
 
 ## What the set holds
 
-35 CVEs and 47 labels: 36 `affected` and 11 `not_affected`, across 7 vendors. D-45 counts records, so its "30 to 40" refers to the 35 CVEs, not the 47 labels.
+33 CVEs and 45 labels: 34 `affected` and 11 `not_affected`, across 7 vendors. D-45 counts records, so its "30 to 40" refers to the 33 CVEs, not the 45 labels.
+
+Removed 2026-12-08: the 2 WatchGuard Endpoint Security labels (CVE-2026-138722 and CVE-2026-142041, both `affected`). The K-CATALOG scope ruling (scope:endpoint-apps, D-13) moved `watchguard/endpoint-security` out of the catalog to an out-of-scope alias, so these labels no longer name a catalog product. They are not skips and are not counted in the skip count below.
 
 ## What the labels mean
 
@@ -78,4 +80,4 @@ Each `(cve_id, product, version)` appears once. The file covers 30 to 40 distinc
 - About 5 CVEs per vendor. pfSense's 12 labels come from 5 CVEs, and 4 of those share the same range line.
 - The set leans toward advisories with simple ranges. It barely covers FortiGate, Meraki, SonicOS, UniFi gateways and Firebox, which is gear MSPs run. It has few versions on trains the advisory does not list.
 - It is a seed. It is fit for the CI regression check (D-63). It is not big enough to publish a miss rate. A vendor counts as validated only at 20 `affected` labels (D-45, dated line 2026-12-05); until then all 7 show "unvalidated". Before any rate is published, the set needs a top-up: edge products, a fixed-version label for each Cisco and WatchGuard CVE, and versions on trains the advisory does not list.
-- `advisory_revision` is filled for all 47 labels, from each page's last-updated or revision-history date (or its publish date where the page shows no later revision). The last 10 (SonicWall and Ubiquiti pages, rendered by script) were read in a browser on 2026-12-05. The validator prints a warning if any label is `"unknown"`.
+- `advisory_revision` is filled for all 45 labels, from each page's last-updated or revision-history date (or its publish date where the page shows no later revision). The last 10 (SonicWall and Ubiquiti pages, rendered by script) were read in a browser on 2026-12-05. The validator prints a warning if any label is `"unknown"`.

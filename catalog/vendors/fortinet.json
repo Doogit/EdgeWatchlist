@@ -300,31 +300,6 @@
    }
   },
   {
-   "slug": "forticlientems",
-   "name": "FortiClientEMS",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "Fortinet",
-     "product": "FortiClientEMS"
-    }
-   ],
-   "cpe": [
-    "fortinet:forticlientems"
-   ],
-   "platforms": [],
-   "observed": {
-    "cves": 2,
-    "version_examples": [
-     "7.4.5",
-     "7.4.1",
-     "7.4.7"
-    ]
-   }
-  },
-  {
    "slug": "fortisandbox-cloud",
    "name": "FortiSandbox Cloud",
    "kind": null,
@@ -471,77 +446,6 @@
    }
   },
   {
-   "slug": "forticlientmac",
-   "name": "FortiClientMac",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "Fortinet",
-     "product": "FortiClientMac"
-    }
-   ],
-   "cpe": [
-    "fortinet:forticlientmac"
-   ],
-   "platforms": [],
-   "observed": {
-    "cves": 1,
-    "version_examples": [
-     "7.4.7"
-    ]
-   }
-  },
-  {
-   "slug": "forticlientwindows",
-   "name": "FortiClientWindows",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "Fortinet",
-     "product": "FortiClientWindows"
-    }
-   ],
-   "cpe": [
-    "fortinet:forticlientwindows"
-   ],
-   "platforms": [],
-   "observed": {
-    "cves": 1,
-    "version_examples": [
-     "7.4.7",
-     "7.2.14"
-    ]
-   }
-  },
-  {
-   "slug": "forticlientwindowspam",
-   "name": "FortiClientWindowsPAM",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "Fortinet",
-     "product": "FortiClientWindowsPAM"
-    }
-   ],
-   "cpe": [
-    "fortinet:forticlientwindowspam"
-   ],
-   "platforms": [],
-   "observed": {
-    "cves": 1,
-    "version_examples": [
-     "7.4.7",
-     "7.2.14"
-    ]
-   }
-  },
-  {
    "slug": "fortiswitch",
    "name": "FortiSwitch",
    "kind": null,
@@ -564,6 +468,32 @@
      "7.4.10"
     ]
    }
+  }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientMac",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientWindows",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientWindowsPAM",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientEMS",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
   }
  ]
 }
