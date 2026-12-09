@@ -734,3 +734,118 @@ test("catalog own_filer_org_ids: the real catalog holds the K-CATALOG panel valu
   }
   assert.deepEqual(got, want);
 });
+
+// U2.4 endpoint-app scope (K-CATALOG panel Part 5, scope:endpoint-apps; D-13): a vendor file may carry a
+// top-level "out_of_scope" array of known strings with a reason. Collisions use the alias comparison
+// (trim, lower case, runs of whitespace as one space), within a file and across files.
+const oos = (vendor: string, product: string, reason = "endpoint or host agent, out of scope"): Json => ({
+  source: "cna",
+  vendor,
+  product,
+  reason,
+});
+
+test("catalog out_of_scope: a valid entry passes, and an empty array passes", () => {
+  const j = vendorFile("acme");
+  j.out_of_scope = [oos("Acme", "Acme Agent")];
+  assert.deepEqual(checkCatalog([file(j)]), []);
+  const k = vendorFile("acme");
+  k.out_of_scope = [];
+  assert.deepEqual(checkCatalog([file(k)]), []);
+});
+
+test("catalog out_of_scope: not an array fails naming the file", () => {
+  const j = vendorFile("acme");
+  j.out_of_scope = { source: "cna", vendor: "Acme", product: "Acme Agent", reason: "r" };
+  expectIssue([file(j)], "acme.json", /out_of_scope: must be an array/);
+});
+
+test("catalog out_of_scope: an entry that is not an object fails naming the file and index", () => {
+  const j = vendorFile("acme");
+  j.out_of_scope = ["Acme Agent"];
+  expectIssue([file(j)], "acme.json", /out_of_scope\[0\]: must be an object/);
+});
+
+test("catalog out_of_scope: a missing, empty or blank reason fails", () => {
+  for (const reason of [undefined, "", "   ", 3]) {
+    const j = vendorFile("acme");
+    const e = oos("Acme", "Acme Agent");
+    if (reason === undefined) delete e.reason;
+    else e.reason = reason;
+    j.out_of_scope = [e];
+    expectIssue([file(j)], "acme.json", /out_of_scope\[0\]\.reason: must be a non-empty string/);
+  }
+});
+
+test("catalog out_of_scope: a missing or blank source, vendor or product fails naming the field", () => {
+  for (const k of ["source", "vendor", "product"]) {
+    for (const bad of [undefined, " "]) {
+      const j = vendorFile("acme");
+      const e = oos("Acme", "Acme Agent");
+      if (bad === undefined) delete e[k];
+      else e[k] = bad;
+      j.out_of_scope = [e];
+      expectIssue([file(j)], "acme.json", new RegExp(`out_of_scope\\[0\\]\\.${k}: must be a non-empty string`));
+    }
+  }
+});
+
+test("catalog out_of_scope: an unknown entry key fails", () => {
+  const j = vendorFile("acme");
+  j.out_of_scope = [{ ...oos("Acme", "Acme Agent"), product_id: 1 }];
+  expectIssue([file(j)], "acme.json", /out_of_scope\[0\]\.product_id: unknown key/);
+});
+
+test("catalog out_of_scope: the same string twice in one file fails, case and spaces ignored", () => {
+  const j = vendorFile("acme");
+  j.out_of_scope = [oos("Acme", "Acme  Agent"), oos(" ACME ", "acme agent ")];
+  expectIssue([file(j)], "acme.json", /out_of_scope\[1\].*duplicate/i);
+});
+
+test("catalog out_of_scope: a string that is also a product alias in the same file fails", () => {
+  const j = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS")]);
+  j.out_of_scope = [oos("acme", " ACMEOS")];
+  expectIssue([file(j)], "acme.json", /out_of_scope\[0\].*duplicate/i);
+});
+
+test("catalog out_of_scope: a collision with a product alias in another vendor file names both files", () => {
+  const a = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS")]);
+  const b = vendorFile("other");
+  b.out_of_scope = [oos("ACME", "acmeos")];
+  const v = checkCatalog([file(a), file(b)]);
+  assert.ok(
+    v.some((x) => /duplicate/i.test(x.message) && /out_of_scope\[0\]/.test(x.message) && x.message.includes("acme.json") && basename(x.file) === "other.json"),
+    show(v),
+  );
+});
+
+test("catalog out_of_scope: a product alias in a later file that collides with an earlier out_of_scope entry names both files", () => {
+  const a = vendorFile("acme");
+  a.out_of_scope = [oos("Acme", "Shared Name")];
+  const b = vendorFile("other", [product("other-os", "acme", "shared  name")]);
+  const v = checkCatalog([file(a), file(b)]);
+  assert.ok(
+    v.some((x) => /duplicate/i.test(x.message) && x.message.includes("acme.json") && basename(x.file) === "other.json"),
+    show(v),
+  );
+});
+
+test("catalog out_of_scope: the same out-of-scope string in two vendor files names both files", () => {
+  const a = vendorFile("acme");
+  a.out_of_scope = [oos("Acme", "Acme Agent")];
+  const b = vendorFile("other");
+  b.out_of_scope = [oos("acme", "ACME AGENT")];
+  const v = checkCatalog([file(a), file(b)]);
+  assert.ok(
+    v.some((x) => /duplicate/i.test(x.message) && /out_of_scope\[0\]/.test(x.message) && x.message.includes("acme.json") && basename(x.file) === "other.json"),
+    show(v),
+  );
+});
+
+test("catalog out_of_scope: different strings in one file and across files pass", () => {
+  const a = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS")]);
+  a.out_of_scope = [oos("Acme", "Acme Agent"), oos("Acme", "Acme Agent for macOS")];
+  const b = vendorFile("other");
+  b.out_of_scope = [oos("Other", "Acme Agent")];
+  assert.deepEqual(checkCatalog([file(a), file(b)]), []);
+});

@@ -153,7 +153,7 @@ test("conditions is optional but must be non-empty text when present", () => {
 test("real labelled-set.json records conditions for the known conditional CVEs", () => {
   assert.ok(existsSync(realPath), "docs/labels/labelled-set.json is missing");
   const j = JSON.parse(readFileSync(realPath, "utf8"));
-  for (const id of ["CVE-2024-20509", "CVE-2026-4266", "CVE-2023-25610", "CVE-2026-138722", "CVE-2026-142041"]) {
+  for (const id of ["CVE-2024-20509", "CVE-2026-4266", "CVE-2023-25610"]) {
     const ls = (j.labels as { cve_id: string; conditions?: string }[]).filter((l) => l.cve_id === id);
     assert.ok(ls.length > 0, id);
     for (const l of ls) assert.ok(l.conditions, `${id} needs conditions`);

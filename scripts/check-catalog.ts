@@ -166,7 +166,23 @@ function checkShape(j: unknown, todayUtc: string): string[] {
   };
 
   if (!isObj(j)) return ["top level must be an object"];
-  unknownKeys(j, ["vendor", "products"], "");
+  unknownKeys(j, ["vendor", "products", "out_of_scope"], "");
+
+  // Optional: known strings that map to no product, with a reason (D-13). Seeded as
+  // product_aliases rows with product_id null; absent is the same as empty.
+  if (j.out_of_scope !== undefined) {
+    if (!Array.isArray(j.out_of_scope)) out.push("out_of_scope: must be an array");
+    else
+      j.out_of_scope.forEach((e, i) => {
+        const ep = `out_of_scope[${i}]`;
+        if (!isObj(e)) {
+          out.push(`${ep}: must be an object`);
+          return;
+        }
+        unknownKeys(e, ["source", "vendor", "product", "reason"], ep);
+        for (const k of ["source", "vendor", "product", "reason"]) str(e, k, ep);
+      });
+  }
 
   const v = j.vendor;
   if (!isObj(v)) out.push("vendor: must be an object");
@@ -303,7 +319,11 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
     for (const m of shape) add(m);
     if (shape.length > 0) continue; // only well-formed files take part in cross-file checks
 
-    const { vendor, products: prods } = json as { vendor: { slug: string }; products: Obj[] };
+    const {
+      vendor,
+      products: prods,
+      out_of_scope: oos = [],
+    } = json as { vendor: { slug: string }; products: Obj[]; out_of_scope?: { vendor: string; product: string }[] };
     if (basename(f.path) !== `${vendor.slug}.json`) add(`file name must be ${vendor.slug}.json`);
 
     const prevVendor = vendors.get(vendor.slug);
@@ -328,6 +348,18 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
         const where = prevA === f.path ? "earlier in this file" : `in ${basename(prevA)}`;
         add(`products[${i}].aliases[${n}]: duplicate alias "${a.vendor}" / "${a.product}" (already ${where})`);
       });
+    });
+
+    // An out-of-scope string shares the alias key space: it must not repeat an alias or another entry.
+    oos.forEach((e, n) => {
+      const key = aliasKey(e.vendor, e.product);
+      const prevA = aliases.get(key);
+      if (prevA === undefined) {
+        aliases.set(key, f.path);
+        return;
+      }
+      const where = prevA === f.path ? "earlier in this file" : `in ${basename(prevA)}`;
+      add(`out_of_scope[${n}]: duplicate alias "${e.vendor}" / "${e.product}" (already ${where})`);
     });
   }
   return issues;
