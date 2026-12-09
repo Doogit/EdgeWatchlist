@@ -11,7 +11,7 @@ import { compareVersions, normalizeForEquality, startsWithTokens, tokenize } fro
 import { evaluate } from "./evaluate.ts";
 import { profileFor } from "./profiles.ts";
 import { trainKey, trainOf } from "./train.ts";
-import { RULE_KINDS, STATUSES } from "./types.ts";
+import { EXACT_ONLY_PARSER, RULE_KINDS, STATUSES } from "./types.ts";
 import type { NormalizedEntry, Rule } from "./types.ts";
 
 export const SAFE_VERSION_STATUSES = [
@@ -60,9 +60,10 @@ interface Fix {
   version: string;
   kind: Kind;
 }
-// What one CVE says about a train. Within a CVE: unparsed > no_fix > fix (its highest) > enumerated.
-type Cause = { cause: "unparsed" | "no_fix" | "enumerated" } | { cause: "fix"; fix: Fix };
-const CVE_RANK = { unparsed: 0, no_fix: 1, fix: 2, enumerated: 3 } as const;
+// What one CVE says about a train. Within a CVE: unparsed > no_fix > exact_only > fix (its highest) > enumerated.
+// exact_only is the D-26 catch-all of a non-vendor exact-only entry: it blocks every version, so a fix does not hide it.
+type Cause = { cause: "unparsed" | "no_fix" | "exact_only" | "enumerated" } | { cause: "fix"; fix: Fix };
+const CVE_RANK = { unparsed: 0, no_fix: 1, exact_only: 2, fix: 3, enumerated: 4 } as const;
 
 // A train's versions as an interval [lo, next): "7.10" is 7.10 up to (not including) 7.11.
 interface Train {
@@ -118,6 +119,7 @@ function ruleCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[])
     case "unparsed":
       return { cause: "unparsed" };
     case "all":
+      if (rule.status === "unknown" && rule.parser === EXACT_ONLY_PARSER) return { cause: "exact_only" };
       return { cause: rule.status === "affected" ? "no_fix" : "unparsed" };
     case "exact": {
       const v = rule.value;
@@ -295,7 +297,7 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
     else if (causes.length === 0) status = "no_data_in_window";
     else if (causes.some((c) => c.cause === "unparsed")) status = "unparsed";
     else if (causes.some((c) => c.cause === "no_fix")) status = "no_fix";
-    else if (causes.some((c) => c.cause === "enumerated")) status = "enumerated_only";
+    else if (causes.some((c) => c.cause === "enumerated" || c.cause === "exact_only")) status = "enumerated_only";
     else {
       for (const c of causes) if (c.cause === "fix" && (!fix || cmpFix(c.fix, fix) > 0)) fix = c.fix;
       const blocked = fix ? check(input, train, fix) : "unparsed";
