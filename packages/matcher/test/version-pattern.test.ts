@@ -67,7 +67,8 @@ test("the pattern is case-sensitive (no flags)", () => {
 
 test("precision guard: a version that is a strict token prefix of a bound is unverified", () => {
   const e = range("7.0.0", "7.4.3");
-  const any = String.raw`^\d+(\.\d+)*$`;
+  // No quantified group around a quantifier: ^\d+(\.\d+)*$ is now refused as unreadable (U2.8 review r1, S1).
+  const any = String.raw`^\d+(\.\d+)?(\.\d+)?(\.\d+)?$`;
   // Owner decision 2026-12-08, D-22: the guard fires only when the otherwise verdict is not_affected or
   // not_listed; 7.4 is inside 7.0.0 .. 7.4.3, so it stays affected.
   assert.equal(ev(e, { version: "7.4", versionPattern: any }).status, "affected", "7.4 vs hi 7.4.3");
@@ -142,4 +143,56 @@ test("published-data problems keep their 'update the CLI' reason ahead of the pa
   // Positive control on the same shape: the unreadable-kind reason is what evaluate() reports too.
   const all = evaluate([bad], { version: "7.4.5-build2878", versionPattern: FORTI } as Inst);
   assert.match(all.reason, /update the CLI$/);
+});
+
+// U2.8 review round 1, S1: a pattern that can backtrack catastrophically is refused, and a long version is not run.
+test("S1: a quantified group that contains a quantifier is unreadable", () => {
+  const e = range("7.4.0", "7.4.7");
+  for (const versionPattern of [String.raw`^(\d+)+$`, String.raw`^(\d*)*$`, String.raw`^(\d+){2,}$`]) {
+    assert.equal(ev(e, { version: "123", versionPattern }).reason, UNREADABLE, versionPattern);
+    assert.equal(ev(e, { version: "123", versionPattern }).status, "unverified", versionPattern);
+  }
+  // Control: a group with a quantifier inside but none after it is still read.
+  assert.equal(ev(e, { version: "7.4.5", versionPattern: String.raw`^(\d+)\.(\d+)\.(\d+)$` }).status, "affected");
+});
+
+test("S1: a version over 64 characters is not recognised; 64 is still tested", () => {
+  const e = range("7.4.0", "7.4.7");
+  assert.equal(ev(e, { version: "7".repeat(65), versionPattern: "^.+$" }).reason, BAD_FORMAT);
+  assert.equal(ev(e, { version: "7".repeat(65), versionPattern: "^.+$" }).status, "unverified");
+  assert.notEqual(ev(e, { version: "7".repeat(64), versionPattern: "^.+$" }).reason, BAD_FORMAT);
+});
+
+// N2: guard cases on the not_affected sources and the zero-token exception (may be green on arrival).
+const ANY = String.raw`^\d+(\.\d+)?(\.\d+)?(\.\d+)?$`;
+
+test("N2: the guard fires on an unaffected-rule hit", () => {
+  const e: NormalizedEntry = {
+    ...range("7.0.0", "7.4.3"),
+    rules: [{ kind: "range", status: "unaffected", lo: "7.0.0", hi: "7.4.3", hiInclusive: true, parser: "generic", raw: { version: "7.0.0", upper: "7.4.3" } }],
+  };
+  const v = ev(e, { version: "7.4", versionPattern: ANY });
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, BAD_FORMAT);
+});
+
+test("N2: the guard fires on the defaultStatus unaffected fallback", () => {
+  const e: NormalizedEntry = { ...range("7.4.3", "7.4.5"), defaultStatus: "unaffected" };
+  const v = ev(e, { version: "7.4", versionPattern: ANY });
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, BAD_FORMAT);
+});
+
+test("N2: an off-train unverified keeps its own reason", () => {
+  const e: NormalizedEntry = {
+    ...range("7.4.0", "7.4.7"),
+    rules: [{ kind: "range", status: "affected", hi: "7.4.7", hiInclusive: true, prefix: "7.4", parser: "generic", raw: { version: "7.4.0", upper: "7.4.7" } }],
+  };
+  const v = ev(e, { version: "7.3", versionPattern: ANY });
+  assert.notEqual(v.reason, BAD_FORMAT);
+});
+
+test("N2: extra all-zero tokens in a bound do not fire the guard", () => {
+  const e = range("7.0", "7.4.0.0");
+  assert.equal(ev(e, { version: "7.4", versionPattern: ANY }).status, "not_listed");
 });

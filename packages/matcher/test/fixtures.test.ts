@@ -43,7 +43,7 @@ test("sample watchlist verdict counts (Oct-Nov cohort)", () => {
   };
   assert.deepEqual(count("FortiOS", "7.4.8"), [7, 3, 0, 0]);
   assert.deepEqual(count("FortiOS", "7.6.8"), [1, 9, 0, 0]);
-  // U2.8 (D-22): the products below have no catalog version_pattern yet (or the version does not fit it), so every record is unverified.
+  // U2.8 (D-22): the products below have no catalog version_pattern yet, so every record is unverified.
   assert.deepEqual(count("SonicOS", "7.1.3-7015"), [0, 0, 0, 7]);
   assert.deepEqual(count("SonicOS", "7.3.4-7020"), [0, 0, 0, 7]);
   assert.deepEqual(count("Cisco NX-OS Software", "9.3(7a)"), [0, 0, 0, 13]);

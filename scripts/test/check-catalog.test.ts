@@ -597,6 +597,22 @@ test('catalog version_pattern: a "|" inside a group, a class or escaped passes',
   assert.deepEqual(checkCatalog([file(j)]), []);
 });
 
+// U2.8 review r1 S1: a quantified group that contains a quantifier can backtrack catastrophically.
+test("catalog version_pattern: a quantified group containing a quantifier fails", () => {
+  for (const bad of ["^(\\d+)+$", "^(\\d*)*$", "^(\\d+){2,}$"]) {
+    const j = vendorFile("acme");
+    j.products[0].version_pattern = bad;
+    expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must not quantify a group that contains a quantifier/);
+  }
+});
+
+test("catalog version_pattern: a group with a quantifier inside but none after, or an escaped or class quantifier, passes", () => {
+  const j = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS"), product("acme-fw", "Acme", "AcmeFW")]);
+  j.products[0].version_pattern = "^(\\d+)\\.(\\d+)$";
+  j.products[1].version_pattern = "^(\\d\\+)+[+*]?$";
+  assert.deepEqual(checkCatalog([file(j)]), []);
+});
+
 // Oracle: the K-CATALOG panel record of 2026-12-05 (docs/reviews/, main checkout only), section 2 Parts 3 and 4 (Netgate: keep none).
 test("catalog own_filer_org_ids: the real catalog holds the K-CATALOG panel values", () => {
   const want: Record<string, string[]> = {
