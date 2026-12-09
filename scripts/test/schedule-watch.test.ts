@@ -372,6 +372,37 @@ test("a missing token or repository exits 1 without any request", async () => {
   }
 });
 
+test("--watched-except <caller>: checks WATCHED minus the caller, so a new watched workflow is checked by every other one", async () => {
+  const f = reply(ALL_ACTIVE);
+  assert.equal((await run(["--watched-except", OPS], f)).code, 0);
+  assert.equal(f.calls.length, 1);
+  // the other watched file is checked, the caller is not
+  const weeklyOff = listBody({ [OPS]: "active", [WEEKLY]: "disabled_inactivity" });
+  const r = await run(["--watched-except", OPS], reply(weeklyOff));
+  assert.equal(r.code, 1, r.log);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL") && l.includes(WEEKLY)), r.log);
+  const opsOff = listBody({ [OPS]: "disabled_inactivity", [WEEKLY]: "active" });
+  assert.equal((await run(["--watched-except", OPS], reply(opsOff))).code, 0);
+  assert.equal((await run(["--watched-except", WEEKLY], reply(opsOff))).code, 1);
+  // a watched file missing from the list fails
+  assert.equal((await run(["--watched-except", OPS], reply(listBody({ [OPS]: "active" })))).code, 1);
+});
+
+test("--watched-except: a caller that is not on the watch list, or a bad command line, exits 1 without any request", async () => {
+  assert.equal((await run(["--watched-except", OPS], reply(ALL_ACTIVE))).code, 0);
+  for (const argv of [
+    ["--watched-except"],
+    ["--watched-except", ".github/workflows/ci.yml"],
+    ["--watched-except", OPS, WEEKLY],
+    ["--watched-except", "--inactivity"],
+  ]) {
+    const f = reply(ALL_ACTIVE);
+    const r = await run(argv, f);
+    assert.equal(r.code, 1, JSON.stringify(argv));
+    assert.equal(f.calls.length, 0, JSON.stringify(argv));
+  }
+});
+
 test("an unknown or incomplete command line exits 1 without any request", async () => {
   assert.equal((await run(WF, reply(ALL_ACTIVE))).code, 0);
   for (const argv of [[], ["--workflows"], ["--bogus"], ["--workflows", "--inactivity"], ["--inactivity", "--workflows", OPS], ["ops-check.yml"]]) {
@@ -496,6 +527,10 @@ const hasWrite = (perms: unknown, except: string[] = []): string[] =>
       ? ["write-all"]
       : [];
 
+const normIf = (v: unknown): string => String(v).replace(/^\$\{\{|\}\}$/g, "").replace(/\s+/g, "");
+// Returns the run text of the step with id `deps` (the npm ci step), or "" when there is none.
+const depsStep = (steps: { id?: string; run?: string }[]): string => steps.find((s) => s.id === "deps")?.run ?? "";
+
 test("ops-check.yml: the job reads contents and actions only, and a step watches weekly.yml even after a failure", () => {
   const w = wf("ops-check.yml");
   assert.deepEqual(w.jobs.check.permissions, { contents: "read", actions: "read" });
@@ -504,8 +539,9 @@ test("ops-check.yml: the job reads contents and actions only, and a step watches
   const steps = w.jobs.check.steps as { run?: string; if?: string; env?: Record<string, string> }[];
   const watch = steps.filter((s) => /schedule-watch\.ts/.test(s.run ?? ""));
   assert.equal(watch.length, 1, "one schedule-watch step");
-  assert.match(watch[0].run ?? "", /--workflows\s+\.github\/workflows\/weekly\.yml/);
-  assert.equal(String(watch[0].if).replace(/\s+/g, ""), "always()");
+  assert.match(watch[0].run ?? "", /--watched-except\s+\.github\/workflows\/ops-check\.yml\s*$/);
+  assert.equal(normIf(watch[0].if), "!cancelled()&&steps.deps.outcome=='success'");
+  assert.equal(depsStep(steps), "npm ci", "the install step has id deps");
   assert.equal(watch[0].env?.GITHUB_TOKEN, GH_TOKEN_EXPR);
   const ops = steps.findIndex((s) => (s.run ?? "").includes("scripts/ops-check.ts"));
   assert.ok(ops >= 0, "the ops-check call stays");
@@ -521,7 +557,7 @@ test("weekly.yml: the inactivity job adds actions: read only, checks the daily w
   assert.deepEqual(hasWrite(job.permissions, ["issues"]), []);
   assert.deepEqual(w.permissions, {});
   const runs = (job.steps as { run?: string; env?: Record<string, string> }[]).map((s) => s.run ?? "").join("\n");
-  assert.match(runs, /schedule-watch\.ts\s+--workflows\s+\.github\/workflows\/ops-check\.yml/);
+  assert.match(runs, /schedule-watch\.ts\s+--watched-except\s+\.github\/workflows\/weekly\.yml/);
   assert.match(runs, /schedule-watch\.ts\s+--inactivity/);
   assert.match(runs, /gh issue (create|comment)/, "the issue is still filed");
   assert.ok((job.steps as { env?: Record<string, string> }[]).some((s) => s.env?.GITHUB_TOKEN === GH_TOKEN_EXPR));
@@ -529,6 +565,43 @@ test("weekly.yml: the inactivity job adds actions: read only, checks the daily w
   assert.equal(w.jobs.notify.if, "failure()");
   assert.deepEqual(w.jobs.notify.permissions, { issues: "write" });
   assert.deepEqual(w.jobs.scan.permissions, { contents: "read" });
+});
+
+test("weekly.yml: the day-45 check cannot stop the issue step, the state check always runs, and the run fails at the end", () => {
+  const steps = wf("weekly.yml").jobs.inactivity.steps as {
+    id?: string;
+    if?: string;
+    run?: string;
+    "continue-on-error"?: boolean;
+  }[];
+  const age = steps.findIndex((s) => /schedule-watch\.ts\s+--inactivity/.test(s.run ?? ""));
+  assert.ok(age >= 0, "the age step exists");
+  assert.equal(steps[age].id, "age");
+  assert.equal(steps[age]["continue-on-error"], true, "a failed age check must not skip the issue step");
+  const issue = steps.findIndex((s) => /gh issue (create|comment)/.test(s.run ?? ""));
+  assert.ok(issue > age, "the issue step follows the age step");
+  assert.equal(normIf(steps[issue].if), "steps.age.outcome=='failure'");
+  const state = steps.findIndex((s) => /schedule-watch\.ts\s+--watched-except/.test(s.run ?? ""));
+  assert.ok(state > issue, "the state check follows the issue step");
+  assert.equal(normIf(steps[state].if), "!cancelled()&&steps.deps.outcome=='success'");
+  assert.equal(depsStep(steps), "npm ci", "the install step has id deps");
+  const last = steps.length - 1;
+  assert.ok(last > state, "a final step follows the state check");
+  assert.equal(normIf(steps[last].if), "always()&&steps.age.outcome=='failure'");
+  assert.match(steps[last].run ?? "", /exit 1\s*$/, "the final step fails the run");
+});
+
+test("every scheduled workflow checks all the other watched ones, so none is only watched on paper", () => {
+  const checked = new Set<string>();
+  for (const p of WATCHED) {
+    const name = p.split("/").pop() ?? "";
+    const jobs = Object.values(wf(name).jobs) as { steps?: { run?: string }[] }[];
+    const runs = jobs.flatMap((j) => j.steps ?? []).map((s) => s.run ?? "");
+    const m = runs.map((r) => /schedule-watch\.ts\s+--watched-except\s+(\S+)/.exec(r)?.[1]).filter(Boolean);
+    assert.deepEqual(m, [p], `${name} calls --watched-except with its own path`);
+    for (const other of WATCHED) if (other !== p) checked.add(other);
+  }
+  assert.deepEqual([...checked].sort(), [...WATCHED].sort());
 });
 
 test("both scheduled workflows stay on the watch list, so each is checked by the other", () => {
