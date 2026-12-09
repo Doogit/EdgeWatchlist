@@ -606,6 +606,27 @@ test("catalog version_pattern: a quantified group containing a quantifier fails"
   }
 });
 
+test("catalog version_pattern: a quantified alternation group or escaped-paren quantifier fails (round 2)", () => {
+  for (const bad of ["^(\\d|\\d)+$", "^(?:\\d|\\d\\d)+$", "^((\\d)|(\\d))*$", "^(\\(?\\(?)+$"]) {
+    const j = vendorFile("acme");
+    j.products[0].version_pattern = bad;
+    expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must not quantify a group that contains a quantifier/);
+  }
+});
+
+// N-e: the two copies must not drift. This may be green on arrival.
+test("hasNestedQuantifier is the same text in the matcher and in check-catalog", () => {
+  const extract = (path: string) => {
+    const src = readFileSync(path, "utf8");
+    const start = src.indexOf("export function hasNestedQuantifier(");
+    assert.ok(start >= 0, path);
+    const end = src.indexOf("\n}\n", start);
+    assert.ok(end > start, path);
+    return src.slice(start, end + 3);
+  };
+  assert.equal(extract(script), extract(join(repoRoot, "packages/matcher/src/evaluate.ts")));
+});
+
 test("catalog version_pattern: a group with a quantifier inside but none after, or an escaped or class quantifier, passes", () => {
   const j = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS"), product("acme-fw", "Acme", "AcmeFW")]);
   j.products[0].version_pattern = "^(\\d+)\\.(\\d+)$";

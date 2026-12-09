@@ -156,6 +156,27 @@ test("S1: a quantified group that contains a quantifier is unreadable", () => {
   assert.equal(ev(e, { version: "7.4.5", versionPattern: String.raw`^(\d+)\.(\d+)\.(\d+)$` }).status, "affected");
 });
 
+// Round 2, SF1 and N-a: quantified alternation and an escaped-paren look-back slip also backtrack. Short version so nothing hangs on old code.
+test("R2: a quantified group that contains an alternation or an escaped paren quantifier is unreadable", () => {
+  const e = range("7.4.0", "7.4.7");
+  for (const versionPattern of [String.raw`^(\d|\d)+$`, String.raw`^(?:\d|\d\d)+$`, String.raw`^((\d)|(\d))*$`, String.raw`^(\(?\(?)+$`]) {
+    assert.equal(ev(e, { version: "1", versionPattern }).reason, UNREADABLE, versionPattern);
+    assert.equal(ev(e, { version: "1", versionPattern }).status, "unverified", versionPattern);
+  }
+  // Controls: an optional alternation group, or an escaped | or ( , is still read.
+  assert.equal(ev(e, { version: "7.4.5", versionPattern: String.raw`^(?:v|V)?\d\.\d\.\d$` }).status, "affected");
+  assert.equal(ev(e, { version: "7.4.5", versionPattern: String.raw`^\(?\d\.\d\.\d$` }).status, "affected");
+});
+
+test("R2 N-d: a non-string version is unverified, not a throw", () => {
+  const e = range("7.4.0", "7.4.7");
+  for (const version of [7.4, undefined, null]) {
+    const v = ev(e, { version, versionPattern: "^.+$" } as unknown as Inst);
+    assert.equal(v.status, "unverified", String(version));
+    assert.equal(v.reason, "installed version has no version number", String(version));
+  }
+});
+
 test("S1: a version over 64 characters is not recognised; 64 is still tested", () => {
   const e = range("7.4.0", "7.4.7");
   assert.equal(ev(e, { version: "7".repeat(65), versionPattern: "^.+$" }).reason, BAD_FORMAT);
