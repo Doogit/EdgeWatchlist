@@ -5,7 +5,9 @@
   "profile": "ubiquiti",
   "status": "pilot",
   "vendor_strings": [
-   "Ubiquiti Inc"
+   "Ubiquiti Inc",
+   "Ubiquiti",
+   "Ubiquiti, Inc."
   ],
   "filed_by": [
    "support@hackerone.com",
@@ -52,6 +54,31 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Dream Machines"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM-Pro"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM-SE"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM-Pro-Max"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM-Beast"
     }
    ],
    "cpe": [],
@@ -73,6 +100,11 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Dream Wall"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDW"
     }
    ],
    "cpe": [],
@@ -95,6 +127,21 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Dream Routers"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDR"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDR-5G"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDR7"
     }
    ],
    "cpe": [],
@@ -117,6 +164,26 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Cloud Gateways"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCG-Max"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCG-Fiber"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCG-Industrial"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCG-Ultra"
     }
    ],
    "cpe": [],
@@ -138,6 +205,11 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Enterprise Fortress Gateway"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "EFG"
     }
    ],
    "cpe": [],
@@ -180,6 +252,21 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Cloud Keys"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCK"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCK-Enterprise"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCKP"
     }
    ],
    "cpe": [],
@@ -201,6 +288,36 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Network Video Recorders"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNVR"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNVR-G2"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNVR-Pro"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNVR-G2-Pro"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNVR-Instant"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNVR PRO"
     }
    ],
    "cpe": [],
@@ -222,6 +339,21 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Enterprise Video Recorders"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "ENVR"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "ENVR-Core"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "Enterprise Network Video Recorders"
     }
    ],
    "cpe": [],
@@ -307,6 +439,31 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Network Attached Storage"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNAS-2"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNAS-Pro-8"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNAS-Pro-4"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNAS-Pro"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNAS-4"
     }
    ],
    "cpe": [],
@@ -328,6 +485,16 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "UniFi Network Application"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti",
+     "product": "UniFi Network Controller"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi Network Server"
     }
    ],
    "cpe": [],
@@ -520,6 +687,174 @@
    "vendor": "Ubiquiti Inc",
    "product": "WiFiman Desktop for macOS",
    "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti",
+   "product": "UniFi iOS App",
+   "reason": "Mobile app (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Play PowerAmp",
+   "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Protect Cameras",
+   "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Play Audio Port",
+   "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Connect Display Cast Pro",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Connect EV Station Pro",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Connect Display",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Connect Display Cast",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UID Enterprise Agent",
+   "reason": "Host agent or billing-plugin; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Connect Display Cast Lite",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Connect EV Station",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Access Intercom",
+   "reason": "door access hardware (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Connect EV Station Lite",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Access Intercom Viewer",
+   "reason": "door access hardware (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Talk Touch Max",
+   "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Access G2 Reader Pro ",
+   "reason": "door access hardware; whitespace variant (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "Update UniFi Connect EV Station",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Talk Touch",
+   "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Access Reader Pro ",
+   "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "Update UniFi Connect Display",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UCRM Argentina AFIP invoices Plugin",
+   "reason": "billing plugin (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UCRM Client Signup Plugin",
+   "reason": "billing plugin (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Access G3 Intercom",
+   "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Enterprise Audio/Video Bridge",
+   "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "Update UniFi Connect Display Cast ",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Access G3 Reader Pro",
+   "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "UniFi Talk G3 Phones",
+   "reason": "Camera, door access, phone or audio device; physical-security/AV, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Ubiquiti Inc",
+   "product": "Update UniFi Connect EV Station Pro",
+   "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
   }
  ]
 }

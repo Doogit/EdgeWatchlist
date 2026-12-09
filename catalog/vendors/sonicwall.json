@@ -81,6 +81,11 @@
      "source": "cna",
      "vendor": "SonicWall",
      "product": "Global Management System (GMS)"
+    },
+    {
+     "source": "cna",
+     "vendor": "SonicWall",
+     "product": "GMS"
     }
    ],
    "cpe": [],
@@ -118,6 +123,32 @@
      "4.3.1 and earlier versions"
     ]
    }
+  }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "SonicWall",
+   "product": "NetExtender",
+   "reason": "VPN desktop client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "SonicWall",
+   "product": "Connect Tunnel",
+   "reason": "VPN desktop client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "SonicWall",
+   "product": "Capture Client",
+   "reason": "endpoint agent (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "SonicWall",
+   "product": "Global VPN Client",
+   "reason": "VPN desktop client (U2.4 aliases panel 2026-12-08)"
   }
  ]
 }
