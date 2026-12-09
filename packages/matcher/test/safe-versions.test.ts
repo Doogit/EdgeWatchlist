@@ -242,6 +242,32 @@ test("enumerated_only: a train listed only by exact versions gives no version", 
   expectRow(rowOf(both, "9.20"), "enumerated_only", null, null, 1, 1);
 });
 
+test("enumerated_only: a non-vendor exact-only record (D-26) blocks every train, also one it does not list", () => {
+  const vendorFix = fortiOS([lt("7.2.0", "7.2.5")]);
+  // Positive control first: the vendor's fix alone gives a version.
+  expectRow(rowOf(build([[vendorFix]]), "7.2"), "clear_from", "7.2.5", "first_fixed", 1, 0);
+  const exactOnly = normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unknown", versions: [exact("7.4.1")] }, { filedByVendor: false });
+  // evaluate() makes every version the record does not list unverified, in any train.
+  assert.equal(evaluate([exactOnly], { version: "7.2.8", versionPattern: FORTI }).status, "unverified");
+  const rows = build([[vendorFix], [exactOnly]]);
+  expectRow(rowOf(rows, "7.2"), "enumerated_only", null, null, 2, 0);
+  expectRow(rowOf(rows, "7.4"), "enumerated_only", null, null, 1, 1);
+  // In one CVE beside an entry with a fix in the train, the exact-only entry still names the cause.
+  expectRow(rowOf(build([[vendorFix, exactOnly]]), "7.2"), "enumerated_only", null, null, 1, 0);
+  // Negative: a status-unknown catch-all from any other parser is data we could not read.
+  const other: NormalizedEntry = { ...vendorFix, rules: [...vendorFix.rules, { kind: "all", status: "unknown", parser: "generic", raw: {} }] };
+  assert.equal(evaluate([other], { version: "7.2.8", versionPattern: FORTI }).status, "unverified");
+  expectRow(rowOf(build([[other]]), "7.2"), "unparsed", null, null, 1, 0);
+});
+
+test("safety net: a bound with too many parts to list its shorter forms gives no version", () => {
+  // 20 parts would give over 2^18 shorter forms; past MAX_FORMS the row is unparsed without listing them.
+  const long = `7.2.6${".1".repeat(17)}`;
+  const entry = fortiOS([lt("7.2.0", "7.2.5"), { version: long, status: "unaffected" }]);
+  expectRow(rowOf(build([[fortiOS([lt("7.2.0", "7.2.5")])]]), "7.2"), "clear_from", "7.2.5", "first_fixed", 1, 0);
+  expectRow(rowOf(build([[entry]]), "7.2"), "unparsed", null, null, 1, 0);
+});
+
 test("unparsed: data we could not read, an empty entries list, a status-unknown range, a version failing the pattern", () => {
   const a = fortiOS([lt("7.0.0", "7.0.5")]);
   // Positive control first.
