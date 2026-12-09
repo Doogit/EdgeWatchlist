@@ -174,7 +174,7 @@ One row per product and release train, built by `buildSafeVersionTable` in `pack
 | `cves`, `not_listed` | How many CVEs decided the row; how many did not mention this train |
 | `as_of`, `coverage` | Data date and window |
 
-When several causes apply, the first in this order wins: `unmapped`, `pattern_not_set`, `no_data_in_window`, `unparsed`, `no_fix`, `enumerated_only`, then `clear_from`. A version is given only after the matcher's own `evaluate()` passes it against every CVE for the product (for `later_than`, the next version and every rule bound above it in the train); if that check finds `affected` the row is `no_fix`, and if it finds `unverified` the row is `unparsed`.
+When several causes apply, the first in this order wins: `unmapped`, `pattern_not_set`, `no_data_in_window`, `unparsed`, `no_fix`, `enumerated_only`, then `clear_from`. A version is given only after the matcher's own `evaluate()` passes it against every CVE for the product (the version itself for `first_fixed`, the next version for `later_than`, and in both cases every rule bound above it in the train); if that check finds `affected` the row is `no_fix`, and if it finds `unverified` the row is `unparsed`. A train-scoped statement (D-24) that literally covers a train no statement names, and a caller-supplied train that is not two numeric components, also give `unparsed`.
 
 Wording is fixed: "lowest version with no known affected rule", never "safe". `not_listed` counts as "not mentioned", not clear (D-21).
 
