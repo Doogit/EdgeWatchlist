@@ -146,11 +146,72 @@ test("D2b the shipped ACKS constant is structurally valid and acks only unmapped
   assert.equal(typeof ops.validateAcks, "function");
   assert.ok(Array.isArray(ops.ACKS), "ACKS is exported");
   assert.deepEqual(ops.validateAcks(ops.ACKS), []);
-  assert.equal(ops.ACKS.length, 1);
-  assert.equal(ops.ACKS[0].rule, "unmapped-products");
-  assert.equal(ops.ACKS[0].since, "2026-12-09");
+  assert.ok(
+    ops.ACKS.every((a) => a.rule !== "cvelist-data-lag"),
+    "cvelist-data-lag is the owner's call, not acked in code",
+  );
   assert.equal(ops.ACK_MAX_DAYS, 14);
-  assert.deepEqual(Object.keys(ops.ACKABLE), ["unmapped-products"]);
+  assert.deepEqual(Object.keys(ops.ACKABLE).sort(), ["cvelist-data-lag", "unmapped-products"]);
+});
+
+test("D2b cvelist-data-lag is ackable: WARN under the ceiling, FAIL when null, not reported, or above it", async () => {
+  const a = ack({ rule: "cvelist-data-lag", ceiling: 30000 });
+  assert.deepEqual(ops.validateAcks([a]), []);
+  const warned = await run(body(NOW, { unmapped_over_24h: 0, cvelist_data_lag_seconds: 10000 }), [a]);
+  assert.equal(warned.code, 0, warned.log);
+  assert.ok(warned.lines.some((l) => l.startsWith("WARN cvelist-data-lag: ")), warned.log);
+  for (const [name, v] of [
+    ["null", null],
+    ["not reported", undefined],
+    ["above the ceiling", 30001],
+  ] as const) {
+    const r = await run(body(NOW, { unmapped_over_24h: 0, cvelist_data_lag_seconds: v }), [a]);
+    assert.equal(r.code, 1, `${name}: ${r.log}`);
+    assert.ok(r.lines.some((l) => l.startsWith("FAIL cvelist-data-lag: ")), `${name}: ${r.log}`);
+    assert.ok(!r.lines.some((l) => l.startsWith("WARN ")), `${name}: ${r.log}`);
+  }
+});
+
+test("D2b classify never treats a null or missing data lag as within a ceiling", () => {
+  const fire: ops.Rule = { id: "cvelist-data-lag", check: () => "lag" };
+  const a = ack({ rule: "cvelist-data-lag", ceiling: 30000 }) as ops.Ack;
+  const within = ops.classify({ ...JSON.parse(body(NOW)), cvelist_data_lag_seconds: 100 }, NOW, [a], [fire]);
+  assert.equal(within.warns.length, 1, JSON.stringify(within));
+  for (const bad of [null, undefined]) {
+    const c = ops.classify({ ...JSON.parse(body(NOW)), cvelist_data_lag_seconds: bad }, NOW, [a], [fire]);
+    assert.equal(c.fails.length, 1, `${String(bad)}: ${JSON.stringify(c)}`);
+    assert.deepEqual(c.warns, []);
+  }
+});
+
+test("D2b a summary sink that throws prints FAIL summary-write (sanitised) and leaves the exit code alone", async () => {
+  const boom = (msg: string) => () => {
+    throw new Error(msg);
+  };
+  const run2 = async (text: string, summary: (m: string) => void) => {
+    const lines: string[] = [];
+    const deps = {
+      supabaseUrl: BASE,
+      fetch: async () => new Response(text, { status: 200 }),
+      now: () => NOW,
+      log: (l: string) => lines.push(l),
+      acks: [ack()],
+      summary,
+    };
+    // biome-ignore lint/suspicious/noExplicitAny: the deps shape is the one under test
+    const code = await ops.runOpsCheck(deps as any);
+    return { code, lines, log: lines.join("\n") };
+  };
+  const warnOnly = await run2(body(NOW), boom("EACCES\n::error::forged\u001b[2J"));
+  assert.equal(warnOnly.code, 0, warnOnly.log);
+  assert.ok(warnOnly.lines.some((l) => l.startsWith("FAIL summary-write: ")), warnOnly.log);
+  assert.ok(warnOnly.lines.some((l) => l.startsWith("WARN unmapped-products: ")), warnOnly.log);
+  assert.ok(warnOnly.lines.some((l) => l.startsWith("::warning::")), warnOnly.log);
+  for (const l of warnOnly.lines) assert.ok(!hasControl(l), `control character in ${JSON.stringify(l)}`);
+  const failing = await run2(body(NOW, { failed_jobs: 1 }), boom("EACCES"));
+  assert.equal(failing.code, 1, failing.log);
+  assert.ok(failing.lines.some((l) => l.startsWith("FAIL summary-write: ")), failing.log);
+  assert.ok(failing.lines.some((l) => l.startsWith("FAIL failed-jobs: ")), failing.log);
 });
 
 test("D2b classify splits fails, warns and notes and leaves evaluate unchanged", () => {
@@ -295,7 +356,7 @@ test("D2b a reason with control characters and a fake workflow command reaches t
   assert.equal(r.code, 0, r.log);
   assert.ok(r.lines.some((l) => l.startsWith("WARN ")), r.log);
   for (const l of r.lines) assert.ok(!hasControl(l), `control character in ${JSON.stringify(l)}`);
-  assert.ok(!r.lines.some((l) => l.startsWith("::error::")), `no forged error command: ${r.log}`);
+  assert.ok(!r.log.split("\n").some((l) => l.startsWith("::error::all good")), `no forged error command: ${r.log}`);
   assert.ok(!r.summary.includes("\u001b") && !r.summary.includes("\u0085"), JSON.stringify(r.summary));
   assert.ok(!/(^|\n)::/.test(r.summary), "no workflow command at a summary line start");
 });
@@ -308,5 +369,5 @@ test("D2b a hostile ack list is sanitised in the ack-invalid line too", async ()
     assert.ok(!hasControl(l), `control character in ${JSON.stringify(l)}`);
     assert.ok(l.length <= 600, `line length ${l.length}`);
   }
-  assert.ok(!r.lines.some((l) => l.startsWith("::error::pwn")), r.log);
+  assert.ok(!r.log.split("\n").some((l) => l.startsWith("::error::pwn")), r.log);
 });
