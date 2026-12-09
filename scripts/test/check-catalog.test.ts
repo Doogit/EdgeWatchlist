@@ -599,7 +599,16 @@ test('catalog version_pattern: a "|" inside a group, a class or escaped passes',
 
 // Round 5: one message covers nesting, lookarounds, backreferences and the 10000-choice bound.
 const VP_BACKTRACK =
-  /products\[0\]\.version_pattern: must not quantify a group that contains a quantifier or a \|, use lookarounds or backreferences, or allow more than 10000 backtracking choices \(catastrophic backtracking\)/;
+  /products\[0\]\.version_pattern: must not quantify a group that contains a quantifier or a \|, use lookarounds or backreferences, or allow more than 10000 backtracking choices \(catastrophic backtracking\); this pattern scores (?:\d+|Infinity); use bounded \{n,m\} with small ranges, e\.g\. \\d\{1,3\}/;
+
+// Round 6, SF-1: a NaN score must not skip the bound. The 200-character limit already refuses such a pattern (it needs
+// two 309-digit numbers), so this may be green on arrival.
+test("catalog version_pattern: a {huge,huge} quantifier pattern fails (round 6)", () => {
+  const nines = "9".repeat(400);
+  const j = vendorFile("acme");
+  j.products[0].version_pattern = `^\\d+(?:x{${nines},${nines}})?$`;
+  expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must be a non-empty string of at most 200 characters/);
+});
 
 // U2.8 review r1 S1: a quantified group that contains a quantifier can backtrack catastrophically.
 test("catalog version_pattern: a quantified group containing a quantifier fails", () => {

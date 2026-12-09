@@ -170,12 +170,13 @@ test("R2: a quantified group that contains an alternation or an escaped paren qu
   assert.equal(ev(e, { version: "7.4.5", versionPattern: String.raw`^\(?\d\.\d\.\d$` }).status, "affected");
 });
 
-// Round 3, SF-A: a chain of top-level unbounded quantifiers is polynomial of high degree. More than 3 is refused.
-test("R3 SF-A: a pattern with more than 3 unbounded quantifiers is unreadable", () => {
+// Round 3, SF-A: a chain of top-level unbounded quantifiers is polynomial of high degree. Round 5 replaced the count
+// with the 10000-choice bound.
+test("R3 SF-A / R6 N-1: three or more unbounded quantifiers exceed the 10000-choice bound and are unreadable", () => {
   const e = range("1.2.0", "1.2.9");
-  // Control first: 2 unbounded quantifiers stay readable (65 x 65 = 4225 choices). Round 5 replaced the count of 3 with
-  // the 10000-choice bound, so ^\d+\.\d+\.\d+$ (65^3 = 274625) is now refused; asserted below so the change is visible.
-  assert.notEqual(ev(e, { version: "1.3", versionPattern: String.raw`^\d+\.\d+$` }).reason, UNREADABLE);
+  // Control first: 2 unbounded quantifiers stay readable (65 x 65 = 4225 choices) and give a real verdict. Version 1.2
+  // equals the range's lo 1.2.0 (all-zero extra tokens do not count). ^\d+\.\d+\.\d+$ (65^3 = 274625) is refused.
+  assert.equal(ev(e, { version: "1.2", versionPattern: String.raw`^\d+\.\d+$` }).status, "affected");
   assert.equal(ev(e, { version: "1.2.3", versionPattern: String.raw`^\d+\.\d+\.\d+$` }).reason, UNREADABLE);
   const versionPattern = String.raw`^[vV]?\d+[.-]?\d*[.-]?\d*[.-]?\d*[.-]?\d*[.-]?\d*[.-]?\d*$`;
   const v = ev(e, { version: "1", versionPattern });
@@ -243,6 +244,26 @@ test("R5: a pattern of exactly 10000 choices is read; 10001 is unreadable", () =
   const v = ev(e, { version: "7.4.5", versionPattern: String.raw`^\d{1,73}\.\d{1,137}\.\d$` });
   assert.equal(v.status, "unverified");
   assert.equal(v.reason, UNREADABLE);
+});
+
+// Round 6, SF-1: {huge,huge} makes the score Infinity - Infinity + 1 = NaN, and NaN > 10000 is false, so the bound was
+// skipped. Such a pattern is refused. It is also over 200 characters, which the matcher now refuses on its own.
+test("R6 SF-1: a NaN backtracking score or a pattern over 200 characters is unreadable", () => {
+  const e = range("1.2.0", "1.2.9");
+  const nines = "9".repeat(400);
+  // Control first: the same shape with small bounds is read.
+  assert.equal(ev(e, { version: "1.2", versionPattern: String.raw`^\d+\.\d+(?:x{1,3})?$` }).status, "affected");
+  const nan = String.raw`^\d+(?:x{${nines},${nines}})?$`;
+  const v = ev(e, { version: "123", versionPattern: nan });
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, UNREADABLE);
+  // Over 200 characters, even when the pattern is cheap and matches.
+  const long = `^1${"(?:)".repeat(50)}$`;
+  assert.ok(long.length > 200);
+  assert.equal(ev(e, { version: "1", versionPattern: `^1${"(?:)".repeat(10)}$` }).reason, BAD_FORMAT);
+  const w = ev(e, { version: "1", versionPattern: long });
+  assert.equal(w.status, "unverified");
+  assert.equal(w.reason, UNREADABLE);
 });
 
 test("R2 N-d: a non-string version is unverified, not a throw", () => {
