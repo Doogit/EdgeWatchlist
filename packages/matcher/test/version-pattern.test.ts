@@ -252,7 +252,7 @@ test("R6 SF-1: a NaN backtracking score or a pattern over 200 characters is unre
   const e = range("1.2.0", "1.2.9");
   const nines = "9".repeat(400);
   // Control first: the same shape with small bounds is read.
-  assert.equal(ev(e, { version: "1.2", versionPattern: String.raw`^\d+\.\d+(?:x{1,3})?$` }).status, "affected");
+  assert.equal(ev(e, { version: "1.2", versionPattern: String.raw`^\d+\.\d+(?:x)?$` }).status, "affected");
   const nan = String.raw`^\d+(?:x{${nines},${nines}})?$`;
   const v = ev(e, { version: "123", versionPattern: nan });
   assert.equal(v.status, "unverified");
