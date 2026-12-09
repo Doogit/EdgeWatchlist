@@ -95,37 +95,60 @@ const unverifiedData = (why: string): Verdict => ({ status: "unverified", reason
 const BAD_FORMAT = "version format not recognised";
 const MAX_VERSION = 64;
 
-// True when a group that contains a quantifier or a | is itself quantified (+, *, {): the shape behind
-// catastrophic backtracking, as in ^(\d+)+$ or ^(\d|\d)+$. Also true for more than 3 unbounded quantifiers
-// (+, *, {n,}) in the whole pattern: a chain of them is polynomial of high degree. Conservative: it also refuses
-// harmless cases such as ^(\d+\.)+$. Escapes and character classes are skipped. Twin: hasNestedQuantifier in
-// scripts/check-catalog.ts.
-export function hasNestedQuantifier(src: string): boolean {
-  const groups: boolean[] = [];
-  let unbounded = 0;
-  let inClass = false;
+// Above this many backtracking choices a pattern is refused (D-22). Worst case is about choices x 64 steps.
+const MAX_BACKTRACK_CHOICES = 10_000;
+
+// Bounds a pattern's backtracking: the number of ways it can match one string, as a product of quantifier and
+// alternation choices. ? gives 1 + the atom's choices, {n,m} gives m-n+1, and +, * and {n,} give 65 (a version
+// has at most 64 characters); a group gives the sum of its alternatives' products; lazy ? adds nothing. Infinity
+// for a group that holds a quantifier or a | and is itself quantified with +, * or { (as in ^(\d+)+$ or
+// ^(\d|\d)+$), and for lookarounds and backreferences. Escapes and character classes count as one atom.
+// Conservative: it also refuses harmless cases such as ^(\d+\.)+$. Twin: backtrackChoices in scripts/check-catalog.ts.
+export function backtrackChoices(src: string): number {
+  // Per open group: [sum of finished alternatives, product of the current one, holds a quantifier or |].
+  const stack: [number, number, boolean][] = [[0, 1, false]];
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
-    if (c === "\\") i++;
-    else if (inClass) inClass = c !== "]";
-    else if (c === "[") inClass = true;
-    else if (c === "(") {
-      groups.push(false);
-      if (src[i + 1] === "?") i++; // group prefix (?:, (?=, (?<n>: not a quantifier
-    } else if (c === ")") {
-      const inner = groups.pop() ?? false;
-      const next = src[i + 1];
-      if (inner && (next === "+" || next === "*" || next === "{")) return true;
-      if (next === "+" || next === "*" || next === "?" || next === "{") {
-        if (groups.length) groups[groups.length - 1] = true;
-      } else if (inner && groups.length) groups[groups.length - 1] = true;
-    } else {
-      if ((c === "+" || c === "*" || (c === "{" && /^\{\d+,\}/.test(src.slice(i)))) && ++unbounded > 3) return true;
-      const quantifier = c === "+" || c === "*" || c === "?" || c === "|" || (c === "{" && /^\{\d+,\d*\}/.test(src.slice(i)));
-      if (quantifier && groups.length) groups[groups.length - 1] = true;
+    let atom = 1;
+    let inner = false;
+    if (c === "(") {
+      if (/^\(\?<?[=!]/.test(src.slice(i))) return Number.POSITIVE_INFINITY; // lookaround
+      stack.push([0, 1, false]);
+      if (src[i + 1] === "?") i++; // group prefix (?: or (?<n>: not a quantifier
+      continue;
     }
+    if (c === "|") {
+      const top = stack[stack.length - 1];
+      top[0] += top[1];
+      top[1] = 1;
+      top[2] = true;
+      continue;
+    }
+    if (c === ")") {
+      if (stack.length === 1) return Number.POSITIVE_INFINITY; // unbalanced: does not compile anyway
+      const g = stack.pop() as [number, number, boolean];
+      atom = g[0] + g[1];
+      inner = g[2];
+    } else if (c === "\\") {
+      if (/[1-9k]/.test(src[i + 1] ?? "")) return Number.POSITIVE_INFINITY; // backreference
+      i++;
+    } else if (c === "[") {
+      for (i++; i < src.length && src[i] !== "]"; i++) if (src[i] === "\\") i++;
+    }
+    const top = stack[stack.length - 1];
+    const q = /^(?:[?*+]|\{(\d+)(,(\d*))?\})\??/.exec(src.slice(i + 1));
+    if (q) {
+      if (inner && q[0][0] !== "?") return Number.POSITIVE_INFINITY; // quantified group holding a quantifier or |
+      if (q[0][0] === "?") atom += 1;
+      else if (q[1] === undefined || q[3] === "") atom *= 65; // +, *, {n,}
+      else if (q[2] !== undefined) atom *= Number(q[3]) - Number(q[1]) + 1; // {n,m}
+      i += q[0].length;
+    }
+    if (q || inner) top[2] = true;
+    top[1] *= atom;
   }
-  return false;
+  const root = stack[0];
+  return stack.length === 1 ? root[0] + root[1] : Number.POSITIVE_INFINITY;
 }
 
 // One compiled RegExp per pattern string; null means the pattern could not be read. One entry per catalog
@@ -135,7 +158,7 @@ function compile(pattern: string): RegExp | null {
   let re = compiled.get(pattern);
   if (re === undefined) {
     try {
-      re = hasNestedQuantifier(pattern) ? null : new RegExp(pattern);
+      re = backtrackChoices(pattern) > MAX_BACKTRACK_CHOICES ? null : new RegExp(pattern);
     } catch {
       re = null;
     }
