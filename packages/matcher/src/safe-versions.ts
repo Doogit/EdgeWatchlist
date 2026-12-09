@@ -4,8 +4,9 @@
 //
 // A wrong version here is a silent miss (CLAUDE.md rule 2), so any doubt gives null. Status precedence (first wins):
 // unmapped, pattern_not_set, no_data_in_window, unparsed, no_fix, enumerated_only, then clear_from. Before a version
-// is given, the matcher's own evaluate() checks it (and, for later_than, the next version and every rule bound above
-// it in the train) against every CVE; affected makes the row no_fix, unverified makes it unparsed.
+// is given, the matcher's own evaluate() checks it (and, for later_than, the next version) and every rule bound that
+// lies above it in the train by position, whether or not it passes the pattern, against every CVE; affected makes
+// the row no_fix, unverified makes it unparsed.
 import { compareVersions, startsWithTokens, tokenize } from "./compare.ts";
 import { evaluate } from "./evaluate.ts";
 import { trainKey, trainOf } from "./train.ts";
@@ -157,13 +158,22 @@ const succ = (v: string): string => v.replace(/(\d+)(?!.*\d)/, (d) => String(Num
 // The safety net: undefined when the version may be given, else the status the row takes instead.
 function check(input: SafeVersionInput, train: string, fix: Fix): "no_fix" | "unparsed" | undefined {
   const { product, cves } = input;
-  if (trainOf(product, fix.version) !== train) return "unparsed";
+  const range = trainRange(train);
+  if (!range || trainOf(product, fix.version) !== train) return "unparsed";
   const probes = [fix.kind === "first_fixed" ? fix.version : succ(fix.version)];
+  // Bounds are picked by position, not by the pattern: "7.0.7.0" fails the FortiOS pattern but equals the
+  // installed 7.0.7, so it is probed (and, failing the pattern, makes the row unparsed).
   for (const c of cves)
     for (const e of c.entries)
       for (const r of e.rules)
         for (const b of [r.lo, r.hi, r.value])
-          if (typeof b === "string" && trainOf(product, b) === train && compareVersions(b, fix.version) > 0 && !probes.includes(b)) probes.push(b);
+          if (
+            typeof b === "string" &&
+            (inTrain(b, range) || trainKey(product.vendor, b) === train) &&
+            compareVersions(b, fix.version) > 0 &&
+            !probes.includes(b)
+          )
+            probes.push(b);
   let affected = false;
   for (const p of probes) {
     for (const c of cves) {
