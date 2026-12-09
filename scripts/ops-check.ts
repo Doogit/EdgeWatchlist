@@ -261,6 +261,10 @@ export interface Classified {
   notes: string[];
 }
 
+// Fail closed: a missing, null, NaN or non-integer metric is never within a ceiling.
+const isWithin = (v: unknown, ceiling: number): boolean => typeof v === "number" && Number.isSafeInteger(v) && v <= ceiling;
+const describeMetric = (v: unknown): string => (typeof v === "number" && Number.isFinite(v) ? String(v) : "an invalid count, treated as");
+
 // `acks` must already have passed validateAcks (runOpsCheck does that).
 export function classify(s: OpsStatus, now: Date, acks: readonly Ack[], rules: Rule[] = RULES): Classified {
   const out: Classified = { fails: [], warns: [], notes: [] };
@@ -276,7 +280,7 @@ export function classify(s: OpsStatus, now: Date, acks: readonly Ack[], rules: R
     const line = `${r.id}: ${m}`;
     if (!a || !metric || today < a.since) out.fails.push(line);
     else if (today > a.until) out.fails.push(`${line} (ack expired ${a.until})`);
-    else if (metric(s) > a.ceiling) out.fails.push(`${line} (${metric(s)} above acknowledged ceiling ${a.ceiling})`);
+    else if (!isWithin(metric(s), a.ceiling)) out.fails.push(`${line} (${describeMetric(metric(s))} above acknowledged ceiling ${a.ceiling})`);
     else out.warns.push(`${line} (ACK until ${a.until}, ceiling ${a.ceiling}: ${sanitize(a.reason, ACK_MAX_REASON)})`);
   }
   return out;
