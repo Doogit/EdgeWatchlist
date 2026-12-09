@@ -1,5 +1,5 @@
 // Seeds catalog/vendors/*.json into the database through the seed_catalog RPC
-// (supabase/migrations/0003_seed_catalog.sql, last redefined in 0015), in one transaction.
+// (supabase/migrations/0003_seed_catalog.sql, last redefined in 0016), in one transaction.
 //
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx seed-catalog.ts   (hosted, via seed.yml)
 //   SUPABASE_LOCAL_URL=... SUPABASE_LOCAL_SERVICE_KEY=... npx tsx seed-catalog.ts --local
@@ -16,7 +16,8 @@
 // un-retired.
 //
 // catalog/ owns every mapped alias (D-48): a mapped alias no longer in catalog/
-// is deleted, and the run prints it. A vendor file that disappears is refused
+// is deleted, and the run prints it. The same holds for out-of-scope aliases (a
+// vendor file's "out_of_scope" entries, product_id null with a reason; 0016). A vendor file that disappears is refused
 // unless the vendor is retired on purpose: list its slug in SEED_RETIRE_VENDORS
 // (comma-separated); it is then set to 'paused' and its products are retired.
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -29,6 +30,7 @@ export class SeedValidationError extends Error {}
 export interface CatalogFile {
   vendor: Record<string, unknown>;
   products: Record<string, unknown>[];
+  out_of_scope?: { source: string; vendor: string; product: string; reason: string }[];
 }
 
 export interface Catalog {
@@ -45,6 +47,9 @@ export interface SeedStats {
   removed_aliases: { source: string; vendor: string; product: string }[];
   // Added by migration 0013; absent on an older database.
   vendors_queued?: string[];
+  // Added by migration 0016; absent on an older database.
+  out_of_scope_written?: number;
+  removed_out_of_scope?: { source: string; vendor: string; product: string }[];
 }
 
 const VENDOR_STATUS = ["pilot", "supported", "paused"];
@@ -81,6 +86,9 @@ export function loadCatalog(dir: string): Catalog {
       (p.aliases as { source: string }[]).forEach((a, n) => {
         if (!ALIAS_SOURCES.includes(a.source)) bad(`products[${i}].aliases[${n}].source`, ALIAS_SOURCES);
       });
+    });
+    (j.out_of_scope ?? []).forEach((e, n) => {
+      if (!ALIAS_SOURCES.includes(e.source)) bad(`out_of_scope[${n}].source`, ALIAS_SOURCES);
     });
     files.push(j);
   }
@@ -159,6 +167,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
       for (const p of stats.retired_products) console.warn(`seed-catalog: product retired: ${p}`);
       for (const a of stats.removed_aliases)
         console.warn(`seed-catalog: alias removed: ${a.source} "${a.vendor}" / "${a.product}"`);
+      for (const a of stats.removed_out_of_scope ?? [])
+        console.warn(`seed-catalog: out-of-scope alias removed: ${a.source} "${a.vendor}" / "${a.product}"`);
       if (Array.isArray(stats.vendors_queued))
         console.log(
           `seed-catalog: vendors queued: ${stats.vendors_queued.length ? stats.vendors_queued.join(", ") : "none"}`,
