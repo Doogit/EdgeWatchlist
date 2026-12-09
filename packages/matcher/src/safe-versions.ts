@@ -5,10 +5,11 @@
 // A wrong version here is a silent miss (CLAUDE.md rule 2), so any doubt gives null. Status precedence (first wins):
 // unmapped, pattern_not_set, no_data_in_window, unparsed, no_fix, enumerated_only, then clear_from. Before a version
 // is given, the matcher's own evaluate() checks it against every CVE, with no platform and with a platform no entry
-// names (see check() for the probes); affected makes the row no_fix, unverified makes it unparsed. Rows exist only
+// names, and with each qualifier the rules name (see check() for the probes); affected makes the row no_fix, unverified makes it unparsed. Rows exist only
 // for trains a bound names and for knownTrains: a train with no row is unknown, never clear.
-import { compareVersions, startsWithTokens, tokenize } from "./compare.ts";
+import { compareVersions, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { evaluate } from "./evaluate.ts";
+import { profileFor } from "./profiles.ts";
 import { trainKey, trainOf } from "./train.ts";
 import { RULE_KINDS, STATUSES } from "./types.ts";
 import type { NormalizedEntry, Rule } from "./types.ts";
@@ -179,9 +180,20 @@ function shorterForms(b: string, keep: (prefix: string) => boolean): string[] | 
   return out;
 }
 // Versions just above b: "7.2.6" -> "7.2.6.1", "7.2.7", "7.2.6-1", the lowest above b in the dotted and dashed
-// forms the catalog patterns take. evaluate()'s answer does not change between two bounds, so the lowest of these
-// that passes the pattern stands for the gap above b.
-const justAbove = (b: string): string[] => [`${b}.1`, succ(b), `${b}-1`];
+// forms the catalog patterns take; and the next version at each position from the third, alone and with b's later
+// parts as zeros ("9.18.4.999" -> "9.18.5", "9.18.5.000", "9.18.4.1000"), for a bound at a part's digit limit.
+// evaluate()'s answer does not change between two points (bounds, wildcard starts and ends), so the lowest of
+// these that passes the pattern stands for the gap above b.
+function justAbove(b: string): string[] {
+  const out = [`${b}.1`, succ(b), `${b}-1`];
+  const runs = [...b.matchAll(/\d+/g)];
+  for (let k = 2; k < runs.length; k++) {
+    const end = (runs[k].index ?? 0) + runs[k][0].length;
+    const next = succ(b.slice(0, end));
+    out.push(next, next + b.slice(end).replace(/\d/g, "0"));
+  }
+  return out;
+}
 // A platform no entry names: evaluate() splits an entry's platform names on "/" and ",", so none can be "/".
 // With platform-split entries whose answers differ, such a device is unverified (D-25).
 const NO_ENTRY_PLATFORM = "/";
@@ -191,41 +203,65 @@ function check(input: SafeVersionInput, train: string, fix: Fix): "no_fix" | "un
   const { product, cves } = input;
   const range = trainRange(train);
   if (!range || trainOf(product, fix.version) !== train) return "unparsed";
+  // An entry read with another vendor profile cleans versions another way: a form the pattern admits
+  // ("26.07.2-RELEASE") may not be ordered there, and the probes below are plain forms.
+  const profile = profileFor(product.vendor).id;
+  if (cves.some((c) => c.entries.some((e) => e.profile !== profile))) return "unparsed";
   const probes = new Set([fix.kind === "first_fixed" ? fix.version : succ(fix.version)]);
   // Bounds are picked by position, not by the pattern: "7.0.7.0" fails the FortiOS pattern but equals the
-  // installed 7.0.7, so it is probed (and, failing the pattern, makes the row unparsed).
+  // installed 7.0.7, so it is probed (and, failing the pattern, makes the row unparsed). A wildcard's start and
+  // end ("9.18.3.x" holds 9.18.3 up to 9.18.4) are points where an answer changes too, but no listed version, so
+  // they are probed only through the forms below.
   const bounds = new Set([fix.version]);
+  const points = new Set<string>();
+  const qualifiers = new Set<string>();
   for (const c of cves)
     for (const e of c.entries)
-      for (const r of e.rules)
-        for (const b of [r.lo, r.hi, r.value])
-          if (typeof b === "string" && (inTrain(b, range) || trainKey(product.vendor, b) === train) && compareVersions(b, fix.version) > 0) {
+      for (const r of e.rules) {
+        if (typeof r.qualifier === "string") qualifiers.add(r.qualifier);
+        const wild = [r.prefix, r.softPrefix].flatMap((p) => (typeof p === "string" ? [p, succ(p)] : []));
+        for (const [b, isPoint] of [...[r.lo, r.hi, r.value].map((x) => [x, false] as const), ...wild.map((x) => [x, true] as const)]) {
+          if (typeof b !== "string" || !(inTrain(b, range) || trainKey(product.vendor, b) === train)) continue;
+          const c = compareVersions(b, fix.version);
+          // "7.04.6" is in train 7.4 by value, but its forms keep another train's spelling and would not be probed.
+          if (c >= 0 && trainKey(product.vendor, b) !== train) return "unparsed";
+          if (c <= 0) continue;
+          if (isPoint) points.add(b);
+          else {
             bounds.add(b);
             probes.add(b);
           }
+        }
+      }
   // Also probed, when they pass the pattern, lie in the train and are not below the given version (for later_than,
-  // above it): the versions just above the fix and each bound, where an entry's answer can fall back to its
-  // default (platform-split entries can then differ), and the shorter forms of each, since evaluate() calls an
-  // installed version less precise than a bound unverified ("9.18.6" against "9.18.6.2", "7.0.6-1" against
-  // "7.0.6.1-100"; the fix "9.18.5.0" equals an installed "9.18.5").
+  // above it): the points, the versions just above the fix, each bound and each point, where an entry's answer can
+  // fall back to its default (platform-split entries can then differ), and the shorter forms of each bound, since
+  // evaluate() calls an installed version less precise than a bound unverified ("9.18.6" against "9.18.6.2",
+  // "7.0.6-1" against "7.0.6.1-100"; the fix "9.18.5.0" equals an installed "9.18.5").
   const covered = (s: string): boolean => {
     const c = compareVersions(s, fix.version);
     return (fix.kind === "first_fixed" ? c >= 0 : c > 0) && trainOf(product, s) === train;
   };
-  for (const b of bounds) {
-    const forms = shorterForms(b, (s) => compareVersions(s, fix.version) >= 0);
+  for (const b of [...bounds, ...points]) {
+    const forms = bounds.has(b) ? shorterForms(b, (s) => compareVersions(s, fix.version) >= 0) : [b];
     if (!forms) return "unparsed";
     for (const s of [...justAbove(b), ...forms]) if (!probes.has(s) && covered(s)) probes.add(s);
   }
+  // A device may state a qualifier (QNAP "QTS 5.1.7.3000"): then a rule for its flavour hits directly, and one
+  // for another flavour not at all. Probed with none, each one a rule names, and one no rule names.
+  let otherQualifier = "/";
+  while ([...qualifiers].some((q) => normalizeForEquality(q) === otherQualifier)) otherQualifier += "/";
+  const qualifierProbes = qualifiers.size ? [undefined, ...[...qualifiers].sort(), otherQualifier] : [undefined];
   let affected = false;
   for (const p of probes) {
     for (const c of cves) {
       // No platform covers every entry; a platform no entry names catches entries whose answers differ.
-      for (const platform of [undefined, NO_ENTRY_PLATFORM]) {
-        const s = evaluate(c.entries, { version: p, versionPattern: product.versionPattern, platform }).status;
-        if (s === "unverified") return "unparsed";
-        if (s === "affected") affected = true;
-      }
+      for (const platform of [undefined, NO_ENTRY_PLATFORM])
+        for (const qualifier of qualifierProbes) {
+          const s = evaluate(c.entries, { version: p, versionPattern: product.versionPattern, platform, qualifier }).status;
+          if (s === "unverified") return "unparsed";
+          if (s === "affected") affected = true;
+        }
     }
   }
   if (affected) return "no_fix";
