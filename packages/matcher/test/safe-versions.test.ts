@@ -69,6 +69,9 @@ function checkRows(inp: SafeVersionInput, rows: SafeVersionRow[], label: string)
   const vp = inp.product.versionPattern;
   const noPattern = typeof vp !== "string" || vp === "";
   const platforms = platformsOf(inp);
+  const named = new Set<string>();
+  for (const c of inp.cves) for (const e of c.entries) for (const rule of e.rules) if (rule.qualifier) named.add(rule.qualifier);
+  const qualifiers = [undefined, ...[...named].sort(), ...(named.size ? ["qualifier-no-rule-names"] : [])];
   for (let i = 1; i < rows.length; i++) {
     const c = compareVersions(rows[i - 1].train, rows[i].train) || (rows[i - 1].train < rows[i].train ? -1 : rows[i - 1].train > rows[i].train ? 1 : 0);
     assert.ok(c < 0, `${label}: rows not sorted or duplicated at ${rows[i - 1].train}, ${rows[i].train}`);
@@ -104,27 +107,33 @@ function checkRows(inp: SafeVersionInput, rows: SafeVersionRow[], label: string)
     }
     // Independent scan, not built from the rules' bounds: every installed version ma.mi.p[.q] in this train that
     // passes the pattern, from V (first_fixed) or above V (later_than), must not be affected or unverified, with
-    // no platform, any platform an entry names, or a platform no entry names.
+    // no platform, any platform an entry names, or a platform no entry names, and with no qualifier, each
+    // qualifier a rule names, or one no rule names.
     for (const p of scanVersions(r.train)) {
       if (trainOf(inp.product, p) !== r.train) continue;
       const c = compareVersions(p, v);
       if (r.lowest_clear_kind === "first_fixed" ? c < 0 : c <= 0) continue;
       for (const cve of inp.cves)
-        for (const platform of platforms) {
-          const verdict = evaluate(cve.entries, { version: p, versionPattern: vp, platform }).status;
-          assert.ok(verdict !== "affected" && verdict !== "unverified", `${at}: scan: ${p} on ${platform ?? "no platform"} is ${verdict} for ${cve.id}, but ${v} was given`);
-        }
+        for (const platform of platforms)
+          for (const qualifier of qualifiers) {
+            const verdict = evaluate(cve.entries, { version: p, versionPattern: vp, platform, qualifier }).status;
+            assert.ok(
+              verdict !== "affected" && verdict !== "unverified",
+              `${at}: scan: ${p} on ${platform ?? "no platform"}, qualifier ${qualifier ?? "none"}, is ${verdict} for ${cve.id}, but ${v} was given`,
+            );
+          }
     }
   }
 }
 
 // Candidate installed versions of a train "ma.mi": patch 0 to 40 (also zero-padded) with an optional fourth part,
-// dotted or with a dashed build ("ma.mi.p-b", "ma.mi.p.q-b").
+// dotted or with a dashed build ("ma.mi.p-b", "ma.mi.p.q-b"), and the decorated forms catalog patterns admit
+// ("v7.4.3", "26.07.2-RELEASE").
 function scanVersions(train: string): string[] {
   const out: string[] = [];
   for (let p = 0; p <= 40; p++)
     for (const pp of p < 10 ? [String(p), `0${p}`] : [String(p)]) {
-      out.push(`${train}.${pp}`, `${train}.${pp}-1`, `${train}.${pp}-9999`);
+      out.push(`${train}.${pp}`, `${train}.${pp}-1`, `${train}.${pp}-9999`, `v${train}.${pp}`, `${train}.${pp}-RELEASE`);
       for (let q = 0; q <= 3; q++) out.push(`${train}.${pp}.${q}`, `${train}.${pp}.${q}-1`);
     }
   return out;
@@ -446,6 +455,73 @@ test("safety net: platform-split entries whose answers differ give no version", 
   const fixIncl = fortiOS([lte("7.0.0", "7.0.5")]);
   expectRow(rowOf(build([[fixIncl]]), "7.0"), "clear_from", "7.0.5", "later_than", 1, 0);
   expectRow(rowOf(build([[fixIncl], [t15, t35]]), "7.0"), "unparsed", null, null, 2, 0);
+});
+
+test("safety net: a wildcard listing's region ends at a point that is not a rule bound, and the gap above it is probed", () => {
+  // "9.18.3.x" holds a version only while it starts with 9.18.3, so the entry's answer changes at 9.18.4.
+  const asa = { id: "asa", vendor: "Cisco", versionPattern: ASA };
+  const cisco = (platforms: string[], defaultStatus: string, versions: CnaVersion[]) =>
+    normalizeEntry({ vendor: "Cisco", product: "Adaptive Security Appliance (ASA) Software", defaultStatus, platforms, versions });
+  const fix = normalizeEntry({ vendor: "Cisco", product: "Adaptive Security Appliance (ASA) Software", defaultStatus: "unaffected", versions: [{ version: "9.18.0", lessThan: "9.18.3.5", status: "affected", versionType: "custom" }] });
+  const x = cisco(["ASA 5500-X"], "unknown", [{ version: "9.18.3.x", status: "unaffected" }]);
+  const fp = cisco(["Firepower 2100"], "unaffected", [{ version: "9.16.0", lessThan: "9.16.2", status: "affected", versionType: "custom" }]);
+  assert.equal(evaluate([x, fp], { version: "9.18.3.6", versionPattern: ASA, platform: "/" }).status, "not_affected");
+  assert.equal(evaluate([x, fp], { version: "9.18.4", versionPattern: ASA, platform: "/" }).status, "unverified");
+  expectRow(rowOf(build([[fix], [x, fp]], { product: asa }), "9.18"), "unparsed", null, null, 2, 0);
+});
+
+test("safety net: the gap above a bound at a part's digit limit is probed at the next version of an earlier part", () => {
+  // Above "9.18.4.999" no form of the bound passes \d{1,3}; the next version the pattern admits is 9.18.5.
+  const asa = { id: "asa", vendor: "Cisco", versionPattern: ASA };
+  const cisco = (platforms: string[] | undefined, defaultStatus: string, versions: CnaVersion[]) =>
+    normalizeEntry({ vendor: "Cisco", product: "ASA", defaultStatus, versions, ...(platforms ? { platforms } : {}) });
+  const fix = cisco(undefined, "unaffected", [{ version: "9.18.0", lessThan: "9.18.4.5", status: "affected", versionType: "custom" }]);
+  const t15 = cisco(["T15"], "unknown", [{ version: "9.18.0", lessThanOrEqual: "9.18.4.999", status: "unaffected", versionType: "custom" }]);
+  const t35 = cisco(["T35"], "unaffected", [{ version: "9.0.0", lessThan: "9.1.0", status: "affected", versionType: "custom" }]);
+  // Positive control: without the split CVE the fix is given.
+  expectRow(rowOf(build([[fix]], { product: asa }), "9.18"), "clear_from", "9.18.4.5", "first_fixed", 1, 0);
+  assert.equal(evaluate([t15, t35], { version: "9.18.5", versionPattern: ASA, platform: "/" }).status, "unverified");
+  expectRow(rowOf(build([[fix], [t15, t35]], { product: asa }), "9.18"), "unparsed", null, null, 2, 0);
+});
+
+test("safety net: a bound in the train by value but spelled with a padded minor gives no version", () => {
+  // "7.04.6" is 7.4.6 by value, but its forms keep "7.04", which is another train's spelling.
+  const t15 = normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unknown", platforms: ["T15"], versions: [{ version: "7.4.0", lessThanOrEqual: "7.04.6", status: "unaffected", versionType: "semver" }] });
+  const t35 = normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unaffected", platforms: ["T35"], versions: [lt("6.0.0", "6.0.5")] });
+  assert.equal(evaluate([t15, t35], { version: "7.4.7", versionPattern: FORTI, platform: "/" }).status, "unverified");
+  expectRow(rowOf(build([[fortiOS([lt("7.4.0", "7.4.3")])], [t15, t35]]), "7.4"), "unparsed", null, null, 2, 0);
+  // The precision guard, no platforms: "9.8.6" is less precise than "9.08.6.2".
+  const asa = { id: "asa", vendor: "Cisco", versionPattern: ASA };
+  const cisco = (versions: CnaVersion[]) => normalizeEntry({ vendor: "Cisco", product: "ASA", defaultStatus: "unaffected", versions });
+  const f1 = cisco([{ version: "9.8.0", lessThan: "9.8.3", status: "affected", versionType: "custom" }]);
+  const f2 = cisco([{ version: "9.08.6.2", status: "unaffected" }, { version: "9.6.0", lessThan: "9.6.2", status: "affected", versionType: "custom" }]);
+  assert.equal(evaluate([f2], { version: "9.8.6", versionPattern: ASA }).status, "unverified");
+  expectRow(rowOf(build([[f1], [f2]], { product: asa }), "9.8"), "unparsed", null, null, 1, 1);
+});
+
+test("safety net: a device that states its qualifier is probed too", () => {
+  // With no qualifier stated, a QNAP rule affected only for "QTS" is a blocker that an unaffected listing
+  // outranks; a device whose version names QTS gets the affected rule.
+  const QTS = String.raw`^(QTS |QuTS hero h)?\d\.\d\.\d\.\d{4}$`;
+  const qts = { id: "qts", vendor: "QNAP Systems Inc.", versionPattern: QTS };
+  const qnap = (versions: CnaVersion[]) => normalizeEntry({ vendor: "QNAP Systems Inc.", product: "QTS", defaultStatus: "unaffected", versions });
+  const fix: CnaVersion = { version: "5.1.0.0000", lessThan: "5.1.5.2000", status: "affected", versionType: "custom" };
+  const hero: CnaVersion = { version: "QuTS hero h5.1.7.3000", status: "unaffected" };
+  // Positive control: an unaffected listing for one flavour alone does not block the train.
+  expectRow(rowOf(build([[qnap([fix, hero])]], { product: qts }), "5.1"), "clear_from", "5.1.5.2000", "first_fixed", 1, 0);
+  const mixed = qnap([fix, { version: "QTS 5.1.7.3000", status: "affected" }, hero]);
+  assert.equal(evaluate([mixed], { version: "5.1.7.3000", versionPattern: QTS }).status, "not_affected");
+  assert.equal(evaluate([mixed], { version: "QTS 5.1.7.3000", versionPattern: QTS }).status, "affected");
+  expectRow(rowOf(build([[mixed]], { product: qts }), "5.1"), "no_fix", null, null, 1, 0);
+});
+
+test("safety net: an entry read with another vendor profile than the product's gives no version", () => {
+  // The pfSense Plus pattern admits "-RELEASE"; an entry with the generic profile cannot order that form.
+  const plus = { id: "pfsense-plus", vendor: "Netgate", versionPattern: PLUS };
+  const other = normalizeEntry({ vendor: "Example Vendor", product: "pfSense Plus", defaultStatus: "unaffected", versions: [{ version: "0", lessThan: "26.07.1", status: "affected" }] });
+  assert.equal(other.profile, "generic");
+  assert.equal(evaluate([other], { version: "26.07.2-RELEASE", versionPattern: PLUS }).status, "unverified");
+  expectRow(rowOf(build([[other]], { product: plus }), "26.07"), "unparsed", null, null, 1, 0);
 });
 
 test("a train no bound names gets no row; the caller's known trains give it one, and it is not clear", () => {
