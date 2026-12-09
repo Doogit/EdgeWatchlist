@@ -163,16 +163,18 @@ Contract rules:
 
 ### 4.2 Safe-version table (D-39 (1))
 
-One row per product and release train. The train is the matcher's train prefix for that vendor (major.minor by default; vendor profiles may differ).
+One row per product and release train, built by `buildSafeVersionTable` in `packages/matcher/src/safe-versions.ts` (U3.6). The train is `trainOf(product, version)` in `packages/matcher/src/train.ts`: the first two dot-separated numeric components as written, after the product's version pattern (D-22) and the vendor profile's cleaning ("7.10.1" is train 7.10, never 7.1; "23.05.1" is 23.05). A version the pattern rejects, or a product with no pattern, has no train.
 
 | Field | Meaning |
 |---|---|
 | `product`, `train` | Which line of firmware |
 | `lowest_clear` | The lowest version in this train with no known `affected` or `unverified` rule, or `null` |
-| `lowest_clear_kind` | `first_fixed` (an exclusive bound: this exact version is clear) or `later_than` (an inclusive bound: any version after this one), as in section 5.1 |
-| `status` | `clear_from` (a version is given), `no_fix` (a CVE with no fixed version in this train), `enumerated_only` (only exact versions listed, so nothing can be called clear), `unparsed` (data we could not read), `unmapped` (vendor has unmapped product strings), `no_data_in_window` (no CVE in the coverage window mentions this train; not a claim that it is clear) |
+| `lowest_clear_kind` | `first_fixed` (an exclusive bound: this exact version is clear) or `later_than` (an inclusive bound: any version after this one), as in section 5.1; `null` when no version is given |
+| `status` | `clear_from` (a version is given), `no_fix` (a CVE with no fixed version in this train), `enumerated_only` (only exact versions listed, so nothing can be called clear), `unparsed` (data we could not read), `unmapped` (vendor has unmapped product strings), `no_data_in_window` (no CVE in the coverage window mentions this train; not a claim that it is clear), `pattern_not_set` (the product has no version pattern yet, so no version can be checked; added in U3.6) |
 | `cves`, `not_listed` | How many CVEs decided the row; how many did not mention this train |
 | `as_of`, `coverage` | Data date and window |
+
+When several causes apply, the first in this order wins: `unmapped`, `pattern_not_set`, `no_data_in_window`, `unparsed`, `no_fix`, `enumerated_only`, then `clear_from`. A version is given only after the matcher's own `evaluate()` passes it against every CVE for the product (the version itself for `first_fixed`, the next version for `later_than`, and in both cases every rule bound that lies above it in the train by position, even one that fails the version pattern, since "7.0.7.0" equals an installed 7.0.7); if that check finds `affected` the row is `no_fix`, and if it finds `unverified` the row is `unparsed`. A train-scoped statement (D-24) that literally covers a train no statement names, and a caller-supplied train that is not two numeric components, also give `unparsed`.
 
 Wording is fixed: "lowest version with no known affected rule", never "safe". `not_listed` counts as "not mentioned", not clear (D-21).
 
