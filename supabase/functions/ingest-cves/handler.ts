@@ -10,7 +10,7 @@
 // issues, publish_log, cursor, run). D1: the next batch takes a new db.start()
 // (its own run row) unless nothing is pending ("caught_up"), the fetch deadline
 // cut the batch or BATCH_START_DEADLINE_MS has passed ("time"), CPU_BUDGET_MS
-// is used up ("cpu"), or the lock is held elsewhere ("lock"). Any fetch or
+// is used up, the deltaLog parse aside ("cpu"), or the lock is held elsewhere ("lock"). Any fetch or
 // deltaLog failure calls db.fail for that batch's run, leaves the cursor where
 // the batch before left it, and ends the invocation (500).
 
@@ -53,14 +53,18 @@ export const MAX_ITEMS = 100;
 export const BATCH_START_DEADLINE_MS = 38_000;
 
 // No new batch starts once the batches of this invocation have used this much
-// summed cpu_ms. The platform allows 2 s of CPU per request (Supabase limits
-// page). How it enforces that is **verify**: the Edge Function logs could not
-// be read on 2026-12-08, and 132 of 439 hosted runs logged cpu_ms over 2,000
-// and still ended ok. cpu_ms times only the parse sections, so true CPU is
-// higher (request building, response decoding, GC); half the limit leaves that
-// margin. The check runs before a batch, so an invocation can end at this
-// budget plus one batch; a first batch over it means one batch, as before D1.
-export const CPU_BUDGET_MS = 1_000;
+// summed cpu_ms, not counting the deltaLog parse. The platform allows 2 s of
+// CPU per request (Supabase limits page); how it enforces that is **verify**
+// (the Edge Function logs could not be read on 2026-12-08). Hosted evidence,
+// 474 live ok runs before D1 (read 2026-12-09): cpu_ms fits 1,395 + 3.91 per
+// fetched record (r2 0.014), p95 about 3,100, max 5,130, and none failed. So
+// the deltaLog parse, paid once per invocation, is the bulk; counting it would
+// stop most invocations after batch 1 (review r1). With it left out, an
+// invocation's cpu_ms is about the deltaLog parse plus this budget plus one
+// batch, near the p95 of the runs that already ended ok. At the pre-D1 4 ms
+// per record, that is 4 batches of 100 (test D1-H10). The throughput is
+// unproven on hosted until batches and stopped per invocation are read back.
+export const CPU_BUDGET_MS = 1_500;
 
 // Record fetches in flight at once. 100 fetches of about 0.1-0.5 s each take
 // 2-7 s at 8 in flight, far inside the deadline, while staying polite to
@@ -179,6 +183,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   let catalog: Catalog | null = null;
   // Lag is counted in whole entries: a cursor inside an entry (F#k) counts as F.
   let newest: number | null = null; // newest pending fetchTime (ms)
+  let logCpu = 0; // cpu_ms of the deltaLog parse (in batch 1's stats, outside the budget)
   const lag = (cursor: string | null): number | null => {
     if (newest === null) return cursor === null ? null : 0;
     if (cursor === null) return null;
@@ -196,7 +201,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     let stopped: Stopped;
     if (done.caughtUp) stopped = "caught_up";
     else if (done.stats.deadline_cut || deps.now() - t0 >= deps.batchStartMs) stopped = "time";
-    else if (cpuUsed >= deps.cpuBudgetMs) stopped = "cpu";
+    else if (cpuUsed - logCpu >= deps.cpuBudgetMs) stopped = "cpu";
     else {
       started = deps.now();
       const next = await deps.db.start();
@@ -208,7 +213,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       deps.log(`ingest-cves: another run took the lock after batch ${batches}; this invocation stops`);
       stopped = "lock";
     }
-    deps.log(`ingest-cves: ${batches} batch(es), stopped: ${stopped}, cursor ${done.cursor}, cpu_ms ${Math.round(cpuUsed)}`);
+    deps.log(`ingest-cves: ${batches} batch(es), stopped: ${stopped}, cursor ${done.cursor}, cpu_ms ${Math.round(cpuUsed)} (deltaLog parse ${Math.round(logCpu)})`);
     return json(200, { status: "ok", run_id: run.runId, cursor: done.cursor, stats: done.stats, batches, stopped });
   }
 
@@ -252,10 +257,12 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     try {
       let entries: DeltaEntry[];
       if (pending === null) {
-        // First batch: fetch and parse the deltaLog (its parse time counts in this batch's cpu_ms).
+        // First batch: fetch and parse the deltaLog (its parse time counts in this
+        // batch's cpu_ms, and as logCpu outside the CPU budget).
         const res = await deps.fetchText(DELTALOG_URL);
         if (res.status !== 200) throw new RunError(`deltaLog fetch returned HTTP ${res.status}`);
         if (res.text.length > MAX_DELTALOG_CHARS) throw new RunError("deltaLog is larger than expected");
+        const before = stats.cpu_ms;
         entries = timed(() => {
           let log: unknown;
           try {
@@ -265,6 +272,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
           }
           return pendingEntries(log, run.cursor);
         });
+        logCpu = stats.cpu_ms - before;
         if (entries.length > 0) newest = Date.parse(entries[entries.length - 1].fetchTime);
         stats.lag_seconds = lag(run.cursor);
         const errors = deltaErrors(entries);
