@@ -68,7 +68,7 @@ test("the pattern is case-sensitive (no flags)", () => {
 test("precision guard: a version that is a strict token prefix of a bound is unverified", () => {
   const e = range("7.0.0", "7.4.3");
   // No quantified group around a quantifier: ^\d+(\.\d+)*$ is now refused as unreadable (U2.8 review r1, S1).
-  const any = String.raw`^\d+(\.\d+)?(\.\d+)?(\.\d+)?$`;
+  const any = String.raw`^\d{1,9}(\.\d{1,9})?(\.\d{1,9})?(\.\d{1,9})?$`; // bounded: 4 unbounded quantifiers are refused (r3)
   // Owner decision 2026-12-08, D-22: the guard fires only when the otherwise verdict is not_affected or
   // not_listed; 7.4 is inside 7.0.0 .. 7.4.3, so it stays affected.
   assert.equal(ev(e, { version: "7.4", versionPattern: any }).status, "affected", "7.4 vs hi 7.4.3");
@@ -196,7 +196,7 @@ test("S1: a version over 64 characters is not recognised; 64 is still tested", (
 });
 
 // N2: guard cases on the not_affected sources and the zero-token exception (may be green on arrival).
-const ANY = String.raw`^\d+(\.\d+)?(\.\d+)?(\.\d+)?$`;
+const ANY = String.raw`^\d{1,9}(\.\d{1,9})?(\.\d{1,9})?(\.\d{1,9})?$`; // bounded: 4 unbounded quantifiers are refused (r3)
 
 test("N2: the guard fires on an unaffected-rule hit", () => {
   const e: NormalizedEntry = {
