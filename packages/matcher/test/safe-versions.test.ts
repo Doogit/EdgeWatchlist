@@ -55,10 +55,20 @@ const expectRow = (r: SafeVersionRow, status: string, lowest: string | null, kin
 const succ = (v: string): string =>
   v.replace(/(\d+)(?!.*\d)/, (d) => String(Number(d) + 1).padStart(d.length, "0"));
 
+// The platforms a device may report: none, every platform an entry names, and one no entry names.
+function platformsOf(inp: SafeVersionInput): (string | undefined)[] {
+  const named = new Set<string>();
+  for (const c of inp.cves) for (const e of c.entries) for (const p of e.platforms ?? []) for (const n of p.split(/[/,]/)) if (n.trim()) named.add(n.trim());
+  let other = "model-no-entry-names";
+  while ([...named].some((n) => n.toLowerCase() === other)) other += "-x";
+  return [undefined, ...[...named].sort(), other];
+}
+
 // The checks every row must pass, whatever the input (the property). Independent of how the builder works.
 function checkRows(inp: SafeVersionInput, rows: SafeVersionRow[], label: string): void {
   const vp = inp.product.versionPattern;
   const noPattern = typeof vp !== "string" || vp === "";
+  const platforms = platformsOf(inp);
   for (let i = 1; i < rows.length; i++) {
     const c = compareVersions(rows[i - 1].train, rows[i].train) || (rows[i - 1].train < rows[i].train ? -1 : rows[i - 1].train > rows[i].train ? 1 : 0);
     assert.ok(c < 0, `${label}: rows not sorted or duplicated at ${rows[i - 1].train}, ${rows[i].train}`);
@@ -93,15 +103,17 @@ function checkRows(inp: SafeVersionInput, rows: SafeVersionRow[], label: string)
       assert.ok(covered, `${at}: later_than ${v}, but no CVE's inclusive bound covers ${v}`);
     }
     // Independent scan, not built from the rules' bounds: every installed version ma.mi.p[.q] in this train that
-    // passes the pattern, from V (first_fixed) or above V (later_than), must not be affected or unverified.
+    // passes the pattern, from V (first_fixed) or above V (later_than), must not be affected or unverified, with
+    // no platform, any platform an entry names, or a platform no entry names.
     for (const p of scanVersions(r.train)) {
       if (trainOf(inp.product, p) !== r.train) continue;
       const c = compareVersions(p, v);
       if (r.lowest_clear_kind === "first_fixed" ? c < 0 : c <= 0) continue;
-      for (const cve of inp.cves) {
-        const verdict = evaluate(cve.entries, { version: p, versionPattern: vp }).status;
-        assert.ok(verdict !== "affected" && verdict !== "unverified", `${at}: scan: ${p} is ${verdict} for ${cve.id}, but ${v} was given`);
-      }
+      for (const cve of inp.cves)
+        for (const platform of platforms) {
+          const verdict = evaluate(cve.entries, { version: p, versionPattern: vp, platform }).status;
+          assert.ok(verdict !== "affected" && verdict !== "unverified", `${at}: scan: ${p} on ${platform ?? "no platform"} is ${verdict} for ${cve.id}, but ${v} was given`);
+        }
     }
   }
 }
@@ -354,6 +366,69 @@ test("SonicWall train-scoped statements: each train gets its own bound, an earli
   // Negative: the 7.x statement covers every 7.0 build.
   expectRow(rowOf(rows, "7.0"), "no_fix", null, null, 1, 0);
   assert.deepEqual(rows.map((r) => r.train), ["7.0", "7.3", "8.2"]);
+  // A train below every statement (6.5) is literally covered by "7.3.3-7015 and older", but no statement names
+  // its train, so evaluate() is unverified there: no version, unparsed.
+  assert.equal(evaluate([e], { version: "6.5.1-100", versionPattern: SONIC }).status, "unverified");
+  const below = build([[e]], { product: sonic, knownTrains: ["6.5"] });
+  expectRow(rowOf(below, "6.5"), "unparsed", null, null, 1, 0);
+  expectRow(rowOf(below, "7.3"), "clear_from", "7.3.3-7015", "later_than", 1, 0);
+});
+
+test("safety net: a more precise bound above the fix makes a shorter installed version unverified, so no version", () => {
+  const asa = { id: "cisco-asa", vendor: "Cisco", versionPattern: ASA };
+  const cisco = (versions: CnaVersion[]): NormalizedEntry =>
+    normalizeEntry({ vendor: "Cisco", product: "ASA", defaultStatus: "unaffected", versions });
+  const fix = lt("9.18.0", "9.18.5");
+  // Positive controls: the fix alone, and a four-part bound whose extra part is zero (9.18.6.0 equals 9.18.6).
+  expectRow(rowOf(build([[cisco([fix])]], { product: asa }), "9.18"), "clear_from", "9.18.5", "first_fixed", 1, 0);
+  const zero = cisco([fix, { version: "9.18.6.0", status: "unaffected" }]);
+  expectRow(rowOf(build([[zero]], { product: asa }), "9.18"), "clear_from", "9.18.5", "first_fixed", 1, 0);
+  // "9.18.6.2 unaffected": evaluate() calls an installed 9.18.6 unverified (less precise than the bound).
+  const e = cisco([fix, { version: "9.18.6.2", status: "unaffected" }]);
+  assert.equal(evaluate([e], { version: "9.18.6", versionPattern: ASA }).status, "unverified");
+  expectRow(rowOf(build([[e]], { product: asa }), "9.18"), "unparsed", null, null, 1, 0);
+  // The same from another CVE's bound.
+  expectRow(rowOf(build([[cisco([fix])], [cisco([lt("9.18.0", "9.18.3"), { version: "9.18.7.1", status: "unaffected" }])]], { product: asa }), "9.18"), "unparsed", null, null, 2, 0);
+});
+
+test("safety net: platform-split entries whose answers differ give no version", () => {
+  const split = (platforms: string[], defaultStatus: string): NormalizedEntry =>
+    normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus, platforms, versions: [lt("7.0.0", "7.0.5")] });
+  // Positive control: both models' entries agree above the fix, for a model no entry names too.
+  const same = build([[split(["T15"], "unaffected"), split(["T35"], "unaffected")]]);
+  expectRow(rowOf(same, "7.0"), "clear_from", "7.0.5", "first_fixed", 1, 0);
+  // Default unaffected vs unknown: a T55 (named by no entry) on 7.0.6 is unverified, so no version.
+  const a = split(["T15"], "unaffected");
+  const b = split(["T35"], "unknown");
+  assert.equal(evaluate([a, b], { version: "7.0.6", versionPattern: FORTI, platform: "T55" }).status, "unverified");
+  expectRow(rowOf(build([[a, b]]), "7.0"), "unparsed", null, null, 1, 0);
+});
+
+test("a train no bound names gets no row; the caller's known trains give it one, and it is not clear", () => {
+  // pfSense Plus shape "0 .. < 26.07.1" also covers 25.07, which no bound names.
+  const plus = { id: "pfsense-plus", vendor: "Netgate", versionPattern: PLUS };
+  const e = normalizeEntry({ vendor: "Netgate", product: "pfSense Plus", defaultStatus: "unaffected", versions: [{ version: "0", lessThan: "26.07.1", status: "affected" }] });
+  assert.equal(evaluate([e], { version: "25.07.2", versionPattern: PLUS }).status, "affected");
+  assert.deepEqual(build([[e]], { product: plus }).map((r) => r.train), ["26.07"]);
+  const known = build([[e]], { product: plus, knownTrains: ["25.07"] });
+  assert.deepEqual(known.map((r) => r.train), ["25.07", "26.07"]);
+  expectRow(rowOf(known, "25.07"), "no_fix", null, null, 1, 0);
+});
+
+test("a caller-supplied train that is not two numeric components gives no version", () => {
+  const a = fortiOS([lt("7.0.0", "7.0.5")]);
+  const rows = build([[a]], { knownTrains: ["7", "7.x", "7.0.1", "seven"] });
+  for (const t of ["7", "7.x", "7.0.1", "seven"]) expectRow(rowOf(rows, t), "unparsed", null, null, 1, 0);
+  expectRow(rowOf(rows, "7.0"), "clear_from", "7.0.5", "first_fixed", 1, 0);
+  assert.equal(rows.length, 5);
+});
+
+test("every row has its own coverage object", () => {
+  const rows = build([[fortiOS([lt("7.0.0", "7.0.5")])]], { knownTrains: ["7.4"] });
+  assert.equal(rows.length, 2);
+  assert.notEqual(rows[0].coverage, rows[1].coverage);
+  assert.notEqual(rows[0].coverage, COV);
+  assert.deepEqual(rows[1].coverage, COV);
 });
 
 test("deterministic: the same rows for the same input and for CVEs in another order", () => {
@@ -525,6 +600,45 @@ test("property: CVEs with one to three versions, some listed in a form that fail
   }
   assert.ok(clear > 20, `only ${clear} clear_from rows were generated`);
   assert.ok(mixed > 50, `only ${mixed} CVEs mixed a fix with an exact listing`);
+});
+
+test("property: platform-split entries, unaffected and unknown rules and four-part versions pass every row check", () => {
+  const rnd = mulberry32(20261210);
+  const pick = <T>(xs: T[]) => xs[Math.floor(rnd() * xs.length)];
+  const asa = { id: "cisco-asa", vendor: "Cisco", versionPattern: ASA };
+  const trains = ["9.1", "9.18", "9.20"];
+  // Three or four parts: "9.18.4" or "9.18.4.2".
+  const ver = (t: string) => `${t}.${1 + Math.floor(rnd() * 8)}${rnd() < 0.4 ? `.${Math.floor(rnd() * 4)}` : ""}`;
+  const status = () => pick(["affected", "affected", "affected", "unaffected", "unknown"]);
+  const version = (): CnaVersion => {
+    const t = pick(trains);
+    const hi = ver(t);
+    const shape = pick(["lt", "lt", "lte", "below", "exact", "exact"]);
+    if (shape === "lt") return { version: `${t}.0`, lessThan: hi, status: status(), versionType: "semver" };
+    if (shape === "lte") return { version: `${t}.0`, lessThanOrEqual: hi, status: status(), versionType: "semver" };
+    if (shape === "below") return { version: "0", lessThan: hi, status: "affected" };
+    return { version: hi, status: status() };
+  };
+  const entry = (): NormalizedEntry =>
+    normalizeEntry({
+      vendor: "Cisco",
+      product: "ASA",
+      defaultStatus: pick(["unaffected", "unaffected", "unknown", "affected"]),
+      platforms: pick([undefined, undefined, ["T15"], ["T35"], ["T15", "T35"]]),
+      versions: Array.from({ length: 1 + Math.floor(rnd() * 3) }, version),
+    });
+  let clear = 0;
+  let split = 0;
+  for (let run = 0; run < 400; run++) {
+    const cves = Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => Array.from({ length: 1 + Math.floor(rnd() * 2) }, entry));
+    split += cves.filter((es) => es.some((e) => e.platforms !== undefined)).length;
+    const inp = input(cves, { product: asa });
+    const rows = buildSafeVersionTable(inp);
+    for (const r of rows) if (r.status === "clear_from") clear++;
+    checkRows(inp, rows, `platform run ${run}`);
+  }
+  assert.ok(clear > 20, `only ${clear} clear_from rows were generated`);
+  assert.ok(split > 100, `only ${split} CVEs had a platform-specific entry`);
 });
 
 // ---------------------------------------------------------------------------------------------
