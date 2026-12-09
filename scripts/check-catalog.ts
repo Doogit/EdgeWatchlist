@@ -20,6 +20,25 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 
+// Adversarial 64-character versions, each ending in a character that forces a miss.
+const SLOW_INPUTS = [
+  `${"1".repeat(63)}x`,
+  `${"1.".repeat(31)}1x`,
+  `${"1-".repeat(31)}1x`,
+  `v${"1".repeat(62)}!`,
+  `${"a1".repeat(31)}a!`,
+];
+// 100 ms is far above normal (microseconds), so CI noise will not trip it. It catches polynomial cases that the
+// matcher's structural refusal cannot.
+function isTooSlow(re: RegExp): boolean {
+  for (const input of SLOW_INPUTS) {
+    const t0 = performance.now();
+    re.test(input);
+    if (performance.now() - t0 > 100) return true;
+  }
+  return false;
+}
+
 // True if a regex source has "|" outside every group (ignores escapes and character classes).
 export function hasTopLevelAlternation(src: string): boolean {
   let depth = 0;
@@ -205,8 +224,9 @@ function checkShape(j: unknown, todayUtc: string): string[] {
       if (vp !== undefined && vp !== null) {
         if (!(nonEmpty(vp) && vp.length <= VERSION_HINT_MAX)) out.push(`${pp}.version_pattern: must be a non-empty string of at most ${VERSION_HINT_MAX} characters, or null`);
         else {
+          let compiled: RegExp | undefined;
           try {
-            new RegExp(vp);
+            compiled = new RegExp(vp);
           } catch {
             out.push(`${pp}.version_pattern: must compile as a JavaScript regular expression`);
           }
@@ -215,6 +235,7 @@ function checkShape(j: unknown, todayUtc: string): string[] {
           // A top-level "|" splits the anchors: "^a|b$" matches any string that starts with a.
           if (hasTopLevelAlternation(vp)) out.push(`${pp}.version_pattern: must not use "|" outside a group; wrap alternatives as ^(?:a|b)$`);
           if (hasNestedQuantifier(vp)) out.push(`${pp}.version_pattern: must not quantify a group that contains a quantifier or a |, or use more than 3 unbounded quantifiers (catastrophic backtracking)`);
+          else if (compiled && isTooSlow(compiled)) out.push(`${pp}.version_pattern: too slow on a 64-character input (possible catastrophic backtracking)`);
         }
       }
       if (p.upgrade_url !== undefined) checkUrl(p.upgrade_url, `${pp}.upgrade_url`);
