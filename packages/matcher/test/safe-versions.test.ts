@@ -118,13 +118,14 @@ function checkRows(inp: SafeVersionInput, rows: SafeVersionRow[], label: string)
   }
 }
 
-// Candidate installed versions of a train "ma.mi": patch 0 to 40 (also zero-padded) with an optional fourth part.
+// Candidate installed versions of a train "ma.mi": patch 0 to 40 (also zero-padded) with an optional fourth part,
+// dotted or with a dashed build ("ma.mi.p-b", "ma.mi.p.q-b").
 function scanVersions(train: string): string[] {
   const out: string[] = [];
   for (let p = 0; p <= 40; p++)
     for (const pp of p < 10 ? [String(p), `0${p}`] : [String(p)]) {
-      out.push(`${train}.${pp}`);
-      for (let q = 0; q <= 3; q++) out.push(`${train}.${pp}.${q}`);
+      out.push(`${train}.${pp}`, `${train}.${pp}-1`, `${train}.${pp}-9999`);
+      for (let q = 0; q <= 3; q++) out.push(`${train}.${pp}.${q}`, `${train}.${pp}.${q}-1`);
     }
   return out;
 }
@@ -395,6 +396,33 @@ test("safety net: a more precise bound above the fix makes a shorter installed v
   expectRow(rowOf(build([[zeroFix]], { product: asa }), "9.18"), "unparsed", null, null, 1, 0);
 });
 
+test("safety net: a shorter form written with another separator or zero-padding is unverified too, so no version", () => {
+  // evaluate() compares tokens, not strings: "7.0.6-1" (7,0,6,1) is less precise than "7.0.6.1-100" (7,0,6,1,100),
+  // and "26.07.9" (26,7,9) than "26.7.9.5". Neither is a slice of the bound as written.
+  const sonic = { id: "sonicos", vendor: "SonicWall", versionPattern: SONIC };
+  const sw = (versions: CnaVersion[]): NormalizedEntry => normalizeEntry({ vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions });
+  const fix = lt("7.0.0-1", "7.0.5-2296");
+  // Positive control: the fix alone gives its build.
+  expectRow(rowOf(build([[sw([fix])]], { product: sonic }), "7.0"), "clear_from", "7.0.5-2296", "first_fixed", 1, 0);
+  // One CVE: the fixed build listed unaffected in a four-part form.
+  const one = sw([fix, { version: "7.0.6.1-100", status: "unaffected" }]);
+  assert.equal(evaluate([one], { version: "7.0.6-1", versionPattern: SONIC }).status, "unverified");
+  expectRow(rowOf(build([[one]], { product: sonic }), "7.0"), "unparsed", null, null, 1, 0);
+  // Two CVEs: the four-part listing is in the other one.
+  const other = sw([{ version: "7.0.10.1-1801", status: "unaffected" }]);
+  assert.equal(evaluate([other], { version: "7.0.10-1", versionPattern: SONIC }).status, "unverified");
+  expectRow(rowOf(build([[sw([fix])], [other]], { product: sonic }), "7.0"), "unparsed", null, null, 2, 0);
+  // pfSense Plus: a bound written without the minor's zero; the installed "26.07.9" is less precise than it (the
+  // bound itself fails the pattern, which also blocks the train).
+  const plus = { id: "pfsense-plus", vendor: "Netgate", versionPattern: PLUS };
+  const netgate = (versions: CnaVersion[]) => normalizeEntry({ vendor: "Netgate", product: "pfSense Plus", defaultStatus: "unaffected", versions });
+  const plusFix: CnaVersion = { version: "0", lessThan: "26.07.1", status: "affected" };
+  expectRow(rowOf(build([[netgate([plusFix])]], { product: plus }), "26.07"), "clear_from", "26.07.1", "first_fixed", 1, 0);
+  const padded = netgate([plusFix, { version: "26.7.9.5", status: "unaffected" }]);
+  assert.equal(evaluate([padded], { version: "26.07.9", versionPattern: PLUS }).status, "unverified");
+  expectRow(rowOf(build([[padded]], { product: plus }), "26.07"), "unparsed", null, null, 1, 0);
+});
+
 test("safety net: platform-split entries whose answers differ give no version", () => {
   const split = (platforms: string[], defaultStatus: string): NormalizedEntry =>
     normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus, platforms, versions: [lt("7.0.0", "7.0.5")] });
@@ -651,6 +679,38 @@ test("property: platform-split entries, unaffected and unknown rules and four-pa
   }
   assert.ok(clear > 20, `only ${clear} clear_from rows were generated`);
   assert.ok(split > 100, `only ${split} CVEs had a platform-specific entry`);
+});
+
+test("property: SonicOS-shaped builds, three- and four-part, pass every row check", () => {
+  const rnd = mulberry32(20261211);
+  const pick = <T>(xs: T[]) => xs[Math.floor(rnd() * xs.length)];
+  const sonic = { id: "sonicos", vendor: "SonicWall", versionPattern: SONIC };
+  // "7.0.4-100" or "7.0.4.1-100".
+  const ver = (t: string) => `${t}.${1 + Math.floor(rnd() * 8)}${rnd() < 0.4 ? `.${Math.floor(rnd() * 3)}` : ""}-${pick(["1", "100", "2296"])}`;
+  const version = (): CnaVersion => {
+    const t = pick(TRAINS);
+    const hi = ver(t);
+    const shape = pick(["lt", "lt", "lte", "below", "exact", "unaffected"]);
+    if (shape === "lt") return lt(`${t}.0-1`, hi);
+    if (shape === "lte") return lte(`${t}.0-1`, hi);
+    if (shape === "below") return { version: "0", lessThan: hi, status: "affected" };
+    return { version: hi, status: shape === "exact" ? "affected" : "unaffected" };
+  };
+  const entry = (): NormalizedEntry =>
+    normalizeEntry({
+      vendor: "SonicWall",
+      product: "SonicOS",
+      defaultStatus: pick(["unaffected", "unaffected", "unknown", "affected"]),
+      versions: Array.from({ length: 1 + Math.floor(rnd() * 3) }, version),
+    });
+  let clear = 0;
+  for (let run = 0; run < 300; run++) {
+    const inp = input(Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => [entry()]), { product: sonic });
+    const rows = buildSafeVersionTable(inp);
+    for (const r of rows) if (r.status === "clear_from") clear++;
+    checkRows(inp, rows, `sonic run ${run}`);
+  }
+  assert.ok(clear > 20, `only ${clear} clear_from rows were generated`);
 });
 
 // ---------------------------------------------------------------------------------------------
