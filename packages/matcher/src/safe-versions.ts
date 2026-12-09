@@ -154,9 +154,30 @@ function cveCause(entries: NormalizedEntry[], t: Train | undefined, vendor: stri
 
 // The next version: the last digit run plus one, zero-padded to its width ("7.4.3" -> "7.4.4", "26.07" -> "26.08").
 const succ = (v: string): string => v.replace(/(\d+)(?!.*\d)/, (d) => String(Number(d) + 1).padStart(d.length, "0"));
-// A version's shorter forms, token by token: "9.18.6.2" -> "9.18", "9.18.6".
-const shorter = (b: string): string[] =>
-  [...b.toLowerCase().matchAll(/\d+|[a-z]+/g)].slice(0, -1).map((m) => b.slice(0, (m.index ?? 0) + m[0].length));
+// A bound's shorter forms, as an installed version might write them. evaluate() compares tokens, not strings, so
+// "7.0.6-1" and "7.0.6.1" are both shorter forms of "7.0.6.1-100". Each prefix is given as written and with its
+// digit and letter runs (as written) joined by "." or "-" (or nothing where digits meet letters). Only prefixes that
+// evaluate() could call less precise (a non-zero tail) and that `keep` accepts are listed. Digits are not re-padded:
+// a bound written "26.7.9.5" fails a pattern that needs "26.07", and a bound failing the pattern blocks the train.
+// undefined when there would be more than MAX_FORMS forms (the caller then gives no version).
+const MAX_FORMS = 4096;
+function shorterForms(b: string, keep: (prefix: string) => boolean): string[] | undefined {
+  const runs = [...b.matchAll(/\d+|[a-z]+/gi)];
+  const out: string[] = [];
+  let forms = [""];
+  for (let k = 1; k < runs.length; k++) {
+    const run = runs[k - 1][0];
+    const prev = runs[k - 2]?.[0];
+    const seps = prev === undefined ? [""] : /\d/.test(prev[0]) === /\d/.test(run[0]) ? [".", "-"] : [".", "-", ""];
+    forms = forms.flatMap((f) => seps.map((s) => f + s + run));
+    if (forms.length > MAX_FORMS) return undefined;
+    const end = (runs[k - 1].index ?? 0) + run.length;
+    const asWritten = b.slice(0, end);
+    if (tokenize(b.slice(end)).every((t) => t === 0) || !keep(asWritten)) continue;
+    out.push(asWritten, ...forms);
+  }
+  return out;
+}
 // Versions just above b: "7.2.6" -> "7.2.6.1", "7.2.7", "7.2.6-1", the lowest above b in the dotted and dashed
 // forms the catalog patterns take. evaluate()'s answer does not change between two bounds, so the lowest of these
 // that passes the pattern stands for the gap above b.
@@ -170,31 +191,32 @@ function check(input: SafeVersionInput, train: string, fix: Fix): "no_fix" | "un
   const { product, cves } = input;
   const range = trainRange(train);
   if (!range || trainOf(product, fix.version) !== train) return "unparsed";
-  const probes = [fix.kind === "first_fixed" ? fix.version : succ(fix.version)];
+  const probes = new Set([fix.kind === "first_fixed" ? fix.version : succ(fix.version)]);
   // Bounds are picked by position, not by the pattern: "7.0.7.0" fails the FortiOS pattern but equals the
   // installed 7.0.7, so it is probed (and, failing the pattern, makes the row unparsed).
+  const bounds = new Set([fix.version]);
   for (const c of cves)
     for (const e of c.entries)
       for (const r of e.rules)
         for (const b of [r.lo, r.hi, r.value])
-          if (
-            typeof b === "string" &&
-            (inTrain(b, range) || trainKey(product.vendor, b) === train) &&
-            compareVersions(b, fix.version) > 0 &&
-            !probes.includes(b)
-          )
-            probes.push(b);
+          if (typeof b === "string" && (inTrain(b, range) || trainKey(product.vendor, b) === train) && compareVersions(b, fix.version) > 0) {
+            bounds.add(b);
+            probes.add(b);
+          }
   // Also probed, when they pass the pattern, lie in the train and are not below the given version (for later_than,
   // above it): the versions just above the fix and each bound, where an entry's answer can fall back to its
   // default (platform-split entries can then differ), and the shorter forms of each, since evaluate() calls an
-  // installed version less precise than a bound unverified ("9.18.6" against "9.18.6.2"; the fix "9.18.5.0"
-  // equals an installed "9.18.5").
+  // installed version less precise than a bound unverified ("9.18.6" against "9.18.6.2", "7.0.6-1" against
+  // "7.0.6.1-100"; the fix "9.18.5.0" equals an installed "9.18.5").
   const covered = (s: string): boolean => {
     const c = compareVersions(s, fix.version);
     return (fix.kind === "first_fixed" ? c >= 0 : c > 0) && trainOf(product, s) === train;
   };
-  for (const b of [fix.version, ...probes.slice(1)])
-    for (const s of [...justAbove(b), ...shorter(b)]) if (!probes.includes(s) && covered(s)) probes.push(s);
+  for (const b of bounds) {
+    const forms = shorterForms(b, (s) => compareVersions(s, fix.version) >= 0);
+    if (!forms) return "unparsed";
+    for (const s of [...justAbove(b), ...forms]) if (!probes.has(s) && covered(s)) probes.add(s);
+  }
   let affected = false;
   for (const p of probes) {
     for (const c of cves) {
