@@ -778,6 +778,25 @@ Deno.test("D1-H6 (-) the lock is lost between batches: the loop stops, batch 1 s
   eq([body.status, body.cursor, body.batches, body.stopped], ["ok", `${BIG_F}#100`, 1, "lock"], "body");
 });
 
+// Review r2: a start RPC that throws between batches (timeout, HTTP 5xx) must not escape handle()
+// as a bare 500 with nothing logged.
+Deno.test("D1-H6b (-) the start RPC throws before batch 2: batch 1 stays applied, the failure is logged and the response says so", async () => {
+  const { log, records } = bigRun(300);
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, ...GENEROUS });
+  const start = deps.db.start.bind(deps.db);
+  deps.db.start = () => (calls.start === 1 ? (calls.start++, Promise.reject(new Error("RPC timed out after 25000 ms"))) : start());
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 500, "status: the invocation ended on a failure");
+  eq(calls.start, 2, "a second start was tried, no third");
+  eq(calls.apply.map((a) => a.cursorTo), [`${BIG_F}#100`], "batch 1 applied");
+  eq(calls.fail.length, 0, "no run id to fail (start did not return one)");
+  eq(store.cursor, `${BIG_F}#100`, "stored cursor after batch 1");
+  const line = calls.logs.find((l) => /start/i.test(l) && l.includes("RPC timed out after 25000 ms"));
+  ok(line !== undefined && line.includes(`${BIG_F}#100`), `a log line names the start failure, its error and the last applied cursor: ${JSON.stringify(calls.logs)}`);
+  const body = await res.json();
+  eq([body.status, body.cursor, body.batches, body.stopped], ["failed", `${BIG_F}#100`, 1, "start_error"], "body");
+});
+
 Deno.test("D1-H7 nothing pending: one start, the run is closed once, the cursor is unchanged, no loop", async () => {
   const { deps, calls, store } = fakeDeps({ cursor: LAST_F, ...GENEROUS });
   const res = await handle(req(SECRET), deps);
@@ -896,15 +915,16 @@ Deno.test("D1-H10 mass update: a new record behind a 3,024-item entry is applied
     { fetchTime: BIG_F, numberOfChanges: MASS, new: [], updated: massIds.map((id) => item(id, "2026-11-20T23:59:00.000Z")), error: [] },
     ...structuredClone(deltaLog),
   ];
-  let simulated = 0;
+  // A fully fake clock (review r2): only the model moves it, so this machine's speed cannot change N.
+  let t = 0;
   const { deps, calls } = fakeDeps({
     log,
     records,
     cursor: LAST_F,
     maxItems: H.MAX_ITEMS,
-    now: () => performance.now() + simulated,
+    now: () => t,
     fetch: (url, base) => {
-      if (isRecordUrl(url)) simulated += 70;
+      if (isRecordUrl(url)) t += 70;
       return base();
     },
   });
@@ -912,24 +932,29 @@ Deno.test("D1-H10 mass update: a new record behind a 3,024-item entry is applied
   const recordTexts = new Set(records.map((r) => JSON.stringify(r)));
   const realParse = JSON.parse;
   JSON.parse = ((text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) => {
-    if (text === logText) simulated += LOG_CPU;
-    else if (recordTexts.has(text)) simulated += ITEM_CPU;
+    if (text === logText) t += LOG_CPU;
+    else if (recordTexts.has(text)) t += ITEM_CPU;
     return realParse(text, reviver);
   }) as typeof JSON.parse;
   let n = 0;
   let applied = false;
+  const batches: number[] = []; // body.batches per invocation
   try {
     while (!applied && n < 40) {
       n++;
       const res = await handle(req(SECRET), deps);
       eq(res.status, 200, `invocation ${n}: status`);
+      batches.push((await res.json()).batches);
       applied = calls.apply.some((a) => a.records.some((r) => r.cve_id === newId));
     }
   } finally {
     JSON.parse = realParse;
   }
   eq(calls.fail.length, 0, "no failed run");
-  ok(calls.apply[0].stats.cpu_ms >= LOG_CPU + 100 * ITEM_CPU, `the hosted cost model reaches cpu_ms (batch 1: ${calls.apply[0].stats.cpu_ms})`);
+  eq(calls.apply[0].stats.cpu_ms, LOG_CPU + 100 * ITEM_CPU, "the hosted cost model is batch 1's cpu_ms exactly");
+  // The margin, stated: at ITEM_CPU 4 the 1,500 budget allows 4 batches of 100 (400 cpu_ms each), so
+  // invocations 1 to 7 take 2,800 of the 3,024 items and invocation 8 reaches the new record.
+  eq(batches.slice(0, -1).every((b) => b === 4), true, `every invocation before the last ran 4 batches: ${batches}`);
   ok(applied && n <= N_MAX, `the new record was applied after ${applied ? n : "more than 40"} invocations; the target is ${N_MAX} (2 h)`);
 });
 
