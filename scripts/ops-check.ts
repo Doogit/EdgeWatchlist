@@ -15,7 +15,7 @@
 // unmapped_over_24h and alias_reconcile_last_ok_at. Later units
 // (U3.11, U7.4) each add one row to RULES and, if they need a
 // new snapshot field, one optional field to OpsStatus.
-import { realpathSync } from "node:fs";
+import { appendFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const MAX_BODY_BYTES = 16 * 1024;
@@ -53,6 +53,8 @@ export interface RunDeps {
   now: () => Date;
   log: (line: string) => void;
   timeoutMs?: number;
+  acks?: readonly unknown[]; // default none; main passes ACKS
+  summary?: (markdown: string) => void; // $GITHUB_STEP_SUMMARY sink; default none
 }
 
 const ms = (s: string) => Date.parse(s);
@@ -195,6 +197,93 @@ export function evaluate(s: OpsStatus, now: Date, rules: Rule[] = RULES): string
   return out;
 }
 
+// ---- Acknowledged standing failures (D-44 dated line 2026-12-09, D2b) ----
+// A rule on ACKABLE with a numeric metric may be acknowledged so that a red run means
+// something new. An ack has a ceiling, a reason and an expiry at most ACK_MAX_DAYS after
+// `since` (UTC dates, `until` inclusive). While the metric is at or below the ceiling the
+// rule prints WARN and does not fail; above it, after `until`, before `since`, or when the
+// list is invalid, it fails as before. Liveness, status, config and job rules are never ackable.
+export interface Ack {
+  rule: string;
+  ceiling: number;
+  since: string;
+  until: string;
+  reason: string;
+}
+export const ACK_MAX_DAYS = 14;
+export const ACK_MAX_REASON = 200;
+export const ACKABLE: Record<string, (s: OpsStatus) => number> = {
+  "unmapped-products": (s) => s.unmapped_over_24h,
+};
+// unmapped_over_24h read from the public ops-status body on 2026-12-09 at 08:03Z: 1939.
+// The ceiling is that count, not rounded up (alert-masking panel): growth is a new failure.
+export const ACKS: Ack[] = [
+  { rule: "unmapped-products", ceiling: 1939, since: "2026-12-09", until: "2026-12-23", reason: "alias backlog, Lane B" },
+];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+function dayMs(s: unknown): number | null {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const t = Date.parse(`${s}T00:00:00.000Z`);
+  return Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== s ? null : t;
+}
+
+export function validateAcks(acks: readonly unknown[]): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  acks.forEach((a, i) => {
+    if (!a || typeof a !== "object" || Array.isArray(a)) {
+      problems.push(`ack ${i} is not an object`);
+      return;
+    }
+    const o = a as Record<string, unknown>;
+    const name = `ack ${i} (${sanitize(typeof o.rule === "string" ? o.rule : String(o.rule), 40)})`;
+    if (typeof o.rule !== "string" || !Object.hasOwn(ACKABLE, o.rule)) problems.push(`${name}: rule is not ackable`);
+    else if (seen.has(o.rule)) problems.push(`${name}: duplicate rule`);
+    else seen.add(o.rule);
+    if (typeof o.ceiling !== "number" || !Number.isSafeInteger(o.ceiling) || o.ceiling < 0) problems.push(`${name}: bad ceiling`);
+    const since = dayMs(o.since);
+    const until = dayMs(o.until);
+    if (since === null) problems.push(`${name}: bad since`);
+    if (until === null) problems.push(`${name}: bad until`);
+    if (since !== null && until !== null) {
+      if (until < since) problems.push(`${name}: until is before since`);
+      else if ((until - since) / DAY_MS > ACK_MAX_DAYS) problems.push(`${name}: until is over ${ACK_MAX_DAYS} days after since`);
+    }
+    if (typeof o.reason !== "string" || o.reason.trim() === "" || o.reason.length > ACK_MAX_REASON) problems.push(`${name}: bad reason`);
+  });
+  return problems;
+}
+
+export interface Classified {
+  fails: string[];
+  warns: string[];
+  notes: string[];
+}
+
+// `acks` must already have passed validateAcks (runOpsCheck does that).
+export function classify(s: OpsStatus, now: Date, acks: readonly Ack[], rules: Rule[] = RULES): Classified {
+  const out: Classified = { fails: [], warns: [], notes: [] };
+  const today = now.toISOString().slice(0, 10);
+  for (const r of rules) {
+    const m = r.check(s, now);
+    const a = acks.find((x) => x.rule === r.id);
+    const metric = a ? ACKABLE[a.rule] : undefined;
+    if (m === null) {
+      if (a) out.notes.push(`ack for ${r.id} is no longer needed; remove it`);
+      continue;
+    }
+    const line = `${r.id}: ${m}`;
+    if (!a || !metric || today < a.since) out.fails.push(line);
+    else if (today > a.until) out.fails.push(`${line} (ack expired ${a.until})`);
+    else if (metric(s) > a.ceiling) out.fails.push(`${line} (${metric(s)} above acknowledged ceiling ${a.ceiling})`);
+    else out.warns.push(`${line} (ACK until ${a.until}, ceiling ${a.ceiling}: ${sanitize(a.reason, ACK_MAX_REASON)})`);
+  }
+  return out;
+}
+
+const cell = (t: string) => t.replace(/\|/g, "\\|");
+
 export async function runOpsCheck(d: RunDeps): Promise<number> {
   let url: string;
   try {
@@ -213,9 +302,30 @@ export async function runOpsCheck(d: RunDeps): Promise<number> {
     d.log(`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`);
     return 1;
   }
-  const fails = evaluate(p.status, d.now());
-  for (const l of fails) d.log(`FAIL ${l}`);
-  if (fails.length === 0) d.log("ok ops-check: every rule passed");
+  const given = d.acks ?? [];
+  const invalid = validateAcks(given);
+  // An invalid list fails closed: report it, apply no ack, hide nothing.
+  const c = classify(p.status, d.now(), invalid.length ? [] : (given as Ack[]), RULES);
+  if (invalid.length) c.fails.unshift(`ack-invalid: ${sanitize(invalid.join("; "), 500)}`);
+  const fails = c.fails.map((l) => `FAIL ${sanitize(l, 600)}`);
+  const warns = c.warns.map((l) => `WARN ${sanitize(l, 600)}`);
+  const notes = c.notes.map((l) => `NOTE ${sanitize(l, 600)}`);
+  d.log(`ops-check: ${fails.length} failing, ${warns.length} acknowledged`);
+  for (const l of [...fails, ...warns, ...notes]) d.log(l);
+  for (const l of fails) d.log(`::error::${l}`);
+  for (const l of warns) d.log(`::warning::${l}`);
+  if (fails.length === 0 && warns.length === 0) d.log("ok ops-check: every rule passed");
+  if (d.summary && (fails.length || warns.length || notes.length)) {
+    const rows = [...fails, ...warns, ...notes].map((l) => {
+      const i = l.indexOf(" ");
+      return `| ${l.slice(0, i)} | ${cell(l.slice(i + 1))} |`;
+    });
+    try {
+      d.summary(`### ops-check\n\n| Level | Detail |\n|---|---|\n${rows.join("\n")}\n`);
+    } catch (e) {
+      d.log(`FAIL summary-write: ${sanitize(e instanceof Error ? e.message : String(e))}`);
+    }
+  }
   return fails.length ? 1 : 0;
 }
 
@@ -225,6 +335,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     fetch: (url, init) => fetch(url, init),
     now: () => new Date(),
     log: (line) => console.log(line),
+    acks: ACKS,
+    ...(process.env.GITHUB_STEP_SUMMARY
+      ? { summary: (md: string) => appendFileSync(process.env.GITHUB_STEP_SUMMARY as string, md) }
+      : {}),
   }).then(
     (code) => process.exit(code),
     () => process.exit(1),
