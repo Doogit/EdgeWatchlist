@@ -1,6 +1,7 @@
 # U1.8 daily ops check (D-44, D-58). Reads the public ops-status function; no
 # secret and no environment. A failed run makes GitHub email the owner. The
 # request is also the daily keepalive that stops the Free project pausing.
+# D3 adds a read-only check that the weekly workflow is still active (it checks this one).
 name: Ops check
 
 on:
@@ -17,6 +18,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,3 +32,10 @@ jobs:
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
         run: npx tsx scripts/ops-check.ts
+      # D-44 (C29): fail if the weekly workflow was disabled. if: always() so it reports even when
+      # the step above fails on a standing rule.
+      - name: Check that the weekly workflow is active
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npx tsx scripts/schedule-watch.ts --workflows .github/workflows/weekly.yml

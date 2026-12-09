@@ -37,17 +37,35 @@ jobs:
 
   # F-15: GitHub disables scheduled workflows in a public repo after 60 days with no repository
   # activity, which would stop the daily ops check and its keepalive (D-44) without a sign.
-  # Warn from day 45: one issue, then a comment on it each later Monday (days 52 and 59 at most).
+  # Warn from day 45: one issue, then a comment on it each later Monday (days 52 and 59 at most),
+  # and the run fails too (D-44 line 2026-12-09), so GitHub emails the failed run.
   # The last commit date is the older, stricter clock, so it warns early rather than late.
+  # It also fails if the daily ops-check workflow is not active (read-only, `actions: read`).
   inactivity:
     name: Warn before the 60-day schedule cut-off
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
       - name: Check the age of the last commit on the default branch
+        id: age
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npx tsx scripts/schedule-watch.ts --inactivity
+      - name: File or update the inactivity issue
+        if: steps.age.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -57,6 +75,7 @@ jobs:
           last=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" --jq .commit.committer.date)
           days=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 86400 ))
           echo "last commit on $BRANCH: $last ($days days ago)"
+          # The check above also fails on an API or parse error; only a real day 45 gets an issue.
           if [ "$days" -lt 45 ]; then
             exit 0
           fi
@@ -69,6 +88,16 @@ jobs:
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$body"
           fi
+      - name: Check that the daily ops-check workflow is active
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npx tsx scripts/schedule-watch.ts --workflows .github/workflows/ops-check.yml
+      - name: Fail the run when the last commit is 45 days old or more
+        if: always() && steps.age.outcome == 'failure'
+        run: |
+          echo "The inactivity check failed; see its step."
+          exit 1
 
   notify:
     name: Open issue on failure
@@ -87,4 +116,4 @@ jobs:
           set -euo pipefail
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Weekly workflow failed" \
-            --body "The weekly run failed: the osv-scanner dependency scan, the 60-day inactivity check (F-15), or both. See $RUN_URL"
+            --body "The weekly run failed: the osv-scanner dependency scan, the 60-day inactivity check (F-15), the check that the daily ops-check workflow is active, or more than one. See $RUN_URL"
