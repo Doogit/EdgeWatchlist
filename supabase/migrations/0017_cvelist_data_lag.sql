@@ -13,6 +13,11 @@
 -- function. The function selects the new column, so deployed first it returns
 -- 503 until the column exists. If the number 0017 changes at merge, rename the
 -- file and the "0017 (D2)" mention in docs/ARCHITECTURE.md (and its root copy).
+--
+-- Merge order: merge with or after D1 (the ingest throughput fix). Without D1 a
+-- 3,024-item deltaLog entry takes 7.5 to 9 h to drain, so the new rule would
+-- fail the daily check on every such day. Hosted order: D1's ingest-cves
+-- deploy, then this migration, then the ops-status redeploy.
 
 alter table public.ops_status add column cvelist_data_lag_seconds integer;
 
