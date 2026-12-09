@@ -98,7 +98,7 @@ async function get(url: string, d: RunDeps): Promise<Got> {
   // A ref'd timer, not AbortSignal.timeout: that one is unref'd, so a request that holds no
   // handle of its own could let the process exit before the timeout fires, and no FAIL is printed.
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(new Error("timeout")), d.timeoutMs ?? FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => ac.abort(new DOMException("timeout", "TimeoutError")), d.timeoutMs ?? FETCH_TIMEOUT_MS);
   try {
     const res = await d.fetch(url, {
       method: "GET",
