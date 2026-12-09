@@ -1,0 +1,479 @@
+// U3.6 / D-39 (1): the safe-version table, one row per product and release train (ARCHITECTURE 4.2). Tests written
+// before the change. A wrong "clear" version is a silent miss (CLAUDE.md rule 2): whenever a cause is in doubt the
+// row gives no version. Status precedence (first wins): unmapped, pattern_not_set, no_data_in_window, unparsed,
+// no_fix, enumerated_only, then clear_from. Before a version is given, the matcher's own evaluate() checks it.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { compareVersions } from "../src/compare.ts";
+import { evaluate } from "../src/evaluate.ts";
+import { normalizeEntry } from "../src/normalize.ts";
+import { buildSafeVersionTable } from "../src/safe-versions.ts";
+import type { SafeVersionInput, SafeVersionRow } from "../src/safe-versions.ts";
+import { trainOf } from "../src/train.ts";
+import type { CnaAffected, CnaVersion, NormalizedEntry } from "../src/types.ts";
+import { catalogPattern } from "../scripts/catalog-pattern.ts";
+
+const FORTI = String.raw`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`; // the catalog's FortiOS pattern
+const PLUS = String.raw`^\d{2}\.\d{2}(\.\d{1,2})?(-RELEASE)?$`; // the catalog's pfSense Plus pattern
+const ASA = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`; // the catalog's Cisco ASA pattern
+const SONIC = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}(\.\d{1,2})?-\d{1,5}$`; // SonicOS-shaped test pattern (none in the catalog yet)
+const AS_OF = "2026-12-08";
+const COV = { since: "2026-01-01", plus_kev: true };
+const FORTIOS = { id: "fortios", vendor: "Fortinet", versionPattern: FORTI };
+
+const lt = (lo: string, hi: string, status = "affected"): CnaVersion => ({ version: lo, lessThan: hi, status, versionType: "semver" });
+const lte = (lo: string, hi: string): CnaVersion => ({ version: lo, lessThanOrEqual: hi, status: "affected", versionType: "semver" });
+const exact = (v: string): CnaVersion => ({ version: v, status: "affected" });
+const fortiOS = (versions: CnaVersion[], defaultStatus = "unaffected"): NormalizedEntry =>
+  normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus, versions });
+
+const input = (cves: NormalizedEntry[][], over: Partial<SafeVersionInput> = {}): SafeVersionInput => ({
+  product: FORTIOS,
+  cves: cves.map((entries, i) => ({ id: `CVE-2026-${1000 + i}`, entries })),
+  unmappedCount: 0,
+  asOf: AS_OF,
+  coverage: COV,
+  ...over,
+});
+const build = (cves: NormalizedEntry[][], over: Partial<SafeVersionInput> = {}) => buildSafeVersionTable(input(cves, over));
+const rowOf = (rows: SafeVersionRow[], train: string): SafeVersionRow => {
+  const r = rows.find((x) => x.train === train);
+  assert.ok(r, `no row for train ${train}; trains: ${rows.map((x) => x.train).join(", ")}`);
+  return r;
+};
+// Short assertions first (a long deepEqual diff makes the tests-first gate inconclusive).
+const expectRow = (r: SafeVersionRow, status: string, lowest: string | null, kind: string | null, cves?: number, notListed?: number) => {
+  assert.equal(r.status, status, `train ${r.train} status`);
+  assert.equal(r.lowest_clear, lowest, `train ${r.train} lowest_clear`);
+  assert.equal(r.lowest_clear_kind, kind, `train ${r.train} lowest_clear_kind`);
+  if (cves !== undefined) assert.equal(r.cves, cves, `train ${r.train} cves`);
+  if (notListed !== undefined) assert.equal(r.not_listed, notListed, `train ${r.train} not_listed`);
+};
+
+// succ(V): V with its last digit run plus one, zero-padded to its width ("7.4.3" -> "7.4.4", "7.0.1-5145" -> "7.0.1-5146").
+const succ = (v: string): string =>
+  v.replace(/(\d+)(?!.*\d)/, (d) => String(Number(d) + 1).padStart(d.length, "0"));
+
+// The checks every row must pass, whatever the input (the property). Independent of how the builder works.
+function checkRows(inp: SafeVersionInput, rows: SafeVersionRow[], label: string): void {
+  const vp = inp.product.versionPattern;
+  const noPattern = typeof vp !== "string" || vp === "";
+  for (let i = 1; i < rows.length; i++) {
+    const c = compareVersions(rows[i - 1].train, rows[i].train) || (rows[i - 1].train < rows[i].train ? -1 : rows[i - 1].train > rows[i].train ? 1 : 0);
+    assert.ok(c < 0, `${label}: rows not sorted or duplicated at ${rows[i - 1].train}, ${rows[i].train}`);
+  }
+  for (const r of rows) {
+    const at = `${label} train ${r.train}`;
+    assert.equal(r.product, inp.product.id, at);
+    assert.equal(r.as_of, inp.asOf, at);
+    assert.deepEqual(r.coverage, inp.coverage, at);
+    assert.equal(r.cves + r.not_listed, inp.cves.length, `${at}: cves + not_listed`);
+    assert.equal(r.lowest_clear !== null, r.status === "clear_from", `${at}: a version is given exactly when clear_from`);
+    assert.equal(r.lowest_clear_kind !== null, r.lowest_clear !== null, `${at}: a kind exactly when a version`);
+    if (inp.unmappedCount !== 0 || noPattern) assert.equal(r.lowest_clear, null, `${at}: unmapped or no pattern gives no version`);
+    if (r.lowest_clear === null) continue;
+    const v = r.lowest_clear;
+    assert.ok(r.lowest_clear_kind === "first_fixed" || r.lowest_clear_kind === "later_than", `${at}: kind`);
+    assert.equal(trainOf(inp.product, v), r.train, `${at}: trainOf(${v})`);
+    // Safety net: V (first_fixed) or the next version (later_than), and every rule bound above V in this train.
+    const probes = [r.lowest_clear_kind === "first_fixed" ? v : succ(v)];
+    for (const c of inp.cves)
+      for (const e of c.entries)
+        for (const rule of e.rules)
+          for (const b of [rule.lo, rule.hi, rule.value])
+            if (b !== undefined && trainOf(inp.product, b) === r.train && compareVersions(b, v) > 0) probes.push(b);
+    for (const p of probes)
+      for (const c of inp.cves) {
+        const verdict = evaluate(c.entries, { version: p, versionPattern: vp }).status;
+        assert.ok(verdict !== "affected" && verdict !== "unverified", `${at}: ${p} is ${verdict} for ${c.id}, but ${v} was given`);
+      }
+    if (r.lowest_clear_kind === "later_than") {
+      const covered = inp.cves.some((c) => evaluate(c.entries, { version: v, versionPattern: vp }).status === "affected");
+      assert.ok(covered, `${at}: later_than ${v}, but no CVE's inclusive bound covers ${v}`);
+    }
+  }
+}
+
+test("clear_from first_fixed: an exclusive bound gives this exact version", () => {
+  const rows = build([[fortiOS([lt("7.0.0", "7.0.5")])]]);
+  assert.equal(rows.length, 1);
+  expectRow(rows[0], "clear_from", "7.0.5", "first_fixed", 1, 0);
+  assert.equal(rows[0].train, "7.0");
+  assert.equal(rows[0].product, "fortios");
+  assert.equal(rows[0].as_of, AS_OF);
+  assert.deepEqual(rows[0].coverage, COV);
+  // pfSense Plus shape: "0 .. < 26.07.1".
+  const plus = { id: "pfsense-plus", vendor: "Netgate", versionPattern: PLUS };
+  const e = normalizeEntry({ vendor: "Netgate", product: "pfSense Plus", defaultStatus: "unaffected", versions: [{ version: "0", lessThan: "26.07.1", status: "affected" }] });
+  const p = build([[e]], { product: plus });
+  assert.equal(p.length, 1);
+  assert.equal(p[0].train, "26.07");
+  expectRow(p[0], "clear_from", "26.07.1", "first_fixed", 1, 0);
+});
+
+test("clear_from later_than: an inclusive bound gives any version after it; a bound that is the train itself does not", () => {
+  const rows = build([[fortiOS([lte("7.4.0", "7.4.3")])]]);
+  assert.equal(rows.length, 1);
+  expectRow(rows[0], "clear_from", "7.4.3", "later_than", 1, 0);
+  assert.equal(rows[0].train, "7.4");
+  // "<= 26.07" may mean the whole 26.07 line as written: no version.
+  const plus = { id: "pfsense-plus", vendor: "Netgate", versionPattern: PLUS };
+  const e = normalizeEntry({ vendor: "Netgate", product: "pfSense Plus", defaultStatus: "unaffected", versions: [{ version: "0", lessThanOrEqual: "26.07", status: "affected" }] });
+  const p = build([[e]], { product: plus });
+  assert.equal(p.length, 1);
+  assert.equal(p[0].train, "26.07");
+  expectRow(p[0], "no_fix", null, null, 1, 0);
+});
+
+test("lowest is the max of the per-CVE fixes in a train, not the min", () => {
+  const rows = build([[fortiOS([lt("7.0.0", "7.0.5")])], [fortiOS([lt("7.0.0", "7.0.9")])]]);
+  assert.equal(rows.length, 1);
+  assert.notEqual(rows[0].lowest_clear, "7.0.5");
+  expectRow(rows[0], "clear_from", "7.0.9", "first_fixed", 2, 0);
+  // Either order.
+  const rev = build([[fortiOS([lt("7.0.0", "7.0.9")])], [fortiOS([lt("7.0.0", "7.0.5")])]]);
+  expectRow(rowOf(rev, "7.0"), "clear_from", "7.0.9", "first_fixed", 2, 0);
+  // At an equal version, "<= 7.0.9" (7.0.9 itself affected) beats "< 7.0.9".
+  const tie = build([[fortiOS([lt("7.0.0", "7.0.9")])], [fortiOS([lte("7.0.0", "7.0.9")])]]);
+  expectRow(rowOf(tie, "7.0"), "clear_from", "7.0.9", "later_than", 2, 0);
+  // One CVE with two ranges in the train: its own fix is its highest bound.
+  const two = build([[fortiOS([lt("7.0.0", "7.0.3"), lt("7.0.6", "7.0.8")])]]);
+  expectRow(rowOf(two, "7.0"), "clear_from", "7.0.8", "first_fixed", 1, 0);
+});
+
+test("a fix in a neighbouring train never leaks: 7.10.2 never makes 7.1 clear", () => {
+  const a = fortiOS([lt("7.10.0", "7.10.2")]);
+  const rows = build([[a], [fortiOS([lte("7.1.0", "7.1.3")])]]);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map((r) => r.train), ["7.1", "7.10"]);
+  expectRow(rowOf(rows, "7.1"), "clear_from", "7.1.3", "later_than", 1, 1);
+  expectRow(rowOf(rows, "7.10"), "clear_from", "7.10.2", "first_fixed", 1, 1);
+  // 7.1 listed only by exact versions stays enumerated_only, whatever 7.10's fix.
+  const ex = build([[a], [fortiOS([exact("7.1.3")])]]);
+  expectRow(rowOf(ex, "7.1"), "enumerated_only", null, null, 1, 1);
+  expectRow(rowOf(ex, "7.10"), "clear_from", "7.10.2", "first_fixed", 1, 1);
+  // A known train 7.1 with only 7.10 data: not mentioned, so no version.
+  const known = build([[a]], { knownTrains: ["7.1"] });
+  expectRow(rowOf(known, "7.1"), "no_data_in_window", null, null, 0, 1);
+  // And the other way: a 7.1 fix never makes 7.10 clear.
+  const other = build([[fortiOS([lt("7.1.0", "7.1.5")])]], { knownTrains: ["7.10"] });
+  expectRow(rowOf(other, "7.1"), "clear_from", "7.1.5", "first_fixed", 1, 0);
+  expectRow(rowOf(other, "7.10"), "no_data_in_window", null, null, 0, 1);
+});
+
+test("no_fix: open-ended range, range ending in a later train, vendor default affected", () => {
+  // Positive first: the range's own end train has a fix.
+  const later = build([[fortiOS([lt("7.0.0", "7.4.3")])]], { knownTrains: ["7.2"] });
+  expectRow(rowOf(later, "7.4"), "clear_from", "7.4.3", "first_fixed", 1, 0);
+  assert.deepEqual(later.map((r) => r.train), ["7.0", "7.2", "7.4"]);
+  expectRow(rowOf(later, "7.0"), "no_fix", null, null, 1, 0);
+  expectRow(rowOf(later, "7.2"), "no_fix", null, null, 1, 0);
+  // "7.2.0 and later": nothing in 7.2 is fixed.
+  const open = build([[fortiOS([lt("7.2.0", "*")])]]);
+  assert.equal(open.length, 1);
+  expectRow(rowOf(open, "7.2"), "no_fix", null, null, 1, 0);
+  // Vendor default affected: every version outside a listed unaffected rule is affected.
+  const dflt = build([[fortiOS([lt("7.0.0", "7.0.5")], "affected")]]);
+  expectRow(rowOf(dflt, "7.0"), "no_fix", null, null, 1, 0);
+  // no_fix beats another CVE's fix in the same train.
+  const mixed = build([[fortiOS([lt("7.0.0", "7.0.5")])], [fortiOS([lt("7.0.2", "*")])]]);
+  expectRow(rowOf(mixed, "7.0"), "no_fix", null, null, 2, 0);
+});
+
+test("enumerated_only: a train listed only by exact versions gives no version", () => {
+  const asa = { id: "cisco-asa", vendor: "Cisco", versionPattern: ASA };
+  const cisco = (versions: CnaVersion[]): NormalizedEntry =>
+    normalizeEntry({ vendor: "Cisco", product: "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software", versions });
+  // Positive first: a range in the train gives a version.
+  const fixed = build([[cisco([lt("9.18.0", "9.18.4.30")])]], { product: asa });
+  expectRow(rowOf(fixed, "9.18"), "clear_from", "9.18.4.30", "first_fixed", 1, 0);
+  const rows = build([[cisco([exact("9.18.4.22"), exact("9.18.4.24"), exact("9.20.1")])]], { product: asa });
+  assert.equal(rows.length, 2);
+  expectRow(rowOf(rows, "9.18"), "enumerated_only", null, null, 1, 0);
+  expectRow(rowOf(rows, "9.20"), "enumerated_only", null, null, 1, 0);
+  // Beside another CVE's range fix in the same train, the exact-only CVE still blocks it.
+  const both = build([[cisco([exact("9.18.4.22"), exact("9.20.1")])], [cisco([lt("9.18.0", "9.18.4.30")])]], { product: asa });
+  expectRow(rowOf(both, "9.18"), "enumerated_only", null, null, 2, 0);
+  expectRow(rowOf(both, "9.20"), "enumerated_only", null, null, 1, 1);
+});
+
+test("unparsed: data we could not read, an empty entries list, a status-unknown range, a version failing the pattern", () => {
+  const a = fortiOS([lt("7.0.0", "7.0.5")]);
+  // Positive control first.
+  expectRow(rowOf(build([[a]]), "7.0"), "clear_from", "7.0.5", "first_fixed", 1, 0);
+  // An unknown versionType is an unparsed rule: it could cover any train.
+  const git = fortiOS([{ version: "7.0.0", lessThan: "7.0.9", status: "affected", versionType: "git" }]);
+  const rows = build([[a], [git]]);
+  assert.equal(rows.length, 1);
+  expectRow(rowOf(rows, "7.0"), "unparsed", null, null, 2, 0);
+  // A "changes" array flips status partway: not read.
+  const changes = fortiOS([{ version: "7.0.0", lessThan: "7.0.9", status: "affected", changes: [{ at: "7.0.3", status: "unaffected" }] }]);
+  expectRow(rowOf(build([[a], [changes]]), "7.0"), "unparsed", null, null, 2, 0);
+  // A CVE with no entries is never dropped silently.
+  expectRow(rowOf(build([[a], []]), "7.0"), "unparsed", null, null, 2, 0);
+  // The vendor says "unknown" for versions in this train.
+  const unknown = fortiOS([lt("7.0.0", "7.0.9", "unknown")]);
+  expectRow(rowOf(build([[a], [unknown]]), "7.0"), "unparsed", null, null, 2, 0);
+  // The candidate 7.0.5.1 fails the FortiOS pattern (three components): it cannot be given.
+  const four = build([[fortiOS([lt("7.0.0", "7.0.5.1")])]]);
+  expectRow(rowOf(four, "7.0"), "unparsed", null, null, 1, 0);
+});
+
+test("unmapped: a vendor with unmapped product strings gives no version, ahead of every other cause", () => {
+  const a = fortiOS([lt("7.0.0", "7.0.5")]);
+  // Positive first: zero unmapped strings.
+  expectRow(rowOf(build([[a]], { unmappedCount: 0 }), "7.0"), "clear_from", "7.0.5", "first_fixed", 1, 0);
+  expectRow(rowOf(build([[a]], { unmappedCount: 3 }), "7.0"), "unmapped", null, null, 1, 0);
+  expectRow(rowOf(build([[a]], { unmappedCount: Number.NaN }), "7.0"), "unmapped", null, null, 1, 0);
+  expectRow(rowOf(build([[a]], { unmappedCount: -1 }), "7.0"), "unmapped", null, null, 1, 0);
+  const noPattern = { ...FORTIOS, versionPattern: null };
+  expectRow(rowOf(build([[a]], { unmappedCount: 3, product: noPattern }), "7.0"), "unmapped", null, null, 1, 0);
+  expectRow(rowOf(build([[fortiOS([lt("7.0.0", "7.0.5")], "affected")]], { unmappedCount: 3 }), "7.0"), "unmapped", null, null, 1, 0);
+  expectRow(rowOf(build([[a]], { unmappedCount: 3, knownTrains: ["7.6"] }), "7.6"), "unmapped", null, null, 0, 1);
+});
+
+test("no_data_in_window: a known train no CVE mentions gives no version", () => {
+  const a = fortiOS([lt("7.0.0", "7.0.5")]);
+  const rows = build([[a]], { knownTrains: ["7.6", "7.0"] });
+  assert.equal(rows.length, 2);
+  expectRow(rowOf(rows, "7.0"), "clear_from", "7.0.5", "first_fixed", 1, 0);
+  expectRow(rowOf(rows, "7.6"), "no_data_in_window", null, null, 0, 1);
+  assert.deepEqual(rows.map((r) => r.train), ["7.0", "7.6"]);
+  // No CVEs at all.
+  const none = build([], { knownTrains: ["7.6"] });
+  assert.equal(none.length, 1);
+  expectRow(none[0], "no_data_in_window", null, null, 0, 0);
+  // Nothing to say: no rows.
+  assert.deepEqual(build([]), []);
+});
+
+test("pattern_not_set: a product with no version pattern gives no version in any train", () => {
+  const a = fortiOS([lt("7.0.0", "7.0.5")]);
+  const b = fortiOS([lte("7.4.0", "7.4.3")]);
+  // Positive first: with the pattern.
+  expectRow(rowOf(build([[a], [b]]), "7.4"), "clear_from", "7.4.3", "later_than", 1, 1);
+  const git = fortiOS([{ version: "7.0.0", lessThan: "7.0.9", status: "affected", versionType: "git" }]);
+  for (const versionPattern of [null, undefined, ""]) {
+    const product = { id: "fortios", vendor: "Fortinet", versionPattern };
+    const rows = build([[a], [b]], { product, knownTrains: ["7.6"] });
+    assert.equal(rows.length, 3, String(versionPattern));
+    for (const r of rows) expectRow(r, "pattern_not_set", null, null);
+    // Ahead of unparsed.
+    expectRow(rowOf(build([[a], [git]], { product }), "7.0"), "pattern_not_set", null, null, 2, 0);
+  }
+  // No versionPattern key at all.
+  const bare = build([[a]], { product: { id: "fortios", vendor: "Fortinet" } });
+  expectRow(rowOf(bare, "7.0"), "pattern_not_set", null, null, 1, 0);
+});
+
+test("safety net: an affected version above the candidate in the train makes the row no_fix", () => {
+  const a = fortiOS([lt("7.0.0", "7.0.5")]);
+  // Positive first.
+  expectRow(rowOf(build([[a]]), "7.0"), "clear_from", "7.0.5", "first_fixed", 1, 0);
+  // The second CVE's own fix is 7.0.3, but it also lists 7.0.7 as affected: 7.0.5 cannot be given.
+  const b = fortiOS([lt("7.0.0", "7.0.3"), exact("7.0.7")]);
+  expectRow(rowOf(build([[a], [b]]), "7.0"), "no_fix", null, null, 2, 0);
+  // later_than: the next version, 7.4.4, is listed as affected by another CVE.
+  const c = fortiOS([lte("7.4.0", "7.4.3")]);
+  const d = fortiOS([lt("7.4.0", "7.4.2"), exact("7.4.4")]);
+  expectRow(rowOf(build([[c]]), "7.4"), "clear_from", "7.4.3", "later_than", 1, 0);
+  expectRow(rowOf(build([[c], [d]]), "7.4"), "no_fix", null, null, 2, 0);
+});
+
+test("SonicWall train-scoped statements: each train gets its own bound, an earlier train no fix", () => {
+  const sonic = { id: "sonicos", vendor: "SonicWall", versionPattern: SONIC };
+  const e = normalizeEntry({
+    vendor: "SonicWall",
+    product: "SonicOS",
+    versions: [
+      { version: "7.3.3-7015 and older versions", status: "affected" },
+      { version: "8.2.2-8015 and older versions", status: "affected" },
+    ],
+  });
+  const rows = build([[e]], { product: sonic, knownTrains: ["7.0"] });
+  assert.equal(rows.length, 3);
+  expectRow(rowOf(rows, "7.3"), "clear_from", "7.3.3-7015", "later_than", 1, 0);
+  expectRow(rowOf(rows, "8.2"), "clear_from", "8.2.2-8015", "later_than", 1, 0);
+  // Negative: the 7.x statement covers every 7.0 build.
+  expectRow(rowOf(rows, "7.0"), "no_fix", null, null, 1, 0);
+  assert.deepEqual(rows.map((r) => r.train), ["7.0", "7.3", "8.2"]);
+});
+
+test("deterministic: the same rows for the same input and for CVEs in another order", () => {
+  const cves = [
+    [fortiOS([lt("7.10.0", "7.10.2")])],
+    [fortiOS([lte("7.1.0", "7.1.3")])],
+    [fortiOS([lt("7.0.0", "7.0.5"), lte("7.4.0", "7.4.3")])],
+    [fortiOS([exact("7.2.1")])],
+  ];
+  const one = build(cves, { knownTrains: ["7.6", "7.2"] });
+  assert.equal(one.length, 6);
+  assert.deepEqual(one.map((r) => r.train), ["7.0", "7.1", "7.2", "7.4", "7.6", "7.10"]);
+  assert.deepEqual(build(cves, { knownTrains: ["7.6", "7.2"] }), one);
+  const shuffled = build([cves[3], cves[1], cves[0], cves[2]], { knownTrains: ["7.2", "7.6"] });
+  assert.deepEqual(shuffled.map((r) => [r.train, r.status, r.lowest_clear, r.lowest_clear_kind, r.cves, r.not_listed]), one.map((r) => [r.train, r.status, r.lowest_clear, r.lowest_clear_kind, r.cves, r.not_listed]));
+});
+
+// ---------------------------------------------------------------------------------------------
+// Generated property: inputs built from shapes whose effect on each train is known by construction.
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const TRAINS = ["7.0", "7.1", "7.10"]; // 7.1 and 7.10 are the neighbour trap
+const EXTRA = ["7.2", "7.5"];
+type Shape = "fixedIn" | "belowTo" | "openFrom" | "exact" | "unparsed" | "all";
+type Cause = "unparsed" | "no_fix" | "fix" | "enumerated";
+// Row precedence across CVEs (first wins): unparsed, no_fix, enumerated_only, then a fix.
+const RANK: Record<Cause, number> = { unparsed: 0, no_fix: 1, enumerated: 2, fix: 3 };
+const cmpTrain = (a: string, b: string) => compareVersions(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+
+interface GenCve {
+  version: CnaVersion;
+  shape: Shape;
+  train: string;
+  hi: string;
+  incl: boolean;
+  defaultStatus: string;
+}
+
+function genCve(rnd: () => number): GenCve {
+  const pick = <T>(xs: T[]) => xs[Math.floor(rnd() * xs.length)];
+  const shape = pick<Shape>(["fixedIn", "fixedIn", "fixedIn", "belowTo", "belowTo", "openFrom", "exact", "unparsed", "all"]);
+  const train = pick(TRAINS);
+  const n = 1 + Math.floor(rnd() * 12);
+  const incl = rnd() < 0.5;
+  const hi = `${train}.${n}`;
+  const defaultStatus = pick(["unaffected", "unaffected", "unaffected", "unknown", "unknown", "affected"]);
+  const bound = (lo: string): CnaVersion => (incl ? { version: lo, lessThanOrEqual: hi, status: "affected" } : { version: lo, lessThan: hi, status: "affected" });
+  const version: CnaVersion =
+    shape === "fixedIn" ? bound(`${train}.0`)
+    : shape === "belowTo" ? bound("0")
+    : shape === "openFrom" ? { version: hi, lessThan: "*", status: "affected" }
+    : shape === "exact" ? { version: hi, status: "affected" }
+    : shape === "unparsed" ? { version: `${train}.0`, lessThan: hi, status: "affected", versionType: "git" }
+    : { version: "0", lessThan: "*", status: "affected" };
+  return { version, shape, train, hi, incl, defaultStatus };
+}
+
+// The cause one generated CVE gives train t, or undefined when it does not mention t.
+function causeOf(c: GenCve, t: string): Cause | undefined {
+  const k = cmpTrain(t, c.train);
+  let cause: Cause | undefined;
+  if (c.shape === "fixedIn") cause = k === 0 ? "fix" : undefined;
+  else if (c.shape === "belowTo") cause = k < 0 ? "no_fix" : k === 0 ? "fix" : undefined;
+  else if (c.shape === "openFrom") cause = k >= 0 ? "no_fix" : undefined;
+  else if (c.shape === "exact") cause = k === 0 ? "enumerated" : undefined;
+  else if (c.shape === "unparsed") cause = "unparsed";
+  else cause = "no_fix";
+  if (c.defaultStatus === "affected" && (cause === undefined || RANK[cause] > RANK.no_fix)) cause = "no_fix";
+  return cause;
+}
+
+test("property: generated inputs give the expected row for every train and pass every row check", () => {
+  const rnd = mulberry32(20261208);
+  let clear = 0;
+  for (let run = 0; run < 300; run++) {
+    const gen = Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => genCve(rnd));
+    const known = [...TRAINS, ...EXTRA].filter(() => rnd() < 0.25);
+    const unmappedCount = rnd() < 0.1 ? 1 + Math.floor(rnd() * 5) : 0;
+    const versionPattern = rnd() < 0.1 ? null : FORTI;
+    const inp = input(
+      gen.map((g) => [fortiOS([g.version], g.defaultStatus)]),
+      { unmappedCount, knownTrains: known, product: { ...FORTIOS, versionPattern } },
+    );
+    const label = `run ${run}`;
+    const rows = buildSafeVersionTable(inp);
+    // Rows: every train a bound names, plus the known trains.
+    const bounded = gen.filter((g) => g.shape !== "unparsed" && g.shape !== "all").map((g) => g.train);
+    const trains = [...new Set([...bounded, ...known])].sort(cmpTrain);
+    assert.equal(rows.length, trains.length, `${label}: row count`);
+    assert.deepEqual(rows.map((r) => r.train), trains, `${label}: trains`);
+    for (const r of rows) {
+      const causes = gen.map((g) => causeOf(g, r.train));
+      const mentioned = causes.filter((c): c is Cause => c !== undefined);
+      const at = `${label} train ${r.train}`;
+      assert.equal(r.cves, mentioned.length, `${at}: cves`);
+      assert.equal(r.not_listed, gen.length - mentioned.length, `${at}: not_listed`);
+      const worst = mentioned.length ? mentioned.reduce((a, b) => (RANK[a] <= RANK[b] ? a : b)) : undefined;
+      // Any blocking cause: no version.
+      if (unmappedCount !== 0 || versionPattern === null || worst !== "fix") assert.equal(r.lowest_clear, null, `${at}: blocked but given ${r.lowest_clear}`);
+      let status: string;
+      let lowest: string | null = null;
+      let kind: string | null = null;
+      if (unmappedCount !== 0) status = "unmapped";
+      else if (versionPattern === null) status = "pattern_not_set";
+      else if (worst === undefined) status = "no_data_in_window";
+      else if (worst === "unparsed") status = "unparsed";
+      else if (worst === "no_fix") status = "no_fix";
+      else if (worst === "enumerated") status = "enumerated_only";
+      else {
+        status = "clear_from";
+        // Max of the fixes; at an equal version later_than wins.
+        for (const g of gen) {
+          if (causeOf(g, r.train) !== "fix") continue;
+          const c = lowest === null ? 1 : compareVersions(g.hi, lowest);
+          if (c > 0 || (c === 0 && g.incl)) {
+            lowest = g.hi;
+            kind = g.incl ? "later_than" : "first_fixed";
+          }
+        }
+        clear++;
+      }
+      expectRow(r, status, lowest, kind);
+    }
+    checkRows(inp, rows, label);
+  }
+  assert.ok(clear > 20, `only ${clear} clear_from rows were generated`);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Real records: 402 CVE records, grouped by CNA vendor and product, with the catalog's version patterns.
+
+interface Fixture { id: string; affected: CnaAffected[] }
+const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/pilot-cves.json", import.meta.url), "utf8"));
+
+test("real records: every row of every product passes the row checks", () => {
+  const groups = new Map<string, { vendor: string; product: string; cves: { id: string; entries: NormalizedEntry[] }[] }>();
+  for (const f of fixtures) {
+    const byKey = new Map<string, NormalizedEntry[]>();
+    for (const e of f.affected.map(normalizeEntry)) {
+      const key = `${e.vendor}\0${e.product}`;
+      byKey.set(key, [...(byKey.get(key) ?? []), e]);
+    }
+    for (const [key, entries] of byKey) {
+      const [vendor, product] = key.split("\0");
+      const g = groups.get(key) ?? { vendor, product, cves: [] };
+      g.cves.push({ id: f.id, entries });
+      groups.set(key, g);
+    }
+  }
+  const seen = new Map<string, number>();
+  let rowsSeen = 0;
+  for (const g of groups.values()) {
+    const inp: SafeVersionInput = {
+      product: { id: g.product, vendor: g.vendor, versionPattern: catalogPattern(g.vendor, g.product) },
+      cves: g.cves,
+      unmappedCount: 0,
+      asOf: AS_OF,
+      coverage: COV,
+    };
+    const rows = buildSafeVersionTable(inp);
+    rowsSeen += rows.length;
+    for (const r of rows) seen.set(r.status, (seen.get(r.status) ?? 0) + 1);
+    checkRows(inp, rows, `${g.vendor} / ${g.product}`);
+  }
+  assert.ok(rowsSeen > 0, "no rows built from real records");
+  // Not vacuous: real data gives both a version and a refusal (no counts pinned).
+  assert.ok((seen.get("clear_from") ?? 0) > 0, `no clear_from row: ${JSON.stringify([...seen])}`);
+  assert.ok((seen.get("pattern_not_set") ?? 0) > 0, `no pattern_not_set row: ${JSON.stringify([...seen])}`);
+});
