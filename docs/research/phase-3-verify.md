@@ -87,6 +87,10 @@ What this does not settle (still open):
 - **Staleness after replacing a cached object.** The object was never served from the CDN cache before step 7 (only HEADs, all `DYNAMIC`), so the first GET was a cold MISS. Step 7 shows a fresh path read, not how long a cached `index.json` stays stale after a replace. `HIT` also continued at seconds 70 to 120, past `max-age=60`, with no `Age` header, so how the CDN revalidates is not visible. Step 8 hints that a deleted object leaves the cache within about 10 seconds, from one sample.
 - **Egress** (section 3): waits for BG-FULLFILL, as planned.
 
+## 6. Planned GET probe (U3.2, 2026-12-09)
+
+Not run yet. U3.2 extends `scripts/storage-probe.ts`: after the step 4 HEADs it sends an anonymous GET to each of the four objects and logs the full headers (`4-get-<object>`), and the report's `dataGet` field gives the `Cache-Control` a GET returns for `data-cc.json` and `data-cc-raw.json` and whether it equals `public, max-age=31536000, immutable`. It still uses a throwaway `probe-*` bucket, not `published`. It runs on hosted only after U3.2 merges, through `gh workflow run storage-probe.yml` with the owner's approval on `supabase-prod`. Results go in a new dated section here; until then the long-cache data-file header stays open (section 5).
+
 ## Hosted probe plan for Lane B
 
 A Lane B HQ step runs this. It needs K-GO for the two steps that create and delete a bucket. Use a placeholder for the project URL. Put no keys in any log or doc; the service key comes from the environment in the step and is never echoed.

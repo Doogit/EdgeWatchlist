@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkFile, checkRepo, type Kind } from "../check-workflows.ts";
+import { WATCHED } from "../schedule-watch.ts";
 
 const fx = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const repos = `${fx}repos/`;
@@ -352,4 +354,73 @@ test("CLI exits 1 on a missing dir and on zero files", () => {
     assert.match(r.stderr, msg);
     assert.equal(r.stdout.trim(), "check-workflows: checked 0 files, 1 violations");
   }
+});
+
+// Rule 7 (D3, C29 panel 2026-12-09): every workflow with an `on.schedule` trigger is on the watch
+// list (WATCHED in schedule-watch.ts), and every WATCHED file that is scanned has one. It runs only
+// when a watch list is passed, so the older fixture repos (which hold a scheduled model-text.yml) keep
+// their results; the CLI always passes WATCHED. A watched file that is absent from the scan is not a
+// rule 7 violation here: schedule-watch fails at run time when a workflow it expects is not listed.
+const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+const WATCHED_WANT = [".github/workflows/ops-check.yml", ".github/workflows/weekly.yml"];
+const sevenLines = (name: string) =>
+  checkRepo(repos + name, WATCHED)
+    .violations.map((v) => `${v.file}:${v.job}:${v.rule}`)
+    .sort();
+
+test("WATCHED is the daily ops check and the weekly scan", () => {
+  assert.deepEqual([...WATCHED].sort(), WATCHED_WANT);
+});
+
+test("rule 7: scheduled workflows that are all on the watch list pass; a manual-only one needs no entry", () => {
+  assert.deepEqual([...WATCHED].sort(), WATCHED_WANT);
+  assert.deepEqual(checkRepo(`${repos}pass-schedule-watched`, WATCHED), { files: 3, violations: [] });
+});
+
+test("rule 7: a scheduled workflow that is not on the watch list fails, in the map form and the list form", () => {
+  assert.deepEqual(sevenLines("fail-schedule-unwatched"), [
+    ".github/workflows/listed.yml:(workflow):7",
+    ".github/workflows/nightly.yml:(workflow):7",
+  ]);
+  for (const x of checkRepo(`${repos}fail-schedule-unwatched`, WATCHED).violations) assert.match(x.message, /schedule/);
+});
+
+test("rule 7: a watched path whose workflow has no schedule trigger fails", () => {
+  assert.deepEqual(sevenLines("fail-watched-no-schedule"), [".github/workflows/ops-check.yml:(workflow):7"]);
+});
+
+test("rule 7: a scheduled model-text.yml is on no watch list, so it fails until it is added", () => {
+  assert.deepEqual(
+    checkRepo(`${repos}pass-model-text-allowlist`, WATCHED).violations.map((v) => `${v.file}:${v.rule}`),
+    [".github/workflows/model-text.yml:7"],
+  );
+  assert.deepEqual(checkRepo(`${repos}pass-model-text-allowlist`), { files: 2, violations: [] });
+});
+
+test("rule 7: without a watch list no rule 7 violation is reported", () => {
+  assert.equal(WATCHED.length, 2, "a watch list exists");
+  assert.deepEqual(
+    checkRepo(`${repos}fail-schedule-unwatched`).violations.filter((v) => v.rule === 7),
+    [],
+  );
+});
+
+test("rule 7: this repository passes with its own watch list", () => {
+  assert.equal(WATCHED.length, 2, "a watch list exists");
+  assert.deepEqual(checkRepo(repoRoot, WATCHED).violations, []);
+  for (const p of WATCHED) assert.ok(readFileSync(join(repoRoot, p), "utf8").includes("schedule:"), p);
+});
+
+test("CLI applies rule 7 with the real watch list", () => {
+  const bad = cli(`${repos}fail-schedule-unwatched`);
+  assert.equal(bad.status, 1, bad.stderr);
+  const lines = bad.stderr.trim().split(/\r?\n/);
+  assert.equal(lines.length, 2);
+  for (const [i, f] of ["listed", "nightly"].entries()) {
+    assert.ok(lines[i].startsWith(`.github/workflows/${f}.yml: job (workflow): rule 7: `), lines[i]);
+  }
+  assert.equal(bad.stdout.trim(), "check-workflows: checked 4 files, 2 violations");
+  const ok = cli(`${repos}pass-schedule-watched`);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout.trim(), "check-workflows: checked 3 files, 0 violations");
 });
