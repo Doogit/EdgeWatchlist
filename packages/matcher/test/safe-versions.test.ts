@@ -442,6 +442,10 @@ test("safety net: platform-split entries whose answers differ give no version", 
   assert.equal(evaluate([t15, t35], { version: "7.0.6", versionPattern: FORTI, platform: "T55" }).status, "not_affected");
   assert.equal(evaluate([t15, t35], { version: "7.0.7", versionPattern: FORTI, platform: "T55" }).status, "unverified");
   expectRow(rowOf(build([[fix], [t15, t35]]), "7.0"), "unparsed", null, null, 2, 0);
+  // The same with a later_than fix, "<= 7.0.5": the bound 7.0.6 is the next version, and the gap above it is probed too.
+  const fixIncl = fortiOS([lte("7.0.0", "7.0.5")]);
+  expectRow(rowOf(build([[fixIncl]]), "7.0"), "clear_from", "7.0.5", "later_than", 1, 0);
+  expectRow(rowOf(build([[fixIncl], [t15, t35]]), "7.0"), "unparsed", null, null, 2, 0);
 });
 
 test("a train no bound names gets no row; the caller's known trains give it one, and it is not clear", () => {
