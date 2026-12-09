@@ -95,11 +95,15 @@ export function inactivityDays(lastCommitIso: string, now: Date): InactivityResu
 }
 
 async function get(url: string, d: RunDeps): Promise<Got> {
+  // A ref'd timer, not AbortSignal.timeout: that one is unref'd, so a request that holds no
+  // handle of its own could let the process exit before the timeout fires, and no FAIL is printed.
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(new Error("timeout")), d.timeoutMs ?? FETCH_TIMEOUT_MS);
   try {
     const res = await d.fetch(url, {
       method: "GET",
       redirect: "error",
-      signal: AbortSignal.timeout(d.timeoutMs ?? FETCH_TIMEOUT_MS),
+      signal: ac.signal,
       headers: {
         Authorization: `Bearer ${d.token}`,
         Accept: "application/vnd.github+json",
@@ -113,6 +117,8 @@ async function get(url: string, d: RunDeps): Promise<Got> {
     return { ok: true, body };
   } catch (e) {
     return { ok: false, reason: `request failed (${sanitize(e instanceof Error ? e.name : "error", 40)})` };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
