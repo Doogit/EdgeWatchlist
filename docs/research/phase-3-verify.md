@@ -62,7 +62,7 @@ Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
 
 Run: `storage-probe.yml` run 48126089647 on `main`, 2026-12-08 18:46 to 18:48 UTC, against the hosted project (`<PROJECT_URL>` below), bucket `probe-cors-cache-20261208`. Script: `scripts/storage-probe.ts`, raw HTTP calls shaped like supabase-js. Every step's full headers are in the run's "Probe" step log and in its final `storage-probe: REPORT {...}` line. Object reads were anonymous, with `Origin: https://example.invalid`. Every object held `{}` except the replaced `with-cc.json`.
 
-Headers seen on every response: `server: cloudflare`, `cf-ray`, and `cf-cache-status` on all but OPTIONS. **Responses from `<PROJECT_URL>` are served through Cloudflare, part of Supabase's own Storage CDN.** This is a fact about the host, recorded for the owner; it is not a decision (see CLAUDE.md rule 7 and D-41).
+Headers seen on every response: `server: cloudflare`, `cf-ray`, and `cf-cache-status` on all but OPTIONS. **Responses from `<PROJECT_URL>` are served through Cloudflare, part of Supabase's own Storage CDN.** This is a fact about the host. The owner accepted it on 2026-12-09 and removed the hard "No Cloudflare" rule (dated lines on D-41 and D-50).
 
 | Step | Request | Result |
 |---|---|---|
