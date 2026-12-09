@@ -236,9 +236,10 @@ function checkShape(j: unknown, todayUtc: string): string[] {
           if (!vp.startsWith("^") || !/(^|[^\\])(\\\\)*\$$/.test(vp)) out.push(`${pp}.version_pattern: must start with "^" and end with "$"`);
           // A top-level "|" splits the anchors: "^a|b$" matches any string that starts with a.
           if (hasTopLevelAlternation(vp)) out.push(`${pp}.version_pattern: must not use "|" outside a group; wrap alternatives as ^(?:a|b)$`);
-          if (backtrackChoices(vp) > MAX_BACKTRACK_CHOICES)
+          const score = backtrackChoices(vp);
+          if (!(score <= MAX_BACKTRACK_CHOICES))
             out.push(
-              `${pp}.version_pattern: must not quantify a group that contains a quantifier or a |, use lookarounds or backreferences, or allow more than 10000 backtracking choices (catastrophic backtracking)`,
+              `${pp}.version_pattern: must not quantify a group that contains a quantifier or a |, use lookarounds or backreferences, or allow more than 10000 backtracking choices (catastrophic backtracking); this pattern scores ${score}; use bounded {n,m} with small ranges, e.g. \\d{1,3}`,
             );
         }
       }

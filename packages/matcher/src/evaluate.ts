@@ -97,6 +97,7 @@ const MAX_VERSION = 64;
 
 // Above this many backtracking choices a pattern is refused (D-22). Worst case is about choices x 64 steps.
 const MAX_BACKTRACK_CHOICES = 10_000;
+const MAX_PATTERN_LENGTH = 200;
 
 // Bounds a pattern's backtracking: the number of ways it can match one string, as a product of quantifier and
 // alternation choices. ? gives 1 + the atom's choices, {n,m} gives m-n+1, and +, * and {n,} give 65 (a version
@@ -158,7 +159,8 @@ function compile(pattern: string): RegExp | null {
   let re = compiled.get(pattern);
   if (re === undefined) {
     try {
-      re = backtrackChoices(pattern) > MAX_BACKTRACK_CHOICES ? null : new RegExp(pattern);
+      // !(x <= max), not x > max: a NaN score (from {huge,huge}) must be refused. Same length limit as the catalog lint.
+      re = pattern.length > MAX_PATTERN_LENGTH || !(backtrackChoices(pattern) <= MAX_BACKTRACK_CHOICES) ? null : new RegExp(pattern);
     } catch {
       re = null;
     }
