@@ -1,6 +1,6 @@
 // Decide whether one installed version is affected, given normalized rules.
 // No model is involved anywhere in this path.
-import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens } from "./compare.ts";
+import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
 import { EXACT_ONLY_PARSER, RULE_FIELDS, RULE_KINDS, STATUSES } from "./types.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
@@ -13,6 +13,8 @@ export interface Installed {
   version: string;
   qualifier?: string; // e.g. "QuTS hero"; only needed when the vendor's rules carry one
   platform?: string; // hardware model or platform, e.g. "T35"; picks between model-specific entries
+  /** The catalog `version_pattern` for the device's product (D-22), supplied by the caller. Unset, null or empty: the verdict is unverified. */
+  versionPattern?: string | null;
 }
 
 // A prefix on a range with no lower bound comes only from scopeTrains (hard mode): the statement's train.
@@ -88,9 +90,123 @@ function unknownIn(entry: unknown): string | undefined {
 
 const unverifiedData = (why: string): Verdict => ({ status: "unverified", reason: `${why}; update the CLI` });
 
+// D-22: the product's catalog pattern gates the verdict. No pattern, a pattern that does not compile,
+// or a version that does not match it is unverified; there is no way to skip the check.
+const BAD_FORMAT = "version format not recognised";
+const MAX_VERSION = 64;
+
+// Above this many backtracking choices a pattern is refused (D-22). Worst case is about choices x 64 steps.
+const MAX_BACKTRACK_CHOICES = 10_000;
+const MAX_PATTERN_LENGTH = 200;
+
+// Bounds a pattern's backtracking: the number of ways it can match one string, as a product of quantifier and
+// alternation choices. ? gives 1 + the atom's choices, {n,m} gives m-n+1, and +, * and {n,} give 65 (a version
+// has at most 64 characters); a group gives the sum of its alternatives' products; lazy ? adds nothing. Infinity
+// for a group that holds a quantifier or a | and is itself quantified with +, * or { (as in ^(\d+)+$ or
+// ^(\d|\d)+$), and for lookarounds and backreferences. Escapes and character classes count as one atom.
+// Conservative: it also refuses harmless cases such as ^(\d+\.)+$. Twin: backtrackChoices in scripts/check-catalog.ts.
+export function backtrackChoices(src: string): number {
+  // Per open group: [sum of finished alternatives, product of the current one, holds a quantifier or |].
+  const stack: [number, number, boolean][] = [[0, 1, false]];
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    let atom = 1;
+    let inner = false;
+    if (c === "(") {
+      if (/^\(\?<?[=!]/.test(src.slice(i))) return Number.POSITIVE_INFINITY; // lookaround
+      stack.push([0, 1, false]);
+      if (src[i + 1] === "?") i++; // group prefix (?: or (?<n>: not a quantifier
+      continue;
+    }
+    if (c === "|") {
+      const top = stack[stack.length - 1];
+      top[0] += top[1];
+      top[1] = 1;
+      top[2] = true;
+      continue;
+    }
+    if (c === ")") {
+      if (stack.length === 1) return Number.POSITIVE_INFINITY; // unbalanced: does not compile anyway
+      const g = stack.pop() as [number, number, boolean];
+      atom = g[0] + g[1];
+      inner = g[2];
+    } else if (c === "\\") {
+      if (/[1-9k]/.test(src[i + 1] ?? "")) return Number.POSITIVE_INFINITY; // backreference
+      i++;
+    } else if (c === "[") {
+      for (i++; i < src.length && src[i] !== "]"; i++) if (src[i] === "\\") i++;
+    }
+    const top = stack[stack.length - 1];
+    const q = /^(?:[?*+]|\{(\d+)(,(\d*))?\})\??/.exec(src.slice(i + 1));
+    if (q) {
+      if (inner && q[0][0] !== "?") return Number.POSITIVE_INFINITY; // quantified group holding a quantifier or |
+      if (q[0][0] === "?") atom += 1;
+      else if (q[1] === undefined || q[3] === "") atom *= 65; // +, *, {n,}
+      else if (q[2] !== undefined) atom *= Number(q[3]) - Number(q[1]) + 1; // {n,m}
+      i += q[0].length;
+    }
+    if (q || inner) top[2] = true;
+    top[1] *= atom;
+  }
+  const root = stack[0];
+  return stack.length === 1 ? root[0] + root[1] : Number.POSITIVE_INFINITY;
+}
+
+// One compiled RegExp per pattern string; null means the pattern could not be read. One entry per catalog
+// pattern: callers must pass catalog patterns, never row data, or this grows without limit.
+const compiled = new Map<string, RegExp | null>();
+function compile(pattern: string): RegExp | null {
+  let re = compiled.get(pattern);
+  if (re === undefined) {
+    try {
+      // !(x <= max), not x > max: a NaN score (from {huge,huge}) must be refused. Same length limit as the catalog lint.
+      re = pattern.length > MAX_PATTERN_LENGTH || !(backtrackChoices(pattern) <= MAX_BACKTRACK_CHOICES) ? null : new RegExp(pattern);
+    } catch {
+      re = null;
+    }
+    compiled.set(pattern, re);
+  }
+  return re;
+}
+
+function patternVerdict(installed: Installed): Verdict | undefined {
+  const pattern = installed.versionPattern;
+  if (typeof pattern !== "string" || pattern === "") return { status: "unverified", reason: "version pattern not set" };
+  const re = compile(pattern);
+  if (!re) return { status: "unverified", reason: "version pattern could not be read" };
+  if (typeof installed.version !== "string") return { status: "unverified", reason: "installed version has no version number" };
+  const version = installed.version.trim();
+  return version.length <= MAX_VERSION && re.test(version) ? undefined : { status: "unverified", reason: BAD_FORMAT };
+}
+
+// A version with fewer parts than a rule bound it is compared to (7.4 against 7.4.3) cannot be placed.
+function lessPreciseThanBound(entry: NormalizedEntry, v: string): boolean {
+  const tv = tokenize(v);
+  return entry.rules.some((r) =>
+    ([r.lo, r.hi, r.value] as (string | undefined)[]).some((b) => {
+      if (b === undefined) return false;
+      const tb = tokenize(b);
+      // Missing parts count as zero: the bound is more precise only if its extra tokens are not all numeric zero.
+      return tv.length < tb.length && tv.every((t, i) => t === tb[i]) && !tb.slice(tv.length).every((t) => t === 0);
+    }),
+  );
+}
+
 export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Verdict {
   const unknown = unknownIn(entry);
   if (unknown) return unverifiedData(unknown);
+  const bad = patternVerdict(installed);
+  if (bad) return bad;
+  const verdict = evaluateRules(entry, installed);
+  // A short version can only hide a miss when it lands outside; affected and unverified stand (owner, 2026-12-08, D-22).
+  if (verdict.status === "not_affected" || verdict.status === "not_listed") {
+    const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
+    if (lessPreciseThanBound(entry, (profile.clean ?? genericClean)(installed.version).value)) return { status: "unverified", reason: BAD_FORMAT };
+  }
+  return verdict;
+}
+
+function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
   const cleaned = (profile.clean ?? genericClean)(installed.version);
   const v = cleaned.value;
@@ -155,6 +271,12 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
   // platform selection, so an unreadable "Default" entry cannot hand a device to another model's entry.
   if (!Array.isArray(published)) return unverifiedData(`the published entries list ${FORM}`);
   const problem = published.map(unknownIn).find((p) => p !== undefined);
+  // A version the product's pattern rejects is unverified whatever the entries say; an unreadable
+  // entry keeps its "update the CLI" reason (D-47).
+  if (problem === undefined) {
+    const bad = patternVerdict(installed);
+    if (bad) return bad;
+  }
   const readable = (e: unknown) =>
     isObject(e) && (e.platforms === undefined || (Array.isArray(e.platforms) && e.platforms.every((p) => typeof p === "string")));
   if (problem !== undefined && !published.every(readable)) {

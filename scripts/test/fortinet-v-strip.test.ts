@@ -32,6 +32,6 @@ for (const [version, want] of [
 ] as const) {
   test(`CVE-2026-126258 FortiOS ${version}: the catalog pattern admits it and the verdict is ${want}`, () => {
     assert.match(version, new RegExp(fortios.version_pattern));
-    assert.equal(evaluate(entries, { version }).status, want);
+    assert.equal(evaluate(entries, { version, versionPattern: fortios.version_pattern }).status, want);
   });
 }

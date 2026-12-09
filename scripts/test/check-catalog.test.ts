@@ -597,6 +597,125 @@ test('catalog version_pattern: a "|" inside a group, a class or escaped passes',
   assert.deepEqual(checkCatalog([file(j)]), []);
 });
 
+// Round 5: one message covers nesting, lookarounds, backreferences and the 10000-choice bound.
+const VP_BACKTRACK =
+  /products\[0\]\.version_pattern: must not quantify a group that contains a quantifier or a \|, use lookarounds or backreferences, or allow more than 10000 backtracking choices \(catastrophic backtracking\); this pattern scores (?:\d+|Infinity); use bounded \{n,m\} with small ranges, e\.g\. \\d\{1,3\}/;
+
+// Round 6, SF-1: a NaN score must not skip the bound. The 200-character limit already refuses such a pattern (it needs
+// two 309-digit numbers), so this may be green on arrival.
+test("catalog version_pattern: a {huge,huge} quantifier pattern fails (round 6)", () => {
+  const nines = "9".repeat(400);
+  const j = vendorFile("acme");
+  j.products[0].version_pattern = `^\\d+(?:x{${nines},${nines}})?$`;
+  expectIssue([file(j)], "acme.json", /products\[0\]\.version_pattern: must be a non-empty string of at most 200 characters/);
+});
+
+// U2.8 review r1 S1: a quantified group that contains a quantifier can backtrack catastrophically.
+test("catalog version_pattern: a quantified group containing a quantifier fails", () => {
+  for (const bad of ["^(\\d+)+$", "^(\\d*)*$", "^(\\d+){2,}$"]) {
+    const j = vendorFile("acme");
+    j.products[0].version_pattern = bad;
+    expectIssue([file(j)], "acme.json", VP_BACKTRACK);
+  }
+});
+
+// Round 3, SF-A: a chain of unbounded quantifiers fails even with no group (round 5: its choice product is far over 10000).
+test("catalog version_pattern: more than 3 unbounded quantifiers fails", () => {
+  const j = vendorFile("acme");
+  j.products[0].version_pattern = "^[vV]?\\d+[.-]?\\d*[.-]?\\d*[.-]?\\d*[.-]?\\d*[.-]?\\d*[.-]?\\d*$";
+  expectIssue([file(j)], "acme.json", VP_BACKTRACK);
+});
+
+test("catalog version_pattern: a quantified alternation group or escaped-paren quantifier fails (round 2)", () => {
+  for (const bad of ["^(\\d|\\d)+$", "^(?:\\d|\\d\\d)+$", "^((\\d)|(\\d))*$", "^(\\(?\\(?)+$"]) {
+    const j = vendorFile("acme");
+    j.products[0].version_pattern = bad;
+    expectIssue([file(j)], "acme.json", VP_BACKTRACK);
+  }
+});
+
+// Round 4's polynomial patterns, now refused by the round-5 choice bound instead of a timer.
+test("catalog version_pattern: a polynomial-backtracking pattern fails (round 4)", () => {
+  const slow = [
+    `^${"\\d{0,64}".repeat(6)}$`,
+    "^\\d+\\.?\\d*\\.?\\d*\\.?\\d{0,9}\\.?\\d{0,9}\\.?\\d{0,9}$",
+    `^${"\\d?".repeat(26)}$`,
+  ];
+  for (const bad of slow) {
+    assert.ok(bad.length <= 200, bad);
+    const j = vendorFile("acme");
+    j.products[0].version_pattern = bad;
+    expectIssue([file(j)], "acme.json", VP_BACKTRACK);
+  }
+});
+
+// Round 5, SF-1: the reviewer's probe patterns passed the round-4 timer but take 0.1 to 44 s on a 64-character version.
+const D64 = "\\d{0,64}";
+const R5_PROBES = [
+  `^R${D64.repeat(8)}$`,
+  `^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2} ?\\(${"\\d{0,9}\\.?".repeat(8)}\\)$`,
+  `^${"[A-Za-z]{0,64}".repeat(8)}$`,
+  `^R${"\\d?".repeat(28)}$`,
+  `^R${D64.repeat(6)}$`,
+  `^V${D64.repeat(6)}$`,
+  `^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}\\(${"\\d{0,9}\\.?".repeat(6)}\\d{0,9}\\)$`,
+  `^\\d{1,2}\\.\\d{1,2}_Update${D64.repeat(6)}$`,
+  `^\\d{2}\\.\\d{2}-RELEASE-p${D64.repeat(6)}$`,
+  `^\\d{1,2}\\.\\d{1,2}${"[a-z]{0,64}".repeat(6)}$`,
+  `^${"[A-Za-z]{0,64}".repeat(6)}$`,
+  `^\\d{1,2} ${D64.repeat(6)}$`,
+  `^${"\\d{0,9},?".repeat(7)}$`,
+  `^${"\\d{0,9}_?".repeat(7)}$`,
+  `^${"[\\dx]{0,64}".repeat(6)}$`,
+  `^R${"\\d?".repeat(24)}$`,
+  `^${"\\d{0,64}?".repeat(6)}$`,
+];
+
+test("catalog version_pattern: the round-5 probe patterns fail", () => {
+  for (const bad of R5_PROBES) {
+    assert.ok(bad.length <= 200, bad);
+    const j = vendorFile("acme");
+    j.products[0].version_pattern = bad;
+    expectIssue([file(j)], "acme.json", VP_BACKTRACK);
+  }
+});
+
+test("catalog version_pattern: a lookaround or a backreference fails (round 5)", () => {
+  for (const bad of ["^(?=\\d)\\d\\.\\d$", "^(?!0)\\d\\.\\d$", "^\\d\\.(?<=\\.)\\d$", "^\\d\\.(?<!-)\\d$", "^(\\d)\\.\\1$", "^(?<a>\\d)\\.\\k<a>$"]) {
+    const j = vendorFile("acme");
+    j.products[0].version_pattern = bad;
+    expectIssue([file(j)], "acme.json", VP_BACKTRACK);
+  }
+});
+
+test("catalog version_pattern: exactly 10000 choices passes; 10001 fails (round 5)", () => {
+  const j = vendorFile("acme");
+  j.products[0].version_pattern = "^\\d{1,100}\\.\\d{1,100}$"; // 100 x 100
+  assert.deepEqual(checkCatalog([file(j)]), []);
+  j.products[0].version_pattern = "^\\d{1,73}\\.\\d{1,137}$"; // 73 x 137
+  expectIssue([file(j)], "acme.json", VP_BACKTRACK);
+});
+
+// N-e: the two copies must not drift. This may be green on arrival.
+test("backtrackChoices is the same text in the matcher and in check-catalog", () => {
+  const extract = (path: string) => {
+    const src = readFileSync(path, "utf8");
+    const start = src.indexOf("export function backtrackChoices(");
+    assert.ok(start >= 0, path);
+    const end = src.indexOf("\n}\n", start);
+    assert.ok(end > start, path);
+    return src.slice(start, end + 3);
+  };
+  assert.equal(extract(script), extract(join(repoRoot, "packages/matcher/src/evaluate.ts")));
+});
+
+test("catalog version_pattern: a group with a quantifier inside but none after, or an escaped or class quantifier, passes", () => {
+  const j = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS"), product("acme-fw", "Acme", "AcmeFW")]);
+  j.products[0].version_pattern = "^(\\d+)\\.(\\d+)$";
+  j.products[1].version_pattern = "^(\\d\\+)+[+*]?$";
+  assert.deepEqual(checkCatalog([file(j)]), []);
+});
+
 // Oracle: the K-CATALOG panel record of 2026-12-05 (docs/reviews/, main checkout only), section 2 Parts 3 and 4 (Netgate: keep none).
 test("catalog own_filer_org_ids: the real catalog holds the K-CATALOG panel values", () => {
   const want: Record<string, string[]> = {

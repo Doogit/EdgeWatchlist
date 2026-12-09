@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { normalizeEntry } from "../src/normalize.ts";
 import { describe, evaluate } from "../src/evaluate.ts";
 import { PROFILES } from "../src/profiles.ts";
+import { catalogPattern } from "./catalog-pattern.ts";
 import type { CnaAffected, NormalizedEntry } from "../src/types.ts";
 
 interface Cve {
@@ -139,7 +140,7 @@ function watch(cves: Cve[], file: string) {
     for (const c of cves) {
       const entries = c.entries.filter((e) => e.product.toLowerCase() === w.product.toLowerCase());
       if (!entries.length) continue;
-      const v = evaluate(entries, { version: w.version, qualifier: w.qualifier });
+      const v = evaluate(entries, { version: w.version, qualifier: w.qualifier, versionPattern: catalogPattern(w.vendor, w.product) });
       tally[v.status].push(c.id);
       detail.push({ cve: c.id, kev: c.kev, status: v.status, reason: v.reason });
     }

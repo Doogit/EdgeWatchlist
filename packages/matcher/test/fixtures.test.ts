@@ -7,6 +7,7 @@ import { normalizeEntry } from "../src/normalize.ts";
 import { evaluate } from "../src/evaluate.ts";
 import type { CnaAffected, NormalizedEntry } from "../src/types.ts";
 
+import { catalogPattern } from "../scripts/catalog-pattern.ts";
 import { GOLDEN_HEADER, GOLDEN_URL, diffRows, goldenRows } from "../scripts/golden-verdicts.ts";
 
 interface Fixture { id: string; cohort: string; affected: CnaAffected[] }
@@ -28,11 +29,41 @@ test("every pilot record normalises with no unparsed rules", () => {
 
 test("sample watchlist verdict counts (Oct-Nov cohort)", () => {
   const design = fixtures.filter((f) => f.cohort !== "jul");
+  // The real catalog pattern of the sample device's product (D-22); none means "version pattern not set".
+  const sample: { vendor: string; product: string }[] = JSON.parse(readFileSync(new URL("../scripts/sample-watchlist.json", import.meta.url), "utf8"));
+  const count = (product: string, version: string, platform?: string) => {
+    const vendor = sample.find((d) => d.product === product)?.vendor ?? "";
+    const versionPattern = catalogPattern(vendor, product);
+    const tally = { affected: 0, not_affected: 0, not_listed: 0, unverified: 0 };
+    for (const f of design) {
+      const entries: NormalizedEntry[] = f.affected.map(normalizeEntry).filter((e) => e.product === product);
+      if (entries.length) tally[evaluate(entries, { version, platform, versionPattern }).status]++;
+    }
+    return [tally.affected, tally.not_affected, tally.not_listed, tally.unverified];
+  };
+  assert.deepEqual(count("FortiOS", "7.4.8"), [7, 3, 0, 0]);
+  assert.deepEqual(count("FortiOS", "7.6.8"), [1, 9, 0, 0]);
+  // U2.8 (D-22): the products below have no catalog version_pattern yet, so every record is unverified.
+  assert.deepEqual(count("SonicOS", "7.1.3-7015"), [0, 0, 0, 7]);
+  assert.deepEqual(count("SonicOS", "7.3.4-7020"), [0, 0, 0, 7]);
+  assert.deepEqual(count("Cisco NX-OS Software", "9.3(7a)"), [0, 0, 0, 13]);
+  assert.deepEqual(count("UniFi Access Application", "4.3.20"), [0, 0, 0, 7]);
+  assert.deepEqual(count("Fireware OS", "12.11.2"), [0, 0, 0, 17]);
+  assert.deepEqual(count("Fireware OS", "2026.4"), [0, 0, 0, 17]);
+  assert.deepEqual(count("File Station 5", "5.5.6.5243"), [0, 0, 0, 3]);
+  assert.deepEqual(count("pfSense CE", "2.8.1"), [0, 0, 0, 17]);
+  assert.deepEqual(count("pfSense Plus", "26.07.1"), [0, 17, 0, 0]);
+});
+
+// U2.8 review r3 SF-B: the rule logic alone, under a test-only any-version pattern. These are the counts
+// from before D-22 gated every verdict on a pattern; they must not move.
+test("sample watchlist verdict counts under an any-version pattern (rule logic only)", () => {
+  const design = fixtures.filter((f) => f.cohort !== "jul");
   const count = (product: string, version: string, platform?: string) => {
     const tally = { affected: 0, not_affected: 0, not_listed: 0, unverified: 0 };
     for (const f of design) {
       const entries: NormalizedEntry[] = f.affected.map(normalizeEntry).filter((e) => e.product === product);
-      if (entries.length) tally[evaluate(entries, { version, platform }).status]++;
+      if (entries.length) tally[evaluate(entries, { version, platform, versionPattern: "^.+$" }).status]++;
     }
     return [tally.affected, tally.not_affected, tally.not_listed, tally.unverified];
   };

@@ -10,7 +10,7 @@ Decides whether an installed version is affected by a CVE, using the CNA `affect
 | `src/compare.ts` | Tokenising and ordering versions; what counts as orderable |
 | `src/profiles.ts` | Per-vendor knowledge: SonicWall, QNAP, pfSense need some; the rest are generic |
 | `src/normalize.ts` | `normalizeEntry(entry)`: CNA entry to rules |
-| `src/evaluate.ts` | `evaluate(entries, installed)`: rules and a version to a verdict |
+| `src/evaluate.ts` | `evaluate(entries, installed)`: rules and a version to a verdict; `installed` carries the product's catalog `versionPattern` (D-22), and a version that fails it, or has no pattern, is unverified |
 | `test/matcher.test.ts` | Behaviour per vendor, using strings from real records |
 | `test/fixtures.test.ts` | Regression over 402 real records |
 | `fixtures/pilot-cves.json` | Pilot-vendor records: Oct and Nov 2026 (design set) and July 2026 (held-out set) |

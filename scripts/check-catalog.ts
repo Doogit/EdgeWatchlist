@@ -20,6 +20,9 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 
+// Above this many backtracking choices a pattern is refused, as the matcher does (D-22).
+const MAX_BACKTRACK_CHOICES = 10_000;
+
 // True if a regex source has "|" outside every group (ignores escapes and character classes).
 export function hasTopLevelAlternation(src: string): boolean {
   let depth = 0;
@@ -34,6 +37,57 @@ export function hasTopLevelAlternation(src: string): boolean {
     else if (c === "|" && depth === 0) return true;
   }
   return false;
+}
+
+// Bounds a pattern's backtracking: the number of ways it can match one string, as a product of quantifier and
+// alternation choices. Infinity for a quantified group that holds a quantifier or a |, a lookaround or a
+// backreference. Twin of backtrackChoices in packages/matcher/src/evaluate.ts, which explains the scoring
+// (scripts do not import the matcher); keep the two in step.
+export function backtrackChoices(src: string): number {
+  // Per open group: [sum of finished alternatives, product of the current one, holds a quantifier or |].
+  const stack: [number, number, boolean][] = [[0, 1, false]];
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    let atom = 1;
+    let inner = false;
+    if (c === "(") {
+      if (/^\(\?<?[=!]/.test(src.slice(i))) return Number.POSITIVE_INFINITY; // lookaround
+      stack.push([0, 1, false]);
+      if (src[i + 1] === "?") i++; // group prefix (?: or (?<n>: not a quantifier
+      continue;
+    }
+    if (c === "|") {
+      const top = stack[stack.length - 1];
+      top[0] += top[1];
+      top[1] = 1;
+      top[2] = true;
+      continue;
+    }
+    if (c === ")") {
+      if (stack.length === 1) return Number.POSITIVE_INFINITY; // unbalanced: does not compile anyway
+      const g = stack.pop() as [number, number, boolean];
+      atom = g[0] + g[1];
+      inner = g[2];
+    } else if (c === "\\") {
+      if (/[1-9k]/.test(src[i + 1] ?? "")) return Number.POSITIVE_INFINITY; // backreference
+      i++;
+    } else if (c === "[") {
+      for (i++; i < src.length && src[i] !== "]"; i++) if (src[i] === "\\") i++;
+    }
+    const top = stack[stack.length - 1];
+    const q = /^(?:[?*+]|\{(\d+)(,(\d*))?\})\??/.exec(src.slice(i + 1));
+    if (q) {
+      if (inner && q[0][0] !== "?") return Number.POSITIVE_INFINITY; // quantified group holding a quantifier or |
+      if (q[0][0] === "?") atom += 1;
+      else if (q[1] === undefined || q[3] === "") atom *= 65; // +, *, {n,}
+      else if (q[2] !== undefined) atom *= Number(q[3]) - Number(q[1]) + 1; // {n,m}
+      i += q[0].length;
+    }
+    if (q || inner) top[2] = true;
+    top[1] *= atom;
+  }
+  const root = stack[0];
+  return stack.length === 1 ? root[0] + root[1] : Number.POSITIVE_INFINITY;
 }
 
 // Collects shape issues for one file; returns issue messages.
@@ -182,6 +236,11 @@ function checkShape(j: unknown, todayUtc: string): string[] {
           if (!vp.startsWith("^") || !/(^|[^\\])(\\\\)*\$$/.test(vp)) out.push(`${pp}.version_pattern: must start with "^" and end with "$"`);
           // A top-level "|" splits the anchors: "^a|b$" matches any string that starts with a.
           if (hasTopLevelAlternation(vp)) out.push(`${pp}.version_pattern: must not use "|" outside a group; wrap alternatives as ^(?:a|b)$`);
+          const score = backtrackChoices(vp);
+          if (!(score <= MAX_BACKTRACK_CHOICES))
+            out.push(
+              `${pp}.version_pattern: must not quantify a group that contains a quantifier or a |, use lookarounds or backreferences, or allow more than 10000 backtracking choices (catastrophic backtracking); this pattern scores ${score}; use bounded {n,m} with small ranges, e.g. \\d{1,3}`,
+            );
         }
       }
       if (p.upgrade_url !== undefined) checkUrl(p.upgrade_url, `${pp}.upgrade_url`);

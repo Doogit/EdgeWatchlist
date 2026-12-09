@@ -50,7 +50,7 @@ export const NAMESPACE_RUN = [
 const MATCHER_RUN = [
   "set -euo pipefail",
   "status=0",
-  "out=$(deno test --no-config --allow-read=packages/matcher packages/matcher/test/fixtures.test.ts 2>&1) || status=$?",
+  "out=$(deno test --no-config --allow-read=packages/matcher,catalog/vendors packages/matcher/test/fixtures.test.ts 2>&1) || status=$?",
   "printf '%s\\n' \"$out\"",
   '[ "$status" = 0 ]',
   grepRan("matcher fixtures under Deno"),

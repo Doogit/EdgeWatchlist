@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { evaluate, evaluateEntry } from "../src/evaluate.ts";
+import { evaluate, evaluateEntry } from "./any-version.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import { GENERIC, PROFILES } from "../src/profiles.ts";
 import { RULE_KINDS, STATUSES } from "../src/types.ts";

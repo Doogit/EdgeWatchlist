@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { compareVersions, isOrderable, normalizeForEquality } from "../src/compare.ts";
-import { evaluate } from "../src/evaluate.ts";
+import { evaluate } from "./any-version.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import { GENERIC, genericClean, PROFILES, profileFor, type Profile } from "../src/profiles.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, VerdictStatus } from "../src/types.ts";
@@ -308,7 +308,13 @@ test("property: padding an installed version with .0 never changes its verdict, 
         // Not narrowed: a train longer than the installed version ("7.0.x" against "7") holds it, as
         // compareVersions counts missing components as zero (U2.7a finding 1; regression record below).
         const entry = toEntry(e);
-        assert.equal(verdictOf([entry], d(`${core}.0`)), verdictOf([entry], d(core)), `${e.id}: ${d(core)} vs ${d(`${core}.0`)}`);
+        const short = evaluate([normalizeEntry(entry)], { version: d(core) });
+        const padded = verdictOf([entry], d(`${core}.0`));
+        // The one exception (owner decision 2026-12-08, D-22): the shorter form may be unverified "version format
+        // not recognised" when the padded form is not_affected or not_listed (the short form is a strict token
+        // prefix of a bound whose extra tokens are not all zero). Anything else must match.
+        if (short.status === "unverified" && short.reason === "version format not recognised" && (padded === "not_affected" || padded === "not_listed")) return;
+        assert.equal(padded, short.status, `${e.id}: ${d(core)} vs ${d(`${core}.0`)}`);
       },
     ),
     RUN,
