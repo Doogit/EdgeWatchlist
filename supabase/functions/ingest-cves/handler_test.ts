@@ -784,7 +784,11 @@ Deno.test("D1-H6b (-) the start RPC throws before batch 2: batch 1 stays applied
   const { log, records } = bigRun(300);
   const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, ...GENEROUS });
   const start = deps.db.start.bind(deps.db);
-  deps.db.start = () => (calls.start === 1 ? (calls.start++, Promise.reject(new Error("RPC timed out after 25000 ms"))) : start());
+  deps.db.start = () => {
+    if (calls.start !== 1) return start();
+    calls.start++;
+    return Promise.reject(new Error("RPC timed out after 25000 ms"));
+  };
   const res = await handle(req(SECRET), deps);
   eq(res.status, 500, "status: the invocation ended on a failure");
   eq(calls.start, 2, "a second start was tried, no third");
@@ -792,7 +796,7 @@ Deno.test("D1-H6b (-) the start RPC throws before batch 2: batch 1 stays applied
   eq(calls.fail.length, 0, "no run id to fail (start did not return one)");
   eq(store.cursor, `${BIG_F}#100`, "stored cursor after batch 1");
   const line = calls.logs.find((l) => /start/i.test(l) && l.includes("RPC timed out after 25000 ms"));
-  ok(line !== undefined && line.includes(`${BIG_F}#100`), `a log line names the start failure, its error and the last applied cursor: ${JSON.stringify(calls.logs)}`);
+  ok(line?.includes(`${BIG_F}#100`), `a log line names the start failure, its error and the last applied cursor: ${JSON.stringify(calls.logs)}`);
   const body = await res.json();
   eq([body.status, body.cursor, body.batches, body.stopped], ["failed", `${BIG_F}#100`, 1, "start_error"], "body");
 });
