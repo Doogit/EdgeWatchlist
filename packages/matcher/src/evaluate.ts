@@ -93,16 +93,57 @@ const unverifiedData = (why: string): Verdict => ({ status: "unverified", reason
 // D-22: the product's catalog pattern gates the verdict. No pattern, a pattern that does not compile,
 // or a version that does not match it is unverified; there is no way to skip the check.
 const BAD_FORMAT = "version format not recognised";
+const MAX_VERSION = 64;
+
+// True when a group that contains a quantifier is itself quantified (+, *, {): the shape behind
+// catastrophic backtracking, as in ^(\d+)+$. Conservative: it also refuses harmless cases such as
+// ^(\d+\.)+$. Escapes and character classes are skipped. Twin: hasNestedQuantifier in scripts/check-catalog.ts.
+export function hasNestedQuantifier(src: string): boolean {
+  const groups: boolean[] = [];
+  let inClass = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\\") i++;
+    else if (inClass) inClass = c !== "]";
+    else if (c === "[") inClass = true;
+    else if (c === "(") groups.push(false);
+    else if (c === ")") {
+      const inner = groups.pop() ?? false;
+      const next = src[i + 1];
+      if (inner && (next === "+" || next === "*" || next === "{")) return true;
+      if (next === "+" || next === "*" || next === "?" || next === "{") {
+        if (groups.length) groups[groups.length - 1] = true;
+      } else if (inner && groups.length) groups[groups.length - 1] = true;
+    } else if (groups.length) {
+      const quantifier = c === "+" || c === "*" || (c === "?" && src[i - 1] !== "(") || (c === "{" && /^\{\d+,\d*\}/.test(src.slice(i)));
+      if (quantifier) groups[groups.length - 1] = true;
+    }
+  }
+  return false;
+}
+
+// One compiled RegExp per pattern string; null means the pattern could not be read.
+const compiled = new Map<string, RegExp | null>();
+function compile(pattern: string): RegExp | null {
+  let re = compiled.get(pattern);
+  if (re === undefined) {
+    try {
+      re = hasNestedQuantifier(pattern) ? null : new RegExp(pattern);
+    } catch {
+      re = null;
+    }
+    compiled.set(pattern, re);
+  }
+  return re;
+}
+
 function patternVerdict(installed: Installed): Verdict | undefined {
   const pattern = installed.versionPattern;
   if (typeof pattern !== "string" || pattern === "") return { status: "unverified", reason: "version pattern not set" };
-  let re: RegExp;
-  try {
-    re = new RegExp(pattern);
-  } catch {
-    return { status: "unverified", reason: "version pattern could not be read" };
-  }
-  return re.test(String(installed.version).trim()) ? undefined : { status: "unverified", reason: BAD_FORMAT };
+  const re = compile(pattern);
+  if (!re) return { status: "unverified", reason: "version pattern could not be read" };
+  const version = String(installed.version).trim();
+  return version.length <= MAX_VERSION && re.test(version) ? undefined : { status: "unverified", reason: BAD_FORMAT };
 }
 
 // A version with fewer parts than a rule bound it is compared to (7.4 against 7.4.3) cannot be placed.

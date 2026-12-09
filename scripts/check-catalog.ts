@@ -36,6 +36,33 @@ export function hasTopLevelAlternation(src: string): boolean {
   return false;
 }
 
+// True when a group that contains a quantifier is itself quantified (+, *, {): the shape behind
+// catastrophic backtracking, as in ^(\d+)+$. Conservative. Twin of hasNestedQuantifier in
+// packages/matcher/src/evaluate.ts (scripts do not import the matcher); keep the two in step.
+export function hasNestedQuantifier(src: string): boolean {
+  const groups: boolean[] = [];
+  let inClass = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\\") i++;
+    else if (inClass) inClass = c !== "]";
+    else if (c === "[") inClass = true;
+    else if (c === "(") groups.push(false);
+    else if (c === ")") {
+      const inner = groups.pop() ?? false;
+      const next = src[i + 1];
+      if (inner && (next === "+" || next === "*" || next === "{")) return true;
+      if (next === "+" || next === "*" || next === "?" || next === "{") {
+        if (groups.length) groups[groups.length - 1] = true;
+      } else if (inner && groups.length) groups[groups.length - 1] = true;
+    } else if (groups.length) {
+      const quantifier = c === "+" || c === "*" || (c === "?" && src[i - 1] !== "(") || (c === "{" && /^\{\d+,\d*\}/.test(src.slice(i)));
+      if (quantifier) groups[groups.length - 1] = true;
+    }
+  }
+  return false;
+}
+
 // Collects shape issues for one file; returns issue messages.
 function checkShape(j: unknown, todayUtc: string): string[] {
   const out: string[] = [];
@@ -182,6 +209,7 @@ function checkShape(j: unknown, todayUtc: string): string[] {
           if (!vp.startsWith("^") || !/(^|[^\\])(\\\\)*\$$/.test(vp)) out.push(`${pp}.version_pattern: must start with "^" and end with "$"`);
           // A top-level "|" splits the anchors: "^a|b$" matches any string that starts with a.
           if (hasTopLevelAlternation(vp)) out.push(`${pp}.version_pattern: must not use "|" outside a group; wrap alternatives as ^(?:a|b)$`);
+          if (hasNestedQuantifier(vp)) out.push(`${pp}.version_pattern: must not quantify a group that contains a quantifier (catastrophic backtracking)`);
         }
       }
       if (p.upgrade_url !== undefined) checkUrl(p.upgrade_url, `${pp}.upgrade_url`);
