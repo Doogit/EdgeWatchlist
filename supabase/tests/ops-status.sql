@@ -21,7 +21,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(30);
+select plan(38);
 
 -- Runs a scalar query and returns it as text, or 'ERR <sqlstate> <message>'.
 create function pg_temp.val(q text) returns text
@@ -78,11 +78,12 @@ select is(
   (select string_agg(column_name || ' ' || data_type || ' ' || is_nullable, ', ' order by column_name)
      from information_schema.columns where table_schema = 'public' and table_name = 'ops_status'),
   'alias_reconcile_last_ok_at timestamp with time zone YES, '
+  'cvelist_data_lag_seconds integer YES, '
   'cvelist_last_ok_at timestamp with time zone YES, epss_last_ok_at timestamp with time zone YES, '
   'failed_jobs integer NO, function_failures integer NO, generated_at timestamp with time zone NO, '
   'held_jobs integer NO, id smallint NO, kev_last_ok_at timestamp with time zone YES, '
   'oldest_held_at timestamp with time zone YES, unmapped_over_24h integer NO',
-  'ops_status has exactly the snapshot columns: timestamps and counts, no text or json (U2.1 adds unmapped_over_24h and alias_reconcile_last_ok_at; U2.12 adds held_jobs and oldest_held_at)');
+  'ops_status has exactly the snapshot columns: timestamps and counts, no text or json (U2.1 adds unmapped_over_24h and alias_reconcile_last_ok_at; U2.12 adds held_jobs and oldest_held_at; D2 adds cvelist_data_lag_seconds)');
 
 select is(pg_temp.val($q$select relrowsecurity::text from pg_class where oid = 'public.ops_status'::regclass$q$),
   'true', 'ops_status has row-level security on');
@@ -247,6 +248,57 @@ select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
 select is(
   pg_temp.val($q$select (now() - cvelist_last_ok_at > interval '2 hours')::text from public.ops_status$q$),
   'true', 'cvelist stopped for over 2 hours shows in the snapshot as a last_ok_at more than 2 hours old');
+
+-- ------------------------------------------------- D2 data lag (O4, O5)
+-- cvelist_data_lag_seconds = stats->>'lag_seconds' of the newest ok cvelist
+-- ingest_runs row whose stats has no 'backfill' (newest by finished_at, then id).
+-- Failed, running, backfill and other-source runs are ignored; no such run = null.
+delete from public.ingest_runs where source in ('cvelist', 'kev');
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+
+select is(pg_temp.val('select cvelist_data_lag_seconds::text from public.ops_status'), '(null)',
+  'O4 with no ok live cvelist run the data lag is null (never measured)');
+
+insert into public.ingest_runs (source, status, stats, started_at, finished_at) values
+  ('cvelist', 'ok',      '{"lag_seconds": 100}',                   now() - interval '3 hours 1 minute', now() - interval '3 hours'),
+  ('cvelist', 'ok',      '{"lag_seconds": 4321}',                  now() - interval '2 hours 1 minute', now() - interval '2 hours'),
+  ('cvelist', 'failed',  '{"lag_seconds": 111}',                   now() - interval '1 hour 1 minute',  now() - interval '1 hour'),
+  ('cvelist', 'ok',      '{"lag_seconds": 222, "backfill": true}', now() - interval '31 minutes',       now() - interval '30 minutes'),
+  ('cvelist', 'running', '{"lag_seconds": 333}',                   now() - interval '10 minutes',       null),
+  ('kev',     'ok',      '{"lag_seconds": 444}',                   now() - interval '5 minutes',        now() - interval '4 minutes');
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+
+select is(pg_temp.val('select cvelist_data_lag_seconds::text from public.ops_status'), '4321',
+  'O4 refresh copies lag_seconds from the newest ok non-backfill cvelist run; newer failed, running, backfill and kev runs are ignored');
+
+insert into public.ingest_runs (source, status, stats, started_at, finished_at)
+values ('cvelist', 'ok', '{"lag_seconds": 0}', now() - interval '2 minutes', now() - interval '1 minute');
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+
+select is(pg_temp.val('select cvelist_data_lag_seconds::text from public.ops_status'), '0',
+  'O4 a newer ok live run that caught up gives a data lag of 0');
+
+insert into public.ingest_runs (source, status, stats, started_at, finished_at)
+values ('cvelist', 'ok', '{}', now() - interval '1 minute', now());
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+
+select is(pg_temp.val('select cvelist_data_lag_seconds::text from public.ops_status'), '(null)',
+  'O4 a newer ok live run with no lag_seconds gives null, never the older run''s value');
+
+select is(
+  pg_temp.val($q$select string_agg(r || ' ' || has_column_privilege(r, 'public.ops_status', 'cvelist_data_lag_seconds', 'select'), ', ' order by r)
+                   from (values ('anon'), ('authenticated')) r (r)$q$),
+  'anon false, authenticated false',
+  'O5 anon and authenticated have no select privilege on the new column');
+
+select is(pg_temp.attempt('anon', 'select cvelist_data_lag_seconds from public.ops_status'), '42501',
+  'O5 a real select of the new column as anon is refused (42501)');
+
+select is(pg_temp.attempt('authenticated', 'select cvelist_data_lag_seconds from public.ops_status'), '42501',
+  'O5 a real select of the new column as authenticated is refused (42501)');
+
+select is(pg_temp.attempt('service_role', 'select cvelist_data_lag_seconds from public.ops_status'), 'ok',
+  'O5 service_role can select the new column (the ops-status function''s read)');
 
 -- ----------------------------------------------------------------- schedule
 
