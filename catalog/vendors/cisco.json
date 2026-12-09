@@ -21,29 +21,6 @@
  },
  "products": [
   {
-   "slug": "cisco-secure-endpoint",
-   "name": "Cisco Secure Endpoint",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "Cisco",
-     "product": "Cisco Secure Endpoint"
-    }
-   ],
-   "cpe": [],
-   "platforms": [],
-   "observed": {
-    "cves": 17,
-    "version_examples": [
-     "7.0.5",
-     "6.2.19",
-     "6.0.9"
-    ]
-   }
-  },
-  {
    "slug": "cisco-open-source-snort3",
    "name": "Cisco Open Source Snort3",
    "kind": null,
@@ -601,28 +578,6 @@
    }
   },
   {
-   "slug": "cisco-secure-client",
-   "name": "Cisco Secure Client",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "Cisco",
-     "product": "Cisco Secure Client"
-    }
-   ],
-   "cpe": [],
-   "platforms": [],
-   "observed": {
-    "cves": 1,
-    "version_examples": [
-     "4.9.00086",
-     "4.9.01095"
-    ]
-   }
-  },
-  {
    "slug": "cisco-ios-xr-software",
    "name": "Cisco IOS XR Software",
    "kind": null,
@@ -669,27 +624,6 @@
    }
   },
   {
-   "slug": "jabber-for-android",
-   "name": "Jabber for Android",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "Cisco",
-     "product": "Jabber for Android"
-    }
-   ],
-   "cpe": [],
-   "platforms": [],
-   "observed": {
-    "cves": 1,
-    "version_examples": [
-     "15.3.1.311364"
-    ]
-   }
-  },
-  {
    "slug": "cisco-finesse",
    "name": "Cisco Finesse",
    "kind": null,
@@ -732,6 +666,26 @@
      "13.5.1-277"
     ]
    }
+  }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Client",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Endpoint",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Jabber for Android",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
   }
  ]
 }

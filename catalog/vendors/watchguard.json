@@ -91,79 +91,26 @@
      "7.6.0"
     ]
    }
+  }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "WatchGuard Agent",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
   },
   {
-   "slug": "mobile-vpn-with-ssl-client",
-   "name": "Mobile VPN with SSL Client",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "WatchGuard",
-     "product": "Mobile VPN with SSL Client"
-    }
-   ],
-   "cpe": [],
-   "platforms": [
-    "Windows"
-   ],
-   "observed": {
-    "cves": 2,
-    "version_examples": [
-     "2026.2.1",
-     "2026.4"
-    ]
-   }
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "Mobile VPN with SSL Client",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
   },
   {
-   "slug": "endpoint-security",
-   "name": "Endpoint Security",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "WatchGuard",
-     "product": "Endpoint Security"
-    }
-   ],
-   "cpe": [],
-   "platforms": [
-    "Windows"
-   ],
-   "observed": {
-    "cves": 2,
-    "version_examples": [
-     "8.00.26.0011",
-     "8.00.26.0012"
-    ]
-   }
-  },
-  {
-   "slug": "watchguard-agent",
-   "name": "WatchGuard Agent",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "WatchGuard",
-     "product": "WatchGuard Agent"
-    }
-   ],
-   "cpe": [],
-   "platforms": [
-    "Windows",
-    "macOS"
-   ],
-   "observed": {
-    "cves": 2,
-    "version_examples": [
-     "1.25.14.0000",
-     "1.17.23.0000"
-    ]
-   }
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "Endpoint Security",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
   }
  ]
 }
