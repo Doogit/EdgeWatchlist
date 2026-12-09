@@ -112,7 +112,8 @@ function lessPreciseThanBound(entry: NormalizedEntry, v: string): boolean {
     ([r.lo, r.hi, r.value] as (string | undefined)[]).some((b) => {
       if (b === undefined) return false;
       const tb = tokenize(b);
-      return tv.length < tb.length && tv.every((t, i) => t === tb[i]);
+      // Missing parts count as zero: the bound is more precise only if its extra tokens are not all numeric zero.
+      return tv.length < tb.length && tv.every((t, i) => t === tb[i]) && !tb.slice(tv.length).every((t) => t === 0);
     }),
   );
 }
@@ -122,12 +123,21 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   if (unknown) return unverifiedData(unknown);
   const bad = patternVerdict(installed);
   if (bad) return bad;
+  const verdict = evaluateRules(entry, installed);
+  // A short version can only hide a miss when it lands outside; affected and unverified stand (owner, 2026-12-08, D-22).
+  if (verdict.status === "not_affected" || verdict.status === "not_listed") {
+    const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
+    if (lessPreciseThanBound(entry, (profile.clean ?? genericClean)(installed.version).value)) return { status: "unverified", reason: BAD_FORMAT };
+  }
+  return verdict;
+}
+
+function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
   const cleaned = (profile.clean ?? genericClean)(installed.version);
   const v = cleaned.value;
   const qualifier = installed.qualifier ?? cleaned.qualifier;
   if (!/\d/.test(v)) return { status: "unverified", reason: "installed version has no version number" };
-  if (lessPreciseThanBound(entry, v)) return { status: "unverified", reason: BAD_FORMAT };
 
   const trains = entry.rules.filter(isTrainScoped).map((r) => r.prefix!);
   let unaffectedHit: Rule | undefined;
