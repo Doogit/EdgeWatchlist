@@ -412,7 +412,8 @@ function actionFiles(dir: string): string[] {
     .sort();
 }
 
-export function checkRepo(root: string): { files: number; violations: Violation[] } {
+// D3 stub for the tests-first commit: rule 7 (`_watched`) comes with the implementation.
+export function checkRepo(root: string, _watched?: readonly string[]): { files: number; violations: Violation[] } {
   const wfDir = join(root, ".github", "workflows");
   const label = (p: string) => relative(root, p).replaceAll("\\", "/");
   if (!existsSync(wfDir)) {
