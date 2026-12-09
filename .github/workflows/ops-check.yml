@@ -27,15 +27,17 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - id: deps
+        run: npm ci
       - name: Run the ops check
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
         run: npx tsx scripts/ops-check.ts
-      # D-44 (C29): fail if the weekly workflow was disabled. if: always() so it reports even when
-      # the step above fails on a standing rule.
-      - name: Check that the weekly workflow is active
-        if: always()
+      # D-44 (C29): fail if any other watched workflow was disabled. It runs even when the step
+      # above fails on a standing rule, but not when npm ci failed (npx would then fetch an
+      # unpinned tsx from the registry with the job token).
+      - name: Check that the other scheduled workflows are active
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: npx tsx scripts/schedule-watch.ts --workflows .github/workflows/weekly.yml
+        run: npx tsx scripts/schedule-watch.ts --watched-except .github/workflows/ops-check.yml

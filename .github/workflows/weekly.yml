@@ -57,7 +57,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - id: deps
+        run: npm ci
       - name: Check the age of the last commit on the default branch
         id: age
         continue-on-error: true
@@ -88,12 +89,13 @@ jobs:
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$body"
           fi
-      - name: Check that the daily ops-check workflow is active
-        if: always()
+      # Not after a failed npm ci: npx would fetch an unpinned tsx from the registry with the token.
+      - name: Check that the other scheduled workflows are active
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: npx tsx scripts/schedule-watch.ts --workflows .github/workflows/ops-check.yml
-      - name: Fail the run when the last commit is 45 days old or more
+        run: npx tsx scripts/schedule-watch.ts --watched-except .github/workflows/weekly.yml
+      - name: Fail the run when the inactivity check failed
         if: always() && steps.age.outcome == 'failure'
         run: |
           echo "The inactivity check failed; see its step."

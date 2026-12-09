@@ -5,7 +5,9 @@
 // the two scheduled workflows (WATCHED) a way to notice it, with read-only access:
 //
 //   schedule-watch.ts --workflows <path>...   every listed workflow must have state exactly `active`
-//   schedule-watch.ts --inactivity            fail from day 45 since the last commit on the default branch
+//   schedule-watch.ts --watched-except <p>    the same for every WATCHED workflow but <p> (the caller),
+//                                             so a workflow added to WATCHED is checked without a YAML edit
+//   schedule-watch.ts --inactivity           fail from day 45 since the last commit on the default branch
 //
 // Env: GITHUB_REPOSITORY (owner/name) and GITHUB_TOKEN (a read-only token is enough). Exit 1 on any
 // failed check, HTTP error, timeout or unparseable answer (rule 2: never fail silently). The API
@@ -126,9 +128,16 @@ export async function runScheduleWatch(d: RunDeps): Promise<number> {
     return 1;
   };
   const [mode, ...rest] = d.argv;
-  const workflows = mode === "--workflows" && rest.length > 0 && rest.every((a) => !a.startsWith("-")) ? rest : undefined;
+  // --watched-except <caller>: every WATCHED workflow but the caller (a workflow cannot check itself).
+  const except = mode === "--watched-except" && rest.length === 1 && WATCHED.includes(rest[0]) ? rest[0] : undefined;
+  const workflows =
+    mode === "--workflows" && rest.length > 0 && rest.every((a) => !a.startsWith("-"))
+      ? rest
+      : except !== undefined
+        ? WATCHED.filter((p) => p !== except)
+        : undefined;
   const inactivity = mode === "--inactivity" && rest.length === 0;
-  if (!workflows && !inactivity) return fail("usage: schedule-watch.ts --workflows <path>... | --inactivity");
+  if (!workflows && !inactivity) return fail("usage: schedule-watch.ts --workflows <path>... | --watched-except <caller on WATCHED> | --inactivity");
   const repo = d.repo ?? "";
   if (!REPO.test(repo) || repo.split("/").some((s) => s === "." || s === "..")) return fail("config: GITHUB_REPOSITORY is missing or not owner/name");
   if (!d.token) return fail("config: GITHUB_TOKEN is missing");
