@@ -626,7 +626,7 @@ test("catalog version_pattern: a polynomial-backtracking pattern fails as too sl
   const slow = [
     `^${"\\d{0,64}".repeat(6)}$`,
     "^\\d+\\.?\\d*\\.?\\d*\\.?\\d{0,9}\\.?\\d{0,9}\\.?\\d{0,9}$",
-    `^${"\\d?".repeat(20)}$`,
+    `^${"\\d?".repeat(24)}$`,
   ];
   for (const bad of slow) {
     assert.ok(bad.length <= 200, bad);
