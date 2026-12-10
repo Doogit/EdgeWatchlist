@@ -19,16 +19,14 @@ pass() { echo "ok - $1"; }
 fail() { echo "not ok - $1"; FAILS=$((FAILS + 1)); }
 now_ms() { echo $(($(date +%s%N) / 1000000)); }
 
-JHDIR=$(mktemp -d)  # scratch outputs; emptied and removed by the cleanup trap
+JHDIR=$(mktemp -d)  # scratch outputs; emptied and removed by the EXIT trap only
 
 cleanup() {
-  rm -f "$JHDIR"/jh-*.out
-  rmdir "$JHDIR" 2>/dev/null
   psql_ -c "delete from public.jobs where dedup_key like 'jh-conc-%' or dedup_key like 'renormalize_cve:CVE-2099-9%' or dedup_key like 'vendor:jh-conc%' or dedup_key = 'vendor:jhconc'" >/dev/null
   psql_ -c "delete from public.cve_records where cve_id like 'CVE-2099-9%'" >/dev/null
   psql_ -c "delete from public.vendors where slug = 'jhconc'" >/dev/null
 }
-trap cleanup EXIT
+trap 'cleanup; rm -f "$JHDIR"/jh-*.out; rmdir "$JHDIR" 2>/dev/null' EXIT
 cleanup
 
 # ------------------------------------------------------------------ setup

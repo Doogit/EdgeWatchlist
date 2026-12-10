@@ -447,8 +447,9 @@ select pg_temp.iss('CVE-2026-92132', 'u21v', 'r3oldstr', 'unmapped_product', int
 select pg_temp.iss('CVE-2026-92133', 'u21v', 'r3descoped', 'unmapped_product', interval '3 days');
 -- R3-2c: an unaliased entry whose open issue is 3 hours old; the sweep must keep that row (and its
 -- first_seen_at), or the 24-hour alert would be hidden. Under 24 h, so the R4-2 counts are unchanged.
-select pg_temp.ent('CVE-2026-92134', 'cna', 'u21v', 'r3keepstr');
+-- The issue goes in first: with the entry first, its trigger opens a fresh issue and the backdated insert is dropped.
 select pg_temp.iss('CVE-2026-92134', 'u21v', 'r3keepstr', 'unmapped_product', interval '3 hours');
+select pg_temp.ent('CVE-2026-92134', 'cna', 'u21v', 'r3keepstr');
 
 select is(pg_temp.product_of('CVE-2026-92130') || '|' || pg_temp.product_of('CVE-2026-92131') || '|' || pg_temp.open_n('CVE-2026-92130') || '|' || pg_temp.open_n('CVE-2026-92131'),
   pg_temp.pid('u21p1') || '|null|0|1', 'R3-setup the simulated drift is in place before the sweep');
@@ -515,6 +516,8 @@ select is((select count(*)::int from public.affected_entries a join r3_before b 
 select is((select schedule from cron.job where jobname = 'alias-reconcile'), '*/15 * * * *', 'R3-4a cron job alias-reconcile runs every 15 minutes');
 select ok(coalesce((select command ~ 'ops\.alias_reconcile\(\)' from cron.job where jobname = 'alias-reconcile'), false),
   'R3-4b and calls ops.alias_reconcile()');
+select is((select username from cron.job where jobname = 'alias-reconcile'), 'postgres',
+  'R3-4c the cron job runs as postgres');
 
 -- R3-5: not callable from the API roles
 select is(pg_temp.attempt('anon', 'select ops.alias_reconcile()'), '42501', 'R3-5a anon cannot execute ops.alias_reconcile()');
@@ -522,8 +525,6 @@ select is(pg_temp.attempt('authenticated', 'select ops.alias_reconcile()'), '425
 select is(pg_temp.attempt('service_role', 'select ops.alias_reconcile()'), '42501', 'R3-5c service_role cannot execute it');
 select ok(not has_function_privilege('service_role', 'ops.alias_reconcile()', 'execute'),
   'R3-5d service_role has no execute privilege on ops.alias_reconcile()');
-select is((select username from cron.job where jobname = 'alias-reconcile'), 'postgres',
-  'R3-4c the cron job runs as postgres');
 
 -- ---------------------------------- R5-1 alias changes queue, the sweep publishes
 -- The alias trigger path never inserts into jobs (a seed vs ingest deadlock on pending job rows);
