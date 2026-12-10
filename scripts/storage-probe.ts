@@ -354,7 +354,9 @@ async function main(): Promise<void> {
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
   main().catch((e) => {
-    console.error(e instanceof Error ? e.message : String(e));
+    const msg = e instanceof Error ? e.message : String(e);
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    console.error(key ? msg.replaceAll(key, "***") : msg);
     process.exit(1);
   });
 }
