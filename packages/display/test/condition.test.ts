@@ -14,7 +14,9 @@
 //
 // Settled rules for "sources differ": decided on AV, PR and UI only; most permissive per part
 // (AV N>A>L>P, PR N>L>H, "needs a user action" only if both need it); prefix "CNA and <source>";
-// one side missing/unparseable or exactly one side v2.0 -> the other side alone; no source -> "ADP".
+// one side missing/unparseable -> the other side alone; one v2.0 side and one v3/v4 side -> AV merged
+// most permissive, PR and "needs a user action" from the v3/v4 side, flagged only when AV differs;
+// no source (or a blank one, or "CNA") -> "ADP".
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

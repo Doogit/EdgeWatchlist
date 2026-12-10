@@ -72,7 +72,8 @@ export async function run(args: string[], deps: Deps = {}): Promise<number> {
   }
   const cmd = Object.hasOwn(commands, name) ? commands[name] : undefined;
   if (!cmd) {
-    console.error(`Unknown ${name.startsWith("-") ? "option" : "command"}: ${name}\n${usage}`);
+    const shown = name.replace(/\p{Cc}/gu, "?").slice(0, 40) + (name.length > 40 ? "..." : "");
+    console.error(`Unknown ${name.startsWith("-") ? "option" : "command"}: ${shown}\n${usage}`);
     return 1;
   }
   let dirs: Dirs;

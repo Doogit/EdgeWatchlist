@@ -18,9 +18,12 @@ export function isAbsolute(p: string, os: DirsOpts["os"]): boolean {
   return p.startsWith("/");
 }
 
+// One trailing separator is dropped so joining with "/" or "\\" never doubles it.
+const stripSep = (p: string): string => p.replace(/[\\/]$/, "");
+
 function xdg(env: DirsOpts["env"], name: string, fallback: string): string {
   const v = env[name];
-  return v?.startsWith("/") ? v : fallback;
+  return stripSep(v?.startsWith("/") ? v : fallback);
 }
 
 function requireHome(home: string, os: DirsOpts["os"]): void {
@@ -37,18 +40,18 @@ export function resolveDirs(opts: DirsOpts): { data: string; state: string; conf
     const base = env.LOCALAPPDATA;
     if (!base) throw new Error("LOCALAPPDATA is not set");
     if (!isAbsolute(base, os)) throw new Error("LOCALAPPDATA is not an absolute path");
-    const root = `${base}\\EdgeWatchlist`;
+    const root = `${stripSep(base)}\\EdgeWatchlist`;
     dirs = { data: `${root}\\data`, state: `${root}\\state`, config: `${root}\\config` };
   } else if (os === "darwin") {
     requireHome(home, os);
-    const root = `${home}/Library/Application Support/EdgeWatchlist`;
+    const root = `${stripSep(home)}/Library/Application Support/EdgeWatchlist`;
     dirs = { data: `${root}/data`, state: `${root}/state`, config: `${root}/config` };
   } else {
     requireHome(home, os);
     dirs = {
-      data: `${xdg(env, "XDG_DATA_HOME", `${home}/.local/share`)}/edge-watchlist`,
-      state: `${xdg(env, "XDG_STATE_HOME", `${home}/.local/state`)}/edge-watchlist`,
-      config: `${xdg(env, "XDG_CONFIG_HOME", `${home}/.config`)}/edge-watchlist`,
+      data: `${xdg(env, "XDG_DATA_HOME", `${stripSep(home)}/.local/share`)}/edge-watchlist`,
+      state: `${xdg(env, "XDG_STATE_HOME", `${stripSep(home)}/.local/state`)}/edge-watchlist`,
+      config: `${xdg(env, "XDG_CONFIG_HOME", `${stripSep(home)}/.config`)}/edge-watchlist`,
     };
   }
   if (opts.stateDir !== undefined) dirs.state = opts.stateDir;

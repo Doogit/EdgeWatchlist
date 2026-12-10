@@ -20,7 +20,7 @@ export interface ConditionVector {
 
 const NOT_AVAILABLE = "CVSS vector not available";
 // Source names come from fetched files (untrusted): accept only plain short names, else "ADP".
-const SOURCE_OK = /^[A-Za-z0-9 ._-]{1,40}$/;
+const SOURCE_OK = /^(?=.*[A-Za-z0-9])[A-Za-z0-9 ._-]{1,40}$/;
 
 const AV_TEXT: Record<string, string> = {
   N: "network",
@@ -117,7 +117,7 @@ export function conditionLine(
   const c = parse(cna?.vector);
   const a = parse(adp?.vector);
   const src = adp?.source;
-  const adpName = typeof src === "string" && SOURCE_OK.test(src) ? src : "ADP";
+  const adpName = typeof src === "string" && SOURCE_OK.test(src) && src.trim().toUpperCase() !== "CNA" ? src : "ADP";
   const line = (source: string, p: Parsed, suffix = "") => `Per CVSS vector (${source}): ${body(p)}${suffix}`;
 
   if (c && a && c.v2 === a.v2) {

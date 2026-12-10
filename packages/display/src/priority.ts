@@ -224,7 +224,7 @@ function noTable(
   return {
     cve_id: item.cve_id,
     level: unverified ? "check" : "unknown",
-    label: unverified ? "check" : "unknown (signals unavailable)",
+    label: unverified ? "check" : reason === "signals_invalid" ? "unknown (signals invalid)" : "unknown (signals unavailable)",
     would_be: null,
     priority_reasons: [reason, ...statusReasons],
     urgent: false,
@@ -237,7 +237,15 @@ function noTable(
 }
 
 const ISO_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const isIsoDate = (v: unknown): v is string => typeof v === "string" && ISO_DATE.test(v);
+// The shape check passes 2026-02-31, so also require a real calendar date (as eol.ts does).
+const isIsoDate = (v: unknown): v is string => {
+  if (typeof v !== "string" || !ISO_DATE.test(v)) return false;
+  const y = Number(v.slice(0, 4));
+  const m = Number(v.slice(5, 7));
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return Number(v.slice(8)) <= (days[m - 1] as number);
+};
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** KEV is null or a well-formed entry; EPSS is null or 0 to 1; each CVSS metric is null or valid. */
