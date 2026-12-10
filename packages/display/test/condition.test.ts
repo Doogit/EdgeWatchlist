@@ -455,4 +455,8 @@ test("nit: an ADP source named CNA is not shown as 'CNA and CNA'", () => {
   const cna = { vector: V("N", "H", "N") };
   const adp = { vector: V("N", "N", "N"), source: "CNA" };
   assert.ok(!conditionLine(cna, adp).includes("CNA and CNA"));
+  for (const source of ["cna", " CNA "]) {
+    assert.ok(conditionLine(cna, { ...adp, source }).includes("CNA and ADP"), source);
+  }
+  assert.ok(conditionLine(cna, { ...adp, source: " CISA-ADP " }).includes("CNA and CISA-ADP"));
 });

@@ -117,7 +117,8 @@ export function conditionLine(
   const c = parse(cna?.vector);
   const a = parse(adp?.vector);
   const src = adp?.source;
-  const adpName = typeof src === "string" && SOURCE_OK.test(src) && src.trim().toUpperCase() !== "CNA" ? src : "ADP";
+  const srcOk = typeof src === "string" && SOURCE_OK.test(src) && src.trim().toUpperCase() !== "CNA";
+  const adpName = srcOk ? src.trim() : "ADP";
   const line = (source: string, p: Parsed, suffix = "") => `Per CVSS vector (${source}): ${body(p)}${suffix}`;
 
   if (c && a && c.v2 === a.v2) {

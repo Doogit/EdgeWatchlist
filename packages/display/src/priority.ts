@@ -97,7 +97,7 @@ export type PriorityReason =
 export interface PriorityResult {
   cve_id: string;
   level: PriorityLevel;
-  /** Text shown for the level: the level itself, or "unknown (signals unavailable)". */
+  /** Text shown for the level: the level itself, or "unknown (signals unavailable)" or "unknown (signals invalid)". */
   label: string;
   /** For `check`, the level the table would have given; otherwise null. */
   would_be: TableLevel | null;
