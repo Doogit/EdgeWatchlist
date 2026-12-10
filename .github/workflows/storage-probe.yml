@@ -4,7 +4,9 @@ name: Storage probe (U3.1)
 # probe plan for Lane B") so the service role key stays in the supabase-prod
 # environment (D-58). It creates a public probe-* bucket, records anonymous CORS
 # and cache headers on four dummy objects, then deletes the bucket and reads the
-# deletion back (K-GO 2026-12-05). Manual only. The headers are printed to the
+# deletion back (K-GO 2026-12-05). U3.2 adds a GET of each object, so the
+# Cache-Control of a data file uploaded with the D-50 long cache is read on a
+# GET, not a HEAD (the report's dataGet field). Manual only. The headers are printed to the
 # log and the step summary; the key is never printed.
 on:
   workflow_dispatch:

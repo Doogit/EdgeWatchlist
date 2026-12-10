@@ -31,6 +31,7 @@ type FakeOpts = {
 function fakeStorage(opts: FakeOpts = {}) {
   const calls: Call[] = [];
   const objects = new Map<string, string>();
+  const cacheControl = new Map<string, string>();
   let bucket = false;
   let deleted = false;
   let stale = opts.staleObjectReads ?? 0;
@@ -70,6 +71,9 @@ function fakeStorage(opts: FakeOpts = {}) {
     if (up && (method === "POST" || method === "PUT")) {
       if (objects.has(up[1]) && headers["x-upsert"] !== "true") return json(400, { error: "Duplicate" });
       objects.set(up[1], init.body instanceof FormData ? String(init.body.get("") ?? "{}") : String(init.body));
+      // Kept per object and served on GET: a number becomes max-age=<n>, as Storage does.
+      const cc = init.body instanceof FormData ? init.body.get("cacheControl") : headers["cache-control"];
+      cacheControl.set(up[1], cc == null ? "no-cache" : /^\d+$/.test(String(cc)) ? `max-age=${cc}` : String(cc));
       return json(200, { Key: `${BUCKET}/${up[1]}` });
     }
     const pub = path.match(new RegExp(`^/storage/v1/object/public/${BUCKET}/(.+)$`));
@@ -81,7 +85,9 @@ function fakeStorage(opts: FakeOpts = {}) {
         return new Response("{}", { status: 200, headers: { ...h, "cf-cache-status": "HIT" } });
       }
       if (!objects.has(pub[1])) return json(400, { statusCode: "404", error: "not_found", message: "Object not found" });
-      return new Response(method === "HEAD" ? null : objects.get(pub[1]), { status: 200, headers: h });
+      // The storage server has no HEAD route on the public path, so HEAD does not show the object's header.
+      if (method === "HEAD") return new Response(null, { status: 200, headers: { ...h, "cache-control": "private, no-cache" } });
+      return new Response(objects.get(pub[1]), { status: 200, headers: { ...h, "cache-control": cacheControl.get(pub[1]) ?? "" } });
     }
     return json(500, { error: `unexpected ${method} ${path}` });
   };
@@ -148,6 +154,51 @@ test("probe: public requests are anonymous and carry the placeholder Origin", as
     assert.equal(c.headers.authorization, undefined, `${c.method} ${c.url}: no Authorization`);
     assert.equal(c.headers.origin, "https://example.invalid");
   }
+});
+
+// U3.2: the U3.1 run read Cache-Control only on HEAD, which the public route does not serve,
+// so U3.5 still needs the long-cache header as a GET returns it.
+test("probe: step 4 also GETs (not HEADs) each fresh object, anonymously, before the replace", async () => {
+  const s = fakeStorage();
+  await run(s, []);
+  const replace = s.calls.findIndex((c) => c.method === "POST" && c.url.endsWith("/with-cc.json") && c.headers["x-upsert"] === "true");
+  assert.ok(replace > 0, "step 7 replace was sent");
+  const gets = s.calls.slice(0, replace).filter((c) => c.method === "GET" && c.url.includes("/object/public/"));
+  assert.deepEqual(
+    gets.map((c) => c.url.split("/").pop()),
+    ["with-cc.json", "data-cc.json", "data-cc-raw.json", "no-cc.json"],
+    "one GET per fresh object before the replace",
+  );
+  for (const c of gets) {
+    assert.equal(c.headers.apikey, undefined);
+    assert.equal(c.headers.authorization, undefined);
+    assert.equal(c.headers.origin, "https://example.invalid");
+  }
+});
+
+test("probe: the report states the Cache-Control a GET returns for the two D-50 data objects", async () => {
+  const s = fakeStorage();
+  const out: string[] = [];
+  const report = await run(s, out);
+  const d50 = "public, max-age=31536000, immutable";
+  assert.deepEqual(report.dataGet, [
+    { object: "data-cc.json", status: 200, cacheControl: d50, matchesD50: true },
+    { object: "data-cc-raw.json", status: 200, cacheControl: d50, matchesD50: true },
+  ]);
+  assert.equal(report.steps["4-get-data-cc.json"]?.headers["cache-control"], d50, "the full GET headers are kept as a step");
+  assert.ok(out.some((l) => l.startsWith("4-get-data-cc.json: ")), "the GET headers are logged");
+});
+
+test("probe: a GET that does not return the D-50 header is recorded as not matching, not as a failure", async () => {
+  const s = fakeStorage();
+  const fetch = async (input: string, init: RequestInit = {}) => {
+    const res = await s.fetch(input, init);
+    if ((init.method ?? "GET") !== "GET" || !input.endsWith("/data-cc-raw.json")) return res;
+    return new Response(await res.text(), { status: res.status, headers: { "cache-control": "max-age=3600" } });
+  };
+  const report = await runProbe({ url: URL_, key: KEY, bucket: BUCKET, fetch, log: () => {}, sleep: async () => {}, pollSeconds: 10 });
+  assert.deepEqual(report.dataGet?.[1], { object: "data-cc-raw.json", status: 200, cacheControl: "max-age=3600", matchesD50: false });
+  assert.equal(report.cleanup.bucketGone, true);
 });
 
 test("probe: an sb_secret_ key goes only in apikey; a legacy JWT also in Authorization", async () => {

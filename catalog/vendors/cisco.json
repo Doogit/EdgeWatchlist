@@ -54,6 +54,11 @@
      "source": "cna",
      "vendor": "Cisco",
      "product": "Cisco Secure Firewall Threat Defense (FTD) Software"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Firepower Threat Defense Software"
     }
    ],
    "cpe": [],
@@ -233,6 +238,11 @@
      "source": "cna",
      "vendor": "Cisco",
      "product": "Cisco License On-Prem"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Smart Software Manager On-Prem"
     }
    ],
    "cpe": [],
@@ -498,6 +508,11 @@
      "source": "cna",
      "vendor": "Cisco",
      "product": "Cisco Catalyst Center"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Digital Network Architecture Center (DNA Center)"
     }
    ],
    "cpe": [],
@@ -521,6 +536,11 @@
      "source": "cna",
      "vendor": "Cisco",
      "product": "Cisco Secure Firewall Management Center (FMC)"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Firepower Management Center"
     }
    ],
    "cpe": [],
@@ -611,6 +631,11 @@
      "source": "cna",
      "vendor": "Cisco",
      "product": "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Adaptive Security Appliance (ASA) Software"
     }
    ],
    "cpe": [],
@@ -686,6 +711,402 @@
    "vendor": "Cisco",
    "product": "Jabber for Android",
    "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Contact Center Express",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Computing System (Standalone)",
+   "reason": "server hardware (UCS) (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Evolved Programmable Network Manager (EPNM)",
+   "reason": "Service-provider network manager, not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Computing System E-Series Software (UCSE)",
+   "reason": "server blades (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Webex Meetings",
+   "reason": "collaboration/SaaS (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Enterprise NFV Infrastructure Software",
+   "reason": "NFV host (hypervisor platform on ENCS/UCS); a server, not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Session Initiation Protocol (SIP) Software",
+   "reason": "Cisco IP phone SIP firmware; a voice endpoint (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco TelePresence Endpoint Software (TC/CE)",
+   "reason": "video endpoints (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Enterprise Chat and Email",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Intelligence Center",
+   "reason": "contact centre reporting (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Analog Telephone Adaptor (ATA) Software",
+   "reason": "voice adaptor, UC (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Contact Center Enterprise",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Packaged Contact Center Enterprise",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Workload",
+   "reason": "data-centre workload agents (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Network Services Orchestrator",
+   "reason": "SP/enterprise automation platform (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco BroadWorks",
+   "reason": "Contact-centre / collaboration / UC suite or cloud SaaS; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco IP Phones with Multiplatform Firmware",
+   "reason": "Voice/video endpoints or UC component, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "ClamAV",
+   "reason": "open-source antivirus (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Network Analytics",
+   "reason": "analytics server (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Crosswork Planning",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco TelePresence Management Suite (TMS)",
+   "reason": "Voice/video endpoints or UC component, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Webex Teams",
+   "reason": "collaboration app (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ThousandEyes Enterprise Agent",
+   "reason": "host agent/SaaS (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Small Business IP Phones",
+   "reason": "Voice/video endpoints or UC component, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Crosswork Network Change Automation",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco AppDynamics",
+   "reason": "APM SaaS/server (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Meeting Management",
+   "reason": "collaboration (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco PhoneOS",
+   "reason": "Voice/video endpoints or UC component, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Virtualized Voice Browser",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco SocialMiner",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Common Services Platform Collector Software",
+   "reason": "SP collector (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Duo",
+   "reason": "Cloud service, analytics/monitoring/identity SaaS or private-cloud appliance for endpoint/security tooling; not edge gear a user versions (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco IoT Field Network Director (IoT-FND)",
+   "reason": "IoT/utility field network manager; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Redundancy Configuration Manager",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco HyperFlex HX Data Platform",
+   "reason": "hyperconverged servers (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco AnyConnect Secure Mobility Client",
+   "reason": "Old name of Cisco Secure Client, an endpoint VPN client; K-CATALOG scope:endpoint-apps rules it out of scope with out-of-scope aliases (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Prime Collaboration Deployment",
+   "reason": "Contact-centre / collaboration / UC suite or cloud SaaS; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ThousandEyes Endpoint Agent",
+   "reason": "endpoint agent (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ConfD Basic",
+   "reason": "embedded dev framework, not a device (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Industrial Network Director",
+   "reason": "Industrial (OT) network management; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Contact Center Management Portal",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ConfD",
+   "reason": "dev framework (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Smart License Utility",
+   "reason": "Windows utility (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco DNA Spaces Connector",
+   "reason": "SaaS connector (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Intersight Virtual Appliance",
+   "reason": "server mgmt SaaS (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Webex App",
+   "reason": "Contact-centre / collaboration / UC suite or cloud SaaS; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ASR 5000 Series Software",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Slido",
+   "reason": "Contact-centre / collaboration / UC suite or cloud SaaS; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Duo Authentication Proxy",
+   "reason": "MFA proxy on servers (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Intelligent Node Manager",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Endpoint Private Cloud Administration Portal",
+   "reason": "Console for Cisco Secure Endpoint, which K-CATALOG rules out of scope (endpoint security) (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Carrier Packet Transport",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ThousandEyes Recorder Application",
+   "reason": "SaaS component (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Intelligent Contact Management Enterprise",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Meraki Systems Manager Agent",
+   "reason": "endpoint agent (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco IP phone",
+   "reason": "Voice/video endpoints or UC component, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Endpoint Private Cloud Console",
+   "reason": "Console for Cisco Secure Endpoint, which K-CATALOG rules out of scope (endpoint security) (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Duo Authentication for Epic",
+   "reason": "Cloud service, analytics/monitoring/identity SaaS or private-cloud appliance for endpoint/security tooling; not edge gear a user versions (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Ultra Gateway Platform",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Prime Access Registrar",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Intelligent Node Software",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Virtual Topology System (VTS)",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Terminal Services Agent",
+   "reason": "Windows host agent (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Modeling Labs",
+   "reason": "Cloud service, analytics/monitoring/identity SaaS or private-cloud appliance for endpoint/security tooling; not edge gear a user versions (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Webex Contact Center",
+   "reason": "Contact-centre / collaboration / UC suite or cloud SaaS; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "cisco",
+   "product": "openh264",
+   "reason": "codec library; lowercase vendor irrelevant (U2.4 aliases panel 2026-12-08)"
   }
  ]
 }

@@ -162,6 +162,16 @@
      "source": "cna",
      "vendor": "QNAP Systems Inc.",
      "product": "Hybrid Backup Sync"
+    },
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "HBS 3 Hybrid Backup Sync"
+    },
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "HBS 3"
     }
    ],
    "cpe": [],
@@ -346,6 +356,50 @@
      "4.1.1.130"
     ]
    }
+  }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "Qsync for Mac",
+   "reason": "Desktop/mobile client app; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "QVPN Device Client for Mac",
+   "reason": "desktop client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "Qfinder Pro Mac",
+   "reason": "desktop utility (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "QVPN Windows",
+   "reason": "desktop client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "NetBak Replicator",
+   "reason": "Desktop/mobile client app; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "QNAP Authenticator",
+   "reason": "Desktop/mobile client app; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "QVR Smart Client",
+   "reason": "desktop client (U2.4 aliases panel 2026-12-08)"
   }
  ]
 }
