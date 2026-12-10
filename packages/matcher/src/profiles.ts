@@ -24,8 +24,9 @@ export interface Profile {
   /** True when a rule's qualifier names a platform the user must be on (QNAP OS flavours). */
   qualifierRestricts?: boolean;
   /**
-   * A version that `clean` would shorten (it drops ordering information). On an upper bound, or on an
-   * unaffected lower bound, the range is unparsed; an unaffected exact value becomes exact with status unknown.
+   * A version that `clean` would shorten (it drops ordering information). An affected upper bound reads as
+   * inclusive of the shortened value; any other upper bound, or an unaffected lower bound, makes the range
+   * unparsed; an unaffected exact value becomes exact with status unknown.
    */
   lossyBound?: RegExp;
 }
@@ -92,8 +93,9 @@ const pfsense: Profile = {
     }
     return { ...genericClean(value), qualifier };
   },
-  // "< 26.07.1-RELEASE-p2" read as "< 26.07.1" would call 26.07.1 not affected.
-  lossyBound: /-p\d+$/i,
+  // "< 26.07.1-RELEASE-p2" read as "< 26.07.1" would call 26.07.1 not affected. Exactly what clean shortens; a
+  // bare "-p2" is kept, so it is not lossy (and not orderable, so a bound with it is unparsed).
+  lossyBound: /-RELEASE-p\d+$/i,
 };
 
 const plain = (id: string, vendorPattern: RegExp): Profile => ({ id, vendorPattern });

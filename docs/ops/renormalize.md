@@ -37,14 +37,16 @@ Follow-up F-U2.10-a (not built): the seed queues `renormalize_cve` for the vendo
 
 ## Version 5 (U2.10b)
 
-`NORMALIZER_VERSION` "5" changes these things. Each moves a verdict toward `unverified` (from `not_affected`, `not_listed` or, in one case, `affected`), never toward `not_affected` or `not_listed`:
+`NORMALIZER_VERSION` "5" changes the rules below. No version moves to `not_affected`. Most moves are toward `unverified` or `affected`; some shapes move `affected` to `unverified`, and one moves `not_affected` to `not_listed`. Each item lists its moves against version 4.
 
-- D-26 (2026-12-09 dated line): a non-vendor exact-only entry gets the `unknown` catch-all whatever its `defaultStatus`, except `affected`. Before, a default of `unaffected` still cleared every other version. An `unaffected` rule that evaluate ignores (`unparsed` or `unspecified`) does not stop the catch-all; the entry still needs at least one `exact` rule.
-- An exclusive range whose lower bound is at or above its upper bound (Ubiquiti's `version` = `lessThan`), and an inclusive range whose lower bound is above its upper bound, are `unparsed`, not empty ranges.
-- A pfSense upper bound ending in `-pN` (`< 26.07.1-RELEASE-p2`) is `unparsed`; the profile no longer shortens it to `< 26.07.1`. So is a range whose `unaffected` lower bound ends in `-pN`.
-- A pfSense `unaffected` exact value ending in `-pN` (`26.07.1-RELEASE-p2`) becomes `exact` with status `unknown` on the shortened version (`26.07.1`), so that version is `unverified`. With a default of `affected` this moves 26.07.1 from `affected` to `unverified`: the shortened value cannot tell p0 from p2.
+- D-26 (2026-12-09 dated line): a non-vendor exact-only entry gets the `unknown` catch-all whatever its `defaultStatus`, except `affected`. Before, a default of `unaffected` still cleared every other version. An `unaffected` rule that evaluate ignores (`unparsed` or `unspecified`) does not stop the catch-all; the entry still needs at least one `exact` rule. Moves: the versions the entry does not list go from `not_affected` to `unverified`.
+- An exclusive range whose lower bound is at or above its upper bound (Ubiquiti's `version` = `lessThan`), and an inclusive range whose lower bound is above its upper bound, are `unparsed`, not empty ranges. Moves, for an `affected` range: every version goes to `unverified`, from `not_affected` (default `unaffected`), `not_listed` (no default) or **`affected` (default `affected`)**. An `unaffected` range of this shape changes nothing (evaluate ignores it either way).
+- pfSense only: the profile shortens `X-RELEASE-pN` to `X`, which loses the patch level. Only that suffix (any case) counts; a bare `-pN` (`26.07.1-p2`) is not shortened, and is handled as in version 4 (an upper or lower bound with it is `unparsed`, an exact value is kept whole).
+  - An `affected` upper bound `< X-RELEASE-pN` or `<= X-RELEASE-pN` reads as `<= X` (version 4 read them as `< X` and `<= X`). Moves, for `<`: `X` and its patch levels go from `not_affected` or `not_listed` to `affected` (this over-reports the fixed patch levels of `X`, the safe direction). A range `X-RELEASE .. < X-RELEASE-pN` was empty and is now the one version `X`, `affected`.
+  - An `unaffected` or `unknown` upper bound ending in `-RELEASE-pN` is `unparsed`, and so is a range whose `unaffected` lower bound ends in it. Evaluate ignores an `unparsed` `unaffected` rule, so the versions it named fall to the entry's default. Moves: from `not_affected` to `affected` (default `affected`) or to **`not_listed`** (no default); no change with default `unaffected`.
+  - An `unaffected` exact value ending in `-RELEASE-pN` becomes `exact` with status `unknown` on `X`. Moves: `X` goes from `not_affected` to `unverified`, whatever the default: the shortened value cannot tell p0 from pN. An `affected` exact value ending in `-RELEASE-pN` is unchanged (`affected` on `X`, which over-reports).
 
-After the merge, HQ follows the deploy order above (`ingest-cves`, `ingest-kev`, then `worker`, from the merge commit) and lets the worker re-normalise every published CVE to "5", then runs the read-back.
+After the merge, the maintainer follows the deploy order above (`ingest-cves`, `ingest-kev`, then `worker`, from the merge commit) and lets the worker re-normalise every published CVE to "5", then runs the read-back.
 
 ## Failed renormalize_cve jobs
 

@@ -65,13 +65,17 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   if (lo?.qualifier && hi?.qualifier && normalizeForEquality(lo.qualifier) !== normalizeForEquality(hi.qualifier)) return fail("generic:range");
   // "4.1.13 .. < 4.1.13" (Ubiquiti's way of naming one version) is empty as written, and so is a reversed
   // "4.1.13 .. <= 4.1.11"; reading either as empty would call every version not affected. A bound the profile
-  // cleans with loss ("-RELEASE-p2") cannot be compared: on an upper bound, or on an unaffected lower bound
-  // (an affected one shortened only over-reports).
+  // cleans with loss ("-RELEASE-p2") cannot be compared exactly. An affected upper bound "< X-RELEASE-p2" reads
+  // as "<= X", which only over-reports X; any other lossy upper bound, or an unaffected lossy lower bound, is
+  // unparsed (an affected lower bound shortened only over-reports).
+  const lossyHi = hi !== undefined && profile.lossyBound?.test(upperTrim) === true;
+  const readLossyHi = lossyHi && status === "affected" && !hi.wildcard;
+  const inclusive = hiInclusive || readLossyHi;
   if (lo && hi && !hi.wildcard) {
     const c = compareVersions(lo.value, hi.value);
-    if (hiInclusive ? c > 0 : c >= 0) return fail("generic:range");
+    if (inclusive ? c > 0 : c >= 0) return fail("generic:range");
   }
-  if (hi && profile.lossyBound?.test(upperTrim)) return fail(profile.id + ":range");
+  if (lossyHi && !readLossyHi) return fail(profile.id + ":range");
   if (lo && status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":range");
   if (hi?.wildcard) {
     // "7.0.0 .. <= 7.0.*" is the 7.0 train from the lower bound up. A strict bound on a wildcard, a lower
@@ -96,7 +100,7 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
     status,
     lo: lo?.value,
     hi: hi?.value,
-    hiInclusive: hi ? hiInclusive : undefined,
+    hiInclusive: hi ? inclusive : undefined,
     prefix: lo?.wildcard ? lo.value : undefined,
     qualifier: lo?.qualifier ?? hi?.qualifier,
     parser: "generic:range",
