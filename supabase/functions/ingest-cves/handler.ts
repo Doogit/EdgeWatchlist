@@ -50,10 +50,9 @@ import {
 export const MAX_ITEMS = 100;
 
 // No new batch starts after this (from the start of the request). A batch that
-// starts just before it runs its start RPC (the catalog read is two RPCs, but
-// it is cached after the first batch, so the 2 x 25 below is a bound that covers
-// it and not a count of calls), then fetches until
-// DEADLINE_MS, then the apply and fail RPCs: max(55 + 2 + 30, 38 + 2 x 25) + 2 x
+// starts just before it runs its start RPC, then fetches until DEADLINE_MS,
+// (The catalog read is two RPCs, made once, in the first batch; the 2 x 25
+// below is a bound, not a count of calls.) Then the apply and fail RPCs: max(55 + 2 + 30, 38 + 2 x 25) + 2 x
 // 25 = 138 s, inside the 150 s wall clock and the 160 s lease (test D1-H9a).
 export const BATCH_START_DEADLINE_MS = 38_000;
 
