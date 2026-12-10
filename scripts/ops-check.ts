@@ -221,7 +221,7 @@ export const ACKABLE: Record<string, (s: OpsStatus) => number | null | undefined
 // unmapped_over_24h read from the public ops-status body on 2026-12-09 at 08:03Z: 1939.
 // The ceiling is that count, not rounded up (alert-masking panel): growth is a new failure.
 export const ACKS: Ack[] = [
-  { rule: "unmapped-products", ceiling: 1939, since: "2026-12-09", until: "2026-12-23", reason: "alias backlog, Lane B" },
+  { rule: "unmapped-products", ceiling: 1939, since: "2026-12-09", until: "2026-12-23", reason: "alias backlog" },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
