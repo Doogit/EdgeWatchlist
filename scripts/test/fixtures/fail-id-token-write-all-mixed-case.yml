@@ -1,0 +1,9 @@
+name: Write-All in mixed case at the workflow level
+on:
+  push:
+permissions: Write-All
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
