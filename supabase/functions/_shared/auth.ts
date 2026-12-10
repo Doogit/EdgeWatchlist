@@ -29,7 +29,7 @@ function reject(status: number, message: string): Response {
 // compare), else the Response to send: 401 for a missing or wrong header, 500
 // if no secret is configured (fails closed). No Response echoes either value.
 export function checkSecret(req: Request, expected: string | undefined): Response | null {
-  if (!expected) return reject(500, "function secret is not configured");
+  if (!expected || expected.trim() === "") return reject(500, "function secret is not configured");
   const supplied = req.headers.get(SECRET_HEADER) ?? "";
   if (!sameBytes(supplied, expected)) return reject(401, "unauthorized");
   return null;

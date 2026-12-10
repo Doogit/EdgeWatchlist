@@ -27,6 +27,7 @@ import {
   type InvalidItem,
   LIMITS,
   normalizeUpstreamAt,
+  type ParseHooks,
   type ParseOutcome,
   parseCursor,
   parseRecord,
@@ -763,15 +764,8 @@ Deno.test("R9d duplicates wholly older than the cursor are not parsed and do not
 });
 
 // ------------------------------------------- D1 option 3: a cheaper out-of-scope parse
-// docs/reviews/2026-12-09-ingest-lag-trace.md section 6, P1-P7. Output must not change.
-// The spies use an optional fourth argument of parseRecord (hooks the handler never passes):
-// parseRecord(text, item, catalog, { normalizeEntry?, classifyVendor? }). It is called through a
-// loose type, so this file still type-checks before the hooks exist.
-interface ParseHooks {
-  normalizeEntry?: typeof normalizeEntry;
-  classifyVendor?: typeof classifyVendor;
-}
-const parseWith = parseRecord as unknown as (text: string, item: DeltaItem, catalog: Catalog, hooks?: ParseHooks) => Promise<ParseOutcome>;
+// Output must not change (P1-P7). The spies use the optional fourth argument of parseRecord
+// (hooks the handler never passes): parseRecord(text, item, catalog, { normalizeEntry?, classifyVendor? }).
 
 function normalizeSpy(): { hooks: ParseHooks; calls: () => number } {
   let n = 0;
@@ -871,13 +865,13 @@ Deno.test("D1-P2 an out-of-scope record whose CNA vendor is a near miss still yi
 Deno.test("D1-P3 an out-of-scope record never calls normalizeEntry and its raw_sha256 is sha256 of the text", async () => {
   // Control: an in-scope record normalises every CNA and ADP entry through the hook (3 CNA + 1 ADP).
   const inScope = normalizeSpy();
-  asRecord(await parseWith(JSON.stringify(fortinetRec), itemFor(fortinetRec), CATALOG, inScope.hooks), "fortinet");
+  asRecord(await parseRecord(JSON.stringify(fortinetRec), itemFor(fortinetRec), CATALOG, inScope.hooks), "fortinet");
   eq(inScope.calls(), 4, "in scope: normalizeEntry is called once per CNA and ADP entry (through the hook)");
 
   const rec = outOfScopeRec([msEntry("A"), msEntry("B"), { vendor: "Fortnet", product: "C", versions: [{ version: "1", status: "affected" }] }]);
   const text = JSON.stringify(rec);
   const spy = normalizeSpy();
-  const o = await parseWith(text, itemFor(rec), CATALOG, spy.hooks);
+  const o = await parseRecord(text, itemFor(rec), CATALOG, spy.hooks);
   eq(o.kind, "out_of_scope", "kind");
   eq(spy.calls(), 0, "out of scope: normalizeEntry is never called");
   if (o.kind !== "out_of_scope") return;
@@ -907,7 +901,7 @@ Deno.test("D1-P5 one matching CNA entry among 500 non-matching ones: in scope, e
   const others = Array.from({ length: 500 }, (_, i) => (i % 2 === 0 ? { ...msEntry(`P${i}`), vendor: "Acme Widgets" } : { vendor: "Fortnet", product: `F${i}` }));
   rec.containers.cna.affected = [...others.slice(0, 250), match, ...others.slice(250)];
   const spy = normalizeSpy();
-  const row = asRecord(await parseWith(JSON.stringify(rec), itemFor(rec), CATALOG, spy.hooks), "1 of 501");
+  const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG, spy.hooks), "1 of 501");
   const cna = row.entries.filter((e) => e.container === "cna");
   eq(cna.length, 501, "every CNA entry is stored");
   eq(cna.map((e) => e.vendor_raw), rec.containers.cna.affected.map((a: Json) => a.vendor), "in record order");
@@ -934,7 +928,7 @@ Deno.test("D1-P7 a vendor string repeated 1,000 times in one record is classifie
   const plain = outOfScopeRec(Array.from({ length: 1000 }, (_, i) => ({ ...msEntry(`W${i % 3}`), vendor: "Acme Widgets" })));
   delete plain.containers.adp;
   const s1 = classifySpy();
-  const o1 = await parseWith(JSON.stringify(plain), itemFor(plain), CATALOG, s1.hooks);
+  const o1 = await parseRecord(JSON.stringify(plain), itemFor(plain), CATALOG, s1.hooks);
   eq([...s1.calls], [["Acme Widgets", 1]], "classifyVendor ran once for the repeated string");
   eq(canon(o1), canon(await parseRecord(JSON.stringify(plain), itemFor(plain), CATALOG)), "same outcome as without the hook");
   eq(o1.kind, "out_of_scope", "kind");
@@ -943,7 +937,7 @@ Deno.test("D1-P7 a vendor string repeated 1,000 times in one record is classifie
   const near = outOfScopeRec(Array.from({ length: 1000 }, (_, i) => ({ vendor: "Fortnet", product: `P${i % 4}` })));
   delete near.containers.adp;
   const s2 = classifySpy();
-  const o2 = await parseWith(JSON.stringify(near), itemFor(near), CATALOG, s2.hooks);
+  const o2 = await parseRecord(JSON.stringify(near), itemFor(near), CATALOG, s2.hooks);
   eq([...s2.calls], [["Fortnet", 1]], "classifyVendor ran once for the repeated near-miss string");
   eq(o2.issues.length, 1000, "one vendor_near_miss issue per entry");
   eq(o2.issues.map((i) => i.product_raw), near.containers.cna.affected.map((a: Json) => a.product), "issues in entry order");
@@ -952,7 +946,7 @@ Deno.test("D1-P7 a vendor string repeated 1,000 times in one record is classifie
   const mixed = clone(fortinetRec) as Json;
   mixed.containers.cna.affected = Array.from({ length: 900 }, (_, i) => (i % 9 === 0 ? clone(fortinetRec.containers.cna.affected[0]) : { ...msEntry(), vendor: "Acme Widgets" }));
   const s3 = classifySpy();
-  const o3 = await parseWith(JSON.stringify(mixed), itemFor(mixed), CATALOG, s3.hooks);
+  const o3 = await parseRecord(JSON.stringify(mixed), itemFor(mixed), CATALOG, s3.hooks);
   eq([...s3.calls].sort(), [["Acme Widgets", 1], ["Fortinet", 1]], "one scan per distinct vendor string");
   eq(o3.kind, "record", "kind");
 });
