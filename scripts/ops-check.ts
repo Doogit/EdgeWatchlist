@@ -10,6 +10,7 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
+// D2 added the cvelist-data-lag rule with the optional cvelist_data_lag_seconds.
 // U2.1 added the unmapped-products and alias-reconcile-stale rules with
 // unmapped_over_24h and alias_reconcile_last_ok_at. Later units
 // (U3.11, U7.4) each add one row to RULES and, if they need a
@@ -22,6 +23,7 @@ export const FETCH_TIMEOUT_MS = 15_000;
 export const STALE_AFTER_MS = 30 * 60 * 1000;
 export const FUTURE_SKEW_MS = 5 * 60 * 1000;
 export const CVELIST_MAX_LAG_MS = 2 * 60 * 60 * 1000;
+export const CVELIST_MAX_DATA_LAG_S = 2 * 60 * 60; // D-44 dated line 2026-12-09 (D2): data lag, 2 hours
 export const ALIAS_RECONCILE_MAX_AGE_MS = 60 * 60 * 1000; // the sweep runs every 15 minutes
 export const MAX_EXCERPT = 200;
 
@@ -35,6 +37,8 @@ export interface OpsStatus {
   failed_jobs: number;
   function_failures: number;
   unmapped_over_24h: number; // open unmapped_product issues first seen over 24 hours ago (U2.1, D-13)
+  // Optional: a 1.0 server omits it. Newest deltaLog entry minus the ingest cursor after the newest ok live run; null = never measured (D2).
+  cvelist_data_lag_seconds?: number | null;
 }
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
 export interface Rule {
@@ -70,6 +74,15 @@ export const RULES: Rule[] = [
       const lag = now.getTime() - ms(s.cvelist_last_ok_at);
       if (-lag > FUTURE_SKEW_MS) return "cvelist last_ok_at is in the future";
       return lag > CVELIST_MAX_LAG_MS ? `cvelist ${Math.round(lag / 60000)} min behind` : null;
+    },
+  },
+  {
+    id: "cvelist-data-lag",
+    check: (s) => {
+      const lag = s.cvelist_data_lag_seconds;
+      if (lag === undefined) return "data lag not reported";
+      if (lag === null) return "data lag never measured";
+      return lag > CVELIST_MAX_DATA_LAG_S ? `${Math.round(lag / 60)} min behind the newest deltaLog entry` : null;
     },
   },
   { id: "failed-jobs", check: (s) => (s.failed_jobs > 0 ? `${s.failed_jobs} failed jobs` : null) },
@@ -140,6 +153,10 @@ export function parseStatus(body: string): ParseResult {
     const v = o[k];
     if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) p.push(k);
   }
+  const dl = o.cvelist_data_lag_seconds;
+  if (dl !== undefined && dl !== null && (typeof dl !== "number" || !Number.isSafeInteger(dl) || dl < 0)) {
+    p.push("cvelist_data_lag_seconds");
+  }
   if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
   const {
     schema_version,
@@ -164,6 +181,7 @@ export function parseStatus(body: string): ParseResult {
       failed_jobs,
       function_failures,
       unmapped_over_24h,
+      ...(dl === undefined ? {} : { cvelist_data_lag_seconds: dl as number | null }),
     },
   };
 }
