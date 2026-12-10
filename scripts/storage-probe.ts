@@ -309,7 +309,7 @@ export async function runProbe(o: ProbeOptions): Promise<ProbeReport> {
 
 async function main(): Promise<void> {
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !key) throw new Error("storage-probe: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required");
   const args = process.argv.slice(2);
   const arg = (name: string) => {
@@ -355,7 +355,7 @@ const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
   main().catch((e) => {
     const msg = e instanceof Error ? e.message : String(e);
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
     console.error(key ? msg.replaceAll(key, "***") : msg);
     process.exit(1);
   });
