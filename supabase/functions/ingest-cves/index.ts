@@ -2,7 +2,16 @@
 // the service-role key, fetch, console). No client library: plain fetch.
 // Needs `[functions.ingest-cves] verify_jwt = false` (see 0004_function_auth.sql).
 import { SECRET_ENV } from "../_shared/auth.ts";
-import { type ApplyArgs, type Db, FETCH_TIMEOUT_MS, handle, MAX_ITEMS, RPC_TIMEOUT_MS } from "./handler.ts";
+import {
+  type ApplyArgs,
+  BATCH_START_DEADLINE_MS,
+  CPU_BUDGET_MS,
+  type Db,
+  FETCH_TIMEOUT_MS,
+  handle,
+  MAX_ITEMS,
+  RPC_TIMEOUT_MS,
+} from "./handler.ts";
 import type { Catalog } from "./parse.ts";
 
 const CATALOG_ROW_LIMIT = 1000; // PostgREST max_rows; a full page may be truncated
@@ -96,6 +105,8 @@ Deno.serve((req) =>
     fetchText,
     log: (line) => console.log(line),
     maxItems: MAX_ITEMS,
+    batchStartMs: BATCH_START_DEADLINE_MS,
+    cpuBudgetMs: CPU_BUDGET_MS,
     now: () => performance.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }),
