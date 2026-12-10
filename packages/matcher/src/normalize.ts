@@ -65,11 +65,11 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   if (lo?.qualifier && hi?.qualifier && normalizeForEquality(lo.qualifier) !== normalizeForEquality(hi.qualifier)) return fail("generic:range");
   // "4.1.13 .. < 4.1.13" (Ubiquiti's way of naming one version) is empty as written, and so is a reversed
   // "4.1.13 .. <= 4.1.11"; reading either as empty would call every version not affected. A bound the profile
-  // cleans with loss ("-RELEASE-p2") cannot be compared exactly. An affected upper bound "< X-RELEASE-p2" reads
-  // as "<= X", which only over-reports X; any other lossy upper bound, or an unaffected lossy lower bound, is
-  // unparsed (an affected lower bound shortened only over-reports).
+  // cleans with loss ("-RELEASE-p2") cannot be compared exactly. An affected or unknown upper bound
+  // "< X-RELEASE-p2" reads as "<= X", which only over-reports (affected) or over-blocks (unknown) X; an
+  // unaffected lossy upper or lower bound is unparsed (an affected lower bound shortened only over-reports).
   const lossyHi = hi !== undefined && profile.lossyBound?.test(upperTrim) === true;
-  const readLossyHi = lossyHi && status === "affected" && !hi.wildcard;
+  const readLossyHi = lossyHi && status !== "unaffected" && !hi.wildcard;
   const inclusive = hiInclusive || readLossyHi;
   if (lo && hi && !hi.wildcard) {
     const c = compareVersions(lo.value, hi.value);
