@@ -19,7 +19,11 @@ pass() { echo "ok - $1"; }
 fail() { echo "not ok - $1"; FAILS=$((FAILS + 1)); }
 now_ms() { echo $(($(date +%s%N) / 1000000)); }
 
+JHDIR=$(mktemp -d)  # scratch outputs; emptied and removed by the cleanup trap
+
 cleanup() {
+  rm -f "$JHDIR"/jh-*.out
+  rmdir "$JHDIR" 2>/dev/null
   psql_ -c "delete from public.jobs where dedup_key like 'jh-conc-%' or dedup_key like 'renormalize_cve:CVE-2099-9%' or dedup_key like 'vendor:jh-conc%' or dedup_key = 'vendor:jhconc'" >/dev/null
   psql_ -c "delete from public.cve_records where cve_id like 'CVE-2099-9%'" >/dev/null
   psql_ -c "delete from public.vendors where slug = 'jhconc'" >/dev/null
@@ -108,23 +112,23 @@ loop="do \$\$ declare i int; begin for i in 1..40 loop
   begin perform count(*) from public.claim_jobs(3, interval '1 minute', array['renormalize_cve']); exception when others then raise notice 'ERR %', sqlstate; end;
   begin perform public.fail_job(j.id, j.attempts, 'conc', interval '0 seconds') from public.jobs j where j.kind = 'renormalize_cve' and j.status = 'running' and j.dedup_key like 'jh-conc-%'; exception when others then raise notice 'ERR %', sqlstate; end;
 end loop; end \$\$"
-psql_ -c "$loop" >"${TMPDIR:-.}/jh-a.out" & A=$!
-psql_ -c "$loop" >"${TMPDIR:-.}/jh-b.out" & B=$!
+psql_ -c "$loop" >"$JHDIR/jh-a.out" & A=$!
+psql_ -c "$loop" >"$JHDIR/jh-b.out" & B=$!
 for i in 1 2 3 4 5 6 7 8 9 10; do
   # Back to a stale version each time, so every apply is a real rewrite (E10
   # does nothing for entries already at the version).
   psql_ -c "update public.affected_entries set normalizer_version = '1' where cve_id = '$CVE'" >/dev/null
-  psql_ -c "$APPLY" >>"${TMPDIR:-.}/jh-c.out"
+  psql_ -c "$APPLY" >>"$JHDIR/jh-c.out"
 done
 wait "$A" "$B"
-bad=$(cat "${TMPDIR:-.}/jh-a.out" "${TMPDIR:-.}/jh-b.out" "${TMPDIR:-.}/jh-c.out" 2>/dev/null |
+bad=$(cat "$JHDIR/jh-a.out" "$JHDIR/jh-b.out" "$JHDIR/jh-c.out" 2>/dev/null |
   grep -E "ERR |RESULT |deadlock|ERROR" | grep -vE "ERR 55P03|RESULT (ok|55P03)" | sort | uniq -c)
 if [ -n "$bad" ]; then
   fail "S4 only lock_not_available (55P03) is an acceptable error, got: $bad"
 else
   pass "S4 no deadlock across 80 queue, claim and fail rounds and 10 applies"
 fi
-rm -f "${TMPDIR:-.}"/jh-a.out "${TMPDIR:-.}"/jh-b.out "${TMPDIR:-.}"/jh-c.out
+rm -f "$JHDIR"/jh-a.out "$JHDIR"/jh-b.out "$JHDIR"/jh-c.out
 
 # Apply with entries that name the jhconc vendor, so it queues publish_vendor
 # vendor:jhconc as its last step (the step that can wait on another writer).
@@ -146,15 +150,15 @@ reset_apply() {
 # (1 s into its wait) has already run and found no cycle.
 reset_apply
 psql_ -c "begin; select 1 from public.cve_records where cve_id = '$CVE' for no key update; select pg_sleep(2); $APPLY_V; commit" \
-  >"${TMPDIR:-.}/jh-s5b.out" & B=$!
+  >"$JHDIR/jh-s5b.out" & B=$!
 sleep 0.3
 psql_ -c "begin;
   insert into public.jobs (kind, payload, dedup_key) values ('publish_vendor', '{\"vendor\":\"jhconc\"}', 'vendor:jhconc');
   select 1 from public.cve_records where cve_id = '$CVE' for update;
-  commit" >"${TMPDIR:-.}/jh-s5a.out"
+  commit" >"$JHDIR/jh-s5a.out"
 wait "$B"
-outb=$(cat "${TMPDIR:-.}/jh-s5b.out")
-outa=$(cat "${TMPDIR:-.}/jh-s5a.out")
+outb=$(cat "$JHDIR/jh-s5b.out")
+outa=$(cat "$JHDIR/jh-s5a.out")
 case $outb in
   *"RESULT 55P03"*) pass "S5 apply in a cycle with ingest ends with lock_not_available (55P03)" ;;
   *) fail "S5 apply in a cycle with ingest: $(echo "$outb" | grep -E 'RESULT|ERROR|deadlock')" ;;
@@ -164,7 +168,7 @@ n=$(psql_ -c "select count(*) from public.jobs where dedup_key = 'vendor:jhconc'
 v=$(psql_ -c "select string_agg(normalizer_version, ',') from public.affected_entries where cve_id = '$CVE'")
 [ "$n" = "1" ] && [ "$v" = "1" ] && pass "S5 ingest's publish job is committed and the refused apply changed no entry" ||
   fail "S5 after the cycle: pending vendor:jhconc $n, entry versions $v"
-rm -f "${TMPDIR:-.}"/jh-s5a.out "${TMPDIR:-.}"/jh-s5b.out
+rm -f "$JHDIR"/jh-s5a.out "$JHDIR"/jh-s5b.out
 
 # -------------- S6: the alias sweep holding the entries and a publish job
 # Review r1. ops.alias_reconcile updates entries (product_id) and queues

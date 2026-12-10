@@ -17,7 +17,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(42);
+select plan(43);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -239,6 +239,9 @@ select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.
               and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
               and p.proname in ('seed_catalog', 'alias_reconcile', 'alias_publish_queue_add', 'seed_mark_vendors')),
   0, 'E8d no seed or sweep helper is executable by anon or authenticated');
+select ok((select prosecdef and coalesce(proconfig, '{}') @> array['search_path=""']
+             from pg_proc where oid = 'public.seed_catalog(jsonb, text[])'::regprocedure),
+  'E8f seed_catalog is SECURITY DEFINER with search_path = ''''');
 select ok(not has_table_privilege('service_role', 'ops.alias_publish_queue', 'insert')
           and not has_table_privilege('service_role', 'ops.alias_publish_queue', 'select'),
   'E8e service_role still has no direct access to the publish queue');
