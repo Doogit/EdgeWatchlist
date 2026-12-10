@@ -44,6 +44,7 @@ const expectFail: Record<string, number> = {
   "fail-model-text-github-token.yml": 4,
   "fail-model-text-padded-env.yml": 4,
   "fail-id-token-on-pr.yml": 6,
+  "fail-id-token-mixed-case.yml": 6,
   "fail-id-token-workflow-level.yml": 6,
   "fail-id-token-push-workflow-level.yml": 6,
   "fail-id-token-workflow-run.yml": 6,
