@@ -170,4 +170,9 @@ Deno.test("nit: an unknown command token is clipped and control characters are e
   assert.ok(r.err.includes("x".repeat(40) + "..."));
   const o = await runStubbed(["a".repeat(39) + "‮"], ["sync"]);
   assert.ok(!o.err.includes("‮"));
+  const s = await runStubbed(["a".repeat(39) + "\u{1F600}".repeat(3)], ["sync"]);
+  assert.ok(s.err.includes("a".repeat(39) + "\u{1F600}..."), "clipped on a code point, not mid-surrogate");
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s.err), "no lone surrogate");
+  const l = await runStubbed(["a b c"], ["sync"]);
+  assert.ok(!l.err.includes(" ") && !l.err.includes(" "));
 });
