@@ -790,7 +790,7 @@ Deno.test("D1-P1b (-) an out-of-scope record with a non-object affected entry is
   eq(o, { kind: "invalid", issues: [{ kind: "invalid_record", cve_id: UBI_ID, vendor_raw: "", product_raw: "", raw_value: "cna.affected has a non-object entry" }] }, "outcome");
 });
 
-Deno.test("D1-P1c a REJECTED record is a withdrawn record whatever its vendor, with no entries and no issues", async () => {
+Deno.test("D1-P1c a REJECTED record from any assigner is a withdrawn record with no entries and no issues", async () => {
   const rec = clone(rejectedRec) as Json;
   rec.cveMetadata.assignerShortName = "mitre";
   const o = await parse(rec);
@@ -814,7 +814,8 @@ Deno.test("D1-P1e an out-of-scope record's raw_sha256 is the SHA-256 of the exac
   // Expected hashes computed outside Deno (Node crypto); a trailing space changes the text, so the hash.
   eq(await parseRecord(text, item, CATALOG), { kind: "out_of_scope", issues: [], descoped: { cve_id: "CVE-2026-0001", date_updated: "2026-12-01T00:00:00.000Z", raw_sha256: "155906b1dc933418b2f4163da5571c675039a534dfc0bfa1ba8d8e1dfb6aad82" } }, "outcome");
   const spaced = await parseRecord(`${text} `, item, CATALOG);
-  eq(spaced.kind === "out_of_scope" && spaced.descoped.raw_sha256, "8971846f2fa35dd31553d0ef100fd12f058020590a00b6893f929ba1f76d1ff1", "trailing space");
+  eq(spaced.kind, "out_of_scope", "trailing space: kind");
+  if (spaced.kind === "out_of_scope") eq(spaced.descoped.raw_sha256, "8971846f2fa35dd31553d0ef100fd12f058020590a00b6893f929ba1f76d1ff1", "trailing space");
 });
 
 Deno.test("D1-P2 an out-of-scope record whose CNA vendor is a near miss still yields its vendor_near_miss issue", async () => {
