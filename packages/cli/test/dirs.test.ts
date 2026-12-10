@@ -290,3 +290,13 @@ Deno.test({
     }
   },
 });
+
+Deno.test("nit: a trailing separator on a base path does not double the separator", () => {
+  const w = resolveDirs({ os: "windows", env: { LOCALAPPDATA: "C:\\Users\\a\\AppData\\Local\\" }, home: "C:\\Users\\a" });
+  assert.equal(w.data, "C:\\Users\\a\\AppData\\Local\\EdgeWatchlist\\data");
+  const m = resolveDirs({ os: "darwin", env: {}, home: "/Users/a/" });
+  assert.equal(m.data, "/Users/a/Library/Application Support/EdgeWatchlist/data");
+  const l = resolveDirs({ os: "linux", env: { XDG_DATA_HOME: "/x/data/" }, home: "/home/a/" });
+  assert.equal(l.data, "/x/data/edge-watchlist");
+  assert.equal(l.config, "/home/a/.config/edge-watchlist");
+});
