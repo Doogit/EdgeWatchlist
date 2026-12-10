@@ -23,7 +23,10 @@ export interface Profile {
   scopeTrains?: "hard" | "soft";
   /** True when a rule's qualifier names a platform the user must be on (QNAP OS flavours). */
   qualifierRestricts?: boolean;
-  /** An upper bound that `clean` would shorten (it drops ordering information); such a range is unparsed. */
+  /**
+   * A version that `clean` would shorten (it drops ordering information). On an upper bound, or on an
+   * unaffected lower bound, the range is unparsed; an unaffected exact value becomes exact with status unknown.
+   */
   lossyBound?: RegExp;
 }
 

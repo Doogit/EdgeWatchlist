@@ -49,9 +49,10 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
       return { kind: "range", status, lo: c.value, prefix: c.value, qualifier: c.qualifier, parser: "generic:train", raw };
     }
     if (PROSE.test(c.value) || !/\d/.test(c.value)) return fail("generic:exact");
-    // "unaffected 26.07.1-RELEASE-p2" read as "unaffected 26.07.1" would clear the vulnerable p0.
-    if (status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":exact");
-    return { kind: "exact", status, value: c.value, qualifier: c.qualifier, parser: "generic:exact", raw };
+    // "unaffected 26.07.1-RELEASE-p2" read as "unaffected 26.07.1" would clear the vulnerable p0. The
+    // shortened version is named but its status is not known, so it is unverified.
+    const lossy = status === "unaffected" && profile.lossyBound?.test(rawVer);
+    return { kind: "exact", status: lossy ? "unknown" : status, value: c.value, qualifier: c.qualifier, parser: lossy ? profile.id + ":exact" : "generic:exact", raw };
   }
 
   // 2. A range.
@@ -122,7 +123,15 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
   const defaultStatus = toStatus(entry.defaultStatus, "unknown");
   // Whatever the filer's default (D-26, 2026-12-09), except "affected", which a catch-all unknown would weaken.
-  if (opts?.filedByVendor === false && rules.length > 0 && defaultStatus !== "affected" && rules.every((r) => r.kind === "exact")) {
+  // An unaffected unparsed or unspecified rule is ignored by evaluate, so it does not make the entry more than
+  // exact-only; at least one real exact rule is still needed.
+  const inert = (r: Rule) => (r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected";
+  if (
+    opts?.filedByVendor === false &&
+    defaultStatus !== "affected" &&
+    rules.some((r) => r.kind === "exact") &&
+    rules.every((r) => r.kind === "exact" || inert(r))
+  ) {
     rules.push({ kind: "all", status: "unknown", parser: EXACT_ONLY_PARSER, raw: {} });
   }
   return {
