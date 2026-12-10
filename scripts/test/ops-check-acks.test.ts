@@ -13,7 +13,7 @@ const DAY = 24 * 3600 * 1000;
 const NOW = new Date("2026-12-10T06:00:00.000Z");
 const SINCE = "2026-12-09";
 const UNTIL = "2026-12-23"; // since + 14 days, the cap
-const REASON = "alias backlog, Lane B";
+const REASON = "alias backlog";
 const COUNT = 1900;
 
 type AckIn = { rule: string; ceiling: number; since: string; until: string; reason: string };
