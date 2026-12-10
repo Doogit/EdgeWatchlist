@@ -19,7 +19,7 @@ pass() { echo "ok - $1"; }
 fail() { echo "not ok - $1"; FAILS=$((FAILS + 1)); }
 now_ms() { echo $(($(date +%s%N) / 1000000)); }
 
-JHDIR=$(mktemp -d)  # scratch outputs; emptied and removed by the EXIT trap only
+JHDIR=$(mktemp -d) || exit 1  # scratch outputs; emptied and removed by the EXIT trap only
 
 cleanup() {
   psql_ -c "delete from public.jobs where dedup_key like 'jh-conc-%' or dedup_key like 'renormalize_cve:CVE-2099-9%' or dedup_key like 'vendor:jh-conc%' or dedup_key = 'vendor:jhconc'" >/dev/null
@@ -121,7 +121,9 @@ done
 wait "$A" "$B"
 bad=$(cat "$JHDIR/jh-a.out" "$JHDIR/jh-b.out" "$JHDIR/jh-c.out" 2>/dev/null |
   grep -E "ERR |RESULT |deadlock|ERROR" | grep -vE "ERR 55P03|RESULT (ok|55P03)" | sort | uniq -c)
-if [ -n "$bad" ]; then
+if [ ! -f "$JHDIR/jh-a.out" ] || [ ! -f "$JHDIR/jh-b.out" ] || [ ! -f "$JHDIR/jh-c.out" ]; then
+  fail "S4 an output file is missing, so nothing was checked"
+elif [ -n "$bad" ]; then
   fail "S4 only lock_not_available (55P03) is an acceptable error, got: $bad"
 else
   pass "S4 no deadlock across 80 queue, claim and fail rounds and 10 applies"
