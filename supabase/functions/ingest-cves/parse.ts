@@ -19,6 +19,7 @@ export const LIMITS = {
   maxTitleChars: 500, // clipped; raw keeps the full text
   maxDescriptionChars: 10_000, // clipped; raw keeps the full text
   maxAffectedEntries: 1000, // more CNA + ADP entries than this is invalid_record
+  maxDepth: 64, // objects and arrays nested deeper than this are invalid_record (real records reach 10)
   maxIssueText: 1000, // vendor_raw / product_raw / raw_value clipped to this
   maxErrorText: 4000, // ingest_runs.error clipped to this
 };
@@ -575,6 +576,18 @@ function hasBadText(x: unknown): boolean {
   return false;
 }
 
+// Iterative, so a hostile record cannot overflow the stack here. The record itself is level 1.
+function tooDeep(root: unknown, max: number): boolean {
+  const stack: [unknown, number][] = [[root, 1]];
+  while (stack.length > 0) {
+    const [x, level] = stack.pop() as [unknown, number];
+    if (x === null || typeof x !== "object") continue;
+    if (level > max) return true;
+    for (const v of Array.isArray(x) ? x : Object.values(x)) if (v !== null && typeof v === "object") stack.push([v, level + 1]);
+  }
+  return false;
+}
+
 /** Test seams for parseRecord; the handler passes none, so the real functions run. */
 export interface ParseHooks {
   normalizeEntry?: typeof normalizeEntry;
@@ -592,6 +605,8 @@ export async function parseRecord(text: string, item: DeltaItem, catalog: Catalo
   } catch {
     return invalid("record is not JSON");
   }
+  // A record nested deeper than any real one could parse here and then fail its apply batch.
+  if (tooDeep(rec, LIMITS.maxDepth)) return invalid(`record is nested deeper than ${LIMITS.maxDepth} levels`);
   try {
     // Postgres jsonb refuses U+0000 and unpaired surrogates in any key or string.
     if (hasBadText(rec)) return invalid("record holds U+0000 or an unpaired surrogate");
