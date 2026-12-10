@@ -695,3 +695,15 @@ test("R4-2: floor row 4 fires at CVSS 7.0 exactly, or on EPSS 0.10 alone; 6.9 is
   const epssOnly = priority(AFFECTED, INTERNAL, quiet({ epss: 0.1, ssvc: NO_SSVC }));
   assert.equal(epssOnly.level, "schedule");
 });
+
+test("nit: an impossible KEV due date (2026-02-31) is signals_invalid", () => {
+  const r = priority(AFFECTED, INTERNET, quiet({ kev: { due_date: "2026-02-31", ransomware: false } }));
+  assert.equal(r.level, "unknown");
+  assert.ok(r.priority_reasons.includes("signals_invalid"));
+});
+
+test("nit: signals_invalid does not read as a missing signals file", () => {
+  const r = priority(AFFECTED, INTERNET, raw({ ...quiet(), epss: "0.5" }));
+  assert.ok(r.priority_reasons.includes("signals_invalid"));
+  assert.notEqual(r.label, "unknown (signals unavailable)");
+});

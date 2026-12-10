@@ -161,3 +161,10 @@ Deno.test("--state-dir with a relative value returns 1", async () => {
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("absolute"));
 });
+
+Deno.test("nit: an unknown command token is clipped and control characters are escaped on stderr", async () => {
+  const r = await runStubbed(["x".repeat(500) + "\u001b[31m"], ["sync"]);
+  assert.equal(r.code, 1);
+  assert.ok(!r.err.includes("\u001b"));
+  assert.ok(r.err.length < 400, `stderr length ${r.err.length}`);
+});
