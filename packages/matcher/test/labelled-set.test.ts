@@ -93,6 +93,7 @@ interface GateOptions {
   baselineText?: string; // replaces the working-tree baseline
   baseText?: string | null; // the baseline as it is at the base ref (null: absent there); replaces `git show`
   exceptionsText?: string | null; // null: the file is missing
+  readAt?: (ref: string, path: string) => string | null; // replaces reading a file at the base ref (null: absent there)
 }
 interface LabelledSetApi {
   evaluateLabels(labels: Label[], records: LabelRecord[], catalog: CatalogFile[]): Row[];
@@ -564,4 +565,132 @@ test("whole corpus: the gate passes on the current tree and prints the report", 
   assert.ok(res.lines.some((l) => /unvalidated/i.test(l)), "marks vendors under 20 affected labels");
   assert.ok(res.lines.some((l) => /skip/i.test(l) && l.includes("13")), "prints the skip count 13");
   assert.ok(res.lines.some((l) => /exception/i.test(l) && /none/i.test(l)), "prints that no exception is active");
+});
+
+// ---- Round-1 and round-2 review pins: the gate never passes on a base it cannot fully read ----
+const BASELINE_FILE = "packages/matcher/test/labelled-baseline.tsv";
+const LABELS_FILE = "docs/labels/labelled-set.json";
+const RUNNER_FILE = "packages/matcher/scripts/labelled-set.ts";
+const realBaseline = read("./labelled-baseline.tsv").replace(/\r\n/g, "\n");
+const realLabelsText = read("../../../docs/labels/labelled-set.json");
+// A base ref whose files are given here (null or unnamed: absent at the base).
+const filesAt =
+  (files: Record<string, string | null>) =>
+  (_ref: string, path: string): string | null =>
+    files[path] ?? null;
+const fullBase = filesAt({ [BASELINE_FILE]: realBaseline, [LABELS_FILE]: realLabelsText, [RUNNER_FILE]: "// runner" });
+const COVER = "base baseline does not cover the base labels";
+
+test("D-63 pins: a dropped, re-keyed or flipped affected label fails 'D-63 dropped label' unless an exception covers it", () => {
+  const { evaluateLabels, formatBaseline, runGate } = api();
+  const aa = labels.find((l) => l.expected === "affected" && evaluateLabels([l], records, catalog)[0].status === "affected");
+  assert.ok(aa, "the corpus has an affected label with an affected verdict");
+  const others = labels.filter((l) => l !== aa);
+  const gate = (ls: Label[], exceptionsText?: string) =>
+    runGate({ today: TODAY, labels: ls, baselineText: formatBaseline(evaluateLabels(ls, records, catalog)), base: "HEAD", readAt: fullBase, exceptionsText });
+  const variants: [string, Label[]][] = [
+    ["dropped", others],
+    ["re-keyed (version changed)", [...others, { ...aa, version: `${aa.version}.9` }]],
+    ["flipped to not_affected", [...others, { ...aa, expected: "not_affected" }]],
+  ];
+  for (const [name, ls] of variants) {
+    const res = gate(ls);
+    assert.equal(res.ok, false, name);
+    assert.ok(
+      res.errors.some((e) => e.startsWith("D-63 dropped label") && e.includes(aa.cve_id)),
+      `${name}: a D-63 dropped label error names ${aa.cve_id}:\n${res.errors.join("\n")}`,
+    );
+  }
+  const covered = gate(others, exFile([exceptionFor(aa)]));
+  assert.equal(covered.ok, true, covered.errors.join("\n"));
+});
+
+test("exceptions pins: approved_on in the future is an error; an unparseable today is an error and no exception is active", () => {
+  const future = check(exFile([{ ...base, approved_on: "2026-12-20", expires: "2027-01-10" }]));
+  assert.ok(future.errors.some((e) => /future/.test(e)), future.errors.join("\n"));
+  assert.deepEqual(future.active, []);
+  for (const today of ["2026-02-30", ""]) {
+    const res = api().checkExceptions(exFile([base]), { today, normalizerVersion: NORMALIZER_VERSION });
+    assert.ok(
+      res.errors.some((e) => /today/.test(e)),
+      `today ${JSON.stringify(today)}: ${res.errors.join("\n")}`,
+    );
+    assert.deepEqual(res.active, []);
+  }
+});
+
+test("base baseline pins: empty, bad header, a short row or an unknown status fails runGate", () => {
+  const header = realBaseline.split("\n")[0];
+  const firstRow = realBaseline.split("\n")[1].split("\t");
+  const cases: [string, string][] = [
+    ["empty", ""],
+    ["bad header", "cve\tvendor\n"],
+    ["short row", `${header}\n${firstRow.slice(0, 5).join("\t")}\n`],
+    ["unknown status", `${header}\n${[...firstRow.slice(0, 5), "bogus", ...firstRow.slice(6)].join("\t")}\n`],
+  ];
+  for (const [name, baseText] of cases) {
+    const res = api().runGate({ today: TODAY, baseText });
+    assert.equal(res.ok, false, name);
+    assert.ok(
+      res.errors.some((e) => /cannot use the base baseline/.test(e)),
+      `${name}: ${res.errors.join("\n")}`,
+    );
+  }
+});
+
+test("S1: a base baseline with the right header but missing rows fails: it does not cover the base labels", () => {
+  const { runGate } = api();
+  const lines = realBaseline.split("\n").filter(Boolean);
+  // Mid-column cut: keep 10 rows and cut the last one inside its reason column, so it still has 7 columns.
+  const cut = lines.slice(0, 11);
+  const last = cut[10].split("\t");
+  last[6] = last[6].slice(0, Math.max(1, Math.floor(last[6].length / 2)));
+  cut[10] = last.join("\t");
+  const cases: [string, string][] = [
+    ["header only", `${lines[0]}\n`],
+    ["truncated at a row boundary", `${lines.slice(0, 11).join("\n")}\n`],
+    ["truncated inside the last column", cut.join("\n")],
+  ];
+  for (const [name, baseText] of cases) {
+    const res = runGate({
+      today: TODAY,
+      base: "HEAD",
+      readAt: filesAt({ [BASELINE_FILE]: baseText, [LABELS_FILE]: realLabelsText, [RUNNER_FILE]: "// runner" }),
+    });
+    assert.equal(res.ok, false, name);
+    assert.ok(
+      res.errors.some((e) => e.includes(COVER)),
+      `${name}: an error says "${COVER}":\n${res.errors.join("\n")}`,
+    );
+  }
+  // The full base baseline covers the base labels.
+  const full = runGate({ today: TODAY, base: "HEAD", readAt: fullBase });
+  assert.equal(full.ok, true, full.errors.join("\n"));
+});
+
+test("S2: a base with the runner but no baseline fails; a base with neither (the pre-gate bootstrap) skips the comparison", () => {
+  const { runGate } = api();
+  const noBaseline = runGate({ today: TODAY, base: "HEAD", readAt: filesAt({ [LABELS_FILE]: realLabelsText, [RUNNER_FILE]: "// runner" }) });
+  assert.equal(noBaseline.ok, false);
+  assert.ok(
+    noBaseline.errors.some((e) => /runner/.test(e) && /no baseline/i.test(e)),
+    `an error says the base has the runner but no baseline:\n${noBaseline.errors.join("\n")}`,
+  );
+  const skip = /regression comparison skipped/;
+  const bootstrap = runGate({ today: TODAY, base: "HEAD", readAt: filesAt({ [LABELS_FILE]: realLabelsText }) });
+  assert.equal(bootstrap.ok, true, bootstrap.errors.join("\n"));
+  assert.ok(bootstrap.lines.some((l) => skip.test(l)), "prints that the comparison is skipped");
+  // A real pre-gate ref from this repo's history.
+  const real = runGate({ today: TODAY, base: "fcbd285" });
+  assert.equal(real.ok, true, real.errors.join("\n"));
+  assert.ok(real.lines.some((l) => skip.test(l)), "prints that the comparison is skipped at fcbd285");
+});
+
+test("report lines: no base says the D-63 gate is not applied; the property check prints how many unparsed cases reached rule evaluation", () => {
+  const res = api().runGate({ today: TODAY });
+  assert.ok(res.lines.some((l) => l.includes("D-63 regression gate NOT applied (no base)")), res.lines.join("\n"));
+  assert.ok(
+    res.lines.some((l) => /^property check: \d+ cases with unparsed data reached rule evaluation$/.test(l)),
+    res.lines.join("\n"),
+  );
 });
