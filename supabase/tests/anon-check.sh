@@ -5,6 +5,7 @@
 #
 #   anon-check.sh anon           SUPABASE_URL, SUPABASE_ANON_KEY
 #   anon-check.sh service-role   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SELFTEST_DEDUP_KEY
+#   anon-check.sh storage        SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY, SELFTEST_DEDUP_KEY
 #   anon-check.sh cleanup        SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 #
 # Keys go to curl through its config on stdin (printf is a shell builtin), so
@@ -25,6 +26,14 @@ TABLES=(vendors products product_aliases cve_records cve_signals affected_entrie
 # and max_attempts 1 makes a leftover row fail instead of being claimed again.
 SELFTEST_KIND=publish_index
 SELFTEST_PREFIX=anon-check-selftest-
+
+# The published-data bucket (U3.2, 0018). The storage step puts one canary
+# object under CANARY_DIR (never under v1/, the published layout) and cleanup
+# deletes everything there.
+BUCKET=published
+CANARY_DIR=anon-check
+# What Storage says when RLS (no policy) refuses a write.
+RLS_MSG="new row violates row-level security policy"
 
 : "${SUPABASE_URL:?SUPABASE_URL is not set}"
 URL=${SUPABASE_URL%/}
@@ -82,6 +91,38 @@ denied() {
   else
     fail "$1 (wanted 401/403 42501 \"$2\")"
   fi
+}
+# storage_denied NAME: Storage refused a write by RLS (HTTP 400 or 403, body
+# statusCode "403" and exactly RLS_MSG). A missing bucket or a bad key says
+# something else.
+storage_denied() {
+  if { [ "$STATUS" = 400 ] || [ "$STATUS" = 403 ]; } &&
+    jq -e --arg m "$RLS_MSG" '.statusCode == "403" and .message == $m' <<<"$BODY" >/dev/null 2>&1; then
+    pass "$1 ($STATUS, RLS)"
+  else
+    fail "$1 (wanted 400/403 statusCode 403 \"$RLS_MSG\")"
+  fi
+}
+# storage_hidden NAME: Storage refused, or could not see the bucket or object
+# as this role (body statusCode "403" or "404").
+storage_hidden() {
+  if { [ "$STATUS" = 400 ] || [ "$STATUS" = 403 ] || [ "$STATUS" = 404 ]; } &&
+    jq -e '.statusCode == "403" or .statusCode == "404"' <<<"$BODY" >/dev/null 2>&1; then
+    pass "$1 ($STATUS, statusCode $(jq -r .statusCode <<<"$BODY"))"
+  else
+    fail "$1 (wanted a 403 or 404 refusal)"
+  fi
+}
+# public_get PATH: an anonymous GET with no key at all, as the CLI and page fetch.
+public_get() {
+  local resp
+  resp=$(curl -sS --connect-timeout 10 --max-time 30 -w $'\n%{http_code}' "$URL$1") || {
+    STATUS=000
+    BODY='(curl failed)'
+    return 0
+  }
+  STATUS=${resp##*$'\n'}
+  BODY=${resp%$'\n'*}
 }
 
 run_anon() {
@@ -261,6 +302,27 @@ run_anon() {
     *) fail "anon graphql vendorsCollection (unexpected status)" ;;
   esac
 
+  # The published bucket (U3.2, D-50): no storage policy, so every anon write
+  # is refused. The names are new ones under CANARY_DIR; writes to an object
+  # that exists are tried in the storage step.
+  local obj="/storage/v1/object/$BUCKET/$CANARY_DIR/anon.json"
+  api POST "$obj" '{"anon":true}'
+  storage_denied "anon upload to $BUCKET"
+  api POST "$obj" '{"anon":true}' 'x-upsert: true'
+  storage_denied "anon upsert to $BUCKET"
+  api PUT "$obj" '{"anon":true}'
+  storage_denied "anon update (PUT) in $BUCKET"
+  api POST "/storage/v1/object/upload/sign/$BUCKET/$CANARY_DIR/anon.json"
+  storage_denied "anon signed upload URL for $BUCKET"
+  api POST /storage/v1/bucket '{"id":"anon-check","name":"anon-check","public":true}'
+  storage_denied "anon create bucket"
+  api PUT "/storage/v1/bucket/$BUCKET" '{"public":false}'
+  storage_hidden "anon update bucket $BUCKET"
+  api POST "/storage/v1/bucket/$BUCKET/empty"
+  storage_hidden "anon empty bucket $BUCKET"
+  api DELETE "/storage/v1/bucket/$BUCKET"
+  storage_hidden "anon delete bucket $BUCKET"
+
   # Signup is off (K-AUTH, D-58). The address is reserved and never delivered.
   api POST /auth/v1/signup '{"email":"anon-check@example.invalid","password":"anon-check-not-a-password-1"}'
   if jq -e '.error_code == "signup_disabled"' <<<"$BODY" >/dev/null 2>&1; then
@@ -344,7 +406,70 @@ run_service_role() {
   fi
 }
 
-# Deletes every self-test row (only this check uses the prefix). Run always.
+# U3.2: the bucket's settings as service_role, then anon writes to an object
+# that exists. service_role uploads a canary under CANARY_DIR; anon tries to
+# overwrite, delete, move and copy it; an anonymous GET with no key must still
+# return it unchanged (public read works, and nothing anon did changed it).
+run_storage() {
+  : "${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY is not set}"
+  : "${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY is not set}"
+  : "${SELFTEST_DEDUP_KEY:?SELFTEST_DEDUP_KEY is not set}"
+  case $SELFTEST_DEDUP_KEY in
+    "$SELFTEST_PREFIX"?*) ;;
+    *)
+      echo "SELFTEST_DEDUP_KEY must start with $SELFTEST_PREFIX" >&2
+      exit 2
+      ;;
+  esac
+  local name="$CANARY_DIR/$SELFTEST_DEDUP_KEY.json" canary
+  canary=$(jq -cn --arg k "$SELFTEST_DEDUP_KEY" '{canary: $k}')
+
+  KEY=$SUPABASE_SERVICE_ROLE_KEY
+  api GET "/storage/v1/bucket/$BUCKET"
+  if [ "$STATUS" = 200 ] && jq -e '.public == true and .file_size_limit == 10485760 and .allowed_mime_types == ["application/json"]' \
+    <<<"$BODY" >/dev/null 2>&1; then
+    pass "bucket $BUCKET is public, 10 MiB per file, application/json only"
+  else
+    fail "bucket $BUCKET is public, 10 MiB per file, application/json only"
+  fi
+  api POST "/storage/v1/object/$BUCKET/$name" "$canary" 'x-upsert: false'
+  if [ "$STATUS" != 200 ]; then
+    fail "service_role uploads the canary $name"
+    return 0
+  fi
+  pass "service_role uploads the canary $name"
+
+  KEY=$SUPABASE_ANON_KEY
+  api POST "/storage/v1/object/$BUCKET/$name" '{"anon":true}' 'x-upsert: true'
+  storage_denied "anon overwrite (upsert) of the canary"
+  api PUT "/storage/v1/object/$BUCKET/$name" '{"anon":true}'
+  storage_denied "anon overwrite (PUT) of the canary"
+  api DELETE "/storage/v1/object/$BUCKET/$name"
+  storage_hidden "anon delete of the canary"
+  # The bulk delete answers with the objects it removed.
+  api DELETE "/storage/v1/object/$BUCKET" "$(jq -cn --arg n "$name" '{prefixes: [$n]}')"
+  if [ "$STATUS" = 200 ] && jq -e 'length == 0' <<<"$BODY" >/dev/null 2>&1; then
+    pass "anon bulk delete removes nothing"
+  else
+    storage_hidden "anon bulk delete removes nothing"
+  fi
+  local mv
+  for mv in move copy; do
+    api POST "/storage/v1/object/$mv" \
+      "$(jq -cn --arg b "$BUCKET" --arg s "$name" --arg d "$CANARY_DIR/$mv-$SELFTEST_DEDUP_KEY.json" '{bucketId: $b, sourceKey: $s, destinationKey: $d}')"
+    storage_hidden "anon $mv of the canary"
+  done
+
+  public_get "/storage/v1/object/public/$BUCKET/$name"
+  if [ "$STATUS" = 200 ] && [ "$BODY" = "$canary" ]; then
+    pass "anonymous public GET returns the canary unchanged"
+  else
+    fail "anonymous public GET returns the canary unchanged"
+  fi
+}
+
+# Deletes every self-test row (only this check uses the prefix) and every
+# object under CANARY_DIR in the bucket. Run always.
 run_cleanup() {
   : "${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY is not set}"
   KEY=$SUPABASE_SERVICE_ROLE_KEY
@@ -356,14 +481,32 @@ run_cleanup() {
   else
     fail "no self-test job is left"
   fi
+
+  local list="{\"prefix\":\"$CANARY_DIR/\",\"limit\":1000}" names
+  api POST "/storage/v1/object/list/$BUCKET" "$list"
+  if [ "$STATUS" != 200 ] || ! names=$(jq -ce --arg d "$CANARY_DIR/" '[.[].name | $d + .]' <<<"$BODY" 2>/dev/null); then
+    fail "list canary objects in $BUCKET"
+    return 0
+  fi
+  if [ "$names" != "[]" ]; then
+    api DELETE "/storage/v1/object/$BUCKET" "{\"prefixes\":$names}"
+    expect "delete canary objects" 200
+  fi
+  api POST "/storage/v1/object/list/$BUCKET" "$list"
+  if [ "$STATUS" = 200 ] && jq -e 'length == 0' <<<"$BODY" >/dev/null 2>&1; then
+    pass "no canary object is left in $BUCKET"
+  else
+    fail "no canary object is left in $BUCKET"
+  fi
 }
 
 case "${1-}" in
   anon) run_anon ;;
   service-role) run_service_role ;;
+  storage) run_storage ;;
   cleanup) run_cleanup ;;
   *)
-    echo "usage: anon-check.sh anon|service-role|cleanup" >&2
+    echo "usage: anon-check.sh anon|service-role|storage|cleanup" >&2
     exit 2
     ;;
 esac
