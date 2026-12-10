@@ -23,6 +23,8 @@ export interface Profile {
   scopeTrains?: "hard" | "soft";
   /** True when a rule's qualifier names a platform the user must be on (QNAP OS flavours). */
   qualifierRestricts?: boolean;
+  /** An upper bound that `clean` would shorten (it drops ordering information); such a range is unparsed. */
+  lossyBound?: RegExp;
 }
 
 export function genericClean(s: string): Cleaned {
@@ -87,6 +89,8 @@ const pfsense: Profile = {
     }
     return { ...genericClean(value), qualifier };
   },
+  // "< 26.07.1-RELEASE-p2" read as "< 26.07.1" would call 26.07.1 not affected.
+  lossyBound: /-p\d+$/i,
 };
 
 const plain = (id: string, vendorPattern: RegExp): Profile => ({ id, vendorPattern });

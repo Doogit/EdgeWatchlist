@@ -60,6 +60,10 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   if ((lo && !isOrderable(lo.value)) || (hi && !isOrderable(hi.value))) return fail("generic:range");
   // "QTS 5.1.0 .. < QuTS hero h5.1.8" spans two platforms; neither qualifier alone describes it.
   if (lo?.qualifier && hi?.qualifier && normalizeForEquality(lo.qualifier) !== normalizeForEquality(hi.qualifier)) return fail("generic:range");
+  // "4.1.13 .. < 4.1.13" (Ubiquiti's way of naming one version) is empty as written; reading it as empty would
+  // call every version not affected. A bound the profile cleans with loss ("-RELEASE-p2") cannot be compared.
+  if (lo && hi && !hiInclusive && !hi.wildcard && compareVersions(lo.value, hi.value) >= 0) return fail("generic:range");
+  if (hi && profile.lossyBound?.test(upperTrim)) return fail(profile.id + ":range");
   if (hi?.wildcard) {
     // "7.0.0 .. <= 7.0.*" is the 7.0 train from the lower bound up. A strict bound on a wildcard, a lower
     // bound outside the train, or no lower bound is ambiguous.
@@ -109,7 +113,8 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   const rules = versions.map((v) => normalizeVersion(v, profile));
   if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
   const defaultStatus = toStatus(entry.defaultStatus, "unknown");
-  if (opts?.filedByVendor === false && rules.length > 0 && defaultStatus === "unknown" && rules.every((r) => r.kind === "exact")) {
+  // Whatever the filer's default (D-26, 2026-12-09), except "affected", which a catch-all unknown would weaken.
+  if (opts?.filedByVendor === false && rules.length > 0 && defaultStatus !== "affected" && rules.every((r) => r.kind === "exact")) {
     rules.push({ kind: "all", status: "unknown", parser: EXACT_ONLY_PARSER, raw: {} });
   }
   return {

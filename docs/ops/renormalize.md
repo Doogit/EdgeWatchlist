@@ -35,6 +35,16 @@ A PR that changes any vendor's `own_filer_org_ids`, or adds a vendor file, must 
 
 Follow-up F-U2.10-a (not built): the seed queues `renormalize_cve` for the vendor's CVEs when `own_filer_org_ids` changes, so no bump is needed.
 
+## Version 5 (U2.10b)
+
+`NORMALIZER_VERSION` "5" changes three things, each toward `unverified`, never toward `not_affected`:
+
+- D-26 (2026-12-09 dated line): a non-vendor exact-only entry gets the `unknown` catch-all whatever its `defaultStatus`, except `affected`. Before, a default of `unaffected` still cleared every other version.
+- An exclusive range whose lower bound is at or above its upper bound (Ubiquiti's `version` = `lessThan`) is `unparsed`, not an empty range.
+- A pfSense upper bound ending in `-pN` (`< 26.07.1-RELEASE-p2`) is `unparsed`; the profile no longer shortens it to `< 26.07.1`.
+
+After the merge, HQ follows the deploy order above (`ingest-cves`, `ingest-kev`, then `worker`, from the merge commit) and lets the worker re-normalise every published CVE to "5", then runs the read-back.
+
 ## Failed renormalize_cve jobs
 
 Failed jobs are never purged, so the daily ops check alerts on `failed-jobs` until they are deleted.
