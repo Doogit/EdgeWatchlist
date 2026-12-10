@@ -259,9 +259,14 @@ test("(+/-) pfSense -pN on an unaffected lower bound or exact value (affected < 
       assert.ok(!(r.status === "unaffected" && (r.value === "26.07.1" || r.lo === "26.07.1")), `${name} shortened: ${JSON.stringify(r)}`);
     }
   }
-  // B2 and B3: the vendor says everything but the fix is affected; the p0 is affected (the -pN statement is ignored).
-  for (const [name, e] of cases.filter(([n]) => n.startsWith("B2") || n.startsWith("B3"))) {
+  // B3: the vendor says everything but the fix is affected; the p0 is affected (the -pN lower bound is ignored).
+  for (const [name, e] of cases.filter(([n]) => n.startsWith("B3"))) {
     for (const v of P0) assert.equal(pfStatus(e, v), "affected", `${name} ${v}`);
+  }
+  // B2 (review round 2): the shortened exact value cannot tell p0 from p2, so 26.07.1 is unverified, not
+  // claimed affected by the default.
+  for (const [name, e] of cases.filter(([n]) => n.startsWith("B2"))) {
+    for (const v of P0) assert.equal(pfStatus(e, v), "unverified", `${name} ${v}`);
   }
 
   // N1: upper-case -P2 on an upper bound is lossy too.
@@ -306,4 +311,108 @@ test("(+/-) reversed inclusive range (lessThanOrEqual below version; Ubiquiti an
   const ord = ubnt({ version: "4.1.0", lessThanOrEqual: "4.1.11" });
   assert.equal(status(ord, "4.1.11"), "affected");
   assert.equal(status(ord, "4.1.12"), "not_affected");
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Part 5 (review round 2). An unaffected statement that evaluate ignores (unparsed or unspecified) does not
+// make an exact-only entry more than exact-only, so D-26 keeps its catch-all beside it (M1, N3). A -pN exact
+// unaffected value names only that fix level, so the shortened version is unknown, not clear (N4). All
+// entries synthetic, shaped like the review's probes.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) D-26 keeps its catch-all beside inert unaffected rules (non-vendor exact affected + exact unaffected -p2, or + unparsed/n/a unaffected); a vendor's -p2 exact unaffected leaves 26.07.1 unverified", () => {
+  // M1: non-vendor, affected 26.07.1-RELEASE plus unaffected 26.07.1-RELEASE-p2, both exact.
+  for (const d of ["unknown", "unaffected"]) {
+    const e = normalizeEntry(
+      {
+        vendor: "Netgate",
+        product: "pfSense Plus",
+        defaultStatus: d,
+        versions: [
+          { version: "26.07.1-RELEASE", status: "affected", versionType: "custom" },
+          { version: "26.07.1-RELEASE-p2", status: "unaffected", versionType: "custom" },
+        ],
+      },
+      { filedByVendor: false },
+    );
+    for (const v of ["26.07.0", "25.11"]) {
+      const verdict = evaluate([e], { version: v, versionPattern: PF_PATTERN });
+      assert.equal(verdict.status, "unverified", `M1 ${d} ${v}`);
+      assert.match(verdict.reason, REASON_A, `M1 ${d} ${v}`);
+    }
+    assert.equal(pfStatus(e, "26.07.1-RELEASE"), "affected", `M1 ${d}`);
+    assert.equal(e.rules.filter(isD26).length, 1, `M1 ${d}`);
+  }
+
+  // N3: non-vendor exact-only plus an unaffected statement evaluate cannot read, default unaffected.
+  for (const other of ["2.9.0 and later", "n/a"]) {
+    const e = normalizeEntry(
+      {
+        vendor: "Netgate",
+        product: "pfSense CE",
+        defaultStatus: "unaffected",
+        versions: [
+          { version: "2.8.1", status: "affected" },
+          { version: other, status: "unaffected" },
+        ],
+      },
+      { filedByVendor: false },
+    );
+    for (const v of ["2.7.2", "2.8.0"]) {
+      const verdict = evaluate([e], { version: v });
+      assert.equal(verdict.status, "unverified", `N3 ${other} ${v}`);
+      assert.match(verdict.reason, REASON_A, `N3 ${other} ${v}`);
+    }
+    assert.equal(status(e, "2.8.1"), "affected", `N3 ${other}`);
+    // Negative: filed by the vendor, the default stands.
+    const own = normalizeEntry(
+      { vendor: "Netgate", product: "pfSense CE", defaultStatus: "unaffected", versions: [{ version: "2.8.1", status: "affected" }, { version: other, status: "unaffected" }] },
+      { filedByVendor: true },
+    );
+    assert.equal(own.rules.some(isD26), false, `N3 own ${other}`);
+    assert.equal(status(own, "2.7.2"), "not_affected", `N3 own ${other}`);
+  }
+
+  // N4: vendor-filed, affected 0 .. < 26.07.1 plus exact unaffected 26.07.1-RELEASE-p2. Only p2 is named as
+  // clear, so 26.07.1 (p0) is not known to be clear.
+  for (const d of ["unknown", "unaffected"]) {
+    const e = normalizeEntry(
+      {
+        vendor: "Netgate",
+        product: "pfSense Plus",
+        defaultStatus: d,
+        versions: [
+          { version: "0", lessThan: "26.07.1", status: "affected", versionType: "custom" },
+          { version: "26.07.1-RELEASE-p2", status: "unaffected", versionType: "custom" },
+        ],
+      },
+      { filedByVendor: true },
+    );
+    for (const v of P0) assert.equal(pfStatus(e, v), "unverified", `N4 ${d} ${v}`);
+    // Negative: below the bound stays affected; the vendor's own default stands above 26.07.1.
+    assert.equal(pfStatus(e, "26.07"), "affected", `N4 ${d}`);
+    assert.equal(pfStatus(e, "26.08"), d === "unaffected" ? "not_affected" : "not_listed", `N4 ${d}`);
+  }
+
+  // Negative: a non-vendor entry with a readable unaffected range is not exact-only; no catch-all.
+  const ranged = normalizeEntry(
+    {
+      vendor: "Netgate",
+      product: "pfSense CE",
+      defaultStatus: "unaffected",
+      versions: [
+        { version: "2.8.1", status: "affected" },
+        { version: "2.9.0", lessThan: "*", status: "unaffected" },
+      ],
+    },
+    { filedByVendor: false },
+  );
+  assert.equal(ranged.rules.some(isD26), false);
+  assert.equal(status(ranged, "2.7.2"), "not_affected");
+  // Negative: only inert unaffected rules and no real exact rule: no catch-all.
+  const inert = normalizeEntry(
+    { vendor: "Netgate", product: "pfSense CE", defaultStatus: "unaffected", versions: [{ version: "2.9.0 and later", status: "unaffected" }] },
+    { filedByVendor: false },
+  );
+  assert.equal(inert.rules.some(isD26), false);
 });
