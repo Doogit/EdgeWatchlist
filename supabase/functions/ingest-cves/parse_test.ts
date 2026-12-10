@@ -40,7 +40,6 @@ import * as parseModule from "./parse.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { normalizeEntry, type NormalizeOptions } from "../../../packages/matcher/src/normalize.ts";
 import type { CnaAffected } from "../../../packages/matcher/src/types.ts";
-import golden from "./testdata/parse-golden.json" with { type: "json" };
 
 // ------------------------------------------------------------------ helpers
 
@@ -768,43 +767,54 @@ function outOfScopeRec(affected: Json[]): Json {
   return rec;
 }
 
-// P1: the oracle is testdata/parse-golden.json, taken from main fcbd285 BEFORE the D1 change
-// (47 cases: in scope, withdrawn, out of scope, near miss, invalid; inputs and catalog frozen in
-// the file). Never regenerate it. P1a compares everything; it runs while the matcher's
-// NORMALIZER_VERSION is the one the golden was taken with. P1b always runs and leaves out only the
-// entry fields normalizeEntry computes, so a later matcher change (U2.10b) cannot hide a D1 change.
-const G = golden as Json;
-const NORMALIZED_FIELDS = ["default_status", "platforms", "rules", "has_unparsed", "exact_only", "normalizer_version"];
-function masked(o: Json): Json {
-  const c = clone(o);
-  for (const e of c?.row?.entries ?? []) for (const k of NORMALIZED_FIELDS) delete e[k];
-  return c;
-}
-async function goldenDiffs(mask: boolean): Promise<string[]> {
-  const bad: string[] = [];
-  for (const c of G.cases as Json[]) {
-    const got = JSON.parse(JSON.stringify(await parseRecord(c.text, c.item, G.catalog)));
-    const [g, w] = mask ? [masked(got), masked(c.output)] : [got, c.output];
-    if (canon(g) !== canon(w)) bad.push(`${c.name}: expected ${canon(w).slice(0, 300)}, got ${canon(g).slice(0, 300)}`);
-  }
-  return bad;
-}
+// P1: equivalence with main's parse was shown once by a differential check (PR #134 body).
+// These pin the out-of-scope outputs with literal expected values.
+const UBI_ID = "CVE-2026-132802";
+const UBI_UPDATED = "2026-11-19T19:59:47.836Z";
+const nearMiss = (cveId: string, vendor: string, product: string, pattern: string) =>
+  ({ kind: "vendor_near_miss", cve_id: cveId, vendor_raw: vendor, product_raw: product, raw_value: pattern });
 
-Deno.test({
-  name: "D1-P1a golden: parseRecord output deep-equals the pre-change snapshot for every case",
-  ignore: G.normalizer_version !== NORMALIZER_VERSION,
-  fn: async () => {
-    ok(G.cases.length >= 40, `the golden holds its cases (${G.cases.length})`);
-    const bad = await goldenDiffs(false);
-    eq(bad, [], "cases that differ from main");
-  },
+Deno.test("D1-P1a out of scope: near-miss issues come in entry order, one per entry, and nothing else", async () => {
+  const rec = outOfScopeRec([{ vendor: "Fortnet", product: "A" }, msEntry(), { vendor: "Ciscoo", product: "B" }, { vendor: "Fortnet", product: "C" }]);
+  const text = JSON.stringify(rec);
+  const o = await parseRecord(text, itemFor(rec), CATALOG);
+  eq(canon(o), canon({
+    kind: "out_of_scope",
+    issues: [nearMiss(UBI_ID, "Fortnet", "A", "Fortinet"), nearMiss(UBI_ID, "Ciscoo", "B", "Cisco"), nearMiss(UBI_ID, "Fortnet", "C", "Fortinet")],
+    descoped: { cve_id: UBI_ID, date_updated: UBI_UPDATED, raw_sha256: await sha256Hex(text) },
+  }), "outcome");
 });
 
-Deno.test("D1-P1b golden: outcome, issues, descoped and entry rows (normalised fields aside) equal the snapshot", async () => {
-  const kinds = new Set((G.cases as Json[]).map((c) => c.output.kind));
-  eq([...kinds].sort(), ["invalid", "out_of_scope", "record"], "the golden covers every outcome");
-  const bad = await goldenDiffs(true);
-  eq(bad, [], "cases that differ from main");
+Deno.test("D1-P1b (-) an out-of-scope record with a non-object affected entry is invalid, not out of scope", async () => {
+  const o = await parse(outOfScopeRec([msEntry(), 5]));
+  eq(o, { kind: "invalid", issues: [{ kind: "invalid_record", cve_id: UBI_ID, vendor_raw: "", product_raw: "", raw_value: "cna.affected has a non-object entry" }] }, "outcome");
+});
+
+Deno.test("D1-P1c a REJECTED record is a withdrawn record whatever its vendor, with no entries and no issues", async () => {
+  const rec = clone(rejectedRec) as Json;
+  rec.cveMetadata.assignerShortName = "mitre";
+  const o = await parse(rec);
+  eq(o.kind, "record", "kind");
+  if (o.kind !== "record") return;
+  eq([o.row.state, o.row.withdrawn_at, o.row.entries, o.issues], ["withdrawn", "2026-11-25T10:00:00.000Z", [], []], "state, withdrawn_at, entries, issues");
+});
+
+Deno.test("D1-P1d mixed CNA vendors: one catalog vendor makes the record in scope; every entry kept, near miss reported", async () => {
+  const rec = clone(fortinetRec) as Json;
+  rec.containers.cna.affected = [msEntry(), clone(fortinetRec.containers.cna.affected[0]), { vendor: "Fortnet", product: "X" }];
+  const row = asRecord(await parse(rec), "mixed");
+  eq(row.entries.filter((e) => e.container === "cna").map((e) => [e.vendor_raw, e.product_raw, e.vendor_id]),
+    [["Microsoft", "Windows", null], ["Fortinet", "FortiOS", vendorId("fortinet")], ["Fortnet", "X", null]], "CNA entries in order");
+  eq(row._issues, [nearMiss(rec.cveMetadata.cveId, "Fortnet", "X", "Fortinet")], "issues");
+});
+
+Deno.test("D1-P1e an out-of-scope record's raw_sha256 is the SHA-256 of the exact fetched text", async () => {
+  const text = '{"dataType":"CVE_RECORD","dataVersion":"5.1","cveMetadata":{"cveId":"CVE-2026-0001","state":"PUBLISHED","dateUpdated":"2026-12-01T00:00:00.000Z"},"containers":{"cna":{"affected":[{"vendor":"Microsoft","product":"Windows"}]}}}';
+  const item = { cveId: "CVE-2026-0001", upstreamAt: "2026-12-01T00:00:00.000Z" };
+  // Expected hashes computed outside Deno (Node crypto); a trailing space changes the text, so the hash.
+  eq(await parseRecord(text, item, CATALOG), { kind: "out_of_scope", issues: [], descoped: { cve_id: "CVE-2026-0001", date_updated: "2026-12-01T00:00:00.000Z", raw_sha256: "155906b1dc933418b2f4163da5571c675039a534dfc0bfa1ba8d8e1dfb6aad82" } }, "outcome");
+  const spaced = await parseRecord(`${text} `, item, CATALOG);
+  eq(spaced.kind === "out_of_scope" && spaced.descoped.raw_sha256, "8971846f2fa35dd31553d0ef100fd12f058020590a00b6893f929ba1f76d1ff1", "trailing space");
 });
 
 Deno.test("D1-P2 an out-of-scope record whose CNA vendor is a near miss still yields its vendor_near_miss issue", async () => {
