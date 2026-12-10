@@ -6,7 +6,7 @@
 //   npx tsx packages/matcher/scripts/labelled-set.ts --gate [--base <ref>] [--today YYYY-MM-DD]
 //
 // Importing this file has no side effects, so the test runs it under Node and it loads under Deno with
-// read permission only. `git show` runs only inside baselineAt, and only when --base is given.
+// read permission only. `git` runs only inside baselineAt, and only when --base is given.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -106,10 +106,13 @@ export interface GateOptions {
   baselineText?: string;
   baseText?: string | null;
   exceptionsText?: string | null;
+  readAt?: (ref: string, path: string) => string | null; // replaces baselineAt for every file read at the base ref
 }
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const BASELINE_PATH = "packages/matcher/test/labelled-baseline.tsv";
+const LABELS_PATH = "docs/labels/labelled-set.json";
+const RUNNER_PATH = "packages/matcher/scripts/labelled-set.ts";
 const BASELINE_URL = new URL("../test/labelled-baseline.tsv", import.meta.url);
 const EXCEPTIONS_URL = new URL("../test/labelled-exceptions.json", import.meta.url);
 const MIN_AFFECTED_LABELS = 20; // D-45: below this a vendor is "unvalidated"
@@ -405,6 +408,16 @@ export function pilotCases(): PropertyCase[] {
   return out;
 }
 
+const passesPattern = (installed: Installed): boolean => {
+  const p = installed.versionPattern;
+  if (typeof p !== "string" || p === "" || typeof installed.version !== "string") return false;
+  try {
+    return new RegExp(p).test(installed.version.trim());
+  } catch {
+    return false;
+  }
+};
+
 // ---- Baseline file ----
 export function formatBaseline(rows: Row[]): string {
   const lines = rows
@@ -428,16 +441,20 @@ export function parseBaseline(text: string): Row[] {
   });
 }
 
-// `git show <ref>:<path>` from the repo root, argument array only. Null: the ref is valid but the path is
-// absent there. A ref that does not resolve throws, so the gate errors and never silently skips.
+// `git show <ref>:<path>` from the repo root, argument array only. Null: the ref is valid and
+// `git cat-file -e` says the path is absent there. A ref that does not resolve, or a `git show` that fails
+// on a path that exists, throws, so the gate errors and never silently skips.
 export function baselineAt(ref: string, path: string): string | null {
   const opts = { cwd: ROOT, encoding: "utf8" as const, maxBuffer: 64 * 1024 * 1024 };
   const verify = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], opts);
   if (verify.error) throw verify.error;
   if (verify.status !== 0) throw new Error(`git ref does not resolve: ${ref}`);
+  const exists = spawnSync("git", ["cat-file", "-e", `${ref}:${path}`], opts);
+  if (exists.error) throw exists.error;
+  if (exists.status !== 0) return null;
   const show = spawnSync("git", ["show", `${ref}:${path}`], opts);
   if (show.error) throw show.error;
-  if (show.status !== 0) return null;
+  if (show.status !== 0) throw new Error(`git show ${ref}:${path} failed: ${show.stderr.trim()}`);
   return show.stdout;
 }
 
@@ -505,10 +522,14 @@ export function runGate(opts: GateOptions): { ok: boolean; errors: string[]; lin
   for (const r of rows.filter((x) => x.reason.startsWith(REASON_D13))) lines.push(`D-13 unmapped product name: ${rowLine(r)}`);
   for (const r of rows.filter((x) => x.reason.startsWith(REASON_NO_CATALOG))) lines.push(`catalog gap: ${rowLine(r)}`);
 
-  // Property check (D-45).
-  for (const v of propertyViolations([...labelCases(labels, records, catalog), ...pilotCases()])) {
+  // Property check (D-45). The count shows whether the check tested anything: a case whose version fails its
+  // pattern stops before the rules.
+  const cases = [...labelCases(labels, records, catalog), ...pilotCases()];
+  for (const v of propertyViolations(cases)) {
     errors.push(`property check: ${v.id} on ${v.device} gave ${v.status} from an entry with unparsed data`);
   }
+  const reached = cases.filter((c) => c.entries.some((e) => e.rules.some((r) => r.kind === "unparsed")) && passesPattern(c.installed)).length;
+  lines.push(`property check: ${reached} cases with unparsed data reached rule evaluation`);
 
   // D-63 regressions against the baseline at the base ref.
   let baseRows: Row[] | undefined;
@@ -520,20 +541,46 @@ export function runGate(opts: GateOptions): { ok: boolean; errors: string[]; lin
       return undefined;
     }
   };
+  let baseLabels: Label[] | undefined; // the labels the base baseline must cover, one row each
   if ("baseText" in opts) {
     if (opts.baseText === null || opts.baseText === undefined) lines.push("no baseline at the base: regression comparison skipped");
-    else baseRows = parseBase(opts.baseText, "base");
+    else {
+      baseRows = parseBase(opts.baseText, "base");
+      baseLabels = labels;
+    }
   } else if (opts.base) {
+    const readAt = opts.readAt ?? baselineAt;
     try {
-      const t = baselineAt(opts.base, BASELINE_PATH);
-      if (t === null) lines.push(`no baseline at base ${opts.base}: regression comparison skipped`);
-      else baseRows = parseBase(t.replace(/\r\n/g, "\n"), `base ${opts.base}`);
+      const t = readAt(opts.base, BASELINE_PATH);
+      // Absent is the pre-gate bootstrap only when the runner is absent too; otherwise the gate cannot run.
+      if (t === null) {
+        if (readAt(opts.base, RUNNER_PATH) === null) lines.push(`no baseline at base ${opts.base}: regression comparison skipped`);
+        else errors.push(`base ${opts.base} has the runner (${RUNNER_PATH}) but no baseline at ${BASELINE_PATH}`);
+      } else {
+        baseRows = parseBase(t.replace(/\r\n/g, "\n"), `base ${opts.base}`);
+        const lt = readAt(opts.base, LABELS_PATH);
+        const parsed = lt === null ? undefined : (JSON.parse(lt) as { labels?: unknown }).labels;
+        if (!Array.isArray(parsed)) errors.push(`cannot read the labels at base ${opts.base}: ${LABELS_PATH} is missing or has no labels array`);
+        else baseLabels = parsed as Label[];
+      }
     } catch (e) {
-      errors.push(`cannot read the baseline at base ${opts.base}: ${(e as Error).message}`);
+      errors.push(`cannot read the baseline or labels at base ${opts.base}: ${(e as Error).message}`);
     }
   } else if (working !== undefined) {
-    lines.push("no --base given: regressions are compared with the working-tree baseline");
+    lines.push("D-63 regression gate NOT applied (no base): compared only with the working-tree baseline, which cannot show a regression");
     baseRows = parseBase(working, "working-tree");
+  }
+  // A base baseline must hold exactly one row per base label, so a truncated file cannot hide a label.
+  if (baseRows && baseLabels) {
+    const want = new Map<string, number>();
+    for (const l of baseLabels) {
+      const k = rowKey({ cve_id: flatten(String(l.cve_id)), vendor: flatten(String(l.vendor)), product: flatten(String(l.product)), version: flatten(String(l.version)) });
+      want.set(k, (want.get(k) ?? 0) + 1);
+    }
+    const have = new Map<string, number>();
+    for (const r of baseRows) have.set(rowKey(r), (have.get(rowKey(r)) ?? 0) + 1);
+    const bad = [...want].filter(([k, n]) => have.get(k) !== n).map(([k]) => k.split("\0").join(" "));
+    if (bad.length) errors.push(`base baseline does not cover the base labels: ${bad.length} label(s) without exactly one row, e.g. ${bad.slice(0, 3).join("; ")}`);
   }
   if (baseRows) {
     const res = regressions(baseRows, rows, ex.active);
@@ -572,7 +619,12 @@ function main(argv: string[]): number {
     console.error("ERROR --base needs a git ref");
     return 1;
   }
-  const res = runGate({ today: arg("--today") ?? new Date().toISOString().slice(0, 10), base: baseArg });
+  const todayArg = arg("--today");
+  if (argv.includes("--today") && (todayArg === undefined || todayArg.startsWith("--"))) {
+    console.error("ERROR --today needs a YYYY-MM-DD date");
+    return 1;
+  }
+  const res = runGate({ today: todayArg ?? new Date().toISOString().slice(0, 10), base: baseArg });
   for (const l of res.lines) console.log(l);
   for (const e of res.errors) console.error(`ERROR ${e}`);
   console.log(res.ok ? "labelled-set gate: ok" : `labelled-set gate: FAILED (${res.errors.length} error(s))`);
