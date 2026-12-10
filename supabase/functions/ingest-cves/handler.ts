@@ -40,8 +40,9 @@ import {
 // Records fetched per batch (one run row). docs/research/deltalog-schema.md:
 // about 2,960 items a day. One batch per invocation was too slow: planBatch
 // stops before an entry that does not fit, so a batch averaged 85 items (about
-// 8,190 a day at every 15 minutes). That drains a 30-day initial backlog (about
-// 86,000 items, the null-cursor start) in about 11 days, and a 3,024-item entry
+// 8,190 a day at every 15 minutes). Against about 2,870 arriving a day, that
+// drains a 30-day initial backlog (about 86,000 items, the null-cursor start)
+// in about 16 days (86,000 / (8,190 - 2,870)), and a 3,024-item entry
 // takes 7.5 to 9 hours (ingest lag trace, 2026-12-09). So one
 // invocation now runs several batches, within BATCH_START_DEADLINE_MS and
 // CPU_BUDGET_MS. A batch stays at 100 items, so the first batch alone costs
@@ -49,7 +50,9 @@ import {
 export const MAX_ITEMS = 100;
 
 // No new batch starts after this (from the start of the request). A batch that
-// starts just before it runs its start and catalog RPCs, then fetches until
+// starts just before it runs its start RPC (the catalog read is two RPCs, but
+// it is cached after the first batch, so the 2 x 25 below is a bound that covers
+// it and not a count of calls), then fetches until
 // DEADLINE_MS, then the apply and fail RPCs: max(55 + 2 + 30, 38 + 2 x 25) + 2 x
 // 25 = 138 s, inside the 150 s wall clock and the 160 s lease (test D1-H9a).
 export const BATCH_START_DEADLINE_MS = 38_000;
@@ -91,7 +94,7 @@ export const MAX_RETRY_WAIT_MS = RETRY_DELAY_MS * (MAX_ATTEMPTS - 1); // the lon
 export interface RunStats {
   duration_ms: number;
   cpu_ms: number; // summed time of the synchronous parse sections (no network)
-  lag_seconds: number | null; // newest deltaLog fetchTime minus the cursor after the run; null if unknown
+  lag_seconds: number | null; // newest deltaLog fetchTime minus the cursor after the run; whole entries, so a cursor inside the newest entry reads 0; null if unknown
   entries: number;
   items: number;
   fetched: number;

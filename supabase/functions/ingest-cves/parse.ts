@@ -265,7 +265,7 @@ function parseItem(x: unknown): DeltaItem | InvalidItem {
     text = String(x);
   }
   const why = !CVE_ID.test(id) ? "deltaLog item has no valid cveId" : "deltaLog item has no valid dateUpdated";
-  return { invalid: issue("invalid_record", id, "", "", `${why}: ${text}`) };
+  return { invalid: issue("invalid_record", badText(id) ? "" : id, "", "", `${why}: ${text}`) };
 }
 
 function parseEntry(x: unknown, i: number): DeltaEntry {
