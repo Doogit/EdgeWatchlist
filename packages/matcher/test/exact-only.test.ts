@@ -76,7 +76,7 @@ test("(+) filedByVendor false appends exactly one rule, after the exact rules; i
   assert.deepEqual(norm(pf[0]), norm(pf[0]));
 });
 
-test("d26 rule only for exact-only, default-unknown entries: positive and negative shapes", () => {
+test("d26 rule only for exact-only entries whose default is not affected: positive and negative shapes", () => {
   // Positive first: two exact versions still get exactly one d26 rule.
   const two = norm(entry([{ version: "2.8.0", status: "affected" }, { version: "2.8.1", status: "affected" }], "unknown"), { filedByVendor: false });
   assert.equal(two.rules.filter(isD26).length, 1);
@@ -98,12 +98,15 @@ test("d26 rule only for exact-only, default-unknown entries: positive and negati
   assert.ok(unparsed.rules.some((r) => r.kind === "unparsed"));
   assert.equal(hasD26(unparsed), false);
 
-  // defaultStatus unaffected: no extra rule, 2.8.0 is not_affected.
+  // defaultStatus unaffected (D-26, 2026-12-09 dated line): the filer's default no longer clears other
+  // versions. One d26 rule, 2.8.0 is unverified with the D-26 reason; the entry keeps its default.
   const unaff = norm(entry([{ version: "2.8.1", status: "affected" }], "unaffected"), { filedByVendor: false });
-  assert.equal(hasD26(unaff), false);
-  assert.equal(evaluate([unaff], { version: "2.8.0" }).status, "not_affected");
+  assert.deepEqual(unaff.rules.at(-1), D26);
+  assert.equal(unaff.defaultStatus, "unaffected");
+  assert.equal(evaluate([unaff], { version: "2.8.0" }).status, "unverified");
+  assert.match(evaluate([unaff], { version: "2.8.0" }).reason, REASON_A);
 
-  // defaultStatus affected: no extra rule, 2.8.0 is affected.
+  // defaultStatus affected: no extra rule, 2.8.0 is affected (a catch-all unknown would weaken it to unverified).
   const aff = norm(entry([{ version: "2.8.1", status: "affected" }], "affected"), { filedByVendor: false });
   assert.equal(hasD26(aff), false);
   assert.equal(evaluate([aff], { version: "2.8.0" }).status, "affected");
@@ -162,7 +165,9 @@ const publishedD26Checks = (): void => {
   assert.equal(evaluate([published], { version: "2.8.1", qualifier: "CE" }).status, "affected");
 };
 
-test("(+) property over the pilot records: exact-only + unknown + non-vendor never yields not_listed; other entries are unchanged; published d26 rule evaluates", () => {
+// D-26, 2026-12-09 dated line: a filer default of "unaffected" no longer clears other versions, so an
+// exact-only non-vendor entry gets the d26 rule unless its default is "affected".
+test("(+) property over the pilot records: exact-only + default not affected + non-vendor never yields not_listed or a default not_affected; other entries are unchanged; published d26 rule evaluates", () => {
   const probes = ["0.0.1", "1.0", "2.7.2", "2.8.0", "2.9.0", "3.0.0", "9.9.9"];
   let exactOnly = 0;
   let other = 0;
@@ -170,7 +175,7 @@ test("(+) property over the pilot records: exact-only + unknown + non-vendor nev
     for (const raw of f.affected) {
       const plain = norm(raw);
       const flagged = norm(raw, { filedByVendor: false });
-      const isExactOnly = (raw.versions?.length ?? 0) > 0 && plain.rules.every((r) => r.kind === "exact") && plain.defaultStatus === "unknown";
+      const isExactOnly = (raw.versions?.length ?? 0) > 0 && plain.rules.every((r) => r.kind === "exact") && plain.defaultStatus !== "affected";
       if (!isExactOnly) {
         other++;
         assert.deepEqual(flagged, plain, `${f.id} ${raw.product} is not exact-only: rules must not change`);
@@ -184,7 +189,9 @@ test("(+) property over the pilot records: exact-only + unknown + non-vendor nev
         const before = evaluate([plain], { version: v });
         const after = evaluate([flagged], { version: v });
         assert.notEqual(after.status, "not_listed", `${f.id} ${raw.product} ${v}`);
-        if (before.status === "not_listed") assert.equal(after.status, "unverified", `${f.id} ${raw.product} ${v}`);
+        // A not_affected with no rule came from the filer's default; one with a rule is the filer's own exact unaffected listing.
+        const fromDefault = before.status === "not_listed" || (before.status === "not_affected" && before.rule === undefined);
+        if (fromDefault) assert.equal(after.status, "unverified", `${f.id} ${raw.product} ${v}`);
         else assert.equal(after.status, before.status, `${f.id} ${raw.product} ${v}`);
       }
     }

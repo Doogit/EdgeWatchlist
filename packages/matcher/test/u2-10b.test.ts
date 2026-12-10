@@ -1,0 +1,225 @@
+// U2.10b: expected behaviour, written before the change (rule 2: never not_affected by mistake).
+//   Part 1. D-26 (2026-12-09 dated line): a non-vendor exact-only record never clears other versions,
+//           whatever its defaultStatus. Real records CVE-2025-34175 and CVE-2025-34172 (VulnCheck, pfSense CE
+//           package versions, defaultStatus "unaffected") gave CE 2.8.1 and 2.7.2 not_affected.
+//   Part 2. An exclusive range whose lower bound is at or above its upper bound (Ubiquiti writes one affected
+//           version as version = lessThan, CVE-2025-23091) is not an empty range: it is unparsed, so every
+//           version is unverified. CVE-2026-34908 (ordinary ranges, same filer) is the negative case.
+//   Part 3. The pfSense clean must not drop a "-pN" patch level from an upper bound ("< 26.07.1-RELEASE-p2"
+//           read as "< 26.07.1" calls 26.07.1 not_affected).
+// Each test puts its positive assertions first, so it fails by assertion on the unchanged source; the
+// negative cases (behaviour that must not change) follow in the same test.
+// Fixtures: fixtures/u2-10b-cves.json (provenance in fixtures/u2-10b-cves.md).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { normalizeEntry } from "../src/normalize.ts";
+import { profileFor } from "../src/profiles.ts";
+import { evaluate } from "./any-version.ts";
+import type { CnaAffected, CnaVersion, NormalizedEntry } from "../src/types.ts";
+
+interface Fixture { id: string; assignerOrgId: string; affected: CnaAffected[] }
+const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10b-cves.json", import.meta.url), "utf8"));
+const record = (id: string): CnaAffected[] => {
+  const f = fixtures.find((x) => x.id === id);
+  assert.ok(f, `${id} is in the u2-10b fixtures`);
+  return f.affected;
+};
+
+const D26 = { kind: "all", status: "unknown", parser: "d26:exact-only", raw: {} };
+const REASON_A = /filed by someone other than the vendor/i;
+const isD26 = (r: { parser: string }) => r.parser === "d26:exact-only";
+const status = (e: NormalizedEntry, version: string) => evaluate([e], { version }).status;
+const firstVersion = (a: CnaAffected): CnaVersion => {
+  const v = a.versions?.[0];
+  assert.ok(v, `${a.product} has a version statement`);
+  return v;
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// Part 1. D-26 ignores defaultStatus.
+// ---------------------------------------------------------------------------------------------------------
+
+// [record, the one package version it lists]
+const PF_RECORDS = [
+  ["CVE-2025-34175", "7.0.8_2"],
+  ["CVE-2025-34172", "0.63_10"],
+] as const;
+
+test("(+/-) D-26 ignores defaultStatus (CVE-2025-34175, CVE-2025-34172): filedByVendor false gives CE 2.8.1 and 2.7.2 unverified; true or omitted stays not_affected; a range record gets no catch-all", () => {
+  // 1. filedByVendor false: other versions unverified with the D-26 reason; the listed version affected.
+  for (const [id, pkg] of PF_RECORDS) {
+    const e = normalizeEntry(record(id)[0], { filedByVendor: false });
+    for (const v of ["2.8.1", "2.7.2"]) {
+      const verdict = evaluate([e], { version: v });
+      assert.equal(verdict.status, "unverified", `${id} ${v}`);
+      assert.match(verdict.reason, REASON_A, `${id} ${v}`);
+    }
+    assert.equal(status(e, pkg), "affected", `${id} ${pkg}`);
+    // Exactly one catch-all, last; the entry's own default is left as the filer wrote it.
+    assert.equal(e.rules.filter(isD26).length, 1, id);
+    assert.deepEqual(e.rules.at(-1), D26, id);
+    assert.equal(e.defaultStatus, "unaffected", id);
+  }
+
+  // The premise: one exact-only entry each, product pfSense CE, defaultStatus unaffected.
+  for (const [id, pkg] of PF_RECORDS) {
+    const a = record(id);
+    assert.equal(a.length, 1, id);
+    assert.equal(a[0].defaultStatus, "unaffected", id);
+    assert.equal(a[0].product, "pfSense CE", id);
+    assert.deepEqual(normalizeEntry(a[0]).rules.map((r) => [r.kind, r.value]), [["exact", pkg]], id);
+  }
+
+  // 2. filedByVendor true: the vendor's own default stands. 3. omitted: direct callers unchanged.
+  for (const [id, pkg] of PF_RECORDS) {
+    for (const opts of [{ filedByVendor: true }, undefined]) {
+      const e = normalizeEntry(record(id)[0], opts);
+      assert.equal(e.rules.some(isD26), false, `${id} ${JSON.stringify(opts)}`);
+      assert.equal(status(e, "2.8.1"), "not_affected", `${id} ${JSON.stringify(opts)}`);
+      assert.equal(status(e, pkg), "affected", `${id} ${JSON.stringify(opts)}`);
+    }
+  }
+
+  // 5. A non-vendor record with any range rule gets no catch-all. Real record: CVE-2026-34908 is all ranges.
+  for (const a of record("CVE-2026-34908")) {
+    const e = normalizeEntry(a, { filedByVendor: false });
+    assert.equal(e.rules.some(isD26), false, a.product);
+    assert.deepEqual(e, normalizeEntry(a), a.product);
+  }
+  // Synthetic: one exact plus one range, default unaffected.
+  const mixed = normalizeEntry(
+    {
+      vendor: "Netgate",
+      product: "pfSense CE",
+      defaultStatus: "unaffected",
+      versions: [
+        { version: "2.8.1", status: "affected" },
+        { version: "2.0.0", lessThan: "2.5.0", status: "affected" },
+      ],
+    },
+    { filedByVendor: false },
+  );
+  assert.equal(mixed.rules.some(isD26), false);
+  assert.equal(status(mixed, "2.7.2"), "not_affected");
+  // 4. The existing D-26 tests (defaultStatus unknown, and affected left alone) are in test/exact-only.test.ts.
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Part 2. Exclusive ranges with lo >= hi are not empty ranges.
+// ---------------------------------------------------------------------------------------------------------
+
+const UBNT_PROBES = ["4.0.6", "4.1.10", "4.1.11", "4.1.12", "4.1.13", "4.2.0", "5.0"];
+const ubnt = (v: CnaVersion): NormalizedEntry =>
+  normalizeEntry({ vendor: "Ubiquiti Inc", product: "UDM", defaultStatus: "unaffected", versions: [{ status: "affected", versionType: "semver", ...v }] });
+
+test("(+/-) exclusive range with lo >= hi (CVE-2025-23091 equal bounds, synthetic lo > hi) is unparsed and never not_affected; ordinary and inclusive ranges unchanged", () => {
+  // Real record: every entry is unparsed; the equal version, below and above are unverified.
+  for (const a of record("CVE-2025-23091")) {
+    for (const opts of [undefined, { filedByVendor: true }, { filedByVendor: false }]) {
+      const e = normalizeEntry(a, opts);
+      assert.deepEqual(e.rules.map((r) => r.kind), ["unparsed"], `${a.product} ${JSON.stringify(opts)}`);
+      for (const v of [...UBNT_PROBES, firstVersion(a).version ?? ""]) {
+        assert.equal(status(e, v), "unverified", `${a.product} ${v} ${JSON.stringify(opts)}`);
+      }
+    }
+  }
+  // The whole record at once, no platform given.
+  const all = record("CVE-2025-23091").map((a) => normalizeEntry(a));
+  for (const v of UBNT_PROBES) assert.notEqual(evaluate(all, { version: v }).status, "not_affected", v);
+
+  // Synthetic lo > hi, and bounds equal by comparison but not by text (missing components count as zero).
+  for (const c of [
+    { version: "4.2.0", lessThan: "4.1.0" },
+    { version: "4.1.13", lessThan: "4.1.13.0" },
+    { version: "4.1.13.0", lessThan: "4.1.13" },
+  ]) {
+    const e = ubnt(c);
+    assert.deepEqual(e.rules.map((r) => r.kind), ["unparsed"], JSON.stringify(c));
+    for (const v of ["4.0.0", "4.1.0", "4.1.5", "4.1.13", "4.2.0", "5.0"]) assert.equal(status(e, v), "unverified", `${JSON.stringify(c)} ${v}`);
+  }
+
+  // The premise: version equals lessThan in every entry, with no lessThanOrEqual, default unaffected.
+  const recs = record("CVE-2025-23091");
+  assert.equal(recs.length, 12);
+  for (const x of recs) {
+    const v = firstVersion(x);
+    assert.equal(x.defaultStatus, "unaffected", x.product);
+    assert.equal(x.versions?.length, 1, x.product);
+    assert.equal(v.version, v.lessThan, x.product);
+    assert.equal(v.lessThanOrEqual, undefined, x.product);
+  }
+
+  // Negative: ordinary ranges are unchanged. Real record CVE-2026-34908 (0 .. < X).
+  const byProduct = new Map(record("CVE-2026-34908").map((a) => [a.product, normalizeEntry(a)]));
+  const udm = byProduct.get("UDM");
+  assert.ok(udm);
+  assert.deepEqual(udm.rules.map((r) => [r.kind, r.lo, r.hi]), [["range", undefined, "5.1.12"]]);
+  assert.equal(status(udm, "4.1.13"), "affected");
+  assert.equal(status(udm, "5.1.11"), "affected");
+  assert.equal(status(udm, "5.1.12"), "not_affected");
+  assert.equal(status(udm, "5.2.0"), "not_affected");
+  const unas = byProduct.get("UNAS-Pro");
+  assert.ok(unas);
+  assert.equal(status(unas, "5.1.9"), "affected");
+  assert.equal(status(unas, "5.1.10"), "not_affected");
+  // Synthetic lo < hi.
+  const syn = ubnt({ version: "4.1.0", lessThan: "4.1.13" });
+  assert.deepEqual(syn.rules.map((r) => [r.kind, r.lo, r.hi]), [["range", "4.1.0", "4.1.13"]]);
+  assert.equal(status(syn, "4.1.0"), "affected");
+  assert.equal(status(syn, "4.1.12"), "affected");
+  assert.equal(status(syn, "4.1.13"), "not_affected");
+  assert.equal(status(syn, "4.0.9"), "not_affected");
+
+  // Negative: an inclusive range with equal bounds is one version, not unparsed.
+  const incl = ubnt({ version: "4.1.13", lessThanOrEqual: "4.1.13" });
+  assert.deepEqual(incl.rules.map((r) => [r.kind, r.lo, r.hi, r.hiInclusive]), [["range", "4.1.13", "4.1.13", true]]);
+  assert.equal(status(incl, "4.1.13"), "affected");
+  assert.equal(status(incl, "4.1.12"), "not_affected");
+  assert.equal(status(incl, "4.2.0"), "not_affected");
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Part 3. pfSense: an upper bound's -pN patch level is not decoration.
+// No pilot or labelled record has this shape: the entry below is synthetic, shaped exactly like the repro in
+// the U3.6 round-6 review finding ({version "0", lessThan "26.07.1-RELEASE-p2"}).
+// ---------------------------------------------------------------------------------------------------------
+
+const PF_PATTERN = String.raw`^\d{2}\.\d{2}(\.\d{1,2})?(-RELEASE)?$`;
+const plus = (upper: string): NormalizedEntry =>
+  normalizeEntry({
+    vendor: "Netgate",
+    product: "pfSense Plus",
+    defaultStatus: "unaffected",
+    versions: [{ version: "0", lessThan: upper, status: "affected", versionType: "custom" }],
+  });
+const pfStatus = (e: NormalizedEntry, version: string) => evaluate([e], { version, versionPattern: PF_PATTERN }).status;
+
+test("(+/-) pfSense bound < 26.07.1-RELEASE-p2: 26.07.1 and 26.07.1-RELEASE never not_affected, bound never shortened; bounds without -pN and installed-version cleaning unchanged", () => {
+  const e = plus("26.07.1-RELEASE-p2");
+  for (const v of ["26.07.1", "26.07.1-RELEASE"]) {
+    assert.notEqual(pfStatus(e, v), "not_affected", v);
+    assert.ok(["affected", "unverified"].includes(pfStatus(e, v)), v);
+  }
+  // Below the bound in any reading.
+  assert.ok(["affected", "unverified"].includes(pfStatus(e, "26.07")));
+  for (const r of e.rules) assert.ok(!(r.kind === "range" && r.hi === "26.07.1"), `bound shortened: ${JSON.stringify(r)}`);
+
+  // Negative: a bound without -pN is unchanged; < 26.07.1 gives 26.07.1 not_affected and 26.07 affected.
+  for (const upper of ["26.07.1", "26.07.1-RELEASE"]) {
+    const plain = plus(upper);
+    assert.deepEqual(plain.rules.map((r) => [r.kind, r.hi]), [["range", "26.07.1"]], upper);
+    assert.equal(pfStatus(plain, "26.07.1"), "not_affected", upper);
+    assert.equal(pfStatus(plain, "26.07.1-RELEASE"), "not_affected", upper);
+    assert.equal(pfStatus(plain, "26.07"), "affected", upper);
+  }
+
+  // Negative: cleaning an installed version is unchanged (-RELEASE and -RELEASE-pN are decoration, CE/Plus a
+  // qualifier; see test/properties.test.ts DECOR.pfsense).
+  const clean = profileFor("Netgate").clean;
+  assert.ok(clean);
+  assert.deepEqual(clean("2.7.2-RELEASE"), { value: "2.7.2", wildcard: false, qualifier: undefined });
+  assert.deepEqual(clean("2.7.2-RELEASE-p3"), { value: "2.7.2", wildcard: false, qualifier: undefined });
+  assert.deepEqual(clean("2.8.1 CE"), { value: "2.8.1", wildcard: false, qualifier: "CE" });
+  assert.deepEqual(clean("26.07.1 Plus"), { value: "26.07.1", wildcard: false, qualifier: "Plus" });
+});

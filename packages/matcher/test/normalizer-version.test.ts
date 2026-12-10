@@ -74,9 +74,9 @@ const HASH_B = "b".repeat(64);
 
 const FILE_A = { normalizer_version: NORMALIZER_VERSION, rules_sha256: HASH_A, own_filer_org_ids_sha256: HASH_A };
 
-test("NORMALIZER_VERSION is the string 4 (U2.10 D-26 exact-only non-vendor records); own_filer_org_ids hash guard", () => {
-  // Positive first: fails on origin/main source (version 3).
-  assert.equal(NORMALIZER_VERSION, "4");
+test("NORMALIZER_VERSION is the string 5 (U2.10b D-26 ignores defaultStatus, equal-bound ranges, pfSense -pN bounds); own_filer_org_ids hash guard", () => {
+  // Positive first: fails on origin/main source (version 4).
+  assert.equal(NORMALIZER_VERSION, "5");
 
   // Catalog own_filer_org_ids match the checked-in hash (D-26: a change needs a NORMALIZER_VERSION bump).
   assert.equal((checkedIn as { own_filer_org_ids_sha256?: unknown }).own_filer_org_ids_sha256, computeOwnFilerHash());
