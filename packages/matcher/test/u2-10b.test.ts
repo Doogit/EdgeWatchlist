@@ -214,19 +214,28 @@ test("(+/-) pfSense affected bound < or <= 26.07.1-RELEASE-p2 reads as <= 26.07.
     assert.deepEqual(e.rules.map((r) => [r.kind, r.status, r.hi, r.hiInclusive]), [["range", "affected", "26.07.1", true]]);
     for (const r of e.rules) assert.ok(!(r.kind === "range" && r.hi === "26.07.1" && !r.hiInclusive), `bound shortened and exclusive: ${JSON.stringify(r)}`);
   }
-  // Negative: an unaffected or unknown -pN upper bound (< or <=) is still unparsed (reading it inclusive would
-  // clear p0). Evaluate ignores an unparsed unaffected rule, so the default affected stands; unknown blocks.
-  for (const [st, want] of [["unaffected", "affected"], ["unknown", "unverified"]]) {
-    for (const bound of [{ lessThan: "26.07.1-RELEASE-p2" }, { lessThanOrEqual: "26.07.1-RELEASE-p2" }]) {
-      const u = normalizeEntry({
-        vendor: "Netgate",
-        product: "pfSense Plus",
-        defaultStatus: "affected",
-        versions: [{ version: "0", ...bound, status: st, versionType: "custom" }],
-      });
-      assert.deepEqual(u.rules.map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]], `${st} ${JSON.stringify(bound)}`);
-      for (const v of ["26.07", "26.07.1"]) assert.equal(pfStatus(u, v), want, `${st} ${JSON.stringify(bound)} ${v}`);
-    }
+  // Negative: an unaffected -pN upper bound (< or <=) is still unparsed (reading it inclusive would clear p0).
+  // Evaluate ignores an unparsed unaffected rule, so the default affected stands.
+  // Review round 4 (SF2): an unknown -pN upper bound reads as "<= X" like the affected one. An unknown hit only
+  // blocks, so the wider read over-blocks only X's later patch levels; a version above X keeps the default.
+  for (const bound of [{ lessThan: "26.07.1-RELEASE-p2" }, { lessThanOrEqual: "26.07.1-RELEASE-p2" }]) {
+    const u = normalizeEntry({
+      vendor: "Netgate",
+      product: "pfSense Plus",
+      defaultStatus: "affected",
+      versions: [{ version: "0", ...bound, status: "unaffected", versionType: "custom" }],
+    });
+    assert.deepEqual(u.rules.map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]], `unaffected ${JSON.stringify(bound)}`);
+    for (const v of ["26.07", "26.07.1"]) assert.equal(pfStatus(u, v), "affected", `unaffected ${JSON.stringify(bound)} ${v}`);
+    const k = normalizeEntry({
+      vendor: "Netgate",
+      product: "pfSense Plus",
+      defaultStatus: "affected",
+      versions: [{ version: "0", ...bound, status: "unknown", versionType: "custom" }],
+    });
+    for (const v of ["26.07", "26.07.0", "26.07.1", "26.07.1-RELEASE"]) assert.equal(pfStatus(k, v), "unverified", `unknown ${JSON.stringify(bound)} ${v}`);
+    for (const v of ["26.07.2", "26.11", "27.01"]) assert.equal(pfStatus(k, v), "affected", `unknown ${JSON.stringify(bound)} ${v}`);
+    assert.deepEqual(k.rules.map((r) => [r.kind, r.status, r.hi, r.hiInclusive]), [["range", "unknown", "26.07.1", true]], `unknown ${JSON.stringify(bound)}`);
   }
 
   // Negative: a bound without -pN is unchanged; < 26.07.1 gives 26.07.1 not_affected and 26.07 affected.
