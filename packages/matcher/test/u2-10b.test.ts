@@ -214,16 +214,19 @@ test("(+/-) pfSense affected bound < or <= 26.07.1-RELEASE-p2 reads as <= 26.07.
     assert.deepEqual(e.rules.map((r) => [r.kind, r.status, r.hi, r.hiInclusive]), [["range", "affected", "26.07.1", true]]);
     for (const r of e.rules) assert.ok(!(r.kind === "range" && r.hi === "26.07.1" && !r.hiInclusive), `bound shortened and exclusive: ${JSON.stringify(r)}`);
   }
-  // Negative: an unaffected or unknown -pN upper bound is still unparsed (reading it inclusive would clear p0).
-  for (const st of ["unaffected", "unknown"]) {
-    const u = normalizeEntry({
-      vendor: "Netgate",
-      product: "pfSense Plus",
-      defaultStatus: "affected",
-      versions: [{ version: "0", lessThan: "26.07.1-RELEASE-p2", status: st, versionType: "custom" }],
-    });
-    assert.deepEqual(u.rules.map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]], st);
-    for (const v of ["26.07", "26.07.1"]) assert.equal(pfStatus(u, v), "unverified", `${st} ${v}`);
+  // Negative: an unaffected or unknown -pN upper bound (< or <=) is still unparsed (reading it inclusive would
+  // clear p0). Evaluate ignores an unparsed unaffected rule, so the default affected stands; unknown blocks.
+  for (const [st, want] of [["unaffected", "affected"], ["unknown", "unverified"]]) {
+    for (const bound of [{ lessThan: "26.07.1-RELEASE-p2" }, { lessThanOrEqual: "26.07.1-RELEASE-p2" }]) {
+      const u = normalizeEntry({
+        vendor: "Netgate",
+        product: "pfSense Plus",
+        defaultStatus: "affected",
+        versions: [{ version: "0", ...bound, status: st, versionType: "custom" }],
+      });
+      assert.deepEqual(u.rules.map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]], `${st} ${JSON.stringify(bound)}`);
+      for (const v of ["26.07", "26.07.1"]) assert.equal(pfStatus(u, v), want, `${st} ${JSON.stringify(bound)} ${v}`);
+    }
   }
 
   // Negative: a bound without -pN is unchanged; < 26.07.1 gives 26.07.1 not_affected and 26.07 affected.
