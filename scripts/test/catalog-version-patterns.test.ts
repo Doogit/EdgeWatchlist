@@ -57,6 +57,7 @@ const CISCO = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`;
 const UNIFI = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,3}$`;
 const FORTI = String.raw`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`;
 const PLUS = String.raw`^\d{2}\.\d{2}(\.\d{1,2})?(-RELEASE)?$`;
+const CE = String.raw`^2\.\d{1,2}\.\d{1,2}(-RELEASE)?$`;
 
 interface PatternCase {
   slug: string;
@@ -131,6 +132,15 @@ const PATTERNS: PatternCase[] = [
     record: ["25.11", "25.11.1", "26.07", "26.07.1", "25.11-RELEASE"],
     reject: ["21.02-p1", "25", "25.11.1.1"],
     thin: true,
+  },
+  // pfSense CE: released by the Lane C panel (docs/reviews/2026-12-08-pfsense-ce-panel.md).
+  // A patch level (-pN) stays unverified, as the hint says.
+  {
+    slug: "pfsense-ce",
+    pattern: CE,
+    real: ["2.7.0", "2.9.1", "2.4.5"],
+    record: ["2.8.1", "2.8.1-RELEASE"],
+    reject: ["2.4.5-p1", "2.8.1-RELEASE-p1", "2.8", "2.8.1.1", "v2.8.1", "25.11", "3.0.0"],
   },
 ];
 
@@ -403,8 +413,38 @@ for (const c of PATTERNS)
   });
 
 // N2 and the Fireware hold
-test("N2: pfSense CE has no version_pattern in this PR (CP-5 finding 1 awaits a panel ruling)", () => {
-  assert.ok(get("pfsense-ce").version_pattern == null);
+// The other pfSense products (pfsense, pfsense-pkg-frr) keep no pattern: N3 pins every product outside PATTERNS.
+
+// N5: with the CE pattern set, a third-party record that names pfSense CE but lists one package version
+// (CVE-2025-34175 shape: Suricata 7.0.8_2, defaultStatus "unaffected", not filed by the vendor) must not
+// clear a CE version. Before the pattern, every CE version was unverified; the pattern must not turn that
+// into not_affected (rule 2; D-26 as ruled 2026-12-09).
+test("N5: CE 2.8.1 under the catalog pattern stays unverified on a third-party package-version record", () => {
+  const entry = normalizeEntry(
+    {
+      vendor: "Netgate",
+      product: "pfSense CE",
+      defaultStatus: "unaffected",
+      versions: [{ version: "7.0.8_2", status: "affected", versionType: "custom" }],
+    },
+    { filedByVendor: false },
+  );
+  const versionPattern = get("pfsense-ce").version_pattern;
+  assert.equal(typeof versionPattern, "string", "version_pattern not set");
+  for (const version of ["2.8.1", "2.8.1-RELEASE"])
+    assert.equal(evaluate([entry], { version, versionPattern }).status, "unverified", version);
+});
+
+test("P5: pfSense vendor notes explain the third-party package-version records for CE", () => {
+  const j = JSON.parse(readFileSync(`${vendorsDir}/pfsense.json`, "utf8")) as { vendor: { notes?: string } };
+  const notes = j.vendor.notes ?? "";
+  assert.ok(notes.startsWith("Netgate does not file its own CVE records"), "existing note kept");
+  assert.ok(
+    notes.includes(
+      "Some third-party records name pfSense CE but list package versions (Suricata, Snort, HAProxy, Status_Traffic_Totals); these show as unverified for CE. Check the package version in System > Package Manager. Per-package products (e.g. pfsense-pkg-frr) are used only when the CNA product string names the package.",
+    ),
+    "CE package-version note added",
+  );
 });
 
 // Fireware OS hold: three own-filer records use a bare exact version as a range start under defaultStatus
@@ -507,9 +547,9 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (11: Meraki MR left the list when it was held in U2.4e); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products plus the 11 earlier ones carry a pattern; the 16 held products carry none; 11 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 55);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 55);
+test("P6: the 44 U2.4e products plus the 12 earlier ones carry a pattern; the 16 held products carry none; 11 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 56);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 56);
   assert.equal(HELD_NO_PATTERN.length, 16);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 11);

@@ -54,7 +54,8 @@ test("sample watchlist verdict counts (Oct-Nov cohort)", () => {
   assert.deepEqual(count("File Station 5", "5.5.6.5243"), [0, 3, 0, 0]);
   // U2.4e r2 N13: one build below the fix is affected (the affected-side pin).
   assert.deepEqual(count("File Station 5", "5.5.6.5242"), [3, 0, 0, 0]);
-  assert.deepEqual(count("pfSense CE", "2.8.1"), [0, 0, 0, 17]);
+  // U2.4 pfSense CE pattern (2026-12-10): 2.8.1 fits the pattern, so the counts equal the rule-logic counts below.
+  assert.deepEqual(count("pfSense CE", "2.8.1"), [17, 0, 0, 0]);
   assert.deepEqual(count("pfSense Plus", "26.07.1"), [0, 17, 0, 0]);
 });
 
