@@ -223,3 +223,87 @@ test("(+/-) pfSense bound < 26.07.1-RELEASE-p2: 26.07.1 and 26.07.1-RELEASE neve
   assert.deepEqual(clean("2.8.1 CE"), { value: "2.8.1", wildcard: false, qualifier: "CE" });
   assert.deepEqual(clean("26.07.1 Plus"), { value: "26.07.1", wildcard: false, qualifier: "Plus" });
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Part 4 (review round 1). A fix is usually written as a pair: affected "< X" plus unaffected ">= X" or an
+// exact unaffected X. With X = "26.07.1-RELEASE-p2", a "-pN" dropped from the unaffected lower bound or exact
+// value reads as "26.07.1 is unaffected", which hides the vulnerable p0 (S1). A reversed inclusive range
+// ("4.1.13 .. <= 4.1.11") is as empty as a reversed exclusive one (S2). All entries synthetic: no pilot or
+// labelled record has these shapes.
+// ---------------------------------------------------------------------------------------------------------
+
+const pf = (defaultStatus: string, versions: CnaVersion[]): NormalizedEntry =>
+  normalizeEntry({ vendor: "Netgate", product: "pfSense Plus", defaultStatus, versions: versions.map((v) => ({ versionType: "custom", ...v })) });
+const P0 = ["26.07.1", "26.07.1-RELEASE"];
+
+test("(+/-) pfSense -pN on an unaffected lower bound or exact value (affected < X-p2 paired with unaffected X-p2): 26.07.1 and 26.07.1-RELEASE never not_affected; upper-case -P2 too; an affected -pN lower bound still over-reports affected", () => {
+  const cases: [string, NormalizedEntry][] = [];
+  for (const p2 of ["26.07.1-RELEASE-p2", "26.07.1-RELEASE-P2", "26.07.1-release-P2"]) {
+    // A: affected < X plus unaffected X .. *, default unaffected.
+    cases.push([`A ${p2}`, pf("unaffected", [{ version: "0", lessThan: p2, status: "affected" }, { version: p2, lessThan: "*", status: "unaffected" }])]);
+    // B: affected < X plus exact unaffected X, default unknown and unaffected.
+    for (const d of ["unknown", "unaffected"]) {
+      cases.push([`B ${p2} ${d}`, pf(d, [{ version: "0", lessThan: p2, status: "affected" }, { version: p2, status: "unaffected" }])]);
+    }
+    // B2, B3: default affected, only the unaffected -pN statement (exact, then X .. *).
+    cases.push([`B2 ${p2}`, pf("affected", [{ version: p2, status: "unaffected" }])]);
+    cases.push([`B3 ${p2}`, pf("affected", [{ version: p2, lessThan: "*", status: "unaffected" }])]);
+  }
+  for (const [name, e] of cases) {
+    for (const v of P0) {
+      assert.notEqual(pfStatus(e, v), "not_affected", `${name} ${v}`);
+      assert.ok(["affected", "unverified"].includes(pfStatus(e, v)), `${name} ${v}`);
+    }
+    // No unaffected rule claims 26.07.1 by a shortened value or lower bound.
+    for (const r of e.rules) {
+      assert.ok(!(r.status === "unaffected" && (r.value === "26.07.1" || r.lo === "26.07.1")), `${name} shortened: ${JSON.stringify(r)}`);
+    }
+  }
+  // B2 and B3: the vendor says everything but the fix is affected; the p0 is affected (the -pN statement is ignored).
+  for (const [name, e] of cases.filter(([n]) => n.startsWith("B2") || n.startsWith("B3"))) {
+    for (const v of P0) assert.equal(pfStatus(e, v), "affected", `${name} ${v}`);
+  }
+
+  // N1: upper-case -P2 on an upper bound is lossy too.
+  for (const upper of ["26.07.1-RELEASE-P2", "26.07.1-release-P2"]) {
+    for (const v of P0) assert.notEqual(pfStatus(plus(upper), v), "not_affected", `${upper} ${v}`);
+  }
+
+  // Negative: an affected lower bound with -pN still reads as 26.07.1 and over-reports (the safe direction).
+  const over = pf("unaffected", [{ version: "26.07.1-RELEASE-p2", lessThan: "26.07.2", status: "affected" }]);
+  assert.deepEqual(over.rules.map((r) => [r.kind, r.lo, r.hi]), [["range", "26.07.1", "26.07.2"]]);
+  for (const v of P0) assert.equal(pfStatus(over, v), "affected", v);
+  assert.equal(pfStatus(over, "26.07.2"), "not_affected");
+  // Negative: an unaffected statement without -pN is unchanged.
+  const fixed = pf("unaffected", [{ version: "0", lessThan: "26.07.1", status: "affected" }, { version: "26.07.1-RELEASE", lessThan: "*", status: "unaffected" }]);
+  assert.deepEqual(fixed.rules.map((r) => [r.kind, r.status, r.lo, r.hi]), [["range", "affected", undefined, "26.07.1"], ["range", "unaffected", "26.07.1", undefined]]);
+  for (const v of P0) assert.equal(pfStatus(fixed, v), "not_affected", v);
+  assert.equal(pfStatus(fixed, "26.07"), "affected");
+  const exactFixed = pf("affected", [{ version: "26.07.1", status: "unaffected" }]);
+  assert.equal(pfStatus(exactFixed, "26.07.1"), "not_affected");
+  assert.equal(pfStatus(exactFixed, "26.07"), "affected");
+});
+
+test("(+/-) reversed inclusive range (lessThanOrEqual below version; Ubiquiti and generic) is unparsed and never not_affected; lo == hi with <= stays one affected version", () => {
+  // C: Ubiquiti 4.1.13 .. <= 4.1.11.
+  const c = ubnt({ version: "4.1.13", lessThanOrEqual: "4.1.11" });
+  for (const v of ["4.1.10", "4.1.11", "4.1.12", "4.1.13", "4.2.0"]) assert.equal(status(c, v), "unverified", `C ${v}`);
+  assert.deepEqual(c.rules.map((r) => r.kind), ["unparsed"]);
+  // C2: generic vendor 2.0 .. <= 1.9.
+  const c2 = normalizeEntry({ vendor: "Acme", product: "X", defaultStatus: "unaffected", versions: [{ version: "2.0", lessThanOrEqual: "1.9", status: "affected" }] });
+  for (const v of ["1.8", "1.9", "2.0", "2.1"]) assert.equal(status(c2, v), "unverified", `C2 ${v}`);
+  assert.deepEqual(c2.rules.map((r) => r.kind), ["unparsed"]);
+
+  // Negative: equal bounds with <= (also equal by comparison only) are one affected version.
+  for (const hi of ["4.1.13", "4.1.13.0"]) {
+    const one = ubnt({ version: "4.1.13", lessThanOrEqual: hi });
+    assert.deepEqual(one.rules.map((r) => r.kind), ["range"], hi);
+    assert.equal(status(one, "4.1.13"), "affected", hi);
+    assert.equal(status(one, "4.1.12"), "not_affected", hi);
+    assert.equal(status(one, "4.1.14"), "not_affected", hi);
+  }
+  // Negative: an ordinary inclusive range is unchanged.
+  const ord = ubnt({ version: "4.1.0", lessThanOrEqual: "4.1.11" });
+  assert.equal(status(ord, "4.1.11"), "affected");
+  assert.equal(status(ord, "4.1.12"), "not_affected");
+});

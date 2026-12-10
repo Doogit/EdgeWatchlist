@@ -11,12 +11,14 @@ import type { CnaAffected } from "../src/types.ts";
 
 interface Fixture { id: string; affected: CnaAffected[] }
 const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/pilot-cves.json", import.meta.url), "utf8"));
+// U2.10b's real records add the equal-bound (CVE-2025-23091) and non-vendor exact-only shapes to the hash.
+const u210b: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10b-cves.json", import.meta.url), "utf8"));
 const checkedIn: unknown = JSON.parse(readFileSync(new URL("./normalizer-version.json", import.meta.url), "utf8"));
 
 // Hash both the plain path and the D-26 path (filedByVendor false), so a change to either is caught.
 const computeHash = (): string => {
   const all = [];
-  for (const f of fixtures) for (const e of f.affected) all.push([normalizeEntry(e), normalizeEntry(e, { filedByVendor: false })]);
+  for (const f of [...fixtures, ...u210b]) for (const e of f.affected) all.push([normalizeEntry(e), normalizeEntry(e, { filedByVendor: false })]);
   return createHash("sha256").update(JSON.stringify(all), "utf8").digest("hex");
 };
 
@@ -102,8 +104,9 @@ test("checked-in normalizer_version equals the export", () => {
   assert.equal((checkedIn as { normalizer_version?: unknown }).normalizer_version, NORMALIZER_VERSION);
 });
 
-test("rules hash of the 402 pilot records equals the checked-in hash", () => {
+test("rules hash of the 402 pilot records and the U2.10b records equals the checked-in hash", () => {
   assert.equal(fixtures.length, 402);
+  assert.ok(u210b.length > 0);
   assert.deepEqual(check(checkedIn, NORMALIZER_VERSION, computeHash(), computeOwnFilerHash()), []);
 });
 
