@@ -89,7 +89,29 @@ What this does not settle (still open):
 
 ## 6. Planned GET probe (U3.2, 2026-12-09)
 
-Not run yet. U3.2 extends `scripts/storage-probe.ts`: after the step 4 HEADs it sends an anonymous GET to each of the four objects and logs the full headers (`4-get-<object>`), and the report's `dataGet` field gives the `Cache-Control` a GET returns for `data-cc.json` and `data-cc-raw.json` and whether it equals `public, max-age=31536000, immutable`. It still uses a throwaway `probe-*` bucket, not `published`. It runs on hosted only after U3.2 merges, through `gh workflow run storage-probe.yml` with the owner's approval on `supabase-prod`. Results go in a new dated section here; until then the long-cache data-file header stays open (section 5).
+Not run yet. U3.2 extends `scripts/storage-probe.ts`: after the step 4 HEADs it sends an anonymous GET to each of the four objects and logs the full headers (`4-get-<object>`), and the report's `dataGet` field gives the `Cache-Control` a GET returns for `data-cc.json` and `data-cc-raw.json` and whether it equals `public, max-age=31536000, immutable`. It still uses a throwaway `probe-*` bucket, not `published`. It runs on hosted only after U3.2 merges, through `gh workflow run storage-probe.yml` with the owner's approval on `supabase-prod`. Results go in a new dated section here; until then the long-cache data-file header stays open (section 5). Ran 2026-12-10: see section 7.
+
+## 7. Hosted GET probe results (2026-12-10, Free plan)
+
+Run: `storage-probe.yml` run 48353909556 on `main` (after U3.2), 2026-12-10 05:02 to 05:05 UTC, bucket `probe-cors-cache-20261210`, same uploads as section 5 step 2. New in this run: an anonymous GET of each object right after the step 4 HEADs (`4-get-<object>`). Full headers are in the run's "Probe" step log and its `storage-probe: REPORT {...}` line. The bucket and objects were deleted and read back as gone (`objectGone: true`, `bucketGone: true`).
+
+| Object, upload path | `cache-control` on GET | `cf-cache-status` |
+|---|---|---|
+| `data-cc-raw.json`, raw body with `Cache-Control: public, max-age=31536000, immutable` request header | `public, max-age=31536000, immutable` | MISS |
+| `data-cc.json`, multipart `cacheControl` `public, max-age=31536000, immutable` | `public, max-age=public, max-age=31536000, immutable` (mangled) | MISS |
+| `with-cc.json`, multipart `cacheControl` `60` | `public, max-age=60` | MISS |
+| `no-cc.json`, no option | `no-cache` | MISS |
+
+Every GET also carried `x-smart-cdn: true`; every HEAD again returned `private, no-cache` and `DYNAMIC`, as in section 5.
+
+Step 7 (replace `with-cc.json`, then GET every 10 s), now with the object already cached by the step 4 GET: seconds 0 to 50 returned the **old** content (`HIT`, old `last-modified`); second 60 returned the new content (`MISS`), then `HIT` with the new content to second 120.
+
+What this settles:
+- **The long-cache data-file header.** Uploading with a raw `Cache-Control` request header stores and serves `public, max-age=31536000, immutable` exactly, as D-50 requires. The multipart `cacheControl` field is not usable for it: the server prefixes `public, max-age=` to whatever is sent, so it only works for a bare number of seconds (as `60` does). The publisher (U3.5) must upload data files with the raw-header path, or send a bare number and accept losing `immutable`. A GET of each written data file is a cheap check that the header is right.
+- **Staleness after replacing a cached `index.json`.** One sample: a cached object served the old content for about 50 to 60 seconds after the replace, then the new content. So staleness was bounded by `max-age=60`; `x-smart-cdn: true` did not purge the cached copy on overwrite on this Free project. Plan for up to `max-age` seconds of stale `index.json` after a publish, which D-50's "index `max-age` 60 or less" already allows.
+- **HEAD is not evidence about GET.** Confirmed: HEAD returned `private, no-cache` for all four objects while GET returned what was stored.
+
+Still open: conditional requests and reading `ETag` from a page script (section 5), and egress (section 3).
 
 ## Hosted probe plan for Lane B
 
