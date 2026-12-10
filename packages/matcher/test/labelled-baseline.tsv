@@ -1,0 +1,46 @@
+cve_id	vendor	product	version	expected	status	reason
+CVE-2023-25610	fortinet	fortios	7.2.1	affected	unverified	product name not yet mapped: FortiOS-6K7K, FortiWeb
+CVE-2023-47219	qnap	qumagie	2.2.0	affected	unverified	version pattern not set
+CVE-2023-47219	qnap	qumagie	2.2.1	not_affected	unverified	version pattern not set
+CVE-2024-20478	cisco	cisco-application-policy-infrastructure-controller-apic	6.0(6b)	affected	unverified	version pattern not set
+CVE-2024-20509	cisco	cisco-meraki-mx-firmware	18.107.12	affected	unverified	version pattern not set
+CVE-2024-22397	sonicwall	sonicos	7.1.1-7047	affected	unverified	version pattern not set
+CVE-2024-23671	fortinet	fortisandbox	4.0.5	not_affected	unverified	version pattern not set
+CVE-2024-31491	fortinet	fortisandbox	4.4.2	affected	unverified	version pattern not set
+CVE-2025-13937	watchguard	fireware-os	12.10.0	affected	unverified	version pattern not set
+CVE-2025-29871	qnap	file-station-5	5.5.0.0	affected	unverified	version pattern not set
+CVE-2025-29871	qnap	file-station-5	5.5.6.4847	not_affected	unverified	version pattern not set
+CVE-2025-30275	qnap	qsync-central	4.5.0.6	affected	unverified	version pattern not set
+CVE-2025-30275	qnap	qsync-central	4.5.0.7	not_affected	unverified	version pattern not set
+CVE-2025-53595	qnap	qsync-central	5.0.0	affected	unverified	version pattern not set
+CVE-2025-53595	qnap	qsync-central	5.0.0.2	not_affected	unverified	version pattern not set
+CVE-2025-58467	qnap	qsync-central	5.0.0.3	affected	unverified	version pattern not set
+CVE-2025-58467	qnap	qsync-central	5.0.0.4	not_affected	unverified	version pattern not set
+CVE-2025-68648	fortinet	fortianalyzer	7.4.3	affected	affected	>= 7.4.0 and <= 7.4.7
+CVE-2026-0402	sonicwall	sonicos	7.0.1-5169	affected	unverified	version pattern not set
+CVE-2026-102257	sonicwall	sma1000	12.4.3-03526	affected	unverified	version pattern not set
+CVE-2026-109593	sonicwall	global-management-system-gms	9.5.2	affected	unverified	version pattern not set
+CVE-2026-111216	pfsense	pfsense-ce	2.9.0	affected	unverified	version pattern not set
+CVE-2026-111216	pfsense	pfsense-plus	26.07	affected	affected	< 26.07.1
+CVE-2026-111220	pfsense	pfsense-ce	2.9.0	affected	unverified	version pattern not set
+CVE-2026-111220	pfsense	pfsense-plus	26.07	affected	affected	< 26.07.1
+CVE-2026-111224	pfsense	pfsense-ce	2.9.0	affected	unverified	version pattern not set
+CVE-2026-111224	pfsense	pfsense-plus	26.07	affected	affected	< 26.07.1
+CVE-2026-111228	pfsense	pfsense-ce	2.9.0	affected	unverified	version pattern not set
+CVE-2026-111228	pfsense	pfsense-plus	26.07	affected	affected	< 26.07.1
+CVE-2026-116838	ubiquiti	airmax-m	6.3.24	affected	unverified	version pattern not set
+CVE-2026-20180	cisco	cisco-identity-services-engine-software	3.4 Patch 3	affected	unverified	version pattern not set
+CVE-2026-21633	ubiquiti	unifi-protect-application	6.1.79	affected	unverified	version pattern not set
+CVE-2026-26083	fortinet	fortisandbox	4.4.9	not_affected	unverified	version pattern not set
+CVE-2026-34911	ubiquiti	unifi-os-server	5.0.6	affected	unverified	product name not yet mapped: UDM, UDM-Pro, UDM-SE, UDM-Pro-Max, UDM-Beast, EFG, UDW, UDR, UDR7, UDR-5G, UNVR, UNVR-Pro, UNVR-Instant, UNVR-G2, UNVR-G2-Pro, ENVR, ENVR-Core, UNAS-2, UNAS-4, UNAS-Pro, UNAS-Pro-4, UNAS-Pro-8, UCKP, UCK, UCK-Enterprise, UCG-Ultra, UCG-Max, UCG-Fiber, UCG-Industrial
+CVE-2026-4266	watchguard	fireware-os	12.5.0	affected	unverified	version pattern not set
+CVE-2026-56128	pfsense	pfsense-ce	2.8.1	affected	unverified	version pattern not set
+CVE-2026-56128	pfsense	pfsense-ce	2.9.0	not_affected	unverified	version pattern not set
+CVE-2026-56128	pfsense	pfsense-plus	26.03	affected	affected	< 26.07
+CVE-2026-56128	pfsense	pfsense-plus	26.07	not_affected	not_affected	outside every affected range; vendor default is unaffected
+CVE-2026-56842	ubiquiti	unifi-network-application	10.3.58	affected	unverified	version pattern not set
+CVE-2026-66145	sonicwall	global-management-system-gms	9.5.2	not_affected	unverified	product name not yet mapped: GMS
+CVE-2026-76447	cisco	cisco-identity-services-engine-software	3.3 Patch 11	affected	unverified	version pattern not set
+CVE-2026-76487	cisco	cisco-unified-communications-manager	15SU4	affected	unverified	version pattern not set
+CVE-2026-77537	ubiquiti	unifi-protect-application	7.2.105	not_affected	unverified	version pattern not set
+CVE-2026-78616	watchguard	dimension	2.2.0	affected	unverified	version pattern not set
