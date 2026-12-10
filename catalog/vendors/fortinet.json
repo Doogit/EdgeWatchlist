@@ -183,6 +183,11 @@
      "source": "cna",
      "vendor": "Fortinet",
      "product": "FortiOS"
+    },
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "Fortinet FortiOS"
     }
    ],
    "cpe": [
@@ -423,29 +428,6 @@
    }
   },
   {
-   "slug": "fortisiemwindowsagent",
-   "name": "FortiSIEMWindowsAgent",
-   "kind": null,
-   "reviewed": false,
-   "aliases": [
-    {
-     "source": "cna",
-     "vendor": "Fortinet",
-     "product": "FortiSIEMWindowsAgent"
-    }
-   ],
-   "cpe": [
-    "fortinet:fortisiemwindowsagent"
-   ],
-   "platforms": [],
-   "observed": {
-    "cves": 1,
-    "version_examples": [
-     "7.4.1"
-    ]
-   }
-  },
-  {
    "slug": "fortiswitch",
    "name": "FortiSwitch",
    "kind": null,
@@ -494,6 +476,150 @@
    "vendor": "Fortinet",
    "product": "FortiClientEMS",
    "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiVoice",
+   "reason": "Phone system / UC product (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSOAR on-premise",
+   "reason": "SOAR automation platform; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSOAR",
+   "reason": "SOAR automation platform; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSOAR PaaS",
+   "reason": "SOAR automation platform; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiNDR",
+   "reason": "Network detection and response analytics appliance; SOC tooling, not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiIsolator",
+   "reason": "Browser isolation server; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientLinux",
+   "reason": "endpoint client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSASE",
+   "reason": "Cloud-only SaaS; no user-run version (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiDLP",
+   "reason": "endpoint DLP (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiDeceptor",
+   "reason": "Deception appliance; SOC tooling (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiAIOps",
+   "reason": "cloud/server analytics (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSRA",
+   "reason": "Privileged remote access server (FortiPAM family); not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientiOS",
+   "reason": "Endpoint/mobile app, token or browser extension; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiTester",
+   "reason": "Network test appliance; not production edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiCamera",
+   "reason": "IP camera; physical security, not network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiVoiceUCDesktop",
+   "reason": "Phone system / UC product (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiMonitorOnSight",
+   "reason": "monitoring SaaS probe (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiFone",
+   "reason": "Phone system / UC product (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiTokenAndroid",
+   "reason": "Endpoint/mobile app, token or browser extension; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientAndroid",
+   "reason": "Endpoint/mobile app, token or browser extension; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiEDR Manager",
+   "reason": "endpoint mgmt server (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSOAR Agent Communication Bridge",
+   "reason": "SOAR automation platform; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiPAM Chrome Extension",
+   "reason": "browser extension (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSIEMWindowsAgent",
+   "reason": "Windows host agent that ships logs to FortiSIEM; endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
   }
  ]
 }

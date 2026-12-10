@@ -2,7 +2,7 @@
 // Public by design: verify_jwt = false and no secret. GET only (anything else
 // 405, nothing read). Every parameter, header and body is ignored: a request
 // costs one single-row read. Any error or missing row gives the fixed 503 body.
-export const SCHEMA_VERSION = "1.0";
+export const SCHEMA_VERSION = "1.1"; // 1.1 (D2, additive): cvelist_data_lag_seconds
 export const SNAPSHOT_TABLE = "ops_status";
 export const SNAPSHOT_FIELDS = [
   "generated_at",
@@ -13,6 +13,7 @@ export const SNAPSHOT_FIELDS = [
   "failed_jobs",
   "function_failures",
   "unmapped_over_24h",
+  "cvelist_data_lag_seconds",
 ] as const;
 export const FAILED_BODY = '{"error":"status unavailable"}';
 export type SnapshotField = (typeof SNAPSHOT_FIELDS)[number];

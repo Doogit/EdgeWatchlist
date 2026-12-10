@@ -3,7 +3,8 @@
 // supabase-prod environment (storage-probe.yml), so the service role key never
 // leaves GitHub (D-58). It creates a public probe bucket, uploads four dummy
 // objects, records the anonymous response headers (CORS, Cache-Control, Age,
-// cache status), polls a replaced object, then deletes everything and reads the
+// cache status) on HEAD and, from U3.2, on GET (the public route has no HEAD
+// route, so only the GET Cache-Control is the object's own), polls a replaced object, then deletes everything and reads the
 // deletion back. Cleanup runs on every path once the create was sent, unless the
 // bucket already existed (409) (K-GO 2026-12-05 covers the bucket's creation and
 // deletion). SIGINT/SIGTERM (a cancelled job) and a 5 minute budget for steps 1-7
@@ -26,6 +27,7 @@ import { fileURLToPath } from "node:url";
 const ORIGIN = "https://example.invalid";
 const D50_DATA = "public, max-age=31536000, immutable";
 const OBJECTS = ["with-cc.json", "data-cc.json", "data-cc-raw.json", "no-cc.json"];
+const DATA_OBJECTS = ["data-cc.json", "data-cc-raw.json"]; // uploaded with D50_DATA (multipart, raw header)
 const REQUEST_TIMEOUT_MS = 20_000;
 const READBACK_TRIES = 8; // a deleted object may still be served from the CDN cache (max-age 60)
 
@@ -48,12 +50,16 @@ export type ProbeOptions = {
 
 const DEADLINE_MS = 300_000;
 
-export type Cleanup = { bucketGone: boolean; objectGone: boolean; bucketStatus: number; objectStatus: number };
+// U3.2: what an anonymous GET returns for the objects uploaded with the D-50 data-file cacheControl.
+export type DataGet = { object: string; status: number; cacheControl: string | null; matchesD50: boolean };
+
+export type Cleanup ={ bucketGone: boolean; objectGone: boolean; bucketStatus: number; objectStatus: number };
 
 export type ProbeReport = {
   date: string;
   bucket: string;
   steps: Record<string, Seen> & { reupload: Seen };
+  dataGet: DataGet[];
   poll: { second: number; changed: boolean; status: number; headers: Headers_ }[];
   cleanup: Cleanup;
 };
@@ -199,6 +205,7 @@ export async function runProbe(o: ProbeOptions): Promise<ProbeReport> {
   const anon = { Origin: ORIGIN };
   const steps: Record<string, Seen> = {};
   const poll: ProbeReport["poll"] = [];
+  const dataGet: DataGet[] = [];
   const rec = (name: string, s: Seen) => {
     steps[name] = s;
     log(`${name}: ${JSON.stringify(s)}`);
@@ -253,6 +260,15 @@ export async function runProbe(o: ProbeOptions): Promise<ProbeReport> {
 
     // 4. Fresh-object headers, anonymous, with a placeholder Origin.
     for (const name of OBJECTS) rec(`4-head-${name}`, await seen(await call(pub(name), { method: "HEAD", headers: anon }), false));
+    // 4 (U3.2). The same on GET: the storage server has no HEAD route on the public path, so the
+    // HEAD headers above are not the object's own; U3.5 needs the Cache-Control a GET returns.
+    for (const name of OBJECTS) rec(`4-get-${name}`, await seen(await call(pub(name), { headers: anon })));
+    for (const object of DATA_OBJECTS) {
+      const s = steps[`4-get-${object}`];
+      const cacheControl = s.headers["cache-control"] ?? null;
+      dataGet.push({ object, status: s.status, cacheControl, matchesD50: cacheControl === D50_DATA });
+    }
+    log(`4-get-summary: ${JSON.stringify(dataGet)}`);
 
     // 5. Preflight.
     rec(
@@ -288,7 +304,7 @@ export async function runProbe(o: ProbeOptions): Promise<ProbeReport> {
     if (o.markerPath && cleanup.bucketGone && cleanup.objectGone) rmSync(o.markerPath, { force: true });
   }
   if (failure !== undefined) throw failure;
-  return { date: new Date().toISOString(), bucket: o.bucket, steps: steps as ProbeReport["steps"], poll, cleanup };
+  return { date: new Date().toISOString(), bucket: o.bucket, steps: steps as ProbeReport["steps"], dataGet, poll, cleanup };
 }
 
 async function main(): Promise<void> {

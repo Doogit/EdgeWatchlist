@@ -203,7 +203,8 @@ test("parseStatus refuses JSON that is not an object", () => {
 });
 
 test("parseStatus refuses each missing required field and names it", () => {
-  for (const field of Object.keys(HEALTHY)) {
+  // cvelist_data_lag_seconds is optional (a 1.0 server omits it); the rule reports it as "not reported" (D2 O2).
+  for (const field of Object.keys(HEALTHY).filter((k) => k !== "cvelist_data_lag_seconds")) {
     const r = parseStatus(bodyOf({}, [field]));
     assert.equal(r.ok, false, `without ${field}`);
     if (!r.ok) assert.ok(r.problems.some((p) => p.includes(field)), `problems name ${field}: ${r.problems.join("; ")}`);
@@ -241,7 +242,15 @@ test("parseStatus refuses an unsupported schema_version major", () => {
 test("RULES is a table with one row per rule, in order", () => {
   assert.deepEqual(
     RULES.map((r) => r.id),
-    ["snapshot-fresh", "cvelist-lag", "failed-jobs", "function-failures", "unmapped-products", "alias-reconcile-stale"],
+    [
+      "snapshot-fresh",
+      "cvelist-lag",
+      "cvelist-data-lag",
+      "failed-jobs",
+      "function-failures",
+      "unmapped-products",
+      "alias-reconcile-stale",
+    ],
   );
 });
 
@@ -316,7 +325,7 @@ test("evaluate: every failing rule is reported, not just the first", () => {
 test("evaluate: a row added to the rules table is run (later units extend RULES)", () => {
   const extra = { id: "u2-1-example", check: () => "always fails" };
   assert.deepEqual(evaluate(HEALTHY, NOW, [...RULES, extra]), ["u2-1-example: always fails"]);
-  assert.equal(RULES.length, 6, "RULES holds the four U1.8 rules, U2.1's unmapped-products and alias-reconcile-stale");
+  assert.equal(RULES.length, 7, "RULES holds the four U1.8 rules, U2.1's unmapped-products and alias-reconcile-stale, D2's cvelist-data-lag");
 });
 
 // ------------------------------------------------------------------ U2.1 R4-5
@@ -402,6 +411,76 @@ test("U2.1 P8 runOpsCheck: an unmapped string over 24 hours exits 1 with an unma
   const r = await run(ok(bodyOf({ unmapped_over_24h: 1 })));
   assert.equal(r.code, 1);
   assert.ok(r.lines.some((l) => l.startsWith("FAIL unmapped-products: ")), r.log);
+});
+
+// ------------------------------------------------------------ D2 data lag (O1-O3, O6)
+// Trace: docs/reviews/2026-12-09-ingest-lag-trace.md sections 4 and 6.
+
+test("D2 O1 evaluate: data lag over 7200 s fails cvelist-data-lag with the minutes; 7200 s and 0 pass", () => {
+  const out = evaluate(status({ cvelist_data_lag_seconds: 10800 }), NOW);
+  assert.equal(out.length, 1);
+  assert.equal(out[0], "cvelist-data-lag: 180 min behind the newest deltaLog entry");
+  assert.deepEqual(evaluate(status({ cvelist_data_lag_seconds: 7200 }), NOW), []);
+  assert.deepEqual(evaluate(status({ cvelist_data_lag_seconds: 0 }), NOW), []);
+  assert.equal(evaluate(status({ cvelist_data_lag_seconds: 7201 }), NOW).length, 1);
+});
+
+test("D2 O1 runOpsCheck: a data lag over 2 hours exits 1 with a cvelist-data-lag FAIL line", async () => {
+  const r = await run(ok(bodyOf({ cvelist_data_lag_seconds: 7201 })));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL cvelist-data-lag: ")), r.log);
+  assert.ok(!r.lines.some((l) => l.startsWith("FAIL cvelist-lag: ")), r.log);
+});
+
+test("D2 O2 evaluate: a null data lag fails cvelist-data-lag as never measured", () => {
+  const out = evaluate(status({ cvelist_data_lag_seconds: null }), NOW);
+  assert.equal(out.length, 1);
+  assert.match(out[0], /^cvelist-data-lag: .*never measured/);
+});
+
+test("D2 O2 a body without cvelist_data_lag_seconds still parses and fails cvelist-data-lag as not reported", async () => {
+  const p = parseStatus(bodyOf({ schema_version: "1.0" }, ["cvelist_data_lag_seconds"]));
+  assert.equal(p.ok, true);
+  if (!p.ok) return;
+  const out = evaluate(p.status, NOW);
+  assert.equal(out.length, 1);
+  assert.match(out[0], /^cvelist-data-lag: .*not reported/);
+  const r = await run(ok(bodyOf({ schema_version: "1.0" }, ["cvelist_data_lag_seconds"])));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL cvelist-data-lag: ") && l.includes("not reported")), r.log);
+});
+
+test("D2 O3 parseStatus carries a valid cvelist_data_lag_seconds and refuses a negative, fractional or non-number one", () => {
+  const good = parseStatus(bodyOf({ cvelist_data_lag_seconds: 7200 }));
+  assert.equal(good.ok, true);
+  if (good.ok) assert.equal(good.status.cvelist_data_lag_seconds, 7200);
+  const nul = parseStatus(bodyOf({ cvelist_data_lag_seconds: null }));
+  assert.equal(nul.ok, true);
+  if (nul.ok) assert.equal(nul.status.cvelist_data_lag_seconds, null);
+  for (const v of [-1, 0.5, "0", true, {}, [], Number.MAX_SAFE_INTEGER + 2]) {
+    const r = parseStatus(bodyOf({ cvelist_data_lag_seconds: v }));
+    assert.equal(r.ok, false, JSON.stringify(v));
+    if (!r.ok) assert.ok(r.problems.some((p) => p.includes("cvelist_data_lag_seconds")), r.problems.join("; "));
+  }
+});
+
+test("D2 O3 runOpsCheck: a negative cvelist_data_lag_seconds exits 1 as status-unparseable", async () => {
+  const r = await run(ok(bodyOf({ cvelist_data_lag_seconds: -1 })));
+  assert.equal(r.code, 1);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL status-unparseable: ") && l.includes("cvelist_data_lag_seconds")), r.log);
+});
+
+test("D2 O6 a paused ingest (last_ok_at 2 h old, data lag frozen at 0) still fails cvelist-lag only", () => {
+  assert.equal(
+    RULES.some((r) => r.id === "cvelist-data-lag"),
+    true,
+  );
+  const out = evaluate(
+    status({ cvelist_last_ok_at: iso(NOW.getTime() - CVELIST_MAX_LAG_MS - 60_000), cvelist_data_lag_seconds: 0 }),
+    NOW,
+  );
+  assert.equal(out.length, 1);
+  assert.match(out[0], /^cvelist-lag: /);
 });
 
 // -------------------------------------------------------------------- sanitize

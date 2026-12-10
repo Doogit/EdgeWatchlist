@@ -106,5 +106,31 @@
     ]
    }
   }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "Netgate",
+   "product": "NETGATE AMITI Antivirus",
+   "reason": "different vendor (antivirus), consumer desktop (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Netgate",
+   "product": "Amiti Antivirus",
+   "reason": "Different vendor: Netgate / Amiti Software (Windows antivirus, registry cleaner); not Netgate the pfSense firm (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Netgate",
+   "product": "NETGATE Registry Cleaner",
+   "reason": "Different vendor: Netgate / Amiti Software (Windows antivirus, registry cleaner); not Netgate the pfSense firm (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "NETGATE",
+   "product": "Data Backup",
+   "reason": "Different vendor: Netgate / Amiti Software (Windows antivirus, registry cleaner); not Netgate the pfSense firm (U2.4 aliases panel 2026-12-08)"
+  }
  ]
 }
