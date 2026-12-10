@@ -135,7 +135,7 @@ const catalog: CatalogFile[] = readdirSync(catalogDir)
 const TODAY = "2026-12-08";
 
 // ---- Synthetic inputs ----
-const ACME_OS = String.raw`^\d+\.\d+\.\d+$`;
+const ACME_OS = String.raw`^\d{1,3}\.\d{1,3}\.\d{1,3}$`;
 const synthCatalog: CatalogFile[] = [
   {
     vendor: { slug: "acme", vendor_strings: ["Acme"], own_filer_org_ids: ["org-acme"] },
