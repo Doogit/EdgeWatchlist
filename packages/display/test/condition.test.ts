@@ -442,3 +442,15 @@ test("over every fixture vector: no forbidden phrase is ever produced", () => {
     assert.ok(!/needs login/.test(lower), `${vector} -> ${body}`);
   }
 });
+
+test("nit: a whitespace-only ADP source name falls back to ADP", () => {
+  const cna = { vector: V("N", "H", "N") };
+  const adp = { vector: V("N", "N", "N"), source: "   " };
+  assert.ok(conditionLine(cna, adp).includes("CNA and ADP"));
+});
+
+test("nit: an ADP source named CNA is not shown as 'CNA and CNA'", () => {
+  const cna = { vector: V("N", "H", "N") };
+  const adp = { vector: V("N", "N", "N"), source: "CNA" };
+  assert.ok(!conditionLine(cna, adp).includes("CNA and CNA"));
+});
