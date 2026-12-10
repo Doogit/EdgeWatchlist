@@ -236,6 +236,17 @@ Deno.test("U9 deltaErrors is null when every error list is empty", () => {
   eq(deltaErrors(pendingEntries(log, "2026-11-18T17:09:00.000Z")), null, "old error ignored");
 });
 
+Deno.test("N4b a deltaLog cveId holding U+0000 or a lone surrogate is not copied onto the issue", () => {
+  const log: Json[] = clone(deltaLog);
+  log[0].updated[0].cveId = "CVE-2025-1\u0000";
+  log[0].updated[1].cveId = "CVE-2025-1\ud800";
+  const [newest] = pendingEntries(log, "2026-11-19T20:03:00.000Z");
+  for (const it of newest.items as InvalidItem[]) {
+    eq(it.invalid.cve_id, "", "bad cveId text dropped");
+    ok(!JSON.stringify(it.invalid).includes("\u0000"), "no raw NUL in the issue");
+  }
+});
+
 Deno.test("N4 a malformed deltaLog item becomes an invalid_record issue", () => {
   const log: Json[] = clone(deltaLog);
   log[0].updated[0].cveId = "not-a-cve";
