@@ -693,6 +693,37 @@ Deno.test("R3g clipping never leaves a lone surrogate (emoji across the title an
   eq(/\\u[dD][89a-fA-F]/.test(JSON.stringify(row)), false, "no lone surrogate anywhere in the row");
 });
 
+// Nesting depth counts objects and arrays: the record itself is level 1. Real records reach 10.
+// A deeper record could pass parse and then fail its apply batch, so the cursor never moves.
+const nestObj = (levels: number): Json => { let o: Json = {}; for (let i = 1; i < levels; i++) o = { n: o }; return o; };
+const nestArr = (levels: number): Json => { let o: Json = []; for (let i = 1; i < levels; i++) o = [o]; return o; };
+const tooDeep = (cveId: string) => ({ kind: "invalid", issues: [{ kind: "invalid_record", cve_id: cveId, vendor_raw: "", product_raw: "", raw_value: "record is nested deeper than 64 levels" }] });
+
+Deno.test("R3h a record nested exactly 64 levels deep is still a record", async () => {
+  const rec = clone(ciscoRec) as Json;
+  rec.containers.cna.x_deep = nestObj(61); // record 1, containers 2, cna 3, then 61 more
+  eq(asRecord(await parse(rec), "64 levels").cve_id, "CVE-2026-20191", "record");
+});
+
+Deno.test("R3i (-) a record nested deeper than 64 levels is invalid_record, wherever the nesting is", async () => {
+  const cases: [string, Json, (r: Json) => void][] = [
+    ["65 levels outside affected (in scope)", ciscoRec, (r) => (r.containers.cna.x_deep = nestObj(62))],
+    ["65 levels of arrays", ciscoRec, (r) => (r.containers.cna.x_deep = nestArr(62))],
+    ["5,000 levels in an in-scope affected entry", ciscoRec, (r) => (r.containers.cna.affected[0].x = nestObj(5_000))],
+    ["20,000 levels in an in-scope affected entry", ciscoRec, (r) => (r.containers.cna.affected[0].x = nestObj(20_000))],
+    ["20,000 levels of arrays in a description", ciscoRec, (r) => (r.containers.cna.descriptions[0].x = nestArr(20_000))],
+    ["5,000 levels in an out-of-scope record", ubiquitiRec, (r) => {
+      r.containers.cna.affected = [{ vendor: "Microsoft", product: "Windows", x: nestObj(5_000) }];
+    }],
+    ["5,000 levels in a REJECTED record", rejectedRec, (r) => (r.containers.cna.rejectedReasons[0].x = nestObj(5_000))],
+  ];
+  for (const [what, base, mutate] of cases) {
+    const rec = clone(base) as Json;
+    mutate(rec);
+    eq(await parse(rec), tooDeep(rec.cveMetadata.cveId), what);
+  }
+});
+
 Deno.test("R9b two pending deltaLog entries with one fetchTime fail, naming it", () => {
   const log: Json[] = clone(deltaLog);
   log[1].fetchTime = log[0].fetchTime;
