@@ -19,7 +19,7 @@ Each device and CVE pair gets one of four verdicts:
 | Verdict | Meaning |
 |---|---|
 | `affected` | The installed version is inside a range the vendor lists as affected, or the vendor's default status says affected and no entry clears it |
-| `not_affected` | The vendor says this version is not affected |
+| `not_affected` | The vendor says this version is not affected, or lists a default status of unaffected that nothing overrides |
 | `not_listed` | The version is outside every range the vendor lists and the vendor declared no default status. Not mentioned is not the same as safe |
 | `unverified` | The matcher could not parse or compare the data. Check by hand |
 
