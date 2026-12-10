@@ -193,17 +193,38 @@ const plus = (upper: string): NormalizedEntry =>
     defaultStatus: "unaffected",
     versions: [{ version: "0", lessThan: upper, status: "affected", versionType: "custom" }],
   });
+const plusIncl = (upper: string): NormalizedEntry =>
+  normalizeEntry({
+    vendor: "Netgate",
+    product: "pfSense Plus",
+    defaultStatus: "unaffected",
+    versions: [{ version: "0", lessThanOrEqual: upper, status: "affected", versionType: "custom" }],
+  });
 const pfStatus = (e: NormalizedEntry, version: string) => evaluate([e], { version, versionPattern: PF_PATTERN }).status;
 
-test("(+/-) pfSense bound < 26.07.1-RELEASE-p2: 26.07.1 and 26.07.1-RELEASE never not_affected, bound never shortened; bounds without -pN and installed-version cleaning unchanged", () => {
-  const e = plus("26.07.1-RELEASE-p2");
-  for (const v of ["26.07.1", "26.07.1-RELEASE"]) {
-    assert.notEqual(pfStatus(e, v), "not_affected", v);
-    assert.ok(["affected", "unverified"].includes(pfStatus(e, v)), v);
+test("(+/-) pfSense affected bound < or <= 26.07.1-RELEASE-p2 reads as <= 26.07.1: 25.11 to 26.07.1-RELEASE affected, 26.11 not_affected; an unaffected -pN upper bound stays unparsed; bounds without -pN and installed-version cleaning unchanged", () => {
+  // Review round 3 (S2): an affected "< X-RELEASE-pN" (or "<= X-RELEASE-pN") reads as "<= X". That never clears
+  // a vulnerable version: below the bound stays affected, and X itself (p0 to pN) over-reports affected.
+  for (const e of [plus("26.07.1-RELEASE-p2"), plusIncl("26.07.1-RELEASE-p2")]) {
+    for (const v of ["26.07.1", "26.07.1-RELEASE"]) assert.equal(pfStatus(e, v), "affected", v);
+    // Below the bound in any reading.
+    for (const v of ["25.11", "26.07"]) assert.equal(pfStatus(e, v), "affected", v);
+    // A later train is above the bound in any reading.
+    assert.equal(pfStatus(e, "26.11"), "not_affected");
+    assert.deepEqual(e.rules.map((r) => [r.kind, r.status, r.hi, r.hiInclusive]), [["range", "affected", "26.07.1", true]]);
+    for (const r of e.rules) assert.ok(!(r.kind === "range" && r.hi === "26.07.1" && !r.hiInclusive), `bound shortened and exclusive: ${JSON.stringify(r)}`);
   }
-  // Below the bound in any reading.
-  assert.ok(["affected", "unverified"].includes(pfStatus(e, "26.07")));
-  for (const r of e.rules) assert.ok(!(r.kind === "range" && r.hi === "26.07.1"), `bound shortened: ${JSON.stringify(r)}`);
+  // Negative: an unaffected or unknown -pN upper bound is still unparsed (reading it inclusive would clear p0).
+  for (const st of ["unaffected", "unknown"]) {
+    const u = normalizeEntry({
+      vendor: "Netgate",
+      product: "pfSense Plus",
+      defaultStatus: "affected",
+      versions: [{ version: "0", lessThan: "26.07.1-RELEASE-p2", status: st, versionType: "custom" }],
+    });
+    assert.deepEqual(u.rules.map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]], st);
+    for (const v of ["26.07", "26.07.1"]) assert.equal(pfStatus(u, v), "unverified", `${st} ${v}`);
+  }
 
   // Negative: a bound without -pN is unchanged; < 26.07.1 gives 26.07.1 not_affected and 26.07 affected.
   for (const upper of ["26.07.1", "26.07.1-RELEASE"]) {
@@ -415,4 +436,30 @@ test("(+/-) D-26 keeps its catch-all beside inert unaffected rules (non-vendor e
     { filedByVendor: false },
   );
   assert.equal(inert.rules.some(isD26), false);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Part 6 (review round 3). Only what the pfSense clean shortens ("-RELEASE-pN") is lossy. An affected -pN exact
+// stays affected (it over-reports); the lossy unaffected exact carries the parser "pfsense:exact". A bare
+// "-pN" is not shortened, so it is neither lossy nor orderable. All entries synthetic.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) pfSense -pN exacts: affected 26.07.1-RELEASE-p2 stays an affected exact on 26.07.1; unaffected 26.07.1-RELEASE-p2 is unknown with parser pfsense:exact; a bare 26.07.1-p2 is not shortened, so its unaffected exact is kept and its upper bound is unparsed", () => {
+  // N2: the clean leaves a bare -pN in place, so an unaffected exact 26.07.1-p2 names only that string.
+  const bare = pf("affected", [{ version: "26.07.1-p2", status: "unaffected" }]);
+  assert.deepEqual(bare.rules.map((r) => [r.kind, r.status, r.value]), [["exact", "unaffected", "26.07.1-p2"]]);
+  assert.equal(pfStatus(bare, "26.07.1"), "affected");
+  // A bare -pN upper bound is not orderable, so it is unparsed and never shortened.
+  const bareHi = plus("26.07.1-p2");
+  assert.deepEqual(bareHi.rules.map((r) => [r.kind, r.parser]), [["unparsed", "generic:range"]]);
+  for (const v of ["26.07", "26.07.1"]) assert.equal(pfStatus(bareHi, v), "unverified", v);
+
+  // N1: an affected -RELEASE-pN exact is not made unknown; it over-reports on 26.07.1.
+  const aff = pf("unaffected", [{ version: "26.07.1-RELEASE-p2", status: "affected" }]);
+  assert.deepEqual(aff.rules.map((r) => [r.kind, r.status, r.value, r.parser]), [["exact", "affected", "26.07.1", "generic:exact"]]);
+  for (const v of P0) assert.equal(pfStatus(aff, v), "affected", v);
+
+  // N7: the lossy unaffected exact is unknown, labelled pfsense:exact.
+  const lossy = pf("affected", [{ version: "26.07.1-RELEASE-p2", status: "unaffected" }]);
+  assert.deepEqual(lossy.rules.map((r) => [r.kind, r.status, r.value, r.parser]), [["exact", "unknown", "26.07.1", "pfsense:exact"]]);
 });

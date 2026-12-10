@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import * as N from "../src/normalize.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import { evaluate } from "./any-version.ts";
-import type { CnaAffected, NormalizedEntry } from "../src/types.ts";
+import type { CnaAffected, NormalizedEntry, Rule } from "../src/types.ts";
 
 interface Fixture { id: string; affected: CnaAffected[] }
 const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/pilot-cves.json", import.meta.url), "utf8"));
@@ -175,7 +175,13 @@ test("(+) property over the pilot records: exact-only + default not affected + n
     for (const raw of f.affected) {
       const plain = norm(raw);
       const flagged = norm(raw, { filedByVendor: false });
-      const isExactOnly = (raw.versions?.length ?? 0) > 0 && plain.rules.every((r) => r.kind === "exact") && plain.defaultStatus !== "affected";
+      // Same test as the source's D-26 rule: an unaffected unparsed or unspecified rule is inert beside the exacts.
+      const inert = (r: Rule) => (r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected";
+      const isExactOnly =
+        (raw.versions?.length ?? 0) > 0 &&
+        plain.rules.some((r) => r.kind === "exact") &&
+        plain.rules.every((r) => r.kind === "exact" || inert(r)) &&
+        plain.defaultStatus !== "affected";
       if (!isExactOnly) {
         other++;
         assert.deepEqual(flagged, plain, `${f.id} ${raw.product} is not exact-only: rules must not change`);
