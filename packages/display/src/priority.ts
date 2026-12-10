@@ -106,7 +106,7 @@ export interface PriorityResult {
   urgent: boolean;
   /** "not assessed" when any SSVC field is missing; otherwise null. */
   ssvc_note: "not assessed" | null;
-  /** KEV due date for sorting and display; null if not in KEV or signals unavailable. */
+  /** KEV due date for sorting and display; null if not in KEV, or if the signals are missing, stale or invalid. */
   kev_due_date: string | null;
   /** KEV ransomware flag, shown with KEV items. */
   kev_ransomware: boolean;
