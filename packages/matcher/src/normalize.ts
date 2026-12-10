@@ -49,6 +49,8 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
       return { kind: "range", status, lo: c.value, prefix: c.value, qualifier: c.qualifier, parser: "generic:train", raw };
     }
     if (PROSE.test(c.value) || !/\d/.test(c.value)) return fail("generic:exact");
+    // "unaffected 26.07.1-RELEASE-p2" read as "unaffected 26.07.1" would clear the vulnerable p0.
+    if (status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":exact");
     return { kind: "exact", status, value: c.value, qualifier: c.qualifier, parser: "generic:exact", raw };
   }
 
@@ -60,10 +62,16 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   if ((lo && !isOrderable(lo.value)) || (hi && !isOrderable(hi.value))) return fail("generic:range");
   // "QTS 5.1.0 .. < QuTS hero h5.1.8" spans two platforms; neither qualifier alone describes it.
   if (lo?.qualifier && hi?.qualifier && normalizeForEquality(lo.qualifier) !== normalizeForEquality(hi.qualifier)) return fail("generic:range");
-  // "4.1.13 .. < 4.1.13" (Ubiquiti's way of naming one version) is empty as written; reading it as empty would
-  // call every version not affected. A bound the profile cleans with loss ("-RELEASE-p2") cannot be compared.
-  if (lo && hi && !hiInclusive && !hi.wildcard && compareVersions(lo.value, hi.value) >= 0) return fail("generic:range");
+  // "4.1.13 .. < 4.1.13" (Ubiquiti's way of naming one version) is empty as written, and so is a reversed
+  // "4.1.13 .. <= 4.1.11"; reading either as empty would call every version not affected. A bound the profile
+  // cleans with loss ("-RELEASE-p2") cannot be compared: on an upper bound, or on an unaffected lower bound
+  // (an affected one shortened only over-reports).
+  if (lo && hi && !hi.wildcard) {
+    const c = compareVersions(lo.value, hi.value);
+    if (hiInclusive ? c > 0 : c >= 0) return fail("generic:range");
+  }
   if (hi && profile.lossyBound?.test(upperTrim)) return fail(profile.id + ":range");
+  if (lo && status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":range");
   if (hi?.wildcard) {
     // "7.0.0 .. <= 7.0.*" is the 7.0 train from the lower bound up. A strict bound on a wildcard, a lower
     // bound outside the train, or no lower bound is ambiguous.
