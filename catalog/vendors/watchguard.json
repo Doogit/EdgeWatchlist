@@ -17,7 +17,7 @@
    "5d1c2695-1a31-4499-88ae-e847036fd7e3"
   ],
   "own_filers_reviewed": false,
-  "notes": "own_filers is assumed: the only filer seen is a CNA organisation ID; confirm it is WatchGuard."
+  "notes": "own_filer_org_ids holds the only filer organisation ID seen in the records."
  },
  "products": [
   {

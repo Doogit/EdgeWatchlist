@@ -76,7 +76,7 @@ npm test                                                       # all workspaces
 # matcher
 cd packages/matcher
 npm test                                                       # same as the next line
-npx tsx --test test/*.test.ts                                  # 13 tests, runs offline
+npx tsx --test test/*.test.ts                                  # runs offline
 npx tsc --noEmit -p .                                          # typecheck
 npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov
 npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov
