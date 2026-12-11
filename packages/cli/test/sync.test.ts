@@ -478,6 +478,42 @@ Deno.test("(-) a CVE that vanished from a newer vendor file is recorded unverifi
   });
 });
 
+Deno.test("(-) a vendor dropped from a newer index: each CVE it held is recorded missing and a warning names it, until it is back", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    const dropped = indexWith(2);
+    dropped.files = dropped.files.filter((e: Entry) => e.name !== "fortinet");
+    host.setIndex(dropped);
+    host.reset();
+
+    const want = sample.fortinet().cves.map((c: Json) => ({ vendor: "fortinet", cve: c.id, reason: MISSING_REASON }));
+    assert.ok(want.length >= 2);
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(r.missing, want);
+    assert.deepEqual(readMissingRecords(store), want);
+    assert.match(text(r), /fortinet: no longer in the published index/);
+    for (const w of want) assert.match(text(r), new RegExp(w.cve));
+
+    // A later sync that still lacks the vendor keeps the records.
+    dropped.seq = 3;
+    host.setIndex(dropped);
+    host.reset();
+    const r3 = await sync(store, deps(host));
+    ok(r3);
+    assert.deepEqual(r3.missing, want);
+
+    // When the vendor is back with its CVEs, the records go.
+    host.setIndex(indexWith(4));
+    host.reset();
+    const r4 = await sync(store, deps(host));
+    ok(r4);
+    assert.deepEqual(r4.missing, []);
+    assert.deepEqual(readMissingRecords(store), []);
+  });
+});
+
 Deno.test("(+) a CVE that turns withdrawn stays in its vendor file and is not missing", async () => {
   await withDir(async (_dir, store) => {
     const host = await Host.fromFixtures();
