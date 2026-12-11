@@ -1408,6 +1408,35 @@ Deno.test("(-) a latest_cli_version with an over-long number is not a version, n
   });
 });
 
+Deno.test("(-) an over-long digit-only rules_format or schema_version is refused, never echoed", async () => {
+  const long = "9".repeat(400);
+  const cases: [string, (h: Host) => Promise<void>][] = [
+    ["index rules_format", async (h) => h.setIndex({ ...baseIndex(), rules_format: `1${"0".repeat(400)}.0.0` })],
+    ["index schema_version", async (h) => h.setIndex({ ...baseIndex(), schema_version: `${long}.0` })],
+    [
+      "catalog schema_version",
+      async (h) => h.setIndex(indexWith(1, [await h.put("catalog", "catalog", encode({ ...sample.catalog(), schema_version: `${long}.0` }))])),
+    ],
+  ];
+  for (const [label, setup] of cases) {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      await setup(host);
+      const r = await sync(store, deps(host));
+      assert.equal(r.exitCode, 2, label);
+      assert.ok(!text(r).includes("0".repeat(20)) && !text(r).includes("9".repeat(20)), `${label}: the long number is printed`);
+    });
+  }
+  // Nine digits is still a number: a rules_format major of 999999999 gives the update notice.
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    host.setIndex({ ...baseIndex(), rules_format: "999999999.0.0" });
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.match(text(r), /rules_format 999999999\.0\.0, newer/);
+  });
+});
+
 Deno.test("(-) an old data file that cannot be removed: a warning, exit 0, and the update and stale checks still run", async () => {
   await withDir(async (_dir, disk) => {
     const host = await Host.fromFixtures();
