@@ -161,3 +161,22 @@ Deno.test("--state-dir with a relative value returns 1", async () => {
   assert.equal(r.code, 1);
   assert.ok(r.err.includes("absolute"));
 });
+
+Deno.test("nit: an unknown command token is clipped and control characters are escaped on stderr", async () => {
+  const r = await runStubbed(["x".repeat(500) + "\u001b[31m"], ["sync"]);
+  assert.equal(r.code, 1);
+  assert.ok(!r.err.includes("\u001b"));
+  assert.ok(!r.err.includes("x".repeat(41)), "token not clipped to 40");
+  assert.ok(r.err.includes("x".repeat(40) + "..."));
+  const o = await runStubbed(["a".repeat(39) + "\u202E"], ["sync"]);
+  assert.ok(!o.err.includes("\u202E"));
+  const s = await runStubbed(["a".repeat(39) + "\u{1F600}".repeat(3)], ["sync"]);
+  assert.ok(s.err.includes("a".repeat(39) + "\u{1F600}..."), "clipped on a code point, not mid-surrogate");
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s.err), "no lone surrogate");
+  const l = await runStubbed(["a\u2028b\u2029c"], ["sync"]);
+  assert.ok(!l.err.includes("\u2028") && !l.err.includes("\u2029"));
+  const g = await runStubbed(["a\uD800b"], ["sync"]);
+  assert.equal(g.code, 1);
+  assert.ok(g.err.includes("Unknown command: a?b"), "lone surrogate masked to ?");
+  assert.ok(!g.err.includes("\uD800"));
+});
