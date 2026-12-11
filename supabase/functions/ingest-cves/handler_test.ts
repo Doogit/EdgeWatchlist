@@ -960,6 +960,7 @@ Deno.test("D1-H10 mass update: a new record behind a 3,024-item entry is applied
   eq(calls.apply[0].stats.cpu_ms, LOG_CPU + 100 * ITEM_CPU, "the hosted cost model is batch 1's cpu_ms exactly");
   // The margin, stated: at ITEM_CPU 4 the 1,500 budget allows 4 batches of 100 (400 cpu_ms each), so
   // invocations 1 to 7 take 2,800 of the 3,024 items and invocation 8 reaches the new record.
+  // (On hosted, later batches cost far less, so the 800-item cap usually binds first; see D1-H14d.)
   eq(batches.slice(0, -1).every((b) => b === 4), true, `every invocation before the last ran 4 batches: ${batches}`);
   ok(applied && n <= N_MAX, `the new record was applied after ${applied ? n : "more than 40"} invocations; the target is ${N_MAX} (2 h)`);
 });
@@ -1083,6 +1084,21 @@ Deno.test("D1-H14c (-) item cap: catching up below the cap still reports caught_
   const body = await (await handle(req(SECRET), deps)).json();
   eq(calls.apply.map((a) => a.records.length), [100, 100, 100, 50], "all 350 applied");
   eq([body.batches, body.stopped], [4, "caught_up"], "body");
+});
+
+Deno.test("D1-H14e when the cap and another stop coincide, time and cpu are reported, not items", async () => {
+  const { log, records } = bigRun(1000);
+  let t = 0;
+  const time = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, now: () => t, batchStartMs: 10, cpuBudgetMs: 1e12, maxFetched: 150 });
+  const fetchTime = time.deps.fetchText;
+  time.deps.fetchText = (url) => {
+    t += 1;
+    return fetchTime(url);
+  };
+  eq((await (await handle(req(SECRET), time.deps)).json()).stopped, "time", "time wins over items");
+  let c = 0;
+  const cpu = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, now: () => ++c, batchStartMs: 1e12, cpuBudgetMs: 1, maxFetched: 150 });
+  eq((await (await handle(req(SECRET), cpu.deps)).json()).stopped, "cpu", "cpu wins over items");
 });
 
 Deno.test("D1-H14d the production cap leaves margin under the lowest hosted failure (1,774 fetched) and keeps catch-up fast", async () => {

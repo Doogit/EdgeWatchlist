@@ -78,7 +78,9 @@ export const CPU_BUDGET_MS = 1_500;
 // its batches, one of them (1,774) then answering 546. Summed cpu_ms did not
 // predict it (killed at 1,142, clean at 3,432): the cost is per fetched record,
 // outside the timed parse sections. 800 is under half of 1,774 and still drains
-// 76,800 records a day against about 2,870 arriving (test D1-H14d).
+// at most 76,800 records a day against about 2,870 arriving (test D1-H14d). On
+// hosted, batches after the first cost 15 to 71 cpu_ms, so this cap, not
+// CPU_BUDGET_MS, usually ends a catch-up invocation.
 export const MAX_FETCHED_PER_INVOCATION = 800;
 
 // Record fetches in flight at once. 100 fetches of about 0.1-0.5 s each take
