@@ -116,6 +116,12 @@ test("changed hash with unchanged version is rejected: bump NORMALIZER_VERSION",
   assert.deepEqual(check(FILE_A, NORMALIZER_VERSION, HASH_B, HASH_A), [BUMP(HASH_B)]);
 });
 
+test("stale rules hash with matching versions says the hash is stale, not only 'bump'", () => {
+  // Both versions bumped, hash not refreshed: the message must name the stale hash.
+  const [why] = check(FILE_A, NORMALIZER_VERSION, HASH_B, HASH_A);
+  assert.match(why ?? "", /^rules_sha256 is stale: if rules changed, bump NORMALIZER_VERSION; refresh test\/normalizer-version\.json/);
+});
+
 test("version export differing from the file is rejected: refresh the file", () => {
   assert.deepEqual(check({ ...FILE_A, normalizer_version: "0" }, NORMALIZER_VERSION, HASH_A, HASH_A), [REFRESH(HASH_A)]);
 });

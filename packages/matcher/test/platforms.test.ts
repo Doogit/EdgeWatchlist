@@ -226,6 +226,14 @@ test("a platform no entry names, with differing answers and none affected, is un
   assert.match(v.note ?? "", /platform "M370" matches no entry/);
 });
 
+test("every entry unreadable with a platform given: no model note with an empty label", () => {
+  // r6 N1: [42] for T35 read "answer depends on the model:  vs an entry this version cannot read".
+  const v = evaluate([42 as unknown as NormalizedEntry], { version: "12.5", platform: "T35" });
+  assert.equal(v.status, "unverified");
+  assert.match(v.reason, /update the CLI/);
+  assert.equal(v.note, undefined);
+});
+
 test("blank platform names are left out of the model label in the note", () => {
   // r5 N3: ["T15/T35", ""] showed as "T15/T35/".
   const v = evaluate([fireware(["T15/T35", ""], "12.6"), fireware(["Default"], "12.4")], { version: "12.5" });
