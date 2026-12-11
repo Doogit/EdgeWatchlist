@@ -46,6 +46,11 @@ Deno.test("N5 an empty expected secret fails closed with 500, even for an empty 
   expectStatus(checkSecret(req("anything"), ""), 500, "empty secret, some header");
 });
 
+Deno.test("N5b a whitespace-only expected secret fails closed with 500", () => {
+  expectStatus(checkSecret(req(), "   "), 500, "blank secret, no header");
+  expectStatus(checkSecret(req(""), " \t "), 500, "blank secret, empty header");
+});
+
 Deno.test("N6 no rejection echoes the expected secret or the supplied header value", async () => {
   const supplied = "test-only-supplied-value-u13";
   const cases: [Response | null, string][] = [

@@ -19,7 +19,7 @@ Deno.serve((req) => {
     read = reader();
   } catch {
     console.error("ops-status: not configured");
-    return new Response(FAILED_BODY, { status: 503, headers: { "Content-Type": "application/json" } });
+    return new Response(FAILED_BODY, { status: 503, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   }
   return handle(req, read);
 });
