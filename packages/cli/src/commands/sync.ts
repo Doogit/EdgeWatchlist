@@ -1,8 +1,6 @@
 import type { Dirs } from "../main.ts";
 import { DEFAULT_BASE_URL, diskStore, sync } from "../sync.ts";
-
-// The CLI's own version: the User-Agent and the latest_cli_version compare use it.
-const CLI_VERSION = "0.1.0";
+import { CLI_VERSION } from "../version.ts";
 
 // Exit codes: 0 synced; 2 could not sync, stale data, or an argument given (sync takes none).
 export async function run(args: string[], dirs: Dirs): Promise<number> {

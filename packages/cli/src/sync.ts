@@ -6,7 +6,7 @@
 // Exit codes (ARCHITECTURE 4.3): 0 synced (a vendor out of sync still exits 0; its devices are
 // unverified); 2 could not sync: index.json unreachable or invalid, a seq rollback, a schema_version
 // this CLI cannot read, a catalog, signals or safe-versions file that fails its check, or stale data
-// (the verified files are still kept when the data is stale).
+// or a last ingest over 24 hours in the future (the verified files are still kept in both cases).
 import { ensureDir, writePrivateFile } from "./dirs.ts";
 
 // The public data host (D-50) and bucket (migration 0018): <host>/storage/v1/object/public/published/.
@@ -83,7 +83,7 @@ const VENDOR_SLUG = /^[a-z0-9-]+$/;
 const SITE_KINDS = new Set(["texts", "model-text"]);
 const SCHEMA_1 = /^1\.(0|[1-9][0-9]*)$/;
 const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
-const SEMVER =/^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -152,7 +152,8 @@ export function readLocalIndex(store: Store): LocalIndex | null {
     Number.isNaN(Date.parse(s.last_ingest_at)) ||
     !Array.isArray(v.files) ||
     !v.files.every(isLocalEntry) ||
-    !Array.isArray(v.out_of_sync)
+    !Array.isArray(v.out_of_sync) ||
+    !v.out_of_sync.every((n) => typeof n === "string" && VENDOR_SLUG.test(n))
   ) {
     throw new Error(`${LOCAL_INDEX} is not a local index`);
   }
@@ -163,6 +164,8 @@ const isLocalEntry = (f: unknown): boolean =>
   isObj(f) &&
   typeof f.kind === "string" &&
   typeof f.name === "string" &&
+  // A vendor name is printed, so it must be a slug; other names are never printed.
+  (f.kind !== "vendor" || VENDOR_SLUG.test(f.name)) &&
   typeof f.path === "string" &&
   DATA_PATH.test(f.path) &&
   typeof f.sha256 === "string" &&
@@ -319,12 +322,12 @@ function checkIndex(bytes: Uint8Array): RemoteIndex | string {
   return v as RemoteIndex;
 }
 
-// A data file's shape: a JSON object, schema_version 1.x and its top-level list. For a vendor file
-// it returns the CVE ids, so a CVE that vanished can be recorded (D-59).
 // How a data file is named in messages. Only a vendor name is checked (a slug); any other entry's
 // name is free text from the index, so it is never printed.
 const labelOf = (e: IndexFileEntry) => (e.kind === "vendor" ? `vendor ${e.name}` : e.kind);
 
+// A data file's shape: a JSON object, schema_version 1.x and its top-level list. For a vendor file
+// it returns the CVE ids, so a CVE that vanished can be recorded (D-59).
 function checkData(e: IndexFileEntry, bytes: Uint8Array): Set<string> | string {
   const at = labelOf(e);
   let v: unknown;
@@ -386,7 +389,8 @@ function isNewer(latest: string, current: string): boolean {
 // The update notices and the stale check, for a fresh or a not-modified index.
 function finish(idx: RemoteIndex, deps: SyncDeps, messages: string[]): 0 | 2 {
   if (semver(idx.latest_cli_version) === null) {
-    messages.push(`index.json latest_cli_version ${JSON.stringify(idx.latest_cli_version)} is not a version`);
+    // The value is fetched free text, so it is never printed.
+    messages.push("index.json latest_cli_version is not a version; the update check was skipped");
   } else if (isNewer(idx.latest_cli_version, deps.cliVersion)) {
     messages.push(`a newer CLI is out: ${idx.latest_cli_version} (this is ${deps.cliVersion}); please update`);
   }
@@ -397,8 +401,14 @@ function finish(idx: RemoteIndex, deps: SyncDeps, messages: string[]): 0 | 2 {
     );
   }
   const last = idx.status.last_ingest_at;
-  if (deps.now().getTime() - Date.parse(last) > STALE_MS) {
+  const age = deps.now().getTime() - Date.parse(last);
+  if (age > STALE_MS) {
     messages.push(`data is stale: the last ingest was at ${last}, more than 24 hours ago`);
+    return 2;
+  }
+  // A date this far ahead is not clock skew; left alone it would never turn stale.
+  if (age < -STALE_MS) {
+    messages.push(`the last ingest time ${last} is more than 24 hours in the future, so staleness cannot be checked`);
     return 2;
   }
   return 0;
@@ -515,8 +525,13 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
     const prev = new Map((local?.files ?? []).filter((f) => f.kind === "vendor").map((f) => [f.name, f]));
     for (const [vendor, ids] of newIds) {
       const old = prev.get(vendor);
-      const oldIds = old && verified.get(old.path) === undefined ? vendorIds(store, old) : null;
-      for (const cve of oldIds ?? []) {
+      if (!old || verified.get(old.path) !== undefined) continue;
+      const oldIds = vendorIds(store, old);
+      if (!oldIds) {
+        messages.push(`${vendor}: its previous copy could not be read, so CVEs that vanished from it cannot be listed`);
+        continue;
+      }
+      for (const cve of oldIds) {
         if (!ids.has(cve) && !records.some((r) => r.vendor === vendor && r.cve === cve)) {
           records.push({ vendor, cve, reason: MISSING_REASON });
         }
