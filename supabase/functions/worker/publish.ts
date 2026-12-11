@@ -93,10 +93,11 @@ export interface StoredEntry {
 
 export interface VendorSource {
   vendor: { id: number; slug: string; own_filer_org_ids: string[] };
-  products: { id: number; slug: string }[];
+  products: { id: number; slug: string; retired: boolean }[];
   records: StoredCve[]; // withdrawn ones included (D-47: never dropped)
   entries: StoredEntry[]; // every affected_entries row of those records, any container
   unmapped: { product_raw: string; cve_id: string }[]; // open unmapped_product issues of this vendor (D-13)
+  log_ids: number[]; // unstamped publish_log rows of those records, read with them (stamped after the upload)
 }
 
 export interface SignalRow {
@@ -152,7 +153,7 @@ export interface PublishDb {
   liveIndex(): Promise<IndexRecord | null>;
   indexesSince(cutoff: string): Promise<IndexRecord[]>;
   ingestStatus(): Promise<{ last_ingest_at: string; ingest_lag_minutes: number }>;
-  stampPublished(cveIds: string[], at: string): Promise<number>;
+  stampPublished(logIds: number[], at: string): Promise<number>;
   queue(kind: string, payload: Record<string, unknown>, dedupKey: string): Promise<void>;
 }
 
@@ -165,6 +166,13 @@ export interface PublishDeps {
 }
 
 // ------------------------------------------------------------------ constants
+
+/**
+ * Whether the worker registers the publish handlers (index.ts). False until U3.7 releases the held publish jobs:
+ * until then a routine worker deploy (a normalizer redeploy, say) claims no publish kind, so nothing reaches the
+ * public bucket before the matcher fixes U3.7 waits for (review r1). U3.7 sets it to true in its own change.
+ */
+export const PUBLISH_RELEASED = false;
 
 export const PUBLISH_KINDS: readonly string[] = [
   "publish_vendor",
@@ -417,12 +425,18 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
   const build = deps.buildSafeVersionTable ?? buildSafeVersionTable;
 
   // Uploads one data file unless the newest file of (kind, name) has these bytes. Records it only after the
-  // upload succeeded, so an index never names a file that is not there, then queues the index.
+  // upload succeeded, so an index never names a file that is not there, then queues the index. When the bytes
+  // are already current but the live index does not name that file (an earlier attempt died before its index
+  // queue), it queues the index again (review r1); the pending-key dedup makes a repeat free.
   async function writeData(kind: string, name: string, body: Obj): Promise<boolean> {
     const bytes = enc.encode(JSON.stringify(body));
     const sha = await sha256Hex(bytes);
     const current = (await db.currentFiles()).find((f) => f.kind === kind && f.name === name);
-    if (current?.sha256 === sha) return false;
+    if (current?.sha256 === sha) {
+      const live = await db.liveIndex();
+      if (live === null || !live.paths.includes(current.path)) await db.queue("publish_index", {}, "index");
+      return false;
+    }
     const path = kind === "vendor" ? `v1/vendors/${name}.${sha.slice(0, 16)}.json` : `v1/${kind}.${sha.slice(0, 16)}.json`;
     if (!DATA_PATH.test(path)) throw new Error(`refusing to publish to ${path}`);
     await storage.put(path, bytes, { contentType: CONTENT_TYPE, cacheControl: DATA_CACHE_CONTROL, upsert: false });
@@ -438,10 +452,12 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
       if (src === null) throw new Error(`unknown vendor ${slug}`);
       await writeData("vendor", slug, vendorFileBody(src));
       // The file holding these records is uploaded (or already held these bytes); the index naming it follows.
-      await db.stampPublished(src.records.map((r) => r.cve_id).sort(cmpCve), deps.now().toISOString());
+      // Only the publish_log rows read with the records: a change ingested since is not in this file.
+      await db.stampPublished([...src.log_ids].sort((a, b) => a - b), deps.now().toISOString());
       // Rows and catalog entries can change without the vendor file changing (a pattern or alias edit), so
-      // these follow every vendor publish; each writes only when its bytes change.
-      for (const p of [...src.products].sort((a, b) => cmpStr(a.slug, b.slug))) {
+      // these follow every vendor publish; each writes only when its bytes change. A retired product's rows
+      // are never published, so it gets no job.
+      for (const p of src.products.filter((x) => !x.retired).sort((a, b) => cmpStr(a.slug, b.slug))) {
         await db.queue("publish_safe_versions", { product: p.slug }, `safe-versions:${p.slug}`);
       }
       await db.queue("publish_catalog", {}, "catalog");

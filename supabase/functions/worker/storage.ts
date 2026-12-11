@@ -55,7 +55,9 @@ export function makeStorage(o: StorageOptions): PublishStorage {
         await res.body?.cancel();
         return;
       }
-      // Write-once repeat: the path is content-addressed, so the object already holds these bytes.
+      // Write-once repeat: the path is content-addressed, so the object already holds these bytes. No GET-and-compare
+      // (phase-3-verify section 4 advises one): a clash needs two bodies sharing a 64-bit sha256 prefix in one name,
+      // and the index carries the full sha256, which the CLI checks on every fetch (D-59), so a clash fails loudly.
       if (!opts.upsert && res.status === 400 && (await codeOf(res.clone())) === "KeyAlreadyExists") {
         await res.body?.cancel();
         return;

@@ -3,8 +3,10 @@
 // as service_role. The service role key comes from the function's env and is
 // never logged or returned. It claims only the kinds in HANDLERS (claim_jobs
 // p_kinds, 0012); every other kind is held until a later unit registers its
-// handler. From U3.5 that includes the publish kinds (publish.ts, 0019).
+// handler. The publish kinds (publish.ts, 0019) are registered only when
+// PUBLISH_RELEASED is true, which U3.7 sets when it releases the held jobs.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { CLI_VERSION } from "../../../packages/cli/src/version.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { SECRET_ENV } from "../_shared/auth.ts";
 import type { Catalog } from "../ingest-cves/parse.ts";
@@ -15,6 +17,7 @@ import {
   type FileRef,
   type IndexRecord,
   makePublishHandlers,
+  PUBLISH_RELEASED,
   type PublishDb,
   type SafeVersionSource,
   type SignalRow,
@@ -24,13 +27,13 @@ import { type ApplyArgs, makeRenormalizeHandler } from "./renormalize.ts";
 import { makeStorage } from "./storage.ts";
 
 // The anon-check self-test row is a publish_index job. The worker claims
-// publish_index from U3.5, but the loop leaves a job whose dedup_key starts with
+// publish_index once PUBLISH_RELEASED, but the loop leaves a job whose dedup_key starts with
 // SELFTEST_PREFIX alone (loop.ts isSelftest), so it is never handled (U1.5
 // review R5; publish_test.ts K3).
 
 const BUCKET = "published"; // 0018
 // Shown in index.json; the CLI prints an update notice when it is newer than itself (ARCHITECTURE 4.1).
-const LATEST_CLI_VERSION = "0.1.0";
+const LATEST_CLI_VERSION = CLI_VERSION;
 // A job of these kinds can take most of the 2 s CPU limit on its own (one product's safe-version table, one
 // large vendor file), so the run stops claiming after one (loop.ts stopAfter).
 const HEAVY_KINDS = ["publish_vendor", "publish_safe_versions"];
@@ -141,19 +144,21 @@ function makePublishDb(rpc: Rpc): PublishDb {
       return since ? [since] : [];
     },
     ingestStatus: () => rpc("publish_ingest_status", {}),
-    stampPublished: (cveIds, at) => rpc<number>("publish_stamp", { p_cve_ids: cveIds, p_at: at }),
+    stampPublished: (logIds, at) => rpc<number>("publish_stamp", { p_log_ids: logIds, p_at: at }),
     queue: (kind, payload, dedupKey) => rpc<void>("publish_queue", { p_kind: kind, p_payload: payload, p_dedup_key: dedupKey }),
   };
 }
 
 function makeHandlers(sb: Sb, rpc: Rpc, catalog: Catalog, url: string, key: string): Record<string, Handler> {
   return {
-    ...makePublishHandlers({
-      storage: makeStorage({ url, key, bucket: BUCKET }),
-      db: makePublishDb(rpc),
-      now: () => new Date(),
-      latestCliVersion: LATEST_CLI_VERSION,
-    }),
+    ...(PUBLISH_RELEASED
+      ? makePublishHandlers({
+          storage: makeStorage({ url, key, bucket: BUCKET }),
+          db: makePublishDb(rpc),
+          now: () => new Date(),
+          latestCliVersion: LATEST_CLI_VERSION,
+        })
+      : {}),
     renormalize_cve: makeRenormalizeHandler({
       version: NORMALIZER_VERSION,
       catalog,
