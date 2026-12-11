@@ -416,6 +416,17 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
         }
       }
     }
+    // A vendor the newer index no longer lists: every CVE its held copy named is missing too.
+    const listed = new Set((idx.files as IndexFileEntry[]).filter((e) => e.kind === "vendor").map((e) => e.name));
+    for (const [vendor, old] of prev) {
+      if (listed.has(vendor)) continue;
+      const oldIds = vendorIds(store, old);
+      const held = oldIds ? "its CVEs are recorded missing" : "its previous copy could not be read, so its CVEs cannot be listed";
+      messages.push(`${vendor}: no longer in the published index; ${held} and its devices are unverified`);
+      for (const cve of oldIds ?? []) {
+        if (!records.some((r) => r.vendor === vendor && r.cve === cve)) records.push({ vendor, cve, reason: MISSING_REASON });
+      }
+    }
     records = records.filter((r) => !newIds.get(r.vendor)?.has(r.cve));
 
     // The local index names only files held and verified: a vendor that failed keeps its old copy.
