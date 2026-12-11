@@ -120,9 +120,7 @@
      "16.12.3",
      "17.12.1a"
     ]
-   },
-   "version_pattern": "^(?:17|2\\d)\\.(?:0|[1-9]\\d?)\\.(?:0|[1-9]\\d?)[a-z]?$",
-   "version_hint": "The IOS XE release the UTD engine runs on, for example 17.12.1a or 17.9.4; keep the letter and drop leading zeros: 17.09.04a is 17.9.4a. 16.x and 3.x releases show as unverified."
+   }
   },
   {
    "slug": "cisco-unified-communications-manager",
@@ -552,7 +550,7 @@
      "2.3.7.5-VA"
     ]
    },
-   "version_pattern": "^(?:[12]\\.\\d\\.\\d{1,2}\\.\\d{1,2}|3\\.\\d\\.\\d{1,2}(?:\\.\\d{1,2})?)$",
+   "version_pattern": "^(?:2\\.\\d\\.\\d{1,2}\\.\\d{1,2}|3\\.\\d\\.\\d{1,2}(?:\\.\\d{1,2})?)$",
    "version_hint": "Release as the About page shows it, for example 2.3.7.6 or 3.1.5. Leave off -VA, -AIRGAP or hotfix suffixes; a record that lists only -VA builds shows as unverified."
   },
   {
@@ -726,9 +724,7 @@
      "14.0.0-698",
      "13.5.1-277"
     ]
-   },
-   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}-\\d{1,4}$",
-   "version_hint": "AsyncOS release with its build, for example 15.5.1-055 (shown as 15.5.1 build 055)."
+   }
   }
  ],
  "out_of_scope": [
