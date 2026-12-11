@@ -8,8 +8,9 @@
 //   (+) supported row, eol_date after today        -> supported
 //   (+) fresh supported row                        -> { status: supported, stale: false }
 //   (+) supported row, as_of over 12 months old    -> { status: unknown, stale: true }
-//   (-) missing row (null or undefined)            -> status unknown, not supported
+//   (-) missing row (null or undefined)            -> status unknown, not supported, stale false
 //   (-) unrecognised status ("future_value")       -> status unknown
+//   (+) unrecognised status, eol_date <= today     -> status end_of_life (the date rule runs first)
 //   (-) product-level "*" unknown row              -> status unknown (fresh and stale)
 //   (-) as_of exactly 12 months old                -> not stale; one day older is stale
 //   (-) src/eol.ts reads no clock                  -> last test (added after the build; it passes on the stub)
