@@ -4,4 +4,4 @@ useDefault = true
 # Allowlist entries only by exact value, each with a comment naming the file that needs it.
 # CI reads this file from a PR's base commit, so a new entry takes effect only after it merges.
 # Never use [extend] path: it would load a file from the scanned (PR) tree.
-[allowlist]
+# Add each entry as its own [[allowlists]] table (the legacy [allowlist] table is deprecated).
