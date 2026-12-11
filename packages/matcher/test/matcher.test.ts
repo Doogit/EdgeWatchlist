@@ -51,7 +51,8 @@ test("SonicWall: prose upper bounds, no declared default", () => {
     versions: [{ version: "12.4.3-03526 (platform-hotfix) and older versions", status: "affected" }],
   };
   assert.equal(verdict(hotfix, "12.4.3-03093"), "affected");
-  assert.equal(normalizeEntry(hotfix).rules[0].qualifier, "platform-hotfix");
+  // U2.10c: "(platform-hotfix)" names a build type, not a platform, so it is not a qualifier.
+  assert.equal(normalizeEntry(hotfix).rules[0].qualifier, undefined);
   // Two statements in one entry: assumed to be one per train; the gap is unverified, not asserted.
   const two: CnaAffected = {
     vendor: "SonicWall", product: "SonicOS", defaultStatus: "unknown",
