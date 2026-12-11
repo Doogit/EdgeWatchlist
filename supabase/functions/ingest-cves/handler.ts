@@ -85,8 +85,12 @@ export const MAX_FETCHED_PER_INVOCATION = 800;
 
 // Record fetches in flight at once. 100 fetches of about 0.1-0.5 s each take
 // 2-7 s at 8 in flight, far inside the deadline, while staying polite to
-// raw.githubusercontent.com and holding at most 8 records (1 MB cap each) in
-// flight.
+// raw.githubusercontent.com and holding at most 8 records in flight. A record is
+// capped at LIMITS.maxRecordChars (4 MiB, so 32 MiB in flight at worst); real
+// records are about 20 KB, and only a handful pass 1 MiB (largest 2.3 MB). The
+// batch's texts and the apply body scale with the cap; that worst case is
+// accepted because such records are rare and MAX_FETCHED_PER_INVOCATION holds.
+// Measured (local Deno): parseRecord of the 2.3 MB CVE-2024-20481 is 64 to 92 ms.
 export const FETCH_CONCURRENCY = 8;
 
 // No new record fetch starts after this (from the start of the request).

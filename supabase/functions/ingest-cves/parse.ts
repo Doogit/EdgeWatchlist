@@ -638,6 +638,7 @@ async function parseChecked(
   if (!isObject(rec.containers) || !isObject(rec.containers.cna)) throw new InvalidRecord("record has no CNA container");
   const cna = rec.containers.cna;
   // Only CNA data decides a verdict, so the size limit is on the CNA part, not the raw text.
+  // ADP size is bounded only by the hard cap and maxAffectedEntries.
   if (JSON.stringify(cna).length > LIMITS.maxCnaChars) throw new InvalidRecord(`record CNA container is longer than ${LIMITS.maxCnaChars} characters`);
   const adps: Json[] = rec.containers.adp === undefined ? [] : rec.containers.adp;
   if (!Array.isArray(adps) || !adps.every(isObject)) throw new InvalidRecord("record adp is not a list of objects");
