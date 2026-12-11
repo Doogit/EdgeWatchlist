@@ -3,7 +3,17 @@
 The command line tool MSPs run to match published rules against their own inventory. It is
 Deno-only (built with `deno compile`, D-51) and is not an npm workspace.
 
-Commands: `sync`, `check`, `ack`, `safe-versions` (stubs until U4.x).
+Commands: `sync`, `check`, `ack`, `safe-versions` (`check`, `ack` and `safe-versions` are stubs
+until U4.x).
+
+`sync` fetches `v1/index.json` from the public data bucket, then every data file it lists, whole,
+one at a time, in index order, and keeps each one in the data dir only after its SHA-256 matches
+(ARCHITECTURE 4.1). The local index (`index.json`) is written last and names only files held and
+verified; `missing-records.json` keeps CVEs that vanished from a newer vendor file (D-59). Exit 0:
+synced, even if a vendor file failed its check (that vendor is "data out of sync" and its devices
+are unverified). Exit 2: index.json unreachable or invalid, a seq rollback, a `schema_version` this
+CLI cannot read, a catalog, signals or safe-versions file that fails its check, stale data (last
+ingest over 24 hours ago; verified files are still kept), or an argument given.
 
     deno check --config packages/cli/deno.json packages/cli/src/main.ts
     deno test --config packages/cli/deno.json --allow-read --allow-write --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME --ignore='**/*.net.test.ts' packages/cli/
