@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { evaluate } from "../../packages/matcher/src/evaluate.ts";
+import { normalizeEntry } from "../../packages/matcher/src/normalize.ts";
+import type { CnaAffected } from "../../packages/matcher/src/types.ts";
 import { checkCatalog, checkCatalogDir } from "../check-catalog.ts";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -175,7 +178,6 @@ const REAL: Record<string, string[]> = {
   "virtualization-station": ["4.1.1.130"],
   "cisco-open-source-snort3": ["3.1.10.0", "3.1.12.0", "3.1.13.0", "3.1.14.0"],
   "cisco-nx-os-software": ["10.3(1)", "10.3(2)", "10.3(3)", "10.3(3o)"],
-  "cisco-utd-snort-ips-engine-software": ["17.1.1", "17.10.1a", "17.11.1a", "17.12.1a"],
   "cisco-unified-communications-manager": ["14", "14SU1", "14SU2", "14SU3"],
   "cisco-telepresence-video-communication-server-vcs-expressway": ["X12.5.0", "X12.5.1", "X12.5.2", "X12.5.3"],
   "cisco-emergency-responder": ["14", "14SU1", "14SU2", "14SU3"],
@@ -191,7 +193,6 @@ const REAL: Record<string, string[]> = {
   "cisco-unified-computing-system-central-software": ["2.0(1a)", "2.0(1b)", "2.0(1c)", "2.0(1d)"],
   "cisco-umbrella-insights-virtual-appliance": ["1.5.4", "1.5.5", "1.5.6", "2.0.0"],
   "cisco-finesse": ["12.6(1)", "12.6(1)ES1", "12.6(1)ES10", "12.6(1)ES11"],
-  "cisco-secure-email": ["13.0.0-392", "13.0.5-007", "13.5.1-277", "13.5.4-038"],
 };
 const THIN = new Set([
   "global-management-system-gms",
@@ -307,7 +308,7 @@ PATTERNS.push(
     ["1.6.5"],
     ["1.6.x","1.6","1.6.5.1","v1.6.5","1.6.5 ( 2024/02/26 )","1.65"]),
   X("qurouter", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,3}$`, "Four-part firmware version, for example 2.7.2.113 (keep leading zeros such as 2.6.4.001 or drop them, both work)",
-    ["2.7.2.113","2.6.4.001"],
+    ["2.7.2.113","2.6.4.001","2.6.4.1"],
     ["2.7.x","2.7.2","2.7.2.1134","v2.7.2.113","2.7.2.113 ( 2024/02/26 )","2.72.113"]),
   X("smedio-dtcp-move", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part version from App Center, for example 1.4.5",
     ["1.4.5"],
@@ -325,10 +326,6 @@ PATTERNS.push(
   X("cisco-nx-os-software", String.raw`^[1-9]\d?\.(?:0|[1-9]\d?)\((?:0|[1-9]\d?)[a-z]?\)(?:[A-Z]{1,2}(?:[1-9]\d?)?\((?:0|[1-9]\d?)(?:\.[1-9]\d?)?[a-z]?\))?$`, "As show version prints it, with brackets and train letters, for example 9.3(7a) or 7.0(3)I7(5a).",
     ["9.3(7a)","9.3(5)","7.0(3)I7(5a)","5.2(1)SV5(1.3a)","10.3(99w)"],
     ["9.3.5","9.3","7.0(3)i7(5a)","9.3(7A)","6.00(2)A3(1)","9.03(7a)","6.0(2)A3(1.0)","6.0(2)A03(1)","7.0(3)I07(5a)","09.3(7a)"]),
-  X("cisco-utd-snort-ips-engine-software", String.raw`^(?:17|2\d)\.(?:0|[1-9]\d?)\.(?:0|[1-9]\d?)[a-z]?$`, "The IOS XE release the UTD engine runs on, for example 17.12.1a or 17.9.4; keep the letter and drop leading zeros: 17.09.04a is 17.9.4a. 16.x and 3.x releases show as unverified.",
-    ["17.12.1a","17.9.4","17.9.4a","26.1.1"],
-    ["16.6.4","Fuji-16.9.5","3.17.1S","17.12.1.1","17.12.04a","17.09.04a"],
-    ["16.x","3.x","17.09.04a"]),
   X("cisco-unified-communications-manager", String.raw`^(?:1[4-9](?:SU[1-9]\d?[a-z]?)?|1[0-2]\.[05]\(\d[a-z]?\)(?:SU[1-9]\d?[a-z]?)?)$`, "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU4a or 12.5(1)SU7a. A build number such as 15.0.1.13010-1 is not accepted. On an Engineering Special (ES) build, check the advisory.",
     ["15SU2","14SU4a","12.5(1)SU7a","11.5(1)SU3a"],
     ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7","15SU02"],
@@ -365,9 +362,9 @@ PATTERNS.push(
   X("cisco-identity-services-engine-software", String.raw`^(?:(?:2\.\d|3\.[01])\.0(?: [pP][1-9]\d?)?|3\.2\.0(?: [pP][1-7])?|3\.2 [Pp]atch (?:[89]|1\d)|(?:3\.[3-9]|[4-9]\.\d)\.0|(?:3\.[3-9]|[4-9]\.\d) [Pp]atch [1-9]\d?)$`, "Release 3.3 and later, and 3.2 Patch 8 and later, as Cisco writes them: 3.3.0, 3.3 Patch 2, 3.2 Patch 8. Earlier releases: type 3.1.0 p4 or 3.2.0 p7. Not the build number.",
     ["3.3.0","3.3 Patch 2","3.2 Patch 8","3.1.0 p4","3.2.0 p7","3.4 Patch 3","3.3 Patch 11"],
     ["3.3.0 p2","3.2.0 p8","3.2 Patch 4","3.1.0.518","3.4 Patch 03","3.1.0 p04"]),
-  X("cisco-catalyst-center", String.raw`^(?:[12]\.\d\.\d{1,2}\.\d{1,2}|3\.\d\.\d{1,2}(?:\.\d{1,2})?)$`, "Release as the About page shows it, for example 2.3.7.6 or 3.1.5. Leave off -VA, -AIRGAP or hotfix suffixes; a record that lists only -VA builds shows as unverified.",
+  X("cisco-catalyst-center", String.raw`^(?:2\.\d\.\d{1,2}\.\d{1,2}|3\.\d\.\d{1,2}(?:\.\d{1,2})?)$`, "Release as the About page shows it, for example 2.3.7.6 or 3.1.5. Leave off -VA, -AIRGAP or hotfix suffixes; a record that lists only -VA builds shows as unverified.",
     ["2.3.7.6","3.1.5","3.1.5.1"],
-    ["2.3.7.6-VA","3.1.5-VA","VA Launchpad 1.2","1.16.54","0.0.0.0"]),
+    ["2.3.7.6-VA","3.1.5-VA","VA Launchpad 1.2","1.16.54","0.0.0.0","1.3.3.9"]),
   X("cisco-unified-computing-system-central-software", String.raw`^\d\.\d\(\d[a-z]\)$`, "UCS Central release with its letter, for example 2.0(1e).",
     ["2.0(1e)"],
     ["2.0(1)","2.0.1e"]),
@@ -377,9 +374,6 @@ PATTERNS.push(
   X("cisco-finesse", String.raw`^(?:1[0-2]\.\d\(\d\)(?:ES[1-9]\d?)?|12\.5\(1\)SU|1[5-9]\.\d\(\d\)(?:SU[1-9]\d?|ES20\d{4})?)$`, "Release as Cisco lists it, no spaces, for example 12.6(1), 12.6(1)ES3, 12.5(1)SU or 15.0(1)SU1.",
     ["12.6(1)","12.6(1)ES3","12.5(1)SU","15.0(1)SU1"],
     ["12.5(1)SU1","12.5(1)_SU","11.6(1)ES","12.6(1) ES3","12.6(1)ES03","15.0(1)SU01"]),
-  X("cisco-secure-email", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}-\d{1,4}$`, "AsyncOS release with its build, for example 15.5.1-055 (shown as 15.5.1 build 055).",
-    ["15.5.1-055"],
-    ["14.0.0","14.0.0.698","15.5.1 build 055"]),
 );
 
 const PATTERN_SLUGS = new Set(PATTERNS.map((c) => c.slug));
@@ -462,8 +456,14 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 //   (the Meraki MX shape).
 // - cisco-ise-passive-identity-connector: its records list fewer releases than the ISE entry of the same record, so a
 //   connector on an affected release can give not_listed.
+// - cisco-utd-snort-ips-engine-software: records list only some releases of a train under defaultStatus unknown, so
+//   unlisted affected releases give not_listed (r3 M1).
+// - cisco-secure-email: records list only some builds of a release, so another build of an affected release gives
+//   not_listed (r3 S1).
 // Fireware OS is held too (see N2b).
 const HELD_NO_PATTERN = [
+  "cisco-utd-snort-ips-engine-software",
+  "cisco-secure-email",
   "cisco-ios-xr-software",
   "cisco-meraki-mr-wireless-access-points-software",
   "cisco-meraki-mv-firmware",
@@ -510,11 +510,11 @@ for (const c of PATTERNS.filter((c) => c.hint))
       assert.ok(knownTokens.has(t), `${c.slug} hint token ${JSON.stringify(t)} is not an accepted, rejected or mentioned example`);
   });
 
-// P6 also holds the empty-on-purpose hints (11: Meraki MR gained one in U2.4e); null or absent, as the lint rejects an empty string.
-test("P6: the 51 U2.4e products plus the 11 earlier ones carry a pattern; the 9 held products carry none; 11 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 62);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 62);
-  assert.equal(HELD_NO_PATTERN.length, 9);
+// P6 also holds the empty-on-purpose hints (11: Meraki MR left the list when it was held in U2.4e); null or absent, as the lint rejects an empty string.
+test("P6: the 49 U2.4e products plus the 11 earlier ones carry a pattern; the 11 held products carry none; 11 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 60);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 60);
+  assert.equal(HELD_NO_PATTERN.length, 11);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 11);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
@@ -536,6 +536,31 @@ test("N3: products outside the pinned lists keep no version_pattern and no versi
 // N4
 test("N4: check-catalog passes on the real catalog", () => {
   assert.deepEqual(checkCatalogDir(vendorsDir), []);
+});
+
+// r3 N4: matcher-level pins for the QNAP hint promises (leading zeros, flavour prefix, v prefix), from real records.
+const pilotRecords = pilot as unknown as { id: string; affected: CnaAffected[] }[];
+const verdictOf = (affected: CnaAffected[], slug: string, version: string) =>
+  evaluate(affected.map((a) => normalizeEntry(a)), { version, versionPattern: get(slug).version_pattern as string }).status;
+const pilotAffected = (id: string): CnaAffected[] => {
+  const r = pilotRecords.find((f) => f.id === id);
+  assert.ok(r, `${id} missing from pilot-cves.json`);
+  return r.affected;
+};
+// CVE-2021-28799 (HBS 3), minimal real entries copied from the hosted record; CVE data is parsed, never run.
+const HBS_28799: CnaAffected[] = [
+  { vendor: "QNAP Systems Inc.", product: "HBS 3", defaultStatus: "unknown", versions: [{ version: "unspecified", lessThan: "v16.0.0419", versionType: "custom", status: "affected" }] },
+];
+for (const [id, slug, version, want] of [
+  ["CVE-2025-68404", "qurouter", "2.6.4.1", "not_affected"],
+  ["CVE-2025-68404", "qurouter", "2.6.4.0", "affected"],
+  ["CVE-2026-22896", "network-virtual-switch", "QuTS hero h5.2.1.2928", "affected"],
+] as const)
+  test(`N4 evaluate: ${id} ${slug} ${version} is ${want}`, () => {
+    assert.equal(verdictOf(pilotAffected(id), slug, version), want);
+  });
+test("N4 evaluate: CVE-2021-28799 hybrid-backup-sync v16.0.0418 is affected", () => {
+  assert.equal(verdictOf(HBS_28799, "hybrid-backup-sync", "v16.0.0418"), "affected");
 });
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
