@@ -313,9 +313,9 @@ PATTERNS.push(
     ["3.1.2.0","3.1.74.0"],
     ["3.1.2","2.9.20.0","3.1.2.0-1"],
     ["3"]),
-  X("cisco-nx-os-software", String.raw`^[1-9]\d?\.(?:0|[1-9]\d?)\((?:0|[1-9]\d?)[a-z]?\)(?:[A-Z]{1,2}(?:[1-9]\d?)?\((?:0|[1-9]\d?)(?:\.[1-9]\d?)?[a-z]?\))?$`, "As show version prints it, with brackets and train letters, for example 9.3(7a) or 7.0(3)I7(5a).",
+  X("cisco-nx-os-software", String.raw`^[1-9]\d?\.(?:0|[1-9]\d?)\((?:0|[1-9]\d?)[a-z]?\)(?:[A-Z]{1,2}(?:[1-9]\d?)?\((?:0|[1-9]\d?)(?:\.[1-9]\d?)?[a-z]?\))?$`, "As show version prints it, with brackets and train letters, for example 9.3(7a) or 7.0(3)I7(5a). Leave off a trailing F or M, as in 10.3(3)F.",
     ["9.3(7a)","9.3(5)","7.0(3)I7(5a)","5.2(1)SV5(1.3a)","10.3(99w)"],
-    ["9.3.5","9.3","7.0(3)i7(5a)","9.3(7A)","6.00(2)A3(1)","9.03(7a)","6.0(2)A3(1.0)","6.0(2)A03(1)","7.0(3)I07(5a)","09.3(7a)"]),
+    ["10.3(3)F","9.3.5","9.3","7.0(3)i7(5a)","9.3(7A)","6.00(2)A3(1)","9.03(7a)","6.0(2)A3(1.0)","6.0(2)A03(1)","7.0(3)I07(5a)","09.3(7a)"]),
   X("cisco-unified-communications-manager", String.raw`^(?:1[4-9](?:SU[1-9]\d?[a-z]?)?|1[0-2]\.[05]\(\d[a-z]?\)(?:SU[1-9]\d?[a-z]?)?)$`, "Release name, no spaces, for example 15SU2, 14SU4a or 12.5(1)SU7a. Not a build number such as 15.0.1.13010-1: find the name in the release notes or download page. On an ES build, check the advisory.",
     ["15SU2","14SU4a","12.5(1)SU7a","11.5(1)SU3a"],
     ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7","15SU02"],
@@ -330,9 +330,10 @@ PATTERNS.push(
   X("cisco-unity-connection", String.raw`^(?:1[4-9](?:SU[1-9]\d?[a-z]?)?|1[0-2]\.[05]\(\d[a-z]?\)(?:SU[1-9]\d?[a-z]?)?)$`, "Release name, no spaces, for example 15SU3, 14SU3a or 12.5(1)SU8a. Not a build number: find the name in the release notes or download page for that build.",
     ["15SU3","14SU3a","12.5(1)SU8a"],
     ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7","15SU03"]),
-  X("cisco-nx-os-system-software-in-aci-mode", String.raw`^\d{2}\.\d\((?:0|[1-9]\d?)[a-z]\)$`, "Switch release with its letter, for example 15.2(1g) or 16.0(5h).",
+  X("cisco-nx-os-system-software-in-aci-mode", String.raw`^\d{2}\.\d\((?:0|[1-9]\d?)[a-z]\)$`, "Switch release with its letter, for example 15.2(1g) or 16.0(5h); not the APIC release (5.2(1g)).",
     ["15.2(1g)","16.0(5h)"],
-    ["15.2(1)","15.2.1g","15.2(1G)","15.2(01g)"]),
+    ["15.2(1)","15.2.1g","15.2(1G)","15.2(01g)"],
+    ["5.2(1g)"]),
   X("cisco-unified-computing-system-managed", String.raw`^\d\.\d\((?:0|[1-9]\d?)[a-z]\)$`, "UCS Manager release with its letter, for example 4.2(3d). Leave off a bundle letter after the bracket.",
     ["4.2(3d)","3.1(2b)"],
     ["4.2(3)","4.2.3d","4.2(3D)","4.2(03d)"]),
@@ -519,13 +520,6 @@ test("P6: the 44 U2.4e products plus the 11 earlier ones carry a pattern; the 16
   }
 });
 
-// r6 M1, M2: the two products held in round 6 carry no pattern and no hint (one test per product and key).
-for (const slug of ["cisco-license-on-prem", "cisco-finesse"])
-  for (const key of ["version_pattern", "version_hint"] as const)
-    test(`P7: ${slug} stays held: no ${key}`, () => {
-      assert.ok(get(slug)[key] == null, `${slug} must not carry ${key}`);
-    });
-
 // N3: every product outside the pinned lists keeps today's state, which is "no version_pattern, no version_hint".
 test("N3: products outside the pinned lists keep no version_pattern and no version_hint", () => {
   const hinted = new Set([...Object.keys(HINTS), ...EMPTY_HINTS]);
@@ -573,6 +567,11 @@ test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v16.0.0418 is affected", ()
 });
 test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v3.0.210410 is affected (3.0 train, all six entries)", () => {
   assert.equal(verdictOf(HBS_28799, "hybrid-backup-sync", "v3.0.210410"), "affected");
+});
+// r7 N5: 3.0.210412 is the fixed build for QTS 4.3.6, but no entry is tied to a platform, so the
+// "< v16.0.0415" entry covers every 3.0.x build. Known over-report (not a silent miss); this pin notices a change.
+test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v3.0.210412 over-reports as affected", () => {
+  assert.equal(verdictOf(HBS_28799, "hybrid-backup-sync", "v3.0.210412"), "affected");
 });
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
