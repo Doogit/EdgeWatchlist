@@ -12,20 +12,24 @@
 //   export const INDEX_CACHE_CONTROL: string            "public, max-age=N", N <= 60, never immutable (D-50)
 //   export function makePublishHandlers(deps: PublishDeps): Record<string, Handler>   keys == PUBLISH_KINDS
 // PublishDeps, PublishDb, PublishStorage, FileRef, IndexRecord and the source row shapes are declared in
-// fixtures/publish-fake.ts (structural contract). index.ts registers the handlers next to renormalize_cve, so the
-// worker's claim_jobs p_kinds names every publish kind and the held jobs are released.
+// fixtures/publish-fake.ts (structural contract). index.ts registers the handlers next to renormalize_cve only when
+// PUBLISH_RELEASED is true (false until U3.7 releases the held jobs, review r1), so a routine worker deploy
+// publishes nothing; once registered, claim_jobs p_kinds names every publish kind and the held jobs are released.
 //
 // Handlers (job payloads as queued today: publish_vendor {vendor: slug} key vendor:<slug> (0007);
 // publish_signals {} key signals (0010)):
 //   publish_vendor       loadVendor(slug) -> one vendor file v1/vendors/<slug>.<sha16>.json. Unknown slug or a bad
 //                        payload throws (never a silent skip). No put when the bytes equal the current file's.
-//                        Queues whatever follows (safe-versions per product, catalog, index) through db.queue.
+//                        After the upload succeeds (or the bytes were already current), stampPublished for the
+//                        publish_log rows the source read (log_ids), never rows ingested after it (review r1).
+//                        Queues whatever follows (safe-versions per product not retired, catalog, index) through
+//                        db.queue; the index also when the current file is not in the live index (a retry).
 //   publish_signals      loadSignals() -> v1/signals.<sha16>.json; vendor files untouched.
 //   publish_safe_versions  payload {product: slug}: ONE buildSafeVersionTable call (deps.buildSafeVersionTable)
 //                        for that product with knownTrains = source.known_trains and the catalog version_pattern;
 //                        saveSafeVersionRows; then writes v1/safe-versions.<sha16>.json from loadSafeVersionRows.
-//   publish_index        writes v1/index.json last: seq = db.nextSeq(), files = db.currentFiles(), recordIndex,
-//                        stampPublished for the CVEs of the vendor files it names. Puts nothing else.
+//   publish_index        writes v1/index.json last: seq = db.nextSeq(), files = db.currentFiles(), recordIndex.
+//                        Puts nothing else.
 //   collect_old_files    deletes a v1/ data file only when no index of the last 7 days names it, the live index
 //                        does not name it, and it was written more than 7 days ago. Never v1/index.json, never
 //                        anything outside v1/.
@@ -65,6 +69,7 @@ import {
   bytesOf,
 } from "./fixtures/publish-fake.ts";
 import type { Job } from "./loop.ts";
+import * as publish from "./publish.ts";
 import { DATA_CACHE_CONTROL, INDEX_CACHE_CONTROL, makePublishHandlers, PUBLISH_KINDS } from "./publish.ts";
 
 type Obj = Record<string, unknown>;
@@ -172,6 +177,10 @@ Deno.test("K2 held publish jobs are released: the worker claims with every publi
   eq(w.jobs.filter((j) => j.status !== "done").map((j) => j.kind), [], "every job drained");
 });
 
+Deno.test("K4 PUBLISH_RELEASED is false: a worker deploy before U3.7 registers no publish handler, so held jobs stay held (review r1)", () => {
+  eq((publish as Record<string, unknown>).PUBLISH_RELEASED, false, "PUBLISH_RELEASED (U3.7 sets it to true)");
+});
+
 Deno.test("K3 the anon-check selftest row (a publish_index job) is never handled, so it publishes nothing", async () => {
   const w = makeWorld(CATALOG);
   w.addJob("publish_index", { selftest: true }, "anon-check-selftest-1");
@@ -220,6 +229,42 @@ Deno.test("I3 a failed data upload is never named by an index", async () => {
   const idx = index(w);
   eq(idx.files.filter((f) => f.kind === "vendor" && f.name === "fortinet").length, 0, "no fortinet entry");
   for (const f of idx.files) ok(w.objects.has(f.path), `${f.path} exists`);
+  eq(w.publishLog.filter((r) => r.cve_id === FORTI).map((r) => r.published_at), [null], "the fortinet CVE is not stamped: its file never went up");
+});
+
+Deno.test("I6 a retry after the index queue failed still queues the index for the file it made current (review r1)", async () => {
+  const w = await world();
+  let failNext = true;
+  const db = {
+    ...w.db,
+    queue(kind: string, payload: Record<string, unknown>, key: string) {
+      if (kind === "publish_index" && failNext) {
+        failNext = false;
+        return Promise.reject(new Error("network blip"));
+      }
+      return w.db.queue(kind, payload, key);
+    },
+  };
+  const h = makePublishHandlers({ ...deps(w), db });
+  let threw = false;
+  try {
+    await h.publish_signals(job("publish_signals", {}));
+  } catch {
+    threw = true;
+  }
+  ok(threw, "the first attempt fails at the index queue");
+  const current = (await w.db.currentFiles()).find((f) => f.kind === "signals");
+  ok(current, "the signals file is current after the first attempt");
+  eq(w.jobs.filter((j) => j.kind === "publish_index" && j.status === "pending").length, 0, "no index queued yet");
+  await h.publish_signals(job("publish_signals", {}, 901));
+  eq(w.jobs.filter((j) => j.kind === "publish_index" && j.status === "pending").length, 1, "the retry queues the index");
+  await h.publish_index(job("publish_index", {}, 902));
+  for (const j of w.jobs) if (j.kind === "publish_index" && j.status === "pending") j.status = "done"; // that job ran
+  ok(index(w).files.some((f) => f.path === current!.path), "the index names the signals file");
+  const p0 = w.puts.length;
+  await h.publish_signals(job("publish_signals", {}, 903));
+  eq(w.puts.length, p0, "an unchanged file is not uploaded again");
+  eq(w.jobs.filter((j) => j.kind === "publish_index" && j.status === "pending").length, 0, "and no index is queued once the live index names it");
 });
 
 Deno.test("I4 index.json carries the 1.x header from ARCHITECTURE 4.1", async () => {
@@ -360,6 +405,20 @@ Deno.test("V3 a withdrawn record stays in its vendor file as withdrawn and is ne
   ok(w.objects.has(firstPath), "the earlier cisco file is still there");
 });
 
+Deno.test("V3b a withdrawn record keeps its stored entries (0007), yet publishes none and no longer counts in safe-version rows (review r1)", async () => {
+  const { w, handlers } = await drained();
+  const rowsOf = () => (file(w, "safe-versions").rows as SafeVersionRow[]).filter((r) => r.product === "cisco-catalyst-center");
+  ok(rowsOf().some((r) => r.cves > 0), "before: the cisco record counts in a cisco-catalyst-center row");
+  await w.ingest(rejectedRec, "2026-12-01T09:00:00Z");
+  const src = (await w.db.loadVendor("cisco"))!;
+  ok(src.entries.some((e) => e.cve_id === CISCO && e.container === "cna"), "the source still carries the withdrawn record's CNA entries");
+  queueVendor(w, "cisco");
+  await w.drain(handlers);
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
+  eq(cveOf(file(w, "vendor", "cisco"), CISCO).entries, [], "no entries published for the withdrawn record");
+  for (const r of rowsOf()) eq(r.cves, 0, `cisco-catalyst-center ${r.train} counts no withdrawn CVE`);
+});
+
 Deno.test("V4 cvss_cna and cvss_adp come from the raw record with P1's pick; a container with no metric gives no key", async () => {
   const { w } = await drained();
   const fm = (fortinetRec.containers.cna.metrics as Obj[]).find((m) => m.cvssV3_1)!.cvssV3_1 as Obj;
@@ -436,15 +495,34 @@ Deno.test("H1 every upload is exactly application/json; data files are immutable
 
 // ---------------------------------------------------------------------------------------------------- publish_log
 
-Deno.test("L1 publish_log.published_at is stamped for the CVEs an index publishes, and only for them", async () => {
+Deno.test("L1 publish_vendor stamps publish_log.published_at for the CVEs its uploaded vendor file holds, and only for them", async () => {
   const w = await world();
-  w.publishLog.push({ cve_id: "CVE-2026-0001", upstream_at: "2026-11-30T00:00:00Z", published_at: null });
+  w.logChange("CVE-2026-0001", "2026-11-30T00:00:00Z");
   await w.drain(makePublishHandlers(deps(w)));
   for (const id of [FORTI, SONIC, CISCO]) {
     const row = w.publishLog.find((r) => r.cve_id === id)!;
     ok(row.published_at !== null && !Number.isNaN(Date.parse(row.published_at)), `${id} stamped`);
   }
   eq(w.publishLog.find((r) => r.cve_id === "CVE-2026-0001")!.published_at, null, "a CVE in no published file stays unstamped");
+});
+
+Deno.test("L2 a change ingested after publish_vendor read its source is not stamped by that job (review r1, D-11)", async () => {
+  const w = await world();
+  const late: { row: { published_at: string | null } | null } = { row: null };
+  const storage = {
+    ...w.storage,
+    async put(path: string, body: Uint8Array, o: Parameters<World["storage"]["put"]>[2]) {
+      // Ingest commits a newer change of the fortinet record while the job uploads the file it read before.
+      if (path.startsWith("v1/vendors/fortinet.") && late.row === null) late.row = w.logChange(FORTI, "2026-12-01T08:00:00Z");
+      return await w.storage.put(path, body, o);
+    },
+  };
+  const h = makePublishHandlers({ ...deps(w), storage });
+  await h.publish_vendor(job("publish_vendor", { vendor: "fortinet" }));
+  ok(late.row !== null, "the late change was logged during the upload");
+  const first = w.publishLog.find((r) => r.cve_id === FORTI && r.upstream_at === "2026-11-30T10:00:00Z")!;
+  ok(first.published_at !== null, "the change the file holds is stamped");
+  eq(late.row?.published_at, null, "the later change stays unstamped until a file holding it is uploaded");
 });
 
 // ------------------------------------------------------------------------------------------------ safe-versions
@@ -494,6 +572,18 @@ Deno.test("SV2 one file per job: each invocation uploads at most one object and 
   for (const p of ["fortios", "fortipam", "fortiproxy", "sonicos", "cisco-catalyst-center"]) ok(products.includes(p), `${p} table built`);
 });
 
+Deno.test("SV3 publish_vendor queues no safe-versions job for a retired product, and its rows are not published (review r1)", async () => {
+  const w = makeWorld(CATALOG, { retired: ["fortipam"] });
+  await w.ingest(fortinetRec, "2026-11-30T10:00:00Z");
+  queueVendor(w, "fortinet");
+  const { invocations } = await w.drain(makePublishHandlers(deps(w)));
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
+  const built = invocations.filter((i) => i.kind === "publish_safe_versions").map((i) => (i.payload as Obj).product);
+  ok(built.includes("fortios"), "a product not retired still gets its job");
+  ok(!built.includes("fortipam"), `no job for the retired fortipam: ${built}`);
+  eq((file(w, "safe-versions").rows as SafeVersionRow[]).filter((r) => r.product === "fortipam"), [], "no fortipam rows");
+});
+
 // ---------------------------------------------------------------------------------------------- collect_old_files
 
 Deno.test("C1 collect_old_files never removes a file a live or recent index names, nor a fresh unnamed file, nor index.json", async () => {
@@ -536,4 +626,19 @@ Deno.test("C3 after a full publish, collect_old_files keeps every file the index
   w.clock.ms += 30 * DAY_MS;
   await handlers.collect_old_files(job("collect_old_files", {}));
   for (const f of index(w).files) ok(w.objects.has(f.path), `${f.path} kept`);
+});
+
+Deno.test("C4 collect_old_files keeps a current file that no index names yet, however old the object (review r1)", async () => {
+  const w = makeWorld(CATALOG);
+  const old = new Date(START_MS - 40 * DAY_MS).toISOString();
+  const E = "v1/signals.eeeeeeeeeeeeeeee.json"; // current (an upload whose index is still queued), object 40 days old
+  const F = "v1/signals.ffffffffffffffff.json"; // not current, named by no index, 40 days old
+  for (const p of [E, F]) {
+    w.objects.set(p, { body: bytesOf("{}"), opts: { contentType: "application/json", cacheControl: DATA_CACHE_CONTROL, upsert: false }, created_at: old });
+  }
+  await w.db.setCurrentFile({ kind: "signals", name: "signals", path: E, sha256: "e".repeat(64), bytes: 2 });
+  w.indexes.push({ seq: 60, at: old, paths: [] });
+  await makePublishHandlers(deps(w)).collect_old_files(job("collect_old_files", {}));
+  eq(w.removed, [F], "only the old file that is neither current nor named");
+  ok(w.objects.has(E), "the current file is kept");
 });

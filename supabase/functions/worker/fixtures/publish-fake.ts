@@ -86,10 +86,11 @@ export interface StoredEntry {
 
 export interface VendorSource {
   vendor: { id: number; slug: string; own_filer_org_ids: string[] };
-  products: { id: number; slug: string }[];
+  products: { id: number; slug: string; retired: boolean }[]; // retired products get no safe-versions job
   records: StoredCve[]; // every CVE the vendor's file holds, withdrawn ones included (never dropped, D-47)
   entries: StoredEntry[]; // every affected_entries row of those records, any container, any vendor
   unmapped: { product_raw: string; cve_id: string }[]; // open unmapped_product issues of this vendor (D-13)
+  log_ids: number[]; // unstamped publish_log rows of those records, read in the same snapshot (stamped after upload)
 }
 
 // cve_signals columns.
@@ -144,10 +145,10 @@ export interface PublishDb {
   setCurrentFile(f: FileRef): Promise<void>; // call only after the upload succeeded
   nextSeq(): Promise<number>; // nextval('publish_seq')
   recordIndex(r: IndexRecord): Promise<void>;
-  liveIndex(): Promise<IndexRecord | null>; // the last index recorded
+  liveIndex(): Promise<IndexRecord | null>; // the recorded index with the highest seq
   indexesSince(cutoff: string): Promise<IndexRecord[]>; // indexes with at >= cutoff
   ingestStatus(): Promise<{ last_ingest_at: string; ingest_lag_minutes: number }>;
-  stampPublished(cveIds: string[], at: string): Promise<number>; // publish_log.published_at where still null
+  stampPublished(logIds: number[], at: string): Promise<number>; // publish_log.published_at of these rows, where still null
   queue(kind: string, payload: Record<string, unknown>, dedupKey: string): Promise<void>; // jobs insert, deduped on pending key
 }
 
@@ -217,23 +218,30 @@ export interface World {
   removed: string[];
   tableCalls: SafeVersionInput[];
   table: (input: SafeVersionInput) => SafeVersionRow[]; // spy over the real buildSafeVersionTable
-  publishLog: { cve_id: string; upstream_at: string; published_at: string | null }[];
+  publishLog: LogRow[];
   indexes: IndexRecord[];
   seqIssued: number[];
   knownTrains: Map<string, string[]>;
   signals: Map<string, SignalRow>;
   failPut: ((path: string) => boolean) | null; // a put whose path matches throws (once per match)
   ingest(raw: unknown, upstreamAt: string): Promise<void>;
+  logChange(cveId: string, upstreamAt: string): LogRow; // a publish_log row as ingest writes it (0007)
   addJob(kind: string, payload: Record<string, unknown>, dedupKey: string | null, over?: Partial<FakeJob>): FakeJob;
   drain(handlers: Record<string, Handler>): Promise<{ summary: RunSummary; invocations: Invocation[] }>;
   productId(slug: string): number;
+}
+
+export interface LogRow {
+  id: number;
+  cve_id: string;
+  upstream_at: string;
+  published_at: string | null;
 }
 
 interface StoredRecordState {
   cve: StoredCve;
   entries: StoredEntry[];
   issues: IssueRow[];
-  vendors: Set<string>; // sticky: a vendor once named keeps the CVE (withdrawn records name no vendor)
 }
 
 const enc = new TextEncoder();
@@ -248,19 +256,33 @@ export async function sha256Hex(b: Uint8Array): Promise<string> {
 /**
  * Builds a fake world from catalog files. Vendor ids are 1-based positions in catalogFiles; product ids run
  * across the files in order (as scripts/schema-samples.ts does). opts.reverse makes every list the fake DB
- * returns come back in reverse order (the publisher must not depend on DB row order).
+ * returns come back in reverse order (the publisher must not depend on DB row order). opts.retired names product
+ * slugs whose products.retired_at is set (kept in the vendor source, flagged; their safe-version rows are dropped).
+ * Mirrors 0019's SQL: a vendor's records are those with a CNA entry of the vendor (withdrawn records keep their
+ * entries, 0007); signals and unmapped issues follow the 0019 filters.
  */
-export function makeWorld(catalogFiles: CatalogFile[], opts: { reverse?: boolean; startMs?: number } = {}): World {
+export function makeWorld(
+  catalogFiles: CatalogFile[],
+  opts: { reverse?: boolean; startMs?: number; retired?: string[] } = {},
+): World {
   const rev = <T>(xs: T[]): T[] => (opts.reverse ? [...xs].reverse() : [...xs]);
+  const retired = new Set(opts.retired ?? []);
   const catalog: Catalog = { vendors: [], aliases: [] };
-  const products: { id: number; slug: string; vendorId: number; vendorSlug: string; pattern: string | null }[] = [];
+  const products: { id: number; slug: string; vendorId: number; vendorSlug: string; pattern: string | null; retired: boolean }[] = [];
   let pid = 0;
   catalogFiles.forEach((f, i) => {
     const vendorId = i + 1;
     const strings = new Set<string>(f.vendor.vendor_strings ?? []);
     for (const p of f.products) {
       pid++;
-      products.push({ id: pid, slug: p.slug, vendorId, vendorSlug: f.vendor.slug, pattern: p.version_pattern ?? null });
+      products.push({
+        id: pid,
+        slug: p.slug,
+        vendorId,
+        vendorSlug: f.vendor.slug,
+        pattern: p.version_pattern ?? null,
+        retired: retired.has(p.slug),
+      });
       for (const a of p.aliases ?? []) {
         if (a.source !== "cna") continue;
         strings.add(a.vendor);
@@ -284,6 +306,7 @@ export function makeWorld(catalogFiles: CatalogFile[], opts: { reverse?: boolean
 
   const records = new Map<string, StoredRecordState>();
   let entryId = 0;
+  let logId = 0;
   let seq = SEQ_START;
   let jobId = 0;
   const currentFiles = new Map<string, FileRef>();
@@ -297,7 +320,7 @@ export function makeWorld(catalogFiles: CatalogFile[], opts: { reverse?: boolean
     puts: [] as PutLog[],
     removed: [] as string[],
     tableCalls: [] as SafeVersionInput[],
-    publishLog: [] as { cve_id: string; upstream_at: string; published_at: string | null }[],
+    publishLog: [] as LogRow[],
     indexes: [] as IndexRecord[],
     seqIssued: [] as number[],
     knownTrains: new Map<string, string[]>(),
@@ -323,12 +346,10 @@ export function makeWorld(catalogFiles: CatalogFile[], opts: { reverse?: boolean
     if (out.kind !== "record") throw new Error(`fake: ${cveId} parsed as ${out.kind}`);
     const r = out.row;
     const prev = records.get(cveId);
-    const vendors = new Set<string>(prev?.vendors ?? []);
-    for (const e of r.entries) {
-      const v = catalog.vendors.find((x) => x.id === e.vendor_id);
-      if (v) vendors.add(v.slug);
-    }
-    const entries: StoredEntry[] = r.entries.map((e: EntryRow) => ({
+    // 0007: a withdrawn record that was stored is kept with its entries (and its issues); one never stored is skipped.
+    if (r.state === "withdrawn" && !prev) return;
+    const keepPrev = r.state === "withdrawn" && prev !== undefined;
+    const entries: StoredEntry[] = keepPrev ? prev.entries : r.entries.map((e: EntryRow) => ({
       id: ++entryId,
       cve_id: cveId,
       container: e.container,
@@ -342,8 +363,12 @@ export function makeWorld(catalogFiles: CatalogFile[], opts: { reverse?: boolean
       has_unparsed: e.has_unparsed,
       exact_only: e.exact_only,
     }));
+    // 0007 sets only these columns on a withdrawal; title, CVSS, refs and filer stay as stored.
+    const cve: StoredCve | null = keepPrev
+      ? { ...prev.cve, state: r.state, withdrawn_at: r.withdrawn_at, record_updated_at: r.record_updated_at, raw: r.raw }
+      : null;
     records.set(cveId, {
-      cve: {
+      cve: cve ?? {
         cve_id: r.cve_id,
         state: r.state,
         withdrawn_at: r.withdrawn_at,
@@ -361,16 +386,27 @@ export function makeWorld(catalogFiles: CatalogFile[], opts: { reverse?: boolean
         raw: r.raw,
       },
       entries,
-      issues: out.issues,
-      vendors,
+      issues: keepPrev ? [...prev.issues, ...out.issues] : out.issues,
     });
-    w.publishLog.push({ cve_id: cveId, upstream_at: upstreamAt, published_at: null });
+    w.logChange(cveId, upstreamAt);
   };
 
+  w.logChange = (cveId, upstreamAt) => {
+    const row: LogRow = { id: ++logId, cve_id: cveId, upstream_at: upstreamAt, published_at: null };
+    w.publishLog.push(row);
+    return row;
+  };
+
+  // A CVE is in a vendor's file when one of its CNA entries names the vendor (0019 publish_vendor_source).
+  const hasCnaOf = (s: StoredRecordState, vendorId: number) => s.entries.some((e) => e.container === "cna" && e.vendor_id === vendorId);
+
+  // 0019 publish_unmapped: open issues of published (not withdrawn) records whose vendor string is one of the
+  // vendor's CNA entries in that record.
   const vendorUnmapped = (vendorId: number): { product_raw: string; cve_id: string }[] => {
     const out: { product_raw: string; cve_id: string }[] = [];
     for (const s of records.values()) {
-      const raws = new Set(s.entries.filter((e) => e.vendor_id === vendorId).map((e) => e.vendor_raw));
+      if (s.cve.state === "withdrawn") continue;
+      const raws = new Set(s.entries.filter((e) => e.container === "cna" && e.vendor_id === vendorId).map((e) => e.vendor_raw));
       for (const i of s.issues) {
         if (i.kind === "unmapped_product" && raws.has(i.vendor_raw)) out.push({ product_raw: i.product_raw, cve_id: i.cve_id });
       }
@@ -382,17 +418,24 @@ export function makeWorld(catalogFiles: CatalogFile[], opts: { reverse?: boolean
     loadVendor(slug) {
       const v = catalog.vendors.find((x) => x.slug === slug);
       if (!v) return Promise.resolve(null);
-      const mine = [...records.values()].filter((s) => s.vendors.has(slug));
+      const mine = [...records.values()].filter((s) => hasCnaOf(s, v.id));
+      const ids = new Set(mine.map((s) => s.cve.cve_id));
       return Promise.resolve({
         vendor: { id: v.id, slug: v.slug, own_filer_org_ids: v.ownFilerOrgIds },
-        products: rev(products.filter((p) => p.vendorId === v.id).map((p) => ({ id: p.id, slug: p.slug }))),
+        products: rev(products.filter((p) => p.vendorId === v.id).map((p) => ({ id: p.id, slug: p.slug, retired: p.retired }))),
         records: rev(mine.map((s) => structuredClone(s.cve))),
         entries: rev(mine.flatMap((s) => structuredClone(s.entries))),
         unmapped: rev(vendorUnmapped(v.id)),
+        log_ids: rev(w.publishLog.filter((l) => l.published_at === null && ids.has(l.cve_id)).map((l) => l.id)),
       });
     },
+    // 0019: signals of the CVEs some vendor file holds (a CNA entry with a vendor id).
     loadSignals() {
-      return Promise.resolve(rev([...w.signals.values()].filter((s) => records.has(s.cve_id)).map((s) => ({ ...s }))));
+      const held = (id: string) => {
+        const s = records.get(id);
+        return s !== undefined && s.entries.some((e) => e.container === "cna" && e.vendor_id !== null);
+      };
+      return Promise.resolve(rev([...w.signals.values()].filter((s) => held(s.cve_id)).map((s) => ({ ...s }))));
     },
     loadCatalog() {
       return Promise.resolve({
@@ -436,7 +479,9 @@ export function makeWorld(catalogFiles: CatalogFile[], opts: { reverse?: boolean
       return Promise.resolve();
     },
     loadSafeVersionRows() {
-      return Promise.resolve(rev([...savedRows.values()].flat().map((r) => structuredClone(r))));
+      // 0019 publish_safe_versions_rows: rows of products that are not retired.
+      const live = [...savedRows.entries()].filter(([slug]) => !products.find((p) => p.slug === slug)?.retired);
+      return Promise.resolve(rev(live.flatMap(([, rows]) => rows).map((r) => structuredClone(r))));
     },
     currentFiles() {
       return Promise.resolve(rev([...currentFiles.values()].map((f) => ({ ...f }))));
@@ -455,8 +500,9 @@ export function makeWorld(catalogFiles: CatalogFile[], opts: { reverse?: boolean
       return Promise.resolve();
     },
     liveIndex() {
-      const last = w.indexes[w.indexes.length - 1];
-      return Promise.resolve(last ? { ...last, paths: [...last.paths] } : null);
+      // 0019 publish_indexes: live is the index with the highest seq, whatever order they were recorded in.
+      const live = w.indexes.reduce<IndexRecord | null>((m, i) => (m === null || i.seq > m.seq ? i : m), null);
+      return Promise.resolve(live ? { ...live, paths: [...live.paths] } : null);
     },
     indexesSince(cutoff) {
       const c = Date.parse(cutoff);
@@ -465,10 +511,10 @@ export function makeWorld(catalogFiles: CatalogFile[], opts: { reverse?: boolean
     ingestStatus() {
       return Promise.resolve({ ...INGEST_STATUS });
     },
-    stampPublished(cveIds, at) {
+    stampPublished(logIds, at) {
       let n = 0;
       for (const row of w.publishLog) {
-        if (row.published_at === null && cveIds.includes(row.cve_id)) {
+        if (row.published_at === null && logIds.includes(row.id)) {
           row.published_at = at;
           n++;
         }
