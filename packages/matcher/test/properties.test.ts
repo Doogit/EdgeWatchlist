@@ -571,6 +571,8 @@ const needsComparison = (norm: NormalizedEntry) => norm.rules.some((r) => r.stat
 // at all, so no rule can match it and the vendor default cannot apply: the only honest answer is
 // unverified, against every entry, exact-only ones included (U2.7a finding 4). Entries with a rule of
 // kind "all" are left out: what such a string gives there is an open question.
+// hasNoDigit restates the implementation (same clean, same regex), so it is not an independent oracle;
+// the oracles are the named tests in findings-1-4.test.ts.
 const hasNoDigit = (id: string, version: string) => !/\d/.test((profileById(id).clean ?? genericClean)(version).value);
 
 test("property: an installed version that cannot be compared is unverified (no digit: against any entry; otherwise against any rule that needs a comparison)", () => {
