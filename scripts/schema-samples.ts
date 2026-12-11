@@ -53,7 +53,9 @@ const VENDOR_SAMPLES = [
 // occur in the fixtures with today's catalog patterns either.
 const SAFE_PRODUCTS = [
   { vendor: "fortinet", product: "fortios", knownTrains: ["5.6"] },
-  { vendor: "watchguard", product: "fireware-os", knownTrains: [] },
+  // noPattern: the row for a product with no version_pattern is built from a synthetic null pattern, so the sample
+  // keeps its pattern_not_set row after the catalog gives fireware-os a pattern.
+  { vendor: "watchguard", product: "fireware-os", knownTrains: [], noPattern: true },
 ];
 // CLI sample: the first device of packages/cli/test/fixtures/csv/example.csv.
 const DEVICE = { client: "Acme Ltd", device: "fw-edge-01", vendor: "Fortinet", product: "FortiOS", version: "7.2.5", model: "60F" };
@@ -188,7 +190,8 @@ async function vendorSample(files: CatalogFile[], vendor: string, ids: string[])
     for (const i of out.issues) {
       if (i.kind === "unmapped_product") unmapped.set(i.product_raw, (unmapped.get(i.product_raw) ?? new Set()).add(id));
     }
-    const mine = row.entries.filter((e) => e.container === "cna" && e.vendor_id === vendorId);
+    // Entries name a product; an unmapped product string of this vendor goes in unmapped_products (D-13), not here.
+    const mine = row.entries.filter((e) => e.container === "cna" && e.vendor_id === vendorId && e.product_id !== null);
     const containers = rec.containers as Obj;
     const cvssCna = cvssObject(metricsOf(containers.cna));
     const cvssAdp = cvssObject(metricsOf(cisaAdp(rec)));
@@ -214,7 +217,7 @@ async function vendorSample(files: CatalogFile[], vendor: string, ids: string[])
       ...(cvssAdp ? { cvss_adp: cvssAdp } : {}),
       references: row.refs.map((r) => ({ url: r.url, ...(r.name !== undefined ? { name: r.name } : {}), ...(r.tags ? { tags: r.tags } : {}) })),
       entries: mine.map((e) => ({
-        product: e.product_id === null ? null : (productSlug.get(e.product_id) ?? null),
+        product: productSlug.get(e.product_id as number) ?? e.product_raw,
         product_raw: e.product_raw,
         default_status: e.default_status,
         platforms: e.platforms,
@@ -229,7 +232,6 @@ async function vendorSample(files: CatalogFile[], vendor: string, ids: string[])
   }
   return {
     schema_version: SAMPLE_VERSION,
-    generated_at: GENERATED_AT,
     vendor,
     coverage: COVERAGE,
     cves,
@@ -246,7 +248,7 @@ function signalsSample(vendors: Obj[]): Obj {
     const s = ssvcOf(corpusRecord(id).rec);
     return { id, ...(k ? { kev: k } : {}), ...(e ? { epss: e } : {}), ...(s ? { ssvc: s } : {}) };
   });
-  return { schema_version: SAMPLE_VERSION, generated_at: GENERATED_AT, coverage: COVERAGE, cves };
+  return { schema_version: SAMPLE_VERSION, coverage: COVERAGE, cves };
 }
 
 // Pilot fixture entries for one catalog product, matched as ingest does (vendor string, then product alias, case ignored).
@@ -273,7 +275,7 @@ function safeVersionsSample(files: CatalogFile[]): Obj {
     const p = f?.products.find((x) => x.slug === sp.product);
     if (!f || !p) throw new Error(`catalog has no ${sp.vendor}/${sp.product}`);
     const rows = buildSafeVersionTable({
-      product: { id: p.slug, vendor: f.vendor.slug, versionPattern: p.version_pattern ?? null },
+      product: { id: p.slug, vendor: f.vendor.slug, versionPattern: sp.noPattern ? null : (p.version_pattern ?? null) },
       cves: productCves(files, sp.vendor, sp.product),
       unmappedCount: 0,
       knownTrains: sp.knownTrains,
@@ -287,7 +289,7 @@ function safeVersionsSample(files: CatalogFile[]): Obj {
       picked.push(r);
     }
   }
-  return { schema_version: SAMPLE_VERSION, generated_at: GENERATED_AT, coverage: COVERAGE, rows: picked };
+  return { schema_version: SAMPLE_VERSION, coverage: COVERAGE, rows: picked };
 }
 
 function catalogSample(files: CatalogFile[]): Obj {
@@ -310,7 +312,7 @@ function catalogSample(files: CatalogFile[]): Obj {
       out_of_scope: (f.out_of_scope ?? []).slice(0, 2).map((a) => ({ source: a.source, vendor: a.vendor, product: a.product, reason: a.reason })),
     };
   });
-  return { schema_version: SAMPLE_VERSION, generated_at: GENERATED_AT, coverage: COVERAGE, vendors };
+  return { schema_version: SAMPLE_VERSION, coverage: COVERAGE, vendors };
 }
 
 // Fix hint (ARCHITECTURE 5.1): from the matching rule's upper bound; enumerated versions give none.

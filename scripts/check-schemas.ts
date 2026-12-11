@@ -59,7 +59,10 @@ export function checkSchemas(schemaDir: string = DEFAULT_DIR): string[] {
   const schemas = new Map<string, string[]>();
   for (const f of list(schemaDir)) {
     const m = SCHEMA_FILE.exec(f);
-    if (!m) continue;
+    if (!m) {
+      if (/\.json$/i.test(f)) failures.push(`${f}: not named <kind>.1.<minor>.schema.json; it would be skipped`);
+      continue;
+    }
     schemas.set(m[1], [...(schemas.get(m[1]) ?? []), f]);
     try {
       compile(join(schemaDir, f));
@@ -72,7 +75,10 @@ export function checkSchemas(schemaDir: string = DEFAULT_DIR): string[] {
   const sampled = new Set<string>();
   for (const f of list(fixturesDir)) {
     const m = SAMPLE_FILE.exec(f);
-    if (!m) continue;
+    if (!m) {
+      if (/\.json$/i.test(f)) failures.push(`fixtures/${f}: not named <kind>.1.<minor>[.<label>].json; it would be skipped`);
+      continue;
+    }
     const kind = m[1];
     sampled.add(kind);
     const kindSchemas = schemas.get(kind);

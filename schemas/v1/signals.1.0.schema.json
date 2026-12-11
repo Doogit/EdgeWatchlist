@@ -36,9 +36,9 @@
           "ssvc": {
             "type": "object",
             "properties": {
-              "exploitation": { "type": "string" },
-              "automatable": { "type": "string" },
-              "technical_impact": { "type": "string" }
+              "exploitation": { "type": ["string", "null"] },
+              "automatable": { "type": ["string", "null"] },
+              "technical_impact": { "type": ["string", "null"] }
             }
           }
         }

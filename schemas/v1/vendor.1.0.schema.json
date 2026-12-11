@@ -10,7 +10,17 @@
     "vendor": { "type": "string" },
     "coverage": { "$ref": "#/definitions/coverage" },
     "cves": { "type": "array", "items": { "$ref": "#/definitions/cve" } },
-    "unmapped_products": { "type": "array" }
+    "unmapped_products": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["product_raw"],
+        "properties": {
+          "product_raw": { "type": "string" },
+          "cves": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
   },
   "definitions": {
     "schema_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },

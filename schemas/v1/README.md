@@ -16,7 +16,7 @@ JSON Schemas for every published file under `v1/` and for the CLI's JSON output 
 - `<kind>.1.<minor>.schema.json`: one schema per kind and 1.x minor version. A released schema is frozen: never edit it; add `<kind>.1.<minor+1>.schema.json` instead. The highest minor is the newest.
 - `fixtures/<kind>.1.<minor>[.<label>].json`: samples. They are frozen too.
 
-Check: `npm run check-schemas -w scripts` (CI runs it in the Node job). It needs a schema for every sample and a sample for every schema, and validates every sample against every 1.x schema of its kind. Against older schemas that proves new output still fits every frozen 1.x schema; against newer ones it proves frozen samples still fit the newest. The tests in `scripts/test/schemas.test.ts` also rebuild the samples and fail if a committed one is stale.
+Check: `npm run check-schemas -w scripts` (CI runs it in the Node job). It needs a schema for every sample and a sample for every schema, and validates every sample against every 1.x schema of its kind. Against older schemas that proves new output still fits every frozen 1.x schema; against newer ones it proves frozen samples still fit the newest. The tests in `scripts/test/schemas.test.ts` also rebuild the samples from the live catalog and matcher and validate that fresh output against every 1.x schema. They do not compare it with the committed files, so a catalog or normaliser change never needs a frozen sample regenerated. Data-file samples carry no `generated_at`, so their hash changes only when their content does (a publisher should do the same).
 
 ## Dialect
 
