@@ -4,6 +4,9 @@
 // The module is imported as a namespace and each new export is guarded with a typeof
 // assertion, so on the old source every test here fails with an assertion, not a load error.
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import * as ops from "../ops-check.ts";
 
@@ -73,6 +76,15 @@ function hasControl(s: string): boolean {
 
 const startsWith = (lines: string[], p: string) => lines.findIndex((l) => l.startsWith(p));
 
+// Every `::error::` line must be ours (`::error::FAIL <rule>: ...`); text from an ack or a
+// response must never start a workflow command of its own.
+function assertOnlyOwnErrors(lines: string[], ...rules: string[]) {
+  for (const l of lines) {
+    if (!l.startsWith("::error::")) continue;
+    assert.ok(rules.some((r) => l.startsWith(`::error::FAIL ${r}`)), `forged or unexpected error annotation: ${JSON.stringify(l)}`);
+  }
+}
+
 // ------------------------------------------------------------ positive: WARN
 
 test("D2b an ack inside its window and under the ceiling prints WARN, an annotation and a summary row, and exits 0", async () => {
@@ -86,6 +98,7 @@ test("D2b an ack inside its window and under the ceiling prints WARN, an annotat
   assert.ok(w[0].includes("ceiling 2000"), w[0]);
   assert.ok(w[0].includes(REASON), w[0]);
   assert.ok(r.lines.some((l) => l.startsWith("::warning::") && l.includes("unmapped-products")), r.log);
+  assert.ok(!r.lines.some((l) => l.startsWith("::error::")), `a WARN is not also an error annotation: ${r.log}`);
   assert.ok(r.summary.includes("WARN") && r.summary.includes("unmapped-products"), r.summary);
   assert.ok(!r.lines.some((l) => l.startsWith("FAIL ")), r.log);
   assert.ok(!r.lines.some((l) => l.startsWith("ok ops-check")), "no 'every rule passed' line while a WARN stands");
@@ -207,6 +220,8 @@ test("D2b a summary sink that throws prints FAIL summary-write (sanitised) and l
   assert.ok(warnOnly.lines.some((l) => l.startsWith("FAIL summary-write: ")), warnOnly.log);
   assert.ok(warnOnly.lines.some((l) => l.startsWith("WARN unmapped-products: ")), warnOnly.log);
   assert.ok(warnOnly.lines.some((l) => l.startsWith("::warning::")), warnOnly.log);
+  assert.ok(warnOnly.lines.some((l) => l.startsWith("::error::FAIL summary-write: ")), `an annotation shows the write failure: ${warnOnly.log}`);
+  assertOnlyOwnErrors(warnOnly.lines, "summary-write");
   for (const l of warnOnly.lines) assert.ok(!hasControl(l), `control character in ${JSON.stringify(l)}`);
   const failing = await run2(body(NOW, { failed_jobs: 1 }), boom("EACCES"));
   assert.equal(failing.code, 1, failing.log);
@@ -307,6 +322,7 @@ const INVALID: [string, unknown[]][] = [
   ["a non-number ceiling", [ack({ ceiling: "2000" })]],
   ["a ceiling beyond the safe integers", [ack({ ceiling: Number.MAX_SAFE_INTEGER + 2 })]],
   ["an empty reason", [ack({ reason: "" })]],
+  ["a reason made only of control characters (blank once sanitised)", [ack({ reason: "\u001b\u0085\u007f" })]],
   ["a missing reason", [{ rule: "unmapped-products", ceiling: 2000, since: SINCE, until: UNTIL }]],
   ["a reason over 200 characters", [ack({ reason: "r".repeat(201) })]],
   ["one invalid entry beside a valid one", [ack(), ack({ rule: "cvelist-lag" })]],
@@ -356,7 +372,7 @@ test("D2b a reason with control characters and a fake workflow command reaches t
   assert.equal(r.code, 0, r.log);
   assert.ok(r.lines.some((l) => l.startsWith("WARN ")), r.log);
   for (const l of r.lines) assert.ok(!hasControl(l), `control character in ${JSON.stringify(l)}`);
-  assert.ok(!r.log.split("\n").some((l) => l.startsWith("::error::all good")), `no forged error command: ${r.log}`);
+  assert.ok(!r.lines.some((l) => l.startsWith("::error::")), `no error annotation at all on a WARN-only run: ${r.log}`);
   assert.ok(!r.summary.includes("\u001b") && !r.summary.includes("\u0085"), JSON.stringify(r.summary));
   assert.ok(!/(^|\n)::/.test(r.summary), "no workflow command at a summary line start");
 });
@@ -369,5 +385,56 @@ test("D2b a hostile ack list is sanitised in the ack-invalid line too", async ()
     assert.ok(!hasControl(l), `control character in ${JSON.stringify(l)}`);
     assert.ok(l.length <= 600, `line length ${l.length}`);
   }
-  assert.ok(!r.log.split("\n").some((l) => l.startsWith("::error::pwn")), r.log);
+  assertOnlyOwnErrors(r.lines, "ack-invalid", "unmapped-products");
+});
+
+test("D2b a percent sequence in an ack reason is escaped in the ::warning:: annotation", async () => {
+  const r = await run(body(NOW), [ack({ reason: "see 100%25 and %0A::error::forged" })]);
+  assert.equal(r.code, 0, r.log);
+  const w = r.lines.find((l) => l.startsWith("::warning::")) ?? "";
+  assert.ok(w.includes("100%2525"), `the runner would decode %25: ${w}`);
+  assert.ok(w.includes("%250A"), `the runner would decode %0A into a newline: ${w}`);
+  assert.ok(!/%(?!25)/.test(w.slice("::warning::".length)), `every % is escaped: ${w}`);
+});
+
+test("D2b an early return (config, status-missing, status-unparseable) prints the counts line, an annotation and a summary row", async () => {
+  const cases: [string, Awaited<ReturnType<typeof run>>][] = [
+    ["config", await run(body(NOW), [ack()], { url: undefined })],
+    ["status-missing", await run(null, [ack()])],
+    ["status-unparseable", await run("<html>502</html>", [ack()])],
+  ];
+  for (const [rule, r] of cases) {
+    assert.equal(r.code, 1, `${rule}: ${r.log}`);
+    assert.equal(r.lines[0], "ops-check: 1 failing, 0 acknowledged", `${rule}: ${r.log}`);
+    assert.ok(r.lines.some((l) => l.startsWith(`FAIL ${rule}`)), `${rule}: ${r.log}`);
+    assert.ok(r.lines.some((l) => l.startsWith(`::error::FAIL ${rule}`)), `${rule}: annotation: ${r.log}`);
+    assert.ok(r.summary.includes("FAIL") && r.summary.includes(rule), `${rule}: summary: ${r.summary}`);
+  }
+});
+
+test("D2b main wiring: the shipped ACKS and a $GITHUB_STEP_SUMMARY sink reach runOpsCheck", () => {
+  assert.equal(typeof ops.buildDeps, "function");
+  const dir = mkdtempSync(join(tmpdir(), "ops-check-main-"));
+  const file = join(dir, "summary.md");
+  const withSink = ops.buildDeps({ SUPABASE_URL: BASE, GITHUB_STEP_SUMMARY: file });
+  assert.equal(withSink.supabaseUrl, BASE);
+  assert.equal(withSink.acks, ops.ACKS, "main passes ACKS");
+  assert.equal(typeof withSink.summary, "function", "the step-summary sink is wired");
+  withSink.summary?.("row 1\n");
+  withSink.summary?.("row 2\n");
+  assert.equal(readFileSync(file, "utf8"), "row 1\nrow 2\n", "the sink appends to the file");
+  const without = ops.buildDeps({ SUPABASE_URL: BASE });
+  assert.equal(without.summary, undefined, "no sink without GITHUB_STEP_SUMMARY");
+  assert.equal(without.acks, ops.ACKS);
+});
+
+test("statusUrl is built from the parsed origin: a path, query or fragment in SUPABASE_URL is dropped", () => {
+  const want = "https://example-ref.supabase.co/functions/v1/ops-status";
+  for (const u of [BASE, `${BASE}/`, `${BASE}/rest/v1?x=1`, `${BASE}?a=b#frag`, ` ${BASE} `]) assert.equal(ops.statusUrl(u), want, u);
+  assert.throws(() => ops.statusUrl("http://example-ref.supabase.co"), /https/);
+});
+
+test("the cvelist-data-lag message for a null value says never measured or unreadable", () => {
+  const msgs = ops.evaluate({ ...JSON.parse(body(NOW)), cvelist_data_lag_seconds: null, unmapped_over_24h: 0 }, NOW);
+  assert.ok(msgs.some((m) => /^cvelist-data-lag: .*never measured or unreadable/.test(m)), msgs.join("\n"));
 });
