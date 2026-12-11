@@ -186,9 +186,109 @@ test("an RPC payload without own_filer_org_ids or version_hint (an older seed cl
       for (const p of f.products as Row[]) delete p.version_hint;
     }
     const res = await rpc({ p_catalog: files });
-    assert.equal(res.ok, true, await res.text());
+    const text = await res.text();
+    assert.equal(res.ok, true, text);
+    assert.deepEqual(JSON.parse(text).vendors_queued, [], "nothing changed, so no vendor is queued");
     assert.deepEqual(await snapshot(), seeded);
   });
+});
+
+test("version_pattern: a pattern-only change is a real write and queues only that vendor", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    await seedCatalog({ url, key, dir });
+    edit(dir, "pfsense.json", (j) => {
+      j.products[0].version_pattern = "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$";
+    });
+    const stats = await seedCatalog({ url, key, dir });
+    assert.equal(stats.products_written, 1);
+    assert.deepEqual(stats.vendors_queued, ["pfsense"]);
+    const again = await seedCatalog({ url, key, dir });
+    assert.deepEqual(again.vendors_queued, [], "a repeat queues nothing");
+  });
+});
+
+// Seeds the catalog, inserts a CNA entry that resolves through the last qnap product's alias, then
+// seeds again with that product removed. With `outOfScope` its aliases move to the out_of_scope list.
+async function removedProductProbe(cve: string, outOfScope: boolean) {
+  await clearAll();
+  const cleanup = async () => {
+    await rest(`ingest_issues?cve_id=eq.${cve}`, { method: "DELETE" });
+    await rest(`cve_records?cve_id=eq.${cve}`, { method: "DELETE" });
+  };
+  await cleanup();
+  let open = -1;
+  await withTemp(async (dir) => {
+    try {
+      await seedCatalog({ url, key, dir });
+      const s0 = await snapshot();
+      const vendor = s0.vendors.find((v) => v.slug === "qnap");
+      let slug = "";
+      let alias = { vendor: "", product: "" };
+      edit(dir, "qnap.json", (j) => {
+        const popped = j.products.pop();
+        slug = popped.slug;
+        const cna = popped.aliases.filter((a: { source: string }) => a.source === "cna");
+        alias = cna[0];
+        if (outOfScope) {
+          j.out_of_scope = [
+            ...(j.out_of_scope ?? []),
+            ...cna.map((a: { source: string; vendor: string; product: string }) => ({
+              ...a,
+              reason: "removed from the catalog in a test",
+            })),
+          ];
+        }
+      });
+      const product = s0.products.find((p) => p.vendor_id === vendor?.id && p.slug === slug);
+      assert.ok(vendor && product && alias.product, "the product and a cna alias exist before the seed");
+      const json = { "content-type": "application/json" };
+      await rest("cve_records", {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ cve_id: cve, in_scope: "since_2024", raw: {}, raw_sha256: "test" }),
+      });
+      await rest("affected_entries", {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({
+          cve_id: cve,
+          container: "cna",
+          vendor_raw: alias.vendor,
+          product_raw: alias.product,
+          vendor_id: vendor.id,
+          product_id: product.id,
+          rules: [],
+          normalizer_version: "test", // non-integer: the 0012 version floor ignores it
+          entry_sha256: "test",
+        }),
+      });
+      const entryRow = async () =>
+        ((await (await rest(`affected_entries?cve_id=eq.${cve}&select=product_id`)).json()) as Row[])[0];
+      const openIssues = async () =>
+        ((await (await rest(`ingest_issues?cve_id=eq.${cve}&kind=eq.unmapped_product&select=*`)).json()) as Row[]).filter(
+          (i) => i.resolved_at === null,
+        );
+      // the insert trigger resolves the entry through the alias, so the precondition is real
+      assert.equal((await entryRow()).product_id, product.id, "the entry resolves to the product before the seed");
+      assert.equal((await openIssues()).length, 0, "no issue before the seed");
+      const stats = await seedCatalog({ url, key, dir });
+      assert.deepEqual(stats.retired_products, [`qnap/${slug}`]);
+      assert.equal((await entryRow()).product_id, null, "the row no longer points at the retired product");
+      open = (await openIssues()).length;
+    } finally {
+      await cleanup();
+    }
+  });
+  return open;
+}
+
+test("a product removed from the catalog with its aliases out of scope: the entry moves to a null product and opens no issue", async () => {
+  assert.equal(await removedProductProbe("CVE-2099-990002", true), 0);
+});
+
+test("a product removed from the catalog with its aliases deleted: the entry moves to a null product and opens an issue", async () => {
+  assert.equal(await removedProductProbe("CVE-2099-990003", false), 1);
 });
 
 test("version_pattern: a seed writes it from the catalog, and a later seed without it clears it to null", async () => {
@@ -735,7 +835,8 @@ test("the RPC rejects a malformed payload (backstop) and writes nothing", async 
   await clearAll();
   await seedCatalog({ url, key, dir: realDir });
   const seeded = await snapshot();
-  const cases: [string, (files: Row[]) => unknown][] = [
+  // The optional third item is the error text the case must raise, so it cannot pass for another reason.
+  const cases: [string, (files: Row[]) => unknown, RegExp?][] = [
     ["product without aliases", (fs) => {
       delete (fs[0].products as Row[])[0].aliases;
       return { p_catalog: fs };
@@ -759,11 +860,11 @@ test("the RPC rejects a malformed payload (backstop) and writes nothing", async 
     ["own_filer_org_ids not an array", (fs) => {
       (fs[0].vendor as Row).own_filer_org_ids = "d1c1063e-7a18-46af-9102-31f8928bc633";
       return { p_catalog: fs };
-    }],
+    }, /array of strings/],
     ["own_filer_org_ids with a null entry", (fs) => {
       (fs[0].vendor as Row).own_filer_org_ids = [null];
       return { p_catalog: fs };
-    }],
+    }, /array of strings/],
     ["own_filer_org_ids entry not a UUID", (fs) => {
       (fs[0].vendor as Row).own_filer_org_ids = ["not-a-uuid"];
       return { p_catalog: fs };
@@ -771,13 +872,14 @@ test("the RPC rejects a malformed payload (backstop) and writes nothing", async 
     ["version_hint not a string or null", (fs) => {
       (fs[0].products as Row[])[0].version_hint = 3;
       return { p_catalog: fs };
-    }],
+    }, /version_hint: must be a string or null/],
   ];
   const all = readdirSync(realDir).filter((n) => n.endsWith(".json")).sort();
-  for (const [name, make] of cases) {
+  for (const [name, make, message] of cases) {
     const files = all.map((n) => JSON.parse(readFileSync(join(realDir, n), "utf8")) as Row);
     const res = await rpc(make(files));
     assert.equal(res.ok, false, name);
+    if (message) assert.match(await res.text(), message, name);
     assert.deepEqual(await snapshot(), seeded, name);
   }
 });
