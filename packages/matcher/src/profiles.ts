@@ -24,9 +24,10 @@ export interface Profile {
   /** True when a rule's qualifier names a platform the user must be on (QNAP OS flavours). */
   qualifierRestricts?: boolean;
   /**
-   * A version that `clean` would shorten (it drops ordering information). An affected upper bound reads as
-   * inclusive of the shortened value; any other upper bound, or an unaffected lower bound, makes the range
-   * unparsed; an unaffected exact value becomes exact with status unknown.
+   * A version that `clean` would shorten (it drops ordering information). An affected or unknown upper bound
+   * reads as inclusive of the shortened value (a wildcard one as the train); an unaffected upper or lower bound
+   * makes the range unparsed, and so does an unaffected single train; an unaffected exact value becomes exact
+   * with status unknown.
    */
   lossyBound?: RegExp;
 }
