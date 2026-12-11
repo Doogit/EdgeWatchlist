@@ -11,9 +11,11 @@ import {
   evaluateRed,
   findTestsCommits,
   isProtectedTestFile,
+  isTapFileEntry,
   isTestsFirstScope,
   parseTap,
   parseTrailer,
+  testRunDir,
 } from "../check-tests-first.ts";
 
 const script = fileURLToPath(new URL("../check-tests-first.ts", import.meta.url));
@@ -191,6 +193,47 @@ test("decide: out of scope passes", () => {
   assert.ok(r.messages.join("\n").includes("not in scope"), r.messages.join("; "));
 });
 
+test("scope: apps/ code is in scope, apps Markdown is not", () => {
+  assert.equal(isTestsFirstScope(["apps/web/src/main.tsx"]), true);
+  assert.equal(isTestsFirstScope(["apps/web/README.md"]), false);
+});
+
+test("tap: an elision line inside a diff does not end the YAML block", () => {
+  const text = [
+    "TAP version 13",
+    "not ok 1 - deep diff",
+    "  ---",
+    "  duration_ms: 1",
+    "  error: |-",
+    "    Expected values to be strictly deep-equal:",
+    "    ...",
+    "    + [1]",
+    "  code: 'ERR_ASSERTION'",
+    "  ...",
+    "1..1",
+  ].join("\n");
+  const r = parseTap(text);
+  assert.deepEqual(
+    r.map((t) => [t.name, t.ok, t.inconclusive]),
+    [["deep diff", false, false]],
+  );
+});
+
+test("tap file entry: matches the exact path, or the path after a separator, never a suffix of a name", () => {
+  assert.equal(isTapFileEntry("scripts/test/a.test.ts", "scripts/test/a.test.ts"), true);
+  assert.equal(isTapFileEntry("C:\\\\repo\\\\scripts\\\\test\\\\a.test.ts", "scripts/test/a.test.ts"), true);
+  assert.equal(isTapFileEntry("/repo/scripts/test/a.test.ts", "scripts/test/a.test.ts"), true);
+  assert.equal(isTapFileEntry("xscripts/test/a.test.ts", "scripts/test/a.test.ts"), false);
+  assert.equal(isTapFileEntry("a real test", "scripts/test/a.test.ts"), false);
+});
+
+test("test run dir: the nearest package.json directory, so apps/web tests use their own tsconfig", () => {
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  assert.deepEqual(testRunDir(root, "apps/web/test/coverage.test.ts"), { dir: "apps/web", file: "test/coverage.test.ts" });
+  assert.deepEqual(testRunDir(root, "scripts/test/a.test.ts"), { dir: "scripts", file: "test/a.test.ts" });
+  assert.deepEqual(testRunDir(root, "nothing/here.test.ts"), { dir: "", file: "nothing/here.test.ts" });
+});
+
 // ---- I2: integration ----
 // The fixture repo has no package.json or package-lock.json, so the CLI must skip `npm ci`.
 // Fixture tests are plain .test.mjs on node:test, so no tsx is needed inside the fixture.
@@ -257,6 +300,25 @@ test("tests-first cli: red-then-green passes, already-green fails", () => {
   assert.match(green.stdout + green.stderr, /passed before implementation: value is 1/);
 });
 
+test("tests-first cli: a branch behind main is not charged for main's later source changes", () => {
+  const { repo } = buildFixture(2);
+  git(repo, "checkout", "-q", "main");
+  put(repo, "packages/y/other.mjs", "export const other = 1;\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "main moves on");
+  const mainTip = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-q", "-b", "docs-only", "feature~2");
+  put(repo, "docs/a.md", "note\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "docs: a note");
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, mainTip, git(repo, "rev-parse", "HEAD")], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /not in scope/);
+});
+
 test("tests-first cli: log lists each added test with its result (Red evidence)", () => {
   const { repo, base, head } = buildFixture(2);
   const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, head], { cwd: repo, encoding: "utf8" });
@@ -310,6 +372,20 @@ test("tests-first cli: an added test file emptied at head fails the check", () =
   const { repo, base } = buildFixture(2);
   put(repo, "packages/x/test/value.test.mjs", "// emptied\n");
   git(repo, "commit", "-q", "-am", "test: fix value (empty it)");
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, git(repo, "rev-parse", "HEAD")], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /no tests ran at head: packages\/x\/test\/value\.test\.mjs/);
+});
+
+test("tests-first cli: an emptied test file inside a package (run from the package dir) fails the check", () => {
+  const { repo, base } = buildFixture(2);
+  put(repo, "packages/x/package.json", "{}\n");
+  put(repo, "packages/x/test/value.test.mjs", "// emptied\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "test: fix value (empty it)");
   const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, git(repo, "rev-parse", "HEAD")], {
     cwd: repo,
     encoding: "utf8",

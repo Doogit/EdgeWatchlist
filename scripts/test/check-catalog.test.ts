@@ -114,6 +114,20 @@ test("catalog: empty directory is an issue naming the directory", () => {
   }
 });
 
+test("catalog: an out_of_scope vendor that is not in vendor_strings is reported", () => {
+  const j = vendorFile("acme");
+  j.out_of_scope = [{ source: "cna", vendor: "Other Corp", product: "Thing", reason: "not an edge device" }];
+  expectIssue([file(j)], "acme.json", /out_of_scope\[0\].*vendor_strings/);
+  j.out_of_scope[0].vendor = " ACME ";
+  assert.deepEqual(checkCatalog([file(j)]), [], "case and spacing do not matter");
+});
+
+test("catalog: a product alias vendor that is not in vendor_strings is reported", () => {
+  const j = vendorFile("acme");
+  j.products[0].aliases[0].vendor = "Other Corp";
+  expectIssue([file(j)], "acme.json", /aliases\[0\].*vendor_strings/);
+});
+
 test("catalog: a vendor file not named in lower-case *.json is reported", () => {
   const v = checkCatalogDir(`${fx}upper`);
   assert.ok(

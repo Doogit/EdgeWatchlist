@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -362,12 +362,14 @@ test("CLI exits 1 on a missing dir and on zero files", () => {
 // Rule 7 (D3, C29 panel 2026-12-09): every workflow with an `on.schedule` trigger is on the watch
 // list (WATCHED in schedule-watch.ts), and every WATCHED file that is scanned has one. It runs only
 // when a watch list is passed, so the older fixture repos (which hold a scheduled model-text.yml) keep
-// their results; the CLI always passes WATCHED. A watched file that is absent from the scan is not a
-// rule 7 violation here: schedule-watch fails at run time when a workflow it expects is not listed.
+// their results; the CLI always passes WATCHED. A watched file that does not exist in the scanned repo
+// is a rule 7 violation too. The fixture repos hold only some of the real watched files, so they
+// are scanned with the part of WATCHED that each one holds.
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const WATCHED_WANT = [".github/workflows/ops-check.yml", ".github/workflows/weekly.yml"];
+const watchedIn = (name: string) => WATCHED.filter((p) => existsSync(join(repos, name, p)));
 const sevenLines = (name: string) =>
-  checkRepo(repos + name, WATCHED)
+  checkRepo(repos + name, watchedIn(name))
     .violations.map((v) => `${v.file}:${v.job}:${v.rule}`)
     .sort();
 
@@ -377,7 +379,16 @@ test("WATCHED is the daily ops check and the weekly scan", () => {
 
 test("rule 7: scheduled workflows that are all on the watch list pass; a manual-only one needs no entry", () => {
   assert.deepEqual([...WATCHED].sort(), WATCHED_WANT);
-  assert.deepEqual(checkRepo(`${repos}pass-schedule-watched`, WATCHED), { files: 3, violations: [] });
+  assert.deepEqual(checkRepo(`${repos}pass-schedule-watched`, watchedIn("pass-schedule-watched")), { files: 3, violations: [] });
+});
+
+test("rule 7: a watched path whose file is missing from the repo fails", () => {
+  const r = checkRepo(`${repos}pass-schedule-watched`, [...watchedIn("pass-schedule-watched"), ".github/workflows/gone.yml"]);
+  assert.deepEqual(
+    r.violations.map((v) => `${v.file}:${v.rule}`),
+    [".github/workflows/gone.yml:7"],
+  );
+  assert.match(r.violations[0].message, /missing|not found|does not exist/);
 });
 
 test("rule 7: a scheduled workflow that is not on the watch list fails, in the map form and the list form", () => {
@@ -385,7 +396,7 @@ test("rule 7: a scheduled workflow that is not on the watch list fails, in the m
     ".github/workflows/listed.yml:(workflow):7",
     ".github/workflows/nightly.yml:(workflow):7",
   ]);
-  for (const x of checkRepo(`${repos}fail-schedule-unwatched`, WATCHED).violations) assert.match(x.message, /schedule/);
+  for (const x of checkRepo(`${repos}fail-schedule-unwatched`, watchedIn("fail-schedule-unwatched")).violations) assert.match(x.message, /schedule/);
 });
 
 test("rule 7: a watched path whose workflow has no schedule trigger fails", () => {
@@ -394,7 +405,7 @@ test("rule 7: a watched path whose workflow has no schedule trigger fails", () =
 
 test("rule 7: a scheduled model-text.yml is on no watch list, so it fails until it is added", () => {
   assert.deepEqual(
-    checkRepo(`${repos}pass-model-text-allowlist`, WATCHED).violations.map((v) => `${v.file}:${v.rule}`),
+    checkRepo(`${repos}pass-model-text-allowlist`, watchedIn("pass-model-text-allowlist")).violations.map((v) => `${v.file}:${v.rule}`),
     [".github/workflows/model-text.yml:7"],
   );
   assert.deepEqual(checkRepo(`${repos}pass-model-text-allowlist`), { files: 2, violations: [] });

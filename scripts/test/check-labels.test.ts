@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { loadCatalog, revisionGaps, validateLabels, validateLabelsText } from "../check-labels.ts";
+import { distinctCveIdErrors, loadCatalog, revisionGaps, validateLabels, validateLabelsText } from "../check-labels.ts";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const realPath = fileURLToPath(new URL("../../docs/labels/labelled-set.json", import.meta.url));
@@ -84,8 +84,7 @@ test("real labelled-set.json exists, parses and passes with zero errors", () => 
 test("real labelled-set.json covers 30 to 40 distinct cve_ids", () => {
   assert.ok(existsSync(realPath), "docs/labels/labelled-set.json is missing");
   const j = JSON.parse(readFileSync(realPath, "utf8"));
-  const n = new Set((j.labels as { cve_id: string }[]).map((l) => l.cve_id)).size;
-  assert.ok(n >= 30 && n <= 40, `distinct cve_ids: ${n}`);
+  assert.deepEqual(distinctCveIdErrors(j), []);
 });
 
 test("every vendor in the real labelled-set.json is a catalog vendor", () => {
@@ -173,4 +172,26 @@ test("rejects malformed JSON file text", () => {
   const errors = validateLabelsText("{ not json", catalog);
   assert.ok(errors.length >= 1);
   assert.ok(errors.some((e) => /json/i.test(e)), JSON.stringify(errors));
+});
+
+test("rejects impossible calendar dates in all three date fields", () => {
+  bad(doc({ labels: [label({ labelled_on: "2026-13-45" })] }), /labelled_on/);
+  bad(doc({ labels: [label({ retrieved_on: "2026-02-30" })] }), /retrieved_on/);
+  bad(doc({ labels: [label({ advisory_revision: "2023-02-29" })] }), /advisory_revision/);
+});
+
+test("requires advisory_revision <= retrieved_on <= labelled_on", () => {
+  bad(doc({ labels: [label({ advisory_revision: "2026-12-05" })] }), /advisory_revision.*retrieved_on/);
+  bad(doc({ labels: [label({ retrieved_on: "2026-12-05" })] }), /retrieved_on.*labelled_on/);
+  assert.deepEqual(validateLabels(doc({ labels: [label({ advisory_revision: "unknown" })] }), catalog), []);
+});
+
+test("distinctCveIdErrors enforces 30 to 40 distinct cve_ids", () => {
+  const mk = (n: number) => doc({ labels: Array.from({ length: n }, (_, i) => label({ cve_id: `CVE-2024-${1000 + i}` })) });
+  assert.equal(distinctCveIdErrors(mk(29)).length, 1);
+  assert.equal(distinctCveIdErrors(mk(41)).length, 1);
+  assert.deepEqual(distinctCveIdErrors(mk(30)), []);
+  assert.deepEqual(distinctCveIdErrors(mk(40)), []);
+  const sameCve = doc({ labels: Array.from({ length: 35 }, (_, i) => label({ version: `7.4.${i}` })) });
+  assert.equal(distinctCveIdErrors(sameCve).length, 1);
 });

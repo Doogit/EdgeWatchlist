@@ -151,13 +151,13 @@ function mdCell(s: string): string {
 
 function csvCell(s: string): string {
   let v = clean(s);
-  if (/^[=+\-@]/.test(v)) v = `'${v}`;
+  if (/^\s*[=+\-@]/.test(v)) v = `'${v}`;
   return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
 }
 
 export function renderMarkdown(report: Report, generatedAt: Date): string {
   let head = `Unmapped strings, generated ${generatedAt.toISOString()}: ${report.openIssues} open issues, ${report.distinct} distinct strings`;
-  if (report.unreadable > 0) head += `, ${report.unreadable} rows not readable`;
+  if (report.unreadable > 0) head += `, ${report.unreadable} rows not readable (counts cover readable rows only)`;
   const lines = [head, ""];
   if (report.groups.length === 0) {
     lines.push("no unmapped strings");
@@ -179,7 +179,9 @@ export function renderCsv(report: Report): string {
 }
 
 function redact(text: string, key: string): string {
-  return key ? text.replaceAll(key, "[redacted]") : text;
+  // The trimmed key: padding around a key never reaches an error message, the key itself might.
+  const k = key.trim();
+  return k ? text.replaceAll(k, "[redacted]") : text;
 }
 
 export async function fetchIssues(opts: { url: string; key: string; fetch: FetchLike; pageSize?: number }): Promise<unknown[]> {
@@ -258,7 +260,14 @@ export async function runUnmappedReport(d: RunDeps): Promise<number> {
     return 1;
   }
   d.out(renderMarkdown(report, d.now()));
-  if (args.csv !== undefined) d.writeFile(args.csv, renderCsv(report));
+  if (args.csv !== undefined) {
+    try {
+      d.writeFile(args.csv, renderCsv(report));
+    } catch (e) {
+      d.err(`unmapped-report: could not write the CSV: ${redact(e instanceof Error ? e.message : String(e), key)}`);
+      return 1;
+    }
+  }
   return 0;
 }
 

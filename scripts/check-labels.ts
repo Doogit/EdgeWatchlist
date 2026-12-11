@@ -12,6 +12,9 @@ const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim() 
 
 const CVE = /^CVE-\d{4}-\d{4,}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// A real calendar day: the regex shape, and it survives a round trip through Date.
+const isDay = (v: unknown): v is string =>
+  typeof v === "string" && DATE.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
 
 export function loadCatalog(repoRoot: string): LabelCatalog {
   const dir = join(repoRoot, "catalog", "vendors");
@@ -56,10 +59,15 @@ export function validateLabels(data: unknown, catalog: LabelCatalog): string[] {
       errors.push(`${at}.advisory_url must be an https:// URL`);
     if (!nonEmpty(l.quote)) errors.push(`${at}.quote is required`);
     if (!nonEmpty(l.version_range)) errors.push(`${at}.version_range is required`);
-    if (typeof l.labelled_on !== "string" || !DATE.test(l.labelled_on)) errors.push(`${at}.labelled_on must be YYYY-MM-DD`);
-    if (l.advisory_revision !== "unknown" && (typeof l.advisory_revision !== "string" || !DATE.test(l.advisory_revision)))
-      errors.push(`${at}.advisory_revision must be YYYY-MM-DD or "unknown"`);
-    if (typeof l.retrieved_on !== "string" || !DATE.test(l.retrieved_on)) errors.push(`${at}.retrieved_on must be YYYY-MM-DD`);
+    if (!isDay(l.labelled_on)) errors.push(`${at}.labelled_on must be a real date, YYYY-MM-DD`);
+    if (l.advisory_revision !== "unknown" && !isDay(l.advisory_revision))
+      errors.push(`${at}.advisory_revision must be a real date, YYYY-MM-DD, or "unknown"`);
+    if (!isDay(l.retrieved_on)) errors.push(`${at}.retrieved_on must be a real date, YYYY-MM-DD`);
+    // ISO days compare as strings.
+    if (isDay(l.advisory_revision) && isDay(l.retrieved_on) && l.advisory_revision > l.retrieved_on)
+      errors.push(`${at}.advisory_revision must not be after retrieved_on`);
+    if (isDay(l.retrieved_on) && isDay(l.labelled_on) && l.retrieved_on > l.labelled_on)
+      errors.push(`${at}.retrieved_on must not be after labelled_on`);
     if (l.conditions !== undefined && !nonEmpty(l.conditions)) errors.push(`${at}.conditions must be non-empty text when present`);
     const key = `${l.cve_id}|${l.product}|${l.version}`;
     if (seen.has(key)) errors.push(`${at} is a duplicate of an earlier (cve_id, product, version)`);
@@ -72,6 +80,13 @@ export function validateLabels(data: unknown, catalog: LabelCatalog): string[] {
 export function revisionGaps(data: unknown): number {
   if (!isObj(data) || !Array.isArray(data.labels)) return 0;
   return data.labels.filter((l: unknown) => isObj(l) && l.advisory_revision === "unknown").length;
+}
+
+/** The real labelled set must cover 30 to 40 distinct cve_ids (not applied to small fixtures). */
+export function distinctCveIdErrors(data: unknown): string[] {
+  if (!isObj(data) || !Array.isArray(data.labels)) return [];
+  const ids = new Set(data.labels.map((l: unknown) => (isObj(l) ? l.cve_id : undefined)));
+  return ids.size >= 30 && ids.size <= 40 ? [] : [`labelled set must cover 30 to 40 distinct cve_ids, found ${ids.size}`];
 }
 
 export function validateLabelsText(text: string, catalog: LabelCatalog): string[] {
@@ -89,6 +104,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const text = readFileSync(join(root, "docs/labels/labelled-set.json"), "utf8");
   const errors = validateLabelsText(text, loadCatalog(root));
+  if (!errors.length) errors.push(...distinctCveIdErrors(JSON.parse(text)));
   for (const e of errors) console.error(e);
   if (!errors.length) {
     const gaps = revisionGaps(JSON.parse(text));

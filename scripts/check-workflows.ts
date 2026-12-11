@@ -434,7 +434,7 @@ function checkSchedule(path: string, file: string, watched: readonly string[]): 
   return [];
 }
 
-export function checkRepo(root: string, watched?: readonly string[]): { files: number; violations: Violation[] } {
+export function checkRepo(root: string, watched?: readonly string[], requireWatchedFiles = true): { files: number; violations: Violation[] } {
   const wfDir = join(root, ".github", "workflows");
   const label = (p: string) => relative(root, p).replaceAll("\\", "/");
   if (!existsSync(wfDir)) {
@@ -452,6 +452,11 @@ export function checkRepo(root: string, watched?: readonly string[]): { files: n
     ]),
     ...actions.flatMap((p) => checkFile(p, "action", label(p), root)),
   ];
+  for (const w of requireWatchedFiles ? (watched ?? []) : []) {
+    if (!existsSync(join(root, w))) {
+      violations.push({ file: w, job: "(workflow)", rule: 7, message: "is in WATCHED (scripts/schedule-watch.ts) but the file is missing" });
+    }
+  }
   if (workflows.length === 0) {
     violations.push({ file: label(wfDir), job: "-", rule: 0, message: "no workflow files found" });
   }
@@ -461,7 +466,8 @@ export function checkRepo(root: string, watched?: readonly string[]): { files: n
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
   const root = process.argv[2] ?? fileURLToPath(new URL("..", import.meta.url));
-  const { files, violations } = checkRepo(root, WATCHED);
+  // The watch list names this repository's files, so only the default root must hold them all.
+  const { files, violations } = checkRepo(root, WATCHED, process.argv[2] === undefined);
   for (const v of violations) console.error(`${v.file}: job ${v.job}: rule ${v.rule}: ${v.message}`);
   console.log(`check-workflows: checked ${files} files, ${violations.length} violations`);
   process.exit(violations.length > 0 ? 1 : 0);

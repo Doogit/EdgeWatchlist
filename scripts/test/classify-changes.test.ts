@@ -65,6 +65,13 @@ test("cli: empty stdin prints code=true", () => {
   assert.equal(r.stdout.trim(), "code=true");
 });
 
+test("classify: docs/labels/ feeds the labelled-set gate, so it is code", () => {
+  assert.equal(isDocsPath("docs/labels/labelled-set.json"), false);
+  assert.equal(isDocsPath("docs/labels/SAMPLING.md"), false);
+  assert.deepEqual(classify(["docs/a.md", "docs/labels/labelled-set.json"]), { code: true });
+  assert.equal(isDocsPath("docs/labelsnot.md"), true);
+});
+
 test("cli: docs stdin prints code=false", () => {
   const r = runCli("docs/a.md\n\n");
   assert.equal(r.status, 0);

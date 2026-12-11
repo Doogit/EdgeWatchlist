@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 export function isDocsPath(path: string): boolean {
   if (path === "" || path.includes("\\") || path.startsWith("/") || path.startsWith("./")) return false;
   if (path === "NOTICE") return true;
+  // docs/labels/ feeds the labelled-set gate (D-63), so it is code.
+  if (path.startsWith("docs/labels/")) return false;
   if (path.startsWith("docs/")) return true;
   return path.endsWith(".md") && !path.includes("/");
 }

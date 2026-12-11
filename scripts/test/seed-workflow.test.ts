@@ -92,16 +92,31 @@ test("SF1/SF2 both guards exist", () => {
 test("SF2 r4 #2 the stale guard compares the catalog/ tree at the commit with the one at the head of main", () => {
   const run = runText(guardSteps[headGuard]);
   assert.match(run, /commits\/\$\{?SHA\}?\b/, "reads the commit's tree");
-  assert.match(run, /commits\/main\b/, "reads the head of main's tree");
+  assert.match(run, /commits\/heads\/main\b/, "reads the head of the main branch (not a tag named main)");
   assert.match(run, /\.path == "catalog"/, "picks the catalog entry");
   assert.match(run, /\.type == "tree"/, "the catalog entry must be a tree");
   assert.match(run, /!=/, "fails when the trees differ");
+});
+
+test("SF2 r5 the lookup of main's head cannot resolve to a tag named main", () => {
+  const run = runText(guardSteps[headGuard]);
+  assert.ok(!/commits\/main\b/.test(run), "commits/main is ambiguous");
+  assert.match(run, /commits\/heads\/main\b/);
 });
 
 test("SF2 r4 #2 the stale guard fails closed: strict shell and an explicit empty check", () => {
   const run = runText(guardSteps[headGuard]);
   assert.match(run, /^set -euo pipefail$/m, "set -euo pipefail");
   assert.match(run, /\[ -z "\$\w+" \]/, "an empty tree hash fails the step");
+});
+
+test("SF2 r5 the stale-catalog mismatch branch itself ends in exit 1", () => {
+  const run = runText(guardSteps[headGuard]);
+  // The exit 1 must sit inside the mismatch block: no `fi` line between `then` and it.
+  const branch = /if \[ "\$mine" != "\$head" \]; then\n(?:(?!\n\s*fi\b)[\s\S])*\n\s*exit 1\n\s*fi\b/;
+  assert.match(run, branch, "deleting this exit 1 would let a stale catalog seed");
+  const without = run.replace(/(if \[ "\$mine" != "\$head" \]; then[\s\S]*?)\n\s*exit 1/, "$1");
+  assert.ok(!branch.test(without), "the pin fails once the exit 1 is removed");
 });
 
 test("SF2 r4 #1 the stale guard runs on push and dispatch; the merged-PR guard only on push", () => {

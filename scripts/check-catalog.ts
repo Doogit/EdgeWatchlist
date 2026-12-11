@@ -255,7 +255,7 @@ function checkShape(j: unknown, todayUtc: string): string[] {
           const score = backtrackChoices(vp);
           if (!(score <= MAX_BACKTRACK_CHOICES))
             out.push(
-              `${pp}.version_pattern: must not quantify a group that contains a quantifier or a |, use lookarounds or backreferences, or allow more than 10000 backtracking choices (catastrophic backtracking); this pattern scores ${score}; use bounded {n,m} with small ranges, e.g. \\d{1,3}`,
+              `${pp}.version_pattern: must not quantify a group that contains a quantifier or a |, use lookarounds or backreferences, or allow more than 10000 backtracking choices (catastrophic backtracking); this pattern scores ${score}; use bounded {n,m} with small ranges, e.g. \\d{1,3}; a group followed by ? is allowed`,
             );
         }
       }
@@ -292,10 +292,8 @@ function checkShape(j: unknown, todayUtc: string): string[] {
   return out;
 }
 
-const aliasKey = (vendor: string, product: string) => {
-  const n = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-  return `${n(vendor)}\0${n(product)}`;
-};
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+const aliasKey = (vendor: string, product: string) => `${norm(vendor)}\0${norm(product)}`;
 
 // today: YYYY-MM-DD (UTC), injectable for tests.
 export function checkCatalog(files: CatalogFile[], today: string = new Date().toISOString().slice(0, 10)): Issue[] {
@@ -330,6 +328,10 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
     if (prevVendor !== undefined) add(`duplicate vendor slug "${vendor.slug}" (already in ${basename(prevVendor)})`);
     else vendors.set(vendor.slug, f.path);
 
+    // Every alias and out-of-scope vendor string must be one the vendor file declares.
+    const declared = new Set(((json as { vendor: { vendor_strings: string[] } }).vendor.vendor_strings ?? []).map(norm));
+    const notDeclared = (v: string) => !declared.has(norm(v));
+
     prods.forEach((p, i) => {
       const slug = p.slug as string;
       const prev = products.get(slug);
@@ -339,6 +341,7 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
       } else products.set(slug, f.path);
 
       (p.aliases as { vendor: string; product: string }[]).forEach((a, n) => {
+        if (notDeclared(a.vendor)) add(`products[${i}].aliases[${n}]: vendor "${a.vendor}" is not in vendor.vendor_strings`);
         const key = aliasKey(a.vendor, a.product);
         const prevA = aliases.get(key);
         if (prevA === undefined) {
@@ -352,6 +355,7 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
 
     // An out-of-scope string shares the alias key space: it must not repeat an alias or another entry.
     oos.forEach((e, n) => {
+      if (notDeclared(e.vendor)) add(`out_of_scope[${n}]: vendor "${e.vendor}" is not in vendor.vendor_strings`);
       const key = aliasKey(e.vendor, e.product);
       const prevA = aliases.get(key);
       if (prevA === undefined) {

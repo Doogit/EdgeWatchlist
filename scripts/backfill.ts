@@ -76,6 +76,10 @@ export class DbError extends Error {
 
 export const DEFAULT_BATCH_RECORDS = 50; // records + descoped rows per apply
 export const DEFAULT_BATCH_BYTES = 4_000_000; // JSON size of one apply body (one larger record goes alone)
+/** Size of a value as JSON on the wire. */
+export function jsonBytes(v: unknown): number {
+  return Buffer.byteLength(JSON.stringify(v), "utf8");
+}
 export const MAX_ATTEMPTS = 3; // per batch, for a network error, 429, 5xx or SQLSTATE 40001
 export const RETRY_DELAY_MS = 2_000; // x attempt
 export const LOCK_WAITS = 20; // times start() may find the lock held, per batch
@@ -199,6 +203,8 @@ function day(flag: string, value: string): number {
 function positive(flag: string, value: string): number {
   const n = /^\d{1,9}$/.test(value) ? Number(value) : 0;
   if (n < 1) throw new BackfillArgError(`${flag} must be a positive whole number`);
+  // The stored-rows read refuses 1000 or more (PostgREST's row cap), so a batch stays under it.
+  if (flag === "--batch-records" && n > 999) throw new BackfillArgError("--batch-records must be at most 999");
   return n;
 }
 
@@ -531,7 +537,18 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
   // ---- batches: parse in id order (the ingest-cves parse), cut by rows and bytes.
   let lastApplied: string | null = null;
   let pending: Batch = { rows: [], issues: scanIssues, invalid: 0, refsDropped: 0, fetched: 0 };
-  let pendingBytes = BODY_OVERHEAD + scanIssues.reduce((n, i) => n + JSON.stringify(i).length + 1, 0);
+  let pendingBytes = BODY_OVERHEAD + scanIssues.reduce((n, i) => n + jsonBytes(i) + 1, 0);
+
+  // A batch whose apply response was lost may have committed, and an apply stamps last_ok_at
+  // (put back only after a success), so with nothing confirmed the text says so.
+  // The same holds for any later batch: the failing one may have committed, so name last_ok_at then too.
+  const whereStopped = (applying = false): string => {
+    const stamp = "ingest_state.last_ok_at may read as fresh until the next ingest run";
+    if (lastApplied === null) return `no batch is confirmed applied, though one may have been applied if a response was lost; ${stamp}`;
+    return applying
+      ? `the last applied record is ${lastApplied}; the failing batch may also have been applied if a response was lost, and ${stamp}`
+      : `the last applied record is ${lastApplied}`;
+  };
 
   const flush = async () => {
     if (pending.rows.length === 0 && pending.issues.length === 0) return;
@@ -542,8 +559,7 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
     try {
       await applyBatch(b, report.batches);
     } catch (e) {
-      const where = lastApplied === null ? "no batch was applied" : `the last applied record is ${lastApplied}`;
-      throw new Error(`stopped in batch ${report.batches} (${where}; run the same command again to resume): ${message(e)}`);
+      throw new Error(`stopped in batch ${report.batches} (${whereStopped(true)}; run the same command again to resume): ${message(e)}`);
     }
   };
 
@@ -665,11 +681,17 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
   };
 
   for (const c of candidates) {
-    const text = await c.file.read();
+    let text: string;
+    try {
+      text = await c.file.read();
+    } catch (e) {
+      // The pending batch is not applied; the same command resumes from the last applied record.
+      throw new Error(`stopped in batch ${report.batches + 1} (${whereStopped()}; run the same command again to resume): reading ${c.id} failed: ${message(e)}`);
+    }
     const o = await parseRecord(text, { cveId: c.id, upstreamAt: c.upstreamAt }, catalog);
     let row: Row | null = null;
     if (o.kind === "record") {
-      row = { kind: "record", row: o.row, size: JSON.stringify(o.row).length + 1 };
+      row = { kind: "record", row: o.row, size: jsonBytes(o.row) + 1 };
       const vendors = new Set<string>();
       for (const e of o.row.entries) {
         if (e.container === "cna" && e.vendor_id !== null) vendors.add(slugOf.get(e.vendor_id) ?? `vendor-${e.vendor_id}`);
@@ -677,12 +699,12 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
       for (const v of vendors) report.per_vendor[v] = (report.per_vendor[v] ?? 0) + 1;
     } else if (o.kind === "out_of_scope") {
       report.out_of_scope++;
-      if (storedIds.has(c.id)) row = { kind: "descoped", row: o.descoped, size: JSON.stringify(o.descoped).length + 1 };
+      if (storedIds.has(c.id)) row = { kind: "descoped", row: o.descoped, size: jsonBytes(o.descoped) + 1 };
     } else {
       report.invalid++;
       log(`backfill: invalid_record ${c.id}`);
     }
-    const issueBytes = o.issues.reduce((n, i) => n + JSON.stringify(i).length + 1, 0);
+    const issueBytes = o.issues.reduce((n, i) => n + jsonBytes(i) + 1, 0);
     const add = (row?.size ?? 0) + issueBytes;
     const full =
       (row !== null && pending.rows.length >= cfg.batchRecords) || (pending.rows.length > 0 && pendingBytes + add > cfg.batchBytes);
