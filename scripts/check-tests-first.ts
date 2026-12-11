@@ -29,7 +29,8 @@ export type DecideInput = {
 export function isTestsFirstScope(paths: string[]): boolean {
   return paths.some(
     (p) =>
-      (p.startsWith("packages/") || p.startsWith("scripts/") || p.startsWith("supabase/functions/")) && !p.endsWith(".md"),
+      (p.startsWith("packages/") || p.startsWith("scripts/") || p.startsWith("supabase/functions/") || p.startsWith("apps/")) &&
+      !p.endsWith(".md"),
   );
 }
 
@@ -66,8 +67,10 @@ export function parseTap(tap: string): TapTest[] {
     const indent = m[1].length;
     let block = "";
     if (lines[i + 1]?.trim() === "---") {
+      // The block ends at a bare `...` at the indent of its `---`; a deeper `...` is an elided diff line.
+      const yamlIndent = lines[i + 1].length - lines[i + 1].trimStart().length;
       let j = i + 2;
-      while (j < lines.length && lines[j].trim() !== "...") {
+      while (j < lines.length && lines[j] !== `${" ".repeat(yamlIndent)}...`) {
         block += `${lines[j]}\n`;
         j++;
       }
@@ -98,8 +101,10 @@ export function parseTap(tap: string): TapTest[] {
   return out;
 }
 
-export function isTapFileEntry(_name: string, _file: string): boolean {
-  throw new Error("not implemented");
+// The file-level TAP entry is named by the path (TAP-escaped backslashes on Windows).
+export function isTapFileEntry(name: string, file: string): boolean {
+  const n = name.replace(/\\+/g, "/");
+  return n === file || n.endsWith(`/${file}`);
 }
 
 export function evaluateRed(added: AddedTest[]): string[] {
@@ -200,12 +205,7 @@ function headFailures(testFiles: string[], added: (AddedTest & { file: string })
       // inconclusive covers load failures and TODO/SKIP directives, which are not a pass
       if (!t.ok || t.inconclusive) failures.push(`fails at head: ${f} :: ${t.name}`);
     }
-    // The file-level entry is named by the path (TAP-escaped backslashes on Windows).
-    const isFileEntry = (name: string) => {
-      const n = name.replace(/\\+/g, "/");
-      return n === f || n.endsWith(`/${f}`);
-    };
-    const passing = tests.filter((t) => t.ok && !t.inconclusive && !isFileEntry(t.name)).length;
+    const passing = tests.filter((t) => t.ok && !t.inconclusive && !isTapFileEntry(t.name, f)).length;
     const want = added.filter((a) => a.file === f).length;
     if (passing < want) failures.push(`no tests ran at head: ${f} (${passing} passing, ${want} added)`);
   }
@@ -277,6 +277,8 @@ function mergeTouched(sha: string): string[] | undefined {
   const fromBranch = new Set(nul(git(undefined, "diff", "--name-only", "--no-renames", "-z", first, sha)));
   const counted = new Set(nul(git(undefined, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--cc", sha)));
   for (const other of others) {
+    // One merge base, not `--all`: after a criss-cross merge, main's own later edit to a tests-commit
+    // line counts as main's and passes. Defensible, and cheaper than walking every base.
     const mb = git(undefined, "merge-base", first, other).trim();
     for (const f of nul(git(undefined, "diff", "--name-only", "--no-renames", "-z", mb, first))) counted.add(f);
   }
@@ -291,7 +293,8 @@ function main(): void {
   }
   try {
     process.chdir(git(undefined, "rev-parse", "--show-toplevel").trim());
-    const paths = nul(git(undefined, "diff", "--name-only", "--no-renames", "-z", base, head));
+    // Three dots: the branch's own changes since the merge base, not main's later ones.
+    const paths = nul(git(undefined, "diff", "--name-only", "--no-renames", "-z", `${base}...${head}`));
     const raw = git(undefined, "log", "--reverse", "--format=%H%x1f%s%x1f%(trailers:key=Tests-First,valueonly,unfold)%x1e", `${base}..${head}`);
     const commits = raw
       .split("\x1e")

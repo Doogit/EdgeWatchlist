@@ -173,6 +173,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
         console.log(
           `seed-catalog: vendors queued: ${stats.vendors_queued.length ? stats.vendors_queued.join(", ") : "none"}`,
         );
+      else
+        console.warn("seed-catalog: warning: vendors_queued is missing from the result (database older than migration 0013); no republish was queued");
       console.log(`seed-catalog: OK ${JSON.stringify(stats)}`);
     },
     (e: Error) => {

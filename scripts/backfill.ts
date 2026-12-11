@@ -203,6 +203,8 @@ function day(flag: string, value: string): number {
 function positive(flag: string, value: string): number {
   const n = /^\d{1,9}$/.test(value) ? Number(value) : 0;
   if (n < 1) throw new BackfillArgError(`${flag} must be a positive whole number`);
+  // The stored-rows read refuses 1000 or more (PostgREST's row cap), so a batch stays under it.
+  if (flag === "--batch-records" && n > 999) throw new BackfillArgError("--batch-records must be at most 999");
   return n;
 }
 
@@ -537,6 +539,13 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
   let pending: Batch = { rows: [], issues: scanIssues, invalid: 0, refsDropped: 0, fetched: 0 };
   let pendingBytes = BODY_OVERHEAD + scanIssues.reduce((n, i) => n + JSON.stringify(i).length + 1, 0);
 
+  // A batch whose apply response was lost may have committed, and an apply stamps last_ok_at
+  // (put back only after a success), so with nothing confirmed the text says so.
+  const whereStopped = (): string =>
+    lastApplied === null
+      ? "no batch is confirmed applied, though one may have been applied if a response was lost; ingest_state.last_ok_at may read as fresh until the next ingest run"
+      : `the last applied record is ${lastApplied}`;
+
   const flush = async () => {
     if (pending.rows.length === 0 && pending.issues.length === 0) return;
     const b = pending;
@@ -546,8 +555,7 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
     try {
       await applyBatch(b, report.batches);
     } catch (e) {
-      const where = lastApplied === null ? "no batch was applied" : `the last applied record is ${lastApplied}`;
-      throw new Error(`stopped in batch ${report.batches} (${where}; run the same command again to resume): ${message(e)}`);
+      throw new Error(`stopped in batch ${report.batches} (${whereStopped()}; run the same command again to resume): ${message(e)}`);
     }
   };
 
@@ -669,7 +677,13 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
   };
 
   for (const c of candidates) {
-    const text = await c.file.read();
+    let text: string;
+    try {
+      text = await c.file.read();
+    } catch (e) {
+      // The pending batch is not applied; the same command resumes from the last applied record.
+      throw new Error(`stopped in batch ${report.batches + 1} (${whereStopped()}; run the same command again to resume): reading ${c.id} failed: ${message(e)}`);
+    }
     const o = await parseRecord(text, { cveId: c.id, upstreamAt: c.upstreamAt }, catalog);
     let row: Row | null = null;
     if (o.kind === "record") {

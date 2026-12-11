@@ -57,7 +57,7 @@ jobs:
           # because no checkout exists yet.
           pick='.tree[] | select(.path == "catalog" and .type == "tree") | .sha'
           mine_root=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.tree.sha)
-          head_root=$(gh api "repos/$REPO/commits/main" --jq .commit.tree.sha)
+          head_root=$(gh api "repos/$REPO/commits/heads/main" --jq .commit.tree.sha)
           if [ -z "$mine_root" ] || [ -z "$head_root" ]; then
             echo "::error::could not read the commit trees; not seeding"
             exit 1
