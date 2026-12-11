@@ -142,7 +142,10 @@ export interface PublishDb {
   saveSafeVersionRows(product: string, rows: SafeVersionRow[]): Promise<void>;
   loadSafeVersionRows(): Promise<SafeVersionRow[]>; // every product's stored rows
   currentFiles(): Promise<FileRef[]>; // the newest written file per (kind, name)
-  setCurrentFile(f: FileRef): Promise<void>; // call only after the upload succeeded
+  // Call only after the upload succeeded. A compare-and-set (0019 publish_file_set, review r3): with
+  // expectedSha256 (the current sha read before the source, null when there was none) it fails when another job
+  // made a different file current since; undefined skips the check (tests that plant state).
+  setCurrentFile(f: FileRef, expectedSha256?: string | null): Promise<void>;
   nextSeq(): Promise<number>; // nextval('publish_seq')
   recordIndex(r: IndexRecord): Promise<void>;
   liveIndex(): Promise<IndexRecord | null>; // the recorded index with the highest seq
@@ -486,8 +489,13 @@ export function makeWorld(
     currentFiles() {
       return Promise.resolve(rev([...currentFiles.values()].map((f) => ({ ...f }))));
     },
-    setCurrentFile(f) {
-      currentFiles.set(`${f.kind}\0${f.name}`, { ...f });
+    setCurrentFile(f, expectedSha256) {
+      const key = `${f.kind}\0${f.name}`;
+      const cur = currentFiles.get(key);
+      if (expectedSha256 !== undefined && cur !== undefined && cur.sha256 !== expectedSha256 && cur.sha256 !== f.sha256) {
+        return Promise.reject(new Error(`publish_file_set: ${f.kind} ${f.name} changed since it was read`));
+      }
+      currentFiles.set(key, { ...f });
       return Promise.resolve();
     },
     nextSeq() {

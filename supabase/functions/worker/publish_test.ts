@@ -468,6 +468,19 @@ Deno.test("V4 cvss_cna and cvss_adp come from the raw record with P1's pick; a c
   for (const o of [f.cvss_cna, s.cvss_adp]) eq(Object.keys(o as Obj).sort(), ["score", "vector", "version"], "exactly score, version, vector");
 });
 
+Deno.test("V7 a container whose picked metric has no vector or no 0..10 score gives no key, as one with no CVSS (review r3)", async () => {
+  for (const metric of [{ baseScore: 9.8, vectorString: "" }, { baseScore: 11, vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }]) {
+    const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
+    rec.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseSeverity: "CRITICAL", ...metric } }];
+    const w = makeWorld(CATALOG);
+    await w.ingest(rec, "2026-11-30T10:00:00Z");
+    queueVendor(w, "fortinet");
+    await w.drain(makePublishHandlers(deps(w)));
+    const f = cveOf(file(w, "vendor", "fortinet"), FORTI);
+    ok(!("cvss_cna" in f), `${JSON.stringify(metric)}: no cvss_cna key, never a schema-invalid object`);
+  }
+});
+
 Deno.test("V5 an entry with no stored platforms publishes platforms [] (schema 1.0 requires it), which the matcher reads as product-wide (nit 393)", async () => {
   const { w } = await drained();
   const fe = (cveOf(file(w, "vendor", "fortinet"), FORTI).entries as Obj[])[0];
@@ -618,6 +631,62 @@ Deno.test("SV3 publish_vendor queues no safe-versions job for a retired product,
   ok(!built.includes("fortipam"), `no job for the retired fortipam: ${built}`);
   eq((file(w, "safe-versions").rows as SafeVersionRow[]).filter((r) => r.product === "fortipam"), [], "no fortipam rows");
 });
+
+// Two overlapping publish_safe_versions jobs for different products (different dedup keys, so claim_jobs lets them
+// run at once). A saves its rows and reads the stored rows before B saves; B then runs to the end. A's file must
+// not become current over B's (review r3): the current file keeps both products' rows, and A fails so its retry
+// rebuilds from every stored row.
+async function overlapSafeVersions(hold: "put" | "rows") {
+  const w = makeWorld(CATALOG);
+  await w.ingest(fortinetRec, "2026-11-30T10:00:00Z");
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  let held = 0;
+  const storageA = {
+    ...w.storage,
+    async put(path: string, body: Uint8Array, o: Parameters<typeof w.storage.put>[2]) {
+      if (hold === "put" && path.startsWith("v1/safe-versions.") && held++ === 0) await gate;
+      return await w.storage.put(path, body, o);
+    },
+  };
+  const dbA = {
+    ...w.db,
+    async loadSafeVersionRows() {
+      const rows = await w.db.loadSafeVersionRows();
+      if (hold === "rows" && held++ === 0) await gate;
+      return rows;
+    },
+  };
+  const hA = makePublishHandlers({ ...deps(w), storage: storageA, db: dbA });
+  const hB = makePublishHandlers(deps(w));
+  const a = hA.publish_safe_versions(job("publish_safe_versions", { product: "fortios" }, 1)).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  ok(held === 1, "A is held");
+  await hB.publish_safe_versions(job("publish_safe_versions", { product: "fortiproxy" }, 2));
+  release();
+  const aError = await a;
+  const products = async () => {
+    const f = (await w.db.currentFiles()).find((x) => x.kind === "safe-versions");
+    if (!f) throw new Error("no current safe-versions file");
+    return [...new Set((json(w, f.path).rows as SafeVersionRow[]).map((r) => r.product))].sort();
+  };
+  return { hA, aError, products };
+}
+
+for (const hold of ["put", "rows"] as const) {
+  Deno.test(`SV4 overlapping safe-versions jobs never drop a product's rows from the current file (held at ${hold}, review r3)`, async () => {
+    const { hA, aError, products } = await overlapSafeVersions(hold);
+    const now = await products();
+    ok(now.includes("fortiproxy"), `the current file lost fortiproxy's rows: ${now}`);
+    ok(now.includes("fortios"), `the current file has no fortios rows: ${now}`);
+    ok(aError instanceof Error, "the job whose file went stale fails, so the queue retries it");
+    await hA.publish_safe_versions(job("publish_safe_versions", { product: "fortios" }, 3));
+    eq(await products(), ["fortios", "fortiproxy"], "the retry publishes both products' rows");
+  });
+}
 
 // ---------------------------------------------------------------------------------------------- collect_old_files
 
