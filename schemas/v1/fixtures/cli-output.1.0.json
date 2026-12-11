@@ -104,7 +104,7 @@
       "product": "FortiExample",
       "version": "1.0",
       "verdict": "unverified",
-      "reason": "product name not yet mapped: FortiExample"
+      "reason": "product not in catalog: FortiExample"
     }
   ]
 }
