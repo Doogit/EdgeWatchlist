@@ -3,11 +3,12 @@
 // Runtime-neutral: no npm:/jsr: imports and no Deno globals.
 //
 // One file per job (D-53), so each invocation stays inside the CPU limit:
-//   publish_vendor {vendor}          the vendor file; stamps publish_log; queues safe-versions per product and the catalog
+//   publish_vendor {vendor}          the vendor file; stamps publish_log; queues safe-versions per product, catalog, signals
 //   publish_signals {}               the signals file
 //   publish_catalog {}               the catalog file
 //   publish_safe_versions {product}  one buildSafeVersionTable call; stores the rows; writes the safe-versions file
-//   publish_index {}                 v1/index.json, always last, naming the newest file of each (kind, name)
+//   publish_index {}                 v1/index.json, always last, naming the newest file of each (kind, name); none
+//                                    until catalog, signals and safe-versions are each current
 //   collect_old_files {}             deletes data files no live or recent index names
 // A data job that writes a new file queues publish_index. A data file is written only when its bytes change; it
 // is content-addressed (v1/<kind>.<sha16>.json), immutable, never overwritten, and carries no generated_at, so
@@ -205,6 +206,8 @@ export const ATTRIBUTION =
 export const INDEX_PATH = "v1/index.json";
 /** Data files the CLI fetches (ARCHITECTURE 4.1); collect_old_files deletes nothing else. */
 export const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+/** The kinds every index names exactly once (ARCHITECTURE 4.1); publish_index waits until each is current. */
+const SINGLE_KINDS = ["catalog", "signals", "safe-versions"];
 const KEEP_MS = 7 * 86_400_000;
 const SLUG = /^[a-z0-9-]+$/;
 const CONTENT_TYPE = "application/json";
@@ -483,11 +486,13 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
       await db.stampPublished([...src.log_ids].sort((a, b) => a - b), deps.now().toISOString());
       // Rows and catalog entries can change without the vendor file changing (a pattern or alias edit), so
       // these follow every vendor publish; each writes only when its bytes change. A retired product's rows
-      // are never published, so it gets no job.
+      // are never published, so it gets no job. The signals file holds only CVEs some vendor file holds, so a
+      // CVE this file newly holds (a rescope) needs it too, with no cve_signals change to queue it (review r4).
       for (const p of src.products.filter((x) => !x.retired).sort((a, b) => cmpStr(a.slug, b.slug))) {
         await db.queue("publish_safe_versions", { product: p.slug }, `safe-versions:${p.slug}`);
       }
       await db.queue("publish_catalog", {}, "catalog");
+      await db.queue("publish_signals", {}, "signals");
     },
 
     async publish_signals() {
@@ -523,6 +528,11 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
 
     async publish_index() {
       const files = (await db.currentFiles()).sort(cmpFile);
+      // The CLI refuses an index that does not name each single kind (packages/cli sync.ts SINGLE_KINDS), so until
+      // all three are current (the first publish after the U3.7 release, or a rebuild of ops.publish_files) no
+      // index goes up: the live one, if any, stays. Nothing is lost: the job that makes the missing file current
+      // queues the index again (review r4).
+      if (SINGLE_KINDS.some((k) => !files.some((f) => f.kind === k))) return;
       const status = await db.ingestStatus();
       const seq = await db.nextSeq();
       const at = deps.now().toISOString();
