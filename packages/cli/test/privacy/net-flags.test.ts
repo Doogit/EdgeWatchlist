@@ -298,10 +298,13 @@ function ciWith(extraSteps = "", opts: { runsOn?: string; defaults?: boolean; jo
     "",
   ].join("\n");
 }
-// The real ci-ok job (the last job in ci.yml): checkSources requires it to be present and pinned.
+// The real ci-ok job from ci.yml (up to the next job key): checkSources requires it to be present and pinned.
 const CI_OK_YML = (() => {
   const real = read("../../../../.github/workflows/ci.yml").replaceAll("\r\n", "\n");
-  return real.slice(real.indexOf("  ci-ok:")).replace(/\n+$/, "");
+  const start = real.indexOf("\n  ci-ok:\n") + 1;
+  assert.ok(start > 0, "ci.yml has a ci-ok job");
+  const next = /\n  [\w-]+:\n/.exec(real.slice(start));
+  return real.slice(start, next ? start + next.index : undefined).replace(/\n+$/, "");
 })();
 const goodJson = '{"tasks":{"test":"deno test --cached-only --allow-read ."}}';
 
@@ -556,6 +559,7 @@ Deno.test("checkSources: a ci.yml with no ci-ok job is refused", () => {
   const without = ciWith().replace(CI_OK_YML, "");
   assert.notEqual(without, ciWith());
   assert.match(checkSources(goodJson, without).join("\n"), /ci\.yml: job ci-ok is missing/);
+  assert.match(checkSources(goodJson, "name: CI\non:\n  pull_request:\n").join("\n"), /ci\.yml: job ci-ok is missing/);
 });
 
 // ci.yml's ci-ok gate names deno but is pinned whole (CI_OK_JOB); any change to it is checked.

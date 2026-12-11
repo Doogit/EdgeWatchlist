@@ -625,7 +625,10 @@ function fileProblems(yml: string, runs: string[], ci = false, path = ""): strin
   if (!isObj(doc)) return ["not a mapping"];
   const out: string[] = [];
   if (isObj(doc.runs) && MENTION.test(JSON.stringify(doc.runs))) out.push(...stepProblems(doc.runs.steps, "runs", false, runs));
-  if (!isObj(doc.jobs)) return out;
+  if (!isObj(doc.jobs)) {
+    if (ci) out.push("job ci-ok is missing or not the pinned CI_OK_JOB");
+    return out;
+  }
   // Review r4 S1: a run counts as kept only in a job ci-ok needs, so a red step fails the gate.
   const gated = new Set(CI_OK_NEEDS);
   let checked = ci;
