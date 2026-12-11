@@ -224,6 +224,36 @@ Deno.test("U4.8 (review r2 N4): combining marks and odd spaces are escaped, spac
   for (const l of d) assert.equal(cells(l)[4], "unknown", l);
 });
 
+Deno.test("U4.8 (review r3 N1): a clear_from version of only spaces is unknown, never clear", async () => {
+  const row = { ...sample.safeVersions().rows[1], lowest_clear: " ", lowest_clear_kind: "first_fixed" };
+  const line = (await safeVersions(await storeWith([row]), fresh)).out.find((l) => l.startsWith("fortios"));
+  assert.ok(line);
+  assert.equal(cells(line)[4], "unknown");
+});
+
+Deno.test("U4.8 (review r3 N2): rows that print the same are a repeated pair and are unknown", async () => {
+  const base = sample.safeVersions().rows[1];
+  const a = { ...base, product: "forti  os", train: "6.4", status: "no_fix", lowest_clear: null, lowest_clear_kind: null };
+  const b = { ...base, product: "forti os", train: "6.4" };
+  const t1 = (await safeVersions(await storeWith([a, b]), fresh)).out.filter((l) => l.startsWith("forti os"));
+  assert.equal(t1.length, 2);
+  for (const l of t1) assert.equal(cells(l)[4], "unknown", l);
+  const c = { ...base, product: `${"p".repeat(200)}x`, train: "6.4" };
+  const d = { ...base, product: `${"p".repeat(200)}y`, train: "6.4", status: "no_fix", lowest_clear: null, lowest_clear_kind: null };
+  const t2 = (await safeVersions(await storeWith([c, d]), fresh)).out.filter((l) => l.startsWith("ppp"));
+  assert.equal(t2.length, 2);
+  for (const l of t2) assert.equal(cells(l)[4], "unknown", l);
+});
+
+Deno.test("U4.8 (review r3 N3): a table more than 24 hours older than the data carries a warning", async () => {
+  const old = await storeWith(sample.safeVersions().rows.map((r: Json) => ({ ...r, as_of: "2025-01-01T00:00:00Z" })));
+  const r = await safeVersions(old, fresh);
+  assert.equal(r.exitCode, 0);
+  assert.ok(r.out.join("\n").includes("Warning: the table is more than 24 hours older than the data"), r.out.join("\n"));
+  const ok = await safeVersions(await syncedStore(), fresh);
+  assert.ok(!ok.out.join("\n").includes("Warning:"), ok.out.join("\n"));
+});
+
 Deno.test("U4.8 (-): a very long data string is clipped", async () => {
   const row = { ...sample.safeVersions().rows[1], product: "p".repeat(5000) };
   const r = await safeVersions(await storeWith([row]), fresh);
