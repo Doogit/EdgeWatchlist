@@ -110,6 +110,14 @@ test("SF2 r4 #2 the stale guard fails closed: strict shell and an explicit empty
   assert.match(run, /\[ -z "\$\w+" \]/, "an empty tree hash fails the step");
 });
 
+test("SF2 r5 the stale-catalog mismatch branch itself ends in exit 1", () => {
+  const run = runText(guardSteps[headGuard]);
+  const branch = /if \[ "\$mine" != "\$head" \]; then[\s\S]*?\bexit 1\b[\s\S]*?\bfi\b/;
+  assert.match(run, branch, "deleting this exit 1 would let a stale catalog seed");
+  const without = run.replace(/(if \[ "\$mine" != "\$head" \]; then[\s\S]*?)\n\s*exit 1/, "$1");
+  assert.ok(!branch.test(without), "the pin fails once the exit 1 is removed");
+});
+
 test("SF2 r4 #1 the stale guard runs on push and dispatch; the merged-PR guard only on push", () => {
   assert.ok(headGuard >= 0 && prGuard >= 0);
   assert.equal(guardSteps[headGuard].if, undefined, "the stale guard has no if: it runs for dispatch too");
