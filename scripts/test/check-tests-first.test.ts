@@ -380,6 +380,20 @@ test("tests-first cli: an added test file emptied at head fails the check", () =
   assert.match(r.stdout, /no tests ran at head: packages\/x\/test\/value\.test\.mjs/);
 });
 
+test("tests-first cli: an emptied test file inside a package (run from the package dir) fails the check", () => {
+  const { repo, base } = buildFixture(2);
+  put(repo, "packages/x/package.json", "{}\n");
+  put(repo, "packages/x/test/value.test.mjs", "// emptied\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "test: fix value (empty it)");
+  const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, base, git(repo, "rev-parse", "HEAD")], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
+  assert.match(r.stdout, /no tests ran at head: packages\/x\/test\/value\.test\.mjs/);
+});
+
 test("tests-first cli: an inherited GIT_DIR does not redirect it to another repo", () => {
   const decoy = mkdtempSync(join(tmpdir(), "u02b-decoy-"));
   dirs.push(decoy);
