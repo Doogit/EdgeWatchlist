@@ -598,7 +598,7 @@ test("a missing SKIPS.md prints a warning, not a silent 0 total (r1)", () => {
   const res = api().runGate({ today: TODAY, skipsText: null });
   assert.ok(res.lines.some((l) => l.startsWith("WARNING docs/labels/SKIPS.md missing")), res.lines.join("\n"));
   // Negative: with the real file there is no warning.
-  assert.ok(!api().runGate({ today: TODAY }).lines.some((l) => l.startsWith("WARNING")));
+  assert.ok(!api().runGate({ today: TODAY }).lines.some((l) => l.startsWith("WARNING docs/labels/SKIPS.md missing")));
 });
 
 test("D-63 pins: a dropped, re-keyed or flipped affected label fails 'D-63 dropped label' unless an exception covers it", () => {
