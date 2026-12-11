@@ -62,6 +62,18 @@ function moves(from: Map<string, string>, to: Map<string, string>): string[] {
   return out.sort();
 }
 
+// Recheck section 1 adapter sanity figures: every record has an EPSS score; each record's CVSS
+// comes from exactly one container; 8 records are in KEV.
+test("adapter sanity: 402 EPSS; 385 CNA only, 17 ADP only, 0 both; 8 KEV", () => {
+  const all = records();
+  const count = (f: (s: CveSignals) => boolean) => all.filter((r) => f(r.signals)).length;
+  assert.equal(count((s) => s.epss !== null), 402);
+  assert.equal(count((s) => s.cvss_cna !== null && s.cvss_adp === null), 385);
+  assert.equal(count((s) => s.cvss_cna === null && s.cvss_adp !== null), 17);
+  assert.equal(count((s) => s.cvss_cna !== null && s.cvss_adp !== null), 0);
+  assert.equal(count((s) => s.kev !== null), 8);
+});
+
 test("corpus at row-4 CVSS 9.0, internet-facing device: 53 / 115 / 234 (act / schedule / track)", () => {
   assert.deepEqual(tally(levels(INTERNET, { row4Cvss: 9.0 })), [53, 115, 234]);
 });
