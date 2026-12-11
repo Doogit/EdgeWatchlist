@@ -252,13 +252,26 @@ language sql stable security definer set search_path = '' as $$
     from ops.publish_files f
 $$;
 
--- Called only after the upload succeeded, so an index never names a file that is not there.
-create function public.publish_file_set(p_kind text, p_name text, p_path text, p_sha256 text, p_bytes integer) returns void
-language sql security definer set search_path = '' as $$
-  insert into ops.publish_files (kind, name, path, sha256, bytes)
+-- Called only after the upload succeeded, so an index never names a file that is not there. A compare-and-set:
+-- p_expected_sha256 is the current sha the job read before its source (null: there was none). When another job made
+-- a different file current since (two safe-versions jobs for different products overlap, say), the stale file is
+-- not made current: 40001, and the job's retry rebuilds from fresh data (review r3). The same bytes count as written.
+create function public.publish_file_set(p_kind text, p_name text, p_path text, p_sha256 text, p_bytes integer,
+                                        p_expected_sha256 text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  n integer;
+begin
+  insert into ops.publish_files as f (kind, name, path, sha256, bytes)
   values (p_kind, p_name, p_path, p_sha256, p_bytes)
   on conflict (kind, name) do update
     set path = excluded.path, sha256 = excluded.sha256, bytes = excluded.bytes, written_at = pg_catalog.now()
+    where f.sha256 = p_expected_sha256 or f.sha256 = excluded.sha256;
+  get diagnostics n = row_count;
+  if n <> 1 then
+    raise exception 'publish_file_set: % % changed since it was read', p_kind, p_name using errcode = '40001';
+  end if;
+end;
 $$;
 
 -- index.json's seq: a new, higher value on every publish (D-59).
@@ -356,7 +369,7 @@ revoke all on function
   public.publish_vendor_source(text), public.publish_signals_source(), public.publish_catalog_source(),
   public.publish_safe_versions_source(text), public.publish_safe_versions_save(text, jsonb),
   public.publish_safe_versions_rows(), public.publish_files(),
-  public.publish_file_set(text, text, text, text, integer), public.publish_next_seq(),
+  public.publish_file_set(text, text, text, text, integer, text), public.publish_next_seq(),
   public.publish_index_record(bigint, timestamptz, text[]), public.publish_indexes(timestamptz),
   public.publish_ingest_status(), public.publish_stamp(bigint[], timestamptz), public.publish_queue(text, jsonb, text)
   from public, anon, authenticated;
@@ -364,7 +377,7 @@ grant execute on function
   public.publish_vendor_source(text), public.publish_signals_source(), public.publish_catalog_source(),
   public.publish_safe_versions_source(text), public.publish_safe_versions_save(text, jsonb),
   public.publish_safe_versions_rows(), public.publish_files(),
-  public.publish_file_set(text, text, text, text, integer), public.publish_next_seq(),
+  public.publish_file_set(text, text, text, text, integer, text), public.publish_next_seq(),
   public.publish_index_record(bigint, timestamptz, text[]), public.publish_indexes(timestamptz),
   public.publish_ingest_status(), public.publish_stamp(bigint[], timestamptz), public.publish_queue(text, jsonb, text)
   to service_role;
