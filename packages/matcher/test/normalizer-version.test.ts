@@ -45,7 +45,7 @@ const ownFilerRows = (): [string, string[]][] => {
 const computeOwnFilerHash = (): string => createHash("sha256").update(JSON.stringify(ownFilerRows()), "utf8").digest("hex");
 
 const BUMP = (hash: string) =>
-  `rules changed with the same version: bump NORMALIZER_VERSION and refresh test/normalizer-version.json (rules_sha256 now ${hash})`;
+  `rules_sha256 is stale: if rules changed, bump NORMALIZER_VERSION; refresh test/normalizer-version.json (rules_sha256 now ${hash})`;
 const REFRESH = (hash: string) =>
   `NORMALIZER_VERSION differs from test/normalizer-version.json: refresh the file (rules_sha256 now ${hash})`;
 const OWN_CHANGED = (hash: string) =>
