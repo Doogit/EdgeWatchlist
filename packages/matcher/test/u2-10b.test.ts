@@ -248,12 +248,25 @@ test("(+/-) pfSense affected bound < or <= 26.07.1-RELEASE-p2 reads as <= 26.07.
     for (const v of ["26.07.2", "26.11", "27.01"]) assert.equal(pfStatus(k, v), "affected", `unknown ${JSON.stringify(bound)} ${v}`);
     assert.deepEqual(k.rules.map((r) => [r.kind, r.status, r.hi, r.hiInclusive]), [["range", "unknown", "26.07.1", true]], `unknown ${JSON.stringify(bound)}`);
   }
-  // Review round 5 (SF1): a wildcard -pN upper bound ("26.07.1 .. <= 26.07.x-RELEASE-p2") is not read as a train:
-  // a patch level on a wildcard has no clear meaning, so it stays unparsed whatever the status.
-  for (const status of ["affected", "unknown", "unaffected"]) {
+  // Review rounds 5 and 6 (SF1): a wildcard -pN upper bound ("26.07.1 .. <= 26.07.x-RELEASE-p2") that is affected or
+  // unknown reads as the 26.07 train from 26.07.1, as in version 4 (it only over-reports or over-blocks). An
+  // unaffected one is unparsed: reading it as the train would clear the vulnerable p0.
+  for (const status of ["affected", "unknown"]) {
     const w = pf("unaffected", [{ version: "26.07.1", lessThanOrEqual: "26.07.x-RELEASE-p2", status }]);
-    assert.deepEqual(w.rules.map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]], status);
+    assert.deepEqual(w.rules.map((r) => [r.kind, r.status, r.lo, r.prefix]), [["range", status, "26.07.1", "26.07"]], status);
   }
+  const wu = pf("affected", [{ version: "26.07.1", lessThanOrEqual: "26.07.x-RELEASE-p2", status: "unaffected" }]);
+  assert.deepEqual(wu.rules.map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]]);
+  for (const v of ["26.07.1", "26.07.2"]) assert.equal(pfStatus(wu, v), "affected", `unaffected wildcard bound ${v}`);
+
+  // Review round 6 (SF2): an unaffected single train with a patch level ("26.07.x-RELEASE-p2") is unparsed, so it
+  // cannot clear 26.07.0 to 26.07.1-p1; the default decides. An affected one is still the train (over-reports).
+  const tu = pf("affected", [{ version: "26.07.x-RELEASE-p2", status: "unaffected" }]);
+  assert.deepEqual(tu.rules.map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:train"]]);
+  for (const v of ["26.07.0", "26.07.1", "26.07.1-RELEASE", "26.07.3"]) assert.equal(pfStatus(tu, v), "affected", `unaffected train ${v}`);
+  const ta = pf("unaffected", [{ version: "26.07.x-RELEASE-p2", status: "affected" }]);
+  assert.deepEqual(ta.rules.map((r) => [r.kind, r.prefix]), [["range", "26.07"]]);
+  assert.equal(pfStatus(ta, "26.07.1"), "affected");
 
   // Negative: a bound without -pN is unchanged; < 26.07.1 gives 26.07.1 not_affected and 26.07 affected.
   for (const upper of ["26.07.1", "26.07.1-RELEASE"]) {
