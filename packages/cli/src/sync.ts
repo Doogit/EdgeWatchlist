@@ -46,7 +46,12 @@ export type SyncDeps = {
   baseUrl: string; // ends with "/"; a path from index.json is appended to it
   now: () => Date;
   cliVersion: string; // plain semver; the User-Agent is exactly edge-watchlist-cli/<cliVersion>
+  timeoutMs?: number; // time limit per request, body included; FETCH_TIMEOUT_MS when not given
 };
+
+// A request, body included, that takes longer than this is an error, so a host that stalls cannot
+// hang a scheduled sync. Room for a 10 MiB file at about 100 KB/s.
+export const FETCH_TIMEOUT_MS = 120_000;
 
 export type MissingRecord = { vendor: string; cve: string; reason: string };
 
@@ -213,40 +218,69 @@ type Got =
   | { status: "error"; why: string };
 
 // One whole-file GET: no query, only the User-Agent, Accept and (index.json only) If-None-Match.
-// A body over max bytes is refused.
+// A body over max bytes is refused. The whole request, body included, has a time limit.
 async function get(deps: SyncDeps, path: string, max: number, ifNoneMatch?: string): Promise<Got> {
+  const ms = deps.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const ac = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Raced against each step, so a fetch that ignores the abort signal cannot hang the sync either.
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const e = new Error(`timed out after ${ms / 1000} s`);
+      ac.abort(e); // a fetch that honours the signal rejects with this same error
+      reject(e);
+    }, ms);
+  });
+  timedOut.catch(() => {});
+  const within = <T>(p: Promise<T>) => Promise.race([p, timedOut]);
+  try {
+    return await getWithin(deps, path, max, ac.signal, within, ifNoneMatch);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getWithin(
+  deps: SyncDeps,
+  path: string,
+  max: number,
+  signal: AbortSignal,
+  within: <T>(p: Promise<T>) => Promise<T>,
+  ifNoneMatch?: string,
+): Promise<Got> {
   const headers: Record<string, string> = { "user-agent": `edge-watchlist-cli/${deps.cliVersion}`, accept: "application/json" };
   if (ifNoneMatch !== undefined) headers["if-none-match"] = ifNoneMatch;
   let res: Response;
   try {
     // A redirect could send the request to another host: it is an error, never followed.
-    res = await deps.fetch(deps.baseUrl + path, { headers, redirect: "error" });
+    res = await within(deps.fetch(deps.baseUrl + path, { headers, redirect: "error", signal }));
   } catch (e) {
     return { status: "error", why: `could not fetch (${errText(e)})` };
   }
   if (res.status !== 200) {
-    await res.body?.cancel();
+    await within(res.body?.cancel() ?? Promise.resolve()).catch(() => {});
     if (res.status === 304 && ifNoneMatch !== undefined) return { status: "not-modified" };
     if (res.status === 404) return { status: "not-found" };
     return { status: "error", why: `HTTP ${res.status}` };
   }
   const chunks: Uint8Array[] = [];
   let total = 0;
+  const reader = res.body?.getReader();
   try {
-    if (res.body) {
-      const reader = res.body.getReader();
+    if (reader) {
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await within(reader.read());
         if (done) break;
         total += value.byteLength;
         if (total > max) {
-          await reader.cancel();
+          reader.cancel().catch(() => {});
           return { status: "error", why: `response is larger than ${max} bytes` };
         }
         chunks.push(value);
       }
     }
   } catch (e) {
+    reader?.cancel().catch(() => {});
     return { status: "error", why: `could not read the response (${errText(e)})` };
   }
   const bytes = new Uint8Array(total);
