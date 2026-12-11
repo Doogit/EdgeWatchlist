@@ -133,14 +133,16 @@ const PATTERNS: PatternCase[] = [
     reject: ["21.02-p1", "25", "25.11.1.1"],
     thin: true,
   },
-  // pfSense CE: released by the Lane C panel (docs/reviews/2026-12-08-pfsense-ce-panel.md).
-  // A patch level (-pN) stays unverified, as the hint says.
+  // pfSense CE: adopted by the pfSense CE panel (2026-12-08) once D-26 (2026-12-09 line) was built.
+  // A patch level (-pN) stays unverified, as the hint says; old two-part releases are typed with a .0.
   {
     slug: "pfsense-ce",
     pattern: CE,
     real: ["2.7.0", "2.9.1", "2.4.5"],
-    record: ["2.8.1", "2.8.1-RELEASE"],
-    reject: ["2.4.5-p1", "2.8.1-RELEASE-p1", "2.8", "2.8.1.1", "v2.8.1", "25.11", "3.0.0"],
+    record: ["2.8.1", "2.8.1-RELEASE", "2.3.0"],
+    reject: ["2.4.5-p1", "2.8.1-RELEASE-p1", "2.8", "2.3", "2.8.1.1", "v2.8.1", "25.11", "3.0.0"],
+    hint: "2.x.y, for example 2.8.1 (2.8.1-RELEASE also accepted; write 2.3 as 2.3.0); a patch level such as 2.4.5-p1 shows as unverified",
+    mentions: ["2.x.y"],
   },
 ];
 
@@ -412,30 +414,30 @@ for (const c of PATTERNS)
     assert.ok(compiled(c) instanceof RegExp);
   });
 
-// N2 and the Fireware hold
+// Other pfSense products and the Fireware hold
 // The other pfSense products (pfsense, pfsense-pkg-frr) keep no pattern: N3 pins every product outside PATTERNS.
 
-// N5: with the CE pattern set, a third-party record that names pfSense CE but lists one package version
-// (CVE-2025-34175 shape: Suricata 7.0.8_2, defaultStatus "unaffected", not filed by the vendor) must not
-// clear a CE version. Before the pattern, every CE version was unverified; the pattern must not turn that
-// into not_affected (rule 2; D-26 as ruled 2026-12-09).
-test("N5: CE 2.8.1 under the catalog pattern stays unverified on a third-party package-version record", () => {
-  const entry = normalizeEntry(
-    {
-      vendor: "Netgate",
-      product: "pfSense CE",
-      defaultStatus: "unaffected",
-      versions: [{ version: "7.0.8_2", status: "affected", versionType: "custom" }],
-    },
-    { filedByVendor: false },
-  );
-  const versionPattern = get("pfsense-ce").version_pattern;
-  assert.equal(typeof versionPattern, "string", "version_pattern not set");
-  for (const version of ["2.8.1", "2.8.1-RELEASE"])
-    assert.equal(evaluate([entry], { version, versionPattern }).status, "unverified", version);
-});
+// N6: with the CE pattern set, a third-party record that names pfSense CE but lists one package version
+// (CVE-2025-34175: Suricata 7.0.8_2; CVE-2025-34172: HAProxy 0.63_10; defaultStatus "unaffected", not filed
+// by the vendor) must not clear a CE version. Before the pattern, every CE version was unverified; the pattern
+// must not turn that into not_affected (rule 2; D-26 as ruled 2026-12-09). Real entries from u2-10b-cves.json.
+const u210b = JSON.parse(readFileSync(`${repoRoot}packages/matcher/fixtures/u2-10b-cves.json`, "utf8")) as {
+  id: string;
+  affected: CnaAffected[];
+}[];
+for (const id of ["CVE-2025-34175", "CVE-2025-34172"])
+  test(`N6: CE under the catalog pattern stays unverified on the third-party package-version record ${id}`, () => {
+    const rec = u210b.find((r) => r.id === id);
+    assert.ok(rec, `${id} missing from u2-10b-cves.json`);
+    const entries = rec.affected.filter((a) => a.product === "pfSense CE").map((a) => normalizeEntry(a, { filedByVendor: false }));
+    assert.equal(entries.length, 1);
+    const versionPattern = get("pfsense-ce").version_pattern;
+    assert.equal(typeof versionPattern, "string", "version_pattern not set");
+    for (const version of ["2.8.1", "2.8.1-RELEASE", "2.9.1"])
+      assert.equal(evaluate(entries, { version, versionPattern }).status, "unverified", version);
+  });
 
-test("P5: pfSense vendor notes explain the third-party package-version records for CE", () => {
+test("P7: pfSense vendor notes explain the third-party package-version records for CE", () => {
   const j = JSON.parse(readFileSync(`${vendorsDir}/pfsense.json`, "utf8")) as { vendor: { notes?: string } };
   const notes = j.vendor.notes ?? "";
   assert.ok(notes.startsWith("Netgate does not file its own CVE records"), "existing note kept");
@@ -457,8 +459,6 @@ test("N2b: Fireware OS has no version_pattern (own-filer exact-start records und
 const HINTS: Record<string, string> = {
   "fireware-os": "For example 12.11.9 or 2026.2.1",
   fortios: "Three-part release number, for example 7.4.14 (a leading v is fine; leave off the build number)",
-  "pfsense-ce":
-    "2.x.y, for example 2.8.1 (2.8.1-RELEASE also accepted); a patch level such as 2.4.5-p1 shows as unverified",
   "pfsense-plus":
     "YY.MM or YY.MM.N, for example 25.11 or 25.11.1 (-RELEASE also accepted); a patch level such as 21.02-p1 shows as unverified",
   "cisco-secure-firewall-adaptive-security-appliance-asa-software":
