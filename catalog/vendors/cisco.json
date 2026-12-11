@@ -97,7 +97,7 @@
     ]
    },
    "version_pattern": "^[1-9]\\d?\\.(?:0|[1-9]\\d?)\\((?:0|[1-9]\\d?)[a-z]?\\)(?:[A-Z]{1,2}(?:[1-9]\\d?)?\\((?:0|[1-9]\\d?)(?:\\.[1-9]\\d?)?[a-z]?\\))?$",
-   "version_hint": "As show version prints it, with brackets and train letters, for example 9.3(7a) or 7.0(3)I7(5a)."
+   "version_hint": "As show version prints it, with brackets and train letters, for example 9.3(7a) or 7.0(3)I7(5a). Leave off a trailing F or M, as in 10.3(3)F."
   },
   {
    "slug": "cisco-utd-snort-ips-engine-software",
@@ -289,7 +289,7 @@
     ]
    },
    "version_pattern": "^\\d{2}\\.\\d\\((?:0|[1-9]\\d?)[a-z]\\)$",
-   "version_hint": "Switch release with its letter, for example 15.2(1g) or 16.0(5h)."
+   "version_hint": "Switch release with its letter, for example 15.2(1g) or 16.0(5h); not the APIC release (5.2(1g))."
   },
   {
    "slug": "cisco-unified-computing-system-managed",
