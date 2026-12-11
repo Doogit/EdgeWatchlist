@@ -183,6 +183,18 @@ export const PUBLISH_KINDS: readonly string[] = [
   "collect_old_files",
 ];
 
+/**
+ * Kinds after which a worker run claims nothing more (index.ts stopAfter): one product's safe-version table or one
+ * large vendor file can take most of the 2 s CPU limit on its own.
+ */
+export const HEAVY_KINDS: readonly string[] = ["publish_vendor", "publish_safe_versions"];
+/**
+ * Kinds a run claims only when no other handled kind is pending (index.ts claimLast). A vendor publish queues one
+ * safe-versions job per product (cisco has 29) and a run handles one, so in queue order they would hold the index
+ * and every vendor job queued after them for about a minute each, against D-11's 60-minute p95 (review r2).
+ */
+export const CLAIM_LAST_KINDS: readonly string[] = ["publish_safe_versions"];
+
 export const DATA_CACHE_CONTROL = "public, max-age=31536000, immutable";
 export const INDEX_CACHE_CONTROL = "public, max-age=60";
 export const SCHEMA_VERSION = "1.0";
@@ -290,12 +302,19 @@ export function vendorFileBody(src: VendorSource): Obj {
             exact_only: e.exact_only,
           };
         });
+      // Ingest stores ADP entries with no vendor id (notes only, never matched), so an ADP entry belongs to this
+      // file when its vendor string is one this record's CNA entries for the vendor use (as publish_unmapped
+      // decides an issue's vendor), compared trimmed and without case (review r2).
+      const key = (s: string) => s.trim().toLowerCase();
+      const vendorRaws = new Set(es.filter((e) => e.container === "cna" && e.vendor_id === vendorId).map((e) => key(e.vendor_raw)));
       const adpNotes = es
-        .filter((e) => e.container !== "cna" && e.vendor_id === vendorId)
+        .filter((e) => e.container !== "cna" && vendorRaws.has(key(e.vendor_raw)))
         .map((e) => ({ container: e.container, vendor_raw: e.vendor_raw, product_raw: e.product_raw, default_status: e.default_status, rules: e.rules }));
+      // A withdrawn record's raw is the REJECTED record (0007), which has no metrics; its stored single CVSS set is
+      // from before the withdrawal, so neither view is published (review r2).
       const m = containerMetrics(r.raw);
-      const cvssCna = cvssOf(m.cna);
-      const cvssAdp = cvssOf(m.adp);
+      const cvssCna = withdrawn ? undefined : cvssOf(m.cna);
+      const cvssAdp = withdrawn ? undefined : cvssOf(m.adp);
       return {
         id: r.cve_id,
         state: r.state,
@@ -305,11 +324,11 @@ export function vendorFileBody(src: VendorSource): Obj {
         updated_at: r.record_updated_at,
         filed_by: r.filed_by,
         filed_by_vendor: r.filed_by_org_id !== null && own.has(r.filed_by_org_id.toLowerCase()),
-        cvss_version: r.cvss_version,
-        cvss_score: r.cvss_score,
-        cvss_severity: r.cvss_severity,
-        cvss_vector: r.cvss_vector,
-        cvss_source: r.cvss_source,
+        cvss_version: withdrawn ? null : r.cvss_version,
+        cvss_score: withdrawn ? null : r.cvss_score,
+        cvss_severity: withdrawn ? null : r.cvss_severity,
+        cvss_vector: withdrawn ? null : r.cvss_vector,
+        cvss_source: withdrawn ? null : r.cvss_source,
         ...(cvssCna ? { cvss_cna: cvssCna } : {}),
         ...(cvssAdp ? { cvss_adp: cvssAdp } : {}),
         references: (r.refs ?? []).map((x) => ({
@@ -507,7 +526,9 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
         attribution: ATTRIBUTION,
         files: files.map((f) => ({ kind: f.kind, name: f.name, path: f.path, sha256: f.sha256, bytes: f.bytes })),
       };
-      // Recorded before the upload: a recorded index that never went up only makes collect_old_files keep more.
+      // Recorded before the upload, so the index.json in the bucket is always recorded and its files are kept. If the
+      // upload then fails, the live record names files the real index.json may not; the real one's files are still
+      // kept through indexesSince unless index uploads keep failing for the 7 days KEEP_MS allows.
       await db.recordIndex({ seq, at, paths: files.map((f) => f.path) });
       await storage.put(INDEX_PATH, enc.encode(JSON.stringify(body)), {
         contentType: CONTENT_TYPE,
@@ -522,8 +543,12 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
       const cutoff = deps.now().getTime() - KEEP_MS;
       const keep = new Set<string>(live.paths);
       for (const i of await db.indexesSince(new Date(cutoff).toISOString())) for (const p of i.paths) keep.add(p);
+      const listed = await storage.list("v1/");
+      // Current files are read after the listing, so a file a concurrent writeData made current again during it
+      // (KeyAlreadyExists on identical bytes) is kept. One made current between this read and the remove still
+      // races; overlapping runs are rare and the publish lock is U3.7's (review r2).
       for (const f of await db.currentFiles()) keep.add(f.path);
-      const old = (await storage.list("v1/"))
+      const old = listed
         .filter((o) => DATA_PATH.test(o.path) && !keep.has(o.path))
         .filter((o) => {
           const t = Date.parse(o.created_at);

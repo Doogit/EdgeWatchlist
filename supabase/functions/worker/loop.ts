@@ -55,6 +55,9 @@ export interface RunOptions {
   // After a job of one of these kinds is handled (done or failed), claim nothing more this run: one such job can
   // take most of the 2 s CPU limit on its own (U3.5). Default none.
   stopAfter?: string[];
+  // Kinds claimed only when no other handled kind is pending, so a backlog of them (one per run with stopAfter)
+  // does not hold back the jobs queued after it (U3.5 review r2). Default none: one claim in queue order.
+  claimLast?: string[];
 }
 
 export interface RunSummary {
@@ -109,10 +112,15 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
 
   const maxJobs = opts.maxJobs ?? MAX_JOBS_PER_RUN;
   const stopAfter = new Set(opts.stopAfter ?? []);
+  const lastSet = new Set(opts.claimLast ?? []);
+  const last = kinds.filter((k) => lastSet.has(k));
+  const first = kinds.filter((k) => !lastSet.has(k));
   let stop = false;
 
   while (!stop && now() - start < budgetMs && s.claimed < maxJobs) {
-    const jobs = await db.claimJobs(Math.min(opts.batch, maxJobs - s.claimed), opts.leaseSeconds, kinds);
+    const n = Math.min(opts.batch, maxJobs - s.claimed);
+    let jobs = last.length === 0 || first.length > 0 ? await db.claimJobs(n, opts.leaseSeconds, last.length === 0 ? kinds : first) : [];
+    if (jobs.length === 0 && last.length > 0) jobs = await db.claimJobs(n, opts.leaseSeconds, last);
     if (jobs.length === 0) break;
     s.claimed += jobs.length;
     for (const job of jobs) {

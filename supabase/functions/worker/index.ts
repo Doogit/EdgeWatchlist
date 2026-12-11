@@ -13,6 +13,8 @@ import type { Catalog } from "../ingest-cves/parse.ts";
 import { handle } from "./handler.ts";
 import { BATCH, type Handler, type Job, type JobsDb, LEASE_SECONDS, runWorker } from "./loop.ts";
 import {
+  CLAIM_LAST_KINDS,
+  HEAVY_KINDS,
   type CatalogSource,
   type FileRef,
   type IndexRecord,
@@ -34,9 +36,6 @@ import { makeStorage } from "./storage.ts";
 const BUCKET = "published"; // 0018
 // Shown in index.json; the CLI prints an update notice when it is newer than itself (ARCHITECTURE 4.1).
 const LATEST_CLI_VERSION = CLI_VERSION;
-// A job of these kinds can take most of the 2 s CPU limit on its own (one product's safe-version table, one
-// large vendor file), so the run stops claiming after one (loop.ts stopAfter).
-const HEAVY_KINDS = ["publish_vendor", "publish_safe_versions"];
 
 const RETRY_SECONDS = 300;
 const PURGE_AFTER_DAYS = 7;
@@ -196,7 +195,8 @@ async function run() {
     retrySeconds: RETRY_SECONDS,
     purgeAfterDays: PURGE_AFTER_DAYS,
     handlers: makeHandlers(sb, rpc, catalog, url, key),
-    stopAfter: HEAVY_KINDS,
+    stopAfter: [...HEAVY_KINDS],
+    claimLast: [...CLAIM_LAST_KINDS],
   });
 }
 
