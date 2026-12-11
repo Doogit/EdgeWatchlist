@@ -17,37 +17,37 @@
     {
       "kind": "catalog",
       "name": "catalog",
-      "path": "v1/catalog.0bb9cdd2f9d49778.json",
-      "sha256": "0bb9cdd2f9d497785ed51da707944421fa4ff5bfbad6a155ef6c69a1811e8a75",
-      "bytes": 3745
+      "path": "v1/catalog.f49c601397ec88fc.json",
+      "sha256": "f49c601397ec88fc61b0867c11e9faf2636af30c9399a916a0212b3a1c8c0a2b",
+      "bytes": 3703
     },
     {
       "kind": "vendor",
       "name": "fortinet",
-      "path": "v1/vendors/fortinet.5b80e3ac10cbec41.json",
-      "sha256": "5b80e3ac10cbec41314681e9002cc09dd93c50200a41d10b0283005cba05f223",
-      "bytes": 5555
+      "path": "v1/vendors/fortinet.fc0e17029d0c344a.json",
+      "sha256": "fc0e17029d0c344a95cbb7fd31822390297dea36a1b60ef7ce4fa1985002a296",
+      "bytes": 5513
     },
     {
       "kind": "vendor",
       "name": "sonicwall",
-      "path": "v1/vendors/sonicwall.c044057e95856919.json",
-      "sha256": "c044057e95856919d164169f484b09a812392828b9865074b6f0421d6afafdb6",
-      "bytes": 3850
+      "path": "v1/vendors/sonicwall.3a9d7d8cfdcf05b8.json",
+      "sha256": "3a9d7d8cfdcf05b8fa1992161b52fb8da5308f958e6d26ed49d2a015e5993020",
+      "bytes": 3808
     },
     {
       "kind": "signals",
       "name": "signals",
-      "path": "v1/signals.cc91052598416b14.json",
-      "sha256": "cc91052598416b14904555749fc77ab674a51164e7af1b9d651db6215dadb35d",
-      "bytes": 1634
+      "path": "v1/signals.6658630d6c837c94.json",
+      "sha256": "6658630d6c837c94fb30c9d7f412816667d42b814b4c8b530722d1068aa76532",
+      "bytes": 1592
     },
     {
       "kind": "safe-versions",
       "name": "safe-versions",
-      "path": "v1/safe-versions.db0ff09ea50d8bf6.json",
-      "sha256": "db0ff09ea50d8bf656b3962dd2c3fc6b6bd0fc7fbd6ae28e251ef11a366d69e8",
-      "bytes": 1463
+      "path": "v1/safe-versions.4ad6a91e7c5e36fa.json",
+      "sha256": "4ad6a91e7c5e36fad9903e96ac51835a98fe848e6302080b4c4100ad30bd4bfc",
+      "bytes": 1421
     }
   ]
 }

@@ -239,6 +239,14 @@ const REQUIRED: Record<string, { sample: string; paths: string[] }> = {
       "coverage",
       "attribution",
       "devices",
+      "devices.vendor",
+      "devices.product",
+      "devices.version",
+      "rows.vendor",
+      "rows.product",
+      "rows.version",
+      "rows.fix.kind",
+      "rows.fix.version",
       "devices.counts",
       "devices.counts.affected",
       "devices.counts.unverified",
@@ -398,7 +406,7 @@ test("safe-versions: every builder status validates as a row status, including p
   }
 });
 
-test("two-way (new to frozen): freshly built output validates against every frozen 1.x schema and matches the committed samples", async () => {
+test("two-way (new to frozen): freshly built output validates against every frozen 1.x schema", async () => {
   const validate = await validator();
   for (const s of await buildSamples()) {
     const frozen = schemaFiles(s.kind);
@@ -407,10 +415,60 @@ test("two-way (new to frozen): freshly built output validates against every froz
       const errors = validate(f.path, s.data);
       assert.equal(errors.length, 0, `new ${s.kind} output against ${f.path}: ${errors.join("; ")}`);
     }
-    // The committed samples of the current version are reproducible: `npx tsx scripts/schema-samples.ts --write`.
-    const file = join(FIXTURES_DIR, sampleFileName(s, SAMPLE_VERSION));
-    assert.ok(readFileSync(file, "utf8").replace(/\r\n/g, "\n") === sampleText(s.data), `${file} is stale; regenerate it`);
+    // Not compared with the committed file: that is frozen, and live catalog data must not turn this red (review r1 M1).
+    assert.ok(existsSync(join(FIXTURES_DIR, sampleFileName(s, SAMPLE_VERSION))), `no committed sample for ${s.kind}`);
   }
+});
+
+test("rows and devices in CLI output name vendor, product and version; fix names kind and version", async () => {
+  const validate = await validator();
+  const sample = readSample("cli-output.1.0.json");
+  for (const f of ["vendor", "product", "version"]) {
+    assert.notEqual(validate(schema10("cli-output"), withRemoved(sample, `rows.${f}`)).length, 0, `row without ${f} validates`);
+    assert.notEqual(validate(schema10("cli-output"), withRemoved(sample, `devices.${f}`)).length, 0, `device without ${f} validates`);
+  }
+  assert.notEqual(validate(schema10("cli-output"), withSet(sample, "rows.fix", {})).length, 0, "fix {} validates");
+  assert.equal(validate(schema10("cli-output"), withSet(sample, "rows.fix", null)).length, 0, "fix null fails");
+  assert.notEqual(validate(schema10("cli-output"), withSet(sample, "rules_format", "1")).length, 0, "non-semver rules_format validates");
+  assert.notEqual(validate(schema10("index"), withSet(readSample("index.1.0.json"), "rules_format", "v1")).length, 0, "non-semver index rules_format validates");
+});
+
+test("signals SSVC fields may be null; vendor entries need a product string; unmapped_products items are typed", async () => {
+  const validate = await validator();
+  const signals = readSample("signals.1.0.json");
+  for (const f of ["exploitation", "automatable", "technical_impact"]) {
+    assert.equal(validate(schema10("signals"), withSet(signals, `cves.ssvc.${f}`, null)).length, 0, `ssvc.${f} null fails`);
+    assert.notEqual(validate(schema10("signals"), withSet(signals, `cves.ssvc.${f}`, 5)).length, 0, `ssvc.${f} 5 validates`);
+  }
+  const vendor = readSample("vendor.1.0.json");
+  assert.notEqual(validate(schema10("vendor"), withSet(vendor, "cves.entries.product", null)).length, 0, "entry product null validates");
+  assert.notEqual(validate(schema10("vendor"), withSet(vendor, "unmapped_products", [5])).length, 0, "unmapped_products [5] validates");
+  assert.equal(validate(schema10("vendor"), withSet(vendor, "unmapped_products", [{ product_raw: "x", cves: ["CVE-2025-1"] }])).length, 0);
+  // Freshly built vendor samples never emit a null product (review r1 S1).
+  for (const s of await buildSamples()) {
+    if (s.kind !== "vendor") continue;
+    for (const c of s.data.cves as Obj[]) for (const e of c.entries as Obj[]) assert.equal(typeof e.product, "string");
+  }
+});
+
+test("data-file samples carry no generated_at, so their hash tracks content only", () => {
+  for (const f of ["catalog", "vendor", "vendor.1.0.sonicwall", "signals", "safe-versions"]) {
+    const name = f.includes(".") ? `${f}.json` : `${f}.1.0.json`;
+    assert.ok(!("generated_at" in readSample(name)), `${name} has generated_at`);
+  }
+});
+
+test("checkSchemas reports a misnamed schema or sample instead of skipping it", async () => {
+  const { checkSchemas } = await api();
+  const check = checkSchemas as Api["checkSchemas"];
+  withCopy((dir) => {
+    copyFileSync(join(dir, "fixtures", "vendor.1.0.json"), join(dir, "fixtures", "vendor.1.0.Fortinet.json"));
+    assert.notEqual(check(dir).length, 0, "misnamed sample passes");
+  });
+  withCopy((dir) => {
+    copyFileSync(join(dir, "vendor.1.0.schema.json"), join(dir, "vendor.1.1.schema.JSON"));
+    assert.notEqual(check(dir).length, 0, "misnamed schema passes");
+  });
 });
 
 test("two-way (frozen to new): every frozen 1.x sample validates against the newest schema of its kind", async () => {
