@@ -255,7 +255,7 @@ function checkShape(j: unknown, todayUtc: string): string[] {
           const score = backtrackChoices(vp);
           if (!(score <= MAX_BACKTRACK_CHOICES))
             out.push(
-              `${pp}.version_pattern: must not quantify a group that contains a quantifier or a |, use lookarounds or backreferences, or allow more than 10000 backtracking choices (catastrophic backtracking); this pattern scores ${score}; use bounded {n,m} with small ranges, e.g. \\d{1,3}`,
+              `${pp}.version_pattern: must not quantify a group that contains a quantifier or a |, use lookarounds or backreferences, or allow more than 10000 backtracking choices (catastrophic backtracking); this pattern scores ${score}; use bounded {n,m} with small ranges, e.g. \\d{1,3}; a group followed by ? is allowed`,
             );
         }
       }
