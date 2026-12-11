@@ -575,6 +575,24 @@ test("frozenViolations flags a modified or deleted file of a released kind and p
   assert.equal(f("M\tschemas/v1/vendor.1.0.schema.json\n", []).length, 0);
 });
 
+test("frozenViolations also uses the released list at the base, so a PR cannot unfreeze a kind (review r4 S1)", async () => {
+  const { frozenViolations } = (await api()) as { frozenViolations?: (s: string, head: string[], base?: string[]) => string[] };
+  const f = frozenViolations as (s: string, head: string[], base?: string[]) => string[];
+  // Released at the base, line dropped at HEAD, frozen schema edited in the same change: flagged.
+  assert.ok(f("M\tschemas/v1/released.txt\nM\tschemas/v1/vendor.1.0.schema.json\n", [], ["vendor"]).length >= 1);
+  // Dropping the line alone is flagged too.
+  assert.equal(f("M\tschemas/v1/released.txt\n", [], ["vendor"]).length, 1);
+  // Adding a kind passes, and a kind still listed at HEAD is unchanged.
+  assert.equal(f("M\tschemas/v1/released.txt\n", ["vendor"], []).length, 0);
+  assert.equal(f("M\tschemas/v1/vendor.1.0.schema.json\n", ["vendor"], ["vendor"]).length, 1);
+});
+
+test("the cli-output sample lists every affected or unverified device row its counts name (review r4 N1)", () => {
+  const s = readSample("cli-output.1.0.json") as { devices: { counts: Obj }[]; rows: unknown[] };
+  const n = s.devices.reduce((a, d) => a + (d.counts.affected as number) + (d.counts.unverified as number), 0);
+  assert.equal(s.rows.length, n);
+});
+
 test("released.txt lists released kinds, none yet, each a known kind", () => {
   const text = readFileSync(join(SCHEMA_DIR, "released.txt"), "utf8");
   const kinds = text.split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean);
