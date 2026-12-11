@@ -56,6 +56,9 @@ test("sample watchlist verdict counts (Oct-Nov cohort)", () => {
   assert.deepEqual(count("File Station 5", "5.5.6.5242"), [3, 0, 0, 0]);
   assert.deepEqual(count("pfSense CE", "2.8.1"), [0, 0, 0, 17]);
   assert.deepEqual(count("pfSense Plus", "26.07.1"), [0, 17, 0, 0]);
+  // A short FortiOS version fails the catalog pattern (three parts), so every record is unverified.
+  assert.deepEqual(count("FortiOS", "7.6"), [0, 0, 0, 10]);
+  assert.deepEqual(count("SonicOS", "6.5.4.15-117n"), [0, 0, 0, 7]);
 });
 
 // U2.8 review r3 SF-B: the rule logic alone, under a test-only any-version pattern. These are the counts
@@ -81,6 +84,11 @@ test("sample watchlist verdict counts under an any-version pattern (rule logic o
   assert.deepEqual(count("File Station 5", "5.5.6.5243"), [0, 3, 0, 0]);
   assert.deepEqual(count("pfSense CE", "2.8.1"), [17, 0, 0, 0]);
   assert.deepEqual(count("pfSense Plus", "26.07.1"), [0, 17, 0, 0]);
+  // Under any pattern, a short FortiOS version reaches the precision guard (D-22): unverified where it would
+  // land outside a more precise bound.
+  assert.deepEqual(count("FortiOS", "7.6"), [8, 0, 0, 2]);
+  // A Gen6 build under the Gen7/Gen8 "and older" statements is off-train (D-24): unverified, never not_listed.
+  assert.deepEqual(count("SonicOS", "6.5.4.15-117n"), [0, 0, 0, 7]);
 });
 
 // Per-record golden verdicts (U2.15). Read-only here. To accept an intended change, run
