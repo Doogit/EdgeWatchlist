@@ -514,11 +514,14 @@ test("P6: the 44 U2.4e products plus the 11 earlier ones carry a pattern; the 16
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 11);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
-  for (const slug of HELD_NO_PATTERN) {
+});
+
+// One named test per held product, so a failure names it.
+for (const slug of HELD_NO_PATTERN)
+  test(`H: ${slug} stays held (no pattern, no hint)`, () => {
     assert.ok(get(slug).version_pattern == null, `${slug} must stay held`);
     assert.ok(get(slug).version_hint == null, `${slug} hint must stay empty`);
-  }
-});
+  });
 
 // N3: every product outside the pinned lists keeps today's state, which is "no version_pattern, no version_hint".
 test("N3: products outside the pinned lists keep no version_pattern and no version_hint", () => {
