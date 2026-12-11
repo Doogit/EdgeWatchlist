@@ -24,7 +24,7 @@
    "kind": "os",
    "reviewed": false,
    "version_pattern": "^2\\.\\d{1,2}\\.\\d{1,2}(-RELEASE)?$",
-   "version_hint": "2.x.y, for example 2.8.1 (2.8.1-RELEASE also accepted); a patch level such as 2.4.5-p1 shows as unverified",
+   "version_hint": "2.x.y, for example 2.8.1 (2.8.1-RELEASE also accepted; write 2.3 as 2.3.0); a patch level such as 2.4.5-p1 shows as unverified",
    "aliases": [
     {
      "source": "cna",
