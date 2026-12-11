@@ -353,3 +353,13 @@ grant execute on function
   public.publish_index_record(bigint, timestamptz, text[]), public.publish_indexes(timestamptz),
   public.publish_ingest_status(), public.publish_stamp(text[], timestamptz), public.publish_queue(text, jsonb, text)
   to service_role;
+
+-- -------------------------------------------------------------------- schedules
+-- Registered disabled, as postgres (as 0009 and 0011); U3.7 enables them. They only queue a job (no HTTP, so no
+-- Vault secret); the worker runs it. publish-index re-publishes index.json hourly so status.last_ingest_at stays
+-- fresh when no data file changed (the CLI calls data older than 24 hours stale); key 'index' as the handlers queue
+-- it. collect-old-files runs daily (ARCHITECTURE 3.5).
+select cron.schedule('publish-index', '7 * * * *', $c$select public.publish_queue('publish_index', '{}'::jsonb, 'index')$c$);
+select cron.alter_job((select jobid from cron.job where jobname = 'publish-index'), active := false);
+select cron.schedule('collect-old-files', '37 3 * * *', $c$select public.publish_queue('collect_old_files', '{}'::jsonb, 'collect_old_files')$c$);
+select cron.alter_job((select jobid from cron.job where jobname = 'collect-old-files'), active := false);
