@@ -265,9 +265,7 @@
      "7-202001",
      "1.1"
     ]
-   },
-   "version_pattern": "^(?:\\d{1,2}-20\\d{4}|\\d\\.\\d{1,2}(?:\\.\\d{1,2})?)$",
-   "version_hint": "Release as the About page shows it, for example 8-202206; older releases as 6.3.0."
+   }
   },
   {
    "slug": "cisco-nx-os-system-software-in-aci-mode",
@@ -698,9 +696,7 @@
      "12.6(1)",
      "12.6(1)ES1"
     ]
-   },
-   "version_pattern": "^(?:(?:10\\.5|11\\.[056]|12\\.[056])\\(\\d\\)(?:ES[1-9]\\d?)?|12\\.5\\(1\\)SU|1[5-9]\\.\\d\\(\\d\\)(?:SU[1-9]\\d?|ES20\\d{4})?)$",
-   "version_hint": "Release as Cisco lists it, no spaces, for example 12.6(1), 12.6(1)ES3, 12.5(1)SU or 15.0(1)SU1."
+   }
   },
   {
    "slug": "cisco-secure-email",
