@@ -66,12 +66,13 @@ language sql immutable set search_path = '' as $$
 $$;
 
 -- Open unmapped_product issues of one vendor: the issue's vendor string is one of the vendor's entries in that
--- record (an issue row names no vendor id), and the record is in scope.
+-- record (an issue row names no vendor id), and the record is in scope and not withdrawn (a withdrawn record
+-- decides no verdict, so it needs no alias).
 create function ops.publish_unmapped(p_vendor_id bigint) returns table (id bigint, product_raw text, cve_id text)
 language sql stable set search_path = '' as $$
   select i.id, i.product_raw, i.cve_id
     from public.ingest_issues i
-    join public.cve_records c on c.cve_id = i.cve_id and c.in_scope <> 'none'
+    join public.cve_records c on c.cve_id = i.cve_id and c.in_scope <> 'none' and c.state = 'published'
    where i.kind = 'unmapped_product' and i.resolved_at is null
      and exists (select 1 from public.affected_entries e
                   where e.cve_id = i.cve_id and e.vendor_id = p_vendor_id and e.container = 'cna'
@@ -93,6 +94,9 @@ revoke all on function ops.publish_iso(timestamptz), ops.publish_metrics(jsonb),
 -- -------------------------------------------------------------------- sources
 -- A vendor's file: every in-scope record with a CNA entry of the vendor (withdrawn records keep their entries,
 -- so they stay, D-47), all entries of those records, and the vendor's open unmapped issues. null: no such vendor.
+-- products carry a retired flag (the handler queues no safe-versions job for a retired one). log_ids are the
+-- unstamped publish_log rows of these records, read in the same statement (one snapshot) as the records, so the
+-- handler stamps after the upload only the changes the file holds.
 create function public.publish_vendor_source(p_vendor text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -110,7 +114,8 @@ begin
      where e.vendor_id = v.id and e.container = 'cna')
   select pg_catalog.jsonb_build_object(
     'vendor', pg_catalog.jsonb_build_object('id', v.id, 'slug', v.slug, 'own_filer_org_ids', pg_catalog.to_jsonb(v.own_filer_org_ids)),
-    'products', coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id', p.id, 'slug', p.slug) order by p.id)
+    'products', coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                                   'id', p.id, 'slug', p.slug, 'retired', p.retired_at is not null) order by p.id)
                             from public.products p where p.vendor_id = v.id), '[]'::jsonb),
     'records', coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                                  'cve_id', c.cve_id, 'state', c.state, 'withdrawn_at', ops.publish_iso(c.withdrawn_at),
@@ -124,13 +129,16 @@ begin
     'entries', coalesce((select pg_catalog.jsonb_agg(ops.publish_entry(e) order by e.id)
                            from public.affected_entries e join ids on ids.cve_id = e.cve_id), '[]'::jsonb),
     'unmapped', coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('product_raw', u.product_raw, 'cve_id', u.cve_id) order by u.id)
-                            from ops.publish_unmapped(v.id) u), '[]'::jsonb))
+                            from ops.publish_unmapped(v.id) u), '[]'::jsonb),
+    'log_ids', coalesce((select pg_catalog.jsonb_agg(l.id order by l.id)
+                           from public.publish_log l join ids on ids.cve_id = l.cve_id
+                          where l.published_at is null), '[]'::jsonb))
     into r;
   return r;
 end;
 $$;
 
--- KEV, EPSS and SSVC of every in-scope record (D-54).
+-- KEV, EPSS and SSVC of the CVEs some vendor file holds (D-54): in scope, with a CNA entry of a catalog vendor.
 create function public.publish_signals_source() returns jsonb
 language sql stable security definer set search_path = '' as $$
   select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
@@ -140,6 +148,8 @@ language sql stable security definer set search_path = '' as $$
            'ssvc_technical_impact', s.ssvc_technical_impact) order by s.cve_id), '[]'::jsonb)
     from public.cve_signals s
     join public.cve_records c on c.cve_id = s.cve_id and c.in_scope <> 'none'
+   where exists (select 1 from public.affected_entries e
+                  where e.cve_id = s.cve_id and e.container = 'cna' and e.vendor_id is not null)
 $$;
 
 -- The catalog file's vendors (ARCHITECTURE 4.1): products not retired, their aliases, and out-of-scope strings.
@@ -306,14 +316,16 @@ begin
 end;
 $$;
 
--- publish_log.published_at for these CVEs' changes not yet stamped (D-11). Returns the rows stamped.
-create function public.publish_stamp(p_cve_ids text[], p_at timestamptz) returns integer
+-- publish_log.published_at for these rows, where not yet stamped (D-11). The ids are the vendor source's
+-- log_ids, read in the same snapshot as the records the uploaded file holds, so a change ingested after that
+-- read is never stamped by this upload. Returns the rows stamped.
+create function public.publish_stamp(p_log_ids bigint[], p_at timestamptz) returns integer
 language plpgsql security definer set search_path = '' as $$
 declare
   n integer;
 begin
   update public.publish_log set published_at = p_at
-   where published_at is null and cve_id = any (coalesce(p_cve_ids, '{}'));
+   where published_at is null and id = any (coalesce(p_log_ids, '{}'));
   get diagnostics n = row_count;
   return n;
 end;
@@ -343,7 +355,7 @@ revoke all on function
   public.publish_safe_versions_rows(), public.publish_files(),
   public.publish_file_set(text, text, text, text, integer), public.publish_next_seq(),
   public.publish_index_record(bigint, timestamptz, text[]), public.publish_indexes(timestamptz),
-  public.publish_ingest_status(), public.publish_stamp(text[], timestamptz), public.publish_queue(text, jsonb, text)
+  public.publish_ingest_status(), public.publish_stamp(bigint[], timestamptz), public.publish_queue(text, jsonb, text)
   from public, anon, authenticated;
 grant execute on function
   public.publish_vendor_source(text), public.publish_signals_source(), public.publish_catalog_source(),
@@ -351,7 +363,7 @@ grant execute on function
   public.publish_safe_versions_rows(), public.publish_files(),
   public.publish_file_set(text, text, text, text, integer), public.publish_next_seq(),
   public.publish_index_record(bigint, timestamptz, text[]), public.publish_indexes(timestamptz),
-  public.publish_ingest_status(), public.publish_stamp(text[], timestamptz), public.publish_queue(text, jsonb, text)
+  public.publish_ingest_status(), public.publish_stamp(bigint[], timestamptz), public.publish_queue(text, jsonb, text)
   to service_role;
 
 -- -------------------------------------------------------------------- schedules
