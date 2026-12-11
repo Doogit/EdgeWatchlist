@@ -118,6 +118,39 @@ test("tap: a TODO directive is kept on the test, a SKIP is not a TODO", () => {
   );
 });
 
+test("tap: TAP-like text inside a failure's YAML block is not read as tests", () => {
+  // Node's real shape: a failing test whose expected value is TAP text, then a passing test.
+  const text = [
+    "TAP version 13",
+    "# Subtest: t",
+    "not ok 1 - t",
+    "  ---",
+    "  failureType: 'testCodeFailure'",
+    "  code: 'ERR_ASSERTION'",
+    "  expected: |-",
+    "    not ok 1 - fake",
+    "      ---",
+    "      code: 'ERR_ASSERTION'",
+    "      ...",
+    "    ok 2 - y",
+    "  actual: 'x'",
+    "  ...",
+    "# Subtest: u",
+    "ok 2 - u",
+    "  ---",
+    "  duration_ms: 0.2713",
+    "  ...",
+    "1..2",
+  ].join("\n");
+  assert.deepEqual(
+    parseTap(text).map((t) => [t.name, t.ok, t.inconclusive]),
+    [
+      ["t", false, false],
+      ["u", true, false],
+    ],
+  );
+});
+
 test("tap: TypeError without an assertion error is inconclusive", () => {
   const r = parseTap(tap("typeerror.tap"));
   assert.equal(r.length, 1);

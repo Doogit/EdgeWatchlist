@@ -363,6 +363,12 @@ test("E6: Markdown links, images, emphasis, headings and autolinks in CNA string
   assert.ok(!md.includes("://"), "no autolink scheme survives");
 });
 
+test("E6: an e-mail address in a CNA string does not become a mailto autolink", () => {
+  const md = renderMarkdown(buildReport([row("CVE-2026-7300", "V", "psirt@evil.example")]), NOW);
+  assert.ok(md.includes("psirt&#64;evil.example"), md);
+  assert.ok(!md.includes("@"), "no raw @ reaches the Markdown");
+});
+
 // Minimal RFC 4180 parser for the round trip.
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];

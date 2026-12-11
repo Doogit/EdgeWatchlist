@@ -346,6 +346,14 @@ test("rule 5: a supabase-prod workflow runs only on push to main, schedule and w
   }
 });
 
+test("rule 5: another trigger fails when only some of the file's supabase-prod jobs are gated on dispatch", () => {
+  const v = checkRepo(`${repos}fail-prod-triggers-mixed`).violations;
+  assert.deepEqual(
+    v.map((x) => `${x.file}:${x.rule}:${x.message.split(";")[0]}`),
+    [".github/workflows/anon-check.yml:5:trigger pull_request is not allowed"],
+  );
+});
+
 test("rule 5: push to main with paths, schedule, and another trigger when every supabase-prod job is gated on dispatch, pass", () => {
   assert.deepEqual(checkRepo(`${repos}pass-prod-triggers`), { files: 2, violations: [] });
 });
