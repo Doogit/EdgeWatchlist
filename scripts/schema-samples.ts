@@ -60,7 +60,6 @@ const SAFE_PRODUCTS = [
 // CLI sample: the first device of packages/cli/test/fixtures/csv/example.csv.
 const DEVICE = { client: "Acme Ltd", device: "fw-edge-01", vendor: "Fortinet", product: "FortiOS", version: "7.2.5", model: "60F" };
 const DEVICE_PRODUCT = { vendor: "fortinet", product: "fortios" };
-const MAX_ROWS = 3;
 
 type Obj = Record<string, unknown>;
 interface CatalogFile {
@@ -356,7 +355,7 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     } });
   }
   // Highest priority first (the display package's sort); keep the top few.
-  const rows = found.sort((a, b) => comparePriority(a.pr, b.pr)).slice(0, MAX_ROWS).map((f) => f.row);
+  const rows = found.sort((a, b) => comparePriority(a.pr, b.pr)).map((f) => f.row);
   return {
     schema_version: SAMPLE_VERSION,
     generated_at: GENERATED_AT,
@@ -368,7 +367,7 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     attribution: ATTRIBUTION,
     devices: [{ client: DEVICE.client, device: DEVICE.device, vendor: DEVICE.vendor, product: DEVICE.product, version: DEVICE.version, model: DEVICE.model, counts }],
     rows,
-    // Input rows that map to no device (csv-spec): never dropped. An example of an unmapped product string.
+    // Input rows that map to no device (csv-spec): never dropped. An example of a product not in the catalog (csv-spec).
     input_rows: [
       { line: 5, client: DEVICE.client, device: "fw-branch-02", vendor: "Fortinet", product: "FortiExample", version: "1.0", verdict: "unverified", reason: "product not in catalog: FortiExample" },
     ],

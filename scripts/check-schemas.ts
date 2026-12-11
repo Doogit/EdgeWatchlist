@@ -117,13 +117,16 @@ export function readReleased(schemaDir: string = DEFAULT_DIR): string[] {
  * the released kinds, and returns one message per file of a released kind that was modified or deleted; added files
  * pass, and so does any file of a kind not yet released.
  */
-export function frozenViolations(nameStatus: string, released: string[]): string[] {
+export function frozenViolations(nameStatus: string, released: string[], releasedAtBase: string[] = []): string[] {
   const out: string[] = [];
+  // A PR cannot unfreeze a kind: one released at the base stays released, and dropping it from the list is a violation.
+  for (const kind of releasedAtBase) if (!released.includes(kind)) out.push(`schemas/v1/released.txt: released kind ${kind} was removed`);
+  const frozen = [...new Set([...released, ...releasedAtBase])];
   for (const line of nameStatus.split("\n")) {
     const [status, path] = line.split("\t");
     if (!status || !path || status.startsWith("A")) continue;
     const m = FROZEN_PATH.exec(path);
-    if (!m || !released.includes(m[1] ?? m[2] ?? "")) continue;
+    if (!m || !frozen.includes(m[1] ?? m[2] ?? "")) continue;
     out.push(`${path}: frozen file was ${status.startsWith("D") ? "deleted" : "modified"}; add a new minor version instead`);
   }
   return out;
@@ -137,7 +140,14 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
   const failures = checkSchemas(dirArg ?? DEFAULT_DIR);
   if (base) {
     const names = execFileSync("git", ["diff", "--name-status", "--no-renames", base, "HEAD"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    failures.push(...frozenViolations(names, readReleased(dirArg ?? DEFAULT_DIR)));
+    let atBase: string[] = [];
+    try {
+      const text = execFileSync("git", ["show", `${base}:schemas/v1/released.txt`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      atBase = text.split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean);
+    } catch {
+      // No released.txt at the base: nothing was released.
+    }
+    failures.push(...frozenViolations(names, readReleased(dirArg ?? DEFAULT_DIR), atBase));
   }
   for (const f of failures) console.error(f);
   console.log(failures.length === 0 ? "check-schemas: ok" : `check-schemas: ${failures.length} failure(s)`);
