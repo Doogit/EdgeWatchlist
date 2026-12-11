@@ -93,7 +93,10 @@ export const FETCH_CONCURRENCY = 8;
 // starts once the batch's fetched text reaches this; the items not fetched go to
 // the next batch of the same invocation (stats.budget_cut). The fetches still in
 // flight finish, so a batch holds at most this plus FETCH_CONCURRENCY records at
-// LIMITS.maxRecordChars (4 MiB): 40 MiB of text. Real records are about 20 KB
+// LIMITS.maxRecordChars (4 MiB): 40 MiB of text, and several times that once
+// parsed and serialised for apply. Fetches start in item order and every started
+// one finishes, so a budget cut keeps them all (a whole prefix): none is fetched
+// and thrown away (HS4). Real records are about 20 KB
 // (a 100-item batch about 2 MB), only a handful pass 1 MiB (largest 2.3 MB), and
 // parseRecord of that one takes 64 to 92 ms (local Deno). index.ts reads a
 // record body whole before the cap is checked.
