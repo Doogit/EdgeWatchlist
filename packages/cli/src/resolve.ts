@@ -37,7 +37,7 @@ export type RowOutcome =
     vendor: string;
     product: string;
     /** CVE ids named in missing-records.json for this vendor: each is `unverified` for this device (U4.5). */
-    missingRecords: string[];
+    missingRecords: readonly string[];
   }
   | { status: "unverified"; line: number; row: ValidRow; code: ResolveReasonCode; reason: string }
   | {
@@ -170,7 +170,9 @@ function match(index: Map<string, VendorIndex[]>, vendorStr: string, productStr:
   return { kind: "none" };
 }
 
-const RULES_FORMAT = /^(\d{1,9})\.\d{1,9}\.\d{1,9}$/;
+const noMissing: readonly string[] = Object.freeze([]);
+
+const RULES_FORMAT =/^(\d{1,9})\.\d{1,9}\.\d{1,9}$/;
 
 type Compiled = { re: RegExp } | { bad: { code: ResolveReasonCode; reason: string } };
 
@@ -215,7 +217,8 @@ export function resolveRows(
     else {
       index = indexCatalog(cat);
       for (const s of data.index.out_of_sync) outOfSync.add(s);
-      for (const r of data.missing) missingBy.set(r.vendor, [...(missingBy.get(r.vendor) ?? []), r.cve]);
+      for (const r of data.missing) push(missingBy, r.vendor, r.cve);
+      for (const l of missingBy.values()) Object.freeze(l);
     }
   }
 
@@ -245,7 +248,7 @@ export function resolveRows(
           row,
           vendor: m.vendor.slug,
           product: m.product.slug,
-          missingRecords: [...(missingBy.get(m.vendor.slug) ?? [])],
+          missingRecords: missingBy.get(m.vendor.slug) ?? noMissing,
         });
       }
     }
