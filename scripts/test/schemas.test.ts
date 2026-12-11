@@ -444,7 +444,7 @@ test("signals SSVC fields may be null; vendor entries need a product string; unm
     assert.equal(validate(schema10("signals"), withSet(signals, `cves.ssvc.${f}`, null)).length, 0, `ssvc.${f} null fails`);
     assert.notEqual(validate(schema10("signals"), withSet(signals, `cves.ssvc.${f}`, 5)).length, 0, `ssvc.${f} 5 validates`);
   }
-  // KEV ransomware is null when unknown (migration 0010: a new row gets null); a string is wrong.
+  // KEV ransomware is null when not given or unreadable (migration 0010: a new row gets null); a string is wrong.
   assert.equal(validate(schema10("signals"), withSet(signals, "cves.kev.ransomware", null)).length, 0, "kev.ransomware null fails");
   assert.notEqual(validate(schema10("signals"), withSet(signals, "cves.kev.ransomware", "yes")).length, 0, "kev.ransomware string validates");
   assert.notEqual(validate(schema10("signals"), withRemoved(signals, "cves.kev.ransomware")).length, 0, "kev without ransomware validates");
