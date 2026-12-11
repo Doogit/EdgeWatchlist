@@ -75,6 +75,8 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
     const c = compareVersions(lo.value, hi.value);
     if (inclusive ? c > 0 : c >= 0) return fail("generic:range");
   }
+  // "0 .. < 0" (no lower bound) is empty in the same way: nothing is below 0.
+  if (!lo && hi && !hi.wildcard && !inclusive && compareVersions(hi.value, "0") <= 0) return fail("generic:range");
   if (lossyHi && !readLossyHi) return fail(profile.id + ":range");
   if (lo && status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":range");
   if (hi?.wildcard) {
