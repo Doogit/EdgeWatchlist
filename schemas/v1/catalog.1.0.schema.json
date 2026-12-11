@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Doogit/EdgeWatchlist/schemas/v1/catalog.1.0.schema.json",
+  "title": "v1/catalog.<sha>.json, schema_version 1.x (ARCHITECTURE 4.1)",
+  "type": "object",
+  "required": ["schema_version", "coverage", "vendors"],
+  "properties": {
+    "schema_version": { "$ref": "#/definitions/schema_version" },
+    "coverage": { "$ref": "#/definitions/coverage" },
+    "vendors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slug", "name", "profile", "products", "out_of_scope"],
+        "properties": {
+          "slug": { "type": "string" },
+          "name": { "type": "string" },
+          "profile": { "type": "string" },
+          "products": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["slug", "name", "version_pattern", "platforms", "aliases"],
+              "properties": {
+                "slug": { "type": "string" },
+                "name": { "type": "string" },
+                "kind": { "type": ["string", "null"] },
+                "version_pattern": { "type": ["string", "null"] },
+                "version_hint": { "type": ["string", "null"] },
+                "platforms": { "type": "array", "items": { "type": "string" } },
+                "aliases": { "type": "array", "items": { "$ref": "#/definitions/alias" } }
+              }
+            }
+          },
+          "out_of_scope": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "allOf": [{ "$ref": "#/definitions/alias" }],
+              "required": ["reason"],
+              "properties": { "reason": { "type": "string" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "schema_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
+    "coverage": {
+      "type": "object",
+      "required": ["since", "plus_kev"],
+      "properties": {
+        "since": { "type": "string" },
+        "plus_kev": { "type": "boolean" }
+      }
+    },
+    "alias": {
+      "type": "object",
+      "required": ["vendor", "product"],
+      "properties": {
+        "source": { "type": "string" },
+        "vendor": { "type": "string" },
+        "product": { "type": "string" }
+      }
+    }
+  }
+}

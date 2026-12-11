@@ -1,0 +1,142 @@
+{
+  "schema_version": "1.0",
+  "vendor": "sonicwall",
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "cves": [
+    {
+      "id": "CVE-2026-15409",
+      "state": "published",
+      "title": null,
+      "published_at": "2026-07-14T19:39:34.808Z",
+      "updated_at": "2026-08-04T03:56:14.089Z",
+      "filed_by": "sonicwall",
+      "filed_by_vendor": true,
+      "cvss_version": "3.1",
+      "cvss_score": 10,
+      "cvss_severity": "CRITICAL",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+      "cvss_source": "CISA-ADP",
+      "cvss_adp": {
+        "score": 10,
+        "version": "3.1",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"
+      },
+      "references": [
+        {
+          "url": "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0008",
+          "tags": [
+            "vendor-advisory"
+          ]
+        }
+      ],
+      "entries": [
+        {
+          "product": "sma1000",
+          "product_raw": "SMA1000",
+          "default_status": "unknown",
+          "platforms": [
+            "Linux"
+          ],
+          "rules": [
+            {
+              "kind": "range",
+              "status": "affected",
+              "lo": "12.4.3-03245",
+              "hi": "12.4.3-03434",
+              "hiInclusive": true,
+              "parser": "generic:range",
+              "raw": {
+                "version": "12.4.3-03245",
+                "upper": "12.4.3-03434"
+              }
+            },
+            {
+              "kind": "range",
+              "status": "affected",
+              "lo": "12.5.0-02283",
+              "hi": "12.5.0-02800",
+              "hiInclusive": true,
+              "parser": "generic:range",
+              "raw": {
+                "version": "12.5.0-02283",
+                "upper": "12.5.0-02800"
+              }
+            }
+          ],
+          "has_unparsed": false,
+          "exact_only": false
+        }
+      ],
+      "adp_notes": []
+    },
+    {
+      "id": "CVE-2026-19868",
+      "state": "published",
+      "title": null,
+      "published_at": "2026-11-06T19:03:00.616Z",
+      "updated_at": "2026-11-07T04:55:51.743Z",
+      "filed_by": "sonicwall",
+      "filed_by_vendor": true,
+      "cvss_version": "3.1",
+      "cvss_score": 7.5,
+      "cvss_severity": "HIGH",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:L/A:N",
+      "cvss_source": "CISA-ADP",
+      "cvss_adp": {
+        "score": 7.5,
+        "version": "3.1",
+        "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:L/A:N"
+      },
+      "references": [
+        {
+          "url": "https://psirt.global.sonicwall.com/vuln-detail/SNWLID-2026-0014",
+          "tags": [
+            "vendor-advisory"
+          ]
+        }
+      ],
+      "entries": [
+        {
+          "product": "sonicos",
+          "product_raw": "SonicOS",
+          "default_status": "unknown",
+          "platforms": [
+            "Gen7",
+            "Gen8"
+          ],
+          "rules": [
+            {
+              "kind": "range",
+              "hi": "7.3.3-7015",
+              "hiInclusive": true,
+              "status": "affected",
+              "parser": "sonicwall:prose",
+              "raw": {
+                "version": "7.3.3-7015 and older versions"
+              },
+              "prefix": "7"
+            },
+            {
+              "kind": "range",
+              "hi": "8.2.2-8015",
+              "hiInclusive": true,
+              "status": "affected",
+              "parser": "sonicwall:prose",
+              "raw": {
+                "version": "8.2.2-8015 and older versions"
+              },
+              "prefix": "8"
+            }
+          ],
+          "has_unparsed": false,
+          "exact_only": false
+        }
+      ],
+      "adp_notes": []
+    }
+  ],
+  "unmapped_products": []
+}

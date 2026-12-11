@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-02T12:00:00Z",
+  "seq": 1,
+  "rules_format": "1.0.0",
+  "latest_cli_version": "0.1.0",
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "status": {
+    "last_ingest_at": "2026-12-02T12:00:00Z",
+    "ingest_lag_minutes": 0
+  },
+  "attribution": "CVE data from the CVE Program (cve.org); KEV from CISA; EPSS from FIRST (first.org/epss); SSVC from CISA ADP Vulnrichment.",
+  "files": [
+    {
+      "kind": "catalog",
+      "name": "catalog",
+      "path": "v1/catalog.f49c601397ec88fc.json",
+      "sha256": "f49c601397ec88fc61b0867c11e9faf2636af30c9399a916a0212b3a1c8c0a2b",
+      "bytes": 3703
+    },
+    {
+      "kind": "vendor",
+      "name": "fortinet",
+      "path": "v1/vendors/fortinet.a81814ba2bf82c6c.json",
+      "sha256": "a81814ba2bf82c6cee98901f0e1f40b9ca87c9a6acfe1afeeff0e8839997324f",
+      "bytes": 5066
+    },
+    {
+      "kind": "vendor",
+      "name": "sonicwall",
+      "path": "v1/vendors/sonicwall.3a9d7d8cfdcf05b8.json",
+      "sha256": "3a9d7d8cfdcf05b8fa1992161b52fb8da5308f958e6d26ed49d2a015e5993020",
+      "bytes": 3808
+    },
+    {
+      "kind": "signals",
+      "name": "signals",
+      "path": "v1/signals.6658630d6c837c94.json",
+      "sha256": "6658630d6c837c94fb30c9d7f412816667d42b814b4c8b530722d1068aa76532",
+      "bytes": 1592
+    },
+    {
+      "kind": "safe-versions",
+      "name": "safe-versions",
+      "path": "v1/safe-versions.4ad6a91e7c5e36fa.json",
+      "sha256": "4ad6a91e7c5e36fad9903e96ac51835a98fe848e6302080b4c4100ad30bd4bfc",
+      "bytes": 1421
+    }
+  ]
+}

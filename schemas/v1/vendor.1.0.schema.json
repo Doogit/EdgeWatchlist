@@ -1,0 +1,140 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Doogit/EdgeWatchlist/schemas/v1/vendor.1.0.schema.json",
+  "title": "v1/vendors/<vendor>.<sha>.json, schema_version 1.x (ARCHITECTURE 4.1, D-54)",
+  "type": "object",
+  "required": ["schema_version", "coverage", "vendor", "cves", "unmapped_products"],
+  "properties": {
+    "schema_version": { "$ref": "#/definitions/schema_version" },
+    "vendor": { "type": "string" },
+    "coverage": { "$ref": "#/definitions/coverage" },
+    "cves": { "type": "array", "items": { "$ref": "#/definitions/cve" } },
+    "unmapped_products": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["product_raw"],
+        "properties": {
+          "product_raw": { "type": "string" },
+          "cves": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "schema_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
+    "coverage": {
+      "type": "object",
+      "required": ["since", "plus_kev"],
+      "properties": {
+        "since": { "type": "string" },
+        "plus_kev": { "type": "boolean" }
+      }
+    },
+    "cvss": {
+      "type": "object",
+      "required": ["score", "version", "vector"],
+      "properties": {
+        "score": { "type": "number", "minimum": 0, "maximum": 10 },
+        "version": { "type": "string", "minLength": 1 },
+        "vector": { "type": "string", "minLength": 1 }
+      }
+    },
+    "cve": {
+      "type": "object",
+      "required": [
+        "id",
+        "state",
+        "title",
+        "published_at",
+        "updated_at",
+        "filed_by",
+        "filed_by_vendor",
+        "references",
+        "entries",
+        "adp_notes"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$" },
+        "state": { "type": "string" },
+        "withdrawn_at": { "type": ["string", "null"] },
+        "title": { "type": ["string", "null"] },
+        "published_at": { "type": ["string", "null"] },
+        "updated_at": { "type": ["string", "null"] },
+        "filed_by": { "type": ["string", "null"] },
+        "filed_by_vendor": { "type": "boolean" },
+        "cvss_version": { "type": ["string", "null"] },
+        "cvss_score": { "type": ["number", "null"] },
+        "cvss_severity": { "type": ["string", "null"] },
+        "cvss_vector": { "type": ["string", "null"] },
+        "cvss_source": { "type": ["string", "null"] },
+        "cvss_cna": { "$ref": "#/definitions/cvss" },
+        "cvss_adp": { "$ref": "#/definitions/cvss" },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["url"],
+            "properties": {
+              "url": { "type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://\\S" },
+              "name": { "type": "string" },
+              "tags": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "entries": { "type": "array", "items": { "$ref": "#/definitions/entry" } },
+        "adp_notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["container", "product_raw", "default_status", "rules"],
+            "properties": {
+              "container": { "type": "string" },
+              "vendor_raw": { "type": "string" },
+              "product_raw": { "type": "string" },
+              "default_status": { "type": "string" },
+              "rules": { "type": "array", "items": { "type": "object" } }
+            }
+          }
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": ["product", "default_status", "platforms", "rules", "has_unparsed", "exact_only"],
+      "properties": {
+        "product": { "type": "string" },
+        "product_raw": { "type": "string" },
+        "default_status": { "type": "string" },
+        "platforms": { "type": "array", "items": { "type": "string" } },
+        "rules": { "type": "array", "items": { "$ref": "#/definitions/rule" } },
+        "has_unparsed": { "type": "boolean" },
+        "exact_only": { "type": "boolean" }
+      }
+    },
+    "rule": {
+      "description": "A matcher Rule (packages/matcher/src/types.ts). Enums stay open here; the CLI turns an unknown kind, status or key into unverified (ARCHITECTURE 4.1).",
+      "type": "object",
+      "required": ["kind", "status", "parser", "raw"],
+      "properties": {
+        "kind": { "type": "string" },
+        "status": { "type": "string" },
+        "lo": { "type": "string" },
+        "hi": { "type": "string" },
+        "hiInclusive": { "type": "boolean" },
+        "value": { "type": "string" },
+        "prefix": { "type": "string" },
+        "softPrefix": { "type": "string" },
+        "qualifier": { "type": "string" },
+        "parser": { "type": "string" },
+        "raw": {
+          "type": "object",
+          "properties": {
+            "version": { "type": "string" },
+            "upper": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

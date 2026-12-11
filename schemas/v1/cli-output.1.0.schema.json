@@ -1,0 +1,141 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Doogit/EdgeWatchlist/schemas/v1/cli-output.1.0.schema.json",
+  "title": "CLI JSON output (one file per client), schema_version 1.x (ARCHITECTURE 4.3)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "generated_at",
+    "cli_version",
+    "rules_format",
+    "data",
+    "coverage",
+    "attribution",
+    "devices",
+    "rows",
+    "input_rows"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "#/definitions/schema_version" },
+    "generated_at": { "type": "string" },
+    "client": { "type": ["string", "null"] },
+    "cli_version": { "type": "string" },
+    "rules_format": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "data": {
+      "type": "object",
+      "required": ["seq", "age_minutes"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 0 },
+        "generated_at": { "type": "string" },
+        "age_minutes": { "type": "number", "minimum": 0 }
+      }
+    },
+    "coverage": { "$ref": "#/definitions/coverage" },
+    "attribution": { "type": "string" },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "allOf": [{ "$ref": "#/definitions/device" }],
+        "required": ["counts"],
+        "properties": {
+          "counts": {
+            "type": "object",
+            "required": ["affected", "unverified", "not_affected", "not_listed"],
+            "properties": {
+              "affected": { "type": "integer", "minimum": 0 },
+              "unverified": { "type": "integer", "minimum": 0 },
+              "not_affected": { "type": "integer", "minimum": 0 },
+              "not_listed": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "allOf": [{ "$ref": "#/definitions/device" }],
+        "required": [
+          "cve",
+          "verdict",
+          "reason",
+          "note",
+          "fix",
+          "priority",
+          "priority_reasons",
+          "change",
+          "first_seen",
+          "acknowledged_at"
+        ],
+        "properties": {
+          "cve": {
+            "description": "null: the verdict is for the whole device (for example an unmapped product or data out of sync), see reason",
+            "type": ["string", "null"],
+            "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$"
+          },
+          "verdict": { "type": "string" },
+          "reason": { "type": "string" },
+          "note": { "type": ["string", "null"] },
+          "fix": {
+            "type": ["object", "null"],
+            "required": ["kind", "version"],
+            "properties": {
+              "kind": { "type": "string" },
+              "version": { "type": "string" }
+            }
+          },
+          "priority": { "type": "string" },
+          "priority_reasons": { "type": "array", "items": { "type": "string" } },
+          "change": { "type": ["string", "null"] },
+          "first_seen": { "type": "string" },
+          "acknowledged_at": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "input_rows": {
+      "description": "Input rows that map to no device: unverified (cannot be parsed, not in catalog, ambiguous) or out of scope. Never dropped (rule 2). Name fields are absent or null where the cells cannot be mapped.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["line", "verdict", "reason"],
+        "properties": {
+          "line": { "type": "integer", "minimum": 1 },
+          "verdict": { "type": "string" },
+          "reason": { "type": "string" },
+          "client": { "type": ["string", "null"] },
+          "device": { "type": ["string", "null"] },
+          "vendor": { "type": ["string", "null"] },
+          "product": { "type": ["string", "null"] },
+          "version": { "type": ["string", "null"] },
+          "model": { "type": ["string", "null"] }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "schema_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
+    "coverage": {
+      "type": "object",
+      "required": ["since", "plus_kev"],
+      "properties": {
+        "since": { "type": "string" },
+        "plus_kev": { "type": "boolean" }
+      }
+    },
+    "device": {
+      "description": "Who and what. client and device are optional: agent mode hides them (D-66).",
+      "type": "object",
+      "required": ["vendor", "product", "version"],
+      "properties": {
+        "client": { "type": ["string", "null"] },
+        "device": { "type": ["string", "null"] },
+        "vendor": { "type": "string" },
+        "product": { "type": "string" },
+        "version": { "type": "string" },
+        "model": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

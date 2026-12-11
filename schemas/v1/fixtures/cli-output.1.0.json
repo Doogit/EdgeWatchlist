@@ -1,0 +1,353 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-02T12:00:00Z",
+  "client": "Acme Ltd",
+  "cli_version": "0.1.0",
+  "rules_format": "1.0.0",
+  "data": {
+    "seq": 1,
+    "generated_at": "2026-12-02T12:00:00Z",
+    "age_minutes": 0
+  },
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "attribution": "CVE data from the CVE Program (cve.org); KEV from CISA; EPSS from FIRST (first.org/epss); SSVC from CISA ADP Vulnrichment.",
+  "devices": [
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "counts": {
+        "affected": 14,
+        "unverified": 0,
+        "not_affected": 3,
+        "not_listed": 0
+      }
+    }
+  ],
+  "rows": [
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2025-43892",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.14",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.14"
+      },
+      "priority": "track",
+      "priority_reasons": [],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2025-62675",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.13",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.13"
+      },
+      "priority": "track",
+      "priority_reasons": [],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2025-62826",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.13",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.13"
+      },
+      "priority": "track",
+      "priority_reasons": [],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-23573",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.13",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.13"
+      },
+      "priority": "track",
+      "priority_reasons": [],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-59837",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.14",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.14"
+      },
+      "priority": "track",
+      "priority_reasons": [],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-59839",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.13",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.13"
+      },
+      "priority": "track",
+      "priority_reasons": [],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-59840",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.13",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.13"
+      },
+      "priority": "track",
+      "priority_reasons": [],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-121528",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.13",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.13"
+      },
+      "priority": "schedule",
+      "priority_reasons": [
+        "network_no_login_cvss_7"
+      ],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-126253",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.13",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.13"
+      },
+      "priority": "schedule",
+      "priority_reasons": [
+        "automatable"
+      ],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-126254",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.13",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.13"
+      },
+      "priority": "track",
+      "priority_reasons": [],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-126255",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.13",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.13"
+      },
+      "priority": "schedule",
+      "priority_reasons": [
+        "network_no_login_cvss_7"
+      ],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-126256",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.14",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.14"
+      },
+      "priority": "schedule",
+      "priority_reasons": [
+        "network_no_login_cvss_7"
+      ],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-126259",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.13",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.13"
+      },
+      "priority": "act",
+      "priority_reasons": [
+        "internet_facing",
+        "automatable",
+        "total_impact"
+      ],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    },
+    {
+      "client": "Acme Ltd",
+      "device": "fw-edge-01",
+      "vendor": "Fortinet",
+      "product": "FortiOS",
+      "version": "7.2.5",
+      "model": "60F",
+      "cve": "CVE-2026-106175",
+      "verdict": "affected",
+      "reason": ">= 7.2.0 and <= 7.2.14",
+      "note": null,
+      "fix": {
+        "kind": "later_than",
+        "version": "7.2.14"
+      },
+      "priority": "track",
+      "priority_reasons": [],
+      "change": "new",
+      "first_seen": "2026-12-02",
+      "acknowledged_at": null
+    }
+  ],
+  "input_rows": [
+    {
+      "line": 5,
+      "client": "Acme Ltd",
+      "device": "fw-branch-02",
+      "vendor": "Fortinet",
+      "product": "FortiExample",
+      "version": "1.0",
+      "verdict": "unverified",
+      "reason": "product not in catalog: FortiExample"
+    }
+  ]
+}

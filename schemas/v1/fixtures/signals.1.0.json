@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "cves": [
+    {
+      "id": "CVE-2026-104286",
+      "kev": {
+        "date_added": "2026-10-01",
+        "due_date": "2026-10-04",
+        "ransomware": false
+      },
+      "epss": {
+        "score": 0.48443,
+        "percentile": 0.98891,
+        "date": "2026-12-02"
+      },
+      "ssvc": {
+        "exploitation": "active",
+        "automatable": "yes",
+        "technical_impact": "total"
+      }
+    },
+    {
+      "id": "CVE-2025-43892",
+      "epss": {
+        "score": 0.00336,
+        "percentile": 0.28928,
+        "date": "2026-12-02"
+      },
+      "ssvc": {
+        "exploitation": "none",
+        "automatable": "no",
+        "technical_impact": "partial"
+      }
+    },
+    {
+      "id": "CVE-2026-15409",
+      "kev": {
+        "date_added": "2026-07-14",
+        "due_date": "2026-07-17",
+        "ransomware": true
+      },
+      "epss": {
+        "score": 0.91485,
+        "percentile": 0.99812,
+        "date": "2026-12-02"
+      },
+      "ssvc": {
+        "exploitation": "active",
+        "automatable": "yes",
+        "technical_impact": "total"
+      }
+    },
+    {
+      "id": "CVE-2026-19868",
+      "kev": {
+        "date_added": "2026-11-06",
+        "due_date": "2026-11-20",
+        "ransomware": false
+      },
+      "epss": {
+        "score": 0.0804,
+        "percentile": 0.94916,
+        "date": "2026-12-02"
+      },
+      "ssvc": {
+        "exploitation": "active",
+        "automatable": "no",
+        "technical_impact": "partial"
+      }
+    }
+  ]
+}

@@ -14,10 +14,12 @@
     "check-workflows": "tsx check-workflows.ts",
     "check-migrations": "tsx check-migrations.ts",
     "check-tests-first": "tsx check-tests-first.ts",
+    "check-schemas": "tsx check-schemas.ts",
     "classify-changes": "tsx classify-changes.ts",
     "unmapped-report": "tsx unmapped-report.ts"
   },
   "dependencies": {
+    "ajv": "8.20.0",
     "yaml": "2.9.1"
   }
 }

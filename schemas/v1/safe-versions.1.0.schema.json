@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Doogit/EdgeWatchlist/schemas/v1/safe-versions.1.0.schema.json",
+  "title": "v1/safe-versions.<sha>.json, schema_version 1.x (ARCHITECTURE 4.2; rows as buildSafeVersionTable returns them)",
+  "type": "object",
+  "required": ["schema_version", "coverage", "rows"],
+  "properties": {
+    "schema_version": { "$ref": "#/definitions/schema_version" },
+    "coverage": { "$ref": "#/definitions/coverage" },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "product",
+          "train",
+          "lowest_clear",
+          "lowest_clear_kind",
+          "status",
+          "cves",
+          "not_listed",
+          "as_of",
+          "coverage"
+        ],
+        "properties": {
+          "product": { "type": "string" },
+          "train": { "type": "string" },
+          "lowest_clear": { "type": ["string", "null"] },
+          "lowest_clear_kind": { "type": ["string", "null"] },
+          "status": { "type": "string" },
+          "cves": { "type": "integer", "minimum": 0 },
+          "not_listed": { "type": "integer", "minimum": 0 },
+          "as_of": { "type": "string" },
+          "coverage": { "$ref": "#/definitions/coverage" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "schema_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
+    "coverage": {
+      "type": "object",
+      "required": ["since", "plus_kev"],
+      "properties": {
+        "since": { "type": "string" },
+        "plus_kev": { "type": "boolean" }
+      }
+    }
+  }
+}
