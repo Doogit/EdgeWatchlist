@@ -332,7 +332,7 @@ begin
    limit 1;
   return pg_catalog.jsonb_build_object(
     'last_ingest_at', ops.publish_iso(v_ok),
-    'ingest_lag_minutes', pg_catalog.greatest(0, pg_catalog.round(coalesce(v_lag,
+    'ingest_lag_minutes', greatest(0, pg_catalog.round(coalesce(v_lag,
                             extract(epoch from pg_catalog.now() - v_ok)) / 60))::integer);
 end;
 $$;
