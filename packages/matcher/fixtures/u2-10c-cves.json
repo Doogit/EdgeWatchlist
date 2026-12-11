@@ -1,0 +1,484 @@
+[
+  {
+    "id": "CVE-2024-22394",
+    "assignerOrgId": "44b2ff79-1416-4492-88bb-ed0da00c7315",
+    "affected": [
+      {
+        "defaultStatus": "unknown",
+        "product": "SonicOS",
+        "vendor": "SonicWall",
+        "versions": [
+          {
+            "status": "affected",
+            "version": "SonicOS 7.1.1-7040"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CVE-2020-5135",
+    "assignerOrgId": "44b2ff79-1416-4492-88bb-ed0da00c7315",
+    "affected": [
+      {
+        "product": "SonicOS",
+        "vendor": "SonicWall",
+        "versions": [
+          {
+            "status": "affected",
+            "version": "SonicOS 6.5.4.7-79n and earlier"
+          },
+          {
+            "status": "affected",
+            "version": "SonicOS 6.5.1.11-4n and earlier"
+          },
+          {
+            "status": "affected",
+            "version": "SonicOS 6.0.5.3-93o and earlier"
+          },
+          {
+            "status": "affected",
+            "version": "SonicOSv 6.5.4.4-44v-21-794 and earlier"
+          },
+          {
+            "status": "affected",
+            "version": "SonicOS 7.0.0.0-1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CVE-2025-23006",
+    "assignerOrgId": "44b2ff79-1416-4492-88bb-ed0da00c7315",
+    "affected": [
+      {
+        "defaultStatus": "unknown",
+        "platforms": [
+          "Linux"
+        ],
+        "product": "SMA1000",
+        "vendor": "SonicWall",
+        "versions": [
+          {
+            "status": "affected",
+            "version": "12.4.3-02804 (platform-hotfix) and earlier versions."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CVE-2026-4112",
+    "assignerOrgId": "44b2ff79-1416-4492-88bb-ed0da00c7315",
+    "affected": [
+      {
+        "vendor": "SonicWall",
+        "product": "SMA1000",
+        "platforms": [
+          "Linux"
+        ],
+        "versions": [
+          {
+            "status": "affected",
+            "version": "12.4.3-03245 (platform-hotfix) and earlier versions."
+          },
+          {
+            "status": "affected",
+            "version": "12.5.0-02283 (platform-hotfix) and earlier versions."
+          }
+        ],
+        "defaultStatus": "unknown"
+      }
+    ]
+  },
+  {
+    "id": "CVE-2026-59839",
+    "assignerOrgId": "6abe59d8-c742-4dff-8ce8-9b0ca1073da8",
+    "affected": [
+      {
+        "vendor": "Fortinet",
+        "product": "FortiOS",
+        "cpes": [
+          "cpe:2.3:o:fortinet:fortios:7.2.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.0.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:6.4.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.0:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.1:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.2:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.3:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.4:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.5:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.6:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.4.0:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.4.1:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.4.2:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.4.3:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.4.4:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.4.5:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.4.6:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.4.7:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.4.8:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.4.9:*:*:*:*:*:*:*"
+        ],
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "versionType": "semver",
+            "version": "7.6.0",
+            "lessThanOrEqual": "7.6.6",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.4.0",
+            "lessThanOrEqual": "7.4.9",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.2.0",
+            "lessThan": "7.2.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.0.0",
+            "lessThan": "7.0.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "6.4.0",
+            "lessThan": "6.4.*",
+            "status": "affected"
+          }
+        ]
+      },
+      {
+        "vendor": "Fortinet",
+        "product": "FortiPAM",
+        "cpes": [
+          "cpe:2.3:o:fortinet:fortipam:1.6.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortipam:1.5.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortipam:1.4.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortipam:1.3.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortipam:1.2.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortipam:1.1.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortipam:1.0.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortipam:1.8.0:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortipam:1.7.0:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortipam:1.7.1:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortipam:1.7.2:*:*:*:*:*:*:*"
+        ],
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "version": "1.8.0",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "1.7.0",
+            "lessThanOrEqual": "1.7.2",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "1.6.0",
+            "lessThan": "1.6.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "1.5.0",
+            "lessThan": "1.5.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "1.4.0",
+            "lessThan": "1.4.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "1.3.0",
+            "lessThan": "1.3.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "1.2.0",
+            "lessThan": "1.2.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "1.1.0",
+            "lessThan": "1.1.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "1.0.0",
+            "lessThan": "1.0.*",
+            "status": "affected"
+          }
+        ]
+      },
+      {
+        "vendor": "Fortinet",
+        "product": "FortiProxy",
+        "cpes": [
+          "cpe:2.3:a:fortinet:fortiproxy:7.2.*:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.0.*:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.0:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.1:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.2:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.3:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.4:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.5:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.0:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.1:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.2:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.3:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.4:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.5:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.6:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.7:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.8:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.9:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.10:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.11:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.12:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.13:*:*:*:*:*:*:*"
+        ],
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "versionType": "semver",
+            "version": "7.6.0",
+            "lessThanOrEqual": "7.6.5",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.4.0",
+            "lessThanOrEqual": "7.4.13",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.2.0",
+            "lessThan": "7.2.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.0.0",
+            "lessThan": "7.0.*",
+            "status": "affected"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CVE-2026-106175",
+    "assignerOrgId": "6abe59d8-c742-4dff-8ce8-9b0ca1073da8",
+    "affected": [
+      {
+        "vendor": "Fortinet",
+        "product": "FortiOS",
+        "cpes": [
+          "cpe:2.3:o:fortinet:fortios:7.4.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.2.*:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.0:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.1:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.2:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.3:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.4:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.5:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.6:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.7:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.8:*:*:*:*:*:*:*",
+          "cpe:2.3:o:fortinet:fortios:7.6.9:*:*:*:*:*:*:*"
+        ],
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "versionType": "semver",
+            "version": "7.6.0",
+            "lessThanOrEqual": "7.6.9",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.4.0",
+            "lessThan": "7.4.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.2.0",
+            "lessThan": "7.2.*",
+            "status": "affected"
+          }
+        ]
+      },
+      {
+        "vendor": "Fortinet",
+        "product": "FortiProxy",
+        "cpes": [
+          "cpe:2.3:a:fortinet:fortiproxy:7.4.*:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.2.*:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.0:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.1:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.2:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.3:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.4:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.5:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiproxy:7.6.6:*:*:*:*:*:*:*"
+        ],
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "versionType": "semver",
+            "version": "7.6.0",
+            "lessThanOrEqual": "7.6.6",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.4.0",
+            "lessThan": "7.4.*",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.2.0",
+            "lessThan": "7.2.*",
+            "status": "affected"
+          }
+        ]
+      },
+      {
+        "vendor": "Fortinet",
+        "product": "FortiSwitch",
+        "cpes": [
+          "cpe:2.3:a:fortinet:fortiswitch:7.4.*:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiswitch:7.6.0:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiswitch:7.6.1:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiswitch:7.6.2:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiswitch:7.6.3:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiswitch:7.6.4:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiswitch:7.6.5:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortiswitch:7.6.6:*:*:*:*:*:*:*"
+        ],
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "versionType": "semver",
+            "version": "7.6.0",
+            "lessThanOrEqual": "7.6.6",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "7.4.0",
+            "lessThan": "7.4.*",
+            "status": "affected"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CVE-2021-26091",
+    "assignerOrgId": "6abe59d8-c742-4dff-8ce8-9b0ca1073da8",
+    "affected": [
+      {
+        "vendor": "Fortinet",
+        "product": "FortiMail",
+        "cpes": [
+          "cpe:2.3:a:fortinet:fortimail:6.4.4:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.4.3:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.4.2:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.4.1:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.4.0:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.9:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.8:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.7:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.6:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.5:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.4:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.3:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.2:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.1:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.0:*:*:*:*:*:*:*",
+          "cpe:2.3:a:fortinet:fortimail:6.2.*:*:*:*:*:*:*:*"
+        ],
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "versionType": "semver",
+            "version": "6.4.0",
+            "lessThanOrEqual": "6.4.4",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "6.2.0",
+            "lessThanOrEqual": "6.2.9",
+            "status": "affected"
+          },
+          {
+            "versionType": "semver",
+            "version": "6.2.0",
+            "lessThan": "6.2.*",
+            "status": "affected"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CVE-2025-30261",
+    "assignerOrgId": "2fd009eb-170a-4625-932b-17a53af1051f",
+    "affected": [
+      {
+        "defaultStatus": "unaffected",
+        "product": "Qsync Central",
+        "vendor": "QNAP Systems Inc.",
+        "versions": [
+          {
+            "lessThan": "5.0.0.0 ( 2025/06/13 )",
+            "status": "affected",
+            "version": "5.0.x.x",
+            "versionType": "custom"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CVE-2023-41287",
+    "assignerOrgId": "2fd009eb-170a-4625-932b-17a53af1051f",
+    "affected": [
+      {
+        "defaultStatus": "unaffected",
+        "product": "Video Station",
+        "vendor": "QNAP Systems Inc.",
+        "versions": [
+          {
+            "lessThan": "5.7.2 ( 2023/11/23 )",
+            "status": "affected",
+            "version": "5.7.x",
+            "versionType": "custom"
+          }
+        ]
+      }
+    ]
+  }
+]
