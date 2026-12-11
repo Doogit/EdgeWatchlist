@@ -79,6 +79,7 @@ function fakeDeps(opts: {
   batchStartMs?: number; // Deps.batchStartMs (default: H.BATCH_START_DEADLINE_MS)
   cpuBudgetMs?: number; // Deps.cpuBudgetMs (default: H.CPU_BUDGET_MS)
   maxFetched?: number; // Deps.maxFetched (default: H.MAX_FETCHED_PER_INVOCATION)
+  batchTextChars?: number; // Deps.batchTextChars (default: H.BATCH_TEXT_CHARS)
 } = {}): { deps: Deps; calls: Calls; store: { cursor: string | null } } {
   const calls: Calls = { start: 0, catalog: 0, apply: [], fail: [], fetched: [], logs: [], sleeps: [] };
   const texts = new Map<string, string>();
@@ -143,6 +144,7 @@ function fakeDeps(opts: {
     batchStartMs: opts.batchStartMs ?? (HX.BATCH_START_DEADLINE_MS as number | undefined) ?? 38_000,
     cpuBudgetMs: opts.cpuBudgetMs ?? (HX.CPU_BUDGET_MS as number | undefined) ?? 1_000,
     maxFetched: opts.maxFetched ?? (HX.MAX_FETCHED_PER_INVOCATION as number | undefined) ?? 800,
+    batchTextChars: opts.batchTextChars ?? (HX.BATCH_TEXT_CHARS as number | undefined) ?? 8 * 1024 * 1024,
   } as Deps;
   return { deps, calls, store };
 }
@@ -222,6 +224,43 @@ Deno.test("H6 a run applies the batch and moves the cursor with it", async () =>
   eq([a.stats.entries, a.stats.items, a.stats.fetched, a.stats.stored], [2, 3, 3, 3], "counts");
   const fortinet = a.records.find((r) => r.cve_id === "CVE-2025-62675");
   ok(fortinet?.entries.some((e) => e.container === "siemens-SADP"), "ADP entry carried separately");
+});
+
+Deno.test("HS1 a record over 1 MiB raw goes through the handler into apply with its raw intact", async () => {
+  const big = structuredClone(fortinetRec) as Json;
+  big.containers.adp = [...(big.containers.adp ?? []), { providerMetadata: { orgId: "134c704f-9b21-4f2e-91b3-4a467353bcc0", shortName: "CISA-ADP" }, x_pad: "a".repeat(1_500_000) }];
+  const { deps, calls } = fakeDeps({ records: [big] });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq(calls.fail.length, 0, "no fail");
+  const row = calls.apply.flatMap((a) => a.records).find((r) => r.cve_id === "CVE-2025-62675") as Json;
+  ok(row !== undefined, "the large record is applied");
+  eq(row.raw.containers.adp.at(-1).x_pad.length, 1_500_000, "raw kept whole, ADP included");
+});
+
+Deno.test("HS2 a batch stops starting fetches once its fetched text passes the budget; the rest goes to the next batch", async () => {
+  const log: Json[] = structuredClone(deltaLog);
+  const extra: Json[] = [];
+  for (let i = 1; i <= 9; i++) {
+    const id = `CVE-2026-9000${i}`;
+    const rec = structuredClone(fortinetRec) as Json;
+    rec.cveMetadata.cveId = id;
+    extra.push(rec);
+    log[0].updated.push({ ...log[0].updated[0], cveId: id, dateUpdated: rec.cveMetadata.dateUpdated });
+  }
+  log[0].numberOfChanges += 9;
+  log[0].numberOfUpdatedCves = log[0].updated.length;
+  const { deps, calls } = fakeDeps({ log, records: extra, maxItems: 20, batchTextChars: 1 });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq(calls.fail.length, 0, "no fail");
+  ok(calls.apply.length >= 2, `split into batches: ${calls.apply.length}`);
+  eq(calls.apply[0].stats.budget_cut, true, "batch 1 was cut by the text budget");
+  ok(calls.apply[0].stats.deadline_cut !== true, "not reported as a deadline cut");
+  const ids = calls.apply.flatMap((a) => a.records.map((r) => r.cve_id));
+  eq(ids.length, new Set(ids).size, "no record applied twice");
+  eq(ids.length, 12, "every in-scope record applied in the one invocation");
+  eq((await res.json()).stopped, "caught_up", "the invocation went on after the cut");
 });
 
 Deno.test("H7 a failed record fetch fails the run", async () => {
