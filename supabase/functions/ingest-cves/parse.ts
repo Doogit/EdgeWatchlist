@@ -529,7 +529,13 @@ async function entryRow(
     platforms: n.platforms ?? [],
     rules: n.rules,
     has_unparsed: n.rules.some((r) => r.kind === "unparsed"),
-    exact_only: n.rules.every((r) => r.kind === "exact" || r.parser === EXACT_ONLY_PARSER),
+    // Inert rules (unaffected unparsed/unspecified) are ignored by evaluate, as in normalizeEntry.
+    exact_only: n.rules.every(
+      (r) =>
+        r.kind === "exact" ||
+        r.parser === EXACT_ONLY_PARSER ||
+        ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected"),
+    ),
     normalizer_version: NORMALIZER_VERSION,
     entry_sha256: await sha256(canonicalJson(a)),
   };

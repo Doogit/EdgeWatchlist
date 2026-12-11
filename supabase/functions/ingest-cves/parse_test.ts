@@ -429,6 +429,15 @@ Deno.test("U2.10 (+) a non-vendor filer's exact-only pfSense record gets the d26
   eq(cna[0].exact_only, true, "exact_only");
 });
 
+Deno.test("U2.10 (+) an inert unaffected 'n/a' rule next to an exact rule keeps exact_only true", async () => {
+  const rec = clone(pfsenseRec) as Json;
+  rec.containers.cna.affected[0].versions.push({ version: "n/a", status: "unaffected" });
+  const row = asRecord(await withOwnFilerOrgIds(rec, []), "pfsense");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  ok(hasD26(cna[0]), "d26 rule present (normalizer treats the inert rule as exact-only)");
+  eq(cna[0].exact_only, true, "exact_only");
+});
+
 Deno.test("U2.10 (-) the vendor's own org id as filer: no d26 rule", async () => {
   const orgId = (pfsenseRec as Json).cveMetadata.assignerOrgId as string;
   const row = asRecord(await withOwnFilerOrgIds(pfsenseRec, [orgId]), "pfsense");
