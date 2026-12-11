@@ -317,7 +317,8 @@ function checkIndex(bytes: Uint8Array, warn: (line: string) => void): RemoteInde
   }
   if (!isObj(v)) return "index.json is not a JSON object";
   const sv = v.schema_version;
-  const major = typeof sv === "string" ? /^(\d+)\.\d+$/.exec(sv) : null;
+  // At most 9 digits a number: a longer one is not echoed, it is "not 1.x".
+  const major = typeof sv === "string" ? /^(\d{1,9})\.\d{1,9}$/.exec(sv) : null;
   if (major && Number(major[1]) > 1) {
     return `index.json schema_version ${sv} is newer than this CLI reads; update the CLI (local data kept)`;
   }
@@ -325,7 +326,7 @@ function checkIndex(bytes: Uint8Array, warn: (line: string) => void): RemoteInde
   if (typeof v.generated_at !== "string") return "index.json generated_at is not a string";
   // A seq past the safe range would make every later real index read as a rollback.
   if (!Number.isSafeInteger(v.seq) || (v.seq as number) < 0) return "index.json seq is not a whole number in range";
-  if (typeof v.rules_format !== "string" || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(v.rules_format)) {
+  if (typeof v.rules_format !== "string" || !/^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$/.test(v.rules_format)) {
     return "index.json rules_format is not semver";
   }
   if (typeof v.latest_cli_version !== "string") return "index.json latest_cli_version is not a string";
@@ -405,7 +406,7 @@ function checkData(e: IndexFileEntry, bytes: Uint8Array): Set<string> | string {
   }
   if (!isObj(v)) return `${at}: not a JSON object`;
   const sv = v.schema_version;
-  if (typeof sv === "string" && /^[1-9][0-9]*\.[0-9]+$/.test(sv) && Number(sv.split(".")[0]) > 1) {
+  if (typeof sv === "string" && /^[1-9][0-9]{0,8}\.[0-9]{1,9}$/.test(sv) && Number(sv.split(".")[0]) > 1) {
     return `${at}: schema_version ${sv} is newer than this CLI reads; update the CLI`;
   }
   if (typeof sv !== "string" || !SCHEMA_1.test(sv)) return `${at}: schema_version is not 1.x`;
