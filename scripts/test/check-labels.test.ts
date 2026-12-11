@@ -84,8 +84,7 @@ test("real labelled-set.json exists, parses and passes with zero errors", () => 
 test("real labelled-set.json covers 30 to 40 distinct cve_ids", () => {
   assert.ok(existsSync(realPath), "docs/labels/labelled-set.json is missing");
   const j = JSON.parse(readFileSync(realPath, "utf8"));
-  const n = new Set((j.labels as { cve_id: string }[]).map((l) => l.cve_id)).size;
-  assert.ok(n >= 30 && n <= 40, `distinct cve_ids: ${n}`);
+  assert.deepEqual(distinctCveIdErrors(j), []);
 });
 
 test("every vendor in the real labelled-set.json is a catalog vendor", () => {

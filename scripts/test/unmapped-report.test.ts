@@ -32,6 +32,12 @@ function row(cve: string, vendor: string, product: string, first = "2026-12-01T0
 
 // ---- E1 grouping ----
 
+test("E1: a no-break space or a leading BOM does not split a group", () => {
+  const r = buildReport([row("CVE-2026-0001", "QNAP Systems Inc.", "QTS"), row("CVE-2026-0002", "QNAP Systems Inc. ", "﻿QTS")]);
+  assert.equal(r.groups.length, 1);
+  assert.equal(r.groups[0]?.cves, 2);
+});
+
 test("E1: spelling, case, whitespace and newline variants of one string are one group; vendors stay apart", () => {
   const r = buildReport([
     row("CVE-2026-0001", "QNAP Systems Inc.", "QTS"),

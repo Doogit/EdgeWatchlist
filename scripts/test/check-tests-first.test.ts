@@ -15,6 +15,7 @@ import {
   isTestsFirstScope,
   parseTap,
   parseTrailer,
+  testRunDir,
 } from "../check-tests-first.ts";
 
 const script = fileURLToPath(new URL("../check-tests-first.ts", import.meta.url));
@@ -224,6 +225,13 @@ test("tap file entry: matches the exact path, or the path after a separator, nev
   assert.equal(isTapFileEntry("/repo/scripts/test/a.test.ts", "scripts/test/a.test.ts"), true);
   assert.equal(isTapFileEntry("xscripts/test/a.test.ts", "scripts/test/a.test.ts"), false);
   assert.equal(isTapFileEntry("a real test", "scripts/test/a.test.ts"), false);
+});
+
+test("test run dir: the nearest package.json directory, so apps/web tests use their own tsconfig", () => {
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  assert.deepEqual(testRunDir(root, "apps/web/test/coverage.test.ts"), { dir: "apps/web", file: "test/coverage.test.ts" });
+  assert.deepEqual(testRunDir(root, "scripts/test/a.test.ts"), { dir: "scripts", file: "test/a.test.ts" });
+  assert.deepEqual(testRunDir(root, "nothing/here.test.ts"), { dir: "", file: "nothing/here.test.ts" });
 });
 
 // ---- I2: integration ----

@@ -112,7 +112,8 @@ test("SF2 r4 #2 the stale guard fails closed: strict shell and an explicit empty
 
 test("SF2 r5 the stale-catalog mismatch branch itself ends in exit 1", () => {
   const run = runText(guardSteps[headGuard]);
-  const branch = /if \[ "\$mine" != "\$head" \]; then[\s\S]*?\bexit 1\b[\s\S]*?\bfi\b/;
+  // The exit 1 must sit inside the mismatch block: no `fi` line between `then` and it.
+  const branch = /if \[ "\$mine" != "\$head" \]; then\n(?:(?!\n\s*fi\b)[\s\S])*\n\s*exit 1\n\s*fi\b/;
   assert.match(run, branch, "deleting this exit 1 would let a stale catalog seed");
   const without = run.replace(/(if \[ "\$mine" != "\$head" \]; then[\s\S]*?)\n\s*exit 1/, "$1");
   assert.ok(!branch.test(without), "the pin fails once the exit 1 is removed");

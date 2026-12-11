@@ -1002,7 +1002,27 @@ test("a read error on a candidate file while batching stops the run with the sto
   }
   const db = new FakeDb();
   db.stored.set(OUT_OF_SCOPE, null);
-  await assert.rejects(backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(db, memSource(files))), /stopped in batch \d+ .*run the same command again to resume.*EIO/s);
+  await assert.rejects(backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(db, memSource(files))), (e: unknown) => {
+    const m = (e as Error).message;
+    const applied = [...db.recordIds(), ...db.descopedIds()].sort(byCve);
+    return (
+      db.applies.length >= 1 &&
+      m.includes(`stopped in batch ${db.applies.length + 1} (`) &&
+      m.includes(`the last applied record is ${applied[applied.length - 1]}`) &&
+      /run the same command again to resume.*EIO/s.test(m)
+    );
+  });
+});
+
+test("a lost apply response in batch 2 names the last applied record, that the failing batch may have been applied, and last_ok_at", async () => {
+  const db = new FakeDb();
+  db.stored.set(OUT_OF_SCOPE, null);
+  db.applyLost = (n) => n >= 2; // batch 1 is fine; batch 2 commits but every response is lost
+  await assert.rejects(backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(db)), (e: unknown) => {
+    const m = (e as Error).message;
+    const first = [...db.recordIds(), ...db.descopedIds()].slice(0, 2);
+    return /stopped in batch 2 /.test(m) && first.some((id) => m.includes(`the last applied record is ${id}`)) && /may also have been applied/.test(m) && /last_ok_at/.test(m);
+  });
 });
 
 test("a lost apply response followed by a give-up does not claim that no batch was applied, and names last_ok_at", async () => {
