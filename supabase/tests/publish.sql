@@ -31,7 +31,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(53);
+select plan(57);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -199,8 +199,16 @@ select is(pg_temp.val($q$select string_agg(r ->> 'cve_id' || ':' || (r ->> 'stat
 
 select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/../x.json', repeat('a', 64), 1, null)::text$q$), 9),
   'ERR 23514', 'B10 a path outside the CLI allowlist is refused');
-select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.0123456789abcdef.json', repeat('a', 64), 1, null)::text$q$),
-  '', 'B10 an allowlisted path is stored');
+select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.0123456789abcdef.json', repeat('a', 64), 1, null)::text$q$), 9),
+  'ERR 23514', 'B10 a path whose hash part is not the sha256''s first 16 characters is refused (review r5)');
+select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/signals.aaaaaaaaaaaaaaaa.json', repeat('a', 64), 1, null)::text$q$), 9),
+  'ERR 23514', 'B10 a path whose stem is not the kind is refused (review r5)');
+select is(left(pg_temp.val($q$select public.publish_file_set('vendor', 'u35a', 'v1/vendors/u35b.aaaaaaaaaaaaaaaa.json', repeat('a', 64), 1, null)::text$q$), 9),
+  'ERR 23514', 'B10 a vendor path that names another vendor is refused (review r5)');
+select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'other', 'v1/catalog.aaaaaaaaaaaaaaaa.json', repeat('a', 64), 1, null)::text$q$), 9),
+  'ERR 23514', 'B10 a single kind under another name is refused (review r5)');
+select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.aaaaaaaaaaaaaaaa.json', repeat('a', 64), 1, null)::text$q$),
+  '', 'B10 an allowlisted path that matches its kind, name and sha256 is stored');
 
 -- ------------------------------------------------------------- B11 schedules
 
@@ -363,13 +371,13 @@ select is((select string_agg(l.cve_id || '@' || to_char(l.upstream_at at time zo
 -- ------------------------------------------------------- B18 publish_file_set compare-and-set
 -- B10 stored catalog with sha 'a'x64. Another job's stale write (it read 'b'x64, or nothing) must not replace it.
 
-select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.1111111111111111.json', repeat('c', 64), 1, repeat('b', 64))::text$q$), 9),
+select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.cccccccccccccccc.json', repeat('c', 64), 1, repeat('b', 64))::text$q$), 9),
   'ERR 40001', 'B18 a file made current since the job read another sha is not replaced (review r3)');
-select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.1111111111111111.json', repeat('c', 64), 1, null)::text$q$), 9),
+select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.cccccccccccccccc.json', repeat('c', 64), 1, null)::text$q$), 9),
   'ERR 40001', 'B18 a job that read no current file does not replace one made current since');
-select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.0123456789abcdef.json', repeat('a', 64), 1, repeat('b', 64))::text$q$),
+select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.aaaaaaaaaaaaaaaa.json', repeat('a', 64), 1, repeat('b', 64))::text$q$),
   '', 'B18 the same bytes already current count as written');
-select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.2222222222222222.json', repeat('d', 64), 1, repeat('a', 64))::text$q$)
+select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.dddddddddddddddd.json', repeat('d', 64), 1, repeat('a', 64))::text$q$)
           || '|' || (select sha256 from ops.publish_files where kind = 'catalog' and name = 'catalog'),
   '|' || repeat('d', 64), 'B18 the sha the job read is replaced');
 
