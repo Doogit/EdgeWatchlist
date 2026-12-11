@@ -193,10 +193,10 @@ function runTap(root: string, repoFile: string, showTap = false): TapTest[] {
   // NODE_TEST_CONTEXT makes a nested `node --test` emit a non-TAP stream when we run under a test runner.
   const { NODE_TEST_CONTEXT: _ctx, ...env } = childEnv;
   const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (r.error) throw new Error(`could not run ${file}: ${r.error.message}`);
+  if (r.error) throw new Error(`could not run ${repoFile}: ${r.error.message}`);
   if (showTap) {
     // The failure messages reviewers match against the spec, folded in the Actions log.
-    console.log(`::group::TAP at the tests commit: ${file}`);
+    console.log(`::group::TAP at the tests commit: ${repoFile}`);
     console.log(r.stdout);
     console.log("::endgroup::");
   }
@@ -218,7 +218,9 @@ function headFailures(testFiles: string[], added: (AddedTest & { file: string })
       // inconclusive covers load failures and TODO/SKIP directives, which are not a pass
       if (!t.ok || t.inconclusive) failures.push(`fails at head: ${f} :: ${t.name}`);
     }
-    const passing = tests.filter((t) => t.ok && !t.inconclusive && !isTapFileEntry(t.name, f)).length;
+    // Node names the file-level entry by the path it was run with, which is package-relative.
+    const runFile = testRunDir(process.cwd(), f).file;
+    const passing = tests.filter((t) => t.ok && !t.inconclusive && !isTapFileEntry(t.name, runFile)).length;
     const want = added.filter((a) => a.file === f).length;
     if (passing < want) failures.push(`no tests ran at head: ${f} (${passing} passing, ${want} added)`);
   }
