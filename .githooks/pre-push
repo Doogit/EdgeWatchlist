@@ -122,6 +122,13 @@ if [ -n "$dirty" ]; then
   fi
 fi
 
+# The classifier below is the checked-out tree's, not the pushed ref's, so it may only judge HEAD.
+# A ref that is not HEAD is refused before any docs-only shortcut.
+if [ "$not_head" = true ]; then
+  echo "pre-push: a pushed ref is not the checked-out HEAD, so it cannot be classified or verified here; check it out and push again" >&2
+  exit 1
+fi
+
 if [ "$need_verify" = false ]; then
   result=$(npx --no-install tsx scripts/classify-changes.ts <"$tmp_files") || result="code=true"
   if [ "$result" = "code=false" ]; then
@@ -131,11 +138,6 @@ if [ "$need_verify" = false ]; then
   echo "pre-push: code changes ($result)"
 fi
 
-# verify checks the working tree, so it must be the tree being pushed
-if [ "$not_head" = true ]; then
-  echo "pre-push: a pushed ref is not the checked-out HEAD, so verify would test the wrong tree; check it out and push again" >&2
-  exit 1
-fi
 untracked=$(git status --porcelain --untracked-files=all | sed -n 's/^?? //p') || untracked=""
 if [ -n "$untracked" ]; then
   untracked_class=$(printf '%s\n' "$untracked" | npx --no-install tsx scripts/classify-changes.ts) || untracked_class="code=true"
