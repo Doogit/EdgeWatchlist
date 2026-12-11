@@ -11,7 +11,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(50);
+select plan(51);
 
 -- Runs q and returns its first column as text, or 'ERROR <sqlstate>: <message>'.
 -- The block is a subtransaction, so a failed call leaves nothing behind.
@@ -104,6 +104,20 @@ select is_empty($$
    cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
    where n.nspname = 'ops' and a.privilege_type = 'EXECUTE' and a.grantee = 'service_role'::regrole
 $$, 'service_role has no usage on schema ops and no execute on its functions (ACL)');
+
+-- Any other grantee (e.g. a hosted read-only or dashboard role) is named too: only the owner may hold an ACL entry.
+select is_empty($$
+  select 'usage on ops to ' || case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+    from pg_namespace n
+   cross join lateral aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+   where n.nspname = 'ops' and a.grantee <> n.nspowner
+  union all
+  select p.oid::regprocedure::text || ' to '
+         || case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+   where n.nspname = 'ops' and a.grantee <> p.proowner
+$$, 'no ACL entry on schema ops or its functions names a grantee other than the owner');
 
 -- ------------------------------------------------------- N9: no schedules
 

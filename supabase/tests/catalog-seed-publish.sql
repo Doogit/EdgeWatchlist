@@ -237,7 +237,7 @@ select is(pg_temp.attempt('authenticated', 'select public.seed_catalog(''[]''::j
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname in ('ops', 'public')
               and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
-              and p.proname in ('seed_catalog', 'alias_reconcile', 'alias_publish_queue_add', 'seed_mark_vendors')),
+              and p.proname in ('seed_catalog', 'alias_reconcile', 'alias_key', 'alias_resolve_key')),
   0, 'E8d no seed or sweep helper is executable by anon or authenticated');
 select ok(not has_table_privilege('service_role', 'ops.alias_publish_queue', 'insert')
           and not has_table_privilege('service_role', 'ops.alias_publish_queue', 'select'),
