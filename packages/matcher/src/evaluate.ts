@@ -2,7 +2,7 @@
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
-import { EXACT_ONLY_PARSER, RULE_FIELDS, RULE_KINDS, STATUSES } from "./types.ts";
+import { EXACT_ONLY_PARSER, PROSE, RULE_FIELDS, RULE_KINDS, STATUSES } from "./types.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
 
 // "off-train": inside a train-scoped statement's bound, but in no train the entry states (hard mode)
@@ -79,6 +79,8 @@ function unknownIn(entry: unknown): string | undefined {
     }
     // The normaliser never emits these; reading them would default towards "not affected".
     if (r.kind === "exact" && !/\d/.test((r.value as string | undefined) ?? "")) return `an exact rule with no version number ${FORM}`;
+    // Prose ("before 5.0") compared by equality would read every version as outside the rule.
+    if (r.kind === "exact" && PROSE.test(r.value as string)) return `an exact rule whose value is a sentence ${FORM}`;
     if (r.kind === "range") {
       if (r.lo === undefined && r.hi === undefined) return `a range with no bound ${FORM}`;
       const bound = BOUNDS.find((f) => r[f] !== undefined && !isOrderable(r[f] as string));
@@ -93,7 +95,7 @@ const unverifiedData = (why: string): Verdict => ({ status: "unverified", reason
 // D-22: the product's catalog pattern gates the verdict. No pattern, a pattern that does not compile,
 // or a version that does not match it is unverified; there is no way to skip the check.
 const BAD_FORMAT = "version format not recognised";
-const MAX_VERSION = 64;
+export const MAX_VERSION = 64;
 
 // Above this many backtracking choices a pattern is refused (D-22). Worst case is about choices x 64 steps.
 const MAX_BACKTRACK_CHOICES = 10_000;
@@ -155,7 +157,7 @@ export function backtrackChoices(src: string): number {
 // One compiled RegExp per pattern string; null means the pattern could not be read. One entry per catalog
 // pattern: callers must pass catalog patterns, never row data, or this grows without limit.
 const compiled = new Map<string, RegExp | null>();
-function compile(pattern: string): RegExp | null {
+export function compile(pattern: string): RegExp | null {
   let re = compiled.get(pattern);
   if (re === undefined) {
     try {
@@ -292,7 +294,8 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     const hit = verdicts.find((v) => v.status === "affected");
     // The unreadable entry may be another model's, so say so as below.
     const models = `${ok.map(modelLabel).join(" vs ")} vs an entry this version cannot read`;
-    const unnamed = want !== undefined && !own.length ? `${noEntry(installed.platform)}; answer depends on the model: ${models}` : undefined;
+    // With no readable entry there is no model to name, so no note.
+    const unnamed = want !== undefined && !own.length && ok.length > 0 ?`${noEntry(installed.platform)}; answer depends on the model: ${models}` : undefined;
     if (!hit) return unnamed ? { ...unverifiedData(problem), note: unnamed } : unverifiedData(problem);
     if (want === undefined) hit.note = `answer depends on the model: ${models}`;
     else if (unnamed) hit.note = unnamed;
