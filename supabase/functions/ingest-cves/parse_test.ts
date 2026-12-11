@@ -643,6 +643,31 @@ Deno.test("S3 a CNA container over the limit is invalid_record", async () => {
   eq(o.kind, "invalid", "kind");
   eq(o.issues.map((i) => [i.kind, i.cve_id]), [["invalid_record", fortinetRec.cveMetadata.cveId]], "issue");
   ok(/CNA container/.test(o.issues[0].raw_value), `issue names the CNA container: ${o.issues[0].raw_value}`);
+  // The check runs before the REJECTED and out-of-scope branches, so it holds there too.
+  const rejected = clone(rejectedRec) as Json;
+  rejected.containers.cna.x_pad = "a".repeat(LIMITS.maxCnaChars + 1);
+  const r = await parseRecord(JSON.stringify(rejected), itemFor(rejected), CATALOG);
+  eq([r.kind, /CNA container/.test(r.issues[0]?.raw_value ?? "")], ["invalid", true], "REJECTED record with an oversized CNA");
+  const other = clone(fortinetRec) as Json;
+  other.containers.cna.affected = other.containers.cna.affected.map((a: Json) => ({ ...a, vendor: "Acme", product: "Widget" }));
+  other.containers.cna.x_pad = "a".repeat(LIMITS.maxCnaChars + 1);
+  const s = await parseRecord(JSON.stringify(other), itemFor(other), CATALOG);
+  eq([s.kind, /CNA container/.test(s.issues[0]?.raw_value ?? "")], ["invalid", true], "out-of-scope record with an oversized CNA");
+});
+
+Deno.test("S7 a real-shaped large record (CVE-2024-20481: big CISA-ADP affected list) parses with its ADP entries", async () => {
+  const big = clone(fortinetRec) as Json;
+  const cnaCount = big.containers.cna.affected.length;
+  big.containers.adp = [
+    {
+      providerMetadata: { orgId: "134c704f-9b21-4f2e-91b3-4a467353bcc0", shortName: "CISA-ADP" },
+      affected: Array.from({ length: 287 }, () => clone(big.containers.cna.affected[0])),
+    },
+  ];
+  const text = JSON.stringify(big, null, 2);
+  ok(text.length > 1_048_576, `over 1 MiB raw: ${text.length}`);
+  const row = asRecord(await parseRecord(text, itemFor(big), CATALOG), "real-shaped large record");
+  eq(row.entries.length, cnaCount + 287, "CNA and ADP entries all normalised");
 });
 
 Deno.test("S4 a CNA container exactly at the limit parses", async () => {
@@ -658,7 +683,7 @@ Deno.test("S5 a file over the hard cap is refused before parsing, whatever its C
   ok(text.length > LIMITS.maxRecordChars, "over the hard cap");
   const o = await parseRecord(text, itemFor(fortinetRec), CATALOG);
   eq(o.kind, "invalid", "kind");
-  ok(/longer than/.test(o.issues[0].raw_value), `issue says too long: ${o.issues[0].raw_value}`);
+  ok(/^record is longer than/.test(o.issues[0].raw_value), `the hard cap fired, not the CNA check: ${o.issues[0].raw_value}`);
 });
 
 Deno.test("S6 the depth cap still holds on a record over 1 MiB raw", async () => {

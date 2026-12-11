@@ -788,7 +788,7 @@ test("an oversized record (over LIMITS.maxRecordChars) is an invalid_record issu
   const db = new FakeDb();
   const src = memSource({
     ...fileMap(["CVE-2026-107154"]),
-    "CVE-2026-88888.json": { size: LIMITS.maxRecordChars * 4 + 1, text: () => "x".repeat(LIMITS.maxRecordChars * 4 + 1) },
+    "CVE-2026-88888.json": { size: LIMITS.maxRecordChars * 3 + 1, text: () => "x".repeat(LIMITS.maxRecordChars * 3 + 1) },
   });
   const report = await backfill(cfg("2026-10-01", "2026-11-24"), deps(db, src));
   assert.ok(!src.reads.includes("CVE-2026-88888.json"), "not read into memory");
