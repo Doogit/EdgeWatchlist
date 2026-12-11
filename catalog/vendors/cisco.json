@@ -144,7 +144,7 @@
     ]
    },
    "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?)$",
-   "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU4a or 12.5(1)SU7a. A build number such as 15.0.1.13010-1 is not accepted. On an Engineering Special (ES) build, check the advisory."
+   "version_hint": "Release name, no spaces, for example 15SU2, 14SU4a or 12.5(1)SU7a. Not a build number such as 15.0.1.13010-1: find the name in the release notes or download page. On an ES build, check the advisory."
   },
   {
    "slug": "cisco-telepresence-video-communication-server-vcs-expressway",
@@ -214,7 +214,7 @@
     ]
    },
    "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?)$",
-   "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU1, 14SU2a or 11.5(1)SU3a. A build number is not accepted."
+   "version_hint": "Release name, no spaces, for example 15SU1, 14SU2a or 11.5(1)SU3a. Not a build number: find the name in the release notes or download page for that build."
   },
   {
    "slug": "cisco-unity-connection",
@@ -238,7 +238,7 @@
     ]
    },
    "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?)$",
-   "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU3, 14SU3a or 12.5(1)SU8a. A build number is not accepted."
+   "version_hint": "Release name, no spaces, for example 15SU3, 14SU3a or 12.5(1)SU8a. Not a build number: find the name in the release notes or download page for that build."
   },
   {
    "slug": "cisco-license-on-prem",
@@ -427,7 +427,7 @@
     ]
    },
    "version_pattern": "^RoomOS \\d{1,2}\\.(?:0|[1-9]\\d?)\\.(?:0|[1-9]\\d?)\\.(?:0|[1-9]\\d?)$",
-   "version_hint": "With the RoomOS prefix and four numbers, for example RoomOS 11.5.2.4. Leave off the build hash."
+   "version_hint": "With the RoomOS prefix and four numbers, for example RoomOS 11.5.2.4. Leave off the build hash. On a 10.19 step-upgrade image, check the advisory."
   },
   {
    "slug": "cisco-cyber-vision",
@@ -450,7 +450,7 @@
      "3.0.2"
     ]
    },
-   "version_pattern": "^\\d\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_pattern": "^[3-9]\\.\\d{1,2}\\.\\d{1,2}$",
    "version_hint": "Three-part release, for example 4.2.6 or 5.0.0."
   },
   {
@@ -497,7 +497,7 @@
      "3.1.0 p1"
     ]
    },
-   "version_pattern": "^(?:(?:2\\.\\d|3\\.[01])\\.0(?: [pP][1-9]\\d?)?|3\\.2\\.0(?: [pP][1-7])?|3\\.2 [Pp]atch (?:[89]|1\\d)|(?:3\\.[3-9]|[4-9]\\.\\d)\\.0|(?:3\\.[3-9]|[4-9]\\.\\d) [Pp]atch [1-9]\\d?)$",
+   "version_pattern": "^(?:(?:2\\.7|3\\.[01])\\.0(?: [pP][1-9]\\d?)?|3\\.2\\.0(?: [pP][1-7])?|3\\.2 [Pp]atch (?:[89]|1\\d)|(?:3\\.[3-9]|[4-9]\\.\\d)\\.0|(?:3\\.[3-9]|[4-9]\\.\\d) [Pp]atch [1-9]\\d?)$",
    "version_hint": "Release 3.3 and later, and 3.2 Patch 8 and later, as Cisco writes them: 3.3.0, 3.3 Patch 2, 3.2 Patch 8. Earlier releases: type 3.1.0 p4 or 3.2.0 p7. Not the build number."
   },
   {
@@ -699,7 +699,7 @@
      "12.6(1)ES1"
     ]
    },
-   "version_pattern": "^(?:1[0-2]\\.\\d\\(\\d\\)(?:ES[1-9]\\d?)?|12\\.5\\(1\\)SU|1[5-9]\\.\\d\\(\\d\\)(?:SU[1-9]\\d?|ES20\\d{4})?)$",
+   "version_pattern": "^(?:(?:10\\.5|11\\.[056]|12\\.[056])\\(\\d\\)(?:ES[1-9]\\d?)?|12\\.5\\(1\\)SU|1[5-9]\\.\\d\\(\\d\\)(?:SU[1-9]\\d?|ES20\\d{4})?)$",
    "version_hint": "Release as Cisco lists it, no spaces, for example 12.6(1), 12.6(1)ES3, 12.5(1)SU or 15.0(1)SU1."
   },
   {

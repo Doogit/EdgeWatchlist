@@ -42,7 +42,7 @@
     ]
    },
    "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}(_\\d{8})?$",
-   "version_hint": "Four-part version from App Center, for example 5.0.0.4"
+   "version_hint": "Four-part version from App Center, for example 5.0.0.4; keep a _YYYYMMDD suffix if App Center shows one"
   },
   {
    "slug": "video-station",
@@ -267,7 +267,7 @@
     ]
    },
    "version_pattern": "^(?:QTS |QuTS hero h|QuTS cloud c)\\d\\.\\d\\.\\d{1,2}\\.\\d{4}(?: build \\d{8})?$",
-   "version_hint": "The NAS firmware version with its OS name, for example QTS 5.2.1.2930 build 20241025 or QuTS hero h5.2.1.2929 or QuTS cloud c5.2.3.3006 (build date optional); not the app's own version"
+   "version_hint": "NAS firmware version with its OS name, for example QTS 5.2.1.2930 build 20241025, QuTS hero h5.2.1.2929 or QuTS cloud c5.2.3.3006 (build optional). Write QuTS cloud as two words. Not the app version."
   },
   {
    "slug": "qcalagent",
