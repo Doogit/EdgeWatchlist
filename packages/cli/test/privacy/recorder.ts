@@ -250,7 +250,10 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
     const body = typeof content === "string" ? encoder.encode(content) : content;
     served.set(path, { body, etag: `"${await sha256Hex(body)}"` });
   }
-  const etags = new Set([...served.values()].map((f) => f.etag));
+  // Deno.serve compresses a response when the client accepts gzip or br, and then sends the ETag in
+  // its weak form (W/"..."), so the weak form is an issued ETag too and a 304 compares weakly
+  // (RFC 9110 13.1.2).
+  const etags = new Set([...served.values()].flatMap((f) => [f.etag, `W/${f.etag}`]));
   const requests: Recorded[] = [];
   // Audit lines from here on belong to this recorder (tests in a file run one at a time).
   const auditFrom = auditSize();
@@ -260,7 +263,8 @@ export async function startRecorder(files: Record<string, string | Bytes>, versi
     const path = new URL(req.url).pathname;
     const file = req.method === "GET" ? served.get(path) : undefined;
     if (!file) return new Response("not found", { status: 404 });
-    if (req.headers.get("if-none-match") === file.etag) return new Response(null, { status: 304 });
+    const inm = req.headers.get("if-none-match");
+    if (inm === file.etag || inm === `W/${file.etag}`) return new Response(null, { status: 304 });
     return new Response(file.body, { headers: { "content-type": "application/json", etag: file.etag } });
   };
   const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen() {} }, handler);

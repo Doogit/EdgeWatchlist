@@ -141,7 +141,7 @@ The JSON Schemas in `schemas/v1/` are the normative 1.x shape of each file and o
 
 Data files are content-addressed (`<sha>` is the first 16 hex characters of the file's SHA-256), immutable and served with a long cache lifetime. The worker writes every data file before the index that names it, so an index never points at a file that is not there yet.
 
-The CLI keeps a local copy. Each run it fetches `index.json` (conditional on `ETag`) and then every file whose `sha256` differs from its copy. It always fetches every vendor file, not only the vendors in the inventory, so the request pattern reveals nothing about what the user runs. There is no per-vendor option. Every `files[].path` must match `^v1/(vendors/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$` or the sync fails, so a hostile index cannot write outside the data folder. From U4.3, an entry of a site-only kind (`texts`, `model-text`; Phases 6 and 7) is skipped: never fetched, and the sync does not fail (D-53, 2026-12-02).
+The CLI keeps a local copy. Each run it fetches `index.json` (conditional on `ETag`) and then every file whose `sha256` differs from its copy. It always fetches every vendor file, not only the vendors in the inventory, so the request pattern reveals nothing about what the user runs. There is no per-vendor option. Every `files[].path` of a kind the CLI fetches (`vendor`, `catalog`, `signals`, `safe-versions`) must match `^v1/(vendors/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$` or the sync fails, so a hostile index cannot write outside the data folder. From U4.3, an entry of a site-only kind (`texts`, `model-text`; Phases 6 and 7) is skipped: never fetched, and the sync does not fail (D-53, 2026-12-02). An entry of a kind the CLI does not know is skipped the same way, with a warning, so a later 1.x kind does not break released CLIs (D-47). An index that lists more than 1,000 files, or whose fetched data files add up to more than 256 MiB, fails the sync.
 
 Sync fetches `index.json` first, then the data files one at a time in the order `index.json` lists them, so the order cannot put the user's vendors first. Parallel fetches are ruled out for v1 because their order would vary; the U4.11a privacy recorder enforces this order (2026-12-07, PR #69 review r5).
 
@@ -152,8 +152,9 @@ Sync checks:
 | A hashed file returns 404 | Refetch the index once, then treat as a mismatch |
 | A file's hash does not match the index, after one retry | That vendor's devices are `unverified` ("data out of sync"); for catalog, signals or safe-versions, exit 2 |
 | `index.json`'s `seq` is lower than the local copy's | Refuse the index and keep the local copy; warn (rollback, D-59) |
-| A CVE in local history is missing from a newer vendor file | `unverified` ("record missing from published data"); withdrawn records are never deleted, so this should not happen (D-59) |
-| `status.last_ingest_at` is more than 24 hours old | Exit 2 ("data is stale") |
+| A CVE in local history is missing from a newer vendor file | `unverified` ("record missing from published data"); withdrawn records are never deleted, so this should not happen (D-59). If the previous held copy cannot be read, warn that vanished CVEs cannot be listed |
+| A vendor in the local copy is missing from a newer `index.json` | Every CVE its held file named is `unverified` ("record missing from published data"); warn, naming the vendor (D-59) |
+| `status.last_ingest_at` is more than 24 hours old, or more than 24 hours in the future | Exit 2 ("data is stale", or staleness cannot be checked) |
 | `latest_cli_version` is newer than the CLI | Print an update notice; carry on |
 
 Contract rules:

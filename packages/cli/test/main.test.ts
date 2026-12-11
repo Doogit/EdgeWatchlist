@@ -42,13 +42,20 @@ Deno.test("unknown command returns 1 with usage on stderr", async () => {
   for (const c of commands) assert.ok(r.err.includes(c), c);
 });
 
-for (const c of commands) {
+for (const c of commands.filter((c) => c !== "sync")) {
   Deno.test(`command ${c} dispatches to its file (not implemented, 2)`, async () => {
     const r = await capture([c]);
     assert.equal(r.code, 2);
     assert.ok(r.err.includes(`${c}: not implemented yet`));
   });
 }
+
+// sync is built (U4.3; test/sync.test.ts). An argument stops it before any file or network access.
+Deno.test("command sync dispatches to its file (an argument is refused, 2)", async () => {
+  const r = await capture(["sync", "extra"]);
+  assert.equal(r.code, 2);
+  assert.ok(r.err.includes("sync: takes no arguments"), r.err);
+});
 
 // Seam (review r3 S1/S2): run(argv, deps?) where deps = { commands?, env?, home? }.
 //  - commands replaces the command map, so a stub can record what it receives: (args, dirs).
