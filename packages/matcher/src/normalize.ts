@@ -23,8 +23,9 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
 
   // 0. Shapes we do not interpret.
   // "changes" can flip the status partway through a range. Status "unknown" (not the stated one) makes the
-  // rule block even when it says "unaffected", for every reader that checks unknown hits (all since U2.7b; no older CLI has shipped). Fetched data is untrusted: a
-  // "changes" that is not an array (an object, null, a string) is not understood either, so it blocks too.
+  // rule block even when it says "unaffected", for every reader that checks unknown hits (all since U2.7b;
+  // no older CLI has shipped). Fetched data is untrusted: a "changes" that is not an array (an object, null,
+  // a string) is not understood either, so it blocks too.
   // Only an absent key or an empty array means "no changes". This check runs first, so a rule with both
   // "changes" and a foreign versionType still blocks.
   const changes: unknown = v.changes;

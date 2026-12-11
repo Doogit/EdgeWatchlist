@@ -295,7 +295,7 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
     // The unreadable entry may be another model's, so say so as below.
     const models = `${ok.map(modelLabel).join(" vs ")} vs an entry this version cannot read`;
     // With no readable entry there is no model to name, so no note.
-    const unnamed = want !== undefined && !own.length && ok.length > 0 ?`${noEntry(installed.platform)}; answer depends on the model: ${models}` : undefined;
+    const unnamed = want !== undefined && !own.length && ok.length > 0 ? `${noEntry(installed.platform)}; answer depends on the model: ${models}` : undefined;
     if (!hit) return unnamed ? { ...unverifiedData(problem), note: unnamed } : unverifiedData(problem);
     if (want === undefined) hit.note = `answer depends on the model: ${models}`;
     else if (unnamed) hit.note = unnamed;
