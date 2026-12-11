@@ -290,7 +290,9 @@ const triggers = (on: unknown): unknown[] =>
 const ID_TOKEN_TRIGGERS = ["push", "pull_request"];
 const TAG_ONLY_IF = "github.event_name == 'push' && github.ref_type == 'tag'";
 const grantsIdToken = (p: unknown): boolean =>
-  (typeof p === "string" && p.trim() === "write-all") || (isObj(p) && String(p["id-token"]).trim() === "write");
+  (typeof p === "string" && p.trim().toLowerCase() === "write-all") ||
+  (isObj(p) &&
+    Object.entries(p).some(([k, v]) => k.trim().toLowerCase() === "id-token" && String(v).trim().toLowerCase() === "write"));
 function normIf(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const s = v.trim();

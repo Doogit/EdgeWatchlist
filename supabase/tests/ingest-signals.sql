@@ -767,6 +767,7 @@ select is(pg_temp.kev_apply('k6a', (select cursor from public.ingest_state where
   '[]', '{"duration_ms": 5}', '["*"]'), 'ok', 'RC5 the KEV pull stores the record');
 select is((select (resolved_at is not null)::text from public.ingest_issues where kind = 'invalid_record' and cve_id = 'CVE-2026-91270'), 'true',
   'RC6 c-11 resolved ingest-cves''s issue');
+-- Backdate last_seen_at: RC9 passes only because of this; do not remove it.
 update public.ingest_issues set last_seen_at = now() - interval '1 day' where cve_id = 'CVE-2026-91270';
 insert into public.ingest_issues (kind, cve_id, raw_value, resolved_at, last_seen_at) values
   ('vendor_near_miss', 'CVE-2026-91271', 'U16 Vendor', now() - interval '2 days', now() - interval '2 days');

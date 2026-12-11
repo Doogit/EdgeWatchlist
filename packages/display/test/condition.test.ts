@@ -14,7 +14,9 @@
 //
 // Settled rules for "sources differ": decided on AV, PR and UI only; most permissive per part
 // (AV N>A>L>P, PR N>L>H, "needs a user action" only if both need it); prefix "CNA and <source>";
-// one side missing/unparseable or exactly one side v2.0 -> the other side alone; no source -> "ADP".
+// one side missing/unparseable -> the other side alone; one v2.0 side and one v3/v4 side -> AV merged
+// most permissive, PR and "needs a user action" from the v3/v4 side, flagged only when AV differs;
+// no source (or a blank one, or "CNA") -> "ADP".
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -441,4 +443,20 @@ test("over every fixture vector: no forbidden phrase is ever produced", () => {
     // "login" appears only as "no login" or inside the any/admin account phrases.
     assert.ok(!/needs login/.test(lower), `${vector} -> ${body}`);
   }
+});
+
+test("nit: a whitespace-only ADP source name falls back to ADP", () => {
+  const cna = { vector: V("N", "H", "N") };
+  const adp = { vector: V("N", "N", "N"), source: "   " };
+  assert.ok(conditionLine(cna, adp).includes("CNA and ADP"));
+});
+
+test("nit: an ADP source named CNA is not shown as 'CNA and CNA'", () => {
+  const cna = { vector: V("N", "H", "N") };
+  const adp = { vector: V("N", "N", "N"), source: "CNA" };
+  assert.ok(!conditionLine(cna, adp).includes("CNA and CNA"));
+  for (const source of ["cna", " CNA "]) {
+    assert.ok(conditionLine(cna, { ...adp, source }).includes("CNA and ADP"), source);
+  }
+  assert.ok(conditionLine(cna, { ...adp, source: " CISA-ADP " }).includes("CNA and CISA-ADP"));
 });

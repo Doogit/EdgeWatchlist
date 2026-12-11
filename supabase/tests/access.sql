@@ -390,8 +390,8 @@ begin
 end;
 $$;
 
--- An insert must fail (42501, RLS). An update or delete may fail (42501, or
--- Storage's direct-delete guard) or touch no row; the read-back below proves
+-- An insert must fail (42501, RLS). An update or delete may fail (42501) or
+-- touch no row (rows 0); the read-back below proves
 -- nothing changed.
 create temp table storage_attempts on commit drop as
 select r.r as role, v.what, pg_temp.rows_as(r.r, v.q) as state, v.allowed

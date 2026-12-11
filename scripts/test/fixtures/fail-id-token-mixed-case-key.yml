@@ -1,0 +1,10 @@
+name: id-token write with a mixed-case key at the job level
+on:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      ID-Token: write
+    steps:
+      - run: echo ok

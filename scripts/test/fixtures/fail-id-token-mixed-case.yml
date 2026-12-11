@@ -1,0 +1,10 @@
+name: id-token write in mixed case at the workflow level
+on:
+  push:
+permissions:
+  id-token: Write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
