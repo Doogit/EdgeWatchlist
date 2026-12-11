@@ -3,17 +3,37 @@
 // as service_role. The service role key comes from the function's env and is
 // never logged or returned. It claims only the kinds in HANDLERS (claim_jobs
 // p_kinds, 0012); every other kind is held until a later unit registers its
-// handler.
+// handler. From U3.5 that includes the publish kinds (publish.ts, 0019).
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { SECRET_ENV } from "../_shared/auth.ts";
 import type { Catalog } from "../ingest-cves/parse.ts";
 import { handle } from "./handler.ts";
 import { BATCH, type Handler, type Job, type JobsDb, LEASE_SECONDS, runWorker } from "./loop.ts";
+import {
+  type CatalogSource,
+  type FileRef,
+  type IndexRecord,
+  makePublishHandlers,
+  type PublishDb,
+  type SafeVersionSource,
+  type SignalRow,
+  type VendorSource,
+} from "./publish.ts";
 import { type ApplyArgs, makeRenormalizeHandler } from "./renormalize.ts";
+import { makeStorage } from "./storage.ts";
 
-// The anon-check self-test row is a publish_index job, which this worker never
-// claims, so a running schedule cannot take it (U1.5 review R5).
+// The anon-check self-test row is a publish_index job. The worker claims
+// publish_index from U3.5, but the loop leaves a job whose dedup_key starts with
+// SELFTEST_PREFIX alone (loop.ts isSelftest), so it is never handled (U1.5
+// review R5; publish_test.ts K3).
+
+const BUCKET = "published"; // 0018
+// Shown in index.json; the CLI prints an update notice when it is newer than itself (ARCHITECTURE 4.1).
+const LATEST_CLI_VERSION = "0.1.0";
+// A job of these kinds can take most of the 2 s CPU limit on its own (one product's safe-version table, one
+// large vendor file), so the run stops claiming after one (loop.ts stopAfter).
+const HEAVY_KINDS = ["publish_vendor", "publish_safe_versions"];
 
 const RETRY_SECONDS = 300;
 const PURGE_AFTER_DAYS = 7;
@@ -37,7 +57,7 @@ function makeClient() {
     if (error) throw new Error(`${fn} failed: ${error.message}`);
     return data as T;
   };
-  return { sb, rpc };
+  return { sb, rpc, url, key };
 }
 
 function makeDb(rpc: Rpc): JobsDb {
@@ -101,8 +121,39 @@ async function readCatalog(sb: Sb): Promise<Catalog> {
   };
 }
 
-function makeHandlers(sb: Sb, rpc: Rpc, catalog: Catalog): Record<string, Handler> {
+// The publisher's database: one RPC per method (0019), each returning one jsonb value.
+function makePublishDb(rpc: Rpc): PublishDb {
   return {
+    loadVendor: (slug) => rpc<VendorSource | null>("publish_vendor_source", { p_vendor: slug }),
+    loadSignals: () => rpc<SignalRow[]>("publish_signals_source", {}),
+    loadCatalog: () => rpc<CatalogSource>("publish_catalog_source", {}),
+    loadSafeVersionSource: (product) => rpc<SafeVersionSource | null>("publish_safe_versions_source", { p_product: product }),
+    saveSafeVersionRows: (product, rows) => rpc<void>("publish_safe_versions_save", { p_product: product, p_rows: rows }),
+    loadSafeVersionRows: () => rpc("publish_safe_versions_rows", {}),
+    currentFiles: () => rpc<FileRef[]>("publish_files", {}),
+    setCurrentFile: (f) =>
+      rpc<void>("publish_file_set", { p_kind: f.kind, p_name: f.name, p_path: f.path, p_sha256: f.sha256, p_bytes: f.bytes }),
+    nextSeq: async () => Number(await rpc<number | string>("publish_next_seq", {})),
+    recordIndex: (r) => rpc<void>("publish_index_record", { p_seq: r.seq, p_at: r.at, p_paths: r.paths }),
+    liveIndex: async () => (await rpc<{ live: IndexRecord | null }>("publish_indexes", { p_since: null })).live,
+    indexesSince: async (cutoff) => {
+      const since = (await rpc<{ since: IndexRecord | null }>("publish_indexes", { p_since: cutoff })).since;
+      return since ? [since] : [];
+    },
+    ingestStatus: () => rpc("publish_ingest_status", {}),
+    stampPublished: (cveIds, at) => rpc<number>("publish_stamp", { p_cve_ids: cveIds, p_at: at }),
+    queue: (kind, payload, dedupKey) => rpc<void>("publish_queue", { p_kind: kind, p_payload: payload, p_dedup_key: dedupKey }),
+  };
+}
+
+function makeHandlers(sb: Sb, rpc: Rpc, catalog: Catalog, url: string, key: string): Record<string, Handler> {
+  return {
+    ...makePublishHandlers({
+      storage: makeStorage({ url, key, bucket: BUCKET }),
+      db: makePublishDb(rpc),
+      now: () => new Date(),
+      latestCliVersion: LATEST_CLI_VERSION,
+    }),
     renormalize_cve: makeRenormalizeHandler({
       version: NORMALIZER_VERSION,
       catalog,
@@ -128,7 +179,7 @@ function makeHandlers(sb: Sb, rpc: Rpc, catalog: Catalog): Record<string, Handle
 }
 
 async function run() {
-  const { sb, rpc } = makeClient();
+  const { sb, rpc, url, key } = makeClient();
   // Queue stale entries for this worker's normalizer version first; a later run
   // queues the rest (resumable, never for entries newer than this version).
   await rpc<number>("queue_renormalize", { p_version: NORMALIZER_VERSION, p_limit: RENORMALIZE_QUEUE_LIMIT });
@@ -139,7 +190,8 @@ async function run() {
     leaseSeconds: LEASE_SECONDS,
     retrySeconds: RETRY_SECONDS,
     purgeAfterDays: PURGE_AFTER_DAYS,
-    handlers: makeHandlers(sb, rpc, catalog),
+    handlers: makeHandlers(sb, rpc, catalog, url, key),
+    stopAfter: HEAVY_KINDS,
   });
 }
 

@@ -52,6 +52,9 @@ export interface RunOptions {
   maxJobs?: number;
   // Clock for the budget, injectable in tests. Default Date.now.
   now?: () => number;
+  // After a job of one of these kinds is handled (done or failed), claim nothing more this run: one such job can
+  // take most of the 2 s CPU limit on its own (U3.5). Default none.
+  stopAfter?: string[];
 }
 
 export interface RunSummary {
@@ -105,8 +108,10 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
   const kinds = Object.keys(opts.handlers);
 
   const maxJobs = opts.maxJobs ?? MAX_JOBS_PER_RUN;
+  const stopAfter = new Set(opts.stopAfter ?? []);
+  let stop = false;
 
-  while (now() - start < budgetMs && s.claimed < maxJobs) {
+  while (!stop && now() - start < budgetMs && s.claimed < maxJobs) {
     const jobs = await db.claimJobs(Math.min(opts.batch, maxJobs - s.claimed), opts.leaseSeconds, kinds);
     if (jobs.length === 0) break;
     s.claimed += jobs.length;
@@ -131,6 +136,7 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
         } catch (e) {
           error = errorText(e);
         }
+        if (stopAfter.has(job.kind)) stop = true;
       }
       if (error === null) {
         if (await db.completeJob(job.id, job.attempts)) s.done++;

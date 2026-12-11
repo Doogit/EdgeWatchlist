@@ -1,0 +1,521 @@
+// U3.5 publish handlers (ARCHITECTURE 3.5, 4.1, 4.2; D-47, D-50, D-53, D-54). Pure logic: the database and
+// Storage are injected (PublishDb, PublishStorage), so it runs in Deno tests and under Node (tsx) with fakes.
+// Runtime-neutral: no npm:/jsr: imports and no Deno globals.
+//
+// One file per job (D-53), so each invocation stays inside the CPU limit:
+//   publish_vendor {vendor}          the vendor file; stamps publish_log; queues safe-versions per product and the catalog
+//   publish_signals {}               the signals file
+//   publish_catalog {}               the catalog file
+//   publish_safe_versions {product}  one buildSafeVersionTable call; stores the rows; writes the safe-versions file
+//   publish_index {}                 v1/index.json, always last, naming the newest file of each (kind, name)
+//   collect_old_files {}             deletes data files no live or recent index names
+// A data job that writes a new file queues publish_index. A data file is written only when its bytes change; it
+// is content-addressed (v1/<kind>.<sha16>.json), immutable, never overwritten, and carries no generated_at, so
+// the same data gives the same bytes whatever the clock or the database's row order.
+import { pickContainerCvss } from "../../../packages/display/src/cvss.ts";
+import { profileFor } from "../../../packages/matcher/src/profiles.ts";
+import {
+  buildSafeVersionTable,
+  type SafeVersionInput,
+  type SafeVersionRow,
+} from "../../../packages/matcher/src/safe-versions.ts";
+import type { NormalizedEntry, Rule } from "../../../packages/matcher/src/types.ts";
+import { RULES_FORMAT } from "../../../packages/matcher/src/version.ts";
+import type { Ref } from "../ingest-cves/parse.ts";
+import type { Handler, Job } from "./loop.ts";
+
+// ------------------------------------------------------------------ contract types
+
+export interface PutOptions {
+  contentType: string;
+  cacheControl: string;
+  upsert: boolean;
+}
+
+export interface StoredObject {
+  path: string;
+  created_at: string;
+}
+
+export interface PublishStorage {
+  put(path: string, body: Uint8Array, opts: PutOptions): Promise<void>;
+  list(prefix: string): Promise<StoredObject[]>; // every object under prefix, at any depth
+  remove(paths: string[]): Promise<void>;
+}
+
+/** One published data file, as index.json lists it (ARCHITECTURE 4.1). */
+export interface FileRef {
+  kind: string;
+  name: string;
+  path: string;
+  sha256: string;
+  bytes: number;
+}
+
+export interface IndexRecord {
+  seq: number;
+  at: string;
+  paths: string[];
+}
+
+export interface StoredCve {
+  cve_id: string;
+  state: "published" | "withdrawn";
+  withdrawn_at: string | null;
+  title: string | null;
+  published_at: string | null;
+  record_updated_at: string | null;
+  filed_by: string | null;
+  filed_by_org_id: string | null;
+  cvss_version: string | null;
+  cvss_score: number | null;
+  cvss_severity: string | null;
+  cvss_vector: string | null;
+  cvss_source: string | null;
+  refs: Ref[];
+  raw: unknown; // the CVE JSON 5 record; only its containers' metrics are read (D-54)
+}
+
+export interface StoredEntry {
+  id: number;
+  cve_id: string;
+  container: string;
+  vendor_raw: string;
+  product_raw: string;
+  vendor_id: number | null;
+  product_id: number | null;
+  default_status: "affected" | "unaffected" | "unknown";
+  platforms: string[];
+  rules: Rule[];
+  has_unparsed: boolean;
+  exact_only: boolean;
+}
+
+export interface VendorSource {
+  vendor: { id: number; slug: string; own_filer_org_ids: string[] };
+  products: { id: number; slug: string }[];
+  records: StoredCve[]; // withdrawn ones included (D-47: never dropped)
+  entries: StoredEntry[]; // every affected_entries row of those records, any container
+  unmapped: { product_raw: string; cve_id: string }[]; // open unmapped_product issues of this vendor (D-13)
+}
+
+export interface SignalRow {
+  cve_id: string;
+  kev_added: string | null;
+  kev_due: string | null;
+  kev_ransomware: boolean | null;
+  epss: number | null;
+  epss_percentile: number | null;
+  epss_date: string | null;
+  ssvc_exploitation: string | null;
+  ssvc_automatable: string | null;
+  ssvc_technical_impact: string | null;
+}
+
+export interface CatalogSource {
+  vendors: {
+    slug: string;
+    name: string;
+    profile: string;
+    products: {
+      slug: string;
+      name: string;
+      kind: string | null;
+      version_pattern: string | null;
+      version_hint?: string;
+      platforms: string[];
+      aliases: { source: string; vendor: string; product: string }[];
+    }[];
+    out_of_scope: { source: string; vendor: string; product: string; reason: string }[];
+  }[];
+}
+
+export interface SafeVersionSource {
+  product: { slug: string; vendor: string; version_pattern: string | null };
+  cves: { cve_id: string; state: "published" | "withdrawn"; entries: StoredEntry[] }[];
+  unmapped_count: number;
+  known_trains: string[];
+  as_of: string;
+}
+
+export interface PublishDb {
+  loadVendor(slug: string): Promise<VendorSource | null>;
+  loadSignals(): Promise<SignalRow[]>;
+  loadCatalog(): Promise<CatalogSource>;
+  loadSafeVersionSource(product: string): Promise<SafeVersionSource | null>;
+  saveSafeVersionRows(product: string, rows: SafeVersionRow[]): Promise<void>;
+  loadSafeVersionRows(): Promise<SafeVersionRow[]>;
+  currentFiles(): Promise<FileRef[]>;
+  setCurrentFile(f: FileRef): Promise<void>;
+  nextSeq(): Promise<number>;
+  recordIndex(r: IndexRecord): Promise<void>;
+  liveIndex(): Promise<IndexRecord | null>;
+  indexesSince(cutoff: string): Promise<IndexRecord[]>;
+  ingestStatus(): Promise<{ last_ingest_at: string; ingest_lag_minutes: number }>;
+  stampPublished(cveIds: string[], at: string): Promise<number>;
+  queue(kind: string, payload: Record<string, unknown>, dedupKey: string): Promise<void>;
+}
+
+export interface PublishDeps {
+  storage: PublishStorage;
+  db: PublishDb;
+  now: () => Date;
+  latestCliVersion: string;
+  buildSafeVersionTable?: (input: SafeVersionInput) => SafeVersionRow[];
+}
+
+// ------------------------------------------------------------------ constants
+
+export const PUBLISH_KINDS: readonly string[] = [
+  "publish_vendor",
+  "publish_signals",
+  "publish_catalog",
+  "publish_safe_versions",
+  "publish_index",
+  "collect_old_files",
+];
+
+export const DATA_CACHE_CONTROL = "public, max-age=31536000, immutable";
+export const INDEX_CACHE_CONTROL = "public, max-age=60";
+export const SCHEMA_VERSION = "1.0";
+export const COVERAGE = { since: "2024-01-01", plus_kev: true };
+export const ATTRIBUTION =
+  "CVE data from the CVE Program (cve.org); KEV from CISA; EPSS from FIRST (first.org/epss); SSVC from CISA ADP Vulnrichment.";
+export const INDEX_PATH = "v1/index.json";
+/** Data files the CLI fetches (ARCHITECTURE 4.1); collect_old_files deletes nothing else. */
+export const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+const KEEP_MS = 7 * 86_400_000;
+const SLUG = /^[a-z0-9-]+$/;
+const CONTENT_TYPE = "application/json";
+
+// ------------------------------------------------------------------ helpers
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const enc = new TextEncoder();
+
+async function sha256Hex(b: Uint8Array): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", b as unknown as ArrayBuffer);
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+function slugPayload(job: Job, key: string): string {
+  const p = job.payload;
+  const v = isObj(p) ? p[key] : undefined;
+  if (typeof v !== "string" || !SLUG.test(v)) throw new Error(`${job.kind} payload must be {${key}: <slug>}`);
+  return v;
+}
+
+// CVE ids in numeric order (year, then number), so CVE-2026-9999 sorts before CVE-2026-10000.
+function cmpCve(a: string, b: string): number {
+  const pa = a.split("-");
+  const pb = b.split("-");
+  return Number(pa[1]) - Number(pb[1]) || Number(pa[2]) - Number(pb[2]) || (a < b ? -1 : a > b ? 1 : 0);
+}
+const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+// Dotted names with numeric parts compared as numbers ("7.10" after "7.9").
+function cmpDotted(a: string, b: string): number {
+  const pa = a.split(".");
+  const pb = b.split(".");
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? "";
+    const y = pb[i] ?? "";
+    const c = /^\d+$/.test(x) && /^\d+$/.test(y) ? Number(x) - Number(y) : cmpStr(x, y);
+    if (c !== 0) return c;
+  }
+  return 0;
+}
+
+const KIND_ORDER = ["catalog", "vendor", "signals", "safe-versions"];
+function cmpFile(a: FileRef, b: FileRef): number {
+  const ka = KIND_ORDER.indexOf(a.kind);
+  const kb = KIND_ORDER.indexOf(b.kind);
+  return (ka === -1 ? 99 : ka) - (kb === -1 ? 99 : kb) || cmpStr(a.kind, b.kind) || cmpStr(a.name, b.name);
+}
+
+// { score, version, vector } from a container's metrics with P1's pick (packages/display cvss.ts); no key when
+// the container has no metric, and none for a malformed one rather than a schema-invalid object.
+function cvssOf(metrics: unknown): { score: number; version: string; vector: string } | undefined {
+  const m = pickContainerCvss(metrics);
+  if (!m || !Number.isFinite(m.score) || m.score < 0 || m.score > 10 || m.vector === "") return undefined;
+  return { score: m.score, version: m.version, vector: m.vector };
+}
+
+function containerMetrics(raw: unknown): { cna: unknown; adp: unknown } {
+  const containers = isObj(raw) && isObj(raw.containers) ? raw.containers : {};
+  const cna = isObj(containers.cna) ? containers.cna.metrics : undefined;
+  const adpList = Array.isArray(containers.adp) ? containers.adp : [];
+  const cisa = adpList.find((a) => isObj(a) && isObj(a.providerMetadata) && a.providerMetadata.shortName === "CISA-ADP");
+  return { cna, adp: isObj(cisa) ? cisa.metrics : undefined };
+}
+
+// ------------------------------------------------------------------ file bodies
+
+export function vendorFileBody(src: VendorSource): Obj {
+  const vendorId = src.vendor.id;
+  const own = new Set(src.vendor.own_filer_org_ids.map((s) => s.toLowerCase()));
+  const slugOf = new Map(src.products.map((p) => [p.id, p.slug]));
+  const byCve = new Map<string, StoredEntry[]>();
+  for (const e of [...src.entries].sort((a, b) => a.id - b.id)) {
+    const list = byCve.get(e.cve_id) ?? [];
+    list.push(e);
+    byCve.set(e.cve_id, list);
+  }
+
+  const cves = [...src.records]
+    .sort((a, b) => cmpCve(a.cve_id, b.cve_id))
+    .map((r): Obj => {
+      const withdrawn = r.state === "withdrawn";
+      const es = withdrawn ? [] : (byCve.get(r.cve_id) ?? []);
+      const entries = es
+        .filter((e) => e.container === "cna" && e.vendor_id === vendorId && e.product_id !== null)
+        .map((e) => {
+          const product = slugOf.get(e.product_id as number);
+          // Never a silent drop: an entry whose product this vendor does not hold fails the job.
+          if (product === undefined) throw new Error(`${r.cve_id}: entry ${e.id} names product ${e.product_id}, not a ${src.vendor.slug} product`);
+          return {
+            product,
+            default_status: e.default_status,
+            platforms: e.platforms ?? [],
+            rules: e.rules,
+            has_unparsed: e.has_unparsed,
+            exact_only: e.exact_only,
+          };
+        });
+      const adpNotes = es
+        .filter((e) => e.container !== "cna" && e.vendor_id === vendorId)
+        .map((e) => ({ container: e.container, vendor_raw: e.vendor_raw, product_raw: e.product_raw, default_status: e.default_status, rules: e.rules }));
+      const m = containerMetrics(r.raw);
+      const cvssCna = cvssOf(m.cna);
+      const cvssAdp = cvssOf(m.adp);
+      return {
+        id: r.cve_id,
+        state: r.state,
+        ...(withdrawn ? { withdrawn_at: r.withdrawn_at } : {}),
+        title: r.title,
+        published_at: r.published_at,
+        updated_at: r.record_updated_at,
+        filed_by: r.filed_by,
+        filed_by_vendor: r.filed_by_org_id !== null && own.has(r.filed_by_org_id.toLowerCase()),
+        cvss_version: r.cvss_version,
+        cvss_score: r.cvss_score,
+        cvss_severity: r.cvss_severity,
+        cvss_vector: r.cvss_vector,
+        cvss_source: r.cvss_source,
+        ...(cvssCna ? { cvss_cna: cvssCna } : {}),
+        ...(cvssAdp ? { cvss_adp: cvssAdp } : {}),
+        references: (r.refs ?? []).map((x) => ({
+          url: x.url,
+          ...(x.name !== undefined ? { name: x.name } : {}),
+          ...(x.tags !== undefined ? { tags: x.tags } : {}),
+        })),
+        entries,
+        adp_notes: adpNotes,
+      };
+    });
+
+  const unmapped = new Map<string, Set<string>>();
+  for (const u of src.unmapped) unmapped.set(u.product_raw, (unmapped.get(u.product_raw) ?? new Set()).add(u.cve_id));
+  return {
+    schema_version: SCHEMA_VERSION,
+    vendor: src.vendor.slug,
+    coverage: COVERAGE,
+    cves,
+    unmapped_products: [...unmapped.keys()].sort(cmpStr).map((p) => ({
+      product_raw: p,
+      cves: [...(unmapped.get(p) as Set<string>)].sort(cmpCve),
+    })),
+  };
+}
+
+export function signalsFileBody(rows: SignalRow[]): Obj {
+  const cves = [...rows]
+    .sort((a, b) => cmpCve(a.cve_id, b.cve_id))
+    .map((s) => {
+      const ssvc = [s.ssvc_exploitation, s.ssvc_automatable, s.ssvc_technical_impact].some((x) => x !== null);
+      return {
+        id: s.cve_id,
+        ...(s.kev_added !== null ? { kev: { date_added: s.kev_added, due_date: s.kev_due, ransomware: s.kev_ransomware } } : {}),
+        ...(s.epss !== null && s.epss_percentile !== null && s.epss_date !== null
+          ? { epss: { score: s.epss, percentile: s.epss_percentile, date: s.epss_date } }
+          : {}),
+        ...(ssvc
+          ? { ssvc: { exploitation: s.ssvc_exploitation, automatable: s.ssvc_automatable, technical_impact: s.ssvc_technical_impact } }
+          : {}),
+      };
+    });
+  return { schema_version: SCHEMA_VERSION, coverage: COVERAGE, cves };
+}
+
+export function catalogFileBody(src: CatalogSource): Obj {
+  const alias = (a: { source: string; vendor: string; product: string }) => ({ source: a.source, vendor: a.vendor, product: a.product });
+  const cmpAlias = (a: { source: string; vendor: string; product: string }, b: typeof a) =>
+    cmpStr(a.source, b.source) || cmpStr(a.vendor, b.vendor) || cmpStr(a.product, b.product);
+  return {
+    schema_version: SCHEMA_VERSION,
+    coverage: COVERAGE,
+    vendors: [...src.vendors]
+      .sort((a, b) => cmpStr(a.slug, b.slug))
+      .map((v) => ({
+        slug: v.slug,
+        name: v.name,
+        profile: v.profile,
+        products: [...v.products]
+          .sort((a, b) => cmpStr(a.slug, b.slug))
+          .map((p) => ({
+            slug: p.slug,
+            name: p.name,
+            kind: p.kind,
+            version_pattern: p.version_pattern,
+            ...(typeof p.version_hint === "string" ? { version_hint: p.version_hint } : {}),
+            platforms: [...p.platforms],
+            aliases: [...p.aliases].sort(cmpAlias).map(alias),
+          })),
+        out_of_scope: [...v.out_of_scope].sort(cmpAlias).map((a) => ({ ...alias(a), reason: a.reason })),
+      })),
+  };
+}
+
+// Rows with the key order buildSafeVersionTable gives, whatever order the database stored the keys in.
+export function safeVersionsFileBody(rows: SafeVersionRow[]): Obj {
+  return {
+    schema_version: SCHEMA_VERSION,
+    coverage: COVERAGE,
+    rows: [...rows]
+      .sort((a, b) => cmpStr(a.product, b.product) || cmpDotted(a.train, b.train))
+      .map((r) => ({
+        product: r.product,
+        train: r.train,
+        lowest_clear: r.lowest_clear,
+        lowest_clear_kind: r.lowest_clear_kind,
+        status: r.status,
+        cves: r.cves,
+        not_listed: r.not_listed,
+        as_of: r.as_of,
+        coverage: { since: r.coverage.since, plus_kev: r.coverage.plus_kev },
+      })),
+  };
+}
+
+// A stored entry as the matcher's NormalizedEntry: the profile from the raw vendor string, as normalizeEntry
+// picks it; no platforms key when none are stored (product-wide).
+function toNormalized(e: StoredEntry): NormalizedEntry {
+  return {
+    vendor: e.vendor_raw,
+    product: e.product_raw,
+    defaultStatus: e.default_status,
+    rules: e.rules,
+    profile: profileFor(e.vendor_raw).id,
+    ...(e.platforms?.length ? { platforms: e.platforms } : {}),
+  };
+}
+
+// ------------------------------------------------------------------ handlers
+
+export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> {
+  const { db, storage } = deps;
+  const build = deps.buildSafeVersionTable ?? buildSafeVersionTable;
+
+  // Uploads one data file unless the newest file of (kind, name) has these bytes. Records it only after the
+  // upload succeeded, so an index never names a file that is not there, then queues the index.
+  async function writeData(kind: string, name: string, body: Obj): Promise<boolean> {
+    const bytes = enc.encode(JSON.stringify(body));
+    const sha = await sha256Hex(bytes);
+    const current = (await db.currentFiles()).find((f) => f.kind === kind && f.name === name);
+    if (current?.sha256 === sha) return false;
+    const path = kind === "vendor" ? `v1/vendors/${name}.${sha.slice(0, 16)}.json` : `v1/${kind}.${sha.slice(0, 16)}.json`;
+    if (!DATA_PATH.test(path)) throw new Error(`refusing to publish to ${path}`);
+    await storage.put(path, bytes, { contentType: CONTENT_TYPE, cacheControl: DATA_CACHE_CONTROL, upsert: false });
+    await db.setCurrentFile({ kind, name, path, sha256: sha, bytes: bytes.length });
+    await db.queue("publish_index", {}, "index");
+    return true;
+  }
+
+  return {
+    async publish_vendor(job) {
+      const slug = slugPayload(job, "vendor");
+      const src = await db.loadVendor(slug);
+      if (src === null) throw new Error(`unknown vendor ${slug}`);
+      await writeData("vendor", slug, vendorFileBody(src));
+      // The file holding these records is uploaded (or already held these bytes); the index naming it follows.
+      await db.stampPublished(src.records.map((r) => r.cve_id).sort(cmpCve), deps.now().toISOString());
+      // Rows and catalog entries can change without the vendor file changing (a pattern or alias edit), so
+      // these follow every vendor publish; each writes only when its bytes change.
+      for (const p of [...src.products].sort((a, b) => cmpStr(a.slug, b.slug))) {
+        await db.queue("publish_safe_versions", { product: p.slug }, `safe-versions:${p.slug}`);
+      }
+      await db.queue("publish_catalog", {}, "catalog");
+    },
+
+    async publish_signals() {
+      await writeData("signals", "signals", signalsFileBody(await db.loadSignals()));
+    },
+
+    async publish_catalog() {
+      await writeData("catalog", "catalog", catalogFileBody(await db.loadCatalog()));
+    },
+
+    async publish_safe_versions(job) {
+      const slug = slugPayload(job, "product");
+      const src = await db.loadSafeVersionSource(slug);
+      if (src === null) throw new Error(`unknown product ${slug}`);
+      const cves = src.cves
+        .filter((c) => c.state === "published")
+        .sort((a, b) => cmpCve(a.cve_id, b.cve_id))
+        .map((c) => ({ id: c.cve_id, entries: [...c.entries].sort((a, b) => a.id - b.id).map(toNormalized) }));
+      const rows = build({
+        product: { id: src.product.slug, vendor: src.product.vendor, versionPattern: src.product.version_pattern },
+        cves,
+        unmappedCount: src.unmapped_count,
+        knownTrains: src.known_trains,
+        asOf: src.as_of,
+        coverage: COVERAGE,
+      });
+      await db.saveSafeVersionRows(slug, rows);
+      await writeData("safe-versions", "safe-versions", safeVersionsFileBody(await db.loadSafeVersionRows()));
+    },
+
+    async publish_index() {
+      const files = (await db.currentFiles()).sort(cmpFile);
+      const status = await db.ingestStatus();
+      const seq = await db.nextSeq();
+      const at = deps.now().toISOString();
+      const body = {
+        schema_version: SCHEMA_VERSION,
+        generated_at: at,
+        seq,
+        rules_format: RULES_FORMAT,
+        latest_cli_version: deps.latestCliVersion,
+        coverage: COVERAGE,
+        status: { last_ingest_at: status.last_ingest_at, ingest_lag_minutes: status.ingest_lag_minutes },
+        attribution: ATTRIBUTION,
+        files: files.map((f) => ({ kind: f.kind, name: f.name, path: f.path, sha256: f.sha256, bytes: f.bytes })),
+      };
+      // Recorded before the upload: a recorded index that never went up only makes collect_old_files keep more.
+      await db.recordIndex({ seq, at, paths: files.map((f) => f.path) });
+      await storage.put(INDEX_PATH, enc.encode(JSON.stringify(body)), {
+        contentType: CONTENT_TYPE,
+        cacheControl: INDEX_CACHE_CONTROL,
+        upsert: true,
+      });
+    },
+
+    async collect_old_files() {
+      const live = await db.liveIndex();
+      if (live === null) return; // nothing was ever published: nothing is old
+      const cutoff = deps.now().getTime() - KEEP_MS;
+      const keep = new Set<string>(live.paths);
+      for (const i of await db.indexesSince(new Date(cutoff).toISOString())) for (const p of i.paths) keep.add(p);
+      for (const f of await db.currentFiles()) keep.add(f.path);
+      const old = (await storage.list("v1/"))
+        .filter((o) => DATA_PATH.test(o.path) && !keep.has(o.path))
+        .filter((o) => {
+          const t = Date.parse(o.created_at);
+          return Number.isFinite(t) && t < cutoff;
+        })
+        .map((o) => o.path)
+        .sort(cmpStr);
+      if (old.length > 0) await storage.remove(old);
+    },
+  };
+}
