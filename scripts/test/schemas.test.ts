@@ -587,6 +587,21 @@ test("frozenViolations also uses the released list at the base, so a PR cannot u
   assert.equal(f("M\tschemas/v1/vendor.1.0.schema.json\n", ["vendor"], ["vendor"]).length, 1);
 });
 
+test("parseReleased reads kinds and missingAtBase tells an absent file from a real git failure (review r5 N3)", async () => {
+  const { parseReleased, missingAtBase } = (await api()) as {
+    parseReleased?: (t: string) => string[];
+    missingAtBase?: (stderr: string) => boolean;
+  };
+  assert.equal(typeof parseReleased, "function");
+  assert.equal(typeof missingAtBase, "function");
+  assert.deepEqual((parseReleased as (t: string) => string[])("# c\nvendor # x\n\n  index  \n"), ["vendor", "index"]);
+  const m = missingAtBase as (s: string) => boolean;
+  assert.equal(m("fatal: path 'schemas/v1/released.txt' does not exist in 'abc'"), true);
+  assert.equal(m("fatal: path 'schemas/v1/released.txt' exists on disk, but not in 'abc'"), true);
+  assert.equal(m("fatal: bad object abc"), false);
+  assert.equal(m(""), false);
+});
+
 test("the cli-output sample lists every affected or unverified device row its counts name (review r4 N1)", () => {
   const s = readSample("cli-output.1.0.json") as { devices: { counts: Obj }[]; rows: unknown[] };
   const n = s.devices.reduce((a, d) => a + (d.counts.affected as number) + (d.counts.unverified as number), 0);
