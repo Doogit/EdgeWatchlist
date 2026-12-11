@@ -515,3 +515,27 @@ Deno.test("P1 stopAfter: the run claims nothing more after a job of a listed kin
   await runWorker(none, opts({ publish_safe_versions: ok }, { batch: 1 }));
   eq(none.completed, [6, 7], "without stopAfter the run drains as before");
 });
+
+// U3.5 review r2: a per-product safe-versions backlog must not hold back the index or another vendor's publish, so
+// claimLast kinds are claimed only when no other handled kind is pending.
+Deno.test("P2 claimLast: other handled kinds are claimed first; claimLast kinds only when none is pending", async () => {
+  const ok = () => Promise.resolve();
+  const kindsSeen: string[][] = [];
+  const queue = [job(1, "publish_safe_versions"), job(2, "publish_index"), job(3, "publish_safe_versions"), job(4, "publish_vendor")];
+  const db = fakeDb([], {
+    claimJobs(batch, _lease, kinds) {
+      kindsSeen.push([...kinds].sort());
+      const i = queue.findIndex((j) => kinds.includes(j.kind));
+      return Promise.resolve(i === -1 ? [] : queue.splice(i, 1).slice(0, batch));
+    },
+  });
+  const h = { publish_index: ok, publish_vendor: ok, publish_safe_versions: ok };
+  await runWorker(db, opts(h, { batch: 1, claimLast: ["publish_safe_versions"] } as Partial<RunOptions>));
+  eq(db.completed, [2, 4, 1, 3], "index and vendor jobs before the older safe-versions jobs");
+  eq(kindsSeen[0], ["publish_index", "publish_vendor"], "the first claim leaves the claimLast kinds out");
+  eq(kindsSeen.some((k) => canon(k) === canon(["publish_safe_versions"])), true, "a claim for the claimLast kinds alone");
+
+  const none = fakeDb([[job(5, "publish_safe_versions")], [job(6, "publish_index")]]);
+  await runWorker(none, opts(h, { batch: 1 }));
+  eq(none.completed, [5, 6], "without claimLast the run claims in queue order as before");
+});

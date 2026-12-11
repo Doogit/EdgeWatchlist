@@ -68,7 +68,7 @@ import {
   makeWorld,
   bytesOf,
 } from "./fixtures/publish-fake.ts";
-import type { Job } from "./loop.ts";
+import { BATCH, type Job, LEASE_SECONDS, type RunOptions, runWorker } from "./loop.ts";
 import * as publish from "./publish.ts";
 import { DATA_CACHE_CONTROL, INDEX_CACHE_CONTROL, makePublishHandlers, PUBLISH_KINDS } from "./publish.ts";
 
@@ -392,6 +392,34 @@ Deno.test("V2 an unmapped product string goes to unmapped_products, not entries,
   for (const r of rows) eq(r.status, "unmapped", `fortios ${r.train}`);
 });
 
+Deno.test("V6 an ADP entry naming the vendor of the record's CNA entry is published as an ADP note; one naming another vendor is not (review r2)", async () => {
+  const rec = structuredClone(fortinetRec) as unknown as { containers: { adp: Obj[] } };
+  const cisa = rec.containers.adp.find((a) => (a.providerMetadata as Obj).shortName === "CISA-ADP")!;
+  cisa.affected = [
+    {
+      vendor: "fortinet",
+      product: "FortiOS",
+      defaultStatus: "unknown",
+      versions: [{ version: "7.4.0", lessThan: "7.4.9", status: "affected", versionType: "semver" }],
+    },
+  ];
+  const w = makeWorld(CATALOG);
+  await w.ingest(rec, "2026-11-30T10:00:00Z");
+  queueVendor(w, "fortinet");
+  await w.drain(makePublishHandlers(deps(w)));
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
+  const stored = (await w.db.loadVendor("fortinet"))!.entries.filter((e) => e.cve_id === FORTI && e.container === "CISA-ADP");
+  eq([stored.length, stored[0]?.vendor_id], [1, null], "ingest stores the ADP entry with no vendor id");
+  const notes = cveOf(file(w, "vendor", "fortinet"), FORTI).adp_notes as Obj[];
+  eq(
+    notes.map((n) => [n.container, n.vendor_raw, n.product_raw, n.default_status]),
+    [["CISA-ADP", "fortinet", "FortiOS", "unknown"]],
+    "the CISA-ADP note is published (vendor string matched without case); the siemens-SADP entry for Siemens is not",
+  );
+  eq(notes[0].rules, stored[0].rules, "the note carries the stored rules");
+  eq((cveOf(file(w, "vendor", "fortinet"), FORTI).entries as Obj[]).length, 3, "an ADP note never becomes an entry");
+});
+
 Deno.test("V3 a withdrawn record stays in its vendor file as withdrawn and is never deleted", async () => {
   const { w, handlers } = await drained();
   const firstPath = index(w).files.find((f) => f.kind === "vendor" && f.name === "cisco")!.path;
@@ -401,6 +429,13 @@ Deno.test("V3 a withdrawn record stays in its vendor file as withdrawn and is ne
   await w.drain(handlers);
   const c = cveOf(file(w, "vendor", "cisco"), CISCO);
   eq([c.state, c.withdrawn_at, c.entries], ["withdrawn", "2026-11-25T10:00:00.000Z", []], "withdrawn, with its date, no entries");
+  // 0007 keeps the stored CVSS columns but replaces raw with the REJECTED record, so the per-container views are
+  // gone; the stored single set must not survive alone either (review r2).
+  eq(
+    [c.cvss_version, c.cvss_score, c.cvss_severity, c.cvss_vector, c.cvss_source, "cvss_cna" in c, "cvss_adp" in c],
+    [null, null, null, null, null, false, false],
+    "a withdrawn record carries no CVSS in either view",
+  );
   eq(w.removed, [], "publishing deletes nothing");
   ok(w.objects.has(firstPath), "the earlier cisco file is still there");
 });
@@ -642,3 +677,65 @@ Deno.test("C4 collect_old_files keeps a current file that no index names yet, ho
   eq(w.removed, [F], "only the old file that is neither current nor named");
   ok(w.objects.has(E), "the current file is kept");
 });
+
+Deno.test("C5 collect_old_files keeps an old file that a concurrent upload makes current while it lists the bucket (review r2)", async () => {
+  const w = makeWorld(CATALOG);
+  const old = new Date(START_MS - 40 * DAY_MS).toISOString();
+  const G = "v1/signals.aaaaaaaaaaaaaaaa.json"; // an earlier file whose bytes a writeData brings back (KeyAlreadyExists)
+  w.objects.set(G, { body: bytesOf("{}"), opts: { contentType: "application/json", cacheControl: DATA_CACHE_CONTROL, upsert: false }, created_at: old });
+  w.indexes.push({ seq: 61, at: old, paths: [] });
+  const storage = {
+    ...w.storage,
+    async list(prefix: string) {
+      const out = await w.storage.list(prefix);
+      await w.db.setCurrentFile({ kind: "signals", name: "signals", path: G, sha256: "a".repeat(64), bytes: 2 });
+      return out;
+    },
+  };
+  await makePublishHandlers({ ...deps(w), storage }).collect_old_files(job("collect_old_files", {}));
+  eq(w.removed, [], "the file made current during the listing is not removed");
+  ok(w.objects.has(G), "it is still there for the index that will name it");
+});
+
+// ----------------------------------------------------------------------------------------------------- latency
+
+Deno.test("X1 a safe-versions backlog does not hold back the index or another vendor's publish (review r2, D-11)", async () => {
+  const P = publish as unknown as Record<string, unknown>;
+  eq(P.HEAVY_KINDS, ["publish_vendor", "publish_safe_versions"], "the kinds after which a run stops (index.ts stopAfter)");
+  eq(P.CLAIM_LAST_KINDS, ["publish_safe_versions"], "the kinds a run claims only when nothing else is pending (index.ts claimLast)");
+  const w = makeWorld(CATALOG);
+  await w.ingest(ciscoRec, "2026-11-30T12:00:00Z");
+  const h = makePublishHandlers(deps(w));
+  // One worker invocation with the shipped settings (index.ts run()); the fake claims in queue order, as run_after does.
+  const invoke = () =>
+    runWorker(w.jobsDb, {
+      batch: BATCH,
+      leaseSeconds: LEASE_SECONDS,
+      retrySeconds: 300,
+      purgeAfterDays: 7,
+      handlers: h,
+      stopAfter: P.HEAVY_KINDS as string[],
+      claimLast: P.CLAIM_LAST_KINDS as string[],
+    } as RunOptions);
+  const pendingSv = () => w.jobs.filter((j) => j.kind === "publish_safe_versions" && j.status === "pending").length;
+  queueVendor(w, "cisco");
+  await invoke();
+  ok(pendingSv() > 20, `cisco's per-product jobs are queued (${pendingSv()})`);
+  await w.ingest(fortinetRec, "2026-11-30T12:05:00Z");
+  queueVendor(w, "fortinet"); // ingest queues the next vendor a minute later
+  const fortinetIndexed = () => {
+    const o = w.objects.get("v1/index.json");
+    return o !== undefined && (JSON.parse(textOf(o.body)) as { files: FileRefLike[] }).files.some((f) => f.kind === "vendor" && f.name === "fortinet");
+  };
+  let n = 0;
+  while (!fortinetIndexed() && n < 100) {
+    await invoke();
+    n++;
+  }
+  ok(n <= 3, `index.json names the fortinet file after ${n} invocations (at most 3, not behind cisco's backlog)`);
+  for (let i = 0; i < 200 && pendingSv() > 0; i++) await invoke();
+  eq(pendingSv(), 0, "the backlog still drains when nothing else is queued");
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
+  for (const k of ["catalog", "safe-versions"]) ok(index(w).files.some((f) => f.kind === k), `the index names a ${k} file`);
+});
+type FileRefLike = { kind: string; name: string };
