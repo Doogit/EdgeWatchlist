@@ -817,6 +817,17 @@ Deno.test("C5 collect_old_files keeps an old file that a concurrent upload makes
   ok(w.objects.has(G), "it is still there for the index that will name it");
 });
 
+Deno.test("C6 the fake keeps the first object on a write-once repeat put, as Storage does (KeyAlreadyExists, review r5)", async () => {
+  const w = makeWorld(CATALOG);
+  const P = "v1/signals.aaaaaaaaaaaaaaaa.json";
+  const opts = { contentType: "application/json", cacheControl: DATA_CACHE_CONTROL, upsert: false };
+  await w.storage.put(P, bytesOf("{}"), opts);
+  const first = w.objects.get(P)?.created_at;
+  w.clock.ms += 40 * DAY_MS;
+  await w.storage.put(P, bytesOf("{}"), opts);
+  eq(w.objects.get(P)?.created_at, first, "a repeat of the same bytes does not refresh created_at");
+});
+
 // ----------------------------------------------------------------------------------------------------- latency
 
 Deno.test("X1 a safe-versions backlog does not hold back the index or another vendor's publish (review r2, D-11)", async () => {
