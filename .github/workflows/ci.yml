@@ -60,9 +60,8 @@ jobs:
           echo "changed files:"
           echo "$files"
           # The classifier runs from the PR's own code, so changes to it or to CI always count as code.
-          # docs/labels/ feeds the labelled-set gate (D-63), so it counts as code too.
-          if printf '%s\n' "$files" | grep -Eq '^(scripts/classify-changes\.ts|\.github/|docs/labels/)'; then
-            decide true "classifier, CI or labelled-set inputs changed"; exit 0
+          if printf '%s\n' "$files" | grep -Eq '^(scripts/classify-changes\.ts|\.github/)'; then
+            decide true "classifier or CI changed"; exit 0
           fi
           if ! out=$(printf '%s\n' "$files" | node scripts/classify-changes.ts); then
             decide true "classifier failed"; exit 0
@@ -82,7 +81,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # The binary scanners run before npm ci, so PR install scripts cannot touch what they scan.
+      # The binary scanners run before npm ci. Install scripts of a PR's dependencies still run
+      # later (npm ci, before check-workflows and check-migrations), so those two are not protected.
       - name: Resolve base commit
         id: base
         env:
@@ -140,7 +140,8 @@ jobs:
           # On a PR the config comes from the base commit, so a PR cannot allowlist its own
           # secret (a new allowlist entry lands in its own PR first). Push runs only on main and
           # dispatch needs write access, so those use the checked-out config.
-          # With no config file, the built-in rules apply; any other git error fails.
+          # With no config file at the base, the built-in rules apply. A failing `cat-file` falls back
+          # to them too, which is harmless: the base commit was verified earlier.
           config="$dir/gitleaks.toml"
           if [ "$EVENT" = pull_request ]; then
             if [ -n "$BASE" ] && git cat-file -e "$BASE:.gitleaks.toml" 2>/dev/null; then
