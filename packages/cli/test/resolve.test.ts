@@ -366,13 +366,26 @@ Deno.test("U4.4b (-): duplicate vendor or product slugs make the catalog unreada
   }
 });
 
-Deno.test("U4.4b: devices of one vendor do not share a missingRecords array (review r1 N3)", () => {
+Deno.test("U4.4b: the missingRecords list cannot be changed and is shared per vendor (review r1 N3, r3 N2)", () => {
   const d = data(undefined, [{ vendor: "fortinet", cve: "CVE-2024-0001", reason: "record missing from published data" }]);
   const out = resolveRows({ rows: [row(2, "Fortinet", "FortiManager", "7.4.1"), row(3, "Fortinet", "FortiManager", "7.4.2")], unverified: [] }, d);
   const [a, b] = out.devices;
   assert.ok(a.status === "resolved" && b.status === "resolved");
   if (a.status === "resolved" && b.status === "resolved") {
-    a.missingRecords.push("CVE-2099-9999");
+    assert.throws(() => (a.missingRecords as string[]).push("CVE-2099-9999"), TypeError);
+    assert.ok(Object.isFrozen(a.missingRecords));
+    assert.equal(a.missingRecords, b.missingRecords);
     assert.deepEqual(b.missingRecords, ["CVE-2024-0001"]);
   }
+});
+
+Deno.test("U4.4b: many missing records for one vendor are collected in linear time (review r3 N1)", () => {
+  const missing = Array.from({ length: 60000 }, (_, i) => ({ vendor: "fortinet", cve: `CVE-2024-${i}`, reason: "record missing from published data" }));
+  const d = data(undefined, missing);
+  const t = performance.now();
+  const out = resolveRows({ rows: [row(2, "Fortinet", "FortiManager", "7.4.1")], unverified: [] }, d);
+  assert.ok(performance.now() - t < 2000);
+  const [a] = out.devices;
+  assert.ok(a.status === "resolved");
+  if (a.status === "resolved") assert.equal(a.missingRecords.length, 60000);
 });
