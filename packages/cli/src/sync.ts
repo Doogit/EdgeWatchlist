@@ -73,7 +73,8 @@ const LIST_OF: Record<string, string> = { catalog: "vendors", vendor: "cves", si
 // Site-only kinds (D-53, 2026-12-02): accepted, never fetched.
 const SITE_KINDS = new Set(["texts", "model-text"]);
 const SCHEMA_1 = /^1\.(0|[1-9][0-9]*)$/;
-const SEMVER = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
+const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
+const SEMVER =/^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -263,7 +264,8 @@ function checkData(e: IndexFileEntry, bytes: Uint8Array): Set<string> | string {
   const ids = new Set<string>();
   if (e.kind === "vendor") {
     for (const cve of list) {
-      if (!isObj(cve) || typeof cve.id !== "string") return `${at}: a CVE has no id`;
+      // The id is stored and printed, so only the schema's shape is accepted, never echoed back.
+      if (!isObj(cve) || typeof cve.id !== "string" || !CVE_ID.test(cve.id)) return `${at}: a CVE id is missing or invalid`;
       ids.add(cve.id);
     }
   }
