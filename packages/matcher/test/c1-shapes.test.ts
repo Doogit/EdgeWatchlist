@@ -210,6 +210,18 @@ for (const vt of ["semver", "custom"]) {
   });
 }
 
+test("C1 reason: a well-formed range blocked by changes or versionType says why it could not be read", () => {
+  const changes = evaluate([normalizeEntry(entry([{ ...RANGE, changes: [{ at: "1.5", status: "unaffected" }] }], "unaffected"))], { version: "1.5" });
+  assert.equal(changes.status, "unverified");
+  assert.equal(changes.reason, 'could not evaluate: unparsed "1.0 .. 2.0" (status changes inside the range)');
+  const vt = evaluate([normalizeEntry(entry([{ ...RANGE, versionType: "git" }], "unaffected"))], { version: "1.5" });
+  assert.equal(vt.status, "unverified");
+  assert.equal(vt.reason, 'could not evaluate: unparsed "1.0 .. 2.0" (version type not supported)');
+  // Negative: an unparsed rule from another parser keeps the plain text.
+  const both = evaluate([normalizeEntry(entry([{ version: "1.0", lessThan: "2.0", lessThanOrEqual: "2.5", status: "affected" }], "unaffected"))], { version: "1.5" });
+  assert.equal(both.reason, 'could not evaluate: unparsed "1.0 .. 2.0"');
+});
+
 test("C1-D: versionType absent keeps today's range rule", () => {
   const e = entry([RANGE], "unaffected");
   assert.equal(onlyRule(e).kind, "range");
