@@ -347,6 +347,25 @@ test("--workflows: a network error, a timeout and a throwing fetch exit 1 and ke
   assertSafeLog(r2.lines);
 });
 
+test("--workflows: a response whose headers arrive but whose body stalls is still cut off by the timeout", { timeout: 5000 }, async () => {
+  const stalled = fakeFetch(
+    ({ init }) =>
+      new Promise<Response>((resolve) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(ctl) {
+            // never sends a byte; a real fetch errors the body when the signal aborts
+            init.signal?.addEventListener("abort", () => ctl.error(new Error("aborted")), { once: true });
+          },
+        });
+        resolve(new Response(body, { status: 200 }));
+      }),
+  );
+  const r = await run(WF, stalled, { timeoutMs: 20 });
+  assert.equal(r.code, 1, r.log);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL")), r.log);
+  assertSafeLog(r.lines);
+});
+
 test("--workflows: hostile text in a state or a path never reaches the log as a control character or a workflow command", async () => {
   assert.equal((await run(WF, reply(ALL_ACTIVE))).code, 0);
   const hostile = JSON.stringify({

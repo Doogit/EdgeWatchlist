@@ -3,8 +3,8 @@
 // supabase-prod environment (storage-probe.yml), so the service role key never
 // leaves GitHub (D-58). It creates a public probe bucket, uploads four dummy
 // objects, records the anonymous response headers (CORS, Cache-Control, Age,
-// cache status) on HEAD and, from U3.2, on GET (the public route has no HEAD
-// route, so only the GET Cache-Control is the object's own), polls a replaced object, then deletes everything and reads the
+// cache status) on HEAD and, from U3.2, on GET (HEAD does not show the Cache-Control
+// the object was stored with, so only the GET one is the object's own), polls a replaced object, then deletes everything and reads the
 // deletion back. Cleanup runs on every path once the create was sent, unless the
 // bucket already existed (409) (K-GO 2026-12-05 covers the bucket's creation and
 // deletion). SIGINT/SIGTERM (a cancelled job) and a 5 minute budget for steps 1-7
@@ -14,7 +14,9 @@
 // therefore writes a marker file (the bucket name only), removes it once its own
 // cleanup proves the bucket gone, and the workflow's last step (if: always()) runs
 // `--cleanup-only <marker>` to delete the bucket if the marker is still there.
-// Still not covered: a runner that dies, or the job timeout (15 minutes).
+// A cancel can also orphan the node process instead of killing it; the marker step above is what
+// covers that, not the process. Still not covered: a runner that dies, or the job timeout
+// (25 minutes: 5 for steps 1-7, then up to two worst-case cleanups of about 5 each).
 //
 // Usage (env SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY):
 //   npx tsx storage-probe.ts [--bucket probe-cors-cache-YYYYMMDD] [--poll-seconds 120] [--marker storage-probe.created]
@@ -260,8 +262,10 @@ export async function runProbe(o: ProbeOptions): Promise<ProbeReport> {
 
     // 4. Fresh-object headers, anonymous, with a placeholder Origin.
     for (const name of OBJECTS) rec(`4-head-${name}`, await seen(await call(pub(name), { method: "HEAD", headers: anon }), false));
-    // 4 (U3.2). The same on GET: the storage server has no HEAD route on the public path, so the
-    // HEAD headers above are not the object's own; U3.5 needs the Cache-Control a GET returns.
+    // 4 (U3.2). The same on GET: the evidence is that HEAD does not reflect the stored cacheControl,
+    // so the HEAD headers above are not the object's own; U3.5 needs the Cache-Control a GET returns.
+    // This GET primes the CDN, so the cache state seen in steps 6 and 7 is not comparable to the
+    // U3.1 run (HEAD only), which left each object uncached until step 6.
     for (const name of OBJECTS) rec(`4-get-${name}`, await seen(await call(pub(name), { headers: anon })));
     for (const object of DATA_OBJECTS) {
       const s = steps[`4-get-${object}`];
@@ -303,49 +307,49 @@ export async function runProbe(o: ProbeOptions): Promise<ProbeReport> {
     // The marker goes only once the cleanup has proven the bucket gone.
     if (o.markerPath && cleanup.bucketGone && cleanup.objectGone) rmSync(o.markerPath, { force: true });
   }
+  if (ours && !(cleanup.bucketGone && cleanup.objectGone)) {
+    log(`storage-probe: could not prove bucket ${o.bucket} deleted; it is public and may still exist: delete it by hand`);
+  }
   if (failure !== undefined) throw failure;
   return { date: new Date().toISOString(), bucket: o.bucket, steps: steps as ProbeReport["steps"], dataGet, poll, cleanup };
 }
 
-async function main(): Promise<void> {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+export type MainOptions = {
+  env: Record<string, string | undefined>;
+  argv: string[]; // the arguments after the script name
+  fetch: Fetch;
+  log: (line: string) => void;
+  sleep: (ms: number) => Promise<void>;
+  signal?: AbortSignal; // SIGINT/SIGTERM from the process entry point
+};
+
+export async function main(o: MainOptions): Promise<void> {
+  const url = o.env.SUPABASE_URL;
+  const key = o.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !key) throw new Error("storage-probe: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required");
-  const args = process.argv.slice(2);
+  const args = o.argv;
   const arg = (name: string) => {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : undefined;
   };
   const cleanupMarker = arg("--cleanup-only");
   if (cleanupMarker) {
-    await cleanupOnly({
-      url,
-      key,
-      markerPath: cleanupMarker,
-      fetch: (input, init) => fetch(input, init),
-      log: (l) => console.log(l),
-      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-    });
+    await cleanupOnly({ url, key, markerPath: cleanupMarker, fetch: o.fetch, log: o.log, sleep: o.sleep });
     return;
   }
   const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
-  // A cancelled job sends SIGINT then SIGTERM: stop steps 1-7, run the cleanup, then exit.
-  const ctl = new AbortController();
-  const onSignal = (s: string) => ctl.abort(new Error(`storage-probe: ${s} received`));
-  process.once("SIGINT", () => onSignal("SIGINT"));
-  process.once("SIGTERM", () => onSignal("SIGTERM"));
   const report = await runProbe({
-    signal: ctl.signal,
+    ...(o.signal ? { signal: o.signal } : {}),
     markerPath: arg("--marker") ?? "storage-probe.created",
     url,
     key,
     bucket: arg("--bucket") ?? `probe-cors-cache-${day}`,
-    fetch: (input, init) => fetch(input, init),
-    log: (l) => console.log(l),
-    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    fetch: o.fetch,
+    log: o.log,
+    sleep: o.sleep,
     pollSeconds: Number(arg("--poll-seconds") ?? 120),
   });
-  console.log(`storage-probe: REPORT ${JSON.stringify(report).replaceAll(key, "***")}`);
+  o.log(`storage-probe: REPORT ${JSON.stringify(report).replaceAll(key, "***")}`);
   if (!report.cleanup.bucketGone || !report.cleanup.objectGone) {
     throw new Error("storage-probe: cleanup read-back failed; delete the probe bucket by hand");
   }
@@ -353,7 +357,19 @@ async function main(): Promise<void> {
 
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
-  main().catch((e) => {
+  // A cancelled job sends SIGINT then SIGTERM: stop steps 1-7, run the cleanup, then exit.
+  const ctl = new AbortController();
+  const onSignal = (s: string) => ctl.abort(new Error(`storage-probe: ${s} received`));
+  process.once("SIGINT", () => onSignal("SIGINT"));
+  process.once("SIGTERM", () => onSignal("SIGTERM"));
+  main({
+    env: process.env,
+    argv: process.argv.slice(2),
+    fetch: (input, init) => fetch(input, init),
+    log: (l) => console.log(l),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    signal: ctl.signal,
+  }).catch((e) => {
     const msg = e instanceof Error ? e.message : String(e);
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
     console.error(key ? msg.replaceAll(key, "***") : msg);

@@ -8,7 +8,18 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { checkFile } from "../check-workflows.ts";
-import { cleanupOnly, runProbe } from "../storage-probe.ts";
+import * as probeModule from "../storage-probe.ts";
+
+const { cleanupOnly, runProbe } = probeModule;
+type MainOpts = {
+  env: Record<string, string | undefined>;
+  argv: string[];
+  fetch: (input: string, init?: RequestInit) => Promise<Response>;
+  log: (line: string) => void;
+  sleep: (ms: number) => Promise<void>;
+};
+// Namespace import: before main is exported each main test fails on its typeof assertion, not on loading.
+const main = (probeModule as unknown as { main: (o: MainOpts) => Promise<void> }).main;
 
 // biome-ignore lint/suspicious/noExplicitAny: test reads arbitrary YAML shapes
 type Json = any;
@@ -71,7 +82,9 @@ function fakeStorage(opts: FakeOpts = {}) {
     if (up && (method === "POST" || method === "PUT")) {
       if (objects.has(up[1]) && headers["x-upsert"] !== "true") return json(400, { error: "Duplicate" });
       objects.set(up[1], init.body instanceof FormData ? String(init.body.get("") ?? "{}") : String(init.body));
-      // Kept per object and served on GET: a number becomes max-age=<n>, as Storage does.
+      // Kept per object and served on GET: a number becomes max-age=<n>, as Storage does. A
+      // non-numeric string is passed through unchanged: that is an assumption of this fake, and
+      // exactly what the hosted probe (step 4 GET) checks against the real service.
       const cc = init.body instanceof FormData ? init.body.get("cacheControl") : headers["cache-control"];
       cacheControl.set(up[1], cc == null ? "no-cache" : /^\d+$/.test(String(cc)) ? `max-age=${cc}` : String(cc));
       return json(200, { Key: `${BUCKET}/${up[1]}` });
@@ -231,6 +244,20 @@ test("probe: a failure mid-run still deletes the objects and the bucket, then re
   assert.equal(s.objects.size, 0);
   assert.equal(s.isBucket(), false);
   assert.ok(out.some((l) => l.startsWith("8-readback:")), "the read-back is logged on the failure path too");
+});
+
+test("probe: a failed run whose read-back also fails says a public bucket may be left and to delete it by hand", async () => {
+  const s = fakeStorage({ failOn: (m) => m === "OPTIONS", badReadback: true });
+  s.fetch = ((orig) => async (input: string, init: RequestInit = {}) => {
+    // keep the bucket after the delete so the read-back cannot prove it gone
+    if (init.method === "DELETE" && input.endsWith(`/bucket/${BUCKET}`)) return new Response("{}", { status: 500 });
+    return orig(input, init);
+  })(s.fetch);
+  const out: string[] = [];
+  await assert.rejects(run(s, out), /network down/);
+  const line = out.find((l) => /delete .*by hand/.test(l)) ?? "";
+  assert.match(line, new RegExp(BUCKET), out.join("\n"));
+  assert.match(line, /public/, "says the bucket is public");
 });
 
 test("probe: create made the bucket but the reply was lost: cleanup still deletes it", async () => {
@@ -423,6 +450,48 @@ test("cleanup-only: a missing marker logs and does nothing", async () => {
   assert.match(out.join("\n"), /no marker/);
 });
 
+const mainOpts = (s: ReturnType<typeof fakeStorage>, out: string[], extra: string[] = []) => ({
+  env: { SUPABASE_URL: URL_, SUPABASE_SERVICE_ROLE_KEY: KEY } as Record<string, string | undefined>,
+  argv: ["--bucket", BUCKET, "--poll-seconds", "0", "--marker", join(markerDir(), "storage-probe.created"), ...extra],
+  fetch: s.fetch,
+  log: (l: string) => out.push(l),
+  sleep: async () => {},
+});
+
+test("main: a clean run prints REPORT with the key masked even where a response echoed it", async () => {
+  assert.equal(typeof main, "function");
+  const s = fakeStorage();
+  const echo = async (input: string, init: RequestInit = {}) => {
+    const res = await s.fetch(input, init);
+    if (!input.includes("/object/public/")) return res;
+    const h = new Headers(res.headers);
+    h.set("x-echo", KEY);
+    return new Response(init.method === "HEAD" ? null : await res.text(), { status: res.status, headers: h });
+  };
+  const out: string[] = [];
+  await main({ ...mainOpts(s, out), fetch: echo });
+  const report = out.find((l) => l.startsWith("storage-probe: REPORT ")) ?? "";
+  assert.ok(report, out.join("\n"));
+  assert.ok(!out.join("\n").includes(KEY), "the key is nowhere in the output");
+  assert.ok(report.includes("***"), "the echoed value was masked, not dropped");
+});
+
+test("main: a failed read-back after a completed run throws the delete-by-hand error", async () => {
+  assert.equal(typeof main, "function");
+  const s = fakeStorage({ badReadback: true });
+  const out: string[] = [];
+  await assert.rejects(main(mainOpts(s, out)), /delete the probe bucket by hand/);
+  assert.ok(out.some((l) => l.startsWith("storage-probe: REPORT ")), "the report is still printed before the failure");
+});
+
+test("main: missing env is refused before anything is sent", async () => {
+  assert.equal(typeof main, "function");
+  const s = fakeStorage();
+  const o = mainOpts(s, []);
+  await assert.rejects(main({ ...o, env: {} }), /SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/);
+  assert.equal(s.calls.length, 0);
+});
+
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const WF = join(REPO, ".github/workflows/storage-probe.yml");
 
@@ -436,7 +505,9 @@ test("storage-probe.yml: dispatch only, supabase-prod, contents: read, one job, 
   const jobs = Object.values(wf.jobs) as Json[];
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].environment, "supabase-prod");
-  assert.ok(Number(jobs[0]["timeout-minutes"]) <= 15);
+  // Steps 1-7 (5 min) plus two worst-case cleanups (about 5 min each) must fit before the job is killed.
+  const minutes = Number(jobs[0]["timeout-minutes"]);
+  assert.ok(minutes >= 25 && minutes <= 30, `timeout-minutes ${minutes}`);
   // Two steps hold the key (the probe and the always() cleanup), once each.
   assert.equal((text.match(/secrets\.SUPABASE_SERVICE_ROLE_KEY/g) ?? []).length, 2);
   const steps = jobs[0].steps as Json[];

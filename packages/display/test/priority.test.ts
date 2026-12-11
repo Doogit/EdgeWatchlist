@@ -11,6 +11,7 @@ import {
   type PriorityItem,
   type PriorityReason,
   priority,
+  ROW4_CVSS_DEFAULT,
 } from "../src/priority.ts";
 
 const AFFECTED: PriorityItem = { cve_id: "CVE-2099-0001", status: "affected" };
@@ -694,6 +695,47 @@ test("R4-2: floor row 4 fires at CVSS 7.0 exactly; 6.9 is track; EPSS 0.10 alone
   assert.equal(floorLevel(INTERNAL, 6.9), "track");
   const epssOnly = priority(AFFECTED, INTERNAL, quiet({ epss: 0.1, ssvc: NO_SSVC }));
   assert.equal(epssOnly.level, "schedule");
+});
+
+test("ROW4_CVSS_DEFAULT is 7.0 and is what priority() uses without opts", () => {
+  assert.equal(ROW4_CVSS_DEFAULT, 7.0);
+  const at = (score: number) =>
+    priority(AFFECTED, INTERNAL, quiet({ cvss_cna: v31(score, "N", "N") })).level;
+  assert.equal(at(ROW4_CVSS_DEFAULT), "schedule");
+  assert.equal(at(6.9), "track");
+});
+
+test("a missing SSVC field never matches a row on its own (quiet record stays track)", () => {
+  const cases = [
+    ssvc(null, null, null),
+    ssvc(null, "no", "partial"),
+    ssvc("none", null, "partial"),
+    ssvc("none", "no", null),
+  ];
+  for (const s of cases) {
+    const r = priority(AFFECTED, INTERNET, quiet({ ssvc: s }));
+    assert.equal(r.level, "track", JSON.stringify(s));
+    assert.equal(r.ssvc_note, "not assessed");
+    hasNone(r.priority_reasons, ["ssvc_active", "ssvc_poc", "automatable", "total_impact"]);
+  }
+});
+
+test("a missing SSVC field does not complete row 2 (Automatable yes, Technical Impact missing)", () => {
+  const r = priority(AFFECTED, INTERNET, quiet({ ssvc: ssvc("none", "yes", null) }));
+  assert.notEqual(r.level, "act");
+  hasNone(r.priority_reasons, ["total_impact"]);
+  const r2 = priority(AFFECTED, INTERNET, quiet({ ssvc: ssvc("none", null, "total") }));
+  assert.notEqual(r2.level, "act");
+  hasNone(r2.priority_reasons, ["automatable"]);
+});
+
+test("floor row 4 uses a fixed 7.0: opts.row4Cvss does not move it", () => {
+  const run = (score: number, row4Cvss: number) =>
+    priority(AFFECTED, INTERNAL, quiet({ cvss_cna: v31(score, "L", "L"), ssvc: NO_SSVC }), { row4Cvss }).level;
+  for (const t of [0, 7.0, 9.0, 10]) {
+    assert.equal(run(7.0, t), "schedule", `7.0 at row4Cvss ${t}`);
+    assert.equal(run(6.9, t), "track", `6.9 at row4Cvss ${t}`);
+  }
 });
 
 test("nit: an impossible KEV due date (2026-02-31) is signals_invalid", () => {

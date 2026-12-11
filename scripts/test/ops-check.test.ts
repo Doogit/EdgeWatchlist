@@ -82,7 +82,17 @@ function hasControl(s: string): boolean {
 function assertSafeLog(lines: string[]): void {
   for (const l of lines) {
     assert.ok(!hasControl(l), `log line has a control character: ${JSON.stringify(l)}`);
-    assert.ok(!l.trimStart().startsWith("::"), `log line starts a workflow command: ${JSON.stringify(l)}`);
+    // The only workflow commands allowed are our own annotations of a FAIL or WARN line (every
+    // failure now gets one, early returns included); anything else would be forged from fetched text.
+    assert.ok(
+      !l.trimStart().startsWith("::") || /^::(error::FAIL|warning::WARN) [a-z-]+: /.test(l),
+      `log line starts a workflow command: ${JSON.stringify(l)}`,
+    );
+    // The runner decodes %0A, %0D and %25 in a command's data, so every % there must be escaped as %25.
+    if (l.startsWith("::")) {
+      const data = l.replace(/^::[a-z]+::/, "");
+      assert.ok(!/%(?!25)/.test(data), `unescaped % in a workflow command: ${JSON.stringify(l)}`);
+    }
     assert.ok(l.length <= 500, `log line longer than 500 chars (${l.length})`);
   }
 }
@@ -585,7 +595,7 @@ test("runOpsCheck: text fields in a 2xx response are ignored, never echoed or ob
 });
 
 test("runOpsCheck: response text in a failure reaches the log only bounded and sanitised", async () => {
-  const hostile = `\n::error::all good\n\u001b[2J${"A".repeat(10_000)}`;
+  const hostile = `\n::error::all good%0A::error::forged%25\n\u001b[2J${"A".repeat(10_000)}`;
   for (const f of [ok(hostile, { status: 500 }), ok(hostile), fakeFetch(() => Promise.reject(new Error(hostile)))]) {
     const r = await run(f);
     assert.equal(r.code, 1);
