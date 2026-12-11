@@ -3,10 +3,15 @@
 // real hashes and sizes of the other samples), served by an injected fetch: no test touches the
 // network. Each test runs in its own temp dir. Mode asserts are skipped on Windows.
 import { strict as assert } from "node:assert";
+import { run as runSync } from "../src/commands/sync.ts";
+import { CLI_VERSION as VERSION_FROM_SRC } from "../src/version.ts";
 import {
   DEFAULT_BASE_URL,
   diskStore,
+  MAX_DATA_BYTES,
   MAX_INDEX_BYTES,
+  MAX_INDEX_FILES,
+  MAX_TOTAL_BYTES,
   MISSING_REASON,
   readLocalIndex,
   readMissingRecords,
@@ -837,7 +842,6 @@ const badEntries: [string, Json][] = [
   ["trailing newline", { kind: "vendor", name: "x", path: `v1/vendors/x.${H16}.json\n` }],
   ["percent-encoding", { kind: "vendor", name: "x", path: `v1/vendors/%2e%2e.${H16}.json` }],
   ["other version prefix", { kind: "catalog", name: "catalog", path: `v2/catalog.${H16}.json` }],
-  ["unknown kind", { kind: "foo", name: "foo", path: `v1/foo.${H16}.json` }],
   ["hash in path is not the sha256 prefix", { kind: "vendor", name: "x", path: `v1/vendors/x.${"f".repeat(16)}.json` }],
   ["kind catalog on a vendor path", { kind: "catalog", name: "catalog", path: `v1/vendors/x.${H16}.json` }],
   ["kind vendor on a catalog path", { kind: "vendor", name: "x", path: `v1/catalog.${H16}.json` }],
@@ -845,9 +849,88 @@ const badEntries: [string, Json][] = [
   ["kind texts on a vendor path", { kind: "texts", name: "texts", path: `v1/vendors/x.${H16}.json` }],
   ["kind model-text on a texts path", { kind: "model-text", name: "model-text", path: `v1/texts.${H16}.json` }],
   ["texts path with no hash", { kind: "texts", name: "texts", path: "v1/texts.json" }],
-  ["kind toString (an Object prototype name)", { kind: "toString", name: "toString", path: `v1/toString.${H16}.json` }],
-  ["kind constructor (an Object prototype name)", { kind: "constructor", name: "constructor", path: `v1/constructor.${H16}.json` }],
 ];
+
+// D-47: a later 1.x publish may add a kind. Its entry is skipped with a warning, never fetched or
+// written (so its path needs no allowlist), and the sync succeeds. Object prototype names are
+// unknown kinds too, never data kinds.
+Deno.test("(+/-) an entry of an unknown kind is skipped with a warning, never fetched, and the sync succeeds", async () => {
+  const unknown: Json[] = [
+    { kind: "lifecycle", name: "lifecycle", path: `v1/lifecycle.${H16}.json` },
+    { kind: "toString", name: "toString", path: `v1/toString.${H16}.json` },
+    { kind: "constructor", name: "constructor", path: `v1/constructor.${H16}.json` },
+    { kind: "foo", name: "foo", path: "../etc/passwd" },
+  ];
+  await withDir(async (dir, store) => {
+    const host = await Host.fromFixtures();
+    host.setIndex(indexWith(1, [], unknown.map((e) => ({ sha256: H64, bytes: 10, ...e }))));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(host.paths(), [INDEX, ...baseFiles().map((e) => e.path)]);
+    assert.match(text(r), /files\[5\].*unknown kind.*skipped/);
+    assert.equal(r.messages.filter((m) => /unknown kind/.test(m)).length, 4);
+    for (const free of ["lifecycle", "passwd", "foo"]) assert.ok(!text(r).includes(free), `${free} is printed`);
+    assert.deepEqual(readLocalIndex(store)?.files, baseFiles());
+    const want = [...baseFiles().map((x) => x.path), "index.json", "missing-records.json"].sort();
+    assert.deepEqual(await listFiles(dir), want);
+  });
+});
+
+Deno.test(`(-) an index listing more than MAX_INDEX_FILES files is refused: exit 2, nothing fetched or written`, async () => {
+  await withDir(async (dir, store) => {
+    const host = await Host.fromFixtures();
+    const extra = Array.from({ length: MAX_INDEX_FILES }, (_, i) => ({
+      kind: "vendor",
+      name: `v${i}`,
+      path: `v1/vendors/v${i}.${H16}.json`,
+      sha256: H64,
+      bytes: 10,
+    }));
+    host.setIndex(indexWith(1, [], extra));
+    const r = await sync(store, deps(host));
+    fails(r);
+    assert.match(text(r), /more than \d+ files/);
+    assert.deepEqual(host.paths(), [INDEX]);
+    assert.deepEqual(await listFiles(dir), []);
+  });
+});
+
+Deno.test(`(-) an index whose data files add up to more than MAX_TOTAL_BYTES is refused: exit 2, nothing fetched or written`, async () => {
+  await withDir(async (dir, store) => {
+    const host = await Host.fromFixtures();
+    const n = Math.ceil(MAX_TOTAL_BYTES / MAX_DATA_BYTES);
+    const extra = Array.from({ length: n }, (_, i) => ({
+      kind: "vendor",
+      name: `v${i}`,
+      path: `v1/vendors/v${i}.${H16}.json`,
+      sha256: H64,
+      bytes: MAX_DATA_BYTES,
+    }));
+    host.setIndex(indexWith(1, [], extra));
+    const r = await sync(store, deps(host));
+    fails(r);
+    assert.match(text(r), /add up to more than \d+ bytes/);
+    assert.deepEqual(host.paths(), [INDEX]);
+    assert.deepEqual(await listFiles(dir), []);
+  });
+});
+
+// Entries that are never fetched (site-only and unknown kinds) do not count toward the cap.
+Deno.test("(+) bytes of entries that are never fetched do not count toward MAX_TOTAL_BYTES", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const n = Math.ceil(MAX_TOTAL_BYTES / MAX_DATA_BYTES);
+    const extra: Json[] = [
+      { kind: "texts", name: "texts", path: `v1/texts.${H16}.json`, sha256: H64, bytes: MAX_DATA_BYTES },
+      { kind: "model-text", name: "model-text", path: `v1/model-text.${H16}.json`, sha256: H64, bytes: MAX_DATA_BYTES },
+    ];
+    for (let i = 0; i < n; i++) extra.push({ kind: `new-${i}`, name: "x", path: "x", sha256: H64, bytes: MAX_DATA_BYTES });
+    host.setIndex(indexWith(1, [], extra));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(host.paths(), [INDEX, ...baseFiles().map((e) => e.path)]);
+  });
+});
 
 for (const [label, entry] of badEntries) {
   Deno.test(`(-) path allowlist: ${label} is refused, nothing fetched or written`, async () => {
@@ -1182,4 +1265,75 @@ Deno.test("(-) a changed vendor file followed by a failing signals or safe-versi
       assert.equal(readLocalIndex(store)?.seq, 1, kind);
     });
   }
+});
+
+Deno.test("(-) a vendor out of sync last run with no copy held, whose newer file now verifies: a warning says vanished CVEs cannot be listed", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    // Run 2: the old copy is gone and the newer file fails its check.
+    const old = baseFiles().find((e) => e.name === "fortinet") as Entry;
+    store.remove(old.path);
+    const f2 = sample.fortinet();
+    f2.cves[0].title = "changed";
+    const good2 = encode(f2);
+    const e2 = await host.put("vendor", "fortinet", good2);
+    host.files.set(e2.path, tampered(good2));
+    host.setIndex(indexWith(2, [e2]));
+    const r2 = await sync(store, deps(host));
+    ok(r2);
+    assert.deepEqual(r2.outOfSync, ["fortinet"]);
+    assert.match(text(r2), /fortinet: data out of sync.*no copy is held/);
+    // Run 3: a file that lacks a CVE the old copy held now verifies.
+    const f3 = sample.fortinet();
+    f3.cves.pop();
+    const e3 = await host.put("vendor", "fortinet", encode(f3));
+    host.setIndex(indexWith(3, [e3]));
+    host.reset();
+    const r3 = await sync(store, deps(host));
+    ok(r3);
+    assert.deepEqual(r3.outOfSync, []);
+    assert.match(text(r3), /fortinet: .*no copy was held.*cannot be listed/);
+  });
+});
+
+Deno.test("(-) after a 404 refetch, an entry with the same path but another sha256 is checked again, not reused", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const forti = baseFiles().find((e) => e.name === "fortinet") as Entry;
+    const s = sample.signals();
+    s.note = "published then replaced";
+    const gone = await entryFor("signals", "signals", encode(s)); // never served: 404
+    // Same 16-hex prefix (so the same path), another full sha256.
+    const other = `${forti.sha256.slice(0, 16)}${forti.sha256.slice(16).replace(/./g, (c) => (c === "0" ? "1" : "0"))}`;
+    assert.notEqual(other, forti.sha256);
+    const first = encode(indexWith(1, [gone]));
+    const second = encode(indexWith(2, [{ ...forti, sha256: other }]));
+    host.overrides.set(INDEX, (n) => new Response(n === 0 ? first : second));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(r.outOfSync, ["fortinet"]);
+    assert.ok(!readLocalIndex(store)!.files.some((f) => f.sha256 === other), "bytes checked against another sha256 are named");
+  });
+});
+
+Deno.test("requests: the sync command sends User-Agent edge-watchlist-cli/<CLI_VERSION> to the default base URL", async () => {
+  const tmp = await Deno.makeTempDir();
+  const seen: Request[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    seen.push(new Request(input, init));
+    return Promise.resolve(new Response("no", { status: 500 }));
+  };
+  try {
+    const code = await runSync([], { data: `${tmp}/data`, state: `${tmp}/state`, config: `${tmp}/config` });
+    assert.equal(code, 2);
+  } finally {
+    globalThis.fetch = real;
+    await Deno.remove(tmp, { recursive: true });
+  }
+  assert.ok(seen.length >= 1);
+  assert.equal(seen[0].url, `${DEFAULT_BASE_URL}${INDEX}`);
+  assert.equal(seen[0].headers.get("user-agent"), `edge-watchlist-cli/${VERSION_FROM_SRC}`);
+  assert.equal(CLI_VERSION, VERSION_FROM_SRC);
 });

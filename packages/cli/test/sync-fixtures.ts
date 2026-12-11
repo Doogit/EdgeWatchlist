@@ -14,7 +14,8 @@ export type Entry = { kind: string; name: string; path: string; sha256: string; 
 // deno-lint-ignore no-explicit-any
 export type Json = any;
 
-export const CLI_VERSION = "0.1.0";
+// The CLI's own version, so a version bump cannot leave the tests on a stale string.
+export { CLI_VERSION } from "../src/version.ts";
 // The sample index's status.last_ingest_at; tests run the clock from here.
 export const INGEST_AT = Date.parse("2026-12-02T12:00:00Z");
 export const HOUR = 3600_000;
