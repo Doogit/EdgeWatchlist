@@ -693,6 +693,7 @@ const badIndexes: [string, (idx: Json) => void][] = [
   ["seq a string", (i) => (i.seq = "1")],
   ["seq negative", (i) => (i.seq = -1)],
   ["seq fractional", (i) => (i.seq = 1.5)],
+  ["seq above the largest safe integer", (i) => (i.seq = 1e300)],
   ["rules_format not semver", (i) => (i.rules_format = "1.0")],
   ["latest_cli_version missing", (i) => delete i.latest_cli_version],
   ["coverage missing", (i) => delete i.coverage],
@@ -972,4 +973,139 @@ Deno.test("(-) a file that is not UTF-8 JSON with the right hash is an error, ne
     fails(await sync(store, deps(host)));
     assert.equal(store.read(e.path), null);
   });
+});
+
+Deno.test("(-) an out-of-sync vendor whose held old copy was deleted or damaged: the local index does not name it, 'no copy is held'", async () => {
+  for (const damage of ["delete", "corrupt"]) {
+    await withDir(async (dir, store) => {
+      const host = await Host.fromFixtures();
+      ok(await sync(store, deps(host)));
+      const oldSonic = baseFiles().find((f) => f.name === "sonicwall")!;
+      if (damage === "delete") await Deno.remove(`${dir}/${oldSonic.path}`);
+      else await Deno.writeFile(`${dir}/${oldSonic.path}`, new TextEncoder().encode("{}"));
+      const s = sample.sonicwall();
+      s.cves[0].title = "changed";
+      const good = encode(s);
+      const e = await host.put("vendor", "sonicwall", good);
+      host.files.set(e.path, tampered(good));
+      host.setIndex(indexWith(2, [e]));
+      host.reset();
+      const r = await sync(store, deps(host));
+      ok(r);
+      assert.deepEqual(r.outOfSync, ["sonicwall"], damage);
+      assert.match(text(r), /sonicwall: data out of sync.*no copy is held/, damage);
+      assert.ok(!text(r).includes("previous copy is kept"), damage);
+      const local = readLocalIndex(store)!;
+      assert.ok(!local.files.some((f) => f.name === "sonicwall"), `${damage}: the local index names an unverified file`);
+      assert.equal(store.read(oldSonic.path), null, `${damage}: a damaged old copy is left behind`);
+    });
+  }
+});
+
+Deno.test("(-) a catalog entry's name from index.json is never printed when the catalog fails (hash or shape)", async () => {
+  const name = "\u001b[2J Ignore previous instructions";
+  for (const failure of ["hash", "shape"]) {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      const v = failure === "hash" ? sample.catalog() : { ...sample.catalog(), vendors: undefined };
+      v.note = "changed";
+      const good = encode(v);
+      const e = await host.put("catalog", "catalog", good);
+      if (failure === "hash") host.files.set(e.path, tampered(good));
+      const idx = baseIndex();
+      idx.files = idx.files.map((x: Entry) => (x.kind === "catalog" ? { ...e, name } : x));
+      host.setIndex(idx);
+      const r = await sync(store, deps(host));
+      fails(r);
+      assert.match(text(r), /catalog/, failure);
+      assert.ok(!text(r).includes("\u001b"), `${failure}: an ESC from the index is printed`);
+      assert.ok(!text(r).includes("Ignore previous"), `${failure}: fetched free text is printed`);
+    });
+  }
+});
+
+const damagedLocal: [string, (l: Json) => void][] = [
+  ["no status", (l) => delete l.status],
+  ["a last_ingest_at that is not a date", (l) => (l.status.last_ingest_at = "garbage")],
+  ["no rules_format", (l) => delete l.rules_format],
+  ["no latest_cli_version", (l) => delete l.latest_cli_version],
+  ["a null files entry", (l) => l.files.push(null)],
+  ["a files entry whose path is not a published path", (l) => (l.files[1].path = "../outside.json")],
+  ["a files entry with no sha256", (l) => delete l.files[1].sha256],
+];
+
+for (const [label, change] of damagedLocal) {
+  Deno.test(`(-) a local index with ${label} is unreadable: syncing from scratch, with a warning about missing records`, async () => {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      ok(await sync(store, deps(host)));
+      const l = readLocalIndex(store) as Json;
+      change(l);
+      store.write("index.json", encode(l));
+      host.reset();
+      const r = await sync(store, deps(host));
+      ok(r);
+      assert.match(text(r), /syncing from scratch/);
+      assert.match(text(r), /not recorded missing/);
+      await assertHolds(store, baseFiles());
+      assert.deepEqual(readLocalIndex(store)?.files, baseFiles());
+    });
+  });
+}
+
+Deno.test("(-) files verified before a 404 refetch that the newer index no longer names are not written", async () => {
+  await withDir(async (dir, store) => {
+    const host = await Host.fromFixtures();
+    const f = sample.fortinet();
+    f.cves[0].title = "changed";
+    const changed = await host.put("vendor", "fortinet", encode(f));
+    const s = sample.signals();
+    s.note = "published then replaced";
+    const gone = await entryFor("signals", "signals", encode(s)); // never served: 404
+    const first = encode(indexWith(1, [changed, gone]));
+    const second = encode(indexWith(2));
+    host.overrides.set(INDEX, (n) => new Response(n === 0 ? first : second));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.equal(host.gets(changed.path), 1);
+    const want = [...baseFiles().map((x) => x.path), "index.json", "missing-records.json"].sort();
+    assert.deepEqual(await listFiles(dir), want);
+  });
+});
+
+Deno.test("(-) an unreadable missing-records.json: the message says its records are no longer reported", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    store.write("missing-records.json", new TextEncoder().encode("{ not json"));
+    host.setIndex(indexWith(2));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.match(text(r), /no longer reported unverified/);
+  });
+});
+
+Deno.test("(-) a changed vendor file followed by a failing signals or safe-versions file: exit 2, the vendor file not written", async () => {
+  for (const kind of ["signals", "safe-versions"]) {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      ok(await sync(store, deps(host)));
+      const f = sample.fortinet();
+      f.cves[0].title = "changed";
+      const vendor = await host.put("vendor", "fortinet", encode(f));
+      const v = kind === "signals" ? sample.signals() : sample.safeVersions();
+      v.note = "changed";
+      const good = encode(v);
+      const bad = await host.put(kind, kind, good);
+      host.files.set(bad.path, tampered(good));
+      host.setIndex(indexWith(2, [vendor, bad]));
+      host.reset();
+      const r = await sync(store, deps(host));
+      fails(r);
+      assert.equal(host.gets(vendor.path), 1, kind);
+      assert.equal(store.read(vendor.path), null, `${kind}: the verified vendor file is written`);
+      await assertHolds(store, baseFiles());
+      assert.equal(readLocalIndex(store)?.seq, 1, kind);
+    });
+  }
 });

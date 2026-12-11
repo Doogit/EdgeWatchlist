@@ -96,11 +96,13 @@ run_cli() { # expected-exit expected-output-fragment args...
 # Exit codes the U4.2 scaffold documents: --help 0, no command 1 (usage), unknown option 1,
 # each stub command 2 ("not implemented yet"). The scaffold has no --version yet, so it is an
 # unknown option; when a unit adds --version, this case changes to exit 0.
-# sync is built (U4.3) and fetches the published data, so it is not run here: any connect would fail
-# this step. Its network behaviour is covered by the recorder test (sync.net.test.ts) and U4.11b.
+# sync is built (U4.3) and fetches the published data, so a plain sync is not run here: any connect
+# would fail this step. Its network behaviour is covered by the recorder test (sync.net.test.ts) and
+# U4.11b. `sync extra` refuses before any file or network access, so sync's dispatch stays covered.
 run_cli 0 "Usage: edge-watchlist" --help
 run_cli 1 "Usage: edge-watchlist"
 run_cli 1 "Unknown option: --version" --version
+run_cli 2 "sync: takes no arguments" sync extra
 for c in check ack safe-versions; do
   run_cli 2 "$c: not implemented yet" "$c"
 done
