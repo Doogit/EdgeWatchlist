@@ -797,6 +797,16 @@ test("an oversized record (over LIMITS.maxRecordChars) is an invalid_record issu
   assert.ok(db.issues().some((i) => i.kind === "invalid_record" && i.cve_id === "CVE-2026-88888"));
 });
 
+test("a record file of exactly 3 bytes per allowed char is read and judged by its char count, not refused unread", async () => {
+  const db = new FakeDb();
+  const size = LIMITS.maxRecordChars * 3;
+  const src = memSource({ "CVE-2026-88889.json": { size, text: () => "x".repeat(LIMITS.maxRecordChars + 1) } });
+  const report = await backfill(cfg("2026-10-01", "2026-11-24"), deps(db, src));
+  assert.ok(src.reads.includes("CVE-2026-88889.json"), "read into memory");
+  assert.equal(report.invalid, 1);
+  assert.ok(db.issues().some((i) => i.kind === "invalid_record" && i.cve_id === "CVE-2026-88889"));
+});
+
 test("a PUBLISHED record with no valid datePublished cannot be placed in a window: an invalid_record issue", async () => {
   const rec = JSON.parse(fixtureText("CVE-2025-62839"));
   rec.cveMetadata.datePublished = "soon";
