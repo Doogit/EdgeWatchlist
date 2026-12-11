@@ -212,7 +212,7 @@ Deno.test("U4.8 (review r2 N4): combining marks and odd spaces are escaped, spac
   const base = sample.safeVersions().rows[1];
   const row = { ...base, product: "fo̶rt i　os", train: "7.6" };
   const t = (await safeVersions(await storeWith([row]), fresh)).out.join("\n");
-  assert.ok(t.includes("fo\\u{336}rt\\u{a0}i\\u{3000}os"), t);
+  assert.ok(t.includes("fo\\u{336}rt\\xa0i\\u{3000}os"), t);
   const fake = { ...base, product: "fortios  7.6  7.6.0  first_fixed  clear_from", train: "7.6", status: "no_fix", lowest_clear: null, lowest_clear_kind: null };
   const f = (await safeVersions(await storeWith([fake]), fresh)).out.find((l) => l.startsWith("fortios"));
   assert.ok(f);
