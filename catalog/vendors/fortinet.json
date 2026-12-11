@@ -341,9 +341,7 @@
      "5.2.1",
      "5.0.6"
     ]
-   },
-   "version_pattern": "^[vV]?\\d\\.\\d{1,2}\\.\\d{1,2}$",
-   "version_hint": "Three-part release number, for example 5.0.5 (a leading v is fine; leave off the build number). Older two-part releases such as 24.1 show as unverified"
+   }
   },
   {
    "slug": "fortisandbox-paas",
@@ -368,9 +366,7 @@
      "5.0.6",
      "4.4.9"
     ]
-   },
-   "version_pattern": "^[vV]?\\d\\.\\d{1,2}\\.\\d{1,2}$",
-   "version_hint": "Three-part release number, for example 5.0.4 (a leading v is fine; leave off the build number). Older builds such as 23.4.4374 show as unverified"
+   }
   },
   {
    "slug": "fortirecorder",

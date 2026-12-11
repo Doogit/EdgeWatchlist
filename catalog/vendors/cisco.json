@@ -166,9 +166,7 @@
      "X8.11.2",
      "X8.6"
     ]
-   },
-   "version_pattern": "^X(?:8\\.[1-9](?:\\.[1-9]\\d?)?|8\\.1\\d\\.(?:0|[1-9]\\d?)|1\\d\\.(?:0|[1-9]\\d?)\\.(?:0|[1-9]\\d?))$",
-   "version_hint": "With the X, as the web interface shows it, for example X15.2.4 or X8.10.0. X8.1 to X8.9 base releases have no third number: type X8.5."
+   }
   },
   {
    "slug": "cisco-emergency-responder",
