@@ -464,11 +464,13 @@ test("property: the order of a CVE's version statements, and of its entries, nev
 const disjointFrom = (core: string): fc.Arbitrary<CnaVersion> => {
   const parts = (core.match(/\d+/g) ?? ["0"]).map(Number);
   const above = [`${core}.1`, `${parts[0] + 1}`, `${parts.slice(0, -1).concat(parts[parts.length - 1] + 1).join(".")}`];
+  const lowered = parts.findIndex((n) => n > 0);
   const options: fc.Arbitrary<CnaVersion>[] = [
-    fc.record({ version: fc.constantFrom("0", "n/a"), lessThan: fc.constantFrom(core, `${core}.0`), status }),
     fc.record({ version: fc.constantFrom(...above), lessThan: fc.constant("*"), status }),
     fc.record({ version: fc.constantFrom(...above), lessThanOrEqual: fc.constantFrom(`${parts[0] + 1}.9`, `${parts[0] + 7}`), status }),
   ];
+  // "0 .. < 0" is empty, not disjoint (U2.10b reads it as unparsed), so "below core" needs a non-zero core.
+  if (lowered >= 0) options.push(fc.record({ version: fc.constantFrom("0", "n/a"), lessThan: fc.constantFrom(core, `${core}.0`), status }));
   // Trains that do not contain `core`: a sibling at every depth, above and below ("8.x", "7.5.x",
   // "7.4.9.x", "6.x", "7.3.x", "7.4.7.x" for 7.4.8), and a deeper train under it ("7.4.8.1.x"). The
   // lower siblings matter most: a train's lower bound already keeps out versions below it, so only
@@ -480,7 +482,6 @@ const disjointFrom = (core: string): fc.Arbitrary<CnaVersion> => {
     if (parts[i] > 0) trains.push(at(parts[i] - 1));
   }
   options.push(fc.record({ version: fc.constantFrom(...trains), status }));
-  const lowered = parts.findIndex((n) => n > 0);
   if (lowered >= 0) {
     // Strictly below: lower one non-zero component and drop the rest.
     const below = parts.slice(0, lowered).concat(parts[lowered] - 1).join(".");
