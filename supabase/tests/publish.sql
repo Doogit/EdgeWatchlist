@@ -31,7 +31,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(57);
+select plan(58);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -377,9 +377,11 @@ select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog
   'ERR 40001', 'B18 a job that read no current file does not replace one made current since');
 select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.aaaaaaaaaaaaaaaa.json', repeat('a', 64), 1, repeat('b', 64))::text$q$),
   '', 'B18 the same bytes already current count as written');
-select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.dddddddddddddddd.json', repeat('d', 64), 1, repeat('a', 64))::text$q$)
-          || '|' || (select sha256 from ops.publish_files where kind = 'catalog' and name = 'catalog'),
-  '|' || repeat('d', 64), 'B18 the sha the job read is replaced');
+-- The read-back is its own statement: a subquery in the same statement sees the snapshot from before the write.
+select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.dddddddddddddddd.json', repeat('d', 64), 1, repeat('a', 64))::text$q$),
+  '', 'B18 the write over the sha the job read succeeds');
+select is((select sha256 from ops.publish_files where kind = 'catalog' and name = 'catalog'),
+  repeat('d', 64), 'B18 the sha the job read is replaced');
 
 select * from finish();
 rollback;
