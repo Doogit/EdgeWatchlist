@@ -4,7 +4,7 @@
 // the code (CI plan 4a).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -177,6 +177,26 @@ test("SF1/SF2 the guards take github values through env, not ${{ }} in the scrip
 
 test("SF1 the comment no longer claims the push trigger assumes U0.13", () => {
   assert.ok(!/assumes U0\.13/.test(text));
+});
+
+test("every npm ci in a supabase-prod job runs with --ignore-scripts, so no install script runs next to the key", () => {
+  const dir = `${repoRoot}.github/workflows/`;
+  let seen = 0;
+  for (const name of readdirSync(dir).filter((n) => /\.ya?ml$/.test(n))) {
+    // biome-ignore lint/suspicious/noExplicitAny: parsed workflow
+    const w = parse(readFileSync(dir + name, "utf8")) as any;
+    for (const [id, job] of Object.entries(w.jobs ?? {}) as [string, { environment?: unknown; steps?: { run?: string }[] }][]) {
+      const env = typeof job.environment === "string" ? job.environment : (job.environment as { name?: string } | undefined)?.name;
+      if (env !== "supabase-prod") continue;
+      for (const s of job.steps ?? []) {
+        for (const m of (s.run ?? "").matchAll(/\bnpm (?:ci|install|i)\b[^\n]*/g)) {
+          seen++;
+          assert.match(m[0], /--ignore-scripts\b/, `${name} job ${id}: ${m[0]}`);
+        }
+      }
+    }
+  }
+  assert.ok(seen >= 4, `expected the npm ci steps of seed, backfill, unmapped-report and storage-probe, saw ${seen}`);
 });
 
 test("E10 npm run check-workflows passes on the repo with the push trigger", () => {

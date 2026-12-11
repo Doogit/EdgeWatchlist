@@ -270,7 +270,7 @@ test("evaluate: a healthy status passes every rule", () => {
 
 test("evaluate: a snapshot older than STALE_AFTER_MS fails snapshot-fresh (stale fails closed)", () => {
   assert.deepEqual(evaluate(HEALTHY, new Date(GEN + STALE_AFTER_MS)), [], "exactly at the threshold is fresh");
-  const out = evaluate(status({ cvelist_last_ok_at: iso(GEN + STALE_AFTER_MS) }), new Date(GEN + STALE_AFTER_MS + 1));
+  const out = evaluate(status({ cvelist_last_ok_at: iso(GEN) }), new Date(GEN + STALE_AFTER_MS + 1));
   assert.equal(out.length, 1, out.join("; "));
   assert.match(out[0], /^snapshot-fresh: /);
 });
@@ -288,8 +288,8 @@ test("evaluate: generated_at more than FUTURE_SKEW_MS ahead fails snapshot-fresh
 
 test("evaluate: cvelist more than 2 hours behind fails cvelist-lag; exactly 2 hours passes", () => {
   assert.equal(CVELIST_MAX_LAG_MS, 2 * 3600 * 1000);
-  assert.deepEqual(evaluate(status({ cvelist_last_ok_at: iso(NOW.getTime() - CVELIST_MAX_LAG_MS) }), NOW), []);
-  const out = evaluate(status({ cvelist_last_ok_at: iso(NOW.getTime() - CVELIST_MAX_LAG_MS - 1000) }), NOW);
+  assert.deepEqual(evaluate(status({ cvelist_last_ok_at: iso(GEN - CVELIST_MAX_LAG_MS) }), NOW), []);
+  const out = evaluate(status({ cvelist_last_ok_at: iso(GEN - CVELIST_MAX_LAG_MS - 1000) }), NOW);
   assert.equal(out.length, 1, out.join("; "));
   assert.match(out[0], /^cvelist-lag: /);
 });
@@ -301,12 +301,23 @@ test("evaluate: cvelist last_ok_at null (never ingested) fails cvelist-lag", () 
 });
 
 test("evaluate: cvelist last_ok_at more than FUTURE_SKEW_MS in the future fails cvelist-lag (fails closed); within the skew passes", () => {
-  assert.deepEqual(evaluate(status({ cvelist_last_ok_at: iso(NOW.getTime() + FUTURE_SKEW_MS) }), NOW), []);
-  for (const t of [iso(NOW.getTime() + FUTURE_SKEW_MS + 1000), "2099-01-01T00:00:00Z"]) {
+  assert.deepEqual(evaluate(status({ cvelist_last_ok_at: iso(GEN + FUTURE_SKEW_MS) }), NOW), []);
+  for (const t of [iso(GEN + FUTURE_SKEW_MS + 1000), "2099-01-01T00:00:00Z"]) {
     const out = evaluate(status({ cvelist_last_ok_at: t }), NOW);
     assert.equal(out.length, 1, `${t}: ${out.join("; ")}`);
     assert.match(out[0], /^cvelist-lag: /);
   }
+});
+
+test("evaluate: cvelist-lag is measured from the snapshot's generated_at, not the runner's clock", () => {
+  // The snapshot is 20 minutes old (still fresh); at generated_at ingest was 1 h 50 min behind.
+  const now = new Date(GEN + 20 * 60_000);
+  const lastOk = iso(GEN - CVELIST_MAX_LAG_MS + 10 * 60_000);
+  assert.deepEqual(evaluate(status({ cvelist_last_ok_at: lastOk }), now), []);
+  // A last_ok_at after generated_at (but before the runner's clock) is in the future for the snapshot.
+  const ahead = evaluate(status({ cvelist_last_ok_at: iso(GEN + FUTURE_SKEW_MS + 60_000) }), new Date(GEN + 2 * FUTURE_SKEW_MS));
+  assert.equal(ahead.length, 1, ahead.join("; "));
+  assert.match(ahead[0], /^cvelist-lag: .*future/);
 });
 
 test("evaluate: any failed job fails failed-jobs", () => {
@@ -486,7 +497,7 @@ test("D2 O6 a paused ingest (last_ok_at 2 h old, data lag frozen at 0) still fai
     true,
   );
   const out = evaluate(
-    status({ cvelist_last_ok_at: iso(NOW.getTime() - CVELIST_MAX_LAG_MS - 60_000), cvelist_data_lag_seconds: 0 }),
+    status({ cvelist_last_ok_at: iso(GEN - CVELIST_MAX_LAG_MS - 60_000), cvelist_data_lag_seconds: 0 }),
     NOW,
   );
   assert.equal(out.length, 1);
@@ -573,7 +584,7 @@ test("runOpsCheck: a stale snapshot exits 1", async () => {
 });
 
 test("runOpsCheck: ingestion stopped for more than 2 hours exits 1", async () => {
-  const r = await run(ok(bodyOf({ cvelist_last_ok_at: iso(NOW.getTime() - CVELIST_MAX_LAG_MS - 60_000) })));
+  const r = await run(ok(bodyOf({ cvelist_last_ok_at: iso(GEN - CVELIST_MAX_LAG_MS - 60_000) })));
   assert.equal(r.code, 1);
   assert.ok(r.lines.some((l) => l.startsWith("FAIL cvelist-lag: ")), r.log);
 });

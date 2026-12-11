@@ -107,6 +107,17 @@ test("tap: TODO and SKIP directives are inconclusive and lose the directive from
   );
 });
 
+test("tap: a TODO directive is kept on the test, a SKIP is not a TODO", () => {
+  const r = parseTap(tap("directive.tap"));
+  assert.deepEqual(
+    r.map((t) => [t.name, t.todo]),
+    [
+      ["todo one", true],
+      ["skip one", false],
+    ],
+  );
+});
+
 test("tap: TypeError without an assertion error is inconclusive", () => {
   const r = parseTap(tap("typeerror.tap"));
   assert.equal(r.length, 1);
@@ -594,6 +605,73 @@ test("tests-first cli: a merge that keeps main's copy of a tests-commit file fai
   const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
   assert.equal(r.status, 1, out(r));
   assert.match(out(r), /later commit edits tests files but is not "test: fix \.\.\.": Merge branch 'main'/);
+});
+
+// The gate's own lines only: the fixture's TAP inside a failure message would read as subtests
+// when this file is itself run under the tests-first gate.
+const gateOut = (r: { stdout: string; stderr: string }) =>
+  out(r)
+    .split("\n")
+    .filter((l) => l.startsWith("tests-first:"))
+    .join("\n");
+
+test("tests-first cli: a test: fix that deletes an added test from a modified file fails", () => {
+  const { repo, base } = newRepo({
+    "packages/x/impl.mjs": "export const value = () => 1;\n",
+    "packages/x/test/value.test.mjs": valueTest("value is at least 1", 1).replace("assert.equal(value(), 1)", "assert.ok(value() >= 1)"),
+  });
+  const existing = readFileSync(join(repo, "packages/x/test/value.test.mjs"), "utf8");
+  put(repo, "packages/x/test/value.test.mjs", `${existing}\ntest("value is 2", () => {\n  assert.equal(value(), 2);\n});\n`);
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  put(repo, "packages/x/test/value.test.mjs", existing);
+  commitAll(repo, "test: fix drop the new test");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 1, gateOut(r));
+  assert.match(out(r), /tests missing at head: packages\/x\/test\/value\.test\.mjs \(1 passing, 2 at the tests commit\)/);
+});
+
+test("tests-first cli: a backdated side-branch commit merged after the tests commit is still checked", () => {
+  const { repo, base } = newRepo({ "packages/x/impl.mjs": "export const value = () => 1;\n" });
+  put(repo, "packages/x/test/value.test.mjs", valueTest("value is 2", 2));
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  git(repo, "checkout", "-q", "-b", "side", base);
+  put(repo, "packages/x/fixtures/data.json", "{}\n");
+  git(repo, "add", "-A");
+  const old = "2001-01-01T00:00:00Z";
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "feat: side"], {
+    cwd: repo,
+    env: { ...cleanEnv, GIT_AUTHOR_DATE: old, GIT_COMMITTER_DATE: old },
+  });
+  git(repo, "checkout", "-q", "feature");
+  git(repo, "merge", "-q", "--no-edit", "side");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 1, gateOut(r));
+  assert.match(out(r), /later commit edits tests files but is not "test: fix \.\.\.": feat: side/);
+});
+
+test("tests-first cli: a TODO test the tests commit did not add does not fail the check at head", () => {
+  const { repo, base } = newRepo({
+    "packages/x/impl.mjs": "export const value = () => 1;\n",
+    "packages/x/test/value.test.mjs": `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { value } from "../impl.mjs";
+
+test("later", { todo: true }, () => {
+  assert.equal(value(), 99);
+});
+`,
+  });
+  const existing = readFileSync(join(repo, "packages/x/test/value.test.mjs"), "utf8");
+  put(repo, "packages/x/test/value.test.mjs", `${existing}\ntest("value is 2", () => {\n  assert.equal(value(), 2);\n});\n`);
+  commitAll(repo, "test: X expected behaviour");
+  put(repo, "packages/x/impl.mjs", "export const value = () => 2;\n");
+  commitAll(repo, "feat: make it pass");
+  const r = runCli(repo, base, git(repo, "rev-parse", "HEAD"));
+  assert.equal(r.status, 0, gateOut(r));
 });
 
 test("tests-first cli: an unresolvable base exits non-zero with a message", () => {

@@ -603,7 +603,7 @@ test("weekly.yml: the day-45 check cannot stop the issue step, the state check a
   const state = steps.findIndex((s) => /schedule-watch\.ts\s+--watched-except/.test(s.run ?? ""));
   assert.ok(state > issue, "the state check follows the issue step");
   assert.equal(normIf(steps[state].if), "!cancelled()&&steps.deps.outcome=='success'");
-  assert.equal(depsStep(steps), "npm ci", "the install step has id deps");
+  assert.equal(depsStep(steps), "npm ci --ignore-scripts", "the install step has id deps and runs no install scripts");
   const last = steps.length - 1;
   assert.ok(last > state, "a final step follows the state check");
   assert.equal(normIf(steps[last].if), "always()&&steps.age.outcome=='failure'");

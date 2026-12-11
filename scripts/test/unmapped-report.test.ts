@@ -353,6 +353,16 @@ test("E6: ampersand and backslash are escaped first, so entities and pipes stay 
   assert.ok(md.includes("x\\\\\\|y"), "a backslash is doubled and the pipe is escaped");
 });
 
+test("E6: Markdown links, images, emphasis, headings and autolinks in CNA strings render as plain text", () => {
+  const hostile = ["[click](https://evil.example)", "![img](https://evil.example/x.png)", "*bold* _em_ ~~del~~ #tag", "see www.evil.example now"];
+  const md = renderMarkdown(buildReport(hostile.map((p, i) => row(`CVE-2026-${7200 + i}`, "V", p))), NOW);
+  assert.ok(md.includes("\\[click\\]\\(https:&#47;&#47;evil.example\\)"), md);
+  assert.ok(md.includes("\\!\\[img\\]\\(https:&#47;&#47;evil.example/x.png\\)"), md);
+  assert.ok(md.includes("\\*bold\\* \\_em\\_ \\~\\~del\\~\\~ \\#tag"), md);
+  assert.ok(md.includes("see www&#46;evil.example now"), md);
+  assert.ok(!md.includes("://"), "no autolink scheme survives");
+});
+
 // Minimal RFC 4180 parser for the round trip.
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];

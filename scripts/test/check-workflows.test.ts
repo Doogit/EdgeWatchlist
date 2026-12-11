@@ -324,6 +324,28 @@ for (const [name, bad] of [
   });
 }
 
+test("rule 5: a supabase-prod workflow runs only on push to main, schedule and workflow_dispatch", () => {
+  const v = checkRepo(`${repos}fail-prod-triggers`).violations;
+  assert.ok(
+    v.every((x) => x.rule === 5),
+    JSON.stringify(v),
+  );
+  const lines = v.map((x) => `${x.file}: ${x.message}`);
+  for (const want of [
+    /seed\.yml: .*push.*branches/,
+    /seed\.yml: .*push.*tags/,
+    /seed\.yml: trigger pull_request_target/,
+    /backfill\.yml: .*push.*branches/,
+    /backfill\.yml: trigger workflow_call/,
+    /anon-check\.yml: trigger pull_request/,
+  ]) {
+    assert.ok(
+      lines.some((l) => want.test(l)),
+      `${want}: ${JSON.stringify(lines)}`,
+    );
+  }
+});
+
 test("model-text.yml generate (model key) and publish (supabase-prod) pass, with backfill", () => {
   assert.deepEqual(checkRepo(`${repos}pass-model-text-allowlist`), { files: 2, violations: [] });
 });
