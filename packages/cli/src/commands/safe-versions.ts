@@ -26,12 +26,14 @@ const MAX_CELL = 200;
 function show(s: string): string {
   const chars = Array.from(s);
   const clipped = chars.length > MAX_CELL ? `${chars.slice(0, MAX_CELL).join("")}...` : s;
-  return Array.from(clipped, (c) => {
+  const body = Array.from(clipped, (c) => {
     if (c === "\\") return "\\\\";
-    if (c === " " || !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Zs}\p{M}]/u.test(c)) return c;
+    if (c === " " || !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}\p{M}\u115f\u1160\u3164\uffa0]/u.test(c)) return c;
     const n = c.codePointAt(0) as number;
     return n < 0x100 ? `\\x${n.toString(16).padStart(2, "0")}` : `\\u{${n.toString(16)}}`;
   }).join("").replace(/ {2,}/g, " ");
+  // A single edge space is hidden by column padding, so it is shown as \x20.
+  return body.replace(/^ /, "\\x20").replace(/ $/, "\\x20");
 }
 
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i;
@@ -78,6 +80,18 @@ function tableLags(rows: Row[], dataAt: string): boolean {
   return d !== null && Date.parse(dataAt) - Date.parse(d) > 24 * 3600 * 1000;
 }
 
+// The other direction: a table dated well after the data it claims to describe.
+function tableAhead(rows: Row[], dataAt: string): boolean {
+  const d = earliestAsOf(rows);
+  return d !== null && Date.parse(d) - Date.parse(dataAt) > 24 * 3600 * 1000;
+}
+
+// Every row carries its own coverage; the top-level window is stated only if no row differs.
+function windowsDiffer(rows: Row[], top: unknown): boolean {
+  const want = windowText(top);
+  return rows.some((r) => windowText((r as { coverage?: unknown }).coverage) !== want);
+}
+
 export async function safeVersions(
   store: Store,
   now: () => Date,
@@ -117,9 +131,12 @@ export async function safeVersions(
   const lines = table.map((t) => `${t.slice(0, 4).map((c, i) => c + " ".repeat(width[i] - Array.from(c).length)).join("  ")}  ${t[4]}`);
   const out = [
     "Per product and release train: the lowest version with no listed CVE.",
-    `Window: ${windowText(r.data.coverage)}. Table as of ${tableDate(rows)}. Data as of ${r.index.status.last_ingest_at}.`,
+    `Window: ${windowsDiffer(rows, r.data.coverage) ? "the window differs between rows" : windowText(r.data.coverage)}. Table as of ${tableDate(rows)}. Data as of ${r.index.status.last_ingest_at}.`,
     ...(tableLags(rows, r.index.status.last_ingest_at)
       ? ["Warning: the table is more than 24 hours older than the data; it may have stopped being rebuilt."]
+      : []),
+    ...(tableAhead(rows, r.index.status.last_ingest_at)
+      ? ["Warning: the table is dated more than 24 hours after the data; its date cannot be trusted."]
       : []),
     "",
     ...(rows.length === 0 ? ["no rows in the published table"] : lines),
