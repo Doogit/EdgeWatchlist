@@ -254,6 +254,36 @@ Deno.test("U4.8 (review r3 N3): a table more than 24 hours older than the data c
   assert.ok(!ok.out.join("\n").includes("Warning:"), ok.out.join("\n"));
 });
 
+Deno.test("U4.8 (review r4 N1): a leading or trailing space and invisible fillers cannot hide a repeated pair", async () => {
+  const base = sample.safeVersions().rows[1];
+  const a = { ...base, product: "fortios", train: "6.4" };
+  const b = { ...base, product: "fortios ", train: "6.4", status: "no_fix", lowest_clear: null, lowest_clear_kind: null };
+  const t1 = (await safeVersions(await storeWith([a, b]), fresh)).out.filter((l) => l.startsWith("fortios"));
+  assert.equal(t1.length, 2);
+  for (const l of t1) assert.equal(cells(l)[4], "unknown", l);
+  assert.ok(t1.some((l) => l.includes("\\x20")), t1.join("\n"));
+  const c = { ...base, product: "fortiosㅤ", train: "6.4", status: "no_fix", lowest_clear: null, lowest_clear_kind: null };
+  const out = (await safeVersions(await storeWith([c]), fresh)).out.join("\n");
+  assert.ok(!out.includes("ㅤ"), "filler echoed raw");
+  assert.ok(out.includes("\\u{3164}"), out);
+});
+
+Deno.test("U4.8 (review r4 N2): a row whose own window differs from the table's is said so", async () => {
+  const rows = sample.safeVersions().rows;
+  const same = (await safeVersions(await syncedStore(), fresh)).out.join("\n");
+  assert.ok(!same.includes("differs between rows"), same);
+  const odd = rows.map((r: Json, i: number) => (i === 0 ? { ...r, coverage: { since: "2020-01-01", plus_kev: false } } : r));
+  const out = (await safeVersions(await storeWith(odd), fresh)).out.join("\n");
+  assert.ok(out.includes("the window differs between rows"), out);
+});
+
+Deno.test("U4.8 (review r4 N3): a table dated after the data also carries a warning", async () => {
+  const future = await storeWith(sample.safeVersions().rows.map((r: Json) => ({ ...r, as_of: "2099-01-01T00:00:00Z" })));
+  const r = await safeVersions(future, fresh);
+  assert.equal(r.exitCode, 0);
+  assert.ok(r.out.join("\n").includes("Warning: the table is dated more than 24 hours after the data"), r.out.join("\n"));
+});
+
 Deno.test("U4.8 (-): a very long data string is clipped", async () => {
   const row = { ...sample.safeVersions().rows[1], product: "p".repeat(5000) };
   const r = await safeVersions(await storeWith([row]), fresh);
