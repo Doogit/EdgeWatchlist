@@ -6,6 +6,7 @@
 // Every sample must validate against every 1.x schema of its kind. Against older schemas that is "new output still
 // fits every frozen 1.x schema" (only fields are added within 1.x); against newer ones it is "frozen samples still
 // fit the newest schema". Every schema needs a sample and every sample a schema.
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -101,9 +102,32 @@ export function checkSchemas(schemaDir: string = DEFAULT_DIR): string[] {
   return failures;
 }
 
+const FROZEN_PATH = /^schemas\/v1\/(?:[a-z][a-z-]*\.1\.\d+\.schema\.json|fixtures\/[a-z][a-z-]*\.1\.\d+(?:\.[a-z0-9-]+)?\.json)$/;
+
+/**
+ * Released schemas and samples are frozen (README). Takes `git diff --name-status --no-renames <base> HEAD` output and
+ * returns one message per frozen file that was modified or deleted; added files pass.
+ */
+export function frozenViolations(nameStatus: string): string[] {
+  const out: string[] = [];
+  for (const line of nameStatus.split("\n")) {
+    const [status, path] = line.split("\t");
+    if (!status || !path || status.startsWith("A") || !FROZEN_PATH.test(path)) continue;
+    out.push(`${path}: frozen file was ${status.startsWith("D") ? "deleted" : "modified"}; add a new minor version instead`);
+  }
+  return out;
+}
+
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
-  const failures = checkSchemas(process.argv[2] ?? DEFAULT_DIR);
+  const baseAt = process.argv.indexOf("--base");
+  const base = baseAt > 0 ? process.argv[baseAt + 1] : undefined;
+  const dirArg = process.argv.slice(2).find((a, i, all) => !a.startsWith("--") && all[i - 1] !== "--base");
+  const failures = checkSchemas(dirArg ?? DEFAULT_DIR);
+  if (base) {
+    const names = execFileSync("git", ["diff", "--name-status", "--no-renames", base, "HEAD"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    failures.push(...frozenViolations(names));
+  }
   for (const f of failures) console.error(f);
   console.log(failures.length === 0 ? "check-schemas: ok" : `check-schemas: ${failures.length} failure(s)`);
   process.exit(failures.length > 0 ? 1 : 0);

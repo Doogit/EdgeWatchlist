@@ -13,7 +13,7 @@
 // Usage (repo root):  npx tsx scripts/schema-samples.ts --write    writes schemas/v1/fixtures/<kind>.1.0.json
 // Importing this file has no side effects.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
@@ -187,8 +187,10 @@ async function vendorSample(files: CatalogFile[], vendor: string, ids: string[])
     const out = await parseRecord(text, { cveId: id, upstreamAt }, catalog);
     if (out.kind !== "record") throw new Error(`${id}: parseRecord gave ${out.kind}`);
     const row = out.row;
+    // An issue row names no vendor, so match its vendor string against this vendor's entries (another vendor's unmapped product stays out).
+    const vendorRaws = new Set(row.entries.filter((e) => e.vendor_id === vendorId).map((e) => e.vendor_raw));
     for (const i of out.issues) {
-      if (i.kind === "unmapped_product") unmapped.set(i.product_raw, (unmapped.get(i.product_raw) ?? new Set()).add(id));
+      if (i.kind === "unmapped_product" && vendorRaws.has(i.vendor_raw)) unmapped.set(i.product_raw, (unmapped.get(i.product_raw) ?? new Set()).add(id));
     }
     // Entries name a product; an unmapped product string of this vendor goes in unmapped_products (D-13), not here.
     const mine = row.entries.filter((e) => e.container === "cna" && e.vendor_id === vendorId && e.product_id !== null);
@@ -225,8 +227,9 @@ async function vendorSample(files: CatalogFile[], vendor: string, ids: string[])
         has_unparsed: e.has_unparsed,
         exact_only: e.exact_only,
       })),
+      // ADP notes are per vendor too: only this vendor's entries.
       adp_notes: row.entries
-        .filter((e) => e.container !== "cna")
+        .filter((e) => e.container !== "cna" && e.vendor_id === vendorId)
         .map((e) => ({ container: e.container, vendor_raw: e.vendor_raw, product_raw: e.product_raw, default_status: e.default_status, rules: e.rules })),
     });
   }
@@ -365,6 +368,10 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     attribution: ATTRIBUTION,
     devices: [{ client: DEVICE.client, device: DEVICE.device, vendor: DEVICE.vendor, product: DEVICE.product, version: DEVICE.version, model: DEVICE.model, counts }],
     rows,
+    // Input rows that map to no device (csv-spec): never dropped. An example of an unmapped product string.
+    input_rows: [
+      { line: 5, client: DEVICE.client, device: "fw-branch-02", vendor: "Fortinet", product: "FortiExample", version: "1.0", verdict: "unverified", reason: "product name not yet mapped: FortiExample" },
+    ],
   };
 }
 
@@ -462,11 +469,17 @@ export const FIXTURES_DIR = join(ROOT, "schemas/v1/fixtures");
 
 async function main(): Promise<void> {
   if (!process.argv.includes("--write")) {
-    console.error("usage: tsx scripts/schema-samples.ts --write");
+    console.error("usage: tsx scripts/schema-samples.ts --write [--force]");
     process.exit(1);
   }
+  const force = process.argv.includes("--force");
   for (const s of await buildSamples()) {
     const path = join(FIXTURES_DIR, sampleFileName(s, SAMPLE_VERSION));
+    // Released samples are frozen: never overwrite one unless asked (only for a sample not yet released).
+    if (existsSync(path) && !force) {
+      console.error(`skipped ${path}: exists and is frozen (--force to overwrite an unreleased sample)`);
+      continue;
+    }
     writeFileSync(path, sampleText(s.data));
     console.log(`wrote ${path}`);
   }

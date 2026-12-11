@@ -6,7 +6,6 @@
   "required": ["schema_version", "coverage", "vendors"],
   "properties": {
     "schema_version": { "$ref": "#/definitions/schema_version" },
-    "generated_at": { "type": "string" },
     "coverage": { "$ref": "#/definitions/coverage" },
     "vendors": {
       "type": "array",

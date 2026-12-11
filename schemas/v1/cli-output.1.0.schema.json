@@ -12,7 +12,8 @@
     "coverage",
     "attribution",
     "devices",
-    "rows"
+    "rows",
+    "input_rows"
   ],
   "properties": {
     "schema_version": { "$ref": "#/definitions/schema_version" },
@@ -69,7 +70,11 @@
           "acknowledged_at"
         ],
         "properties": {
-          "cve": { "type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$" },
+          "cve": {
+            "description": "null: the verdict is for the whole device (for example an unmapped product or data out of sync), see reason",
+            "type": ["string", "null"],
+            "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$"
+          },
           "verdict": { "type": "string" },
           "reason": { "type": "string" },
           "note": { "type": ["string", "null"] },
@@ -86,6 +91,25 @@
           "change": { "type": ["string", "null"] },
           "first_seen": { "type": "string" },
           "acknowledged_at": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "input_rows": {
+      "description": "Input rows that map to no device: unverified (cannot be parsed, not in catalog, ambiguous) or out of scope. Never dropped (rule 2). Name fields are absent or null where the cells cannot be mapped.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["line", "verdict", "reason"],
+        "properties": {
+          "line": { "type": "integer", "minimum": 1 },
+          "verdict": { "type": "string" },
+          "reason": { "type": "string" },
+          "client": { "type": ["string", "null"] },
+          "device": { "type": ["string", "null"] },
+          "vendor": { "type": ["string", "null"] },
+          "product": { "type": ["string", "null"] },
+          "version": { "type": ["string", "null"] },
+          "model": { "type": ["string", "null"] }
         }
       }
     }
