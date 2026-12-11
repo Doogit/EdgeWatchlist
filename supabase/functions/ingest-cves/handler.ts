@@ -10,7 +10,8 @@
 // issues, publish_log, cursor, run). D1: the next batch takes a new db.start()
 // (its own run row) unless nothing is pending ("caught_up"), the fetch deadline
 // cut the batch or BATCH_START_DEADLINE_MS has passed ("time"), CPU_BUDGET_MS
-// is used up, the deltaLog parse aside ("cpu"), or the lock is held elsewhere ("lock"). Any fetch or
+// is used up, the deltaLog parse aside ("cpu"), one more batch could fetch past
+// MAX_FETCHED_PER_INVOCATION ("items"), or the lock is held elsewhere ("lock"). Any fetch or
 // deltaLog failure calls db.fail for that batch's run, leaves the cursor where
 // the batch before left it, and ends the invocation (500). A start RPC that
 // throws between batches is logged and ends the invocation (500, stopped
@@ -69,6 +70,16 @@ export const BATCH_START_DEADLINE_MS = 38_000;
 // per record, that is 4 batches of 100 (test D1-H10). The throughput is
 // unproven on hosted until batches and stopped per invocation are read back.
 export const CPU_BUDGET_MS = 1_500;
+
+// No batch starts that could take this invocation's fetched records past this.
+// Hosted, 2026-12-10 (v7 catch-up): the platform ended 16 invocations with
+// WORKER_RESOURCE_LIMIT (HTTP 546). Every invocation that fetched 1,796 or more
+// records in all was killed except one; every one at 1,771 or fewer finished
+// its batches, one of them (1,774) then answering 546. Summed cpu_ms did not
+// predict it (killed at 1,142, clean at 3,432): the cost is per fetched record,
+// outside the timed parse sections. 800 is under half of 1,774 and still drains
+// 76,800 records a day against about 2,870 arriving (test D1-H14d).
+export const MAX_FETCHED_PER_INVOCATION = 800;
 
 // Record fetches in flight at once. 100 fetches of about 0.1-0.5 s each take
 // 2-7 s at 8 in flight, far inside the deadline, while staying polite to
@@ -131,6 +142,7 @@ export interface Deps {
   maxItems: number;
   batchStartMs: number; // no new batch once this long has passed since the request start
   cpuBudgetMs: number; // no new batch once this invocation's summed cpu_ms reaches this
+  maxFetched: number; // no new batch once maxItems more fetched records could pass this
   now(): number; // milliseconds, monotonic (performance.now in production)
   sleep(ms: number): Promise<void>;
 }
@@ -167,7 +179,7 @@ function pendingAt(entries: DeltaEntry[], cursor: string): DeltaEntry[] {
 }
 
 type Run = { runId: number; cursor: string | null };
-type Stopped = "caught_up" | "time" | "cpu" | "lock";
+type Stopped = "caught_up" | "time" | "cpu" | "items" | "lock";
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const denied = checkSecret(req, deps.secret);
@@ -198,14 +210,17 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   let started = t0;
   let prev: string | null = null; // the cursor the batch before left
   let cpuUsed = 0;
+  let fetchedTotal = 0;
   for (let batches = 1; ; batches++) {
     const done = await runBatch(run, started, prev);
     if (done === null) return json(500, { status: "failed", run_id: run.runId });
     cpuUsed += done.stats.cpu_ms;
+    fetchedTotal += done.stats.fetched;
     let stopped: Stopped;
     if (done.caughtUp) stopped = "caught_up";
     else if (done.stats.deadline_cut || deps.now() - t0 >= deps.batchStartMs) stopped = "time";
     else if (cpuUsed - logCpu >= deps.cpuBudgetMs) stopped = "cpu";
+    else if (fetchedTotal + deps.maxItems > deps.maxFetched) stopped = "items";
     else {
       started = deps.now();
       let next: Run | null;
