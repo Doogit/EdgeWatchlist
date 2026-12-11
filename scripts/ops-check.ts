@@ -75,9 +75,10 @@ export const RULES: Rule[] = [
   },
   {
     id: "cvelist-lag",
-    check: (s, now) => {
+    // Measured at the snapshot's generated_at, when last_ok_at was read; snapshot-fresh covers its age.
+    check: (s) => {
       if (s.cvelist_last_ok_at === null) return "cvelist never ingested";
-      const lag = now.getTime() - ms(s.cvelist_last_ok_at);
+      const lag = ms(s.generated_at) - ms(s.cvelist_last_ok_at);
       if (-lag > FUTURE_SKEW_MS) return "cvelist last_ok_at is in the future";
       return lag > CVELIST_MAX_LAG_MS ? `cvelist ${Math.round(lag / 60000)} min behind` : null;
     },

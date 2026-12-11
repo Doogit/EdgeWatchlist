@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type Trailer = { kind: "n/a" | "manual"; reason: string } | { kind: "invalid"; raw: string };
-export type TapTest = { file?: string; name: string; ok: boolean; inconclusive: boolean };
+export type TapTest = { file?: string; name: string; ok: boolean; inconclusive: boolean; todo: boolean };
 export type AddedTest = { name: string; ok: boolean; inconclusive: boolean };
 export type DecideInput = {
   paths: string[];
@@ -56,7 +56,7 @@ export function checkFixCommits(subjects: string[]): string[] {
   return subjects.filter((s) => !s.startsWith("test: fix "));
 }
 
-type Node = { indent: number; name: string; ok: boolean; directive: boolean; block: string; children: Node[] };
+type Node = { indent: number; name: string; ok: boolean; directive: boolean; todo: boolean; block: string; children: Node[] };
 
 export function parseTap(tap: string): TapTest[] {
   const lines = tap.split(/\r?\n/);
@@ -78,8 +78,16 @@ export function parseTap(tap: string): TapTest[] {
     const children: Node[] = [];
     while (pending.length > 0 && pending[pending.length - 1].indent > indent) children.unshift(pending.pop() as Node);
     const rawName = (m[3] ?? "").trim();
-    const d = /^(.*?)\s+#\s*(?:TODO|SKIP)\b.*$/i.exec(rawName);
-    pending.push({ indent, name: d ? d[1].trim() : rawName, ok: m[2] === "ok", directive: d !== null, block, children });
+    const d = /^(.*?)\s+#\s*(TODO|SKIP)\b.*$/i.exec(rawName);
+    pending.push({
+      indent,
+      name: d ? d[1].trim() : rawName,
+      ok: m[2] === "ok",
+      directive: d !== null,
+      todo: d?.[2].toUpperCase() === "TODO",
+      block,
+      children,
+    });
   }
   const out: TapTest[] = [];
   const walk = (n: Node, prefix: string): void => {
@@ -95,7 +103,7 @@ export function parseTap(tap: string): TapTest[] {
       (/ERR_ASSERTION/.test(n.block) || /not implemented/i.test(n.block)) &&
       !/ERR_MODULE_NOT_FOUND|Cannot find module/.test(n.block);
     const inconclusive = n.directive || (!n.ok && !red);
-    out.push({ ...(loc ? { file: loc[1] } : {}), name, ok: n.ok, inconclusive });
+    out.push({ ...(loc ? { file: loc[1] } : {}), name, ok: n.ok, inconclusive, todo: n.todo });
   };
   for (const n of pending) walk(n, "");
   return out;
@@ -207,27 +215,39 @@ function runTap(root: string, repoFile: string, showTap = false): TapTest[] {
 // checked here too: every test in those files must pass in the checked-out tree.
 // A file deleted since the tests commit is skipped (deleting a test is a gate-file change).
 // Paths are repo-relative, so this runs from the repo root (main chdirs there).
-// A file must also keep at least as many passing named tests as were added to it (an emptied
-// file reports only a file-level "ok"); counting, not names, lets a test: fix rename a test.
-function headFailures(testFiles: string[], added: (AddedTest & { file: string })[]): string[] {
+// A file must also keep at least as many passing named tests as it had at the tests commit (an
+// emptied file reports only a file-level "ok", and a test: fix must not delete a test);
+// counting, not names, lets a test: fix rename a test. A TODO test the tests commit did not add
+// is neither a failure nor counted.
+function headFailures(testFiles: string[], added: (AddedTest & { file: string })[], named: Map<string, number>): string[] {
   const failures: string[] = [];
   for (const f of testFiles) {
     if (!existsSync(f)) continue;
     const tests = runTap(process.cwd(), f);
+    const addedNames = new Set(added.filter((a) => a.file === f).map((a) => a.name));
     for (const t of tests) {
+      if (t.todo && !addedNames.has(t.name)) continue;
       // inconclusive covers load failures and TODO/SKIP directives, which are not a pass
       if (!t.ok || t.inconclusive) failures.push(`fails at head: ${f} :: ${t.name}`);
     }
     // Node names the file-level entry by the path it was run with, which is package-relative.
     const runFile = testRunDir(process.cwd(), f).file;
     const passing = tests.filter((t) => t.ok && !t.inconclusive && !isTapFileEntry(t.name, runFile)).length;
-    const want = added.filter((a) => a.file === f).length;
-    if (passing < want) failures.push(`no tests ran at head: ${f} (${passing} passing, ${want} added)`);
+    const want = named.get(f) ?? 0;
+    if (passing < want) {
+      failures.push(`${passing === 0 ? "no tests ran at head" : "tests missing at head"}: ${f} (${passing} passing, ${want} at the tests commit)`);
+    }
   }
   return failures;
 }
 
-function computeRed(testsSha: string, testFiles: string[]): (AddedTest & { file: string })[] {
+// The named tests in each file at the tests commit: no file-level entry, no TODO or SKIP.
+function namedCount(dir: string, f: string, tests: TapTest[]): number {
+  const runFile = testRunDir(dir, f).file;
+  return tests.filter((t) => !t.todo && !(t.inconclusive && t.ok) && !isTapFileEntry(t.name, runFile)).length;
+}
+
+function computeRed(testsSha: string, testFiles: string[]): { added: (AddedTest & { file: string })[]; named: Map<string, number> } {
   const dir = mkdtempSync(join(tmpdir(), "tests-first-"));
   let added = false;
   try {
@@ -254,7 +274,9 @@ function computeRed(testsSha: string, testFiles: string[]): (AddedTest & { file:
     }
     // Compare name counts, so a new test that reuses an existing name is still new.
     const out: (AddedTest & { file: string })[] = [];
+    const named = new Map<string, number>();
     for (const [f, tests] of after) {
+      named.set(f, namedCount(dir, f, tests));
       const seen = new Map<string, number>();
       for (const t of tests) {
         const n = (seen.get(t.name) ?? 0) + 1;
@@ -267,7 +289,7 @@ function computeRed(testsSha: string, testFiles: string[]): (AddedTest & { file:
         }
       }
     }
-    return out;
+    return { added: out, named };
   } finally {
     if (added) {
       try {
@@ -329,14 +351,17 @@ function main(): void {
         // Only added or modified files can be run at the tests commit (a rename or delete has no test to run).
         const added = nul(git(undefined, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--diff-filter=AM", sha));
         const runnable = added.filter((f) => /\.test\.(ts|mjs)$/.test(f));
-        const addedTests = computeRed(sha, runnable);
+        const { added: addedTests, named } = computeRed(sha, runnable);
         red = addedTests;
-        green = headFailures(runnable, addedTests);
+        green = headFailures(runnable, addedTests, named);
         // Any later commit touching a protected test file or fixture (including new ones) must be "test: fix ...".
         // A merge counts a file it changed relative to the branch (first parent) when the merge edited
         // it itself (--cc: differs from every parent) or the branch had changed it since the merge base
         // (taking main's copy would undo the branch's edit). Main's own test files coming in unchanged do not count.
-        const after = commits.slice(commits.findIndex((c) => c.sha === sha) + 1);
+        // Later = not reachable from the tests commit (log order is by date, so a backdated
+        // side-branch commit merged in later would sort before it).
+        const later = new Set(lines(git(undefined, "rev-list", `${sha}..${head}`)));
+        const after = commits.filter((c) => later.has(c.sha));
         for (const c of after) {
           const touched = mergeTouched(c.sha) ?? nul(git(undefined, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", c.sha));
           if (touched.some(isProtectedTestFile)) laterEditSubjects.push(c.subject);
