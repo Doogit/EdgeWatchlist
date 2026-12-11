@@ -22,6 +22,8 @@
 --   B17 publish_vendor_source: records with a CNA entry of the vendor, in scope; products with a retired flag;
 --       raw cut to the CNA and CISA-ADP metrics; open unmapped issues of published records; the unstamped
 --       publish_log ids of its records (review r1).
+--   B18 publish_file_set is a compare-and-set on the sha the job read: a file made current since is not replaced
+--       (40001, the job retries), the same bytes count as written (review r3).
 -- Rolled back. Calls go through pg_temp helpers, so a failing call fails one test, not the file.
 
 begin;
@@ -29,7 +31,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(49);
+select plan(53);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -92,7 +94,7 @@ insert into t_rpc values
   ('public.publish_vendor_source(text)'), ('public.publish_signals_source()'), ('public.publish_catalog_source()'),
   ('public.publish_safe_versions_source(text)'), ('public.publish_safe_versions_save(text,jsonb)'),
   ('public.publish_safe_versions_rows()'), ('public.publish_files()'),
-  ('public.publish_file_set(text,text,text,text,integer)'), ('public.publish_next_seq()'),
+  ('public.publish_file_set(text,text,text,text,integer,text)'), ('public.publish_next_seq()'),
   ('public.publish_index_record(bigint,timestamp with time zone,text[])'), ('public.publish_indexes(timestamp with time zone)'),
   ('public.publish_ingest_status()'), ('public.publish_stamp(bigint[],timestamp with time zone)'),
   ('public.publish_queue(text,jsonb,text)');
@@ -195,9 +197,9 @@ select is(pg_temp.val($q$select string_agg(r ->> 'cve_id' || ':' || (r ->> 'stat
 
 -- ------------------------------------------------------- B10 publish_file_set
 
-select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/../x.json', repeat('a', 64), 1)::text$q$), 9),
+select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/../x.json', repeat('a', 64), 1, null)::text$q$), 9),
   'ERR 23514', 'B10 a path outside the CLI allowlist is refused');
-select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.0123456789abcdef.json', repeat('a', 64), 1)::text$q$),
+select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.0123456789abcdef.json', repeat('a', 64), 1, null)::text$q$),
   '', 'B10 an allowlisted path is stored');
 
 -- ------------------------------------------------------------- B11 schedules
@@ -357,6 +359,19 @@ select is((select string_agg(l.cve_id || '@' || to_char(l.upstream_at at time zo
             where l.id in (select x::bigint from jsonb_array_elements_text(public.publish_vendor_source('u35a') -> 'log_ids') x)),
   'CVE-2099-1001@11-02,CVE-2099-1002@11-03',
   'B17 log_ids: the unstamped publish_log rows of the source''s records, read with them (review r1)');
+
+-- ------------------------------------------------------- B18 publish_file_set compare-and-set
+-- B10 stored catalog with sha 'a'x64. Another job's stale write (it read 'b'x64, or nothing) must not replace it.
+
+select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.1111111111111111.json', repeat('c', 64), 1, repeat('b', 64))::text$q$), 9),
+  'ERR 40001', 'B18 a file made current since the job read another sha is not replaced (review r3)');
+select is(left(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.1111111111111111.json', repeat('c', 64), 1, null)::text$q$), 9),
+  'ERR 40001', 'B18 a job that read no current file does not replace one made current since');
+select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.0123456789abcdef.json', repeat('a', 64), 1, repeat('b', 64))::text$q$),
+  '', 'B18 the same bytes already current count as written');
+select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v1/catalog.2222222222222222.json', repeat('d', 64), 1, repeat('a', 64))::text$q$)
+          || '|' || (select sha256 from ops.publish_files where kind = 'catalog' and name = 'catalog'),
+  '|' || repeat('d', 64), 'B18 the sha the job read is replaced');
 
 select * from finish();
 rollback;

@@ -245,7 +245,7 @@ run_anon() {
     'publish_safe_versions_save|{"p_product":"anon-check","p_rows":[]}' \
     'publish_safe_versions_rows|{}' \
     'publish_files|{}' \
-    'publish_file_set|{"p_kind":"catalog","p_name":"catalog","p_path":"v1/catalog.0000000000000000.json","p_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_bytes":0}' \
+    'publish_file_set|{"p_kind":"catalog","p_name":"catalog","p_path":"v1/catalog.0000000000000000.json","p_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_bytes":0,"p_expected_sha256":null}' \
     'publish_next_seq|{}' \
     'publish_index_record|{"p_seq":-1,"p_at":"2000-01-01T00:00:00Z","p_paths":[]}' \
     'publish_indexes|{"p_since":null}' \
