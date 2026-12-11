@@ -38,6 +38,7 @@ fi
 # Set to true when the push needs the full verify run (code change or unknown range).
 need_verify=false
 not_head=false
+not_head_ref=""
 saw_ref=false
 head_sha=$(git rev-parse HEAD 2>/dev/null) || head_sha=""
 
@@ -92,8 +93,11 @@ while read -r lref lsha rref rsha; do
     need_verify=true
   fi
   # verify runs on the working tree, so it only counts for the checked-out commit
-  if [ "$lsha" != "$head_sha" ]; then
+  # An annotated tag's sha is the tag object, so compare the commit it points at.
+  lcommit=$(git rev-parse --verify --quiet "$lsha^{commit}") || lcommit=""
+  if [ "$lcommit" != "$head_sha" ]; then
     not_head=true
+    not_head_ref="$lref"
   fi
   if [ -z "$files" ]; then
     echo "pre-push: empty diff for $lref, treating as code"
@@ -122,6 +126,13 @@ if [ -n "$dirty" ]; then
   fi
 fi
 
+# The classifier below is the checked-out tree's, not the pushed ref's, so it may only judge HEAD.
+# A ref that is not HEAD is refused before any docs-only shortcut.
+if [ "$not_head" = true ]; then
+  echo "pre-push: pushed ref $not_head_ref is not the checked-out HEAD, so it cannot be classified or verified here; check it out and push again" >&2
+  exit 1
+fi
+
 if [ "$need_verify" = false ]; then
   result=$(npx --no-install tsx scripts/classify-changes.ts <"$tmp_files") || result="code=true"
   if [ "$result" = "code=false" ]; then
@@ -131,11 +142,6 @@ if [ "$need_verify" = false ]; then
   echo "pre-push: code changes ($result)"
 fi
 
-# verify checks the working tree, so it must be the tree being pushed
-if [ "$not_head" = true ]; then
-  echo "pre-push: a pushed ref is not the checked-out HEAD, so verify would test the wrong tree; check it out and push again" >&2
-  exit 1
-fi
 untracked=$(git status --porcelain --untracked-files=all | sed -n 's/^?? //p') || untracked=""
 if [ -n "$untracked" ]; then
   untracked_class=$(printf '%s\n' "$untracked" | npx --no-install tsx scripts/classify-changes.ts) || untracked_class="code=true"
