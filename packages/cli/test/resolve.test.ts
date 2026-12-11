@@ -167,6 +167,10 @@ Deno.test("U4.4b (+): the same rules_format minor or lower major is read", () =>
     i.rules_format = "1.7.3";
   });
   assert.equal(one(row(2, "Fortinet", "FortiManager", "7.4.1"), d).status, "resolved");
+  const lower = data((_c, i) => {
+    i.rules_format = "0.9.0";
+  });
+  assert.equal(one(row(2, "Fortinet", "FortiManager", "7.4.1"), lower).status, "resolved");
 });
 
 Deno.test("U4.4b (-): a vendor in out_of_sync makes that vendor's devices unverified", () => {
@@ -251,6 +255,7 @@ Deno.test("U4.4b (-): a catalog over the item limits is refused", () => {
   });
   const o = one(row(2, "Fortinet", "FortiManager", "7.4.1"), d);
   assert.equal(o.status, "unverified");
+  if (o.status === "unverified") assert.equal(o.code, "data_unreadable");
 });
 
 Deno.test("U4.4b: no message quotes fetched text (D-66)", () => {
