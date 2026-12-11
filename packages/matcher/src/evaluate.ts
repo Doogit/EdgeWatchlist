@@ -371,6 +371,13 @@ function safe(text: string): string {
   return points.length > 120 ? `${points.slice(0, 119).join("")}…` : clean;
 }
 
+// A range that reads well but was blocked on purpose says why; other unparsed text speaks for itself.
+// A Map, not an object: the parser string is published data ("constructor" must not hit a prototype key).
+const UNPARSED_WHY = new Map<unknown, string>([
+  ["generic:changes", " (status changes inside the range)"],
+  ["generic:versionType", " (version type not supported)"],
+]);
+
 export function describe(rule: Rule): string {
   switch (rule.kind) {
     case "all":
@@ -386,6 +393,6 @@ export function describe(rule: Rule): string {
     case "unspecified":
       return "vendor gave no version";
     default:
-      return `unparsed "${safe(rule.raw.version ?? "")}${rule.raw.upper ? ` .. ${safe(rule.raw.upper)}` : ""}"`;
+      return `unparsed "${safe(rule.raw.version ?? "")}${rule.raw.upper ? ` .. ${safe(rule.raw.upper)}` : ""}"${UNPARSED_WHY.get(rule.parser) ?? ""}`;
   }
 }
