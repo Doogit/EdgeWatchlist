@@ -15,6 +15,7 @@ JSON Schemas for every published file under `v1/` and for the CLI's JSON output 
 
 - `<kind>.1.<minor>.schema.json`: one schema per kind and 1.x minor version. A released schema is frozen: never edit it; add `<kind>.1.<minor+1>.schema.json` instead. The highest minor is the newest.
 - `fixtures/<kind>.1.<minor>[.<label>].json`: samples. They are frozen too.
+- `released.txt`: the kinds that are frozen. A kind is added in the PR of its first real publish; until then its 1.0 files may still be corrected (nothing has consumed them). Empty today: no publisher exists yet, and U3.5/U3.7 fill it as each kind first publishes.
 
 Check: `npm run check-schemas -w scripts` (CI runs it in the Node job). It needs a schema for every sample and a sample for every schema, and validates every sample against every 1.x schema of its kind. Against older schemas that proves new output still fits every frozen 1.x schema; against newer ones it proves frozen samples still fit the newest. The tests in `scripts/test/schemas.test.ts` also rebuild the samples from the live catalog and matcher and validate that fresh output against every 1.x schema. They do not compare it with the committed files, so a catalog or normaliser change never needs a frozen sample regenerated. Data-file samples carry no `generated_at`, so their hash changes only when their content does (a publisher should do the same).
 
@@ -37,7 +38,7 @@ Not here yet, and left room for (unknown fields are allowed): the site-only `tex
 
 ## Samples
 
-`npx tsx scripts/schema-samples.ts --write` writes the ones that do not exist yet; it is deterministic. It never overwrites a released sample (they are frozen); `--force` is for a sample not yet released. CI runs `check-schemas --base <sha>`, which fails if a released schema or sample was modified or deleted. Where a builder exists the samples are its real output over real data:
+`npx tsx scripts/schema-samples.ts --write` writes the ones that do not exist yet; it is deterministic. It never overwrites a released sample (they are frozen); `--force` is for a sample not yet released. CI runs `check-schemas --base <sha>`, which fails if a schema or sample of a kind listed in `released.txt` was modified or deleted. Where a builder exists the samples are its real output over real data:
 
 - `vendor`: ingest's `parseRecord` over real CVE records, with `cvss_cna`/`cvss_adp` from the display package. Two samples, because no record in the corpus has CVSS in both the CNA and the ADP container: Fortinet carries it in the CNA, SonicWall only in CISA-ADP.
 - `safe-versions`: the matcher's `buildSafeVersionTable` over the pilot fixtures and catalog patterns.

@@ -228,6 +228,7 @@ jobs:
           if [ -n "$BASE" ] && ! [[ "$BASE" =~ ^0+$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             npm run check-schemas -w scripts -- --base "$BASE"
           else
+            echo "::notice::check-schemas: no base commit, frozen-file check skipped"
             npm run check-schemas -w scripts
           fi
       # U2.13b: D-45 false-negative report and property check, D-63 regression gate. The baseline is read

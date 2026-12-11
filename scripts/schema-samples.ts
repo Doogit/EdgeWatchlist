@@ -370,7 +370,7 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     rows,
     // Input rows that map to no device (csv-spec): never dropped. An example of an unmapped product string.
     input_rows: [
-      { line: 5, client: DEVICE.client, device: "fw-branch-02", vendor: "Fortinet", product: "FortiExample", version: "1.0", verdict: "unverified", reason: "product name not yet mapped: FortiExample" },
+      { line: 5, client: DEVICE.client, device: "fw-branch-02", vendor: "Fortinet", product: "FortiExample", version: "1.0", verdict: "unverified", reason: "product not in catalog: FortiExample" },
     ],
   };
 }

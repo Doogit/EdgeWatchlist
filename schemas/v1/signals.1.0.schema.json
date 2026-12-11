@@ -20,7 +20,7 @@
             "properties": {
               "date_added": { "type": "string" },
               "due_date": { "type": ["string", "null"] },
-              "ransomware": { "type": "boolean" }
+              "ransomware": { "type": ["boolean", "null"] }
             }
           },
           "epss": {

@@ -1,0 +1,3 @@
+# Kinds whose 1.x schemas and samples are frozen (one kind per line).
+# A kind is added here in the PR of its first real publish (index and signals: U3.5/U3.7). Until then its
+# 1.0 schema and sample may still be corrected. check-schemas --base fails any change to a listed kind's frozen files.

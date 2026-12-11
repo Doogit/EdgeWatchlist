@@ -102,17 +102,28 @@ export function checkSchemas(schemaDir: string = DEFAULT_DIR): string[] {
   return failures;
 }
 
-const FROZEN_PATH = /^schemas\/v1\/(?:[a-z][a-z-]*\.1\.\d+\.schema\.json|fixtures\/[a-z][a-z-]*\.1\.\d+(?:\.[a-z0-9-]+)?\.json)$/;
+const FROZEN_PATH = /^schemas\/v1\/(?:([a-z][a-z-]*)\.1\.\d+\.schema\.json|fixtures\/([a-z][a-z-]*)\.1\.\d+(?:\.[a-z0-9-]+)?\.json)$/;
+
+/** Kinds listed in `released.txt` (one per line, `#` comments): the freeze applies to a kind from its first publish. */
+export function readReleased(schemaDir: string = DEFAULT_DIR): string[] {
+  return readFileSync(join(schemaDir, "released.txt"), "utf8")
+    .split("\n")
+    .map((l) => l.replace(/#.*/, "").trim())
+    .filter(Boolean);
+}
 
 /**
  * Released schemas and samples are frozen (README). Takes `git diff --name-status --no-renames <base> HEAD` output and
- * returns one message per frozen file that was modified or deleted; added files pass.
+ * the released kinds, and returns one message per file of a released kind that was modified or deleted; added files
+ * pass, and so does any file of a kind not yet released.
  */
-export function frozenViolations(nameStatus: string): string[] {
+export function frozenViolations(nameStatus: string, released: string[]): string[] {
   const out: string[] = [];
   for (const line of nameStatus.split("\n")) {
     const [status, path] = line.split("\t");
-    if (!status || !path || status.startsWith("A") || !FROZEN_PATH.test(path)) continue;
+    if (!status || !path || status.startsWith("A")) continue;
+    const m = FROZEN_PATH.exec(path);
+    if (!m || !released.includes(m[1] ?? m[2] ?? "")) continue;
     out.push(`${path}: frozen file was ${status.startsWith("D") ? "deleted" : "modified"}; add a new minor version instead`);
   }
   return out;
@@ -126,7 +137,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
   const failures = checkSchemas(dirArg ?? DEFAULT_DIR);
   if (base) {
     const names = execFileSync("git", ["diff", "--name-status", "--no-renames", base, "HEAD"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    failures.push(...frozenViolations(names));
+    failures.push(...frozenViolations(names, readReleased(dirArg ?? DEFAULT_DIR)));
   }
   for (const f of failures) console.error(f);
   console.log(failures.length === 0 ? "check-schemas: ok" : `check-schemas: ${failures.length} failure(s)`);
