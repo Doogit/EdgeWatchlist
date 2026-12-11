@@ -1,0 +1,775 @@
+// Tests for U4.3 `sync`, written from ARCHITECTURE 4.1 (the sync checks table), D-53 and D-59 before
+// the code. The oracle is the published sample set in schemas/v1/fixtures (index.1.0.json lists the
+// real hashes and sizes of the other samples), served by an injected fetch: no test touches the
+// network. Each test runs in its own temp dir. Mode asserts are skipped on Windows.
+import { strict as assert } from "node:assert";
+import {
+  DEFAULT_BASE_URL,
+  diskStore,
+  MAX_INDEX_BYTES,
+  MISSING_REASON,
+  readLocalIndex,
+  readMissingRecords,
+  type Store,
+  sync,
+  type SyncDeps,
+  type SyncResult,
+} from "../src/sync.ts";
+import {
+  baseIndex,
+  CLI_VERSION,
+  type Entry,
+  encode,
+  entryFor,
+  fixtureFiles,
+  HOUR,
+  INGEST_AT,
+  type Json,
+  sample,
+  sha256Hex,
+} from "./sync-fixtures.ts";
+
+const BASE = "https://data.example.test/storage/v1/object/public/published/";
+const INDEX = "v1/index.json";
+const isWindows = Deno.build.os === "windows";
+
+type Req = { method: string; url: string; path: string; headers: [string, string][] };
+
+// A fake data host. files maps a published path ("v1/...") to its body; an override answers a path
+// instead (n: how many times that path was asked for before this request).
+class Host {
+  files = new Map<string, Uint8Array<ArrayBuffer>>();
+  overrides = new Map<string, (n: number) => Response>();
+  requests: Req[] = [];
+  counts = new Map<string, number>();
+
+  static async fromFixtures(): Promise<Host> {
+    const h = new Host();
+    for (const [p, b] of await fixtureFiles()) h.files.set(p, b);
+    h.setIndex(baseIndex());
+    return h;
+  }
+
+  setIndex(idx: Json): void {
+    this.files.set(INDEX, encode(idx));
+  }
+
+  // Serves bytes under the entry a publisher would write for them; returns the entry.
+  async put(kind: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<Entry> {
+    const e = await entryFor(kind, name, bytes);
+    this.files.set(e.path, bytes);
+    return e;
+  }
+
+  gets(path: string): number {
+    return this.requests.filter((r) => r.method === "GET" && r.path === path).length;
+  }
+
+  paths(): string[] {
+    return this.requests.map((r) => r.path);
+  }
+
+  reset(): void {
+    this.requests = [];
+    this.counts.clear();
+  }
+
+  fetch: typeof fetch = async (input, init) => {
+    const req = new Request(input, init);
+    const path = req.url.startsWith(BASE) ? req.url.slice(BASE.length) : req.url;
+    this.requests.push({ method: req.method, url: req.url, path, headers: [...req.headers] });
+    const n = this.counts.get(path) ?? 0;
+    this.counts.set(path, n + 1);
+    const o = this.overrides.get(path);
+    if (o) return o(n);
+    const body = req.method === "GET" ? this.files.get(path) : undefined;
+    if (!body) return new Response("not found", { status: 404 });
+    const etag = `"${await sha256Hex(body)}"`;
+    if (path === INDEX && req.headers.get("if-none-match") === etag) {
+      return new Response(null, { status: 304, headers: { etag } });
+    }
+    return new Response(body, { headers: { etag, "content-type": "application/json" } });
+  };
+}
+
+function deps(host: Host, over: Partial<SyncDeps> = {}): SyncDeps {
+  return { fetch: host.fetch, baseUrl: BASE, now: () => new Date(INGEST_AT + HOUR), cliVersion: CLI_VERSION, ...over };
+}
+
+// dir does not exist yet, so the sync makes it (and its mode can be checked).
+async function withDir(fn: (dir: string, store: Store) => Promise<void>): Promise<void> {
+  const tmp = await Deno.makeTempDir();
+  const dir = `${tmp}/data`;
+  try {
+    await fn(dir, diskStore(dir));
+  } finally {
+    await Deno.remove(tmp, { recursive: true });
+  }
+}
+
+// Every file under dir, relative and "/"-separated; [] when dir does not exist.
+async function listFiles(dir: string, prefix = ""): Promise<string[]> {
+  const out: string[] = [];
+  try {
+    for await (const e of Deno.readDir(dir)) {
+      const rel = `${prefix}${e.name}`;
+      if (e.isDirectory) out.push(...(await listFiles(`${dir}/${e.name}`, `${rel}/`)));
+      else out.push(rel);
+    }
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return [];
+    throw e;
+  }
+  return out.sort();
+}
+
+const text = (r: SyncResult) => r.messages.join("\n");
+const ok = (r: SyncResult) => assert.equal(r.exitCode, 0, `expected exit 0:\n${text(r)}`);
+const fails = (r: SyncResult) => assert.equal(r.exitCode, 2, `expected exit 2:\n${text(r)}`);
+
+// The sample index's files, in order.
+const baseFiles = (): Entry[] => baseIndex().files;
+
+async function assertHolds(store: Store, entries: Entry[]): Promise<void> {
+  for (const e of entries) {
+    const held = store.read(e.path);
+    assert.ok(held, `not held: ${e.path}`);
+    assert.equal(await sha256Hex(held), e.sha256, `wrong bytes held at ${e.path}`);
+  }
+}
+
+// An index like the sample, with seq and one entry replaced by kind.
+function indexWith(seq: number, replace: Entry[] = [], extra: Json[] = []): Json {
+  const idx = baseIndex();
+  idx.seq = seq;
+  idx.files = idx.files.map((e: Entry) => replace.find((r) => r.kind === e.kind && r.name === e.name) ?? e);
+  idx.files.push(...extra);
+  return idx;
+}
+
+// Bytes of value with the same length but other content (a tampered copy).
+function tampered(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(bytes);
+  const i = new TextDecoder().decode(out).indexOf("changed");
+  assert.ok(i >= 0, "tampered(): the value must hold the word 'changed'");
+  out[i + 2] = "X".charCodeAt(0);
+  return out;
+}
+
+const H64 = "0123456789abcdef".repeat(4);
+const H16 = H64.slice(0, 16);
+
+// ---------------------------------------------------------------- success over the real samples
+
+Deno.test("success: a sync over the sample set stores every file with its index sha256 and exits 0", async () => {
+  await withDir(async (dir, store) => {
+    const host = await Host.fromFixtures();
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(r.outOfSync, []);
+    assert.deepEqual(r.missing, []);
+    await assertHolds(store, baseFiles());
+    // On disk under the published path, not only through the store.
+    for (const e of baseFiles()) assert.equal(await sha256Hex(await Deno.readFile(`${dir}/${e.path}`)), e.sha256);
+    const local = readLocalIndex(store);
+    assert.ok(local, "no local index");
+    assert.equal(local.seq, 1);
+    assert.deepEqual(local.files, baseFiles());
+    assert.deepEqual(local.out_of_sync, []);
+  });
+});
+
+Deno.test({
+  name: "success: D-56 the data dir and its subdirs are 0700 and every file 0600 (Unix)",
+  ignore: isWindows,
+  fn: async () => {
+    await withDir(async (dir, store) => {
+      const host = await Host.fromFixtures();
+      ok(await sync(store, deps(host)));
+      const mode = async (p: string) => ((await Deno.lstat(p)).mode ?? 0) & 0o777;
+      assert.equal(await mode(dir), 0o700);
+      const files = await listFiles(dir);
+      assert.ok(files.length >= 6, `expected the 5 data files and the local index, got ${files.join(", ")}`);
+      for (const f of files) {
+        assert.equal(await mode(`${dir}/${f}`), 0o600, f);
+        const parts = f.split("/");
+        for (let i = 1; i < parts.length; i++) assert.equal(await mode(`${dir}/${parts.slice(0, i).join("/")}`), 0o700);
+      }
+    });
+  },
+});
+
+Deno.test("requests: only GETs of whole files, index.json first, then every file in index order, no query, no extra headers", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    assert.deepEqual(host.paths(), [INDEX, ...baseFiles().map((e) => e.path)]);
+    // Every vendor, not only some (ARCHITECTURE 4.1).
+    for (const e of baseFiles().filter((f) => f.kind === "vendor")) assert.equal(host.gets(e.path), 1, e.path);
+    for (const r of host.requests) {
+      assert.equal(r.method, "GET");
+      assert.equal(r.url, BASE + r.path, "the URL is the base URL plus the index path, nothing more");
+      assert.ok(!r.url.includes("?") && !r.url.includes("#"), r.url);
+      const names = r.headers.map(([k]) => k);
+      for (const k of names) {
+        assert.ok(["user-agent", "accept", "if-none-match"].includes(k), `header ${k} on ${r.path}`);
+        if (k === "if-none-match") assert.equal(r.path, INDEX, "if-none-match only on index.json");
+      }
+      assert.equal(r.headers.find(([k]) => k === "user-agent")?.[1], `edge-watchlist-cli/${CLI_VERSION}`);
+    }
+  });
+});
+
+Deno.test("requests: an unchanged index is fetched with If-None-Match and nothing else is fetched", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    const etag = `"${await sha256Hex(host.files.get(INDEX)!)}"`;
+    host.reset();
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(host.paths(), [INDEX]);
+    assert.equal(host.requests[0].headers.find(([k]) => k === "if-none-match")?.[1], etag);
+    await assertHolds(store, baseFiles());
+  });
+});
+
+Deno.test("requests: a newer index whose files are unchanged fetches only index.json", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    host.setIndex(indexWith(2));
+    host.reset();
+    ok(await sync(store, deps(host)));
+    assert.deepEqual(host.paths(), [INDEX]);
+    assert.equal(readLocalIndex(store)?.seq, 2);
+  });
+});
+
+Deno.test("default base URL is the public bucket 'published' on the web page's DATA_HOST", async () => {
+  const config = await Deno.readTextFile(new URL("../../../apps/web/src/config.ts", import.meta.url));
+  const host = /DATA_HOST = "([^"]+)"/.exec(config)?.[1];
+  assert.ok(host, "DATA_HOST not found in apps/web/src/config.ts");
+  assert.equal(DEFAULT_BASE_URL, `${host}/storage/v1/object/public/published/`);
+});
+
+// ---------------------------------------------------------------- hash mismatch and 404
+
+Deno.test("(-) vendor hash mismatch after one retry: that vendor is out of sync, its old copy kept, the sync completes", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    const s = sample.sonicwall();
+    s.cves[0].title = "changed";
+    const good = encode(s);
+    const e = await host.put("vendor", "sonicwall", good);
+    host.files.set(e.path, tampered(good));
+    host.setIndex(indexWith(2, [e]));
+    host.reset();
+
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(r.outOfSync, ["sonicwall"]);
+    assert.match(text(r), /sonicwall/);
+    assert.match(text(r), /out of sync/);
+    assert.equal(host.gets(e.path), 2, "fetched once and retried once");
+    assert.equal(store.read(e.path), null, "a file that failed its hash is not kept");
+    const oldSonic = baseFiles().find((f) => f.name === "sonicwall")!;
+    await assertHolds(store, baseFiles());
+    const local = readLocalIndex(store)!;
+    assert.deepEqual(local.out_of_sync, ["sonicwall"]);
+    assert.ok(local.files.some((f) => f.path === oldSonic.path), "the local index still names the old copy");
+    assert.ok(!local.files.some((f) => f.path === e.path), "the local index never names an unverified file");
+
+    // The host serves the right bytes again under the same index: the next sync retries and clears it.
+    host.files.set(e.path, good);
+    host.reset();
+    const r2 = await sync(store, deps(host));
+    ok(r2);
+    assert.deepEqual(r2.outOfSync, []);
+    await assertHolds(store, [e]);
+    assert.deepEqual(readLocalIndex(store)?.out_of_sync, []);
+  });
+});
+
+for (const kind of ["catalog", "signals", "safe-versions"]) {
+  Deno.test(`(-) ${kind} hash mismatch after one retry: exit 2, old data and local index kept`, async () => {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      ok(await sync(store, deps(host)));
+      const v = kind === "catalog" ? sample.catalog() : kind === "signals" ? sample.signals() : sample.safeVersions();
+      v.note = "changed";
+      const good = encode(v);
+      const e = await host.put(kind, kind, good);
+      host.files.set(e.path, tampered(good));
+      host.setIndex(indexWith(2, [e]));
+      host.reset();
+
+      const r = await sync(store, deps(host));
+      fails(r);
+      assert.match(text(r), new RegExp(kind));
+      assert.equal(host.gets(e.path), 2, "fetched once and retried once");
+      assert.equal(store.read(e.path), null);
+      await assertHolds(store, baseFiles());
+      const local = readLocalIndex(store)!;
+      assert.equal(local.seq, 1);
+      assert.deepEqual(local.files, baseFiles());
+    });
+  });
+}
+
+Deno.test("(-) a body longer than the index's bytes is refused like a mismatch (catalog: exit 2)", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const cat = baseFiles().find((f) => f.kind === "catalog")!;
+    const body = host.files.get(cat.path)!;
+    const longer = new Uint8Array(body.byteLength + 64);
+    longer.set(body);
+    longer.fill(0x20, body.byteLength);
+    host.files.set(cat.path, longer);
+    const r = await sync(store, deps(host));
+    fails(r);
+    assert.equal(store.read(cat.path), null);
+    assert.equal(readLocalIndex(store), null);
+  });
+});
+
+Deno.test("(-) an index.json larger than MAX_INDEX_BYTES is refused: exit 2, nothing written", async () => {
+  await withDir(async (dir, store) => {
+    const host = await Host.fromFixtures();
+    const idx = baseIndex();
+    idx.pad = "x".repeat(MAX_INDEX_BYTES);
+    host.setIndex(idx);
+    const r = await sync(store, deps(host));
+    fails(r);
+    assert.deepEqual(host.paths(), [INDEX]);
+    assert.deepEqual(await listFiles(dir), []);
+  });
+});
+
+Deno.test("(+) a 404 on a hashed file refetches index.json exactly once and uses the newer index", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const c = sample.catalog();
+    c.note = "published then replaced";
+    const gone = await entryFor("catalog", "catalog", encode(c)); // never served: 404
+    const first = encode(indexWith(1, [gone]));
+    const second = encode(indexWith(2));
+    host.overrides.set(INDEX, (n) => new Response(n === 0 ? first : second));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.equal(host.gets(INDEX), 2, "index.json fetched exactly twice");
+    assert.equal(host.gets(gone.path), 1);
+    await assertHolds(store, baseFiles());
+    assert.equal(readLocalIndex(store)?.seq, 2);
+  });
+});
+
+Deno.test("(-) a 404 that persists after the index refetch is a mismatch: vendor out of sync, index fetched exactly twice", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const forti = baseFiles().find((f) => f.name === "fortinet")!;
+    host.files.delete(forti.path);
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(r.outOfSync, ["fortinet"]);
+    assert.equal(host.gets(INDEX), 2);
+    assert.ok(host.gets(forti.path) <= 2, "retries are capped");
+    await assertHolds(
+      store,
+      baseFiles().filter((f) => f.name !== "fortinet"),
+    );
+  });
+});
+
+Deno.test("(-) a 404 on the catalog that persists after the index refetch: exit 2, index fetched exactly twice", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const cat = baseFiles().find((f) => f.kind === "catalog")!;
+    host.files.delete(cat.path);
+    const r = await sync(store, deps(host));
+    fails(r);
+    assert.equal(host.gets(INDEX), 2);
+    assert.ok(host.gets(cat.path) <= 2, "retries are capped");
+    assert.equal(readLocalIndex(store), null);
+  });
+});
+
+Deno.test("(-) index.json that cannot be fetched (404, 500, network error): exit 2, nothing written", async () => {
+  const answers: [string, () => Response][] = [
+    ["404", () => new Response("no", { status: 404 })],
+    ["500", () => new Response("no", { status: 500 })],
+    [
+      "network error",
+      () => {
+        throw new TypeError("connection refused");
+      },
+    ],
+  ];
+  for (const [label, answer] of answers) {
+    await withDir(async (dir, store) => {
+      const host = await Host.fromFixtures();
+      host.overrides.set(INDEX, answer);
+      const r = await sync(store, deps(host));
+      assert.equal(r.exitCode, 2, label);
+      assert.deepEqual(await listFiles(dir), [], label);
+    });
+  }
+});
+
+// ---------------------------------------------------------------- D-59 rollback and missing records
+
+Deno.test("(-) a seq lower than the local copy's is refused, the local copy kept and a warning given", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    host.setIndex(indexWith(5));
+    ok(await sync(store, deps(host)));
+    const f = sample.fortinet();
+    f.cves[0].title = "rolled back";
+    const e = await host.put("vendor", "fortinet", encode(f));
+    host.setIndex(indexWith(4, [e]));
+    host.reset();
+
+    const r = await sync(store, deps(host));
+    fails(r);
+    assert.match(text(r), /seq|rollback|rolled back|older/i);
+    assert.deepEqual(host.paths(), [INDEX], "no data file is fetched for a refused index");
+    assert.equal(store.read(e.path), null);
+    const local = readLocalIndex(store)!;
+    assert.equal(local.seq, 5);
+    assert.deepEqual(local.files, baseFiles());
+  });
+});
+
+Deno.test("(-) a CVE that vanished from a newer vendor file is recorded unverified 'record missing from published data', kept until it reappears", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    const f = sample.fortinet();
+    assert.ok(f.cves.length >= 2);
+    const removed: string = f.cves.pop().id;
+    const e = await host.put("vendor", "fortinet", encode(f));
+    host.setIndex(indexWith(2, [e]));
+    host.reset();
+
+    const want = { vendor: "fortinet", cve: removed, reason: MISSING_REASON };
+    assert.equal(MISSING_REASON, "record missing from published data");
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(r.missing, [want]);
+    assert.match(text(r), new RegExp(removed));
+    assert.deepEqual(readMissingRecords(store), [want]);
+
+    // A later sync whose vendor file still lacks it keeps the record.
+    host.setIndex(indexWith(3, [e]));
+    host.reset();
+    const r3 = await sync(store, deps(host));
+    ok(r3);
+    assert.deepEqual(r3.missing, [want]);
+    assert.deepEqual(readMissingRecords(store), [want]);
+
+    // When the id is back, the record goes.
+    host.setIndex(indexWith(4));
+    host.reset();
+    const r4 = await sync(store, deps(host));
+    ok(r4);
+    assert.deepEqual(r4.missing, []);
+    assert.deepEqual(readMissingRecords(store), []);
+  });
+});
+
+Deno.test("(+) a CVE that turns withdrawn stays in its vendor file and is not missing", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    const f = sample.fortinet();
+    f.cves[0].state = "withdrawn";
+    const e = await host.put("vendor", "fortinet", encode(f));
+    host.setIndex(indexWith(2, [e]));
+    host.reset();
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(r.missing, []);
+    assert.deepEqual(readMissingRecords(store), []);
+    await assertHolds(store, [e]);
+  });
+});
+
+// ---------------------------------------------------------------- staleness
+
+Deno.test("(-) last_ingest_at more than 24 hours old: exit 2 'data is stale', verified files still stored", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const r = await sync(store, deps(host, { now: () => new Date(INGEST_AT + 25 * HOUR) }));
+    fails(r);
+    assert.match(text(r), /data is stale/);
+    await assertHolds(store, baseFiles());
+    assert.equal(readLocalIndex(store)?.seq, 1);
+  });
+});
+
+Deno.test("(+) last_ingest_at exactly 24 hours old is not stale", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const r = await sync(store, deps(host, { now: () => new Date(INGEST_AT + 24 * HOUR) }));
+    ok(r);
+    assert.doesNotMatch(text(r), /stale/);
+  });
+});
+
+Deno.test("(-) an unreadable last_ingest_at is never read as fresh: exit 2", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const idx = baseIndex();
+    idx.status.last_ingest_at = "yesterday";
+    host.setIndex(idx);
+    fails(await sync(store, deps(host)));
+  });
+});
+
+// ---------------------------------------------------------------- versions and notices
+
+Deno.test("(+) latest_cli_version newer than the CLI prints an update notice and carries on", async () => {
+  const cases: [string, string, boolean][] = [
+    ["0.1.0", "0.2.0", true],
+    ["0.9.0", "0.10.0", true], // numeric, not string, compare
+    ["0.1.0", "1.0.0", true],
+    ["0.1.0", "0.1.0", false],
+    ["0.2.0", "0.1.9", false],
+  ];
+  for (const [cli, latest, notice] of cases) {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      const idx = baseIndex();
+      idx.latest_cli_version = latest;
+      host.setIndex(idx);
+      const r = await sync(store, deps(host, { cliVersion: cli }));
+      ok(r);
+      await assertHolds(store, baseFiles());
+      if (notice) {
+        assert.match(text(r), /update/i, `${cli} -> ${latest}`);
+        assert.ok(text(r).includes(latest), `${cli} -> ${latest}: the notice names the new version`);
+      } else {
+        assert.doesNotMatch(text(r), /update/i, `${cli} -> ${latest}`);
+      }
+    });
+  }
+});
+
+Deno.test("(+) a rules_format major above the CLI's prints an update notice; a newer minor does not", async () => {
+  for (const [rf, notice] of [["2.0.0", true], ["1.5.0", false]] as const) {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      const idx = baseIndex();
+      idx.rules_format = rf;
+      host.setIndex(idx);
+      const r = await sync(store, deps(host));
+      ok(r);
+      if (notice) assert.match(text(r), /update/i, rf);
+      else assert.doesNotMatch(text(r), /update/i, rf);
+    });
+  }
+});
+
+Deno.test("(-) schema_version 2.0 is refused with an update notice: exit 2, nothing fetched or written", async () => {
+  await withDir(async (dir, store) => {
+    const host = await Host.fromFixtures();
+    const idx = baseIndex();
+    idx.schema_version = "2.0";
+    host.setIndex(idx);
+    const r = await sync(store, deps(host));
+    fails(r);
+    assert.match(text(r), /update/i);
+    assert.deepEqual(host.paths(), [INDEX]);
+    assert.deepEqual(await listFiles(dir), []);
+  });
+});
+
+Deno.test("(-) schema_version 2.0 after a good sync keeps the local data", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    const idx = indexWith(2);
+    idx.schema_version = "2.0";
+    host.setIndex(idx);
+    fails(await sync(store, deps(host)));
+    assert.equal(readLocalIndex(store)?.seq, 1);
+    await assertHolds(store, baseFiles());
+  });
+});
+
+Deno.test("(+) schema_version 1.7 with unknown fields is accepted (fields ignored)", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const idx = baseIndex();
+    idx.schema_version = "1.7";
+    idx.later_field = { anything: [1, 2] };
+    idx.status.later_status = "x";
+    idx.files = idx.files.map((e: Entry) => ({ ...e, later_entry_field: true }));
+    host.setIndex(idx);
+    const r = await sync(store, deps(host));
+    ok(r);
+    await assertHolds(store, baseFiles());
+  });
+});
+
+// ---------------------------------------------------------------- index validation and the path allowlist
+
+const badIndexes: [string, (idx: Json) => void][] = [
+  ["schema_version missing", (i) => delete i.schema_version],
+  ["schema_version 1", (i) => (i.schema_version = "1")],
+  ["schema_version v1.0", (i) => (i.schema_version = "v1.0")],
+  ["schema_version a number", (i) => (i.schema_version = 1.0)],
+  ["generated_at missing", (i) => delete i.generated_at],
+  ["seq missing", (i) => delete i.seq],
+  ["seq a string", (i) => (i.seq = "1")],
+  ["seq negative", (i) => (i.seq = -1)],
+  ["seq fractional", (i) => (i.seq = 1.5)],
+  ["rules_format not semver", (i) => (i.rules_format = "1.0")],
+  ["latest_cli_version missing", (i) => delete i.latest_cli_version],
+  ["coverage missing", (i) => delete i.coverage],
+  ["status missing", (i) => delete i.status],
+  ["status.last_ingest_at a number", (i) => (i.status.last_ingest_at = 1)],
+  ["status.ingest_lag_minutes missing", (i) => delete i.status.ingest_lag_minutes],
+  ["attribution missing", (i) => delete i.attribution],
+  ["files missing", (i) => delete i.files],
+  ["files an object", (i) => (i.files = {})],
+  ["an entry is null", (i) => i.files.push(null)],
+  ["an entry's sha256 is short", (i) => (i.files[0].sha256 = "abc")],
+  ["an entry's sha256 is upper case", (i) => (i.files[0].sha256 = i.files[0].sha256.toUpperCase())],
+  ["an entry's bytes is negative", (i) => (i.files[0].bytes = -1)],
+  ["an entry's bytes is a string", (i) => (i.files[0].bytes = "3703")],
+  ["an entry's name is missing", (i) => delete i.files[0].name],
+  ["an entry's kind is missing", (i) => delete i.files[0].kind],
+];
+
+for (const [label, change] of badIndexes) {
+  Deno.test(`(-) index.json with ${label} is refused: exit 2, nothing fetched or written`, async () => {
+    await withDir(async (dir, store) => {
+      const host = await Host.fromFixtures();
+      const idx = baseIndex();
+      change(idx);
+      host.setIndex(idx);
+      const r = await sync(store, deps(host));
+      fails(r);
+      assert.deepEqual(host.paths(), [INDEX]);
+      assert.deepEqual(await listFiles(dir), []);
+    });
+  });
+}
+
+Deno.test("(-) index.json that is not JSON, or not an object, is refused: exit 2, nothing written", async () => {
+  for (const body of ["{", "[]", "null", '"index"']) {
+    await withDir(async (dir, store) => {
+      const host = await Host.fromFixtures();
+      host.files.set(INDEX, new TextEncoder().encode(body));
+      const r = await sync(store, deps(host));
+      assert.equal(r.exitCode, 2, body);
+      assert.deepEqual(await listFiles(dir), [], body);
+    });
+  }
+});
+
+// Each entry is added to the sample index; the whole index is refused before any data file is fetched.
+const badEntries: [string, Json][] = [
+  ["parent dir", { kind: "vendor", name: "x", path: "../etc/passwd" }],
+  ["vendor path with no hash", { kind: "vendor", name: "x", path: "v1/vendors/x.json" }],
+  ["query string", { kind: "vendor", name: "x", path: `v1/vendors/x.${H16}.json?x=1` }],
+  ["fragment", { kind: "vendor", name: "x", path: `v1/vendors/x.${H16}.json#f` }],
+  ["absolute URL", { kind: "vendor", name: "x", path: `https://evil.example/v1/vendors/x.${H16}.json` }],
+  ["protocol-relative URL", { kind: "vendor", name: "x", path: `//evil.example/v1/vendors/x.${H16}.json` }],
+  ["leading slash", { kind: "vendor", name: "x", path: `/v1/vendors/x.${H16}.json` }],
+  ["dot segments", { kind: "catalog", name: "catalog", path: `v1/vendors/../catalog.${H16}.json` }],
+  ["backslashes", { kind: "vendor", name: "x", path: `v1\\vendors\\x.${H16}.json` }],
+  ["upper-case slug", { kind: "vendor", name: "x", path: `v1/vendors/X.${H16}.json` }],
+  ["upper-case hash", { kind: "vendor", name: "x", path: `v1/vendors/x.${H16.toUpperCase()}.json` }],
+  ["nested vendor dir", { kind: "vendor", name: "x", path: `v1/vendors/x/y.${H16}.json` }],
+  ["trailing newline", { kind: "vendor", name: "x", path: `v1/vendors/x.${H16}.json\n` }],
+  ["percent-encoding", { kind: "vendor", name: "x", path: `v1/vendors/%2e%2e.${H16}.json` }],
+  ["other version prefix", { kind: "catalog", name: "catalog", path: `v2/catalog.${H16}.json` }],
+  ["unknown kind", { kind: "foo", name: "foo", path: `v1/foo.${H16}.json` }],
+  ["hash in path is not the sha256 prefix", { kind: "vendor", name: "x", path: `v1/vendors/x.${"f".repeat(16)}.json` }],
+  ["kind catalog on a vendor path", { kind: "catalog", name: "catalog", path: `v1/vendors/x.${H16}.json` }],
+  ["kind vendor on a catalog path", { kind: "vendor", name: "x", path: `v1/catalog.${H16}.json` }],
+  ["kind signals on a safe-versions path", { kind: "signals", name: "signals", path: `v1/safe-versions.${H16}.json` }],
+  ["kind texts on a vendor path", { kind: "texts", name: "texts", path: `v1/vendors/x.${H16}.json` }],
+  ["kind model-text on a texts path", { kind: "model-text", name: "model-text", path: `v1/texts.${H16}.json` }],
+  ["texts path with no hash", { kind: "texts", name: "texts", path: "v1/texts.json" }],
+];
+
+for (const [label, entry] of badEntries) {
+  Deno.test(`(-) path allowlist: ${label} is refused, nothing fetched or written`, async () => {
+    await withDir(async (dir, store) => {
+      const host = await Host.fromFixtures();
+      host.setIndex(indexWith(1, [], [{ sha256: H64, bytes: 10, ...entry }]));
+      const r = await sync(store, deps(host));
+      fails(r);
+      assert.deepEqual(host.paths(), [INDEX]);
+      assert.deepEqual(await listFiles(dir), []);
+      assert.equal(readLocalIndex(store), null);
+    });
+  });
+}
+
+Deno.test("(+/-) texts and model-text entries are accepted, never fetched, and the sync succeeds", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const texts = { kind: "texts", name: "texts", path: `v1/texts.${H16}.json`, sha256: H64, bytes: 10 };
+    const model = { kind: "model-text", name: "model-text", path: `v1/model-text.${H16}.json`, sha256: H64, bytes: 10 };
+    host.setIndex(indexWith(1, [], [texts, model]));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(host.paths(), [INDEX, ...baseFiles().map((e) => e.path)]);
+    await assertHolds(store, baseFiles());
+    const local = readLocalIndex(store)!;
+    assert.ok(!local.files.some((f) => f.kind === "texts" || f.kind === "model-text"), "only held files are named");
+  });
+});
+
+// ---------------------------------------------------------------- data file validation
+
+const badData: [string, string, () => Json][] = [
+  ["catalog", "not an object", () => []],
+  ["catalog", "no vendors list", () => ({ ...sample.catalog(), vendors: undefined })],
+  ["catalog", "schema_version 2.0", () => ({ ...sample.catalog(), schema_version: "2.0" })],
+  ["catalog", "no schema_version", () => ({ ...sample.catalog(), schema_version: undefined })],
+  ["signals", "no cves list", () => ({ ...sample.signals(), cves: {} })],
+  ["safe-versions", "no rows list", () => ({ ...sample.safeVersions(), rows: undefined })],
+];
+
+for (const [kind, label, make] of badData) {
+  Deno.test(`(-) a ${kind} file with the right hash but ${label} is an error: exit 2, not kept`, async () => {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      const e = await host.put(kind, kind, encode(make()));
+      host.setIndex(indexWith(1, [e]));
+      const r = await sync(store, deps(host));
+      fails(r);
+      assert.match(text(r), new RegExp(kind));
+      assert.equal(store.read(e.path), null);
+      assert.equal(readLocalIndex(store), null);
+    });
+  });
+}
+
+Deno.test("(-) a vendor file with the right hash but no cves list: that vendor is out of sync, not kept", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const e = await host.put("vendor", "sonicwall", encode({ ...sample.sonicwall(), cves: undefined }));
+    host.setIndex(indexWith(1, [e]));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(r.outOfSync, ["sonicwall"]);
+    assert.equal(store.read(e.path), null);
+  });
+});
+
+Deno.test("(-) a file that is not UTF-8 JSON with the right hash is an error, never skipped (catalog: exit 2)", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const e = await host.put("catalog", "catalog", new Uint8Array([0xff, 0xfe, 0x7b, 0x7d]));
+    host.setIndex(indexWith(1, [e]));
+    fails(await sync(store, deps(host)));
+    assert.equal(store.read(e.path), null);
+  });
+});
