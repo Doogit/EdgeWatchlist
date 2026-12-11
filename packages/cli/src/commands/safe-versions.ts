@@ -4,8 +4,7 @@ import { diskStore, type Store } from "../sync.ts";
 
 // U4.8: prints the published safe-version table (ARCHITECTURE 4.2) from the synced local copy.
 // Exit codes: 0 printed; 2 not printed: an argument was given, there is no synced data, the data is
-// stale (older than 24 hours: refused, never printed; run sync), the table is out of sync, missing
-// or malformed. A refusal never prints an empty table. The output says "lowest version with no
+// stale (older than 24 hours: refused, never printed; run sync), the table is missing or malformed. A refusal never prints an empty table. The output says "lowest version with no
 // listed CVE" (D-68) and never the word the command is named for.
 
 // The statuses this CLI knows (ARCHITECTURE 4.2). Any other value is shown as unknown, never as clear (D-47).
@@ -27,6 +26,7 @@ function show(s: string): string {
   const chars = Array.from(s);
   const clipped = chars.length > MAX_CELL ? `${chars.slice(0, MAX_CELL).join("")}...` : s;
   return Array.from(clipped, (c) => {
+    if (c === "\\") return "\\\\";
     if (!/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(c)) return c;
     const n = c.codePointAt(0) as number;
     return n < 0x100 ? `\\x${n.toString(16).padStart(2, "0")}` : `\\u{${n.toString(16)}}`;
@@ -44,6 +44,21 @@ function asRows(data: Record<string, unknown>): Row[] | null {
     if (r.lowest_clear_kind !== null && typeof r.lowest_clear_kind !== "string") return null;
   }
   return data.rows as Row[];
+}
+
+// The window the table covers, from the file's own top-level coverage (fetched text, so escaped).
+function windowText(coverage: unknown): string {
+  if (typeof coverage !== "object" || coverage === null || Array.isArray(coverage)) return "CVE window not stated";
+  const c = coverage as Record<string, unknown>;
+  const since = typeof c.since === "string" ? show(c.since) : "an unstated date";
+  return `CVEs published since ${since}${c.plus_kev === true ? ", plus KEV" : ""}`;
+}
+
+// The table's own date: the oldest row as_of (rows may differ).
+function tableDate(rows: Row[]): string {
+  const dates = rows.map((r) => (r as { as_of?: unknown }).as_of);
+  if (dates.length === 0 || !dates.every((d) => typeof d === "string")) return "an unstated date";
+  return show([...(dates as string[])].sort()[0]);
 }
 
 export async function safeVersions(
@@ -66,18 +81,30 @@ export async function safeVersions(
     if (clear && !usable) table.push([show(row.product), show(row.train), "-", "-", "unknown"]);
     else if (!known) table.push([show(row.product), show(row.train), "-", "-", "unknown"]);
     else if (usable) {
-      table.push([show(row.product), show(row.train), show(row.lowest_clear as string), row.lowest_clear_kind as string, "clear_from"]);
+      // later_than is an inclusive bound: the bound itself is affected, only later versions are clear.
+      const v = show(row.lowest_clear as string);
+      const shown = row.lowest_clear_kind === "later_than" ? `after ${v}` : v;
+      table.push([show(row.product), show(row.train), shown, row.lowest_clear_kind as string, "clear_from"]);
     } else table.push([show(row.product), show(row.train), "-", "-", row.status as string]);
   }
   const width = [0, 1, 2, 3].map((i) => Math.max(...table.map((t) => Array.from(t[i]).length)));
   const lines = table.map((t) => `${t.slice(0, 4).map((c, i) => c + " ".repeat(width[i] - Array.from(c).length)).join("  ")}  ${t[4]}`);
   const out = [
     "Per product and release train: the lowest version with no listed CVE.",
-    `Data as of ${r.index.status.last_ingest_at}.`,
+    `Window: ${windowText(r.data.coverage)}. Table as of ${tableDate(rows)}. Data as of ${r.index.status.last_ingest_at}.`,
     "",
-    ...lines,
+    ...(rows.length === 0 ? ["no rows in the published table"] : lines),
     "",
-    "A train with no row is unknown, never clear. Not listed means not mentioned by any CVE record.",
+    "Statuses:",
+    "  clear_from: a version is given; \"after X\" means X itself is listed and only later versions are clear",
+    "  no_fix: a CVE in this train has no fixed version",
+    "  enumerated_only: only exact versions are listed, so nothing can be called clear",
+    "  unparsed: data that could not be read",
+    "  unmapped: the vendor has unmapped product strings",
+    "  no_data_in_window: no CVE in the window lists this train; not a claim that it is clear",
+    "  pattern_not_set: the product has no version pattern yet",
+    "  unknown: a status this CLI does not know",
+    "A train with no row is unknown, never clear.",
   ];
   return { exitCode: 0, out, err: [] };
 }

@@ -1,9 +1,8 @@
 // U4.8: the shared loader for commands that read the synced local copy (safe-versions now, the
 // catalog for U4.4b next). It returns one parsed data file of a single-entry kind ("catalog",
 // "signals", "safe-versions"), but only when the copy is usable: a local index exists, the data is
-// not stale (ARCHITECTURE 4.3: older than 24 hours is refused, not used), the kind is held and not
-// out of sync, the file is still there and still matches its sha256 and size, and it is JSON with a
-// schema_version this CLI reads. Anything else is a refusal with a fixed reason: the files hold
+// not stale (ARCHITECTURE 4.3: older than 24 hours is refused, not used), the kind is held, the file is still there and still matches its sha256 and size, and it is JSON
+// with a schema_version this CLI reads. Anything else is a refusal with a fixed reason: the files hold
 // fetched free text, so no reason ever quotes them. The caller validates the file's own shape.
 import { type LocalIndex, readLocalIndex, sha256Hex, type Store } from "./sync.ts";
 
@@ -28,8 +27,9 @@ export async function loadLocalFile(store: Store, kind: string, now: () => Date)
   if (age > STALE_MS) return refuse(`the local data is stale: the last ingest was at ${last}, more than 24 hours ago; ${RUN_SYNC}`);
   if (age < -STALE_MS) return refuse(`the last ingest time ${last} is more than 24 hours in the future, so staleness cannot be checked; ${RUN_SYNC}`);
 
-  if (index.out_of_sync.includes(kind)) return refuse(`the ${kind} data is out of sync; ${RUN_SYNC}`);
-  const entry = index.files.find((f) => f.kind === kind && f.name === kind);
+  // out_of_sync holds vendor slugs only, so it is not checked for these kinds. Sync keeps one entry
+  // per single kind and does not constrain its name, so the entry is found by kind alone.
+  const entry = index.files.find((f) => f.kind === kind);
   if (!entry) return refuse(`the ${kind} data is not in the local data; ${RUN_SYNC}`);
 
   const bytes = store.read(entry.path);
