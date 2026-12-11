@@ -38,7 +38,7 @@ Not here yet, and left room for (unknown fields are allowed): the site-only `tex
 
 ## Samples
 
-`npx tsx scripts/schema-samples.ts --write` writes the ones that do not exist yet; it is deterministic. It never overwrites a released sample (they are frozen); `--force` is for a sample not yet released. CI runs `check-schemas --base <sha>`, which fails if a schema or sample of a kind listed in `released.txt` was modified or deleted. Where a builder exists the samples are its real output over real data:
+`npx tsx scripts/schema-samples.ts --write` writes the ones that do not exist yet; it is deterministic. It never overwrites a released sample (they are frozen); `--force` is for a sample not yet released. CI runs `check-schemas --base <sha>`, which fails if a schema or sample of a kind listed in `released.txt` was modified or deleted, or if a released kind was removed from `released.txt` (a kind stays released once listed). Where a builder exists the samples are its real output over real data:
 
 - `vendor`: ingest's `parseRecord` over real CVE records, with `cvss_cna`/`cvss_adp` from the display package. Two samples, because no record in the corpus has CVSS in both the CNA and the ADP container: Fortinet carries it in the CNA, SonicWall only in CISA-ADP.
 - `safe-versions`: the matcher's `buildSafeVersionTable` over the pilot fixtures and catalog patterns.

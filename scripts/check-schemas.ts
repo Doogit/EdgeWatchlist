@@ -105,11 +105,20 @@ export function checkSchemas(schemaDir: string = DEFAULT_DIR): string[] {
 const FROZEN_PATH = /^schemas\/v1\/(?:([a-z][a-z-]*)\.1\.\d+\.schema\.json|fixtures\/([a-z][a-z-]*)\.1\.\d+(?:\.[a-z0-9-]+)?\.json)$/;
 
 /** Kinds listed in `released.txt` (one per line, `#` comments): the freeze applies to a kind from its first publish. */
-export function readReleased(schemaDir: string = DEFAULT_DIR): string[] {
-  return readFileSync(join(schemaDir, "released.txt"), "utf8")
+export function parseReleased(text: string): string[] {
+  return text
     .split("\n")
     .map((l) => l.replace(/#.*/, "").trim())
     .filter(Boolean);
+}
+
+export function readReleased(schemaDir: string = DEFAULT_DIR): string[] {
+  return parseReleased(readFileSync(join(schemaDir, "released.txt"), "utf8"));
+}
+
+/** True when `git show <base>:<path>` failed only because the file is not at the base (nothing was released there). */
+export function missingAtBase(stderr: string): boolean {
+  return /does not exist in|exists on disk, but not in/.test(stderr);
 }
 
 /**
@@ -142,10 +151,14 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
     const names = execFileSync("git", ["diff", "--name-status", "--no-renames", base, "HEAD"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     let atBase: string[] = [];
     try {
-      const text = execFileSync("git", ["show", `${base}:schemas/v1/released.txt`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-      atBase = text.split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean);
-    } catch {
-      // No released.txt at the base: nothing was released.
+      atBase = parseReleased(execFileSync("git", ["show", `${base}:schemas/v1/released.txt`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+    } catch (e) {
+      // No released.txt at the base means nothing was released; any other git failure must not turn the check off silently.
+      const stderr = String((e as { stderr?: unknown }).stderr ?? "");
+      if (!missingAtBase(stderr)) {
+        console.error(`check-schemas: could not read released.txt at ${base}: ${stderr.trim() || String(e)}`);
+        process.exit(1);
+      }
     }
     failures.push(...frozenViolations(names, readReleased(dirArg ?? DEFAULT_DIR), atBase));
   }
