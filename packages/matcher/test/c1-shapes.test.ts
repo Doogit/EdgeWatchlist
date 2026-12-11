@@ -107,17 +107,17 @@ for (const [name, v] of [
   });
 }
 
-test("C1-B: lessThan 7.0.* (strict bound on a wildcard) is unparsed and unverified", () => {
-  const e = entry([{ version: "7.0.0", lessThan: "7.0.*", status: "affected" }], "unaffected");
-  assert.equal(onlyRule(e).kind, "unparsed");
-  expectVerdicts(e, ["7.0.5", "6.0"], "unverified");
-});
-
-test("C1-B: lessThan 7.0.x (strict bound on a wildcard) is unparsed and unverified", () => {
-  const e = entry([{ version: "7.0.0", lessThan: "7.0.x", status: "affected" }], "unaffected");
-  assert.equal(onlyRule(e).kind, "unparsed");
-  expectVerdicts(e, ["7.0.5", "6.0"], "unverified");
-});
+// U2.10c: Fortinet writes the whole train as "7.4.0 .. < 7.4.*" (CVE-2021-26091 lists "6.2.0 .. <= 6.2.9" beside
+// "6.2.0 .. < 6.2.*"). An affected strict bound on a wildcard is the train from the lower bound; an unaffected
+// one stays unparsed (test/u2-10c.test.ts).
+for (const upper of ["7.0.*", "7.0.x"]) {
+  test(`C1-B: an affected lessThan ${upper} (strict bound on a wildcard) is the 7.0 train from the lower bound`, () => {
+    const e = entry([{ version: "7.0.0", lessThan: upper, status: "affected" }], "unaffected");
+    assert.equal(onlyRule(e).kind, "range");
+    expectVerdicts(e, ["7.0.0", "7.0.5"], "affected");
+    expectVerdicts(e, ["6.0", "7.1.0"], "not_affected");
+  });
+}
 
 test("C1-B: a lower bound outside the train is unparsed and unverified", () => {
   const e = entry([{ version: "6.0", lessThanOrEqual: "7.0.*", status: "affected" }], "unaffected");

@@ -33,6 +33,8 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   if (changes !== undefined && !(Array.isArray(changes) && changes.length === 0)) return { ...fail("generic:changes"), status: status === "unaffected" ? "unknown" : status };
   // A version scheme other than semver/custom has its own ordering.
   if (v.versionType !== undefined && v.versionType !== "semver" && v.versionType !== "custom") return fail("generic:versionType");
+  // "< 2.0" and "<= 2.5" on one statement disagree about where the range ends; reading either would hide the other.
+  if (v.lessThan !== undefined && v.lessThanOrEqual !== undefined) return fail("generic:range");
 
   // 1. One string, no upper bound.
   if (rawUpper === undefined) {
@@ -82,9 +84,11 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   if (lossyHi && !readLossyHi) return fail(profile.id + ":range");
   if (lo && status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":range");
   if (hi?.wildcard) {
-    // "7.0.0 .. <= 7.0.*" is the 7.0 train from the lower bound up. A strict bound on a wildcard, a lower
-    // bound outside the train, or no lower bound is ambiguous.
-    if (!hiInclusive || !lo || !startsWithTokens(lo.value, hi.value)) return fail("generic:range");
+    // "7.0.0 .. <= 7.0.*" is the 7.0 train from the lower bound up. Fortinet writes the same as "7.4.0 .. < 7.4.*"
+    // (CVE-2021-26091 lists "6.2.0 .. <= 6.2.9" beside "6.2.0 .. < 6.2.*"); for an affected or unknown statement
+    // the train reading only over-reports. An unaffected strict one, a lower bound outside the train, or no
+    // lower bound is ambiguous.
+    if ((!hiInclusive && status === "unaffected") || !lo || !startsWithTokens(lo.value, hi.value)) return fail("generic:range");
     return {
       kind: "range",
       status,
@@ -96,9 +100,10 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
     };
   }
   // "6.x .. < 7.0.5": the train prefix would cut off 7.0.0 to 7.0.4, which are inside the stated range.
-  // A wildcard lower bound is only understood when the upper bound is in its train. With no upper bound,
+  // A wildcard lower bound is only understood when the upper bound is in its train and past its start
+  // ("7.0.x .. <= 7.0" names the train but bounds it at 7.0, which would clear 7.0.5). With no upper bound,
   // "7.0.x .. *" could mean the 7.0 train or 7.0 onward.
-  if (lo?.wildcard && (!hi || !startsWithTokens(hi.value, lo.value))) return fail("generic:range");
+  if (lo?.wildcard && (!hi || !startsWithTokens(hi.value, lo.value) || compareVersions(hi.value, lo.value) <= 0)) return fail("generic:range");
   return {
     kind: "range",
     status,
