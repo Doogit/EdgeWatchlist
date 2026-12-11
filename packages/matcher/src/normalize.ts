@@ -69,7 +69,7 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   // "< X-RELEASE-p2" reads as "<= X", which only over-reports (affected) or over-blocks (unknown) X; an
   // unaffected lossy upper or lower bound is unparsed (an affected lower bound shortened only over-reports).
   const lossyHi = hi !== undefined && profile.lossyBound?.test(upperTrim) === true;
-  const readLossyHi = lossyHi && status !== "unaffected" && !hi.wildcard;
+  const readLossyHi = lossyHi && status !== "unaffected";
   const inclusive = hiInclusive || readLossyHi;
   if (lo && hi && !hi.wildcard) {
     const c = compareVersions(lo.value, hi.value);
