@@ -290,3 +290,72 @@ Deno.test("U4.4b: resolveFromStore hands on missing-records.json and treats an u
   assert.equal(b.status, "unverified");
   if (b.status === "unverified") assert.equal(b.code, "data_unreadable");
 });
+
+Deno.test("U4.4b (-): a catalog pattern that can backtrack without bound is refused, not run (review r1 M1)", () => {
+  const d = data((c) => {
+    c.vendors[0].products[0].version_pattern = "^(\\d+)+$";
+  });
+  const t0 = performance.now();
+  const o = one(row(2, "Fortinet", "FortiManager", `${"1".repeat(30)}x`), d);
+  assert.ok(performance.now() - t0 < 1000);
+  assert.equal(o.status, "unverified");
+  if (o.status === "unverified") assert.equal(o.code, "version_pattern_invalid");
+});
+
+Deno.test("U4.4b (-): an empty catalog pattern means no pattern, so nothing resolves (review r1 M2)", () => {
+  const d = data((c) => {
+    c.vendors[0].products[0].version_pattern = "";
+  });
+  const o = one(row(2, "Fortinet", "FortiManager", "anything at all"), d);
+  assert.equal(o.status, "unverified");
+  if (o.status === "unverified") assert.equal(o.code, "version_pattern_missing");
+});
+
+Deno.test("U4.4b: a large catalog is indexed once, not scanned per row (review r1 M3)", () => {
+  const d = data((c) => {
+    c.vendors = Array.from({ length: 100 }, (_, v) => ({
+      slug: `vendor-${v}`,
+      name: `Vendor ${v}`,
+      own_filer_org_ids: [],
+      out_of_scope: [],
+      products: Array.from({ length: 50 }, (_, p) => ({
+        slug: `product-${p}`,
+        name: `Product ${p}`,
+        version_pattern: "^\\d+\\.\\d+$",
+        aliases: Array.from({ length: 20 }, (_, a) => ({ source: "cna", vendor: `V${v}`, product: `P${v}-${p}-${a}` })),
+      })),
+    }));
+  });
+  const rows = Array.from({ length: 300 }, (_, i) => row(i + 2, "Nobody", `Nothing ${i}`, "1.0"));
+  rows.push(row(400, "V7", "P7-3-5", "1.2"));
+  const t0 = performance.now();
+  const out = resolveRows({ rows, unverified: [] }, d);
+  assert.ok(performance.now() - t0 < 3000, `took ${performance.now() - t0} ms`);
+  assert.equal(out.counts.resolved, 1);
+  assert.equal(out.counts.unverified, 300);
+});
+
+Deno.test("U4.4b (-): duplicate vendor or product slugs make the catalog unreadable (review r1 N1)", () => {
+  const dupVendor = data((c) => {
+    c.vendors.push(structuredClone(c.vendors[0]));
+  });
+  const dupProduct = data((c) => {
+    c.vendors[0].products.push(structuredClone(c.vendors[0].products[0]));
+  });
+  for (const d of [dupVendor, dupProduct]) {
+    const o = one(row(2, "Fortinet", "FortiManager", "7.4.1"), d);
+    assert.equal(o.status, "unverified");
+    if (o.status === "unverified") assert.equal(o.code, "data_unreadable");
+  }
+});
+
+Deno.test("U4.4b: devices of one vendor do not share a missingRecords array (review r1 N3)", () => {
+  const d = data(undefined, [{ vendor: "fortinet", cve: "CVE-2024-0001", reason: "record missing from published data" }]);
+  const out = resolveRows({ rows: [row(2, "Fortinet", "FortiManager", "7.4.1"), row(3, "Fortinet", "FortiManager", "7.4.2")], unverified: [] }, d);
+  const [a, b] = out.devices;
+  assert.ok(a.status === "resolved" && b.status === "resolved");
+  if (a.status === "resolved" && b.status === "resolved") {
+    a.missingRecords.push("CVE-2099-9999");
+    assert.deepEqual(b.missingRecords, ["CVE-2024-0001"]);
+  }
+});
