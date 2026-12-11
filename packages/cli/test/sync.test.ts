@@ -234,6 +234,37 @@ Deno.test("requests: an unchanged index is fetched with If-None-Match and nothin
   });
 });
 
+Deno.test("(-) not modified (304): the local copy is still checked for staleness: exit 2 'data is stale'", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    host.reset();
+    const r = await sync(store, deps(host, { now: () => new Date(INGEST_AT + 25 * HOUR) }));
+    fails(r);
+    assert.deepEqual(host.paths(), [INDEX], "the 304 path, not a full sync");
+    assert.match(text(r), /data is stale/);
+    await assertHolds(store, baseFiles());
+  });
+});
+
+Deno.test("(-) not modified (304): missing records are reported again", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    const f = sample.fortinet();
+    const removed: string = f.cves.pop().id;
+    const e = await host.put("vendor", "fortinet", encode(f));
+    host.setIndex(indexWith(2, [e]));
+    ok(await sync(store, deps(host)));
+    host.reset();
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(host.paths(), [INDEX], "the 304 path, not a full sync");
+    assert.deepEqual(r.missing, [{ vendor: "fortinet", cve: removed, reason: MISSING_REASON }]);
+    assert.match(text(r), new RegExp(`fortinet ${removed}: ${MISSING_REASON}`));
+  });
+});
+
 Deno.test("requests: a newer index whose files are unchanged fetches only index.json", async () => {
   await withDir(async (_dir, store) => {
     const host = await Host.fromFixtures();
