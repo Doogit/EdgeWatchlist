@@ -355,16 +355,16 @@ function checkIndex(bytes: Uint8Array, warn: (line: string) => void): RemoteInde
     if (!isObj(e) || typeof e.kind !== "string" || typeof e.name !== "string" || typeof e.path !== "string") {
       return `${at} is invalid`;
     }
-    if (typeof e.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(e.sha256)) return `${at} sha256 is invalid`;
-    if (!Number.isInteger(e.bytes) || (e.bytes as number) < 0) return `${at} bytes is invalid`;
-    if ((e.bytes as number) > MAX_DATA_BYTES) return `${at} bytes is over the ${MAX_DATA_BYTES}-byte limit`;
     const data = isData(e.kind);
     if (!data && !SITE_KINDS.has(e.kind)) {
-      // D-47: a later 1.x may add a kind. Never fetched or written, so its path needs no check, and
-      // its kind and name are fetched free text, so they are never printed.
+      // D-47: a later 1.x may add a kind. Never fetched or written, so its path, hash and size need
+      // no check, and its kind and name are fetched free text, so they are never printed.
       unknown.push(i);
       continue;
     }
+    if (typeof e.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(e.sha256)) return `${at} sha256 is invalid`;
+    if (!Number.isInteger(e.bytes) || (e.bytes as number) < 0) return `${at} bytes is invalid`;
+    if ((e.bytes as number) > MAX_DATA_BYTES) return `${at} bytes is over the ${MAX_DATA_BYTES}-byte limit`;
     if (data) {
       total += e.bytes as number;
       if (total > MAX_TOTAL_BYTES) return `index.json data files add up to more than ${MAX_TOTAL_BYTES} bytes`;
