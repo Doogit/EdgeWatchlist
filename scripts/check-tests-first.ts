@@ -175,7 +175,20 @@ function npmCi(cwd: string): void {
   if (r.status !== 0) throw new Error(`npm ci failed in ${cwd}: ${r.stderr || r.error}`);
 }
 
-function runTap(cwd: string, file: string, showTap = false): TapTest[] {
+// A test runs with cwd at its nearest package.json directory, as `npm test -w <pkg>` does, so tsx
+// finds that package's tsconfig (apps/web needs its `jsx` setting). `dir` is "" for the root.
+export function testRunDir(root: string, file: string): { dir: string; file: string } {
+  const parts = file.split("/");
+  for (let n = parts.length - 1; n >= 1; n--) {
+    const dir = parts.slice(0, n).join("/");
+    if (existsSync(join(root, dir, "package.json"))) return { dir, file: parts.slice(n).join("/") };
+  }
+  return { dir: "", file };
+}
+
+function runTap(root: string, repoFile: string, showTap = false): TapTest[] {
+  const { dir, file } = testRunDir(root, repoFile);
+  const cwd = join(root, dir);
   const args = [...(file.endsWith(".ts") ? ["--import", import.meta.resolve("tsx")] : []), "--test", "--test-reporter=tap", file];
   // NODE_TEST_CONTEXT makes a nested `node --test` emit a non-TAP stream when we run under a test runner.
   const { NODE_TEST_CONTEXT: _ctx, ...env } = childEnv;

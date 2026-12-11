@@ -541,10 +541,14 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
 
   // A batch whose apply response was lost may have committed, and an apply stamps last_ok_at
   // (put back only after a success), so with nothing confirmed the text says so.
-  const whereStopped = (): string =>
-    lastApplied === null
-      ? "no batch is confirmed applied, though one may have been applied if a response was lost; ingest_state.last_ok_at may read as fresh until the next ingest run"
+  // The same holds for any later batch: the failing one may have committed, so name last_ok_at then too.
+  const whereStopped = (applying = false): string => {
+    const stamp = "ingest_state.last_ok_at may read as fresh until the next ingest run";
+    if (lastApplied === null) return `no batch is confirmed applied, though one may have been applied if a response was lost; ${stamp}`;
+    return applying
+      ? `the last applied record is ${lastApplied}; the failing batch may also have been applied if a response was lost, and ${stamp}`
       : `the last applied record is ${lastApplied}`;
+  };
 
   const flush = async () => {
     if (pending.rows.length === 0 && pending.issues.length === 0) return;
@@ -555,7 +559,7 @@ export async function backfill(cfg: Config, deps: BackfillDeps): Promise<Report>
     try {
       await applyBatch(b, report.batches);
     } catch (e) {
-      throw new Error(`stopped in batch ${report.batches} (${whereStopped()}; run the same command again to resume): ${message(e)}`);
+      throw new Error(`stopped in batch ${report.batches} (${whereStopped(true)}; run the same command again to resume): ${message(e)}`);
     }
   };
 

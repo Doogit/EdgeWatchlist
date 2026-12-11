@@ -292,10 +292,8 @@ function checkShape(j: unknown, todayUtc: string): string[] {
   return out;
 }
 
-const aliasKey = (vendor: string, product: string) => {
-  const n = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-  return `${n(vendor)}\0${n(product)}`;
-};
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+const aliasKey = (vendor: string, product: string) => `${norm(vendor)}\0${norm(product)}`;
 
 // today: YYYY-MM-DD (UTC), injectable for tests.
 export function checkCatalog(files: CatalogFile[], today: string = new Date().toISOString().slice(0, 10)): Issue[] {
@@ -331,7 +329,6 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
     else vendors.set(vendor.slug, f.path);
 
     // Every alias and out-of-scope vendor string must be one the vendor file declares.
-    const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
     const declared = new Set(((json as { vendor: { vendor_strings: string[] } }).vendor.vendor_strings ?? []).map(norm));
     const notDeclared = (v: string) => !declared.has(norm(v));
 
