@@ -147,7 +147,8 @@ export interface PublishDb {
   saveSafeVersionRows(product: string, rows: SafeVersionRow[]): Promise<void>;
   loadSafeVersionRows(): Promise<SafeVersionRow[]>;
   currentFiles(): Promise<FileRef[]>;
-  setCurrentFile(f: FileRef): Promise<void>;
+  /** Compare-and-set: fails when the current sha is neither expectedSha256 (null: none) nor f's own (review r3). */
+  setCurrentFile(f: FileRef, expectedSha256: string | null): Promise<void>;
   nextSeq(): Promise<number>;
   recordIndex(r: IndexRecord): Promise<void>;
   liveIndex(): Promise<IndexRecord | null>;
@@ -447,10 +448,16 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
   // upload succeeded, so an index never names a file that is not there, then queues the index. When the bytes
   // are already current but the live index does not name that file (an earlier attempt died before its index
   // queue), it queues the index again (review r1); the pending-key dedup makes a repeat free.
-  async function writeData(kind: string, name: string, body: Obj): Promise<boolean> {
+  // `current` is read before the job reads its source, and the record is a compare-and-set on it: a file another
+  // job made current since (two overlapping safe-versions jobs for different products, each having read the rows
+  // before the other saved) is never replaced by this one; the job fails and its retry reads fresh data (review r3).
+  async function currentOf(kind: string, name: string): Promise<FileRef | undefined> {
+    return (await db.currentFiles()).find((f) => f.kind === kind && f.name === name);
+  }
+
+  async function writeData(kind: string, name: string, current: FileRef | undefined, body: Obj): Promise<boolean> {
     const bytes = enc.encode(JSON.stringify(body));
     const sha = await sha256Hex(bytes);
-    const current = (await db.currentFiles()).find((f) => f.kind === kind && f.name === name);
     if (current?.sha256 === sha) {
       const live = await db.liveIndex();
       if (live === null || !live.paths.includes(current.path)) await db.queue("publish_index", {}, "index");
@@ -459,7 +466,7 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
     const path = kind === "vendor" ? `v1/vendors/${name}.${sha.slice(0, 16)}.json` : `v1/${kind}.${sha.slice(0, 16)}.json`;
     if (!DATA_PATH.test(path)) throw new Error(`refusing to publish to ${path}`);
     await storage.put(path, bytes, { contentType: CONTENT_TYPE, cacheControl: DATA_CACHE_CONTROL, upsert: false });
-    await db.setCurrentFile({ kind, name, path, sha256: sha, bytes: bytes.length });
+    await db.setCurrentFile({ kind, name, path, sha256: sha, bytes: bytes.length }, current?.sha256 ?? null);
     await db.queue("publish_index", {}, "index");
     return true;
   }
@@ -467,9 +474,10 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
   return {
     async publish_vendor(job) {
       const slug = slugPayload(job, "vendor");
+      const current = await currentOf("vendor", slug);
       const src = await db.loadVendor(slug);
       if (src === null) throw new Error(`unknown vendor ${slug}`);
-      await writeData("vendor", slug, vendorFileBody(src));
+      await writeData("vendor", slug, current, vendorFileBody(src));
       // The file holding these records is uploaded (or already held these bytes); the index naming it follows.
       // Only the publish_log rows read with the records: a change ingested since is not in this file.
       await db.stampPublished([...src.log_ids].sort((a, b) => a - b), deps.now().toISOString());
@@ -483,15 +491,18 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
     },
 
     async publish_signals() {
-      await writeData("signals", "signals", signalsFileBody(await db.loadSignals()));
+      const current = await currentOf("signals", "signals");
+      await writeData("signals", "signals", current, signalsFileBody(await db.loadSignals()));
     },
 
     async publish_catalog() {
-      await writeData("catalog", "catalog", catalogFileBody(await db.loadCatalog()));
+      const current = await currentOf("catalog", "catalog");
+      await writeData("catalog", "catalog", current, catalogFileBody(await db.loadCatalog()));
     },
 
     async publish_safe_versions(job) {
       const slug = slugPayload(job, "product");
+      const current = await currentOf("safe-versions", "safe-versions");
       const src = await db.loadSafeVersionSource(slug);
       if (src === null) throw new Error(`unknown product ${slug}`);
       const cves = src.cves
@@ -507,7 +518,7 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
         coverage: COVERAGE,
       });
       await db.saveSafeVersionRows(slug, rows);
-      await writeData("safe-versions", "safe-versions", safeVersionsFileBody(await db.loadSafeVersionRows()));
+      await writeData("safe-versions", "safe-versions", current, safeVersionsFileBody(await db.loadSafeVersionRows()));
     },
 
     async publish_index() {

@@ -34,7 +34,9 @@ import { makeStorage } from "./storage.ts";
 // review R5; publish_test.ts K3).
 
 const BUCKET = "published"; // 0018
-// Shown in index.json; the CLI prints an update notice when it is newer than itself (ARCHITECTURE 4.1).
+// Shown in index.json; the CLI prints an update notice when it is newer than itself (ARCHITECTURE 4.1). It is the
+// CLI_VERSION of the source this worker was deployed from, so the worker is redeployed only after that version's
+// binaries are released, and again after each release (review r3).
 const LATEST_CLI_VERSION = CLI_VERSION;
 
 const RETRY_SECONDS = 300;
@@ -133,8 +135,15 @@ function makePublishDb(rpc: Rpc): PublishDb {
     saveSafeVersionRows: (product, rows) => rpc<void>("publish_safe_versions_save", { p_product: product, p_rows: rows }),
     loadSafeVersionRows: () => rpc("publish_safe_versions_rows", {}),
     currentFiles: () => rpc<FileRef[]>("publish_files", {}),
-    setCurrentFile: (f) =>
-      rpc<void>("publish_file_set", { p_kind: f.kind, p_name: f.name, p_path: f.path, p_sha256: f.sha256, p_bytes: f.bytes }),
+    setCurrentFile: (f, expectedSha256) =>
+      rpc<void>("publish_file_set", {
+        p_kind: f.kind,
+        p_name: f.name,
+        p_path: f.path,
+        p_sha256: f.sha256,
+        p_bytes: f.bytes,
+        p_expected_sha256: expectedSha256,
+      }),
     nextSeq: async () => Number(await rpc<number | string>("publish_next_seq", {})),
     recordIndex: (r) => rpc<void>("publish_index_record", { p_seq: r.seq, p_at: r.at, p_paths: r.paths }),
     liveIndex: async () => (await rpc<{ live: IndexRecord | null }>("publish_indexes", { p_since: null })).live,
