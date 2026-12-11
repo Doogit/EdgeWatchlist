@@ -155,7 +155,7 @@ test("D2b a run with no summary callback and no acks field still works", async (
   assert.ok(w.lines.some((l) => l.startsWith("WARN ")), w.log);
 });
 
-test("D2b the shipped ACKS constant is structurally valid and acks only unmapped-products", () => {
+test("D2b the shipped ACKS constant is structurally valid and does not ack cvelist-data-lag", () => {
   assert.equal(typeof ops.validateAcks, "function");
   assert.ok(Array.isArray(ops.ACKS), "ACKS is exported");
   assert.deepEqual(ops.validateAcks(ops.ACKS), []);

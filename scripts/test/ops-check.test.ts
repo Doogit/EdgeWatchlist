@@ -82,7 +82,12 @@ function hasControl(s: string): boolean {
 function assertSafeLog(lines: string[]): void {
   for (const l of lines) {
     assert.ok(!hasControl(l), `log line has a control character: ${JSON.stringify(l)}`);
-    assert.ok(!l.trimStart().startsWith("::"), `log line starts a workflow command: ${JSON.stringify(l)}`);
+    // The only workflow commands allowed are our own annotations of a FAIL or WARN line (every
+    // failure now gets one, early returns included); anything else would be forged from fetched text.
+    assert.ok(
+      !l.trimStart().startsWith("::") || /^::(error::FAIL|warning::WARN) [a-z-]+: /.test(l),
+      `log line starts a workflow command: ${JSON.stringify(l)}`,
+    );
     assert.ok(l.length <= 500, `log line longer than 500 chars (${l.length})`);
   }
 }
