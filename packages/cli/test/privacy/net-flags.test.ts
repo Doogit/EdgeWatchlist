@@ -294,9 +294,15 @@ function ciWith(extraSteps = "", opts: { runsOn?: string; defaults?: boolean; jo
     runStep(NET_RUN),
     runStep(NAMESPACE_RUN),
     ...(extraSteps ? [extraSteps] : []),
+    CI_OK_YML,
     "",
   ].join("\n");
 }
+// The real ci-ok job (the last job in ci.yml): checkSources requires it to be present and pinned.
+const CI_OK_YML = (() => {
+  const real = read("../../../../.github/workflows/ci.yml").replaceAll("\r\n", "\n");
+  return real.slice(real.indexOf("  ci-ok:")).replace(/\n+$/, "");
+})();
 const goodJson = '{"tasks":{"test":"deno test --cached-only --allow-read ."}}';
 
 Deno.test("checkSources: the minimal allowlisted ci.yml passes", () => {
@@ -382,7 +388,8 @@ Deno.test("checkSources: a deno job needs shell: bash on every run step", () => 
   const p = checkSources(goodJson, ciWith("", { runsOn: "windows-latest", defaults: false })).join("\n");
   assert.match(p, /job deno, step 3: run needs shell: bash/);
   assert.match(checkSources(goodJson, ciWith("", { defaults: false })).join("\n"), /step 3: run needs shell: bash/);
-  const shellOnSteps = ciWith("", { defaults: false }).replaceAll("run: |", "shell: bash\n        run: |");
+  const [denoJob] = ciWith("", { defaults: false }).split(CI_OK_YML);
+  const shellOnSteps = denoJob.replaceAll("run: |", "shell: bash\n        run: |") + CI_OK_YML;
   assert.deepEqual(checkSources(goodJson, shellOnSteps), []);
   const pwshDefault = ciWith("").replace("        shell: bash", "        shell: pwsh");
   assert.match(checkSources(goodJson, pwshDefault).join("\n"), /job deno: defaults must be exactly run\.shell: bash/);
@@ -543,6 +550,12 @@ Deno.test("checkSources: workflow-level env and defaults fail in a file with a c
   // A workflow with no checked job may keep its own env.
   const plain = "env:\n  FOO: bar\njobs:\n  n:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n";
   assert.deepEqual(checkSources(goodJson, ciWith(), { ".github/workflows/n.yml": plain }), []);
+});
+
+Deno.test("checkSources: a ci.yml with no ci-ok job is refused", () => {
+  const without = ciWith().replace(CI_OK_YML, "");
+  assert.notEqual(without, ciWith());
+  assert.match(checkSources(goodJson, without).join("\n"), /ci\.yml: job ci-ok is missing/);
 });
 
 // ci.yml's ci-ok gate names deno but is pinned whole (CI_OK_JOB); any change to it is checked.
