@@ -118,7 +118,7 @@ Deno.test("U4.8 (-): control characters in product, train and version are escape
   const r = await safeVersions(await storeWith([row]), fresh);
   assert.equal(r.exitCode, 0);
   const text = r.out.join("\n");
-  assert.ok(!/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‮]/.test(text), JSON.stringify(text));
+  assert.ok(!/[\p{Cc}\p{Cf}]/u.test(text.split("\n").join("")), JSON.stringify(text));
   assert.ok(text.includes("\\x1b"), text);
   assert.equal(r.out.filter((l) => l.startsWith("forti")).length, 1, "a newline in the data adds no line");
 });
@@ -132,7 +132,9 @@ Deno.test("U4.8 (-): a very long data string is clipped", async () => {
 Deno.test("U4.8: run refuses an argument before any file access, and with no data exits 2", async () => {
   const e = console.error;
   let err = "";
-  console.error = (...a: unknown[]) => void (err += `${a.join(" ")}\n`);
+  console.error = (...a: unknown[]) => {
+    err += `${a.join(" ")}\n`;
+  };
   try {
     assert.equal(await run(["extra"], { data: "/nonexistent-ew-test/data", state: "x", config: "y" }), 2);
     assert.ok(err.includes("safe-versions: takes no arguments"), err);

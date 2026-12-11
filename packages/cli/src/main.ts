@@ -29,7 +29,7 @@ Commands:
   sync            fetch the public data
   check           match an inventory against the data
   ack             acknowledge a finding
-  safe-versions   list the safe versions
+  safe-versions   list the lowest version with no listed CVE per product and train (refuses stale data)
 `;
 
 const os = Deno.build.os === "windows" ? "windows" : Deno.build.os === "darwin" ? "darwin" : "linux";

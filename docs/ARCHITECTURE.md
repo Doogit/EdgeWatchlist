@@ -280,7 +280,7 @@ Packaging: one binary per OS that needs nothing installed (D-51). Releases are b
 | `check --inventory <csv>` | Sync if needed, resolve devices, match, prioritise, update history, write per-client output, set the exit code |
 | `check --connector <name>` | Same, reading devices from a vendor console (Phase 5) |
 | `ack <client> <device> <cve>` | Mark a match acknowledged in local history |
-| `safe-versions` | Print the safe-version table for the catalog products |
+| `safe-versions` | Print the safe-version table (section 4.2) from the local copy, one line per product and train, worded "lowest version with no listed CVE" (D-68). Exit 2 and no table when there is no synced data, the data is stale (older than 24 hours), the table is out of sync, missing or malformed. Takes no arguments and does not fetch |
 
 ### 7.1 Inventory
 
