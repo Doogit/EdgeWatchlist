@@ -55,8 +55,7 @@ test("(+/-) item 1: CVE-2020-5135 'SonicOS 6.5.4.7-79n and earlier' reads as pro
   const unparsed = normalizeEntry(a).rules.filter((r) => r.kind === "unparsed").map((r) => r.raw.version);
   assert.deepEqual(unparsed, ["SonicOSv 6.5.4.4-44v-21-794 and earlier"]);
   // Negative: a later build than every statement is not affected by them; no default, so unverified.
-  assert.notEqual(status(a, "6.5.4.8-89n"), "affected");
-  assert.notEqual(status(a, "6.5.4.8-89n"), "not_affected");
+  assert.equal(status(a, "6.5.4.8-89n"), "unverified");
 });
 
 // ---------------------------------------------------------------------------------------------------------
@@ -193,4 +192,46 @@ test("(+/-) row 286: SonicWall '7.3.3-7015 (TZ)' + '8.2.2-8015' with qualifier N
     ],
   };
   assert.equal(status(plain, "7.3.4"), "not_listed");
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Review r1 follow-ups.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) r1 M1: SonicWall '(platform-hotfix)' names a build type, not a platform: a stated qualifier still matches", () => {
+  const a = entry("CVE-2026-4112", "SMA1000");
+  for (const q of ["NSa", "SMA 6210"]) {
+    assert.equal(status(a, "12.4.3-02000", q), "affected", q);
+    assert.equal(status(a, "12.5.0-02283", q), "affected", q);
+  }
+  assert.ok(normalizeEntry(a).rules.every((r) => r.qualifier === undefined));
+  // Negative: a platform parenthetical is still a qualifier (row 286's "(TZ)").
+  const tz: CnaAffected = { vendor: "SonicWall", product: "SonicOS", versions: [{ version: "7.3.3-7015 (TZ) and older versions", status: "affected" }] };
+  assert.equal(normalizeEntry(tz).rules[0].qualifier, "TZ");
+});
+
+test("(+/-) r1 S2: CVE-2024-12803 Gen6 beside Gen7 prose gets D-24 hard trains 6 and 7", () => {
+  const a = entry("CVE-2024-12803", "SonicOS");
+  for (const v of ["6.5.4.15-117n", "6.5.4.14-109n", "7.0.1-5161", "7.1.2-7019", "8.0.0-8035"]) assert.equal(status(a, v), "affected", v);
+  // D-24 hard mode: above a stated train's bound is not listed; in no stated train below the bounds is unverified.
+  for (const v of ["6.5.4.16-1n", "6.5.5.2-1n", "7.1.1-7040"]) assert.equal(status(a, v), "not_listed", v);
+  assert.equal(status(a, "5.9.2.14-12o"), "unverified");
+  assert.deepEqual(normalizeEntry(a).rules.filter((r) => r.kind === "range").map((r) => r.prefix), ["6", "7"]);
+});
+
+test("(+/-) r1 N3: unknown '< X.*', QNAP unaffected dated exact, unaffected both bounds, row 275 '.0' forms", () => {
+  const unknown: CnaAffected = { vendor: "Fortinet", product: "FortiOS", defaultStatus: "unaffected", versions: [{ version: "7.4.0", lessThan: "7.4.*", status: "unknown", versionType: "semver" }] };
+  assert.equal(status(unknown, "7.4.9"), "unverified");
+  assert.equal(status(unknown, "7.2.9"), "not_affected");
+  const qnap: CnaAffected = { vendor: "QNAP Systems Inc.", product: "Video Station", defaultStatus: "affected", versions: [{ version: "5.7.2 ( 2023/11/23 )", status: "unaffected" }] };
+  assert.equal(status(qnap, "5.7.2"), "not_affected");
+  assert.equal(status(qnap, "5.7.1"), "affected");
+  const both: CnaAffected = { vendor: "Example", product: "Widget", defaultStatus: "affected", versions: [{ version: "1.0", lessThan: "2.0", lessThanOrEqual: "2.5", status: "unaffected" }] };
+  assert.deepEqual(kinds(both), ["unparsed"]);
+  assert.equal(status(both, "1.5"), "affected");
+  for (const upper of [{ lessThan: "7.0.0" }, { lessThanOrEqual: "7.0.0" }]) {
+    const w: CnaAffected = { vendor: "Example", product: "Widget", defaultStatus: "unaffected", versions: [{ version: "7.0.x", ...upper, status: "affected" }] };
+    assert.equal(status(w, "7.0.5"), "unverified", JSON.stringify(upper));
+    assert.equal(status(w, "7.0"), "unverified", JSON.stringify(upper));
+  }
 });
