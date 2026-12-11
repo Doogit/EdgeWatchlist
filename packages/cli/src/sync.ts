@@ -15,6 +15,9 @@ export const DEFAULT_BASE_URL = "https://ujrvslhtxmigiztsiwdo.supabase.co/storag
 // Largest index.json the CLI reads; a bigger response fails the sync (exit 2).
 export const MAX_INDEX_BYTES = 1024 * 1024;
 
+// Largest data file an index entry may declare: the bucket's file_size_limit (migration 0018).
+export const MAX_DATA_BYTES = 10 * 1024 * 1024;
+
 // The rules_format major this CLI understands (ARCHITECTURE 4.1).
 export const SUPPORTED_RULES_FORMAT_MAJOR = 1;
 
@@ -23,10 +26,11 @@ export const MISSING_REASON = "record missing from published data";
 
 // Where sync keeps its files. Names are "/"-separated and relative: a data file is kept under its
 // published path (e.g. "v1/vendors/fortinet.<sha16>.json"); LOCAL_INDEX and MISSING_RECORDS are
-// sync's own files. read returns null when the file is not there.
+// sync's own files. read returns null when the file is not there; remove ignores a missing file.
 export interface Store {
   read(name: string): Uint8Array | null;
   write(name: string, data: Uint8Array): void;
+  remove(name: string): void;
 }
 
 export const LOCAL_INDEX = "index.json";
@@ -70,6 +74,11 @@ const STALE_MS = 24 * 3600_000;
 const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
 // The top-level list each data kind must carry (schemas/v1).
 const LIST_OF: Record<string, string> = { catalog: "vendors", vendor: "cves", signals: "cves", "safe-versions": "rows" };
+// The kinds every index lists exactly once.
+const SINGLE_KINDS = ["catalog", "signals", "safe-versions"];
+// RFC 3339 date-time with a zone; Date.parse alone accepts much more.
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const VENDOR_SLUG = /^[a-z0-9-]+$/;
 // Site-only kinds (D-53, 2026-12-02): accepted, never fetched.
 const SITE_KINDS = new Set(["texts", "model-text"]);
 const SCHEMA_1 = /^1\.(0|[1-9][0-9]*)$/;
@@ -101,12 +110,24 @@ export function diskStore(dir: string): Store {
       }
       writePrivateFile(`${dir}/${name}`, data);
     },
+    remove(name) {
+      try {
+        Deno.removeSync(`${dir}/${name}`);
+      } catch (e) {
+        if (!(e instanceof Deno.errors.NotFound)) throw e;
+      }
+    },
   };
 }
 
 export function memoryStore(): Store & { files: Map<string, Uint8Array> } {
   const files = new Map<string, Uint8Array>();
-  return { files, read: (name) => files.get(name) ?? null, write: (name, data) => void files.set(name, data) };
+  return {
+    files,
+    read: (name) => files.get(name) ?? null,
+    write: (name, data) => void files.set(name, data),
+    remove: (name) => void files.delete(name),
+  };
 }
 
 function readJson(store: Store, name: string): unknown {
@@ -129,6 +150,20 @@ export function readMissingRecords(store: Store): MissingRecord[] {
   const v = readJson(store, MISSING_RECORDS);
   if (v === null) return [];
   if (!Array.isArray(v)) throw new Error(`${MISSING_RECORDS} is not a list`);
+  // Each entry is printed, so it must have the shape sync writes.
+  for (const r of v) {
+    if (
+      !isObj(r) ||
+      typeof r.vendor !== "string" ||
+      !VENDOR_SLUG.test(r.vendor) ||
+      typeof r.cve !== "string" ||
+      !CVE_ID.test(r.cve) ||
+      typeof r.reason !== "string" ||
+      !/^[\x20-\x7e]*$/.test(r.reason)
+    ) {
+      throw new Error(`${MISSING_RECORDS} has an entry that is not a missing record`);
+    }
+  }
   return v as MissingRecord[];
 }
 
@@ -150,7 +185,8 @@ async function get(deps: SyncDeps, path: string, max: number, ifNoneMatch?: stri
   if (ifNoneMatch !== undefined) headers["if-none-match"] = ifNoneMatch;
   let res: Response;
   try {
-    res = await deps.fetch(deps.baseUrl + path, { headers });
+    // A redirect could send the request to another host: it is an error, never followed.
+    res = await deps.fetch(deps.baseUrl + path, { headers, redirect: "error" });
   } catch (e) {
     return { status: "error", why: `could not fetch (${errText(e)})` };
   }
@@ -220,7 +256,12 @@ function checkIndex(bytes: Uint8Array): RemoteIndex | string {
   const c = v.coverage;
   if (!isObj(c) || typeof c.since !== "string" || typeof c.plus_kev !== "boolean") return "index.json coverage is invalid";
   const s = v.status;
-  if (!isObj(s) || typeof s.last_ingest_at !== "string" || Number.isNaN(Date.parse(s.last_ingest_at))) {
+  if (
+    !isObj(s) ||
+    typeof s.last_ingest_at !== "string" ||
+    !RFC3339.test(s.last_ingest_at) ||
+    Number.isNaN(Date.parse(s.last_ingest_at))
+  ) {
     return "index.json status.last_ingest_at is not a date";
   }
   if (typeof s.ingest_lag_minutes !== "number" || s.ingest_lag_minutes < 0) {
@@ -228,6 +269,7 @@ function checkIndex(bytes: Uint8Array): RemoteIndex | string {
   }
   if (typeof v.attribution !== "string") return "index.json attribution is not a string";
   if (!Array.isArray(v.files)) return "index.json files is not a list";
+  const seen = new Set<string>();
   for (const [i, e] of v.files.entries()) {
     const at = `index.json files[${i}]`;
     if (!isObj(e) || typeof e.kind !== "string" || typeof e.name !== "string" || typeof e.path !== "string") {
@@ -235,15 +277,20 @@ function checkIndex(bytes: Uint8Array): RemoteIndex | string {
     }
     if (typeof e.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(e.sha256)) return `${at} sha256 is invalid`;
     if (!Number.isInteger(e.bytes) || (e.bytes as number) < 0) return `${at} bytes is invalid`;
-    if (!(e.kind in LIST_OF) && !SITE_KINDS.has(e.kind)) return `${at} has an unknown kind`;
-    if (e.kind === "vendor" && !/^[a-z0-9-]+$/.test(e.name)) return `${at} has an invalid vendor name`;
+    if ((e.bytes as number) > MAX_DATA_BYTES) return `${at} bytes is over the ${MAX_DATA_BYTES}-byte limit`;
+    const data = Object.hasOwn(LIST_OF, e.kind);
+    if (!data && !SITE_KINDS.has(e.kind)) return `${at} has an unknown kind`;
+    if (e.kind === "vendor" && !VENDOR_SLUG.test(e.name)) return `${at} has an invalid vendor name`;
     // The one path a publisher writes for this entry: kind, name and the sha256 prefix all agree.
     const stem = e.kind === "vendor" ? `vendors/${e.name}` : e.kind;
     const want = `v1/${stem}.${e.sha256.slice(0, 16)}.json`;
-    if (e.path !== want || (e.kind in LIST_OF && !DATA_PATH.test(e.path))) {
+    if (e.path !== want || (data && !DATA_PATH.test(e.path))) {
       return `${at} path is not an allowed published path for its kind and hash`;
     }
+    if (seen.has(stem)) return `${at} repeats an earlier entry's kind and name`;
+    seen.add(stem);
   }
+  for (const k of SINGLE_KINDS) if (!seen.has(k)) return `index.json has no ${k} entry`;
   return v as RemoteIndex;
 }
 
@@ -258,11 +305,16 @@ function checkData(e: IndexFileEntry, bytes: Uint8Array): Set<string> | string {
     return `${at}: not UTF-8 JSON`;
   }
   if (!isObj(v)) return `${at}: not a JSON object`;
-  if (typeof v.schema_version !== "string" || !SCHEMA_1.test(v.schema_version)) return `${at}: schema_version is not 1.x`;
+  const sv = v.schema_version;
+  if (typeof sv === "string" && /^[1-9][0-9]*\.[0-9]+$/.test(sv) && Number(sv.split(".")[0]) > 1) {
+    return `${at}: schema_version ${sv} is newer than this CLI reads; update the CLI`;
+  }
+  if (typeof sv !== "string" || !SCHEMA_1.test(sv)) return `${at}: schema_version is not 1.x`;
   const list = v[LIST_OF[e.kind]];
   if (!Array.isArray(list)) return `${at}: no ${LIST_OF[e.kind]} list`;
   const ids = new Set<string>();
   if (e.kind === "vendor") {
+    if (v.vendor !== e.name) return `${at}: its vendor field does not match the index entry`;
     for (const cve of list) {
       // The id is stored and printed, so only the schema's shape is accepted, never echoed back.
       if (!isObj(cve) || typeof cve.id !== "string" || !CVE_ID.test(cve.id)) return `${at}: a CVE id is missing or invalid`;
@@ -277,6 +329,16 @@ function vendorIds(store: Store, e: IndexFileEntry): Set<string> | null {
   if (b === null) return null;
   const r = checkData(e, b);
   return typeof r === "string" ? null : r;
+}
+
+// Every file the local index names is still held with its sha256.
+async function allHeld(store: Store, files: IndexFileEntry[]): Promise<boolean> {
+  for (const f of files) {
+    if (!isObj(f) || typeof f.path !== "string" || !DATA_PATH.test(f.path)) return false;
+    const b = store.read(f.path);
+    if (!b || b.byteLength !== f.bytes || (await sha256Hex(b)) !== f.sha256) return false;
+  }
+  return true;
 }
 
 function semver(v: string): [number, number, number, boolean] | null {
@@ -330,9 +392,11 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
   } catch (e) {
     messages.push(`the local index could not be read (${errText(e)}); syncing from scratch`);
   }
+  let unreadableRecords: Uint8Array | null = null; // kept aside before the file is rewritten
   try {
     records = readMissingRecords(store);
   } catch (e) {
+    unreadableRecords = store.read(MISSING_RECORDS);
     messages.push(`${MISSING_RECORDS} could not be read (${errText(e)})`);
   }
   const fail = (line: string): SyncResult => ({
@@ -346,14 +410,19 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
   const etag = local && local.out_of_sync.length === 0 && typeof local.etag === "string" ? local.etag : undefined;
   let got = await get(deps, INDEX_PATH, MAX_INDEX_BYTES, etag);
   if (got.status === "not-modified" && local) {
-    const code = finish(local, deps, messages);
-    for (const r of records) messages.push(`${r.vendor} ${r.cve}: ${r.reason}; reported unverified`);
-    return { exitCode: code, messages, outOfSync: local.out_of_sync, missing: records };
+    if (await allHeld(store, local.files)) {
+      const code = finish(local, deps, messages);
+      for (const r of records) messages.push(`${r.vendor} ${r.cve}: ${r.reason}; reported unverified`);
+      return { exitCode: code, messages, outOfSync: local.out_of_sync, missing: records };
+    }
+    // A held file was deleted or changed: sync in full so it is fetched again.
+    got = await get(deps, INDEX_PATH, MAX_INDEX_BYTES);
   }
 
   const verified = new Map<string, Uint8Array>(); // path -> bytes that matched their sha256 this run
   const fetched = new Set<string>(); // paths fetched this run, to write
   let refetched = false;
+  let firstSeq = -1; // the seq of the index fetched before a refetch
   for (;;) {
     if (got.status !== "ok") return fail(`index.json: ${got.status === "error" ? got.why : got.status}`);
     const idx = checkIndex(got.bytes);
@@ -363,6 +432,10 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
         `index.json seq ${idx.seq} is older than the local copy's seq ${local.seq}: refused as a possible rollback, local data kept`,
       );
     }
+    if (idx.seq < firstSeq) {
+      return fail(`index.json seq ${idx.seq} is older than the seq ${firstSeq} fetched just before: refused, local data kept`);
+    }
+    firstSeq = idx.seq;
 
     const failed = new Map<string, string>(); // vendor name -> why
     const newIds = new Map<string, Set<string>>(); // vendor name -> CVE ids in its verified file
@@ -448,9 +521,20 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
     for (const r of records) messages.push(`${r.vendor} ${r.cve}: ${r.reason}; reported unverified`);
 
     for (const p of fetched) store.write(p, verified.get(p) as Uint8Array);
+    if (unreadableRecords) {
+      const aside = `missing-records.unreadable-${deps.now().getTime()}.json`;
+      store.write(aside, unreadableRecords);
+      messages.push(`the unreadable ${MISSING_RECORDS} was kept as ${aside}`);
+    }
     store.write(MISSING_RECORDS, new TextEncoder().encode(`${JSON.stringify(records, null, 2)}\n`));
     const out: LocalIndex = { ...idx, files, out_of_sync: [...failed.keys()], etag: got.etag };
     store.write(LOCAL_INDEX, new TextEncoder().encode(`${JSON.stringify(out, null, 2)}\n`));
+    // Data files the new local index no longer names are superseded. Only published data paths are
+    // removed, so a damaged local index cannot point this at any other file.
+    const keep = new Set(files.map((f) => f.path));
+    for (const f of local?.files ?? []) {
+      if (typeof f?.path === "string" && DATA_PATH.test(f.path) && !keep.has(f.path)) store.remove(f.path);
+    }
 
     const code = finish(idx, deps, messages);
     return { exitCode: code, messages, outOfSync: [...failed.keys()], missing: records };

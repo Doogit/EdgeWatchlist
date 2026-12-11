@@ -153,6 +153,7 @@ Sync checks:
 | A file's hash does not match the index, after one retry | That vendor's devices are `unverified` ("data out of sync"); for catalog, signals or safe-versions, exit 2 |
 | `index.json`'s `seq` is lower than the local copy's | Refuse the index and keep the local copy; warn (rollback, D-59) |
 | A CVE in local history is missing from a newer vendor file | `unverified` ("record missing from published data"); withdrawn records are never deleted, so this should not happen (D-59) |
+| A vendor in the local copy is missing from a newer `index.json` | Every CVE its held file named is `unverified` ("record missing from published data"); warn, naming the vendor (D-59) |
 | `status.last_ingest_at` is more than 24 hours old | Exit 2 ("data is stale") |
 | `latest_cli_version` is newer than the CLI | Print an update notice; carry on |
 
