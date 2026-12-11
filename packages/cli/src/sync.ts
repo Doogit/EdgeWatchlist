@@ -18,6 +18,11 @@ export const MAX_INDEX_BYTES = 1024 * 1024;
 // Largest data file an index entry may declare: the bucket's file_size_limit (migration 0018).
 export const MAX_DATA_BYTES = 10 * 1024 * 1024;
 
+// Most entries an index may list, and most bytes its fetched data files may add up to; a bigger
+// index fails the sync (exit 2), so a broken or hostile index cannot fill the user's disk.
+export const MAX_INDEX_FILES = 1000;
+export const MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+
 // The rules_format major this CLI understands (ARCHITECTURE 4.1).
 export const SUPPORTED_RULES_FORMAT_MAJOR = 1;
 
@@ -81,6 +86,8 @@ const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})
 const VENDOR_SLUG = /^[a-z0-9-]+$/;
 // Site-only kinds (D-53, 2026-12-02): accepted, never fetched.
 const SITE_KINDS = new Set(["texts", "model-text"]);
+// The kinds sync fetches. Any other kind (site-only, or one a later 1.x adds, D-47) is never fetched.
+const isData = (kind: string) => Object.hasOwn(LIST_OF, kind);
 const SCHEMA_1 = /^1\.(0|[1-9][0-9]*)$/;
 const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
@@ -260,7 +267,7 @@ type RemoteIndex = LocalIndex;
 
 // The index schema's required fields and types (schemas/v1/index.1.0.schema.json), the path
 // allowlist and the kind/path/hash agreement. Returns the index or an error line.
-function checkIndex(bytes: Uint8Array): RemoteIndex | string {
+function checkIndex(bytes: Uint8Array, warn: (line: string) => void): RemoteIndex | string {
   let v: unknown;
   try {
     v = parseJson(bytes);
@@ -297,7 +304,9 @@ function checkIndex(bytes: Uint8Array): RemoteIndex | string {
   }
   if (typeof v.attribution !== "string") return "index.json attribution is not a string";
   if (!Array.isArray(v.files)) return "index.json files is not a list";
+  if (v.files.length > MAX_INDEX_FILES) return `index.json lists more than ${MAX_INDEX_FILES} files`;
   const seen = new Set<string>();
+  let total = 0;
   for (const [i, e] of v.files.entries()) {
     const at = `index.json files[${i}]`;
     if (!isObj(e) || typeof e.kind !== "string" || typeof e.name !== "string" || typeof e.path !== "string") {
@@ -306,8 +315,17 @@ function checkIndex(bytes: Uint8Array): RemoteIndex | string {
     if (typeof e.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(e.sha256)) return `${at} sha256 is invalid`;
     if (!Number.isInteger(e.bytes) || (e.bytes as number) < 0) return `${at} bytes is invalid`;
     if ((e.bytes as number) > MAX_DATA_BYTES) return `${at} bytes is over the ${MAX_DATA_BYTES}-byte limit`;
-    const data = Object.hasOwn(LIST_OF, e.kind);
-    if (!data && !SITE_KINDS.has(e.kind)) return `${at} has an unknown kind`;
+    const data = isData(e.kind);
+    if (!data && !SITE_KINDS.has(e.kind)) {
+      // D-47: a later 1.x may add a kind. Never fetched or written, so its path needs no check, and
+      // its kind and name are fetched free text, so they are never printed.
+      warn(`${at} is of an unknown kind; skipped, never fetched (a newer CLI may read it)`);
+      continue;
+    }
+    if (data) {
+      total += e.bytes as number;
+      if (total > MAX_TOTAL_BYTES) return `index.json data files add up to more than ${MAX_TOTAL_BYTES} bytes`;
+    }
     if (e.kind === "vendor" && !VENDOR_SLUG.test(e.name)) return `${at} has an invalid vendor name`;
     // The one path a publisher writes for this entry: kind, name and the sha256 prefix all agree.
     const stem = e.kind === "vendor" ? `vendors/${e.name}` : e.kind;
@@ -460,13 +478,21 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
     got = await get(deps, INDEX_PATH, MAX_INDEX_BYTES);
   }
 
-  const verified = new Map<string, Uint8Array>(); // path -> bytes that matched their sha256 this run
+  // path -> bytes and the full sha256 they matched this run. A path holds only 16 hex of the hash, so
+  // an entry reuses the bytes only when its full sha256 is the one they matched.
+  const verified = new Map<string, { sha256: string; bytes: Uint8Array }>();
+  const verifiedAs = (e: IndexFileEntry) => {
+    const v = verified.get(e.path);
+    return v && v.sha256 === e.sha256 ? v.bytes : undefined;
+  };
   const fetched = new Set<string>(); // paths fetched this run, to write
   let refetched = false;
   let firstSeq = -1; // the seq of the index fetched before a refetch
+  // An index refetched after a 404 repeats its warnings; each is given once.
+  const warn = (line: string) => void (messages.includes(line) || messages.push(line));
   for (;;) {
     if (got.status !== "ok") return fail(`index.json: ${got.status === "error" ? got.why : got.status}`);
-    const idx = checkIndex(got.bytes);
+    const idx = checkIndex(got.bytes, warn);
     if (typeof idx === "string") return fail(idx);
     if (local && idx.seq < local.seq) {
       return fail(
@@ -482,8 +508,8 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
     const newIds = new Map<string, Set<string>>(); // vendor name -> CVE ids in its verified file
     let refetch = false;
     for (const e of idx.files as IndexFileEntry[]) {
-      if (SITE_KINDS.has(e.kind)) continue;
-      let bytes = verified.get(e.path);
+      if (!isData(e.kind)) continue;
+      let bytes = verifiedAs(e);
       if (!bytes) {
         const held = store.read(e.path);
         if (held && held.byteLength === e.bytes && (await sha256Hex(held)) === e.sha256) bytes = held;
@@ -510,7 +536,7 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
         failed.set(e.name, shape as string);
         continue;
       }
-      verified.set(e.path, bytes);
+      verified.set(e.path, { sha256: e.sha256, bytes });
       if (e.kind === "vendor") newIds.set(e.name, shape);
     }
     if (refetch) {
@@ -525,7 +551,16 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
     const prev = new Map((local?.files ?? []).filter((f) => f.kind === "vendor").map((f) => [f.name, f]));
     for (const [vendor, ids] of newIds) {
       const old = prev.get(vendor);
-      if (!old || verified.get(old.path) !== undefined) continue;
+      if (!old) {
+        // Out of sync last run with no copy held: the CVEs its earlier file named are not known.
+        if (local?.out_of_sync.includes(vendor)) {
+          messages.push(
+            `${vendor}: it was out of sync last run and no copy was held, so CVEs that vanished from its earlier file cannot be listed`,
+          );
+        }
+        continue;
+      }
+      if (verifiedAs(old) !== undefined) continue;
       const oldIds = vendorIds(store, old);
       if (!oldIds) {
         messages.push(`${vendor}: its previous copy could not be read, so CVEs that vanished from it cannot be listed`);
@@ -555,8 +590,8 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
     const files: IndexFileEntry[] = [];
     const keptOld = new Set<string>();
     for (const e of idx.files as IndexFileEntry[]) {
-      if (SITE_KINDS.has(e.kind)) continue;
-      if (verified.has(e.path)) files.push(entryOf(e));
+      if (!isData(e.kind)) continue;
+      if (verifiedAs(e) !== undefined) files.push(entryOf(e));
       else {
         const old = prev.get(e.name);
         if (old && (await allHeld(store, [old]))) {
@@ -573,7 +608,7 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
 
     // Only files the new local index names: one verified from an index replaced after a 404 is not.
     const keep = new Set(files.map((f) => f.path));
-    for (const p of fetched) if (keep.has(p)) store.write(p, verified.get(p) as Uint8Array);
+    for (const p of fetched) if (keep.has(p)) store.write(p, verified.get(p)?.bytes as Uint8Array);
     if (unreadableRecords) {
       const aside = `missing-records.unreadable-${deps.now().getTime()}.json`;
       store.write(aside, unreadableRecords);
