@@ -46,6 +46,8 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
     if (c.wildcard) {
       // "5.8.x" on its own: the whole release train
       if (!isOrderable(c.value)) return fail("generic:train");
+      // "unaffected 26.07.x-RELEASE-p2" read as the 26.07 train would clear the vulnerable p0.
+      if (status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":train");
       return { kind: "range", status, lo: c.value, prefix: c.value, qualifier: c.qualifier, parser: "generic:train", raw };
     }
     if (PROSE.test(c.value) || !/\d/.test(c.value)) return fail("generic:exact");
@@ -69,7 +71,7 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   // "< X-RELEASE-p2" reads as "<= X", which only over-reports (affected) or over-blocks (unknown) X; an
   // unaffected lossy upper or lower bound is unparsed (an affected lower bound shortened only over-reports).
   const lossyHi = hi !== undefined && profile.lossyBound?.test(upperTrim) === true;
-  const readLossyHi = lossyHi && status !== "unaffected" && !hi.wildcard;
+  const readLossyHi = lossyHi && status !== "unaffected";
   const inclusive = hiInclusive || readLossyHi;
   if (lo && hi && !hi.wildcard) {
     const c = compareVersions(lo.value, hi.value);
