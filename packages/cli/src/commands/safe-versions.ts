@@ -21,17 +21,20 @@ const KINDS = new Set(["first_fixed", "later_than"]);
 const MAX_CELL = 200;
 
 // Fetched strings are untrusted (rule 5): control, format, surrogate and line-separator characters
-// are shown as \xNN or \u{N}, and a long string is clipped.
+// are shown as \xNN or \u{N}, as are combining marks and spaces other than U+0020. Runs of spaces
+// collapse to one so a cell cannot draw columns, and a long string is clipped.
 function show(s: string): string {
   const chars = Array.from(s);
   const clipped = chars.length > MAX_CELL ? `${chars.slice(0, MAX_CELL).join("")}...` : s;
   return Array.from(clipped, (c) => {
     if (c === "\\") return "\\\\";
-    if (!/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(c)) return c;
+    if (c === " " || !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Zs}\p{M}]/u.test(c)) return c;
     const n = c.codePointAt(0) as number;
     return n < 0x100 ? `\\x${n.toString(16).padStart(2, "0")}` : `\\u{${n.toString(16)}}`;
-  }).join("");
+  }).join("").replace(/ {2,}/g, " ");
 }
+
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i;
 
 type Row = { product: string; train: string; status: unknown; lowest_clear: unknown; lowest_clear_kind: unknown };
 
@@ -54,11 +57,13 @@ function windowText(coverage: unknown): string {
   return `CVEs published since ${since}${c.plus_kev === true ? ", plus KEV" : ""}`;
 }
 
-// The table's own date: the oldest row as_of (rows may differ).
+// The table's own date: the earliest row as_of by instant (rows may differ). A missing or malformed
+// value makes the date unstated.
 function tableDate(rows: Row[]): string {
   const dates = rows.map((r) => (r as { as_of?: unknown }).as_of);
-  if (dates.length === 0 || !dates.every((d) => typeof d === "string")) return "an unstated date";
-  return show([...(dates as string[])].sort()[0]);
+  const ok = (d: unknown): d is string => typeof d === "string" && RFC3339.test(d) && !Number.isNaN(Date.parse(d));
+  if (dates.length === 0 || !dates.every(ok)) return "an unstated date";
+  return show([...dates].sort((a, b) => Date.parse(a) - Date.parse(b))[0]);
 }
 
 export async function safeVersions(
@@ -72,7 +77,14 @@ export async function safeVersions(
   if (rows === null) return fail("the local table is malformed; run `edge-watchlist sync`");
 
   const table: string[][] = [["product", "train", "lowest", "kind", "status"]];
+  // A (product, train) pair that appears more than once is contradictory: every copy prints as unknown.
+  const seen = new Map<string, number>();
+  for (const row of rows) seen.set(JSON.stringify([row.product, row.train]), (seen.get(JSON.stringify([row.product, row.train])) ?? 0) + 1);
   for (const row of rows) {
+    if ((seen.get(JSON.stringify([row.product, row.train])) ?? 0) > 1) {
+      table.push([show(row.product), show(row.train), "-", "-", "unknown"]);
+      continue;
+    }
     // A version is shown only for a known status of clear_from with a version and a known kind; any
     // other row prints as unknown or with its own known status and no version.
     const known = STATUSES.has(row.status as string);
@@ -96,14 +108,14 @@ export async function safeVersions(
     ...(rows.length === 0 ? ["no rows in the published table"] : lines),
     "",
     "Statuses:",
-    "  clear_from: a version is given; \"after X\" means X itself is listed and only later versions are clear",
+    "  clear_from: a version is given; \"after X\" means X itself is listed and only later versions in this train have no listed CVE in the window",
     "  no_fix: a CVE in this train has no fixed version",
     "  enumerated_only: only exact versions are listed, so nothing can be called clear",
     "  unparsed: data that could not be read",
     "  unmapped: the vendor has unmapped product strings",
     "  no_data_in_window: no CVE in the window lists this train; not a claim that it is clear",
     "  pattern_not_set: the product has no version pattern yet",
-    "  unknown: a status this CLI does not know",
+    "  unknown: a status this CLI does not know, or a train listed more than once",
     "A train with no row is unknown, never clear.",
   ];
   return { exitCode: 0, out, err: [] };
