@@ -176,25 +176,7 @@
           "exact_only": false
         }
       ],
-      "adp_notes": [
-        {
-          "container": "siemens-SADP",
-          "vendor_raw": "Siemens",
-          "product_raw": "RUGGEDCOM APE1808",
-          "default_status": "unknown",
-          "rules": [
-            {
-              "kind": "all",
-              "status": "affected",
-              "parser": "generic",
-              "raw": {
-                "version": "0",
-                "upper": "*"
-              }
-            }
-          ]
-        }
-      ]
+      "adp_notes": []
     }
   ],
   "unmapped_products": []

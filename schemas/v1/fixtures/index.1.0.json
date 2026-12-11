@@ -24,9 +24,9 @@
     {
       "kind": "vendor",
       "name": "fortinet",
-      "path": "v1/vendors/fortinet.fc0e17029d0c344a.json",
-      "sha256": "fc0e17029d0c344a95cbb7fd31822390297dea36a1b60ef7ce4fa1985002a296",
-      "bytes": 5513
+      "path": "v1/vendors/fortinet.a81814ba2bf82c6c.json",
+      "sha256": "a81814ba2bf82c6cee98901f0e1f40b9ca87c9a6acfe1afeeff0e8839997324f",
+      "bytes": 5066
     },
     {
       "kind": "vendor",

@@ -254,6 +254,10 @@ const REQUIRED: Record<string, { sample: string; paths: string[] }> = {
       "devices.counts.not_listed",
       "rows",
       "rows.cve",
+      "input_rows",
+      "input_rows.line",
+      "input_rows.verdict",
+      "input_rows.reason",
       "rows.verdict",
       "rows.reason",
       "rows.note",
@@ -515,6 +519,52 @@ test("checkSchemas passes on the repo and fails on a broken sample or a sample w
     unlinkSync(join(dir, "signals.1.0.schema.json"));
     assert.notEqual(check(dir).length, 0, "a signals sample with no signals schema passes");
   });
+});
+
+test("CLI output carries device-level and input-row unverified items (review r2 M1)", async () => {
+  const validate = await validator();
+  const sample = readSample("cli-output.1.0.json");
+  assert.ok(Array.isArray(sample.input_rows) && sample.input_rows.length > 0, "sample has no input_rows");
+  assert.notEqual(validate(schema10("cli-output"), withRemoved(sample, "input_rows")).length, 0, "no input_rows validates");
+  // A whole-device verdict: cve null, with a reason.
+  const deviceRow = withSet(sample, "rows.cve", null);
+  assert.equal(validate(schema10("cli-output"), withSet(deviceRow, "rows.reason", "product name not yet mapped: X")).length, 0);
+  assert.notEqual(validate(schema10("cli-output"), withSet(sample, "rows.cve", "not-a-cve")).length, 0, "bad cve validates");
+  // An input row whose cells could not be mapped has only line, verdict and reason.
+  const bare = withSet(sample, "input_rows", [{ line: 3, verdict: "unverified", reason: "wrong number of cells" }]);
+  assert.equal(validate(schema10("cli-output"), bare).length, 0);
+  for (const f of ["line", "verdict", "reason"]) {
+    const broken = withSet(sample, "input_rows", [Object.fromEntries(Object.entries({ line: 3, verdict: "unverified", reason: "r" }).filter(([k]) => k !== f))]);
+    assert.notEqual(validate(schema10("cli-output"), broken).length, 0, `input row without ${f} validates`);
+  }
+});
+
+test("references accept only http and https URLs; an ADP note needs its fields; data files declare no generated_at (review r2 S2, N1, N3)", async () => {
+  const validate = await validator();
+  const vendor = readSample("vendor.1.0.json");
+  for (const url of ["javascript:alert(1)", "ftp://example.com/x", "//example.com", "https://"]) {
+    assert.notEqual(validate(schema10("vendor"), withSet(vendor, "cves.references.url", url)).length, 0, `${url} validates`);
+  }
+  for (const url of ["http://example.com/a", "HTTPS://Example.com/a"]) {
+    assert.equal(validate(schema10("vendor"), withSet(vendor, "cves.references.url", url)).length, 0, `${url} fails`);
+  }
+  const note = { container: "CISA-ADP", vendor_raw: "V", product_raw: "P", default_status: "unknown", rules: [] };
+  assert.equal(validate(schema10("vendor"), withSet(vendor, "cves.adp_notes", [note])).length, 0);
+  assert.notEqual(validate(schema10("vendor"), withSet(vendor, "cves.adp_notes", [{}])).length, 0, "{} adp note validates");
+  for (const kind of ["catalog", "vendor", "signals", "safe-versions"]) {
+    const schema = JSON.parse(readFileSync(schema10(kind), "utf8")) as { properties: Obj };
+    assert.ok(!("generated_at" in schema.properties), `${kind} schema declares generated_at`);
+  }
+});
+
+test("frozenViolations flags a modified or deleted released schema or sample and passes additions", async () => {
+  const { frozenViolations } = (await api()) as { frozenViolations?: (s: string) => string[] };
+  assert.equal(typeof frozenViolations, "function");
+  const f = frozenViolations as (s: string) => string[];
+  assert.equal(f("A\tschemas/v1/vendor.1.1.schema.json\nA\tschemas/v1/fixtures/vendor.1.1.json\nM\tschemas/v1/README.md\nM\tscripts/check-schemas.ts\n").length, 0);
+  assert.equal(f("M\tschemas/v1/vendor.1.0.schema.json\n").length, 1);
+  assert.equal(f("D\tschemas/v1/fixtures/vendor.1.0.sonicwall.json\n").length, 1);
+  assert.equal(f("M\tschemas/v1/fixtures/cli-output.1.0.json\nM\tschemas/v1/index.1.2.schema.json\n").length, 2);
 });
 
 test("Ajv is a dependency of the scripts workspace only, and CI runs the schema check", async () => {

@@ -94,5 +94,17 @@
       "first_seen": "2026-12-02",
       "acknowledged_at": null
     }
+  ],
+  "input_rows": [
+    {
+      "line": 5,
+      "client": "Acme Ltd",
+      "device": "fw-branch-02",
+      "vendor": "Fortinet",
+      "product": "FortiExample",
+      "version": "1.0",
+      "verdict": "unverified",
+      "reason": "product name not yet mapped: FortiExample"
+    }
   ]
 }
