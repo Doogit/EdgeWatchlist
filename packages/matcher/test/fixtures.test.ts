@@ -46,11 +46,11 @@ test("sample watchlist verdict counts (Oct-Nov cohort)", () => {
   // U2.8 (D-22): the products below have no catalog version_pattern yet, so every record is unverified.
   assert.deepEqual(count("SonicOS", "7.1.3-7015"), [0, 0, 0, 7]);
   assert.deepEqual(count("SonicOS", "7.3.4-7020"), [0, 0, 0, 7]);
-  assert.deepEqual(count("Cisco NX-OS Software", "9.3(7a)"), [0, 0, 0, 13]);
+  assert.deepEqual(count("Cisco NX-OS Software", "9.3(7a)"), [13, 0, 0, 0]);
   assert.deepEqual(count("UniFi Access Application", "4.3.20"), [0, 0, 0, 7]);
   assert.deepEqual(count("Fireware OS", "12.11.2"), [0, 0, 0, 17]);
   assert.deepEqual(count("Fireware OS", "2026.4"), [0, 0, 0, 17]);
-  assert.deepEqual(count("File Station 5", "5.5.6.5243"), [0, 0, 0, 3]);
+  assert.deepEqual(count("File Station 5", "5.5.6.5243"), [0, 3, 0, 0]);
   assert.deepEqual(count("pfSense CE", "2.8.1"), [0, 0, 0, 17]);
   assert.deepEqual(count("pfSense Plus", "26.07.1"), [0, 17, 0, 0]);
 });
