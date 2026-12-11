@@ -78,6 +78,7 @@ function fakeDeps(opts: {
   afterApply?: (args: ApplyArgs, n: number) => void; // runs after the fake commit; may throw (a lost response)
   batchStartMs?: number; // Deps.batchStartMs (default: H.BATCH_START_DEADLINE_MS)
   cpuBudgetMs?: number; // Deps.cpuBudgetMs (default: H.CPU_BUDGET_MS)
+  maxFetched?: number; // Deps.maxFetched (default: H.MAX_FETCHED_PER_INVOCATION)
 } = {}): { deps: Deps; calls: Calls; store: { cursor: string | null } } {
   const calls: Calls = { start: 0, catalog: 0, apply: [], fail: [], fetched: [], logs: [], sleeps: [] };
   const texts = new Map<string, string>();
@@ -141,6 +142,7 @@ function fakeDeps(opts: {
     },
     batchStartMs: opts.batchStartMs ?? (HX.BATCH_START_DEADLINE_MS as number | undefined) ?? 38_000,
     cpuBudgetMs: opts.cpuBudgetMs ?? (HX.CPU_BUDGET_MS as number | undefined) ?? 1_000,
+    maxFetched: opts.maxFetched ?? (HX.MAX_FETCHED_PER_INVOCATION as number | undefined) ?? 800,
   } as Deps;
   return { deps, calls, store };
 }
@@ -587,7 +589,7 @@ Deno.test("R9a two pending deltaLog entries with one fetchTime fail the run, nam
 
 const HOUR = 3_600_000;
 const iso = (ms: number): string => new Date(ms).toISOString();
-const GENEROUS = { batchStartMs: 1e12, cpuBudgetMs: 1e12 };
+const GENEROUS = { batchStartMs: 1e12, cpuBudgetMs: 1e12, maxFetched: 1e12 };
 
 // k entries after LAST_F, one an hour, each with `per` in-scope items (the ubiquiti record under new ids).
 function multiRun(k: number, per: number): { log: Json[]; records: Json[]; ids: string[][]; times: string[] } {
@@ -958,6 +960,7 @@ Deno.test("D1-H10 mass update: a new record behind a 3,024-item entry is applied
   eq(calls.apply[0].stats.cpu_ms, LOG_CPU + 100 * ITEM_CPU, "the hosted cost model is batch 1's cpu_ms exactly");
   // The margin, stated: at ITEM_CPU 4 the 1,500 budget allows 4 batches of 100 (400 cpu_ms each), so
   // invocations 1 to 7 take 2,800 of the 3,024 items and invocation 8 reaches the new record.
+  // (On hosted, later batches cost far less, so the 800-item cap usually binds first; see D1-H14d.)
   eq(batches.slice(0, -1).every((b) => b === 4), true, `every invocation before the last ran 4 batches: ${batches}`);
   ok(applied && n <= N_MAX, `the new record was applied after ${applied ? n : "more than 40"} invocations; the target is ${N_MAX} (2 h)`);
 });
@@ -1043,4 +1046,72 @@ Deno.test("D1-H13 (-) the stored cursor moves behind (or to null) between batche
     eq(store.cursor, moved, `${moved}: the stored cursor is left as found`);
     eq((await res.json()).status, "failed", `${moved}: body status`);
   }
+});
+
+// ------------------------------------------------- item cap per invocation
+// Hosted, 2026-12-10 (v7 catch-up): the platform ended 16 invocations with WORKER_RESOURCE_LIMIT
+// (546; their last run's lease expired). Every invocation that fetched 1,796 or more records in all
+// was killed except one, and every one at 1,771 or fewer ended its batches, one of them (1,774)
+// then answering 546. The summed cpu_ms did not predict it (killed at 1,142, clean at 3,432): the
+// cost is per fetched record, outside the timed parse sections. So no batch starts that could take
+// the invocation's fetched total past Deps.maxFetched; the body says stopped "items".
+
+Deno.test("D1-H14 (+) item cap: no batch starts that could take the fetched total past maxFetched", async () => {
+  const { log, records, ids } = bigRun(1000);
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, batchStartMs: 1e12, cpuBudgetMs: 1e12, maxFetched: 350 });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq(calls.fail.length, 0, "no fail");
+  eq(calls.apply.map((a) => a.records.length), [100, 100, 100], "a 4th batch could reach 400 > 350, so it does not start");
+  eq(calls.start, 3, "no start after the cap");
+  eq(calls.fetched.filter(isRecordUrl).map(idOfUrl).sort(), ids.slice(0, 300).sort(), "items after the last batch are not fetched");
+  eq(store.cursor, `${BIG_F}#300`, "stored cursor after the third batch");
+  const body = await res.json();
+  eq([body.status, body.cursor, body.batches, body.stopped], ["ok", `${BIG_F}#300`, 3, "items"], "body");
+});
+
+Deno.test("D1-H14b item cap boundary: a batch that would land exactly on maxFetched still runs", async () => {
+  const { log, records } = bigRun(1000);
+  const { deps, calls } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, batchStartMs: 1e12, cpuBudgetMs: 1e12, maxFetched: 400 });
+  const body = await (await handle(req(SECRET), deps)).json();
+  eq(calls.apply.map((a) => a.records.length), [100, 100, 100, 100], "4 batches of 100 = 400");
+  eq([body.batches, body.stopped], [4, "items"], "body");
+});
+
+Deno.test("D1-H14c (-) item cap: catching up below the cap still reports caught_up, not items", async () => {
+  const { log, records } = bigRun(350);
+  const { deps, calls } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, batchStartMs: 1e12, cpuBudgetMs: 1e12, maxFetched: 400 });
+  const body = await (await handle(req(SECRET), deps)).json();
+  eq(calls.apply.map((a) => a.records.length), [100, 100, 100, 50], "all 350 applied");
+  eq([body.batches, body.stopped], [4, "caught_up"], "body");
+});
+
+Deno.test("D1-H14e when the cap and another stop coincide, time and cpu are reported, not items", async () => {
+  const { log, records } = bigRun(1000);
+  let t = 0;
+  const time = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, now: () => t, batchStartMs: 10, cpuBudgetMs: 1e12, maxFetched: 150 });
+  const fetchTime = time.deps.fetchText;
+  time.deps.fetchText = (url) => {
+    t += 1;
+    return fetchTime(url);
+  };
+  eq((await (await handle(req(SECRET), time.deps)).json()).stopped, "time", "time wins over items");
+  let c = 0;
+  const cpu = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, now: () => ++c, batchStartMs: 1e12, cpuBudgetMs: 1, maxFetched: 150 });
+  eq((await (await handle(req(SECRET), cpu.deps)).json()).stopped, "cpu", "cpu wins over items");
+});
+
+Deno.test("D1-H14d the production cap leaves margin under the lowest hosted failure (1,774 fetched) and keeps catch-up fast", async () => {
+  const cap = HX.MAX_FETCHED_PER_INVOCATION as number;
+  ok(typeof cap === "number", "MAX_FETCHED_PER_INVOCATION is exported");
+  ok(cap <= 1_774 / 2, `cap ${cap} is at most half of 1,774`);
+  // 96 invocations a day (every 15 min) against about 2,870 items arriving a day: at least 10 times that.
+  ok(cap >= H.MAX_ITEMS && cap * 96 >= 10 * 2_870, `cap ${cap} drains a backlog at ${cap * 96} a day`);
+  // With free CPU and time, the production values fetch no more than the cap in one invocation.
+  const { log, records } = bigRun(2000);
+  const { deps, calls } = fakeDeps({ log, records, cursor: LAST_F, maxItems: H.MAX_ITEMS, batchStartMs: 1e12, cpuBudgetMs: 1e12 });
+  const body = await (await handle(req(SECRET), deps)).json();
+  const fetched = calls.fetched.filter(isRecordUrl).length;
+  ok(fetched <= cap && fetched > cap - H.MAX_ITEMS, `fetched ${fetched}, cap ${cap}`);
+  eq(body.stopped, "items", "stopped by the cap");
 });

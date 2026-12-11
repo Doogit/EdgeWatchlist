@@ -46,10 +46,15 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
     if (c.wildcard) {
       // "5.8.x" on its own: the whole release train
       if (!isOrderable(c.value)) return fail("generic:train");
+      // "unaffected 26.07.x-RELEASE-p2" read as the 26.07 train would clear the vulnerable p0.
+      if (status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":train");
       return { kind: "range", status, lo: c.value, prefix: c.value, qualifier: c.qualifier, parser: "generic:train", raw };
     }
     if (PROSE.test(c.value) || !/\d/.test(c.value)) return fail("generic:exact");
-    return { kind: "exact", status, value: c.value, qualifier: c.qualifier, parser: "generic:exact", raw };
+    // "unaffected 26.07.1-RELEASE-p2" read as "unaffected 26.07.1" would clear the vulnerable p0. The
+    // shortened version is named but its status is not known, so it is unverified.
+    const lossy = status === "unaffected" && profile.lossyBound?.test(rawVer);
+    return { kind: "exact", status: lossy ? "unknown" : status, value: c.value, qualifier: c.qualifier, parser: lossy ? profile.id + ":exact" : "generic:exact", raw };
   }
 
   // 2. A range.
@@ -60,6 +65,22 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   if ((lo && !isOrderable(lo.value)) || (hi && !isOrderable(hi.value))) return fail("generic:range");
   // "QTS 5.1.0 .. < QuTS hero h5.1.8" spans two platforms; neither qualifier alone describes it.
   if (lo?.qualifier && hi?.qualifier && normalizeForEquality(lo.qualifier) !== normalizeForEquality(hi.qualifier)) return fail("generic:range");
+  // "4.1.13 .. < 4.1.13" (Ubiquiti's way of naming one version) is empty as written, and so is a reversed
+  // "4.1.13 .. <= 4.1.11"; reading either as empty would call every version not affected. A bound the profile
+  // cleans with loss ("-RELEASE-p2") cannot be compared exactly. An affected or unknown upper bound
+  // "< X-RELEASE-p2" reads as "<= X", which only over-reports (affected) or over-blocks (unknown) X; an
+  // unaffected lossy upper or lower bound is unparsed (an affected lower bound shortened only over-reports).
+  const lossyHi = hi !== undefined && profile.lossyBound?.test(upperTrim) === true;
+  const readLossyHi = lossyHi && status !== "unaffected";
+  const inclusive = hiInclusive || readLossyHi;
+  if (lo && hi && !hi.wildcard) {
+    const c = compareVersions(lo.value, hi.value);
+    if (inclusive ? c > 0 : c >= 0) return fail("generic:range");
+  }
+  // "0 .. < 0" (no lower bound) is empty in the same way: nothing is below 0.
+  if (!lo && hi && !hi.wildcard && !inclusive && compareVersions(hi.value, "0") <= 0) return fail("generic:range");
+  if (lossyHi && !readLossyHi) return fail(profile.id + ":range");
+  if (lo && status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":range");
   if (hi?.wildcard) {
     // "7.0.0 .. <= 7.0.*" is the 7.0 train from the lower bound up. A strict bound on a wildcard, a lower
     // bound outside the train, or no lower bound is ambiguous.
@@ -83,7 +104,7 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
     status,
     lo: lo?.value,
     hi: hi?.value,
-    hiInclusive: hi ? hiInclusive : undefined,
+    hiInclusive: hi ? inclusive : undefined,
     prefix: lo?.wildcard ? lo.value : undefined,
     qualifier: lo?.qualifier ?? hi?.qualifier,
     parser: "generic:range",
@@ -109,7 +130,16 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   const rules = versions.map((v) => normalizeVersion(v, profile));
   if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
   const defaultStatus = toStatus(entry.defaultStatus, "unknown");
-  if (opts?.filedByVendor === false && rules.length > 0 && defaultStatus === "unknown" && rules.every((r) => r.kind === "exact")) {
+  // Whatever the filer's default (D-26, 2026-12-09), except "affected", which a catch-all unknown would weaken.
+  // An unaffected unparsed or unspecified rule is ignored by evaluate, so it does not make the entry more than
+  // exact-only; at least one real exact rule is still needed.
+  const inert = (r: Rule) => (r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected";
+  if (
+    opts?.filedByVendor === false &&
+    defaultStatus !== "affected" &&
+    rules.some((r) => r.kind === "exact") &&
+    rules.every((r) => r.kind === "exact" || inert(r))
+  ) {
     rules.push({ kind: "all", status: "unknown", parser: EXACT_ONLY_PARSER, raw: {} });
   }
   return {
