@@ -932,6 +932,23 @@ Deno.test("(+) bytes of entries that are never fetched do not count toward MAX_T
   });
 });
 
+// D-47: an entry the CLI never fetches cannot fail the sync, whatever its size or hash.
+Deno.test("(+) an unknown-kind entry over 10 MiB or with a bad sha256 is skipped: exit 0", async () => {
+  for (const extra of [
+    { kind: "later", name: "later", path: "x", sha256: H64, bytes: MAX_DATA_BYTES + 1 },
+    { kind: "later", name: "later", path: "x", sha256: "not-a-hash", bytes: 10 },
+  ]) {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      host.setIndex(indexWith(1, [], [extra]));
+      const r = await sync(store, deps(host));
+      ok(r);
+      assert.match(text(r), /unknown kind.*skipped/);
+      assert.deepEqual(host.paths(), [INDEX, ...baseFiles().map((e) => e.path)]);
+    });
+  }
+});
+
 for (const [label, entry] of badEntries) {
   Deno.test(`(-) path allowlist: ${label} is refused, nothing fetched or written`, async () => {
     await withDir(async (dir, store) => {
