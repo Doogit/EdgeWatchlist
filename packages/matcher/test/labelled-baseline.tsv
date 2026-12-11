@@ -13,12 +13,12 @@ CVE-2025-29871	qnap	file-station-5	5.5.6.4847	not_affected	not_affected	outside 
 CVE-2025-30275	qnap	qsync-central	4.5.0.6	affected	unverified	could not evaluate: unparsed "4.5.x.x .. 4.5.0.7 ( 2025/04/23 )"
 CVE-2025-30275	qnap	qsync-central	4.5.0.7	not_affected	unverified	could not evaluate: unparsed "4.5.x.x .. 4.5.0.7 ( 2025/04/23 )"
 CVE-2025-53595	qnap	qsync-central	5.0.0	affected	unverified	version format not recognised
-CVE-2025-53595	qnap	qsync-central	5.0.0.2	not_affected	unverified	could not evaluate: unparsed "5.0.0 .. 5.0.0.2 ( 2025/07/31 )"
+CVE-2025-53595	qnap	qsync-central	5.0.0.2	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2025-58467	qnap	qsync-central	5.0.0.3	affected	unverified	could not evaluate: unparsed "5.0.x.x .. 5.0.0.4 ( 2026/01/20 )"
 CVE-2025-58467	qnap	qsync-central	5.0.0.4	not_affected	unverified	could not evaluate: unparsed "5.0.x.x .. 5.0.0.4 ( 2026/01/20 )"
 CVE-2025-68648	fortinet	fortianalyzer	7.4.3	affected	affected	>= 7.4.0 and <= 7.4.7
 CVE-2026-0402	sonicwall	sonicos	7.0.1-5169	affected	unverified	version pattern not set
-CVE-2026-102257	sonicwall	sma1000	12.4.3-03526	affected	affected	<= 12.4.3-03526 (platform-hotfix)
+CVE-2026-102257	sonicwall	sma1000	12.4.3-03526	affected	affected	<= 12.4.3-03526
 CVE-2026-109593	sonicwall	global-management-system-gms	9.5.2	affected	affected	<= 9.5.2
 CVE-2026-111216	pfsense	pfsense-ce	2.9.0	affected	unverified	version pattern not set
 CVE-2026-111216	pfsense	pfsense-plus	26.07	affected	affected	< 26.07.1
