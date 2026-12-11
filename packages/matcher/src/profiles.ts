@@ -60,7 +60,9 @@ const sonicwall: Profile = {
   prose: (s) => {
     const m = stripSonicOs(s).match(/^(\d[\w.-]*?)\s*(?:\(([^)]+)\))?\s+and\s+(?:older|earlier|prior)(?:\s+versions?)?\.?$/i);
     if (!m) return null;
-    return { kind: "range", hi: m[1].replace(/(\d)[a-z]{1,3}$/i, "$1"), hiInclusive: true, qualifier: m[2] };
+    // "(platform-hotfix)" names the build type, not a platform; as a qualifier it would exclude every stated platform.
+    const qualifier = m[2] !== undefined && !/hotfix/i.test(m[2]) ? m[2] : undefined;
+    return { kind: "range", hi: m[1].replace(/(\d)[a-z]{1,3}$/i, "$1"), hiInclusive: true, qualifier };
   },
 };
 
