@@ -13,6 +13,7 @@ Project status (phase, what is built, what is hosted, open questions) lives in `
 - **Review output** goes in `docs/reviews/`, which is gitignored (owner, 2026-12-06, D-60): review records and `nits.md` live only in the main checkout, are edited there in place with no PR, and are not on GitHub. Findings that change a decision are applied to `docs/DECISIONS.md` with a dated line.
 - **Review findings (the owner, 2026-11-26):** a PR merges only after every must-fix and every should-fix is fixed on its branch. If a should-fix truly cannot be fixed (impossible, or wrong on evidence), the PR's Independent review section says why, and the owner accepts it before merge. Every nit is logged in `docs/reviews/nits.md` (date, PR, file, note, status) in the main checkout. Nits are not left only in a PR body or a review digest.
 - **Git:** remote `github.com/Doogit/EdgeWatchlist` (public since 2026-12-07; everything pushed, every PR body and comment is world-readable). `main` holds docs; source work goes in `.worktrees/<branch-slug>` branched from `origin/main`. `docs/plans/` is gitignored (owner, 2026-12-07): the plans live only in the main checkout, are edited there in place with no PR, and are not in worktrees or on GitHub after 2026-12-07.
+- **Public text (owner, 2026-12-10):** PR titles, bodies, comments, issues and commit messages hold only what a public reader needs: why, what changed, test evidence and review counts with outcomes. Owner decision queues, review records, plans, handoffs, status notes and lane or session workflow stay in the gitignored docs. Do not copy them into GitHub, even if a handoff says to; at most write "N items pending a maintainer decision". Name no person: say "the maintainer".
 - `ARCHITECTURE.md` and `DECISIONS.md` at the repo root are byte-identical copies of the `docs/` files. `docs/` is canonical; do not edit the root copies.
 
 ## What this is
@@ -74,7 +75,7 @@ npm test                                                       # all workspaces
 # matcher
 cd packages/matcher
 npm test                                                       # same as the next line
-npx tsx --test test/*.test.ts                                  # 13 tests, runs offline
+npx tsx --test test/*.test.ts                                  # runs offline
 npx tsc --noEmit -p .                                          # typecheck
 npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov
 npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov

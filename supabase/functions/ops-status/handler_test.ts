@@ -22,6 +22,7 @@ const ROW: Snapshot = {
   failed_jobs: 0,
   function_failures: 2,
   unmapped_over_24h: 3,
+  cvelist_data_lag_seconds: 4321,
 };
 const URL_BASE = "http://localhost/functions/v1/ops-status";
 
@@ -86,6 +87,32 @@ Deno.test("R4-5 the served snapshot fields include alias_reconcile_last_ok_at (a
     reader(() => Promise.resolve({ ...ROW, alias_reconcile_last_ok_at: null })),
   );
   eq((await nul.json()).alias_reconcile_last_ok_at, null, "a null last_ok_at is served as null");
+});
+
+Deno.test("D2 the body is schema_version 1.1 and serves cvelist_data_lag_seconds (add only)", async () => {
+  eq(SCHEMA_VERSION, "1.1", "schema_version after the additive field");
+  const fields: readonly string[] = SNAPSHOT_FIELDS;
+  ok(fields.includes("cvelist_data_lag_seconds"), "cvelist_data_lag_seconds is served");
+  for (const f of ["cvelist_last_ok_at", "alias_reconcile_last_ok_at", "unmapped_over_24h", "failed_jobs"]) {
+    ok(fields.includes(f), `${f} is still served`);
+  }
+  const res = await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })));
+  const body = await res.json();
+  eq(body.schema_version, "1.1", "schema_version in the body");
+  eq(body.cvelist_data_lag_seconds, 4321, "cvelist_data_lag_seconds in the body");
+});
+
+Deno.test("D2 a null cvelist_data_lag_seconds (never measured) and a zero are served as they are", async () => {
+  const nul = await handle(
+    new Request(URL_BASE),
+    reader(() => Promise.resolve({ ...ROW, cvelist_data_lag_seconds: null })),
+  );
+  eq((await nul.json()).cvelist_data_lag_seconds, null, "null is served as null, not dropped or defaulted");
+  const zero = await handle(
+    new Request(URL_BASE),
+    reader(() => Promise.resolve({ ...ROW, cvelist_data_lag_seconds: 0 })),
+  );
+  eq((await zero.json()).cvelist_data_lag_seconds, 0, "0 is served as 0");
 });
 
 Deno.test("GET serves only the known snapshot fields, never an extra column", async () => {

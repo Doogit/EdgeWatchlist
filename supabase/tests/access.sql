@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(62);
+select plan(68);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -345,6 +345,83 @@ select results_eq($$
 $$, $$ values ('public.queue_renormalize(text, integer)', 'postgres,service_role'),
               ('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb)', 'postgres,service_role') $$,
   'the renormalize RPCs are executable by their owner and service_role only');
+
+-- ------------------------------------------ published bucket (U3.2, D-50)
+
+-- Public read goes through the Storage API's public route, which needs no
+-- policy. Writes are the service role's only: Supabase grants anon and
+-- authenticated DML on storage tables, so RLS with no policy (asserted above for
+-- every schema) is what refuses them. These attempts prove it on the bucket.
+select results_eq($$
+  select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'published'
+$$, $$ values (true, 10485760::bigint, array['application/json']::text[]) $$,
+  'the published bucket is public, 10 MiB per file, application/json only');
+
+select is_empty($$
+  select c.oid::regclass::text from pg_class c
+   where c.oid in ('storage.objects'::regclass, 'storage.buckets'::regclass) and not c.relrowsecurity
+$$, 'row-level security is on for storage.objects and storage.buckets');
+
+-- An object to aim the update and delete attempts at, seeded as postgres.
+insert into storage.objects (bucket_id, name, metadata)
+select 'published', 'v1/access-test.json', '{"mimetype": "application/json"}'
+ where exists (select 1 from storage.buckets where id = 'published');
+
+select is((select count(*)::int from storage.objects where bucket_id = 'published' and name = 'v1/access-test.json'), 1,
+  'a test object is in the published bucket (seeded as postgres)');
+
+-- Runs one statement as role r: 'rows N' if it ran, else its SQLSTATE.
+create function pg_temp.rows_as(r text, q text) returns text
+language plpgsql as $$
+declare
+  n bigint;
+  state text;
+begin
+  execute format('set local role %I', r);
+  begin
+    execute q;
+    get diagnostics n = row_count;
+    state := 'rows ' || n;
+  exception when others then
+    state := sqlstate;
+  end;
+  execute 'reset role';
+  return state;
+end;
+$$;
+
+-- An insert must fail (42501, RLS). An update or delete may fail (42501) or
+-- touch no row (rows 0); the read-back below proves
+-- nothing changed.
+create temp table storage_attempts on commit drop as
+select r.r as role, v.what, pg_temp.rows_as(r.r, v.q) as state, v.allowed
+  from (values ('anon'), ('authenticated')) r (r)
+ cross join (values
+   ('insert object', $q$insert into storage.objects (bucket_id, name) values ('published', 'v1/index.json')$q$, array['42501']),
+   ('update object', $q$update storage.objects set metadata = '{}' where bucket_id = 'published'$q$, array['42501', 'rows 0']),
+   ('delete object', $q$delete from storage.objects where bucket_id = 'published'$q$, array['42501', 'rows 0']),
+   ('insert bucket', $q$insert into storage.buckets (id, name, public) values ('anon-bucket', 'anon-bucket', true)$q$, array['42501']),
+   ('update bucket', $q$update storage.buckets set public = false, allowed_mime_types = null where id = 'published'$q$, array['42501', 'rows 0']),
+   ('delete bucket', $q$delete from storage.buckets where id = 'published'$q$, array['42501', 'rows 0'])
+ ) v (what, q, allowed);
+
+select is((select count(*)::int from storage_attempts), 12,
+  'six storage writes were tried as anon and as authenticated');
+
+select is_empty($$
+  select role || ' ' || what || ' gave ' || state from storage_attempts where state <> all (allowed)
+$$, 'anon and authenticated cannot insert, update or delete storage objects or buckets');
+
+select results_eq($$
+  select b.public, b.allowed_mime_types,
+         (select count(*)::int from storage.objects o
+           where o.bucket_id = b.id and o.name = 'v1/access-test.json'
+             and o.metadata = '{"mimetype": "application/json"}'),
+         (select count(*)::int from storage.objects o where o.bucket_id = b.id),
+         (select count(*)::int from storage.buckets x where x.id = 'anon-bucket')
+    from storage.buckets b where b.id = 'published'
+$$, $$ values (true, array['application/json']::text[], 1, 1, 0) $$,
+  'after the attempts the bucket is unchanged, holds only the test object, and no bucket was added');
 
 -- ---------------------------------------------------------------- roles
 

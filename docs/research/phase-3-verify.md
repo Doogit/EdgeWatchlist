@@ -15,7 +15,7 @@ Question: what `Access-Control-Allow-Origin` does a public object URL return; ca
 - Answer so far: unconfirmed. One community answer suggests `*` and no per-bucket setting on hosted. Nothing official confirms it for object URLs.
 
 Sources: https://supabase.com/docs/guides/storage/buckets/fundamentals ; https://github.com/orgs/supabase/discussions/35343 ; https://github.com/supabase/storage (`src/config.ts`).
-Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
+Date read: 2026-12-04. Status: docs only when read; the hosted probe ran on 2026-12-08 (section 5 wins).
 
 ## 2. cacheControl, Cache-Control header, CDN and Smart CDN
 
@@ -32,7 +32,7 @@ Question: the upload option, its default, how it maps to the response header, wh
 - Fit with D-50/D-53 (for the reader, not a decision): content-addressed files are write-once, so a long max-age is safe. `index.json` is replaced, so it needs a short max-age and is the file at risk of staleness on Free. The probe must measure how long a replaced object stays stale.
 
 Sources: https://supabase.com/docs/reference/javascript/storage-from-upload ; https://supabase.com/docs/guides/storage/cdn/smart-cdn ; https://supabase.com/docs/guides/storage/cdn/fundamentals ; https://supabase.com/docs/guides/storage/uploads/standard-uploads ; https://github.com/supabase/storage (`src/storage/uploader.ts`).
-Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
+Date read: 2026-12-04. Status: docs only when read; the hosted probe ran on 2026-12-08 (section 5 wins).
 
 ## 3. Egress
 
@@ -45,7 +45,7 @@ Question: Free plan egress quota; does cached CDN egress count separately; what 
 - Measurement: real egress per fetch is measured after the backfill (BG-FULLFILL), not in this pass.
 
 Sources: https://supabase.com/docs/guides/platform/manage-your-usage/egress ; https://supabase.com/docs/guides/platform/billing-faq#fair-use-policy ; https://supabase.com/pricing .
-Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
+Date read: 2026-12-04. Status: docs only when read; the hosted probe ran on 2026-12-08 (section 5 wins).
 
 ## 4. Overwrite with upsert=false
 
@@ -56,7 +56,7 @@ Question: what do the docs say about overwriting an object when `upsert` is fals
 - Fit (reviewer's note, not a docs finding): write-once content-addressed files with `upsert=false` get a 400 on a repeat upload. A worker that retries must treat that as "already there" only after checking the content is the same. The probe should record the exact status and body.
 
 Source: https://supabase.com/docs/guides/storage/uploads/standard-uploads ; https://supabase.com/docs/reference/javascript/storage-from-upload .
-Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
+Date read: 2026-12-04. Status: docs only when read; the hosted probe ran on 2026-12-08 (section 5 wins).
 
 ## 5. Hosted probe results (2026-12-08, Free plan)
 
@@ -87,7 +87,33 @@ What this does not settle (still open):
 - **Staleness after replacing a cached object.** The object was never served from the CDN cache before step 7 (only HEADs, all `DYNAMIC`), so the first GET was a cold MISS. Step 7 shows a fresh path read, not how long a cached `index.json` stays stale after a replace. `HIT` also continued at seconds 70 to 120, past `max-age=60`, with no `Age` header, so how the CDN revalidates is not visible. Step 8 hints that a deleted object leaves the cache within about 10 seconds, from one sample.
 - **Egress** (section 3): waits for BG-FULLFILL, as planned.
 
-## Hosted probe plan for Lane B
+## 6. Planned GET probe (U3.2, 2026-12-09)
+
+Ran 2026-12-10 (section 7). U3.2 extends `scripts/storage-probe.ts`: after the step 4 HEADs it sends an anonymous GET to each of the four objects and logs the full headers (`4-get-<object>`), and the report's `dataGet` field gives the `Cache-Control` a GET returns for `data-cc.json` and `data-cc-raw.json` and whether it equals `public, max-age=31536000, immutable`. It still uses a throwaway `probe-*` bucket, not `published`. It runs on hosted only after U3.2 merges, through `gh workflow run storage-probe.yml` with the owner's approval on `supabase-prod`. Results go in a new dated section here; until then the long-cache data-file header stays open (section 5). Ran 2026-12-10: see section 7.
+
+## 7. Hosted GET probe results (2026-12-10, Free plan)
+
+Run: `storage-probe.yml` run 48353909556 on `main` at `0350677` (after U3.2), 2026-12-10 05:02 to 05:05 UTC, bucket `probe-cors-cache-20261210`, same uploads as section 5 step 2. New in this run: an anonymous GET of each object right after the step 4 HEADs (`4-get-<object>`). Full headers are in the run's "Probe" step log and its `storage-probe: REPORT {...}` line. The bucket and objects were deleted and read back as gone (`objectGone: true`, `bucketGone: true`).
+
+| Object, upload path | `cache-control` on GET | `cf-cache-status` |
+|---|---|---|
+| `data-cc-raw.json`, raw body with `Cache-Control: public, max-age=31536000, immutable` request header | `public, max-age=31536000, immutable` | MISS |
+| `data-cc.json`, multipart `cacheControl` `public, max-age=31536000, immutable` | `public, max-age=public, max-age=31536000, immutable` (mangled) | MISS |
+| `with-cc.json`, multipart `cacheControl` `60` | `public, max-age=60` | MISS |
+| `no-cc.json`, no option | `no-cache` | MISS |
+
+Every GET also carried `x-smart-cdn: true`; every HEAD again returned `private, no-cache` and `DYNAMIC`, as in section 5.
+
+Step 7 (replace `with-cc.json`, then GET every 10 s), now with the object already cached by the step 4 GET: seconds 0 to 50 returned the **old** content (`HIT`, old `last-modified`); second 60 returned the new content (`MISS`), then `HIT` with the new content to second 120.
+
+What this settles:
+- **The long-cache data-file header.** Uploading with a raw `Cache-Control` request header (a direct POST, as the probe sends it) stores and serves `public, max-age=31536000, immutable` exactly, as D-50 requires. The multipart `cacheControl` field is not usable for it: the server prefixes `public, max-age=` to whatever is sent, so it only works for a bare number of seconds (as `60` does). The publisher (U3.5) must upload data files with the raw-header path, or send a bare number and accept losing `immutable`. If U3.5 uses a client library's upload call, check what header that call actually sends, since it may build `Cache-Control` itself. A GET of each written data file is a cheap check that the header is right.
+- **Staleness after replacing a cached `index.json`** (`with-cc.json` stands in for it). One sample: the object was cached about 2 seconds before the replace, served the old content until second 50 of the poll and the new content from second 60, so the CDN copy stayed stale for about 58 seconds, consistent with its remaining TTL. With `max-age=60`, this run cannot tell "no purge on overwrite" from "a purge that takes up to about a minute" despite `x-smart-cdn: true`; that stays open. HIT responses carry no `Age` header, so a browser that receives a HIT late in the CDN's TTL caches it for a further `max-age`: plan for up to about twice `max-age` of stale `index.json` in the browser page after a publish. The CLI's `fetch` keeps no HTTP cache, so for it the bound is provisionally the CDN's `max-age` (one sample; it depends on the open purge question).
+- **HEAD is not evidence about GET.** Confirmed: HEAD returned `private, no-cache` for all four objects while GET returned what was stored.
+
+Still open: whether an overwrite purges the CDN copy (above); whether the CDN honours the one-year TTL for data files (no data file was seen as a HIT; correctness does not depend on it, because data files are content-addressed and never replaced); conditional requests and reading `ETag` from a page script (section 5); and egress (section 3).
+
+## Hosted probe plan for Lane B (done 2026-12-08)
 
 A Lane B HQ step runs this. It needs K-GO for the two steps that create and delete a bucket. Use a placeholder for the project URL. Put no keys in any log or doc; the service key comes from the environment in the step and is never echoed.
 

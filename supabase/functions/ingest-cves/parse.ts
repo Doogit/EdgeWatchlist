@@ -19,6 +19,7 @@ export const LIMITS = {
   maxTitleChars: 500, // clipped; raw keeps the full text
   maxDescriptionChars: 10_000, // clipped; raw keeps the full text
   maxAffectedEntries: 1000, // more CNA + ADP entries than this is invalid_record
+  maxDepth: 64, // objects and arrays nested deeper than this are invalid_record (real records reach 10)
   maxIssueText: 1000, // vendor_raw / product_raw / raw_value clipped to this
   maxErrorText: 4000, // ingest_runs.error clipped to this
 };
@@ -264,7 +265,7 @@ function parseItem(x: unknown): DeltaItem | InvalidItem {
     text = String(x);
   }
   const why = !CVE_ID.test(id) ? "deltaLog item has no valid cveId" : "deltaLog item has no valid dateUpdated";
-  return { invalid: issue("invalid_record", id, "", "", `${why}: ${text}`) };
+  return { invalid: issue("invalid_record", badText(id) ? "" : id, "", "", `${why}: ${text}`) };
 }
 
 function parseEntry(x: unknown, i: number): DeltaEntry {
@@ -510,13 +511,14 @@ function cnaAffected(a: Json): CnaAffected {
 }
 
 async function entryRow(
+  normalize: typeof normalizeEntry,
   a: Json,
   container: string,
   vendorId: number | null,
   productId: number | null,
   filedByVendor?: boolean,
 ): Promise<EntryRow> {
-  const n = normalizeEntry(cnaAffected(a), { filedByVendor });
+  const n = normalize(cnaAffected(a), { filedByVendor });
   return {
     container,
     vendor_raw: clip(a.vendor ?? "", LIMITS.maxIssueText),
@@ -574,8 +576,26 @@ function hasBadText(x: unknown): boolean {
   return false;
 }
 
+// Iterative, so a hostile record cannot overflow the stack here. The record itself is level 1.
+function tooDeep(root: unknown, max: number): boolean {
+  const stack: [unknown, number][] = [[root, 1]];
+  while (stack.length > 0) {
+    const [x, level] = stack.pop() as [unknown, number];
+    if (x === null || typeof x !== "object") continue;
+    if (level > max) return true;
+    for (const v of Array.isArray(x) ? x : Object.values(x)) if (v !== null && typeof v === "object") stack.push([v, level + 1]);
+  }
+  return false;
+}
+
+/** Test seams for parseRecord; the handler passes none, so the real functions run. */
+export interface ParseHooks {
+  normalizeEntry?: typeof normalizeEntry;
+  classifyVendor?: typeof classifyVendor;
+}
+
 /** Parses one fetched record for one deltaLog item. */
-export async function parseRecord(text: string, item: DeltaItem, catalog: Catalog): Promise<ParseOutcome> {
+export async function parseRecord(text: string, item: DeltaItem, catalog: Catalog, hooks: ParseHooks = {}): Promise<ParseOutcome> {
   const invalid = (why: string): ParseOutcome => ({ kind: "invalid", issues: [issue("invalid_record", item.cveId, "", "", why)] });
   if (typeof text !== "string") return invalid("record is not text");
   if (text.length > LIMITS.maxRecordChars) return invalid(`record is longer than ${LIMITS.maxRecordChars} characters`);
@@ -585,17 +605,26 @@ export async function parseRecord(text: string, item: DeltaItem, catalog: Catalo
   } catch {
     return invalid("record is not JSON");
   }
+  // A record nested deeper than any real one could parse here and then fail its apply batch.
+  if (tooDeep(rec, LIMITS.maxDepth)) return invalid(`record is nested deeper than ${LIMITS.maxDepth} levels`);
   try {
     // Postgres jsonb refuses U+0000 and unpaired surrogates in any key or string.
     if (hasBadText(rec)) return invalid("record holds U+0000 or an unpaired surrogate");
-    return await parseChecked(rec, text, item, catalog);
+    return await parseChecked(rec, text, item, catalog, hooks.normalizeEntry ?? normalizeEntry, hooks.classifyVendor ?? classifyVendor);
   } catch (e) {
     if (e instanceof InvalidRecord) return invalid(e.message);
     return invalid(`record could not be parsed: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
-async function parseChecked(rec: Json, text: string, item: DeltaItem, catalog: Catalog): Promise<ParseOutcome> {
+async function parseChecked(
+  rec: Json,
+  text: string,
+  item: DeltaItem,
+  catalog: Catalog,
+  normalize: typeof normalizeEntry,
+  classify: typeof classifyVendor,
+): Promise<ParseOutcome> {
   if (!isObject(rec)) throw new InvalidRecord("record is not a JSON object");
   if (rec.dataType !== "CVE_RECORD") throw new InvalidRecord("record dataType is not CVE_RECORD");
   const meta = rec.cveMetadata;
@@ -646,19 +675,39 @@ async function parseChecked(rec: Json, text: string, item: DeltaItem, catalog: C
     throw new InvalidRecord(`record has more than ${LIMITS.maxAffectedEntries} affected entries`);
   }
 
+  // Classify every CNA vendor first (D1, trace option 3): most records are out of
+  // scope, and those need no normalisation or entry hashes. The near-miss scan is
+  // costly, so each distinct vendor string is classified once per record.
+  const seen = new Map<string, VendorClass>();
+  const classes = cnaList.map((a) => {
+    const vendorRaw: string = a.vendor ?? "";
+    let cls = seen.get(vendorRaw);
+    if (cls === undefined) {
+      cls = classify(vendorRaw, catalog);
+      seen.set(vendorRaw, cls);
+    }
+    return cls;
+  });
+  if (!classes.some((c) => c.kind === "match")) {
+    // Out of scope: the only issues are near misses, in entry order, as before.
+    const issues = cnaList.flatMap((a, i) => {
+      const cls = classes[i];
+      return cls.kind === "near_miss" ? [issue("vendor_near_miss", item.cveId, a.vendor ?? "", a.product ?? "", cls.pattern)] : [];
+    });
+    return { kind: "out_of_scope", issues, descoped: { cve_id: item.cveId, date_updated: updatedAt ?? item.upstreamAt, raw_sha256: base.raw_sha256 } };
+  }
+
   const issues: IssueRow[] = [];
   const entries: EntryRow[] = [];
-  let inScope = false;
-  for (const a of cnaList) {
+  for (const [i, a] of cnaList.entries()) {
     const vendorRaw: string = a.vendor ?? "";
     const productRaw: string = a.product ?? "";
-    const cls = classifyVendor(vendorRaw, catalog);
+    const cls = classes[i];
     let vendorId: number | null = null;
     let productId: number | null = null;
     if (cls.kind === "near_miss") {
       issues.push(issue("vendor_near_miss", item.cveId, vendorRaw, productRaw, cls.pattern));
     } else if (cls.kind === "match") {
-      inScope = true;
       vendorId = cls.vendorId;
       const p = productRaw.trim().toLowerCase();
       const alias = catalog.aliases.find((al) => al.vendorId === cls.vendorId && al.productString.trim().toLowerCase() === p);
@@ -667,7 +716,7 @@ async function parseChecked(rec: Json, text: string, item: DeltaItem, catalog: C
     }
     const own = vendorId === null ? undefined : catalog.vendors.find((cv) => cv.id === vendorId)?.ownFilerOrgIds;
     const filedByVendor = own === undefined ? undefined : orgId !== null && own.some((o) => o.toLowerCase() === orgId.toLowerCase());
-    const row = await entryRow(a, "cna", vendorId, productId, filedByVendor);
+    const row = await entryRow(normalize, a, "cna", vendorId, productId, filedByVendor);
     if (vendorId !== null) {
       for (const r of row.rules) {
         if (r.kind !== "unparsed") continue;
@@ -677,14 +726,11 @@ async function parseChecked(rec: Json, text: string, item: DeltaItem, catalog: C
     }
     entries.push(row);
   }
-  if (!inScope) {
-    return { kind: "out_of_scope", issues, descoped: { cve_id: item.cveId, date_updated: updatedAt ?? item.upstreamAt, raw_sha256: base.raw_sha256 } };
-  }
 
   // ADP entries are stored as notes only: no vendor or product match, no issues.
   for (let i = 0; i < adps.length; i++) {
     const shortName = str(adps[i].providerMetadata?.shortName, MAX_SHORT_TEXT) ?? `adp${i}`;
-    for (const a of adpLists[i]) entries.push(await entryRow(a, shortName, null, null));
+    for (const a of adpLists[i]) entries.push(await entryRow(normalize, a, shortName, null, null));
   }
 
   // CVSS from the CNA, else from the first ADP container that has one.

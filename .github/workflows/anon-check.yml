@@ -59,7 +59,11 @@ jobs:
         env:
           SELFTEST_DEDUP_KEY: anon-check-selftest-${{ github.run_id }}-${{ github.run_attempt }}
         run: bash supabase/tests/anon-check.sh service-role
-      - name: Delete self-test jobs
+      - name: Published bucket settings and anon writes to a canary
+        env:
+          SELFTEST_DEDUP_KEY: anon-check-selftest-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash supabase/tests/anon-check.sh storage
+      - name: Delete self-test jobs and canary objects
         if: always()
         run: bash supabase/tests/anon-check.sh cleanup
       - name: Stop local Supabase
@@ -102,7 +106,14 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SELFTEST_DEDUP_KEY: anon-check-selftest-${{ github.run_id }}-${{ github.run_attempt }}
         run: bash supabase/tests/anon-check.sh service-role
-      - name: Delete self-test jobs
+      - name: Published bucket settings and anon writes to a canary
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          SELFTEST_DEDUP_KEY: anon-check-selftest-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash supabase/tests/anon-check.sh storage
+      - name: Delete self-test jobs and canary objects
         if: always()
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}

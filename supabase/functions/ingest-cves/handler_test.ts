@@ -12,6 +12,9 @@ import { type ApplyArgs, type Db, type Deps, handle, type RunStats } from "./han
 import * as H from "./handler.ts";
 import { type Catalog, DELTALOG_URL, recordUrl } from "./parse.ts";
 
+// D1 constants that do not exist before the build, read loosely so the file still type-checks.
+const HX = H as unknown as Record<string, unknown>;
+
 const SECRET = "test-only-not-a-secret-u14-deno";
 const START_CURSOR = "2026-11-18T17:09:00.000Z";
 
@@ -67,7 +70,15 @@ function fakeDeps(opts: {
   // Wraps the default fetch: gets the URL and the default answer's producer.
   fetch?: (url: string, base: () => Promise<Fetched>) => Promise<Fetched>;
   now?: () => number; // the injected clock (default performance.now)
-} = {}): { deps: Deps; calls: Calls } {
+  // D1: the fake database keeps the cursor like ingest_cvelist_start/apply do (0007): start returns
+  // the stored cursor and a new run id (77, 78, ...); apply refuses a stale cursorFrom, treats a
+  // stored cursor already at cursorTo as a replay, and otherwise moves the cursor.
+  store?: { cursor: string | null }; // shared between fakeDeps calls to model later invocations
+  lockedAfter?: number; // start returns null (lock held elsewhere) once this many starts succeeded
+  afterApply?: (args: ApplyArgs, n: number) => void; // runs after the fake commit; may throw (a lost response)
+  batchStartMs?: number; // Deps.batchStartMs (default: H.BATCH_START_DEADLINE_MS)
+  cpuBudgetMs?: number; // Deps.cpuBudgetMs (default: H.CPU_BUDGET_MS)
+} = {}): { deps: Deps; calls: Calls; store: { cursor: string | null } } {
   const calls: Calls = { start: 0, catalog: 0, apply: [], fail: [], fetched: [], logs: [], sleeps: [] };
   const texts = new Map<string, string>();
   texts.set(DELTALOG_URL, JSON.stringify(opts.log ?? deltaLog));
@@ -75,11 +86,14 @@ function fakeDeps(opts: {
     texts.set(recordUrl(rec.cveMetadata.cveId) ?? `bad id ${rec.cveMetadata.cveId}`, JSON.stringify(rec));
   }
   for (const [url, text] of Object.entries(opts.texts ?? {})) texts.set(url, text);
-  const cursor = "cursor" in opts ? (opts.cursor ?? null) : START_CURSOR;
+  const store = opts.store ?? { cursor: "cursor" in opts ? (opts.cursor ?? null) : START_CURSOR };
+  let granted = 0;
   const db: Db = {
     start: () => {
       calls.start++;
-      return Promise.resolve(opts.locked ? null : { runId: 77, cursor });
+      if (opts.locked || (opts.lockedAfter !== undefined && granted >= opts.lockedAfter)) return Promise.resolve(null);
+      granted++;
+      return Promise.resolve({ runId: 76 + granted, cursor: store.cursor });
     },
     catalog: () => {
       calls.catalog++;
@@ -87,17 +101,27 @@ function fakeDeps(opts: {
     },
     apply: (args) => {
       calls.apply.push(args);
-      return Promise.resolve({ records_written: args.records.length });
+      let replay = false;
+      if (args.cursorFrom !== store.cursor) {
+        if (store.cursor !== args.cursorTo) {
+          return Promise.reject(new Error(`stale cursor: stored ${store.cursor}, batch from ${args.cursorFrom} to ${args.cursorTo}`));
+        }
+        replay = true;
+      }
+      store.cursor = args.cursorTo;
+      opts.afterApply?.(args, calls.apply.length);
+      return Promise.resolve({ replay, records_written: replay ? 0 : args.records.length });
     },
     fail: (runId, error, stats) => {
       calls.fail.push({ runId, error, stats });
       return Promise.resolve();
     },
   };
-  const deps: Deps = {
+  // Built loosely so this file type-checks before Deps has the D1 budget fields.
+  const deps = {
     secret: "secret" in opts ? opts.secret : SECRET,
     db,
-    fetchText: (url) => {
+    fetchText: (url: string) => {
       calls.fetched.push(url);
       const base = (): Promise<Fetched> => {
         const text = texts.get(url);
@@ -107,16 +131,18 @@ function fakeDeps(opts: {
       };
       return opts.fetch ? opts.fetch(url, base) : base();
     },
-    log: (line) => calls.logs.push(line),
+    log: (line: string) => calls.logs.push(line),
     maxItems: opts.maxItems ?? 10,
     // Injected so tests never sleep and control time (R3, R5, R6).
     now: opts.now ?? (() => performance.now()),
-    sleep: (ms) => {
+    sleep: (ms: number) => {
       calls.sleeps.push(ms);
       return Promise.resolve();
     },
-  };
-  return { deps, calls };
+    batchStartMs: opts.batchStartMs ?? (HX.BATCH_START_DEADLINE_MS as number | undefined) ?? 38_000,
+    cpuBudgetMs: opts.cpuBudgetMs ?? (HX.CPU_BUDGET_MS as number | undefined) ?? 1_000,
+  } as Deps;
+  return { deps, calls, store };
 }
 
 function req(secret?: string): Request {
@@ -549,4 +575,472 @@ Deno.test("R9a two pending deltaLog entries with one fetchTime fail the run, nam
   eq(calls.apply.length, 0, "no apply");
   eq(calls.fail.length, 1, "fail once");
   ok(/duplicate/i.test(calls.fail[0].error) && calls.fail[0].error.includes(LAST_F), `error names the duplicate: ${calls.fail[0].error}`);
+});
+
+// ------------------------------------------------- D1 batch loop (catch-up)
+// docs/reviews/2026-12-09-ingest-lag-trace.md section 6, H1-H11. One invocation runs normal
+// batches (each its own start, run row and apply; the cursor rules are unchanged) until nothing is
+// pending, the batch-start budget (Deps.batchStartMs, from the request start) or the summed cpu_ms
+// budget (Deps.cpuBudgetMs) is used up, or the lock is lost. The deltaLog is fetched and parsed
+// once. The 200 body gains `batches` (runs this invocation closed) and `stopped`
+// ("caught_up" | "time" | "cpu" | "lock"); `cursor` is the cursor after the last applied batch.
+
+const HOUR = 3_600_000;
+const iso = (ms: number): string => new Date(ms).toISOString();
+const GENEROUS = { batchStartMs: 1e12, cpuBudgetMs: 1e12 };
+
+// k entries after LAST_F, one an hour, each with `per` in-scope items (the ubiquiti record under new ids).
+function multiRun(k: number, per: number): { log: Json[]; records: Json[]; ids: string[][]; times: string[] } {
+  const ids: string[][] = [];
+  const times: string[] = [];
+  const records: Json[] = [];
+  const entries: Json[] = [];
+  for (let i = 1; i <= k; i++) {
+    const f = iso(Date.parse(LAST_F) + i * HOUR);
+    const row = Array.from({ length: per }, (_, j) => `CVE-2026-${300000 + i * 1000 + j}`);
+    ids.push(row);
+    times.push(f);
+    for (const id of row) {
+      const r: Json = structuredClone(ubiquitiRec);
+      r.cveMetadata.cveId = id;
+      records.push(r);
+    }
+    const updated = row.map((id) => ({ cveId: id, cveOrgLink: "", githubLink: "", dateUpdated: iso(Date.parse(f) - 60_000) }));
+    entries.unshift({ fetchTime: f, numberOfChanges: per, new: [], updated, error: [] });
+  }
+  return { log: [...entries, ...structuredClone(deltaLog)], records, ids, times };
+}
+const idOfUrl = (u: string): string => u.slice(u.lastIndexOf("/") + 1, -5);
+
+Deno.test("D1-H1 (+) 350 pending items, maxItems 100: one invocation applies 100, 100, 100 and 50, chained, each its own run", async () => {
+  const { log, records, ids } = bigRun(350);
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, ...GENEROUS });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq(calls.fail.length, 0, "no fail");
+  eq(calls.apply.map((a) => a.records.length), [100, 100, 100, 50], "batch sizes");
+  eq(calls.apply.map((a) => a.cursorFrom), [LAST_F, `${BIG_F}#100`, `${BIG_F}#200`, `${BIG_F}#300`], "each cursorFrom is the previous cursorTo");
+  eq(calls.apply.map((a) => a.cursorTo), [`${BIG_F}#100`, `${BIG_F}#200`, `${BIG_F}#300`, BIG_F], "cursorTo per batch");
+  eq(calls.apply.map((a) => a.runId), [77, 78, 79, 80], "each batch has its own run");
+  eq(calls.start, 4, "one start per batch, none after catching up");
+  eq(calls.apply.flatMap((a) => a.records.map((r) => r.cve_id)), ids, "every item applied once, in order");
+  eq(store.cursor, BIG_F, "the stored cursor is the newest entry");
+  const body = await res.json();
+  eq([body.status, body.cursor, body.batches, body.stopped], ["ok", BIG_F, 4, "caught_up"], "body");
+});
+
+Deno.test("D1-H2 the deltaLog is fetched and JSON-parsed once per invocation, whatever the number of batches", async () => {
+  const { log, records } = bigRun(350);
+  const logText = JSON.stringify(log); // the text the fake serves
+  const { deps, calls } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, ...GENEROUS });
+  const realParse = JSON.parse;
+  let parses = 0;
+  JSON.parse = ((text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) => {
+    if (text === logText) parses++;
+    return realParse(text, reviver);
+  }) as typeof JSON.parse;
+  try {
+    eq((await handle(req(SECRET), deps)).status, 200, "status");
+  } finally {
+    JSON.parse = realParse;
+  }
+  ok(calls.apply.length >= 2, `several batches ran (${calls.apply.length})`);
+  eq(calls.fetched.filter((u) => u === DELTALOG_URL).length, 1, "one deltaLog fetch");
+  eq(parses, 1, "one JSON.parse of the deltaLog");
+});
+
+Deno.test("D1-H3 wall budget: no batch starts after batchStartMs; the cursor is after the last applied batch; later items untouched", async () => {
+  const { log, records, ids } = bigRun(1000);
+  let t = 0;
+  const startedAt: number[] = [];
+  const { deps, calls, store } = fakeDeps({
+    log,
+    records,
+    cursor: LAST_F,
+    maxItems: 100,
+    now: () => t,
+    batchStartMs: 25_000,
+    cpuBudgetMs: 1e12,
+    // Each record fetch takes 100 ms of fake wall time, so a batch of 100 takes 10 s.
+    fetch: async (url, base) => {
+      if (!isRecordUrl(url)) return base();
+      await tick();
+      t += 100;
+      return base();
+    },
+  });
+  const start = deps.db.start.bind(deps.db);
+  deps.db.start = () => {
+    startedAt.push(t);
+    return start();
+  };
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  ok(startedAt.every((s) => s < 25_000), `every batch started before 25,000 ms: ${startedAt}`);
+  eq(calls.apply.length, 3, "batches started at 0, 10 and 20 s; none at 30 s");
+  eq(calls.start, 3, "no start after the budget");
+  eq(store.cursor, `${BIG_F}#300`, "stored cursor after the third batch");
+  const fetchedIds = calls.fetched.filter(isRecordUrl).map(idOfUrl);
+  eq(fetchedIds.sort(), ids.slice(0, 300).sort(), "items after the last batch are not fetched");
+  const body = await res.json();
+  eq([body.status, body.cursor, body.batches, body.stopped], ["ok", `${BIG_F}#300`, 3, "time"], "body");
+});
+
+Deno.test("D1-H4 CPU budget: once the summed cpu_ms reaches cpuBudgetMs, no new batch starts", async () => {
+  const { log, records } = bigRun(1000);
+  let t = 0;
+  const budget = 250;
+  // Every clock read moves time 1 ms, so each timed parse section costs at least 1 ms of cpu_ms (R5).
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, now: () => ++t, batchStartMs: 1e12, cpuBudgetMs: budget });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  const cpu = calls.apply.map((a) => a.stats.cpu_ms);
+  ok(cpu.length >= 2 && cpu.length < 10, `the budget stopped the loop part way (${cpu.length} batches, cpu_ms ${cpu})`);
+  let sum = 0;
+  for (let k = 0; k < cpu.length; k++) {
+    ok(sum < budget, `batch ${k + 1} started with ${sum} summed cpu_ms, under the ${budget} budget`);
+    sum += cpu[k];
+  }
+  ok(sum >= budget, `the loop stopped because the budget was reached (${sum} >= ${budget})`);
+  eq(calls.start, cpu.length, "no start after the budget");
+  eq(store.cursor, calls.apply[calls.apply.length - 1].cursorTo, "stored cursor after the last batch");
+  const body = await res.json();
+  eq([body.status, body.cursor, body.stopped], ["ok", store.cursor, "cpu"], "body");
+});
+
+// Review r1: the deltaLog parse is paid once per invocation (about 1,400 cpu_ms on hosted, see H10),
+// so it does not count against the budget; otherwise batch 1 alone would use it up and D1 would
+// run one batch per invocation, as before. It still counts in batch 1's stored cpu_ms.
+Deno.test("D1-H4b CPU budget: the once-per-invocation deltaLog parse does not count against cpuBudgetMs", async () => {
+  const { log, records } = bigRun(1000);
+  const logText = JSON.stringify(log); // the text the fake serves
+  const LOG_COST = 5_000;
+  let t = 0;
+  const budget = 250;
+  const { deps, calls } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, now: () => ++t, batchStartMs: 1e12, cpuBudgetMs: budget });
+  const realParse = JSON.parse;
+  JSON.parse = ((text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) => {
+    if (text === logText) t += LOG_COST; // the deltaLog parse takes 5 s of the fake clock
+    return realParse(text, reviver);
+  }) as typeof JSON.parse;
+  let res: Response;
+  try {
+    res = await handle(req(SECRET), deps);
+  } finally {
+    JSON.parse = realParse;
+  }
+  eq(res.status, 200, "status");
+  const cpu = calls.apply.map((a) => a.stats.cpu_ms);
+  ok(cpu[0] >= LOG_COST, `batch 1's stored cpu_ms still includes the deltaLog parse (${cpu[0]})`);
+  ok(cpu.length >= 2 && cpu.length < 10, `the loop ran on past batch 1 and the budget stopped it part way (${cpu.length} batches, cpu_ms ${cpu})`);
+  let work = 0; // summed cpu_ms without the deltaLog parse
+  for (let k = 0; k < cpu.length; k++) {
+    ok(work < budget, `batch ${k + 1} started with ${work} cpu_ms of batch work, under the ${budget} budget`);
+    work += k === 0 ? cpu[k] - LOG_COST : cpu[k];
+  }
+  ok(work >= budget, `the loop stopped because the batch work reached the budget (${work} >= ${budget})`);
+  eq(calls.start, cpu.length, "no start after the budget");
+  eq((await res.json()).stopped, "cpu", "stopped by cpu");
+});
+
+Deno.test("D1-H5(-) a record fetch failure in batch 3: batches 1-2 stay applied, batch 3 fails with the cursor unchanged, no batch 4, 500", async () => {
+  const { log, records, ids } = bigRun(500);
+  const badUrl = recordUrl(ids[250]) as string;
+  const { deps, calls, store } = fakeDeps({
+    log,
+    records,
+    cursor: LAST_F,
+    maxItems: 100,
+    ...GENEROUS,
+    fetch: (url, base) => (url === badUrl ? Promise.resolve({ status: 403, text: "forbidden" }) : base()),
+  });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 500, "status");
+  eq(calls.apply.map((a) => a.cursorTo), [`${BIG_F}#100`, `${BIG_F}#200`], "batches 1 and 2 applied");
+  eq(calls.fail.map((f) => f.runId), [79], "batch 3's run is marked failed");
+  ok(calls.fail[0].error.includes("403") && calls.fail[0].error.includes(ids[250]), `the error names the record and status: ${calls.fail[0].error}`);
+  eq(store.cursor, `${BIG_F}#200`, "the cursor stays at the end of batch 2");
+  eq(calls.start, 3, "no batch 4");
+  eq((await res.json()).status, "failed", "body status");
+});
+
+Deno.test("D1-H6 (-) the lock is lost between batches: the loop stops, batch 1 stays applied, and it is logged and reported", async () => {
+  const { log, records } = bigRun(300);
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, lockedAfter: 1, ...GENEROUS });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status: batch 1 is a success");
+  eq(calls.start, 2, "a second start was tried");
+  eq(calls.apply.map((a) => a.cursorTo), [`${BIG_F}#100`], "batch 1 applied");
+  eq(calls.fail.length, 0, "no run to fail (start returned none)");
+  eq(store.cursor, `${BIG_F}#100`, "stored cursor");
+  ok(calls.logs.some((l) => /lock/i.test(l)), `a log line names the lock: ${JSON.stringify(calls.logs)}`);
+  const body = await res.json();
+  eq([body.status, body.cursor, body.batches, body.stopped], ["ok", `${BIG_F}#100`, 1, "lock"], "body");
+});
+
+// Review r2: a start RPC that throws between batches (timeout, HTTP 5xx) must not escape handle()
+// as a bare 500 with nothing logged.
+Deno.test("D1-H6b (-) the start RPC throws before batch 2: batch 1 stays applied, the failure is logged and the response says so", async () => {
+  const { log, records } = bigRun(300);
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, ...GENEROUS });
+  const start = deps.db.start.bind(deps.db);
+  deps.db.start = () => {
+    if (calls.start !== 1) return start();
+    calls.start++;
+    return Promise.reject(new Error("RPC timed out after 25000 ms"));
+  };
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 500, "status: the invocation ended on a failure");
+  eq(calls.start, 2, "a second start was tried, no third");
+  eq(calls.apply.map((a) => a.cursorTo), [`${BIG_F}#100`], "batch 1 applied");
+  eq(calls.fail.length, 0, "no run id to fail (start did not return one)");
+  eq(store.cursor, `${BIG_F}#100`, "stored cursor after batch 1");
+  const line = calls.logs.find((l) => /start/i.test(l) && l.includes("RPC timed out after 25000 ms"));
+  ok(line?.includes(`${BIG_F}#100`), `a log line names the start failure, its error and the last applied cursor: ${JSON.stringify(calls.logs)}`);
+  const body = await res.json();
+  eq([body.status, body.cursor, body.batches, body.stopped], ["failed", `${BIG_F}#100`, 1, "start_error"], "body");
+});
+
+Deno.test("D1-H7 nothing pending: one start, the run is closed once, the cursor is unchanged, no loop", async () => {
+  const { deps, calls, store } = fakeDeps({ cursor: LAST_F, ...GENEROUS });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq(calls.start, 1, "one start");
+  eq(calls.apply.length + calls.fail.length, 1, "the run row is closed once");
+  eq(calls.fetched.filter(isRecordUrl), [], "no record fetch");
+  eq(store.cursor, LAST_F, "cursor unchanged");
+  const body = await res.json();
+  eq([body.status, body.cursor, body.batches, body.stopped], ["ok", LAST_F, 1, "caught_up"], "body");
+});
+
+Deno.test("D1-H8 (-) a lost apply response in batch 2 fails that run and stops; the next invocation resumes from the stored cursor", async () => {
+  const { log, records, ids } = bigRun(400);
+  const store = { cursor: LAST_F as string | null };
+  // The apply of batch 2 commits (the fake moves the cursor) but its response is lost.
+  const first = fakeDeps({
+    log,
+    records,
+    store,
+    maxItems: 100,
+    ...GENEROUS,
+    afterApply: (_a, n) => {
+      if (n === 2) throw new Error("apply response lost (timeout)");
+    },
+  });
+  const res1 = await handle(req(SECRET), first.deps);
+  eq(res1.status, 500, "first invocation: status");
+  eq(first.calls.apply.length, 2, "two applies were sent");
+  eq(first.calls.fail.map((f) => f.runId), [78], "batch 2's run is marked failed (a no-op in SQL once it committed)");
+  eq(first.calls.start, 2, "no batch 3 after the failure");
+  eq(store.cursor, `${BIG_F}#200`, "the committed cursor");
+
+  const second = fakeDeps({ log, records, store, maxItems: 100, ...GENEROUS });
+  const res2 = await handle(req(SECRET), second.deps);
+  eq(res2.status, 200, "second invocation: status");
+  eq(second.calls.apply.map((a) => a.cursorFrom), [`${BIG_F}#200`, `${BIG_F}#300`], "resumes from the stored cursor");
+  const refetched = second.calls.fetched.filter(isRecordUrl).map(idOfUrl).filter((id) => ids.slice(0, 200).includes(id));
+  eq(refetched, [], "nothing from batches 1-2 is fetched again");
+  eq(store.cursor, BIG_F, "caught up");
+});
+
+Deno.test("D1-H9a worst case after the last batch start fits the 150 s wall clock and the 160 s lease", () => {
+  const B = HX.BATCH_START_DEADLINE_MS as number;
+  const cpu = HX.CPU_BUDGET_MS as number;
+  const { DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS } = H;
+  ok(Number.isInteger(B) && B > 0, `BATCH_START_DEADLINE_MS is a positive integer, got ${B}`);
+  ok(typeof cpu === "number" && cpu > 0, `CPU_BUDGET_MS is a positive number, got ${cpu}`);
+  ok(B < DEADLINE_MS, `the batch-start deadline ${B} is before the fetch deadline ${DEADLINE_MS} (both from the request start)`);
+  // A batch that starts at B: start and catalog RPCs, then either its fetches (none starts after
+  // DEADLINE_MS: one retry wait and one fetch in flight) or none at all, then apply and fail RPCs.
+  const worst = Math.max(DEADLINE_MS + MAX_RETRY_WAIT_MS + FETCH_TIMEOUT_MS, B + 2 * RPC_TIMEOUT_MS) + 2 * RPC_TIMEOUT_MS;
+  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s wall clock, 160 s lease from the batch's start)`);
+});
+
+Deno.test("D1-H9b DEADLINE_MS stays measured from the request start: a late batch fetches nothing after it and is cut, not run on", async () => {
+  const { log, records } = bigRun(300);
+  let t = 0;
+  const fetchStarts: number[] = [];
+  const { deps, calls } = fakeDeps({
+    log,
+    records,
+    cursor: LAST_F,
+    maxItems: 100,
+    now: () => t,
+    batchStartMs: 38_000,
+    cpuBudgetMs: 1e12,
+    // 300 ms per record: batch 1 runs 0-30 s, batch 2 starts at 30 s and meets the 55 s deadline.
+    fetch: async (url, base) => {
+      if (!isRecordUrl(url)) return base();
+      fetchStarts.push(t);
+      await tick();
+      t += 300;
+      return base();
+    },
+  });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  ok(fetchStarts.every((s) => s < H.DEADLINE_MS), `no record fetch started at or after ${H.DEADLINE_MS} ms (last ${fetchStarts[fetchStarts.length - 1]})`);
+  eq(calls.apply.length, 2, "two batches");
+  eq(calls.apply[1]?.stats.deadline_cut, true, "batch 2 was cut at the deadline");
+  ok(/^2026-11-21T00:00:00\.000Z#1\d\d$/.test(calls.apply[1]?.cursorTo ?? ""), `batch 2's cursor stops inside the entry: ${calls.apply[1]?.cursorTo}`);
+  eq(calls.start, 2, "no batch 3");
+  eq((await res.json()).stopped, "time", "stopped by time");
+});
+
+// H10 target: a new in-scope record behind a 3,024-item mass update is applied within 2 hours
+// (D-44's "more than 2 hours behind", the data-lag threshold of trace section 4), so within
+// N = 8 invocations at one every 15 minutes (8 x 15 min = 2 h). Timing model: each record fetch
+// adds 70 ms of fake wall time (trace section 1: p50 5,948 ms for 85 items at 8 in flight). Parse
+// cost is hosted cpu_ms, not this machine's (review r1): a read-only query of the 474 live ok
+// cvelist runs (2026-12-09) fits cpu_ms = 1,395 + 3.91 x fetched (r2 0.014: the per-run part
+// dominates), so the deltaLog parse is charged LOG_CPU once per invocation and each record parse
+// ITEM_CPU. ITEM_CPU is the pre-D1 figure: it assumes the cheaper out-of-scope parse saves nothing
+// on hosted. Both land in cpu_ms and in wall time. Budgets and MAX_ITEMS are the production values.
+Deno.test("D1-H10 mass update: a new record behind a 3,024-item entry is applied within 8 invocations (2 h at every 15 min)", async () => {
+  const LOG_CPU = 1_400;
+  const ITEM_CPU = 4;
+  const N_MAX = 8;
+  const MASS = 3024;
+  const NEW_F = "2026-11-21T01:00:00.000Z";
+  const newId = "CVE-2026-499999";
+  const massIds = Array.from({ length: MASS }, (_, i) => `CVE-2026-${400000 + i}`);
+  const records: Json[] = massIds.map((id) => {
+    const r: Json = structuredClone(ubiquitiRec);
+    r.cveMetadata.cveId = id;
+    r.containers.cna.affected = [{ vendor: "Microsoft", product: "Windows", defaultStatus: "unknown", versions: [{ version: "10", status: "affected" }] }];
+    return r;
+  });
+  const fresh: Json = structuredClone(ubiquitiRec);
+  fresh.cveMetadata.cveId = newId;
+  records.push(fresh);
+  const item = (id: string, at: string) => ({ cveId: id, cveOrgLink: "", githubLink: "", dateUpdated: at });
+  const log: Json[] = [
+    { fetchTime: NEW_F, numberOfChanges: 1, new: [item(newId, "2026-11-21T00:59:00.000Z")], updated: [], error: [] },
+    { fetchTime: BIG_F, numberOfChanges: MASS, new: [], updated: massIds.map((id) => item(id, "2026-11-20T23:59:00.000Z")), error: [] },
+    ...structuredClone(deltaLog),
+  ];
+  // A fully fake clock (review r2): only the model moves it, so this machine's speed cannot change N.
+  let t = 0;
+  const { deps, calls } = fakeDeps({
+    log,
+    records,
+    cursor: LAST_F,
+    maxItems: H.MAX_ITEMS,
+    now: () => t,
+    fetch: (url, base) => {
+      if (isRecordUrl(url)) t += 70;
+      return base();
+    },
+  });
+  const logText = JSON.stringify(log); // the texts the fake serves
+  const recordTexts = new Set(records.map((r) => JSON.stringify(r)));
+  const realParse = JSON.parse;
+  JSON.parse = ((text: string, reviver?: (this: unknown, key: string, value: unknown) => unknown) => {
+    if (text === logText) t += LOG_CPU;
+    else if (recordTexts.has(text)) t += ITEM_CPU;
+    return realParse(text, reviver);
+  }) as typeof JSON.parse;
+  let n = 0;
+  let applied = false;
+  const batches: number[] = []; // body.batches per invocation
+  try {
+    while (!applied && n < 40) {
+      n++;
+      const res = await handle(req(SECRET), deps);
+      eq(res.status, 200, `invocation ${n}: status`);
+      batches.push((await res.json()).batches);
+      applied = calls.apply.some((a) => a.records.some((r) => r.cve_id === newId));
+    }
+  } finally {
+    JSON.parse = realParse;
+  }
+  eq(calls.fail.length, 0, "no failed run");
+  eq(calls.apply[0].stats.cpu_ms, LOG_CPU + 100 * ITEM_CPU, "the hosted cost model is batch 1's cpu_ms exactly");
+  // The margin, stated: at ITEM_CPU 4 the 1,500 budget allows 4 batches of 100 (400 cpu_ms each), so
+  // invocations 1 to 7 take 2,800 of the 3,024 items and invocation 8 reaches the new record.
+  eq(batches.slice(0, -1).every((b) => b === 4), true, `every invocation before the last ran 4 batches: ${batches}`);
+  ok(applied && n <= N_MAX, `the new record was applied after ${applied ? n : "more than 40"} invocations; the target is ${N_MAX} (2 h)`);
+});
+
+Deno.test("D1-H11 lag: stats.lag_seconds is 0 when the last batch reaches the newest entry, positive when a budget stops it short", async () => {
+  const { log, records } = multiRun(5, 100);
+  const full = fakeDeps({ log, records, cursor: LAST_F, maxItems: 100, ...GENEROUS });
+  eq((await handle(req(SECRET), full.deps)).status, 200, "full: status");
+  eq(full.calls.apply.map((a) => a.stats.lag_seconds), [4, 3, 2, 1, 0].map((h) => h * 3600), "full: each batch's lag, 0 at the end");
+
+  let t = 0;
+  const short = fakeDeps({
+    log,
+    records,
+    cursor: LAST_F,
+    maxItems: 100,
+    now: () => t,
+    batchStartMs: 25_000,
+    cpuBudgetMs: 1e12,
+    fetch: async (url, base) => {
+      if (!isRecordUrl(url)) return base();
+      await tick();
+      t += 100;
+      return base();
+    },
+  });
+  const res = await handle(req(SECRET), short.deps);
+  eq(res.status, 200, "short: status");
+  eq(short.calls.apply.map((a) => a.stats.lag_seconds), [4, 3, 2].map((h) => h * 3600), "short: three batches, 2 h still behind");
+  const body = await res.json();
+  eq([body.stopped, body.stats?.lag_seconds], ["time", 7200], "short: the body reports the time stop and the lag");
+});
+
+// The guard between batches: a later batch plans from the cursor its own start returned, not from
+// where the batch before left it. Another invocation may move the stored cursor on in between.
+Deno.test("D1-H12 the stored cursor moves forward between batches: batch 2 plans from the moved cursor and fetches nothing before it", async () => {
+  const { log, records, ids, times } = multiRun(5, 100);
+  const { deps, calls, store } = fakeDeps({
+    log,
+    records,
+    cursor: LAST_F,
+    maxItems: 100,
+    ...GENEROUS,
+    // After batch 1 (entry 1) commits, another invocation applies entries 2 and 3.
+    afterApply: (_a, n) => {
+      if (n === 1) store.cursor = times[2];
+    },
+  });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq(calls.fail.length, 0, "no fail");
+  eq(calls.apply.map((a) => a.cursorFrom), [LAST_F, times[2], times[3]], "batch 2's cursorFrom is the moved cursor");
+  eq(calls.apply.map((a) => a.cursorTo), [times[0], times[3], times[4]], "cursorTo per batch");
+  const fetchedIds = calls.fetched.filter(isRecordUrl).map(idOfUrl);
+  eq(fetchedIds.filter((id) => ids[1].includes(id) || ids[2].includes(id)), [], "no item of entries 2-3 (before the moved cursor) is fetched");
+  eq(fetchedIds, [...ids[0], ...ids[3], ...ids[4]], "only entries 1, 4 and 5 are fetched");
+  eq(store.cursor, times[4], "caught up");
+  const body = await res.json();
+  eq([body.status, body.cursor, body.batches, body.stopped], ["ok", times[4], 3, "caught_up"], "body");
+});
+
+Deno.test("D1-H13 (-) the stored cursor moves behind (or to null) between batches: batch 2 fails naming both cursors, 500, no further apply", async () => {
+  const { log, records, times } = multiRun(5, 100);
+  for (const moved of [LAST_F, null]) {
+    const { deps, calls, store } = fakeDeps({
+      log,
+      records,
+      cursor: LAST_F,
+      maxItems: 100,
+      ...GENEROUS,
+      afterApply: (_a, n) => {
+        if (n === 1) store.cursor = moved;
+      },
+    });
+    const res = await handle(req(SECRET), deps);
+    eq(res.status, 500, `${moved}: status`);
+    eq(calls.apply.map((a) => a.cursorTo), [times[0]], `${moved}: only batch 1 applied`);
+    eq(calls.start, 2, `${moved}: no batch 3`);
+    eq(calls.fail.map((f) => f.runId), [78], `${moved}: batch 2's run is marked failed`);
+    const err = calls.fail[0].error;
+    ok(/behind/.test(err) && err.includes(String(moved)) && err.includes(times[0]), `${moved}: the error says behind and names both cursors: ${err}`);
+    eq(calls.fetched.filter(isRecordUrl).length, 100, `${moved}: no record fetched after batch 1`);
+    eq(store.cursor, moved, `${moved}: the stored cursor is left as found`);
+    eq((await res.json()).status, "failed", `${moved}: body status`);
+  }
 });

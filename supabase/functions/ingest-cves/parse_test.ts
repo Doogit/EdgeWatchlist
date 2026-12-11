@@ -27,6 +27,7 @@ import {
   type InvalidItem,
   LIMITS,
   normalizeUpstreamAt,
+  type ParseHooks,
   type ParseOutcome,
   parseCursor,
   parseRecord,
@@ -38,6 +39,8 @@ import {
 } from "./parse.ts";
 import * as parseModule from "./parse.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
+import { normalizeEntry, type NormalizeOptions } from "../../../packages/matcher/src/normalize.ts";
+import type { CnaAffected } from "../../../packages/matcher/src/types.ts";
 
 // ------------------------------------------------------------------ helpers
 
@@ -232,6 +235,17 @@ Deno.test("U9 deltaErrors is null when every error list is empty", () => {
   const log: Json[] = clone(deltaLog);
   log[2].error = [{ message: "old error" }];
   eq(deltaErrors(pendingEntries(log, "2026-11-18T17:09:00.000Z")), null, "old error ignored");
+});
+
+Deno.test("N4b a deltaLog cveId holding U+0000 or a lone surrogate is not copied onto the issue", () => {
+  const log: Json[] = clone(deltaLog);
+  log[0].updated[0].cveId = "CVE-2025-1\u0000";
+  log[0].updated[1].cveId = "CVE-2025-1\ud800";
+  const [newest] = pendingEntries(log, "2026-11-19T20:03:00.000Z");
+  for (const it of newest.items as InvalidItem[]) {
+    eq(it.invalid.cve_id, "", "bad cveId text dropped");
+    ok(!JSON.stringify(it.invalid).includes("\u0000"), "no raw NUL in the issue");
+  }
 });
 
 Deno.test("N4 a malformed deltaLog item becomes an invalid_record issue", () => {
@@ -693,6 +707,37 @@ Deno.test("R3g clipping never leaves a lone surrogate (emoji across the title an
   eq(/\\u[dD][89a-fA-F]/.test(JSON.stringify(row)), false, "no lone surrogate anywhere in the row");
 });
 
+// Nesting depth counts objects and arrays: the record itself is level 1. Real records reach 10.
+// A deeper record could pass parse and then fail its apply batch, so the cursor never moves.
+const nestObj = (levels: number): Json => { let o: Json = {}; for (let i = 1; i < levels; i++) o = { n: o }; return o; };
+const nestArr = (levels: number): Json => { let o: Json = []; for (let i = 1; i < levels; i++) o = [o]; return o; };
+const tooDeep = (cveId: string) => ({ kind: "invalid", issues: [{ kind: "invalid_record", cve_id: cveId, vendor_raw: "", product_raw: "", raw_value: "record is nested deeper than 64 levels" }] });
+
+Deno.test("R3h a record nested exactly 64 levels deep is still a record", async () => {
+  const rec = clone(ciscoRec) as Json;
+  rec.containers.cna.x_deep = nestObj(61); // record 1, containers 2, cna 3, then 61 more
+  eq(asRecord(await parse(rec), "64 levels").cve_id, "CVE-2026-20191", "record");
+});
+
+Deno.test("R3i (-) a record nested deeper than 64 levels is invalid_record, wherever the nesting is", async () => {
+  const cases: [string, Json, (r: Json) => void][] = [
+    ["65 levels outside affected (in scope)", ciscoRec, (r) => (r.containers.cna.x_deep = nestObj(62))],
+    ["65 levels of arrays", ciscoRec, (r) => (r.containers.cna.x_deep = nestArr(62))],
+    ["5,000 levels in an in-scope affected entry", ciscoRec, (r) => (r.containers.cna.affected[0].x = nestObj(5_000))],
+    ["20,000 levels in an in-scope affected entry", ciscoRec, (r) => (r.containers.cna.affected[0].x = nestObj(20_000))],
+    ["20,000 levels of arrays in a description", ciscoRec, (r) => (r.containers.cna.descriptions[0].x = nestArr(20_000))],
+    ["5,000 levels in an out-of-scope record", ubiquitiRec, (r) => {
+      r.containers.cna.affected = [{ vendor: "Microsoft", product: "Windows", x: nestObj(5_000) }];
+    }],
+    ["5,000 levels in a REJECTED record", rejectedRec, (r) => (r.containers.cna.rejectedReasons[0].x = nestObj(5_000))],
+  ];
+  for (const [what, base, mutate] of cases) {
+    const rec = clone(base) as Json;
+    mutate(rec);
+    eq(await parse(rec), tooDeep(rec.cveMetadata.cveId), what);
+  }
+});
+
 Deno.test("R9b two pending deltaLog entries with one fetchTime fail, naming it", () => {
   const log: Json[] = clone(deltaLog);
   log[1].fetchTime = log[0].fetchTime;
@@ -716,4 +761,192 @@ Deno.test("R9d duplicates wholly older than the cursor are not parsed and do not
   log[3].fetchTime = "2026-11-10T00:00:00.000Z";
   log[4].fetchTime = "2026-11-10T00:00:00.000Z";
   eq(pendingBatch(log, "2026-11-19T20:03:00.000Z").cursorTo, "2026-11-20T05:46:00.000Z", "runs normally");
+});
+
+// ------------------------------------------- D1 option 3: a cheaper out-of-scope parse
+// Output must not change (P1-P7). The spies use the optional fourth argument of parseRecord
+// (hooks the handler never passes): parseRecord(text, item, catalog, { normalizeEntry?, classifyVendor? }).
+
+function normalizeSpy(): { hooks: ParseHooks; calls: () => number } {
+  let n = 0;
+  const spy = ((e: CnaAffected, o?: NormalizeOptions) => {
+    n++;
+    return normalizeEntry(e, o);
+  }) as typeof normalizeEntry;
+  return { hooks: { normalizeEntry: spy }, calls: () => n };
+}
+function classifySpy(): { hooks: ParseHooks; calls: Map<string, number> } {
+  const calls = new Map<string, number>();
+  const spy: typeof classifyVendor = (vendor, catalog) => {
+    calls.set(vendor, (calls.get(vendor) ?? 0) + 1);
+    return classifyVendor(vendor, catalog);
+  };
+  return { hooks: { classifyVendor: spy }, calls };
+}
+async function sha256Hex(text: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+// Key order and undefined fields do not count (the RPC payload is JSON).
+function canon(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canon(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+const msEntry = (product = "Windows"): Json => ({ vendor: "Microsoft", product, defaultStatus: "unknown", versions: [{ version: "10", status: "affected" }] });
+function outOfScopeRec(affected: Json[]): Json {
+  const rec = clone(ubiquitiRec) as Json;
+  rec.containers.cna.affected = affected;
+  return rec;
+}
+
+// P1: equivalence with main's parse was shown once by a differential check (PR #134 body).
+// These pin the out-of-scope outputs with literal expected values.
+const UBI_ID = "CVE-2026-132802";
+const UBI_UPDATED = "2026-11-19T19:59:47.836Z";
+const nearMiss = (cveId: string, vendor: string, product: string, pattern: string) =>
+  ({ kind: "vendor_near_miss", cve_id: cveId, vendor_raw: vendor, product_raw: product, raw_value: pattern });
+
+Deno.test("D1-P1a out of scope: near-miss issues come in entry order, one per entry, and nothing else", async () => {
+  const rec = outOfScopeRec([{ vendor: "Fortnet", product: "A" }, msEntry(), { vendor: "Ciscoo", product: "B" }, { vendor: "Fortnet", product: "C" }]);
+  const text = JSON.stringify(rec);
+  const o = await parseRecord(text, itemFor(rec), CATALOG);
+  eq(canon(o), canon({
+    kind: "out_of_scope",
+    issues: [nearMiss(UBI_ID, "Fortnet", "A", "Fortinet"), nearMiss(UBI_ID, "Ciscoo", "B", "Cisco"), nearMiss(UBI_ID, "Fortnet", "C", "Fortinet")],
+    descoped: { cve_id: UBI_ID, date_updated: UBI_UPDATED, raw_sha256: await sha256Hex(text) },
+  }), "outcome");
+});
+
+Deno.test("D1-P1b (-) an out-of-scope record with a non-object affected entry is invalid, not out of scope", async () => {
+  const o = await parse(outOfScopeRec([msEntry(), 5]));
+  eq(o, { kind: "invalid", issues: [{ kind: "invalid_record", cve_id: UBI_ID, vendor_raw: "", product_raw: "", raw_value: "cna.affected has a non-object entry" }] }, "outcome");
+});
+
+Deno.test("D1-P1c a REJECTED record from any assigner is a withdrawn record with no entries and no issues", async () => {
+  const rec = clone(rejectedRec) as Json;
+  rec.cveMetadata.assignerShortName = "mitre";
+  const o = await parse(rec);
+  eq(o.kind, "record", "kind");
+  if (o.kind !== "record") return;
+  eq([o.row.state, o.row.withdrawn_at, o.row.entries, o.issues], ["withdrawn", "2026-11-25T10:00:00.000Z", [], []], "state, withdrawn_at, entries, issues");
+});
+
+Deno.test("D1-P1d mixed CNA vendors: one catalog vendor makes the record in scope; every entry kept, near miss reported", async () => {
+  const rec = clone(fortinetRec) as Json;
+  rec.containers.cna.affected = [msEntry(), clone(fortinetRec.containers.cna.affected[0]), { vendor: "Fortnet", product: "X" }];
+  const row = asRecord(await parse(rec), "mixed");
+  eq(row.entries.filter((e) => e.container === "cna").map((e) => [e.vendor_raw, e.product_raw, e.vendor_id]),
+    [["Microsoft", "Windows", null], ["Fortinet", "FortiOS", vendorId("fortinet")], ["Fortnet", "X", null]], "CNA entries in order");
+  eq(row._issues, [nearMiss(rec.cveMetadata.cveId, "Fortnet", "X", "Fortinet")], "issues");
+});
+
+Deno.test("D1-P1e an out-of-scope record's raw_sha256 is the SHA-256 of the exact fetched text", async () => {
+  const text = '{"dataType":"CVE_RECORD","dataVersion":"5.1","cveMetadata":{"cveId":"CVE-2026-0001","state":"PUBLISHED","dateUpdated":"2026-12-01T00:00:00.000Z"},"containers":{"cna":{"affected":[{"vendor":"Microsoft","product":"Windows"}]}}}';
+  const item = { cveId: "CVE-2026-0001", upstreamAt: "2026-12-01T00:00:00.000Z" };
+  // Expected hashes computed outside Deno (Node crypto); a trailing space changes the text, so the hash.
+  eq(await parseRecord(text, item, CATALOG), { kind: "out_of_scope", issues: [], descoped: { cve_id: "CVE-2026-0001", date_updated: "2026-12-01T00:00:00.000Z", raw_sha256: "155906b1dc933418b2f4163da5571c675039a534dfc0bfa1ba8d8e1dfb6aad82" } }, "outcome");
+  const spaced = await parseRecord(`${text} `, item, CATALOG);
+  eq(spaced.kind, "out_of_scope", "trailing space: kind");
+  if (spaced.kind === "out_of_scope") eq(spaced.descoped.raw_sha256, "8971846f2fa35dd31553d0ef100fd12f058020590a00b6893f929ba1f76d1ff1", "trailing space");
+});
+
+Deno.test("D1-P2 an out-of-scope record whose CNA vendor is a near miss still yields its vendor_near_miss issue", async () => {
+  const rec = outOfScopeRec([msEntry(), { vendor: "Netgte", product: "pfSense" }, { vendor: "Acme Widgets", product: "X" }]);
+  const o = await parse(rec);
+  eq(o.kind, "out_of_scope", "kind");
+  eq(o.issues.map((i) => [i.kind, i.vendor_raw, i.product_raw, i.raw_value.toLowerCase()]), [["vendor_near_miss", "Netgte", "pfSense", "netgate"]],
+    "exactly the near-miss issue");
+});
+
+Deno.test("D1-P3 an out-of-scope record never calls normalizeEntry and its raw_sha256 is sha256 of the text", async () => {
+  // Control: an in-scope record normalises every CNA and ADP entry through the hook (3 CNA + 1 ADP).
+  const inScope = normalizeSpy();
+  asRecord(await parseRecord(JSON.stringify(fortinetRec), itemFor(fortinetRec), CATALOG, inScope.hooks), "fortinet");
+  eq(inScope.calls(), 4, "in scope: normalizeEntry is called once per CNA and ADP entry (through the hook)");
+
+  const rec = outOfScopeRec([msEntry("A"), msEntry("B"), { vendor: "Fortnet", product: "C", versions: [{ version: "1", status: "affected" }] }]);
+  const text = JSON.stringify(rec);
+  const spy = normalizeSpy();
+  const o = await parseRecord(text, itemFor(rec), CATALOG, spy.hooks);
+  eq(o.kind, "out_of_scope", "kind");
+  eq(spy.calls(), 0, "out of scope: normalizeEntry is never called");
+  if (o.kind !== "out_of_scope") return;
+  eq(o.descoped, { cve_id: rec.cveMetadata.cveId, date_updated: rec.cveMetadata.dateUpdated, raw_sha256: await sha256Hex(text) }, "descoped");
+});
+
+Deno.test("D1-P4 (-) an out-of-scope record with U+0000 or an unpaired surrogate is still invalid", async () => {
+  const cases: [string, (r: Json) => void][] = [
+    ["NUL in the description", (r) => (r.containers.cna.descriptions[0].value = "a\u0000b")],
+    ["lone surrogate in the title", (r) => (r.containers.cna.title = "x\uD800y")],
+    ["NUL in an out-of-scope vendor", (r) => (r.containers.cna.affected[0].vendor = "Micro\u0000soft")],
+    ["lone surrogate in a key", (r) => (r.containers.cna["k\uDC00"] = 1)],
+  ];
+  for (const [what, mutate] of cases) {
+    const rec = outOfScopeRec([msEntry()]);
+    mutate(rec);
+    const o = await parse(rec);
+    eq(o.kind, "invalid", `${what}: kind`);
+    eq(o.issues.map((i) => [i.kind, i.cve_id, i.raw_value]), [["invalid_record", rec.cveMetadata.cveId, "record holds U+0000 or an unpaired surrogate"]],
+      `${what}: issue`);
+  }
+});
+
+Deno.test("D1-P5 one matching CNA entry among 500 non-matching ones: in scope, every CNA and ADP entry normalised, issues unchanged", async () => {
+  const rec = clone(fortinetRec) as Json; // keeps its siemens-SADP ADP entry
+  const match = clone(rec.containers.cna.affected[0]); // Fortinet FortiOS
+  const others = Array.from({ length: 500 }, (_, i) => (i % 2 === 0 ? { ...msEntry(`P${i}`), vendor: "Acme Widgets" } : { vendor: "Fortnet", product: `F${i}` }));
+  rec.containers.cna.affected = [...others.slice(0, 250), match, ...others.slice(250)];
+  const spy = normalizeSpy();
+  const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG, spy.hooks), "1 of 501");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  eq(cna.length, 501, "every CNA entry is stored");
+  eq(cna.map((e) => e.vendor_raw), rec.containers.cna.affected.map((a: Json) => a.vendor), "in record order");
+  eq(cna.filter((e) => e.vendor_id !== null).map((e) => [e.vendor_raw, e.product_raw, e.vendor_id]), [["Fortinet", "FortiOS", vendorId("fortinet")]], "only the match has a vendor");
+  eq(row.entries.filter((e) => e.container !== "cna").map((e) => e.container), ["siemens-SADP"], "the ADP entry is stored");
+  eq(row._issues.map((i) => [i.kind, i.vendor_raw, i.product_raw]), others.filter((a) => a.vendor === "Fortnet").map((a) => ["vendor_near_miss", "Fortnet", a.product]),
+    "one near-miss issue per Fortnet entry, in order, and nothing else");
+  eq(spy.calls(), 502, "normalizeEntry ran for all 501 CNA entries and the ADP entry");
+});
+
+Deno.test("D1-P6 a catalog vendor only in ADP is still out of scope (only CNA decides)", async () => {
+  const rec = clone(fortinetRec) as Json;
+  rec.containers.cna.affected = [msEntry()];
+  rec.containers.adp[1].affected = [{ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unknown", versions: [{ version: "7.6.0", status: "affected" }] }];
+  const text = JSON.stringify(rec);
+  const o = await parseRecord(text, itemFor(rec), CATALOG);
+  eq(o.kind, "out_of_scope", "kind");
+  eq(o.issues, [], "no issue from the ADP entry");
+  if (o.kind === "out_of_scope") eq(o.descoped.raw_sha256, await sha256Hex(text), "descoped sha");
+});
+
+Deno.test("D1-P7 a vendor string repeated 1,000 times in one record is classified once, with the same result", async () => {
+  // Out of scope, no near miss.
+  const plain = outOfScopeRec(Array.from({ length: 1000 }, (_, i) => ({ ...msEntry(`W${i % 3}`), vendor: "Acme Widgets" })));
+  delete plain.containers.adp;
+  const s1 = classifySpy();
+  const o1 = await parseRecord(JSON.stringify(plain), itemFor(plain), CATALOG, s1.hooks);
+  eq([...s1.calls], [["Acme Widgets", 1]], "classifyVendor ran once for the repeated string");
+  eq(canon(o1), canon(await parseRecord(JSON.stringify(plain), itemFor(plain), CATALOG)), "same outcome as without the hook");
+  eq(o1.kind, "out_of_scope", "kind");
+
+  // Out of scope, every entry a near miss: one scan, still one issue per entry.
+  const near = outOfScopeRec(Array.from({ length: 1000 }, (_, i) => ({ vendor: "Fortnet", product: `P${i % 4}` })));
+  delete near.containers.adp;
+  const s2 = classifySpy();
+  const o2 = await parseRecord(JSON.stringify(near), itemFor(near), CATALOG, s2.hooks);
+  eq([...s2.calls], [["Fortnet", 1]], "classifyVendor ran once for the repeated near-miss string");
+  eq(o2.issues.length, 1000, "one vendor_near_miss issue per entry");
+  eq(o2.issues.map((i) => i.product_raw), near.containers.cna.affected.map((a: Json) => a.product), "issues in entry order");
+
+  // In scope: two distinct strings, two scans.
+  const mixed = clone(fortinetRec) as Json;
+  mixed.containers.cna.affected = Array.from({ length: 900 }, (_, i) => (i % 9 === 0 ? clone(fortinetRec.containers.cna.affected[0]) : { ...msEntry(), vendor: "Acme Widgets" }));
+  const s3 = classifySpy();
+  const o3 = await parseRecord(JSON.stringify(mixed), itemFor(mixed), CATALOG, s3.hooks);
+  eq([...s3.calls].sort(), [["Acme Widgets", 1], ["Fortinet", 1]], "one scan per distinct vendor string");
+  eq(o3.kind, "record", "kind");
 });

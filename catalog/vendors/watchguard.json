@@ -17,7 +17,7 @@
    "5d1c2695-1a31-4499-88ae-e847036fd7e3"
   ],
   "own_filers_reviewed": false,
-  "notes": "own_filers is assumed: the only filer seen is a CNA organisation ID; confirm it is WatchGuard."
+  "notes": "own_filer_org_ids holds the only filer organisation ID seen in the records."
  },
  "products": [
   {
@@ -111,6 +111,36 @@
    "vendor": "WatchGuard",
    "product": "Endpoint Security",
    "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "SSO Agent",
+   "reason": "Windows host agent (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "SSO Client",
+   "reason": "Windows host client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "AuthPoint Password Manager",
+   "reason": "Cloud password manager/app; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "SSO Terminal Services Agent",
+   "reason": "Windows host agent/client for the Authentication Gateway; endpoint/host component out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "Panda Dome",
+   "reason": "consumer antivirus (U2.4 aliases panel 2026-12-08)"
   }
  ]
 }
