@@ -76,6 +76,10 @@ export class DbError extends Error {
 
 export const DEFAULT_BATCH_RECORDS = 50; // records + descoped rows per apply
 export const DEFAULT_BATCH_BYTES = 4_000_000; // JSON size of one apply body (one larger record goes alone)
+/** Size of a value as JSON on the wire. */
+export function jsonBytes(v: unknown): number {
+  return JSON.stringify(v).length;
+}
 export const MAX_ATTEMPTS = 3; // per batch, for a network error, 429, 5xx or SQLSTATE 40001
 export const RETRY_DELAY_MS = 2_000; // x attempt
 export const LOCK_WAITS = 20; // times start() may find the lock held, per batch

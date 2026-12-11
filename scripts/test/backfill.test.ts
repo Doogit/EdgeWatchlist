@@ -22,6 +22,7 @@ import {
   type Config,
   DbError,
   DEFAULT_BATCH_BYTES,
+  jsonBytes,
   DEFAULT_BATCH_RECORDS,
   dirSource,
   LOCK_WAIT_MS,
@@ -474,6 +475,14 @@ test("batches are capped in bytes: a record larger than batchBytes goes alone, o
     assert.ok(size <= cap, `batch of ${size} bytes is over ${cap}`);
   }
   assert.equal(db.recordIds().length + db.descopedIds().length, 8);
+});
+
+test("the batch size counts UTF-8 bytes, not UTF-16 characters", () => {
+  assert.equal(jsonBytes("abc"), 5, "ASCII: two quotes plus three bytes");
+  assert.equal(jsonBytes("é"), 4, "two bytes for one character");
+  assert.equal(jsonBytes("€"), 5, "three bytes for one character");
+  assert.equal(jsonBytes("😀"), 6, "four bytes for a surrogate pair");
+  assert.equal(jsonBytes({ a: "é" }), 10);
 });
 
 test("rows are the ingest-cves parse output: each RecordRow deep-equals parse.ts parseRecord of the same file", async () => {
@@ -974,6 +983,40 @@ test("resumable: a run stopped in batch 2 fails loudly naming where it stopped; 
   const report = await backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(again));
   assert.deepEqual([...again.recordIds(), ...again.descopedIds()].sort(byCve), [...ALL_IDS].sort(byCve));
   assert.equal(report.stored + report.out_of_scope, 8);
+});
+
+test("a read error on a candidate file while batching stops the run with the stop message and the last applied record", async () => {
+  const ids = [...ALL_IDS].sort(byCve);
+  const files: Record<string, { size: number; text: () => string }> = {};
+  const counts: Record<string, number> = {};
+  for (const id of ids) {
+    const text = fixtureText(id);
+    files[`${id}.json`] = {
+      size: Buffer.byteLength(text),
+      text: () => {
+        counts[id] = (counts[id] ?? 0) + 1;
+        if (counts[id] === 2 && id === ids[ids.length - 1]) throw new Error("EIO: disk went away");
+        return text;
+      },
+    };
+  }
+  const db = new FakeDb();
+  db.stored.set(OUT_OF_SCOPE, null);
+  await assert.rejects(backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(db, memSource(files))), /stopped in batch \d+ .*run the same command again to resume.*EIO/s);
+});
+
+test("a lost apply response followed by a give-up does not claim that no batch was applied, and names last_ok_at", async () => {
+  const db = new FakeDb();
+  db.applyLost = () => true;
+  await assert.rejects(backfill(cfg("2026-10-01", "2026-11-24"), deps(db)), (e: unknown) => {
+    const m = (e as Error).message;
+    return /stopped in batch 1/.test(m) && !/no batch was applied/.test(m) && /may have been applied/.test(m) && /last_ok_at/.test(m);
+  });
+});
+
+test("parseArgs caps --batch-records below 1000 (the stored-rows read would otherwise fail)", () => {
+  assert.equal(parseArgs([...ARGS, "--batch-records", "999"], ENV).batchRecords, 999);
+  assert.throws(() => parseArgs([...ARGS, "--batch-records", "1000"], ENV), BackfillArgError);
 });
 
 // ---------------------------------------------------------------- main output

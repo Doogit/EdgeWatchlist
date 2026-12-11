@@ -87,6 +87,12 @@ test("E9 a result without vendors_queued (older database) still prints OK and ex
   assert.ok(!r.err.includes("TypeError"), r.err);
 });
 
+test("E9 a result without vendors_queued warns that no republish was queued", async () => {
+  const r = await run(baseStats);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.err, /vendors_queued.*(missing|absent)|no republish/i);
+});
+
 test("E9 the key is never printed", async () => {
   const r = await run({ ...baseStats, vendors_queued: ["cisco"] });
   assert.ok(!r.out.includes(KEY) && !r.err.includes(KEY));

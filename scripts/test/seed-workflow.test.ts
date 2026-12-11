@@ -92,10 +92,16 @@ test("SF1/SF2 both guards exist", () => {
 test("SF2 r4 #2 the stale guard compares the catalog/ tree at the commit with the one at the head of main", () => {
   const run = runText(guardSteps[headGuard]);
   assert.match(run, /commits\/\$\{?SHA\}?\b/, "reads the commit's tree");
-  assert.match(run, /commits\/main\b/, "reads the head of main's tree");
+  assert.match(run, /commits\/heads\/main\b/, "reads the head of the main branch (not a tag named main)");
   assert.match(run, /\.path == "catalog"/, "picks the catalog entry");
   assert.match(run, /\.type == "tree"/, "the catalog entry must be a tree");
   assert.match(run, /!=/, "fails when the trees differ");
+});
+
+test("SF2 r5 the lookup of main's head cannot resolve to a tag named main", () => {
+  const run = runText(guardSteps[headGuard]);
+  assert.ok(!/commits\/main\b/.test(run), "commits/main is ambiguous");
+  assert.match(run, /commits\/heads\/main\b/);
 });
 
 test("SF2 r4 #2 the stale guard fails closed: strict shell and an explicit empty check", () => {

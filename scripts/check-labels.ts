@@ -74,6 +74,10 @@ export function revisionGaps(data: unknown): number {
   return data.labels.filter((l: unknown) => isObj(l) && l.advisory_revision === "unknown").length;
 }
 
+export function distinctCveIdErrors(_data: unknown): string[] {
+  throw new Error("not implemented");
+}
+
 export function validateLabelsText(text: string, catalog: LabelCatalog): string[] {
   let data: unknown;
   try {

@@ -98,6 +98,10 @@ export function parseTap(tap: string): TapTest[] {
   return out;
 }
 
+export function isTapFileEntry(_name: string, _file: string): boolean {
+  throw new Error("not implemented");
+}
+
 export function evaluateRed(added: AddedTest[]): string[] {
   if (added.length === 0) return ["no tests added"];
   const out: string[] = [];

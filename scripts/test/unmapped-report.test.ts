@@ -171,6 +171,7 @@ test("E5: 2.5 pages are all returned; requests target open unmapped_product issu
   for (const h of api.headers) {
     assert.equal(h.apikey, KEY);
     assert.equal(h.authorization, `Bearer ${KEY}`);
+    assert.equal(h.prefer, "count=exact", "the total is requested, so a short read is detected");
   }
 });
 
@@ -473,4 +474,41 @@ test("E8: the totals line gives open issues, distinct strings and the generated-
   assert.match(head, /3 open issues/);
   assert.match(head, /2 distinct strings/);
   assert.ok(!/not readable/.test(md), "no unreadable note when every row is readable");
+});
+
+test("a failing --csv write exits 1 with a controlled message after the table is printed", async () => {
+  const d = deps({
+    fetch: issuesApi(ten(3)).f,
+    argv: ["--csv", "/no/such/dir/out.csv"],
+    writeFile: () => {
+      throw new Error(`ENOENT: no such file or directory, open '/no/such/dir/out.csv' ${KEY}`);
+    },
+  });
+  const code = await runUnmappedReport(d).catch(() => "threw");
+  assert.equal(code, 1);
+  assert.match(d.errs.join("\n"), /unmapped-report: could not write the CSV/);
+  assert.ok(!(d.outs.join("\n") + d.errs.join("\n")).includes(KEY));
+});
+
+test("the header says the counts cover readable rows only when some rows are unreadable", () => {
+  const md = renderMarkdown(buildReport([row("CVE-2026-0001", "V", "P"), null]), NOW);
+  assert.match(md, /1 rows not readable \(counts cover readable rows only\)/);
+});
+
+test("the CSV formula guard also applies after leading whitespace", () => {
+  const csv = renderCsv(buildReport([row("CVE-2026-0001", " =HYPERLINK(1)", " \t+cmd", "2026-12-01T00:00:00Z")]));
+  const line = csv.split("\r\n")[1] ?? "";
+  assert.ok(/^1,'/.test(line), line);
+  assert.ok(line.includes(",'") && !/,\s+[=+]/.test(line), line);
+});
+
+test("E7: a whitespace-padded key is still redacted from error output", async () => {
+  const d = deps({
+    env: { SUPABASE_URL: URL_BASE, SUPABASE_SERVICE_ROLE_KEY: ` ${KEY}\n` },
+    fetch: async () => {
+      throw new Error(`connect failed for apikey=${KEY}`);
+    },
+  });
+  assert.equal(await runUnmappedReport(d), 1);
+  assert.ok(!(d.outs.join("\n") + d.errs.join("\n")).includes(KEY));
 });
