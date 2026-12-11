@@ -1021,7 +1021,7 @@ test("a lost apply response in batch 2 names the last applied record, that the f
   await assert.rejects(backfill(cfg("2026-07-01", "2026-12-04", { batchRecords: 2 }), deps(db)), (e: unknown) => {
     const m = (e as Error).message;
     const first = [...db.recordIds(), ...db.descopedIds()].slice(0, 2);
-    return /stopped in batch 2 /.test(m) && first.some((id) => m.includes(`the last applied record is ${id}`)) && /may also have been applied/.test(m) && /last_ok_at/.test(m);
+    return /stopped in batch 2 /.test(m) && m.includes(`the last applied record is ${first[1]};`) && /may also have been applied/.test(m) && /last_ok_at/.test(m);
   });
 });
 
