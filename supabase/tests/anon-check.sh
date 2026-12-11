@@ -23,7 +23,8 @@ TABLES=(vendors products product_aliases cve_records cve_signals affected_entrie
         ops_status)  # U1.8 (0009): the one-row ops snapshot; service_role select only
 
 # The self-test job uses a kind the jobs CHECK allows (0001 has no 'selftest'),
-# marked by this dedup_key prefix. The worker claims publish_index from U3.5 but
+# marked by this dedup_key prefix. The worker claims publish_index once U3.7
+# releases the publish handlers (worker/publish.ts PUBLISH_RELEASED), but
 # never handles a row with this prefix (loop.ts isSelftest), and max_attempts 1
 # makes a leftover row fail instead of being claimed again.
 SELFTEST_KIND=publish_index
@@ -249,7 +250,7 @@ run_anon() {
     'publish_index_record|{"p_seq":-1,"p_at":"2000-01-01T00:00:00Z","p_paths":[]}' \
     'publish_indexes|{"p_since":null}' \
     'publish_ingest_status|{}' \
-    'publish_stamp|{"p_cve_ids":[],"p_at":"2000-01-01T00:00:00Z"}' \
+    'publish_stamp|{"p_log_ids":[],"p_at":"2000-01-01T00:00:00Z"}' \
     'publish_queue|{"p_kind":"publish_index","p_payload":{},"p_dedup_key":"anon-check"}'; do
     api POST "/rest/v1/rpc/${rpc%%|*}" "${rpc#*|}"
     denied "anon rpc ${rpc%%|*}" "permission denied for function ${rpc%%|*}"
@@ -405,7 +406,8 @@ run_service_role() {
   # run_after -infinity: claim_jobs orders by run_after, so a real job that
   # appears between the check below and the claim is not taken instead.
   # U1.5 review R5 race: U2.12 closed it while SELFTEST_KIND had no handler, but
-  # from U3.5 the worker claims publish_index. A worker run that claims this row
+  # once U3.7 releases the publish handlers the worker claims publish_index. A
+  # worker run that claims this row
   # first leaves it alone (loop.ts isSelftest: never handled, so nothing is
   # published), but the claim below then finds no pending row and this check
   # fails; a real publish_index pending or running before it also fails the
