@@ -25,7 +25,7 @@ export interface Profile {
   qualifierRestricts?: boolean;
   /**
    * A version that `clean` would shorten (it drops ordering information). An affected or unknown upper bound
-   * reads as inclusive of the shortened value (a wildcard one as the train); an unaffected upper or lower bound
+   * reads as inclusive of the shortened value (a wildcard `<=` one as the train); an unaffected upper or lower bound
    * makes the range unparsed, and so does an unaffected single train; an unaffected exact value becomes exact
    * with status unknown.
    */
