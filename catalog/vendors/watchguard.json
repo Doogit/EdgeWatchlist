@@ -71,7 +71,7 @@
     ]
    },
    "version_pattern": "^\\d\\.\\d{1,2}(\\.\\d{1,2})?$",
-   "version_hint": "For example 2.3.2"
+   "version_hint": "For example 2.3.2; leave off an update such as Update 3"
   },
   {
    "slug": "authpoint-authentication-gateway",

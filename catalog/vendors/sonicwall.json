@@ -102,7 +102,7 @@
     ]
    },
    "version_pattern": "^\\d\\.\\d\\.\\d$",
-   "version_hint": "Three-part version, for example 9.5.2"
+   "version_hint": "Three-part version, for example 9.5.2; leave off a suffix such as -SP1"
   },
   {
    "slug": "network-security-manager-nsm",
@@ -128,7 +128,7 @@
     ]
    },
    "version_pattern": "^\\d\\.\\d\\.\\d$",
-   "version_hint": "Three-part version, for example 4.3.1"
+   "version_hint": "Three-part version, for example 4.3.1; leave off a suffix such as -R11"
   }
  ],
  "out_of_scope": [

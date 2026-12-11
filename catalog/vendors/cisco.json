@@ -96,7 +96,7 @@
      "9.3(2)"
     ]
    },
-   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\(\\d{1,2}[a-z]?\\)(?:[A-Z]{1,2}\\d{0,2}\\(\\d{1,2}(?:\\.\\d{1,2})?[a-z]?\\))?$",
+   "version_pattern": "^\\d{1,2}\\.(?:0|[1-9]\\d?)\\((?:0|[1-9]\\d?)[a-z]?\\)(?:[A-Z]{1,2}\\d{0,2}\\((?:0|[1-9]\\d?)(?:\\.(?:0|[1-9]\\d?))?[a-z]?\\))?$",
    "version_hint": "As show version prints it, with brackets and train letters, for example 9.3(7a) or 7.0(3)I7(5a)."
   },
   {
@@ -121,8 +121,8 @@
      "17.12.1a"
     ]
    },
-   "version_pattern": "^(?:17|2\\d)\\.\\d{1,2}\\.\\d{1,2}[a-z]?$",
-   "version_hint": "The IOS XE release the UTD engine runs on, for example 17.12.1a or 17.9.4; keep the letter. 16.x and 3.x releases show as unverified."
+   "version_pattern": "^(?:17|2\\d)\\.(?:0|[1-9]\\d?)\\.(?:0|[1-9]\\d?)[a-z]?$",
+   "version_hint": "The IOS XE release the UTD engine runs on, for example 17.12.1a or 17.9.4; keep the letter and drop leading zeros: 17.09.04a is 17.9.4a. 16.x and 3.x releases show as unverified."
   },
   {
    "slug": "cisco-unified-communications-manager",
@@ -145,8 +145,8 @@
      "14SU1"
     ]
    },
-   "version_pattern": "^(?:1[4-9](?:SU\\d{1,2}[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU\\d{1,2}[a-z]?)?)$",
-   "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU4a or 12.5(1)SU7a. A build number such as 15.0.1.13010-1 is not accepted."
+   "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?)$",
+   "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU4a or 12.5(1)SU7a. A build number such as 15.0.1.13010-1 is not accepted. On an Engineering Special (ES) build, check the advisory."
   },
   {
    "slug": "cisco-telepresence-video-communication-server-vcs-expressway",
@@ -169,7 +169,7 @@
      "X8.6"
     ]
    },
-   "version_pattern": "^X(?:8\\.[1-9](?:\\.[1-9]\\d?)?|8\\.1\\d\\.\\d{1,2}|1\\d\\.\\d{1,2}\\.\\d{1,2})$",
+   "version_pattern": "^X(?:8\\.[1-9](?:\\.[1-9]\\d?)?|8\\.1\\d\\.(?:0|[1-9]\\d?)|1\\d\\.(?:0|[1-9]\\d?)\\.(?:0|[1-9]\\d?))$",
    "version_hint": "With the X, as the web interface shows it, for example X15.2.4 or X8.10.0. X8.1 to X8.9 base releases have no third number: type X8.5."
   },
   {
@@ -193,8 +193,8 @@
      "14SU1"
     ]
    },
-   "version_pattern": "^(?:1[4-9](?:SU\\d{1,2}[a-z]?)?|1[0-2]\\.5\\(\\d[a-z]?\\)(?:SU\\d{1,2}[a-z]?)?|11\\.[05]\\(\\d[a-z]?\\)|1[0-2]\\.0\\(1\\))$",
-   "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU3a or 12.5(1)SU8. A build number is not accepted."
+   "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.5\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?|11\\.[05]\\(\\d[a-z]?\\)|1[0-2]\\.0\\(1\\))$",
+   "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU3a or 12.5(1)SU8. A build number is not accepted. 12.0(1) SU releases cannot be checked yet."
   },
   {
    "slug": "cisco-unified-communications-manager-im-and-presence-service",
@@ -217,7 +217,7 @@
      "14SU1"
     ]
    },
-   "version_pattern": "^(?:1[4-9](?:SU\\d{1,2}[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU\\d{1,2}[a-z]?)?)$",
+   "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?)$",
    "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU1, 14SU2a or 11.5(1)SU3a. A build number is not accepted."
   },
   {
@@ -241,7 +241,7 @@
      "14SU1"
     ]
    },
-   "version_pattern": "^(?:1[4-9](?:SU\\d{1,2}[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU\\d{1,2}[a-z]?)?)$",
+   "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?)$",
    "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU3, 14SU3a or 12.5(1)SU8a. A build number is not accepted."
   },
   {
@@ -294,7 +294,7 @@
      "15.2(2e)"
     ]
    },
-   "version_pattern": "^\\d{2}\\.\\d\\(\\d{1,2}[a-z]\\)$",
+   "version_pattern": "^\\d{2}\\.\\d\\((?:0|[1-9]\\d?)[a-z]\\)$",
    "version_hint": "Switch release with its letter, for example 15.2(1g) or 16.0(5h)."
   },
   {
@@ -319,7 +319,7 @@
      "4.1(1a)"
     ]
    },
-   "version_pattern": "^\\d\\.\\d\\(\\d{1,2}[a-z]\\)$",
+   "version_pattern": "^\\d\\.\\d\\((?:0|[1-9]\\d?)[a-z]\\)$",
    "version_hint": "UCS Manager release with its letter, for example 4.2(3d). Leave off a bundle letter after the bracket."
   },
   {
@@ -342,7 +342,7 @@
      "CG 33.1.3"
     ]
    },
-   "version_pattern": "^CG \\d{2}\\.\\d{1,2}(?:\\.[1-9]\\d?)?$",
+   "version_pattern": "^CG \\d{2}\\.(?:0|[1-9]\\d?)(?:\\.[1-9]\\d?)?$",
    "version_hint": "With the CG prefix as the Meraki dashboard shows it, for example CG 33.1.3."
   },
   {
@@ -366,7 +366,7 @@
      "MR 30.6"
     ]
    },
-   "version_pattern": "^MR \\d{2}\\.\\d{1,2}(?:\\.[1-9]\\d?)?$",
+   "version_pattern": "^MR \\d{2}\\.(?:0|[1-9]\\d?)(?:\\.[1-9]\\d?)?$",
    "version_hint": "With the MR prefix as the Meraki dashboard shows it, for example MR 30.6 or MR 33.1.2."
   },
   {
@@ -436,7 +436,7 @@
      "RoomOS 10.15.2.2"
     ]
    },
-   "version_pattern": "^RoomOS \\d{1,2}\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_pattern": "^RoomOS \\d{1,2}\\.(?:0|[1-9]\\d?)\\.(?:0|[1-9]\\d?)\\.(?:0|[1-9]\\d?)$",
    "version_hint": "With the RoomOS prefix and four numbers, for example RoomOS 11.5.2.4. Leave off the build hash."
   },
   {
@@ -507,8 +507,8 @@
      "3.1.0 p1"
     ]
    },
-   "version_pattern": "^(?:(?:2\\.\\d|3\\.[01])\\.0(?: [pP]\\d{1,2})?|3\\.2\\.0(?: [pP][1-7])?|3\\.2 [Pp]atch (?:[89]|1\\d)|(?:3\\.[3-9]|[4-9]\\.\\d)\\.0|(?:3\\.[3-9]|[4-9]\\.\\d) [Pp]atch \\d{1,2})$",
-   "version_hint": "Release and patch as Cisco writes them: 3.3.0, 3.3 Patch 2, 3.2 Patch 8; for 2.7 to 3.1 and 3.2 patch 1 to 7 type 3.1.0 p4 or 3.2.0 p7. Not the build number."
+   "version_pattern": "^(?:(?:2\\.\\d|3\\.[01])\\.0(?: [pP][1-9]\\d?)?|3\\.2\\.0(?: [pP][1-7])?|3\\.2 [Pp]atch (?:[89]|1\\d)|(?:3\\.[3-9]|[4-9]\\.\\d)\\.0|(?:3\\.[3-9]|[4-9]\\.\\d) [Pp]atch [1-9]\\d?)$",
+   "version_hint": "Release 3.3 and later, and 3.2 Patch 8 and later, as Cisco writes them: 3.3.0, 3.3 Patch 2, 3.2 Patch 8. Earlier releases: type 3.1.0 p4 or 3.2.0 p7. Not the build number."
   },
   {
    "slug": "cisco-ise-passive-identity-connector",
@@ -713,7 +713,7 @@
      "12.6(1)ES1"
     ]
    },
-   "version_pattern": "^(?:1[0-2]\\.\\d\\(\\d\\)(?:ES\\d{1,2})?|12\\.5\\(1\\)SU|1[5-9]\\.\\d\\(\\d\\)(?:SU\\d{1,2}|ES20\\d{4})?)$",
+   "version_pattern": "^(?:1[0-2]\\.\\d\\(\\d\\)(?:ES[1-9]\\d?)?|12\\.5\\(1\\)SU|1[5-9]\\.\\d\\(\\d\\)(?:SU[1-9]\\d?|ES20\\d{4})?)$",
    "version_hint": "Release as Cisco lists it, no spaces, for example 12.6(1), 12.6(1)ES3, 12.5(1)SU or 15.0(1)SU1."
   },
   {
