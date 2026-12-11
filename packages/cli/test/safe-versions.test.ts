@@ -180,13 +180,48 @@ Deno.test("U4.8 (+/-): clear_from with no version is unknown, never clear", asyn
 
 Deno.test("U4.8 (-): control characters in product, train and version are escaped, not echoed raw", async () => {
   const base = sample.safeVersions().rows[1];
-  const row = { ...base, product: "forti\u001b[31mos\u0007", train: "6.‮4\n", lowest_clear: "6.4.\u0000x\r", lowest_clear_kind: "later\u001b" };
+  const row = { ...base, product: "forti\u001b[31mos\u0007", train: "6.‮4\n", lowest_clear: "6.4.\u0000x\r", lowest_clear_kind: "later_than" };
   const r = await safeVersions(await storeWith([row]), fresh);
   assert.equal(r.exitCode, 0);
   const text = r.out.join("\n");
+  assert.ok(text.includes("after 6.4.\\x00x\\x0d"), "the version is printed and escaped");
   assert.ok(!/[\p{Cc}\p{Cf}]/u.test(text.split("\n").join("")), JSON.stringify(text));
   assert.ok(text.includes("\\x1b"), text);
   assert.equal(r.out.filter((l) => l.startsWith("forti")).length, 1, "a newline in the data adds no line");
+});
+
+Deno.test("U4.8 (review r2 N2): the table date is the earliest instant, and a bad as_of is an unstated date", async () => {
+  const base = sample.safeVersions().rows[1];
+  const a = { ...base, train: "1.0", as_of: "2026-12-02T08:00:00Z" };
+  const b = { ...base, train: "2.0", as_of: "2026-12-02T10:00:00+05:00" };
+  const r = await safeVersions(await storeWith([a, b]), fresh);
+  assert.ok(r.out.join("\n").includes("Table as of 2026-12-02T10:00:00+05:00."), r.out.join("\n"));
+  for (const bad of ["", "yesterday"]) {
+    const r2 = await safeVersions(await storeWith([{ ...a, as_of: bad }]), fresh);
+    assert.ok(r2.out.join("\n").includes("Table as of an unstated date."), r2.out.join("\n"));
+  }
+});
+
+Deno.test("U4.8 (review r2 N3): the legend makes no absolute claim and names the window", async () => {
+  const text = (await safeVersions(await syncedStore(), fresh)).out.join("\n");
+  assert.ok(text.includes("only later versions in this train have no listed CVE in the window"), text);
+  assert.ok(!text.includes("only later versions are clear"), text);
+});
+
+Deno.test("U4.8 (review r2 N4): combining marks and odd spaces are escaped, space runs collapse, repeated pairs are unknown", async () => {
+  const base = sample.safeVersions().rows[1];
+  const row = { ...base, product: "fo̶rt i　os", train: "7.6" };
+  const t = (await safeVersions(await storeWith([row]), fresh)).out.join("\n");
+  assert.ok(t.includes("fo\\u{336}rt\\u{a0}i\\u{3000}os"), t);
+  const fake = { ...base, product: "fortios  7.6  7.6.0  first_fixed  clear_from", train: "7.6", status: "no_fix", lowest_clear: null, lowest_clear_kind: null };
+  const f = (await safeVersions(await storeWith([fake]), fresh)).out.find((l) => l.startsWith("fortios"));
+  assert.ok(f);
+  assert.ok(f.startsWith("fortios 7.6 7.6.0 first_fixed clear_from  "), f);
+  const d1 = { ...base, train: "6.4", status: "clear_from" };
+  const d2 = { ...base, train: "6.4", status: "no_fix", lowest_clear: null, lowest_clear_kind: null };
+  const d = (await safeVersions(await storeWith([d1, d2]), fresh)).out.filter((l) => l.startsWith("fortios"));
+  assert.equal(d.length, 2);
+  for (const l of d) assert.equal(cells(l)[4], "unknown", l);
 });
 
 Deno.test("U4.8 (-): a very long data string is clipped", async () => {
