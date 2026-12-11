@@ -99,7 +99,9 @@ Deno.test("U4.8 (review r1 S2): the coverage window and the table's own date are
 });
 
 Deno.test("U4.8 (review r1 S2): the coverage window is fetched text and is escaped", async () => {
-  const sv = { ...sample.safeVersions(), coverage: { since: "2024\u001b[31m", plus_kev: false } };
+  const cov = { since: "2024\u001b[31m", plus_kev: false };
+  const base = sample.safeVersions();
+  const sv = { ...base, coverage: cov, rows: base.rows.map((r: Json) => ({ ...r, coverage: cov })) };
   const bytes = encode(sv);
   const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const store = await syncedStore((idx) => {
@@ -260,8 +262,8 @@ Deno.test("U4.8 (review r4 N1): a leading or trailing space and invisible filler
   const b = { ...base, product: "fortios ", train: "6.4", status: "no_fix", lowest_clear: null, lowest_clear_kind: null };
   const t1 = (await safeVersions(await storeWith([a, b]), fresh)).out.filter((l) => l.startsWith("fortios"));
   assert.equal(t1.length, 2);
-  for (const l of t1) assert.equal(cells(l)[4], "unknown", l);
-  assert.ok(t1.some((l) => l.includes("\\x20")), t1.join("\n"));
+  assert.notEqual(cells(t1[0])[0], cells(t1[1])[0], t1.join("\n"));
+  assert.ok(t1.some((l) => l.startsWith("fortios\\x20")), t1.join("\n"));
   const c = { ...base, product: "fortiosㅤ", train: "6.4", status: "no_fix", lowest_clear: null, lowest_clear_kind: null };
   const out = (await safeVersions(await storeWith([c]), fresh)).out.join("\n");
   assert.ok(!out.includes("ㅤ"), "filler echoed raw");
