@@ -148,8 +148,6 @@ const REAL: Record<string, string[]> = {
   fortipam: ["1.0.0", "1.0.3", "1.1.0", "1.1.2"],
   fortisandbox: ["4.2.1", "4.2.8", "4.4.0", "4.4.10"],
   fortisiem: ["6.2.0", "6.2.1", "6.3.0", "6.3.3"],
-  "fortisandbox-cloud": ["4.4.0", "4.4.9", "5.0.0", "5.0.4"],
-  "fortisandbox-paas": ["4.2.1", "4.2.8", "4.4.0", "4.4.9"],
   fortirecorder: ["7.0.0", "7.0.6", "7.2.0", "7.2.11"],
   "fortianalyzer-bigdata": ["7.2.0", "7.2.12", "7.4.0", "7.4.6"],
   fortiswitchmanager: ["7.0.0", "7.0.6", "7.2.0", "7.2.7"],
@@ -179,7 +177,6 @@ const REAL: Record<string, string[]> = {
   "cisco-open-source-snort3": ["3.1.10.0", "3.1.12.0", "3.1.13.0", "3.1.14.0"],
   "cisco-nx-os-software": ["10.3(1)", "10.3(2)", "10.3(3)", "10.3(3o)"],
   "cisco-unified-communications-manager": ["14", "14SU1", "14SU2", "14SU3"],
-  "cisco-telepresence-video-communication-server-vcs-expressway": ["X12.5.0", "X12.5.1", "X12.5.2", "X12.5.3"],
   "cisco-emergency-responder": ["14", "14SU1", "14SU2", "14SU3"],
   "cisco-unified-communications-manager-im-and-presence-service": ["14", "14SU1", "14SU2", "14SU2a"],
   "cisco-unity-connection": ["14", "14SU1", "14SU2", "14SU3"],
@@ -241,12 +238,6 @@ PATTERNS.push(
   X("fortisiem", String.raw`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part release number, for example 7.4.2 (a leading v is fine; leave off the build number)",
     ["7.4.2","v7.4.2"],
     ["7.4","7.4.2.1","7.4.1 build1234"]),
-  X("fortisandbox-cloud", String.raw`^[vV]?\d\.\d{1,2}\.\d{1,2}$`, "Three-part release number, for example 5.0.5 (a leading v is fine; leave off the build number). Older two-part releases such as 24.1 show as unverified",
-    ["5.0.5","v5.0.5"],
-    ["24.1","23.4.4374","5.0"]),
-  X("fortisandbox-paas", String.raw`^[vV]?\d\.\d{1,2}\.\d{1,2}$`, "Three-part release number, for example 5.0.4 (a leading v is fine; leave off the build number). Older builds such as 23.4.4374 show as unverified",
-    ["5.0.4","v5.0.4"],
-    ["24.1","23.4.4374","5.0"]),
   X("fortirecorder", String.raw`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part release number, for example 7.0.4 (a leading v is fine; leave off the build number)",
     ["7.0.4","v7.0.4"],
     ["7.4","7.4.2.1","7.4.1 build1234"]),
@@ -289,9 +280,10 @@ PATTERNS.push(
   X("hybriddesk-station", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part version from App Center, for example 4.3.4",
     ["4.3.4"],
     ["4.3.x","4.3","4.3.4.1","v4.3.4","4.3.4 ( 2024/02/26 )","4.34"]),
-  X("network-virtual-switch", String.raw`^(?:QTS |QuTS hero h|QuTS cloud c)\d\.\d\.\d{1,2}\.\d{4}(?: build \d{8})?$`, "The NAS firmware version with its OS name, for example QTS 5.2.1.2930 build 20241025 or QuTS hero h5.2.1.2929 (build date optional); not the app's own version",
+  X("network-virtual-switch", String.raw`^(?:QTS |QuTS hero h|QuTS cloud c)\d\.\d\.\d{1,2}\.\d{4}(?: build \d{8})?$`, "The NAS firmware version with its OS name, for example QTS 5.2.1.2930 build 20241025 or QuTS hero h5.2.1.2929 or QuTS cloud c5.2.3.3006 (build date optional); not the app's own version",
     ["QTS 5.2.1.2930 build 20241025","QuTS hero h5.2.1.2929","QuTS cloud c5.2.3.3006","QTS 5.1.7.2770"],
-    ["5.1.7.2770","QuTS hero 5.1.7.2770","QTS 5.1.x","qts 5.2.1.2930"]),
+    // "QuTScloud" (one word) is a different qualifier in the qnap profile, so it must stay unverified (r4 N3)
+    ["5.1.7.2770","QuTS hero 5.1.7.2770","QTS 5.1.x","qts 5.2.1.2930","QuTScloud c5.2.0.2851"]),
   X("notes-station-3", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part version from App Center, for example 3.9.12",
     ["3.9.12"],
     ["3.9.x","3.9","3.9.12.1","v3.9.12","3.9.12 ( 2024/02/26 )","3.912"]),
@@ -330,10 +322,6 @@ PATTERNS.push(
     ["15SU2","14SU4a","12.5(1)SU7a","11.5(1)SU3a"],
     ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7","15SU02"],
     ["15.0.1.13010-1"]),
-  X("cisco-telepresence-video-communication-server-vcs-expressway", String.raw`^X(?:8\.[1-9](?:\.[1-9]\d?)?|8\.1\d\.(?:0|[1-9]\d?)|1\d\.(?:0|[1-9]\d?)\.(?:0|[1-9]\d?))$`, "With the X, as the web interface shows it, for example X15.2.4 or X8.10.0. X8.1 to X8.9 base releases have no third number: type X8.5.",
-    ["X15.2.4","X8.10.0","X8.5"],
-    ["X8.5.0","X8.10","X14.0","8.5.1","x8.5.1","X15.2.4.","X12.05.00"],
-    ["X8.1","X8.9"]),
   X("cisco-emergency-responder", String.raw`^(?:1[4-9](?:SU[1-9]\d?[a-z]?)?|1[0-2]\.5\(\d[a-z]?\)(?:SU[1-9]\d?[a-z]?)?|11\.0\(\d[a-z]?\)|1[0-2]\.0\(1\))$`, "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU3a or 12.5(1)SU8. A build number is not accepted. 12.0(1) SU releases cannot be checked yet.",
     ["15SU2","14SU3a","12.5(1)SU8","11.0(1)","12.0(1)"],
     ["12.0(1)SU2","10.0(2)","12.0(1) SU1","10.0.2","15SU02"],
@@ -460,8 +448,16 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 //   unlisted affected releases give not_listed (r3 M1).
 // - cisco-secure-email: records list only some builds of a release, so another build of an affected release gives
 //   not_listed (r3 S1).
+// - cisco-telepresence-video-communication-server-vcs-expressway: records list only some releases of a train under
+//   defaultStatus unknown (X14.0.0 and X8.5.2 skipped between listed releases), so an unlisted affected release gives
+//   not_listed (r4 M1).
+// - fortisandbox-cloud and fortisandbox-paas: some records list only the other numbering scheme (24.1, 23.4.4374) under
+//   defaultStatus unaffected, so every three-part version falls to not_affected (r4 M2).
 // Fireware OS is held too (see N2b).
 const HELD_NO_PATTERN = [
+  "cisco-telepresence-video-communication-server-vcs-expressway",
+  "fortisandbox-cloud",
+  "fortisandbox-paas",
   "cisco-utd-snort-ips-engine-software",
   "cisco-secure-email",
   "cisco-ios-xr-software",
@@ -511,10 +507,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (11: Meraki MR left the list when it was held in U2.4e); null or absent, as the lint rejects an empty string.
-test("P6: the 49 U2.4e products plus the 11 earlier ones carry a pattern; the 11 held products carry none; 11 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 60);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 60);
-  assert.equal(HELD_NO_PATTERN.length, 11);
+test("P6: the 46 U2.4e products plus the 11 earlier ones carry a pattern; the 14 held products carry none; 11 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 57);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 57);
+  assert.equal(HELD_NO_PATTERN.length, 14);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 11);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
@@ -538,7 +534,7 @@ test("N4: check-catalog passes on the real catalog", () => {
   assert.deepEqual(checkCatalogDir(vendorsDir), []);
 });
 
-// r3 N4: matcher-level pins for the QNAP hint promises (leading zeros, flavour prefix, v prefix), from real records.
+// r3 N5 (was N4): matcher-level pins for the QNAP hint promises (leading zeros, flavour prefix, v prefix), from real records.
 const pilotRecords = pilot as unknown as { id: string; affected: CnaAffected[] }[];
 const verdictOf = (affected: CnaAffected[], slug: string, version: string) =>
   evaluate(affected.map((a) => normalizeEntry(a)), { version, versionPattern: get(slug).version_pattern as string }).status;
@@ -555,11 +551,14 @@ for (const [id, slug, version, want] of [
   ["CVE-2025-68404", "qurouter", "2.6.4.1", "not_affected"],
   ["CVE-2025-68404", "qurouter", "2.6.4.0", "affected"],
   ["CVE-2026-22896", "network-virtual-switch", "QuTS hero h5.2.1.2928", "affected"],
+  ["CVE-2026-22896", "network-virtual-switch", "QuTS cloud c5.2.4.3041", "not_affected"],
+  ["CVE-2025-29895", "qsync-central", "5.0.0.3_20260119", "affected"],
+  ["CVE-2025-29895", "qsync-central", "5.0.0.4_20260120", "not_affected"],
 ] as const)
-  test(`N4 evaluate: ${id} ${slug} ${version} is ${want}`, () => {
+  test(`N5 evaluate: ${id} ${slug} ${version} is ${want}`, () => {
     assert.equal(verdictOf(pilotAffected(id), slug, version), want);
   });
-test("N4 evaluate: CVE-2021-28799 hybrid-backup-sync v16.0.0418 is affected", () => {
+test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v16.0.0418 is affected", () => {
   assert.equal(verdictOf(HBS_28799, "hybrid-backup-sync", "v16.0.0418"), "affected");
 });
 
