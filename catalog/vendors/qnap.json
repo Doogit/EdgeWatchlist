@@ -195,8 +195,8 @@
      "26.4.1.563"
     ]
    },
-   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,6}(\\.\\d{1,4})?$",
-   "version_hint": "Version from App Center, for example 26.4.1.563; older HBS 3 builds such as 16.0.0415 or 3.0.210412 are accepted (a leading v is fine)"
+   "version_pattern": "^[vV]?(?:(?:3|16)\\.0\\.\\d{4,6}|\\d{2}\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,4})$",
+   "version_hint": "Version from App Center, for example 26.4.1.563; older HBS 3 builds such as 16.0.0415 are accepted (a leading v is fine)"
   },
   {
    "slug": "hybriddesk-station",

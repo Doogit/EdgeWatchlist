@@ -96,7 +96,7 @@
      "9.3(2)"
     ]
    },
-   "version_pattern": "^\\d{1,2}\\.(?:0|[1-9]\\d?)\\((?:0|[1-9]\\d?)[a-z]?\\)(?:[A-Z]{1,2}\\d{0,2}\\((?:0|[1-9]\\d?)(?:\\.(?:0|[1-9]\\d?))?[a-z]?\\))?$",
+   "version_pattern": "^[1-9]\\d?\\.(?:0|[1-9]\\d?)\\((?:0|[1-9]\\d?)[a-z]?\\)(?:[A-Z]{1,2}(?:[1-9]\\d?)?\\((?:0|[1-9]\\d?)(?:\\.[1-9]\\d?)?[a-z]?\\))?$",
    "version_hint": "As show version prints it, with brackets and train letters, for example 9.3(7a) or 7.0(3)I7(5a)."
   },
   {
@@ -193,7 +193,7 @@
      "14SU1"
     ]
    },
-   "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.5\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?|11\\.[05]\\(\\d[a-z]?\\)|1[0-2]\\.0\\(1\\))$",
+   "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.5\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?|11\\.0\\(\\d[a-z]?\\)|1[0-2]\\.0\\(1\\))$",
    "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU3a or 12.5(1)SU8. A build number is not accepted. 12.0(1) SU releases cannot be checked yet."
   },
   {
@@ -341,9 +341,7 @@
     "version_examples": [
      "CG 33.1.3"
     ]
-   },
-   "version_pattern": "^CG \\d{2}\\.(?:0|[1-9]\\d?)(?:\\.[1-9]\\d?)?$",
-   "version_hint": "With the CG prefix as the Meraki dashboard shows it, for example CG 33.1.3."
+   }
   },
   {
    "slug": "cisco-meraki-mr-wireless-access-points-software",
@@ -365,9 +363,7 @@
      "MR 33.1.2",
      "MR 30.6"
     ]
-   },
-   "version_pattern": "^MR \\d{2}\\.(?:0|[1-9]\\d?)(?:\\.[1-9]\\d?)?$",
-   "version_hint": "With the MR prefix as the Meraki dashboard shows it, for example MR 30.6 or MR 33.1.2."
+   }
   },
   {
    "slug": "cisco-meraki-mv-firmware",
@@ -389,9 +385,7 @@
      "4.20",
      "5.0"
     ]
-   },
-   "version_pattern": "^(?:[2-6]\\.\\d{1,2}(?:\\.\\d{1,2})?|MV (?:[7-9]|\\d{2})\\.\\d{1,2}(?:\\.[1-9]\\d?)?)$",
-   "version_hint": "As the Meraki dashboard shows it: MV 7.3.1 from release 7 on, plain 5.4.1 before it."
+   }
   },
   {
    "slug": "cisco-meraki-mx-firmware",
@@ -461,7 +455,7 @@
     ]
    },
    "version_pattern": "^\\d\\.\\d{1,2}\\.\\d{1,2}$",
-   "version_hint": "Three-part release, for example 4.2.5 or 5.0.0."
+   "version_hint": "Three-part release, for example 4.2.6 or 5.0.0."
   },
   {
    "slug": "cisco-application-policy-infrastructure-controller-apic",
@@ -530,9 +524,7 @@
      "3.2.0",
      "3.1.0"
     ]
-   },
-   "version_pattern": "^\\d\\.\\d\\.0$",
-   "version_hint": "Base release only, for example 3.2.0. Records list no patch levels, so a patched connector is checked as its base release."
+   }
   },
   {
    "slug": "cisco-catalyst-center",
@@ -561,7 +553,7 @@
     ]
    },
    "version_pattern": "^(?:[12]\\.\\d\\.\\d{1,2}\\.\\d{1,2}|3\\.\\d\\.\\d{1,2}(?:\\.\\d{1,2})?)$",
-   "version_hint": "Release as the About page shows it, for example 2.3.7.6 or 3.1.5. Leave off -VA, -AIRGAP or hotfix suffixes."
+   "version_hint": "Release as the About page shows it, for example 2.3.7.6 or 3.1.5. Leave off -VA, -AIRGAP or hotfix suffixes; a record that lists only -VA builds shows as unverified."
   },
   {
    "slug": "cisco-secure-firewall-management-center-fmc",
@@ -659,9 +651,7 @@
      "7.0.1",
      "7.1.1"
     ]
-   },
-   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
-   "version_hint": "Three-part release as show version prints it, for example 7.8.2 or 24.1.1."
+   }
   },
   {
    "slug": "cisco-secure-firewall-adaptive-security-appliance-asa-software",
