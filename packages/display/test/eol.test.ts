@@ -71,7 +71,7 @@ test("supported row with a future eol_date and fresh as_of is supported and not 
 });
 
 test("supported row with as_of over 12 months old reads as unknown and stale", () => {
-  const r = row({ as_of: "2025-12-02" });
+  const r = row({ as_of: "2025-06-01" });
   assert.deepEqual(eolDisplay(r, TODAY), { status: "unknown", stale: true });
 });
 
@@ -85,12 +85,17 @@ test("supported row with as_of one day over 12 months is stale", () => {
   assert.equal(eolDisplay(r, TODAY).stale, true);
 });
 
-test("missing row (null) reads as unknown, not supported", () => {
-  assert.equal(eolDisplay(null, TODAY).status, "unknown");
+test("missing row (null) reads as unknown, not supported, and not stale", () => {
+  assert.deepEqual(eolDisplay(null, TODAY), { status: "unknown", stale: false });
 });
 
-test("missing row (undefined) reads as unknown, not supported", () => {
-  assert.equal(eolDisplay(undefined, TODAY).status, "unknown");
+test("missing row (undefined) reads as unknown, not supported, and not stale", () => {
+  assert.deepEqual(eolDisplay(undefined, TODAY), { status: "unknown", stale: false });
+});
+
+test("unrecognised status with a past eol_date reads as end_of_life", () => {
+  const r = row({ status: "future_value", eol_date: "2026-06-30" });
+  assert.deepEqual(eolDisplay(r, TODAY), { status: "end_of_life", stale: false });
 });
 
 test("unrecognised status future_value reads as unknown", () => {
