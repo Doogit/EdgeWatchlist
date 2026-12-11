@@ -263,6 +263,44 @@ Deno.test("HS2 a batch stops starting fetches once its fetched text passes the b
   eq((await res.json()).stopped, "caught_up", "the invocation went on after the cut");
 });
 
+Deno.test("HS3 a budget cut whose fetches finish after the deadline is a deadline cut and stops the invocation", async () => {
+  const { log, records } = bigRun(20);
+  let t = 0;
+  const { deps, calls } = fakeDeps({
+    log,
+    records,
+    cursor: LAST_F,
+    maxItems: 20,
+    batchTextChars: 1,
+    now: () => t,
+    cpuBudgetMs: 1e12,
+    // The 8 first fetches all start at t = 0; the first to finish moves the clock past the deadline.
+    fetch: async (url, base) => {
+      if (!isRecordUrl(url)) return base();
+      await tick();
+      t = Math.max(t, H.DEADLINE_MS);
+      return base();
+    },
+  });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq(calls.apply.length, 1, "one batch");
+  eq([calls.apply[0].stats.deadline_cut, calls.apply[0].stats.budget_cut], [true, undefined], "labelled a deadline cut");
+  eq((await res.json()).stopped, "time", "stopped by time");
+});
+
+Deno.test("HS4 a budget cut fetches no record it does not apply: every started fetch is in the kept prefix", async () => {
+  const { log, records } = bigRun(30);
+  const { deps, calls } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 20, batchTextChars: 1, cpuBudgetMs: 1e12 });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  ok(calls.apply.length >= 2 && calls.apply[0].stats.budget_cut === true, "batch 1 cut by the budget");
+  const fetched = calls.fetched.filter(isRecordUrl);
+  const applied = calls.apply.reduce((n, a) => n + a.stats.fetched, 0);
+  eq(fetched.length, applied, "record fetches equal fetched counts in the applied batches (nothing fetched and thrown away)");
+  eq(new Set(fetched).size, fetched.length, "no record fetched twice");
+});
+
 Deno.test("H7 a failed record fetch fails the run", async () => {
   const { deps, calls } = fakeDeps({ recordStatus: 503 });
   const res = await handle(req(SECRET), deps);
