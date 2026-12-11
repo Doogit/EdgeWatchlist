@@ -519,6 +519,13 @@ test("P6: the 44 U2.4e products plus the 11 earlier ones carry a pattern; the 16
   }
 });
 
+// r6 M1, M2: the two products held in round 6 carry no pattern and no hint (one test per product and key).
+for (const slug of ["cisco-license-on-prem", "cisco-finesse"])
+  for (const key of ["version_pattern", "version_hint"] as const)
+    test(`P7: ${slug} stays held: no ${key}`, () => {
+      assert.ok(get(slug)[key] == null, `${slug} must not carry ${key}`);
+    });
+
 // N3: every product outside the pinned lists keeps today's state, which is "no version_pattern, no version_hint".
 test("N3: products outside the pinned lists keep no version_pattern and no version_hint", () => {
   const hinted = new Set([...Object.keys(HINTS), ...EMPTY_HINTS]);
