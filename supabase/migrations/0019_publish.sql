@@ -96,7 +96,8 @@ revoke all on function ops.publish_iso(timestamptz), ops.publish_metrics(jsonb),
 -- so they stay, D-47), all entries of those records, and the vendor's open unmapped issues. null: no such vendor.
 -- products carry a retired flag (the handler queues no safe-versions job for a retired one). log_ids are the
 -- unstamped publish_log rows of these records, read in the same statement (one snapshot) as the records, so the
--- handler stamps after the upload only the changes the file holds.
+-- handler stamps after the upload only the changes the file holds. vendors.status is not read: every catalog
+-- vendor is published, paused included (ARCHITECTURE 4.1; status has no publishing meaning in 1.0, review r2).
 create function public.publish_vendor_source(p_vendor text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -267,6 +268,8 @@ language sql security definer set search_path = '' as $$
 $$;
 
 -- Records an index; drops records older than 30 days (collect_old_files reads 7 days and the live one).
+-- Three clocks meet here: p_at is the worker's, the prune uses the database's now(), and collect_old_files compares
+-- against Storage's created_at. Minutes of skew do not matter against the 7- and 30-day margins (review r2).
 create function public.publish_index_record(p_seq bigint, p_at timestamptz, p_paths text[]) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
