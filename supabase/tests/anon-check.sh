@@ -411,7 +411,9 @@ run_service_role() {
   # first leaves it alone (loop.ts isSelftest: never handled, so nothing is
   # published), but the claim below then finds no pending row and this check
   # fails; a real publish_index pending or running before it also fails the
-  # check above. Both are false alarms that a re-run clears.
+  # check above. Both are false alarms that a re-run a few minutes later
+  # clears: a worker run claims publish_index ahead of any safe-versions
+  # backlog (claimLast, U3.5 review r2).
   local row id
   row=$(jq -cn --arg kind "$SELFTEST_KIND" --arg k "$SELFTEST_DEDUP_KEY" \
     '{kind: $kind, payload: {selftest: true, source: "anon-check"}, dedup_key: $k, max_attempts: 1, run_after: "-infinity"}')
