@@ -45,10 +45,27 @@ Deno.test("U4.4b (+): a pair that matches a catalog alias resolves to its produc
 });
 
 Deno.test("U4.4b (+): the key rule applies to slugs, names and alias strings", () => {
-  for (const [v, p] of [["fortinet", "fortimanager"], ["FORTINET", "FORTIMANAGER"], ["Fortinet", "Forti-Manager".replace("-", "")]]) {
+  for (const [v, p] of [["fortinet", "fortimanager"], ["FORTINET", "FORTIMANAGER"]]) {
     const o = one(row(2, v, p, "7.4.1"));
     assert.equal(o.status, "resolved", `${v} / ${p}`);
   }
+  const d = data((c) => {
+    c.vendors[0].products[0].aliases.push({ source: "cna", vendor: "Fortinet Inc", product: "FMG-VM" });
+  });
+  const o = one(row(2, "FORTINET INC", "fmg-vm", "7.4.1"), d);
+  assert.equal(o.status, "resolved", "alias-only vendor and product strings");
+});
+
+Deno.test("U4.4b (-): a version over the matcher's 64-character limit is unverified even if the pattern matches", () => {
+  const d = data((c) => {
+    c.vendors[0].products[0].version_pattern = "^[\\d.]+$";
+  });
+  const long = `${"1.".repeat(40)}1`;
+  assert.equal(long.length, 81);
+  const o = one(row(2, "Fortinet", "FortiManager", long), d);
+  assert.equal(o.status, "unverified");
+  if (o.status === "unverified") assert.equal(o.code, "version_pattern_failed");
+  assert.equal(one(row(2, "Fortinet", "FortiManager", "1.".repeat(32)), d).status, "resolved");
 });
 
 Deno.test("U4.4b (-): an unknown pair is unverified and stays in the output", () => {
