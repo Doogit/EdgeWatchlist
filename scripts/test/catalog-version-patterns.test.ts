@@ -63,6 +63,7 @@ interface PatternCase {
   reject: string[]; // counterexamples from the record
   thin?: boolean; // fewer than 3 real strings exist in the fixture
   hint?: string; // the recorded version_hint (U2.4e products)
+  mentions?: string[]; // version-like tokens the hint names on purpose that are not accepted examples
 }
 
 const JUNK = ["", "latest", "7.x", "7.4.2 "];
@@ -133,14 +134,78 @@ const PATTERNS: PatternCase[] = [
 // U2.4e: patterns for the existing products that had none. Accept lists come from the hint examples and
 // real record strings in the derivation reports; reject lists are the spellings the reports show would
 // give a silent not_listed (or a wrong train) if the pattern let them through.
-const X = (slug: string, pattern: string, hint: string, accept: string[], reject: string[]): PatternCase => ({
+// REAL holds strings that exist in pilot-cves.json under the product's aliases and that the pattern accepts
+// (up to 4). A product with fewer than 3 is marked thin.
+const REAL: Record<string, string[]> = {
+  "fortimanager-cloud": ["7.0.1", "7.0.16", "7.2.1", "7.2.10"],
+  "fortianalyzer-cloud": ["7.0.1", "7.0.16", "7.2.1", "7.2.12"],
+  fortimail: ["7.0.0", "7.0.9", "7.2.0", "7.2.8"],
+  fortiauthenticator: ["6.3.0", "6.3.5", "6.4.0", "6.4.11"],
+  fortipam: ["1.0.0", "1.0.3", "1.1.0", "1.1.2"],
+  fortisandbox: ["4.2.1", "4.2.8", "4.4.0", "4.4.10"],
+  fortisiem: ["6.2.0", "6.2.1", "6.3.0", "6.3.3"],
+  "fortisandbox-cloud": ["4.4.0", "4.4.9", "5.0.0", "5.0.4"],
+  "fortisandbox-paas": ["4.2.1", "4.2.8", "4.4.0", "4.4.9"],
+  fortirecorder: ["7.0.0", "7.0.6", "7.2.0", "7.2.11"],
+  "fortianalyzer-bigdata": ["7.2.0", "7.2.12", "7.4.0", "7.4.6"],
+  fortiswitchmanager: ["7.0.0", "7.0.6", "7.2.0", "7.2.7"],
+  fortiswitch: ["7.2.0", "7.2.10", "7.4.0", "7.4.10"],
+  sma1000: ["12.4.3-03245", "12.4.3-03434", "12.5.0-02283", "12.5.0-02800"],
+  dimension: ["2.0", "2.3.2"],
+  "authpoint-authentication-gateway": ["1.0", "7.6.0"],
+  "download-station": ["5.10.1.312", "5.10.2.313", "5.11.2.321", "5.11.3.322"],
+  "file-station-5": ["5.5.6.5243"],
+  "hybrid-backup-sync": ["26.4.0.521", "26.4.1.563"],
+  "hybriddesk-station": ["4.2.22", "4.2.23", "4.3.4"],
+  "network-virtual-switch": [
+    "QTS 5.1.8.2823 build 20240712",
+    "QTS 5.2.1.2930 build 20241025",
+    "QuTS cloud c5.2.4.3041 build 20250211",
+    "QuTS hero h5.1.8.2823 build 20240712",
+  ],
+  "notes-station-3": ["3.9.11", "3.9.12"],
+  qcalagent: ["1.1.10"],
+  qsirch: ["7.0.3.0"],
+  "qsync-central": ["5.0.0.4", "5.0.0.6", "5.0.0.7", "5.1.0.2"],
+  "quftp-service": ["1.4.6", "1.5.5", "1.6.5"],
+  qurouter: ["2.6.4.001", "2.7.2.113"],
+  "smedio-dtcp-move": ["1.4.5"],
+  "video-station": ["5.8.5", "5.8.8"],
+  "virtualization-station": ["4.1.1.130"],
+  "cisco-open-source-snort3": ["3.1.10.0", "3.1.12.0", "3.1.13.0", "3.1.14.0"],
+  "cisco-nx-os-software": ["10.3(1)", "10.3(2)", "10.3(3)", "10.3(3o)"],
+  "cisco-utd-snort-ips-engine-software": ["17.1.1", "17.10.1a", "17.11.1a", "17.12.1a"],
+  "cisco-unified-communications-manager": ["14", "14SU1", "14SU2", "14SU3"],
+  "cisco-telepresence-video-communication-server-vcs-expressway": ["X12.5.0", "X12.5.1", "X12.5.2", "X12.5.3"],
+  "cisco-emergency-responder": ["14", "14SU1", "14SU2", "14SU3"],
+  "cisco-unified-communications-manager-im-and-presence-service": ["14", "14SU1", "14SU2", "14SU2a"],
+  "cisco-unity-connection": ["14", "14SU1", "14SU2", "14SU3"],
+  "cisco-license-on-prem": ["1.1", "1.2", "1.3", "1.4"],
+  "cisco-nx-os-system-software-in-aci-mode": ["15.2(1g)", "15.2(2e)", "15.2(2f)", "15.2(2g)"],
+  "cisco-unified-computing-system-managed": ["4.0(1a)", "4.0(1b)", "4.0(1c)", "4.0(1d)"],
+  "cisco-campus-gateway-software": ["CG 33.1.3"],
+  "cisco-meraki-mr-wireless-access-points-software": ["MR 30.6", "MR 32.1.7", "MR 32.2.3", "MR 32.2.4"],
+  "cisco-meraki-mv-firmware": ["2.0", "2.1", "2.2", "3.0"],
+  "cisco-roomos-software": ["RoomOS 10.11.2.2", "RoomOS 10.11.3.0", "RoomOS 10.11.4.1", "RoomOS 10.11.5.2"],
+  "cisco-cyber-vision": ["3.0.0", "3.0.1", "3.0.2", "3.0.3"],
+  "cisco-identity-services-engine-software": ["3.1.0", "3.1.0 p1", "3.1.0 p10", "3.1.0 p11"],
+  "cisco-ise-passive-identity-connector": ["3.1.0", "3.2.0", "3.3.0", "3.4.0"],
+  "cisco-catalyst-center": ["3.1.3", "3.1.5", "3.1.6"],
+  "cisco-unified-computing-system-central-software": ["2.0(1a)", "2.0(1b)", "2.0(1c)", "2.0(1d)"],
+  "cisco-umbrella-insights-virtual-appliance": ["1.5.4", "1.5.5", "1.5.6", "2.0.0"],
+  "cisco-ios-xr-software": ["24.1.1", "24.1.2", "24.2.1", "24.2.2"],
+  "cisco-finesse": ["12.6(1)", "12.6(1)ES1", "12.6(1)ES10", "12.6(1)ES11"],
+  "cisco-secure-email": ["13.0.0-392", "13.0.5-007", "13.5.1-277", "13.5.4-038"],
+};
+const X = (slug: string, pattern: string, hint: string, accept: string[], reject: string[], mentions: string[] = []): PatternCase => ({
   slug,
   pattern,
   hint,
-  real: [],
+  real: REAL[slug] ?? [],
   record: accept,
   reject,
-  thin: true,
+  mentions,
+  thin: (REAL[slug] ?? []).length < 3,
 });
 PATTERNS.push(
   X("fortimanager-cloud", String.raw`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part release number, for example 7.4.3 (a leading v is fine; leave off the build number)",
@@ -185,13 +250,13 @@ PATTERNS.push(
   X("sma1000", String.raw`^\d{2}\.\d\.\d-\d{5}$`, "Version and build, for example 12.4.3-03453; leave off \"(platform-hotfix)\"",
     ["12.4.3-03453","12.5.0-02000"],
     ["12.4.3-03453 (platform-hotfix)","12.4.3","12.4.3-3453"]),
-  X("global-management-system-gms", String.raw`^\d\.\d\.\d$`, "Three-part version, for example 9.5.2",
+  X("global-management-system-gms", String.raw`^\d\.\d\.\d$`, "Three-part version, for example 9.5.2; leave off a suffix such as -SP1",
     ["9.5.2","9.3.2"],
     ["9.3.2-SP1","9.5","10.1.1"]),
-  X("network-security-manager-nsm", String.raw`^\d\.\d\.\d$`, "Three-part version, for example 4.3.1",
+  X("network-security-manager-nsm", String.raw`^\d\.\d\.\d$`, "Three-part version, for example 4.3.1; leave off a suffix such as -R11",
     ["4.3.1","2.3.5"],
     ["2.3.5-R11","4.3","10.1.1"]),
-  X("dimension", String.raw`^\d\.\d{1,2}(\.\d{1,2})?$`, "For example 2.3.2",
+  X("dimension", String.raw`^\d\.\d{1,2}(\.\d{1,2})?$`, "For example 2.3.2; leave off an update such as Update 3",
     ["2.3.2","2.3"],
     ["2.2.1 Update 3","2","2.3.2.1"]),
   X("authpoint-authentication-gateway", String.raw`^\d\.\d{1,2}(\.\d{1,2})?$`, "For example 7.6.0",
@@ -242,54 +307,58 @@ PATTERNS.push(
   X("cisco-open-source-snort3", String.raw`^3\.\d{1,2}\.\d{1,3}\.\d{1,2}$`, "Four-part Snort 3 version, for example 3.1.2.0.",
     ["3.1.2.0","3.1.74.0"],
     ["3.1.2","2.9.20.0","3.1.2.0-1"]),
-  X("cisco-nx-os-software", String.raw`^\d{1,2}\.\d{1,2}\(\d{1,2}[a-z]?\)(?:[A-Z]{1,2}\d{0,2}\(\d{1,2}(?:\.\d{1,2})?[a-z]?\))?$`, "As show version prints it, with brackets and train letters, for example 9.3(7a) or 7.0(3)I7(5a).",
+  X("cisco-nx-os-software", String.raw`^\d{1,2}\.(?:0|[1-9]\d?)\((?:0|[1-9]\d?)[a-z]?\)(?:[A-Z]{1,2}\d{0,2}\((?:0|[1-9]\d?)(?:\.(?:0|[1-9]\d?))?[a-z]?\))?$`, "As show version prints it, with brackets and train letters, for example 9.3(7a) or 7.0(3)I7(5a).",
     ["9.3(7a)","9.3(5)","7.0(3)I7(5a)","5.2(1)SV5(1.3a)","10.3(99w)"],
-    ["9.3.5","9.3","7.0(3)i7(5a)","9.3(7A)"]),
-  X("cisco-utd-snort-ips-engine-software", String.raw`^(?:17|2\d)\.\d{1,2}\.\d{1,2}[a-z]?$`, "The IOS XE release the UTD engine runs on, for example 17.12.1a or 17.9.4; keep the letter. 16.x and 3.x releases show as unverified.",
-    ["17.12.1a","17.9.4","26.1.1"],
-    ["16.6.4","Fuji-16.9.5","3.17.1S","17.12.1.1"]),
-  X("cisco-unified-communications-manager", String.raw`^(?:1[4-9](?:SU\d{1,2}[a-z]?)?|1[0-2]\.[05]\(\d[a-z]?\)(?:SU\d{1,2}[a-z]?)?)$`, "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU4a or 12.5(1)SU7a. A build number such as 15.0.1.13010-1 is not accepted.",
+    ["9.3.5","9.3","7.0(3)i7(5a)","9.3(7A)","6.00(2)A3(1)","9.03(7a)"]),
+  X("cisco-utd-snort-ips-engine-software", String.raw`^(?:17|2\d)\.(?:0|[1-9]\d?)\.(?:0|[1-9]\d?)[a-z]?$`, "The IOS XE release the UTD engine runs on, for example 17.12.1a or 17.9.4; keep the letter and drop leading zeros: 17.09.04a is 17.9.4a. 16.x and 3.x releases show as unverified.",
+    ["17.12.1a","17.9.4","17.9.4a","26.1.1"],
+    ["16.6.4","Fuji-16.9.5","3.17.1S","17.12.1.1","17.12.04a","17.09.04a"],
+    ["16.x","3.x","17.09.04a"]),
+  X("cisco-unified-communications-manager", String.raw`^(?:1[4-9](?:SU[1-9]\d?[a-z]?)?|1[0-2]\.[05]\(\d[a-z]?\)(?:SU[1-9]\d?[a-z]?)?)$`, "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU4a or 12.5(1)SU7a. A build number such as 15.0.1.13010-1 is not accepted. On an Engineering Special (ES) build, check the advisory.",
     ["15SU2","14SU4a","12.5(1)SU7a","11.5(1)SU3a"],
-    ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7"]),
-  X("cisco-telepresence-video-communication-server-vcs-expressway", String.raw`^X(?:8\.[1-9](?:\.[1-9]\d?)?|8\.1\d\.\d{1,2}|1\d\.\d{1,2}\.\d{1,2})$`, "With the X, as the web interface shows it, for example X15.2.4 or X8.10.0. X8.1 to X8.9 base releases have no third number: type X8.5.",
+    ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7","15SU02"],
+    ["15.0.1.13010-1"]),
+  X("cisco-telepresence-video-communication-server-vcs-expressway", String.raw`^X(?:8\.[1-9](?:\.[1-9]\d?)?|8\.1\d\.(?:0|[1-9]\d?)|1\d\.(?:0|[1-9]\d?)\.(?:0|[1-9]\d?))$`, "With the X, as the web interface shows it, for example X15.2.4 or X8.10.0. X8.1 to X8.9 base releases have no third number: type X8.5.",
     ["X15.2.4","X8.10.0","X8.5"],
-    ["X8.5.0","X8.10","X14.0","8.5.1","x8.5.1","X15.2.4."]),
-  X("cisco-emergency-responder", String.raw`^(?:1[4-9](?:SU\d{1,2}[a-z]?)?|1[0-2]\.5\(\d[a-z]?\)(?:SU\d{1,2}[a-z]?)?|11\.[05]\(\d[a-z]?\)|1[0-2]\.0\(1\))$`, "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU3a or 12.5(1)SU8. A build number is not accepted.",
+    ["X8.5.0","X8.10","X14.0","8.5.1","x8.5.1","X15.2.4.","X12.05.00"],
+    ["X8.1","X8.9"]),
+  X("cisco-emergency-responder", String.raw`^(?:1[4-9](?:SU[1-9]\d?[a-z]?)?|1[0-2]\.5\(\d[a-z]?\)(?:SU[1-9]\d?[a-z]?)?|11\.[05]\(\d[a-z]?\)|1[0-2]\.0\(1\))$`, "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU3a or 12.5(1)SU8. A build number is not accepted. 12.0(1) SU releases cannot be checked yet.",
     ["15SU2","14SU3a","12.5(1)SU8","11.0(1)","12.0(1)"],
-    ["12.0(1)SU2","10.0(2)","12.0(1) SU1","10.0.2"]),
-  X("cisco-unified-communications-manager-im-and-presence-service", String.raw`^(?:1[4-9](?:SU\d{1,2}[a-z]?)?|1[0-2]\.[05]\(\d[a-z]?\)(?:SU\d{1,2}[a-z]?)?)$`, "Release name as Cisco lists it, no spaces, for example 15SU1, 14SU2a or 11.5(1)SU3a. A build number is not accepted.",
+    ["12.0(1)SU2","10.0(2)","12.0(1) SU1","10.0.2","15SU02"],
+    ["12.0(1)"]),
+  X("cisco-unified-communications-manager-im-and-presence-service", String.raw`^(?:1[4-9](?:SU[1-9]\d?[a-z]?)?|1[0-2]\.[05]\(\d[a-z]?\)(?:SU[1-9]\d?[a-z]?)?)$`, "Release name as Cisco lists it, no spaces, for example 15SU1, 14SU2a or 11.5(1)SU3a. A build number is not accepted.",
     ["15SU1","14SU2a","11.5(1)SU3a"],
-    ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7"]),
-  X("cisco-unity-connection", String.raw`^(?:1[4-9](?:SU\d{1,2}[a-z]?)?|1[0-2]\.[05]\(\d[a-z]?\)(?:SU\d{1,2}[a-z]?)?)$`, "Release name as Cisco lists it, no spaces, for example 15SU3, 14SU3a or 12.5(1)SU8a. A build number is not accepted.",
+    ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7","15SU01"]),
+  X("cisco-unity-connection", String.raw`^(?:1[4-9](?:SU[1-9]\d?[a-z]?)?|1[0-2]\.[05]\(\d[a-z]?\)(?:SU[1-9]\d?[a-z]?)?)$`, "Release name as Cisco lists it, no spaces, for example 15SU3, 14SU3a or 12.5(1)SU8a. A build number is not accepted.",
     ["15SU3","14SU3a","12.5(1)SU8a"],
-    ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7"]),
+    ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7","15SU03"]),
   X("cisco-license-on-prem", String.raw`^(?:\d{1,2}-20\d{4}|\d\.\d{1,2}(?:\.\d{1,2})?)$`, "Release as the About page shows it, for example 8-202206; older releases as 6.3.0.",
     ["8-202206","8-202004","6.3.0"],
     ["8.202004","5.1.0 (LD)","8-2022"]),
-  X("cisco-nx-os-system-software-in-aci-mode", String.raw`^\d{2}\.\d\(\d{1,2}[a-z]\)$`, "Switch release with its letter, for example 15.2(1g) or 16.0(5h).",
+  X("cisco-nx-os-system-software-in-aci-mode", String.raw`^\d{2}\.\d\((?:0|[1-9]\d?)[a-z]\)$`, "Switch release with its letter, for example 15.2(1g) or 16.0(5h).",
     ["15.2(1g)","16.0(5h)"],
-    ["15.2(1)","15.2.1g","15.2(1G)"]),
-  X("cisco-unified-computing-system-managed", String.raw`^\d\.\d\(\d{1,2}[a-z]\)$`, "UCS Manager release with its letter, for example 4.2(3d). Leave off a bundle letter after the bracket.",
+    ["15.2(1)","15.2.1g","15.2(1G)","15.2(01g)"]),
+  X("cisco-unified-computing-system-managed", String.raw`^\d\.\d\((?:0|[1-9]\d?)[a-z]\)$`, "UCS Manager release with its letter, for example 4.2(3d). Leave off a bundle letter after the bracket.",
     ["4.2(3d)","3.1(2b)"],
-    ["4.2(3)","4.2.3d","4.2(3D)"]),
-  X("cisco-campus-gateway-software", String.raw`^CG \d{2}\.\d{1,2}(?:\.[1-9]\d?)?$`, "With the CG prefix as the Meraki dashboard shows it, for example CG 33.1.3.",
+    ["4.2(3)","4.2.3d","4.2(3D)","4.2(03d)"]),
+  X("cisco-campus-gateway-software", String.raw`^CG \d{2}\.(?:0|[1-9]\d?)(?:\.[1-9]\d?)?$`, "With the CG prefix as the Meraki dashboard shows it, for example CG 33.1.3.",
     ["CG 33.1.3","CG 33.1"],
-    ["33.1.3","CG 33.1.0","cg 33.1.3"]),
-  X("cisco-meraki-mr-wireless-access-points-software", String.raw`^MR \d{2}\.\d{1,2}(?:\.[1-9]\d?)?$`, "With the MR prefix as the Meraki dashboard shows it, for example MR 30.6 or MR 33.1.2.",
+    ["33.1.3","CG 33.1.0","cg 33.1.3","CG 33.01.3"]),
+  X("cisco-meraki-mr-wireless-access-points-software", String.raw`^MR \d{2}\.(?:0|[1-9]\d?)(?:\.[1-9]\d?)?$`, "With the MR prefix as the Meraki dashboard shows it, for example MR 30.6 or MR 33.1.2.",
     ["MR 30.6","MR 33.1.2"],
-    ["MR 30.6.0","30.6","MR 30"]),
+    ["MR 30.6.0","30.6","MR 30","MR 30.06"]),
   X("cisco-meraki-mv-firmware", String.raw`^(?:[2-6]\.\d{1,2}(?:\.\d{1,2})?|MV (?:[7-9]|\d{2})\.\d{1,2}(?:\.[1-9]\d?)?)$`, "As the Meraki dashboard shows it: MV 7.3.1 from release 7 on, plain 5.4.1 before it.",
     ["MV 7.3.1","5.4.1","MV 7.3"],
     ["7.3","MV 7.3.0","MV 5.4"]),
-  X("cisco-roomos-software", String.raw`^RoomOS \d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,2}$`, "With the RoomOS prefix and four numbers, for example RoomOS 11.5.2.4. Leave off the build hash.",
+  X("cisco-roomos-software", String.raw`^RoomOS \d{1,2}\.(?:0|[1-9]\d?)\.(?:0|[1-9]\d?)\.(?:0|[1-9]\d?)$`, "With the RoomOS prefix and four numbers, for example RoomOS 11.5.2.4. Leave off the build hash.",
     ["RoomOS 11.5.2.4"],
-    ["10.11.2.2","RoomOS 10.19 StepUpg","RoomOS 11.5.2"]),
+    ["10.11.2.2","RoomOS 10.19 StepUpg","RoomOS 11.5.2","RoomOS 10.11.02.02"]),
   X("cisco-cyber-vision", String.raw`^\d\.\d{1,2}\.\d{1,2}$`, "Three-part release, for example 4.2.5 or 5.0.0.",
     ["4.2.5","5.0.0"],
     ["3.0","4.2.X","4.2.5.1"]),
-  X("cisco-identity-services-engine-software", String.raw`^(?:(?:2\.\d|3\.[01])\.0(?: [pP]\d{1,2})?|3\.2\.0(?: [pP][1-7])?|3\.2 [Pp]atch (?:[89]|1\d)|(?:3\.[3-9]|[4-9]\.\d)\.0|(?:3\.[3-9]|[4-9]\.\d) [Pp]atch \d{1,2})$`, "Release and patch as Cisco writes them: 3.3.0, 3.3 Patch 2, 3.2 Patch 8; for 2.7 to 3.1 and 3.2 patch 1 to 7 type 3.1.0 p4 or 3.2.0 p7. Not the build number.",
+  X("cisco-identity-services-engine-software", String.raw`^(?:(?:2\.\d|3\.[01])\.0(?: [pP][1-9]\d?)?|3\.2\.0(?: [pP][1-7])?|3\.2 [Pp]atch (?:[89]|1\d)|(?:3\.[3-9]|[4-9]\.\d)\.0|(?:3\.[3-9]|[4-9]\.\d) [Pp]atch [1-9]\d?)$`, "Release 3.3 and later, and 3.2 Patch 8 and later, as Cisco writes them: 3.3.0, 3.3 Patch 2, 3.2 Patch 8. Earlier releases: type 3.1.0 p4 or 3.2.0 p7. Not the build number.",
     ["3.3.0","3.3 Patch 2","3.2 Patch 8","3.1.0 p4","3.2.0 p7","3.4 Patch 3","3.3 Patch 11"],
-    ["3.3.0 p2","3.2.0 p8","3.2 Patch 4","3.1.0.518"]),
+    ["3.3.0 p2","3.2.0 p8","3.2 Patch 4","3.1.0.518","3.4 Patch 03","3.1.0 p04"]),
   X("cisco-ise-passive-identity-connector", String.raw`^\d\.\d\.0$`, "Base release only, for example 3.2.0. Records list no patch levels, so a patched connector is checked as its base release.",
     ["3.2.0","3.3.0"],
     ["3.2.0 p3","3.2.0.542","3.2"]),
@@ -305,9 +374,9 @@ PATTERNS.push(
   X("cisco-ios-xr-software", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,3}$`, "Three-part release as show version prints it, for example 7.8.2 or 24.1.1.",
     ["7.8.2","24.1.1","6.5.351"],
     ["7.8","unspecified","7.8.2.1"]),
-  X("cisco-finesse", String.raw`^(?:1[0-2]\.\d\(\d\)(?:ES\d{1,2})?|12\.5\(1\)SU|1[5-9]\.\d\(\d\)(?:SU\d{1,2}|ES20\d{4})?)$`, "Release as Cisco lists it, no spaces, for example 12.6(1), 12.6(1)ES3, 12.5(1)SU or 15.0(1)SU1.",
+  X("cisco-finesse", String.raw`^(?:1[0-2]\.\d\(\d\)(?:ES[1-9]\d?)?|12\.5\(1\)SU|1[5-9]\.\d\(\d\)(?:SU[1-9]\d?|ES20\d{4})?)$`, "Release as Cisco lists it, no spaces, for example 12.6(1), 12.6(1)ES3, 12.5(1)SU or 15.0(1)SU1.",
     ["12.6(1)","12.6(1)ES3","12.5(1)SU","15.0(1)SU1"],
-    ["12.5(1)SU1","12.5(1)_SU","11.6(1)ES","12.6(1) ES3"]),
+    ["12.5(1)SU1","12.5(1)_SU","11.6(1)ES","12.6(1) ES3","12.6(1)ES03","15.0(1)SU01"]),
   X("cisco-secure-email", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}-\d{1,4}$`, "AsyncOS release with its build, for example 15.5.1-055 (shown as 15.5.1 build 055).",
     ["15.5.1-055"],
     ["14.0.0","14.0.0.698","15.5.1 build 055"]),
@@ -362,7 +431,9 @@ test("N2: pfSense CE has no version_pattern in this PR (CP-5 finding 1 awaits a 
   assert.ok(get("pfsense-ce").version_pattern == null);
 });
 
-test("N2b: Fireware OS has no version_pattern: the D-22 precision guard is matcher code (U2.8) and the pattern may only go live with it", () => {
+// Fireware OS hold: three own-filer records use a bare exact version as a range start under defaultStatus
+// unaffected, so later builds in that train would come out not_affected; the pattern waits for a matcher fix.
+test("N2b: Fireware OS has no version_pattern (own-filer exact-start records under defaultStatus unaffected)", () => {
   assert.ok(get("fireware-os").version_pattern == null);
 });
 
@@ -379,8 +450,12 @@ const HINTS: Record<string, string> = {
   "unifi-os-server": "The UniFi OS Server version (for example 5.1.42), not your host's OS version",
 };
 for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
-// Held in U2.4e: no pattern yet (reasons in the derivation reports); QuMagie waits for NV5 on hosted rules,
-// Meraki MX and APIC would fail labelled rows (D-63), SonicOS and Fireware have their own holds.
+// Held in U2.4e (no pattern, no hint), one reason each:
+// - qumagie: CVE-2025-52425 has an equal-bound range that needs NV5 rules; hosted rules are renormalised to NV5 after release.
+// - sonicos: records write "SonicOS <build>" and Gen6 builds like 6.5.5.1-6n, which the matcher does not compare.
+// - cisco-application-policy-infrastructure-controller-apic and cisco-meraki-mx-firmware: a pattern would turn
+//   labelled rows (CVE-2024-20478, CVE-2024-20509) into not_listed, a D-63 failure.
+// Fireware OS is held too (see N2b).
 const HELD_NO_PATTERN = [
   "qumagie",
   "cisco-meraki-mx-firmware",
@@ -412,7 +487,12 @@ for (const c of PATTERNS.filter((c) => c.hint))
     const vp = get(c.slug).version_pattern;
     assert.equal(typeof vp, "string", "version_pattern not set");
     const re = new RegExp(vp as string);
-    assert.ok(c.record.some((v) => re.test(v) && (c.hint as string).includes(v)), `${c.slug} hint example not accepted`);
+    const hint = c.hint as string;
+    assert.ok(c.record.some((v) => re.test(v) && hint.includes(v)), `${c.slug} hint example not accepted`);
+    // every version-like token in the hint is part of an accepted example, a counterexample, or a named mention
+    const known = [...c.record, ...c.reject, ...(c.mentions ?? [])];
+    for (const t of hint.match(/[A-Za-z]*\d+(?:[.()_-][A-Za-z0-9]+)*/g) ?? [])
+      assert.ok(known.some((k) => k.includes(t)), `${c.slug} hint token ${JSON.stringify(t)} is not an accepted, rejected or mentioned example`);
   });
 
 // P6 also holds the empty-on-purpose hints (11: Meraki MR gained one in U2.4e); null or absent, as the lint rejects an empty string.
