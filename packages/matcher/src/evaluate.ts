@@ -213,7 +213,9 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const qualifier = installed.qualifier ?? cleaned.qualifier;
   if (!/\d/.test(v)) return { status: "unverified", reason: "installed version has no version number" };
 
-  const trains = entry.rules.filter(isTrainScoped).map((r) => r.prefix!);
+  // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train.
+  const excluded = (r: Rule) => r.qualifier !== undefined && qualifier !== undefined && normalizeForEquality(r.qualifier) !== normalizeForEquality(qualifier);
+  const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).map((r) => r.prefix!);
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
   let offTrain: Rule | undefined;

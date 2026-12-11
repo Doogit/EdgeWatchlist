@@ -44,19 +44,23 @@ export function genericClean(s: string): Cleaned {
   return { value, wildcard };
 }
 
+const stripSonicOs = (s: string) => s.trim().replace(/^SonicOSv?\s+/i, "");
+
 const sonicwall: Profile = {
   id: "sonicwall",
   vendorPattern: /\bsonicwall\b/i,
   // Checked against SonicWall advisories SNWLID-2026-0014 (Gen7 / Gen8) and -0017 (12.4 / 12.5).
   scopeTrains: "hard",
   // Gen6 builds carry a letter suffix ("6.5.5.1-6n", "10.2.1.15-81sv"); it does not affect ordering.
-  clean: (s) => genericClean(s.trim().replace(/(\d)[a-z]{1,3}$/i, "$1")),
+  // Some records name the product first ("SonicOS 7.1.1-7040", CVE-2024-22394).
+  clean: (s) => genericClean(stripSonicOs(s).replace(/(\d)[a-z]{1,3}$/i, "$1")),
   // "7.3.3-7015 and older versions", "12.4.3-03526 (platform-hotfix) and older versions",
-  // "9.5.2 and earlier versions"
+  // "9.5.2 and earlier versions", "12.4.3-02804 (platform-hotfix) and earlier versions." (CVE-2025-23006),
+  // "SonicOS 6.5.4.7-79n and earlier" (CVE-2020-5135)
   prose: (s) => {
-    const m = s.match(/^(\d[\w.-]*?)\s*(?:\(([^)]+)\))?\s+and\s+(?:older|earlier|prior)\s+versions?$/i);
+    const m = stripSonicOs(s).match(/^(\d[\w.-]*?)\s*(?:\(([^)]+)\))?\s+and\s+(?:older|earlier|prior)(?:\s+versions?)?\.?$/i);
     if (!m) return null;
-    return { kind: "range", hi: m[1], hiInclusive: true, qualifier: m[2] };
+    return { kind: "range", hi: m[1].replace(/(\d)[a-z]{1,3}$/i, "$1"), hiInclusive: true, qualifier: m[2] };
   },
 };
 
@@ -73,6 +77,7 @@ const qnap: Profile = {
       qualifier = flavor[1];
       value = value.slice(flavor[0].length);
     }
+    value = value.replace(/\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\)$/, ""); // "5.7.2 ( 2023/11/23 )": the release date
     value = value.replace(/\s+build\s+\d+$/i, ""); // the build date adds no ordering information
     value = value.replace(/^[hc](?=\d)/i, ""); // h5.2.x (hero) / c5.2.x (cloud)
     const g = genericClean(value);
