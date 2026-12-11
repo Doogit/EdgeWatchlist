@@ -74,6 +74,8 @@ export function parseTap(tap: string): TapTest[] {
         block += `${lines[j]}\n`;
         j++;
       }
+      // Skip the block: an assertion message can hold TAP text that would read as subtests.
+      i = j;
     }
     const children: Node[] = [];
     while (pending.length > 0 && pending[pending.length - 1].indent > indent) children.unshift(pending.pop() as Node);

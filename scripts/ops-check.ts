@@ -76,6 +76,7 @@ export const RULES: Rule[] = [
   {
     id: "cvelist-lag",
     // Measured at the snapshot's generated_at, when last_ok_at was read; snapshot-fresh covers its age.
+    // So the effective ceiling is CVELIST_MAX_LAG_MS plus up to STALE_AFTER_MS of snapshot age (2 h 30 min).
     check: (s) => {
       if (s.cvelist_last_ok_at === null) return "cvelist never ingested";
       const lag = ms(s.generated_at) - ms(s.cvelist_last_ok_at);
