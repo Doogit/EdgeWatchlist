@@ -3,7 +3,8 @@
 // Reads the `ops-status` Edge Function with no credential at all (it is public,
 // verify_jwt = false) and exits 1 when any rule fails, so GitHub emails the
 // owner. A rule with a valid acknowledgement (ACKS, below) prints WARN and does
-// not fail while it is within its ceiling and window. The request is the D-44 keepalive.
+// not fail while it is within its ceiling and window, so a run whose only
+// problems are acknowledged exits 0. The request is the D-44 keepalive.
 //
 //   SUPABASE_URL=https://<ref>.supabase.co npx tsx ops-check.ts   (ops-check.yml)
 //
@@ -14,8 +15,10 @@
 // D2 added the cvelist-data-lag rule with the optional cvelist_data_lag_seconds.
 // U2.1 added the unmapped-products and alias-reconcile-stale rules with
 // unmapped_over_24h and alias_reconcile_last_ok_at. Later units
-// (U3.11, U7.4) each add one row to RULES and, if they need a
-// new snapshot field, one optional field to OpsStatus.
+// (U3.11, U7.4) each add one row to RULES and, if they need a new snapshot
+// field, one field to OpsStatus: optional if an older server may omit it (D2),
+// otherwise required, which makes a status without it fail closed as
+// status-unparseable (U2.1's two fields).
 import { appendFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -84,7 +87,7 @@ export const RULES: Rule[] = [
     check: (s) => {
       const lag = s.cvelist_data_lag_seconds;
       if (lag === undefined) return "data lag not reported";
-      if (lag === null) return "data lag never measured";
+      if (lag === null) return "data lag never measured or unreadable";
       return lag > CVELIST_MAX_DATA_LAG_S ? `${Math.round(lag / 60)} min behind the newest deltaLog entry` : null;
     },
   },
@@ -109,7 +112,7 @@ export function statusUrl(u: string | undefined): string {
   const t = (u ?? "").trim();
   const p = new URL(t);
   if (p.protocol !== "https:") throw new Error("SUPABASE_URL must be https");
-  return `${t.replace(/\/+$/, "")}/functions/v1/ops-status`;
+  return `${p.origin}/functions/v1/ops-status`;
 }
 
 export function sanitize(text: string, max: number = MAX_EXCERPT): string {
@@ -253,7 +256,10 @@ export function validateAcks(acks: readonly unknown[]): string[] {
       if (until < since) problems.push(`${name}: until is before since`);
       else if ((until - since) / DAY_MS > ACK_MAX_DAYS) problems.push(`${name}: until is over ${ACK_MAX_DAYS} days after since`);
     }
-    if (typeof o.reason !== "string" || o.reason.trim() === "" || o.reason.length > ACK_MAX_REASON) problems.push(`${name}: bad reason`);
+    // Blank is judged after sanitising: control characters become spaces in the log.
+    if (typeof o.reason !== "string" || sanitize(o.reason, ACK_MAX_REASON + 1).trim() === "" || o.reason.length > ACK_MAX_REASON) {
+      problems.push(`${name}: bad reason`);
+    }
   });
   return problems;
 }
@@ -291,36 +297,16 @@ export function classify(s: OpsStatus, now: Date, acks: readonly Ack[], rules: R
 
 const cell = (t: string) => t.replace(/\|/g, "\\|");
 
-export async function runOpsCheck(d: RunDeps): Promise<number> {
-  let url: string;
-  try {
-    url = statusUrl(d.supabaseUrl);
-  } catch {
-    d.log("FAIL config: SUPABASE_URL is missing or not https");
-    return 1;
-  }
-  const f = await fetchStatus(url, d.fetch, d.timeoutMs);
-  if (!f.ok) {
-    d.log(`FAIL status-missing: ${sanitize(f.reason)}`);
-    return 1;
-  }
-  const p = parseStatus(f.body);
-  if (!p.ok) {
-    d.log(`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`);
-    return 1;
-  }
-  const given = d.acks ?? [];
-  const invalid = validateAcks(given);
-  // An invalid list fails closed: report it, apply no ack, hide nothing.
-  const c = classify(p.status, d.now(), invalid.length ? [] : (given as Ack[]), RULES);
-  if (invalid.length) c.fails.unshift(`ack-invalid: ${sanitize(invalid.join("; "), 500)}`);
-  const fails = c.fails.map((l) => `FAIL ${sanitize(l, 600)}`);
-  const warns = c.warns.map((l) => `WARN ${sanitize(l, 600)}`);
-  const notes = c.notes.map((l) => `NOTE ${sanitize(l, 600)}`);
+// The runner decodes %25, %0D and %0A inside a workflow command's data, so a literal % in text
+// that came from an ack must be escaped before it goes into an annotation.
+const annotation = (l: string) => l.replace(/%/g, "%25");
+
+// One report for every outcome, so an early failure also gets the counts line, an annotation and a summary row.
+function report(d: RunDeps, fails: string[], warns: string[], notes: string[]): number {
   d.log(`ops-check: ${fails.length} failing, ${warns.length} acknowledged`);
   for (const l of [...fails, ...warns, ...notes]) d.log(l);
-  for (const l of fails) d.log(`::error::${l}`);
-  for (const l of warns) d.log(`::warning::${l}`);
+  for (const l of fails) d.log(`::error::${annotation(l)}`);
+  for (const l of warns) d.log(`::warning::${annotation(l)}`);
   if (fails.length === 0 && warns.length === 0) d.log("ok ops-check: every rule passed");
   if (d.summary && (fails.length || warns.length || notes.length)) {
     const rows = [...fails, ...warns, ...notes].map((l) => {
@@ -330,23 +316,54 @@ export async function runOpsCheck(d: RunDeps): Promise<number> {
     try {
       d.summary(`### ops-check\n\n| Level | Detail |\n|---|---|\n${rows.join("\n")}\n`);
     } catch (e) {
-      d.log(`FAIL summary-write: ${sanitize(e instanceof Error ? e.message : String(e))}`);
+      // After the counts line, so it also gets its own annotation; the exit code is unchanged.
+      const line = `FAIL summary-write: ${sanitize(e instanceof Error ? e.message : String(e))}`;
+      d.log(line);
+      d.log(`::error::${annotation(line)}`);
     }
   }
   return fails.length ? 1 : 0;
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-  runOpsCheck({
-    supabaseUrl: process.env.SUPABASE_URL,
+export async function runOpsCheck(d: RunDeps): Promise<number> {
+  let url: string;
+  try {
+    url = statusUrl(d.supabaseUrl);
+  } catch {
+    return report(d, ["FAIL config: SUPABASE_URL is missing or not https"], [], []);
+  }
+  const f = await fetchStatus(url, d.fetch, d.timeoutMs);
+  if (!f.ok) return report(d, [`FAIL status-missing: ${sanitize(f.reason)}`], [], []);
+  const p = parseStatus(f.body);
+  if (!p.ok) return report(d, [`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`], [], []);
+  const given = d.acks ?? [];
+  const invalid = validateAcks(given);
+  // An invalid list fails closed: report it, apply no ack, hide nothing.
+  const c = classify(p.status, d.now(), invalid.length ? [] : (given as Ack[]), RULES);
+  if (invalid.length) c.fails.unshift(`ack-invalid: ${sanitize(invalid.join("; "), 500)}`);
+  return report(
+    d,
+    c.fails.map((l) => `FAIL ${sanitize(l, 600)}`),
+    c.warns.map((l) => `WARN ${sanitize(l, 600)}`),
+    c.notes.map((l) => `NOTE ${sanitize(l, 600)}`),
+  );
+}
+
+// The wiring main uses: the shipped ACKS, and a step-summary sink when $GITHUB_STEP_SUMMARY is set.
+export function buildDeps(env: Record<string, string | undefined>): RunDeps {
+  const summaryFile = env.GITHUB_STEP_SUMMARY;
+  return {
+    supabaseUrl: env.SUPABASE_URL,
     fetch: (url, init) => fetch(url, init),
     now: () => new Date(),
     log: (line) => console.log(line),
     acks: ACKS,
-    ...(process.env.GITHUB_STEP_SUMMARY
-      ? { summary: (md: string) => appendFileSync(process.env.GITHUB_STEP_SUMMARY as string, md) }
-      : {}),
-  }).then(
+    ...(summaryFile ? { summary: (md: string) => appendFileSync(summaryFile, md) } : {}),
+  };
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  runOpsCheck(buildDeps(process.env)).then(
     (code) => process.exit(code),
     () => process.exit(1),
   );
