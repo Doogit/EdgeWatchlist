@@ -1,6 +1,6 @@
 // Tests-first gate: a tests commit must fail for the right reason before the build.
 //
-// Rules (PRs touching packages/, scripts/ or supabase/functions/, other than Markdown):
+// Rules (PRs touching packages/, scripts/, supabase/functions/ or apps/, other than Markdown):
 //   - exactly one commit whose subject is `test: <x> expected behaviour`; its new tests must
 //     all FAIL at that commit (an assertion failure, not a missing module or a load error)
 //   - later commits that touch the tests commit's test files or fixtures must be `test: fix ...`

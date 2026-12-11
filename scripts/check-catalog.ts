@@ -330,6 +330,11 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
     if (prevVendor !== undefined) add(`duplicate vendor slug "${vendor.slug}" (already in ${basename(prevVendor)})`);
     else vendors.set(vendor.slug, f.path);
 
+    // Every alias and out-of-scope vendor string must be one the vendor file declares.
+    const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+    const declared = new Set(((json as { vendor: { vendor_strings: string[] } }).vendor.vendor_strings ?? []).map(norm));
+    const notDeclared = (v: string) => !declared.has(norm(v));
+
     prods.forEach((p, i) => {
       const slug = p.slug as string;
       const prev = products.get(slug);
@@ -339,6 +344,7 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
       } else products.set(slug, f.path);
 
       (p.aliases as { vendor: string; product: string }[]).forEach((a, n) => {
+        if (notDeclared(a.vendor)) add(`products[${i}].aliases[${n}]: vendor "${a.vendor}" is not in vendor.vendor_strings`);
         const key = aliasKey(a.vendor, a.product);
         const prevA = aliases.get(key);
         if (prevA === undefined) {
@@ -352,6 +358,7 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
 
     // An out-of-scope string shares the alias key space: it must not repeat an alias or another entry.
     oos.forEach((e, n) => {
+      if (notDeclared(e.vendor)) add(`out_of_scope[${n}]: vendor "${e.vendor}" is not in vendor.vendor_strings`);
       const key = aliasKey(e.vendor, e.product);
       const prevA = aliases.get(key);
       if (prevA === undefined) {
