@@ -377,8 +377,12 @@ test("later_than: an inclusive bound that does not cover its own version gives n
   // Positive control: "7.4.0 <= x <= 7.4.3" covers 7.4.3.
   expectRow(rowOf(build([[fortiOS([lte("7.4.0", "7.4.3")])]]), "7.4"), "clear_from", "7.4.3", "later_than", 1, 0);
   // An inverted range "7.4.5 <= x <= 7.4.3": evaluate() finds 7.4.3, 7.4.4 and 7.4.5 not affected, so
-  // "any version after 7.4.3" would rest on a bound that covers nothing.
-  expectRow(rowOf(build([[fortiOS([lte("7.4.5", "7.4.3")])]]), "7.4"), "unparsed", null, null, 1, 0);
+  // "any version after 7.4.3" would rest on a bound that covers nothing. Since U2.10b the normalizer reads the
+  // inverted range as unparsed with no bounds, so no bound names train 7.4 and it gets no row (unknown, never
+  // clear); a 7.4 row from knownTrains is unparsed.
+  const inverted = [[fortiOS([lte("7.4.5", "7.4.3")])]];
+  assert.equal(build(inverted).find((r) => r.train === "7.4"), undefined, "no 7.4 row from an unparsed range");
+  expectRow(rowOf(build(inverted, { knownTrains: ["7.4"] }), "7.4"), "unparsed", null, null, 1, 0);
   // QNAP: "<= QuTS hero h5.1.8" only covers 5.1.8 on QuTS hero, so 5.1.8 with no platform is unverified.
   const qts = { id: "qts", vendor: "QNAP Systems Inc.", versionPattern: String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}$` };
   const e = normalizeEntry({ vendor: "QNAP Systems Inc.", product: "QTS", defaultStatus: "unaffected", versions: [{ version: "5.1.0", lessThanOrEqual: "QuTS hero h5.1.8", status: "affected" }] });
