@@ -444,6 +444,10 @@ test("signals SSVC fields may be null; vendor entries need a product string; unm
     assert.equal(validate(schema10("signals"), withSet(signals, `cves.ssvc.${f}`, null)).length, 0, `ssvc.${f} null fails`);
     assert.notEqual(validate(schema10("signals"), withSet(signals, `cves.ssvc.${f}`, 5)).length, 0, `ssvc.${f} 5 validates`);
   }
+  // KEV ransomware is null when unknown (migration 0010: a new row gets null); a string is wrong.
+  assert.equal(validate(schema10("signals"), withSet(signals, "cves.kev.ransomware", null)).length, 0, "kev.ransomware null fails");
+  assert.notEqual(validate(schema10("signals"), withSet(signals, "cves.kev.ransomware", "yes")).length, 0, "kev.ransomware string validates");
+  assert.notEqual(validate(schema10("signals"), withRemoved(signals, "cves.kev.ransomware")).length, 0, "kev without ransomware validates");
   const vendor = readSample("vendor.1.0.json");
   assert.notEqual(validate(schema10("vendor"), withSet(vendor, "cves.entries.product", null)).length, 0, "entry product null validates");
   assert.notEqual(validate(schema10("vendor"), withSet(vendor, "unmapped_products", [5])).length, 0, "unmapped_products [5] validates");
@@ -557,14 +561,24 @@ test("references accept only http and https URLs; an ADP note needs its fields; 
   }
 });
 
-test("frozenViolations flags a modified or deleted released schema or sample and passes additions", async () => {
-  const { frozenViolations } = (await api()) as { frozenViolations?: (s: string) => string[] };
+test("frozenViolations flags a modified or deleted file of a released kind and passes additions", async () => {
+  const { frozenViolations } = (await api()) as { frozenViolations?: (s: string, released: string[]) => string[] };
   assert.equal(typeof frozenViolations, "function");
-  const f = frozenViolations as (s: string) => string[];
-  assert.equal(f("A\tschemas/v1/vendor.1.1.schema.json\nA\tschemas/v1/fixtures/vendor.1.1.json\nM\tschemas/v1/README.md\nM\tscripts/check-schemas.ts\n").length, 0);
-  assert.equal(f("M\tschemas/v1/vendor.1.0.schema.json\n").length, 1);
-  assert.equal(f("D\tschemas/v1/fixtures/vendor.1.0.sonicwall.json\n").length, 1);
-  assert.equal(f("M\tschemas/v1/fixtures/cli-output.1.0.json\nM\tschemas/v1/index.1.2.schema.json\n").length, 2);
+  const f = frozenViolations as (s: string, released: string[]) => string[];
+  const all = ["vendor", "cli-output", "index"];
+  assert.equal(f("A\tschemas/v1/vendor.1.1.schema.json\nA\tschemas/v1/fixtures/vendor.1.1.json\nM\tschemas/v1/README.md\nM\tscripts/check-schemas.ts\n", all).length, 0);
+  assert.equal(f("M\tschemas/v1/vendor.1.0.schema.json\n", all).length, 1);
+  assert.equal(f("D\tschemas/v1/fixtures/vendor.1.0.sonicwall.json\n", all).length, 1);
+  assert.equal(f("M\tschemas/v1/fixtures/cli-output.1.0.json\nM\tschemas/v1/index.1.2.schema.json\n", all).length, 2);
+  // A kind not yet released (no publisher has written it) may still be corrected; the freeze starts at its first publish.
+  assert.equal(f("M\tschemas/v1/signals.1.0.schema.json\nM\tschemas/v1/fixtures/signals.1.0.json\n", all).length, 0);
+  assert.equal(f("M\tschemas/v1/vendor.1.0.schema.json\n", []).length, 0);
+});
+
+test("released.txt lists released kinds, none yet, each a known kind", () => {
+  const text = readFileSync(join(SCHEMA_DIR, "released.txt"), "utf8");
+  const kinds = text.split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean);
+  for (const k of kinds) assert.ok(SAMPLE_KINDS.includes(k as never), `released.txt names unknown kind ${k}`);
 });
 
 test("Ajv is a dependency of the scripts workspace only, and CI runs the schema check", async () => {
