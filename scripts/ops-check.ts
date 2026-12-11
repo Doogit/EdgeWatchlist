@@ -298,7 +298,7 @@ export function classify(s: OpsStatus, now: Date, acks: readonly Ack[], rules: R
 const cell = (t: string) => t.replace(/\|/g, "\\|");
 
 // The runner decodes %25, %0D and %0A inside a workflow command's data, so a literal % in text
-// that came from an ack must be escaped before it goes into an annotation.
+// that came from an ack or a fetch error must be escaped before it goes into an annotation.
 const annotation = (l: string) => l.replace(/%/g, "%25");
 
 // One report for every outcome, so an early failure also gets the counts line, an annotation and a summary row.
