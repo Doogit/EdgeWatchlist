@@ -218,6 +218,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # U3.4: published-data and CLI-output JSON Schemas against their samples (D-47).
+      - name: JSON Schemas (D-47)
+        run: npm run check-schemas -w scripts
       # U2.13b: D-45 false-negative report and property check, D-63 regression gate. The baseline is read
       # from the base commit (needs full history), so a PR cannot move its own baseline.
       - name: Labelled set (D-45 rates, D-63 regression gate)

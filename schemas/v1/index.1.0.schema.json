@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Doogit/EdgeWatchlist/schemas/v1/index.1.0.schema.json",
+  "title": "v1/index.json, schema_version 1.x (ARCHITECTURE 4.1)",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "generated_at",
+    "seq",
+    "rules_format",
+    "latest_cli_version",
+    "coverage",
+    "status",
+    "attribution",
+    "files"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "#/definitions/schema_version" },
+    "generated_at": { "type": "string" },
+    "seq": { "type": "integer", "minimum": 0 },
+    "rules_format": { "type": "string" },
+    "latest_cli_version": { "type": "string" },
+    "coverage": { "$ref": "#/definitions/coverage" },
+    "status": {
+      "type": "object",
+      "required": ["last_ingest_at", "ingest_lag_minutes"],
+      "properties": {
+        "last_ingest_at": { "type": "string" },
+        "ingest_lag_minutes": { "type": "number", "minimum": 0 }
+      }
+    },
+    "attribution": { "type": "string" },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "name", "path", "sha256", "bytes"],
+        "properties": {
+          "kind": { "type": "string" },
+          "name": { "type": "string" },
+          "path": { "type": "string" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "bytes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "schema_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
+    "coverage": {
+      "type": "object",
+      "required": ["since", "plus_kev"],
+      "properties": {
+        "since": { "type": "string" },
+        "plus_kev": { "type": "boolean" }
+      }
+    }
+  }
+}

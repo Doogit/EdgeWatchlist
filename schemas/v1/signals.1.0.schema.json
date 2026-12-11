@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Doogit/EdgeWatchlist/schemas/v1/signals.1.0.schema.json",
+  "title": "v1/signals.<sha>.json, schema_version 1.x (ARCHITECTURE 4.1, D-54)",
+  "type": "object",
+  "required": ["schema_version", "coverage", "cves"],
+  "properties": {
+    "schema_version": { "$ref": "#/definitions/schema_version" },
+    "generated_at": { "type": "string" },
+    "coverage": { "$ref": "#/definitions/coverage" },
+    "cves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$" },
+          "kev": {
+            "type": "object",
+            "required": ["date_added", "due_date", "ransomware"],
+            "properties": {
+              "date_added": { "type": "string" },
+              "due_date": { "type": ["string", "null"] },
+              "ransomware": { "type": "boolean" }
+            }
+          },
+          "epss": {
+            "type": "object",
+            "required": ["score", "percentile", "date"],
+            "properties": {
+              "score": { "type": "number", "minimum": 0, "maximum": 1 },
+              "percentile": { "type": "number", "minimum": 0, "maximum": 1 },
+              "date": { "type": "string" }
+            }
+          },
+          "ssvc": {
+            "type": "object",
+            "properties": {
+              "exploitation": { "type": "string" },
+              "automatable": { "type": "string" },
+              "technical_impact": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "schema_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
+    "coverage": {
+      "type": "object",
+      "required": ["since", "plus_kev"],
+      "properties": {
+        "since": { "type": "string" },
+        "plus_kev": { "type": "boolean" }
+      }
+    }
+  }
+}
