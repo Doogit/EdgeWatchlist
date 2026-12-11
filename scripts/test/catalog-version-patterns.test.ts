@@ -433,8 +433,11 @@ for (const id of ["CVE-2025-34175", "CVE-2025-34172"])
     assert.equal(entries.length, 1);
     const versionPattern = get("pfsense-ce").version_pattern;
     assert.equal(typeof versionPattern, "string", "version_pattern not set");
-    for (const version of ["2.8.1", "2.8.1-RELEASE", "2.9.1"])
+    for (const version of ["2.8.1", "2.8.1-RELEASE", "2.9.1"]) {
+      // the pattern accepts the version, so the unverified comes from the record, not from a rejecting pattern
+      assert.ok(new RegExp(versionPattern as string).test(version), `pattern accepts ${version}`);
       assert.equal(evaluate(entries, { version, versionPattern }).status, "unverified", version);
+    }
   });
 
 test("P7: pfSense vendor notes explain the third-party package-version records for CE", () => {
