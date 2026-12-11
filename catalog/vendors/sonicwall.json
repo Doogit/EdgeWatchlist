@@ -69,7 +69,9 @@
      "12.5.0-02800",
      "12.4.3-03526 (platform-hotfix) and older versions"
     ]
-   }
+   },
+   "version_pattern": "^\\d{2}\\.\\d\\.\\d-\\d{5}$",
+   "version_hint": "Version and build, for example 12.4.3-03453; leave off \"(platform-hotfix)\""
   },
   {
    "slug": "global-management-system-gms",
@@ -98,7 +100,9 @@
     "version_examples": [
      "9.5.2 and earlier versions"
     ]
-   }
+   },
+   "version_pattern": "^\\d\\.\\d\\.\\d$",
+   "version_hint": "Three-part version, for example 9.5.2"
   },
   {
    "slug": "network-security-manager-nsm",
@@ -122,7 +126,9 @@
     "version_examples": [
      "4.3.1 and earlier versions"
     ]
-   }
+   },
+   "version_pattern": "^\\d\\.\\d\\.\\d$",
+   "version_hint": "Three-part version, for example 4.3.1"
   }
  ],
  "out_of_scope": [
