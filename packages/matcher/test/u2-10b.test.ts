@@ -248,6 +248,12 @@ test("(+/-) pfSense affected bound < or <= 26.07.1-RELEASE-p2 reads as <= 26.07.
     for (const v of ["26.07.2", "26.11", "27.01"]) assert.equal(pfStatus(k, v), "affected", `unknown ${JSON.stringify(bound)} ${v}`);
     assert.deepEqual(k.rules.map((r) => [r.kind, r.status, r.hi, r.hiInclusive]), [["range", "unknown", "26.07.1", true]], `unknown ${JSON.stringify(bound)}`);
   }
+  // Review round 5 (SF1): a wildcard -pN upper bound ("26.07.1 .. <= 26.07.x-RELEASE-p2") is not read as a train:
+  // a patch level on a wildcard has no clear meaning, so it stays unparsed whatever the status.
+  for (const status of ["affected", "unknown", "unaffected"]) {
+    const w = pf("unaffected", [{ version: "26.07.1", lessThanOrEqual: "26.07.x-RELEASE-p2", status }]);
+    assert.deepEqual(w.rules.map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]], status);
+  }
 
   // Negative: a bound without -pN is unchanged; < 26.07.1 gives 26.07.1 not_affected and 26.07 affected.
   for (const upper of ["26.07.1", "26.07.1-RELEASE"]) {
