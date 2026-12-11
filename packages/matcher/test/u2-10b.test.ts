@@ -138,6 +138,17 @@ test("(+/-) exclusive range with lo >= hi (CVE-2025-23091 equal bounds, syntheti
     assert.deepEqual(e.rules.map((r) => r.kind), ["unparsed"], JSON.stringify(c));
     for (const v of ["4.0.0", "4.1.0", "4.1.5", "4.1.13", "4.2.0", "5.0"]) assert.equal(status(e, v), "unverified", `${JSON.stringify(c)} ${v}`);
   }
+  // Synthetic: no lower bound and "< 0" is just as empty (nothing is below 0), so it is unparsed too.
+  for (const c of [
+    { version: "0", lessThan: "0" },
+    { version: "n/a", lessThan: "0.0" },
+  ]) {
+    const e = ubnt(c);
+    assert.deepEqual(e.rules.map((r) => r.kind), ["unparsed"], JSON.stringify(c));
+    for (const v of ["0.1", "4.1.13", "5.0"]) assert.equal(status(e, v), "unverified", `${JSON.stringify(c)} ${v}`);
+  }
+  // Negative: "0 .. <= 0" names version 0 and stays a range.
+  assert.deepEqual(ubnt({ version: "0", lessThanOrEqual: "0" }).rules.map((r) => r.kind), ["range"]);
 
   // The premise: version equals lessThan in every entry, with no lessThanOrEqual, default unaffected.
   const recs = record("CVE-2025-23091");
