@@ -24,7 +24,12 @@ create table ops.publish_files (
   sha256      text not null check (sha256 ~ '^[0-9a-f]{64}$'),
   bytes       integer not null check (bytes >= 0),
   written_at  timestamptz not null default pg_catalog.now(),
-  primary key (kind, name)
+  primary key (kind, name),
+  -- The path is the one writeData builds from kind, name and sha256: the CLI refuses an index whose path and sha256
+  -- disagree (review r5).
+  check ((kind = 'vendor' or name = kind)
+         and path = 'v1/' || case when kind = 'vendor' then 'vendors/' || name else kind end
+                    || '.' || left(sha256, 16) || '.json')
 );
 
 create table ops.publish_indexes (
