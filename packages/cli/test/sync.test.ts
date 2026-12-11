@@ -1454,7 +1454,7 @@ Deno.test("(-) an over-long digit-only rules_format or schema_version is refused
   });
 });
 
-Deno.test("(-) an old data file that cannot be removed: a warning, exit 0, and the update and stale checks still run", async () => {
+Deno.test("(-) an old data file that cannot be removed: a warning, and the update and stale checks still run (stale: exit 2)", async () => {
   await withDir(async (_dir, disk) => {
     const host = await Host.fromFixtures();
     ok(await sync(disk, deps(host)));
@@ -1466,11 +1466,13 @@ Deno.test("(-) an old data file that cannot be removed: a warning, exit 0, and t
     const e = await host.put("vendor", "fortinet", encode(f));
     const idx = indexWith(2, [e]);
     idx.latest_cli_version = "99.0.0";
+    idx.status.last_ingest_at = new Date(INGEST_AT - 48 * HOUR).toISOString();
     host.setIndex(idx);
     const r = await sync(store, deps(host));
-    ok(r);
+    fails(r);
     assert.match(text(r), /could not be removed/);
     assert.match(text(r), /a newer CLI is out: 99\.0\.0/);
+    assert.match(text(r), /data is stale/);
     assert.equal(readLocalIndex(disk)?.seq, 2);
   });
 });
