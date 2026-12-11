@@ -208,25 +208,40 @@ test("version_pattern: a pattern-only change is a real write and queues only tha
   });
 });
 
-test("a product removed from the catalog: its affected_entries row moves to a null product and opens no issue", async () => {
+// Seeds the catalog, inserts a CNA entry that resolves through the last qnap product's alias, then
+// seeds again with that product removed. With `outOfScope` its aliases move to the out_of_scope list.
+async function removedProductProbe(cve: string, outOfScope: boolean) {
   await clearAll();
-  const cve = "CVE-2099-990002";
   const cleanup = async () => {
     await rest(`ingest_issues?cve_id=eq.${cve}`, { method: "DELETE" });
     await rest(`cve_records?cve_id=eq.${cve}`, { method: "DELETE" });
   };
   await cleanup();
+  let open = -1;
   await withTemp(async (dir) => {
     try {
       await seedCatalog({ url, key, dir });
       const s0 = await snapshot();
       const vendor = s0.vendors.find((v) => v.slug === "qnap");
       let slug = "";
+      let alias = { vendor: "", product: "" };
       edit(dir, "qnap.json", (j) => {
-        slug = j.products.pop().slug;
+        const popped = j.products.pop();
+        slug = popped.slug;
+        const cna = popped.aliases.filter((a: { source: string }) => a.source === "cna");
+        alias = cna[0];
+        if (outOfScope) {
+          j.out_of_scope = [
+            ...(j.out_of_scope ?? []),
+            ...cna.map((a: { source: string; vendor: string; product: string }) => ({
+              ...a,
+              reason: "removed from the catalog in a test",
+            })),
+          ];
+        }
       });
       const product = s0.products.find((p) => p.vendor_id === vendor?.id && p.slug === slug);
-      assert.ok(vendor && product, "the product exists before the seed");
+      assert.ok(vendor && product && alias.product, "the product and a cna alias exist before the seed");
       const json = { "content-type": "application/json" };
       await rest("cve_records", {
         method: "POST",
@@ -239,8 +254,8 @@ test("a product removed from the catalog: its affected_entries row moves to a nu
         body: JSON.stringify({
           cve_id: cve,
           container: "cna",
-          vendor_raw: "QNAP",
-          product_raw: "retired product probe",
+          vendor_raw: alias.vendor,
+          product_raw: alias.product,
           vendor_id: vendor.id,
           product_id: product.id,
           rules: [],
@@ -248,16 +263,32 @@ test("a product removed from the catalog: its affected_entries row moves to a nu
           entry_sha256: "test",
         }),
       });
+      const entryRow = async () =>
+        ((await (await rest(`affected_entries?cve_id=eq.${cve}&select=product_id`)).json()) as Row[])[0];
+      const openIssues = async () =>
+        ((await (await rest(`ingest_issues?cve_id=eq.${cve}&kind=eq.unmapped_product&select=*`)).json()) as Row[]).filter(
+          (i) => i.resolved_at === null,
+        );
+      // the insert trigger resolves the entry through the alias, so the precondition is real
+      assert.equal((await entryRow()).product_id, product.id, "the entry resolves to the product before the seed");
+      assert.equal((await openIssues()).length, 0, "no issue before the seed");
       const stats = await seedCatalog({ url, key, dir });
       assert.deepEqual(stats.retired_products, [`qnap/${slug}`]);
-      const entry = ((await (await rest(`affected_entries?cve_id=eq.${cve}&select=product_id`)).json()) as Row[])[0];
-      assert.equal(entry.product_id, null, "the row no longer points at the retired product");
-      const issues = (await (await rest(`ingest_issues?cve_id=eq.${cve}&kind=eq.unmapped_product&select=*`)).json()) as Row[];
-      assert.equal(issues.filter((i) => i.resolved_at === null).length, 0, "no open issue for it");
+      assert.equal((await entryRow()).product_id, null, "the row no longer points at the retired product");
+      open = (await openIssues()).length;
     } finally {
       await cleanup();
     }
   });
+  return open;
+}
+
+test("a product removed from the catalog with its aliases out of scope: the entry moves to a null product and opens no issue", async () => {
+  assert.equal(await removedProductProbe("CVE-2099-990002", true), 0);
+});
+
+test("a product removed from the catalog with its aliases deleted: the entry moves to a null product and opens an issue", async () => {
+  assert.equal(await removedProductProbe("CVE-2099-990003", false), 1);
 });
 
 test("version_pattern: a seed writes it from the catalog, and a later seed without it clears it to null", async () => {

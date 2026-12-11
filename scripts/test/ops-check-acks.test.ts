@@ -82,6 +82,7 @@ function assertOnlyOwnErrors(lines: string[], ...rules: string[]) {
   for (const l of lines) {
     if (!l.startsWith("::error::")) continue;
     assert.ok(rules.some((r) => l.startsWith(`::error::FAIL ${r}`)), `forged or unexpected error annotation: ${JSON.stringify(l)}`);
+    assert.ok(!/%(?!25)/.test(l.slice("::error::".length)), `unescaped % in an error annotation: ${JSON.stringify(l)}`);
   }
 }
 

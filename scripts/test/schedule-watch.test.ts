@@ -347,7 +347,7 @@ test("--workflows: a network error, a timeout and a throwing fetch exit 1 and ke
   assertSafeLog(r2.lines);
 });
 
-test("--workflows: a response whose headers arrive but whose body stalls is still cut off by the timeout", async () => {
+test("--workflows: a response whose headers arrive but whose body stalls is still cut off by the timeout", { timeout: 5000 }, async () => {
   const stalled = fakeFetch(
     ({ init }) =>
       new Promise<Response>((resolve) => {
