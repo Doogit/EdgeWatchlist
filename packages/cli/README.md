@@ -14,9 +14,9 @@ synced, even if a vendor file failed its check (that vendor is "data out of sync
 are unverified). Exit 2: index.json unreachable or invalid, a seq rollback, a `schema_version` this
 CLI cannot read, a catalog, signals or safe-versions file that fails its check, stale data (last
 ingest over 24 hours ago, or over 24 hours in the future; verified files are still kept), or an
-argument given. If every sync is
-refused as a seq rollback because a bad publish was synced, delete the local `index.json` in the
-data dir; the next sync starts from scratch.
+argument given. Each request, body included, must finish within 2 minutes or it counts as failed.
+If every sync is refused as a seq rollback because a bad publish was synced, delete the local
+`index.json` in the data dir; the next sync starts from scratch.
 
     deno check --config packages/cli/deno.json packages/cli/src/main.ts
     deno test --config packages/cli/deno.json --allow-read --allow-write --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME --ignore='**/*.net.test.ts' packages/cli/

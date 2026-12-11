@@ -145,7 +145,13 @@ export function memoryStore(): Store & { files: Map<string, Uint8Array> } {
 
 function readJson(store: Store, name: string): unknown {
   const b = store.read(name);
-  return b === null ? null : JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(b));
+  if (b === null) return null;
+  try {
+    return parseJson(b);
+  } catch {
+    // A fixed reason: the parse error quotes the file, which holds fetched free text.
+    throw new Error(`${name} is not UTF-8 JSON`);
+  }
 }
 
 // Throws when the file is there but unreadable.
@@ -341,6 +347,7 @@ function checkIndex(bytes: Uint8Array, warn: (line: string) => void): RemoteInde
   if (!Array.isArray(v.files)) return "index.json files is not a list";
   if (v.files.length > MAX_INDEX_FILES) return `index.json lists more than ${MAX_INDEX_FILES} files`;
   const seen = new Set<string>();
+  const unknown: number[] = []; // indexes of entries of an unknown kind
   let total = 0;
   for (const [i, e] of v.files.entries()) {
     const at = `index.json files[${i}]`;
@@ -354,7 +361,7 @@ function checkIndex(bytes: Uint8Array, warn: (line: string) => void): RemoteInde
     if (!data && !SITE_KINDS.has(e.kind)) {
       // D-47: a later 1.x may add a kind. Never fetched or written, so its path needs no check, and
       // its kind and name are fetched free text, so they are never printed.
-      warn(`${at} is of an unknown kind; skipped, never fetched (a newer CLI may read it)`);
+      unknown.push(i);
       continue;
     }
     if (data) {
@@ -372,6 +379,13 @@ function checkIndex(bytes: Uint8Array, warn: (line: string) => void): RemoteInde
     seen.add(stem);
   }
   for (const k of SINGLE_KINDS) if (!seen.has(k)) return `index.json has no ${k} entry`;
+  // One line for all of them, however many there are.
+  if (unknown.length === 1) warn(`index.json files[${unknown[0]}] is of an unknown kind; skipped, never fetched (a newer CLI may read it)`);
+  if (unknown.length > 1) {
+    warn(
+      `index.json files[${unknown[0]}] and ${unknown.length - 1} more entries are of an unknown kind; skipped, never fetched (a newer CLI may read them)`,
+    );
+  }
   return v as RemoteIndex;
 }
 
@@ -621,6 +635,13 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
         if (!records.some((r) => r.vendor === vendor && r.cve === cve)) records.push({ vendor, cve, reason: MISSING_REASON });
       }
     }
+    // Out of sync last run with no copy held, and now not listed either.
+    for (const vendor of local?.out_of_sync ?? []) {
+      if (listed.has(vendor) || prev.has(vendor)) continue;
+      messages.push(
+        `${vendor}: no longer in the published index; no copy was held, so its CVEs cannot be listed and its devices are unverified`,
+      );
+    }
     records = records.filter((r) => !newIds.get(r.vendor)?.has(r.cve));
 
     // The local index names only files held and verified: a vendor that failed keeps its old copy.
@@ -659,8 +680,15 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
     store.write(LOCAL_INDEX, new TextEncoder().encode(`${JSON.stringify(out, null, 2)}\n`));
     // Data files the new local index no longer names are superseded. Only published data paths are
     // removed, so a damaged local index cannot point this at any other file.
+    // The sync has succeeded by now, so a file that cannot be removed (in use, say) is only a warning.
     for (const f of local?.files ?? []) {
-      if (typeof f?.path === "string" && DATA_PATH.test(f.path) && !keep.has(f.path)) store.remove(f.path);
+      if (typeof f?.path === "string" && DATA_PATH.test(f.path) && !keep.has(f.path)) {
+        try {
+          store.remove(f.path);
+        } catch {
+          messages.push(`an old data file could not be removed (${f.path}); it is no longer used and can be deleted`);
+        }
+      }
     }
 
     const code = finish(idx, deps, messages);
