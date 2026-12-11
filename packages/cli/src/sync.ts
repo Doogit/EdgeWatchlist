@@ -139,11 +139,35 @@ function readJson(store: Store, name: string): unknown {
 export function readLocalIndex(store: Store): LocalIndex | null {
   const v = readJson(store, LOCAL_INDEX);
   if (v === null) return null;
-  if (!isObj(v) || typeof v.seq !== "number" || !Array.isArray(v.files) || !Array.isArray(v.out_of_sync)) {
+  // The fields the not-modified path and the missing-record and removal steps read.
+  const s = isObj(v) ? v.status : null;
+  if (
+    !isObj(v) ||
+    !Number.isSafeInteger(v.seq) ||
+    typeof v.rules_format !== "string" ||
+    typeof v.latest_cli_version !== "string" ||
+    !isObj(s) ||
+    typeof s.last_ingest_at !== "string" ||
+    !RFC3339.test(s.last_ingest_at) ||
+    Number.isNaN(Date.parse(s.last_ingest_at)) ||
+    !Array.isArray(v.files) ||
+    !v.files.every(isLocalEntry) ||
+    !Array.isArray(v.out_of_sync)
+  ) {
     throw new Error(`${LOCAL_INDEX} is not a local index`);
   }
   return v as LocalIndex;
 }
+
+const isLocalEntry = (f: unknown): boolean =>
+  isObj(f) &&
+  typeof f.kind === "string" &&
+  typeof f.name === "string" &&
+  typeof f.path === "string" &&
+  DATA_PATH.test(f.path) &&
+  typeof f.sha256 === "string" &&
+  /^[0-9a-f]{64}$/.test(f.sha256) &&
+  Number.isInteger(f.bytes);
 
 // Throws when the file is there but unreadable.
 export function readMissingRecords(store: Store): MissingRecord[] {
@@ -248,7 +272,8 @@ function checkIndex(bytes: Uint8Array): RemoteIndex | string {
   }
   if (typeof sv !== "string" || !SCHEMA_1.test(sv)) return "index.json schema_version is not 1.x";
   if (typeof v.generated_at !== "string") return "index.json generated_at is not a string";
-  if (!Number.isInteger(v.seq) || (v.seq as number) < 0) return "index.json seq is not a whole number";
+  // A seq past the safe range would make every later real index read as a rollback.
+  if (!Number.isSafeInteger(v.seq) || (v.seq as number) < 0) return "index.json seq is not a whole number in range";
   if (typeof v.rules_format !== "string" || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(v.rules_format)) {
     return "index.json rules_format is not semver";
   }
@@ -296,8 +321,12 @@ function checkIndex(bytes: Uint8Array): RemoteIndex | string {
 
 // A data file's shape: a JSON object, schema_version 1.x and its top-level list. For a vendor file
 // it returns the CVE ids, so a CVE that vanished can be recorded (D-59).
+// How a data file is named in messages. Only a vendor name is checked (a slug); any other entry's
+// name is free text from the index, so it is never printed.
+const labelOf = (e: IndexFileEntry) => (e.kind === "vendor" ? `vendor ${e.name}` : e.kind);
+
 function checkData(e: IndexFileEntry, bytes: Uint8Array): Set<string> | string {
-  const at = `${e.kind} ${e.name}`;
+  const at = labelOf(e);
   let v: unknown;
   try {
     v = parseJson(bytes);
@@ -390,7 +419,9 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
   try {
     local = readLocalIndex(store);
   } catch (e) {
-    messages.push(`the local index could not be read (${errText(e)}); syncing from scratch`);
+    messages.push(
+      `the local index could not be read (${errText(e)}); syncing from scratch: CVEs that vanished since the last sync are not recorded missing this run, and old data files are left in place`,
+    );
   }
   let unreadableRecords: Uint8Array | null = null; // kept aside before the file is rewritten
   try {
@@ -462,7 +493,7 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
         } else why = "sha256 does not match the index";
       }
       if (refetch) break;
-      const shape = bytes ? checkData(e, bytes) : `${e.kind} ${e.name}: ${why}`;
+      const shape = bytes ? checkData(e, bytes) : `${labelOf(e)}: ${why}`;
       if (typeof shape === "string" || !bytes) {
         fetched.delete(e.path);
         if (e.kind !== "vendor") return fail(`${shape}; exit without changing the local data`);
@@ -505,33 +536,41 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
     records = records.filter((r) => !newIds.get(r.vendor)?.has(r.cve));
 
     // The local index names only files held and verified: a vendor that failed keeps its old copy.
+    // The old copy is named only while it is still held with its sha256.
     const files: IndexFileEntry[] = [];
+    const keptOld = new Set<string>();
     for (const e of idx.files as IndexFileEntry[]) {
       if (SITE_KINDS.has(e.kind)) continue;
       if (verified.has(e.path)) files.push(entryOf(e));
       else {
         const old = prev.get(e.name);
-        if (old) files.push(entryOf(old));
+        if (old && (await allHeld(store, [old]))) {
+          files.push(entryOf(old));
+          keptOld.add(e.name);
+        }
       }
     }
     for (const [vendor, why] of failed) {
-      const kept = prev.has(vendor) ? "the previous copy is kept" : "no copy is held";
+      const kept = keptOld.has(vendor) ? "the previous copy is kept" : "no copy is held";
       messages.push(`${vendor}: data out of sync (${why}); ${kept} and its devices are unverified`);
     }
     for (const r of records) messages.push(`${r.vendor} ${r.cve}: ${r.reason}; reported unverified`);
 
-    for (const p of fetched) store.write(p, verified.get(p) as Uint8Array);
+    // Only files the new local index names: one verified from an index replaced after a 404 is not.
+    const keep = new Set(files.map((f) => f.path));
+    for (const p of fetched) if (keep.has(p)) store.write(p, verified.get(p) as Uint8Array);
     if (unreadableRecords) {
       const aside = `missing-records.unreadable-${deps.now().getTime()}.json`;
       store.write(aside, unreadableRecords);
-      messages.push(`the unreadable ${MISSING_RECORDS} was kept as ${aside}`);
+      messages.push(
+        `the unreadable ${MISSING_RECORDS} was kept as ${aside}; the records it held are no longer reported unverified`,
+      );
     }
     store.write(MISSING_RECORDS, new TextEncoder().encode(`${JSON.stringify(records, null, 2)}\n`));
     const out: LocalIndex = { ...idx, files, out_of_sync: [...failed.keys()], etag: got.etag };
     store.write(LOCAL_INDEX, new TextEncoder().encode(`${JSON.stringify(out, null, 2)}\n`));
     // Data files the new local index no longer names are superseded. Only published data paths are
     // removed, so a damaged local index cannot point this at any other file.
-    const keep = new Set(files.map((f) => f.path));
     for (const f of local?.files ?? []) {
       if (typeof f?.path === "string" && DATA_PATH.test(f.path) && !keep.has(f.path)) store.remove(f.path);
     }
