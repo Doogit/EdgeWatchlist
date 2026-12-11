@@ -54,7 +54,8 @@ test("(+/-) item 1: CVE-2020-5135 'SonicOS 6.5.4.7-79n and earlier' reads as pro
   // Only the SonicOSv build "6.5.4.4-44v-21-794" (a letter inside the build) stays unparsed.
   const unparsed = normalizeEntry(a).rules.filter((r) => r.kind === "unparsed").map((r) => r.raw.version);
   assert.deepEqual(unparsed, ["SonicOSv 6.5.4.4-44v-21-794 and earlier"]);
-  // Negative: a later build than every statement is not affected by them; no default, so unverified.
+  // Negative: a later build than every parsed statement is not affected by them, but the unparsed
+  // SonicOSv rule above blocks a clear (the entry is soft-scoped), so unverified, not not_listed.
   assert.equal(status(a, "6.5.4.8-89n"), "unverified");
 });
 
