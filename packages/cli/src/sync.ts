@@ -95,7 +95,8 @@ const SITE_KINDS = new Set(["texts", "model-text"]);
 const isData = (kind: string) => Object.hasOwn(LIST_OF, kind);
 const SCHEMA_1 = /^1\.(0|[1-9][0-9]*)$/;
 const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
-const SEMVER = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
+// Each number up to 9 digits; a pre-release tag is compared but never printed (it is free text).
+const SEMVER = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-[0-9A-Za-z.-]+)?$/;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -440,11 +441,14 @@ function isNewer(latest: string, current: string): boolean {
 
 // The update notices and the stale check, for a fresh or a not-modified index.
 function finish(idx: RemoteIndex, deps: SyncDeps, messages: string[]): 0 | 2 {
-  if (semver(idx.latest_cli_version) === null) {
+  const latest = semver(idx.latest_cli_version);
+  if (latest === null) {
     // The value is fetched free text, so it is never printed.
     messages.push("index.json latest_cli_version is not a version; the update check was skipped");
   } else if (isNewer(idx.latest_cli_version, deps.cliVersion)) {
-    messages.push(`a newer CLI is out: ${idx.latest_cli_version} (this is ${deps.cliVersion}); please update`);
+    // Only the three numbers are printed; a pre-release tag is fetched free text.
+    const shown = `${latest[0]}.${latest[1]}.${latest[2]}${latest[3] ? " (a pre-release)" : ""}`;
+    messages.push(`a newer CLI is out: ${shown} (this is ${deps.cliVersion}); please update`);
   }
   const rf = Number(idx.rules_format.split(".")[0]);
   if (rf > SUPPORTED_RULES_FORMAT_MAJOR) {
