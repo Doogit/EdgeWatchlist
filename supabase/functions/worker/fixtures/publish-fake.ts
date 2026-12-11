@@ -547,6 +547,9 @@ export function makeWorld(
       if (prev && !o.upsert) {
         // Content-addressed: the same path with other bytes would be a hash collision or a publisher bug.
         if (textOf(prev.body) !== textOf(body)) return Promise.reject(new Error(`fake storage: ${path} exists with other content`));
+        // Storage answers KeyAlreadyExists and keeps the first object, created_at included (storage.ts put).
+        w.puts.push({ path, body: body.slice(), opts: { ...o }, existing });
+        return Promise.resolve();
       }
       w.puts.push({ path, body: body.slice(), opts: { ...o }, existing });
       w.objects.set(path, { body: body.slice(), opts: { ...o }, created_at: new Date(w.clock.ms).toISOString() });
