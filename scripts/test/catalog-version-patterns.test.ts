@@ -180,7 +180,6 @@ const REAL: Record<string, string[]> = {
   "cisco-emergency-responder": ["14", "14SU1", "14SU2", "14SU3"],
   "cisco-unified-communications-manager-im-and-presence-service": ["14", "14SU1", "14SU2", "14SU2a"],
   "cisco-unity-connection": ["14", "14SU1", "14SU2", "14SU3"],
-  "cisco-license-on-prem": ["1.1", "1.2", "1.3", "1.4"],
   "cisco-nx-os-system-software-in-aci-mode": ["15.2(1g)", "15.2(2e)", "15.2(2f)", "15.2(2g)"],
   "cisco-unified-computing-system-managed": ["4.0(1a)", "4.0(1b)", "4.0(1c)", "4.0(1d)"],
   "cisco-roomos-software": ["RoomOS 10.11.2.2", "RoomOS 10.11.3.0", "RoomOS 10.11.4.1", "RoomOS 10.11.5.2"],
@@ -189,7 +188,6 @@ const REAL: Record<string, string[]> = {
   "cisco-catalyst-center": ["3.1.3", "3.1.5", "3.1.6"],
   "cisco-unified-computing-system-central-software": ["2.0(1a)", "2.0(1b)", "2.0(1c)", "2.0(1d)"],
   "cisco-umbrella-insights-virtual-appliance": ["1.5.4", "1.5.5", "1.5.6", "2.0.0"],
-  "cisco-finesse": ["12.6(1)", "12.6(1)ES1", "12.6(1)ES10", "12.6(1)ES11"],
 };
 const THIN = new Set([
   "global-management-system-gms",
@@ -332,9 +330,6 @@ PATTERNS.push(
   X("cisco-unity-connection", String.raw`^(?:1[4-9](?:SU[1-9]\d?[a-z]?)?|1[0-2]\.[05]\(\d[a-z]?\)(?:SU[1-9]\d?[a-z]?)?)$`, "Release name, no spaces, for example 15SU3, 14SU3a or 12.5(1)SU8a. Not a build number: find the name in the release notes or download page for that build.",
     ["15SU3","14SU3a","12.5(1)SU8a"],
     ["14 SU1","15.0.1.13010-1","N/A","12.5(1) SU7","15SU03"]),
-  X("cisco-license-on-prem", String.raw`^(?:\d{1,2}-20\d{4}|\d\.\d{1,2}(?:\.\d{1,2})?)$`, "Release as the About page shows it, for example 8-202206; older releases as 6.3.0.",
-    ["8-202206","8-202004","6.3.0"],
-    ["8.202004","5.1.0 (LD)","8-2022"]),
   X("cisco-nx-os-system-software-in-aci-mode", String.raw`^\d{2}\.\d\((?:0|[1-9]\d?)[a-z]\)$`, "Switch release with its letter, for example 15.2(1g) or 16.0(5h).",
     ["15.2(1g)","16.0(5h)"],
     ["15.2(1)","15.2.1g","15.2(1G)","15.2(01g)"]),
@@ -360,9 +355,6 @@ PATTERNS.push(
   X("cisco-umbrella-insights-virtual-appliance", String.raw`^\d\.\d{1,2}(?:\.\d{1,2})?$`, "Release as the Umbrella dashboard shows it, for example 2.5.6 or 2.7.",
     ["2.5.6","2.7"],
     ["2","2.5.6.1","v2.5.6"]),
-  X("cisco-finesse", String.raw`^(?:(?:10\.5|11\.[056]|12\.[056])\(\d\)(?:ES[1-9]\d?)?|12\.5\(1\)SU|1[5-9]\.\d\(\d\)(?:SU[1-9]\d?|ES20\d{4})?)$`, "Release as Cisco lists it, no spaces, for example 12.6(1), 12.6(1)ES3, 12.5(1)SU or 15.0(1)SU1.",
-    ["12.6(1)","12.6(1)ES3","12.5(1)SU","15.0(1)SU1"],
-    ["12.5(1)SU1","12.5(1)_SU","11.6(1)ES","12.6(1) ES3","12.6(1)ES03","15.0(1)SU01","10.0(1)","10.6(1)","11.1(1)"]),
 );
 
 const PATTERN_SLUGS = new Set(PATTERNS.map((c) => c.slug));
@@ -454,8 +446,14 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 //   not_listed (r4 M1).
 // - fortisandbox-cloud and fortisandbox-paas: some records list only the other numbering scheme (24.1, 23.4.4374) under
 //   defaultStatus unaffected, so every three-part version falls to not_affected (r4 M2).
+// - cisco-license-on-prem: records list only the newest affected release (CVE-2024-20419 lists only 8-202206, the
+//   advisory says "and earlier"), so earlier releases, including other trains, give not_listed (r6 M1).
+// - cisco-finesse: CVE-2024-20404 and CVE-2024-20405 list only 12.6(2) builds while the advisory covers 11.6(1) and
+//   earlier trains, so those give not_listed (r6 M2).
 // Fireware OS is held too (see N2b).
 const HELD_NO_PATTERN = [
+  "cisco-license-on-prem",
+  "cisco-finesse",
   "cisco-telepresence-video-communication-server-vcs-expressway",
   "fortisandbox-cloud",
   "fortisandbox-paas",
@@ -508,10 +506,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (11: Meraki MR left the list when it was held in U2.4e); null or absent, as the lint rejects an empty string.
-test("P6: the 46 U2.4e products plus the 11 earlier ones carry a pattern; the 14 held products carry none; 11 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 57);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 57);
-  assert.equal(HELD_NO_PATTERN.length, 14);
+test("P6: the 44 U2.4e products plus the 11 earlier ones carry a pattern; the 16 held products carry none; 11 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 55);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 55);
+  assert.equal(HELD_NO_PATTERN.length, 16);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 11);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
@@ -544,10 +542,14 @@ const pilotAffected = (id: string): CnaAffected[] => {
   assert.ok(r, `${id} missing from pilot-cves.json`);
   return r.affected;
 };
-// CVE-2021-28799 (HBS 3), minimal real entries copied from the hosted record; CVE data is parsed, never run.
-const HBS_28799: CnaAffected[] = [
-  { vendor: "QNAP Systems Inc.", product: "HBS 3", defaultStatus: "unknown", versions: [{ version: "unspecified", lessThan: "v16.0.0419", versionType: "custom", status: "affected" }] },
-];
+// CVE-2021-28799 (HBS 3), all six real entries copied from the hosted record; CVE data is parsed, never run.
+const hbsEntry = (lessThan: string): CnaAffected => ({
+  vendor: "QNAP Systems Inc.",
+  product: "HBS 3",
+  defaultStatus: "unknown",
+  versions: [{ version: "unspecified", lessThan, versionType: "custom", status: "affected" }],
+});
+const HBS_28799: CnaAffected[] = ["v16.0.0415", "v3.0.210412", "v3.0.210411", "v3.0.210411", "v16.0.0419", "v16.0.0419"].map(hbsEntry);
 for (const [id, slug, version, want] of [
   ["CVE-2025-68404", "qurouter", "2.6.4.1", "not_affected"],
   ["CVE-2025-68404", "qurouter", "2.6.4.0", "affected"],
@@ -561,6 +563,9 @@ for (const [id, slug, version, want] of [
   });
 test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v16.0.0418 is affected", () => {
   assert.equal(verdictOf(HBS_28799, "hybrid-backup-sync", "v16.0.0418"), "affected");
+});
+test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v3.0.210410 is affected (3.0 train, all six entries)", () => {
+  assert.equal(verdictOf(HBS_28799, "hybrid-backup-sync", "v3.0.210410"), "affected");
 });
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
