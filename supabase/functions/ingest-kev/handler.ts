@@ -64,8 +64,9 @@ export const FETCH_CONCURRENCY = 4;
 
 // Records pulled in per run. A record fetch is about 0.1-0.5 s and its parse
 // a few ms of CPU (the 2.3 MB CVE-2024-20481 takes 64 to 92 ms locally; one at
-// the 4 MiB cap perhaps 250 ms); 20 keeps the run inside 2 s CPU and the
-// deadline, since records over 1 MiB are rare. The rest wait for the next run (cursor
+// the 4 MiB cap perhaps 250 ms, more on hosted); 20 keeps the run inside 2 s
+// CPU and the deadline only while records over 1 MiB stay rare (a handful in
+// cvelistV5 today), not for 20 records at the cap. The rest wait for the next run (cursor
 // "pending").
 export const MAX_PULL_INS = 20;
 

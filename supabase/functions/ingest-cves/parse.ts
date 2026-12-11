@@ -16,7 +16,7 @@ export const DELTALOG_URL = `${RAW_BASE}deltaLog.json`;
 export const LIMITS = {
   // Hard cap: a fetched record longer than this is invalid_record, before JSON.parse. The
   // largest real record seen is 2,293,524 chars raw (CVE-2024-20481: indentation and a
-  // 949 KB CISA-ADP block).
+  // CISA-ADP block of 948,740 chars minified).
   maxRecordChars: 4_194_304,
   maxCnaChars: 1_048_576, // a CNA container longer than this, minified, is invalid_record
   maxRefUrlChars: 2048, // a longer reference URL is dropped
@@ -638,7 +638,9 @@ async function parseChecked(
   if (!isObject(rec.containers) || !isObject(rec.containers.cna)) throw new InvalidRecord("record has no CNA container");
   const cna = rec.containers.cna;
   // Only CNA data decides a verdict, so the size limit is on the CNA part, not the raw text.
-  // ADP size is bounded only by the hard cap and maxAffectedEntries.
+  // ADP size is bounded only by the hard cap and maxAffectedEntries. Known gap: ADP data
+  // can still make the whole record invalid_record (CNA + ADP entries over
+  // maxAffectedEntries, or ADP too deep or holding bad text), losing its CNA rules.
   if (JSON.stringify(cna).length > LIMITS.maxCnaChars) throw new InvalidRecord(`record CNA container is longer than ${LIMITS.maxCnaChars} characters`);
   const adps: Json[] = rec.containers.adp === undefined ? [] : rec.containers.adp;
   if (!Array.isArray(adps) || !adps.every(isObject)) throw new InvalidRecord("record adp is not a list of objects");
