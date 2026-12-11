@@ -15,8 +15,9 @@ set -euo pipefail
 
 # The 11 tables from 0001_init.sql and ops_status (U1.8). A new table must be added here; the pgTAP
 # test (access.sql) covers new objects without edits. The service-role step
-# fails if the API lists any table or function not named here (the anon
-# OpenAPI root may be denied on hosted, so it cannot be relied on).
+# fails if the API lists any table or function not named here: TABLES names the
+# allowed tables, and the `want` list in the service-role step names the allowed
+# RPCs (the anon OpenAPI root may be denied on hosted, so it cannot be relied on).
 TABLES=(vendors products product_aliases cve_records cve_signals affected_entries
         jobs ingest_state ingest_runs ingest_issues publish_log
         ops_status)  # U1.8 (0009): the one-row ops snapshot; service_role select only
@@ -185,7 +186,7 @@ run_anon() {
   # inside it instead, so the message must name the function.
   api POST /rest/v1/rpc/claim_jobs '{"p_batch":1,"p_lease":"1 minute","p_kinds":["publish_vendor"]}'
   denied "anon rpc claim_jobs" "permission denied for function claim_jobs"
-  # seed_catalog (0003) is SECURITY INVOKER too; execute is granted to service_role only.
+  # seed_catalog is SECURITY DEFINER since 0013; execute is granted to service_role only.
   api POST /rest/v1/rpc/seed_catalog '{"p_catalog":{}}'
   denied "anon rpc seed_catalog" "permission denied for function seed_catalog"
   # complete_job, fail_job and purge_done_jobs (0006) are SECURITY INVOKER; service_role only.

@@ -60,7 +60,7 @@ Records published before 2024 are stored only when they are already stored (as K
 
 Per batch, a `backfill: batch N applied ...` line naming the first and last CVE id. At the end, one `backfill: vendor <slug> <n>` line per vendor (records in the window with a CNA entry matched to that vendor) and `backfill: OK {...}` with the counts: `scanned`, `in_window`, `stored`, `withdrawn`, `out_of_scope` (all out-of-scope records in the window, sent or not), `invalid`, `skipped_newer`, `batches`, `written`, `skipped`, `per_vendor`.
 
-A malformed, oversized or misnamed file, or a published record with no valid `datePublished`, is logged by CVE id, sent to `ingest_issues` as `invalid_record` and counted in `invalid`. The run goes on and exits 0; check `invalid` and `ingest_issues`.
+A malformed or oversized file, or a published record with no valid `datePublished`, is logged by CVE id, sent to `ingest_issues` as `invalid_record` and counted in `invalid`. A file whose name is not `CVE-<year>-<n>.json` is only logged and counted in `invalid` (it has no CVE id, so no issue row; the directory source does not yield one). The run goes on and exits 0; check `invalid` and `ingest_issues`.
 
 Record text is never printed. The key is never printed: it is redacted from every message, including database error bodies.
 
@@ -73,6 +73,6 @@ The run exits 1 and prints `backfill: failed: stopped in batch N (the last appli
 
 To resume, run the same workflow with the same `from` and `to`. Batches already applied are unchanged rows and write nothing again; only in-scope records and stored out-of-scope ones are sent again, so a re-run costs about as many batches as there are in-scope records, not the whole window.
 
-If the run fails with `putting back ingest_state.last_ok_at failed`, the batch was applied but `last_ok_at` may read as fresh until the next scheduled ingest run sets it; the lag alert can miss a stalled ingest for that time. The same holds when the run was killed (job cancelled, runner lost) between an apply and its restore. Run the same command again: its first applied batch puts back the last live ingest's `finished_at`. If the re-run applies no batch (`batches` is 0), nothing is put back; the next scheduled ingest run sets `last_ok_at` itself. Check that `ingest-cves` runs are succeeding.
+If the run fails with `putting back ingest_state.last_ok_at failed`, the batch was applied but `last_ok_at` may read as fresh until the next scheduled ingest run sets it; the lag alert can miss a stalled ingest for that time. The same holds when the run was killed (job cancelled, runner lost) between an apply and its restore. Run the same command again: its first applied batch puts back the last live ingest's `finished_at`. If the re-run applies no batch (`batches` is 0), nothing is put back; the next scheduled ingest run sets `last_ok_at` itself, if it succeeds. Check that `ingest-cves` runs are succeeding.
 
 While a batch holds the lock, a scheduled ingest tick that finds it held does nothing until the next tick. A long backfill can therefore delay ingest; because `last_ok_at` is put back, the lag alert shows that delay rather than hiding it.

@@ -15,7 +15,7 @@ Question: what `Access-Control-Allow-Origin` does a public object URL return; ca
 - Answer so far: unconfirmed. One community answer suggests `*` and no per-bucket setting on hosted. Nothing official confirms it for object URLs.
 
 Sources: https://supabase.com/docs/guides/storage/buckets/fundamentals ; https://github.com/orgs/supabase/discussions/35343 ; https://github.com/supabase/storage (`src/config.ts`).
-Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
+Date read: 2026-12-04. Status: docs only when read; the hosted probe ran on 2026-12-08 (section 5 wins).
 
 ## 2. cacheControl, Cache-Control header, CDN and Smart CDN
 
@@ -32,7 +32,7 @@ Question: the upload option, its default, how it maps to the response header, wh
 - Fit with D-50/D-53 (for the reader, not a decision): content-addressed files are write-once, so a long max-age is safe. `index.json` is replaced, so it needs a short max-age and is the file at risk of staleness on Free. The probe must measure how long a replaced object stays stale.
 
 Sources: https://supabase.com/docs/reference/javascript/storage-from-upload ; https://supabase.com/docs/guides/storage/cdn/smart-cdn ; https://supabase.com/docs/guides/storage/cdn/fundamentals ; https://supabase.com/docs/guides/storage/uploads/standard-uploads ; https://github.com/supabase/storage (`src/storage/uploader.ts`).
-Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
+Date read: 2026-12-04. Status: docs only when read; the hosted probe ran on 2026-12-08 (section 5 wins).
 
 ## 3. Egress
 
@@ -45,7 +45,7 @@ Question: Free plan egress quota; does cached CDN egress count separately; what 
 - Measurement: real egress per fetch is measured after the backfill (BG-FULLFILL), not in this pass.
 
 Sources: https://supabase.com/docs/guides/platform/manage-your-usage/egress ; https://supabase.com/docs/guides/platform/billing-faq#fair-use-policy ; https://supabase.com/pricing .
-Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
+Date read: 2026-12-04. Status: docs only when read; the hosted probe ran on 2026-12-08 (section 5 wins).
 
 ## 4. Overwrite with upsert=false
 
@@ -56,13 +56,13 @@ Question: what do the docs say about overwriting an object when `upsert` is fals
 - Fit (reviewer's note, not a docs finding): write-once content-addressed files with `upsert=false` get a 400 on a repeat upload. A worker that retries must treat that as "already there" only after checking the content is the same. The probe should record the exact status and body.
 
 Source: https://supabase.com/docs/guides/storage/uploads/standard-uploads ; https://supabase.com/docs/reference/javascript/storage-from-upload .
-Date read: 2026-12-04. Status: docs only; hosted probe pending (Lane B, K-GO).
+Date read: 2026-12-04. Status: docs only when read; the hosted probe ran on 2026-12-08 (section 5 wins).
 
 ## 5. Hosted probe results (2026-12-08, Free plan)
 
 Run: `storage-probe.yml` run 48126089647 on `main`, 2026-12-08 18:46 to 18:48 UTC, against the hosted project (`<PROJECT_URL>` below), bucket `probe-cors-cache-20261208`. Script: `scripts/storage-probe.ts`, raw HTTP calls shaped like supabase-js. Every step's full headers are in the run's "Probe" step log and in its final `storage-probe: REPORT {...}` line. Object reads were anonymous, with `Origin: https://example.invalid`. Every object held `{}` except the replaced `with-cc.json`.
 
-Headers seen on every response: `server: cloudflare`, `cf-ray`, and `cf-cache-status` on all but OPTIONS. **Responses from `<PROJECT_URL>` are served through Cloudflare, part of Supabase's own Storage CDN.** This is a fact about the host, recorded for the owner; it is not a decision (see CLAUDE.md rule 7 and D-41).
+Headers seen on every response: `server: cloudflare`, `cf-ray`, and `cf-cache-status` on all but OPTIONS. **Responses from `<PROJECT_URL>` are served through Cloudflare, part of Supabase's own Storage CDN.** This is a fact about the host. The owner accepted it on 2026-12-09 and removed the hard "No Cloudflare" rule (dated lines on D-41 and D-50).
 
 | Step | Request | Result |
 |---|---|---|
@@ -113,7 +113,7 @@ What this settles:
 
 Still open: whether an overwrite purges the CDN copy (above); whether the CDN honours the one-year TTL for data files (no data file was seen as a HIT; correctness does not depend on it, because data files are content-addressed and never replaced); conditional requests and reading `ETag` from a page script (section 5); and egress (section 3).
 
-## Hosted probe plan for Lane B
+## Hosted probe plan for Lane B (done 2026-12-08)
 
 A Lane B HQ step runs this. It needs K-GO for the two steps that create and delete a bucket. Use a placeholder for the project URL. Put no keys in any log or doc; the service key comes from the environment in the step and is never echoed.
 
