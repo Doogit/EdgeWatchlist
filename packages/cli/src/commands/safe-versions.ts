@@ -59,11 +59,23 @@ function windowText(coverage: unknown): string {
 
 // The table's own date: the earliest row as_of by instant (rows may differ). A missing or malformed
 // value makes the date unstated.
-function tableDate(rows: Row[]): string {
+function earliestAsOf(rows: Row[]): string | null {
   const dates = rows.map((r) => (r as { as_of?: unknown }).as_of);
   const ok = (d: unknown): d is string => typeof d === "string" && RFC3339.test(d) && !Number.isNaN(Date.parse(d));
-  if (dates.length === 0 || !dates.every(ok)) return "an unstated date";
-  return show([...dates].sort((a, b) => Date.parse(a) - Date.parse(b))[0]);
+  if (dates.length === 0 || !dates.every(ok)) return null;
+  return [...dates].sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+}
+
+const tableDate = (rows: Row[]): string => {
+  const d = earliestAsOf(rows);
+  return d === null ? "an unstated date" : show(d);
+};
+
+// The index's last_ingest_at only tells that ingest went on; a table far older than it may have
+// stopped being rebuilt (checked here, not a refusal: the date is printed either way).
+function tableLags(rows: Row[], dataAt: string): boolean {
+  const d = earliestAsOf(rows);
+  return d !== null && Date.parse(dataAt) - Date.parse(d) > 24 * 3600 * 1000;
 }
 
 export async function safeVersions(
@@ -78,10 +90,12 @@ export async function safeVersions(
 
   const table: string[][] = [["product", "train", "lowest", "kind", "status"]];
   // A (product, train) pair that appears more than once is contradictory: every copy prints as unknown.
+  // Keyed on what the user sees, since escaping, collapsing and clipping are not one-to-one.
+  const keyOf = (row: Row) => JSON.stringify([show(row.product), show(row.train)]);
   const seen = new Map<string, number>();
-  for (const row of rows) seen.set(JSON.stringify([row.product, row.train]), (seen.get(JSON.stringify([row.product, row.train])) ?? 0) + 1);
+  for (const row of rows) seen.set(keyOf(row), (seen.get(keyOf(row)) ?? 0) + 1);
   for (const row of rows) {
-    if ((seen.get(JSON.stringify([row.product, row.train])) ?? 0) > 1) {
+    if ((seen.get(keyOf(row)) ?? 0) > 1) {
       table.push([show(row.product), show(row.train), "-", "-", "unknown"]);
       continue;
     }
@@ -89,7 +103,7 @@ export async function safeVersions(
     // other row prints as unknown or with its own known status and no version.
     const known = STATUSES.has(row.status as string);
     const clear = row.status === "clear_from";
-    const usable = clear && typeof row.lowest_clear === "string" && row.lowest_clear !== "" && KINDS.has(row.lowest_clear_kind as string);
+    const usable = clear && typeof row.lowest_clear === "string" && row.lowest_clear.trim() !== "" && KINDS.has(row.lowest_clear_kind as string);
     if (clear && !usable) table.push([show(row.product), show(row.train), "-", "-", "unknown"]);
     else if (!known) table.push([show(row.product), show(row.train), "-", "-", "unknown"]);
     else if (usable) {
@@ -104,6 +118,9 @@ export async function safeVersions(
   const out = [
     "Per product and release train: the lowest version with no listed CVE.",
     `Window: ${windowText(r.data.coverage)}. Table as of ${tableDate(rows)}. Data as of ${r.index.status.last_ingest_at}.`,
+    ...(tableLags(rows, r.index.status.last_ingest_at)
+      ? ["Warning: the table is more than 24 hours older than the data; it may have stopped being rebuilt."]
+      : []),
     "",
     ...(rows.length === 0 ? ["no rows in the published table"] : lines),
     "",
