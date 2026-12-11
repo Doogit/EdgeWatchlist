@@ -344,7 +344,7 @@ test("E6: hostile strings give a valid Markdown table: one row per group, the sa
   for (const l of md.split("\n")) assert.ok(l.length < 2000, "no line carries a 10 kB cell");
   assert.ok(md.includes("…"), "the capped cell is marked with an ellipsis");
   assert.ok(!md.includes("<") && !md.includes(">"), "no raw angle brackets reach the Markdown");
-  assert.ok(md.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "angle brackets are HTML-escaped");
+  assert.ok(md.includes("&lt;script&gt;alert\\(1\\)&lt;/script&gt;"), "angle brackets are HTML-escaped");
 });
 
 test("E6: ampersand and backslash are escaped first, so entities and pipes stay literal", () => {

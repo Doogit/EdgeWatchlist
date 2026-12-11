@@ -477,6 +477,23 @@ test("--inactivity: 44 days 23 hours exits 0 and 45 days exactly exits 1", async
   assert.equal((await run(["--inactivity"], commitFetch(daysAgo(45)))).code, 1);
 });
 
+test("--inactivity: an oversize repository or commit body exits 1, even when it would otherwise pass", async () => {
+  const pad = "x".repeat(MAX_BODY_BYTES);
+  const good = { repo: JSON.stringify({ default_branch: "main" }), commit: JSON.stringify({ commit: { committer: { date: daysAgo(3) } } }) };
+  const ok = fakeFetch(({ url }) => new Response(new URL(url).pathname === `/repos/${REPO}` ? good.repo : good.commit, { status: 200 }));
+  assert.equal((await run(["--inactivity"], ok)).code, 0);
+  for (const big of [
+    { repo: JSON.stringify({ default_branch: "main", pad }), commit: good.commit },
+    { repo: good.repo, commit: JSON.stringify({ commit: { committer: { date: daysAgo(3) } }, pad }) },
+  ]) {
+    const f = fakeFetch(({ url }) => new Response(new URL(url).pathname === `/repos/${REPO}` ? big.repo : big.commit, { status: 200 }));
+    const r = await run(["--inactivity"], f);
+    assert.equal(r.code, 1, r.log);
+    assert.ok(r.lines.some((l) => l.startsWith("FAIL")), r.log);
+    assertSafeLog(r.lines);
+  }
+});
+
 test("--inactivity: an unparseable date, a future date, a missing field and an HTTP error each exit 1", async () => {
   assert.equal((await run(["--inactivity"], commitFetch(daysAgo(3)))).code, 0);
   for (const date of ["", "yesterday", "2026-12-09", iso(NOW.getTime() + 60 * 60 * 1000)]) {

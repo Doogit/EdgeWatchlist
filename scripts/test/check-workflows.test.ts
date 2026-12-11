@@ -346,6 +346,10 @@ test("rule 5: a supabase-prod workflow runs only on push to main, schedule and w
   }
 });
 
+test("rule 5: push to main with paths, schedule, and another trigger when every supabase-prod job is gated on dispatch, pass", () => {
+  assert.deepEqual(checkRepo(`${repos}pass-prod-triggers`), { files: 2, violations: [] });
+});
+
 test("model-text.yml generate (model key) and publish (supabase-prod) pass, with backfill", () => {
   assert.deepEqual(checkRepo(`${repos}pass-model-text-allowlist`), { files: 2, violations: [] });
 });
