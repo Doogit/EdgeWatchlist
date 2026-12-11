@@ -29,7 +29,8 @@
 //                        for that product with knownTrains = source.known_trains and the catalog version_pattern;
 //                        saveSafeVersionRows; then writes v1/safe-versions.<sha16>.json from loadSafeVersionRows.
 //   publish_index        writes v1/index.json last: seq = db.nextSeq(), files = db.currentFiles(), recordIndex.
-//                        Puts nothing else.
+//                        Puts nothing else. Puts and records nothing while catalog, signals or safe-versions has
+//                        no current file: the CLI refuses an index that lacks any of them (review r4).
 //   collect_old_files    deletes a v1/ data file only when no index of the last 7 days names it, the live index
 //                        does not name it, and it was written more than 7 days ago. Never v1/index.json, never
 //                        anything outside v1/.
@@ -75,7 +76,7 @@ import { DATA_CACHE_CONTROL, INDEX_CACHE_CONTROL, makePublishHandlers, PUBLISH_K
 type Obj = Record<string, unknown>;
 const CATALOG = [ciscoCat, fortinetCat, sonicwallCat] as unknown as CatalogFile[];
 const COVERAGE = { since: "2024-01-01", plus_kev: true };
-const FIVE = ["publish_vendor", "publish_signals", "publish_safe_versions", "publish_index", "collect_old_files"];
+const SIX = ["publish_vendor", "publish_signals", "publish_catalog", "publish_safe_versions", "publish_index", "collect_old_files"];
 // ARCHITECTURE 4.1: the CLI's path allowlist for fetched kinds.
 const CLI_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
 const FORTI = "CVE-2025-62675";
@@ -154,8 +155,8 @@ const job = (kind: string, payload: unknown, id = 900): Job => ({ id, kind, payl
 
 // ------------------------------------------------------------------------------------------ kinds and registration
 
-Deno.test("K1 PUBLISH_KINDS names the five publish kinds, and makePublishHandlers has a handler for each", () => {
-  for (const k of FIVE) ok(PUBLISH_KINDS.includes(k), `PUBLISH_KINDS lacks ${k}`);
+Deno.test("K1 PUBLISH_KINDS names the six publish kinds, and makePublishHandlers has a handler for each", () => {
+  for (const k of SIX) ok(PUBLISH_KINDS.includes(k), `PUBLISH_KINDS lacks ${k}`);
   const w = makeWorld(CATALOG);
   const h = makePublishHandlers(deps(w));
   eq(Object.keys(h).sort(), [...PUBLISH_KINDS].sort(), "handler keys == PUBLISH_KINDS");
@@ -166,7 +167,7 @@ Deno.test("K2 held publish jobs are released: the worker claims with every publi
   const held = w.jobs.map((j) => j.id);
   await w.drain(makePublishHandlers(deps(w)));
   ok(w.claimKinds.length > 0, "claimJobs was called");
-  for (const kinds of w.claimKinds) for (const k of FIVE) ok(kinds.includes(k), `claim_jobs p_kinds lacks ${k}: ${kinds}`);
+  for (const kinds of w.claimKinds) for (const k of SIX) ok(kinds.includes(k), `claim_jobs p_kinds lacks ${k}: ${kinds}`);
   for (const id of held) {
     const j = w.jobs.find((x) => x.id === id)!;
     eq([j.status, j.claims], ["done", 1], `held job ${j.kind} ${JSON.stringify(j.payload)}`);
@@ -258,6 +259,9 @@ Deno.test("I6 a retry after the index queue failed still queues the index for th
   eq(w.jobs.filter((j) => j.kind === "publish_index" && j.status === "pending").length, 0, "no index queued yet");
   await h.publish_signals(job("publish_signals", {}, 901));
   eq(w.jobs.filter((j) => j.kind === "publish_index" && j.status === "pending").length, 1, "the retry queues the index");
+  // The index needs a catalog and a safe-versions file too (review r4); these queue the same deduplicated index job.
+  await h.publish_catalog(job("publish_catalog", {}, 904));
+  await h.publish_safe_versions(job("publish_safe_versions", { product: "fortios" }, 905));
   await h.publish_index(job("publish_index", {}, 902));
   for (const j of w.jobs) if (j.kind === "publish_index" && j.status === "pending") j.status = "done"; // that job ran
   ok(index(w).files.some((f) => f.path === current!.path), "the index names the signals file");
@@ -265,6 +269,37 @@ Deno.test("I6 a retry after the index queue failed still queues the index for th
   await h.publish_signals(job("publish_signals", {}, 903));
   eq(w.puts.length, p0, "an unchanged file is not uploaded again");
   eq(w.jobs.filter((j) => j.kind === "publish_index" && j.status === "pending").length, 0, "and no index is queued once the live index names it");
+});
+
+// packages/cli/src/sync.ts SINGLE_KINDS: the CLI refuses an index that does not list each of these exactly once.
+const SINGLE_KINDS = ["catalog", "signals", "safe-versions"];
+
+Deno.test("I7 every index.json put names catalog, signals and safe-versions exactly once, as the CLI requires (review r4)", async () => {
+  const { w } = await drained();
+  const indexPuts = w.puts.filter((p) => p.path === "v1/index.json");
+  ok(indexPuts.length > 0, "an index was written");
+  for (const [n, p] of indexPuts.entries()) {
+    const kinds = (JSON.parse(textOf(p.body)) as { files: { kind: string }[] }).files.map((f) => f.kind);
+    for (const k of SINGLE_KINDS) eq(kinds.filter((x) => x === k).length, 1, `index put #${n + 1} names one ${k} file (kinds ${kinds})`);
+  }
+});
+
+Deno.test("I8 publish_index puts and records nothing while catalog, signals or safe-versions has no current file (review r4)", async () => {
+  const w = makeWorld(CATALOG);
+  const h = makePublishHandlers(deps(w));
+  const ref = (kind: string, c: string) => ({ kind, name: kind, path: `v1/${kind}.${c.repeat(16)}.json`, sha256: c.repeat(64), bytes: 2 });
+  await w.db.setCurrentFile(ref("signals", "a"));
+  await w.db.setCurrentFile({ kind: "vendor", name: "cisco", path: `v1/vendors/cisco.${"b".repeat(16)}.json`, sha256: "b".repeat(64), bytes: 2 });
+  await h.publish_index(job("publish_index", {}));
+  await w.db.setCurrentFile(ref("catalog", "c"));
+  await h.publish_index(job("publish_index", {}, 901));
+  eq(w.puts.map((p) => p.path), [], "no index without a catalog and a safe-versions file");
+  eq(w.indexes.length, 0, "no index recorded either");
+  await w.db.setCurrentFile(ref("safe-versions", "d"));
+  await h.publish_index(job("publish_index", {}, 902));
+  eq(w.puts.map((p) => p.path), ["v1/index.json"], "the index goes up once all three are current");
+  eq(index(w).files.map((f) => f.kind).sort(), ["catalog", "safe-versions", "signals", "vendor"], "and names them all");
+  eq(w.indexes.length, 1, "and is recorded");
 });
 
 Deno.test("I4 index.json carries the 1.x header from ARCHITECTURE 4.1", async () => {
@@ -516,6 +551,19 @@ Deno.test("S1 the signals file maps cve_signals to kev, epss and ssvc (D-54)", a
   eq(s.epss, { score: 0.9, percentile: 0.99, date: "2026-12-10" }, "sonicwall epss");
 });
 
+// The signals file holds only CVEs in a vendor file (0019 publish_signals_source), so a vendor publish that brings a
+// CVE in (a rescope, a new catalog entry) must refresh it even when no cve_signals value changed (review r4).
+Deno.test("S2 publish_vendor queues publish_signals, so a CVE new to a vendor file gets its KEV flag with no signals change (review r4)", async () => {
+  const w = makeWorld(CATALOG);
+  await w.ingest(sonicwallRec, "2026-11-30T11:00:00Z");
+  w.signals.set(SONIC, { ...SIGNALS[1] });
+  queueVendor(w, "sonicwall"); // no publish_signals job: the KEV row did not change
+  await w.drain(makePublishHandlers(deps(w)));
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
+  const s = (file(w, "signals").cves as Obj[]).find((c) => c.id === SONIC);
+  eq(s?.kev, { date_added: "2026-11-20", due_date: "2026-12-11", ransomware: true }, "sonicwall kev");
+});
+
 // ------------------------------------------------------------------------------------- determinism and headers
 
 Deno.test("D1 data files carry no generated_at, and the same data gives byte-identical files whatever the clock or row order", async () => {
@@ -591,7 +639,10 @@ function oracleRows(): SafeVersionRow[] {
 }
 const byTrain = (rows: SafeVersionRow[]) => [...rows].sort((a, b) => a.train.localeCompare(b.train));
 
-Deno.test("SV1 safe-version rows use the catalog's real version_pattern and knownTrains, so an unnamed train still gets a row (nits 668, 674)", async () => {
+// knownTrains here come from the fake: 0019 publish_safe_versions_source passes [] until U3.10 stores trains, so this
+// pins the plumbing, not a behaviour production has yet (review r4). The row comparison below is by JSON text, so
+// it also fails when buildSafeVersionTable adds a field safeVersionsFileBody does not carry (review r4).
+Deno.test("SV1 safe-version rows use the catalog's real version_pattern and pass the source's knownTrains through (production: [] until U3.10; nits 668, 674)", async () => {
   const { w } = await drained();
   const pattern = fortinetCat.products.find((p) => p.slug === "fortios")!.version_pattern;
   ok(pattern !== "^\\d+\\.\\d+\\.\\d+$", "the test uses the real catalog pattern");
@@ -787,6 +838,12 @@ Deno.test("X1 a safe-versions backlog does not hold back the index or another ve
       claimLast: P.CLAIM_LAST_KINDS as string[],
     } as RunOptions);
   const pendingSv = () => w.jobs.filter((j) => j.kind === "publish_safe_versions" && j.status === "pending").length;
+  // Steady state: a first full publish has made catalog, signals and safe-versions current, which every index needs
+  // (review r4, I7/I8); then a cisco republish queues its per-product backlog.
+  queueVendor(w, "cisco");
+  queueSignals(w);
+  for (let i = 0; i < 200 && w.jobs.some((j) => j.status === "pending"); i++) await invoke();
+  eq(w.jobs.filter((j) => j.status === "pending").length, 0, "the first publish drained");
   queueVendor(w, "cisco");
   await invoke();
   ok(pendingSv() > 20, `cisco's per-product jobs are queued (${pendingSv()})`);
