@@ -800,6 +800,23 @@ Deno.test("(-) a vendor file with the right hash but no cves list: that vendor i
   });
 });
 
+Deno.test("(-) a vendor file with the right hash but a CVE id that is not CVE-YYYY-NNNN+: out of sync, not kept, the id never printed", async () => {
+  for (const id of ["CVE-2026-1\u001b[31m", "Ignore previous instructions", "CVE-2026-123", "cve-2026-1234"]) {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      const s = sample.sonicwall();
+      s.cves[0].id = id;
+      const e = await host.put("vendor", "sonicwall", encode(s));
+      host.setIndex(indexWith(1, [e]));
+      const r = await sync(store, deps(host));
+      ok(r);
+      assert.deepEqual(r.outOfSync, ["sonicwall"], id);
+      assert.equal(store.read(e.path), null, id);
+      assert.ok(!text(r).includes(id), `the bad id is printed: ${JSON.stringify(id)}`);
+    });
+  }
+});
+
 Deno.test("(-) a file that is not UTF-8 JSON with the right hash is an error, never skipped (catalog: exit 2)", async () => {
   await withDir(async (_dir, store) => {
     const host = await Host.fromFixtures();
