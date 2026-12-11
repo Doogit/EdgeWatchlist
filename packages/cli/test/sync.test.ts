@@ -33,7 +33,7 @@ const BASE = "https://data.example.test/storage/v1/object/public/published/";
 const INDEX = "v1/index.json";
 const isWindows = Deno.build.os === "windows";
 
-type Req = { method: string; url: string; path: string; headers: [string, string][] };
+type Req = { method: string; url: string; path: string; headers: [string, string][]; redirect: RequestRedirect };
 
 // A fake data host. files maps a published path ("v1/...") to its body; an override answers a path
 // instead (n: how many times that path was asked for before this request).
@@ -77,7 +77,7 @@ class Host {
   fetch: typeof fetch = async (input, init) => {
     const req = new Request(input, init);
     const path = req.url.startsWith(BASE) ? req.url.slice(BASE.length) : req.url;
-    this.requests.push({ method: req.method, url: req.url, path, headers: [...req.headers] });
+    this.requests.push({ method: req.method, url: req.url, path, headers: [...req.headers], redirect: req.redirect });
     const n = this.counts.get(path) ?? 0;
     this.counts.set(path, n + 1);
     const o = this.overrides.get(path);
@@ -208,6 +208,7 @@ Deno.test("requests: only GETs of whole files, index.json first, then every file
     for (const e of baseFiles().filter((f) => f.kind === "vendor")) assert.equal(host.gets(e.path), 1, e.path);
     for (const r of host.requests) {
       assert.equal(r.method, "GET");
+      assert.equal(r.redirect, "error", `a redirect must not send ${r.path} to another host`);
       assert.equal(r.url, BASE + r.path, "the URL is the base URL plus the index path, nothing more");
       assert.ok(!r.url.includes("?") && !r.url.includes("#"), r.url);
       const names = r.headers.map(([k]) => k);
@@ -405,7 +406,7 @@ Deno.test("(-) a 404 that persists after the index refetch is a mismatch: vendor
     ok(r);
     assert.deepEqual(r.outOfSync, ["fortinet"]);
     assert.equal(host.gets(INDEX), 2);
-    assert.ok(host.gets(forti.path) <= 2, "retries are capped");
+    assert.equal(host.gets(forti.path), 2, "once per index, no more");
     await assertHolds(
       store,
       baseFiles().filter((f) => f.name !== "fortinet"),
@@ -421,7 +422,7 @@ Deno.test("(-) a 404 on the catalog that persists after the index refetch: exit 
     const r = await sync(store, deps(host));
     fails(r);
     assert.equal(host.gets(INDEX), 2);
-    assert.ok(host.gets(cat.path) <= 2, "retries are capped");
+    assert.equal(host.gets(cat.path), 2, "once per index, no more");
     assert.equal(readLocalIndex(store), null);
   });
 });
@@ -708,6 +709,15 @@ const badIndexes: [string, (idx: Json) => void][] = [
   ["an entry's bytes is a string", (i) => (i.files[0].bytes = "3703")],
   ["an entry's name is missing", (i) => delete i.files[0].name],
   ["an entry's kind is missing", (i) => delete i.files[0].kind],
+  ["an entry's bytes is over the 10 MiB bucket limit", (i) => (i.files[0].bytes = 10 * 1024 * 1024 + 1)],
+  ["two entries for one vendor", (i) => i.files.push({ ...i.files[1] })],
+  ["two catalog entries", (i) => i.files.push({ ...i.files[0] })],
+  ["no catalog entry", (i) => (i.files = i.files.filter((e: Entry) => e.kind !== "catalog"))],
+  ["no signals entry", (i) => (i.files = i.files.filter((e: Entry) => e.kind !== "signals"))],
+  ["no safe-versions entry", (i) => (i.files = i.files.filter((e: Entry) => e.kind !== "safe-versions"))],
+  ["status.last_ingest_at with a trailing comment", (i) => (i.status.last_ingest_at = "2026-12-02T12:00:00Z (now)")],
+  ["status.last_ingest_at not RFC 3339", (i) => (i.status.last_ingest_at = "December 2, 2026 12:00 UTC")],
+  ["status.last_ingest_at with no zone", (i) => (i.status.last_ingest_at = "2026-12-02T12:00:00")],
 ];
 
 for (const [label, change] of badIndexes) {
@@ -762,6 +772,8 @@ const badEntries: [string, Json][] = [
   ["kind texts on a vendor path", { kind: "texts", name: "texts", path: `v1/vendors/x.${H16}.json` }],
   ["kind model-text on a texts path", { kind: "model-text", name: "model-text", path: `v1/texts.${H16}.json` }],
   ["texts path with no hash", { kind: "texts", name: "texts", path: "v1/texts.json" }],
+  ["kind toString (an Object prototype name)", { kind: "toString", name: "toString", path: `v1/toString.${H16}.json` }],
+  ["kind constructor (an Object prototype name)", { kind: "constructor", name: "constructor", path: `v1/constructor.${H16}.json` }],
 ];
 
 for (const [label, entry] of badEntries) {
@@ -846,6 +858,110 @@ Deno.test("(-) a vendor file with the right hash but a CVE id that is not CVE-YY
       assert.ok(!text(r).includes(id), `the bad id is printed: ${JSON.stringify(id)}`);
     });
   }
+});
+
+Deno.test("(-) a vendor file whose vendor field is not its index name: out of sync, not kept", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const e = await host.put("vendor", "fortinet", encode(sample.sonicwall()));
+    host.setIndex(indexWith(1, [e]));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(r.outOfSync, ["fortinet"]);
+    assert.equal(store.read(e.path), null);
+  });
+});
+
+Deno.test("(-) a catalog file with schema_version 2.0 says to update the CLI", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const e = await host.put("catalog", "catalog", encode({ ...sample.catalog(), schema_version: "2.0" }));
+    host.setIndex(indexWith(1, [e]));
+    const r = await sync(store, deps(host));
+    fails(r);
+    assert.match(text(r), /catalog.*update the CLI/);
+  });
+});
+
+Deno.test("(-) not modified (304) but a held file was deleted or changed: it is fetched again", async () => {
+  for (const damage of ["delete", "corrupt"]) {
+    await withDir(async (dir, store) => {
+      const host = await Host.fromFixtures();
+      ok(await sync(store, deps(host)));
+      const forti = baseFiles().find((f) => f.name === "fortinet")!;
+      if (damage === "delete") await Deno.remove(`${dir}/${forti.path}`);
+      else await Deno.writeFile(`${dir}/${forti.path}`, new TextEncoder().encode("{}"));
+      host.reset();
+      const r = await sync(store, deps(host));
+      ok(r);
+      assert.equal(host.gets(forti.path), 1, damage);
+      await assertHolds(store, baseFiles());
+    });
+  }
+});
+
+Deno.test("(-) an unreadable missing-records.json is kept aside under a new name, not lost", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    const junk = new TextEncoder().encode("{ not json");
+    store.write("missing-records.json", junk);
+    host.setIndex(indexWith(2));
+    host.reset();
+    const r = await sync(store, deps(host));
+    ok(r);
+    const aside = `missing-records.unreadable-${INGEST_AT + HOUR}.json`;
+    assert.match(text(r), new RegExp(aside.replaceAll(".", "\\.")));
+    assert.deepEqual(store.read(aside), junk);
+    assert.deepEqual(readMissingRecords(store), []);
+  });
+});
+
+Deno.test("(-) a missing-records.json entry with a bad CVE id is unreadable, never printed", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    const bad = [{ vendor: "fortinet", cve: "CVE-1\u001b[2J", reason: MISSING_REASON }];
+    store.write("missing-records.json", encode(bad));
+    host.setIndex(indexWith(2));
+    host.reset();
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.ok(!text(r).includes("\u001b"), "the stored id is printed");
+    assert.deepEqual(r.missing, []);
+  });
+});
+
+Deno.test("(-) after a 404, a refetched index with a lower seq than the first is refused", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const c = sample.catalog();
+    c.note = "published then replaced";
+    const gone = await entryFor("catalog", "catalog", encode(c)); // never served: 404
+    const first = encode(indexWith(3, [gone]));
+    const second = encode(indexWith(2));
+    host.overrides.set(INDEX, (n) => new Response(n === 0 ? first : second));
+    const r = await sync(store, deps(host));
+    fails(r);
+    assert.match(text(r), /seq 2 is older/);
+    assert.equal(readLocalIndex(store), null);
+  });
+});
+
+Deno.test("(+) data files no longer named by the local index are removed from the data folder", async () => {
+  await withDir(async (dir, store) => {
+    const host = await Host.fromFixtures();
+    ok(await sync(store, deps(host)));
+    const f = sample.fortinet();
+    f.cves[0].title = "changed";
+    const e = await host.put("vendor", "fortinet", encode(f));
+    const idx = indexWith(2, [e]);
+    idx.files = idx.files.filter((x: Entry) => x.name !== "sonicwall");
+    host.setIndex(idx);
+    ok(await sync(store, deps(host)));
+    const want = [...idx.files.map((x: Entry) => x.path), "index.json", "missing-records.json"].sort();
+    assert.deepEqual(await listFiles(dir), want);
+  });
 });
 
 Deno.test("(-) a file that is not UTF-8 JSON with the right hash is an error, never skipped (catalog: exit 2)", async () => {
