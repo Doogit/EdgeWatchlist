@@ -1,0 +1,202 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-02T12:00:00Z",
+  "vendor": "fortinet",
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "cves": [
+    {
+      "id": "CVE-2026-104286",
+      "state": "published",
+      "title": null,
+      "published_at": "2026-10-01T19:17:38.938Z",
+      "updated_at": "2026-10-28T17:10:14.979Z",
+      "filed_by": "fortinet",
+      "filed_by_vendor": true,
+      "cvss_version": "3.1",
+      "cvss_score": 9.8,
+      "cvss_severity": "CRITICAL",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C",
+      "cvss_source": "cna",
+      "cvss_cna": {
+        "score": 9.8,
+        "version": "3.1",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C"
+      },
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/FG-IR-26-175",
+          "name": "https://fortiguard.fortinet.com/psirt/FG-IR-26-175"
+        }
+      ],
+      "entries": [
+        {
+          "product": "fortimail",
+          "product_raw": "FortiMail",
+          "default_status": "unaffected",
+          "platforms": [],
+          "rules": [
+            {
+              "kind": "range",
+              "status": "affected",
+              "lo": "8.0.0",
+              "hi": "8.0.1",
+              "hiInclusive": true,
+              "parser": "generic:range",
+              "raw": {
+                "version": "8.0.0",
+                "upper": "8.0.1"
+              }
+            },
+            {
+              "kind": "range",
+              "status": "affected",
+              "lo": "7.6.0",
+              "hi": "7.6.6",
+              "hiInclusive": true,
+              "parser": "generic:range",
+              "raw": {
+                "version": "7.6.0",
+                "upper": "7.6.6"
+              }
+            },
+            {
+              "kind": "range",
+              "status": "affected",
+              "lo": "7.4.0",
+              "hi": "7.4.8",
+              "hiInclusive": true,
+              "parser": "generic:range",
+              "raw": {
+                "version": "7.4.0",
+                "upper": "7.4.8"
+              }
+            },
+            {
+              "kind": "range",
+              "status": "affected",
+              "lo": "7.2.0",
+              "hi": "7.2.9",
+              "hiInclusive": true,
+              "parser": "generic:range",
+              "raw": {
+                "version": "7.2.0",
+                "upper": "7.2.9"
+              }
+            },
+            {
+              "kind": "range",
+              "status": "affected",
+              "lo": "7.0.0",
+              "hi": "7.0.9",
+              "hiInclusive": true,
+              "parser": "generic:range",
+              "raw": {
+                "version": "7.0.0",
+                "upper": "7.0.9"
+              }
+            }
+          ],
+          "has_unparsed": false,
+          "exact_only": false
+        }
+      ],
+      "adp_notes": []
+    },
+    {
+      "id": "CVE-2025-43892",
+      "state": "published",
+      "title": null,
+      "published_at": "2026-07-14T15:19:51.080Z",
+      "updated_at": "2026-11-17T15:00:23.017Z",
+      "filed_by": "fortinet",
+      "filed_by_vendor": true,
+      "cvss_version": "3.1",
+      "cvss_score": 3.9,
+      "cvss_severity": "LOW",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N/E:P/RL:O/RC:C",
+      "cvss_source": "cna",
+      "cvss_cna": {
+        "score": 3.9,
+        "version": "3.1",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N/E:P/RL:O/RC:C"
+      },
+      "references": [
+        {
+          "url": "https://fortiguard.fortinet.com/psirt/#5944",
+          "name": "https://fortiguard.fortinet.com/psirt/#5944"
+        }
+      ],
+      "entries": [
+        {
+          "product": "fortios",
+          "product_raw": "FortiOS",
+          "default_status": "unaffected",
+          "platforms": [],
+          "rules": [
+            {
+              "kind": "range",
+              "status": "affected",
+              "lo": "7.4.0",
+              "hi": "7.4.3",
+              "hiInclusive": true,
+              "parser": "generic:range",
+              "raw": {
+                "version": "7.4.0",
+                "upper": "7.4.3"
+              }
+            },
+            {
+              "kind": "range",
+              "status": "affected",
+              "lo": "7.2.0",
+              "hi": "7.2.14",
+              "hiInclusive": true,
+              "parser": "generic:range",
+              "raw": {
+                "version": "7.2.0",
+                "upper": "7.2.14"
+              }
+            },
+            {
+              "kind": "range",
+              "status": "affected",
+              "lo": "7.0.0",
+              "hi": "7.0.19",
+              "hiInclusive": true,
+              "parser": "generic:range",
+              "raw": {
+                "version": "7.0.0",
+                "upper": "7.0.19"
+              }
+            }
+          ],
+          "has_unparsed": false,
+          "exact_only": false
+        }
+      ],
+      "adp_notes": [
+        {
+          "container": "siemens-SADP",
+          "vendor_raw": "Siemens",
+          "product_raw": "RUGGEDCOM APE1808",
+          "default_status": "unknown",
+          "rules": [
+            {
+              "kind": "all",
+              "status": "affected",
+              "parser": "generic",
+              "raw": {
+                "version": "0",
+                "upper": "*"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unmapped_products": []
+}

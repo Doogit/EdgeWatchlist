@@ -1,0 +1,471 @@
+// U3.4 expected behaviour: JSON Schemas for every published file and the CLI output at schema_version 1.x (D-47).
+//
+// Layout these tests read:
+//   schemas/v1/<kind>.1.<minor>.schema.json         one schema per kind and 1.x minor version; a released one is
+//                                                   frozen (never edited), the highest minor is the newest
+//   schemas/v1/fixtures/<kind>.1.<minor>[.<label>].json
+//                                                   samples written by scripts/schema-samples.ts from real data run
+//                                                   through the real builders; frozen like the schemas
+// Kinds: index, catalog, vendor, signals, safe-versions, cli-output.
+//
+// The check script, scripts/check-schemas.ts (Ajv lives in the scripts workspace only), exports:
+//   validate(schemaPath: string, data: unknown): string[]   error messages; [] means valid
+//   checkSchemas(schemaDir?: string): string[]             every check below over a schemas/v1 folder (default the
+//                                                           repo's); one message per failure; [] means ok
+// and its CLI (`npm run check-schemas -w scripts`) exits 1 when checkSchemas finds anything. ci.yml runs it.
+//
+// Contract (D-47, ARCHITECTURE 4): within 1.x only fields are added, and consumers ignore unknown fields and unknown
+// enum values (in the verdict path the consumer turns an unknown value into unverified). So a 1.x schema allows
+// unknown properties at every object level and keeps enums open (any string), types and required fields closed, and
+// accepts any 1.x schema_version: output of a later 1.x must still validate against every frozen 1.x schema.
+import assert from "node:assert/strict";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { SAFE_VERSION_STATUSES } from "../../packages/matcher/src/safe-versions.ts";
+import { buildSamples, FIXTURES_DIR, SAMPLE_KINDS, SAMPLE_VERSION, sampleFileName, sampleText } from "../schema-samples.ts";
+
+type Obj = Record<string, unknown>;
+interface Api {
+  validate: (schemaPath: string, data: unknown) => string[];
+  checkSchemas: (schemaDir?: string) => string[];
+}
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const SCHEMA_DIR = join(ROOT, "schemas/v1");
+const SCHEMA_FILE = /^([a-z][a-z-]*)\.1\.(\d+)\.schema\.json$/;
+const SAMPLE_FILE = /^([a-z][a-z-]*)\.1\.(\d+)(?:\.([a-z0-9-]+))?\.json$/;
+
+async function api(): Promise<Partial<Api>> {
+  try {
+    // A URL, not a literal specifier, so the typecheck passes before the script exists.
+    return (await import(new URL("../check-schemas.ts", import.meta.url).href)) as Partial<Api>;
+  } catch {
+    return {};
+  }
+}
+
+// The first assertion of every test: the check script exists. Before the build it does not, so each test fails here.
+async function validator(): Promise<Api["validate"]> {
+  const { validate } = await api();
+  assert.equal(typeof validate, "function");
+  return validate as Api["validate"];
+}
+
+const list = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).sort() : []);
+function schemaFiles(kind: string): { minor: number; path: string }[] {
+  return list(SCHEMA_DIR)
+    .map((f) => SCHEMA_FILE.exec(f))
+    .filter((m): m is RegExpExecArray => m !== null && m[1] === kind)
+    .map((m) => ({ minor: Number(m[2]), path: join(SCHEMA_DIR, m[0]) }))
+    .sort((a, b) => a.minor - b.minor);
+}
+const newestSchema = (kind: string): string | undefined => schemaFiles(kind).at(-1)?.path;
+function sampleFiles(): { kind: string; file: string; path: string }[] {
+  return list(FIXTURES_DIR)
+    .map((f) => SAMPLE_FILE.exec(f))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m) => ({ kind: m[1], file: m[0], path: join(FIXTURES_DIR, m[0]) }));
+}
+const readSample = (file: string): Obj => JSON.parse(readFileSync(join(FIXTURES_DIR, file), "utf8")) as Obj;
+const schema10 = (kind: string): string => join(SCHEMA_DIR, `${kind}.1.0.schema.json`);
+const clone = <T>(x: T): T => structuredClone(x);
+
+// Path through the sample: object keys separated by dots; at an array, the first element that holds the rest of the path.
+function holds(x: unknown, segs: string[]): boolean {
+  if (segs.length === 0) return true;
+  if (Array.isArray(x)) return x.some((e) => holds(e, segs));
+  return typeof x === "object" && x !== null && segs[0] in x && holds((x as Obj)[segs[0]], segs.slice(1));
+}
+function parentOf(x: unknown, segs: string[]): Obj {
+  if (Array.isArray(x)) {
+    const e = x.find((y) => holds(y, segs));
+    assert.ok(e !== undefined, `sample has no ${segs.join(".")}`);
+    return parentOf(e, segs);
+  }
+  assert.ok(typeof x === "object" && x !== null && segs[0] in x, `sample has no ${segs.join(".")}`);
+  return segs.length === 1 ? (x as Obj) : parentOf((x as Obj)[segs[0]], segs.slice(1));
+}
+function withRemoved(sample: Obj, path: string): Obj {
+  const c = clone(sample);
+  const segs = path.split(".");
+  delete parentOf(c, segs)[segs[segs.length - 1]];
+  return c;
+}
+function withSet(sample: Obj, path: string, value: unknown): Obj {
+  const c = clone(sample);
+  const segs = path.split(".");
+  parentOf(c, segs)[segs[segs.length - 1]] = value;
+  return c;
+}
+// Adds an unknown key to every object in the tree.
+function withUnknownEverywhere(x: unknown): unknown {
+  if (Array.isArray(x)) return x.map(withUnknownEverywhere);
+  if (typeof x !== "object" || x === null) return x;
+  const out: Obj = {};
+  for (const [k, v] of Object.entries(x)) out[k] = withUnknownEverywhere(v);
+  out.x_added_in_a_later_1_x = { note: "unknown field", n: 1 };
+  return out;
+}
+
+// Required fields: what ARCHITECTURE section 4 lists for each file, plus the Rule fields types.ts requires.
+// Optional on purpose: fields marked "absent when ..." (cvss_cna, cvss_adp, the single CVSS set, kev, epss, ssvc and
+// each SSVC field, which may be "not assessed"), version_hint, generated_at outside index and CLI output, client and
+// device names in CLI output (agent mode hides them, D-66).
+const REQUIRED: Record<string, { sample: string; paths: string[] }> = {
+  index: {
+    sample: "index.1.0.json",
+    paths: [
+      "schema_version",
+      "generated_at",
+      "seq",
+      "rules_format",
+      "latest_cli_version",
+      "coverage",
+      "coverage.since",
+      "coverage.plus_kev",
+      "status",
+      "status.last_ingest_at",
+      "status.ingest_lag_minutes",
+      "attribution",
+      "files",
+      "files.kind",
+      "files.name",
+      "files.path",
+      "files.sha256",
+      "files.bytes",
+    ],
+  },
+  catalog: {
+    sample: "catalog.1.0.json",
+    paths: [
+      "schema_version",
+      "coverage",
+      "vendors",
+      "vendors.slug",
+      "vendors.name",
+      "vendors.profile",
+      "vendors.products",
+      "vendors.products.slug",
+      "vendors.products.name",
+      "vendors.products.version_pattern",
+      "vendors.products.platforms",
+      "vendors.products.aliases",
+      "vendors.products.aliases.vendor",
+      "vendors.products.aliases.product",
+      "vendors.out_of_scope",
+      "vendors.out_of_scope.vendor",
+      "vendors.out_of_scope.product",
+      "vendors.out_of_scope.reason",
+    ],
+  },
+  vendor: {
+    sample: "vendor.1.0.json",
+    paths: [
+      "schema_version",
+      "coverage",
+      "vendor",
+      "cves",
+      "unmapped_products",
+      "cves.id",
+      "cves.state",
+      "cves.title",
+      "cves.published_at",
+      "cves.updated_at",
+      "cves.filed_by",
+      "cves.filed_by_vendor",
+      "cves.references",
+      "cves.references.url",
+      "cves.entries",
+      "cves.adp_notes",
+      "cves.entries.product",
+      "cves.entries.default_status",
+      "cves.entries.platforms",
+      "cves.entries.rules",
+      "cves.entries.has_unparsed",
+      "cves.entries.exact_only",
+      "cves.entries.rules.kind",
+      "cves.entries.rules.status",
+      "cves.entries.rules.parser",
+      "cves.entries.rules.raw",
+    ],
+  },
+  signals: {
+    sample: "signals.1.0.json",
+    paths: [
+      "schema_version",
+      "coverage",
+      "cves",
+      "cves.id",
+      "cves.kev.date_added",
+      "cves.kev.due_date",
+      "cves.kev.ransomware",
+      "cves.epss.score",
+      "cves.epss.percentile",
+      "cves.epss.date",
+    ],
+  },
+  "safe-versions": {
+    sample: "safe-versions.1.0.json",
+    paths: [
+      "schema_version",
+      "coverage",
+      "rows",
+      "rows.product",
+      "rows.train",
+      "rows.lowest_clear",
+      "rows.lowest_clear_kind",
+      "rows.status",
+      "rows.cves",
+      "rows.not_listed",
+      "rows.as_of",
+      "rows.coverage",
+      "rows.coverage.since",
+      "rows.coverage.plus_kev",
+    ],
+  },
+  "cli-output": {
+    sample: "cli-output.1.0.json",
+    paths: [
+      "schema_version",
+      "generated_at",
+      "cli_version",
+      "rules_format",
+      "data",
+      "data.seq",
+      "data.age_minutes",
+      "coverage",
+      "attribution",
+      "devices",
+      "devices.counts",
+      "devices.counts.affected",
+      "devices.counts.unverified",
+      "devices.counts.not_affected",
+      "devices.counts.not_listed",
+      "rows",
+      "rows.cve",
+      "rows.verdict",
+      "rows.reason",
+      "rows.note",
+      "rows.fix",
+      "rows.priority",
+      "rows.priority_reasons",
+      "rows.change",
+      "rows.first_seen",
+      "rows.acknowledged_at",
+    ],
+  },
+};
+
+test("every file kind has a 1.0 schema, and every schema kind has a sample", async () => {
+  for (const kind of SAMPLE_KINDS) assert.equal(existsSync(schema10(kind)), true, `missing ${schema10(kind)}`);
+  const sampled = new Set(sampleFiles().map((s) => s.kind));
+  for (const f of list(SCHEMA_DIR)) {
+    const m = SCHEMA_FILE.exec(f);
+    if (!m) continue;
+    assert.ok(sampled.has(m[1]), `${f} has no sample in schemas/v1/fixtures`);
+    const s = JSON.parse(readFileSync(join(SCHEMA_DIR, f), "utf8")) as Obj;
+    assert.equal(typeof s.$schema, "string", `${f} declares no $schema dialect`);
+  }
+});
+
+test("the check script exports validate and checkSchemas", async () => {
+  const m = await api();
+  assert.equal(typeof m.validate, "function");
+  assert.equal(typeof m.checkSchemas, "function");
+});
+
+for (const s of sampleFiles()) {
+  test(`${s.file} validates against the 1.0 ${s.kind} schema`, async () => {
+    const validate = await validator();
+    const errors = validate(schema10(s.kind), readSample(s.file));
+    assert.equal(errors.length, 0, errors.join("; "));
+  });
+}
+
+for (const [kind, { sample, paths }] of Object.entries(REQUIRED)) {
+  test(`${kind}: the sample validates, and with any required field removed it fails`, async () => {
+    const validate = await validator();
+    const full = readSample(sample);
+    assert.equal(validate(schema10(kind), full).length, 0, `${sample} itself does not validate`);
+    for (const path of paths) {
+      assert.notEqual(validate(schema10(kind), withRemoved(full, path)).length, 0, `${kind} with ${path} removed still validates`);
+    }
+  });
+}
+
+test("unknown fields are allowed at every object level (D-47: consumers ignore them)", async () => {
+  const validate = await validator();
+  for (const s of sampleFiles()) {
+    const errors = validate(schema10(s.kind), withUnknownEverywhere(readSample(s.file)));
+    assert.equal(errors.length, 0, `${s.file}: ${errors.join("; ")}`);
+  }
+});
+
+test("enums are open: an unknown enum value validates; a wrong type still fails", async () => {
+  const validate = await validator();
+  const unknownValues: [string, string, string][] = [
+    ["vendor", "vendor.1.0.json", "cves.state"],
+    ["vendor", "vendor.1.0.json", "cves.entries.default_status"],
+    ["vendor", "vendor.1.0.json", "cves.entries.rules.kind"],
+    ["vendor", "vendor.1.0.json", "cves.entries.rules.status"],
+    ["safe-versions", "safe-versions.1.0.json", "rows.status"],
+    ["safe-versions", "safe-versions.1.0.json", "rows.lowest_clear_kind"],
+    ["index", "index.1.0.json", "files.kind"],
+    ["signals", "signals.1.0.json", "cves.ssvc.exploitation"],
+    ["cli-output", "cli-output.1.0.json", "rows.verdict"],
+    ["cli-output", "cli-output.1.0.json", "rows.priority"],
+    ["cli-output", "cli-output.1.0.json", "rows.change"],
+  ];
+  for (const [kind, sample, path] of unknownValues) {
+    const errors = validate(schema10(kind), withSet(readSample(sample), path, "added_in_a_later_1_x"));
+    assert.equal(errors.length, 0, `${kind} ${path} = unknown value: ${errors.join("; ")}`);
+  }
+  const wrongTypes: [string, string, string, unknown][] = [
+    ["vendor", "vendor.1.0.json", "cves.entries.rules.kind", 5],
+    ["vendor", "vendor.1.0.json", "cves.entries.rules", "not a list"],
+    ["index", "index.1.0.json", "files.bytes", "1589"],
+    ["index", "index.1.0.json", "seq", "1"],
+    ["safe-versions", "safe-versions.1.0.json", "rows.cves", "7"],
+    ["cli-output", "cli-output.1.0.json", "rows.priority_reasons", "track"],
+  ];
+  for (const [kind, sample, path, value] of wrongTypes) {
+    assert.notEqual(validate(schema10(kind), withSet(readSample(sample), path, value)).length, 0, `${kind} ${path} = ${JSON.stringify(value)} validates`);
+  }
+});
+
+test("1.0 schemas accept any 1.x schema_version and refuse any other", async () => {
+  const validate = await validator();
+  for (const s of sampleFiles()) {
+    const sample = readSample(s.file);
+    assert.equal(validate(schema10(s.kind), { ...sample, schema_version: "1.7" }).length, 0, `${s.file} at 1.7`);
+    for (const bad of ["2.0", "1", "1.0.0", 1, null]) {
+      assert.notEqual(validate(schema10(s.kind), { ...sample, schema_version: bad }).length, 0, `${s.file} at ${JSON.stringify(bad)}`);
+    }
+  }
+});
+
+test("vendor: cvss_cna and cvss_adp are optional, but when present hold score, version and vector", async () => {
+  const validate = await validator();
+  const fortinet = readSample("vendor.1.0.json");
+  const sonicwall = readSample("vendor.1.0.sonicwall.json");
+  // The real samples carry each object at least once.
+  assert.ok((fortinet.cves as Obj[]).some((c) => "cvss_cna" in c), "vendor.1.0.json has no cvss_cna");
+  assert.ok((sonicwall.cves as Obj[]).some((c) => "cvss_adp" in c), "vendor.1.0.sonicwall.json has no cvss_adp");
+  for (const sample of [fortinet, sonicwall]) {
+    assert.equal(validate(schema10("vendor"), sample).length, 0);
+    // (+) neither object on any CVE
+    const neither = clone(sample);
+    for (const c of neither.cves as Obj[]) {
+      delete c.cvss_cna;
+      delete c.cvss_adp;
+    }
+    assert.equal(validate(schema10("vendor"), neither).length, 0, "a vendor file with no cvss_* object fails");
+  }
+  // (-) present but empty, or missing one of its fields
+  for (const [sample, key] of [
+    [fortinet, "cvss_cna"],
+    [sonicwall, "cvss_adp"],
+  ] as const) {
+    const path = `cves.${key}`;
+    assert.notEqual(validate(schema10("vendor"), withSet(sample, path, {})).length, 0, `${key} {} validates`);
+    for (const field of ["score", "version", "vector"]) {
+      assert.notEqual(validate(schema10("vendor"), withRemoved(sample, `${path}.${field}`)).length, 0, `${key} without ${field} validates`);
+    }
+  }
+});
+
+test("vendor: a withdrawn CVE (state withdrawn, no title, no entries) validates", async () => {
+  const validate = await validator();
+  const sample = readSample("vendor.1.0.json");
+  const c = (sample.cves as Obj[])[0];
+  for (const k of Object.keys(c)) if (k.startsWith("cvss")) delete c[k];
+  Object.assign(c, { state: "withdrawn", withdrawn_at: "2026-11-30T00:00:00.000Z", title: null, references: [], entries: [], adp_notes: [] });
+  const errors = validate(schema10("vendor"), sample);
+  assert.equal(errors.length, 0, errors.join("; "));
+});
+
+test("safe-versions: every builder status validates as a row status, including pattern_not_set", async () => {
+  const validate = await validator();
+  const sample = readSample("safe-versions.1.0.json");
+  assert.ok(SAFE_VERSION_STATUSES.includes("pattern_not_set"));
+  assert.ok((sample.rows as Obj[]).some((r) => r.status === "pattern_not_set"), "sample has no pattern_not_set row");
+  for (const status of SAFE_VERSION_STATUSES) {
+    const errors = validate(schema10("safe-versions"), withSet(sample, "rows.status", status));
+    assert.equal(errors.length, 0, `${status}: ${errors.join("; ")}`);
+  }
+});
+
+test("two-way (new to frozen): freshly built output validates against every frozen 1.x schema and matches the committed samples", async () => {
+  const validate = await validator();
+  for (const s of await buildSamples()) {
+    const frozen = schemaFiles(s.kind);
+    assert.ok(frozen.length > 0, `no 1.x schema for ${s.kind}`);
+    for (const f of frozen) {
+      const errors = validate(f.path, s.data);
+      assert.equal(errors.length, 0, `new ${s.kind} output against ${f.path}: ${errors.join("; ")}`);
+    }
+    // The committed samples of the current version are reproducible: `npx tsx scripts/schema-samples.ts --write`.
+    const file = join(FIXTURES_DIR, sampleFileName(s, SAMPLE_VERSION));
+    assert.ok(readFileSync(file, "utf8").replace(/\r\n/g, "\n") === sampleText(s.data), `${file} is stale; regenerate it`);
+  }
+});
+
+test("two-way (frozen to new): every frozen 1.x sample validates against the newest schema of its kind", async () => {
+  const validate = await validator();
+  const samples = sampleFiles();
+  assert.ok(samples.length >= SAMPLE_KINDS.length);
+  for (const s of samples) {
+    const newest = newestSchema(s.kind);
+    assert.ok(newest, `no schema for ${s.kind}`);
+    const errors = validate(newest, readSample(s.file));
+    assert.equal(errors.length, 0, `${s.file} against ${newest}: ${errors.join("; ")}`);
+  }
+});
+
+// A flat copy of schemas/v1 (schemas and fixtures) in a temp folder, removed file by file afterwards.
+function withCopy(fn: (dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), "u3-4-schemas-"));
+  const fixtures = join(dir, "fixtures");
+  mkdirSync(fixtures);
+  try {
+    for (const f of list(SCHEMA_DIR)) if (f.endsWith(".json")) copyFileSync(join(SCHEMA_DIR, f), join(dir, f));
+    for (const f of list(FIXTURES_DIR)) if (f.endsWith(".json")) copyFileSync(join(FIXTURES_DIR, f), join(fixtures, f));
+    fn(dir);
+  } finally {
+    for (const f of list(fixtures)) unlinkSync(join(fixtures, f));
+    rmdirSync(fixtures);
+    for (const f of list(dir)) unlinkSync(join(dir, f));
+    rmdirSync(dir);
+  }
+}
+
+test("checkSchemas passes on the repo and fails on a broken sample or a sample with no schema", async () => {
+  const { checkSchemas } = await api();
+  assert.equal(typeof checkSchemas, "function");
+  const check = checkSchemas as Api["checkSchemas"];
+  assert.deepEqual(check(), []);
+  withCopy((dir) => {
+    assert.deepEqual(check(dir), []);
+    const broken = withRemoved(readSample("vendor.1.0.json"), "cves.entries.rules.kind");
+    writeFileSync(join(dir, "fixtures", "vendor.1.0.json"), sampleText(broken));
+    assert.notEqual(check(dir).length, 0, "a sample with a rule kind removed passes");
+  });
+  withCopy((dir) => {
+    unlinkSync(join(dir, "signals.1.0.schema.json"));
+    assert.notEqual(check(dir).length, 0, "a signals sample with no signals schema passes");
+  });
+});
+
+test("Ajv is a dependency of the scripts workspace only, and CI runs the schema check", async () => {
+  const pkg = (p: string): Obj => JSON.parse(readFileSync(join(ROOT, p), "utf8")) as Obj;
+  const deps = (p: string): string[] => Object.keys({ ...(pkg(p).dependencies as Obj), ...(pkg(p).devDependencies as Obj) });
+  assert.equal(deps("scripts/package.json").includes("ajv"), true);
+  assert.equal(typeof (pkg("scripts/package.json").scripts as Obj)["check-schemas"], "string");
+  for (const p of ["package.json", "packages/matcher/package.json", "packages/display/package.json"]) {
+    assert.ok(!deps(p).some((d) => d.startsWith("ajv")), `${p} depends on Ajv`);
+  }
+  assert.match(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"), /check-schemas/);
+});
