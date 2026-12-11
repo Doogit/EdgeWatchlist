@@ -33,7 +33,7 @@ Deno.test("U4.8 (+): the printed rows equal the fixture's rows", async () => {
   const want = sample.safeVersions().rows.map((row: Json) => [
     row.product,
     row.train,
-    row.lowest_clear ?? "-",
+    row.lowest_clear_kind === "later_than" ? `after ${row.lowest_clear}` : (row.lowest_clear ?? "-"),
     row.lowest_clear_kind ?? "-",
     row.status,
   ]);
@@ -68,18 +68,84 @@ Deno.test("U4.8 (-): stale data is exit 2 and prints no table", async () => {
   assert.ok(r.err.join("\n").includes("stale"));
 });
 
-Deno.test("U4.8 (-): safe-versions out of sync or missing from the local index is exit 2, never an empty table", async () => {
-  const oos = await syncedStore((i) => {
-    i.out_of_sync = ["safe-versions"];
-  });
+Deno.test("U4.8 (-): safe-versions missing from the local index is exit 2, never an empty table", async () => {
   const missing = await syncedStore((i) => {
     i.files = i.files.filter((f: { kind: string }) => f.kind !== "safe-versions");
   });
-  for (const store of [oos, missing]) {
-    const r = await safeVersions(store, fresh);
-    assert.equal(r.exitCode, 2);
-    assert.deepEqual(r.out, []);
-    assert.ok(r.err.length > 0);
+  const r = await safeVersions(missing, fresh);
+  assert.equal(r.exitCode, 2);
+  assert.deepEqual(r.out, []);
+  assert.ok(r.err.length > 0);
+});
+
+Deno.test("U4.8 (review r1 M1): a later_than version is never shown as the lowest version with no listed CVE", async () => {
+  const r = await safeVersions(await syncedStore(), fresh);
+  const line = r.out.find((l) => l.startsWith("fortios") && l.includes("6.4"));
+  assert.ok(line);
+  const c = cells(line);
+  assert.equal(c[2], "after 6.4.16");
+  const first = await storeWith([{ ...sample.safeVersions().rows[1], lowest_clear_kind: "first_fixed" }]);
+  const f = (await safeVersions(first, fresh)).out.find((l) => l.startsWith("fortios"));
+  assert.ok(f);
+  assert.equal(cells(f)[2], "6.4.16");
+});
+
+Deno.test("U4.8 (review r1 S2): the coverage window and the table's own date are printed", async () => {
+  const r = await safeVersions(await syncedStore(), fresh);
+  const text = r.out.join("\n");
+  assert.ok(text.includes("since 2024-01-01"), text);
+  assert.ok(/plus KEV/.test(text), text);
+  assert.ok(text.includes("Table as of 2026-12-02T12:00:00Z"), text);
+});
+
+Deno.test("U4.8 (review r1 S2): the coverage window is fetched text and is escaped", async () => {
+  const sv = { ...sample.safeVersions(), coverage: { since: "2024\u001b[31m", plus_kev: false } };
+  const bytes = encode(sv);
+  const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const store = await syncedStore((idx) => {
+    const e = idx.files.find((f: { kind: string }) => f.kind === "safe-versions");
+    e.sha256 = hex;
+    e.bytes = bytes.byteLength;
+    e.path = `v1/safe-versions.${hex.slice(0, 16)}.json`;
+  });
+  store.write(`v1/safe-versions.${hex.slice(0, 16)}.json`, bytes);
+  const r = await safeVersions(store, fresh);
+  assert.equal(r.exitCode, 0);
+  const text = r.out.join("");
+  assert.ok(!/[\p{Cc}\p{Cf}]/u.test(text), JSON.stringify(text));
+  assert.ok(text.includes("\\x1b"), text);
+});
+
+Deno.test("U4.8 (review r1 N1): a literal backslash is escaped so it cannot pass for an escape", async () => {
+  const row = { ...sample.safeVersions().rows[1], product: "a\\x1bb" };
+  const r = await safeVersions(await storeWith([row]), fresh);
+  const line = r.out.find((l) => l.startsWith("a"));
+  assert.ok(line);
+  assert.ok(line.startsWith("a\\\\x1bb"), line);
+});
+
+Deno.test("U4.8 (review r1 N3): a legend explains the statuses and the closing note makes no claim about columns it lacks", async () => {
+  const r = await safeVersions(await syncedStore(), fresh);
+  const text = r.out.join("\n");
+  assert.ok(text.includes("no_data_in_window:"), text);
+  assert.ok(text.includes("enumerated_only:"), text);
+  assert.ok(!/Not listed means/.test(text), text);
+});
+
+Deno.test("U4.8 (review r1 N4): an empty table says so and does not look like an answer", async () => {
+  const r = await safeVersions(await storeWith([]), fresh);
+  assert.equal(r.exitCode, 0);
+  assert.ok(r.out.join("\n").includes("no rows in the published table"), r.out.join("\n"));
+});
+
+Deno.test("U4.8 (review r1 N5): every status the matcher publishes is known to the CLI, none prints as unknown", async () => {
+  const { SAFE_VERSION_STATUSES } = await import("../../matcher/src/safe-versions.ts");
+  for (const status of SAFE_VERSION_STATUSES) {
+    const row = { ...sample.safeVersions().rows[1], status };
+    const r = await safeVersions(await storeWith([row]), fresh);
+    const line = r.out.find((l) => l.startsWith("fortios"));
+    assert.ok(line, status);
+    assert.notEqual(cells(line)[4], "unknown", status);
   }
 });
 

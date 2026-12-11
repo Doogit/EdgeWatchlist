@@ -103,9 +103,10 @@ run_cli 0 "Usage: edge-watchlist" --help
 run_cli 1 "Usage: edge-watchlist"
 run_cli 1 "Unknown option: --version" --version
 run_cli 2 "sync: takes no arguments" sync extra
-# safe-versions is built (U4.8) and reads the local copy, so only `safe-versions extra` is run: it
-# refuses before any file access.
+# safe-versions is built (U4.8) and reads only the local copy: the argument refusal, and the real
+# path (no synced data here, so it refuses and says to run sync).
 run_cli 2 "safe-versions: takes no arguments" safe-versions extra
+run_cli 2 "edge-watchlist sync" safe-versions
 for c in check ack; do
   run_cli 2 "$c: not implemented yet" "$c"
 done

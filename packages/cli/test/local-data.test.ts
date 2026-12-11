@@ -55,13 +55,21 @@ Deno.test("loader: a kind missing from the local index is refused", async () => 
   assert.ok(r.reason.includes("not in the local data"), r.reason);
 });
 
-Deno.test("loader: a kind named in out_of_sync is refused", async () => {
+Deno.test("loader (review r1 N2): out_of_sync holds vendor slugs, so a vendor slugged like a kind does not block the kind", async () => {
   const store = await syncedStore((i) => {
-    i.out_of_sync = ["safe-versions"];
+    i.out_of_sync = ["safe-versions", "catalog"];
   });
   const r = await loadLocalFile(store, "safe-versions", fresh);
-  assert.ok(!r.ok);
-  assert.ok(r.reason.includes("out of sync"), r.reason);
+  assert.ok(r.ok);
+});
+
+Deno.test("loader (review r1 S1): a single-kind entry is found by kind, whatever its name", async () => {
+  const store = await syncedStore((i) => {
+    const e = i.files.find((f: { kind: string }) => f.kind === "safe-versions");
+    e.name = "safe_versions";
+  });
+  const r = await loadLocalFile(store, "safe-versions", fresh);
+  assert.ok(r.ok);
 });
 
 Deno.test("loader: a held file that is gone or no longer matches its sha256 is refused", async () => {
