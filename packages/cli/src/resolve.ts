@@ -67,7 +67,8 @@ const MAX_OUT_OF_SCOPE = 5000;
 const MAX_STRING = 500;
 const MAX_PATTERN = 200;
 const MAX_BACKTRACK_CHOICES = 10_000; // twin of the matcher's limit
-const SLUG = /^[a-z0-9-]{1,100}$/;
+const MAX_VERSION = 64; // twin of the matcher's limit (evaluate.ts, train.ts): longer is always refused there
+const SLUG =/^[a-z0-9-]{1,100}$/;
 
 type Alias = { vendor: string; product: string };
 type Product = { slug: string; name: string; pattern: string | null; aliases: Alias[] };
@@ -235,7 +236,7 @@ export function resolveRows(
         compiled.set(m.product, c);
       }
       if ("bad" in c) devices.push(fail(row, c.bad.code, c.bad.reason));
-      else if (!c.re.test(row.version)) {
+      else if (row.version.length > MAX_VERSION || !c.re.test(row.version)) {
         devices.push(fail(row, "version_pattern_failed", "the version does not match the form this product's versions take"));
       } else {
         devices.push({
