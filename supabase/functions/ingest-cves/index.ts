@@ -9,6 +9,7 @@ import {
   type Db,
   FETCH_TIMEOUT_MS,
   handle,
+  MAX_FETCHED_PER_INVOCATION,
   MAX_ITEMS,
   RPC_TIMEOUT_MS,
 } from "./handler.ts";
@@ -107,6 +108,7 @@ Deno.serve((req) =>
     maxItems: MAX_ITEMS,
     batchStartMs: BATCH_START_DEADLINE_MS,
     cpuBudgetMs: CPU_BUDGET_MS,
+    maxFetched: MAX_FETCHED_PER_INVOCATION,
     now: () => performance.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }),
