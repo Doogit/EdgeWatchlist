@@ -496,3 +496,22 @@ Deno.test("E7 guard: a claimed job of a kind with no handler still fails naming 
   eq(db.failed.length, 1, "failed once");
   if (!db.failed[0].error.includes("publish_vendor")) throw new Error(`error does not name the kind: ${db.failed[0].error}`);
 });
+
+// U3.5: one heavy publish job (a product's safe-version table, a large vendor file) can take most of the 2 s CPU
+// limit, so the run stops claiming after a job of a stopAfter kind, whether it succeeded or failed.
+Deno.test("P1 stopAfter: the run claims nothing more after a job of a listed kind", async () => {
+  const ok = () => Promise.resolve();
+  const light = fakeDb([[job(1, "publish_index")], [job(2, "publish_safe_versions")], [job(3, "publish_index")]]);
+  const s = await runWorker(light, opts({ publish_index: ok, publish_safe_versions: ok }, { batch: 1, stopAfter: ["publish_safe_versions"] }));
+  eq(light.completed, [1, 2], "the light job, then the heavy one; job 3 is not claimed");
+  eq(light.calls.filter((c) => c === "claim").length, 2, "two claims");
+  eq(s, { ...ZERO, claimed: 2, done: 2, purged: 3 }, "summary");
+
+  const failing = fakeDb([[job(4, "publish_vendor")], [job(5, "publish_index")]]);
+  await runWorker(failing, opts({ publish_vendor: () => Promise.reject(new Error("boom")), publish_index: ok }, { batch: 1, stopAfter: ["publish_vendor"] }));
+  eq([failing.failed.map((f) => f.id), failing.completed], [[4], []], "a failed heavy job also ends the run");
+
+  const none = fakeDb([[job(6, "publish_safe_versions")], [job(7, "publish_safe_versions")]]);
+  await runWorker(none, opts({ publish_safe_versions: ok }, { batch: 1 }));
+  eq(none.completed, [6, 7], "without stopAfter the run drains as before");
+});
