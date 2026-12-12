@@ -84,14 +84,21 @@ function cveSignals(item: Record<string, unknown>, entry: Entry | undefined): Cv
   // invalid)", not act. Pending a maintainer decision; no due date is invented here.
   let kev: CveSignals["kev"] = null;
   if (e.kev !== undefined) {
-    kev = (isObj(e.kev) ? { due_date: e.kev.due_date, ransomware: e.kev.ransomware } : { due_date: "", ransomware: false }) as CveSignals["kev"];
+    // The schema requires date_added (a string); P1 does not read it, so it is checked here.
+    kev = (isObj(e.kev) && typeof e.kev.date_added === "string"
+      ? { due_date: e.kev.due_date, ransomware: e.kev.ransomware }
+      : { due_date: "", ransomware: false }) as CveSignals["kev"];
   }
-  // A present EPSS entry needs the schema's three fields (only the score is read); null is P1's word
+  // A present EPSS entry needs the schema's three fields (only the score is read; the percentile
+  // must be 0 to 1 and the date a string, formats beyond that are not checked); null is P1's word
   // for "absent", so it must not pass.
   let epss: number | null = null;
   if (e.epss !== undefined) {
     const p = e.epss;
-    epss = isObj(p) && typeof p.score === "number" && typeof p.percentile === "number" && typeof p.date === "string" ? p.score : Number.NaN;
+    epss =
+      isObj(p) && typeof p.score === "number" && typeof p.percentile === "number" && p.percentile >= 0 && p.percentile <= 1 && typeof p.date === "string"
+        ? p.score
+        : Number.NaN;
   }
   // A wrong-shape SSVC (not an object, or a field that is neither a string nor null) is malformed data:
   // unknown, not "not assessed". An unknown enum string stays "not assessed" in P1 (D-47).
@@ -137,7 +144,12 @@ export function prioritise(
   if (device.criticality !== undefined) p1Device.criticality = device.criticality;
   const result = priority({ cve_id: id, status: item.verdict }, p1Device, s, opts);
   const tagInvalid = device.internetFacingInvalid !== undefined || device.criticalityInvalid !== undefined;
-  if (tagInvalid && !result.priority_reasons.includes("device_tag_invalid")) result.priority_reasons.push("device_tag_invalid");
+  if (tagInvalid && !result.priority_reasons.includes("device_tag_invalid")) {
+    // P1 puts device reasons before the status and would-be reasons; keep that order.
+    const r = result.priority_reasons;
+    const at = r.findIndex((x) => x === "status_unrecognised" || x.startsWith("would_be_"));
+    r.splice(at === -1 ? r.length : at, 0, "device_tag_invalid");
+  }
   return result;
 }
 
