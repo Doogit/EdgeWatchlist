@@ -1065,3 +1065,62 @@ Deno.test("D1-P7 a vendor string repeated 1,000 times in one record is classifie
   eq([...s3.calls].sort(), [["Acme Widgets", 1], ["Fortinet", 1]], "one scan per distinct vendor string");
   eq(o3.kind, "record", "kind");
 });
+
+// U2.10d: a product flagged partial_exact_lists in the catalog gets the d26:partial-list rule on its vendor-filed
+// exact-only entries. The record is the Cisco fixture with its affected list replaced by the ISE-PIC entry of
+// CVE-2026-20147 (values copied from the real record).
+const PIC_ENTRY = {
+  vendor: "Cisco",
+  product: "Cisco ISE Passive Identity Connector",
+  defaultStatus: "unknown",
+  versions: ["3.2.0", "3.1.0", "3.3.0", "3.4.0"].map((version) => ({ version, status: "affected" })),
+};
+const picRecord = (): Json => {
+  const rec = clone(ciscoRec) as Json;
+  rec.containers.cna.affected = [clone(PIC_ENTRY)];
+  return rec;
+};
+const picCatalog = (flagged: boolean): Catalog => {
+  const org = (ciscoRec as Json).cveMetadata.assignerOrgId as string;
+  const pic = PRODUCT_ID.get("cisco/cisco-ise-passive-identity-connector");
+  if (pic === undefined) throw new Error("catalog has no ISE-PIC product");
+  return {
+    ...CATALOG,
+    vendors: CATALOG.vendors.map((v) => (v.slug === "cisco" ? { ...v, ownFilerOrgIds: [org] } : v)),
+    partialListProductIds: flagged ? [pic] : [],
+  } as Catalog;
+};
+const hasPartial = (e: { rules: { parser?: string }[] }): boolean => e.rules.some((r) => r.parser === "d26:partial-list");
+
+Deno.test("U2.10d (+) a flagged product's vendor-filed exact-only entry gets the partial-list rule; exact_only stays true", async () => {
+  const rec = picRecord();
+  const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), picCatalog(true)), "pic");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  eq(cna.length, 1, "one CNA entry");
+  eq(cna[0].product_id, PRODUCT_ID.get("cisco/cisco-ise-passive-identity-connector"), "mapped to ISE-PIC");
+  ok(hasPartial(cna[0]), "partial-list rule present");
+  ok(!hasD26(cna[0]), "no non-vendor d26 rule");
+  eq(cna[0].exact_only, true, "the added rule is not a CNA statement, so exact_only stays true");
+});
+
+Deno.test("U2.10d (-) the same entry without the flag: no partial-list rule", async () => {
+  const rec = picRecord();
+  const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), picCatalog(false)), "pic");
+  for (const e of row.entries.filter((x) => x.container === "cna")) ok(!hasPartial(e), "no partial-list rule");
+});
+
+Deno.test("U2.10d (-) the flag on another product does not reach this one", async () => {
+  const rec = picRecord();
+  rec.containers.cna.affected[0].product = "Cisco Identity Services Engine Software";
+  const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), picCatalog(true)), "ise");
+  for (const e of row.entries.filter((x) => x.container === "cna")) ok(!hasPartial(e), "no partial-list rule on ISE");
+});
+
+Deno.test("U2.10d (+) a WatchGuard two-part head keeps exact_only true: the open-head rule is not a CNA statement", async () => {
+  const rec = clone(watchguardRec) as Json;
+  rec.containers.cna.affected = [{ vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", versions: [{ version: "12.0", status: "affected" }] }];
+  const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "watchguard");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  ok(cna[0].rules.some((r) => r.parser === "generic:open-head"), "open-head rule present");
+  eq(cna[0].exact_only, true, "exact_only");
+});
