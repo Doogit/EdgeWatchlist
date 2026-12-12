@@ -1,7 +1,7 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { genericClean, profileFor, type Profile } from "./profiles.ts";
-import { EXACT_ONLY_PARSER, PROSE, STATUSES } from "./types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
 const NA = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable"]);
@@ -51,7 +51,8 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
       if (status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":train");
       return { kind: "range", status, lo: c.value, prefix: c.value, qualifier: c.qualifier, parser: "generic:train", raw };
     }
-    if (PROSE.test(c.value) || !/\d/.test(c.value)) return fail("generic:exact");
+    // A value that does not start with a letter or digit ("-16-2", ".16.6", CVE-2024-20509) names no build (D-26, 2026-12-11).
+    if (PROSE.test(c.value) || !/\d/.test(c.value) || !/^[\p{L}\p{N}]/u.test(c.value)) return fail("generic:exact");
     // "unaffected 26.07.1-RELEASE-p2" read as "unaffected 26.07.1" would clear the vulnerable p0. The
     // shortened version is named but its status is not known, so it is unverified.
     const lossy = status === "unaffected" && profile.lossyBound?.test(rawVer);
@@ -122,7 +123,16 @@ export { EXACT_ONLY_PARSER };
 
 export interface NormalizeOptions {
   filedByVendor?: boolean;
+  /** The catalog product is flagged partial_exact_lists: its vendor-filed exact-only entries list only some releases. */
+  partialList?: boolean;
 }
+
+// "2025.1", "12.0": exactly two numeric parts.
+const twoPart = (value: string | undefined): value is string => {
+  if (value === undefined || !isOrderable(value)) return false;
+  const t = tokenize(value);
+  return t.length === 2 && t.every((x) => typeof x === "number");
+};
 
 // The overloads keep `.map(normalizeEntry)` type-valid: map's index argument is not an options object.
 // Only an explicit `filedByVendor === false` triggers the D-26 rule, so a stray number is harmless.
@@ -133,18 +143,36 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   const versions = entry.versions ?? [];
   const rules = versions.map((v) => normalizeVersion(v, profile));
   if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
+  profile.entryRules?.(rules, (entry.product ?? "").trim());
   const defaultStatus = toStatus(entry.defaultStatus, "unknown");
   // Whatever the filer's default (D-26, 2026-12-09), except "affected", which a catch-all unknown would weaken.
   // An unaffected unparsed or unspecified rule is ignored by evaluate, so it does not make the entry more than
-  // exact-only; at least one real exact rule is still needed.
-  const inert = (r: Rule) => (r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected";
-  if (
-    opts?.filedByVendor === false &&
-    defaultStatus !== "affected" &&
-    rules.some((r) => r.kind === "exact") &&
-    rules.every((r) => r.kind === "exact" || inert(r))
-  ) {
-    rules.push({ kind: "all", status: "unknown", parser: EXACT_ONLY_PARSER, raw: {} });
+  // exact-only; at least one real exact rule is still needed. An unaffected rule covering every version is the
+  // default written as a row (N3, 2026-12-11): inert too, and turned into an ignored row below so it clears nothing.
+  const allRow = (r: Rule) => r.kind === "all" && r.status === "unaffected";
+  const inert = (r: Rule) => ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected") || allRow(r);
+  const exactOnly = defaultStatus !== "affected" && rules.some((r) => r.kind === "exact") && rules.every((r) => r.kind === "exact" || inert(r));
+  // Non-vendor filer (D-26), or the vendor on a product the catalog flags partial_exact_lists (D-26, 2026-12-11).
+  const catchAll = !exactOnly
+    ? undefined
+    : opts?.filedByVendor === false
+      ? EXACT_ONLY_PARSER
+      : opts?.filedByVendor === true && opts.partialList === true
+        ? PARTIAL_LIST_PARSER
+        : undefined;
+  if (catchAll) {
+    for (const [i, r] of rules.entries()) if (allRow(r)) rules[i] = { kind: "unspecified", status: "unaffected", parser: r.parser, raw: r.raw };
+    rules.push({ kind: "all", status: "unknown", parser: catchAll, raw: {} });
+  }
+  // A two-part affected exact under default unaffected ("2025.1", CVE-2025-12196) does not say where it ends;
+  // WatchGuard writes the same value as a range start. Versions above it that no other rule decides are
+  // unverified (D-26, 2026-12-11). Exacts with three or more parts are read as written.
+  if (defaultStatus === "unaffected") {
+    const heads = rules.filter((r) => r.kind === "exact" && r.status === "affected" && twoPart(r.value));
+    for (const h of heads) {
+      if (rules.some((r) => r.parser === OPEN_HEAD_PARSER && r.lo === h.value && r.qualifier === h.qualifier)) continue;
+      rules.push({ kind: "range", status: "unknown", lo: h.value, qualifier: h.qualifier, parser: OPEN_HEAD_PARSER, raw: h.raw });
+    }
   }
   return {
     vendor: (entry.vendor ?? "").trim(),
