@@ -174,6 +174,7 @@ export interface CatalogFile {
     version_pattern?: string;
     version_hint?: string;
     platforms?: string[];
+    partial_exact_lists?: boolean;
     aliases?: { source: string; vendor: string; product: string }[];
   }[];
   out_of_scope?: { source: string; vendor: string; product: string; reason: string }[];
@@ -270,7 +271,7 @@ export function makeWorld(
 ): World {
   const rev = <T>(xs: T[]): T[] => (opts.reverse ? [...xs].reverse() : [...xs]);
   const retired = new Set(opts.retired ?? []);
-  const catalog: Catalog = { vendors: [], aliases: [] };
+  const catalog: Catalog = { vendors: [], aliases: [], partialListProductIds: [] };
   const products: { id: number; slug: string; vendorId: number; vendorSlug: string; pattern: string | null; retired: boolean }[] = [];
   let pid = 0;
   catalogFiles.forEach((f, i) => {
@@ -286,6 +287,7 @@ export function makeWorld(
         pattern: p.version_pattern ?? null,
         retired: retired.has(p.slug),
       });
+      if (p.partial_exact_lists === true) catalog.partialListProductIds.push(pid);
       for (const a of p.aliases ?? []) {
         if (a.source !== "cna") continue;
         strings.add(a.vendor);
