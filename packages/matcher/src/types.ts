@@ -38,6 +38,10 @@ export type RuleKind = (typeof RULE_KINDS)[number];
 // entry `unverified` (D-47); a unit that adds a Rule field adds it here in the same PR.
 export const RULE_FIELDS = ["kind", "status", "lo", "hi", "hiInclusive", "value", "prefix", "softPrefix", "qualifier", "parser", "raw"] as const;
 
+// Words that mean a single "version" string is really a sentence. The normaliser never emits an exact
+// value that matches this; the evaluator refuses one that does.
+export const PROSE = /(<|>|=|\b(and|or|prior|before|earlier|older|later|through|thru|up to|all|versions?|below|above)\b)/i;
+
 export interface Rule {
   kind: RuleKind;
   status: Status;

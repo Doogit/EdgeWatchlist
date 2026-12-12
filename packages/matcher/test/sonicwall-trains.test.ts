@@ -280,7 +280,7 @@ test("U2.9 S1: property: padding SonicWall 'and older' bounds with .0, each on i
     fc.property(
       fc.array(fc.tuple(fc.constantFrom(...S1_BASES), fc.integer({ min: 0, max: 2 })), { minLength: 2, maxLength: 4 }),
       fc.array(fc.integer({ min: 0, max: 2 }), { minLength: 4, maxLength: 4 }),
-      fc.constantFrom("unknown", "unaffected"),
+      fc.constantFrom("unknown", "unaffected", "affected"),
       (bounds, extra, ds) => {
         const plain = bounds.map(([b, p]) => b + ".0".repeat(p));
         const padded = bounds.map(([b, p], i) => b + ".0".repeat(p + extra[i]));
@@ -596,10 +596,12 @@ test("U2.9 reason: default affected, off train: says the statement literally cov
   assert.equal(soft.status, "affected");
   assert.ok(soft.reason.includes("literally covers 2.2"), soft.reason);
   assert.match(soft.reason, /vendor default is affected/);
+  assert.ok(soft.reason.includes('"2.3 and older versions"'), soft.reason);
   noOddTrains(soft.reason);
   const hard = verdict([sonic("SonicOS", GEN7_GEN8, "affected")], "6.5.4");
   assert.equal(hard.status, "affected");
   assert.ok(hard.reason.includes("literally covers 6.5.4"), hard.reason);
+  assert.ok(hard.reason.includes('"7.3.3-7015 and older versions"'), hard.reason);
   noOddTrains(hard.reason);
 });
 
@@ -652,6 +654,9 @@ test("U2.9 review round 6 SF-3: describe() cleans the vendor's qualifier, value 
     describe({ kind: "range", status: "affected", hi: "5.1", qualifier: dirty, parser: "t", raw: {} }),
     describe({ kind: "exact", status: "affected", value: dirty, parser: "t", raw: {} }),
     describe({ kind: "unparsed", status: "affected", parser: "t", raw: { version: dirty, upper: dirty } }),
+    describe({ kind: "range", status: "affected", lo: dirty, hi: "5.1", parser: "t", raw: {} }),
+    describe({ kind: "range", status: "affected", hi: dirty, parser: "t", raw: {} }),
+    describe({ kind: "range", status: "affected", prefix: dirty, parser: "t", raw: {} }),
   ];
   for (const text of texts) {
     assert.doesNotMatch(text, UNSAFE, JSON.stringify(text));

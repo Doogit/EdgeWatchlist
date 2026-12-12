@@ -106,6 +106,7 @@ export interface GateOptions {
   baselineText?: string;
   baseText?: string | null;
   exceptionsText?: string | null;
+  skipsText?: string | null; // null: docs/labels/SKIPS.md is missing
   readAt?: (ref: string, path: string) => string | null; // replaces baselineAt for every file read at the base ref
 }
 
@@ -485,6 +486,8 @@ export function runGate(opts: GateOptions): { ok: boolean; errors: string[]; lin
   const catalog = opts.catalog ?? loadCatalog();
   const errors: string[] = [];
   const lines: string[] = [];
+  // An empty ref (`--base ""`) would fall through to "no base" and pass with no comparison.
+  if (opts.base === "") errors.push("--base needs a git ref, not an empty string");
 
   const rows = evaluateLabels(labels, records, catalog);
 
@@ -505,7 +508,8 @@ export function runGate(opts: GateOptions): { ok: boolean; errors: string[]; lin
   else if (working !== currentText) errors.push(`stale baseline: ${BASELINE_PATH} differs from the current verdicts (run the runner with --write and explain each changed row)`);
 
   // Report.
-  const skipsText = readText(new URL("../../../docs/labels/SKIPS.md", import.meta.url));
+  const skipsText = opts.skipsText === undefined ? readText(new URL("../../../docs/labels/SKIPS.md", import.meta.url)) : (opts.skipsText ?? undefined);
+  if (skipsText === undefined) lines.push("WARNING docs/labels/SKIPS.md missing: skips shown as 0");
   const skips = skipsText === undefined ? {} : parseSkips(skipsText);
   const skipTotal = Object.values(skips).reduce((a, b) => a + b, 0);
   lines.push("per-vendor false-negative report (D-45; rates are report only, not a gate)");

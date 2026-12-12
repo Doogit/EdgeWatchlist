@@ -210,6 +210,18 @@ for (const vt of ["semver", "custom"]) {
   });
 }
 
+test("C1 reason: a well-formed range blocked by changes or versionType says why it could not be read", () => {
+  const changes = evaluate([normalizeEntry(entry([{ ...RANGE, changes: [{ at: "1.5", status: "unaffected" }] }], "unaffected"))], { version: "1.5" });
+  assert.equal(changes.status, "unverified");
+  assert.equal(changes.reason, 'could not evaluate: unparsed "1.0 .. 2.0" (status changes inside the range)');
+  const vt = evaluate([normalizeEntry(entry([{ ...RANGE, versionType: "git" }], "unaffected"))], { version: "1.5" });
+  assert.equal(vt.status, "unverified");
+  assert.equal(vt.reason, 'could not evaluate: unparsed "1.0 .. 2.0" (version type not supported)');
+  // Negative: an unparsed rule from another parser keeps the plain text.
+  const both = evaluate([normalizeEntry(entry([{ version: "1.0", lessThan: "2.0", lessThanOrEqual: "2.5", status: "affected" }], "unaffected"))], { version: "1.5" });
+  assert.equal(both.reason, 'could not evaluate: unparsed "1.0 .. 2.0"');
+});
+
 test("C1-D: versionType absent keeps today's range rule", () => {
   const e = entry([RANGE], "unaffected");
   assert.equal(onlyRule(e).kind, "range");
@@ -217,9 +229,10 @@ test("C1-D: versionType absent keeps today's range rule", () => {
   assert.equal(verdictOf(e, "2.5"), "not_affected");
 });
 
-for (const vt of ["git", "rpm", "maven", "python", "SEMVER", ""]) {
+// Fetched data is untrusted: a versionType that is not a string is foreign too.
+for (const vt of ["git", "rpm", "maven", "python", "SEMVER", "", 5, null, {}] as unknown[]) {
   test(`C1-D: versionType ${JSON.stringify(vt)} on an affected range is unparsed and unverified`, () => {
-    const e = entry([{ ...RANGE, versionType: vt }], "unaffected");
+    const e = entry([{ ...RANGE, versionType: vt as never }], "unaffected");
     assert.equal(onlyRule(e).kind, "unparsed");
     expectVerdicts(e, ["1.5", "2.5", "0.5"], "unverified");
   });
@@ -429,7 +442,9 @@ test("C1-E: none of the 402 pilot records has an unknown status, a wildcard uppe
         if (v.status === "unknown") found.push(`${f.id}: unknown status`);
         for (const u of [v.lessThan, v.lessThanOrEqual])
           if (u !== undefined && u.trim() !== "*" && /[.][x*]$/i.test(u.trim())) found.push(`${f.id}: wildcard upper ${u}`);
-        if (v.changes && v.changes.length > 0) found.push(`${f.id}: changes`);
+        // As normalize.ts: only an absent key or an empty array means "no changes" (an object counts).
+        const changes: unknown = v.changes;
+        if (changes !== undefined && !(Array.isArray(changes) && changes.length === 0)) found.push(`${f.id}: changes`);
         if (v.versionType !== undefined && v.versionType !== "semver" && v.versionType !== "custom") found.push(`${f.id}: versionType ${v.versionType}`);
       }
   assert.deepEqual(found, []);

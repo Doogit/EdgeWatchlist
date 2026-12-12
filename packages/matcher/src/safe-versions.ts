@@ -104,6 +104,8 @@ function rangeCause(rule: Rule, t: Train, scopedTrains: string[]): Cause | undef
       return undefined;
     }
   }
+  // Soft mode (D-24): a train wholly outside the statement's assumed train is unverified in evaluate.
+  if (rule.softPrefix !== undefined && !startsWithTokens(t.lo, rule.softPrefix) && !startsWithTokens(rule.softPrefix, t.lo)) return { cause: "unparsed" };
   if (rule.status !== "affected") return { cause: "unparsed" }; // status unknown
   if (rule.hi === undefined || compareVersions(rule.hi, t.next) >= 0) return { cause: "no_fix" };
   // "<= 26.07" in train 26.07 may mean the whole line as written.
