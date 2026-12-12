@@ -522,8 +522,10 @@ test("D2 O6 a paused ingest (last_ok_at 2 h old, data lag frozen at 0) still fai
 // queue-stale: the oldest pending job is more than QUEUE_MAX_AGE_MS (6 h) older than the snapshot's generated_at;
 //   6 h, not 2 h, so a planned re-normalisation drain (10k jobs, about 3.5 h) does not trip it. null = empty queue.
 // stuck-running: stuck_running_jobs > 0 (running, lease expired more than 1 h ago).
-// The fields are optional in parseStatus (a 1.1 server omits them); a rule whose field is missing fails as
-// "not reported" (the D2 pattern); a field of the wrong type fails closed as status-unparseable.
+// The fields are optional in parseStatus (a 1.1 server omits them). When the server reports a schema older than
+// 1.2 and the field is absent, the rule prints a NOTE skip line and does not fail (the check runs from main before
+// ops-status 1.2 is deployed); from 1.2 a missing field fails as "not reported" (the D2 pattern). A field of the
+// wrong type fails closed as status-unparseable.
 // These rules are not ackable (job rules never are).
 
 const SIX_H = 6 * HOUR_MS;
@@ -568,19 +570,40 @@ test("U3.7 Q5 evaluate: stuck_running_jobs above 0 fails stuck-running with the 
   assert.deepEqual(evaluate(st({ stuck_running_jobs: 0 }), NOW), []);
 });
 
-test("U3.7 Q6 a 1.1 body without the queue fields still parses and fails held-jobs, queue-stale and stuck-running as not reported", async () => {
+test("U3.7 Q6 a 1.1 body without the queue fields parses, and held-jobs, queue-stale and stuck-running print a skip line, not a failure (review r1)", async () => {
+  // Between this merge and the ops-status 1.2 deploy the scheduled check reads a 1.1 server.
   const text = bodyOf({ schema_version: "1.1" }, U37_FIELDS);
   const p = parseStatus(text);
   assert.equal(p.ok, true, JSON.stringify(p));
   if (!p.ok) return;
-  const out = evaluate(p.status, NOW);
-  assert.deepEqual(out.map((l) => l.split(":")[0]), ["held-jobs", "queue-stale", "stuck-running"], JSON.stringify(out));
-  for (const l of out) assert.match(l, /not reported/);
+  assert.deepEqual(evaluate(p.status, NOW), []);
   const r = await run(ok(text));
-  assert.equal(r.code, 1, r.log);
+  assert.equal(r.code, 0, r.log);
   for (const id of ["held-jobs", "queue-stale", "stuck-running"]) {
+    assert.ok(r.lines.some((l) => l.startsWith(`NOTE ${id}: skipped`) && l.includes("1.1")), r.log);
+    assert.ok(!r.lines.some((l) => l.startsWith(`FAIL ${id}: `)), r.log);
+  }
+});
+
+test("U3.7 Q6b a 1.2 or later body missing a queue field still fails that rule as not reported", async () => {
+  for (const [field, id] of [
+    ["held_jobs", "held-jobs"],
+    ["oldest_pending_at", "queue-stale"],
+    ["stuck_running_jobs", "stuck-running"],
+  ]) {
+    const text = bodyOf({ schema_version: "1.2" }, [field]);
+    const p = parseStatus(text);
+    assert.equal(p.ok, true, JSON.stringify(p));
+    if (!p.ok) return;
+    assert.deepEqual(evaluate(p.status, NOW).map((l) => l.split(":")[0]), [id], field);
+    const r = await run(ok(text));
+    assert.equal(r.code, 1, r.log);
     assert.ok(r.lines.some((l) => l.startsWith(`FAIL ${id}: `) && l.includes("not reported")), r.log);
   }
+  // Only a server older than 1.2 omits them; a later one that does fails closed.
+  const later = bodyOf({ schema_version: "1.3" }, U37_FIELDS);
+  const r = await run(ok(later));
+  assert.equal(r.code, 1, r.log);
 });
 
 test("U3.7 Q7 parseStatus carries the queue fields as served", () => {
