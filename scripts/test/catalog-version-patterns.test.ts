@@ -466,7 +466,7 @@ test("N2b: Fireware OS has no version_pattern (own-filer exact-start records und
 
 // P4
 const UNIFI_OS_HINT =
-  "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version or the host OS version";
+  "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version";
 const HINTS: Record<string, string> = {
   "dream-machines": UNIFI_OS_HINT,
   "dream-routers": UNIFI_OS_HINT,
