@@ -2,8 +2,8 @@
 -- scripts/test/db/seed-catalog.db.ts is the spec.
 --
 -- A product flagged here lists only some releases in its vendor-filed
--- exact-only CNA entries; ingest-cves and the worker pass the flag to the
--- normaliser, which then adds a catch-all unknown rule (parser
+-- exact-only CNA entries; ingest-cves, ingest-kev, the worker and the
+-- backfill pass the flag to the normaliser, which then adds a catch-all unknown rule (parser
 -- d26:partial-list). Set in catalog/ on evidence only.
 --
 -- seed_catalog is 0016's function (signature, rules, result fields, publish
