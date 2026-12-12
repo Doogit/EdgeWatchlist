@@ -12,6 +12,7 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
+// U3.7 added the held-jobs, queue-stale and stuck-running rules with the optional ops-status 1.2 queue fields.
 // D2 added the cvelist-data-lag rule with the optional cvelist_data_lag_seconds.
 // U2.1 added the unmapped-products and alias-reconcile-stale rules with
 // unmapped_over_24h and alias_reconcile_last_ok_at. Later units
@@ -29,6 +30,9 @@ export const FUTURE_SKEW_MS = 5 * 60 * 1000;
 export const CVELIST_MAX_LAG_MS = 2 * 60 * 60 * 1000;
 export const CVELIST_MAX_DATA_LAG_S = 2 * 60 * 60; // D-44 dated line 2026-12-09 (D2): data lag, 2 hours
 export const ALIAS_RECONCILE_MAX_AGE_MS = 60 * 60 * 1000; // the sweep runs every 15 minutes
+// U3.7: the oldest pending job may wait this long. 6 hours, not 2, so a planned re-normalisation drain (about
+// 10,000 jobs at 50 a minute, 3.5 hours) does not trip it.
+export const QUEUE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const MAX_EXCERPT = 200;
 
 export interface OpsStatus {
@@ -43,6 +47,12 @@ export interface OpsStatus {
   unmapped_over_24h: number; // open unmapped_product issues first seen over 24 hours ago (U2.1, D-13)
   // Optional: a 1.0 server omits it. Newest deltaLog entry minus the ingest cursor after the newest ok live run; null = never measured (D2).
   cvelist_data_lag_seconds?: number | null;
+  // Optional: a 1.1 server omits them (ops-status 1.2, U3.7, 0022).
+  held_jobs?: number; // pending jobs of a kind the worker has no handler for
+  oldest_held_at?: string | null;
+  queue_depth?: number; // pending jobs, any kind
+  oldest_pending_at?: string | null; // null = no pending job
+  stuck_running_jobs?: number; // running jobs whose lease expired more than 1 hour ago
 }
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
 export interface Rule {
@@ -108,6 +118,30 @@ export const RULES: Rule[] = [
       return age > ALIAS_RECONCILE_MAX_AGE_MS ? `alias reconcile last succeeded ${Math.round(age / 60000)} min ago` : null;
     },
   },
+  {
+    id: "held-jobs",
+    check: (s) => {
+      if (s.held_jobs === undefined) return "held jobs not reported";
+      return s.held_jobs > 0 ? `${s.held_jobs} pending jobs of a kind the worker has no handler for` : null;
+    },
+  },
+  {
+    id: "queue-stale",
+    // Measured at the snapshot's generated_at, as cvelist-lag; snapshot-fresh covers its age.
+    check: (s) => {
+      if (s.oldest_pending_at === undefined) return "oldest pending job not reported";
+      if (s.oldest_pending_at === null) return null;
+      const age = ms(s.generated_at) - ms(s.oldest_pending_at);
+      return age > QUEUE_MAX_AGE_MS ? `oldest pending job is ${Math.round(age / 60000)} min old` : null;
+    },
+  },
+  {
+    id: "stuck-running",
+    check: (s) => {
+      if (s.stuck_running_jobs === undefined) return "stuck running jobs not reported";
+      return s.stuck_running_jobs > 0 ? `${s.stuck_running_jobs} running jobs whose lease expired over 1 hour ago` : null;
+    },
+  },
 ];
 
 export function statusUrl(u: string | undefined): string {
@@ -165,6 +199,20 @@ export function parseStatus(body: string): ParseResult {
   if (dl !== undefined && dl !== null && (typeof dl !== "number" || !Number.isSafeInteger(dl) || dl < 0)) {
     p.push("cvelist_data_lag_seconds");
   }
+  // U3.7 queue fields: optional (a 1.1 server omits them), but present ones must be well formed.
+  const queue: Record<string, unknown> = {};
+  for (const k of ["held_jobs", "queue_depth", "stuck_running_jobs"]) {
+    const v = o[k];
+    if (v === undefined) continue;
+    if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) p.push(k);
+    else queue[k] = v;
+  }
+  for (const k of ["oldest_held_at", "oldest_pending_at"]) {
+    const v = o[k];
+    if (v === undefined) continue;
+    if (v !== null && (typeof v !== "string" || !TS.test(v) || Number.isNaN(Date.parse(v)))) p.push(k);
+    else queue[k] = v;
+  }
   if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
   const {
     schema_version,
@@ -190,6 +238,7 @@ export function parseStatus(body: string): ParseResult {
       function_failures,
       unmapped_over_24h,
       ...(dl === undefined ? {} : { cvelist_data_lag_seconds: dl as number | null }),
+      ...queue,
     },
   };
 }
