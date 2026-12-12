@@ -186,7 +186,9 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
     );
     for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => samePlatform(h, r))) rules[i] = ignoredRow(r);
     for (const h of heads) {
-      if (rules.some((r) => r.parser === OPEN_HEAD_PARSER && r.lo === h.value && r.qualifier === h.qualifier)) continue;
+      const sameQualifier = (r: Rule) =>
+        r.qualifier === h.qualifier || (r.qualifier !== undefined && h.qualifier !== undefined && normalizeForEquality(r.qualifier) === normalizeForEquality(h.qualifier));
+      if (rules.some((r) => r.parser === OPEN_HEAD_PARSER && r.lo === h.value && sameQualifier(r))) continue;
       rules.push({ kind: "range", status: "unknown", lo: h.value, qualifier: h.qualifier, parser: OPEN_HEAD_PARSER, raw: h.raw });
     }
   }
