@@ -326,6 +326,12 @@ Deno.test("U4.18 (-): SSVC fields published as null are passed as missing, so th
   const got = prioritise({ verdict: "affected", cve: vendorItem("CVE-2025-43892") }, INTERNET, signals) as PriorityResult;
   assert.equal(got.ssvc_note, "not assessed");
   assert.ok(got.priority_reasons.includes("ssvc_not_assessed"));
+  // The floor itself: CVSS 9.8 AV:N, internet-facing, all SSVC null. Zeros would give schedule or track.
+  const allNull = { id: "CVE-2026-104286", ssvc: { exploitation: null, automatable: null, technical_impact: null } };
+  const s2 = await loadSignals(await storeWithSignals(signalsFile([allNull])), fresh);
+  const lifted = prioritise({ verdict: "affected", cve: vendorItem("CVE-2026-104286") }, INTERNET, s2) as PriorityResult;
+  assert.equal(lifted.level, "act");
+  assert.ok(lifted.priority_reasons.includes("floor_2026_11_24"));
 });
 
 Deno.test("U4.18 (-): only an ADP CVSS 9.8 (no cvss_cna) is used as the ADP score, not as a missing or zero CNA", async () => {
@@ -379,13 +385,22 @@ Deno.test("U4.18 (-): out-of-range or wrong-type signals for one CVE give unknow
     ["KEV due date not a date", { ...base, kev: { date_added: "2026-10-01", due_date: "soon", ransomware: false } }],
     ["KEV not an object", { ...base, kev: true }],
     ["KEV ransomware a string", { ...base, kev: { date_added: "2026-10-01", due_date: "2026-10-04", ransomware: "Known" } }],
+    ["EPSS score null", { ...base, epss: { score: null, percentile: 0.9, date: "2026-12-02" } }],
+    ["EPSS without a score", { ...base, epss: { percentile: 0.9, date: "2026-12-02" } }],
+    ["EPSS null", { ...base, epss: null }],
+    ["KEV null", { ...base, kev: null }],
+    ["SSVC a string", { id: base.id, ssvc: "active" }],
+    ["SSVC null", { id: base.id, ssvc: null }],
+    ["SSVC an array", { id: base.id, ssvc: ["active", "yes", "total"] }],
+    ["SSVC field a number", { id: base.id, ssvc: { exploitation: 1, automatable: "no", technical_impact: "partial" } }],
   ];
   for (const [name, entry] of cases) {
     const signals = await loadSignals(await storeWithSignals(signalsFile([...good, entry])), fresh);
     for (const device of [INTERNET, INTERNAL]) {
       const got = prioritise({ verdict: "affected", cve: vendorItem("CVE-2026-104286") }, device, signals) as PriorityResult;
       assert.equal(got.level, "unknown", name);
-      assert.ok(got.label.startsWith("unknown"), name);
+      assert.equal(got.label, "unknown (signals invalid)", name);
+      assert.ok(got.priority_reasons.includes("signals_invalid"), name);
     }
     // The other CVEs keep their own levels.
     const other = prioritise({ verdict: "affected", cve: vendorItem("CVE-2026-15409") }, INTERNET, signals) as PriorityResult;
@@ -427,7 +442,18 @@ Deno.test("U4.18 (-): two signals entries for the same CVE that disagree give un
     const signals = await loadSignals(await storeWithSignals(signalsFile(order)), fresh);
     const got = prioritise({ verdict: "affected", cve: vendorItem("CVE-2025-43892") }, INTERNET, signals) as PriorityResult;
     assert.ok(!LOWER.has(got.level), got.level);
+    assert.equal(got.level, "unknown");
+    assert.equal(got.label, "unknown (signals invalid)");
+    assert.ok(got.priority_reasons.includes("signals_invalid"));
   }
+  // Two identical entries (even with another key order) are one entry, not a conflict.
+  const a = { id: "CVE-2025-43892", epss: { score: 0.2, percentile: 0.5, date: "2026-12-02" } };
+  const b = { epss: { date: "2026-12-02", percentile: 0.5, score: 0.2 }, id: "CVE-2025-43892" };
+  const same = await loadSignals(await storeWithSignals(signalsFile([a, b])), fresh);
+  const one = await loadSignals(await storeWithSignals(signalsFile([a])), fresh);
+  const item = { verdict: "affected" as const, cve: vendorItem("CVE-2025-43892") };
+  assert.deepEqual(prioritise(item, INTERNET, same), prioritise(item, INTERNET, one));
+  assert.notEqual((prioritise(item, INTERNET, same) as PriorityResult).level, "unknown");
 });
 
 Deno.test("U4.18 (-): KEV with due_date and ransomware null (allowed by the schema) is still row 1, never a lower level", async () => {
