@@ -395,3 +395,24 @@ test("(+/-) r3 N2 X8: SYNTHETIC IOS XR '< 6.6.3' + unaffected '0.0.0 .. < *': no
   assert.equal(status(xr, "6.6.25"), "unverified");
   assert.ok(!normalizeEntry(xr, VENDOR).rules.some((r) => r.prefix === "0.0"));
 });
+
+test("(+/-) r4 S1 R1: SYNTHETIC IOS XR '7.1' + '< 6.6.3' + unaffected '0 .. < *', no default: the row opens the 7.1 head as on IOS XE", () => {
+  const versions = [
+    { version: "7.1", status: "affected" },
+    { version: "0", lessThan: "6.6.3", status: "affected" },
+    { version: "0", lessThan: "*", status: "unaffected" },
+  ];
+  const xr: CnaAffected = { vendor: "Cisco", product: "Cisco IOS XR Software", versions };
+  const xe: CnaAffected = { vendor: "Cisco", product: "Cisco IOS XE Software", versions };
+  for (const v of ["7.1.2", "7.2"]) {
+    const r = verdict([normalizeEntry(xr, VENDOR)], v);
+    assert.equal(r.status, "unverified", v);
+    assert.equal(r.rule?.parser, "generic:open-head", v);
+    assert.equal(status(xe, v), "unverified", `XE ${v}`);
+  }
+  assert.equal(verdict([normalizeEntry(xr, VENDOR)], "6.6.25").rule?.parser, "cisco:xr-maintenance");
+  assert.equal(status(xr, "6.6.25"), "unverified");
+  assert.equal(status(xr, "6.6.3"), "not_listed");
+  assert.equal(status(xr, "6.6.2"), "affected");
+  assert.equal(status(xr, "7.1"), "affected");
+});
