@@ -71,9 +71,15 @@ Deno.test("S8 (-) a body ending in an incomplete UTF-8 sequence keeps a replacem
   assertEquals(await readCapped(res, 100), '{"a":1}�');
 });
 
-// fetchCapped wires capFor and readCapped to fetch; the fake fetch serves the same 5 MiB body for every URL.
+// fetchCapped wires capFor and readCapped to fetch; the fake fetch serves the
+// same 5 MiB body for every URL, in 64 KiB chunks as a network body arrives.
+const CHUNK = 64 * 1024;
 const big = "y".repeat(5 * 1024 * 1024);
-const fakeFetch = (_url: string | URL | Request, _init?: RequestInit) => Promise.resolve(new Response(big, { status: 200 }));
+const fakeFetch = (_url: string | URL | Request, _init?: RequestInit) => {
+  const bytes = enc.encode(big);
+  const chunks = Array.from({ length: bytes.length / CHUNK }, (_, i) => bytes.slice(i * CHUNK, (i + 1) * CHUNK));
+  return Promise.resolve(counted(chunks).res);
+};
 
 Deno.test("S9 (+) fetchCapped reads a 5 MiB deltaLog whole", async () => {
   const r = await fetchCapped(DELTALOG_URL, 1000, fakeFetch);
