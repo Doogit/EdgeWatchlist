@@ -275,21 +275,25 @@ const METRIC_KEY: Record<string, string> = { "3.1": "cvssV3_1", "3.0": "cvssV3_0
 
 // { score, version, vector } from a container's metrics: P1's version pick (packages/display cvss.ts), then the
 // first metric of that version that P1's isValidCvssMetric accepts (a 0..10 number score and a vector that parses
-// for that version), so a malformed first metric does not hide a valid later one (U3.7, nit 1061), and a metric the
-// CLI would reject (a 3.0 vector filed as cvssV3_1, a truncated vector) is never published. No key when the
-// container has no metric or none of that version is valid, rather than a schema-invalid object.
+// for that version), so a malformed first metric does not hide a valid later one (U3.7, nit 1061). When none of
+// that version is valid, the first one schema 1.0 can hold (finite 0..10 score, non-empty vector) is published as
+// filed, so the CLI marks the CVE's signals invalid rather than ranking it as having no CVSS. No key when the
+// container has no metric or none of that version can be held, rather than a schema-invalid object.
 function cvssOf(metrics: unknown): { score: number; version: string; vector: string } | undefined {
   const picked = pickContainerCvss(metrics);
   if (!picked || !Array.isArray(metrics)) return undefined;
   const key = METRIC_KEY[picked.version];
+  let holdable: { score: number; version: string; vector: string } | undefined;
   for (const m of metrics) {
     if (!isObj(m) || !isObj(m[key])) continue;
     // P1's pick over this one metric reads it as P1 does (av and pr from the parsed vector).
     const one = pickContainerCvss([{ [key]: m[key] }]);
-    if (!one || !isValidCvssMetric(one)) continue;
-    return { score: one.score, version: one.version, vector: one.vector };
+    if (!one) continue;
+    const out = { score: one.score, version: one.version, vector: one.vector };
+    if (isValidCvssMetric(one)) return out;
+    if (!holdable && Number.isFinite(out.score) && out.score >= 0 && out.score <= 10 && out.vector !== "") holdable = out;
   }
-  return undefined;
+  return holdable;
 }
 
 function containerMetrics(raw: unknown): { cna: unknown; adp: unknown } {
