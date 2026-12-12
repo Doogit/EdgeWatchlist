@@ -495,6 +495,15 @@ test("S6: a malformed KEV due date gives unknown (signals invalid)", () => {
   }
 });
 
+test("S6: a KEV ransomware value that is not boolean or null gives unknown (signals invalid)", () => {
+  // A missing key, a string and a number stay invalid even with a valid due date.
+  for (const ransomware of [undefined, "Known", 1]) {
+    const r = priority(AFFECTED, INTERNET, quiet({ kev: { due_date: "2026-12-15", ransomware } as unknown as CveSignals["kev"] }));
+    assert.equal(r.level, "unknown", String(ransomware));
+    assert.ok(r.priority_reasons.includes("signals_invalid"), String(ransomware));
+  }
+});
+
 // A schema-allowed KEV entry (signals.1.0: due_date and ransomware may be null).
 const kevEntry = (due_date: string | null, ransomware: boolean | null): CveSignals["kev"] =>
   ({ due_date, ransomware }) as unknown as CveSignals["kev"];
@@ -521,6 +530,11 @@ test("KEV no due date: due_date null ranks act exactly as a dated entry, plus re
   assert.equal(check.would_be, "act");
   assert.ok((check.priority_reasons as string[]).includes("kev_no_due_date"));
   assert.equal(check.kev_ransomware, true);
+  assert.equal(check.kev_due_date, null);
+  const datedCheck = priority({ cve_id: "CVE-2099-0006", status: "unverified" }, INTERNET, quiet({ kev: kevEntry("2026-12-15", true) }));
+  for (const items of [[check, datedCheck], [datedCheck, check]]) {
+    assert.deepEqual([...items].sort(comparePriority).map((r) => r.cve_id), ["CVE-2099-0006", "CVE-2099-0005"]);
+  }
 });
 
 test("KEV no due date: ransomware null is valid and reads as not known ransomware (level unchanged)", () => {
