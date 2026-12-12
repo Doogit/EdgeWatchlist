@@ -85,9 +85,22 @@ export const MAX_FETCHED_PER_INVOCATION = 800;
 
 // Record fetches in flight at once. 100 fetches of about 0.1-0.5 s each take
 // 2-7 s at 8 in flight, far inside the deadline, while staying polite to
-// raw.githubusercontent.com and holding at most 8 records (1 MB cap each) in
-// flight.
+// raw.githubusercontent.com.
 export const FETCH_CONCURRENCY = 8;
+
+// A batch keeps every fetched text, and the parsed raw of every stored record,
+// until its apply, which sends them all in one RPC body. So no new record fetch
+// starts once the batch's fetched text reaches this; the items not fetched go to
+// the next batch of the same invocation (stats.budget_cut). The fetches still in
+// flight finish, so a batch holds at most this plus FETCH_CONCURRENCY records at
+// LIMITS.maxRecordChars (4 MiB): 40 MiB of text, and several times that once
+// parsed and serialised for apply. Fetches start in item order and every started
+// one finishes, so a budget cut keeps them all (a whole prefix): none is fetched
+// and thrown away (HS4). Real records are about 20 KB
+// (a 100-item batch about 2 MB), only a handful pass 1 MiB (largest 2.3 MB), and
+// parseRecord of that one takes 64 to 92 ms (local Deno). index.ts reads a
+// record body whole before the cap is checked.
+export const BATCH_TEXT_CHARS = 8 * 1024 * 1024;
 
 // No new record fetch starts after this (from the start of the request).
 // Worst case after it: one retry wait, one fetch still in flight, the apply
@@ -115,6 +128,7 @@ export interface RunStats {
   invalid: number;
   refs_dropped: number;
   deadline_cut?: boolean; // the deadline stopped the run before the whole batch was fetched
+  budget_cut?: boolean; // BATCH_TEXT_CHARS stopped new fetches; the rest goes to the next batch
 }
 
 export interface ApplyArgs {
@@ -145,6 +159,7 @@ export interface Deps {
   batchStartMs: number; // no new batch once this long has passed since the request start
   cpuBudgetMs: number; // no new batch once this invocation's summed cpu_ms reaches this
   maxFetched: number; // no new batch once maxItems more fetched records could pass this
+  batchTextChars: number; // no new record fetch in a batch once its fetched text reaches this
   now(): number; // milliseconds, monotonic (performance.now in production)
   sleep(ms: number): Promise<void>;
 }
@@ -329,6 +344,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       // every fetch has settled, so network time never lands in cpu_ms.
       const texts = new Map<string, string | null>(); // cveId -> text, or null for a 404
       let next = 0;
+      let textChars = 0;
       let failure: unknown = null;
       const fetchOne = async (cveId: string): Promise<void> => {
         const url = recordUrl(cveId);
@@ -337,6 +353,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
           const r = await deps.fetchText(url);
           if (r.status === 200) {
             texts.set(cveId, r.text);
+            textChars += r.text.length;
             return;
           }
           if (r.status === 404) {
@@ -351,7 +368,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         }
       };
       const worker = async (): Promise<void> => {
-        while (failure === null && next < batch.fetch.length && deps.now() < deadline) {
+        while (failure === null && next < batch.fetch.length && deps.now() < deadline && textChars < deps.batchTextChars) {
           const item = batch.fetch[next++];
           try {
             await fetchOne(item.cveId);
@@ -363,12 +380,14 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, batch.fetch.length) }, worker));
       if (failure !== null) throw failure;
 
-      // Deadline: keep the prefix of items whose records were all fetched.
+      // Deadline or text budget: keep the prefix of items whose records were all fetched.
       if (texts.size < batch.fetch.length) {
         const cut = cutBatch(batch, new Set(texts.keys()));
         if (cut === null) throw new RunError(`deadline of ${DEADLINE_MS} ms passed before any record of the batch was fetched`);
         batch = cut;
-        stats.deadline_cut = true;
+        // The first fetch always starts (textChars 0), so a budget cut keeps at least one item.
+        if (deps.now() >= deadline) stats.deadline_cut = true;
+        else stats.budget_cut = true;
       }
       const cursorTo = batch.cursorTo ?? run.cursor; // nothing pending: end the run without moving the cursor
       if (cursorTo === null) throw new RunError("deltaLog has no entries to start from");

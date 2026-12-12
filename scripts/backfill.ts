@@ -90,7 +90,7 @@ const CATALOG_ROW_LIMIT = 1000; // PostgREST max_rows; a full page may be trunca
 // UTF-8 spends at most 3 bytes per UTF-16 code unit, so a file over this many
 // bytes is longer than LIMITS.maxRecordChars whatever it holds: it is refused
 // without being read (parseRecord checks the exact length of the rest).
-const MAX_FILE_BYTES = LIMITS.maxRecordChars * 4;
+const MAX_FILE_BYTES = LIMITS.maxRecordChars * 3;
 const RECORD_FILE = /^(CVE-\d{4}-\d{4,12})\.json$/;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
