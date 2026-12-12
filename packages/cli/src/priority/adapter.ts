@@ -80,8 +80,9 @@ function toMetric(v: unknown): CvssMetric | null {
 function cveSignals(item: Record<string, unknown>, entry: Entry | undefined): CveSignals {
   const e = entry ?? {};
   // Bad values are passed through unchanged so P1's validSignals rejects them (never clamped).
-  // KEV `due_date: null` / `ransomware: null` (schema-allowed) also lands there: "unknown (signals
-  // invalid)", not act. Pending a maintainer decision; no due date is invented here.
+  // KEV `due_date: null` / `ransomware: null` (schema-allowed) pass through as null: P1 ranks the
+  // entry act with reason kev_no_due_date and reads ransomware null as not known (D-34, 2026-12-12).
+  // No due date is invented here.
   let kev: CveSignals["kev"] = null;
   if (e.kev !== undefined) {
     // The schema requires date_added (a string); P1 does not read it, so it is checked here.

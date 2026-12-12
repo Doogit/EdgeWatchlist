@@ -486,11 +486,82 @@ test("S5: an untagged device always carries internet_facing_assumed, even at row
 });
 
 test("S6: a malformed KEV due date gives unknown (signals invalid)", () => {
-  for (const due_date of ["2026-7-17", "", "garbage", "2026-13-01"]) {
-    const r = priority(AFFECTED, INTERNET, quiet({ kev: { due_date, ransomware: false } }));
-    assert.equal(r.level, "unknown", due_date);
+  // null is "no due date" (valid); a missing key, a non-string or a non-ISO string stays invalid.
+  for (const due_date of ["2026-7-17", "", "garbage", "2026-13-01", "null", undefined, 20261215]) {
+    const r = priority(AFFECTED, INTERNET, quiet({ kev: { due_date, ransomware: false } as unknown as CveSignals["kev"] }));
+    assert.equal(r.level, "unknown", String(due_date));
     assert.ok(r.priority_reasons.includes("signals_invalid"));
     assert.equal(r.kev_due_date, null);
+  }
+});
+
+test("S6: a KEV ransomware value that is not boolean or null gives unknown (signals invalid)", () => {
+  // A missing key, a string and a number stay invalid even with a valid due date.
+  for (const ransomware of [undefined, "Known", 1]) {
+    const r = priority(AFFECTED, INTERNET, quiet({ kev: { due_date: "2026-12-15", ransomware } as unknown as CveSignals["kev"] }));
+    assert.equal(r.level, "unknown", String(ransomware));
+    assert.ok(r.priority_reasons.includes("signals_invalid"), String(ransomware));
+  }
+});
+
+// A schema-allowed KEV entry (signals.1.0: due_date and ransomware may be null).
+const kevEntry = (due_date: string | null, ransomware: boolean | null): CveSignals["kev"] =>
+  ({ due_date, ransomware }) as unknown as CveSignals["kev"];
+
+test("KEV no due date: due_date null ranks act exactly as a dated entry, plus reason kev_no_due_date; no date is derived", () => {
+  const signalSets = [quiet(), quiet({ ssvc: ssvc(null, null, null) }), quiet({ ssvc: ssvc("none", "yes", "total") })];
+  for (const device of [INTERNET, INTERNAL, {}]) {
+    for (const s of signalSets) {
+      const dated = priority(AFFECTED, device, { ...s, kev: kevEntry("2026-12-15", false) });
+      const undated = priority(AFFECTED, device, { ...s, kev: kevEntry(null, false) });
+      const ctx = JSON.stringify({ device, ssvc: s.ssvc });
+      assert.equal(undated.level, "act", ctx);
+      assert.equal(undated.level, dated.level, ctx);
+      assert.equal(undated.label, dated.label, ctx);
+      assert.equal(undated.urgent, dated.urgent, ctx);
+      assert.equal(undated.ssvc_note, dated.ssvc_note, ctx);
+      assert.equal(undated.kev_due_date, null, ctx);
+      assert.deepEqual([...undated.priority_reasons].sort(), [...dated.priority_reasons, "kev_no_due_date"].sort(), ctx);
+      assert.ok(!(dated.priority_reasons as string[]).includes("kev_no_due_date"), ctx);
+    }
+  }
+  const check = priority({ cve_id: "CVE-2099-0005", status: "unverified" }, INTERNET, quiet({ kev: kevEntry(null, true) }));
+  assert.equal(check.level, "check");
+  assert.equal(check.would_be, "act");
+  assert.ok((check.priority_reasons as string[]).includes("kev_no_due_date"));
+  assert.equal(check.kev_ransomware, true);
+  assert.equal(check.kev_due_date, null);
+  const datedCheck = priority({ cve_id: "CVE-2099-0006", status: "unverified" }, INTERNET, quiet({ kev: kevEntry("2026-12-15", true) }));
+  for (const items of [[check, datedCheck], [datedCheck, check]]) {
+    assert.deepEqual([...items].sort(comparePriority).map((r) => r.cve_id), ["CVE-2099-0006", "CVE-2099-0005"]);
+  }
+});
+
+test("KEV no due date: ransomware null is valid and reads as not known ransomware (level unchanged)", () => {
+  for (const due_date of ["2026-12-15", null]) {
+    const r = priority(AFFECTED, INTERNAL, quiet({ kev: kevEntry(due_date, null) }));
+    const known = priority(AFFECTED, INTERNAL, quiet({ kev: kevEntry(due_date, false) }));
+    assert.equal(r.level, "act", String(due_date));
+    assert.equal(r.kev_ransomware, false, String(due_date));
+    assert.deepEqual(r.priority_reasons, known.priority_reasons, String(due_date));
+    hasNone(r.priority_reasons, ["signals_invalid"]);
+  }
+});
+
+test("KEV no due date: sorts after dated KEV items and before non-KEV items at the same level; criticality breaks ties", () => {
+  const mk = (id: string, criticality: 1 | 2 | 3, kev: CveSignals["kev"], s = quiet()) =>
+    priority({ cve_id: id, status: "affected" }, { internet_facing: true, criticality }, { ...s, kev });
+  const datedLate = mk("CVE-DATED", 1, kevEntry("2026-12-30", false));
+  const undatedLow = mk("CVE-UNDATED-LOW", 1, kevEntry(null, false));
+  const undatedHigh = mk("CVE-UNDATED-HIGH", 3, kevEntry(null, false));
+  const active = mk("CVE-ACTIVE", 3, null, quiet({ ssvc: ssvc("active", "no", "partial") }));
+  const all = [active, undatedLow, undatedHigh, datedLate];
+  for (const r of all) assert.equal(r.level, "act", r.cve_id);
+  for (const items of [all, [...all].reverse()]) {
+    assert.deepEqual(
+      [...items].sort(comparePriority).map((r) => r.cve_id),
+      ["CVE-DATED", "CVE-UNDATED-HIGH", "CVE-UNDATED-LOW", "CVE-ACTIVE"],
+    );
   }
 });
 
