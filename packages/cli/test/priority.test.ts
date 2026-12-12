@@ -456,7 +456,10 @@ Deno.test("U4.18 (-): two signals entries for the same CVE that disagree give un
   assert.notEqual((prioritise(item, INTERNET, same) as PriorityResult).level, "unknown");
 });
 
-Deno.test("U4.18 (-): KEV with due_date and ransomware null (allowed by the schema) is still row 1, never a lower level", async () => {
+// Pending a maintainer decision: a schema-allowed KEV entry with null due_date / ransomware fails P1's
+// validSignals, so it gives "unknown (signals invalid)", never a lower level. Change this test on
+// purpose if the decision is to rank it act.
+Deno.test("U4.18 (-): KEV with due_date and ransomware null (allowed by the schema) gives unknown (signals invalid), never a lower level", async () => {
   const entry = {
     id: "CVE-2025-43892",
     kev: { date_added: "2026-10-01", due_date: null, ransomware: null },
@@ -465,7 +468,56 @@ Deno.test("U4.18 (-): KEV with due_date and ransomware null (allowed by the sche
   const signals = await loadSignals(await storeWithSignals(signalsFile([entry])), fresh);
   const got = prioritise({ verdict: "affected", cve: vendorItem("CVE-2025-43892") }, INTERNAL, signals) as PriorityResult;
   assert.ok(!LOWER.has(got.level), got.level);
+  assert.equal(got.level, "unknown");
+  assert.equal(got.label, "unknown (signals invalid)");
+  assert.ok(got.priority_reasons.includes("signals_invalid"));
   assert.equal(got.kev_ransomware, false);
+});
+
+Deno.test("U4.18 (-): an item with a missing, lowercase or malformed id gives unknown (signals invalid), never a lower level", async () => {
+  const signals = await loadSignals(await syncedStore(), fresh);
+  for (const id of ["cve-2026-104286", "CVE-2026-1", "not an id", undefined, 42]) {
+    const item = { ...vendorItem("CVE-2026-104286"), id };
+    if (id === undefined) delete item.id;
+    const got = prioritise({ verdict: "affected", cve: item }, INTERNAL, signals) as PriorityResult;
+    assert.equal(got.level, "unknown", String(id));
+    assert.equal(got.label, "unknown (signals invalid)", String(id));
+    assert.ok(got.priority_reasons.includes("signals_invalid"), String(id));
+  }
+});
+
+Deno.test("U4.18 (-): a deeply nested duplicate entry does not throw; the CVE comes out unknown", async () => {
+  // Built as text: JSON.stringify of this depth would overflow in the test itself.
+  const depth = 200000;
+  const deep = "[".repeat(depth) + "]".repeat(depth);
+  const text = JSON.stringify({ ...sample.signals(), cves: [{ id: "CVE-2025-43892", x: "__DEEP__" }, { id: "CVE-2025-43892", x: 1 }] }).replace(
+    '"__DEEP__"',
+    deep,
+  );
+  const bytes = new TextEncoder().encode(text);
+  const hex = await sha256Hex(bytes);
+  const path = `v1/signals.${hex.slice(0, 16)}.json`;
+  const store = await syncedStore((idx) => {
+    const e = idx.files.find((f: { kind: string }) => f.kind === "signals");
+    e.sha256 = hex;
+    e.bytes = bytes.byteLength;
+    e.path = path;
+  });
+  store.write(path, bytes);
+  const signals = await loadSignals(store, fresh);
+  const got = prioritise({ verdict: "affected", cve: vendorItem("CVE-2025-43892") }, INTERNET, signals) as PriorityResult;
+  assert.ok(!LOWER.has(got.level), got.level);
+  assert.equal(got.level, "unknown");
+});
+
+Deno.test("U4.18 (-): an EPSS entry missing percentile or date gives unknown (signals invalid)", async () => {
+  for (const epss of [{ score: 0.5 }, { score: 0.5, percentile: 0.9 }, { score: 0.5, date: "2026-12-02" }]) {
+    const signals = await loadSignals(await storeWithSignals(signalsFile([{ id: "CVE-2025-43892", epss }])), fresh);
+    const got = prioritise({ verdict: "affected", cve: vendorItem("CVE-2025-43892") }, UNTAGGED, signals) as PriorityResult;
+    assert.equal(got.level, "unknown", JSON.stringify(epss));
+    assert.equal(got.label, "unknown (signals invalid)", JSON.stringify(epss));
+    assert.ok(got.priority_reasons.includes("signals_invalid"), JSON.stringify(epss));
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
