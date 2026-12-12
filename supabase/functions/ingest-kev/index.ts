@@ -92,7 +92,7 @@ function restDb(): Db {
   };
 }
 
-// Reads at most capChars characters of the body, then stops: an oversize body
+// Stops reading within one chunk past the cap (readCapped): an oversize body
 // comes back as text longer than the cap, which the parser rejects. No
 // redirects (a redirect throws), and a timeout on the whole fetch.
 async function fetchText(url: string): Promise<FetchResult> {

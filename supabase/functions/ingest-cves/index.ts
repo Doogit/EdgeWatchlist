@@ -96,7 +96,7 @@ function restDb(): Db {
   };
 }
 
-// Reads at most the URL's cap, then stops (fetch.ts).
+// Stops reading within one chunk past the URL's cap (fetch.ts).
 function fetchText(url: string): Promise<{ status: number; text: string }> {
   return fetchCapped(url, FETCH_TIMEOUT_MS);
 }

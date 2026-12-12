@@ -3,8 +3,7 @@
 // The text then comes back longer than the cap, and the existing checks reject
 // it: the deltaLog size check in handler.ts and the record size check in
 // parse.ts. ingest-kev's fetchText uses readCapped too.
-import { MAX_DELTALOG_CHARS } from "./handler.ts";
-import { DELTALOG_URL, LIMITS } from "./parse.ts";
+import { DELTALOG_URL, LIMITS, MAX_DELTALOG_CHARS } from "./parse.ts";
 
 export function capFor(url: string): number {
   return url === DELTALOG_URL ? MAX_DELTALOG_CHARS : LIMITS.maxRecordChars;
