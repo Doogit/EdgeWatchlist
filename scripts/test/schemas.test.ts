@@ -614,6 +614,96 @@ test("released.txt lists released kinds, none yet, each a known kind", () => {
   for (const k of kinds) assert.ok(SAMPLE_KINDS.includes(k as never), `released.txt names unknown kind ${k}`);
 });
 
+// U3.9 expected behaviour: catalog 1.1 adds the end-of-life fields (D-67, D-69, F-07). A product may carry trains[]
+// rows { train, eol_date | null, status, source_url | null, as_of } and an upgrade_url; a vendor may carry hosts[] and
+// a hardware_eol_url. All are optional, so 1.0 output still validates against 1.1; 1.0 is frozen and not edited, and
+// as 1.0 allows unknown fields the 1.1 sample still validates against it. The lint (check-catalog, P4) decides the
+// values (https, host allowlist, dates, the "*" row); the schema fixes types and the row's required keys.
+const CATALOG_11 = join(SCHEMA_DIR, "catalog.1.1.schema.json");
+const CATALOG_11_SAMPLE = "catalog.1.1.json";
+const AS_OF = "2026-12-11";
+const FULL_ROW = { train: "7.4", eol_date: "2027-11-30", status: "supported", source_url: "https://support.example.com/lifecycle", as_of: AS_OF };
+const STAR_ROW = { train: "*", eol_date: null, status: "unknown", source_url: null, as_of: AS_OF };
+const HOSTS = { hosts: ["support.example.com", "docs.example.com"], hardware_eol_url: "https://support.example.com/hardware" };
+
+// The first assertion of every U3.9 test: the 1.1 schema exists. Before the build it does not.
+function catalog11(): string {
+  assert.ok(existsSync(CATALOG_11), "schemas/v1/catalog.1.1.schema.json is missing");
+  return CATALOG_11;
+}
+
+// The frozen 1.0 catalog sample at 1.1, with the first vendor and its first product extended.
+function catalogWith(product: Obj, vendor: Obj = {}): Obj {
+  const c = clone(readSample("catalog.1.0.json")) as { schema_version: string; vendors: Obj[] };
+  c.schema_version = "1.1";
+  const v = { ...c.vendors[0], ...vendor };
+  const products = clone(v.products as Obj[]);
+  products[0] = { ...products[0], ...product };
+  c.vendors[0] = { ...v, products };
+  return c as unknown as Obj;
+}
+
+test("catalog 1.1 (U3.9): the schema exists, and its sample is at 1.1 with a full row, a \"*\" row, upgrade_url, hosts and hardware_eol_url", () => {
+  catalog11();
+  assert.ok(existsSync(join(FIXTURES_DIR, CATALOG_11_SAMPLE)), `schemas/v1/fixtures/${CATALOG_11_SAMPLE} is missing`);
+  const s = readSample(CATALOG_11_SAMPLE) as { schema_version: string; vendors: { hosts?: unknown; hardware_eol_url?: unknown; products: Obj[] }[] };
+  assert.equal(s.schema_version, "1.1");
+  const products = s.vendors.flatMap((v) => v.products);
+  const rows = products.flatMap((p) => (Array.isArray(p.trains) ? (p.trains as Obj[]) : []));
+  assert.ok(rows.some((r) => r.train === "*" && r.source_url === null), "no product-level unknown row");
+  assert.ok(rows.some((r) => r.train !== "*" && ["train", "eol_date", "status", "source_url", "as_of"].every((k) => k in r)), "no full train row");
+  assert.ok(products.some((p) => typeof p.upgrade_url === "string"), "no upgrade_url");
+  assert.ok(s.vendors.some((v) => Array.isArray(v.hosts) && typeof v.hardware_eol_url === "string"), "no vendor hosts and hardware_eol_url");
+});
+
+test("catalog 1.1 (U3.9): a full train row, an eol_date null row and a \"*\" unknown row with source_url null validate", async () => {
+  const s11 = catalog11();
+  const validate = await validator();
+  const ok = (data: Obj, label: string) => assert.deepEqual(validate(s11, data), [], label);
+  ok(catalogWith({ trains: [FULL_ROW], upgrade_url: "https://docs.example.com/upgrade" }, HOSTS), "full row");
+  ok(catalogWith({ trains: [{ ...FULL_ROW, eol_date: null, status: "end_of_life" }] }), "eol_date null");
+  ok(catalogWith({ trains: [STAR_ROW] }), '"*" row');
+  ok(catalogWith({ trains: [] }), "empty trains");
+  ok(catalogWith({ upgrade_url: null }, { hosts: [], hardware_eol_url: null }), "null links and empty hosts");
+});
+
+test("catalog 1.1 (U3.9): every train-row key is required, types are closed, status is an open enum and unknown keys pass", async () => {
+  const s11 = catalog11();
+  const validate = await validator();
+  for (const k of Object.keys(FULL_ROW)) {
+    const row: Obj = { ...FULL_ROW };
+    delete row[k];
+    assert.notEqual(validate(s11, catalogWith({ trains: [row] })).length, 0, `a row without ${k} validates`);
+  }
+  const bad: [string, Obj, Obj?][] = [
+    ["trains an object", { trains: {} }],
+    ["a row that is a string", { trains: ["7.4"] }],
+    ["train a number", { trains: [{ ...FULL_ROW, train: 7.4 }] }],
+    ["eol_date a number", { trains: [{ ...FULL_ROW, eol_date: 2027 }] }],
+    ["status null", { trains: [{ ...FULL_ROW, status: null }] }],
+    ["source_url a number", { trains: [{ ...FULL_ROW, source_url: 1 }] }],
+    ["as_of null", { trains: [{ ...FULL_ROW, as_of: null }] }],
+    ["upgrade_url a number", { upgrade_url: 3 }],
+    ["hosts a string", {}, { hosts: "support.example.com" }],
+    ["a hosts entry a number", {}, { hosts: [3] }],
+    ["hardware_eol_url a number", {}, { hardware_eol_url: 3 }],
+  ];
+  for (const [label, product, vendor] of bad) {
+    assert.notEqual(validate(s11, catalogWith(product, vendor)).length, 0, `${label} validates`);
+  }
+  assert.deepEqual(validate(s11, catalogWith({ trains: [{ ...FULL_ROW, status: "extended_support" }] })), [], "an unknown status fails");
+  assert.deepEqual(validate(s11, catalogWith({ trains: [{ ...FULL_ROW, second_date: "2028-01-01" }] })), [], "an unknown row key fails");
+});
+
+test("catalog 1.1 two-way (U3.9): the frozen 1.0 sample validates against 1.1, and the 1.1 sample against the frozen 1.0", async () => {
+  const s11 = catalog11();
+  const validate = await validator();
+  assert.deepEqual(validate(s11, readSample("catalog.1.0.json")), [], "catalog.1.0.json against 1.1");
+  assert.ok(existsSync(join(FIXTURES_DIR, CATALOG_11_SAMPLE)), `schemas/v1/fixtures/${CATALOG_11_SAMPLE} is missing`);
+  assert.deepEqual(validate(schema10("catalog"), readSample(CATALOG_11_SAMPLE)), [], "catalog.1.1.json against 1.0");
+  assert.deepEqual(validate(s11, readSample(CATALOG_11_SAMPLE)), [], "catalog.1.1.json against 1.1");
+});
+
 test("Ajv is a dependency of the scripts workspace only, and CI runs the schema check", async () => {
   const pkg = (p: string): Obj => JSON.parse(readFileSync(join(ROOT, p), "utf8")) as Obj;
   const deps = (p: string): string[] => Object.keys({ ...(pkg(p).dependencies as Obj), ...(pkg(p).devDependencies as Obj) });

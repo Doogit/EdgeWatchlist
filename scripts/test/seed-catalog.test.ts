@@ -128,6 +128,73 @@ test("seed payload: a product with a version_pattern is sent unchanged", async (
   }
 });
 
+// U3.9 expected behaviour: the seed sends each product's trains and upgrade_url and each vendor's hosts and
+// hardware_eol_url, and sends null when the catalog has none, so a removal clears the column (the RPC keeps the
+// column when the key is absent, for an older seed client). The 7 vendor files have none yet (U3.10 adds them).
+async function sentFiles(dir: string): Promise<Json[]> {
+  const realFetch = globalThis.fetch;
+  let body = "";
+  globalThis.fetch = (async (_u: unknown, init?: { body?: string }) => {
+    body = init?.body ?? "";
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  try {
+    await seedCatalog({ url: "http://127.0.0.1:1", key: "k", dir });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  return JSON.parse(body).p_catalog as Json[];
+}
+
+test("U3.9 seed payload: the 7 real vendor files send trains and upgrade_url null on every product, hosts and hardware_eol_url null on every vendor", async () => {
+  const files = await sentFiles(realDir);
+  assert.equal(files.length, 7);
+  for (const f of files) {
+    for (const k of ["hosts", "hardware_eol_url"]) {
+      assert.ok(k in f.vendor, `${f.vendor.slug}: vendor.${k} must be sent so a removal clears the column`);
+      assert.equal(f.vendor[k], null, `${f.vendor.slug}: vendor.${k}`);
+    }
+    for (const p of f.products) {
+      for (const k of ["trains", "upgrade_url"]) {
+        assert.ok(k in p, `${f.vendor.slug}/${p.slug}: ${k} must be sent so a removal clears the column`);
+        assert.equal(p[k], null, `${f.vendor.slug}/${p.slug}: ${k}`);
+      }
+    }
+  }
+});
+
+test("U3.9 seed payload: trains, upgrade_url, hosts and hardware_eol_url are sent as the catalog gives them, and a product without them is sent null", async () => {
+  const dir = tempCopy();
+  try {
+    const trains = [
+      { train: "2.8", eol_date: null, status: "supported", source_url: "https://docs.netgate.com/pfsense/en/latest/releases/versions.html", as_of: "2026-12-01" },
+      { train: "2.6", eol_date: "2024-06-30", status: "end_of_life", source_url: "https://docs.netgate.com/pfsense/en/latest/releases/versions.html", as_of: "2026-12-01" },
+    ];
+    let slugs: string[] = [];
+    edit(dir, "pfsense.json", (j) => {
+      j.vendor.hosts = ["docs.netgate.com", "www.netgate.com"];
+      j.vendor.hardware_eol_url = "https://www.netgate.com/support/product-lifecycle";
+      j.products[0].trains = trains;
+      j.products[0].upgrade_url = "https://docs.netgate.com/pfsense/en/latest/install/upgrade-guide.html";
+      j.products[1].trains = [{ train: "*", eol_date: null, status: "unknown", source_url: null, as_of: "2026-12-01" }];
+      slugs = j.products.map((p: Json) => p.slug);
+    });
+    const files = await sentFiles(dir).catch((e: Error) => assert.fail(`seed rejected valid lifecycle fields: ${e.message}`));
+    const f = files.find((x) => x.vendor.slug === "pfsense");
+    assert.deepEqual(f.vendor.hosts, ["docs.netgate.com", "www.netgate.com"]);
+    assert.equal(f.vendor.hardware_eol_url, "https://www.netgate.com/support/product-lifecycle");
+    const bySlug = (s: string) => f.products.find((p: Json) => p.slug === s);
+    assert.deepEqual(bySlug(slugs[0]).trains, trains);
+    assert.equal(bySlug(slugs[0]).upgrade_url, "https://docs.netgate.com/pfsense/en/latest/install/upgrade-guide.html");
+    assert.deepEqual(bySlug(slugs[1]).trains, [{ train: "*", eol_date: null, status: "unknown", source_url: null, as_of: "2026-12-01" }]);
+    assert.ok("upgrade_url" in bySlug(slugs[1]), "a product without upgrade_url is sent with the key");
+    assert.equal(bySlug(slugs[1]).upgrade_url, null);
+    for (const s of slugs.slice(2)) assert.equal(bySlug(s).trains, null, `${s}: trains`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("values the database would reject are caught first: status, kind, alias source", () => {
   const cases: [string, (j: Json) => void, string][] = [
     [
