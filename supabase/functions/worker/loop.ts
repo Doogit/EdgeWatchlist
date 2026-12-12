@@ -34,8 +34,11 @@ export const LEASE_SECONDS = 160;
 // Measured (2026-12-05, local Deno) for one renormalize_cve job's synchronous
 // work (JSON.parse of the stored raw, JSON.stringify, parseRecord with its
 // entry hashes, the RPC body): at most 1.2 ms for the largest real fixture
-// (22 KB, GC outliers to 9 ms), 41 ms median for a synthetic record at the
-// 1 MiB limit. 50 jobs at a 15 ms allowance each (parse, outliers and three
+// (22 KB, GC outliers to 9 ms), 41 ms median for a synthetic 1 MiB record.
+// A stored raw record can be up to 4 MiB (the 1 MiB limit applies only to
+// the minified CNA container); the largest real one (2.3 MB) measured 63 to
+// 74 ms locally (2026-12-11). Such records are rare, so the allowance is
+// per typical job: 50 jobs at 15 ms each (parse, outliers and three
 // supabase-js requests) is 750 ms. 50 a minute drains 3,000 CVEs an hour.
 export const MAX_JOBS_PER_RUN = 50;
 
@@ -52,6 +55,12 @@ export interface RunOptions {
   maxJobs?: number;
   // Clock for the budget, injectable in tests. Default Date.now.
   now?: () => number;
+  // After a job of one of these kinds is handled (done or failed), claim nothing more this run: one such job can
+  // take most of the 2 s CPU limit on its own (U3.5). Default none.
+  stopAfter?: string[];
+  // Kinds claimed only when no other handled kind is pending, so a backlog of them (one per run with stopAfter)
+  // does not hold back the jobs queued after it (U3.5 review r2). Default none: one claim in queue order.
+  claimLast?: string[];
 }
 
 export interface RunSummary {
@@ -105,9 +114,16 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
   const kinds = Object.keys(opts.handlers);
 
   const maxJobs = opts.maxJobs ?? MAX_JOBS_PER_RUN;
+  const stopAfter = new Set(opts.stopAfter ?? []);
+  const lastSet = new Set(opts.claimLast ?? []);
+  const last = kinds.filter((k) => lastSet.has(k));
+  const first = kinds.filter((k) => !lastSet.has(k));
+  let stop = false;
 
-  while (now() - start < budgetMs && s.claimed < maxJobs) {
-    const jobs = await db.claimJobs(Math.min(opts.batch, maxJobs - s.claimed), opts.leaseSeconds, kinds);
+  while (!stop && now() - start < budgetMs && s.claimed < maxJobs) {
+    const n = Math.min(opts.batch, maxJobs - s.claimed);
+    let jobs = last.length === 0 || first.length > 0 ? await db.claimJobs(n, opts.leaseSeconds, last.length === 0 ? kinds : first) : [];
+    if (jobs.length === 0 && last.length > 0) jobs = await db.claimJobs(n, opts.leaseSeconds, last);
     if (jobs.length === 0) break;
     s.claimed += jobs.length;
     for (const job of jobs) {
@@ -131,6 +147,7 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
         } catch (e) {
           error = errorText(e);
         }
+        if (stopAfter.has(job.kind)) stop = true;
       }
       if (error === null) {
         if (await db.completeJob(job.id, job.attempts)) s.done++;
