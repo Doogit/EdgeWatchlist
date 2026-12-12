@@ -124,9 +124,13 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
   const locked = opts.lock ? await opts.lock.acquire() : false;
   try {
     await drain(db, opts, s, now, budgetMs, start, locked);
-  } finally {
-    if (locked) await opts.lock?.release();
+  } catch (e) {
+    // The drain error is the one reported. A release error here is dropped: the lock still expires by its time
+    // to live, and the cause of the run's failure is what the log must name.
+    if (locked) await opts.lock?.release().catch(() => {});
+    throw e;
   }
+  if (locked) await opts.lock?.release();
   return s;
 }
 
