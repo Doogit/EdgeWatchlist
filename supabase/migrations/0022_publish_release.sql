@@ -9,7 +9,8 @@
 -- 2. ops.refresh_status(), 0017's definition with held_jobs / oldest_held_at counting only pending jobs of a kind
 --    the released worker has no handler for, plus queue_depth (pending, any kind), oldest_pending_at and
 --    stuck_running_jobs (running, lease expired more than 1 hour ago). ops-status serves them as schema 1.2.
---    The anon-check self-test rows count in neither failed_jobs nor stuck_running_jobs.
+--    The anon-check self-test rows count in none of failed_jobs, stuck_running_jobs, queue_depth and
+--    oldest_pending_at, and public.purge_done_jobs() now also deletes failed self-test rows past its cutoff.
 -- 3. ops.publish_bootstrap(): queues one publish_vendor per vendor with a product not retired, plus publish_signals
 --    and publish_catalog, with the payloads and dedup keys the handlers use (pending-key dedup: idempotent). Called
 --    once at the end of this migration when the catalog has a product. Owner only, like every ops function.
@@ -87,10 +88,10 @@ alter table public.ops_status add column stuck_running_jobs integer not null def
 
 -- 0017's definition. Changed: held_jobs / oldest_held_at leave out every kind the released worker handles
 -- (renormalize_cve and the publish kinds, 0019's jobs_kind_check list); added queue_depth, oldest_pending_at and
--- stuck_running_jobs; failed_jobs and stuck_running_jobs leave out the anon-check self-test rows (dedup_key
--- 'anon-check-selftest-...', worker loop.ts SELFTEST_PREFIX): the self-test claims its row and leaves it, the
--- worker leaves it too (isSelftest), and claim_jobs fails it once the lease expires, so it would trip the ops
--- check after every hosted anon-check run. Nothing else changes.
+-- stuck_running_jobs; failed_jobs, stuck_running_jobs, queue_depth and oldest_pending_at leave out the anon-check
+-- self-test rows (dedup_key 'anon-check-selftest-...', worker loop.ts SELFTEST_PREFIX): the self-test claims its
+-- row and leaves it, the worker leaves it too (isSelftest), and claim_jobs fails it once the lease expires, so it
+-- would trip the ops check after every hosted anon-check run. Nothing else changes.
 create or replace function ops.refresh_status() returns void
 language sql security definer set search_path = '' as $$
   insert into public.ops_status (id, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures,
@@ -119,8 +120,10 @@ language sql security definer set search_path = '' as $$
               where source = 'cvelist' and status = 'ok' and finished_at is not null and stats->>'backfill' is null
               order by finished_at desc, id desc
               limit 1) r),
-    (select count(*) from public.jobs where status = 'pending'),
-    (select pg_catalog.min(created_at) from public.jobs where status = 'pending'),
+    (select count(*) from public.jobs
+      where status = 'pending' and coalesce(dedup_key, '') not like 'anon-check-selftest-%'),
+    (select pg_catalog.min(created_at) from public.jobs
+      where status = 'pending' and coalesce(dedup_key, '') not like 'anon-check-selftest-%'),
     (select count(*) from public.jobs
       where status = 'running' and locked_until < pg_catalog.now() - interval '1 hour'
         and coalesce(dedup_key, '') not like 'anon-check-selftest-%')
@@ -136,6 +139,24 @@ language sql security definer set search_path = '' as $$
     stuck_running_jobs = excluded.stuck_running_jobs;
 $$;
 revoke all on function ops.refresh_status() from public, anon, authenticated, service_role;
+
+-- -------------------------------------------------------------------- purge
+-- 0006's definition, plus failed anon-check self-test rows finished before the same cutoff: every hosted
+-- anon-check run leaves one, which the counts above ignore, so nothing else would ever remove it. Other failed
+-- jobs, and pending or running ones, are still never touched. create or replace keeps 0006's grants.
+create or replace function public.purge_done_jobs(p_older_than interval default '7 days')
+returns integer
+language plpgsql as $$
+declare
+  n integer;
+begin
+  delete from public.jobs
+   where finished_at < now() - p_older_than
+     and (status = 'done' or (status = 'failed' and coalesce(dedup_key, '') like 'anon-check-selftest-%'));
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
 
 -- -------------------------------------------------------------------- release
 -- The publish-index and collect-old-files schedules (0019) stay disabled here; the release runbook enables them
