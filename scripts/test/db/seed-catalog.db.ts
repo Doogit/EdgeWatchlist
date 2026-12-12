@@ -414,7 +414,7 @@ test("U3.9: lifecycle rows, upgrade_url, hosts and hardware_eol_url reach produc
     s = await snapshot();
     const vc = s.vendors.find((x) => x.slug === "pfsense");
     const pc: Row | undefined = s.products.find((x) => x.vendor_id === vc?.id && x.slug === slugs[0]);
-    assert.deepEqual(((pc?.trains ?? []) as Row[])[1]?.status, "unknown", "the changed row status read back");
+    assert.deepEqual(pc?.trains, [U39_TRAINS[0], { ...U39_TRAINS[1], status: "unknown" }], "the changed rows read back whole");
 
     edit(dir, "pfsense.json", (j) => {
       delete j.vendor.hosts;
