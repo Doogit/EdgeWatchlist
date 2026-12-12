@@ -293,7 +293,11 @@ function fakeApi(over: Record<string, Route> = {}) {
     ingest_runs: () => ({ status: 200, body: [{ finished_at: FINISHED }] }),
     vendors: () => ({ status: 200, body: rows.vendors }),
     product_aliases: () => ({ status: 200, body: rows.aliases }),
-    products: () => ({ status: 200, body: rows.partial }),
+    // Only the filtered query is answered, so a loader that drops the filter fails (r1 N1).
+    products: (_b, _n, req) =>
+      req.url.searchParams.get("partial_exact_lists") === "is.true"
+        ? { status: 200, body: rows.partial }
+        : { status: 400, body: { message: "products query without partial_exact_lists=is.true" } },
     cve_records: () => ({ status: 200, body: [] }),
     "rpc/ingest_cvelist_start": () => ({ status: 200, body: { run_id: ++runId, cursor: CURSOR } }),
     "rpc/ingest_cvelist_apply": (b) => ({
