@@ -178,8 +178,13 @@ Deno.test("K2 held publish jobs are released: the worker claims with every publi
   eq(w.jobs.filter((j) => j.status !== "done").map((j) => j.kind), [], "every job drained");
 });
 
-Deno.test("K4 PUBLISH_RELEASED is false: a worker deploy before U3.7 registers no publish handler, so held jobs stay held (review r1)", () => {
-  eq((publish as Record<string, unknown>).PUBLISH_RELEASED, false, "PUBLISH_RELEASED (U3.7 sets it to true)");
+Deno.test("K4 PUBLISH_RELEASED is true (U3.7): the worker registers a handler for every publish kind, so held jobs are released", () => {
+  const ns = publish as Record<string, unknown>;
+  eq(ns.PUBLISH_RELEASED, true, "PUBLISH_RELEASED (U3.7 releases the held publish jobs)");
+  const reg = ns.registeredPublishHandlers as ((d: PublishDeps) => Record<string, unknown>) | undefined;
+  ok(typeof reg === "function", "publish.ts exports registeredPublishHandlers");
+  if (typeof reg !== "function") return;
+  eq(Object.keys(reg(deps(makeWorld(CATALOG)))).sort(), [...PUBLISH_KINDS].sort(), "registered keys == PUBLISH_KINDS");
 });
 
 Deno.test("K3 the anon-check selftest row (a publish_index job) is never handled, so it publishes nothing", async () => {
