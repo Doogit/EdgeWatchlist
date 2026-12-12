@@ -17,7 +17,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(43);
+select plan(44);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -237,8 +237,12 @@ select is(pg_temp.attempt('authenticated', 'select public.seed_catalog(''[]''::j
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname in ('ops', 'public')
               and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
-              and p.proname in ('seed_catalog', 'alias_reconcile', 'alias_publish_queue_add', 'seed_mark_vendors')),
+              and p.proname in ('seed_catalog', 'alias_reconcile', 'alias_key', 'alias_resolve_key')),
   0, 'E8d no seed or sweep helper is executable by anon or authenticated');
+select is((select count(distinct p.proname)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname in ('ops', 'public')
+              and p.proname in ('seed_catalog', 'alias_reconcile', 'alias_key', 'alias_resolve_key')),
+  4, 'E8d2 every helper named in E8d exists');
 select ok(not has_table_privilege('service_role', 'ops.alias_publish_queue', 'insert')
           and not has_table_privilege('service_role', 'ops.alias_publish_queue', 'select'),
   'E8e service_role still has no direct access to the publish queue');

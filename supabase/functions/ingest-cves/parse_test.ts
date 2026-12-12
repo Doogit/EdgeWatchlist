@@ -406,7 +406,10 @@ Deno.test("U17 every vendor fixture parses to a record", async () => {
       ok(HEX64.test(e.entry_sha256), `${slug} entry_sha256`);
       eq(e.has_unparsed, e.rules.some((r) => r.kind === "unparsed"), `${slug} has_unparsed`);
       // U2.10: the d26 rule is not a CNA statement, so it does not count against exact_only.
-      eq(e.exact_only, e.rules.filter((r) => r.parser !== "d26:exact-only").every((r) => r.kind === "exact"), `${slug} exact_only`);
+      // Also: unaffected unparsed/unspecified rules are inert, and at least one exact rule is needed.
+      const stated = e.rules.filter((r) => r.parser !== "d26:exact-only");
+      const inert = (r: { kind: string; status?: string }) => (r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected";
+      eq(e.exact_only, stated.some((r) => r.kind === "exact") && stated.every((r) => r.kind === "exact" || inert(r)), `${slug} exact_only`);
     }
     const bad = row._issues.filter((i) => i.kind === "vendor_near_miss" || i.kind === "unmapped_product" || i.kind === "invalid_record");
     eq(bad, [], `${slug} no vendor, product or record issues`);
@@ -427,6 +430,24 @@ Deno.test("U2.10 (+) a non-vendor filer's exact-only pfSense record gets the d26
   eq(cna[0].rules[cna[0].rules.length - 1], D26_RULE, "last rule is d26");
   eq(cna[0].rules.filter((r) => r.parser === "d26:exact-only").length, 1, "exactly one d26 rule");
   eq(cna[0].exact_only, true, "exact_only");
+});
+
+Deno.test("U2.10 (+) an inert unaffected 'n/a' rule next to an exact rule keeps exact_only true", async () => {
+  const rec = clone(pfsenseRec) as Json;
+  rec.containers.cna.affected[0].versions.push({ version: "n/a", status: "unaffected" });
+  const row = asRecord(await withOwnFilerOrgIds(rec, []), "pfsense");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  ok(hasD26(cna[0]), "d26 rule present (normalizer treats the inert rule as exact-only)");
+  eq(cna[0].exact_only, true, "exact_only");
+});
+
+Deno.test("U2.10 (-) an entry with only an inert unaffected rule and no exact rule is not exact_only", async () => {
+  const rec = clone(pfsenseRec) as Json;
+  rec.containers.cna.affected[0].defaultStatus = "affected";
+  rec.containers.cna.affected[0].versions = [{ version: "n/a", status: "unaffected" }];
+  const row = asRecord(await withOwnFilerOrgIds(rec, []), "pfsense");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  eq(cna[0].exact_only, false, "exact_only");
 });
 
 Deno.test("U2.10 (-) the vendor's own org id as filer: no d26 rule", async () => {

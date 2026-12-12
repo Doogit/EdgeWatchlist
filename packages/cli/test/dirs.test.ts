@@ -300,3 +300,8 @@ Deno.test("nit: a trailing separator on a base path does not double the separato
   assert.equal(l.data, "/x/data/edge-watchlist");
   assert.equal(l.config, "/home/a/.config/edge-watchlist");
 });
+
+Deno.test("nit: a root-only XDG base keeps a single separator", () => {
+  const l = resolveDirs({ os: "linux", env: { XDG_DATA_HOME: "/" }, home: "/home/a" });
+  assert.equal(l.data, "/edge-watchlist");
+});
