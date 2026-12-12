@@ -3,7 +3,7 @@
 // Needs `[functions.ingest-kev] verify_jwt = false` (see 0004_function_auth.sql).
 import { SECRET_ENV } from "../_shared/auth.ts";
 import { type Catalog, LIMITS } from "../ingest-cves/parse.ts";
-import { type Db, FETCH_TIMEOUT_MS, type FetchResult, handle, type KevApplyArgs, MAX_PULL_INS, RPC_TIMEOUT_MS } from "./handler.ts";
+import { type Db, FETCH_TIMEOUT_MS, type FetchResult, handle, type KevApplyArgs, MAX_PULL_INS, PULL_TEXT_CHARS, RPC_TIMEOUT_MS } from "./handler.ts";
 import { KEV_LIMITS, KEV_URL } from "./parse.ts";
 
 const CATALOG_ROW_LIMIT = 1000; // PostgREST max_rows; a full page may be truncated
@@ -123,6 +123,7 @@ Deno.serve((req) =>
     fetchText,
     log: (line) => console.log(line),
     maxPullIns: MAX_PULL_INS,
+    pullTextChars: PULL_TEXT_CHARS,
     now: () => performance.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }),
