@@ -142,6 +142,72 @@ test("(+) Q2: CVE-2025-13938 platform-less '12.0' alone: 12.11.5 unverified (acc
   assert.equal(recStatus("CVE-2025-13938", "12.0"), "affected");
 });
 
+// r1 S1. SYNTHETIC: WatchGuard head '2025.1' plus an unaffected '0 .. < *' row (the default written as a row).
+// The row opens the head like default unaffected and is made inert, so it clears nothing above the head. Below
+// the head the entry's own default decides: not_affected under default unaffected (P1), not_listed with no
+// default (P2), since the inert row no longer clears.
+const s1Versions = [{ version: "2025.1", status: "affected" }, { version: "0", lessThan: "*", status: "unaffected" }];
+const s1P1: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", versions: s1Versions };
+const s1P2: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", versions: s1Versions };
+
+test("(+/-) Q2 r1 S1: SYNTHETIC '2025.1' + unaffected '0 .. < *', default unaffected: above the head unverified, below not_affected", () => {
+  for (const v of ["2025.1.2", "2026.1"]) assert.equal(status(s1P1, v), "unverified", v);
+  assert.equal(status(s1P1, "2025.1"), "affected");
+  assert.equal(status(s1P1, "12.11.5"), "not_affected");
+});
+
+test("(+/-) Q2 r1 S1: SYNTHETIC '2025.1' + unaffected '0 .. < *', no default: above the head unverified, below not_listed", () => {
+  for (const v of ["2025.1.2", "2026.1"]) assert.equal(status(s1P2, v), "unverified", v);
+  assert.equal(parsers(s1P2).filter((p) => p === "generic:open-head").length, 1);
+  assert.equal(status(s1P2, "2025.1"), "affected");
+  assert.equal(status(s1P2, "12.11.5"), "not_listed");
+});
+
+test("(+/-) Q2 r1 S2: SYNTHETIC CVE-2025-12196 shape, an unaffected range above the head still clears", () => {
+  const e: CnaAffected = {
+    vendor: "WatchGuard",
+    product: "Fireware OS",
+    defaultStatus: "unaffected",
+    versions: [{ version: "2025.1", status: "affected" }, { version: "2025.1.3", lessThan: "*", status: "unaffected" }],
+  };
+  assert.equal(status(e, "2025.1.2"), "unverified");
+  assert.equal(status(e, "2025.1.3"), "not_affected");
+  assert.equal(status(e, "2026.1"), "not_affected");
+});
+
+test("(+/-) Q2 r1 S2: SYNTHETIC QNAP qualified heads: one head per qualifier, duplicates once", () => {
+  const e: CnaAffected = {
+    vendor: "QNAP",
+    product: "QTS",
+    defaultStatus: "unaffected",
+    versions: [
+      { version: "QTS 5.1", status: "affected" },
+      { version: "QuTS hero h5.1", status: "affected" },
+      { version: "QTS 5.1", status: "affected" },
+    ],
+  };
+  const heads = normalizeEntry(e, VENDOR).rules.filter((r) => r.parser === "generic:open-head");
+  assert.equal(heads.length, 2);
+  assert.equal(status(e, "QTS 5.1.3"), "unverified");
+  assert.equal(status(e, "QTS 5.1"), "affected");
+  assert.equal(status(e, "QTS 5.0.9"), "not_affected");
+});
+
+test("(+/-) Q2 r1 N3: an installed version that cannot be ordered gets the generic reason, not the open-head text", () => {
+  const e: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", versions: [{ version: "2025.1", status: "affected" }] };
+  const r = verdict([normalizeEntry(e, VENDOR)], "1.0#");
+  assert.equal(r.status, "unverified");
+  assert.match(r.reason, /^could not evaluate: /);
+  // Negative: a version the head covers keeps the specific text.
+  assert.match(verdict([normalizeEntry(e, VENDOR)], "2025.1.2").reason, /alone under a default of unaffected/);
+});
+
+test("(-) Q2 r1 N2: a one-part affected exact under default unaffected opens no head", () => {
+  const e: CnaAffected = { vendor: "Fortinet", product: "FortiSandbox Cloud", defaultStatus: "unaffected", versions: [{ version: "24", status: "affected" }] };
+  assert.ok(!parsers(e).includes("generic:open-head"));
+  assert.equal(status(e, "24.1"), "not_affected");
+});
+
 test("(-) Q2: ranges, three-part exacts and other defaults are read as written", () => {
   // CVE-2025-13937 writes the head as a range start: unchanged.
   assert.equal(recStatus("CVE-2025-13937", "2025.1.2"), "affected");
@@ -186,6 +252,20 @@ test("(-) Q3: ASA four-part bounds, XR exact-only entries and other vendors are 
   const fort: CnaAffected = { vendor: "Fortinet", product: "FortiOS", versions: [{ version: "7.0.0", lessThanOrEqual: "7.0.9", status: "affected" }] };
   assert.equal(status(fort, "7.0.12"), "not_listed");
   assert.ok(!parsers(fort).includes("cisco:xr-maintenance"));
+});
+
+test("(+/-) Q3 r1 N4: SYNTHETIC other IOS XR product spellings get the band", () => {
+  for (const product of ["Cisco IOS-XR Software", "Cisco IOS XRv 9000 Router", "Cisco IOSXR"]) {
+    const xr: CnaAffected = { vendor: "Cisco", product, versions: [{ version: "6.6.1", lessThan: "6.6.3", status: "affected" }] };
+    const r = verdict([normalizeEntry(xr, VENDOR)], "6.6.25");
+    assert.equal(r.status, "unverified", product);
+    assert.equal(r.rule?.parser, "cisco:xr-maintenance", product);
+  }
+  // Negative: IOS XE and plain IOS are not IOS XR.
+  for (const product of ["Cisco IOS XE Software", "Cisco IOS Software", "Cisco IOS XRAY"]) {
+    const other: CnaAffected = { vendor: "Cisco", product, versions: [{ version: "6.6.1", lessThan: "6.6.3", status: "affected" }] };
+    assert.ok(!parsers(other).includes("cisco:xr-maintenance"), product);
+  }
 });
 
 test("(+) Q3: SYNTHETIC an IOS XR unaffected range with a three-part bound is emitted as unknown", () => {
