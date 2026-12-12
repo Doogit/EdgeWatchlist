@@ -1,12 +1,13 @@
-# U1.8 daily ops check (D-44, D-58). Reads the public ops-status function; no
-# secret and no environment. A failed run makes GitHub email the owner. The
-# request is also the daily keepalive that stops the Free project pausing.
+# U1.8 ops check, every 6 hours (D-44, D-58): ops_status.function_failures covers only
+# the last 6 hours, so a daily run could miss a failure. Reads the public ops-status
+# function; no secret and no environment. A failed run makes GitHub email the owner. The
+# request is also the keepalive that stops the Free project pausing.
 # D3 adds a read-only check that the weekly workflow is still active (it checks this one).
 name: Ops check
 
 on:
   schedule:
-    - cron: '23 6 * * *'
+    - cron: '23 */6 * * *'
   workflow_dispatch:
 
 permissions: {}

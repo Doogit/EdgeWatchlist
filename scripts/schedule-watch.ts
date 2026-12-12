@@ -1,7 +1,7 @@
 // D3 schedule watch (D-44 dated line 2026-12-09, C29 panel docs/reviews/2026-12-09-c29-60-day-panel.md).
 //
 // GitHub disables scheduled workflows in a public repo after 60 days without repository activity.
-// That would stop the daily ops check and its Supabase keepalive without a sign. This script gives
+// That would stop the ops check and its Supabase keepalive without a sign. This script gives
 // the two scheduled workflows (WATCHED) a way to notice it, with read-only access:
 //
 //   schedule-watch.ts --workflows <path>...   every listed workflow must have state exactly `active`
