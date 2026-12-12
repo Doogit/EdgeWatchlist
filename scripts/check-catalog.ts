@@ -102,8 +102,8 @@ function checkShape(j: unknown, todayUtc: string): string[] {
   const bool = (o: Obj, k: string, path: string) => {
     if (typeof o[k] !== "boolean") out.push(`${path}.${k}: must be a boolean`);
   };
-  // mode "nonempty": array and entries non-empty; "entries": array may be empty, entries non-empty; "any": strings.
-  const strArray = (o: Obj, k: string, path: string, mode: "nonempty" | "entries" | "any") => {
+  // mode "nonempty": array and entries non-empty; "entries": array may be empty, entries non-empty.
+  const strArray = (o: Obj, k: string, path: string, mode: "nonempty" | "entries") => {
     const a = o[k];
     if (!Array.isArray(a)) {
       out.push(`${path}.${k}: must be an array`);
@@ -111,7 +111,7 @@ function checkShape(j: unknown, todayUtc: string): string[] {
     }
     if (mode === "nonempty" && a.length === 0) out.push(`${path}.${k}: must not be empty`);
     a.forEach((x, i) => {
-      if (mode === "any" ? typeof x !== "string" : !nonEmpty(x)) out.push(`${path}.${k}[${i}]: must be a string`);
+      if (!nonEmpty(x)) out.push(`${path}.${k}[${i}]: must be a non-empty string`);
     });
   };
 
@@ -208,6 +208,15 @@ function checkShape(j: unknown, todayUtc: string): string[] {
     for (const k of ["slug", "name", "profile", "status"]) str(v, k, "vendor");
     if (nonEmpty(v.slug) && !SLUG.test(v.slug)) out.push("vendor.slug: must be lowercase letters, digits and single hyphens");
     strArray(v, "vendor_strings", "vendor", "nonempty");
+    if (Array.isArray(v.vendor_strings)) {
+      const seenStrings = new Set<string>();
+      v.vendor_strings.forEach((x, i) => {
+        if (!nonEmpty(x)) return;
+        const k = x.trim().toLowerCase().replace(/\s+/g, " ");
+        if (seenStrings.has(k)) out.push(`vendor.vendor_strings[${i}]: "${x}" listed twice`);
+        seenStrings.add(k);
+      });
+    }
     strArray(v, "filed_by", "vendor", "entries");
     strArray(v, "own_filers", "vendor", "entries");
     // Required (may be empty): the seed writes it as given, so a missing key must not read as "none".
@@ -228,6 +237,7 @@ function checkShape(j: unknown, todayUtc: string): string[] {
 
   if (!Array.isArray(j.products)) out.push("products: must be an array");
   else {
+    if (j.products.length === 0) out.push("products: must not be empty");
     j.products.forEach((p, i) => {
       const pp = `products[${i}]`;
       if (!isObj(p)) {
@@ -266,8 +276,8 @@ function checkShape(j: unknown, todayUtc: string): string[] {
       str(p, "name", pp);
       if (p.kind !== null && typeof p.kind !== "string") out.push(`${pp}.kind: must be a string or null`);
       bool(p, "reviewed", pp);
-      strArray(p, "cpe", pp, "any");
-      strArray(p, "platforms", pp, "any");
+      strArray(p, "cpe", pp, "entries");
+      strArray(p, "platforms", pp, "entries");
       if (!Array.isArray(p.aliases) || p.aliases.length === 0) out.push(`${pp}.aliases: must be a non-empty array`);
       else {
         p.aliases.forEach((a, n) => {
@@ -284,8 +294,8 @@ function checkShape(j: unknown, todayUtc: string): string[] {
       if (!isObj(o)) out.push(`${pp}.observed: must be an object`);
       else {
         unknownKeys(o, ["cves", "version_examples"], `${pp}.observed`);
-        if (!Number.isInteger(o.cves) || (o.cves as number) < 0) out.push(`${pp}.observed.cves: must be a non-negative integer`);
-        strArray(o, "version_examples", `${pp}.observed`, "any");
+        if (!Number.isSafeInteger(o.cves) || (o.cves as number) < 0) out.push(`${pp}.observed.cves: must be a non-negative integer`);
+        strArray(o, "version_examples", `${pp}.observed`, "entries");
       }
     });
   }

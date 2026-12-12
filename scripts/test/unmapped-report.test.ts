@@ -344,13 +344,29 @@ test("E6: hostile strings give a valid Markdown table: one row per group, the sa
   for (const l of md.split("\n")) assert.ok(l.length < 2000, "no line carries a 10 kB cell");
   assert.ok(md.includes("…"), "the capped cell is marked with an ellipsis");
   assert.ok(!md.includes("<") && !md.includes(">"), "no raw angle brackets reach the Markdown");
-  assert.ok(md.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "angle brackets are HTML-escaped");
+  assert.ok(md.includes("&lt;script&gt;alert\\(1\\)&lt;/script&gt;"), "angle brackets are HTML-escaped");
 });
 
 test("E6: ampersand and backslash are escaped first, so entities and pipes stay literal", () => {
   const md = renderMarkdown(buildReport([row("CVE-2026-7100", "V", "a&lt;b"), row("CVE-2026-7101", "V", "x\\|y")]), NOW);
   assert.ok(md.includes("a&amp;lt;b"), "an existing entity is shown literally, not decoded");
   assert.ok(md.includes("x\\\\\\|y"), "a backslash is doubled and the pipe is escaped");
+});
+
+test("E6: Markdown links, images, emphasis, headings and autolinks in CNA strings render as plain text", () => {
+  const hostile = ["[click](https://evil.example)", "![img](https://evil.example/x.png)", "*bold* _em_ ~~del~~ #tag", "see www.evil.example now"];
+  const md = renderMarkdown(buildReport(hostile.map((p, i) => row(`CVE-2026-${7200 + i}`, "V", p))), NOW);
+  assert.ok(md.includes("\\[click\\]\\(https:&#47;&#47;evil.example\\)"), md);
+  assert.ok(md.includes("\\!\\[img\\]\\(https:&#47;&#47;evil.example/x.png\\)"), md);
+  assert.ok(md.includes("\\*bold\\* \\_em\\_ \\~\\~del\\~\\~ \\#tag"), md);
+  assert.ok(md.includes("see www&#46;evil.example now"), md);
+  assert.ok(!md.includes("://"), "no autolink scheme survives");
+});
+
+test("E6: an e-mail address in a CNA string does not become a mailto autolink", () => {
+  const md = renderMarkdown(buildReport([row("CVE-2026-7300", "V", "psirt@evil.example")]), NOW);
+  assert.ok(md.includes("psirt&#64;evil.example"), md);
+  assert.ok(!md.includes("@"), "no raw @ reaches the Markdown");
 });
 
 // Minimal RFC 4180 parser for the round trip.

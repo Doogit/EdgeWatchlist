@@ -23,7 +23,9 @@
 // (5) repo scan only, keyed on the repo-relative path: environment model-text only on
 //   model-text.yml job generate; supabase-prod only on seed.yml, anon-check.yml, backfill.yml,
 //   unmapped-report.yml, storage-probe.yml and model-text.yml job publish; an environment name from an expression is a violation;
-//   model-text.yml has no trigger but schedule and workflow_dispatch.
+//   model-text.yml has no trigger but schedule and workflow_dispatch; each of those supabase-prod
+//   files has no trigger but push (branches exactly [main], no tag or ignore filter), schedule and
+//   workflow_dispatch, unless every supabase-prod job in it is gated on dispatch or schedule.
 // (6) fail closed on `id-token: write` (or `write-all`): always a violation at the workflow level;
 //   in a job, allowed only if the job's `if:` is exactly
 //   `github.event_name == 'push' && github.ref_type == 'tag'` (whitespace and ${{ }} aside) and the
@@ -309,6 +311,31 @@ function checkModelTriggers(on: unknown, file: string, out: Violation[]): void {
   }
 }
 
+// Rule 5: a PROD_WFS file runs only on push (branches exactly [main], no tags or ignore filters),
+// schedule and workflow_dispatch. Another trigger is allowed only when every supabase-prod job in
+// the file has `if:` exactly `github.event_name == 'workflow_dispatch'` (or 'schedule').
+const PROD_TRIGGERS = ["push", "schedule", "workflow_dispatch"];
+const PROD_GATES = ["github.event_name == 'workflow_dispatch'", "github.event_name == 'schedule'"];
+function checkProdTriggers(on: unknown, jobs: unknown, file: string, out: Violation[]): void {
+  const fail = (message: string) => out.push({ file, job: "(workflow)", rule: 5, message });
+  const prodJobs = isObj(jobs) ? Object.values(jobs).filter((j) => isObj(j) && envKey(j.environment) === PROD_ENV) : [];
+  const gated = prodJobs.length > 0 && prodJobs.every((j) => PROD_GATES.includes(normIf((j as Obj).if) ?? ""));
+  for (const e of triggers(on)) {
+    if (e === "push") {
+      const push = isObj(on) ? on.push : undefined;
+      const branches = isObj(push) ? push.branches : undefined;
+      if (!(Array.isArray(branches) && branches.length === 1 && branches[0] === "main")) {
+        fail("trigger push must be limited to branches: [main]");
+      }
+      for (const k of ["tags", "tags-ignore", "branches-ignore"]) {
+        if (isObj(push) && k in push) fail(`trigger push must not use ${k}`);
+      }
+    } else if (!PROD_TRIGGERS.includes(e as string) && !gated) {
+      fail(`trigger ${String(e)} is not allowed; only push to main, schedule and workflow_dispatch, unless every ${PROD_ENV} job is gated on one of them`);
+    }
+  }
+}
+
 // Parses one file into a plain mapping, or returns rule 0 violations.
 function load(path: string, file: string): Obj | Violation[] {
   const fail = (message: string): Violation[] => [{ file, job: "-", rule: 0, message }];
@@ -360,6 +387,7 @@ export function checkFile(path: string, kind: Kind = "workflow", file = basename
   const modelJob = isObj(jobs) && Object.values(jobs).some((j) => isObj(j) && envKey(j.environment) === MODEL_ENV);
   checkSecrets(top, file, "(workflow)", undefined, out, modelJob);
   if (repoRoot !== undefined && file === MODEL_WF) checkModelTriggers(top.on, file, out);
+  if (repoRoot !== undefined && PROD_WFS.includes(file)) checkProdTriggers(top.on, jobs, file, out);
   const badTriggers = triggers(top.on)
     .filter((e) => !ID_TOKEN_TRIGGERS.includes(e as string))
     .map(String);

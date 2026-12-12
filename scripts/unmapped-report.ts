@@ -146,7 +146,11 @@ function mdCell(s: string): string {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll("|", "\\|")
-    .replaceAll("`", "'");
+    .replaceAll("`", "'")
+    .replace(/[[\]()!*_~#]/g, "\\$&")
+    .replaceAll("://", ":&#47;&#47;")
+    .replace(/www\./gi, (m) => `${m.slice(0, 3)}&#46;`)
+    .replaceAll("@", "&#64;");
 }
 
 function csvCell(s: string): string {
