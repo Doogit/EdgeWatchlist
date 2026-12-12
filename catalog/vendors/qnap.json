@@ -243,7 +243,9 @@
      "2.9.1",
      "2.9.2"
     ]
-   }
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part version from App Center, for example 2.9.2"
   },
   {
    "slug": "network-virtual-switch",

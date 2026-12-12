@@ -496,3 +496,46 @@ Deno.test("E7 guard: a claimed job of a kind with no handler still fails naming 
   eq(db.failed.length, 1, "failed once");
   if (!db.failed[0].error.includes("publish_vendor")) throw new Error(`error does not name the kind: ${db.failed[0].error}`);
 });
+
+// U3.5: one heavy publish job (a product's safe-version table, a large vendor file) can take most of the 2 s CPU
+// limit, so the run stops claiming after a job of a stopAfter kind, whether it succeeded or failed.
+Deno.test("P1 stopAfter: the run claims nothing more after a job of a listed kind", async () => {
+  const ok = () => Promise.resolve();
+  const light = fakeDb([[job(1, "publish_index")], [job(2, "publish_safe_versions")], [job(3, "publish_index")]]);
+  const s = await runWorker(light, opts({ publish_index: ok, publish_safe_versions: ok }, { batch: 1, stopAfter: ["publish_safe_versions"] }));
+  eq(light.completed, [1, 2], "the light job, then the heavy one; job 3 is not claimed");
+  eq(light.calls.filter((c) => c === "claim").length, 2, "two claims");
+  eq(s, { ...ZERO, claimed: 2, done: 2, purged: 3 }, "summary");
+
+  const failing = fakeDb([[job(4, "publish_vendor")], [job(5, "publish_index")]]);
+  await runWorker(failing, opts({ publish_vendor: () => Promise.reject(new Error("boom")), publish_index: ok }, { batch: 1, stopAfter: ["publish_vendor"] }));
+  eq([failing.failed.map((f) => f.id), failing.completed], [[4], []], "a failed heavy job also ends the run");
+
+  const none = fakeDb([[job(6, "publish_safe_versions")], [job(7, "publish_safe_versions")]]);
+  await runWorker(none, opts({ publish_safe_versions: ok }, { batch: 1 }));
+  eq(none.completed, [6, 7], "without stopAfter the run drains as before");
+});
+
+// U3.5 review r2: a per-product safe-versions backlog must not hold back the index or another vendor's publish, so
+// claimLast kinds are claimed only when no other handled kind is pending.
+Deno.test("P2 claimLast: other handled kinds are claimed first; claimLast kinds only when none is pending", async () => {
+  const ok = () => Promise.resolve();
+  const kindsSeen: string[][] = [];
+  const queue = [job(1, "publish_safe_versions"), job(2, "publish_index"), job(3, "publish_safe_versions"), job(4, "publish_vendor")];
+  const db = fakeDb([], {
+    claimJobs(batch, _lease, kinds) {
+      kindsSeen.push([...kinds].sort());
+      const i = queue.findIndex((j) => kinds.includes(j.kind));
+      return Promise.resolve(i === -1 ? [] : queue.splice(i, 1).slice(0, batch));
+    },
+  });
+  const h = { publish_index: ok, publish_vendor: ok, publish_safe_versions: ok };
+  await runWorker(db, opts(h, { batch: 1, claimLast: ["publish_safe_versions"] } as Partial<RunOptions>));
+  eq(db.completed, [2, 4, 1, 3], "index and vendor jobs before the older safe-versions jobs");
+  eq(kindsSeen[0], ["publish_index", "publish_vendor"], "the first claim leaves the claimLast kinds out");
+  eq(kindsSeen.some((k) => canon(k) === canon(["publish_safe_versions"])), true, "a claim for the claimLast kinds alone");
+
+  const none = fakeDb([[job(5, "publish_safe_versions")], [job(6, "publish_index")]]);
+  await runWorker(none, opts(h, { batch: 1 }));
+  eq(none.completed, [5, 6], "without claimLast the run claims in queue order as before");
+});

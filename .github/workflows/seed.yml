@@ -18,6 +18,12 @@ name: Seed catalog
 # push from seeding, and the main ruleset (U0.13: PRs required, no force push)
 # is an extra layer. A run that fails a guard changes nothing; dispatch again
 # from main instead.
+# A catalog merge can skip the seed with no other signal: a [skip ci] commit
+# message, a push of more than 300 changed files (no paths match), or a failed
+# run. Then dispatch this workflow by hand from main. (A daily schedule would
+# wait for the supabase-prod reviewer's approval every day.)
+# npm ci runs with --ignore-scripts: no install script runs in the job that
+# holds the service role key (tsx works without esbuild's postinstall).
 on:
   push:
     branches: [main]
@@ -95,7 +101,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Seed catalog
         working-directory: scripts
         run: npx tsx seed-catalog.ts

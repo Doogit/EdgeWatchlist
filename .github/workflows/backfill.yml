@@ -38,7 +38,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Download the cvelistV5 baseline
         env:
           GH_TOKEN: ${{ github.token }}

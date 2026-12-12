@@ -324,6 +324,40 @@ for (const [name, bad] of [
   });
 }
 
+test("rule 5: a supabase-prod workflow runs only on push to main, schedule and workflow_dispatch", () => {
+  const v = checkRepo(`${repos}fail-prod-triggers`).violations;
+  assert.ok(
+    v.every((x) => x.rule === 5),
+    JSON.stringify(v),
+  );
+  const lines = v.map((x) => `${x.file}: ${x.message}`);
+  for (const want of [
+    /seed\.yml: .*push.*branches/,
+    /seed\.yml: .*push.*tags/,
+    /seed\.yml: trigger pull_request_target/,
+    /backfill\.yml: .*push.*branches/,
+    /backfill\.yml: trigger workflow_call/,
+    /anon-check\.yml: trigger pull_request/,
+  ]) {
+    assert.ok(
+      lines.some((l) => want.test(l)),
+      `${want}: ${JSON.stringify(lines)}`,
+    );
+  }
+});
+
+test("rule 5: another trigger fails when only some of the file's supabase-prod jobs are gated on dispatch", () => {
+  const v = checkRepo(`${repos}fail-prod-triggers-mixed`).violations;
+  assert.deepEqual(
+    v.map((x) => `${x.file}:${x.rule}:${x.message.split(";")[0]}`),
+    [".github/workflows/anon-check.yml:5:trigger pull_request is not allowed"],
+  );
+});
+
+test("rule 5: push to main with paths, schedule, and another trigger when every supabase-prod job is gated on dispatch, pass", () => {
+  assert.deepEqual(checkRepo(`${repos}pass-prod-triggers`), { files: 2, violations: [] });
+});
+
 test("model-text.yml generate (model key) and publish (supabase-prod) pass, with backfill", () => {
   assert.deepEqual(checkRepo(`${repos}pass-model-text-allowlist`), { files: 2, violations: [] });
 });

@@ -1,0 +1,16 @@
+name: anon-check, a pull_request trigger with the supabase-prod job gated on dispatch
+on:
+  workflow_dispatch:
+  pull_request:
+jobs:
+  local:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "local"
+  service-role:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "hosted"

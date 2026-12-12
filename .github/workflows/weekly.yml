@@ -58,7 +58,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - id: deps
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Check the age of the last commit on the default branch
         id: age
         continue-on-error: true
