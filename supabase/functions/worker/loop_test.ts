@@ -539,3 +539,74 @@ Deno.test("P2 claimLast: other handled kinds are claimed first; claimLast kinds 
   await runWorker(none, opts(h, { batch: 1 }));
   eq(none.completed, [5, 6], "without claimLast the run claims in queue order as before");
 });
+
+// ============================================================== U3.7 CONTRACT for loop.ts
+//   stopAfter kinds are claimed only as the first job of a run: once any job ran (done or failed) this run, no claim
+//   names a stopAfter kind (an empty kinds list is not sent); the run still stops after one (nit 992).
+//   RunOptions.claimFirst?: string[]  handled kinds of this list are claimed alone, ahead of every other kind; the
+//   other kinds are claimed only when that claim returns none (nit 1012).
+//   RunOptions.lock?: RunLock { kinds: string[]; acquire(): Promise<boolean>; release(): Promise<void> }
+//   acquire() once per run, before the first claim; false -> no claim names a lock kind this run. release() once in
+//   finally iff acquire() returned true, also when a db call throws. An acquire() error propagates; nothing claimed.
+
+Deno.test("P3 a stopAfter (heavy) kind runs only as the first job of a run; after a light job the run never claims it (nit 992)", async () => {
+  const ok = () => Promise.resolve();
+  const h = { renormalize_cve: ok, publish_vendor: ok };
+  const db = queueDb([job(1, "renormalize_cve"), job(2, "publish_vendor"), job(3, "renormalize_cve")]);
+  await runWorker(db, opts(h, { batch: 1, stopAfter: ["publish_vendor"] }));
+  eq(db.completed, [1, 3], "run 1: the light jobs; the heavy job is not claimed after one ran");
+  for (const k of db.kindsSeen.slice(1)) eq((k ?? []).includes("publish_vendor"), false, "no later claim names the heavy kind");
+  db.left.push(job(4, "renormalize_cve"));
+  await runWorker(db, opts(h, { batch: 1, stopAfter: ["publish_vendor"] }));
+  eq(db.completed, [1, 3, 2], "run 2: the heavy job first, then the run stops");
+  eq(db.left.map((j) => j.id), [4], "job 4 waits for the next run");
+});
+
+Deno.test("P4 claimFirst: renormalize_cve jobs are claimed ahead of older publish jobs (nit 1012)", async () => {
+  const ok = () => Promise.resolve();
+  const db = queueDb([job(1, "publish_vendor"), job(2, "publish_index"), job(3, "renormalize_cve"), job(4, "renormalize_cve")]);
+  await runWorker(db, opts({ publish_vendor: ok, publish_index: ok, renormalize_cve: ok }, { batch: 1, claimFirst: ["renormalize_cve"] } as Partial<RunOptions>));
+  eq(db.completed, [3, 4, 1, 2], "renormalize first, then queue order");
+  eq(db.kindsSeen[0], ["renormalize_cve"], "the first claim names only the claimFirst kinds");
+});
+
+function fakeLock(got: boolean | Error, kinds = ["publish_vendor", "publish_index"]) {
+  const l = { kinds, acquired: 0, released: 0,
+    acquire() { l.acquired++; return got instanceof Error ? Promise.reject(got) : Promise.resolve(got); },
+    release() { l.released++; return Promise.resolve(); } };
+  return l;
+}
+
+Deno.test("LK5 runWorker with a lock it does not get claims none of the lock's kinds and releases nothing", async () => {
+  const ok = () => Promise.resolve();
+  const db = queueDb([job(1, "publish_vendor"), job(2, "renormalize_cve")]);
+  const lock = fakeLock(false);
+  await runWorker(db, opts({ publish_vendor: ok, publish_index: ok, renormalize_cve: ok }, { batch: 1, lock } as Partial<RunOptions>));
+  eq(lock.acquired, 1, "acquire once");
+  eq(db.completed, [2], "only the renormalize job ran");
+  for (const k of db.kindsSeen) eq(k, ["renormalize_cve"], "no claim names a lock kind");
+  eq(lock.released, 0, "nothing to release");
+});
+
+Deno.test("LK6 runWorker with the lock acquires before the first claim and releases once, also when a db call throws", async () => {
+  const ok = () => Promise.resolve();
+  const db = queueDb([job(1, "publish_vendor")]);
+  const lock = fakeLock(true);
+  const order: string[] = [];
+  const acq = lock.acquire;
+  lock.acquire = () => { order.push("acquire"); return acq(); };
+  const claim = db.claimJobs;
+  db.claimJobs = (b, l, k) => { order.push("claim"); return claim(b, l, k); };
+  await runWorker(db, opts({ publish_vendor: ok }, { batch: 1, lock } as Partial<RunOptions>));
+  eq([order[0], lock.released, db.completed], ["acquire", 1, [1]], "acquire first, one release, job done");
+  const bad = fakeDb([], { claimJobs: () => Promise.reject(new Error("db down")) });
+  const lock2 = fakeLock(true);
+  let threw = false;
+  try { await runWorker(bad, opts({ publish_vendor: ok }, { lock: lock2 } as Partial<RunOptions>)); } catch { threw = true; }
+  eq([threw, lock2.released], [true, 1], "the error propagates and the lock is released");
+  const lock3 = fakeLock(new Error("lock rpc down"));
+  const db3 = queueDb([job(5, "renormalize_cve")]);
+  threw = false;
+  try { await runWorker(db3, opts({ renormalize_cve: ok }, { lock: lock3 } as Partial<RunOptions>)); } catch { threw = true; }
+  eq([threw, db3.kindsSeen.length, lock3.released], [true, 0, 0], "an acquire error propagates before any claim");
+});

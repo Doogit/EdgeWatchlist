@@ -13,7 +13,8 @@ import {
   type SnapshotClient,
 } from "./handler.ts";
 
-const ROW: Snapshot = {
+// A cast, not a type annotation, so the U3.7 fields can join Snapshot without editing this row.
+const ROW = {
   generated_at: "2026-12-03T06:00:00+00:00",
   cvelist_last_ok_at: "2026-12-03T05:45:12.345+00:00",
   kev_last_ok_at: null,
@@ -23,7 +24,7 @@ const ROW: Snapshot = {
   function_failures: 2,
   unmapped_over_24h: 3,
   cvelist_data_lag_seconds: 4321,
-};
+} as Snapshot;
 const URL_BASE = "http://localhost/functions/v1/ops-status";
 
 // Object keys are sorted before comparing, so field order does not matter.
@@ -113,6 +114,18 @@ Deno.test("D2 a null cvelist_data_lag_seconds (never measured) and a zero are se
     reader(() => Promise.resolve({ ...ROW, cvelist_data_lag_seconds: 0 })),
   );
   eq((await zero.json()).cvelist_data_lag_seconds, 0, "0 is served as 0");
+});
+
+// U3.7 (nits 310, 367, 382, 988, 1020): schema 1.2 (additive) serves the queue fields 0022 adds to ops_status.
+const U37 = ["held_jobs", "oldest_held_at", "queue_depth", "oldest_pending_at", "stuck_running_jobs"];
+Deno.test("U3.7 SNAPSHOT_FIELDS adds held_jobs, oldest_held_at, queue_depth, oldest_pending_at and stuck_running_jobs (add only), served as they are", async () => {
+  const fields: readonly string[] = SNAPSHOT_FIELDS;
+  for (const f of U37) ok(fields.includes(f), `${f} is served`);
+  for (const f of ["cvelist_data_lag_seconds", "failed_jobs", "unmapped_over_24h"]) ok(fields.includes(f), `${f} is still served`);
+  const row = { ...ROW, held_jobs: 0, oldest_held_at: null, queue_depth: 7, oldest_pending_at: "2026-12-03T05:30:00+00:00", stuck_running_jobs: 1 } as unknown as Snapshot;
+  const body = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve(row)))).json();
+  eq([body.held_jobs, body.oldest_held_at, body.queue_depth, body.oldest_pending_at, body.stuck_running_jobs],
+    [0, null, 7, "2026-12-03T05:30:00+00:00", 1], "the new fields in the body");
 });
 
 Deno.test("GET serves only the known snapshot fields, never an extra column", async () => {
