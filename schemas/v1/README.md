@@ -34,7 +34,9 @@ Within 1.x only fields are added (D-47). So every 1.x schema:
 
 Fields are optional where ARCHITECTURE says they may be absent (`cvss_cna`, `cvss_adp`, the single CVSS set, `kev`, `epss`, `ssvc` and each SSVC field, `version_hint`, `withdrawn_at`, and client and device names in CLI output, which agent mode hides, D-66), and where the contract is silent. A KEV entry's `ransomware` is `true` for CISA's "Known", `false` for "Unknown", and `null` when the value was not given or could not be read. `cvss_cna` and `cvss_adp`, when present, must hold `score`, `version` and `vector` (D-54).
 
-Not here yet, and left room for (unknown fields are allowed): the site-only `texts` file (U6.11), the catalog 1.1 end-of-life fields (U3.9, U3.11).
+Catalog 1.1 (U3.9) adds optional end-of-life fields (D-67, D-69): a product's `trains` rows (`train`, `eol_date`, `status`, `source_url`, `as_of`; all five keys required in a row, `eol_date` and `source_url` may be null, `status` is an open enum) and `upgrade_url`, and a vendor's `hosts` and `hardware_eol_url`. When absent they mean "not recorded"; a train with no row is unknown, never supported. The publisher emits catalog 1.0 until U3.11. The lifecycle rows in `fixtures/catalog.1.1.json` are written by hand (the catalog has none yet; U3.10 adds checked rows) and show the shape only, not checked statements.
+
+Not here yet, and left room for (unknown fields are allowed): the site-only `texts` file (U6.11).
 
 ## Samples
 
