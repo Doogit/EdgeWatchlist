@@ -24,6 +24,11 @@ const ROW = {
   function_failures: 2,
   unmapped_over_24h: 3,
   cvelist_data_lag_seconds: 4321,
+  held_jobs: 0,
+  oldest_held_at: null,
+  queue_depth: 0,
+  oldest_pending_at: null,
+  stuck_running_jobs: 0,
 } as Snapshot;
 const URL_BASE = "http://localhost/functions/v1/ops-status";
 
