@@ -9,7 +9,8 @@
 //   Q3. Cisco IOS XR: for a range with a three-part bound a.b.c, a version in train a.b whose third part is 10
 //       or more is unverified (parser "cisco:xr-maintenance"); CVE-2020-3118 "< 6.6.3" and 6.6.25.
 //   N3. In the D-26 test, an unaffected rule of kind `all` (the default written as a row) is inert. SYNTHETIC:
-//       no real record has the shape (0 of 313 non-vendor mapped entries on the hosted corpus).
+//       no real record has the shape (0 of 313 non-vendor mapped entries on the hosted corpus). Review r2 S1: an
+//       unaffected range from an all-zero lower bound ("0.0.0", "0.0") with no upper bound is the same row.
 // Each test puts its positive assertions first, so it fails by assertion on the unchanged source; the
 // negative cases (behaviour that must not change) follow in the same test.
 // Fixtures: fixtures/u2-10d-cves.json (provenance in fixtures/u2-10d-cves.md); N3 reuses CVE-2025-34172 from
@@ -163,6 +164,45 @@ test("(+/-) Q2 r1 S1: SYNTHETIC '2025.1' + unaffected '0 .. < *', no default: ab
   assert.equal(status(s1P2, "12.11.5"), "not_listed");
 });
 
+// r2 S1. SYNTHETIC: the same row with a zero lower bound spelled "0.0.0" or "0.0" covers every version too, so it
+// is read like "0 .. < *": it opens the head, clears nothing above it, and is inert in the D-26 test.
+for (const lo of ["0.0.0", "0.0"]) {
+  const rows = [{ version: "2025.1", status: "affected" }, { version: lo, lessThan: "*", status: "unaffected" }];
+  test(`(+/-) Q2 r2 S1: SYNTHETIC '2025.1' + unaffected '${lo} .. < *', default unaffected: above the head unverified`, () => {
+    const e: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", versions: rows };
+    for (const v of ["2025.1.2", "2026.1"]) assert.equal(status(e, v), "unverified", v);
+    assert.equal(status(e, "2025.1"), "affected");
+    assert.equal(status(e, "12.11.5"), "not_affected");
+  });
+  test(`(+/-) Q2 r2 S1: SYNTHETIC '2025.1' + unaffected '${lo} .. < *', no default: above the head unverified`, () => {
+    const e: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", versions: rows };
+    for (const v of ["2025.1.2", "2026.1"]) assert.equal(status(e, v), "unverified", v);
+    assert.equal(parsers(e).filter((p) => p === "generic:open-head").length, 1);
+    assert.equal(status(e, "12.11.5"), "not_listed");
+  });
+  test(`(+/-) N3 r2 S1: SYNTHETIC pfSense CE '2.8.1' + unaffected '${lo} .. < *', non-vendor: 2.9.0 unverified`, () => {
+    const e: CnaAffected = { vendor: "Netgate", product: "pfSense CE", defaultStatus: "unknown", versions: [{ version: "2.8.1", status: "affected" }, { version: lo, lessThan: "*", status: "unaffected" }] };
+    for (const v of ["2.8.0", "2.9.0"]) assert.equal(status(e, v, { filedByVendor: false }), "unverified", v);
+    assert.equal(status(e, "2.8.1", { filedByVendor: false }), "affected");
+  });
+}
+
+test("(-) r2 S1: an unaffected range from a non-zero lower bound is a real statement and still clears", () => {
+  const head = { version: "2025.1", status: "affected" };
+  const above: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", versions: [head, { version: "0.0.1", lessThan: "*", status: "unaffected" }] };
+  assert.equal(status(above, "2026.1"), "not_affected");
+  const pf: CnaAffected = { vendor: "Netgate", product: "pfSense CE", versions: [{ version: "2.8.1", status: "affected" }, { version: "0.0.1", lessThan: "*", status: "unaffected" }] };
+  assert.equal(status(pf, "2.9.0", { filedByVendor: false }), "not_affected");
+});
+
+test("(+) Q2 r2 N2: an open head under no stated default does not claim a default of unaffected", () => {
+  const e: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", versions: s1Versions };
+  const r = verdict([normalizeEntry(e, VENDOR)], "2025.1.2");
+  assert.equal(r.rule?.parser, "generic:open-head");
+  assert.doesNotMatch(r.reason, /default/);
+  assert.match(r.reason, /2025\.1/);
+});
+
 test("(+/-) Q2 r1 S2: SYNTHETIC CVE-2025-12196 shape, an unaffected range above the head still clears", () => {
   const e: CnaAffected = {
     vendor: "WatchGuard",
@@ -199,7 +239,7 @@ test("(+/-) Q2 r1 N3: an installed version that cannot be ordered gets the gener
   assert.equal(r.status, "unverified");
   assert.match(r.reason, /^could not evaluate: /);
   // Negative: a version the head covers keeps the specific text.
-  assert.match(verdict([normalizeEntry(e, VENDOR)], "2025.1.2").reason, /alone under a default of unaffected/);
+  assert.match(verdict([normalizeEntry(e, VENDOR)], "2025.1.2").reason, /2025\.1 alone; where it ends is not stated/);
 });
 
 test("(-) Q2 r1 N2: a one-part affected exact under default unaffected opens no head", () => {
@@ -255,7 +295,7 @@ test("(-) Q3: ASA four-part bounds, XR exact-only entries and other vendors are 
 });
 
 test("(+/-) Q3 r1 N4: SYNTHETIC other IOS XR product spellings get the band", () => {
-  for (const product of ["Cisco IOS-XR Software", "Cisco IOS XRv 9000 Router", "Cisco IOSXR"]) {
+  for (const product of ["Cisco IOS-XR Software", "Cisco IOS XRv 9000 Router", "Cisco IOSXR", "Cisco IOS XRd", "Cisco IOS_XR"]) {
     const xr: CnaAffected = { vendor: "Cisco", product, versions: [{ version: "6.6.1", lessThan: "6.6.3", status: "affected" }] };
     const r = verdict([normalizeEntry(xr, VENDOR)], "6.6.25");
     assert.equal(r.status, "unverified", product);
