@@ -74,6 +74,25 @@ Hosted corpus check (4,291 in-catalog CNA entries in 2,557 CVEs, exported 2026-1
 
 After the merge, the maintainer follows the deploy order above (`ingest-cves`, `ingest-kev`, then `worker`, from the merge commit) and lets the worker re-normalise every published CVE to "6", then runs the read-back.
 
+## Version 7 (U2.10d)
+
+`NORMALIZER_VERSION` "7" changes the rules below (D-26 dated lines of 2026-12-11, D-71). Each item lists its moves against version 6. Every move goes to `unverified`; one kind of move starts from **`affected`** (item 2).
+
+1. A product with the catalog flag `partial_exact_lists` (migration `0020`; first set: Cisco ISE-PIC, Meraki MX, Meraki MR, Meraki MV, Campus Gateway) gets the D-26 `unknown` catch-all (parser `d26:partial-list`) on its vendor-filed exact-only entries, as non-vendor entries already did. Moves: the versions such an entry does not list go from `not_listed` (no default or `unknown`) or `not_affected` (default `unaffected`) to `unverified`. No change with default `affected`, or when the entry has a range. Unflagged products keep version 6's reading. The flag is read from the `products` table by `ingest-cves`, `ingest-kev`, `worker` and the backfill; changing it needs a bump, and `test/normalizer-version.json` pins the flagged list as a tripwire.
+2. An exact value that does not start with a letter or digit (`-16-2`, `.16.6`, CVE-2024-20509) is `unparsed`. An `affected` or `unknown` one blocks its entry: every version the entry does not otherwise call `affected` goes to `unverified`. A version equal to the junk value itself goes from **`affected`** to `unverified` (no installed build has that shape).
+3. Under a default of `unaffected`, an `affected` exact value with exactly two numeric parts (`2025.1`, `12.0`) adds an `unknown` range from that value with no end (parser `generic:open-head`). The value itself stays `affected`. Versions above it that no other rule decides go from `not_affected` to `unverified`. Versions below it, and versions another rule decides (an `unaffected` range still clears), do not move. Exacts with three or more parts, and defaults `unknown` or `affected`, are unchanged.
+4. Cisco profile, IOS XR only (product matches `IOS XR`): each range with a three-part bound a.b.c adds an `unknown` range for train a.b from a.b.10 (parser `cisco:xr-maintenance`). Versions in that train with a third part of 10 or more go from `not_listed` (or `not_affected`) to `unverified`, unless an `affected` rule decides them first. An IOS XR `unaffected` range with a three-part bound is read as `unknown`: the versions it cleared go from `not_affected` to `unverified`. Other Cisco products and other vendors are unchanged.
+5. D-26 (N3): an `unaffected` rule covering every version (`0 .. < *`, kind `all`) counts as inert, like the default written as a row, so a non-vendor exact-only entry with one gets the catch-all and the row clears nothing. Moves: versions it cleared go from `not_affected` to `unverified`.
+
+Hosted corpus check (the 2026-12-10 export, mapped by today's catalog aliases: 2,500 entries; both normalizers, each with its own `evaluate`, over every version any mapped record names for the product): 73 entries in 51 CVEs change, and 247 of 172,027 version-CVE pairs move, all to `unverified`. By item: item 1, 65 entries (ISE-PIC 36, Meraki MX 8, MR 7, MV 7, Campus Gateway 7), moving 59 ISE-PIC and 95 Meraki MX pairs from `not_listed`; MR, MV and Campus Gateway gain the catch-all but no named version moves (their records name prefixed values such as `MR 33.1.2`). Item 2, 1 entry, CVE-2024-20509 (Meraki MX; 11 junk exact values): 32 pairs, 21 from `not_listed` and the 11 junk values themselves from `affected`. Item 3, 7 rules in 6 entries: Fireware OS CVE-2025-12196, -13936 and -13938 (4 entries; 57 pairs from `not_affected`, for example 2025.1.1 to 2025.1.4 and 2026.x) and FortiSandbox Cloud `24.1`/`23.4` (2 entries, no version above them named). Item 4, 1 entry, CVE-2020-3118: 6.6.11, 6.6.12 and 6.6.25 from `not_listed` (the count also shows 6.6.10, the band's own start, which no record names as a release). Item 5: 0 entries. Golden and labelled sets: 0 moves.
+
+After the merge, the maintainer applies migration `0020`, lets `seed.yml` write the flag, then follows the deploy order above (`ingest-cves`, `ingest-kev`, then `worker`, from the merge commit) and lets the worker re-normalise every published CVE to "7", then runs the read-back, plus:
+
+```sql
+select slug from products where partial_exact_lists order by slug;
+-- expect the five flagged products
+```
+
 ## Failed renormalize_cve jobs
 
 Failed jobs are never purged, so the daily ops check alerts on `failed-jobs` until they are deleted.
