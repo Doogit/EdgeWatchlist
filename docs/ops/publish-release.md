@@ -14,13 +14,13 @@ Record each step's time (UTC) and output in the release log.
 
 ## 1. Before the deploy
 
-1. The anon-check self-test rows. They are `publish_index` jobs; once the worker handles that kind it claims them and leaves them alone (`isSelftest`), and `claim_jobs` fails them when the lease expires (`max_attempts` 1), which trips the ops check's `failed-jobs` rule:
+1. The anon-check self-test rows. They are `publish_index` jobs (`dedup_key` `anon-check-selftest-...`, `max_attempts` 1) that the self-test claims and leaves `running`; the worker leaves them alone too (`isSelftest`), and once it handles `publish_index`, `claim_jobs` fails each one when its lease expires. The run that owns a row never changes it, so waiting does not clear it. From `0022`, `ops.refresh_status()` leaves these rows out of `failed_jobs` and `stuck_running_jobs`, so they do not trip the ops check and need no action. Record them for the log:
 
    ```bash
    npx supabase db query --remote --read-only "select id, status, attempts, created_at from public.jobs where dedup_key like 'anon-check-selftest-%' order by id"
    ```
 
-   Expect no `pending` or `running` row. If there is one, wait for the anon-check run that owns it to finish, or remove it (deleting rows needs the maintainer's go-ahead), then read back again.
+   Any status is fine. After step 2, `failed_jobs` in `public.ops_status` must not count them.
 
 2. Nothing else unexpected is pending:
 
@@ -30,9 +30,24 @@ Record each step's time (UTC) and output in the release log.
 
    Expect only `renormalize_cve` (if a drain is under way) and the held `publish_*` jobs. A re-normalisation drain may stay under way: the worker claims `renormalize_cve` first, so publishing starts when it ends.
 
+3. What hosted runs, read back before anything changes. Pick the deploy commit `<sha>`: the merge commit, or a later `main` commit that holds it. Every function is deployed from that one commit (step 2.3).
+
+   ```bash
+   npx supabase migration list
+   git show <sha>:packages/matcher/src/version.ts
+   npx supabase db query --remote --read-only "select normalizer_version, count(*) from public.affected_entries group by 1 order by 1"
+   npx supabase functions list
+   ```
+
+   The first lists the migrations local only (not yet applied). The second gives `NORMALIZER_VERSION` at `<sha>`; the third, the versions the deployed functions wrote. When `<sha>` has a higher version than any stored one, this deploy also carries a normalizer bump: follow `docs/ops/renormalize.md` with it (deploy order below, then the drain and its read-back). The worker claims `renormalize_cve` first, so publishing waits for that drain (about 50 jobs a minute).
+
 ## 2. Apply and deploy
 
-1. Apply the migration: `npx supabase db push --remote` (dry run first; it must list only `0022`). The migration queues the first publish (`ops.publish_bootstrap()`).
+1. Apply the migrations: dry run first, `npx supabase db push --remote --dry-run`, then `npx supabase db push --remote`. The migration queues the first publish (`ops.publish_bootstrap()`). What the dry run may list:
+   - Only `0022`: apply it.
+   - `0021` and `0022` (the `0021` PR merged first and is not applied yet): apply both, in that order, and do that PR's own steps (`docs/ops/renormalize.md`) together with these; its normalizer bump makes step 1.3's version check find a higher version at `<sha>`.
+   - `0022` is already applied and an older-numbered migration such as `0021` merges later: the CLI refuses a local migration older than the newest remote one, so that later PR's step uses `npx supabase db push --remote --include-all` (its dry run, also with `--include-all`, must list only that migration).
+   - Anything else: stop and find out why before applying.
 2. Read back:
 
    ```bash
@@ -46,12 +61,14 @@ Record each step's time (UTC) and output in the release log.
    ```
 
    Expect `lock_rows` 0, `slug_index` 1 and a `queue_depth` at least the publish jobs above.
-3. Deploy `worker` and `ops-status` from the merge commit. Record this time: it is the release time, the start of the D-11 60-minute publish window that U3.8 measures.
-4. Read back `GET <base>/functions/v1/ops-status`: `schema_version` is `"1.2"` and the body has `held_jobs`, `queue_depth`, `oldest_pending_at` and `stuck_running_jobs`.
+3. Deploy every function from `<sha>`, in this order: `ingest-cves`, `ingest-kev`, `ingest-epss`, then `worker`, then `ops-status`. They share code (`_shared`, ingest's parser, the matcher's `NORMALIZER_VERSION`), so a function left on an older commit can write entries the version floor refuses (`affected_entries_version_floor`) or read a different contract. Never deploy `worker` alone from a commit whose `NORMALIZER_VERSION` differs from the deployed ingest functions'. Read back `npx supabase functions list`: each one's version went up and its status is `ACTIVE`. Record the `worker` deploy time: it is the release time, the start of the D-11 60-minute publish window that U3.8 measures.
+4. Read back `GET <base>/functions/v1/ops-status`: `schema_version` is `"1.2"` and the body has `held_jobs`, `queue_depth`, `oldest_pending_at` and `stuck_running_jobs`. Until this deploy, the scheduled ops check reads a 1.1 server and prints a `NOTE ... skipped` line for `held-jobs`, `queue-stale` and `stuck-running`; from 1.2 they run.
 
 ## 3. While the first publish drains
 
-The worker handles one vendor file or one safe-versions file per run, then stops, so the first publish takes about one minute per vendor and per product.
+The worker handles one vendor file or one safe-versions file per run, then stops, and claims such a job only as a run's first. Every safe-versions upload queues `publish_index`, which the next run takes first, so that run cannot claim the next safe-versions job. The first publish therefore takes about one minute per vendor and about two per product: about 3 hours for 95 products.
+
+If a run is killed inside a publish job just before a re-normalisation drain starts (a deploy with a new `NORMALIZER_VERSION`, or a 546), the killed job stays `running` with an expired lease for the whole drain: `claim_jobs` reclaims only the kinds a claim names, and every claim during the drain names only `renormalize_cve`. After an hour the ops check reports `FAIL stuck-running`. No action is needed: it clears when the drain ends and the next publish claim takes the job back.
 
 1. Progress and failures:
 
@@ -67,13 +84,13 @@ The worker handles one vendor file or one safe-versions file per run, then stops
    npx supabase db query --remote --read-only "select holder, expires_at, expires_at > now() as live from ops.publish_lock"
    ```
 
-3. CPU. A worker invocation killed by the platform answers HTTP 546:
+3. CPU. An invocation killed by the platform answers HTTP 546:
 
    ```bash
    npx supabase db query --remote --read-only "select count(*) filter (where status_code = 546) as killed, count(*) as calls from net._http_response where created > now() - interval '2 hours'"
    ```
 
-   Expect `killed` 0 while the `publish_vendor` and `publish_safe_versions` jobs drain. The largest of each is the CPU test: the Cisco vendor file and Cisco's safe-version tables. If any invocation is killed, pause the worker schedule and record which job was running (`status = 'running'`).
+   This counts every scheduled function's calls, not only the worker's (`net._http_response` does not name the function; `ingest-cves` was killed this way under a backlog). For each killed call, check whether it was the worker: a publish job left `running` with an expired lease from that minute (step 3.1) points to the worker; an `ingest_runs` row started then with no `finished_at` points to ingest. Expect no worker kill while the `publish_vendor` and `publish_safe_versions` jobs drain. The largest of each is the CPU test: the Cisco vendor file and Cisco's safe-version tables. If any invocation is killed, pause the worker schedule and record which job was running (`status = 'running'`).
 
 4. File sizes. The bucket's per-file limit is 10 MiB (`0018`):
 
@@ -116,7 +133,7 @@ The worker handles one vendor file or one safe-versions file per run, then stops
 
 `collect_old_files` lists the bucket and removes data files 7 days after the last index that named them. Prove both calls work before the schedule runs them.
 
-1. List: queue one run by hand, then read back that it is `done` and that the object count did not change.
+1. List: when no publish job is pending or running (step 3.1), queue one run by hand, then read back that it is `done` and that the object count did not change. While other publish jobs run, their uploads change the count, so the check proves nothing then.
 
    ```bash
    npx supabase db query --remote --read-only "select count(*) from storage.objects where bucket_id = 'published'"
