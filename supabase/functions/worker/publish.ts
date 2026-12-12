@@ -13,7 +13,7 @@
 // A data job that writes a new file queues publish_index. A data file is written only when its bytes change; it
 // is content-addressed (v1/<kind>.<sha16>.json), immutable, never overwritten, and carries no generated_at, so
 // the same data gives the same bytes whatever the clock or the database's row order.
-import { pickContainerCvss } from "../../../packages/display/src/cvss.ts";
+import { isValidCvssMetric, pickContainerCvss } from "../../../packages/display/src/cvss.ts";
 import { profileFor } from "../../../packages/matcher/src/profiles.ts";
 import {
   buildSafeVersionTable,
@@ -204,7 +204,10 @@ export const CLAIM_FIRST_KINDS: readonly string[] = ["renormalize_cve"];
 /**
  * The publish lock's time to live (0022 ops.publish_lock): longer than the 150 s wall clock of the run that holds
  * it and at least the job lease (loop.ts LEASE_SECONDS, 160), so a live run never loses it; a crashed run's lock is
- * taken over after it passes.
+ * taken over after it passes. The lock is never renewed, so this holds only while the platform stops a run before
+ * 180 s: the Free plan's 150 s wall clock does. On a plan with a longer wall clock (paid: 400 s), a run stuck past
+ * 180 s would let the next run take the lock and publish concurrently; raise this above that wall clock, or renew
+ * the lock before each publish claim, before moving plans.
  */
 export const PUBLISH_LOCK_TTL_SECONDS = 180;
 
@@ -271,19 +274,20 @@ function cmpFile(a: FileRef, b: FileRef): number {
 const METRIC_KEY: Record<string, string> = { "3.1": "cvssV3_1", "3.0": "cvssV3_0", "4.0": "cvssV4_0", "2.0": "cvssV2_0" };
 
 // { score, version, vector } from a container's metrics: P1's version pick (packages/display cvss.ts), then the
-// first metric of that version with a 0..10 number score and a non-empty vector, so a malformed first metric does
-// not hide a valid later one (U3.7, nit 1061). No key when the container has no metric or none of that version is
-// valid, rather than a schema-invalid object.
+// first metric of that version that P1's isValidCvssMetric accepts (a 0..10 number score and a vector that parses
+// for that version), so a malformed first metric does not hide a valid later one (U3.7, nit 1061), and a metric the
+// CLI would reject (a 3.0 vector filed as cvssV3_1, a truncated vector) is never published. No key when the
+// container has no metric or none of that version is valid, rather than a schema-invalid object.
 function cvssOf(metrics: unknown): { score: number; version: string; vector: string } | undefined {
   const picked = pickContainerCvss(metrics);
   if (!picked || !Array.isArray(metrics)) return undefined;
   const key = METRIC_KEY[picked.version];
   for (const m of metrics) {
     if (!isObj(m) || !isObj(m[key])) continue;
-    const { baseScore: score, vectorString: vector } = m[key] as Obj;
-    if (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 10) continue;
-    if (typeof vector !== "string" || vector === "") continue;
-    return { score, version: picked.version, vector };
+    // P1's pick over this one metric reads it as P1 does (av and pr from the parsed vector).
+    const one = pickContainerCvss([{ [key]: m[key] }]);
+    if (!one || !isValidCvssMetric(one)) continue;
+    return { score: one.score, version: one.version, vector: one.vector };
   }
   return undefined;
 }
