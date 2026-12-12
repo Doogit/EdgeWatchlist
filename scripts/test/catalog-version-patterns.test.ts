@@ -459,7 +459,12 @@ test("N2b: Fireware OS has no version_pattern (own-filer exact-start records und
 });
 
 // P4
+const UNIFI_OS_HINT =
+  "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version or the host OS version";
 const HINTS: Record<string, string> = {
+  "dream-machines": UNIFI_OS_HINT,
+  "dream-routers": UNIFI_OS_HINT,
+  "cloud-gateways": UNIFI_OS_HINT,
   "fireware-os": "For example 12.11.9 or 2026.2.1",
   fortios: "Three-part release number, for example 7.4.14 (a leading v is fine; leave off the build number)",
   "pfsense-plus":
