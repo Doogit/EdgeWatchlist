@@ -131,6 +131,8 @@ export const RULES: Rule[] = [
       return age > ALIAS_RECONCILE_MAX_AGE_MS ? `alias reconcile last succeeded ${Math.round(age / 60000)} min ago` : null;
     },
   },
+  // A guard: jobs_kind_check allows only kinds the worker handles, so this reads 0 until a kind is added without a
+  // handler. A rolled-back worker is seen by queue-stale (docs/ops/publish-release.md), not by this rule.
   {
     id: "held-jobs",
     skip: queueSkip("held_jobs"),

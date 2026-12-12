@@ -7,7 +7,8 @@
 --    crashed run's lock is taken over once it passes. RPCs SECURITY DEFINER with an empty search_path, execute for
 --    service_role only, as 0019's.
 -- 2. ops.refresh_status(), 0017's definition with held_jobs / oldest_held_at counting only pending jobs of a kind
---    the released worker has no handler for, plus queue_depth (pending, any kind), oldest_pending_at and
+--    the released worker has no handler for (a guard: jobs_kind_check currently allows only handled kinds, so it reads
+--    0 until a kind is added without a handler; a rollback is seen by queue-stale, see the runbook), plus queue_depth (pending, any kind), oldest_pending_at and
 --    stuck_running_jobs (running, lease expired more than 1 hour ago). ops-status serves them as schema 1.2.
 --    The anon-check self-test rows count in none of failed_jobs, stuck_running_jobs, queue_depth and
 --    oldest_pending_at, and public.purge_done_jobs() now also deletes failed self-test rows past its cutoff.

@@ -45,7 +45,7 @@ Record each step's time (UTC) and output in the release log.
    npx supabase functions list
    ```
 
-   The first lists the migrations local only (not yet applied). The second gives `NORMALIZER_VERSION` at `<sha>`; the third, the versions the deployed functions wrote. When `<sha>` has a higher version than any stored one, this deploy also carries a normalizer bump: follow `docs/ops/renormalize.md` with it (deploy order below, then the drain and its read-back). The worker claims `renormalize_cve` first, so publishing waits for that drain (about 50 jobs a minute).
+   The first lists local and remote migrations; a row with no Remote version is not yet applied. The second gives `NORMALIZER_VERSION` at `<sha>`; the third, the versions the deployed functions wrote. When `<sha>` has a higher version than any stored one, this deploy also carries a normalizer bump: follow `docs/ops/renormalize.md` with it (deploy order below, then the drain and its read-back). The worker claims `renormalize_cve` first, so publishing waits for that drain (about 50 jobs a minute).
 
 ## 2. Apply and deploy
 
@@ -104,7 +104,14 @@ Every other rule still prints its own line, so read each line, not only the exit
    npx supabase db query --remote --read-only "select count(*) filter (where status_code = 546) as killed, count(*) as calls from net._http_response where created > now() - interval '2 hours'"
    ```
 
-   This counts every scheduled function's calls, not only the worker's (`net._http_response` does not name the function; `ingest-cves` was killed this way under a backlog). For each killed call, check whether it was the worker: a publish job left `running` with an expired lease from that minute (step 3.1) points to the worker; an `ingest_runs` row started then with no `finished_at` points to ingest. Expect no worker kill while the `publish_vendor` and `publish_safe_versions` jobs drain. The largest of each is the CPU test: the Cisco vendor file and Cisco's safe-version tables. If any invocation is killed, pause the worker schedule and record which job was running (`status = 'running'`).
+   This counts every scheduled function's calls, not only the worker's (`net._http_response` does not name the function; `ingest-cves` was killed this way under a backlog). For each killed call, check whether it was the worker: a publish job left `running` with an expired lease from that minute (step 3.1) points to the worker; an `ingest_runs` row started then with no `finished_at` points to ingest. Expect no worker kill while the `publish_vendor` and `publish_safe_versions` jobs drain. The largest of each is the CPU test: the Cisco vendor file and Cisco's safe-version tables. If any invocation is killed, pause the worker schedule and record which job was running (`status = 'running'`):
+
+   ```bash
+   npx supabase db query --remote "select cron.alter_job((select jobid from cron.job where jobname = 'worker'), active := false)"
+   npx supabase db query --remote --read-only "select jobname, active from cron.job where jobname = 'worker'"
+   ```
+
+   Read back `active` false. Resume with the same command and `active := true`.
 
 4. File sizes. The bucket's per-file limit is 10 MiB (`0018`):
 
@@ -159,6 +166,13 @@ Every other rule still prints its own line, so read each line, not only the exit
 
    ```bash
    npx supabase db query --remote --read-only "select name, created_at from storage.objects where bucket_id = 'published' and created_at < now() - interval '7 days' order by name"
+   ```
+
+   That lists every object older than 7 days, including current files that have not changed. Two more reads separate them. Replaced files still present (expect only files no recent index names), and current files missing from the bucket (expect 0):
+
+   ```bash
+   npx supabase db query --remote --read-only "select o.name, o.created_at from storage.objects o where o.bucket_id = 'published' and o.created_at < now() - interval '7 days' and o.name not in (select path from ops.publish_files) order by o.name"
+   npx supabase db query --remote --read-only "select count(*) from ops.publish_files f where not exists (select 1 from storage.objects o where o.bucket_id = 'published' and o.name = f.path)"
    ```
 
    Then fetch the live index's paths again (step 4.2): every one still returns 200.
