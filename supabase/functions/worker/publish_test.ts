@@ -1,0 +1,878 @@
+// U3.5 expected behaviour: the publish handlers in the worker (ARCHITECTURE 3.5, 4.1, 4.2; D-47, D-50, D-53, D-54).
+// Offline: fakes only (fixtures/publish-fake.ts), real CVE JSON 5 records, the real catalog files.
+// Run: deno test --allow-env=EDGE_FUNCTION_SECRET supabase/functions/worker/
+//
+// ============================================================== CONTRACT for publish.ts (the implementer follows it)
+// Module supabase/functions/worker/publish.ts. Runtime-neutral like ingest-cves/parse.ts: no npm:/jsr: imports and
+// no Deno globals, so scripts/test/publish-schemas.test.ts can import it under Node (tsx).
+//   export const PUBLISH_KINDS: readonly string[]       includes publish_vendor, publish_signals,
+//                                                         publish_safe_versions, publish_index, collect_old_files
+//                                                         (and any extra kind the implementation queues itself)
+//   export const DATA_CACHE_CONTROL = "public, max-age=31536000, immutable"   (D-50)
+//   export const INDEX_CACHE_CONTROL: string            "public, max-age=N", N <= 60, never immutable (D-50)
+//   export function makePublishHandlers(deps: PublishDeps): Record<string, Handler>   keys == PUBLISH_KINDS
+// PublishDeps, PublishDb, PublishStorage, FileRef, IndexRecord and the source row shapes are declared in
+// fixtures/publish-fake.ts (structural contract). index.ts registers the handlers next to renormalize_cve only when
+// PUBLISH_RELEASED is true (false until U3.7 releases the held jobs, review r1), so a routine worker deploy
+// publishes nothing; once registered, claim_jobs p_kinds names every publish kind and the held jobs are released.
+//
+// Handlers (job payloads as queued today: publish_vendor {vendor: slug} key vendor:<slug> (0007);
+// publish_signals {} key signals (0010)):
+//   publish_vendor       loadVendor(slug) -> one vendor file v1/vendors/<slug>.<sha16>.json. Unknown slug or a bad
+//                        payload throws (never a silent skip). No put when the bytes equal the current file's.
+//                        After the upload succeeds (or the bytes were already current), stampPublished for the
+//                        publish_log rows the source read (log_ids), never rows ingested after it (review r1).
+//                        Queues whatever follows (safe-versions per product not retired, catalog, index) through
+//                        db.queue; the index also when the current file is not in the live index (a retry).
+//   publish_signals      loadSignals() -> v1/signals.<sha16>.json; vendor files untouched.
+//   publish_safe_versions  payload {product: slug}: ONE buildSafeVersionTable call (deps.buildSafeVersionTable)
+//                        for that product with knownTrains = source.known_trains and the catalog version_pattern;
+//                        saveSafeVersionRows; then writes v1/safe-versions.<sha16>.json from loadSafeVersionRows.
+//   publish_index        writes v1/index.json last: seq = db.nextSeq(), files = db.currentFiles(), recordIndex.
+//                        Puts nothing else. Puts and records nothing while catalog, signals or safe-versions has
+//                        no current file: the CLI refuses an index that lacks any of them (review r4).
+//   collect_old_files    deletes a v1/ data file only when no index of the last 7 days names it, the live index
+//                        does not name it, and it was written more than 7 days ago. Never v1/index.json, never
+//                        anything outside v1/.
+// Every handler invocation puts at most one object and calls buildSafeVersionTable at most once (D-53 "each
+// publish job writes one file"; CPU limit, nit U3.6 r3 N3). The catalog file is written by a job of its own
+// (mechanism free: a payload or an extra kind), never in the same invocation as another file.
+// Data files: no generated_at; same input -> byte-identical bytes whatever the clock or DB row order; content type
+// exactly application/json; Cache-Control DATA_CACHE_CONTROL; upsert false. <sha16> = first 16 hex of the sha256.
+// ====================================================================================================================
+import ciscoCat from "../../../catalog/vendors/cisco.json" with { type: "json" };
+import fortinetCat from "../../../catalog/vendors/fortinet.json" with { type: "json" };
+import sonicwallCat from "../../../catalog/vendors/sonicwall.json" with { type: "json" };
+import ciscoRec from "../ingest-cves/fixtures/cisco-CVE-2026-20191.json" with { type: "json" };
+import fortinetRec from "../ingest-cves/fixtures/fortinet-CVE-2025-62675.json" with { type: "json" };
+import sonicwallRec from "../ingest-cves/fixtures/sonicwall-CVE-2026-107154.json" with { type: "json" };
+import rejectedRec from "../ingest-cves/fixtures/synthetic-rejected-CVE-2026-20191.json" with { type: "json" };
+import { evaluate } from "../../../packages/matcher/src/evaluate.ts";
+import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
+import { buildSafeVersionTable, type SafeVersionRow } from "../../../packages/matcher/src/safe-versions.ts";
+import type { CnaAffected, NormalizedEntry } from "../../../packages/matcher/src/types.ts";
+import { RULES_FORMAT } from "../../../packages/matcher/src/version.ts";
+import {
+  AS_OF,
+  type CatalogFile,
+  DAY_MS,
+  INGEST_STATUS,
+  type PublishDeps,
+  queueSignals,
+  queueVendor,
+  SEQ_START,
+  sha256Hex,
+  type SignalRow,
+  START_MS,
+  textOf,
+  type World,
+  makeWorld,
+  bytesOf,
+} from "./fixtures/publish-fake.ts";
+import { BATCH, type Job, LEASE_SECONDS, type RunOptions, runWorker } from "./loop.ts";
+import * as publish from "./publish.ts";
+import { DATA_CACHE_CONTROL, INDEX_CACHE_CONTROL, makePublishHandlers, PUBLISH_KINDS } from "./publish.ts";
+
+type Obj = Record<string, unknown>;
+const CATALOG = [ciscoCat, fortinetCat, sonicwallCat] as unknown as CatalogFile[];
+const COVERAGE = { since: "2024-01-01", plus_kev: true };
+const SIX = ["publish_vendor", "publish_signals", "publish_catalog", "publish_safe_versions", "publish_index", "collect_old_files"];
+// ARCHITECTURE 4.1: the CLI's path allowlist for fetched kinds.
+const CLI_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+const FORTI = "CVE-2025-62675";
+const SONIC = "CVE-2026-107154";
+const CISCO = "CVE-2026-20191";
+
+function eq(got: unknown, want: unknown, what: string): void {
+  const g = JSON.stringify(got);
+  const w = JSON.stringify(want);
+  if (g !== w) throw new Error(`${what}: expected ${w}, got ${g}`);
+}
+function ok(cond: unknown, what: string): void {
+  if (!cond) throw new Error(what);
+}
+
+const SIGNALS: SignalRow[] = [
+  {
+    cve_id: FORTI, kev_added: null, kev_due: null, kev_ransomware: null, epss: 0.00123, epss_percentile: 0.4567,
+    epss_date: "2026-12-10", ssvc_exploitation: "none", ssvc_automatable: "no", ssvc_technical_impact: "partial",
+  },
+  {
+    cve_id: SONIC, kev_added: "2026-11-20", kev_due: "2026-12-11", kev_ransomware: true, epss: 0.9, epss_percentile: 0.99,
+    epss_date: "2026-12-10", ssvc_exploitation: "active", ssvc_automatable: "yes", ssvc_technical_impact: "total",
+  },
+];
+
+function deps(w: World): PublishDeps {
+  return { storage: w.storage, db: w.db, now: w.now, latestCliVersion: "0.1.0", buildSafeVersionTable: w.table };
+}
+
+// The hosted state U3.5 meets: three vendors' records ingested, their publish_vendor jobs and one publish_signals
+// job queued and held, FortiOS with a known train (5.6) that no record names.
+async function world(opts: { reverse?: boolean; startMs?: number; catalog?: CatalogFile[] } = {}): Promise<World> {
+  const w = makeWorld(opts.catalog ?? CATALOG, opts);
+  await w.ingest(fortinetRec, "2026-11-30T10:00:00Z");
+  await w.ingest(sonicwallRec, "2026-11-30T11:00:00Z");
+  await w.ingest(ciscoRec, "2026-11-30T12:00:00Z");
+  for (const s of SIGNALS) w.signals.set(s.cve_id, { ...s });
+  w.knownTrains.set("fortios", ["5.6"]);
+  for (const v of ["cisco", "fortinet", "sonicwall"]) queueVendor(w, v);
+  queueSignals(w);
+  return w;
+}
+
+async function drained(opts: Parameters<typeof world>[0] = {}) {
+  const w = await world(opts);
+  const handlers = makePublishHandlers(deps(w));
+  const run = await w.drain(handlers);
+  const failed = w.jobs.filter((j) => j.status === "failed");
+  eq(failed.map((j) => `${j.kind}: ${j.last_error}`), [], "no job failed");
+  return { w, handlers, run };
+}
+
+function json(w: World, path: string): Obj {
+  const o = w.objects.get(path);
+  if (!o) throw new Error(`no object ${path}`);
+  return JSON.parse(textOf(o.body)) as Obj;
+}
+const index = (w: World) => json(w, "v1/index.json") as Obj & { files: { kind: string; name: string; path: string; sha256: string; bytes: number }[]; seq: number };
+function file(w: World, kind: string, name = kind): Obj {
+  const f = index(w).files.find((x) => x.kind === kind && x.name === name);
+  if (!f) throw new Error(`index names no ${kind} ${name}`);
+  return json(w, f.path);
+}
+const cveOf = (vendorFile: Obj, id: string) => {
+  const c = (vendorFile.cves as Obj[]).find((x) => x.id === id);
+  if (!c) throw new Error(`vendor file has no ${id}`);
+  return c;
+};
+function hasKeyDeep(x: unknown, key: string): boolean {
+  if (Array.isArray(x)) return x.some((v) => hasKeyDeep(v, key));
+  if (x !== null && typeof x === "object") return Object.entries(x).some(([k, v]) => k === key || hasKeyDeep(v, key));
+  return false;
+}
+const job = (kind: string, payload: unknown, id = 900): Job => ({ id, kind, payload, dedup_key: null, attempts: 1, max_attempts: 5 });
+
+// ------------------------------------------------------------------------------------------ kinds and registration
+
+Deno.test("K1 PUBLISH_KINDS names the six publish kinds, and makePublishHandlers has a handler for each", () => {
+  for (const k of SIX) ok(PUBLISH_KINDS.includes(k), `PUBLISH_KINDS lacks ${k}`);
+  const w = makeWorld(CATALOG);
+  const h = makePublishHandlers(deps(w));
+  eq(Object.keys(h).sort(), [...PUBLISH_KINDS].sort(), "handler keys == PUBLISH_KINDS");
+});
+
+Deno.test("K2 held publish jobs are released: the worker claims with every publish kind, and each held job runs once", async () => {
+  const w = await world();
+  const held = w.jobs.map((j) => j.id);
+  await w.drain(makePublishHandlers(deps(w)));
+  ok(w.claimKinds.length > 0, "claimJobs was called");
+  for (const kinds of w.claimKinds) for (const k of SIX) ok(kinds.includes(k), `claim_jobs p_kinds lacks ${k}: ${kinds}`);
+  for (const id of held) {
+    const j = w.jobs.find((x) => x.id === id)!;
+    eq([j.status, j.claims], ["done", 1], `held job ${j.kind} ${JSON.stringify(j.payload)}`);
+  }
+  for (const v of ["cisco", "fortinet", "sonicwall"]) {
+    eq(w.puts.filter((p) => p.path.startsWith(`v1/vendors/${v}.`)).length, 1, `${v} published once`);
+  }
+  eq(w.jobs.filter((j) => j.status !== "done").map((j) => j.kind), [], "every job drained");
+});
+
+Deno.test("K4 PUBLISH_RELEASED is false: a worker deploy before U3.7 registers no publish handler, so held jobs stay held (review r1)", () => {
+  eq((publish as Record<string, unknown>).PUBLISH_RELEASED, false, "PUBLISH_RELEASED (U3.7 sets it to true)");
+});
+
+Deno.test("K3 the anon-check selftest row (a publish_index job) is never handled, so it publishes nothing", async () => {
+  const w = makeWorld(CATALOG);
+  w.addJob("publish_index", { selftest: true }, "anon-check-selftest-1");
+  const { invocations } = await w.drain(makePublishHandlers(deps(w)));
+  eq(invocations.length, 0, "no handler ran");
+  eq(w.puts.length, 0, "nothing uploaded");
+});
+
+// ------------------------------------------------------------------------------------------------------ index.json
+
+Deno.test("I1 index.json names only files that exist, with their real sha256 and size, at allowlisted paths", async () => {
+  const { w } = await drained();
+  const idx = index(w);
+  eq(idx.files.filter((f) => f.kind === "vendor").map((f) => f.name).sort(), ["cisco", "fortinet", "sonicwall"], "vendor files");
+  for (const k of ["catalog", "signals", "safe-versions"]) eq(idx.files.filter((f) => f.kind === k).length, 1, `one ${k} file`);
+  eq(new Set(idx.files.map((f) => `${f.kind}/${f.name}`)).size, idx.files.length, "(kind, name) unique");
+  for (const f of idx.files) {
+    const o = w.objects.get(f.path);
+    ok(o, `${f.path} exists`);
+    const sha = await sha256Hex(o!.body);
+    eq(f.sha256, sha, `${f.path} sha256`);
+    eq(f.bytes, o!.body.length, `${f.path} bytes`);
+    ok(CLI_PATH.test(f.path), `${f.path} matches the CLI allowlist`);
+    eq(f.path.split(".").slice(-2)[0], sha.slice(0, 16), `${f.path} is named by its own hash`);
+    if (f.kind === "vendor") ok(f.path.startsWith(`v1/vendors/${f.name}.`), `${f.path} is under its vendor slug`);
+    else ok(f.path.startsWith(`v1/${f.kind}.`), `${f.path} is under its kind`);
+  }
+});
+
+Deno.test("I2 every data file is written before any index that names it", async () => {
+  const { w } = await drained();
+  const indexPuts = w.puts.filter((p) => p.path === "v1/index.json");
+  ok(indexPuts.length > 0, "an index was written");
+  for (const p of indexPuts) {
+    const named = (JSON.parse(textOf(p.body)) as { files: { path: string }[] }).files.map((f) => f.path);
+    for (const n of named) ok(p.existing.includes(n), `index put named ${n} before it existed`);
+  }
+});
+
+Deno.test("I3 a failed data upload is never named by an index", async () => {
+  const w = await world();
+  w.failPut = (path) => path.startsWith("v1/vendors/fortinet.");
+  await w.drain(makePublishHandlers(deps(w)));
+  const vj = w.jobs.find((j) => j.kind === "publish_vendor" && (j.payload as Obj).vendor === "fortinet")!;
+  eq(vj.status, "failed", "the fortinet job failed (the fake does not retry)");
+  const idx = index(w);
+  eq(idx.files.filter((f) => f.kind === "vendor" && f.name === "fortinet").length, 0, "no fortinet entry");
+  for (const f of idx.files) ok(w.objects.has(f.path), `${f.path} exists`);
+  eq(w.publishLog.filter((r) => r.cve_id === FORTI).map((r) => r.published_at), [null], "the fortinet CVE is not stamped: its file never went up");
+});
+
+Deno.test("I6 a retry after the index queue failed still queues the index for the file it made current (review r1)", async () => {
+  const w = await world();
+  let failNext = true;
+  const db = {
+    ...w.db,
+    queue(kind: string, payload: Record<string, unknown>, key: string) {
+      if (kind === "publish_index" && failNext) {
+        failNext = false;
+        return Promise.reject(new Error("network blip"));
+      }
+      return w.db.queue(kind, payload, key);
+    },
+  };
+  const h = makePublishHandlers({ ...deps(w), db });
+  let threw = false;
+  try {
+    await h.publish_signals(job("publish_signals", {}));
+  } catch {
+    threw = true;
+  }
+  ok(threw, "the first attempt fails at the index queue");
+  const current = (await w.db.currentFiles()).find((f) => f.kind === "signals");
+  ok(current, "the signals file is current after the first attempt");
+  eq(w.jobs.filter((j) => j.kind === "publish_index" && j.status === "pending").length, 0, "no index queued yet");
+  await h.publish_signals(job("publish_signals", {}, 901));
+  eq(w.jobs.filter((j) => j.kind === "publish_index" && j.status === "pending").length, 1, "the retry queues the index");
+  // The index needs a catalog and a safe-versions file too (review r4); these queue the same deduplicated index job.
+  await h.publish_catalog(job("publish_catalog", {}, 904));
+  await h.publish_safe_versions(job("publish_safe_versions", { product: "fortios" }, 905));
+  await h.publish_index(job("publish_index", {}, 902));
+  for (const j of w.jobs) if (j.kind === "publish_index" && j.status === "pending") j.status = "done"; // that job ran
+  ok(index(w).files.some((f) => f.path === current!.path), "the index names the signals file");
+  const p0 = w.puts.length;
+  await h.publish_signals(job("publish_signals", {}, 903));
+  eq(w.puts.length, p0, "an unchanged file is not uploaded again");
+  eq(w.jobs.filter((j) => j.kind === "publish_index" && j.status === "pending").length, 0, "and no index is queued once the live index names it");
+});
+
+// packages/cli/src/sync.ts SINGLE_KINDS: the CLI refuses an index that does not list each of these exactly once.
+const SINGLE_KINDS = ["catalog", "signals", "safe-versions"];
+
+Deno.test("I7 every index.json put names catalog, signals and safe-versions exactly once, as the CLI requires (review r4)", async () => {
+  const { w } = await drained();
+  const indexPuts = w.puts.filter((p) => p.path === "v1/index.json");
+  ok(indexPuts.length > 0, "an index was written");
+  for (const [n, p] of indexPuts.entries()) {
+    const kinds = (JSON.parse(textOf(p.body)) as { files: { kind: string }[] }).files.map((f) => f.kind);
+    for (const k of SINGLE_KINDS) eq(kinds.filter((x) => x === k).length, 1, `index put #${n + 1} names one ${k} file (kinds ${kinds})`);
+  }
+});
+
+Deno.test("I8 publish_index puts and records nothing while catalog, signals or safe-versions has no current file (review r4)", async () => {
+  const w = makeWorld(CATALOG);
+  const h = makePublishHandlers(deps(w));
+  const ref = (kind: string, c: string) => ({ kind, name: kind, path: `v1/${kind}.${c.repeat(16)}.json`, sha256: c.repeat(64), bytes: 2 });
+  await w.db.setCurrentFile(ref("signals", "a"));
+  await w.db.setCurrentFile({ kind: "vendor", name: "cisco", path: `v1/vendors/cisco.${"b".repeat(16)}.json`, sha256: "b".repeat(64), bytes: 2 });
+  await h.publish_index(job("publish_index", {}));
+  await w.db.setCurrentFile(ref("catalog", "c"));
+  await h.publish_index(job("publish_index", {}, 901));
+  eq(w.puts.map((p) => p.path), [], "no index without a catalog and a safe-versions file");
+  eq(w.indexes.length, 0, "no index recorded either");
+  await w.db.setCurrentFile(ref("safe-versions", "d"));
+  await h.publish_index(job("publish_index", {}, 902));
+  eq(w.puts.map((p) => p.path), ["v1/index.json"], "the index goes up once all three are current");
+  eq(index(w).files.map((f) => f.kind).sort(), ["catalog", "safe-versions", "signals", "vendor"], "and names them all");
+  eq(w.indexes.length, 1, "and is recorded");
+});
+
+Deno.test("I4 index.json carries the 1.x header from ARCHITECTURE 4.1", async () => {
+  const { w } = await drained();
+  const idx = index(w);
+  ok(/^1\.\d+$/.test(String(idx.schema_version)), "schema_version 1.x");
+  eq(idx.generated_at, new Date(START_MS).toISOString(), "generated_at is the clock at publish time");
+  eq(idx.rules_format, RULES_FORMAT, "rules_format");
+  eq(idx.latest_cli_version, "0.1.0", "latest_cli_version from deps");
+  eq(idx.coverage, COVERAGE, "coverage");
+  eq(idx.status, INGEST_STATUS, "status from ingestStatus()");
+  ok(typeof idx.attribution === "string" && /CVE/.test(idx.attribution as string), "attribution names the CVE Program");
+  const live = (await w.db.liveIndex())!;
+  eq(live.seq, idx.seq, "recordIndex got the index's seq");
+  eq([...live.paths].sort(), idx.files.map((f) => f.path).sort(), "recordIndex got every named path");
+});
+
+Deno.test("I5 seq comes from publish_seq and only increases", async () => {
+  const { w, handlers } = await drained();
+  const first = index(w).seq;
+  ok(first > SEQ_START, "seq is a publish_seq value, not a counter from 1");
+  ok(w.seqIssued.includes(first), "seq was issued by nextSeq()");
+  w.signals.set(FORTI, { ...SIGNALS[0], epss: 0.5 });
+  queueSignals(w);
+  await w.drain(handlers);
+  const second = index(w).seq;
+  ok(w.seqIssued.includes(second), "second seq issued by nextSeq()");
+  ok(second > first, `seq rose: ${first} -> ${second}`);
+  const seqs = w.indexes.map((i) => i.seq);
+  for (let i = 1; i < seqs.length; i++) ok(seqs[i] > seqs[i - 1], `recorded seqs strictly rise: ${seqs}`);
+});
+
+// --------------------------------------------------------------------------------------------- what is rewritten
+
+Deno.test("R1 an EPSS update changes only the signals file and the index; vendor files keep their hash", async () => {
+  const { w, handlers } = await drained();
+  const before = index(w).files;
+  const p0 = w.puts.length;
+  w.signals.set(FORTI, { ...SIGNALS[0], epss: 0.5, epss_percentile: 0.9, epss_date: "2026-12-11" });
+  queueSignals(w);
+  await w.drain(handlers);
+  const newPuts = w.puts.slice(p0).map((p) => p.path);
+  ok(newPuts.some((p) => /^v1\/signals\.[0-9a-f]{16}\.json$/.test(p)), `a new signals file: ${newPuts}`);
+  ok(newPuts.includes("v1/index.json"), "the index is rewritten");
+  eq(newPuts.filter((p) => p !== "v1/index.json" && !p.startsWith("v1/signals.")), [], "no other upload");
+  const after = index(w).files;
+  for (const f of before.filter((x) => x.kind !== "signals")) {
+    eq(after.find((x) => x.kind === f.kind && x.name === f.name), f, `${f.kind} ${f.name} unchanged`);
+  }
+  const sig = after.find((x) => x.kind === "signals")!;
+  ok(sig.sha256 !== before.find((x) => x.kind === "signals")!.sha256, "signals hash changed");
+});
+
+Deno.test("R2 a vendor file is written only when its bytes change", async () => {
+  const { w, handlers } = await drained();
+  const p0 = w.puts.length;
+  queueVendor(w, "fortinet");
+  await w.drain(handlers);
+  eq(w.puts.slice(p0).filter((p) => p.path.startsWith("v1/vendors/")).map((p) => p.path), [], "no vendor re-upload");
+});
+
+Deno.test("R3 a bad publish_vendor payload or an unknown vendor fails the job and uploads nothing", async () => {
+  const w = await world();
+  const h = makePublishHandlers(deps(w));
+  for (const payload of [{ vendor: 5 }, {}, null, { vendor: "no-such-vendor" }]) {
+    let threw = false;
+    try {
+      await h.publish_vendor(job("publish_vendor", payload));
+    } catch {
+      threw = true;
+    }
+    ok(threw, `payload ${JSON.stringify(payload)} must throw`);
+  }
+  eq(w.puts.length, 0, "nothing uploaded");
+});
+
+// --------------------------------------------------------------------------------------------- vendor file content
+
+Deno.test("V1 the vendor file carries each CVE as stored, with entries by product slug (ARCHITECTURE 4.1)", async () => {
+  const { w } = await drained();
+  const src = (await w.db.loadVendor("fortinet"))!;
+  const stored = src.records.find((r) => r.cve_id === FORTI)!;
+  const vf = file(w, "vendor", "fortinet");
+  ok(/^1\.\d+$/.test(String(vf.schema_version)), "schema_version 1.x");
+  eq(vf.vendor, "fortinet", "vendor slug");
+  eq(vf.coverage, COVERAGE, "coverage");
+  eq((vf.cves as Obj[]).map((c) => c.id), [FORTI], "only this vendor's CVE");
+  const c = cveOf(vf, FORTI);
+  eq(
+    [c.state, c.title, c.published_at, c.updated_at, c.filed_by, c.filed_by_vendor],
+    [stored.state, stored.title, stored.published_at, stored.record_updated_at, stored.filed_by, true],
+    "record fields (filed_by_vendor: assignerOrgId is in own_filer_org_ids)",
+  );
+  eq(
+    [c.cvss_version, c.cvss_score, c.cvss_severity, c.cvss_vector, c.cvss_source],
+    [stored.cvss_version, stored.cvss_score, stored.cvss_severity, stored.cvss_vector, stored.cvss_source],
+    "the stored single CVSS set",
+  );
+  eq(c.references, stored.refs, "references");
+  const entries = c.entries as Obj[];
+  eq(entries.map((e) => e.product), ["fortios", "fortipam", "fortiproxy"], "CNA entries by product slug, in row order");
+  const cna = src.entries.filter((e) => e.cve_id === FORTI && e.container === "cna").sort((a, b) => a.id - b.id);
+  entries.forEach((e, i) => {
+    eq(
+      [e.default_status, e.platforms, e.rules, e.has_unparsed, e.exact_only],
+      [cna[i].default_status, cna[i].platforms, cna[i].rules, cna[i].has_unparsed, cna[i].exact_only],
+      `entry ${i}`,
+    );
+  });
+  eq(c.adp_notes, [], "the siemens-SADP entry names another vendor, so it is not a fortinet note");
+  eq(vf.unmapped_products, [], "no unmapped product");
+  eq(cveOf(file(w, "vendor", "sonicwall"), SONIC).filed_by_vendor, true, "sonicwall filed its own record");
+});
+
+Deno.test("V2 an unmapped product string goes to unmapped_products, not entries, and makes the vendor's safe-version rows unmapped", async () => {
+  const cat = structuredClone(CATALOG);
+  const forti = cat.find((f) => f.vendor.slug === "fortinet")!;
+  forti.products.find((p) => p.slug === "fortipam")!.aliases = [];
+  const { w } = await drained({ catalog: cat });
+  const vf = file(w, "vendor", "fortinet");
+  eq((cveOf(vf, FORTI).entries as Obj[]).map((e) => e.product), ["fortios", "fortiproxy"], "entries name a product");
+  eq(vf.unmapped_products, [{ product_raw: "FortiPAM", cves: [FORTI] }], "unmapped_products (D-13)");
+  const rows = (file(w, "safe-versions").rows as SafeVersionRow[]).filter((r) => r.product === "fortios");
+  ok(rows.length > 0, "fortios has rows");
+  for (const r of rows) eq(r.status, "unmapped", `fortios ${r.train}`);
+});
+
+Deno.test("V6 an ADP entry naming the vendor of the record's CNA entry is published as an ADP note; one naming another vendor is not (review r2)", async () => {
+  const rec = structuredClone(fortinetRec) as unknown as { containers: { adp: Obj[] } };
+  const cisa = rec.containers.adp.find((a) => (a.providerMetadata as Obj).shortName === "CISA-ADP")!;
+  cisa.affected = [
+    {
+      vendor: "fortinet",
+      product: "FortiOS",
+      defaultStatus: "unknown",
+      versions: [{ version: "7.4.0", lessThan: "7.4.9", status: "affected", versionType: "semver" }],
+    },
+  ];
+  const w = makeWorld(CATALOG);
+  await w.ingest(rec, "2026-11-30T10:00:00Z");
+  queueVendor(w, "fortinet");
+  await w.drain(makePublishHandlers(deps(w)));
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
+  const stored = (await w.db.loadVendor("fortinet"))!.entries.filter((e) => e.cve_id === FORTI && e.container === "CISA-ADP");
+  eq([stored.length, stored[0]?.vendor_id], [1, null], "ingest stores the ADP entry with no vendor id");
+  const notes = cveOf(file(w, "vendor", "fortinet"), FORTI).adp_notes as Obj[];
+  eq(
+    notes.map((n) => [n.container, n.vendor_raw, n.product_raw, n.default_status]),
+    [["CISA-ADP", "fortinet", "FortiOS", "unknown"]],
+    "the CISA-ADP note is published (vendor string matched without case); the siemens-SADP entry for Siemens is not",
+  );
+  eq(notes[0].rules, stored[0].rules, "the note carries the stored rules");
+  eq((cveOf(file(w, "vendor", "fortinet"), FORTI).entries as Obj[]).length, 3, "an ADP note never becomes an entry");
+});
+
+Deno.test("V3 a withdrawn record stays in its vendor file as withdrawn and is never deleted", async () => {
+  const { w, handlers } = await drained();
+  const firstPath = index(w).files.find((f) => f.kind === "vendor" && f.name === "cisco")!.path;
+  eq(cveOf(file(w, "vendor", "cisco"), CISCO).state, "published", "published first");
+  await w.ingest(rejectedRec, "2026-12-01T09:00:00Z");
+  queueVendor(w, "cisco");
+  await w.drain(handlers);
+  const c = cveOf(file(w, "vendor", "cisco"), CISCO);
+  eq([c.state, c.withdrawn_at, c.entries], ["withdrawn", "2026-11-25T10:00:00.000Z", []], "withdrawn, with its date, no entries");
+  // 0007 keeps the stored CVSS columns but replaces raw with the REJECTED record, so the per-container views are
+  // gone; the stored single set must not survive alone either (review r2).
+  eq(
+    [c.cvss_version, c.cvss_score, c.cvss_severity, c.cvss_vector, c.cvss_source, "cvss_cna" in c, "cvss_adp" in c],
+    [null, null, null, null, null, false, false],
+    "a withdrawn record carries no CVSS in either view",
+  );
+  eq(w.removed, [], "publishing deletes nothing");
+  ok(w.objects.has(firstPath), "the earlier cisco file is still there");
+});
+
+Deno.test("V3b a withdrawn record keeps its stored entries (0007), yet publishes none and no longer counts in safe-version rows (review r1)", async () => {
+  const { w, handlers } = await drained();
+  const rowsOf = () => (file(w, "safe-versions").rows as SafeVersionRow[]).filter((r) => r.product === "cisco-catalyst-center");
+  ok(rowsOf().some((r) => r.cves > 0), "before: the cisco record counts in a cisco-catalyst-center row");
+  await w.ingest(rejectedRec, "2026-12-01T09:00:00Z");
+  const src = (await w.db.loadVendor("cisco"))!;
+  ok(src.entries.some((e) => e.cve_id === CISCO && e.container === "cna"), "the source still carries the withdrawn record's CNA entries");
+  queueVendor(w, "cisco");
+  await w.drain(handlers);
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
+  eq(cveOf(file(w, "vendor", "cisco"), CISCO).entries, [], "no entries published for the withdrawn record");
+  for (const r of rowsOf()) eq(r.cves, 0, `cisco-catalyst-center ${r.train} counts no withdrawn CVE`);
+});
+
+Deno.test("V4 cvss_cna and cvss_adp come from the raw record with P1's pick; a container with no metric gives no key", async () => {
+  const { w } = await drained();
+  const fm = (fortinetRec.containers.cna.metrics as Obj[]).find((m) => m.cvssV3_1)!.cvssV3_1 as Obj;
+  const f = cveOf(file(w, "vendor", "fortinet"), FORTI);
+  eq(f.cvss_cna, { score: fm.baseScore, version: "3.1", vector: fm.vectorString }, "fortinet cvss_cna (CNA cvssV3_1)");
+  ok(!("cvss_adp" in f), "fortinet: CISA-ADP has no CVSS metric, so no cvss_adp key (never {} or null)");
+  const adp = (sonicwallRec.containers.adp as Obj[]).find((a) => (a.providerMetadata as Obj).shortName === "CISA-ADP")!;
+  const sm = (adp.metrics as Obj[]).find((m) => m.cvssV3_1)!.cvssV3_1 as Obj;
+  const s = cveOf(file(w, "vendor", "sonicwall"), SONIC);
+  eq(s.cvss_adp, { score: sm.baseScore, version: "3.1", vector: sm.vectorString }, "sonicwall cvss_adp (ADP-only record)");
+  ok(!("cvss_cna" in s), "sonicwall: the CNA container has no metric, so no cvss_cna key");
+  for (const o of [f.cvss_cna, s.cvss_adp]) eq(Object.keys(o as Obj).sort(), ["score", "vector", "version"], "exactly score, version, vector");
+});
+
+Deno.test("V7 a container whose picked metric has no vector or no 0..10 score gives no key, as one with no CVSS (review r3)", async () => {
+  for (const metric of [{ baseScore: 9.8, vectorString: "" }, { baseScore: 11, vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }]) {
+    const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
+    rec.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseSeverity: "CRITICAL", ...metric } }];
+    const w = makeWorld(CATALOG);
+    await w.ingest(rec, "2026-11-30T10:00:00Z");
+    queueVendor(w, "fortinet");
+    await w.drain(makePublishHandlers(deps(w)));
+    const f = cveOf(file(w, "vendor", "fortinet"), FORTI);
+    ok(!("cvss_cna" in f), `${JSON.stringify(metric)}: no cvss_cna key, never a schema-invalid object`);
+  }
+});
+
+Deno.test("V5 an entry with no stored platforms publishes platforms [] (schema 1.0 requires it), which the matcher reads as product-wide (nit 393)", async () => {
+  const { w } = await drained();
+  const fe = (cveOf(file(w, "vendor", "fortinet"), FORTI).entries as Obj[])[0];
+  eq(fe.platforms, [], "fortios entry platforms");
+  const se = (cveOf(file(w, "vendor", "sonicwall"), SONIC).entries as Obj[])[0];
+  eq(se.platforms, ["Gen7", "Gen8"], "sonicos entry keeps its platforms");
+  const asEntry = (platforms?: string[]): NormalizedEntry => ({
+    vendor: "Fortinet", product: "FortiOS", defaultStatus: fe.default_status as NormalizedEntry["defaultStatus"],
+    rules: fe.rules as NormalizedEntry["rules"], profile: "fortinet", ...(platforms ? { platforms } : {}),
+  });
+  const pattern = fortinetCat.products.find((p) => p.slug === "fortios")!.version_pattern;
+  for (const version of ["7.4.3", "7.6.4", "7.2.14"]) {
+    const a = evaluate([asEntry([])], { version, platform: "60F", versionPattern: pattern });
+    const b = evaluate([asEntry()], { version, platform: "60F", versionPattern: pattern });
+    eq(a.status, b.status, `${version}: [] reads as absent`);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------- signals file
+
+Deno.test("S1 the signals file maps cve_signals to kev, epss and ssvc (D-54)", async () => {
+  const { w } = await drained();
+  const sf = file(w, "signals");
+  ok(/^1\.\d+$/.test(String(sf.schema_version)), "schema_version 1.x");
+  eq(sf.coverage, COVERAGE, "coverage");
+  const cves = sf.cves as Obj[];
+  const f = cves.find((c) => c.id === FORTI)!;
+  ok(!("kev" in f), "not in KEV: no kev key");
+  eq(f.epss, { score: 0.00123, percentile: 0.4567, date: "2026-12-10" }, "fortinet epss");
+  eq(f.ssvc, { exploitation: "none", automatable: "no", technical_impact: "partial" }, "fortinet ssvc");
+  const s = cves.find((c) => c.id === SONIC)!;
+  eq(s.kev, { date_added: "2026-11-20", due_date: "2026-12-11", ransomware: true }, "sonicwall kev");
+  eq(s.epss, { score: 0.9, percentile: 0.99, date: "2026-12-10" }, "sonicwall epss");
+});
+
+// The signals file holds only CVEs in a vendor file (0019 publish_signals_source), so a vendor publish that brings a
+// CVE in (a rescope, a new catalog entry) must refresh it even when no cve_signals value changed (review r4).
+Deno.test("S2 publish_vendor queues publish_signals, so a CVE new to a vendor file gets its KEV flag with no signals change (review r4)", async () => {
+  const w = makeWorld(CATALOG);
+  await w.ingest(sonicwallRec, "2026-11-30T11:00:00Z");
+  w.signals.set(SONIC, { ...SIGNALS[1] });
+  queueVendor(w, "sonicwall"); // no publish_signals job: the KEV row did not change
+  await w.drain(makePublishHandlers(deps(w)));
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
+  const s = (file(w, "signals").cves as Obj[]).find((c) => c.id === SONIC);
+  eq(s?.kev, { date_added: "2026-11-20", due_date: "2026-12-11", ransomware: true }, "sonicwall kev");
+});
+
+// ------------------------------------------------------------------------------------- determinism and headers
+
+Deno.test("D1 data files carry no generated_at, and the same data gives byte-identical files whatever the clock or row order", async () => {
+  const a = (await drained()).w;
+  const b = (await drained({ reverse: true, startMs: START_MS + 5 * DAY_MS })).w;
+  const data = (w: World) => index(w).files.map((f) => `${f.kind}/${f.name} ${f.path} ${f.sha256} ${f.bytes}`).sort();
+  eq(data(b), data(a), "same paths, hashes and sizes");
+  for (const f of index(a).files) ok(!hasKeyDeep(json(a, f.path), "generated_at"), `${f.path} has no generated_at`);
+  ok(index(a).generated_at !== index(b).generated_at, "only the index carries the clock");
+});
+
+Deno.test("H1 every upload is exactly application/json; data files are immutable write-once, index.json short-cached", async () => {
+  const { w } = await drained();
+  eq(DATA_CACHE_CONTROL, "public, max-age=31536000, immutable", "DATA_CACHE_CONTROL (D-50)");
+  ok(!/immutable/.test(INDEX_CACHE_CONTROL), "INDEX_CACHE_CONTROL is not immutable");
+  const m = /(?:^|[,\s])max-age=(\d+)(?:$|[,\s])/.exec(INDEX_CACHE_CONTROL);
+  ok(m && Number(m[1]) <= 60, `INDEX_CACHE_CONTROL max-age <= 60 (D-50): ${INDEX_CACHE_CONTROL}`);
+  ok(w.puts.length > 0, "uploads happened");
+  for (const p of w.puts) {
+    eq(p.opts.contentType, "application/json", `${p.path} content type (nit: bucket allows exactly application/json)`);
+    if (p.path === "v1/index.json") eq([p.opts.cacheControl, p.opts.upsert], [INDEX_CACHE_CONTROL, true], "index options");
+    else eq([p.opts.cacheControl, p.opts.upsert], [DATA_CACHE_CONTROL, false], `${p.path} options`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------- publish_log
+
+Deno.test("L1 publish_vendor stamps publish_log.published_at for the CVEs its uploaded vendor file holds, and only for them", async () => {
+  const w = await world();
+  w.logChange("CVE-2026-0001", "2026-11-30T00:00:00Z");
+  await w.drain(makePublishHandlers(deps(w)));
+  for (const id of [FORTI, SONIC, CISCO]) {
+    const row = w.publishLog.find((r) => r.cve_id === id)!;
+    ok(row.published_at !== null && !Number.isNaN(Date.parse(row.published_at)), `${id} stamped`);
+  }
+  eq(w.publishLog.find((r) => r.cve_id === "CVE-2026-0001")!.published_at, null, "a CVE in no published file stays unstamped");
+});
+
+Deno.test("L2 a change ingested after publish_vendor read its source is not stamped by that job (review r1, D-11)", async () => {
+  const w = await world();
+  const late: { row: { published_at: string | null } | null } = { row: null };
+  const storage = {
+    ...w.storage,
+    async put(path: string, body: Uint8Array, o: Parameters<World["storage"]["put"]>[2]) {
+      // Ingest commits a newer change of the fortinet record while the job uploads the file it read before.
+      if (path.startsWith("v1/vendors/fortinet.") && late.row === null) late.row = w.logChange(FORTI, "2026-12-01T08:00:00Z");
+      return await w.storage.put(path, body, o);
+    },
+  };
+  const h = makePublishHandlers({ ...deps(w), storage });
+  await h.publish_vendor(job("publish_vendor", { vendor: "fortinet" }));
+  ok(late.row !== null, "the late change was logged during the upload");
+  const first = w.publishLog.find((r) => r.cve_id === FORTI && r.upstream_at === "2026-11-30T10:00:00Z")!;
+  ok(first.published_at !== null, "the change the file holds is stamped");
+  eq(late.row?.published_at, null, "the later change stays unstamped until a file holding it is uploaded");
+});
+
+// ------------------------------------------------------------------------------------------------ safe-versions
+
+function oracleRows(): SafeVersionRow[] {
+  const pattern = fortinetCat.products.find((p) => p.slug === "fortios")!.version_pattern;
+  const entries = (fortinetRec.containers.cna.affected as unknown as CnaAffected[])
+    .filter((a) => a.product === "FortiOS")
+    .map((a) => normalizeEntry(a));
+  return buildSafeVersionTable({
+    product: { id: "fortios", vendor: "fortinet", versionPattern: pattern },
+    cves: [{ id: FORTI, entries }],
+    unmappedCount: 0,
+    knownTrains: ["5.6"],
+    asOf: AS_OF,
+    coverage: COVERAGE,
+  });
+}
+const byTrain = (rows: SafeVersionRow[]) => [...rows].sort((a, b) => a.train.localeCompare(b.train));
+
+// knownTrains here come from the fake: 0019 publish_safe_versions_source passes [] until U3.10 stores trains, so this
+// pins the plumbing, not a behaviour production has yet (review r4). The row comparison below is by JSON text, so
+// it also fails when buildSafeVersionTable adds a field safeVersionsFileBody does not carry (review r4).
+Deno.test("SV1 safe-version rows use the catalog's real version_pattern and pass the source's knownTrains through (production: [] until U3.10; nits 668, 674)", async () => {
+  const { w } = await drained();
+  const pattern = fortinetCat.products.find((p) => p.slug === "fortios")!.version_pattern;
+  ok(pattern !== "^\\d+\\.\\d+\\.\\d+$", "the test uses the real catalog pattern");
+  const call = w.tableCalls.find((c) => c.product.id === "fortios");
+  ok(call, "buildSafeVersionTable was called for fortios");
+  eq(call!.product.versionPattern, pattern, "versionPattern from the catalog");
+  eq(call!.knownTrains, ["5.6"], "knownTrains from the source");
+  const rows = (file(w, "safe-versions").rows as SafeVersionRow[]).filter((r) => r.product === "fortios");
+  eq(byTrain(rows), byTrain(oracleRows()), "fortios rows equal the matcher's own table over the raw record");
+  eq(rows.find((r) => r.train === "5.6")?.status, "no_data_in_window", "train 5.6 has a row");
+  const sf = file(w, "safe-versions");
+  ok(/^1\.\d+$/.test(String(sf.schema_version)), "schema_version 1.x");
+  eq(sf.coverage, COVERAGE, "coverage");
+});
+
+Deno.test("SV2 one file per job: each invocation uploads at most one object and builds at most one product table (nit 669, D-53)", async () => {
+  const { run } = await drained();
+  ok(run.invocations.some((i) => i.kind === "publish_safe_versions"), "safe-versions jobs ran");
+  for (const i of run.invocations) {
+    ok(i.puts.length <= 1, `${i.kind} ${JSON.stringify(i.payload)} uploaded ${i.puts.map((p) => p.path)}`);
+    ok(i.tableCalls.length <= 1, `${i.kind} ${JSON.stringify(i.payload)} built ${i.tableCalls.length} tables`);
+    if (i.kind === "publish_index") for (const p of i.puts) eq(p.path, "v1/index.json", "publish_index uploads only the index");
+    if (i.tableCalls.length === 1) eq(i.kind, "publish_safe_versions", "only publish_safe_versions builds a table");
+  }
+  const products = run.invocations.flatMap((i) => i.tableCalls.map((c) => c.product.id));
+  for (const p of ["fortios", "fortipam", "fortiproxy", "sonicos", "cisco-catalyst-center"]) ok(products.includes(p), `${p} table built`);
+});
+
+Deno.test("SV3 publish_vendor queues no safe-versions job for a retired product, and its rows are not published (review r1)", async () => {
+  const w = makeWorld(CATALOG, { retired: ["fortipam"] });
+  await w.ingest(fortinetRec, "2026-11-30T10:00:00Z");
+  queueVendor(w, "fortinet");
+  const { invocations } = await w.drain(makePublishHandlers(deps(w)));
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
+  const built = invocations.filter((i) => i.kind === "publish_safe_versions").map((i) => (i.payload as Obj).product);
+  ok(built.includes("fortios"), "a product not retired still gets its job");
+  ok(!built.includes("fortipam"), `no job for the retired fortipam: ${built}`);
+  eq((file(w, "safe-versions").rows as SafeVersionRow[]).filter((r) => r.product === "fortipam"), [], "no fortipam rows");
+});
+
+// Two overlapping publish_safe_versions jobs for different products (different dedup keys, so claim_jobs lets them
+// run at once). A saves its rows and reads the stored rows before B saves; B then runs to the end. A's file must
+// not become current over B's (review r3): the current file keeps both products' rows, and A fails so its retry
+// rebuilds from every stored row.
+async function overlapSafeVersions(hold: "put" | "rows") {
+  const w = makeWorld(CATALOG);
+  await w.ingest(fortinetRec, "2026-11-30T10:00:00Z");
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  let held = 0;
+  const storageA = {
+    ...w.storage,
+    async put(path: string, body: Uint8Array, o: Parameters<typeof w.storage.put>[2]) {
+      if (hold === "put" && path.startsWith("v1/safe-versions.") && held++ === 0) await gate;
+      return await w.storage.put(path, body, o);
+    },
+  };
+  const dbA = {
+    ...w.db,
+    async loadSafeVersionRows() {
+      const rows = await w.db.loadSafeVersionRows();
+      if (hold === "rows" && held++ === 0) await gate;
+      return rows;
+    },
+  };
+  const hA = makePublishHandlers({ ...deps(w), storage: storageA, db: dbA });
+  const hB = makePublishHandlers(deps(w));
+  const a = hA.publish_safe_versions(job("publish_safe_versions", { product: "fortios" }, 1)).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  ok(held === 1, "A is held");
+  await hB.publish_safe_versions(job("publish_safe_versions", { product: "fortiproxy" }, 2));
+  release();
+  const aError = await a;
+  const products = async () => {
+    const f = (await w.db.currentFiles()).find((x) => x.kind === "safe-versions");
+    if (!f) throw new Error("no current safe-versions file");
+    return [...new Set((json(w, f.path).rows as SafeVersionRow[]).map((r) => r.product))].sort();
+  };
+  return { hA, aError, products };
+}
+
+for (const hold of ["put", "rows"] as const) {
+  Deno.test(`SV4 overlapping safe-versions jobs never drop a product's rows from the current file (held at ${hold}, review r3)`, async () => {
+    const { hA, aError, products } = await overlapSafeVersions(hold);
+    const now = await products();
+    ok(now.includes("fortiproxy"), `the current file lost fortiproxy's rows: ${now}`);
+    ok(now.includes("fortios"), `the current file has no fortios rows: ${now}`);
+    ok(aError instanceof Error, "the job whose file went stale fails, so the queue retries it");
+    await hA.publish_safe_versions(job("publish_safe_versions", { product: "fortios" }, 3));
+    eq(await products(), ["fortios", "fortiproxy"], "the retry publishes both products' rows");
+  });
+}
+
+// ---------------------------------------------------------------------------------------------- collect_old_files
+
+Deno.test("C1 collect_old_files never removes a file a live or recent index names, nor a fresh unnamed file, nor index.json", async () => {
+  const w = makeWorld(CATALOG);
+  const at = (days: number) => new Date(START_MS - days * DAY_MS).toISOString();
+  const plant = (path: string, daysAgo: number) =>
+    w.objects.set(path, { body: bytesOf("{}"), opts: { contentType: "application/json", cacheControl: DATA_CACHE_CONTROL, upsert: false }, created_at: at(daysAgo) });
+  const A = "v1/vendors/cisco.aaaaaaaaaaaaaaaa.json"; // named only by the live index, which is 30 days old
+  const B = "v1/vendors/cisco.bbbbbbbbbbbbbbbb.json"; // named only by an index 8 days old
+  const C = "v1/vendors/cisco.cccccccccccccccc.json"; // named by an index 3 days old
+  const D = "v1/signals.dddddddddddddddd.json"; // written an hour ago, no index names it yet
+  plant(A, 40);
+  plant(B, 40);
+  plant(C, 40);
+  w.objects.set(D, { body: bytesOf("{}"), opts: { contentType: "application/json", cacheControl: DATA_CACHE_CONTROL, upsert: false }, created_at: new Date(START_MS - 3_600_000).toISOString() });
+  plant("v1/index.json", 40);
+  plant("anon-check/anon.json", 40);
+  w.indexes.push({ seq: 50, at: at(8), paths: [B] });
+  w.indexes.push({ seq: 51, at: at(3), paths: [C] });
+  w.indexes.push({ seq: 52, at: at(30), paths: [A] }); // recorded last: the live index (clock skew must not matter)
+  const h = makePublishHandlers(deps(w));
+  await h.collect_old_files(job("collect_old_files", {}));
+  eq(w.removed, [B], "only the file whose last naming index is over 7 days old and not live");
+  for (const p of [A, C, D, "v1/index.json", "anon-check/anon.json"]) ok(w.objects.has(p), `${p} kept`);
+});
+
+Deno.test("C2 collect_old_files with no index yet removes nothing", async () => {
+  const w = makeWorld(CATALOG);
+  w.objects.set("v1/catalog.eeeeeeeeeeeeeeee.json", {
+    body: bytesOf("{}"),
+    opts: { contentType: "application/json", cacheControl: DATA_CACHE_CONTROL, upsert: false },
+    created_at: new Date(START_MS - 30 * DAY_MS).toISOString(),
+  });
+  await makePublishHandlers(deps(w)).collect_old_files(job("collect_old_files", {}));
+  eq(w.removed, [], "nothing removed");
+});
+
+Deno.test("C3 after a full publish, collect_old_files keeps every file the index names", async () => {
+  const { w, handlers } = await drained();
+  w.clock.ms += 30 * DAY_MS;
+  await handlers.collect_old_files(job("collect_old_files", {}));
+  for (const f of index(w).files) ok(w.objects.has(f.path), `${f.path} kept`);
+});
+
+Deno.test("C4 collect_old_files keeps a current file that no index names yet, however old the object (review r1)", async () => {
+  const w = makeWorld(CATALOG);
+  const old = new Date(START_MS - 40 * DAY_MS).toISOString();
+  const E = "v1/signals.eeeeeeeeeeeeeeee.json"; // current (an upload whose index is still queued), object 40 days old
+  const F = "v1/signals.ffffffffffffffff.json"; // not current, named by no index, 40 days old
+  for (const p of [E, F]) {
+    w.objects.set(p, { body: bytesOf("{}"), opts: { contentType: "application/json", cacheControl: DATA_CACHE_CONTROL, upsert: false }, created_at: old });
+  }
+  await w.db.setCurrentFile({ kind: "signals", name: "signals", path: E, sha256: "e".repeat(64), bytes: 2 });
+  w.indexes.push({ seq: 60, at: old, paths: [] });
+  await makePublishHandlers(deps(w)).collect_old_files(job("collect_old_files", {}));
+  eq(w.removed, [F], "only the old file that is neither current nor named");
+  ok(w.objects.has(E), "the current file is kept");
+});
+
+Deno.test("C5 collect_old_files keeps an old file that a concurrent upload makes current while it lists the bucket (review r2)", async () => {
+  const w = makeWorld(CATALOG);
+  const old = new Date(START_MS - 40 * DAY_MS).toISOString();
+  const G = "v1/signals.aaaaaaaaaaaaaaaa.json"; // an earlier file whose bytes a writeData brings back (KeyAlreadyExists)
+  w.objects.set(G, { body: bytesOf("{}"), opts: { contentType: "application/json", cacheControl: DATA_CACHE_CONTROL, upsert: false }, created_at: old });
+  w.indexes.push({ seq: 61, at: old, paths: [] });
+  const storage = {
+    ...w.storage,
+    async list(prefix: string) {
+      const out = await w.storage.list(prefix);
+      await w.db.setCurrentFile({ kind: "signals", name: "signals", path: G, sha256: "a".repeat(64), bytes: 2 });
+      return out;
+    },
+  };
+  await makePublishHandlers({ ...deps(w), storage }).collect_old_files(job("collect_old_files", {}));
+  eq(w.removed, [], "the file made current during the listing is not removed");
+  ok(w.objects.has(G), "it is still there for the index that will name it");
+});
+
+Deno.test("C6 the fake keeps the first object on a write-once repeat put, as Storage does (KeyAlreadyExists, review r5)", async () => {
+  const w = makeWorld(CATALOG);
+  const P = "v1/signals.aaaaaaaaaaaaaaaa.json";
+  const opts = { contentType: "application/json", cacheControl: DATA_CACHE_CONTROL, upsert: false };
+  await w.storage.put(P, bytesOf("{}"), opts);
+  const first = w.objects.get(P)?.created_at;
+  w.clock.ms += 40 * DAY_MS;
+  await w.storage.put(P, bytesOf("{}"), opts);
+  eq(w.objects.get(P)?.created_at, first, "a repeat of the same bytes does not refresh created_at");
+});
+
+// ----------------------------------------------------------------------------------------------------- latency
+
+Deno.test("X1 a safe-versions backlog does not hold back the index or another vendor's publish (review r2, D-11)", async () => {
+  const P = publish as unknown as Record<string, unknown>;
+  eq(P.HEAVY_KINDS, ["publish_vendor", "publish_safe_versions"], "the kinds after which a run stops (index.ts stopAfter)");
+  eq(P.CLAIM_LAST_KINDS, ["publish_safe_versions"], "the kinds a run claims only when nothing else is pending (index.ts claimLast)");
+  const w = makeWorld(CATALOG);
+  await w.ingest(ciscoRec, "2026-11-30T12:00:00Z");
+  const h = makePublishHandlers(deps(w));
+  // One worker invocation with the shipped settings (index.ts run()); the fake claims in queue order, as run_after does.
+  const invoke = () =>
+    runWorker(w.jobsDb, {
+      batch: BATCH,
+      leaseSeconds: LEASE_SECONDS,
+      retrySeconds: 300,
+      purgeAfterDays: 7,
+      handlers: h,
+      stopAfter: P.HEAVY_KINDS as string[],
+      claimLast: P.CLAIM_LAST_KINDS as string[],
+    } as RunOptions);
+  const pendingSv = () => w.jobs.filter((j) => j.kind === "publish_safe_versions" && j.status === "pending").length;
+  // Steady state: a first full publish has made catalog, signals and safe-versions current, which every index needs
+  // (review r4, I7/I8); then a cisco republish queues its per-product backlog.
+  queueVendor(w, "cisco");
+  queueSignals(w);
+  for (let i = 0; i < 200 && w.jobs.some((j) => j.status === "pending"); i++) await invoke();
+  eq(w.jobs.filter((j) => j.status === "pending").length, 0, "the first publish drained");
+  queueVendor(w, "cisco");
+  await invoke();
+  ok(pendingSv() > 20, `cisco's per-product jobs are queued (${pendingSv()})`);
+  await w.ingest(fortinetRec, "2026-11-30T12:05:00Z");
+  queueVendor(w, "fortinet"); // ingest queues the next vendor a minute later
+  const fortinetIndexed = () => {
+    const o = w.objects.get("v1/index.json");
+    return o !== undefined && (JSON.parse(textOf(o.body)) as { files: FileRefLike[] }).files.some((f) => f.kind === "vendor" && f.name === "fortinet");
+  };
+  let n = 0;
+  while (!fortinetIndexed() && n < 100) {
+    await invoke();
+    n++;
+  }
+  ok(n <= 3, `index.json names the fortinet file after ${n} invocations (at most 3, not behind cisco's backlog)`);
+  for (let i = 0; i < 200 && pendingSv() > 0; i++) await invoke();
+  eq(pendingSv(), 0, "the backlog still drains when nothing else is queued");
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
+  for (const k of ["catalog", "safe-versions"]) ok(index(w).files.some((f) => f.kind === k), `the index names a ${k} file`);
+});
+type FileRefLike = { kind: string; name: string };

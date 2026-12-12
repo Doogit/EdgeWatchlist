@@ -1,0 +1,13 @@
+name: seed, a push to any branch and to tags, plus pull_request_target
+on:
+  push:
+    branches: [main, dev]
+    tags: ["v*"]
+  pull_request_target:
+  workflow_dispatch:
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "seeding"

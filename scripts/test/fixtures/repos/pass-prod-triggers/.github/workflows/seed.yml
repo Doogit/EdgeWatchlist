@@ -1,0 +1,14 @@
+name: seed, push to main with a paths filter, dispatch and schedule
+on:
+  push:
+    branches: [main]
+    paths: ["catalog/**"]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *"
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "seeding"

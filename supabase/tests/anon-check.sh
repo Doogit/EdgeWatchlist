@@ -23,8 +23,10 @@ TABLES=(vendors products product_aliases cve_records cve_signals affected_entrie
         ops_status)  # U1.8 (0009): the one-row ops snapshot; service_role select only
 
 # The self-test job uses a kind the jobs CHECK allows (0001 has no 'selftest'),
-# marked by this dedup_key prefix. It is idempotent if a worker ever ran it,
-# and max_attempts 1 makes a leftover row fail instead of being claimed again.
+# marked by this dedup_key prefix. The worker claims publish_index once U3.7
+# releases the publish handlers (worker/publish.ts PUBLISH_RELEASED), but
+# never handles a row with this prefix (loop.ts isSelftest), and max_attempts 1
+# makes a leftover row fail instead of being claimed again.
 SELFTEST_KIND=publish_index
 SELFTEST_PREFIX=anon-check-selftest-
 
@@ -232,6 +234,27 @@ run_anon() {
   api POST /rest/v1/rpc/renormalize_cve_apply \
     '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_entries":[],"p_issues":[]}'
   denied "anon rpc renormalize_cve_apply" "permission denied for function renormalize_cve_apply"
+  # The publish RPCs (0019, U3.5): SECURITY DEFINER, service_role only. Each payload
+  # matches the signature, or PostgREST answers 404 PGRST202.
+  local rpc
+  for rpc in \
+    'publish_vendor_source|{"p_vendor":"anon-check"}' \
+    'publish_signals_source|{}' \
+    'publish_catalog_source|{}' \
+    'publish_safe_versions_source|{"p_product":"anon-check"}' \
+    'publish_safe_versions_save|{"p_product":"anon-check","p_rows":[]}' \
+    'publish_safe_versions_rows|{}' \
+    'publish_files|{}' \
+    'publish_file_set|{"p_kind":"catalog","p_name":"catalog","p_path":"v1/catalog.0000000000000000.json","p_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_bytes":0,"p_expected_sha256":null}' \
+    'publish_next_seq|{}' \
+    'publish_index_record|{"p_seq":-1,"p_at":"2000-01-01T00:00:00Z","p_paths":[]}' \
+    'publish_indexes|{"p_since":null}' \
+    'publish_ingest_status|{}' \
+    'publish_stamp|{"p_log_ids":[],"p_at":"2000-01-01T00:00:00Z"}' \
+    'publish_queue|{"p_kind":"publish_index","p_payload":{},"p_dedup_key":"anon-check"}'; do
+    api POST "/rest/v1/rpc/${rpc%%|*}" "${rpc#*|}"
+    denied "anon rpc ${rpc%%|*}" "permission denied for function ${rpc%%|*}"
+  done
   # ops.refresh_status (U1.8) lives in the internal ops schema: the API must not
   # find it in public (404 PGRST202), so it cannot be called from outside.
   api POST /rest/v1/rpc/refresh_status '{}'
@@ -357,7 +380,11 @@ run_service_role() {
     "/rpc/ingest_cvelist_start", "/rpc/ingest_cvelist_apply", "/rpc/ingest_cvelist_fail",
     "/rpc/ingest_kev_start", "/rpc/ingest_kev_held", "/rpc/ingest_kev_apply",
     "/rpc/ingest_epss_start", "/rpc/ingest_epss_held_ids", "/rpc/ingest_epss_apply",
-    "/rpc/ingest_signals_skip", "/rpc/ingest_signals_fail", "/rpc/queue_renormalize", "/rpc/renormalize_cve_apply"] | sort')
+    "/rpc/ingest_signals_skip", "/rpc/ingest_signals_fail", "/rpc/queue_renormalize", "/rpc/renormalize_cve_apply",
+    "/rpc/publish_vendor_source", "/rpc/publish_signals_source", "/rpc/publish_catalog_source",
+    "/rpc/publish_safe_versions_source", "/rpc/publish_safe_versions_save", "/rpc/publish_safe_versions_rows",
+    "/rpc/publish_files", "/rpc/publish_file_set", "/rpc/publish_next_seq", "/rpc/publish_index_record",
+    "/rpc/publish_indexes", "/rpc/publish_ingest_status", "/rpc/publish_stamp", "/rpc/publish_queue"] | sort')
   api GET /rest/v1/
   if [ "$STATUS" = 200 ] &&
     jq -e --argjson want "$want" '(.paths // {}) | keys == $want' <<<"$BODY" >/dev/null 2>&1; then
@@ -378,9 +405,15 @@ run_service_role() {
 
   # run_after -infinity: claim_jobs orders by run_after, so a real job that
   # appears between the check below and the claim is not taken instead.
-  # U1.5 review R5 race, closed by U2.12: the worker claims only the kinds it
-  # has handlers for (claim_jobs p_kinds), and SELFTEST_KIND has none, so a
-  # running worker schedule never takes this row.
+  # U1.5 review R5 race: U2.12 closed it while SELFTEST_KIND had no handler, but
+  # once U3.7 releases the publish handlers the worker claims publish_index. A
+  # worker run that claims this row
+  # first leaves it alone (loop.ts isSelftest: never handled, so nothing is
+  # published), but the claim below then finds no pending row and this check
+  # fails; a real publish_index pending or running before it also fails the
+  # check above. Both are false alarms that a re-run a few minutes later
+  # clears: a worker run claims publish_index ahead of any safe-versions
+  # backlog (claimLast, U3.5 review r2).
   local row id
   row=$(jq -cn --arg kind "$SELFTEST_KIND" --arg k "$SELFTEST_DEDUP_KEY" \
     '{kind: $kind, payload: {selftest: true, source: "anon-check"}, dedup_key: $k, max_attempts: 1, run_after: "-infinity"}')

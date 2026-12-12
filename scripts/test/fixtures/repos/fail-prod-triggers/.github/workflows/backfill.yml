@@ -1,0 +1,8 @@
+name: backfill, a bare push (every branch) and workflow_call
+on: [push, workflow_call]
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    environment: supabase-prod
+    steps:
+      - run: echo "backfilling"

@@ -148,6 +148,26 @@ test("catalog: missing products fails", () => {
   expectIssue([file(j)], "acme.json", /products/);
 });
 
+test("catalog: loose values fail: empty cpe, platforms and version_examples entries, duplicate vendor_strings, no products, unsafe cves", () => {
+  const cases: [string, (j: Json) => void, RegExp][] = [
+    ["empty cpe entry", (j) => (j.products[0].cpe = [""]), /cpe\[0\]/],
+    ["empty platforms entry", (j) => (j.products[0].platforms = ["  "]), /platforms\[0\]/],
+    ["empty version_examples entry", (j) => (j.products[0].observed.version_examples = [""]), /version_examples\[0\]/],
+    ["duplicate vendor_strings", (j) => (j.vendor.vendor_strings = ["acme", " ACME "]), /vendor_strings\[1\].*twice/],
+    ["no products", (j) => (j.products = []), /products: must not be empty/],
+    ["cves 1e21", (j) => (j.products[0].observed.cves = 1e21), /cves/],
+  ];
+  for (const [what, edit, pattern] of cases) {
+    const j = vendorFile("acme");
+    edit(j);
+    const v = checkCatalog([file(j)]);
+    assert.ok(
+      v.some((x) => basename(x.file) === "acme.json" && pattern.test(x.message)),
+      `${what}: ${show(v)}`,
+    );
+  }
+});
+
 test("catalog: missing product aliases fails", () => {
   const j = vendorFile("acme");
   delete j.products[0].aliases;
