@@ -43,8 +43,8 @@ test("sample watchlist verdict counts (Oct-Nov cohort)", () => {
   };
   assert.deepEqual(count("FortiOS", "7.4.8"), [7, 3, 0, 0]);
   assert.deepEqual(count("FortiOS", "7.6.8"), [1, 9, 0, 0]);
-  // U2.8 (D-22): SonicOS, UniFi Access, Fireware OS and pfSense CE have no catalog version_pattern, so every
-  // record is unverified. NX-OS, File Station 5 and pfSense Plus have one (counts below come from the pattern).
+  // U2.8 (D-22): SonicOS, UniFi Access and Fireware OS have no catalog version_pattern, so every record is
+  // unverified. NX-OS, File Station 5, pfSense CE and pfSense Plus have one (counts below come from the pattern).
   assert.deepEqual(count("SonicOS", "7.1.3-7015"), [0, 0, 0, 7]);
   assert.deepEqual(count("SonicOS", "7.3.4-7020"), [0, 0, 0, 7]);
   assert.deepEqual(count("Cisco NX-OS Software", "9.3(7a)"), [13, 0, 0, 0]);
@@ -54,7 +54,8 @@ test("sample watchlist verdict counts (Oct-Nov cohort)", () => {
   assert.deepEqual(count("File Station 5", "5.5.6.5243"), [0, 3, 0, 0]);
   // U2.4e r2 N13: one build below the fix is affected (the affected-side pin).
   assert.deepEqual(count("File Station 5", "5.5.6.5242"), [3, 0, 0, 0]);
-  assert.deepEqual(count("pfSense CE", "2.8.1"), [0, 0, 0, 17]);
+  // U2.4 pfSense CE pattern (2026-12-10): 2.8.1 fits the pattern, so the counts equal the rule-logic counts below.
+  assert.deepEqual(count("pfSense CE", "2.8.1"), [17, 0, 0, 0]);
   assert.deepEqual(count("pfSense Plus", "26.07.1"), [0, 17, 0, 0]);
 });
 
