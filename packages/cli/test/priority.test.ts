@@ -274,7 +274,8 @@ Deno.test("U4.18 (-): a malformed signals file (cves missing or not a list, or a
   await assertUnavailable("cves not a list", await storeWithSignals({ ...sample.signals(), cves: { "CVE-2026-104286": {} } }));
   // An entry with no readable id could be the entry for any held CVE; dropping it would make that
   // CVE's signals look absent (a lower level), so the whole file is unusable.
-  for (const bad of [{ id: 42, kev: { date_added: "2026-10-01", due_date: "2026-10-04", ransomware: false } }, "CVE-2026-104286", null]) {
+  const kev = { date_added: "2026-10-01", due_date: "2026-10-04", ransomware: false };
+  for (const bad of [{ id: 42, kev }, "CVE-2026-104286", null, { id: "cve-2026-104286", kev }, { id: "CVE-2026-1", kev }, { id: "", kev }]) {
     const cves = sample.signals().cves.filter((e: Json) => e.id !== "CVE-2026-104286");
     await assertUnavailable(`entry ${JSON.stringify(bad)}`, await storeWithSignals(signalsFile([...cves, bad])));
   }
@@ -282,6 +283,24 @@ Deno.test("U4.18 (-): a malformed signals file (cves missing or not a list, or a
 
 // ---------------------------------------------------------------------------------------------
 // Absent is not zero.
+
+Deno.test("U4.18 (-): KEV without date_added and EPSS with percentile outside 0 to 1 give unknown (signals invalid), as the schema requires", async () => {
+  const kev = { due_date: "2026-10-04", ransomware: false };
+  for (const bad of [{ kev }, { epss: { score: 0.5, percentile: 2, date: "2026-10-01" } }]) {
+    const signals = await loadSignals(await storeWithSignals(signalsFile([{ id: "CVE-2026-104286", ...bad }])), fresh);
+    const got = prioritise({ verdict: "affected", cve: vendorItem("CVE-2026-104286") }, INTERNET, signals) as PriorityResult;
+    assert.equal(got.label, "unknown (signals invalid)", JSON.stringify(bad));
+  }
+});
+
+Deno.test("U4.18 (+): device_tag_invalid sits before would_be_* in an unverified item's reasons, as P1 orders it", async () => {
+  const signals = await loadSignals(await storeWithSignals(signalsFile([ROW2_ENTRY])), fresh);
+  const got = prioritise({ verdict: "unverified", cve: vendorItem("CVE-2025-43892") }, { internetFacingInvalid: "maybe" }, signals) as PriorityResult;
+  const r: string[] = got.priority_reasons;
+  assert.ok(r.includes("device_tag_invalid"));
+  assert.equal(r[r.length - 1], `would_be_${got.would_be}`);
+  assert.ok(r.indexOf("device_tag_invalid") < r.indexOf(`would_be_${got.would_be}`));
+});
 
 Deno.test("U4.18 (-): a CVE with no signals entry has its signals absent (not assessed, floor applies), not zero", async () => {
   const cves = sample.signals().cves.filter((e: Json) => e.id !== "CVE-2026-104286");
