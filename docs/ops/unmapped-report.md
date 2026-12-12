@@ -1,6 +1,6 @@
 # Unmapped strings report (U2.2)
 
-The daily ops check fails on `unmapped-products` while open `unmapped_product` issues exist. This report lists them, grouped by (vendor, product) with trim and lower-case (the same key as `ops.alias_key`), most frequent first.
+The ops check (every 6 hours) fails on `unmapped-products` while open `unmapped_product` issues exist. This report lists them, grouped by (vendor, product) with trim and lower-case (the same key as `ops.alias_key`), most frequent first.
 
 ## Run it
 

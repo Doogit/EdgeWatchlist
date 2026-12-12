@@ -1,4 +1,4 @@
-// U1.8 daily ops check (D-44, D-58 dated line 2026-12-03).
+// U1.8 ops check (every 6 hours) (D-44, D-58 dated line 2026-12-03).
 //
 // Reads the `ops-status` Edge Function with no credential at all (it is public,
 // verify_jwt = false) and exits 1 when any rule fails, so GitHub emails the
