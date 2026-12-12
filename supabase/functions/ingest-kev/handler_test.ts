@@ -143,8 +143,7 @@ function fakeDeps(opts: {
     },
     log: (line) => calls.logs.push(line),
     maxPullIns: opts.maxPullIns ?? 20,
-    // Read loosely so this file type-checks before the budget exists.
-    ...({ pullTextChars: opts.pullTextChars ?? (HX.PULL_TEXT_CHARS as number) } as object),
+    pullTextChars: opts.pullTextChars ?? H.PULL_TEXT_CHARS,
     now: opts.now ?? (() => performance.now()),
     sleep: (ms) => {
       calls.sleeps.push(ms);
