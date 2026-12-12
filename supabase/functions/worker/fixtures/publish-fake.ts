@@ -155,6 +155,15 @@ export interface PublishDb {
   queue(kind: string, payload: Record<string, unknown>, dedupKey: string): Promise<void>; // jobs insert, deduped on pending key
 }
 
+// U3.7 publish lock (nits 975, 976, 989, 990, 998, 999): the RPCs publish_lock_try(p_holder uuid, p_ttl_seconds int)
+// returns boolean and publish_lock_release(p_holder uuid) returns void, over the single-row table ops.publish_lock.
+// tryLock takes the lock when it is free, expired, or already held by the same holder (renewing it); release frees it
+// only for its holder.
+export interface PublishLockDb {
+  tryLock(holder: string, ttlSeconds: number): Promise<boolean>;
+  releaseLock(holder: string): Promise<void>;
+}
+
 export interface PublishDeps {
   storage: PublishStorage;
   db: PublishDb;
@@ -227,6 +236,8 @@ export interface World {
   knownTrains: Map<string, string[]>;
   signals: Map<string, SignalRow>;
   failPut: ((path: string) => boolean) | null; // a put whose path matches throws (once per match)
+  lockDb: PublishLockDb; // the U3.7 publish lock, on w.clock
+  lock: { holder: string | null; expiresMs: number; tries: string[]; releases: string[] };
   ingest(raw: unknown, upstreamAt: string): Promise<void>;
   logChange(cveId: string, upstreamAt: string): LogRow; // a publish_log row as ingest writes it (0007)
   addJob(kind: string, payload: Record<string, unknown>, dedupKey: string | null, over?: Partial<FakeJob>): FakeJob;
@@ -329,7 +340,26 @@ export function makeWorld(
     knownTrains: new Map<string, string[]>(),
     signals: new Map<string, SignalRow>(),
     failPut: null as ((path: string) => boolean) | null,
+    lock: { holder: null as string | null, expiresMs: 0, tries: [] as string[], releases: [] as string[] },
   } as World;
+
+  // Mirrors 0022 publish_lock_try / publish_lock_release.
+  w.lockDb = {
+    tryLock(holder, ttlSeconds) {
+      w.lock.tries.push(holder);
+      const free = w.lock.holder === null || w.lock.expiresMs <= w.clock.ms || w.lock.holder === holder;
+      if (free) {
+        w.lock.holder = holder;
+        w.lock.expiresMs = w.clock.ms + ttlSeconds * 1000;
+      }
+      return Promise.resolve(free);
+    },
+    releaseLock(holder) {
+      w.lock.releases.push(holder);
+      if (w.lock.holder === holder) w.lock.holder = null;
+      return Promise.resolve();
+    },
+  };
 
   w.now = () => new Date(w.clock.ms);
   w.productId = (slug) => {

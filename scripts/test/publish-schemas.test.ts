@@ -79,3 +79,26 @@ test("the publisher's real output validates against every 1.x schema of its kind
   }
   assert.deepEqual([...seen].sort(), ["catalog", "index", "safe-versions", "signals", "vendor"], "every published kind was checked");
 });
+
+// U3.7 (C23): the synthetic hostile record (bad reference schemes, markup, an instruction-shaped sentence, RTL,
+// zero-width and control characters) still gives a vendor file that every vendor 1.x schema accepts.
+test("U3.7 the hostile record's vendor file validates against every vendor 1.x schema (C23)", async () => {
+  const { makePublishHandlers } = await api();
+  assert.equal(typeof makePublishHandlers, "function", "publish.ts exports makePublishHandlers");
+
+  const w = makeWorld([readJson("catalog/vendors/fortinet.json")] as CatalogFile[]);
+  await w.ingest(readJson("supabase/functions/ingest-cves/fixtures/synthetic-hostile-CVE-2026-99999.json"), "2026-11-30T10:00:00Z");
+  queueVendor(w, "fortinet");
+  const handlers = makePublishHandlers?.({ storage: w.storage, db: w.db, now: w.now, latestCliVersion: "0.1.0", buildSafeVersionTable: w.table });
+  await w.drain(handlers as Record<string, Handler>);
+
+  assert.deepEqual(w.jobs.filter((j) => j.status === "failed").map((j) => `${j.kind}: ${j.last_error}`), [], "no job failed");
+  const put = w.puts.find((p) => p.path.startsWith("v1/vendors/fortinet."));
+  assert.ok(put, "a fortinet vendor file was uploaded");
+  if (!put) return;
+  const data = JSON.parse(textOf(put.body)) as { cves: { id: string }[] };
+  assert.ok(data.cves.some((c) => c.id === "CVE-2026-99999"), "the vendor file holds the hostile record");
+  const schemas = schemasOf("vendor");
+  assert.ok(schemas.length > 0, "a vendor schema exists");
+  for (const s of schemas) assert.deepEqual(validate(s, data), [], `${put.path} against ${s}`);
+});

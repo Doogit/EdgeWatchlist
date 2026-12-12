@@ -12,6 +12,7 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
+// U3.7 added the held-jobs, queue-stale and stuck-running rules with the optional ops-status 1.2 queue fields.
 // D2 added the cvelist-data-lag rule with the optional cvelist_data_lag_seconds.
 // U2.1 added the unmapped-products and alias-reconcile-stale rules with
 // unmapped_over_24h and alias_reconcile_last_ok_at. Later units
@@ -29,6 +30,12 @@ export const FUTURE_SKEW_MS = 5 * 60 * 1000;
 export const CVELIST_MAX_LAG_MS = 2 * 60 * 60 * 1000;
 export const CVELIST_MAX_DATA_LAG_S = 2 * 60 * 60; // D-44 dated line 2026-12-09 (D2): data lag, 2 hours
 export const ALIAS_RECONCILE_MAX_AGE_MS = 60 * 60 * 1000; // the sweep runs every 15 minutes
+// U3.7: the oldest pending job may wait this long. 6 hours, not 2, so a normal queue (a safe-versions backlog behind
+// vendor runs) does not trip it. A planned re-normalisation drain (about 10,000 jobs at 50 a minute, 3.5 hours) is
+// longer than a job that was already pending when it started can wait, plus that job's own turn after the drain
+// (about 2 minutes per safe-versions product), so queue-stale and stuck-running can FAIL during a drain and the
+// first release drain; the runbook says what to expect. The other rules still print their own lines.
+export const QUEUE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const MAX_EXCERPT = 200;
 
 export interface OpsStatus {
@@ -43,11 +50,20 @@ export interface OpsStatus {
   unmapped_over_24h: number; // open unmapped_product issues first seen over 24 hours ago (U2.1, D-13)
   // Optional: a 1.0 server omits it. Newest deltaLog entry minus the ingest cursor after the newest ok live run; null = never measured (D2).
   cvelist_data_lag_seconds?: number | null;
+  // Optional: a 1.1 server omits them (ops-status 1.2, U3.7, 0022); their rules then print a skip line (queueSkip).
+  held_jobs?: number; // pending jobs of a kind the worker has no handler for
+  oldest_held_at?: string | null;
+  queue_depth?: number; // pending jobs, any kind
+  oldest_pending_at?: string | null; // null = no pending job
+  stuck_running_jobs?: number; // running jobs whose lease expired more than 1 hour ago
 }
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
 export interface Rule {
   id: string;
   check: (s: OpsStatus, now: Date) => string | null;
+  // A reason when the rule does not apply to this server (it predates the field); the rule then prints a NOTE skip
+  // line instead of running.
+  skip?: (s: OpsStatus) => string | null;
 }
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export type FetchResult = { ok: true; body: string } | { ok: false; reason: string };
@@ -62,6 +78,13 @@ export interface RunDeps {
 }
 
 const ms = (s: string) => Date.parse(s);
+
+// The U3.7 queue fields come with ops-status 1.2. A server older than that (the check runs from main before the
+// ops-status deploy) omits them: skip the rule. From 1.2 a missing field fails the rule as "not reported".
+const queueSkip = (k: keyof OpsStatus) => (s: OpsStatus) =>
+  s[k] === undefined && Number(s.schema_version.split(".")[1]) < 2
+    ? `skipped: ops-status ${s.schema_version} does not serve ${k} (1.2 does)`
+    : null;
 
 export const RULES: Rule[] = [
   {
@@ -106,6 +129,35 @@ export const RULES: Rule[] = [
       const age = now.getTime() - ms(s.alias_reconcile_last_ok_at);
       if (-age > FUTURE_SKEW_MS) return "alias reconcile last_ok_at is in the future";
       return age > ALIAS_RECONCILE_MAX_AGE_MS ? `alias reconcile last succeeded ${Math.round(age / 60000)} min ago` : null;
+    },
+  },
+  // A guard: jobs_kind_check allows only kinds the worker handles, so this reads 0 until a kind is added without a
+  // handler. A rolled-back worker is seen by queue-stale (docs/ops/publish-release.md), not by this rule.
+  {
+    id: "held-jobs",
+    skip: queueSkip("held_jobs"),
+    check: (s) => {
+      if (s.held_jobs === undefined) return "held jobs not reported";
+      return s.held_jobs > 0 ? `${s.held_jobs} pending jobs of a kind the worker has no handler for` : null;
+    },
+  },
+  {
+    id: "queue-stale",
+    skip: queueSkip("oldest_pending_at"),
+    // Measured at the snapshot's generated_at, as cvelist-lag; snapshot-fresh covers its age.
+    check: (s) => {
+      if (s.oldest_pending_at === undefined) return "oldest pending job not reported";
+      if (s.oldest_pending_at === null) return null;
+      const age = ms(s.generated_at) - ms(s.oldest_pending_at);
+      return age > QUEUE_MAX_AGE_MS ? `oldest pending job is ${Math.round(age / 60000)} min old` : null;
+    },
+  },
+  {
+    id: "stuck-running",
+    skip: queueSkip("stuck_running_jobs"),
+    check: (s) => {
+      if (s.stuck_running_jobs === undefined) return "stuck running jobs not reported";
+      return s.stuck_running_jobs > 0 ? `${s.stuck_running_jobs} running jobs whose lease expired over 1 hour ago` : null;
     },
   },
 ];
@@ -165,6 +217,20 @@ export function parseStatus(body: string): ParseResult {
   if (dl !== undefined && dl !== null && (typeof dl !== "number" || !Number.isSafeInteger(dl) || dl < 0)) {
     p.push("cvelist_data_lag_seconds");
   }
+  // U3.7 queue fields: optional (a 1.1 server omits them), but present ones must be well formed.
+  const queue: Record<string, unknown> = {};
+  for (const k of ["held_jobs", "queue_depth", "stuck_running_jobs"]) {
+    const v = o[k];
+    if (v === undefined) continue;
+    if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) p.push(k);
+    else queue[k] = v;
+  }
+  for (const k of ["oldest_held_at", "oldest_pending_at"]) {
+    const v = o[k];
+    if (v === undefined) continue;
+    if (v !== null && (typeof v !== "string" || !TS.test(v) || Number.isNaN(Date.parse(v)))) p.push(k);
+    else queue[k] = v;
+  }
   if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
   const {
     schema_version,
@@ -190,6 +256,7 @@ export function parseStatus(body: string): ParseResult {
       function_failures,
       unmapped_over_24h,
       ...(dl === undefined ? {} : { cvelist_data_lag_seconds: dl as number | null }),
+      ...queue,
     },
   };
 }
@@ -197,6 +264,7 @@ export function parseStatus(body: string): ParseResult {
 export function evaluate(s: OpsStatus, now: Date, rules: Rule[] = RULES): string[] {
   const out: string[] = [];
   for (const r of rules) {
+    if (r.skip?.(s)) continue;
     const m = r.check(s, now);
     if (m !== null) out.push(`${r.id}: ${m}`);
   }
@@ -281,6 +349,11 @@ export function classify(s: OpsStatus, now: Date, acks: readonly Ack[], rules: R
   const out: Classified = { fails: [], warns: [], notes: [] };
   const today = now.toISOString().slice(0, 10);
   for (const r of rules) {
+    const skipped = r.skip?.(s);
+    if (skipped) {
+      out.notes.push(`${r.id}: ${skipped}`);
+      continue;
+    }
     const m = r.check(s, now);
     const a = acks.find((x) => x.rule === r.id);
     const metric = a ? ACKABLE[a.rule] : undefined;
@@ -309,7 +382,10 @@ function report(d: RunDeps, fails: string[], warns: string[], notes: string[]): 
   for (const l of [...fails, ...warns, ...notes]) d.log(l);
   for (const l of fails) d.log(`::error::${annotation(l)}`);
   for (const l of warns) d.log(`::warning::${annotation(l)}`);
-  if (fails.length === 0 && warns.length === 0) d.log("ok ops-check: every rule passed");
+  if (fails.length === 0 && warns.length === 0) {
+    const skipped = notes.filter((n) => n.includes(": skipped")).length;
+    d.log(skipped > 0 ? `ok ops-check: every rule passed (${skipped} skipped)` : "ok ops-check: every rule passed");
+  }
   if (d.summary && (fails.length || warns.length || notes.length)) {
     const rows = [...fails, ...warns, ...notes].map((l) => {
       const i = l.indexOf(" ");

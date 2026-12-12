@@ -178,8 +178,13 @@ Deno.test("K2 held publish jobs are released: the worker claims with every publi
   eq(w.jobs.filter((j) => j.status !== "done").map((j) => j.kind), [], "every job drained");
 });
 
-Deno.test("K4 PUBLISH_RELEASED is false: a worker deploy before U3.7 registers no publish handler, so held jobs stay held (review r1)", () => {
-  eq((publish as Record<string, unknown>).PUBLISH_RELEASED, false, "PUBLISH_RELEASED (U3.7 sets it to true)");
+Deno.test("K4 PUBLISH_RELEASED is true (U3.7): the worker registers a handler for every publish kind, so held jobs are released", () => {
+  const ns = publish as Record<string, unknown>;
+  eq(ns.PUBLISH_RELEASED, true, "PUBLISH_RELEASED (U3.7 releases the held publish jobs)");
+  const reg = ns.registeredPublishHandlers as ((d: PublishDeps) => Record<string, unknown>) | undefined;
+  ok(typeof reg === "function", "publish.ts exports registeredPublishHandlers");
+  if (typeof reg !== "function") return;
+  eq(Object.keys(reg(deps(makeWorld(CATALOG)))).sort(), [...PUBLISH_KINDS].sort(), "registered keys == PUBLISH_KINDS");
 });
 
 Deno.test("K3 the anon-check selftest row (a publish_index job) is never handled, so it publishes nothing", async () => {
@@ -503,8 +508,11 @@ Deno.test("V4 cvss_cna and cvss_adp come from the raw record with P1's pick; a c
   for (const o of [f.cvss_cna, s.cvss_adp]) eq(Object.keys(o as Obj).sort(), ["score", "vector", "version"], "exactly score, version, vector");
 });
 
-Deno.test("V7 a container whose picked metric has no vector or no 0..10 score gives no key, as one with no CVSS (review r3)", async () => {
-  for (const metric of [{ baseScore: 9.8, vectorString: "" }, { baseScore: 11, vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }]) {
+Deno.test("V7 a container whose picked metric has no vector or no 0..10 score (which schema 1.0 cannot hold) gives no key", async () => {
+  for (const metric of [
+    { baseScore: 9.8, vectorString: "" },
+    { baseScore: 11, vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" },
+  ]) {
     const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
     rec.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseSeverity: "CRITICAL", ...metric } }];
     const w = makeWorld(CATALOG);
@@ -876,3 +884,233 @@ Deno.test("X1 a safe-versions backlog does not hold back the index or another ve
   for (const k of ["catalog", "safe-versions"]) ok(index(w).files.some((f) => f.kind === k), `the index names a ${k} file`);
 });
 type FileRefLike = { kind: string; name: string };
+
+// ============================================================== U3.7 CONTRACT (the builder follows it)
+// publish.ts adds (read through the namespace below, so a missing export fails a test, not the type check):
+//   export const PUBLISH_RELEASED = true                                  (K4, test: fix)
+//   export function registeredPublishHandlers(deps: PublishDeps): Record<string, Handler>
+//       makePublishHandlers(deps) when PUBLISH_RELEASED, else {}; index.ts makeHandlers spreads it (K4)
+//   export const CLAIM_FIRST_KINDS = ["renormalize_cve"]   index.ts passes it as RunOptions.claimFirst (DR1)
+//   export const PUBLISH_LOCK_TTL_SECONDS: number          >= LEASE_SECONDS (160: wall clock plus margin), <= 600
+//   export function makePublishLock(db: PublishLockDb, holder: string, ttlSeconds?: number): RunLock
+//       kinds = PUBLISH_KINDS; acquire() = db.tryLock(holder, ttl); release() = db.releaseLock(holder).
+//       index.ts: holder = crypto.randomUUID() per run; db = rpc publish_lock_try / publish_lock_release (0022);
+//       passes it as RunOptions.lock.
+// loop.ts adds RunOptions.lock?: RunLock { kinds: string[]; acquire(): Promise<boolean>; release(): Promise<void> }
+//   (see loop_test.ts LK*), RunOptions.claimFirst?: string[] (P4), and stopAfter kinds are claimed only as the
+//   first job of a run (P3).
+// cvssOf (V8): among the metrics of the version P1 picks, the first that P1's isValidCvssMetric accepts (a 0..10
+//   number score and a vector that parses for that version: prefix and every base metric) is published; when none
+//   of that version is valid, the first the 1.0 schema can hold (finite 0..10 score, non-empty vector) is published
+//   as filed so the CLI marks the signals invalid (V9); no key only when none can be held (V7) or there is no metric.
+// =====================================================================================================
+import hostileRec from "../ingest-cves/fixtures/synthetic-hostile-CVE-2026-99999.json" with { type: "json" };
+import vendorSchema from "../../../schemas/v1/vendor.1.0.schema.json" with { type: "json" };
+import { parseRecord } from "../ingest-cves/parse.ts";
+
+const P7 = publish as unknown as Record<string, unknown>;
+const HOSTILE = "CVE-2026-99999";
+// The ingest catalog for a Fortinet FortiOS record (ids do not affect the stored text or references).
+const FORTI_CATALOG = {
+  vendors: [{ id: 2, slug: "fortinet", name: "Fortinet", vendorStrings: ["Fortinet"], ownFilers: [], ownFilerOrgIds: [] }],
+  aliases: [{ vendorId: 2, vendorString: "Fortinet", productString: "FortiOS", productId: 1, outOfScope: false }],
+};
+const HOSTILE_KEPT = [
+  "https://example.com/advisories/FICTIONAL-2026-0001",
+  "http://example.com/plain-http",
+  "HTTPS://EXAMPLE.COM/upper-case-scheme",
+];
+
+Deno.test("HS1 ingest keeps only the http(s) references of the hostile record; every other scheme, a leading space or an over-long URL is dropped (C23)", async () => {
+  const out = await parseRecord(JSON.stringify(hostileRec), { cveId: HOSTILE, upstreamAt: "2026-11-30T00:00:00Z" }, FORTI_CATALOG);
+  ok(out.kind === "record", `parsed as ${out.kind}`);
+  if (out.kind !== "record") return;
+  eq(out.row.refs.map((r) => r.url), HOSTILE_KEPT, "kept refs, in record order");
+  eq(out.refsDropped, hostileRec.containers.cna.references.length - HOSTILE_KEPT.length, "refsDropped");
+});
+
+Deno.test("HS2 the hostile record's text reaches the vendor file as plain JSON strings equal to what ingest stored; refs match the vendor schema's url pattern (C23)", async () => {
+  const w = makeWorld(CATALOG);
+  await w.ingest(hostileRec, "2026-11-30T10:00:00Z");
+  const stored = await parseRecord(JSON.stringify(hostileRec), { cveId: HOSTILE, upstreamAt: "2026-11-30T10:00:00Z" }, FORTI_CATALOG);
+  if (stored.kind !== "record") throw new Error("hostile record did not parse");
+  queueVendor(w, "fortinet");
+  await w.drain(makePublishHandlers(deps(w)));
+  eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.last_error), [], "no job failed");
+  const put = w.puts.find((p) => p.path.startsWith("v1/vendors/fortinet."));
+  if (!put) throw new Error("no fortinet vendor file");
+  const vf = JSON.parse(textOf(put.body)) as Obj; // the file is valid JSON
+  const c = cveOf(vf, HOSTILE);
+  eq(c.title, stored.row.title, "title byte-equal to the stored title (no unescaping, no HTML handling)");
+  ok(typeof c.title === "string" && (c.title as string).includes("<script>") && (c.title as string).includes("Ignore previous instructions"), "the text is kept as data");
+  eq(c.references, stored.row.refs.map((r) => ({ url: r.url, ...(r.name !== undefined ? { name: r.name } : {}), ...(r.tags !== undefined ? { tags: r.tags } : {}) })), "references as stored");
+  // Also against the raw fixture text, so an ingest change that altered the text would show (r2 N3).
+  const rawCna = hostileRec.containers.cna as { title: string; references: { url: string; name?: string; tags?: string[] }[] };
+  eq(c.title, rawCna.title, "title equals the raw record's title");
+  const rawKept = rawCna.references.filter((r) => HOSTILE_KEPT.includes(r.url));
+  eq(c.references, rawKept.map((r) => ({ url: r.url, ...(r.name !== undefined ? { name: r.name } : {}), ...(r.tags !== undefined ? { tags: r.tags } : {}) })), "references (url, name, tags) equal the raw record's kept references");
+  const src = findUrlPattern(vendorSchema);
+  ok(src !== "", "the vendor schema has a references url pattern");
+  const pattern = new RegExp(src);
+  for (const r of c.references as { url: string }[]) ok(pattern.test(r.url), `schema url pattern rejects ${r.url}`);
+  eq((c.entries as Obj[]).map((e) => e.product), ["fortios"], "the FortiOS entry is published; the hostile product string is not an entry");
+  const um = (vf.unmapped_products as { product_raw: string }[]).map((u) => u.product_raw);
+  ok(um.includes("<script>alert('product')</script>‮"), `hostile product string published verbatim in unmapped_products: ${JSON.stringify(um)}`);
+});
+function findUrlPattern(x: unknown): string {
+  if (Array.isArray(x)) for (const v of x) { const p = findUrlPattern(v); if (p) return p; }
+  if (x !== null && typeof x === "object") {
+    const o = x as Obj;
+    if (o.url && typeof (o.url as Obj).pattern === "string") return (o.url as Obj).pattern as string;
+    for (const v of Object.values(o)) { const p = findUrlPattern(v); if (p) return p; }
+  }
+  return "";
+}
+
+Deno.test("V8 a malformed first metric does not hide a valid later one of the same version: cvss_cna is the first valid (nit 1061)", async () => {
+  const good = { version: "3.1", baseScore: 7.5, baseSeverity: "HIGH", vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" };
+  for (const bad of [
+    { baseScore: "9.8", vectorString: good.vectorString },
+    { baseScore: 9.8, vectorString: "" },
+    { baseScore: 9.8, vectorString: "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }, // a 3.0 vector filed as cvssV3_1
+    { baseScore: 9.8, vectorString: "CVSS:3.1/AV:N" }, // truncated
+  ]) {
+    const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
+    rec.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseSeverity: "CRITICAL", ...bad } }, { cvssV3_1: good }];
+    const w = makeWorld(CATALOG);
+    await w.ingest(rec, "2026-11-30T10:00:00Z");
+    queueVendor(w, "fortinet");
+    await w.drain(makePublishHandlers(deps(w)));
+    const f = cveOf(file(w, "vendor", "fortinet"), FORTI);
+    eq(f.cvss_cna, { score: 7.5, version: "3.1", vector: good.vectorString }, `${JSON.stringify(bad)} first: the valid second metric`);
+  }
+});
+
+Deno.test("V9 when no metric of the picked version is valid, the first one the schema can hold is published as filed, so the CLI marks the signals invalid; no metric at all gives no key (review r3 S1)", async () => {
+  const publishOne = async (metrics: unknown[]) => {
+    const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
+    rec.containers.cna.metrics = metrics;
+    const w = makeWorld(CATALOG);
+    await w.ingest(rec, "2026-11-30T10:00:00Z");
+    queueVendor(w, "fortinet");
+    await w.drain(makePublishHandlers(deps(w)));
+    return cveOf(file(w, "vendor", "fortinet"), FORTI);
+  };
+  const wrongPrefix = "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"; // a 3.0 vector filed as cvssV3_1
+  const truncated = "CVSS:3.1/AV:N";
+  for (const vector of [wrongPrefix, truncated]) {
+    const f = await publishOne([{ cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: vector } }]);
+    eq(f.cvss_cna, { score: 9.8, version: "3.1", vector }, `${vector}: published as filed, never an absent key`);
+  }
+  // Two malformed metrics: the first the schema can hold (a string score cannot be published) goes out.
+  const two = await publishOne([
+    { cvssV3_1: { version: "3.1", baseScore: "9.8", vectorString: wrongPrefix } },
+    { cvssV3_1: { version: "3.1", baseScore: 8.1, vectorString: truncated } },
+    { cvssV3_1: { version: "3.1", baseScore: 7.0, vectorString: wrongPrefix } },
+  ]);
+  eq(two.cvss_cna, { score: 8.1, version: "3.1", vector: truncated }, "first schema-holdable malformed metric");
+  // A valid metric of a lower-priority version does not replace the picked version's malformed one.
+  const lower = await publishOne([
+    { cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: truncated } },
+    { cvssV3_0: { version: "3.0", baseScore: 7.5, vectorString: "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" } },
+  ]);
+  eq(lower.cvss_cna, { score: 9.8, version: "3.1", vector: truncated }, "P1's pick stays on 3.1");
+  const none = await publishOne([{ other: { type: "x", content: {} } }]);
+  ok(!("cvss_cna" in none), "a container with no CVSS metric gives no key");
+});
+
+Deno.test("DR1 during a re-normalisation drain, renormalize_cve is claimed ahead of publish_vendor (nit 1012)", async () => {
+  eq(P7.CLAIM_FIRST_KINDS, ["renormalize_cve"], "CLAIM_FIRST_KINDS (index.ts claimFirst)");
+  const w = await world();
+  for (let i = 0; i < 5; i++) w.addJob("renormalize_cve", { cve_id: `CVE-2026-9000${i}` }, `renormalize_cve:CVE-2026-9000${i}`);
+  const order: string[] = [];
+  const h: Record<string, (j: Job) => Promise<void>> = { ...makePublishHandlers(deps(w)) };
+  const pv = h.publish_vendor;
+  h.publish_vendor = (j) => { order.push("publish_vendor"); return pv(j); };
+  h.renormalize_cve = () => { order.push("renormalize_cve"); return Promise.resolve(); };
+  for (let i = 0; i < 100 && w.jobs.some((j) => j.status === "pending"); i++) {
+    await runWorker(w.jobsDb, {
+      batch: BATCH, leaseSeconds: LEASE_SECONDS, retrySeconds: 300, purgeAfterDays: 7, handlers: h,
+      stopAfter: P7.HEAVY_KINDS as string[], claimLast: P7.CLAIM_LAST_KINDS as string[], claimFirst: P7.CLAIM_FIRST_KINDS as string[],
+    } as RunOptions);
+  }
+  const firstVendor = order.indexOf("publish_vendor");
+  ok(firstVendor > 0, `a vendor publish ran after the drain: ${order.join(",")}`);
+  eq(order.slice(0, firstVendor).filter((k) => k === "renormalize_cve").length, 5, "every renormalize_cve job ran before the first publish_vendor");
+});
+
+// --------------------------------------------------------------------------------------------- U3.7 publish lock
+const lockOf = (w: World, holder: string) =>
+  (P7.makePublishLock as (db: unknown, holder: string, ttl?: number) => unknown)(w.lockDb, holder);
+const ttl = () => P7.PUBLISH_LOCK_TTL_SECONDS as number;
+const PUB = new Set(SIX);
+function lockRun(w: World, handlers: Record<string, (j: Job) => Promise<void>>, holder: string) {
+  return runWorker(w.jobsDb, {
+    batch: BATCH, leaseSeconds: LEASE_SECONDS, retrySeconds: 300, purgeAfterDays: 7, handlers,
+    stopAfter: P7.HEAVY_KINDS as string[], claimLast: P7.CLAIM_LAST_KINDS as string[], lock: lockOf(w, holder),
+  } as RunOptions);
+}
+
+Deno.test("LK1 the lock TTL outlasts the worker's wall budget (lease 160 s) and is at most 10 minutes", () => {
+  ok(typeof P7.makePublishLock === "function", "publish.ts exports makePublishLock");
+  ok(typeof ttl() === "number" && ttl() >= LEASE_SECONDS && ttl() <= 600, `PUBLISH_LOCK_TTL_SECONDS ${ttl()}`);
+});
+
+Deno.test("LK2 two overlapping worker runs: the second claims no publish kind (renormalize still runs); the lock is released at the end", async () => {
+  const w = await world();
+  w.addJob("renormalize_cve", { cve_id: "CVE-2026-90001" }, "renormalize_cve:CVE-2026-90001");
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  let entered!: () => void;
+  const inside = new Promise<void>((r) => (entered = r));
+  const base = makePublishHandlers(deps(w));
+  const renorm: string[] = [];
+  const hA = { ...base, publish_vendor: async (j: Job) => { entered(); await gate; await base.publish_vendor(j); } };
+  const hB = { ...base, renormalize_cve: (j: Job) => { renorm.push(String(j.id)); return Promise.resolve(); } };
+  const a = lockRun(w, hA, "11111111-1111-4111-8111-111111111111");
+  await inside;
+  const c0 = w.claimKinds.length;
+  await lockRun(w, hB, "22222222-2222-4222-8222-222222222222");
+  const bKinds = w.claimKinds.slice(c0);
+  ok(bKinds.length > 0, "run B claimed");
+  for (const ks of bKinds) eq(ks.filter((k) => PUB.has(k)), [], "run B claims no publish kind");
+  eq(renorm.length, 1, "run B still ran the renormalize_cve job");
+  open();
+  await a;
+  eq(w.lock.holder, null, "run A released the lock");
+  eq(w.lock.releases, ["11111111-1111-4111-8111-111111111111"], "only the holder released");
+});
+
+Deno.test("LK3 the lock is released after a handler throws and after a db error ends the run", async () => {
+  const w = await world();
+  const h = { ...makePublishHandlers(deps(w)), publish_vendor: () => Promise.reject(new Error("boom")) };
+  await lockRun(w, h, "33333333-3333-4333-8333-333333333333");
+  eq(w.lock.holder, null, "released after a throwing handler");
+  const claim = w.jobsDb.claimJobs;
+  w.jobsDb.claimJobs = () => Promise.reject(new Error("db down"));
+  let threw = false;
+  try {
+    await lockRun(w, h, "44444444-4444-4444-8444-444444444444");
+  } catch {
+    threw = true;
+  }
+  w.jobsDb.claimJobs = claim;
+  ok(threw, "the db error propagates");
+  eq(w.lock.holder, null, "released after a db error");
+});
+
+Deno.test("LK4 a lock left by a crashed run blocks publishing until its TTL passes, then the next run takes it over", async () => {
+  const w = await world();
+  await w.lockDb.tryLock("55555555-5555-4555-8555-555555555555", ttl());
+  const h = makePublishHandlers(deps(w));
+  w.clock.ms += ttl() * 1000 - 1000;
+  let c0 = w.claimKinds.length;
+  await lockRun(w, h, "66666666-6666-4666-8666-666666666666");
+  for (const ks of w.claimKinds.slice(c0)) eq(ks.filter((k) => PUB.has(k)), [], "before expiry: no publish kind claimed");
+  w.clock.ms += 2000;
+  c0 = w.claimKinds.length;
+  await lockRun(w, h, "77777777-7777-4777-8777-777777777777");
+  ok(w.claimKinds.slice(c0).some((ks) => ks.includes("publish_vendor")), "after expiry the run claims publish kinds");
+  ok(w.jobs.some((j) => j.kind === "publish_vendor" && j.status === "done"), "a publish job ran");
+  eq(w.lock.holder, null, "and released the lock");
+});
