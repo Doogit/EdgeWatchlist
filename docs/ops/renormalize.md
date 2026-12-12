@@ -84,14 +84,20 @@ After the merge, the maintainer follows the deploy order above (`ingest-cves`, `
 4. Cisco profile, IOS XR only (product matches `IOS XR`): each range with a three-part bound a.b.c adds an `unknown` range for train a.b from a.b.10 (parser `cisco:xr-maintenance`). Versions in that train with a third part of 10 or more go from `not_listed` (or `not_affected`) to `unverified`, unless an `affected` rule decides them first. An IOS XR `unaffected` range with a three-part bound is read as `unknown`: the versions it cleared go from `not_affected` to `unverified`. Other Cisco products and other vendors are unchanged.
 5. D-26 (N3): an `unaffected` rule covering every version (`0 .. < *`, kind `all`) counts as inert, like the default written as a row, so a non-vendor exact-only entry with one gets the catch-all and the row clears nothing. Moves: versions it cleared go from `not_affected` to `unverified`.
 
-Hosted corpus check (the 2026-12-10 export, mapped by today's catalog aliases: 2,500 entries; both normalizers, each with its own `evaluate`, over every version any mapped record names for the product): 73 entries in 51 CVEs change, and 247 of 172,027 version-CVE pairs move, all to `unverified`. By item: item 1, 65 entries (ISE-PIC 36, Meraki MX 8, MR 7, MV 7, Campus Gateway 7), moving 59 ISE-PIC and 95 Meraki MX pairs from `not_listed`; MR, MV and Campus Gateway gain the catch-all but no named version moves (their records name prefixed values such as `MR 33.1.2`). Item 2, 1 entry, CVE-2024-20509 (Meraki MX; 11 junk exact values): 32 pairs, 21 from `not_listed` and the 11 junk values themselves from `affected`. Item 3, 7 rules in 6 entries: Fireware OS CVE-2025-12196, -13936 and -13938 (4 entries; 57 pairs from `not_affected`, for example 2025.1.1 to 2025.1.4 and 2026.x) and FortiSandbox Cloud `24.1`/`23.4` (2 entries, no version above them named). Item 4, 1 entry, CVE-2020-3118: 6.6.11, 6.6.12 and 6.6.25 from `not_listed` (the count also shows 6.6.10, the band's own start, which no record names as a release). Item 5: 0 entries. Golden and labelled sets: 0 moves.
+Hosted corpus check (the 2026-12-10 export, mapped by today's catalog aliases: 2,500 entries; both normalizers, each with its own `evaluate`, over every version value in either version's rules for the product, which includes range starts the new rules add; the design review's 171,972 pairs used version 6's values only): 73 entries in 51 CVEs change, and 247 of 172,027 version-CVE pairs move, all to `unverified`. By item: item 1, 65 entries (ISE-PIC 36, Meraki MX 8, MR 7, MV 7, Campus Gateway 7), moving 59 ISE-PIC and 95 Meraki MX pairs from `not_listed`; MR, MV and Campus Gateway gain the catch-all but no named version moves (their records name prefixed values such as `MR 33.1.2`). Item 2, 1 entry, CVE-2024-20509 (Meraki MX; 11 junk exact values): 32 pairs, 21 from `not_listed` and the 11 junk values themselves from `affected`. Item 3, 7 rules in 6 entries: Fireware OS CVE-2025-12196, -13936 and -13938 (4 entries; 57 pairs from `not_affected`, for example 2025.1.1 to 2025.1.4 and 2026.x) and FortiSandbox Cloud `24.1`/`23.4` (2 entries, no version above them named). Item 4, 1 entry, CVE-2020-3118: 6.6.11, 6.6.12 and 6.6.25 from `not_listed` (4 pairs in the total: the fourth is 6.6.10, the band's own start, which no record names as a release). Item 5: 0 entries. Golden and labelled sets: 0 moves.
 
-After the merge, the maintainer applies migration `0020`, lets `seed.yml` write the flag, then follows the deploy order above (`ingest-cves`, `ingest-kev`, then `worker`, from the merge commit) and lets the worker re-normalise every published CVE to "7", then runs the read-back, plus:
+Order matters for the flag. The merge changes `catalog/`, so it starts `seed.yml`. If that run is approved before `0020` is applied, the old `seed_catalog` ignores `partial_exact_lists` and still succeeds; applying `0020` afterwards sets every product to false, and nothing writes the flag again until the next catalog change. A re-normalisation to "7" would then store rules without the catch-all, under version "7", with no error. So:
 
-```sql
-select slug from products where partial_exact_lists order by slug;
--- expect the five flagged products
-```
+1. Apply `0020` before approving the merge's `seed.yml` run (or, if that run already ran, dispatch `seed.yml` again after `0020`).
+2. Read back the flag, and stop if it does not list the five flagged products:
+
+   ```sql
+   select slug from products where partial_exact_lists order by slug;
+   ```
+
+3. Only then follow the deploy order above (`ingest-cves`, `ingest-kev`, then `worker`, from the merge commit), let the worker re-normalise every published CVE to "7", and run the read-back.
+
+One published field also changes: CVE-2024-20509's Meraki MX entry goes from `exact_only` true to false (its junk values are now `unparsed`, item 2).
 
 ## Failed renormalize_cve jobs
 
