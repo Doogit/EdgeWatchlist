@@ -326,6 +326,50 @@ test("version_pattern: a non-string, non-null value in the payload raises the na
   assert.match(await res.text(), /seed_catalog: p_catalog\[0\]\.products\[0\]\.version_pattern: must be a string or null when present/);
 });
 
+test("partial_exact_lists (U2.10d): written from the catalog, a change queues only that vendor, removal sets false", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    await seedCatalog({ url, key, dir });
+    let s = await snapshot();
+    const flagged = () => s.products.filter((p) => p.partial_exact_lists === true).length;
+    // The real catalog flags five Cisco products; every other product is false, never null.
+    assert.equal(flagged(), 5);
+    assert.ok(s.products.every((p) => typeof p.partial_exact_lists === "boolean"), "no null flags");
+
+    const p0 = JSON.parse(readFileSync(join(dir, "pfsense.json"), "utf8")).products[0].slug;
+    const v = (await snapshot()).vendors.find((x) => x.slug === "pfsense");
+    edit(dir, "pfsense.json", (j) => {
+      j.products[0].partial_exact_lists = true;
+    });
+    const stats = await seedCatalog({ url, key, dir });
+    assert.equal(stats.products_written, 1);
+    assert.deepEqual(stats.vendors_queued, ["pfsense"]);
+    s = await snapshot();
+    assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.partial_exact_lists, true);
+
+    edit(dir, "pfsense.json", (j) => {
+      delete j.products[0].partial_exact_lists;
+    });
+    await seedCatalog({ url, key, dir });
+    s = await snapshot();
+    assert.equal(s.products.find((p) => p.vendor_id === v?.id && p.slug === p0)?.partial_exact_lists, false);
+    assert.deepEqual((await seedCatalog({ url, key, dir })).vendors_queued, [], "a repeat queues nothing");
+  });
+});
+
+test("partial_exact_lists (U2.10d): a non-boolean value in the payload raises the named error", async () => {
+  await clearAll();
+  await seedCatalog({ url, key, dir: realDir });
+  const files = readdirSync(realDir)
+    .filter((n) => n.endsWith(".json"))
+    .sort()
+    .map((n) => JSON.parse(readFileSync(join(realDir, n), "utf8")) as Row);
+  (files[0].products as Row[])[0].partial_exact_lists = "true";
+  const res = await rpc({ p_catalog: files });
+  assert.equal(res.ok, false);
+  assert.match(await res.text(), /seed_catalog: p_catalog\[0\]\.products\[0\]\.partial_exact_lists: must be a boolean when present/);
+});
+
 // U3.9 (migration 0020): products.trains and products.upgrade_url, vendors.hosts and vendors.hardware_eol_url.
 const U39_TRAINS = [
   { train: "0.2", eol_date: null, status: "supported", source_url: "https://docs.example.com/releases", as_of: "2026-12-01" },

@@ -76,30 +76,32 @@ function fixturePath(id: string): string {
 const fixtureText = (id: string): string => readFileSync(fixturePath(id), "utf8");
 
 /** The seeded catalog as PostgREST rows (ids in file order, as seed_catalog would give a fresh database). */
-function catalogRows(): { vendors: Row[]; aliases: Row[] } {
+function catalogRows(): { vendors: Row[]; aliases: Row[]; partial: Row[] } {
   const files = readdirSync(CATALOG_DIR)
     .filter((n) => n.endsWith(".json"))
     .sort();
   const vendors: Row[] = [];
   const aliases: Row[] = [];
+  const partial: Row[] = []; // products flagged partial_exact_lists (U2.10d)
   let productId = 0;
   files.forEach((f, i) => {
     const j = JSON.parse(readFileSync(join(CATALOG_DIR, f), "utf8"));
     vendors.push({ id: i + 1, slug: j.vendor.slug, name: j.vendor.name, own_filers: j.vendor.own_filers ?? [], own_filer_org_ids: [] });
     for (const p of j.products) {
       productId++;
+      if (p.partial_exact_lists === true) partial.push({ id: productId });
       for (const a of p.aliases) {
         if (a.source !== "cna") continue;
         aliases.push({ vendor_id: i + 1, vendor_string: a.vendor, product_string: a.product, product_id: productId, out_of_scope_reason: null });
       }
     }
   });
-  return { vendors, aliases };
+  return { vendors, aliases, partial };
 }
 
 /** The same catalog in parse.ts shape (as ingest-cves/index.ts builds it). */
 function catalog(): Catalog {
-  const { vendors, aliases } = catalogRows();
+  const { vendors, aliases, partial } = catalogRows();
   return {
     vendors: vendors.map((v) => ({
       id: v.id as number,
@@ -116,6 +118,7 @@ function catalog(): Catalog {
       productId: a.product_id as number,
       outOfScope: false,
     })),
+    partialListProductIds: partial.map((p) => p.id as number),
   };
 }
 
@@ -290,6 +293,11 @@ function fakeApi(over: Record<string, Route> = {}) {
     ingest_runs: () => ({ status: 200, body: [{ finished_at: FINISHED }] }),
     vendors: () => ({ status: 200, body: rows.vendors }),
     product_aliases: () => ({ status: 200, body: rows.aliases }),
+    // Only the filtered query is answered, so a loader that drops the filter fails (r1 N1).
+    products: (_b, _n, req) =>
+      req.url.searchParams.get("partial_exact_lists") === "is.true"
+        ? { status: 200, body: rows.partial }
+        : { status: 400, body: { message: "products query without partial_exact_lists=is.true" } },
     cve_records: () => ({ status: 200, body: [] }),
     "rpc/ingest_cvelist_start": () => ({ status: 200, body: { run_id: ++runId, cursor: CURSOR } }),
     "rpc/ingest_cvelist_apply": (b) => ({

@@ -2,7 +2,7 @@
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
-import { EXACT_ONLY_PARSER, PROSE, RULE_FIELDS, RULE_KINDS, STATUSES } from "./types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, RULE_FIELDS, RULE_KINDS, STATUSES, XR_MAINTENANCE_PARSER } from "./types.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
 
 // "off-train": inside a train-scoped statement's bound, but in no train the entry states (hard mode)
@@ -208,6 +208,14 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   return verdict;
 }
 
+// Why a rule the normaliser added blocks a verdict. A Map: the parser string is published data.
+const BLOCK_REASON = new Map<unknown, (rule: Rule) => string>([
+  [EXACT_ONLY_PARSER, () => "this record was filed by someone other than the vendor and lists only exact versions; check the vendor's advisory"],
+  [PARTIAL_LIST_PARSER, () => "the vendor's record lists only some releases for this product; check the vendor's advisory"],
+  [OPEN_HEAD_PARSER, (r) => `the vendor lists ${safe(r.lo ?? "")} alone; where it ends is not stated. Check the advisory.`],
+  [XR_MAINTENANCE_PARSER, (r) => `IOS XR maintenance releases in the ${safe(r.prefix ?? "")} train cannot be ordered against the record's bound; check the advisory`],
+]);
+
 function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
   const cleaned = (profile.clean ?? genericClean)(installed.version);
@@ -221,14 +229,8 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
   let offTrain: Rule | undefined;
-  const block = (rule: Rule): Verdict =>
-    rule.parser === EXACT_ONLY_PARSER
-      ? {
-          status: "unverified",
-          reason: "this record was filed by someone other than the vendor and lists only exact versions; check the vendor's advisory",
-          rule,
-        }
-      : { status: "unverified", reason: `could not evaluate: ${describe(rule)}`, rule };
+  // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
+  const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule)) || `could not evaluate: ${describe(rule)}`, rule });
   for (const rule of entry.rules) {
     const hit = contains(rule, v, qualifier, trains);
     if (hit === true && rule.status === "affected") {
@@ -242,7 +244,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
     // The vendor says nothing about this version's status: show it, do not guess.
     if (hit === true && rule.status === "unknown") blocker ??= block(rule);
-    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule);
+    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule, false);
     if (hit === "off-train") offTrain ??= rule;
   }
   if (unaffectedHit) return { status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit };

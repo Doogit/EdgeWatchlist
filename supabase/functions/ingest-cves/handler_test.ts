@@ -44,6 +44,7 @@ const CATALOG: Catalog = {
     { vendorId: 4, vendorString: "QNAP Systems Inc.", productString: "Hybrid Backup Sync", productId: 5, outOfScope: false },
     { vendorId: 6, vendorString: "Ubiquiti Inc", productString: "UniFi Access Application", productId: 6, outOfScope: false },
   ],
+  partialListProductIds: [],
 };
 
 interface Calls {
