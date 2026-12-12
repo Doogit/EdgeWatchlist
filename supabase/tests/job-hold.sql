@@ -444,10 +444,12 @@ select pg_temp.mk('renormalize_cve', 'o3', now() - interval '5 days');
 select pg_temp.mk('publish_index', 'o4', now() - interval '1 day', 'done');
 update public.jobs set created_at = run_after;
 select ops.refresh_status();
-select is(pg_temp.val($q$select held_jobs::text from public.ops_status$q$), '2',
-  'E12 held_jobs counts pending jobs whose kind has no worker handler (not renormalize_cve, not done)');
-select is(pg_temp.val($q$select (oldest_held_at = (select min(created_at) from public.jobs where dedup_key in ('o1', 'o2')))::text from public.ops_status$q$), 'true',
-  'E12 oldest_held_at is the oldest created_at among them');
+-- From U3.7 (0022) the worker has a handler for every publish kind, so pending publish jobs are no longer held
+-- (publish-release.sql R1 covers a kind with no handler).
+select is(pg_temp.val($q$select held_jobs::text from public.ops_status$q$), '0',
+  'E12 held_jobs counts pending jobs whose kind has no worker handler: none once U3.7 releases the publish kinds');
+select is(pg_temp.val($q$select oldest_held_at::text from public.ops_status$q$), '(null)',
+  'E12 oldest_held_at is null when no job is held');
 
 -- ------------------------------------------------ E13 lock pattern, static
 

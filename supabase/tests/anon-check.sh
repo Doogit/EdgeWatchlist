@@ -234,7 +234,7 @@ run_anon() {
   api POST /rest/v1/rpc/renormalize_cve_apply \
     '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_entries":[],"p_issues":[]}'
   denied "anon rpc renormalize_cve_apply" "permission denied for function renormalize_cve_apply"
-  # The publish RPCs (0019, U3.5): SECURITY DEFINER, service_role only. Each payload
+  # The publish RPCs (0019, U3.5; the lock RPCs 0022, U3.7): SECURITY DEFINER, service_role only. Each payload
   # matches the signature, or PostgREST answers 404 PGRST202.
   local rpc
   for rpc in \
@@ -251,7 +251,9 @@ run_anon() {
     'publish_indexes|{"p_since":null}' \
     'publish_ingest_status|{}' \
     'publish_stamp|{"p_log_ids":[],"p_at":"2000-01-01T00:00:00Z"}' \
-    'publish_queue|{"p_kind":"publish_index","p_payload":{},"p_dedup_key":"anon-check"}'; do
+    'publish_queue|{"p_kind":"publish_index","p_payload":{},"p_dedup_key":"anon-check"}' \
+    'publish_lock_try|{"p_holder":"00000000-0000-4000-8000-000000000000","p_ttl_seconds":1}' \
+    'publish_lock_release|{"p_holder":"00000000-0000-4000-8000-000000000000"}'; do
     api POST "/rest/v1/rpc/${rpc%%|*}" "${rpc#*|}"
     denied "anon rpc ${rpc%%|*}" "permission denied for function ${rpc%%|*}"
   done
@@ -384,7 +386,8 @@ run_service_role() {
     "/rpc/publish_vendor_source", "/rpc/publish_signals_source", "/rpc/publish_catalog_source",
     "/rpc/publish_safe_versions_source", "/rpc/publish_safe_versions_save", "/rpc/publish_safe_versions_rows",
     "/rpc/publish_files", "/rpc/publish_file_set", "/rpc/publish_next_seq", "/rpc/publish_index_record",
-    "/rpc/publish_indexes", "/rpc/publish_ingest_status", "/rpc/publish_stamp", "/rpc/publish_queue"] | sort')
+    "/rpc/publish_indexes", "/rpc/publish_ingest_status", "/rpc/publish_stamp", "/rpc/publish_queue",
+    "/rpc/publish_lock_try", "/rpc/publish_lock_release"] | sort')
   api GET /rest/v1/
   if [ "$STATUS" = 200 ] &&
     jq -e --argjson want "$want" '(.paths // {}) | keys == $want' <<<"$BODY" >/dev/null 2>&1; then
