@@ -863,3 +863,20 @@ test("catalog out_of_scope: different strings in one file and across files pass"
   b.out_of_scope = [oos("Other", "Acme Agent")];
   assert.deepEqual(checkCatalog([file(a), file(b)]), []);
 });
+
+// --- U2.10d partial_exact_lists (product, optional boolean) ---
+
+test("catalog partial_exact_lists: true, false and absent pass", () => {
+  const j = vendorFile("acme", [product("acme-os", "Acme", "AcmeOS"), product("acme-fw", "Acme", "AcmeFW"), product("acme-ap", "Acme", "AcmeAP")]);
+  j.products[0].partial_exact_lists = true;
+  j.products[1].partial_exact_lists = false;
+  assert.deepEqual(checkCatalog([file(j)]), []);
+});
+
+for (const [label, bad] of [["a string", "true"], ["null", null], ["a number", 1]] as const) {
+  test(`catalog partial_exact_lists: ${label} fails`, () => {
+    const j = vendorFile("acme");
+    j.products[0].partial_exact_lists = bad;
+    expectIssue([file(j)], "acme.json", /products\[0\]\.partial_exact_lists: must be a boolean/);
+  });
+}

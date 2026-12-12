@@ -1,0 +1,213 @@
+// U2.10d: expected behaviour, written before the change (rule 2: never not_affected or not_listed by mistake).
+//   Q1. A catalog product flagged `partial_exact_lists` (Cisco ISE-PIC, Meraki MX, MR, MV, Campus Gateway): its
+//       vendor-filed exact-only entries list only some releases, so every unlisted version is unverified
+//       (parser "d26:partial-list"). Unflagged products keep not_listed. Plus: an exact value that does not
+//       start with a letter or digit ("-16-2", ".16.6", CVE-2024-20509) is unparsed.
+//   Q2. Under default `unaffected`, an affected exact with exactly two numeric parts ("2025.1", "12.0") is an
+//       open start: versions above it that no other rule decides are unverified (parser "generic:open-head").
+//       WatchGuard CVE-2025-12196, -13936, -13938. No cap at the train: the train after 2025.1 is 2026.x.
+//   Q3. Cisco IOS XR: for a range with a three-part bound a.b.c, a version in train a.b whose third part is 10
+//       or more is unverified (parser "cisco:xr-maintenance"); CVE-2020-3118 "< 6.6.3" and 6.6.25.
+//   N3. In the D-26 test, an unaffected rule of kind `all` (the default written as a row) is inert. SYNTHETIC:
+//       no real record has the shape (0 of 313 non-vendor mapped entries on the hosted corpus).
+// Each test puts its positive assertions first, so it fails by assertion on the unchanged source; the
+// negative cases (behaviour that must not change) follow in the same test.
+// Fixtures: fixtures/u2-10d-cves.json (provenance in fixtures/u2-10d-cves.md); N3 reuses CVE-2025-34172 from
+// fixtures/u2-10b-cves.json.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { normalizeEntry, type NormalizeOptions } from "../src/normalize.ts";
+import { evaluate } from "./any-version.ts";
+import type { CnaAffected, NormalizedEntry } from "../src/types.ts";
+
+interface Fixture { id: string; assignerOrgId: string; affected: CnaAffected[] }
+const load = (name: string): Fixture[] => JSON.parse(readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), "utf8"));
+const fixtures = load("u2-10d-cves");
+const record = (id: string, from: Fixture[] = fixtures): Fixture => {
+  const f = from.find((x) => x.id === id);
+  assert.ok(f, `${id} is in the fixtures`);
+  return f;
+};
+const entry = (id: string, product: RegExp, from?: Fixture[]): CnaAffected => {
+  const a = record(id, from).affected.find((x) => product.test(x.product ?? ""));
+  assert.ok(a, `${id} has a product matching ${product}`);
+  return a;
+};
+
+const VENDOR = { filedByVendor: true } as const;
+const FLAGGED = { filedByVendor: true, partialList: true } as const;
+const verdict = (entries: NormalizedEntry[], version: string, platform?: string) =>
+  evaluate(entries, platform === undefined ? { version } : { version, platform });
+const status = (a: CnaAffected, version: string, opts: NormalizeOptions = VENDOR) => verdict([normalizeEntry(a, opts)], version).status;
+const parsers = (a: CnaAffected, opts: NormalizeOptions = VENDOR) => normalizeEntry(a, opts).rules.map((r) => r.parser);
+// A whole record, every entry normalised the same way (the Fireware records split by platform).
+const all = (id: string, opts: NormalizeOptions = VENDOR) => record(id).affected.map((a) => normalizeEntry(a, opts));
+const recStatus = (id: string, version: string, platform?: string) => verdict(all(id), version, platform).status;
+
+const PARTIAL_REASON = "the vendor's record lists only some releases for this product; check the vendor's advisory";
+
+// ---------------------------------------------------------------------------------------------------------
+// Q1. Partial exact lists, per product.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) Q1: CVE-2026-20147 ISE-PIC with the flag: listed heads affected, every other release unverified", () => {
+  const pic = entry("CVE-2026-20147", /Passive Identity Connector/);
+  assert.equal(status(pic, "3.5.0", FLAGGED), "unverified");
+  const v = verdict([normalizeEntry(pic, FLAGGED)], "3.4 Patch 3");
+  assert.equal(v.status, "unverified");
+  assert.equal(v.reason, PARTIAL_REASON);
+  assert.equal(v.rule?.parser, "d26:partial-list");
+  assert.equal(status(pic, "3.4.0", FLAGGED), "affected");
+  // Negative: the flag off pins the scope; 3.5.0 stays not_listed as today.
+  assert.equal(status(pic, "3.5.0"), "not_listed");
+  assert.equal(status(pic, "3.5.0", { filedByVendor: true, partialList: false }), "not_listed");
+  // Negative: the unflagged sibling ISE entry keeps not_listed for a release it does not list.
+  assert.equal(status(entry("CVE-2026-20147", /Identity Services Engine/), "3.5 Patch 3"), "not_listed");
+});
+
+test("(+) Q1: CVE-2026-20190 ISE-PIC lists only 3.4.0; with the flag 3.5.0 is unverified", () => {
+  const pic = entry("CVE-2026-20190", /Passive Identity Connector/);
+  assert.equal(status(pic, "3.5.0", FLAGGED), "unverified");
+  assert.equal(status(pic, "3.4.0", FLAGGED), "affected");
+});
+
+test("(+/-) Q1: CVE-2025-20212 Meraki MX lists trains; with the flag a build is unverified, a listed train affected", () => {
+  const mx = entry("CVE-2025-20212", /Meraki MX/);
+  assert.equal(status(mx, "18.107.12", FLAGGED), "unverified");
+  assert.equal(status(mx, "16.2", FLAGGED), "affected");
+  // Negative: without the flag, today's not_listed.
+  assert.equal(status(mx, "18.107.12"), "not_listed");
+});
+
+test("(+/-) Q1: CVE-2026-76463 Meraki MR with the flag: bare '33.1.2' unverified, 'MR 33.1.2' affected", () => {
+  const mr = entry("CVE-2026-76463", /Meraki MR/);
+  assert.equal(status(mr, "33.1.2", FLAGGED), "unverified");
+  assert.equal(status(mr, "MR 33.1.2", FLAGGED), "affected");
+  const cg = entry("CVE-2026-76463", /Campus Gateway/);
+  assert.equal(status(cg, "CG 33.1.4", FLAGGED), "unverified");
+  assert.equal(status(cg, "CG 33.1.3", FLAGGED), "affected");
+});
+
+test("(+/-) Q1 junk guard: CVE-2024-20509 MX values that start with '-' or '.' are unparsed; every version unverified", () => {
+  const mx = entry("CVE-2024-20509", /Meraki MX/);
+  const rules = normalizeEntry(mx, VENDOR).rules;
+  assert.equal(rules.filter((r) => r.kind === "unparsed").length, 11);
+  for (const opts of [VENDOR, FLAGGED]) {
+    for (const v of ["18.107.12", "16.2", "16-2"]) assert.equal(status(mx, v, opts), "unverified", `${v} ${JSON.stringify(opts)}`);
+  }
+  // Negative: values that start with a letter or digit stay exact.
+  const keep = (version: string) => normalizeEntry({ vendor: "Cisco", product: "p", versions: [{ version, status: "affected" }] }, VENDOR).rules[0];
+  for (const v of ["MR 33.1.2", "CG 33.1.3", "X8.5.2", "14SU1", "3.3 Patch 2"]) assert.equal(keep(v).kind, "exact", v);
+});
+
+test("(-) Q1: the catch-all does not reach unflagged products, default affected, ranges or non-vendor entries", () => {
+  // ASA exact-only, filed by Cisco, unflagged: an unlisted version stays not_listed.
+  assert.equal(status(entry("CVE-2024-20293", /Adaptive Security Appliance/), "9.19.1.30"), "not_listed");
+  // Fortinet exact-only with default unaffected, filed by Fortinet: an unlisted version stays not_affected.
+  assert.equal(status(entry("CVE-2019-16149", /FortiClientEMS/), "6.2.1"), "not_affected");
+  const pic = entry("CVE-2026-20147", /Passive Identity Connector/);
+  // A flagged entry with default affected: no catch-all (it would weaken the default).
+  assert.ok(!parsers({ ...pic, defaultStatus: "affected" }, FLAGGED).includes("d26:partial-list"));
+  // A flagged entry with a range: not exact-only, so no catch-all.
+  const ranged = { ...pic, versions: [...(pic.versions ?? []), { version: "3.0.0", lessThan: "3.1.0", status: "affected" }] };
+  assert.ok(!parsers(ranged, FLAGGED).includes("d26:partial-list"));
+  // Non-vendor with the flag: D-26 already covers it; one catch-all, the exact-only one.
+  const nv = normalizeEntry(pic, { filedByVendor: false, partialList: true }).rules.filter((r) => r.kind === "all");
+  assert.deepEqual(nv.map((r) => r.parser), ["d26:exact-only"]);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Q2. A two-part affected exact under default unaffected is an open start.
+// ---------------------------------------------------------------------------------------------------------
+
+for (const id of ["CVE-2025-12196", "CVE-2025-13936"]) {
+  test(`(+/-) Q2: ${id} Default '2025.1' alone: later releases unverified, older trains unchanged`, () => {
+    for (const v of ["2025.1.1", "2025.1.2", "2026.1", "2026.4"]) assert.equal(recStatus(id, v), "unverified", v);
+    const head = all(id).flatMap((e) => e.rules).filter((r) => r.parser === "generic:open-head");
+    assert.equal(head.length, 1);
+    assert.equal(head[0].lo, "2025.1");
+    assert.equal(recStatus(id, "2025.1"), "affected");
+    assert.equal(recStatus(id, "12.11.4"), "affected");
+    // Negative: below the head and decided by nothing else, the default holds.
+    assert.equal(recStatus(id, "12.11.5"), "not_affected");
+    assert.equal(recStatus(id, "11.12"), "not_affected");
+    assert.equal(recStatus(id, "12.5.13", "T15"), "affected");
+    assert.equal(recStatus(id, "12.5.14", "T15"), "not_affected");
+  });
+}
+
+test("(+) Q2: CVE-2025-13938 platform-less '12.0' alone: 12.11.5 unverified (accepted cost: no end given)", () => {
+  assert.equal(recStatus("CVE-2025-13938", "12.11.5"), "unverified");
+  assert.equal(recStatus("CVE-2025-13938", "12.0"), "affected");
+});
+
+test("(-) Q2: ranges, three-part exacts and other defaults are read as written", () => {
+  // CVE-2025-13937 writes the head as a range start: unchanged.
+  assert.equal(recStatus("CVE-2025-13937", "2025.1.2"), "affected");
+  assert.equal(recStatus("CVE-2025-13937", "2025.1.3"), "not_affected");
+  assert.ok(!all("CVE-2025-13937").some((e) => e.rules.some((r) => r.parser === "generic:open-head")));
+  // A three-part exact under default unaffected (Fortinet) is not an open start.
+  assert.ok(!parsers(entry("CVE-2019-16149", /FortiClientEMS/)).includes("generic:open-head"));
+  // Default unknown (Meraki MV lists two-part values such as 5.4): unchanged.
+  assert.ok(!parsers(entry("CVE-2026-76463", /Meraki MV/)).includes("generic:open-head"));
+  // An unaffected two-part exact is not an open start either.
+  const unaff: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", versions: [{ version: "2025.1", status: "unaffected" }] };
+  assert.ok(!parsers(unaff).includes("generic:open-head"));
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Q3. IOS XR maintenance releases.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) Q3: CVE-2020-3118 IOS XR '< 6.6.3': 6.6.11, 6.6.12, 6.6.25 unverified", () => {
+  const xr = entry("CVE-2020-3118", /IOS XR/);
+  for (const v of ["6.6.11", "6.6.12", "6.6.25"]) {
+    const r = verdict([normalizeEntry(xr, VENDOR)], v);
+    assert.equal(r.status, "unverified", v);
+    assert.equal(r.rule?.parser, "cisco:xr-maintenance", v);
+  }
+  // Negative: the stated range and the other trains are unchanged.
+  for (const v of ["6.6.2", "6.5.3", "6.5.351"]) assert.equal(status(xr, v), "affected", v);
+  for (const v of ["6.6.3", "6.6.4", "7.0.1", "7.0.12"]) assert.equal(status(xr, v), "not_listed", v);
+});
+
+test("(-) Q3: ASA four-part bounds, XR exact-only entries and other vendors are unchanged", () => {
+  const asa = entry("CVE-2020-3452", /Adaptive Security Appliance/);
+  assert.equal(status(asa, "9.8.4.15"), "affected");
+  // 9.8.4.20 is below "< 9.9.2.74" and Cisco has no train scoping, so it is affected today; unchanged.
+  assert.equal(status(asa, "9.8.4.20"), "affected");
+  assert.equal(status(asa, "9.14.1.10"), "not_listed");
+  assert.ok(!parsers(asa).includes("cisco:xr-maintenance"));
+  const xrExact = entry("CVE-2022-20846", /IOS XR/);
+  assert.equal(status(xrExact, "6.5.92"), "affected");
+  assert.ok(!parsers(xrExact).includes("cisco:xr-maintenance"));
+  // SYNTHETIC: a Fortinet range, where 7.0.12 > 7.0.9 is the real order.
+  const fort: CnaAffected = { vendor: "Fortinet", product: "FortiOS", versions: [{ version: "7.0.0", lessThanOrEqual: "7.0.9", status: "affected" }] };
+  assert.equal(status(fort, "7.0.12"), "not_listed");
+  assert.ok(!parsers(fort).includes("cisco:xr-maintenance"));
+});
+
+test("(+) Q3: SYNTHETIC an IOS XR unaffected range with a three-part bound is emitted as unknown", () => {
+  const xr: CnaAffected = { vendor: "Cisco", product: "Cisco IOS XR Software", versions: [{ version: "6.6.3", lessThan: "6.7.0", status: "unaffected" }] };
+  const rules = normalizeEntry(xr, VENDOR).rules;
+  assert.equal(rules.find((r) => r.kind === "range" && r.parser === "generic:range")?.status, "unknown");
+  assert.equal(status(xr, "6.6.25"), "unverified");
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// N3. SYNTHETIC: an unaffected `all` row is the default written as a row; it does not clear.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) N3: SYNTHETIC CVE-2025-34172 entry plus '0 .. < *' unaffected, non-vendor: other versions unverified", () => {
+  const base = entry("CVE-2025-34172", /pfSense CE/, load("u2-10b-cves"));
+  const withAll = { ...base, versions: [...(base.versions ?? []), { version: "0", lessThan: "*", status: "unaffected" }] };
+  const nonVendor = { filedByVendor: false } as const;
+  assert.equal(status(withAll, "2.8.0", nonVendor), "unverified");
+  assert.equal(status(withAll, "0.63_10", nonVendor), "affected");
+  // Negative: a bounded unaffected range is a real statement and still clears what it covers.
+  const bounded = { ...base, versions: [...(base.versions ?? []), { version: "2.8.2", lessThan: "*", status: "unaffected" }] };
+  assert.equal(status(bounded, "2.8.2", nonVendor), "not_affected");
+  // Negative: filed by the vendor, D-26 does not apply.
+  assert.equal(status(withAll, "2.8.0", VENDOR), "not_affected");
+});

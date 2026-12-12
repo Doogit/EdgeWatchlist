@@ -15,13 +15,32 @@ const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/pilot-c
 const u210b: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10b-cves.json", import.meta.url), "utf8"));
 // U2.10c's add the SonicOS prefix, prose period, Fortinet "< X.*" and QNAP release-date shapes.
 const u210c: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10c-cves.json", import.meta.url), "utf8"));
+// U2.10d's add partial exact lists, the junk exact, the two-part open head and the IOS XR maintenance shapes.
+const u210d: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10d-cves.json", import.meta.url), "utf8"));
 const checkedIn: unknown = JSON.parse(readFileSync(new URL("./normalizer-version.json", import.meta.url), "utf8"));
 
-// Hash both the plain path and the D-26 path (filedByVendor false), so a change to either is caught.
+// Hash the plain path, the D-26 path (filedByVendor false) and the partial-list path (U2.10d), so a change to
+// any of them is caught.
 const computeHash = (): string => {
   const all = [];
-  for (const f of [...fixtures, ...u210b, ...u210c]) for (const e of f.affected) all.push([normalizeEntry(e), normalizeEntry(e, { filedByVendor: false })]);
+  for (const f of [...fixtures, ...u210b, ...u210c, ...u210d]) {
+    for (const e of f.affected) {
+      all.push([normalizeEntry(e), normalizeEntry(e, { filedByVendor: false }), normalizeEntry(e, { filedByVendor: true, partialList: true })]);
+    }
+  }
   return createHash("sha256").update(JSON.stringify(all), "utf8").digest("hex");
+};
+
+// U2.10d: stored rules depend on each product's partial_exact_lists flag, so a flag change needs a bump.
+// "vendor-slug/product-slug" of every flagged catalog product, sorted.
+const partialListProducts = (): string[] => {
+  const dir = new URL("../../../catalog/vendors/", import.meta.url);
+  const out: string[] = [];
+  for (const n of readdirSync(dir).filter((x) => x.endsWith(".json"))) {
+    const file = JSON.parse(readFileSync(new URL(n, dir), "utf8")) as { vendor: { slug: string }; products: { slug: string; partial_exact_lists?: unknown }[] };
+    for (const p of file.products) if (p.partial_exact_lists === true) out.push(`${file.vendor.slug}/${p.slug}`);
+  }
+  return out.sort();
 };
 
 // D-26: stored rules depend on each vendor's own_filer_org_ids. Removing an id is the unsafe direction
@@ -78,9 +97,9 @@ const HASH_B = "b".repeat(64);
 
 const FILE_A = { normalizer_version: NORMALIZER_VERSION, rules_sha256: HASH_A, own_filer_org_ids_sha256: HASH_A };
 
-test("NORMALIZER_VERSION is the string 6 (U2.10c SonicOS prefix, prose period, Fortinet '< X.*', QNAP dates, nits 275/277); own_filer_org_ids hash guard", () => {
-  // Positive first: fails on origin/main source (version 5).
-  assert.equal(NORMALIZER_VERSION, "6");
+test("NORMALIZER_VERSION is the string 7 (U2.10d partial lists, junk exact, open head, IOS XR maintenance, N3); own_filer_org_ids hash guard", () => {
+  // Positive first: fails on origin/main source (version 6).
+  assert.equal(NORMALIZER_VERSION, "7");
 
   // Catalog own_filer_org_ids match the checked-in hash (D-26: a change needs a NORMALIZER_VERSION bump).
   assert.equal((checkedIn as { own_filer_org_ids_sha256?: unknown }).own_filer_org_ids_sha256, computeOwnFilerHash());
@@ -94,6 +113,23 @@ test("NORMALIZER_VERSION is the string 6 (U2.10c SonicOS prefix, prose period, F
   // Changed own_filer_org_ids with unchanged version is rejected: bump NORMALIZER_VERSION.
   assert.deepEqual(check(FILE_A, NORMALIZER_VERSION, HASH_A, HASH_B), [OWN_CHANGED(HASH_B)]);
   assert.match(OWN_CHANGED(HASH_B), /own_filer_org_ids changed \(D-26\): bump NORMALIZER_VERSION/);
+});
+
+test("catalog partial_exact_lists products equal the checked-in list (U2.10d: a flag change needs a NORMALIZER_VERSION bump)", () => {
+  const pinned = (checkedIn as { partial_exact_lists?: unknown }).partial_exact_lists;
+  assert.deepEqual(
+    partialListProducts(),
+    pinned,
+    "partial_exact_lists changed: bump NORMALIZER_VERSION and refresh partial_exact_lists in test/normalizer-version.json",
+  );
+  // The first set (U2.10d holds panel). APIC and IOS XR are not flagged.
+  assert.deepEqual(pinned, [
+    "cisco/cisco-campus-gateway-software",
+    "cisco/cisco-ise-passive-identity-connector",
+    "cisco/cisco-meraki-mr-wireless-access-points-software",
+    "cisco/cisco-meraki-mv-firmware",
+    "cisco/cisco-meraki-mx-firmware",
+  ]);
 });
 
 test("RULES_FORMAT is semver with major 1", () => {

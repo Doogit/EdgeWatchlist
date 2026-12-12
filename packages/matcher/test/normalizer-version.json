@@ -1,5 +1,12 @@
 {
-  "normalizer_version": "6",
+  "normalizer_version": "7",
   "rules_sha256": "b36baa8bf553c3489f21ff5dd2069d95f1ed9b4b5e4b48b9a090ec13c7d97fd2",
-  "own_filer_org_ids_sha256": "4b3d4bcc32007326347b1fd9ed048b8aa12ed9dd34627a4dfc2ece19b82acafe"
+  "own_filer_org_ids_sha256": "4b3d4bcc32007326347b1fd9ed048b8aa12ed9dd34627a4dfc2ece19b82acafe",
+  "partial_exact_lists": [
+    "cisco/cisco-campus-gateway-software",
+    "cisco/cisco-ise-passive-identity-connector",
+    "cisco/cisco-meraki-mr-wireless-access-points-software",
+    "cisco/cisco-meraki-mv-firmware",
+    "cisco/cisco-meraki-mx-firmware"
+  ]
 }
