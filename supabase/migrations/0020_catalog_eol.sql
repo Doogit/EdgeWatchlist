@@ -12,7 +12,9 @@
 --   * vendors.hardware_eol_url text: the vendor's hardware end-of-life page;
 --     hardware end of life is not modelled (D-67).
 -- Null means "not recorded" (a train with no row is unknown, never supported).
--- Null, not [] or '{}', is what a vendor file without the fields seeds, so the
+-- Null is what a vendor file without the fields seeds (an empty [] or '{}' sent
+-- on purpose is kept as given and means the same: no rows; U3.11 treats both
+-- alike), so the
 -- seven vendor files (no rows until U3.10) seed exactly as before: the new
 -- columns stay null, nothing counts as a change and no vendor is queued for
 -- republish.

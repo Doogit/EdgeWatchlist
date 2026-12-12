@@ -16,7 +16,7 @@
           "slug": { "type": "string" },
           "name": { "type": "string" },
           "profile": { "type": "string" },
-          "hosts": { "type": "array", "items": { "type": "string" } },
+          "hosts": { "type": ["array", "null"], "items": { "type": "string" } },
           "hardware_eol_url": { "type": ["string", "null"] },
           "products": {
             "type": "array",
@@ -31,7 +31,7 @@
                 "version_hint": { "type": ["string", "null"] },
                 "platforms": { "type": "array", "items": { "type": "string" } },
                 "aliases": { "type": "array", "items": { "$ref": "#/definitions/alias" } },
-                "trains": { "type": "array", "items": { "$ref": "#/definitions/train" } },
+                "trains": { "type": ["array", "null"], "items": { "$ref": "#/definitions/train" } },
                 "upgrade_url": { "type": ["string", "null"] }
               }
             }
