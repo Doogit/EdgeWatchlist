@@ -46,6 +46,7 @@ const CATALOG: Catalog = {
     { id: 5, slug: "sonicwall", name: "SonicWall", vendorStrings: ["SonicWall"], ownFilers: [], ownFilerOrgIds: [] },
   ],
   aliases: [],
+  partialListProductIds: [],
 };
 
 // ------------------------------------------------------------ parseKevFeed

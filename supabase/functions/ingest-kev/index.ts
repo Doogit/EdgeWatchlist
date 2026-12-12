@@ -46,9 +46,10 @@ function restDb(): Db {
     },
     async catalog(): Promise<Catalog> {
       // In parallel: the two reads cost one RPC timeout, not two (time budget in handler.ts).
-      const [vendors, aliases] = await Promise.all([
+      const [vendors, aliases, partial] = await Promise.all([
         rows("/vendors?select=id,slug,name,own_filers,own_filer_org_ids&order=id"),
         rows("/product_aliases?select=vendor_id,vendor_string,product_string,product_id,out_of_scope_reason&source=eq.cna&order=id"),
+        rows("/products?select=id&partial_exact_lists=is.true&order=id"),
       ]);
       return {
         vendors: vendors.map((v) => ({
@@ -66,6 +67,7 @@ function restDb(): Db {
           productId: (a.product_id as number | null) ?? null,
           outOfScope: a.out_of_scope_reason !== null,
         })),
+        partialListProductIds: partial.map((p) => p.id as number),
       };
     },
     async held(cveIds) {

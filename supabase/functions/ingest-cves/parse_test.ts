@@ -80,7 +80,7 @@ interface CatFile {
   products: { slug: string; aliases: { source: string; vendor: string; product: string }[] }[];
 }
 const CAT_FILES = [ciscoCat, fortinetCat, pfsenseCat, qnapCat, sonicwallCat, ubiquitiCat, watchguardCat] as CatFile[];
-const CATALOG: Catalog = { vendors: [], aliases: [] };
+const CATALOG: Catalog = { vendors: [], aliases: [], partialListProductIds: [] };
 const PRODUCT_ID = new Map<string, number>(); // "vendor/product slug" -> id
 {
   let pid = 1000;

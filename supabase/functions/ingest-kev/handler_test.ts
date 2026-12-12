@@ -38,6 +38,7 @@ const CATALOG: Catalog = {
     { vendorId: 2, vendorString: "Fortinet", productString: "FortiOS", productId: 1, outOfScope: false },
     { vendorId: 1, vendorString: "Cisco", productString: "Cisco IOS XE Software", productId: 9, outOfScope: false },
   ],
+  partialListProductIds: [],
 };
 
 type Fetched = { status: number; text: string; contentType: string | null };
