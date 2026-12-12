@@ -416,3 +416,18 @@ test("(+/-) r4 S1 R1: SYNTHETIC IOS XR '7.1' + '< 6.6.3' + unaffected '0 .. < *'
   assert.equal(status(xr, "6.6.2"), "affected");
   assert.equal(status(xr, "7.1"), "affected");
 });
+
+test("(+/-) r5 N1: SYNTHETIC heads '2.8 Plus' and '2.8 plus' under default unaffected add one open head, not two", () => {
+  const e: CnaAffected = {
+    vendor: "Netgate",
+    product: "pfSense",
+    defaultStatus: "unaffected",
+    versions: [
+      { version: "2.8 Plus", status: "affected" },
+      { version: "2.8 plus", status: "affected" },
+    ],
+  };
+  const heads = normalizeEntry(e, VENDOR).rules.filter((r) => r.parser === "generic:open-head");
+  assert.equal(heads.length, 1);
+  assert.equal(status(e, "2.9 Plus"), "unverified");
+});
