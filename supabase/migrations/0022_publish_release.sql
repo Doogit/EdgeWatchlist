@@ -9,9 +9,10 @@
 -- 2. ops.refresh_status(), 0017's definition with held_jobs / oldest_held_at counting only pending jobs of a kind
 --    the released worker has no handler for, plus queue_depth (pending, any kind), oldest_pending_at and
 --    stuck_running_jobs (running, lease expired more than 1 hour ago). ops-status serves them as schema 1.2.
+--    The anon-check self-test rows count in neither failed_jobs nor stuck_running_jobs.
 -- 3. ops.publish_bootstrap(): queues one publish_vendor per vendor with a product not retired, plus publish_signals
 --    and publish_catalog, with the payloads and dedup keys the handlers use (pending-key dedup: idempotent). Called
---    once at the end of this migration when the catalog has a product.
+--    once at the end of this migration when the catalog has a product. Owner only, like every ops function.
 -- 4. A unique index on products(slug): the published files name a product by its slug alone (safe-versions,
 --    catalog), so a slug must not be shared across vendors. Hosted had none shared (read 2026-12-12).
 --
@@ -73,10 +74,11 @@ language sql security definer set search_path = '' as $$
   on conflict (dedup_key) where status = 'pending' do nothing;
 $$;
 
-revoke all on function public.publish_lock_try(uuid, integer), public.publish_lock_release(uuid), ops.publish_bootstrap()
+revoke all on function public.publish_lock_try(uuid, integer), public.publish_lock_release(uuid)
   from public, anon, authenticated;
-grant execute on function public.publish_lock_try(uuid, integer), public.publish_lock_release(uuid), ops.publish_bootstrap()
-  to service_role;
+grant execute on function public.publish_lock_try(uuid, integer), public.publish_lock_release(uuid) to service_role;
+-- ops functions are internal: only the owner (this migration, or the maintainer as postgres) runs it.
+revoke all on function ops.publish_bootstrap() from public, anon, authenticated, service_role;
 
 -- -------------------------------------------------------------------- ops_status
 alter table public.ops_status add column queue_depth integer not null default 0;
@@ -85,7 +87,10 @@ alter table public.ops_status add column stuck_running_jobs integer not null def
 
 -- 0017's definition. Changed: held_jobs / oldest_held_at leave out every kind the released worker handles
 -- (renormalize_cve and the publish kinds, 0019's jobs_kind_check list); added queue_depth, oldest_pending_at and
--- stuck_running_jobs. Nothing else changes.
+-- stuck_running_jobs; failed_jobs and stuck_running_jobs leave out the anon-check self-test rows (dedup_key
+-- 'anon-check-selftest-...', worker loop.ts SELFTEST_PREFIX): the self-test claims its row and leaves it, the
+-- worker leaves it too (isSelftest), and claim_jobs fails it once the lease expires, so it would trip the ops
+-- check after every hosted anon-check run. Nothing else changes.
 create or replace function ops.refresh_status() returns void
 language sql security definer set search_path = '' as $$
   insert into public.ops_status (id, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures,
@@ -95,7 +100,8 @@ language sql security definer set search_path = '' as $$
     (select last_ok_at from public.ingest_state where source = 'cvelist'),
     (select last_ok_at from public.ingest_state where source = 'kev'),
     (select last_ok_at from public.ingest_state where source = 'epss'),
-    (select count(*) from public.jobs where status = 'failed'),
+    (select count(*) from public.jobs
+      where status = 'failed' and coalesce(dedup_key, '') not like 'anon-check-selftest-%'),
     (select count(*) from ops.function_failures()),
     (select count(*) from public.ingest_issues
       where kind = 'unmapped_product' and resolved_at is null
@@ -116,7 +122,8 @@ language sql security definer set search_path = '' as $$
     (select count(*) from public.jobs where status = 'pending'),
     (select pg_catalog.min(created_at) from public.jobs where status = 'pending'),
     (select count(*) from public.jobs
-      where status = 'running' and locked_until < pg_catalog.now() - interval '1 hour')
+      where status = 'running' and locked_until < pg_catalog.now() - interval '1 hour'
+        and coalesce(dedup_key, '') not like 'anon-check-selftest-%')
   on conflict (id) do update set
     generated_at = excluded.generated_at, cvelist_last_ok_at = excluded.cvelist_last_ok_at,
     kev_last_ok_at = excluded.kev_last_ok_at, epss_last_ok_at = excluded.epss_last_ok_at,
