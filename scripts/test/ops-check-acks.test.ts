@@ -1,4 +1,4 @@
-// D2b daily ops check acknowledgements: expected behaviour.
+// D2b ops check acknowledgements: expected behaviour.
 // Ruling: docs/reviews/2026-12-09-alert-masking-panel.md (D-44 dated line 2026-12-09).
 // Offline: fetch, the clock and the step-summary sink are injected.
 // The module is imported as a namespace and each new export is guarded with a typeof

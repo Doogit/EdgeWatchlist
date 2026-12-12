@@ -49,11 +49,32 @@
    "kind": "firmware",
    "reviewed": false,
    "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version",
    "aliases": [
     {
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Dream Machines"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM-Pro"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM-SE"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM-Pro-Max"
     },
     {
      "source": "cna",
@@ -80,6 +101,11 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Dream Wall"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDW"
     }
    ],
    "cpe": [],
@@ -97,6 +123,7 @@
    "kind": "firmware",
    "reviewed": false,
    "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version",
    "aliases": [
     {
      "source": "cna",
@@ -134,11 +161,17 @@
    "kind": "firmware",
    "reviewed": false,
    "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version",
    "aliases": [
     {
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Cloud Gateways"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCG-Max"
     },
     {
      "source": "cna",
@@ -175,6 +208,11 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Enterprise Fortress Gateway"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "EFG"
     }
    ],
    "cpe": [],
@@ -217,6 +255,21 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Cloud Keys"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCK"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCK-Enterprise"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCKP"
     }
    ],
    "cpe": [],
@@ -242,6 +295,11 @@
     {
      "source": "cna",
      "vendor": "Ubiquiti Inc",
+     "product": "UNVR"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
      "product": "UNVR-G2"
     },
     {
@@ -258,6 +316,11 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "UNVR-Instant"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNVR PRO"
     }
    ],
    "cpe": [],
@@ -430,6 +493,11 @@
      "source": "cna",
      "vendor": "Ubiquiti",
      "product": "UniFi Network Controller"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi Network Server"
     }
    ],
    "cpe": [],

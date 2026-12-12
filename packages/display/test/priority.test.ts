@@ -232,6 +232,14 @@ test("urgent: row 1, not internet-facing, Automatable = no, Technical Impact = p
   assert.equal(r.urgent, false);
 });
 
+test("urgent: an unverified row 1 item keeps the badge of its would-be level; level stays check", () => {
+  const item: PriorityItem = { cve_id: "CVE-2099-0004", status: "unverified" };
+  const r = priority(item, INTERNET, quiet({ kev: { due_date: "2026-12-15", ransomware: false } }));
+  assert.equal(r.level, "check");
+  assert.equal(r.would_be, "act");
+  assert.equal(r.urgent, true);
+});
+
 test("urgent is never a level", () => {
   const cases: CveSignals[] = [
     quiet({ kev: { due_date: "2026-12-15", ransomware: true }, ssvc: ssvc("active", "yes", "total") }),

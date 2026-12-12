@@ -407,7 +407,7 @@ const sevenLines = (name: string) =>
     .violations.map((v) => `${v.file}:${v.job}:${v.rule}`)
     .sort();
 
-test("WATCHED is the daily ops check and the weekly scan", () => {
+test("WATCHED is the ops check and the weekly scan", () => {
   assert.deepEqual([...WATCHED].sort(), WATCHED_WANT);
 });
 

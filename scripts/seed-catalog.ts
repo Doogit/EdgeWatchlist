@@ -1,5 +1,5 @@
 // Seeds catalog/vendors/*.json into the database through the seed_catalog RPC
-// (supabase/migrations/0003_seed_catalog.sql, last redefined in 0016), in one transaction.
+// (supabase/migrations/0003_seed_catalog.sql, last redefined in 0020), in one transaction.
 //
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx seed-catalog.ts   (hosted, via seed.yml)
 //   SUPABASE_LOCAL_URL=... SUPABASE_LOCAL_SERVICE_KEY=... npx tsx seed-catalog.ts --local
@@ -100,13 +100,22 @@ export function loadCatalog(dir: string): Catalog {
 // clears it. The RPC itself leaves the column unchanged when the key is absent
 // (migration 0014), which keeps a payload from an older client harmless.
 // version_pattern is sent the same way; the RPC clears it when absent (0015).
+// The end-of-life fields (U3.9, 0020) are sent as null when absent too, so a removal clears the column; like
+// version_hint, the RPC leaves them unchanged when the key is absent (an older seed client).
 function withHints(files: CatalogFile[]): CatalogFile[] {
   return files.map((f) => ({
     ...f,
+    vendor: {
+      ...f.vendor,
+      hosts: f.vendor.hosts ?? null,
+      hardware_eol_url: f.vendor.hardware_eol_url ?? null,
+    },
     products: f.products.map((p) => ({
       ...p,
       version_hint: p.version_hint ?? null,
       version_pattern: p.version_pattern ?? null,
+      trains: p.trains ?? null,
+      upgrade_url: p.upgrade_url ?? null,
     })),
   }));
 }

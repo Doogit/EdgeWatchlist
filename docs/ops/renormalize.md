@@ -101,7 +101,7 @@ One published field also changes: CVE-2024-20509's Meraki MX entry goes from `ex
 
 ## Failed renormalize_cve jobs
 
-Failed jobs are never purged, so the daily ops check alerts on `failed-jobs` until they are deleted.
+Failed jobs are never purged, so the ops check alerts on `failed-jobs` until they are deleted.
 
 - **Version mismatch.** A job queued for one version and claimed by a worker of another fails after its retries with `last_error` starting `renormalize_cve job for normalizer version`. This happens to a backlog that is still pending when the next version deploys, and after a rollback. It does not stop the CVE from being queued again by a worker of the right version. Delete these rows once the current worker is deployed:
 

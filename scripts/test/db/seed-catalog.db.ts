@@ -370,6 +370,195 @@ test("partial_exact_lists (U2.10d): a non-boolean value in the payload raises th
   assert.match(await res.text(), /seed_catalog: p_catalog\[0\]\.products\[0\]\.partial_exact_lists: must be a boolean when present/);
 });
 
+// U3.9 (migration 0020): products.trains and products.upgrade_url, vendors.hosts and vendors.hardware_eol_url.
+const U39_TRAINS = [
+  { train: "0.2", eol_date: null, status: "supported", source_url: "https://docs.example.com/releases", as_of: "2026-12-01" },
+  { train: "0.1", eol_date: "2020-01-01", status: "end_of_life", source_url: "https://docs.example.com/releases", as_of: "2026-12-01" },
+];
+const U39_STAR = [{ train: "*", eol_date: null, status: "unknown", source_url: null, as_of: "2026-12-01" }];
+const U39_UPGRADE = "https://docs.example.com/upgrade";
+const U39_HOSTS = ["docs.example.com", "www.example.com"];
+const U39_HW = "https://www.example.com/lifecycle";
+
+function withLifecycle(dir: string): string[] {
+  let slugs: string[] = [];
+  edit(dir, "pfsense.json", (j) => {
+    j.vendor.hosts = U39_HOSTS;
+    j.vendor.hardware_eol_url = U39_HW;
+    j.products[0].trains = U39_TRAINS;
+    j.products[0].upgrade_url = U39_UPGRADE;
+    j.products[1].trains = U39_STAR;
+    slugs = j.products.map((p: { slug: string }) => p.slug);
+  });
+  return slugs;
+}
+
+test("U3.9: the 7 real vendor files seed with trains, upgrade_url, hosts and hardware_eol_url null, and a repeat queues nothing", async () => {
+  await clearAll();
+  await seedCatalog({ url, key, dir: realDir });
+  const s = await snapshot();
+  assert.equal(s.vendors.length, 7);
+  for (const v of s.vendors) {
+    assert.ok("hosts" in v && "hardware_eol_url" in v, "vendors has the 0020 columns");
+    assert.equal(v.hosts, null, `${v.slug}: hosts`);
+    assert.equal(v.hardware_eol_url, null, `${v.slug}: hardware_eol_url`);
+  }
+  for (const p of s.products) {
+    assert.ok("trains" in p && "upgrade_url" in p, "products has the 0020 columns");
+    assert.equal(p.trains, null, `${p.slug}: trains`);
+    assert.equal(p.upgrade_url, null, `${p.slug}: upgrade_url`);
+  }
+  const again = await seedCatalog({ url, key, dir: realDir });
+  assert.deepEqual(again.vendors_queued, [], "null on both sides is no change");
+});
+
+test("U3.9: lifecycle rows, upgrade_url, hosts and hardware_eol_url reach products and vendors; a change queues only that vendor; removal clears", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    await seedCatalog({ url, key, dir });
+    const slugs = withLifecycle(dir);
+    const stats = await seedCatalog({ url, key, dir });
+    assert.deepEqual(stats.vendors_queued, ["pfsense"]);
+    let s = await snapshot();
+    const v = s.vendors.find((x) => x.slug === "pfsense");
+    const prod = (slug: string) => s.products.find((p) => p.vendor_id === v?.id && p.slug === slug);
+    assert.deepEqual(v?.hosts, U39_HOSTS);
+    assert.equal(v?.hardware_eol_url, U39_HW);
+    assert.deepEqual(prod(slugs[0])?.trains, U39_TRAINS);
+    assert.equal(prod(slugs[0])?.upgrade_url, U39_UPGRADE);
+    assert.deepEqual(prod(slugs[1])?.trains, U39_STAR);
+    assert.equal(prod(slugs[1])?.upgrade_url, null);
+    for (const other of s.vendors.filter((x) => x.slug !== "pfsense")) assert.equal(other.hosts, null, `${other.slug}: hosts`);
+
+    const again = await seedCatalog({ url, key, dir });
+    assert.deepEqual(again.vendors_queued, [], "a repeat queues nothing");
+
+    // Each field alone is a real change: none may drop out of the "is distinct from" checks.
+    // biome-ignore lint/suspicious/noExplicitAny: matches edit()'s callback type
+    const single: [string, (j: any) => void, (v: Row | undefined, p: Row | undefined) => unknown, unknown][] = [
+      // keeps every host the URLs use, so the catalog lint still passes
+      ["hosts", (j) => (j.vendor.hosts = [...U39_HOSTS, "shop.example.com"]), (v) => v?.hosts, [...U39_HOSTS, "shop.example.com"]],
+      ["hardware_eol_url", (j) => (j.vendor.hardware_eol_url = `${U39_HW}-2`), (v) => v?.hardware_eol_url, `${U39_HW}-2`],
+      ["upgrade_url", (j) => (j.products[0].upgrade_url = `${U39_UPGRADE}?v=2`), (_v, p) => p?.upgrade_url, `${U39_UPGRADE}?v=2`],
+    ];
+    for (const [label, mutate, read, want] of single) {
+      edit(dir, "pfsense.json", mutate);
+      const one = await seedCatalog({ url, key, dir });
+      assert.deepEqual(one.vendors_queued, ["pfsense"], `a change to only ${label} queues the vendor`);
+      s = await snapshot();
+      const vv = s.vendors.find((x) => x.slug === "pfsense");
+      assert.deepEqual(read(vv, s.products.find((x) => x.vendor_id === vv?.id && x.slug === slugs[0])), want, `${label} read back`);
+    }
+
+    edit(dir, "pfsense.json", (j) => {
+      j.products[0].trains[1].status = "unknown";
+    });
+    const changed = await seedCatalog({ url, key, dir });
+    assert.deepEqual(changed.vendors_queued, ["pfsense"], "a row change queues the vendor");
+    s = await snapshot();
+    const vc = s.vendors.find((x) => x.slug === "pfsense");
+    const pc: Row | undefined = s.products.find((x) => x.vendor_id === vc?.id && x.slug === slugs[0]);
+    assert.deepEqual(pc?.trains, [U39_TRAINS[0], { ...U39_TRAINS[1], status: "unknown" }], "the changed rows read back whole");
+
+    edit(dir, "pfsense.json", (j) => {
+      delete j.vendor.hosts;
+      delete j.vendor.hardware_eol_url;
+      delete j.products[0].trains;
+      delete j.products[0].upgrade_url;
+      delete j.products[1].trains;
+    });
+    const removed = await seedCatalog({ url, key, dir });
+    assert.deepEqual(removed.vendors_queued, ["pfsense"]);
+    s = await snapshot();
+    const v2 = s.vendors.find((x) => x.slug === "pfsense");
+    assert.equal(v2?.hosts, null);
+    assert.equal(v2?.hardware_eol_url, null);
+    for (const slug of slugs) {
+      const p: Row | undefined = s.products.find((x) => x.vendor_id === v2?.id && x.slug === slug);
+      assert.equal(p?.trains, null, `${slug}: trains`);
+      assert.equal(p?.upgrade_url, null, `${slug}: upgrade_url`);
+    }
+  });
+});
+
+test("U3.9: an empty trains or hosts array is kept as given, not turned into null", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    const slugs = withLifecycle(dir);
+    // The catalog lint refuses an empty hosts list, so call the RPC directly: this pins the database's rule.
+    const files = readdirSync(dir)
+      .filter((n) => n.endsWith(".json"))
+      .sort()
+      .map((n) => JSON.parse(readFileSync(join(dir, n), "utf8")) as Row);
+    const pf = files.find((f) => (f.vendor as Row).slug === "pfsense") as Row;
+    (pf.vendor as Row).hosts = [];
+    (pf.products as Row[])[0].trains = [];
+    const res = await rpc({ p_catalog: files });
+    assert.equal(res.ok, true, await res.text());
+    const s = await snapshot();
+    const v = s.vendors.find((x) => x.slug === "pfsense");
+    assert.deepEqual(v?.hosts, []);
+    assert.deepEqual(s.products.find((p) => p.vendor_id === v?.id && p.slug === slugs[0])?.trains, []);
+  });
+});
+
+test("U3.9: an RPC payload without the lifecycle keys (an older seed client) leaves them unchanged", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    withLifecycle(dir);
+    await seedCatalog({ url, key, dir });
+    const seeded = await snapshot();
+    const files = readdirSync(dir)
+      .filter((n) => n.endsWith(".json"))
+      .sort()
+      .map((n) => JSON.parse(readFileSync(join(dir, n), "utf8")) as Row);
+    for (const f of files) {
+      delete (f.vendor as Row).hosts;
+      delete (f.vendor as Row).hardware_eol_url;
+      for (const p of f.products as Row[]) {
+        delete p.trains;
+        delete p.upgrade_url;
+      }
+    }
+    const res = await rpc({ p_catalog: files });
+    const text = await res.text();
+    assert.equal(res.ok, true, text);
+    assert.deepEqual(JSON.parse(text).vendors_queued, [], "nothing changed, so no vendor is queued");
+    assert.deepEqual(await snapshot(), seeded);
+  });
+});
+
+test("U3.9: the RPC backstop refuses trains, upgrade_url, hosts or hardware_eol_url of the wrong type and writes nothing", async () => {
+  await clearAll();
+  await seedCatalog({ url, key, dir: realDir });
+  const before = await snapshot();
+  const base = () =>
+    readdirSync(realDir)
+      .filter((n) => n.endsWith(".json"))
+      .sort()
+      .map((n) => JSON.parse(readFileSync(join(realDir, n), "utf8")) as Row);
+  const trainsErr = /p_catalog\[0\]\.products\[0\]\.trains: must be an array of objects or null when present/;
+  const hostsErr = /p_catalog\[0\]\.vendor\.hosts: must be an array of strings or null when present/;
+  // [label, "product" or "vendor", key, value, expected error]
+  const cases: [string, "product" | "vendor", string, unknown, RegExp][] = [
+    ["trains an object", "product", "trains", {}, trainsErr],
+    ["a trains row a string", "product", "trains", ["2.8"], trainsErr],
+    ["upgrade_url a number", "product", "upgrade_url", 3, /p_catalog\[0\]\.products\[0\]\.upgrade_url: must be a string or null when present/],
+    ["hosts a string", "vendor", "hosts", "docs.netgate.com", hostsErr],
+    ["a hosts entry a number", "vendor", "hosts", [3], hostsErr],
+    ["hardware_eol_url a number", "vendor", "hardware_eol_url", 3, /p_catalog\[0\]\.vendor\.hardware_eol_url: must be a string or null when present/],
+  ];
+  for (const [label, where, k, value, error] of cases) {
+    const files = base();
+    const target = where === "vendor" ? (files[0].vendor as Row) : (files[0].products as Row[])[0];
+    target[k] = value;
+    const res = await rpc({ p_catalog: files });
+    assert.equal(res.ok, false, `${label} was accepted`);
+    assert.match(await res.text(), error, label);
+  }
+  assert.deepEqual(await snapshot(), before, "nothing was written");
+});
+
 test("a second run changes no rows (full snapshot, including ids and updated_at)", async () => {
   await clearAll();
   await seedCatalog({ url, key, dir: realDir });
