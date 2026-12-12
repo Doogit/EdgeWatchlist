@@ -229,7 +229,8 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
   let offTrain: Rule | undefined;
-  const block = (rule: Rule): Verdict => ({ status: "unverified", reason: BLOCK_REASON.get(rule.parser)?.(rule) ?? `could not evaluate: ${describe(rule)}`, rule });
+  // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
+  const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule)) || `could not evaluate: ${describe(rule)}`, rule });
   for (const rule of entry.rules) {
     const hit = contains(rule, v, qualifier, trains);
     if (hit === true && rule.status === "affected") {
@@ -243,7 +244,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
     // The vendor says nothing about this version's status: show it, do not guess.
     if (hit === true && rule.status === "unknown") blocker ??= block(rule);
-    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule);
+    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule, false);
     if (hit === "off-train") offTrain ??= rule;
   }
   if (unaffectedHit) return { status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit };

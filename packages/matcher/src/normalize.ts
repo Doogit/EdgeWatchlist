@@ -166,9 +166,12 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   }
   // A two-part affected exact under default unaffected ("2025.1", CVE-2025-12196) does not say where it ends;
   // WatchGuard writes the same value as a range start. Versions above it that no other rule decides are
-  // unverified (D-26, 2026-12-11). Exacts with three or more parts are read as written.
-  if (defaultStatus === "unaffected") {
+  // unverified (D-26, 2026-12-11). Exacts with three or more parts are read as written. An unaffected row covering
+  // every version is the default written as a row (N3): it opens heads like default unaffected and is made inert
+  // once a head is added, so it clears nothing above the head (review r1 S1).
+  if (defaultStatus === "unaffected" || (defaultStatus === "unknown" && rules.some(allRow))) {
     const heads = rules.filter((r) => r.kind === "exact" && r.status === "affected" && twoPart(r.value));
+    for (const [i, r] of rules.entries()) if (heads.length && allRow(r)) rules[i] = { kind: "unspecified", status: "unaffected", parser: r.parser, raw: r.raw };
     for (const h of heads) {
       if (rules.some((r) => r.parser === OPEN_HEAD_PARSER && r.lo === h.value && r.qualifier === h.qualifier)) continue;
       rules.push({ kind: "range", status: "unknown", lo: h.value, qualifier: h.qualifier, parser: OPEN_HEAD_PARSER, raw: h.raw });

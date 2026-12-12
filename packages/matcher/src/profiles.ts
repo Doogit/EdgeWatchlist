@@ -40,7 +40,8 @@ export interface Profile {
 // a three-part bound a.b.c, a version in train a.b whose third part is 10 or more is unverified (2026-12-11,
 // CVE-2020-3118). An unaffected range with such a bound could clear one of them, so it becomes unknown.
 function xrMaintenance(rules: Rule[], product: string): void {
-  if (!/\bIOS XR\b/i.test(product)) return;
+  // "IOS XR", "IOS-XR", "IOSXR", "IOS XRv 9000" (review r1 N4).
+  if (!/\bIOS[ -]?XRv?\b/i.test(product)) return;
   const trains = new Set<string>();
   for (const [i, r] of rules.entries()) {
     if (r.kind !== "range") continue;
