@@ -47,7 +47,7 @@ export interface OpsStatus {
   unmapped_over_24h: number; // open unmapped_product issues first seen over 24 hours ago (U2.1, D-13)
   // Optional: a 1.0 server omits it. Newest deltaLog entry minus the ingest cursor after the newest ok live run; null = never measured (D2).
   cvelist_data_lag_seconds?: number | null;
-  // Optional: a 1.1 server omits them (ops-status 1.2, U3.7, 0022).
+  // Optional: a 1.1 server omits them (ops-status 1.2, U3.7, 0022); their rules then print a skip line (queueSkip).
   held_jobs?: number; // pending jobs of a kind the worker has no handler for
   oldest_held_at?: string | null;
   queue_depth?: number; // pending jobs, any kind
@@ -58,6 +58,9 @@ export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problem
 export interface Rule {
   id: string;
   check: (s: OpsStatus, now: Date) => string | null;
+  // A reason when the rule does not apply to this server (it predates the field); the rule then prints a NOTE skip
+  // line instead of running.
+  skip?: (s: OpsStatus) => string | null;
 }
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export type FetchResult = { ok: true; body: string } | { ok: false; reason: string };
@@ -72,6 +75,13 @@ export interface RunDeps {
 }
 
 const ms = (s: string) => Date.parse(s);
+
+// The U3.7 queue fields come with ops-status 1.2. A server older than that (the check runs from main before the
+// ops-status deploy) omits them: skip the rule. From 1.2 a missing field fails the rule as "not reported".
+const queueSkip = (k: keyof OpsStatus) => (s: OpsStatus) =>
+  s[k] === undefined && Number(s.schema_version.split(".")[1]) < 2
+    ? `skipped: ops-status ${s.schema_version} does not serve ${k} (1.2 does)`
+    : null;
 
 export const RULES: Rule[] = [
   {
@@ -120,6 +130,7 @@ export const RULES: Rule[] = [
   },
   {
     id: "held-jobs",
+    skip: queueSkip("held_jobs"),
     check: (s) => {
       if (s.held_jobs === undefined) return "held jobs not reported";
       return s.held_jobs > 0 ? `${s.held_jobs} pending jobs of a kind the worker has no handler for` : null;
@@ -127,6 +138,7 @@ export const RULES: Rule[] = [
   },
   {
     id: "queue-stale",
+    skip: queueSkip("oldest_pending_at"),
     // Measured at the snapshot's generated_at, as cvelist-lag; snapshot-fresh covers its age.
     check: (s) => {
       if (s.oldest_pending_at === undefined) return "oldest pending job not reported";
@@ -137,6 +149,7 @@ export const RULES: Rule[] = [
   },
   {
     id: "stuck-running",
+    skip: queueSkip("stuck_running_jobs"),
     check: (s) => {
       if (s.stuck_running_jobs === undefined) return "stuck running jobs not reported";
       return s.stuck_running_jobs > 0 ? `${s.stuck_running_jobs} running jobs whose lease expired over 1 hour ago` : null;
@@ -246,6 +259,7 @@ export function parseStatus(body: string): ParseResult {
 export function evaluate(s: OpsStatus, now: Date, rules: Rule[] = RULES): string[] {
   const out: string[] = [];
   for (const r of rules) {
+    if (r.skip?.(s)) continue;
     const m = r.check(s, now);
     if (m !== null) out.push(`${r.id}: ${m}`);
   }
@@ -330,6 +344,11 @@ export function classify(s: OpsStatus, now: Date, acks: readonly Ack[], rules: R
   const out: Classified = { fails: [], warns: [], notes: [] };
   const today = now.toISOString().slice(0, 10);
   for (const r of rules) {
+    const skipped = r.skip?.(s);
+    if (skipped) {
+      out.notes.push(`${r.id}: ${skipped}`);
+      continue;
+    }
     const m = r.check(s, now);
     const a = acks.find((x) => x.rule === r.id);
     const metric = a ? ACKABLE[a.rule] : undefined;
