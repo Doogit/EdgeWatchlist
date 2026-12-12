@@ -459,7 +459,12 @@ test("N2b: Fireware OS has no version_pattern (own-filer exact-start records und
 });
 
 // P4
+const UNIFI_OS_HINT =
+  "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version or the host OS version";
 const HINTS: Record<string, string> = {
+  "dream-machines": UNIFI_OS_HINT,
+  "dream-routers": UNIFI_OS_HINT,
+  "cloud-gateways": UNIFI_OS_HINT,
   "fireware-os": "For example 12.11.9 or 2026.2.1",
   fortios: "Three-part release number, for example 7.4.14 (a leading v is fine; leave off the build number)",
   "pfsense-plus":
@@ -522,9 +527,6 @@ const EMPTY_HINTS = [
   "cisco-meraki-mx-firmware",
   "sonicos",
   "unifi-network-application",
-  "dream-machines",
-  "dream-routers",
-  "cloud-gateways",
 ];
 
 for (const [slug, hint] of Object.entries(HINTS))
@@ -549,13 +551,13 @@ for (const c of PATTERNS.filter((c) => c.hint))
       assert.ok(knownTokens.has(t), `${c.slug} hint token ${JSON.stringify(t)} is not an accepted, rejected or mentioned example`);
   });
 
-// P6 also holds the empty-on-purpose hints (11: Meraki MR left the list when it was held in U2.4e); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products plus the 12 earlier ones carry a pattern; the 16 held products carry none; 11 hints stay empty", () => {
+// P6 also holds the empty-on-purpose hints (8: Meraki MR left the list when it was held in U2.4e; the three UniFi gateway products got a hint); null or absent, as the lint rejects an empty string.
+test("P6: the 44 U2.4e products plus the 12 earlier ones carry a pattern; the 16 held products carry none; 8 hints stay empty", () => {
   assert.equal(PATTERNS.length, 56);
   assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 56);
   assert.equal(HELD_NO_PATTERN.length, 16);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
-  assert.equal(new Set(EMPTY_HINTS).size, 11);
+  assert.equal(new Set(EMPTY_HINTS).size, 8);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
 });
 
