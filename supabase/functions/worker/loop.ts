@@ -34,8 +34,11 @@ export const LEASE_SECONDS = 160;
 // Measured (2026-12-05, local Deno) for one renormalize_cve job's synchronous
 // work (JSON.parse of the stored raw, JSON.stringify, parseRecord with its
 // entry hashes, the RPC body): at most 1.2 ms for the largest real fixture
-// (22 KB, GC outliers to 9 ms), 41 ms median for a synthetic record at the
-// 1 MiB limit. 50 jobs at a 15 ms allowance each (parse, outliers and three
+// (22 KB, GC outliers to 9 ms), 41 ms median for a synthetic 1 MiB record.
+// A stored raw record can be up to 4 MiB (the 1 MiB limit applies only to
+// the minified CNA container); the largest real one (2.3 MB) measured 63 to
+// 74 ms locally (2026-12-11). Such records are rare, so the allowance is
+// per typical job: 50 jobs at 15 ms each (parse, outliers and three
 // supabase-js requests) is 750 ms. 50 a minute drains 3,000 CVEs an hour.
 export const MAX_JOBS_PER_RUN = 50;
 
