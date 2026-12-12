@@ -43,10 +43,10 @@ Record each step's time (UTC) and output in the release log.
 
 ## 2. Apply and deploy
 
-1. Apply the migrations: dry run first, `npx supabase db push --remote --dry-run`, then `npx supabase db push --remote`. The migration queues the first publish (`ops.publish_bootstrap()`). What the dry run may list:
+1. Apply the migrations: dry run first, `npx supabase db push --remote --dry-run`, then `npx supabase db push --remote --yes`. The migration queues the first publish (`ops.publish_bootstrap()`). What the dry run may list:
    - Only `0022`: apply it.
    - `0021` and `0022` (the `0021` PR merged first and is not applied yet): apply both, in that order, and do that PR's own steps (`docs/ops/renormalize.md`) together with these; its normalizer bump makes step 1.3's version check find a higher version at `<sha>`.
-   - `0022` is already applied and an older-numbered migration such as `0021` merges later: the CLI refuses a local migration older than the newest remote one, so that later PR's step uses `npx supabase db push --remote --include-all` (its dry run, also with `--include-all`, must list only that migration).
+   - `0022` is already applied and an older-numbered migration such as `0021` merges later: the CLI refuses a local migration older than the newest remote one, so that later PR's step uses `npx supabase db push --remote --include-all --yes` (its dry run, also with `--include-all`, must list only that migration).
    - Anything else: stop and find out why before applying.
 2. Read back:
 
@@ -69,6 +69,14 @@ Record each step's time (UTC) and output in the release log.
 The worker handles one vendor file or one safe-versions file per run, then stops, and claims such a job only as a run's first. Every safe-versions upload queues `publish_index`, which the next run takes first, so that run cannot claim the next safe-versions job. The first publish therefore takes about one minute per vendor and about two per product: about 3 hours for 95 products.
 
 If a run is killed inside a publish job just before a re-normalisation drain starts (a deploy with a new `NORMALIZER_VERSION`, or a 546), the killed job stays `running` with an expired lease for the whole drain: `claim_jobs` reclaims only the kinds a claim names, and every claim during the drain names only `renormalize_cve`. After an hour the ops check reports `FAIL stuck-running`. No action is needed: it clears when the drain ends and the next publish claim takes the job back.
+
+Expect these FAIL lines while a drain runs, and for the first publish:
+
+- `queue-stale`: the held `publish_*` jobs were queued before the release and stay pending through the drain (about 3.5 hours for 10,000 jobs), then wait their own turn (about 2 minutes per safe-versions product). The oldest can pass 6 hours. It clears when the queue drains.
+- `stuck-running`: as above.
+- Do not dispatch `anon-check.yml` until the first publish has drained (`queue_depth` near 0): each upload queues `publish_index`, so its self-test precheck keeps failing meanwhile.
+
+Every other rule still prints its own line, so read each line, not only the exit code.
 
 1. Progress and failures:
 
@@ -163,4 +171,10 @@ The second gives each vendor file's versions in the bucket (one per change, kept
 
 ## Rollback
 
-Publishing cannot be unpublished by a deploy: files already in the bucket stay public. To stop further publishing, pause the worker schedule or redeploy the worker from the commit before the release (it registers no publish kind, so the publish jobs are held again). Leave `0022` applied; its objects are harmless to the older worker.
+Publishing cannot be unpublished by a deploy: files already in the bucket stay public. Files already written stay public. To stop further publishing:
+
+1. Disable the schedules (writes): `npx supabase db query --remote "select cron.alter_job((select jobid from cron.job where jobname = 'publish-index'), active := false), cron.alter_job((select jobid from cron.job where jobname = 'collect-old-files'), active := false)"`, and read back `select jobname, active from cron.job where jobname in ('publish-index', 'collect-old-files')`.
+2. Deploy the `worker` from a commit that has the deployed `NORMALIZER_VERSION` (step 1.3's commands) and `PUBLISH_RELEASED` false: a one-line revert PR on top of `main`, deployed from its merge commit. Never deploy a worker with an older `NORMALIZER_VERSION` than hosted runs: it fails every `renormalize_cve` job of the newer version. Read back `npx supabase functions list`.
+3. Leave `0022` applied; its objects are harmless to that worker.
+
+After the rollback the publish jobs are held again, but `held-jobs` does not count them (it treats every publish kind as handled). Only `queue-stale` reports it, after 6 hours; that is expected while publishing is held.

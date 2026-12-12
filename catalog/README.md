@@ -16,7 +16,7 @@ One file per vendor in `vendors/`.
 | `vendor.filed_by` | Who filed the records we saw, most frequent first |
 | `vendor.own_filers` | Which of those filers are the vendor itself, as seen in the records (for display) |
 | `vendor.own_filer_org_ids` | Required, may be empty: the CVE `assignerOrgId` values that are the vendor itself, as lowercase UUIDs with no duplicates. Decision D-26 will use these |
-| `products[].name`, `slug` | Product as the filer names it |
+| `products[].name`, `slug` | Product as the filer names it. A slug is unique across all vendors and is never reused or moved to another vendor, even after the product is retired (retired rows keep it) |
 | `products[].aliases` | `(source, vendor, product)` strings that mean this product |
 | `products[].cpe` | CPE `vendor:product` pairs the filer supplied, if any |
 | `products[].platforms` | Models or platforms the vendor distinguishes, if any |

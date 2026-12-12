@@ -30,8 +30,11 @@ export const FUTURE_SKEW_MS = 5 * 60 * 1000;
 export const CVELIST_MAX_LAG_MS = 2 * 60 * 60 * 1000;
 export const CVELIST_MAX_DATA_LAG_S = 2 * 60 * 60; // D-44 dated line 2026-12-09 (D2): data lag, 2 hours
 export const ALIAS_RECONCILE_MAX_AGE_MS = 60 * 60 * 1000; // the sweep runs every 15 minutes
-// U3.7: the oldest pending job may wait this long. 6 hours, not 2, so a planned re-normalisation drain (about
-// 10,000 jobs at 50 a minute, 3.5 hours) does not trip it.
+// U3.7: the oldest pending job may wait this long. 6 hours, not 2, so a normal queue (a safe-versions backlog behind
+// vendor runs) does not trip it. A planned re-normalisation drain (about 10,000 jobs at 50 a minute, 3.5 hours) is
+// longer than a job that was already pending when it started can wait, plus that job's own turn after the drain
+// (about 2 minutes per safe-versions product), so queue-stale and stuck-running can FAIL during a drain and the
+// first release drain; the runbook says what to expect. The other rules still print their own lines.
 export const QUEUE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 export const MAX_EXCERPT = 200;
 
@@ -377,7 +380,10 @@ function report(d: RunDeps, fails: string[], warns: string[], notes: string[]): 
   for (const l of [...fails, ...warns, ...notes]) d.log(l);
   for (const l of fails) d.log(`::error::${annotation(l)}`);
   for (const l of warns) d.log(`::warning::${annotation(l)}`);
-  if (fails.length === 0 && warns.length === 0) d.log("ok ops-check: every rule passed");
+  if (fails.length === 0 && warns.length === 0) {
+    const skipped = notes.filter((n) => n.includes(": skipped")).length;
+    d.log(skipped > 0 ? `ok ops-check: every rule passed (${skipped} skipped)` : "ok ops-check: every rule passed");
+  }
   if (d.summary && (fails.length || warns.length || notes.length)) {
     const rows = [...fails, ...warns, ...notes].map((l) => {
       const i = l.indexOf(" ");

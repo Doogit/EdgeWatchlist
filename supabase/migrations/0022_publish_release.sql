@@ -137,10 +137,11 @@ language sql security definer set search_path = '' as $$
 $$;
 revoke all on function ops.refresh_status() from public, anon, authenticated, service_role;
 
-select ops.refresh_status();
-
 -- -------------------------------------------------------------------- release
 -- The publish-index and collect-old-files schedules (0019) stay disabled here; the release runbook enables them
 -- after the first index is read back and the Storage probe passes. An empty catalog (a fresh local or CI database,
 -- seeded after the migrations) queues nothing, so no test starts with stray publish jobs.
 select ops.publish_bootstrap() where exists (select 1 from public.products where retired_at is null);
+
+-- After the bootstrap, so the first snapshot counts the jobs it queued.
+select ops.refresh_status();
