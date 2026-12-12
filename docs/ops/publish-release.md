@@ -14,13 +14,19 @@ Record each step's time (UTC) and output in the release log.
 
 ## 1. Before the deploy
 
-1. The anon-check self-test rows. They are `publish_index` jobs (`dedup_key` `anon-check-selftest-...`, `max_attempts` 1) that the self-test claims and leaves `running`; the worker leaves them alone too (`isSelftest`), and once it handles `publish_index`, `claim_jobs` fails each one when its lease expires. The run that owns a row never changes it, so waiting does not clear it. From `0022`, `ops.refresh_status()` leaves these rows out of `failed_jobs` and `stuck_running_jobs`, so they do not trip the ops check and need no action. Record them for the log:
+1. The anon-check self-test rows. They are `publish_index` jobs (`dedup_key` `anon-check-selftest-...`, `max_attempts` 1) that the self-test claims and leaves `running`; the worker leaves them alone too (`isSelftest`), and once it handles `publish_index`, `claim_jobs` fails each one when its lease expires. The run that owns a row never changes it, so waiting does not clear it. From `0022`, `ops.refresh_status()` leaves these rows out of `failed_jobs`, `stuck_running_jobs`, `queue_depth` and `oldest_pending_at`, so they do not trip the ops check and need no action, and `purge_done_jobs` deletes a failed one 7 days after it failed. Record them for the log:
 
    ```bash
    npx supabase db query --remote --read-only "select id, status, attempts, created_at from public.jobs where dedup_key like 'anon-check-selftest-%' order by id"
    ```
 
-   Any status is fine. After step 2, `failed_jobs` in `public.ops_status` must not count them.
+   Any status is fine. After section 2 (step 2.2, once `0022` is applied and the next `ops-status-refresh` has run), read back:
+
+   ```bash
+   npx supabase db query --remote --read-only "select failed_jobs, stuck_running_jobs, (select count(*) from public.jobs where status = 'failed' and coalesce(dedup_key, '') not like 'anon-check-selftest-%') as failed_not_selftest from public.ops_status"
+   ```
+
+   `failed_jobs` equals `failed_not_selftest` (it does not count these rows), and `stuck_running_jobs` counts none of them.
 
 2. Nothing else unexpected is pending:
 
@@ -81,10 +87,10 @@ Every other rule still prints its own line, so read each line, not only the exit
 1. Progress and failures:
 
    ```bash
-   npx supabase db query --remote --read-only "select kind, status, count(*), max(attempts) from public.jobs where kind like 'publish_%' or kind = 'collect_old_files' group by 1, 2 order by 1, 2"
+   npx supabase db query --remote --read-only "select kind, status, count(*), max(attempts) from public.jobs where (kind like 'publish_%' or kind = 'collect_old_files') and coalesce(dedup_key, '') not like 'anon-check-selftest-%' group by 1, 2 order by 1, 2"
    ```
 
-   Expect no `failed` row. A failed job's `last_error` names the cause.
+   Expect no `failed` row. A failed job's `last_error` names the cause. The query leaves out the anon-check self-test rows (step 1.1): `claim_jobs` fails each of those `publish_index` rows with `lease expired on last attempt` once the worker handles `publish_index`, which is expected and not a release fault.
 
 2. The lock is held by one run at a time and released:
 
@@ -174,7 +180,13 @@ The second gives each vendor file's versions in the bucket (one per change, kept
 Publishing cannot be unpublished by a deploy: files already in the bucket stay public. Files already written stay public. To stop further publishing:
 
 1. Disable the schedules (writes): `npx supabase db query --remote "select cron.alter_job((select jobid from cron.job where jobname = 'publish-index'), active := false), cron.alter_job((select jobid from cron.job where jobname = 'collect-old-files'), active := false)"`, and read back `select jobname, active from cron.job where jobname in ('publish-index', 'collect-old-files')`.
-2. Deploy the `worker` from a commit that has the deployed `NORMALIZER_VERSION` (step 1.3's commands) and `PUBLISH_RELEASED` false: a one-line revert PR on top of `main`, deployed from its merge commit. Never deploy a worker with an older `NORMALIZER_VERSION` than hosted runs: it fails every `renormalize_cve` job of the newer version. Read back `npx supabase functions list`.
+2. Deploy the `worker` from a commit that has the deployed `NORMALIZER_VERSION` (step 1.3's commands) and `PUBLISH_RELEASED` false: a revert PR on top of `main`, deployed from its merge commit. The flip alone fails CI: test K4 in `supabase/functions/worker/publish_test.ts` asserts `PUBLISH_RELEASED` is true and every publish kind is registered, so the PR also changes K4 to match, in a `test: fix` commit. Never deploy a worker with an older `NORMALIZER_VERSION` than hosted runs: it fails every `renormalize_cve` job of the newer version. Read back `npx supabase functions list`.
 3. Leave `0022` applied; its objects are harmless to that worker.
 
-After the rollback the publish jobs are held again, but `held-jobs` does not count them (it treats every publish kind as handled). Only `queue-stale` reports it, after 6 hours; that is expected while publishing is held.
+After the rollback the publish jobs are held again, but `held-jobs` does not count them (it treats every publish kind as handled). Only `queue-stale` reports it, after 6 hours; that is expected while publishing is held. A publish job that was `running` when the rollback worker was deployed (a killed run, or the deploy itself) keeps its expired lease for good, since no claim names a publish kind any more; an hour later `stuck-running` FAILs and stays failing while publishing is held. List such rows with:
+
+```bash
+npx supabase db query --remote --read-only "select id, kind, dedup_key, attempts, locked_until from public.jobs where status = 'running' and (kind like 'publish_%' or kind = 'collect_old_files') and coalesce(dedup_key, '') not like 'anon-check-selftest-%' order by id"
+```
+
+They are claimed again, and the FAIL clears, when publishing is released again.
