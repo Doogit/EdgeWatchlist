@@ -86,7 +86,7 @@ function cveSignals(item: Record<string, unknown>, entry: Entry | undefined): Cv
   if (e.ssvc !== undefined) {
     const raw = e.ssvc;
     if (!isObj(raw) || SSVC_FIELDS.some((k) => raw[k] !== undefined && raw[k] !== null && typeof raw[k] !== "string")) return INVALID;
-    ssvc = raw as CveSignals["ssvc"];
+    ssvc = raw as unknown as CveSignals["ssvc"];
   }
   return {
     status: "ok",
