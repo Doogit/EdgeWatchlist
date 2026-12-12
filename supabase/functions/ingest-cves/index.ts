@@ -5,6 +5,7 @@ import { SECRET_ENV } from "../_shared/auth.ts";
 import {
   type ApplyArgs,
   BATCH_START_DEADLINE_MS,
+  BATCH_TEXT_CHARS,
   CPU_BUDGET_MS,
   type Db,
   FETCH_TIMEOUT_MS,
@@ -109,6 +110,7 @@ Deno.serve((req) =>
     batchStartMs: BATCH_START_DEADLINE_MS,
     cpuBudgetMs: CPU_BUDGET_MS,
     maxFetched: MAX_FETCHED_PER_INVOCATION,
+    batchTextChars: BATCH_TEXT_CHARS,
     now: () => performance.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }),

@@ -406,7 +406,10 @@ Deno.test("U17 every vendor fixture parses to a record", async () => {
       ok(HEX64.test(e.entry_sha256), `${slug} entry_sha256`);
       eq(e.has_unparsed, e.rules.some((r) => r.kind === "unparsed"), `${slug} has_unparsed`);
       // U2.10: the d26 rule is not a CNA statement, so it does not count against exact_only.
-      eq(e.exact_only, e.rules.filter((r) => r.parser !== "d26:exact-only").every((r) => r.kind === "exact"), `${slug} exact_only`);
+      // Also: unaffected unparsed/unspecified rules are inert, and at least one exact rule is needed.
+      const stated = e.rules.filter((r) => r.parser !== "d26:exact-only");
+      const inert = (r: { kind: string; status?: string }) => (r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected";
+      eq(e.exact_only, stated.some((r) => r.kind === "exact") && stated.every((r) => r.kind === "exact" || inert(r)), `${slug} exact_only`);
     }
     const bad = row._issues.filter((i) => i.kind === "vendor_near_miss" || i.kind === "unmapped_product" || i.kind === "invalid_record");
     eq(bad, [], `${slug} no vendor, product or record issues`);
@@ -427,6 +430,24 @@ Deno.test("U2.10 (+) a non-vendor filer's exact-only pfSense record gets the d26
   eq(cna[0].rules[cna[0].rules.length - 1], D26_RULE, "last rule is d26");
   eq(cna[0].rules.filter((r) => r.parser === "d26:exact-only").length, 1, "exactly one d26 rule");
   eq(cna[0].exact_only, true, "exact_only");
+});
+
+Deno.test("U2.10 (+) an inert unaffected 'n/a' rule next to an exact rule keeps exact_only true", async () => {
+  const rec = clone(pfsenseRec) as Json;
+  rec.containers.cna.affected[0].versions.push({ version: "n/a", status: "unaffected" });
+  const row = asRecord(await withOwnFilerOrgIds(rec, []), "pfsense");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  ok(hasD26(cna[0]), "d26 rule present (normalizer treats the inert rule as exact-only)");
+  eq(cna[0].exact_only, true, "exact_only");
+});
+
+Deno.test("U2.10 (-) an entry with only an inert unaffected rule and no exact rule is not exact_only", async () => {
+  const rec = clone(pfsenseRec) as Json;
+  rec.containers.cna.affected[0].defaultStatus = "affected";
+  rec.containers.cna.affected[0].versions = [{ version: "n/a", status: "unaffected" }];
+  const row = asRecord(await withOwnFilerOrgIds(rec, []), "pfsense");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  eq(cna[0].exact_only, false, "exact_only");
 });
 
 Deno.test("U2.10 (-) the vendor's own org id as filer: no d26 rule", async () => {
@@ -603,6 +624,100 @@ Deno.test("N11 an unparseable or oversized record is logged, not dropped", async
     eq(o.issues.map((i) => [i.kind, i.cve_id]), [["invalid_record", "CVE-2026-20191"]], `${what} issue`);
     ok(o.issues[0].raw_value.length <= LIMITS.maxIssueText, `${what} raw_value clipped`);
   }
+});
+
+// Size limits: the 1 MiB limit applies to the CNA container (minified), the only part
+// that decides a verdict; the whole file has a larger hard cap. Real shape: CVE-2024-20481
+// (Cisco ASA/FTD) is 2,293,524 chars raw, 963,659 minified, CNA 14,575, CISA-ADP 948,740;
+// CVE-2024-20270 and CVE-2026-76438 (BroadWorks) are ~1.3 MB raw, CNA ~0.39 MB.
+const LARGEST_REAL_RECORD_CHARS = 2_293_524;
+function withAdpPad(rec: Json, chars: number): Json {
+  const r = clone(rec);
+  r.containers.adp = [...(r.containers.adp ?? []), { providerMetadata: { orgId: "134c704f-9b21-4f2e-91b3-4a467353bcc0", shortName: "CISA-ADP" }, x_pad: "a".repeat(chars) }];
+  return r;
+}
+function cnaChars(rec: Json): number {
+  return JSON.stringify(rec.containers.cna).length;
+}
+
+Deno.test("S1 a record over 1 MiB raw with a small CNA container parses", async () => {
+  const big = withAdpPad(fortinetRec, 1_200_000);
+  const text = JSON.stringify(big, null, 2);
+  ok(text.length > 1_048_576, "fixture is over 1 MiB raw");
+  ok(cnaChars(big) < 50_000, "CNA part is small");
+  const row = asRecord(await parseRecord(text, itemFor(big), CATALOG), "over 1 MiB raw");
+  eq(row.cve_id, fortinetRec.cveMetadata.cveId, "cve_id");
+  ok(HEX64.test(row.raw_sha256), "raw_sha256 of the fetched text");
+});
+
+Deno.test("S2 the hard cap admits the largest real record seen", () => {
+  ok(LIMITS.maxRecordChars >= LARGEST_REAL_RECORD_CHARS, `maxRecordChars ${LIMITS.maxRecordChars} admits ${LARGEST_REAL_RECORD_CHARS}`);
+});
+
+Deno.test("S3 a CNA container over the limit is invalid_record", async () => {
+  const fat = clone(fortinetRec) as Json;
+  fat.containers.cna.x_pad = "";
+  fat.containers.cna.x_pad = "a".repeat(LIMITS.maxCnaChars - cnaChars(fat) + 1);
+  eq(cnaChars(fat), LIMITS.maxCnaChars + 1, "CNA one char over");
+  ok(JSON.stringify(fat).length <= LIMITS.maxRecordChars, "whole file under the hard cap");
+  const o = await parseRecord(JSON.stringify(fat), itemFor(fat), CATALOG);
+  eq(o.kind, "invalid", "kind");
+  eq(o.issues.map((i) => [i.kind, i.cve_id]), [["invalid_record", fortinetRec.cveMetadata.cveId]], "issue");
+  ok(/CNA container/.test(o.issues[0].raw_value), `issue names the CNA container: ${o.issues[0].raw_value}`);
+  // The check runs before the REJECTED and out-of-scope branches, so it holds there too.
+  const rejected = clone(rejectedRec) as Json;
+  rejected.containers.cna.x_pad = "a".repeat(LIMITS.maxCnaChars + 1);
+  const r = await parseRecord(JSON.stringify(rejected), itemFor(rejected), CATALOG);
+  eq([r.kind, /CNA container/.test(r.issues[0]?.raw_value ?? "")], ["invalid", true], "REJECTED record with an oversized CNA");
+  const other = clone(fortinetRec) as Json;
+  other.containers.cna.affected = other.containers.cna.affected.map((a: Json) => ({ ...a, vendor: "Acme", product: "Widget" }));
+  other.containers.cna.x_pad = "a".repeat(LIMITS.maxCnaChars + 1);
+  const s = await parseRecord(JSON.stringify(other), itemFor(other), CATALOG);
+  eq([s.kind, /CNA container/.test(s.issues[0]?.raw_value ?? "")], ["invalid", true], "out-of-scope record with an oversized CNA");
+});
+
+Deno.test("S7 a real-shaped large record (CVE-2024-20481: big CISA-ADP affected list) parses with its ADP entries", async () => {
+  const big = clone(fortinetRec) as Json;
+  const cnaCount = big.containers.cna.affected.length;
+  big.containers.adp = [
+    {
+      providerMetadata: { orgId: "134c704f-9b21-4f2e-91b3-4a467353bcc0", shortName: "CISA-ADP" },
+      affected: Array.from({ length: 287 }, () => clone(big.containers.cna.affected[0])),
+    },
+  ];
+  const text = JSON.stringify(big, null, 2);
+  ok(text.length > 1_048_576, `over 1 MiB raw: ${text.length}`);
+  const row = asRecord(await parseRecord(text, itemFor(big), CATALOG), "real-shaped large record");
+  eq(row.entries.length, cnaCount + 287, "CNA and ADP entries all normalised");
+});
+
+Deno.test("S4 a CNA container exactly at the limit parses", async () => {
+  const edge = clone(fortinetRec) as Json;
+  edge.containers.cna.x_pad = "";
+  edge.containers.cna.x_pad = "a".repeat(LIMITS.maxCnaChars - cnaChars(edge));
+  eq(cnaChars(edge), LIMITS.maxCnaChars, "CNA exactly at the limit");
+  asRecord(await parseRecord(JSON.stringify(edge), itemFor(edge), CATALOG), "CNA at the limit");
+});
+
+Deno.test("S5 a file over the hard cap is refused before parsing, whatever its CNA size", async () => {
+  const text = JSON.stringify(fortinetRec) + " ".repeat(LIMITS.maxRecordChars);
+  ok(text.length > LIMITS.maxRecordChars, "over the hard cap");
+  const o = await parseRecord(text, itemFor(fortinetRec), CATALOG);
+  eq(o.kind, "invalid", "kind");
+  ok(/^record is longer than/.test(o.issues[0].raw_value), `the hard cap fired, not the CNA check: ${o.issues[0].raw_value}`);
+});
+
+Deno.test("S6 the depth cap still holds on a record over 1 MiB raw", async () => {
+  const deep = withAdpPad(fortinetRec, 1_200_000);
+  let node: Json = {};
+  deep.containers.adp[0].x_deep = node;
+  for (let i = 0; i < LIMITS.maxDepth + 5; i++) {
+    node.x = {};
+    node = node.x;
+  }
+  const o = await parseRecord(JSON.stringify(deep, null, 2), itemFor(deep), CATALOG);
+  eq(o.kind, "invalid", "kind");
+  ok(/nested deeper/.test(o.issues[0].raw_value), `issue says too deep: ${o.issues[0].raw_value}`);
 });
 
 Deno.test("U21 the coverage window is read from datePublished", async () => {

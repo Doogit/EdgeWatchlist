@@ -58,12 +58,15 @@ const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 1000;
 export const MAX_RETRY_WAIT_MS = RETRY_DELAY_MS * (MAX_ATTEMPTS - 1); // the longest single wait
 
-// Record fetches in flight at once: at most 4 records (1 MB cap each) held.
+// Record fetches in flight at once: at most 4 records (LIMITS.maxRecordChars,
+// 4 MiB, each) held.
 export const FETCH_CONCURRENCY = 4;
 
 // Records pulled in per run. A record fetch is about 0.1-0.5 s and its parse
-// a few ms of CPU (a 1 MB record, the cap, costs more); 20 keeps the run far
-// inside 2 s CPU and the deadline. The rest wait for the next run (cursor
+// a few ms of CPU (the 2.3 MB CVE-2024-20481 takes 64 to 92 ms locally; one at
+// the 4 MiB cap perhaps 250 ms, more on hosted); 20 keeps the run inside 2 s
+// CPU and the deadline only while records over 1 MiB stay rare (a handful in
+// cvelistV5 today), not for 20 records at the cap. The rest wait for the next run (cursor
 // "pending").
 export const MAX_PULL_INS = 20;
 

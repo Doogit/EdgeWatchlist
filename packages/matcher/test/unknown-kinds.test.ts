@@ -120,6 +120,16 @@ test("R1 malformed platforms, entries and rules are unverified and do not throw 
   }
 });
 
+test("an exact rule whose value is prose is unverified, not compared by equality (r3 R3-2)", () => {
+  // The normaliser turns such a value into an unparsed rule; read as an exact value it would fall to the default.
+  assertUpdateCli(ev(entry({ defaultStatus: "affected", rules: [rule({ kind: "exact", status: "unaffected", value: "before 5.0" })] }), "4.0"));
+  assertUpdateCli(ev(entry({ defaultStatus: "unaffected", rules: [rule({ kind: "exact", value: "5.0 and earlier" })] }), "4.0"));
+  assertUpdateCli(ev(entry({ defaultStatus: "unaffected", rules: [rule({ kind: "exact", value: "<= 5.0" })] }), "4.0"));
+  // Negative: real exact values, including Cisco's letter builds, are still read.
+  assert.equal(ev(entry({ defaultStatus: "unaffected", rules: [rule({ kind: "exact", value: "9.3(7a)" })] }), "9.3(7a)").status, "affected");
+  assert.equal(ev(entry({ defaultStatus: "unaffected", rules: [rule({ kind: "exact", value: "7.0.1-5145" })] }), "7.0.1-5146").status, "not_affected");
+});
+
 test("R3 an unreadable Default entry still takes part in platform selection (r3 R3-1)", () => {
   const t35 = entry({ platforms: ["T35"], defaultStatus: "unaffected", rules: [rule({ hi: "7.0" })] });
   const def = entry({ platforms: ["Default"], defaultStatus: "unaffected", rules: [rule({ hi: "7.0", loExclusive: true })] });

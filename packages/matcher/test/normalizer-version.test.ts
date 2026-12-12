@@ -45,7 +45,7 @@ const ownFilerRows = (): [string, string[]][] => {
 const computeOwnFilerHash = (): string => createHash("sha256").update(JSON.stringify(ownFilerRows()), "utf8").digest("hex");
 
 const BUMP = (hash: string) =>
-  `rules changed with the same version: bump NORMALIZER_VERSION and refresh test/normalizer-version.json (rules_sha256 now ${hash})`;
+  `rules_sha256 is stale: if rules changed, bump NORMALIZER_VERSION; refresh test/normalizer-version.json (rules_sha256 now ${hash})`;
 const REFRESH = (hash: string) =>
   `NORMALIZER_VERSION differs from test/normalizer-version.json: refresh the file (rules_sha256 now ${hash})`;
 const OWN_CHANGED = (hash: string) =>
@@ -114,6 +114,12 @@ test("rules hash of the 402 pilot records and the U2.10b records equals the chec
 
 test("changed hash with unchanged version is rejected: bump NORMALIZER_VERSION", () => {
   assert.deepEqual(check(FILE_A, NORMALIZER_VERSION, HASH_B, HASH_A), [BUMP(HASH_B)]);
+});
+
+test("stale rules hash with matching versions says the hash is stale, not only 'bump'", () => {
+  // Both versions bumped, hash not refreshed: the message must name the stale hash.
+  const [why] = check(FILE_A, NORMALIZER_VERSION, HASH_B, HASH_A);
+  assert.match(why ?? "", /^rules_sha256 is stale: if rules changed, bump NORMALIZER_VERSION; refresh test\/normalizer-version\.json/);
 });
 
 test("version export differing from the file is rejected: refresh the file", () => {
