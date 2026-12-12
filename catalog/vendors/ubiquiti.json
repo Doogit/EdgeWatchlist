@@ -59,6 +59,26 @@
     {
      "source": "cna",
      "vendor": "Ubiquiti Inc",
+     "product": "UDM-Pro"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM-SE"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDM-Pro-Max"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
      "product": "UDM-Beast"
     }
    ],
@@ -81,6 +101,11 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Dream Wall"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDW"
     }
    ],
    "cpe": [],
@@ -146,6 +171,11 @@
     {
      "source": "cna",
      "vendor": "Ubiquiti Inc",
+     "product": "UCG-Max"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
      "product": "UCG-Fiber"
     },
     {
@@ -178,6 +208,11 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Enterprise Fortress Gateway"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "EFG"
     }
    ],
    "cpe": [],
@@ -220,6 +255,21 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "Cloud Keys"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCK"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCK-Enterprise"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UCKP"
     }
    ],
    "cpe": [],
@@ -245,6 +295,11 @@
     {
      "source": "cna",
      "vendor": "Ubiquiti Inc",
+     "product": "UNVR"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
      "product": "UNVR-G2"
     },
     {
@@ -261,6 +316,11 @@
      "source": "cna",
      "vendor": "Ubiquiti Inc",
      "product": "UNVR-Instant"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UNVR PRO"
     }
    ],
    "cpe": [],
@@ -433,6 +493,11 @@
      "source": "cna",
      "vendor": "Ubiquiti",
      "product": "UniFi Network Controller"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi Network Server"
     }
    ],
    "cpe": [],

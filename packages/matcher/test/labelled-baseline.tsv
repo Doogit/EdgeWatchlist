@@ -32,7 +32,7 @@ CVE-2026-116838	ubiquiti	airmax-m	6.3.24	affected	unverified	version pattern not
 CVE-2026-20180	cisco	cisco-identity-services-engine-software	3.4 Patch 3	affected	affected	version 3.4 Patch 3
 CVE-2026-21633	ubiquiti	unifi-protect-application	6.1.79	affected	unverified	version pattern not set
 CVE-2026-26083	fortinet	fortisandbox	4.4.9	not_affected	not_affected	outside every affected range; vendor default is unaffected
-CVE-2026-34911	ubiquiti	unifi-os-server	5.0.6	affected	unverified	product name not yet mapped: UDM, UDM-Pro, UDM-SE, UDM-Pro-Max, EFG, UDW, UNVR, UCKP, UCK, UCK-Enterprise, UCG-Max
+CVE-2026-34911	ubiquiti	unifi-os-server	5.0.6	affected	unverified	version pattern not set
 CVE-2026-4266	watchguard	fireware-os	12.5.0	affected	unverified	version pattern not set
 CVE-2026-56128	pfsense	pfsense-ce	2.8.1	affected	affected	< 2.9.0
 CVE-2026-56128	pfsense	pfsense-ce	2.9.0	not_affected	affected	vendor default is affected and no fixed version matched
