@@ -213,7 +213,7 @@ export function readMissingRecords(store: Store): MissingRecord[] {
   return v as MissingRecord[];
 }
 
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
   return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
