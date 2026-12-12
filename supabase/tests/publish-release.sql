@@ -20,6 +20,9 @@
 --   R6-R7   the anon-check self-test rows (dedup_key 'anon-check-selftest-...', claimed and left, then failed by
 --           claim_jobs when the lease expires) count in neither stuck_running_jobs nor failed_jobs; a failed job
 --           with no dedup_key still counts.
+--   R8      a pending self-test row counts in neither queue_depth nor oldest_pending_at.
+--   U1-U2   public.purge_done_jobs() also deletes failed self-test rows finished before the cutoff; every other
+--           failed job, and a running self-test row, is kept.
 -- Rolled back. Calls go through pg_temp helpers, so a missing object fails one test, not the file.
 
 begin;
@@ -27,7 +30,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(34);
+select plan(37);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -232,6 +235,30 @@ select is(pg_temp.val('select stuck_running_jobs::text from public.ops_status'),
   'R6 an anon-check self-test row left running with an expired lease is not a stuck running job');
 select is(pg_temp.val('select failed_jobs::text from public.ops_status'), '2',
   'R7 a self-test row failed by claim_jobs is not a failed job; a failed job with no dedup_key still counts');
+
+insert into public.jobs (kind, payload, dedup_key, status, created_at, locked_until) values
+  ('publish_index',   '{"selftest": true}', 'anon-check-selftest-r8-pending', 'pending', now() - interval '10 hours', null),
+  ('publish_catalog', '{}', 'r8-pending', 'pending', now() - interval '1 hour', null);
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+select is(
+  pg_temp.val($q$select format('%s|%s', queue_depth, (oldest_pending_at = now() - interval '1 hour')::text) from public.ops_status$q$),
+  '1|true', 'R8 a pending self-test row counts in neither queue_depth nor oldest_pending_at');
+
+-- ------------------------------------------------------ U1-U2 purge_done_jobs
+delete from public.jobs;
+insert into public.jobs (kind, payload, dedup_key, status, created_at, locked_until, finished_at, max_attempts) values
+  ('publish_index',   '{"selftest": true}', 'anon-check-selftest-u-old', 'failed',  now() - interval '9 days', null, now() - interval '8 days', 1),
+  ('publish_index',   '{"selftest": true}', 'anon-check-selftest-u-new', 'failed',  now() - interval '2 days', null, now() - interval '1 day', 1),
+  ('publish_index',   '{"selftest": true}', 'anon-check-selftest-u-run', 'running', now() - interval '9 days', now() - interval '8 days', null, 1),
+  ('publish_catalog', '{}', 'u-failed', 'failed', now() - interval '9 days', null, now() - interval '8 days', 1),
+  ('publish_catalog', '{}', null,       'failed', now() - interval '9 days', null, now() - interval '8 days', 1),
+  ('publish_catalog', '{}', 'u-done',   'done',   now() - interval '9 days', null, now() - interval '8 days', 1);
+select is(pg_temp.val('select public.purge_done_jobs()'), '2',
+  'U1 purge_done_jobs also deletes a failed self-test row finished more than 7 days ago (with the old done job)');
+select is(
+  pg_temp.val($q$select string_agg(coalesce(dedup_key, '(null)'), ',' order by dedup_key nulls last) from public.jobs$q$),
+  'anon-check-selftest-u-new,anon-check-selftest-u-run,u-failed,(null)',
+  'U2 a recent failed self-test row, a running one and every other failed job are kept');
 
 select * from finish();
 rollback;
