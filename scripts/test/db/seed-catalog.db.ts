@@ -328,13 +328,13 @@ test("version_pattern: a non-string, non-null value in the payload raises the na
 
 // U3.9 (migration 0020): products.trains and products.upgrade_url, vendors.hosts and vendors.hardware_eol_url.
 const U39_TRAINS = [
-  { train: "2.8", eol_date: null, status: "supported", source_url: "https://docs.netgate.com/pfsense/en/latest/releases/versions.html", as_of: "2026-12-01" },
-  { train: "2.6", eol_date: "2024-06-30", status: "end_of_life", source_url: "https://docs.netgate.com/pfsense/en/latest/releases/versions.html", as_of: "2026-12-01" },
+  { train: "0.2", eol_date: null, status: "supported", source_url: "https://docs.example.com/releases", as_of: "2026-12-01" },
+  { train: "0.1", eol_date: "2020-01-01", status: "end_of_life", source_url: "https://docs.example.com/releases", as_of: "2026-12-01" },
 ];
 const U39_STAR = [{ train: "*", eol_date: null, status: "unknown", source_url: null, as_of: "2026-12-01" }];
-const U39_UPGRADE = "https://docs.netgate.com/pfsense/en/latest/install/upgrade-guide.html";
-const U39_HOSTS = ["docs.netgate.com", "www.netgate.com"];
-const U39_HW = "https://www.netgate.com/support/product-lifecycle";
+const U39_UPGRADE = "https://docs.example.com/upgrade";
+const U39_HOSTS = ["docs.example.com", "www.example.com"];
+const U39_HW = "https://www.example.com/lifecycle";
 
 function withLifecycle(dir: string): string[] {
   let slugs: string[] = [];
@@ -393,7 +393,7 @@ test("U3.9: lifecycle rows, upgrade_url, hosts and hardware_eol_url reach produc
     // biome-ignore lint/suspicious/noExplicitAny: matches edit()'s callback type
     const single: [string, (j: any) => void, (v: Row | undefined, p: Row | undefined) => unknown, unknown][] = [
       // keeps every host the URLs use, so the catalog lint still passes
-      ["hosts", (j) => (j.vendor.hosts = [...U39_HOSTS, "shop.netgate.com"]), (v) => v?.hosts, [...U39_HOSTS, "shop.netgate.com"]],
+      ["hosts", (j) => (j.vendor.hosts = [...U39_HOSTS, "shop.example.com"]), (v) => v?.hosts, [...U39_HOSTS, "shop.example.com"]],
       ["hardware_eol_url", (j) => (j.vendor.hardware_eol_url = `${U39_HW}-2`), (v) => v?.hardware_eol_url, `${U39_HW}-2`],
       ["upgrade_url", (j) => (j.products[0].upgrade_url = `${U39_UPGRADE}?v=2`), (_v, p) => p?.upgrade_url, `${U39_UPGRADE}?v=2`],
     ];
@@ -411,6 +411,10 @@ test("U3.9: lifecycle rows, upgrade_url, hosts and hardware_eol_url reach produc
     });
     const changed = await seedCatalog({ url, key, dir });
     assert.deepEqual(changed.vendors_queued, ["pfsense"], "a row change queues the vendor");
+    s = await snapshot();
+    const vc = s.vendors.find((x) => x.slug === "pfsense");
+    const pc: Row | undefined = s.products.find((x) => x.vendor_id === vc?.id && x.slug === slugs[0]);
+    assert.deepEqual(((pc?.trains ?? []) as Row[])[1]?.status, "unknown", "the changed row status read back");
 
     edit(dir, "pfsense.json", (j) => {
       delete j.vendor.hosts;

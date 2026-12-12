@@ -167,25 +167,25 @@ test("U3.9 seed payload: trains, upgrade_url, hosts and hardware_eol_url are sen
   const dir = tempCopy();
   try {
     const trains = [
-      { train: "2.8", eol_date: null, status: "supported", source_url: "https://docs.netgate.com/pfsense/en/latest/releases/versions.html", as_of: "2026-12-01" },
-      { train: "2.6", eol_date: "2024-06-30", status: "end_of_life", source_url: "https://docs.netgate.com/pfsense/en/latest/releases/versions.html", as_of: "2026-12-01" },
+      { train: "0.2", eol_date: null, status: "supported", source_url: "https://docs.example.com/releases", as_of: "2026-12-01" },
+      { train: "0.1", eol_date: "2020-01-01", status: "end_of_life", source_url: "https://docs.example.com/releases", as_of: "2026-12-01" },
     ];
     let slugs: string[] = [];
     edit(dir, "pfsense.json", (j) => {
-      j.vendor.hosts = ["docs.netgate.com", "www.netgate.com"];
-      j.vendor.hardware_eol_url = "https://www.netgate.com/support/product-lifecycle";
+      j.vendor.hosts = ["docs.example.com", "www.example.com"];
+      j.vendor.hardware_eol_url = "https://www.example.com/lifecycle";
       j.products[0].trains = trains;
-      j.products[0].upgrade_url = "https://docs.netgate.com/pfsense/en/latest/install/upgrade-guide.html";
+      j.products[0].upgrade_url = "https://docs.example.com/upgrade";
       j.products[1].trains = [{ train: "*", eol_date: null, status: "unknown", source_url: null, as_of: "2026-12-01" }];
       slugs = j.products.map((p: Json) => p.slug);
     });
     const files = await sentFiles(dir).catch((e: Error) => assert.fail(`seed rejected valid lifecycle fields: ${e.message}`));
     const f = files.find((x) => x.vendor.slug === "pfsense");
-    assert.deepEqual(f.vendor.hosts, ["docs.netgate.com", "www.netgate.com"]);
-    assert.equal(f.vendor.hardware_eol_url, "https://www.netgate.com/support/product-lifecycle");
+    assert.deepEqual(f.vendor.hosts, ["docs.example.com", "www.example.com"]);
+    assert.equal(f.vendor.hardware_eol_url, "https://www.example.com/lifecycle");
     const bySlug = (s: string) => f.products.find((p: Json) => p.slug === s);
     assert.deepEqual(bySlug(slugs[0]).trains, trains);
-    assert.equal(bySlug(slugs[0]).upgrade_url, "https://docs.netgate.com/pfsense/en/latest/install/upgrade-guide.html");
+    assert.equal(bySlug(slugs[0]).upgrade_url, "https://docs.example.com/upgrade");
     assert.deepEqual(bySlug(slugs[1]).trains, [{ train: "*", eol_date: null, status: "unknown", source_url: null, as_of: "2026-12-01" }]);
     assert.ok("upgrade_url" in bySlug(slugs[1]), "a product without upgrade_url is sent with the key");
     assert.equal(bySlug(slugs[1]).upgrade_url, null);

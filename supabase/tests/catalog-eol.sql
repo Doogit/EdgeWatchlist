@@ -16,7 +16,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(28);
+select plan(27);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 create function pg_temp.attempt(r text, q text) returns text
@@ -113,9 +113,6 @@ select ok(not has_function_privilege('anon', 'public.seed_catalog(jsonb, text[])
   'anon and authenticated cannot call seed_catalog');
 select ok(has_function_privilege('service_role', 'public.seed_catalog(jsonb, text[])', 'execute'),
   'service_role can call seed_catalog');
-select ok((select prosrc like '%''trains''%' and prosrc like '%''hosts''%'
-             from pg_proc where oid = 'public.seed_catalog(jsonb, text[])'::regprocedure),
-  'seed_catalog reads trains and hosts from the payload (0020)');
 
 select * from finish();
 rollback;
