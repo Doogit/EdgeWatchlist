@@ -475,10 +475,9 @@ Deno.test("U4.18 (-): two signals entries for the same CVE that disagree give un
   assert.notEqual((prioritise(item, INTERNET, same) as PriorityResult).level, "unknown");
 });
 
-// Pending a maintainer decision: a schema-allowed KEV entry with null due_date / ransomware fails P1's
-// validSignals, so it gives "unknown (signals invalid)", never a lower level. Change this test on
-// purpose if the decision is to rank it act.
-Deno.test("U4.18 (-): KEV with due_date and ransomware null (allowed by the schema) gives unknown (signals invalid), never a lower level", async () => {
+// A schema-allowed KEV entry with null due_date / ransomware is still a KEV entry: act with reason
+// kev_no_due_date, no due date derived, ransomware read as not known (maintainer, 2026-12-12; D-34).
+Deno.test("U4.18 (-): KEV with due_date and ransomware null (allowed by the schema) ranks act with reason kev_no_due_date, never a lower level", async () => {
   const entry = {
     id: "CVE-2025-43892",
     kev: { date_added: "2026-10-01", due_date: null, ransomware: null },
@@ -487,9 +486,12 @@ Deno.test("U4.18 (-): KEV with due_date and ransomware null (allowed by the sche
   const signals = await loadSignals(await storeWithSignals(signalsFile([entry])), fresh);
   const got = prioritise({ verdict: "affected", cve: vendorItem("CVE-2025-43892") }, INTERNAL, signals) as PriorityResult;
   assert.ok(!LOWER.has(got.level), got.level);
-  assert.equal(got.level, "unknown");
-  assert.equal(got.label, "unknown (signals invalid)");
-  assert.ok(got.priority_reasons.includes("signals_invalid"));
+  assert.equal(got.level, "act");
+  assert.equal(got.label, "act");
+  assert.ok(got.priority_reasons.includes("kev"));
+  assert.ok((got.priority_reasons as string[]).includes("kev_no_due_date"));
+  assert.ok(!got.priority_reasons.includes("signals_invalid"));
+  assert.equal(got.kev_due_date, null);
   assert.equal(got.kev_ransomware, false);
 });
 
