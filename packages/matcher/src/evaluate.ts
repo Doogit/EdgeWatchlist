@@ -212,7 +212,7 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
 const BLOCK_REASON = new Map<unknown, (rule: Rule) => string>([
   [EXACT_ONLY_PARSER, () => "this record was filed by someone other than the vendor and lists only exact versions; check the vendor's advisory"],
   [PARTIAL_LIST_PARSER, () => "the vendor's record lists only some releases for this product; check the vendor's advisory"],
-  [OPEN_HEAD_PARSER, (r) => `the vendor lists ${safe(r.lo ?? "")} alone under a default of unaffected; where it ends is not stated. Check the advisory.`],
+  [OPEN_HEAD_PARSER, (r) => `the vendor lists ${safe(r.lo ?? "")} alone; where it ends is not stated. Check the advisory.`],
   [XR_MAINTENANCE_PARSER, (r) => `IOS XR maintenance releases in the ${safe(r.prefix ?? "")} train cannot be ordered against the record's bound; check the advisory`],
 ]);
 

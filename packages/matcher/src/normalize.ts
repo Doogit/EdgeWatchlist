@@ -149,7 +149,10 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // An unaffected unparsed or unspecified rule is ignored by evaluate, so it does not make the entry more than
   // exact-only; at least one real exact rule is still needed. An unaffected rule covering every version is the
   // default written as a row (N3, 2026-12-11): inert too, and turned into an ignored row below so it clears nothing.
-  const allRow = (r: Rule) => r.kind === "all" && r.status === "unaffected";
+  // "0.0.0 .. < *" and "0.0 .. < *" cover every version too (review r2 S1).
+  const allRow = (r: Rule) =>
+    r.status === "unaffected" &&
+    (r.kind === "all" || (r.kind === "range" && r.hi === undefined && r.prefix === undefined && r.qualifier === undefined && r.lo !== undefined && /^0+(\.0+)*$/.test(r.lo)));
   const inert = (r: Rule) => ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected") || allRow(r);
   const exactOnly = defaultStatus !== "affected" && rules.some((r) => r.kind === "exact") && rules.every((r) => r.kind === "exact" || inert(r));
   // Non-vendor filer (D-26), or the vendor on a product the catalog flags partial_exact_lists (D-26, 2026-12-11).
