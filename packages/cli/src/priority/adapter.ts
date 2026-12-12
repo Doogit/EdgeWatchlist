@@ -43,6 +43,15 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const canonical = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 
+/** True when two entries differ. A compare that cannot finish (nesting too deep) counts as a difference: unknown, never a lower level. */
+function differs(a: Entry, b: Entry): boolean {
+  try {
+    return canonical(a) !== canonical(b);
+  } catch {
+    return true;
+  }
+}
+
 /** Reads the synced signals file. Never throws: any refusal or malformed shape makes the whole table unavailable. */
 export async function loadSignals(store: Store, now: () => Date): Promise<SignalsTable> {
   const loaded = await loadLocalFile(store, "signals", now);
@@ -55,7 +64,7 @@ export async function loadSignals(store: Store, now: () => Date): Promise<Signal
     if (!isObj(e) || typeof e.id !== "string" || !CVE_ID.test(e.id)) return { ok: false };
     const seen = byId.get(e.id);
     if (seen === undefined) byId.set(e.id, e);
-    else if (seen === "conflict" || canonical(seen) !== canonical(e)) byId.set(e.id, "conflict");
+    else if (seen === "conflict" || differs(seen, e)) byId.set(e.id, "conflict");
   }
   return { ok: true, byId };
 }
@@ -77,9 +86,13 @@ function cveSignals(item: Record<string, unknown>, entry: Entry | undefined): Cv
   if (e.kev !== undefined) {
     kev = (isObj(e.kev) ? { due_date: e.kev.due_date, ransomware: e.kev.ransomware } : { due_date: "", ransomware: false }) as CveSignals["kev"];
   }
-  // A present EPSS entry needs a numeric score; null is P1's word for "absent", so it must not pass.
+  // A present EPSS entry needs the schema's three fields (only the score is read); null is P1's word
+  // for "absent", so it must not pass.
   let epss: number | null = null;
-  if (e.epss !== undefined) epss = isObj(e.epss) && typeof e.epss.score === "number" ? e.epss.score : Number.NaN;
+  if (e.epss !== undefined) {
+    const p = e.epss;
+    epss = isObj(p) && typeof p.score === "number" && typeof p.percentile === "number" && typeof p.date === "string" ? p.score : Number.NaN;
+  }
   // A wrong-shape SSVC (not an object, or a field that is neither a string nor null) is malformed data:
   // unknown, not "not assessed". An unknown enum string stays "not assessed" in P1 (D-47).
   let ssvc: CveSignals["ssvc"] = NO_SSVC;
