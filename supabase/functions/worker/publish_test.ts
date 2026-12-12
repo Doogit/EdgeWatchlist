@@ -508,8 +508,13 @@ Deno.test("V4 cvss_cna and cvss_adp come from the raw record with P1's pick; a c
   for (const o of [f.cvss_cna, s.cvss_adp]) eq(Object.keys(o as Obj).sort(), ["score", "vector", "version"], "exactly score, version, vector");
 });
 
-Deno.test("V7 a container whose picked metric has no vector or no 0..10 score gives no key, as one with no CVSS (review r3)", async () => {
-  for (const metric of [{ baseScore: 9.8, vectorString: "" }, { baseScore: 11, vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }]) {
+Deno.test("V7 a container whose picked metric has no vector, a vector that does not parse for its version, or no 0..10 score gives no key, as one with no CVSS (review r3)", async () => {
+  for (const metric of [
+    { baseScore: 9.8, vectorString: "" },
+    { baseScore: 11, vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" },
+    { baseScore: 9.8, vectorString: "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }, // a 3.0 vector filed as cvssV3_1
+    { baseScore: 9.8, vectorString: "CVSS:3.1/AV:N" }, // truncated
+  ]) {
     const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
     rec.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseSeverity: "CRITICAL", ...metric } }];
     const w = makeWorld(CATALOG);
@@ -896,8 +901,9 @@ type FileRefLike = { kind: string; name: string };
 // loop.ts adds RunOptions.lock?: RunLock { kinds: string[]; acquire(): Promise<boolean>; release(): Promise<void> }
 //   (see loop_test.ts LK*), RunOptions.claimFirst?: string[] (P4), and stopAfter kinds are claimed only as the
 //   first job of a run (P3).
-// cvssOf (V8): among the metrics of the version P1 picks, the first with a 0..10 number score and a non-empty
-//   vector is published; when none of that version is valid, no key (V7 unchanged).
+// cvssOf (V8): among the metrics of the version P1 picks, the first that P1's isValidCvssMetric accepts (a 0..10
+//   number score and a vector that parses for that version: prefix and every base metric) is published; when none
+//   of that version is valid, no key (V7).
 // =====================================================================================================
 import hostileRec from "../ingest-cves/fixtures/synthetic-hostile-CVE-2026-99999.json" with { type: "json" };
 import vendorSchema from "../../../schemas/v1/vendor.1.0.schema.json" with { type: "json" };
@@ -959,7 +965,12 @@ function findUrlPattern(x: unknown): string {
 
 Deno.test("V8 a malformed first metric does not hide a valid later one of the same version: cvss_cna is the first valid (nit 1061)", async () => {
   const good = { version: "3.1", baseScore: 7.5, baseSeverity: "HIGH", vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" };
-  for (const bad of [{ baseScore: "9.8", vectorString: good.vectorString }, { baseScore: 9.8, vectorString: "" }]) {
+  for (const bad of [
+    { baseScore: "9.8", vectorString: good.vectorString },
+    { baseScore: 9.8, vectorString: "" },
+    { baseScore: 9.8, vectorString: "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }, // a 3.0 vector filed as cvssV3_1
+    { baseScore: 9.8, vectorString: "CVSS:3.1/AV:N" }, // truncated
+  ]) {
     const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
     rec.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseSeverity: "CRITICAL", ...bad } }, { cvssV3_1: good }];
     const w = makeWorld(CATALOG);

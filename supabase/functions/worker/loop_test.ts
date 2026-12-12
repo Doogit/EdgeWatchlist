@@ -610,3 +610,21 @@ Deno.test("LK6 runWorker with the lock acquires before the first claim and relea
   try { await runWorker(db3, opts({ renormalize_cve: ok }, { lock: lock3 } as Partial<RunOptions>)); } catch { threw = true; }
   eq([threw, db3.kindsSeen.length, lock3.released], [true, 0, 0], "an acquire error propagates before any claim");
 });
+
+Deno.test("LK7 a release error after a drain error does not hide the drain error; after a clean drain it propagates", async () => {
+  const ok = () => Promise.resolve();
+  const failingRelease = () => {
+    const l = fakeLock(true);
+    l.release = () => { l.released++; return Promise.reject(new Error("release down")); };
+    return l;
+  };
+  const bad = fakeDb([], { claimJobs: () => Promise.reject(new Error("db down")) });
+  const lock = failingRelease();
+  let msg = "";
+  try { await runWorker(bad, opts({ publish_vendor: ok }, { lock } as Partial<RunOptions>)); } catch (e) { msg = (e as Error).message; }
+  eq([msg, lock.released], ["db down", 1], "the drain error is the one thrown; release was tried once");
+  const lock2 = failingRelease();
+  msg = "";
+  try { await runWorker(queueDb([]), opts({ publish_vendor: ok }, { lock: lock2 } as Partial<RunOptions>)); } catch (e) { msg = (e as Error).message; }
+  eq([msg, lock2.released], ["release down", 1], "with no drain error the release error propagates");
+});

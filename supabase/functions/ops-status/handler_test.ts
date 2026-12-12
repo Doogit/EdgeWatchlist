@@ -13,7 +13,7 @@ import {
   type SnapshotClient,
 } from "./handler.ts";
 
-// A cast, not a type annotation, so the U3.7 fields can join Snapshot without editing this row.
+// `satisfies`, not a cast, so a field later added to Snapshot but missing here is a type error.
 const ROW = {
   generated_at: "2026-12-03T06:00:00+00:00",
   cvelist_last_ok_at: "2026-12-03T05:45:12.345+00:00",
@@ -29,7 +29,7 @@ const ROW = {
   queue_depth: 0,
   oldest_pending_at: null,
   stuck_running_jobs: 0,
-} as Snapshot;
+} satisfies Snapshot;
 const URL_BASE = "http://localhost/functions/v1/ops-status";
 
 // Object keys are sorted before comparing, so field order does not matter.
