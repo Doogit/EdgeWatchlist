@@ -153,6 +153,8 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   const inert = (r: Rule) => ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected") || allRow(r);
   const exactOnly = defaultStatus !== "affected" && rules.some((r) => r.kind === "exact") && rules.every((r) => r.kind === "exact" || inert(r));
   // Non-vendor filer (D-26), or the vendor on a product the catalog flags partial_exact_lists (D-26, 2026-12-11).
+  // filedByVendor undefined (a vendor with no own_filer_org_ids) gives neither; the normalizer-version tripwire
+  // refuses a vendor file without the array, so callers always pass true or false.
   const catchAll = !exactOnly
     ? undefined
     : opts?.filedByVendor === false
