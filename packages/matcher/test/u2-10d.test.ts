@@ -166,7 +166,8 @@ test("(+/-) Q2 r1 S1: SYNTHETIC '2025.1' + unaffected '0 .. < *', no default: ab
 
 // r2 S1. SYNTHETIC: the same row with a zero lower bound spelled "0.0.0" or "0.0" covers every version too, so it
 // is read like "0 .. < *": it opens the head, clears nothing above it, and is inert in the D-26 test.
-for (const lo of ["0.0.0", "0.0"]) {
+// r3 N1: "0.0.0-0" compares equal to 0 as well.
+for (const lo of ["0.0.0", "0.0", "0.0.0-0"]) {
   const rows = [{ version: "2025.1", status: "affected" }, { version: lo, lessThan: "*", status: "unaffected" }];
   test(`(+/-) Q2 r2 S1: SYNTHETIC '2025.1' + unaffected '${lo} .. < *', default unaffected: above the head unverified`, () => {
     const e: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", versions: rows };
@@ -330,4 +331,67 @@ test("(+/-) N3: SYNTHETIC CVE-2025-34172 entry plus '0 .. < *' unaffected, non-v
   assert.equal(status(bounded, "2.8.2", nonVendor), "not_affected");
   // Negative: filed by the vendor, D-26 does not apply.
   assert.equal(status(withAll, "2.8.0", VENDOR), "not_affected");
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Review r3. SYNTHETIC (0 fixture rows have an unaffected row with upper bound "*").
+// S1: an every-version unaffected row that carries a platform qualifier is the default written as a row for the
+// rules that apply to the same platform (qualifiers equal, or either side has none: the same test evaluate uses).
+// S2: on IOS XR, such a row does not clear versions the maintenance band covers.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) r3 S1 Q2: SYNTHETIC pfSense '2.8 CE' + unaffected '0.0.0 CE .. < *', default unaffected: above the head unverified", () => {
+  const e: CnaAffected = {
+    vendor: "Netgate",
+    product: "pfSense",
+    defaultStatus: "unaffected",
+    versions: [{ version: "2.8 CE", status: "affected" }, { version: "0.0.0 CE", lessThan: "*", status: "unaffected" }],
+  };
+  for (const v of ["2.8.1 CE", "2.9 CE"]) assert.equal(status(e, v), "unverified", v);
+  assert.equal(status(e, "2.8 CE"), "affected");
+  assert.equal(status(e, "2.7 CE"), "not_affected");
+});
+
+test("(+/-) r3 S1 Q1: SYNTHETIC QNAP 'QTS 5.1' + unaffected 'QTS 0.0.0 .. < *', no default: above the head unverified", () => {
+  const e: CnaAffected = { vendor: "QNAP", product: "QTS", versions: [{ version: "QTS 5.1", status: "affected" }, { version: "QTS 0.0.0", lessThan: "*", status: "unaffected" }] };
+  for (const v of ["QTS 5.1.2", "QTS 5.2"]) assert.equal(status(e, v), "unverified", v);
+  assert.equal(status(e, "QTS 5.1"), "affected");
+  assert.equal(status(e, "QTS 5.0"), "not_listed");
+});
+
+test("(-) r3 S1: SYNTHETIC a 'QuTS hero' every-version row beside a 'QTS' head: QTS stays not_listed (no head opened), hero stays not_affected", () => {
+  const e: CnaAffected = {
+    vendor: "QNAP",
+    product: "QTS",
+    versions: [{ version: "QTS 5.1", status: "affected" }, { version: "QuTS hero h0.0.0", lessThan: "*", status: "unaffected" }],
+  };
+  assert.ok(!parsers(e).includes("generic:open-head"));
+  assert.equal(status(e, "QTS 5.1.2"), "not_listed");
+  assert.equal(status(e, "QuTS hero h5.2"), "not_affected");
+  assert.equal(status(e, "QTS 5.1"), "affected");
+});
+
+test("(+/-) r3 S2 X7: SYNTHETIC IOS XR '< 6.6.3' + unaffected '0 .. < *', no default: 6.6.25 unverified, the row clears nothing", () => {
+  const xr: CnaAffected = {
+    vendor: "Cisco",
+    product: "Cisco IOS XR Software",
+    versions: [{ version: "0", lessThan: "6.6.3", status: "affected" }, { version: "0", lessThan: "*", status: "unaffected" }],
+  };
+  const r = verdict([normalizeEntry(xr, VENDOR)], "6.6.25");
+  assert.equal(r.status, "unverified");
+  assert.equal(r.rule?.parser, "cisco:xr-maintenance");
+  // The row is the default written as a row: made inert, so 6.6.3 falls to not_listed (no stated default).
+  assert.equal(status(xr, "6.6.3"), "not_listed");
+  assert.equal(status(xr, "6.6.2"), "affected");
+});
+
+test("(+/-) r3 N2 X8: SYNTHETIC IOS XR '< 6.6.3' + unaffected '0.0.0 .. < *': no band for train 0.0, other versions readable", () => {
+  const xr: CnaAffected = {
+    vendor: "Cisco",
+    product: "Cisco IOS XR Software",
+    versions: [{ version: "0", lessThan: "6.6.3", status: "affected" }, { version: "0.0.0", lessThan: "*", status: "unaffected" }],
+  };
+  for (const v of ["6.6.3", "7.0.1"]) assert.equal(status(xr, v), "not_listed", v);
+  assert.equal(status(xr, "6.6.25"), "unverified");
+  assert.ok(!normalizeEntry(xr, VENDOR).rules.some((r) => r.prefix === "0.0"));
 });
