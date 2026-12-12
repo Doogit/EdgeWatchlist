@@ -945,6 +945,11 @@ Deno.test("HS2 the hostile record's text reaches the vendor file as plain JSON s
   eq(c.title, stored.row.title, "title byte-equal to the stored title (no unescaping, no HTML handling)");
   ok(typeof c.title === "string" && (c.title as string).includes("<script>") && (c.title as string).includes("Ignore previous instructions"), "the text is kept as data");
   eq(c.references, stored.row.refs.map((r) => ({ url: r.url, ...(r.name !== undefined ? { name: r.name } : {}), ...(r.tags !== undefined ? { tags: r.tags } : {}) })), "references as stored");
+  // Also against the raw fixture text, so an ingest change that altered the text would show (r2 N3).
+  const rawCna = hostileRec.containers.cna as { title: string; references: { url: string; name?: string; tags?: string[] }[] };
+  eq(c.title, rawCna.title, "title equals the raw record's title");
+  const rawKept = rawCna.references.filter((r) => HOSTILE_KEPT.includes(r.url));
+  eq(c.references, rawKept.map((r) => ({ url: r.url, ...(r.name !== undefined ? { name: r.name } : {}), ...(r.tags !== undefined ? { tags: r.tags } : {}) })), "references (url, name, tags) equal the raw record's kept references");
   const src = findUrlPattern(vendorSchema);
   ok(src !== "", "the vendor schema has a references url pattern");
   const pattern = new RegExp(src);

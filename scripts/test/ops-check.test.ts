@@ -583,6 +583,8 @@ test("U3.7 Q6 a 1.1 body without the queue fields parses, and held-jobs, queue-s
     assert.ok(r.lines.some((l) => l.startsWith(`NOTE ${id}: skipped`) && l.includes("1.1")), r.log);
     assert.ok(!r.lines.some((l) => l.startsWith(`FAIL ${id}: `)), r.log);
   }
+  // The closing line says rules were skipped (r2 N4), not that every rule passed.
+  assert.ok(r.lines.includes("ok ops-check: every rule passed (3 skipped)"), r.log);
 });
 
 test("U3.7 Q6b a 1.2 or later body missing a queue field still fails that rule as not reported", async () => {
