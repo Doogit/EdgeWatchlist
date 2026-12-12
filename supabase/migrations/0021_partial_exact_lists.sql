@@ -6,9 +6,10 @@
 -- backfill pass the flag to the normaliser, which then adds a catch-all unknown rule (parser
 -- d26:partial-list). Set in catalog/ on evidence only.
 --
--- seed_catalog is 0016's function (signature, rules, result fields, publish
--- marks, security definer, empty search_path, grants) with the product's
--- optional boolean "partial_exact_lists" added:
+-- seed_catalog is 0020's function (signature, rules, result fields, publish
+-- marks, security definer, empty search_path, grants, every earlier field's
+-- handling, including 0020's trains, upgrade_url, hosts and hardware_eol_url)
+-- with the product's optional boolean "partial_exact_lists" added:
 --   * the backstop refuses a value that is not a boolean.
 --   * an absent key writes false: catalog/ owns the flag (D-48), so removing
 --     it from a product clears it. A flag change is a real product write and
@@ -88,6 +89,16 @@ begin
                         where jsonb_typeof(e) <> 'string')) then
       raise exception 'seed_catalog: %.vendor.own_filer_org_ids: must be an array of strings when present', loc;
     end if;
+    if jf->'vendor' ? 'hosts'
+       and jsonb_typeof(jf->'vendor'->'hosts') <> 'null'
+       and (jsonb_typeof(jf->'vendor'->'hosts') <> 'array'
+            or exists (select 1 from jsonb_array_elements(jf->'vendor'->'hosts') e
+                        where jsonb_typeof(e) <> 'string')) then
+      raise exception 'seed_catalog: %.vendor.hosts: must be an array of strings or null when present', loc;
+    end if;
+    if jf->'vendor' ? 'hardware_eol_url' and jsonb_typeof(jf->'vendor'->'hardware_eol_url') not in ('string', 'null') then
+      raise exception 'seed_catalog: %.vendor.hardware_eol_url: must be a string or null when present', loc;
+    end if;
     if jsonb_typeof(jf->'products') is distinct from 'array' or jsonb_array_length(jf->'products') = 0 then
       raise exception 'seed_catalog: %.products: must be a non-empty array', loc;
     end if;
@@ -105,6 +116,16 @@ begin
       end if;
       if jp ? 'version_pattern' and jsonb_typeof(jp->'version_pattern') not in ('string', 'null') then
         raise exception 'seed_catalog: %.products[%].version_pattern: must be a string or null when present', loc, pidx;
+      end if;
+      if jp ? 'trains'
+         and jsonb_typeof(jp->'trains') <> 'null'
+         and (jsonb_typeof(jp->'trains') <> 'array'
+              or exists (select 1 from jsonb_array_elements(jp->'trains') e
+                          where jsonb_typeof(e) <> 'object')) then
+        raise exception 'seed_catalog: %.products[%].trains: must be an array of objects or null when present', loc, pidx;
+      end if;
+      if jp ? 'upgrade_url' and jsonb_typeof(jp->'upgrade_url') not in ('string', 'null') then
+        raise exception 'seed_catalog: %.products[%].upgrade_url: must be a string or null when present', loc, pidx;
       end if;
       if jp ? 'partial_exact_lists' and jsonb_typeof(jp->'partial_exact_lists') is distinct from 'boolean' then
         raise exception 'seed_catalog: %.products[%].partial_exact_lists: must be a boolean when present', loc, pidx;
@@ -164,7 +185,7 @@ begin
   end if;
 
   with w as (
-    insert into public.vendors (slug, name, profile, own_filers, own_filer_org_ids, status)
+    insert into public.vendors (slug, name, profile, own_filers, own_filer_org_ids, status, hosts, hardware_eol_url)
     select f->'vendor'->>'slug',
            f->'vendor'->>'name',
            f->'vendor'->>'profile',
@@ -172,7 +193,12 @@ begin
            case when f->'vendor' ? 'own_filer_org_ids'
                 then array(select jsonb_array_elements_text(f->'vendor'->'own_filer_org_ids'))::uuid[]
                 else coalesce(ex.own_filer_org_ids, '{}') end,
-           f->'vendor'->>'status'
+           f->'vendor'->>'status',
+           case when not (f->'vendor' ? 'hosts') then ex.hosts
+                when jsonb_typeof(f->'vendor'->'hosts') = 'array'
+                then array(select jsonb_array_elements_text(f->'vendor'->'hosts'))
+                else null end,
+           case when f->'vendor' ? 'hardware_eol_url' then f->'vendor'->>'hardware_eol_url' else ex.hardware_eol_url end
       from jsonb_array_elements(p_catalog) f
       left join public.vendors ex on ex.slug = f->'vendor'->>'slug'
     on conflict (slug) do update
@@ -180,9 +206,11 @@ begin
            profile = excluded.profile,
            own_filers = excluded.own_filers,
            own_filer_org_ids = excluded.own_filer_org_ids,
-           status = excluded.status
-     where (vendors.name, vendors.profile, vendors.own_filers, vendors.own_filer_org_ids, vendors.status)
-           is distinct from (excluded.name, excluded.profile, excluded.own_filers, excluded.own_filer_org_ids, excluded.status)
+           status = excluded.status,
+           hosts = excluded.hosts,
+           hardware_eol_url = excluded.hardware_eol_url
+     where (vendors.name, vendors.profile, vendors.own_filers, vendors.own_filer_org_ids, vendors.status, vendors.hosts, vendors.hardware_eol_url)
+           is distinct from (excluded.name, excluded.profile, excluded.own_filers, excluded.own_filer_org_ids, excluded.status, excluded.hosts, excluded.hardware_eol_url)
     returning id)
   select coalesce(array_agg(id), '{}'), count(*) into touched, n_vendors from w;
 
@@ -194,7 +222,7 @@ begin
   touched := touched || ids;
 
   with w as (
-    insert into public.products (vendor_id, slug, name, kind, reviewed, platforms, version_hint, version_pattern, partial_exact_lists)
+    insert into public.products (vendor_id, slug, name, kind, reviewed, platforms, version_hint, version_pattern, trains, upgrade_url, partial_exact_lists)
     select ven.id,
            p->>'slug',
            p->>'name',
@@ -203,6 +231,8 @@ begin
            array(select jsonb_array_elements_text(p->'platforms')),
            case when p ? 'version_hint' then p->>'version_hint' else ex.version_hint end,
            p->>'version_pattern',
+           case when p ? 'trains' then nullif(p->'trains', 'null'::jsonb) else ex.trains end,
+           case when p ? 'upgrade_url' then p->>'upgrade_url' else ex.upgrade_url end,
            coalesce((p->>'partial_exact_lists')::boolean, false)
       from jsonb_array_elements(p_catalog) f
      cross join lateral jsonb_array_elements(f->'products') p
@@ -215,10 +245,12 @@ begin
            platforms = excluded.platforms,
            version_hint = excluded.version_hint,
            version_pattern = excluded.version_pattern,
+           trains = excluded.trains,
+           upgrade_url = excluded.upgrade_url,
            partial_exact_lists = excluded.partial_exact_lists,
            retired_at = null
-     where (products.name, products.kind, products.reviewed, products.platforms, products.version_hint, products.version_pattern, products.partial_exact_lists, products.retired_at)
-           is distinct from (excluded.name, excluded.kind, excluded.reviewed, excluded.platforms, excluded.version_hint, excluded.version_pattern, excluded.partial_exact_lists, null::timestamptz)
+     where (products.name, products.kind, products.reviewed, products.platforms, products.version_hint, products.version_pattern, products.trains, products.upgrade_url, products.partial_exact_lists, products.retired_at)
+           is distinct from (excluded.name, excluded.kind, excluded.reviewed, excluded.platforms, excluded.version_hint, excluded.version_pattern, excluded.trains, excluded.upgrade_url, excluded.partial_exact_lists, null::timestamptz)
     returning vendor_id)
   select coalesce(array_agg(vendor_id), '{}'), count(*) into ids, n_products from w;
   touched := touched || ids;
