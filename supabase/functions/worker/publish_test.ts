@@ -508,12 +508,10 @@ Deno.test("V4 cvss_cna and cvss_adp come from the raw record with P1's pick; a c
   for (const o of [f.cvss_cna, s.cvss_adp]) eq(Object.keys(o as Obj).sort(), ["score", "vector", "version"], "exactly score, version, vector");
 });
 
-Deno.test("V7 a container whose picked metric has no vector, a vector that does not parse for its version, or no 0..10 score gives no key, as one with no CVSS (review r3)", async () => {
+Deno.test("V7 a container whose picked metric has no vector or no 0..10 score (which schema 1.0 cannot hold) gives no key", async () => {
   for (const metric of [
     { baseScore: 9.8, vectorString: "" },
     { baseScore: 11, vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" },
-    { baseScore: 9.8, vectorString: "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }, // a 3.0 vector filed as cvssV3_1
-    { baseScore: 9.8, vectorString: "CVSS:3.1/AV:N" }, // truncated
   ]) {
     const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
     rec.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseSeverity: "CRITICAL", ...metric } }];
@@ -903,7 +901,8 @@ type FileRefLike = { kind: string; name: string };
 //   first job of a run (P3).
 // cvssOf (V8): among the metrics of the version P1 picks, the first that P1's isValidCvssMetric accepts (a 0..10
 //   number score and a vector that parses for that version: prefix and every base metric) is published; when none
-//   of that version is valid, no key (V7).
+//   of that version is valid, the first the 1.0 schema can hold (finite 0..10 score, non-empty vector) is published
+//   as filed so the CLI marks the signals invalid (V9); no key only when none can be held (V7) or there is no metric.
 // =====================================================================================================
 import hostileRec from "../ingest-cves/fixtures/synthetic-hostile-CVE-2026-99999.json" with { type: "json" };
 import vendorSchema from "../../../schemas/v1/vendor.1.0.schema.json" with { type: "json" };
@@ -985,6 +984,39 @@ Deno.test("V8 a malformed first metric does not hide a valid later one of the sa
     const f = cveOf(file(w, "vendor", "fortinet"), FORTI);
     eq(f.cvss_cna, { score: 7.5, version: "3.1", vector: good.vectorString }, `${JSON.stringify(bad)} first: the valid second metric`);
   }
+});
+
+Deno.test("V9 when no metric of the picked version is valid, the first one the schema can hold is published as filed, so the CLI marks the signals invalid; no metric at all gives no key (review r3 S1)", async () => {
+  const publishOne = async (metrics: unknown[]) => {
+    const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
+    rec.containers.cna.metrics = metrics;
+    const w = makeWorld(CATALOG);
+    await w.ingest(rec, "2026-11-30T10:00:00Z");
+    queueVendor(w, "fortinet");
+    await w.drain(makePublishHandlers(deps(w)));
+    return cveOf(file(w, "vendor", "fortinet"), FORTI);
+  };
+  const wrongPrefix = "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"; // a 3.0 vector filed as cvssV3_1
+  const truncated = "CVSS:3.1/AV:N";
+  for (const vector of [wrongPrefix, truncated]) {
+    const f = await publishOne([{ cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: vector } }]);
+    eq(f.cvss_cna, { score: 9.8, version: "3.1", vector }, `${vector}: published as filed, never an absent key`);
+  }
+  // Two malformed metrics: the first the schema can hold (a string score cannot be published) goes out.
+  const two = await publishOne([
+    { cvssV3_1: { version: "3.1", baseScore: "9.8", vectorString: wrongPrefix } },
+    { cvssV3_1: { version: "3.1", baseScore: 8.1, vectorString: truncated } },
+    { cvssV3_1: { version: "3.1", baseScore: 7.0, vectorString: wrongPrefix } },
+  ]);
+  eq(two.cvss_cna, { score: 8.1, version: "3.1", vector: truncated }, "first schema-holdable malformed metric");
+  // A valid metric of a lower-priority version does not replace the picked version's malformed one.
+  const lower = await publishOne([
+    { cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: truncated } },
+    { cvssV3_0: { version: "3.0", baseScore: 7.5, vectorString: "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" } },
+  ]);
+  eq(lower.cvss_cna, { score: 9.8, version: "3.1", vector: truncated }, "P1's pick stays on 3.1");
+  const none = await publishOne([{ other: { type: "x", content: {} } }]);
+  ok(!("cvss_cna" in none), "a container with no CVSS metric gives no key");
 });
 
 Deno.test("DR1 during a re-normalisation drain, renormalize_cve is claimed ahead of publish_vendor (nit 1012)", async () => {
