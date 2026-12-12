@@ -97,7 +97,7 @@ Order matters for the flag. The merge changes `catalog/`, so it starts `seed.yml
 
 3. Only then follow the deploy order above (`ingest-cves`, `ingest-kev`, then `worker`, from the merge commit), let the worker re-normalise every published CVE to "7", and run the read-back.
 
-One published field also changes: CVE-2024-20509's Meraki MX entry goes from `exact_only` true to false (its junk values are now `unparsed`, item 2).
+One published field also changes: CVE-2024-20509's Meraki MX entry goes from `exact_only` true to false (its junk values are now `unparsed`, item 2). In the other direction, an entry whose unaffected every-version row is made inert (items 3 and 5) goes from `exact_only` false to true; no hosted entry has that shape.
 
 ## Failed renormalize_cve jobs
 
