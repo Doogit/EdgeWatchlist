@@ -64,7 +64,7 @@ export interface PriorityOptions {
 /** A table level. */
 export type TableLevel = "act" | "schedule" | "track";
 
-/** `check` for unverified items; `unknown` when signals are unavailable. Never "urgent". */
+/** `check` for unverified items; `unknown` when signals are unavailable. Never "urgent" (that is a badge, see `urgent`). */
 export type PriorityLevel = TableLevel | "check" | "unknown";
 
 /** Inputs that fired (ARCHITECTURE section 6), plus `would_be_<level>` for an unverified item. */

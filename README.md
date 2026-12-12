@@ -34,7 +34,7 @@ Anything the matcher cannot parse or compare is reported as `unverified`, never 
 | `packages/cli/` | The CLI MSPs will run (in progress; its commands are stubs) |
 | `catalog/` | Vendors and products with the names filers actually use. CC0. See [catalog/README.md](catalog/README.md) |
 | `supabase/` | Database schema and the Edge Functions that ingest CVE, KEV and EPSS data |
-| `scripts/` | Backfill, ops check (every 6 hours) and repo policy checks, run in GitHub Actions |
+| `scripts/` | Backfill, ops check (every 4 hours) and repo policy checks, run in GitHub Actions |
 | `docs/` | Decisions, architecture, requirements, roadmap, data sources, costs, research |
 
 ## Try the matcher

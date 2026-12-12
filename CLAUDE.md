@@ -40,7 +40,7 @@ Read these before changing anything substantial:
 ## Stack
 
 - Web: React 18, Vite 6, React Router 7 (D-40, 2026-12-07 and 2026-12-08), static files on Netlify. No Netlify Functions in v1 (D-52).
-- Database: Supabase Postgres, Free plan with a keepalive every 6 hours (D-44). Public data only. Migrations in `supabase/migrations/`.
+- Database: Supabase Postgres, Free plan with a keepalive every 4 hours (D-44). Public data only. Migrations in `supabase/migrations/`.
 - Jobs: Supabase Edge Functions (Deno), scheduled with pg_cron, draining the `jobs` table in small batches. They ingest and publish static files.
 - Published data: content-addressed static JSON in a public Supabase Storage bucket, plus `index.json` (D-50, D-53).
 - CLI: `packages/cli`, one binary per OS from `deno compile`, nothing to install (D-51).
@@ -59,7 +59,7 @@ Read these before changing anything substantial:
 | `catalog/vendors/*.json` | Vendors, products, aliases, version patterns. The source of truth; the database is seeded from it. Aliases are edited by hand (D-48) | CC0-1.0 |
 | `supabase/migrations/` | Schema | Apache-2.0 |
 | `supabase/functions/` | Ingestion, worker and publishing (Phase 1 onward) | Apache-2.0 |
-| `scripts/` | Backfill and ops check (every 6 hours), run in GitHub Actions (Phase 1) | Apache-2.0 |
+| `scripts/` | Backfill and ops check (every 4 hours), run in GitHub Actions (Phase 1) | Apache-2.0 |
 | `apps/web/` | In-browser page and coverage page, static (Phase 6) | Apache-2.0 |
 | `docs/` | Decisions, architecture, PRD, roadmap, data sources, costs, research | n/a |
 | `prompts/` | One kickoff prompt per phase. Gitignored, main checkout only (owner, 2026-12-07) | n/a |
