@@ -114,10 +114,9 @@ begin
     end if;
     if jf->'vendor' ? 'hosts'
        and jsonb_typeof(jf->'vendor'->'hosts') <> 'null'
-       and case when jsonb_typeof(jf->'vendor'->'hosts') = 'array'
-                then exists (select 1 from jsonb_array_elements(jf->'vendor'->'hosts') e
-                              where jsonb_typeof(e) <> 'string')
-                else true end then
+       and (jsonb_typeof(jf->'vendor'->'hosts') <> 'array'
+            or exists (select 1 from jsonb_array_elements(jf->'vendor'->'hosts') e
+                        where jsonb_typeof(e) <> 'string')) then
       raise exception 'seed_catalog: %.vendor.hosts: must be an array of strings or null when present', loc;
     end if;
     if jf->'vendor' ? 'hardware_eol_url' and jsonb_typeof(jf->'vendor'->'hardware_eol_url') not in ('string', 'null') then
@@ -143,10 +142,9 @@ begin
       end if;
       if jp ? 'trains'
          and jsonb_typeof(jp->'trains') <> 'null'
-         and case when jsonb_typeof(jp->'trains') = 'array'
-                  then exists (select 1 from jsonb_array_elements(jp->'trains') e
-                                where jsonb_typeof(e) <> 'object')
-                  else true end then
+         and (jsonb_typeof(jp->'trains') <> 'array'
+              or exists (select 1 from jsonb_array_elements(jp->'trains') e
+                          where jsonb_typeof(e) <> 'object')) then
         raise exception 'seed_catalog: %.products[%].trains: must be an array of objects or null when present', loc, pidx;
       end if;
       if jp ? 'upgrade_url' and jsonb_typeof(jp->'upgrade_url') not in ('string', 'null') then
