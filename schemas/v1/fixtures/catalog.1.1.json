@@ -31,15 +31,15 @@
           ],
           "trains": [
             {
-              "train": "7.4",
+              "train": "0.2",
               "eol_date": null,
               "status": "supported",
               "source_url": "https://support.fortinet.com/Information/ProductLifeCycle.aspx",
               "as_of": "2026-12-11"
             },
             {
-              "train": "6.4",
-              "eol_date": null,
+              "train": "0.1",
+              "eol_date": "2000-01-01",
               "status": "end_of_life",
               "source_url": "https://support.fortinet.com/Information/ProductLifeCycle.aspx",
               "as_of": "2026-12-11"
