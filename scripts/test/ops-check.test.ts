@@ -1,4 +1,4 @@
-// U1.8 daily ops check: expected behaviour (D-44, D-58 dated line 2026-12-03).
+// U1.8 ops check: expected behaviour (D-44, D-58 dated line 2026-12-03).
 // Offline: fetch and the clock are injected. Part of `npm test`.
 // The fixtures are synthetic: ops-status has never been deployed, so no real
 // response exists yet. Their shape is the one supabase/tests/ops-status.sql and

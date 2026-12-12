@@ -51,7 +51,7 @@ const ALL_ACTIVE = listBody({ [OPS]: "active", [WEEKLY]: "active" }, { ".github/
 
 // ----------------------------------------------------------------- WATCHED
 
-test("WATCHED is the daily ops check and the weekly scan, and the warn threshold is day 45", () => {
+test("WATCHED is the ops check and the weekly scan, and the warn threshold is day 45", () => {
   assert.deepEqual([...WATCHED].sort(), [OPS, WEEKLY]);
   assert.equal(WARN_AFTER_DAYS, 45);
 });
@@ -586,7 +586,7 @@ test("ops-check.yml: the job reads contents and actions only, and a step watches
   assert.ok(!JSON.stringify(w).includes("secrets."), "no secret");
 });
 
-test("weekly.yml: the inactivity job adds actions: read only, checks the daily workflow and the commit age, and notify still files an issue", () => {
+test("weekly.yml: the inactivity job adds actions: read only, checks the ops-check workflow and the commit age, and notify still files an issue", () => {
   const w = wf("weekly.yml");
   const job = w.jobs.inactivity;
   assert.deepEqual(job.permissions, { contents: "read", actions: "read", issues: "write" });
