@@ -3,7 +3,8 @@
 --   L1-L8   ops.publish_lock: one row (holder uuid, expires_at timestamptz), RLS on, no privilege for anon,
 --           authenticated or service_role. public.publish_lock_try(p_holder uuid, p_ttl_seconds integer) returns
 --           boolean, public.publish_lock_release(p_holder uuid) returns void and ops.publish_bootstrap() are
---           SECURITY DEFINER with an empty search_path, executable by service_role only.
+--           SECURITY DEFINER with an empty search_path. The two lock RPCs are executable by service_role only;
+--           ops.publish_bootstrap() by its owner only (the migration calls it; ops functions are internal).
 --   L9-L18  lock semantics: a free lock is taken; a lock held by another holder is refused until it expires, then
 --           taken over; the same holder renews (expires_at = now() + ttl); only the holder releases it; a null
 --           holder or a ttl that is not positive is refused.
@@ -16,6 +17,9 @@
 --           has no handler for (not renormalize_cve, not a publish kind); queue_depth = pending jobs of any kind;
 --           oldest_pending_at = their oldest created_at; stuck_running_jobs = running jobs whose lease expired more
 --           than 1 hour ago, any kind.
+--   R6-R7   the anon-check self-test rows (dedup_key 'anon-check-selftest-...', claimed and left, then failed by
+--           claim_jobs when the lease expires) count in neither stuck_running_jobs nor failed_jobs; a failed job
+--           with no dedup_key still counts.
 -- Rolled back. Calls go through pg_temp helpers, so a missing object fails one test, not the file.
 
 begin;
@@ -23,7 +27,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(31);
+select plan(34);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -84,8 +88,16 @@ select is_empty($$
 $$, 'L7 PUBLIC, anon and authenticated are not granted execute on any of them');
 select is_empty($$
   select t.sig from t_fn t
-   where to_regprocedure(t.sig) is not null and not has_function_privilege('service_role', to_regprocedure(t.sig), 'execute')
-$$, 'L8 service_role is granted execute on each');
+   where t.sig like 'public.%'
+     and to_regprocedure(t.sig) is not null and not has_function_privilege('service_role', to_regprocedure(t.sig), 'execute')
+$$, 'L8 service_role is granted execute on publish_lock_try and publish_lock_release');
+select is(
+  pg_temp.val($q$select coalesce(string_agg(a.grantee::regrole::text, ',' order by a.grantee::regrole::text), '-')
+                   from aclexplode((select coalesce(proacl, acldefault('f', proowner)) from pg_proc
+                                     where oid = to_regprocedure('ops.publish_bootstrap()'))) a
+                  where a.privilege_type = 'EXECUTE' and a.grantee <> 0$q$) || '|' ||
+  pg_temp.val($q$select has_function_privilege('service_role', to_regprocedure('ops.publish_bootstrap()'), 'execute')::text$q$),
+  'postgres|false', 'L8b ops.publish_bootstrap() is executable by its owner only (no service_role grant)');
 
 -- ---------------------------------------------------------- L9-L18 semantics
 -- Holders: A 1111..., B 2222..., C 3333.... now() is fixed in this transaction, so expiry is simulated by moving
@@ -98,7 +110,7 @@ select is(pg_temp.val($q$select public.publish_lock_try('11111111-1111-4111-8111
   'true', 'L9 a free lock is taken');
 select is(pg_temp.val($q$select public.publish_lock_try('22222222-2222-4222-8222-222222222222', 160)::text$q$),
   'false', 'L10 a lock held by another run and not expired is refused');
-select is(pg_temp.val($q$select format('%s|%s', holder, expires_at = now() + interval '160 seconds') from ops.publish_lock$q$),
+select is(pg_temp.val($q$select format('%s|%s', holder, (expires_at = now() + interval '160 seconds')::text) from ops.publish_lock$q$),
   '11111111-1111-4111-8111-111111111111|true', 'L11 the refused try leaves the first holder and its expiry');
 select is(
   pg_temp.val($q$select public.publish_lock_try('11111111-1111-4111-8111-111111111111', 300)::text$q$) || '|' ||
@@ -195,7 +207,7 @@ insert into public.jobs (kind, payload, dedup_key, status, created_at, locked_un
 select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
 
 select is(
-  pg_temp.val($q$select format('%s|%s', held_jobs, oldest_held_at = now() - interval '2 hours') from public.ops_status$q$),
+  pg_temp.val($q$select format('%s|%s', held_jobs, (oldest_held_at = now() - interval '2 hours')::text) from public.ops_status$q$),
   '2|true', 'R1 held_jobs counts only pending jobs of a kind with no released handler (not renormalize_cve, not a publish kind)');
 select is(pg_temp.val('select queue_depth::text from public.ops_status'), '5',
   'R2 queue_depth counts every pending job, any kind (not running, done or failed)');
@@ -207,8 +219,19 @@ select is(pg_temp.val('select stuck_running_jobs::text from public.ops_status'),
 delete from public.jobs where status = 'pending';
 select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
 select is(
-  pg_temp.val($q$select format('%s|%s|%s|%s', held_jobs, oldest_held_at is null, queue_depth, oldest_pending_at is null) from public.ops_status$q$),
+  pg_temp.val($q$select format('%s|%s|%s|%s', held_jobs, (oldest_held_at is null)::text, queue_depth, (oldest_pending_at is null)::text) from public.ops_status$q$),
   '0|true|0|true', 'R5 with no pending job: held_jobs 0, queue_depth 0, both oldest timestamps null');
+
+-- Left from R1-R5: r-stuck (running, lease expired 2 h ago), r-late, r-live, r-done and r-failed (failed).
+insert into public.jobs (kind, payload, dedup_key, status, created_at, locked_until, max_attempts) values
+  ('publish_index', '{"selftest": true}', 'anon-check-selftest-r6-running', 'running', now() - interval '3 hours', now() - interval '2 hours', 1),
+  ('publish_index', '{"selftest": true}', 'anon-check-selftest-r6-failed',  'failed',  now() - interval '3 hours', null, 1),
+  ('publish_catalog', '{}', null, 'failed', now() - interval '3 hours', null, 1);
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+select is(pg_temp.val('select stuck_running_jobs::text from public.ops_status'), '1',
+  'R6 an anon-check self-test row left running with an expired lease is not a stuck running job');
+select is(pg_temp.val('select failed_jobs::text from public.ops_status'), '2',
+  'R7 a self-test row failed by claim_jobs is not a failed job; a failed job with no dedup_key still counts');
 
 select * from finish();
 rollback;

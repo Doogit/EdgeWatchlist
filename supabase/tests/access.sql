@@ -364,10 +364,10 @@ select results_eq($$
            acldefault('f', (select proowner from pg_proc where oid = to_regprocedure(v.f))))) a
    where a.privilege_type = 'EXECUTE'
    group by f order by f
-$$, $$ values ('ops.publish_bootstrap()', 'postgres,service_role'),
+$$, $$ values ('ops.publish_bootstrap()', 'postgres'),
               ('public.publish_lock_release(uuid)', 'postgres,service_role'),
               ('public.publish_lock_try(uuid, integer)', 'postgres,service_role') $$,
-  'the publish lock RPCs and ops.publish_bootstrap() are executable by their owner and service_role only');
+  'the publish lock RPCs are executable by their owner and service_role only; ops.publish_bootstrap() by its owner only');
 
 -- ------------------------------------------ published bucket (U3.2, D-50)
 
