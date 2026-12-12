@@ -182,6 +182,7 @@ const REAL: Record<string, string[]> = {
   qsirch: ["7.0.3.0"],
   "qsync-central": ["5.0.0.4", "5.0.0.6", "5.0.0.7", "5.1.0.2"],
   "quftp-service": ["1.4.6", "1.5.5", "1.6.5"],
+  qumagie: ["2.9.1", "2.9.2"],
   qurouter: ["2.6.4.001", "2.7.2.113"],
   "smedio-dtcp-move": ["1.4.5"],
   "video-station": ["5.8.5", "5.8.8"],
