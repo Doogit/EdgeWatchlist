@@ -389,6 +389,22 @@ test("U3.9: lifecycle rows, upgrade_url, hosts and hardware_eol_url reach produc
     const again = await seedCatalog({ url, key, dir });
     assert.deepEqual(again.vendors_queued, [], "a repeat queues nothing");
 
+    // Each field alone is a real change: none may drop out of the "is distinct from" checks.
+    // biome-ignore lint/suspicious/noExplicitAny: matches edit()'s callback type
+    const single: [string, (j: any) => void, (v: Row | undefined, p: Row | undefined) => unknown, unknown][] = [
+      ["hosts", (j) => (j.vendor.hosts = ["docs.netgate.com"]), (v) => v?.hosts, ["docs.netgate.com"]],
+      ["hardware_eol_url", (j) => (j.vendor.hardware_eol_url = `${U39_HW}-2`), (v) => v?.hardware_eol_url, `${U39_HW}-2`],
+      ["upgrade_url", (j) => (j.products[0].upgrade_url = `${U39_UPGRADE}?v=2`), (_v, p) => p?.upgrade_url, `${U39_UPGRADE}?v=2`],
+    ];
+    for (const [label, mutate, read, want] of single) {
+      edit(dir, "pfsense.json", mutate);
+      const one = await seedCatalog({ url, key, dir });
+      assert.deepEqual(one.vendors_queued, ["pfsense"], `a change to only ${label} queues the vendor`);
+      s = await snapshot();
+      const vv = s.vendors.find((x) => x.slug === "pfsense");
+      assert.deepEqual(read(vv, s.products.find((x) => x.vendor_id === vv?.id && x.slug === slugs[0])), want, `${label} read back`);
+    }
+
     edit(dir, "pfsense.json", (j) => {
       j.products[0].trains[1].status = "unknown";
     });
@@ -413,6 +429,22 @@ test("U3.9: lifecycle rows, upgrade_url, hosts and hardware_eol_url reach produc
       assert.equal(p?.trains, null, `${slug}: trains`);
       assert.equal(p?.upgrade_url, null, `${slug}: upgrade_url`);
     }
+  });
+});
+
+test("U3.9: an empty trains or hosts array is kept as given, not turned into null", async () => {
+  await clearAll();
+  await withTemp(async (dir) => {
+    const slugs = withLifecycle(dir);
+    edit(dir, "pfsense.json", (j) => {
+      j.vendor.hosts = [];
+      j.products[0].trains = [];
+    });
+    await seedCatalog({ url, key, dir });
+    const s = await snapshot();
+    const v = s.vendors.find((x) => x.slug === "pfsense");
+    assert.deepEqual(v?.hosts, []);
+    assert.deepEqual(s.products.find((p) => p.vendor_id === v?.id && p.slug === slugs[0])?.trains, []);
   });
 });
 

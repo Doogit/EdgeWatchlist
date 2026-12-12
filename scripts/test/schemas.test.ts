@@ -665,6 +665,7 @@ test("catalog 1.1 (U3.9): a full train row, an eol_date null row and a \"*\" unk
   ok(catalogWith({ trains: [STAR_ROW] }), '"*" row');
   ok(catalogWith({ trains: [] }), "empty trains");
   ok(catalogWith({ upgrade_url: null }, { hosts: [], hardware_eol_url: null }), "null links and empty hosts");
+  ok(catalogWith({ trains: null }, { hosts: null }), "null trains and hosts, as the database stores them when not recorded");
 });
 
 test("catalog 1.1 (U3.9): every train-row key is required, types are closed, status is an open enum and unknown keys pass", async () => {
