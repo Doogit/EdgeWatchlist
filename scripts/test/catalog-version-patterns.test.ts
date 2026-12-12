@@ -580,6 +580,10 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 //   4.0.21", so 4.0.0 to 4.0.20 would give not_affected (r1 S2; pinned below).
 // Fireware OS is held too (see N2b).
 const HELD_NO_PATTERN = [
+  "unifi-network-application",
+  "ltu-ptp",
+  "unifi-protect-application",
+  "unifi-access-application",
   "cisco-license-on-prem",
   "cisco-finesse",
   "cisco-telepresence-video-communication-server-vcs-expressway",
@@ -633,7 +637,7 @@ for (const c of PATTERNS.filter((c) => c.hint))
 test("P6: the 44 U2.4e products, QuMagie, the 16 Ubiquiti ones and the 12 earlier ones carry a pattern; the 19 held products carry none; 8 hints stay empty", () => {
   assert.equal(PATTERNS.length, 73);
   assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 73);
-  assert.equal(HELD_NO_PATTERN.length, 15);
+  assert.equal(HELD_NO_PATTERN.length, 19);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 8);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
@@ -744,6 +748,21 @@ for (const [id, entries, slug, version, want] of [
     assert.equal(typeof vp, "string", "version_pattern not set");
     assert.ok(new RegExp(vp as string).test(version), `pattern accepts ${version}`);
     assert.equal(verdictOf([...entries], slug, version), want);
+  });
+// Why Protect and Access are held (r1 M1, S2): under the UniFi pattern these real records would clear a version their
+// own description calls affected. If a matcher change makes these unverified, the products can take the pattern.
+// CVE-2026-21633: "6.1.79 and earlier", written as 6.1.79 to < 6.2.72.
+const PROTECT_21633 = [ubnt("UniFi Protect Application", { version: "6.1.79", lessThan: "6.2.72" })];
+// CVE-2025-52665: "fixed in Version 4.0.21", written as 3.3.22 to <= 3.4.31.
+const ACCESS_52665 = [ubnt("UniFi Access Application", { version: "3.3.22", lessThanOrEqual: "3.4.31" })];
+for (const [id, entries, slug, version] of [
+  ["CVE-2026-21633", PROTECT_21633, "unifi-protect-application", "6.0.34"],
+  ["CVE-2026-21633", PROTECT_21633, "unifi-protect-application", "5.3.45"],
+  ["CVE-2025-52665", ACCESS_52665, "unifi-access-application", "4.0.20"],
+] as const)
+  test(`H-why: ${id} ${slug} ${version} would be not_affected under the UniFi pattern, so ${slug} stays held`, () => {
+    assert.ok(get(slug).version_pattern == null, `${slug} must stay held`);
+    assert.equal(evaluate(entries.map((a) => normalizeEntry(a)), { version, versionPattern: UNIFI }).status, "not_affected");
   });
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
