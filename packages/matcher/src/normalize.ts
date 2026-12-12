@@ -1,6 +1,6 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
-import { genericClean, profileFor, type Profile } from "./profiles.ts";
+import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, type Profile } from "./profiles.ts";
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
@@ -149,10 +149,12 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // An unaffected unparsed or unspecified rule is ignored by evaluate, so it does not make the entry more than
   // exact-only; at least one real exact rule is still needed. An unaffected rule covering every version is the
   // default written as a row (N3, 2026-12-11): inert too, and turned into an ignored row below so it clears nothing.
-  // "0.0.0 .. < *" and "0.0 .. < *" cover every version too (review r2 S1).
-  const allRow = (r: Rule) =>
-    r.status === "unaffected" &&
-    (r.kind === "all" || (r.kind === "range" && r.hi === undefined && r.prefix === undefined && r.qualifier === undefined && r.lo !== undefined && /^0+(\.0+)*$/.test(r.lo)));
+  // "0.0.0 .. < *" and "0.0 .. < *" cover every version too (review r2 S1). A row with a qualifier ("0.0.0 CE .. < *")
+  // is the default row only for rules that apply to the same platform: qualifiers equal, or either has none, as in
+  // evaluate (review r3 S1).
+  const samePlatform = (a: Rule, b: Rule) =>
+    a.qualifier === undefined || b.qualifier === undefined || normalizeForEquality(a.qualifier) === normalizeForEquality(b.qualifier);
+  const allRow = (r: Rule) => everyVersionUnaffected(r) && (r.qualifier === undefined || rules.some((x) => x.kind === "exact" && samePlatform(x, r)));
   const inert = (r: Rule) => ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected") || allRow(r);
   const exactOnly = defaultStatus !== "affected" && rules.some((r) => r.kind === "exact") && rules.every((r) => r.kind === "exact" || inert(r));
   // Non-vendor filer (D-26), or the vendor on a product the catalog flags partial_exact_lists (D-26, 2026-12-11).
@@ -166,17 +168,24 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
         ? PARTIAL_LIST_PARSER
         : undefined;
   if (catchAll) {
-    for (const [i, r] of rules.entries()) if (allRow(r)) rules[i] = { kind: "unspecified", status: "unaffected", parser: r.parser, raw: r.raw };
+    for (const [i, r] of rules.entries()) if (allRow(r)) rules[i] = ignoredRow(r);
     rules.push({ kind: "all", status: "unknown", parser: catchAll, raw: {} });
   }
   // A two-part affected exact under default unaffected ("2025.1", CVE-2025-12196) does not say where it ends;
   // WatchGuard writes the same value as a range start. Versions above it that no other rule decides are
   // unverified (D-26, 2026-12-11). Exacts with three or more parts are read as written. An unaffected row covering
   // every version is the default written as a row (N3): it opens heads like default unaffected and is made inert
-  // once a head is added, so it clears nothing above the head (review r1 S1).
+  // once a head is added, so it clears nothing above the head (review r1 S1). A qualified row does this only for
+  // heads on its platform (review r3 S1).
   if (defaultStatus === "unaffected" || (defaultStatus === "unknown" && rules.some(allRow))) {
-    const heads = rules.filter((r) => r.kind === "exact" && r.status === "affected" && twoPart(r.value));
-    for (const [i, r] of rules.entries()) if (heads.length && allRow(r)) rules[i] = { kind: "unspecified", status: "unaffected", parser: r.parser, raw: r.raw };
+    const heads = rules.filter(
+      (r) =>
+        r.kind === "exact" &&
+        r.status === "affected" &&
+        twoPart(r.value) &&
+        (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r))),
+    );
+    for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => samePlatform(h, r))) rules[i] = ignoredRow(r);
     for (const h of heads) {
       if (rules.some((r) => r.parser === OPEN_HEAD_PARSER && r.lo === h.value && r.qualifier === h.qualifier)) continue;
       rules.push({ kind: "range", status: "unknown", lo: h.value, qualifier: h.qualifier, parser: OPEN_HEAD_PARSER, raw: h.raw });
