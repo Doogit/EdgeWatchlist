@@ -68,6 +68,7 @@ function fakeDeps(opts: {
   recordTexts?: Record<string, string>; // raw record text by cve id (wins over records)
   recordStatus?: number; // status for every record fetch except the planned 404s
   maxPullIns?: number;
+  pullTextChars?: number;
   fetch?: (url: string, base: () => Promise<Fetched>) => Promise<Fetched>;
   now?: () => number;
   applyFails?: boolean;
@@ -139,6 +140,7 @@ function fakeDeps(opts: {
     },
     log: (line) => calls.logs.push(line),
     maxPullIns: opts.maxPullIns ?? 20,
+    pullTextChars: opts.pullTextChars ?? H.PULL_TEXT_CHARS,
     now: opts.now ?? (() => performance.now()),
     sleep: (ms) => {
       calls.sleeps.push(ms);
@@ -482,6 +484,63 @@ Deno.test("C3 the next run finds the rest: records already held are not fetched 
   const { deps, calls } = fakeDeps({ cursor: `${FP}|pending`, held: { "CVE-2022-40684": "kev", "CVE-2023-20198": "kev" }, maxPullIns: 1 });
   await handle(req(SECRET), deps);
   eq(calls.fetched.filter(isRecordUrl).map(idOf), ["CVE-2023-27997"], "the next candidate");
+});
+
+// ---------------------------------------------------------------- pull-in text budget
+
+Deno.test("X1 the text budget is 8 MiB, the same as ingest-cves's batch budget", () => {
+  eq(H.PULL_TEXT_CHARS, 8 * 1024 * 1024, "PULL_TEXT_CHARS");
+});
+
+// The first candidate's record answers at once, the others after 5 ms, so the
+// first worker comes back for more while the other three are still in flight.
+async function budgetAt(budget: (firstLen: number) => number): Promise<string[]> {
+  const firstLen = JSON.stringify(fortiRec).length;
+  const { deps, calls } = fakeDeps({
+    maxPullIns: 5,
+    pullTextChars: budget(firstLen),
+    fetch: async (url, base) => {
+      if (url !== KEV_URL && idOf(url) !== CANDIDATES[0]) await new Promise((r) => setTimeout(r, 5));
+      return base();
+    },
+  });
+  await handle(req(SECRET), deps);
+  return calls.fetched.filter(isRecordUrl).map(idOf);
+}
+
+Deno.test("X4 (-) fetched text exactly at the budget stops new fetches: the budget counts characters", async () => {
+  const fetched = await budgetAt((len) => len);
+  eq(fetched, CANDIDATES.slice(0, H.FETCH_CONCURRENCY), "the fifth candidate is not started");
+});
+
+Deno.test("X5 (+) fetched text one character under the budget lets the next fetch start", async () => {
+  const fetched = await budgetAt((len) => len + 1);
+  eq(fetched, CANDIDATES, "the fifth candidate is started");
+});
+
+Deno.test("X2 (-) once fetched text reaches the budget no new record fetch starts; the rest wait, none dropped", async () => {
+  const { deps, calls } = fakeDeps({ maxPullIns: 5, pullTextChars: 1 });
+  await handle(req(SECRET), deps);
+  const a = calls.apply[0];
+  const fetched = calls.fetched.filter(isRecordUrl).map(idOf);
+  ok(fetched.length >= 1 && fetched.length <= H.FETCH_CONCURRENCY, `at most one round of in-flight fetches (got ${fetched.length})`);
+  ok(fetched.length < CANDIDATES.length, "the budget stopped new fetches");
+  eq(fetched, CANDIDATES.slice(0, fetched.length), "fetches start in candidate order (a whole prefix)");
+  eq(a.stats.pull_deferred, CANDIDATES.length - fetched.length, "every candidate not fetched is deferred");
+  eq(a.stats.budget_cut, true, "budget_cut");
+  ok(a.stats.deadline_cut !== true, "not reported as a deadline cut");
+  eq(a.cursorTo, `${FP}|pending`, "pending: the next run picks up the rest");
+  const fetchedWithRecord = fetched.filter((id) => IDS.includes(id));
+  eq(a.pulled.map((r) => r.cve_id), fetchedWithRecord, "every fetched record is kept, none thrown away");
+});
+
+Deno.test("X3 (+) under the budget every candidate is fetched and the run completes", async () => {
+  const { deps, calls } = fakeDeps({ maxPullIns: 5 });
+  await handle(req(SECRET), deps);
+  const a = calls.apply[0];
+  eq(calls.fetched.filter(isRecordUrl).map(idOf), CANDIDATES, "all five fetched");
+  ok(a.stats.budget_cut === undefined, "no budget_cut");
+  eq(a.cursorTo, CURSOR_DONE, "complete");
 });
 
 Deno.test("C4 held as kev or since_2024 are not fetched at all", async () => {
@@ -881,6 +940,7 @@ Deno.test("T2 past the deadline no new record fetch starts; the rest is deferred
   eq(calls.apply.length, 1, "the run is closed with an apply");
   eq(calls.apply[0].cursorTo, `${FP}|pending`, "pending");
   eq(calls.apply[0].stats.deadline_cut, true, "stats.deadline_cut");
+  ok(calls.apply[0].stats.budget_cut === undefined, "not reported as a budget cut");
   ok(calls.apply[0].stats.pull_deferred >= 1, "deferred count");
 });
 

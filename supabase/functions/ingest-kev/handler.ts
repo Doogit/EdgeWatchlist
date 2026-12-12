@@ -58,17 +58,25 @@ const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 1000;
 export const MAX_RETRY_WAIT_MS = RETRY_DELAY_MS * (MAX_ATTEMPTS - 1); // the longest single wait
 
-// Record fetches in flight at once: at most 4 records (LIMITS.maxRecordChars,
-// 4 MiB, each) held.
+// Record fetches in flight at once. Fetched texts are kept until the apply;
+// PULL_TEXT_CHARS bounds what one run holds.
 export const FETCH_CONCURRENCY = 4;
 
 // Records pulled in per run. A record fetch is about 0.1-0.5 s and its parse
 // a few ms of CPU (the 2.3 MB CVE-2024-20481 takes 64 to 92 ms locally; one at
-// the 4 MiB cap perhaps 250 ms, more on hosted); 20 keeps the run inside 2 s
-// CPU and the deadline only while records over 1 MiB stay rare (a handful in
-// cvelistV5 today), not for 20 records at the cap. The rest wait for the next run (cursor
-// "pending").
+// the 4 MiB cap perhaps 250 ms, more on hosted). Large records are bounded by
+// PULL_TEXT_CHARS (about 4 to 6 records at the 4 MiB cap per run), so 20 is for
+// normal-size records. The rest wait for the next run (cursor "pending").
 export const MAX_PULL_INS = 20;
+
+// A run keeps every fetched record text until its apply, which sends the parsed
+// rows in one RPC body. So no new record fetch starts once the fetched text
+// reaches this (stats.budget_cut); the candidates not fetched are deferred and
+// the cursor stays pending, so the next run takes them. Fetches still in flight
+// finish and are kept: at most this plus FETCH_CONCURRENCY records at
+// LIMITS.maxRecordChars (each up to one chunk over), about 24 MiB, not
+// MAX_PULL_INS x 4 MiB. Same as ingest-cves's BATCH_TEXT_CHARS.
+export const PULL_TEXT_CHARS = 8 * 1024 * 1024;
 
 const HELD_CHUNK = 2000; // ids per ingest_kev_held call
 const PLACEHOLDER_UPSTREAM_AT = "1970-01-01T00:00:00.000Z"; // parseRecord needs a DeltaItem; the pull-in path ignores it
@@ -82,10 +90,11 @@ export interface KevRunStats {
   candidates: number; // pull-in candidates after planPullIns
   pulled: number; // records sent in p_pulled; after the apply, the ones it stored
   pull_skipped?: number; // after the apply: pulls it kept out (held or newer record, K4)
-  pull_deferred: number; // candidates not attempted because of the cap or the deadline
+  pull_deferred: number; // candidates not attempted because of the cap, the text budget or the deadline
   near_miss: number;
   pull_skipped_tried: number; // candidates left out because their pull-in failed within the last 7 days
   deadline_cut?: boolean;
+  budget_cut?: boolean; // PULL_TEXT_CHARS stopped new record fetches; the rest wait for the next run
   version_unchecked?: boolean; // stored or fetched catalogVersion is not YYYY.MM.DD: the older-feed check was off
 }
 
@@ -130,6 +139,7 @@ export interface Deps {
   fetchText(url: string): Promise<FetchResult>;
   log(line: string): void;
   maxPullIns: number;
+  pullTextChars: number; // no new record fetch once this run's fetched record text reaches this
   now(): number; // milliseconds, monotonic (performance.now in production)
   sleep(ms: number): Promise<void>;
 }
@@ -265,7 +275,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     stats.near_miss = plan.issues.length;
 
     // Fetch phase: the first maxPullIns eligible candidates, concurrent, under
-    // the deadline. Parsing waits until every fetch has settled.
+    // the deadline and the text budget (PULL_TEXT_CHARS). Parsing waits until
+    // every fetch has settled.
     const wanted = eligible.slice(0, Math.max(0, deps.maxPullIns));
     // A record fetch that fails after its retries (5xx, 403, timeout, refused
     // redirect) is that CVE's own problem and may pass: it becomes a
@@ -274,14 +285,16 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const texts: (string | null)[] = []; // by index into wanted; null for a 404
     const fetchErrors: (string | undefined)[] = []; // by index into wanted
     let next = 0;
+    let textChars = 0;
     const worker = async (): Promise<void> => {
-      while (next < wanted.length && deps.now() < deadline) {
+      while (next < wanted.length && deps.now() < deadline && textChars < deps.pullTextChars) {
         const i = next++;
         try {
           const url = recordUrl(wanted[i].cve_id);
           if (url === null) throw new RunError(`no record URL for ${wanted[i].cve_id}`); // entries hold valid ids only
           const r = await fetchRetry(url, `record fetch for ${wanted[i].cve_id}`, true);
           texts[i] = r === null ? null : r.text;
+          textChars += r === null ? 0 : r.text.length;
         } catch (e) {
           fetchErrors[i] = e instanceof Error ? e.message : String(e);
         }
@@ -289,7 +302,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     };
     await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, wanted.length) }, worker));
     const attempted = next;
-    if (attempted < wanted.length) stats.deadline_cut = true;
+    // Each limit that held when the fetches stopped is reported; both may.
+    if (attempted < wanted.length) {
+      if (deps.now() >= deadline) stats.deadline_cut = true;
+      if (textChars >= deps.pullTextChars) stats.budget_cut = true;
+    }
     stats.pull_deferred = eligible.length - attempted;
 
     // Parse phase.

@@ -2,8 +2,9 @@
 // the service-role key, fetch, console). No client library: plain fetch.
 // Needs `[functions.ingest-kev] verify_jwt = false` (see 0004_function_auth.sql).
 import { SECRET_ENV } from "../_shared/auth.ts";
+import { readCapped } from "../ingest-cves/fetch.ts";
 import { type Catalog, LIMITS } from "../ingest-cves/parse.ts";
-import { type Db, FETCH_TIMEOUT_MS, type FetchResult, handle, type KevApplyArgs, MAX_PULL_INS, RPC_TIMEOUT_MS } from "./handler.ts";
+import { type Db, FETCH_TIMEOUT_MS, type FetchResult, handle, type KevApplyArgs, MAX_PULL_INS, PULL_TEXT_CHARS, RPC_TIMEOUT_MS } from "./handler.ts";
 import { KEV_LIMITS, KEV_URL } from "./parse.ts";
 
 const CATALOG_ROW_LIMIT = 1000; // PostgREST max_rows; a full page may be truncated
@@ -91,29 +92,13 @@ function restDb(): Db {
   };
 }
 
-// Reads at most capChars characters of the body, then stops: an oversize body
+// Stops reading within one chunk past the cap (readCapped): an oversize body
 // comes back as text longer than the cap, which the parser rejects. No
 // redirects (a redirect throws), and a timeout on the whole fetch.
 async function fetchText(url: string): Promise<FetchResult> {
   const cap = url === KEV_URL ? KEV_LIMITS.maxFeedChars : LIMITS.maxRecordChars;
   const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  const contentType = res.headers.get("content-type");
-  if (res.body === null) return { status: res.status, text: "", contentType };
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
-      if (text.length > cap) break;
-    }
-    if (text.length <= cap) text += decoder.decode();
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  return { status: res.status, text, contentType };
+  return { status: res.status, text: await readCapped(res, cap), contentType: res.headers.get("content-type") };
 }
 
 Deno.serve((req) =>
@@ -123,6 +108,7 @@ Deno.serve((req) =>
     fetchText,
     log: (line) => console.log(line),
     maxPullIns: MAX_PULL_INS,
+    pullTextChars: PULL_TEXT_CHARS,
     now: () => performance.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }),
