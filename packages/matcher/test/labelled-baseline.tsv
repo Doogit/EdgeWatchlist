@@ -1,7 +1,7 @@
 cve_id	vendor	product	version	expected	status	reason
 CVE-2023-25610	fortinet	fortios	7.2.1	affected	unverified	product name not yet mapped: FortiOS-6K7K, FortiWeb
-CVE-2023-47219	qnap	qumagie	2.2.0	affected	unverified	version pattern not set
-CVE-2023-47219	qnap	qumagie	2.2.1	not_affected	unverified	version pattern not set
+CVE-2023-47219	qnap	qumagie	2.2.0	affected	affected	>= 2.2 and < 2.2.1
+CVE-2023-47219	qnap	qumagie	2.2.1	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2024-20478	cisco	cisco-application-policy-infrastructure-controller-apic	6.0(6b)	affected	unverified	version pattern not set
 CVE-2024-20509	cisco	cisco-meraki-mx-firmware	18.107.12	affected	unverified	version pattern not set
 CVE-2024-22397	sonicwall	sonicos	7.1.1-7047	affected	unverified	version pattern not set

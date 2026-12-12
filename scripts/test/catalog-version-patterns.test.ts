@@ -182,6 +182,7 @@ const REAL: Record<string, string[]> = {
   qsirch: ["7.0.3.0"],
   "qsync-central": ["5.0.0.4", "5.0.0.6", "5.0.0.7", "5.1.0.2"],
   "quftp-service": ["1.4.6", "1.5.5", "1.6.5"],
+  qumagie: ["2.9.1", "2.9.2"],
   qurouter: ["2.6.4.001", "2.7.2.113"],
   "smedio-dtcp-move": ["1.4.5"],
   "video-station": ["5.8.5", "5.8.8"],
@@ -211,6 +212,7 @@ const THIN = new Set([
   "notes-station-3",
   "qcalagent",
   "qsirch",
+  "qumagie",
   "qurouter",
   "smedio-dtcp-move",
   "video-station",
@@ -290,6 +292,10 @@ PATTERNS.push(
   X("hybriddesk-station", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part version from App Center, for example 4.3.4",
     ["4.3.4"],
     ["4.3.x","4.3","4.3.4.1","v4.3.4","4.3.4 ( 2024/02/26 )","4.34"]),
+  // Released from the U2.4e hold: NV5 is live, so CVE-2025-52425's equal-bound "2.7.x < 2.7.0" is unparsed (unverified).
+  X("qumagie", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part version from App Center, for example 2.9.2",
+    ["2.9.2","2.9.1","2.2.1"],
+    ["2.9.x","2.9","2.x","2.9.2.1","v2.9.2","2.9.2 build 20260101","29.2"]),
   X("network-virtual-switch", String.raw`^(?:QTS |QuTS hero h|QuTS cloud c)\d\.\d\.\d{1,2}\.\d{4}(?: build \d{8})?$`, "NAS firmware version with its OS name, for example QTS 5.2.1.2930 build 20241025, QuTS hero h5.2.1.2929 or QuTS cloud c5.2.3.3006 (build optional). Write QuTS cloud as two words. Not the app version.",
     ["QTS 5.2.1.2930 build 20241025","QuTS hero h5.2.1.2929","QuTS cloud c5.2.3.3006","QTS 5.1.7.2770"],
     // "QuTScloud" (one word) is a different qualifier in the qnap profile, so it must stay unverified (r4 N3)
@@ -470,7 +476,6 @@ const HINTS: Record<string, string> = {
 };
 for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // Held in U2.4e (no pattern, no hint), one reason each:
-// - qumagie: CVE-2025-52425 has an equal-bound range that needs NV5 rules; hosted rules are renormalised to NV5 after release.
 // - sonicos: records write "SonicOS <build>" and Gen6 builds like 6.5.5.1-6n, which the matcher does not compare.
 // - cisco-application-policy-infrastructure-controller-apic and cisco-meraki-mx-firmware: a pattern would turn
 //   labelled rows (CVE-2024-20478, CVE-2024-20509) into not_listed, a D-63 failure.
@@ -508,7 +513,6 @@ const HELD_NO_PATTERN = [
   "cisco-meraki-mv-firmware",
   "cisco-campus-gateway-software",
   "cisco-ise-passive-identity-connector",
-  "qumagie",
   "cisco-meraki-mx-firmware",
   "cisco-application-policy-infrastructure-controller-apic",
   "sonicos",
@@ -550,10 +554,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (11: Meraki MR left the list when it was held in U2.4e); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products plus the 12 earlier ones carry a pattern; the 16 held products carry none; 11 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 56);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 56);
-  assert.equal(HELD_NO_PATTERN.length, 16);
+test("P6: the 44 U2.4e products, QuMagie and the 12 earlier ones carry a pattern; the 15 held products carry none; 11 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 57);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 57);
+  assert.equal(HELD_NO_PATTERN.length, 15);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 11);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
@@ -604,9 +608,30 @@ for (const [id, slug, version, want] of [
   ["CVE-2026-22896", "network-virtual-switch", "QuTS cloud c5.2.4.3041", "not_affected"],
   ["CVE-2025-29895", "qsync-central", "5.0.0.3_20260119", "affected"],
   ["CVE-2025-29895", "qsync-central", "5.0.0.4_20260120", "not_affected"],
+  ["CVE-2026-50612", "qumagie", "2.9.1", "affected"],
+  ["CVE-2026-50612", "qumagie", "2.9.2", "not_affected"],
+  ["CVE-2026-41545", "qumagie", "2.9.0", "affected"],
 ] as const)
   test(`N5 evaluate: ${id} ${slug} ${version} is ${want}`, () => {
     assert.equal(verdictOf(pilotAffected(id), slug, version), want);
+  });
+// CVE-2025-52425 (QuMagie), the real entry copied from the hosted record: an equal-bound range "2.7.x < 2.7.0" under
+// defaultStatus unaffected. It must never clear a version, so 2.7.0 and an unlisted 2.6.9 are unverified, not not_affected.
+// The pattern must accept the version, so the unverified comes from the range, not from a missing or rejecting pattern.
+const QUMAGIE_52425: CnaAffected[] = [
+  {
+    vendor: "QNAP Systems Inc.",
+    product: "QuMagie",
+    defaultStatus: "unaffected",
+    versions: [{ version: "2.7.x", lessThan: "2.7.0", versionType: "custom", status: "affected" }],
+  },
+];
+for (const version of ["2.7.0", "2.6.9"])
+  test(`N5 evaluate: CVE-2025-52425 qumagie ${version} is unverified (equal-bound range)`, () => {
+    const vp = get("qumagie").version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    assert.ok(new RegExp(vp as string).test(version), `pattern accepts ${version}`);
+    assert.equal(verdictOf(QUMAGIE_52425, "qumagie", version), "unverified");
   });
 test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v16.0.0418 is affected", () => {
   assert.equal(verdictOf(HBS_28799, "hybrid-backup-sync", "v16.0.0418"), "affected");
