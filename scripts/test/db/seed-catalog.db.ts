@@ -392,7 +392,8 @@ test("U3.9: lifecycle rows, upgrade_url, hosts and hardware_eol_url reach produc
     // Each field alone is a real change: none may drop out of the "is distinct from" checks.
     // biome-ignore lint/suspicious/noExplicitAny: matches edit()'s callback type
     const single: [string, (j: any) => void, (v: Row | undefined, p: Row | undefined) => unknown, unknown][] = [
-      ["hosts", (j) => (j.vendor.hosts = ["docs.netgate.com"]), (v) => v?.hosts, ["docs.netgate.com"]],
+      // keeps every host the URLs use, so the catalog lint still passes
+      ["hosts", (j) => (j.vendor.hosts = [...U39_HOSTS, "shop.netgate.com"]), (v) => v?.hosts, [...U39_HOSTS, "shop.netgate.com"]],
       ["hardware_eol_url", (j) => (j.vendor.hardware_eol_url = `${U39_HW}-2`), (v) => v?.hardware_eol_url, `${U39_HW}-2`],
       ["upgrade_url", (j) => (j.products[0].upgrade_url = `${U39_UPGRADE}?v=2`), (_v, p) => p?.upgrade_url, `${U39_UPGRADE}?v=2`],
     ];
@@ -436,11 +437,16 @@ test("U3.9: an empty trains or hosts array is kept as given, not turned into nul
   await clearAll();
   await withTemp(async (dir) => {
     const slugs = withLifecycle(dir);
-    edit(dir, "pfsense.json", (j) => {
-      j.vendor.hosts = [];
-      j.products[0].trains = [];
-    });
-    await seedCatalog({ url, key, dir });
+    // The catalog lint refuses an empty hosts list, so call the RPC directly: this pins the database's rule.
+    const files = readdirSync(dir)
+      .filter((n) => n.endsWith(".json"))
+      .sort()
+      .map((n) => JSON.parse(readFileSync(join(dir, n), "utf8")) as Row);
+    const pf = files.find((f) => (f.vendor as Row).slug === "pfsense") as Row;
+    (pf.vendor as Row).hosts = [];
+    (pf.products as Row[])[0].trains = [];
+    const res = await rpc({ p_catalog: files });
+    assert.equal(res.ok, true, await res.text());
     const s = await snapshot();
     const v = s.vendors.find((x) => x.slug === "pfsense");
     assert.deepEqual(v?.hosts, []);
