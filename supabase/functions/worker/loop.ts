@@ -56,11 +56,24 @@ export interface RunOptions {
   // Clock for the budget, injectable in tests. Default Date.now.
   now?: () => number;
   // After a job of one of these kinds is handled (done or failed), claim nothing more this run: one such job can
-  // take most of the 2 s CPU limit on its own (U3.5). Default none.
+  // take most of the 2 s CPU limit on its own (U3.5). They are also claimed only as the first job of a run: once
+  // any job ran, no claim names them (U3.7, nit 992). Default none.
   stopAfter?: string[];
   // Kinds claimed only when no other handled kind is pending, so a backlog of them (one per run with stopAfter)
   // does not hold back the jobs queued after it (U3.5 review r2). Default none: one claim in queue order.
   claimLast?: string[];
+  // Kinds claimed alone, ahead of every other kind; the others are claimed only when that claim returns none
+  // (U3.7, nit 1012: a re-normalisation drain runs before the publish jobs). Default none.
+  claimFirst?: string[];
+  // A run-level lock over some kinds (U3.7, the publish lock). Acquired once before the first claim; when it is
+  // not got, no claim names its kinds this run. Released in finally iff acquired. Default none.
+  lock?: RunLock;
+}
+
+export interface RunLock {
+  kinds: readonly string[];
+  acquire(): Promise<boolean>;
+  release(): Promise<void>;
 }
 
 export interface RunSummary {
@@ -107,23 +120,61 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
     unstarted: 0,
   };
 
+  // An acquire error propagates before anything is claimed.
+  const locked = opts.lock ? await opts.lock.acquire() : false;
+  try {
+    await drain(db, opts, s, now, budgetMs, start, locked);
+  } finally {
+    if (locked) await opts.lock?.release();
+  }
+  return s;
+}
+
+async function drain(
+  db: JobsDb,
+  opts: RunOptions,
+  s: RunSummary,
+  now: () => number,
+  budgetMs: number,
+  start: number,
+  locked: boolean,
+): Promise<void> {
   s.purged = await db.purgeDoneJobs(opts.purgeAfterDays);
 
   // Only the kinds with a handler are claimed; the rest are held (claim_jobs
-  // p_kinds). No handlers means an empty list, which claims nothing.
-  const kinds = Object.keys(opts.handlers);
+  // p_kinds). No handlers means an empty list, which claims nothing. Without
+  // the lock, its kinds are held for this run too.
+  const lockKinds = new Set(opts.lock && !locked ? opts.lock.kinds : []);
+  const kinds = Object.keys(opts.handlers).filter((k) => !lockKinds.has(k));
 
   const maxJobs = opts.maxJobs ?? MAX_JOBS_PER_RUN;
   const stopAfter = new Set(opts.stopAfter ?? []);
+  const firstSet = new Set(opts.claimFirst ?? []);
   const lastSet = new Set(opts.claimLast ?? []);
-  const last = kinds.filter((k) => lastSet.has(k));
-  const first = kinds.filter((k) => !lastSet.has(k));
+  // Claim tiers in order: claimFirst kinds, the rest, claimLast kinds. A tier is claimed only when every tier
+  // before it returned none.
+  const tiers = [
+    kinds.filter((k) => firstSet.has(k)),
+    kinds.filter((k) => !firstSet.has(k) && !lastSet.has(k)),
+    kinds.filter((k) => !firstSet.has(k) && lastSet.has(k)),
+  ];
+  let ran = false; // a job ran this run: stopAfter kinds are no longer claimed
   let stop = false;
 
   while (!stop && now() - start < budgetMs && s.claimed < maxJobs) {
     const n = Math.min(opts.batch, maxJobs - s.claimed);
-    let jobs = last.length === 0 || first.length > 0 ? await db.claimJobs(n, opts.leaseSeconds, last.length === 0 ? kinds : first) : [];
-    if (jobs.length === 0 && last.length > 0) jobs = await db.claimJobs(n, opts.leaseSeconds, last);
+    const open = tiers.map((t) => (ran ? t.filter((k) => !stopAfter.has(k)) : t)).filter((t) => t.length > 0);
+    let jobs: Job[] = [];
+    if (open.length === 0) {
+      // No kind to claim. Before any job ran this is "no handlers": one claim with the empty list, which claims
+      // nothing (never undefined, which would claim everything). After a job ran, no empty claim is sent.
+      if (!ran) jobs = await db.claimJobs(n, opts.leaseSeconds, kinds);
+    } else {
+      for (const t of open) {
+        jobs = await db.claimJobs(n, opts.leaseSeconds, t);
+        if (jobs.length > 0) break;
+      }
+    }
     if (jobs.length === 0) break;
     s.claimed += jobs.length;
     for (const job of jobs) {
@@ -149,6 +200,7 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
         }
         if (stopAfter.has(job.kind)) stop = true;
       }
+      ran = true;
       if (error === null) {
         if (await db.completeJob(job.id, job.attempts)) s.done++;
         else s.lost++;
@@ -161,5 +213,4 @@ export async function runWorker(db: JobsDb, opts: RunOptions): Promise<RunSummar
       }
     }
   }
-  return s;
 }

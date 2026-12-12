@@ -3,8 +3,9 @@
 // as service_role. The service role key comes from the function's env and is
 // never logged or returned. It claims only the kinds in HANDLERS (claim_jobs
 // p_kinds, 0012); every other kind is held until a later unit registers its
-// handler. The publish kinds (publish.ts, 0019) are registered only when
-// PUBLISH_RELEASED is true, which U3.7 sets when it releases the held jobs.
+// handler. The publish kinds (publish.ts, 0019) are registered since U3.7
+// released them (PUBLISH_RELEASED); a run handles them only while it holds the
+// publish lock (0022), and claims renormalize_cve ahead of them.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { CLI_VERSION } from "../../../packages/cli/src/version.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
@@ -13,14 +14,16 @@ import type { Catalog } from "../ingest-cves/parse.ts";
 import { handle } from "./handler.ts";
 import { BATCH, type Handler, type Job, type JobsDb, LEASE_SECONDS, runWorker } from "./loop.ts";
 import {
+  CLAIM_FIRST_KINDS,
   CLAIM_LAST_KINDS,
   HEAVY_KINDS,
   type CatalogSource,
   type FileRef,
   type IndexRecord,
-  makePublishHandlers,
-  PUBLISH_RELEASED,
+  makePublishLock,
   type PublishDb,
+  type PublishLockDb,
+  registeredPublishHandlers,
   type SafeVersionSource,
   type SignalRow,
   type VendorSource,
@@ -157,16 +160,21 @@ function makePublishDb(rpc: Rpc): PublishDb {
   };
 }
 
+function makeLockDb(rpc: Rpc): PublishLockDb {
+  return {
+    tryLock: (holder, ttlSeconds) => rpc<boolean>("publish_lock_try", { p_holder: holder, p_ttl_seconds: ttlSeconds }),
+    releaseLock: (holder) => rpc<void>("publish_lock_release", { p_holder: holder }),
+  };
+}
+
 function makeHandlers(sb: Sb, rpc: Rpc, catalog: Catalog, url: string, key: string): Record<string, Handler> {
   return {
-    ...(PUBLISH_RELEASED
-      ? makePublishHandlers({
-          storage: makeStorage({ url, key, bucket: BUCKET }),
-          db: makePublishDb(rpc),
-          now: () => new Date(),
-          latestCliVersion: LATEST_CLI_VERSION,
-        })
-      : {}),
+    ...registeredPublishHandlers({
+      storage: makeStorage({ url, key, bucket: BUCKET }),
+      db: makePublishDb(rpc),
+      now: () => new Date(),
+      latestCliVersion: LATEST_CLI_VERSION,
+    }),
     renormalize_cve: makeRenormalizeHandler({
       version: NORMALIZER_VERSION,
       catalog,
@@ -206,6 +214,9 @@ async function run() {
     handlers: makeHandlers(sb, rpc, catalog, url, key),
     stopAfter: [...HEAVY_KINDS],
     claimLast: [...CLAIM_LAST_KINDS],
+    claimFirst: [...CLAIM_FIRST_KINDS],
+    // One holder per run (0022 ops.publish_lock): a run that does not get the lock claims no publish kind.
+    lock: makePublishLock(makeLockDb(rpc), crypto.randomUUID()),
   });
 }
 

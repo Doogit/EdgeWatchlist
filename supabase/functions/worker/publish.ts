@@ -23,7 +23,7 @@ import {
 import type { NormalizedEntry, Rule } from "../../../packages/matcher/src/types.ts";
 import { RULES_FORMAT } from "../../../packages/matcher/src/version.ts";
 import type { Ref } from "../ingest-cves/parse.ts";
-import type { Handler, Job } from "./loop.ts";
+import type { Handler, Job, RunLock } from "./loop.ts";
 
 // ------------------------------------------------------------------ contract types
 
@@ -170,11 +170,10 @@ export interface PublishDeps {
 // ------------------------------------------------------------------ constants
 
 /**
- * Whether the worker registers the publish handlers (index.ts). False until U3.7 releases the held publish jobs:
- * until then a routine worker deploy (a normalizer redeploy, say) claims no publish kind, so nothing reaches the
- * public bucket before the matcher fixes U3.7 waits for (review r1). U3.7 sets it to true in its own change.
+ * Whether the worker registers the publish handlers (index.ts, registeredPublishHandlers). It was false until U3.7
+ * released the held publish jobs, so a routine worker deploy claimed no publish kind before then (review r1).
  */
-export const PUBLISH_RELEASED = false;
+export const PUBLISH_RELEASED = true;
 
 export const PUBLISH_KINDS: readonly string[] = [
   "publish_vendor",
@@ -196,6 +195,18 @@ export const HEAVY_KINDS: readonly string[] = ["publish_vendor", "publish_safe_v
  * and every vendor job queued after them for about a minute each, against D-11's 60-minute p95 (review r2).
  */
 export const CLAIM_LAST_KINDS: readonly string[] = ["publish_safe_versions"];
+/**
+ * Kinds a run claims ahead of every other kind (index.ts claimFirst). During a re-normalisation drain the vendor
+ * files are published from the new rules, not the old ones (U3.7, nit 1012); signals and the index also wait until
+ * the drain ends (about 50 jobs a minute).
+ */
+export const CLAIM_FIRST_KINDS: readonly string[] = ["renormalize_cve"];
+/**
+ * The publish lock's time to live (0022 ops.publish_lock): longer than the 150 s wall clock of the run that holds
+ * it and at least the job lease (loop.ts LEASE_SECONDS, 160), so a live run never loses it; a crashed run's lock is
+ * taken over after it passes.
+ */
+export const PUBLISH_LOCK_TTL_SECONDS = 180;
 
 export const DATA_CACHE_CONTROL = "public, max-age=31536000, immutable";
 export const INDEX_CACHE_CONTROL = "public, max-age=60";
@@ -257,12 +268,24 @@ function cmpFile(a: FileRef, b: FileRef): number {
   return (ka === -1 ? 99 : ka) - (kb === -1 ? 99 : kb) || cmpStr(a.kind, b.kind) || cmpStr(a.name, b.name);
 }
 
-// { score, version, vector } from a container's metrics with P1's pick (packages/display cvss.ts); no key when
-// the container has no metric, and none for a malformed one rather than a schema-invalid object.
+const METRIC_KEY: Record<string, string> = { "3.1": "cvssV3_1", "3.0": "cvssV3_0", "4.0": "cvssV4_0", "2.0": "cvssV2_0" };
+
+// { score, version, vector } from a container's metrics: P1's version pick (packages/display cvss.ts), then the
+// first metric of that version with a 0..10 number score and a non-empty vector, so a malformed first metric does
+// not hide a valid later one (U3.7, nit 1061). No key when the container has no metric or none of that version is
+// valid, rather than a schema-invalid object.
 function cvssOf(metrics: unknown): { score: number; version: string; vector: string } | undefined {
-  const m = pickContainerCvss(metrics);
-  if (!m || !Number.isFinite(m.score) || m.score < 0 || m.score > 10 || m.vector === "") return undefined;
-  return { score: m.score, version: m.version, vector: m.vector };
+  const picked = pickContainerCvss(metrics);
+  if (!picked || !Array.isArray(metrics)) return undefined;
+  const key = METRIC_KEY[picked.version];
+  for (const m of metrics) {
+    if (!isObj(m) || !isObj(m[key])) continue;
+    const { baseScore: score, vectorString: vector } = m[key] as Obj;
+    if (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 10) continue;
+    if (typeof vector !== "string" || vector === "") continue;
+    return { score, version: picked.version, vector };
+  }
+  return undefined;
 }
 
 function containerMetrics(raw: unknown): { cna: unknown; adp: unknown } {
@@ -566,8 +589,8 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
       for (const i of await db.indexesSince(new Date(cutoff).toISOString())) for (const p of i.paths) keep.add(p);
       const listed = await storage.list("v1/");
       // Current files are read after the listing, so a file a concurrent writeData made current again during it
-      // (KeyAlreadyExists on identical bytes) is kept. One made current between this read and the remove still
-      // races; overlapping runs are rare and the publish lock is U3.7's (review r2).
+      // (KeyAlreadyExists on identical bytes) is kept. One made current between this read and the remove cannot
+      // happen: the publish lock (makePublishLock) lets one run at a time handle publish kinds (U3.7).
       for (const f of await db.currentFiles()) keep.add(f.path);
       const old = listed
         .filter((o) => DATA_PATH.test(o.path) && !keep.has(o.path))
@@ -579,5 +602,30 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
         .sort(cmpStr);
       if (old.length > 0) await storage.remove(old);
     },
+  };
+}
+
+/** The handlers index.ts registers: every publish kind once PUBLISH_RELEASED, else none. */
+export function registeredPublishHandlers(deps: PublishDeps): Record<string, Handler> {
+  return PUBLISH_RELEASED ? makePublishHandlers(deps) : {};
+}
+
+/** The publish lock RPCs (0022): publish_lock_try(p_holder, p_ttl_seconds) and publish_lock_release(p_holder). */
+export interface PublishLockDb {
+  /** Takes the lock when it is free, expired or held by this holder (renewing it); true when this holder has it. */
+  tryLock(holder: string, ttlSeconds: number): Promise<boolean>;
+  /** Frees the lock if this holder has it; otherwise a no-op. */
+  releaseLock(holder: string): Promise<void>;
+}
+
+/**
+ * One run-level lock over the publish kinds (U3.7), so two overlapping worker runs never run publish handlers at
+ * once. A run that does not get it claims no publish kind (loop.ts RunOptions.lock); renormalize_cve still runs.
+ */
+export function makePublishLock(db: PublishLockDb, holder: string, ttlSeconds = PUBLISH_LOCK_TTL_SECONDS): RunLock {
+  return {
+    kinds: PUBLISH_KINDS,
+    acquire: () => db.tryLock(holder, ttlSeconds),
+    release: () => db.releaseLock(holder),
   };
 }
