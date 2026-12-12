@@ -2,6 +2,7 @@
 // the service-role key, fetch, console). No client library: plain fetch.
 // Needs `[functions.ingest-kev] verify_jwt = false` (see 0004_function_auth.sql).
 import { SECRET_ENV } from "../_shared/auth.ts";
+import { readCapped } from "../ingest-cves/fetch.ts";
 import { type Catalog, LIMITS } from "../ingest-cves/parse.ts";
 import { type Db, FETCH_TIMEOUT_MS, type FetchResult, handle, type KevApplyArgs, MAX_PULL_INS, PULL_TEXT_CHARS, RPC_TIMEOUT_MS } from "./handler.ts";
 import { KEV_LIMITS, KEV_URL } from "./parse.ts";
@@ -97,23 +98,7 @@ function restDb(): Db {
 async function fetchText(url: string): Promise<FetchResult> {
   const cap = url === KEV_URL ? KEV_LIMITS.maxFeedChars : LIMITS.maxRecordChars;
   const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  const contentType = res.headers.get("content-type");
-  if (res.body === null) return { status: res.status, text: "", contentType };
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
-      if (text.length > cap) break;
-    }
-    if (text.length <= cap) text += decoder.decode();
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  return { status: res.status, text, contentType };
+  return { status: res.status, text: await readCapped(res, cap), contentType: res.headers.get("content-type") };
 }
 
 Deno.serve((req) =>

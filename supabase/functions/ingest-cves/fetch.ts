@@ -2,12 +2,22 @@
 // stops once the text passes its cap, so an oversize body is never held whole.
 // The text then comes back longer than the cap, and the existing checks reject
 // it: the deltaLog size check in handler.ts and the record size check in
-// parse.ts. Same shape as ingest-kev's fetchText.
+// parse.ts. ingest-kev's fetchText uses readCapped too.
 import { MAX_DELTALOG_CHARS } from "./handler.ts";
 import { DELTALOG_URL, LIMITS } from "./parse.ts";
 
 export function capFor(url: string): number {
   return url === DELTALOG_URL ? MAX_DELTALOG_CHARS : LIMITS.maxRecordChars;
+}
+
+// No redirects (a redirect throws), and a timeout on the whole fetch, body included.
+export async function fetchCapped(
+  url: string,
+  timeoutMs: number,
+  doFetch: typeof fetch = fetch,
+): Promise<{ status: number; text: string }> {
+  const res = await doFetch(url, { redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+  return { status: res.status, text: await readCapped(res, capFor(url)) };
 }
 
 export async function readCapped(res: Response, cap: number): Promise<string> {

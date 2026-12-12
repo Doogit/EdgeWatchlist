@@ -166,7 +166,7 @@ export interface Deps {
 
 // The deltaLog is about 27 MB (docs/research/deltalog-schema.md); refuse
 // anything far larger rather than parse it.
-export const MAX_DELTALOG_CHARS =128 * 1024 * 1024;
+export const MAX_DELTALOG_CHARS = 128 * 1024 * 1024;
 
 class RunError extends Error {}
 

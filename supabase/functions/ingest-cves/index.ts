@@ -2,7 +2,7 @@
 // the service-role key, fetch, console). No client library: plain fetch.
 // Needs `[functions.ingest-cves] verify_jwt = false` (see 0004_function_auth.sql).
 import { SECRET_ENV } from "../_shared/auth.ts";
-import { capFor, readCapped } from "./fetch.ts";
+import { fetchCapped } from "./fetch.ts";
 import {
   type ApplyArgs,
   BATCH_START_DEADLINE_MS,
@@ -96,11 +96,9 @@ function restDb(): Db {
   };
 }
 
-// Reads at most the URL's cap (fetch.ts), then stops. No redirects (a redirect
-// throws), and a timeout on the whole fetch.
-async function fetchText(url: string): Promise<{ status: number; text: string }> {
-  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  return { status: res.status, text: await readCapped(res, capFor(url)) };
+// Reads at most the URL's cap, then stops (fetch.ts).
+function fetchText(url: string): Promise<{ status: number; text: string }> {
+  return fetchCapped(url, FETCH_TIMEOUT_MS);
 }
 
 Deno.serve((req) =>
