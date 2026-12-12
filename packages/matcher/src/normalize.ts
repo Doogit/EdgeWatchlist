@@ -143,7 +143,6 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   const versions = entry.versions ?? [];
   const rules = versions.map((v) => normalizeVersion(v, profile));
   if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
-  profile.entryRules?.(rules, (entry.product ?? "").trim());
   const defaultStatus = toStatus(entry.defaultStatus, "unknown");
   // Whatever the filer's default (D-26, 2026-12-09), except "affected", which a catch-all unknown would weaken.
   // An unaffected unparsed or unspecified rule is ignored by evaluate, so it does not make the entry more than
@@ -191,6 +190,9 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
       rules.push({ kind: "range", status: "unknown", lo: h.value, qualifier: h.qualifier, parser: OPEN_HEAD_PARSER, raw: h.raw });
     }
   }
+  // Profile hooks run last, so an every-version row has opened its heads before a hook (the IOS XR band) makes it
+  // inert (review r4 S1). A hook only rewrites ranges, which already make an entry not exact-only.
+  profile.entryRules?.(rules, (entry.product ?? "").trim());
   return {
     vendor: (entry.vendor ?? "").trim(),
     product: (entry.product ?? "").trim(),
