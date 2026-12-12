@@ -55,6 +55,8 @@ function pilotVersions(slug: string): Set<string> {
 
 const CISCO = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`;
 const UNIFI = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,3}$`;
+const UNIFI_OS_HINT =
+  "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version";
 const FORTI = String.raw`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`;
 const PLUS = String.raw`^\d{2}\.\d{2}(\.\d{1,2})?(-RELEASE)?$`;
 const CE = String.raw`^2\.\d{1,2}\.\d{1,2}(-RELEASE)?$`;
@@ -201,6 +203,25 @@ const REAL: Record<string, string[]> = {
   "cisco-catalyst-center": ["3.1.3", "3.1.5", "3.1.6"],
   "cisco-unified-computing-system-central-software": ["2.0(1a)", "2.0(1b)", "2.0(1c)", "2.0(1d)"],
   "cisco-umbrella-insights-virtual-appliance": ["1.5.4", "1.5.5", "1.5.6", "2.0.0"],
+  // Ubiquiti patterns (2026-12-12): pilot-cves.json holds one string per product, so all are THIN.
+  "dream-wall": ["5.1.19"],
+  "enterprise-fortress-gateway": ["5.1.19"],
+  "express-7": ["5.1.19"],
+  "cloud-keys": ["5.1.19"],
+  "network-video-recorders": ["5.1.19"],
+  "enterprise-video-recorders": ["5.1.19"],
+  "enterprise-firewall-core": ["5.1.19"],
+  "network-attached-storage": ["5.1.19"],
+  "unifi-os-server": ["5.1.19"],
+  "unifi-protect-ai-key": ["2.2.8"],
+  "unifi-access-application": ["4.2.29", "4.3.24"],
+  "unifi-protect-application": ["7.1.83"],
+  "unifi-talk-application": ["5.2.2"],
+  "unifi-connect-application": ["3.4.20"],
+  "unifi-protect-floodlight": ["1.13.6"],
+  "airmax-m": ["6.3.26"],
+  "ltu-ptmp": ["2.4.2"],
+  "solarpoint-solarswitch": ["2.0.3"],
 };
 const THIN = new Set([
   "global-management-system-gms",
@@ -217,6 +238,24 @@ const THIN = new Set([
   "smedio-dtcp-move",
   "video-station",
   "virtualization-station",
+  "dream-wall",
+  "enterprise-fortress-gateway",
+  "express-7",
+  "cloud-keys",
+  "network-video-recorders",
+  "enterprise-video-recorders",
+  "enterprise-firewall-core",
+  "network-attached-storage",
+  "unifi-os-server",
+  "unifi-protect-ai-key",
+  "unifi-access-application",
+  "unifi-protect-application",
+  "unifi-talk-application",
+  "unifi-connect-application",
+  "unifi-protect-floodlight",
+  "airmax-m",
+  "ltu-ptmp",
+  "solarpoint-solarswitch",
 ]);
 const X = (slug: string, pattern: string, hint: string, accept: string[], reject: string[], mentions: string[] = []): PatternCase => ({
   slug,
@@ -376,6 +415,39 @@ PATTERNS.push(
     ["2","2.5.6.1","v2.5.6"]),
 );
 
+// Ubiquiti (2026-12-12): the hosted CNA records for these products write plain three-part semver with no suffix,
+// zero padding or fourth part; the widest parts seen are a two-digit minor (3.24.22) and a three-digit patch (7.2.105).
+// Every mapped entry has defaultStatus unaffected, and nearly every range starts at 0. The nine UniFi OS products
+// share the UniFi OS hint: an application version (Network 10.x, Protect 7.x) typed there would be cleared by the
+// 5.1.x ranges, the same risk the three patterned gateways carry.
+const UNIFI_OS_REJECT = ["5.1", "5.1.19.1", "v5.1.19"];
+PATTERNS.push(
+  X("dream-wall", UNIFI, UNIFI_OS_HINT, ["4.1.13", "5.1.12", "5.1.31"], UNIFI_OS_REJECT),
+  X("enterprise-fortress-gateway", UNIFI, UNIFI_OS_HINT, ["4.1.13", "5.1.15", "5.1.31"], UNIFI_OS_REJECT),
+  X("express-7", UNIFI, UNIFI_OS_HINT, ["4.1.13", "5.1.12", "5.1.31"], UNIFI_OS_REJECT),
+  X("cloud-keys", UNIFI, UNIFI_OS_HINT, ["4.1.11", "4.1.13", "5.1.15", "5.1.31"], UNIFI_OS_REJECT),
+  X("network-video-recorders", UNIFI, UNIFI_OS_HINT, ["4.1.11", "4.1.13", "5.1.12", "5.1.31"], UNIFI_OS_REJECT),
+  X("enterprise-video-recorders", UNIFI, UNIFI_OS_HINT, ["4.1.13", "5.1.12", "5.1.31"], UNIFI_OS_REJECT),
+  X("enterprise-firewall-core", UNIFI, UNIFI_OS_HINT, ["4.1.13", "5.1.31"], UNIFI_OS_REJECT),
+  X("network-attached-storage", UNIFI, UNIFI_OS_HINT, ["4.1.13", "5.1.10", "5.1.32"], UNIFI_OS_REJECT),
+  X("unifi-os-server", UNIFI, "The UniFi OS Server version (for example 5.1.42), not your host's OS version",
+    ["5.0.8", "5.1.37", "5.1.42"], UNIFI_OS_REJECT),
+  X("unifi-protect-ai-key", UNIFI, "The AI Key firmware version (for example 2.2.8)", ["2.2.6", "2.2.8"], ["2.2", "2.2.8.1"]),
+  X("unifi-access-application", UNIFI, "The UniFi Access application version (for example 4.3.24)",
+    ["3.3.22", "3.4.31", "4.3.5", "4.3.24"], ["4.3", "4.3.24-beta"]),
+  X("unifi-protect-application", UNIFI, "The UniFi Protect application version (for example 7.2.105), not the UniFi OS firmware version",
+    ["5.2.49", "6.1.79", "7.2.105"], ["7.2", "7.2.105.1"]),
+  X("unifi-talk-application", UNIFI, "The UniFi Talk application version (for example 5.3.2)", ["5.2.2", "5.3.2"], ["5.3", "5.3.2-1"]),
+  X("unifi-connect-application", UNIFI, "The UniFi Connect application version (for example 3.24.22)",
+    ["3.10.7", "3.24.22"], ["3.24", "v3.24.22"]),
+  X("unifi-protect-floodlight", UNIFI, "The Floodlight firmware version (for example 1.13.6)", ["1.13.6"], ["1.13", "1.13.6.1"]),
+  // Real records also write XM.v6.3.24 and v6.3.24; the pattern rejects those spellings, so they stay unverified.
+  X("airmax-m", UNIFI, "The airMAX firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26)",
+    ["6.3.24", "6.3.26"], ["XM.v6.3.24", "v6.3.26", "6.3"]),
+  X("ltu-ptmp", UNIFI, "The LTU firmware version (for example 2.4.2)", ["2.4.2"], ["v2.4.2", "2.4"]),
+  X("solarpoint-solarswitch", UNIFI, "The SolarPoint or SolarSwitch firmware version (for example 2.0.3)", ["2.0.3"], ["2.0", "v2.0.3"]),
+);
+
 const PATTERN_SLUGS = new Set(PATTERNS.map((c) => c.slug));
 const compiled = (c: PatternCase) => new RegExp(c.pattern);
 
@@ -465,8 +537,6 @@ test("N2b: Fireware OS has no version_pattern (own-filer exact-start records und
 });
 
 // P4
-const UNIFI_OS_HINT =
-  "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version";
 const HINTS: Record<string, string> = {
   "dream-machines": UNIFI_OS_HINT,
   "dream-routers": UNIFI_OS_HINT,
@@ -504,6 +574,13 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 //   advisory says "and earlier"), so earlier releases, including other trains, give not_listed (r6 M1).
 // - cisco-finesse: CVE-2024-20404 and CVE-2024-20405 list only 12.6(2) builds while the advisory covers 11.6(1) and
 //   earlier trains, so those give not_listed (r6 M2).
+// - unifi-network-application: CVE-2024-42028 writes "version 8.4.62, lessThanOrEqual 8.4.62" under defaultStatus
+//   unaffected, meaning "8.4.62 and earlier"; it parses as a single point, so 8.3.x or 7.x would give not_affected.
+//   Waits for a matcher rule that treats this equal-bound lessThanOrEqual shape as unparsed.
+// - ltu-ptp: one record (CVE-2026-116837, 0 to < 1.5.7); whether LTU PTP radios also run a 2.x firmware line (as
+//   LTU PTMP does) is unchecked, and such a version would be cleared.
+//   These two Ubiquiti holds are guarded by N3 (no pattern outside the pinned lists); they are not in the list below
+//   because a hold pin cannot fail before the change, which the tests-first gate requires of new tests.
 // Fireware OS is held too (see N2b).
 const HELD_NO_PATTERN = [
   "cisco-license-on-prem",
@@ -556,9 +633,9 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (8: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie and the 12 earlier ones carry a pattern; the 15 held products carry none; 8 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 57);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 57);
+test("P6: the 44 U2.4e products, QuMagie, the 18 Ubiquiti ones and the 12 earlier ones carry a pattern; the 15 held products carry none; 8 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 75);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 75);
   assert.equal(HELD_NO_PATTERN.length, 15);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 8);
@@ -646,6 +723,36 @@ test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v3.0.210410 is affected (3.
 test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v3.0.210412 over-reports as affected", () => {
   assert.equal(verdictOf(HBS_28799, "hybrid-backup-sync", "v3.0.210412"), "affected");
 });
+
+// Ubiquiti pins, real entries copied from the hosted records (CVE data is parsed, never run). Each version is
+// accepted by the product's pattern, so the verdict comes from the record, not from a missing or rejecting pattern.
+const ubnt = (product: string, v: Record<string, string>): CnaAffected => ({
+  vendor: "Ubiquiti Inc",
+  product,
+  defaultStatus: "unaffected",
+  versions: [{ ...v, status: "affected", versionType: "semver" }],
+});
+// CVE-2025-52665: UniFi Access Application 3.3.22 to <= 3.4.31.
+const ACCESS_52665 = [ubnt("UniFi Access Application", { version: "3.3.22", lessThanOrEqual: "3.4.31" })];
+// CVE-2026-116836: airMAX M 0 to < 6.3.26.
+const AIRMAX_116836 = [ubnt("airMAX M", { version: "0", lessThan: "6.3.26" })];
+// CVE-2025-23091: the equal-bound shape ("4.1.11 < 4.1.11") under defaultStatus unaffected never clears a version.
+const UCK_23091 = [ubnt("UCK-Enterprise", { version: "4.1.11", lessThan: "4.1.11" })];
+for (const [id, entries, slug, version, want] of [
+  ["CVE-2025-52665", ACCESS_52665, "unifi-access-application", "3.4.31", "affected"],
+  ["CVE-2025-52665", ACCESS_52665, "unifi-access-application", "3.3.22", "affected"],
+  ["CVE-2025-52665", ACCESS_52665, "unifi-access-application", "3.4.32", "not_affected"],
+  ["CVE-2026-116836", AIRMAX_116836, "airmax-m", "6.3.25", "affected"],
+  ["CVE-2026-116836", AIRMAX_116836, "airmax-m", "6.3.26", "not_affected"],
+  ["CVE-2025-23091", UCK_23091, "cloud-keys", "4.1.10", "unverified"],
+  ["CVE-2025-23091", UCK_23091, "cloud-keys", "5.1.31", "unverified"],
+] as const)
+  test(`N5 evaluate: ${id} ${slug} ${version} is ${want}`, () => {
+    const vp = get(slug).version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    assert.ok(new RegExp(vp as string).test(version), `pattern accepts ${version}`);
+    assert.equal(verdictOf([...entries], slug, version), want);
+  });
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
   const files = VENDORS.map((v) => {

@@ -28,11 +28,11 @@ CVE-2026-111224	pfsense	pfsense-ce	2.9.0	affected	affected	< 2.9.1
 CVE-2026-111224	pfsense	pfsense-plus	26.07	affected	affected	< 26.07.1
 CVE-2026-111228	pfsense	pfsense-ce	2.9.0	affected	affected	>= 2.7.1 and < 2.9.1
 CVE-2026-111228	pfsense	pfsense-plus	26.07	affected	affected	< 26.07.1
-CVE-2026-116838	ubiquiti	airmax-m	6.3.24	affected	unverified	version pattern not set
+CVE-2026-116838	ubiquiti	airmax-m	6.3.24	affected	affected	< 6.3.26
 CVE-2026-20180	cisco	cisco-identity-services-engine-software	3.4 Patch 3	affected	affected	version 3.4 Patch 3
-CVE-2026-21633	ubiquiti	unifi-protect-application	6.1.79	affected	unverified	version pattern not set
+CVE-2026-21633	ubiquiti	unifi-protect-application	6.1.79	affected	affected	>= 6.1.79 and < 6.2.72
 CVE-2026-26083	fortinet	fortisandbox	4.4.9	not_affected	not_affected	outside every affected range; vendor default is unaffected
-CVE-2026-34911	ubiquiti	unifi-os-server	5.0.6	affected	unverified	version pattern not set
+CVE-2026-34911	ubiquiti	unifi-os-server	5.0.6	affected	affected	< 5.0.8
 CVE-2026-4266	watchguard	fireware-os	12.5.0	affected	unverified	version pattern not set
 CVE-2026-56128	pfsense	pfsense-ce	2.8.1	affected	affected	< 2.9.0
 CVE-2026-56128	pfsense	pfsense-ce	2.9.0	not_affected	affected	vendor default is affected and no fixed version matched
@@ -42,5 +42,5 @@ CVE-2026-56842	ubiquiti	unifi-network-application	10.3.58	affected	unverified	ve
 CVE-2026-66145	sonicwall	global-management-system-gms	9.5.2	not_affected	not_listed	outside every stated version; vendor declared no default
 CVE-2026-76447	cisco	cisco-identity-services-engine-software	3.3 Patch 11	affected	affected	version 3.3 Patch 11
 CVE-2026-76487	cisco	cisco-unified-communications-manager	15SU4	affected	affected	version 15SU4
-CVE-2026-77537	ubiquiti	unifi-protect-application	7.2.105	not_affected	unverified	version pattern not set
+CVE-2026-77537	ubiquiti	unifi-protect-application	7.2.105	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2026-78616	watchguard	dimension	2.2.0	affected	affected	>= 2.0 and < 2.3.1
