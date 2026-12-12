@@ -22,6 +22,8 @@ import {
   sanitize,
   statusUrl,
 } from "../ops-check.ts";
+// U3.7 exports are read through the namespace, so a missing one fails a test, not the module load.
+import * as opsCheck from "../ops-check.ts";
 
 const HEALTHY_TEXT = readFileSync(new URL("./fixtures/ops-check/healthy.json", import.meta.url), "utf8");
 const HOSTILE_TEXT = readFileSync(new URL("./fixtures/ops-check/hostile.json", import.meta.url), "utf8");
@@ -31,6 +33,8 @@ const URL_WANT = `${BASE}/functions/v1/ops-status`;
 // Three minutes after the fixture's generated_at.
 const NOW = new Date("2026-12-03T06:03:00.000Z");
 const GEN = Date.parse(HEALTHY.generated_at);
+// ops-status 1.2 (U3.7): optional, as a 1.1 server omits them.
+const U37_FIELDS = ["held_jobs", "oldest_held_at", "queue_depth", "oldest_pending_at", "stuck_running_jobs"];
 
 function status(over: Partial<Record<keyof OpsStatus, unknown>> = {}): OpsStatus {
   return { ...HEALTHY, ...over } as OpsStatus;
@@ -214,7 +218,8 @@ test("parseStatus refuses JSON that is not an object", () => {
 
 test("parseStatus refuses each missing required field and names it", () => {
   // cvelist_data_lag_seconds is optional (a 1.0 server omits it); the rule reports it as "not reported" (D2 O2).
-  for (const field of Object.keys(HEALTHY).filter((k) => k !== "cvelist_data_lag_seconds")) {
+  // The U3.7 queue fields are optional too (a 1.1 server omits them; U3.7 Q6).
+  for (const field of Object.keys(HEALTHY).filter((k) => k !== "cvelist_data_lag_seconds" && !U37_FIELDS.includes(k))) {
     const r = parseStatus(bodyOf({}, [field]));
     assert.equal(r.ok, false, `without ${field}`);
     if (!r.ok) assert.ok(r.problems.some((p) => p.includes(field)), `problems name ${field}: ${r.problems.join("; ")}`);
@@ -260,6 +265,9 @@ test("RULES is a table with one row per rule, in order", () => {
       "function-failures",
       "unmapped-products",
       "alias-reconcile-stale",
+      "held-jobs",
+      "queue-stale",
+      "stuck-running",
     ],
   );
 });
@@ -346,7 +354,11 @@ test("evaluate: every failing rule is reported, not just the first", () => {
 test("evaluate: a row added to the rules table is run (later units extend RULES)", () => {
   const extra = { id: "u2-1-example", check: () => "always fails" };
   assert.deepEqual(evaluate(HEALTHY, NOW, [...RULES, extra]), ["u2-1-example: always fails"]);
-  assert.equal(RULES.length, 7, "RULES holds the four U1.8 rules, U2.1's unmapped-products and alias-reconcile-stale, D2's cvelist-data-lag");
+  assert.equal(
+    RULES.length,
+    10,
+    "RULES holds the four U1.8 rules, U2.1's unmapped-products and alias-reconcile-stale, D2's cvelist-data-lag, U3.7's held-jobs, queue-stale and stuck-running",
+  );
 });
 
 // ------------------------------------------------------------------ U2.1 R4-5
@@ -502,6 +514,137 @@ test("D2 O6 a paused ingest (last_ok_at 2 h old, data lag frozen at 0) still fai
   );
   assert.equal(out.length, 1);
   assert.match(out[0], /^cvelist-lag: /);
+});
+
+// ------------------------------------------- U3.7 queue rules (nits 310, 367, 382, 988, 1020)
+// ops-status 1.2 adds held_jobs, oldest_held_at, queue_depth, oldest_pending_at and stuck_running_jobs (0022).
+// held-jobs: held_jobs > 0 (a pending job of a kind the released worker has no handler for).
+// queue-stale: the oldest pending job is more than QUEUE_MAX_AGE_MS (6 h) older than the snapshot's generated_at;
+//   6 h, not 2 h, so a planned re-normalisation drain (10k jobs, about 3.5 h) does not trip it. null = empty queue.
+// stuck-running: stuck_running_jobs > 0 (running, lease expired more than 1 h ago).
+// The fields are optional in parseStatus (a 1.1 server omits them); a rule whose field is missing fails as
+// "not reported" (the D2 pattern); a field of the wrong type fails closed as status-unparseable.
+// These rules are not ackable (job rules never are).
+
+const SIX_H = 6 * HOUR_MS;
+function st(over: Record<string, unknown>): OpsStatus {
+  return { ...HEALTHY, ...over } as OpsStatus;
+}
+const fieldOf = (s: OpsStatus, k: string) => (s as unknown as Record<string, unknown>)[k];
+
+test("U3.7 Q1 QUEUE_MAX_AGE_MS is exported and is 6 hours", () => {
+  assert.equal((opsCheck as Record<string, unknown>).QUEUE_MAX_AGE_MS, SIX_H);
+});
+
+test("U3.7 Q2 evaluate: held_jobs above 0 fails held-jobs with the count; 0 passes", () => {
+  const out = evaluate(st({ held_jobs: 2, oldest_held_at: iso(GEN - HOUR_MS) }), NOW);
+  assert.equal(out.length, 1, JSON.stringify(out));
+  assert.match(out[0], /^held-jobs: 2\b/);
+  assert.deepEqual(evaluate(st({ held_jobs: 0, oldest_held_at: null }), NOW), []);
+});
+
+test("U3.7 Q3 evaluate: the oldest pending job more than 6 h older than generated_at fails queue-stale; exactly 6 h, 5 h 59 min and null pass", () => {
+  const out = evaluate(st({ queue_depth: 40, oldest_pending_at: iso(GEN - SIX_H - 1000) }), NOW);
+  assert.equal(out.length, 1, JSON.stringify(out));
+  assert.match(out[0], /^queue-stale: /);
+  assert.deepEqual(evaluate(st({ queue_depth: 40, oldest_pending_at: iso(GEN - SIX_H) }), NOW), []);
+  assert.deepEqual(evaluate(st({ queue_depth: 10_000, oldest_pending_at: iso(GEN - SIX_H + 60_000) }), NOW), []);
+  assert.deepEqual(evaluate(st({ queue_depth: 0, oldest_pending_at: null }), NOW), []);
+});
+
+test("U3.7 Q4 evaluate: queue-stale is measured from the snapshot's generated_at, not the runner's clock", () => {
+  // Snapshot 20 min old (fresh); the job was 5 h 50 min old at generated_at: 6 h 10 min by the runner's clock.
+  const gen = NOW.getTime() - 20 * 60_000;
+  const s = st({ generated_at: iso(gen), oldest_pending_at: iso(gen - SIX_H + 10 * 60_000), queue_depth: 1 });
+  assert.deepEqual(evaluate(s, NOW), []);
+  const late = st({ generated_at: iso(gen), oldest_pending_at: iso(gen - SIX_H - 60_000), queue_depth: 1 });
+  assert.deepEqual(evaluate(late, NOW).map((l) => l.split(":")[0]), ["queue-stale"]);
+});
+
+test("U3.7 Q5 evaluate: stuck_running_jobs above 0 fails stuck-running with the count; 0 passes", () => {
+  const out = evaluate(st({ stuck_running_jobs: 3 }), NOW);
+  assert.equal(out.length, 1, JSON.stringify(out));
+  assert.match(out[0], /^stuck-running: 3\b/);
+  assert.deepEqual(evaluate(st({ stuck_running_jobs: 0 }), NOW), []);
+});
+
+test("U3.7 Q6 a 1.1 body without the queue fields still parses and fails held-jobs, queue-stale and stuck-running as not reported", async () => {
+  const text = bodyOf({ schema_version: "1.1" }, U37_FIELDS);
+  const p = parseStatus(text);
+  assert.equal(p.ok, true, JSON.stringify(p));
+  if (!p.ok) return;
+  const out = evaluate(p.status, NOW);
+  assert.deepEqual(out.map((l) => l.split(":")[0]), ["held-jobs", "queue-stale", "stuck-running"], JSON.stringify(out));
+  for (const l of out) assert.match(l, /not reported/);
+  const r = await run(ok(text));
+  assert.equal(r.code, 1, r.log);
+  for (const id of ["held-jobs", "queue-stale", "stuck-running"]) {
+    assert.ok(r.lines.some((l) => l.startsWith(`FAIL ${id}: `) && l.includes("not reported")), r.log);
+  }
+});
+
+test("U3.7 Q7 parseStatus carries the queue fields as served", () => {
+  const vals = {
+    held_jobs: 3,
+    oldest_held_at: "2026-12-03T04:00:00.000Z",
+    queue_depth: 12,
+    oldest_pending_at: "2026-12-03T05:00:00.123456+00:00",
+    stuck_running_jobs: 1,
+  };
+  const p = parseStatus(bodyOf(vals));
+  assert.equal(p.ok, true, JSON.stringify(p));
+  if (!p.ok) return;
+  for (const [k, v] of Object.entries(vals)) assert.equal(fieldOf(p.status, k), v, k);
+  const nul = parseStatus(bodyOf({ oldest_held_at: null, oldest_pending_at: null }));
+  assert.equal(nul.ok, true);
+  if (nul.ok) for (const k of ["oldest_held_at", "oldest_pending_at"]) assert.equal(fieldOf(nul.status, k), null, k);
+});
+
+test("U3.7 Q8 parseStatus refuses a bad queue field and names it (wrong shape fails closed)", () => {
+  const cases: [string, unknown][] = [
+    ["held_jobs", -1],
+    ["held_jobs", 0.5],
+    ["held_jobs", "0"],
+    ["held_jobs", null],
+    ["queue_depth", -1],
+    ["queue_depth", null],
+    ["queue_depth", Number.MAX_SAFE_INTEGER + 2],
+    ["stuck_running_jobs", 1.5],
+    ["stuck_running_jobs", null],
+    ["oldest_pending_at", "soon"],
+    ["oldest_pending_at", 1764741600000],
+    ["oldest_held_at", "2026-12-03 06:00:00"],
+    ["oldest_held_at", {}],
+  ];
+  for (const [k, v] of cases) {
+    const r = parseStatus(bodyOf({ [k]: v }));
+    assert.equal(r.ok, false, `${k} = ${JSON.stringify(v)}`);
+    if (!r.ok) assert.ok(r.problems.some((p) => p.includes(k)), `problems name ${k}: ${r.problems.join("; ")}`);
+  }
+});
+
+test("U3.7 Q9 runOpsCheck: held jobs exit 1 with a held-jobs FAIL line", async () => {
+  const r = await run(ok(bodyOf({ held_jobs: 7, oldest_held_at: iso(GEN - HOUR_MS) })));
+  assert.equal(r.code, 1, r.log);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL held-jobs: ")), r.log);
+});
+
+test("U3.7 Q10 runOpsCheck: a queue whose oldest pending job is over 6 h old exits 1 with a queue-stale FAIL line", async () => {
+  const r = await run(ok(bodyOf({ queue_depth: 5, oldest_pending_at: iso(GEN - SIX_H - 60_000) })));
+  assert.equal(r.code, 1, r.log);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL queue-stale: ")), r.log);
+});
+
+test("U3.7 Q11 runOpsCheck: a stuck running job exits 1 with a stuck-running FAIL line", async () => {
+  const r = await run(ok(bodyOf({ stuck_running_jobs: 1 })));
+  assert.equal(r.code, 1, r.log);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL stuck-running: ")), r.log);
+});
+
+test("U3.7 Q12 runOpsCheck: a bad held_jobs exits 1 as status-unparseable", async () => {
+  const r = await run(ok(bodyOf({ held_jobs: -1 })));
+  assert.equal(r.code, 1, r.log);
+  assert.ok(r.lines.some((l) => l.startsWith("FAIL status-unparseable: ") && l.includes("held_jobs")), r.log);
 });
 
 // -------------------------------------------------------------------- sanitize
