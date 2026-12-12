@@ -414,6 +414,27 @@ test("SonicWall train-scoped statements: each train gets its own bound, an earli
   expectRow(rowOf(below, "7.3"), "clear_from", "7.3.3-7015", "later_than", 1, 0);
 });
 
+test("SonicWall soft-mode statements: a train outside a statement's assumed train is unparsed, as evaluate says unverified", () => {
+  const sonic = { id: "sonicos", vendor: "SonicWall", versionPattern: SONIC };
+  // "6.5" is no full build, so the entry is scoped in soft mode (D-24): "7.3.3-7015 and older" assumes train 7.
+  const e = normalizeEntry({
+    vendor: "SonicWall",
+    product: "SonicOS",
+    defaultStatus: "unaffected",
+    versions: [
+      { version: "6.5 and older versions", status: "affected" },
+      { version: "7.3.3-7015 and older versions", status: "affected" },
+    ],
+  });
+  assert.equal(evaluate([e], { version: "6.5.4.1-100", versionPattern: SONIC }).status, "unverified");
+  const rows = build([[e]], { product: sonic, knownTrains: ["6.5", "7.0"] });
+  expectRow(rowOf(rows, "6.5"), "unparsed", null, null, 1, 0);
+  // Negative: inside the assumed train the statement covers every 7.0 build.
+  assert.equal(evaluate([e], { version: "7.0.1-100", versionPattern: SONIC }).status, "affected");
+  expectRow(rowOf(rows, "7.0"), "no_fix", null, null, 1, 0);
+  expectRow(rowOf(rows, "7.3"), "clear_from", "7.3.3-7015", "later_than", 1, 0);
+});
+
 test("safety net: a more precise bound above the fix makes a shorter installed version unverified, so no version", () => {
   const asa = { id: "cisco-asa", vendor: "Cisco", versionPattern: ASA };
   const cisco = (versions: CnaVersion[]): NormalizedEntry =>

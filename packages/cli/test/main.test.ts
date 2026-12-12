@@ -42,7 +42,7 @@ Deno.test("unknown command returns 1 with usage on stderr", async () => {
   for (const c of commands) assert.ok(r.err.includes(c), c);
 });
 
-for (const c of commands.filter((c) => c !== "sync")) {
+for (const c of commands.filter((c) => c !== "sync" && c !== "safe-versions")) {
   Deno.test(`command ${c} dispatches to its file (not implemented, 2)`, async () => {
     const r = await capture([c]);
     assert.equal(r.code, 2);
@@ -55,6 +55,13 @@ Deno.test("command sync dispatches to its file (an argument is refused, 2)", asy
   const r = await capture(["sync", "extra"]);
   assert.equal(r.code, 2);
   assert.ok(r.err.includes("sync: takes no arguments"), r.err);
+});
+
+// safe-versions is built (U4.8; test/safe-versions.test.ts). An argument stops it before any file access.
+Deno.test("command safe-versions dispatches to its file (an argument is refused, 2)", async () => {
+  const r = await capture(["safe-versions", "extra"]);
+  assert.equal(r.code, 2);
+  assert.ok(r.err.includes("safe-versions: takes no arguments"), r.err);
 });
 
 // Seam (review r3 S1/S2): run(argv, deps?) where deps = { commands?, env?, home? }.

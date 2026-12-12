@@ -15,7 +15,7 @@
   "own_filers": [],
   "own_filer_org_ids": [],
   "own_filers_reviewed": false,
-  "notes": "Netgate does not file its own CVE records; all are third-party (VulnCheck, ZDI, MITRE). See D-26."
+  "notes": "Netgate does not file its own CVE records; all are third-party (VulnCheck, ZDI, MITRE). See D-26. Some third-party records name pfSense CE but list package versions (Suricata, Snort, HAProxy, Status_Traffic_Totals); these show as unverified for CE. Check the package version in System > Package Manager. Per-package products (e.g. pfsense-pkg-frr) are used only when the CNA product string names the package."
  },
  "products": [
   {
@@ -23,7 +23,8 @@
    "name": "pfSense CE",
    "kind": "os",
    "reviewed": false,
-   "version_hint": "2.x.y, for example 2.8.1 (2.8.1-RELEASE also accepted); a patch level such as 2.4.5-p1 shows as unverified",
+   "version_pattern": "^2\\.\\d{1,2}\\.\\d{1,2}(-RELEASE)?$",
+   "version_hint": "2.x.y, for example 2.8.1 (2.8.1-RELEASE also accepted; write 2.3 as 2.3.0); a patch level such as 2.4.5-p1 shows as unverified",
    "aliases": [
     {
      "source": "cna",

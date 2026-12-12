@@ -5,6 +5,7 @@
 // Then review `git diff packages/matcher/test/golden-verdicts.tsv`: every changed row must be explained.
 // Importing this file has no side effects, so the test runs under Deno with read permission only.
 import { readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { evaluate } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import type { CnaAffected } from "../src/types.ts";
@@ -71,7 +72,9 @@ export function diffRows(golden: string[], current: string[]): string[] {
   return out;
 }
 
-if (process.argv.includes("--write")) {
+// Only when run directly: an importer whose own argv holds --write must not rewrite the golden file.
+const direct = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (direct && process.argv.includes("--write")) {
   writeFileSync(GOLDEN_URL, goldenText());
   console.log(`wrote ${GOLDEN_URL.pathname}`);
 }

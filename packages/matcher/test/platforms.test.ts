@@ -226,6 +226,23 @@ test("a platform no entry names, with differing answers and none affected, is un
   assert.match(v.note ?? "", /platform "M370" matches no entry/);
 });
 
+test("entries that agree because none can be read keep the update-the-CLI reason for a platform no entry names", () => {
+  // r1 N6b: both model entries carry an unknown profile, so every entry gives the same unverified answer.
+  const odd = twoModels.map((e) => ({ ...e, profile: "future-profile" }));
+  const v = evaluate(odd, { version: "12.5.22", platform: "M370" });
+  assert.equal(v.status, "unverified");
+  assert.match(v.reason, /update the CLI/);
+  assert.match(v.note ?? "", /M370" matches no entry; every entry/);
+});
+
+test("every entry unreadable with a platform given: no model note with an empty label", () => {
+  // r6 N1: [42] for T35 read "answer depends on the model:  vs an entry this version cannot read".
+  const v = evaluate([42 as unknown as NormalizedEntry], { version: "12.5", platform: "T35" });
+  assert.equal(v.status, "unverified");
+  assert.match(v.reason, /update the CLI/);
+  assert.equal(v.note, undefined);
+});
+
 test("blank platform names are left out of the model label in the note", () => {
   // r5 N3: ["T15/T35", ""] showed as "T15/T35/".
   const v = evaluate([fireware(["T15/T35", ""], "12.6"), fireware(["Default"], "12.4")], { version: "12.5" });

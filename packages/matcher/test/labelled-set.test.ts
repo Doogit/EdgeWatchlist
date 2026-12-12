@@ -93,6 +93,7 @@ interface GateOptions {
   baselineText?: string; // replaces the working-tree baseline
   baseText?: string | null; // the baseline as it is at the base ref (null: absent there); replaces `git show`
   exceptionsText?: string | null; // null: the file is missing
+  skipsText?: string | null; // null: docs/labels/SKIPS.md is missing
   readAt?: (ref: string, path: string) => string | null; // replaces reading a file at the base ref (null: absent there)
 }
 interface LabelledSetApi {
@@ -580,6 +581,25 @@ const filesAt =
     files[path] ?? null;
 const fullBase = filesAt({ [BASELINE_FILE]: realBaseline, [LABELS_FILE]: realLabelsText, [RUNNER_FILE]: "// runner" });
 const COVER = "base baseline does not cover the base labels";
+
+test("base labels: a base with the baseline and runner but no labels file fails, never a pass (r3 N4)", () => {
+  const res = api().runGate({ today: TODAY, base: "HEAD", readAt: filesAt({ [BASELINE_FILE]: realBaseline, [RUNNER_FILE]: "// runner" }) });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => e.includes("cannot read the labels at base HEAD")), res.errors.join("\n"));
+});
+
+test("an empty --base ref fails, never a run with no comparison (r3 N5)", () => {
+  const res = api().runGate({ today: TODAY, base: "" });
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /--base needs a git ref/.test(e)), res.errors.join("\n"));
+});
+
+test("a missing SKIPS.md prints a warning, not a silent 0 total (r1)", () => {
+  const res = api().runGate({ today: TODAY, skipsText: null });
+  assert.ok(res.lines.some((l) => l.startsWith("WARNING docs/labels/SKIPS.md missing")), res.lines.join("\n"));
+  // Negative: with the real file there is no warning.
+  assert.ok(!api().runGate({ today: TODAY }).lines.some((l) => l.startsWith("WARNING docs/labels/SKIPS.md missing")));
+});
 
 test("D-63 pins: a dropped, re-keyed or flipped affected label fails 'D-63 dropped label' unless an exception covers it", () => {
   const { evaluateLabels, formatBaseline, runGate } = api();
