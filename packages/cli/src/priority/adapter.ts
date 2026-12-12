@@ -33,10 +33,15 @@ const NO_SSVC = { exploitation: null, automatable: null, technical_impact: null 
 // Fails P1's validSignals, so the CVE takes P1's own `signals_invalid` path (unknown), never a lower level.
 const INVALID: CveSignals = { status: "ok", kev: null, epss: Number.NaN, cvss_cna: null, cvss_adp: null, ssvc: NO_SSVC };
 const INVALID_METRIC: CvssMetric = { version: "3.1", score: Number.NaN, vector: "", av: null, pr: null };
-const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
+const SSVC_FIELDS = ["exploitation", "automatable", "technical_impact"] as const;
+const CVE_ID =/^CVE-[0-9]{4}-[0-9]{4,}$/;
 const METRIC_KEY: Record<string, string> = { "3.1": "cvssV3_1", "3.0": "cvssV3_0", "4.0": "cvssV4_0", "2.0": "cvssV2_0" };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** JSON with object keys sorted, so the same values in another key order compare equal. */
+const canonical = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 
 /** Reads the synced signals file. Never throws: any refusal or malformed shape makes the whole table unavailable. */
 export async function loadSignals(store: Store, now: () => Date): Promise<SignalsTable> {
@@ -50,7 +55,7 @@ export async function loadSignals(store: Store, now: () => Date): Promise<Signal
     if (!isObj(e) || typeof e.id !== "string" || !CVE_ID.test(e.id)) return { ok: false };
     const seen = byId.get(e.id);
     if (seen === undefined) byId.set(e.id, e);
-    else if (seen === "conflict" || JSON.stringify(seen) !== JSON.stringify(e)) byId.set(e.id, "conflict");
+    else if (seen === "conflict" || canonical(seen) !== canonical(e)) byId.set(e.id, "conflict");
   }
   return { ok: true, byId };
 }
@@ -72,16 +77,24 @@ function cveSignals(item: Record<string, unknown>, entry: Entry | undefined): Cv
   if (e.kev !== undefined) {
     kev = (isObj(e.kev) ? { due_date: e.kev.due_date, ransomware: e.kev.ransomware } : { due_date: "", ransomware: false }) as CveSignals["kev"];
   }
+  // A present EPSS entry needs a numeric score; null is P1's word for "absent", so it must not pass.
   let epss: number | null = null;
-  if (e.epss !== undefined) epss = (isObj(e.epss) ? e.epss.score : Number.NaN) as number;
+  if (e.epss !== undefined) epss = isObj(e.epss) && typeof e.epss.score === "number" ? e.epss.score : Number.NaN;
+  // A wrong-shape SSVC (not an object, or a field that is neither a string nor null) is malformed data:
+  // unknown, not "not assessed". An unknown enum string stays "not assessed" in P1 (D-47).
+  let ssvc: CveSignals["ssvc"] = NO_SSVC;
+  if (e.ssvc !== undefined) {
+    const raw = e.ssvc;
+    if (!isObj(raw) || SSVC_FIELDS.some((k) => raw[k] !== undefined && raw[k] !== null && typeof raw[k] !== "string")) return INVALID;
+    ssvc = raw as CveSignals["ssvc"];
+  }
   return {
     status: "ok",
     kev,
     epss,
     cvss_cna: toMetric(item.cvss_cna),
     cvss_adp: toMetric(item.cvss_adp),
-    // P1 reads any missing or non-enum SSVC field as not assessed (the floor applies).
-    ssvc: (isObj(e.ssvc) ? e.ssvc : NO_SSVC) as CveSignals["ssvc"],
+    ssvc,
   };
 }
 
