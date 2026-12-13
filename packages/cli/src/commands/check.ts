@@ -1,4 +1,4 @@
-import { type CheckResult, runCheck } from "../check.ts";
+import { type OutputWriter, runCheck, type StateWriter } from "../check.ts";
 import type { Dirs } from "../main.ts";
 import { diskStore } from "../sync.ts";
 
@@ -8,8 +8,8 @@ import { diskStore } from "../sync.ts";
 // device names). The writers are injected so U4.6 and U4.7 wire in here and tests can reach them.
 export type CheckDeps = {
   now?: () => Date;
-  stateWriter?: { write(result: CheckResult): void | Promise<void> };
-  outputWriter?: { write(result: CheckResult): void | Promise<void> };
+  stateWriter?: StateWriter;
+  outputWriter?: OutputWriter;
 };
 
 export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Promise<number> {

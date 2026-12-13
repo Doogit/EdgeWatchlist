@@ -23,6 +23,8 @@ export type CheckItem = {
   code: string | null;
   /** ARCHITECTURE 5.1; null unless the item is affected through a range with an upper bound. */
   fix: CheckFix | null;
+  /** The vendor file's `updated_at` of the CVE record, for U4.6's `record_updated` change; null when not given. */
+  updated_at: string | null;
   priority: ReturnType<typeof prioritise>;
 };
 
@@ -31,7 +33,10 @@ export type CheckDevice = {
   row: ValidRow | null;
   status: "checked" | "unverified" | "out_of_scope";
   code: string | null;
+  /** Fixed wording only; never fetched text. */
   reason: string | null;
+  /** Out of scope only: the catalog's free text, for human-mode output; never for agent mode (rule 3). */
+  catalogReason: string | null;
   items: CheckItem[];
   counts: VerdictCounts;
 };
@@ -57,19 +62,43 @@ const RUN_SYNC = "run `edge-watchlist sync`";
 
 type Product = { pattern: string | null; profile: string };
 type VendorData =
-  | { cves: Record<string, unknown>[]; withdrawn: string[]; unmapped: string[]; unmappedNoList: boolean }
+  | { cves: Record<string, unknown>[]; withdrawn: string[]; unmapped: string[]; hasUnmapped: boolean }
   | { code: string; reason: string };
 
 const UNMAPPED_REASON =
   "a product string in this vendor's data is not mapped to the catalog, so this CVE may apply to this device; check the vendor's advisory";
 const UNMAPPED_DEVICE_REASON =
-  "this vendor's data has a product string that is not mapped and names no CVE, so any CVE of the vendor may apply; check the vendor's advisories";
+  "this vendor's data has a product string that is not mapped to the catalog, so any CVE of the vendor may apply; check the vendor's advisories";
+const OUT_OF_SCOPE_REASON = "this product is out of scope for this tool";
+const updatedOf = (cve: Record<string, unknown> | undefined): string | null => (typeof cve?.updated_at === "string" ? cve.updated_at : null);
 
-/** ARCHITECTURE 5.1: an exclusive upper bound is `first_fixed`, an inclusive one `later_than`; other rules give no hint. */
-function fixOf(v: Verdict): CheckFix | null {
+/** The version just above `v`: its last run of digits plus one, width kept. Null when it has none. */
+function bump(v: string): string | null {
+  const m = /^(.*?)(\d+)(\D*)$/.exec(v);
+  if (!m) return null;
+  const n = (BigInt(m[2]) + 1n).toString().padStart(m[2].length, "0");
+  return `${m[1]}${n}${m[3]}`;
+}
+
+/**
+ * ARCHITECTURE 5.1: an exclusive upper bound is `first_fixed`, an inclusive one `later_than`; other rules
+ * give no hint. The returned rule is only one of the entry's rules, so the hint is given only when the
+ * matcher itself, run over all the entries, does not call the hinted version (`first_fixed`) or the next
+ * one (`later_than`) affected; another entry, a default status of affected or a train rule can say so.
+ */
+function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): CheckFix | null {
   const r = v.rule;
   if (v.status !== "affected" || !r || r.kind !== "range" || r.status !== "affected" || typeof r.hi !== "string") return null;
-  return { kind: r.hiInclusive ? "later_than" : "first_fixed", version: r.hi };
+  const kind = r.hiInclusive ? "later_than" : "first_fixed";
+  const probe = kind === "first_fixed" ? r.hi : bump(r.hi);
+  if (probe === null) return null;
+  try {
+    const s = evaluate(entries, { version: probe, versionPattern: pattern }).status;
+    if (s === "affected" || s === "unverified") return null;
+  } catch {
+    return null;
+  }
+  return { kind, version: r.hi };
 }
 
 /** Catalog vendor profile and product pattern by slug; the catalog's shape was already checked by resolve. */
@@ -122,18 +151,18 @@ async function loadVendor(store: Store, index: LocalIndex, slug: string): Promis
     }
   }
   const unmapped = new Set<string>();
-  let unmappedNoList = false;
   for (const u of data.unmapped_products) {
     if (!isObj(u) || typeof u.product_raw !== "string") return invalid;
-    if (u.cves === undefined || (Array.isArray(u.cves) && u.cves.length === 0)) unmappedNoList = true;
-    else if (Array.isArray(u.cves) && u.cves.every((c) => typeof c === "string")) for (const c of u.cves as string[]) unmapped.add(c);
+    if (u.cves === undefined) continue;
+    if (Array.isArray(u.cves) && u.cves.every((c) => typeof c === "string")) for (const c of u.cves as string[]) unmapped.add(c);
     else return invalid;
   }
   return {
     cves: (data.cves as Record<string, unknown>[]).filter((c) => c.state !== "withdrawn"),
     withdrawn,
     unmapped: [...unmapped],
-    unmappedNoList,
+    // D-13: any unmapped string, with or without a CVE list, leaves the vendor's devices unverified.
+    hasUnmapped: data.unmapped_products.length > 0,
   };
 }
 
@@ -156,10 +185,11 @@ export async function runCheck(
 
   const devices: CheckDevice[] = [];
   // A device that is unverified as a whole counts once as unverified (csv-spec sections 5 and 10).
-  const add = (d: Omit<CheckDevice, "counts">) => {
+  // Its own unverified count is added only when no item already counts one, so the totals do not double.
+  const add = (d: Omit<CheckDevice, "counts" | "catalogReason"> & { catalogReason?: string }) => {
     const counts = countOf(d.items);
-    if (d.status === "unverified") counts.unverified++;
-    devices.push({ ...d, counts });
+    if (d.status === "unverified" && counts.unverified === 0) counts.unverified++;
+    devices.push({ ...d, catalogReason: d.catalogReason ?? null, counts });
   };
 
   for (const u of resolved.csvUnverified) {
@@ -169,7 +199,7 @@ export async function runCheck(
     if (d.status === "unverified") {
       add({ line: d.line, row: d.row, status: "unverified", code: d.code, reason: d.reason, items: [] });
     } else if (d.status === "out_of_scope") {
-      add({ line: d.line, row: d.row, status: "out_of_scope", code: null, reason: d.catalogReason, items: [] });
+      add({ line: d.line, row: d.row, status: "out_of_scope", code: "out_of_scope", reason: OUT_OF_SCOPE_REASON, catalogReason: d.catalogReason, items: [] });
     } else {
       let vp = vendors.get(d.vendor);
       if (!vp) {
@@ -184,6 +214,7 @@ export async function runCheck(
       const product = products.get(`${d.vendor}/${d.product}`);
       const items: CheckItem[] = [];
       const seen = new Set<string>();
+      const withdrawn = new Set(vendor.withdrawn);
       for (const cve of vendor.cves) {
         const id = cve.id as string;
         const entries = (cve.entries as Record<string, unknown>[]).filter((e) => e.product === d.product);
@@ -203,25 +234,35 @@ export async function runCheck(
           reason: v.reason,
           note: v.note ?? null,
           code: null,
-          fix: fixOf(v),
+          fix: fixOf(v, published as unknown as NormalizedEntry[], product?.pattern ?? null),
+          updated_at: updatedOf(cve),
           priority: prioritise({ verdict: v.status, cve }, d.row, signals),
         });
       }
-      // D-13: a CVE listed under an unmapped product string may apply to any device of the vendor.
+      // D-13: a CVE listed under an unmapped product string may apply to any device of the vendor. One
+      // item per device and CVE: an affected or unverified mapped item stays; a not_affected or
+      // not_listed one is replaced, since the unmapped string may be this very product.
       for (const id of vendor.unmapped) {
-        seen.add(id);
-        items.push({
+        if (withdrawn.has(id)) continue;
+        const at = items.findIndex((i) => i.cve === id);
+        if (at >= 0 && (items[at].verdict === "affected" || items[at].verdict === "unverified")) continue;
+        const rec = vendor.cves.find((c) => c.id === id);
+        const item: CheckItem = {
           cve: id,
           verdict: "unverified",
           reason: UNMAPPED_REASON,
           note: null,
           code: "unmapped_product",
           fix: null,
-          priority: prioritise({ verdict: "unverified", cve: { id } }, d.row, signals),
-        });
+          updated_at: updatedOf(rec),
+          priority: prioritise({ verdict: "unverified", cve: rec ?? { id } }, d.row, signals),
+        };
+        if (at >= 0) items[at] = item;
+        else items.push(item);
+        seen.add(id);
       }
       for (const id of d.missingRecords) {
-        if (seen.has(id)) continue;
+        if (seen.has(id) || withdrawn.has(id)) continue;
         items.push({
           cve: id,
           verdict: "unverified",
@@ -229,10 +270,11 @@ export async function runCheck(
           note: null,
           code: "record_missing",
           fix: null,
+          updated_at: null,
           priority: prioritise({ verdict: "unverified", cve: { id } }, d.row, signals),
         });
       }
-      if (vendor.unmappedNoList) {
+      if (vendor.hasUnmapped) {
         add({ line: d.line, row: d.row, status: "unverified", code: "unmapped_product", reason: UNMAPPED_DEVICE_REASON, items });
       } else {
         add({ line: d.line, row: d.row, status: "checked", code: null, reason: null, items });
