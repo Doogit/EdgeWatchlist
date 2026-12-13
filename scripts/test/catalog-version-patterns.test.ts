@@ -440,8 +440,8 @@ PATTERNS.push(
   // firmware (8.x, CVE-2026-21639 lists it beside airMAX M) has no product yet: the pattern caps the major at 6 so an
   // AC version typed here is unverified, not cleared by the airMAX M ranges (r2 S1).
   X("airmax-m", AIRMAX_M,
-    "The airMAX M firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26). airMAX AC firmware (8.x) is not covered",
-    ["6.3.24", "6.3.26", "5.6.15"], ["XM.v6.3.24", "v6.3.26", "6.3", "8.7.20", "7.0.0"], ["8.x"]),
+    "The airMAX M firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26). airMAX AC (7.x or 8.x) and airFiber firmware are not covered",
+    ["6.3.24", "6.3.26", "5.6.15"], ["XM.v6.3.24", "v6.3.26", "6.3", "8.7.20", "7.0.0"], ["7.x", "8.x"]),
   X("ltu-ptmp", UNIFI, "The LTU firmware version (for example 2.4.2)", ["2.4.2"], ["v2.4.2", "2.4"]),
   X("solarpoint-solarswitch", UNIFI, "The SolarPoint or SolarSwitch firmware version (for example 2.0.3)", ["2.0.3"], ["2.0", "v2.0.3"]),
 );
