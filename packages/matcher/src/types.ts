@@ -27,6 +27,8 @@ export const EXACT_ONLY_PARSER = "d26:exact-only";
 export const PARTIAL_LIST_PARSER = "d26:partial-list";
 // D-26 (2026-12-11): an unknown range from a two-part affected exact under default unaffected ("2025.1" and up).
 export const OPEN_HEAD_PARSER = "generic:open-head";
+// U2.10e item 4: the unknown range "< X" below a "X .. <= X" statement, which may mean "X and earlier".
+export const SINGLE_POINT_PARSER = "generic:single-point";
 // IOS XR (2026-12-11): an unknown band for maintenance releases (third part 10 or more) in a bounded train.
 export const XR_MAINTENANCE_PARSER = "cisco:xr-maintenance";
 export type Status = (typeof STATUSES)[number];

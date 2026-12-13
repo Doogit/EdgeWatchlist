@@ -1,7 +1,7 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, type Profile } from "./profiles.ts";
-import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, STATUSES } from "./types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
 const NA = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable"]);
@@ -12,7 +12,15 @@ function toStatus(s: string | undefined, fallback: Status): Status {
   return (STATUSES as readonly (string | undefined)[]).includes(s) ? (s as Status) : fallback;
 }
 
-export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
+// "-RELEASE-p2" -> 2; no "-pN" is p0.
+const pLevel = (s: string): number => Number(/-RELEASE-p(\d+)$/i.exec(s.trim())?.[1] ?? 0);
+
+// One CNA version statement -> its rules: one, except "X .. <= X" (item 4 below), which gives two.
+export function normalizeVersion(v: CnaVersion, profile: Profile): Rule[] {
+  return [normalizeStatement(v, profile)].flat();
+}
+
+function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule] {
   const status = toStatus(v.status, "affected");
   const rawVer = (v.version ?? "").trim();
   const rawUpper = v.lessThan ?? v.lessThanOrEqual;
@@ -81,10 +89,21 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   if (lo && hi && !hi.wildcard) {
     const c = compareVersions(lo.value, hi.value);
     if (inclusive ? c > 0 : c >= 0) return fail("generic:range");
-    // "8.4.62 .. <= 8.4.62" (CVE-2024-42028) likely means "8.4.62 and earlier", as "X .. < X" above; a lossy
-    // "2.7.2-RELEASE .. <= 2.7.2-RELEASE-p1" is a real p0..p1 range. "0.0 .. <= 0.0" stays "<= 0", as "0 .. <= 0"
-    // does (a lone "0" lower bound is no bound), so padding a bound never changes a verdict.
-    if (hiInclusive && !lossyHi && c === 0 && compareVersions(lo.value, "0") !== 0) return fail("generic:range");
+    // "8.4.62 .. <= 8.4.62" (CVE-2024-42028) may mean "only 8.4.62" or "8.4.62 and earlier", as "X .. < X" above.
+    // Both readings give X the statement's status, and say nothing above X; below X only the second applies, so
+    // the versions below X are unknown (review r1 S2). An unaffected one would clear X under one reading and
+    // earlier versions under the other: unparsed. A lossy "2.7.2-RELEASE .. <= 2.7.2-RELEASE-p1" is a real p0..p1
+    // range only when the upper bound's -pN is above the lower bound's (review r1 M1). "0.0 .. <= 0.0" stays
+    // "<= 0", as "0 .. <= 0" does (a lone "0" lower bound is no bound), so padding a bound never changes a verdict.
+    // A wildcard lower bound ("7.0.x .. <= 7.0") is no single point; it is handled below.
+    if (hiInclusive && !lo.wildcard && c === 0 && compareVersions(lo.value, "0") !== 0 && (!lossyHi || pLevel(rawVer) >= pLevel(upperTrim))) {
+      if (status === "unaffected") return fail("generic:range");
+      const qualifier = lo.qualifier ?? hi.qualifier;
+      return [
+        { kind: "exact", status, value: lo.value, qualifier, parser: "generic:range", raw },
+        { kind: "range", status: "unknown", hi: lo.value, hiInclusive: false, qualifier, parser: SINGLE_POINT_PARSER, raw },
+      ];
+    }
   }
   // "0 .. < 0" (no lower bound) is empty in the same way: nothing is below 0.
   if (!lo && hi && !hi.wildcard && !inclusive && compareVersions(hi.value, "0") <= 0) return fail("generic:range");
@@ -148,9 +167,14 @@ export function normalizeEntry(entry: CnaAffected, opts: NormalizeOptions | unde
 export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): NormalizedEntry {
   const profile = profileFor(entry.vendor);
   const versions = entry.versions ?? [];
-  const rules = versions.map((v) => normalizeVersion(v, profile));
+  let rules = versions.flatMap((v) => normalizeVersion(v, profile));
   if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
   const defaultStatus = toStatus(entry.defaultStatus, "unknown");
+  // Under default affected, the versions below an affected "X .. <= X" are affected under both readings, so its
+  // unknown "< X" is dropped (review r1 S2). The two rules share one raw object.
+  if (defaultStatus === "affected") {
+    rules = rules.filter((r) => !(r.parser === SINGLE_POINT_PARSER && rules.some((x) => x.kind === "exact" && x.status === "affected" && x.raw === r.raw)));
+  }
   // Whatever the filer's default (D-26, 2026-12-09), except "affected", which a catch-all unknown would weaken.
   // An unaffected unparsed or unspecified rule is ignored by evaluate, so it does not make the entry more than
   // exact-only; at least one real exact rule is still needed. An unaffected rule covering every version is the

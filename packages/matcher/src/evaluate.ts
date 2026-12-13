@@ -1,8 +1,18 @@
 // Decide whether one installed version is affected, given normalized rules.
 // No model is involved anywhere in this path.
-import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
+import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
 import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
-import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, RULE_FIELDS, RULE_KINDS, STATUSES, XR_MAINTENANCE_PARSER } from "./types.ts";
+import {
+  EXACT_ONLY_PARSER,
+  OPEN_HEAD_PARSER,
+  PARTIAL_LIST_PARSER,
+  PROSE,
+  RULE_FIELDS,
+  RULE_KINDS,
+  SINGLE_POINT_PARSER,
+  STATUSES,
+  XR_MAINTENANCE_PARSER,
+} from "./types.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
 
 // "off-train": inside a train-scoped statement's bound, but in no train the entry states (hard mode)
@@ -241,6 +251,10 @@ const BLOCK_REASON = new Map<unknown, (rule: Rule) => string>([
   [EXACT_ONLY_PARSER, () => "this record was filed by someone other than the vendor and lists only exact versions; check the vendor's advisory"],
   [PARTIAL_LIST_PARSER, () => "the vendor's record lists only some releases for this product; check the vendor's advisory"],
   [OPEN_HEAD_PARSER, (r) => `the vendor lists ${safe(r.lo ?? "")} alone; where it ends is not stated. Check the advisory.`],
+  [
+    SINGLE_POINT_PARSER,
+    (r) => `the record gives ${safe(r.hi ?? "")} as both the start and the end of a range, which may mean ${safe(r.hi ?? "")} and earlier; check the advisory`,
+  ],
   [XR_MAINTENANCE_PARSER, (r) => `IOS XR maintenance releases in the ${safe(r.prefix ?? "")} train cannot be ordered against the record's bound; check the advisory`],
 ]);
 
@@ -292,37 +306,84 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   }
   if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
   if (entry.defaultStatus === "unaffected") return { status: "not_affected", reason: "outside every affected range; vendor default is unaffected" };
-  const skip = withinTrainSkip(entry.rules.filter((r) => !excluded(r)), v);
+  const skip = withinTrainSkip(
+    entry.rules.filter((r) => !excluded(r)),
+    v,
+    profile.buildAware === true,
+  );
   if (skip) return skip;
   return { status: "not_listed", reason: "outside every stated version; vendor declared no default" };
 }
 
 // Release train for item 1 of U2.10e: every token before the last number ("X8.5.2" -> x 8 5, "2.7.0 p8" ->
 // 2 7 0 p, "14SU2a" -> 14 su), so only the last number varies within it. No number left ("14"): no train.
-function trainTokens(value: string): string | undefined {
-  const t = tokenize(value);
+function trainHead(t: Token[]): Token[] | undefined {
   let i = t.length - 1;
   while (i >= 0 && typeof t[i] !== "number") i--;
   const head = t.slice(0, Math.max(i, 0));
-  return head.some((x) => typeof x === "number") ? head.join(" ") : undefined;
+  return head.some((x) => typeof x === "number") ? head : undefined;
 }
 
-// A version strictly between two listed affected exact releases of its train (same qualifier) is likely a
-// skipped release in the vendor's list, not a clear one (D-26, U2.10e). Train ends stay not_listed.
-function withinTrainSkip(rules: Rule[], v: string): Verdict | undefined {
-  const train = trainTokens(v);
-  if (train === undefined) return undefined;
-  const peers = rules.flatMap((rule) =>
-    rule.kind === "exact" && rule.status === "affected" && rule.value !== undefined && trainTokens(rule.value) === train
-      ? [{ rule, value: rule.value, q: normalizeForEquality(rule.qualifier ?? "") }]
-      : [],
-  );
+// compareVersions, except undefined where the first difference is a number against a word ("3.5 Patch 3"
+// against "3.5.0"), whose order the record does not give. A missing part is 0 against a number and orders as in
+// compareVersions against a word ("14SU1a" is above "14SU1").
+function numericOrder(a: string, b: string): number | undefined {
+  const ta = tokenize(a);
+  const tb = tokenize(b);
+  for (let i = 0; i < Math.max(ta.length, tb.length); i++) {
+    const x = ta[i];
+    const y = tb[i];
+    if (x === y || (x === undefined && y === 0) || (y === undefined && x === 0)) continue;
+    if (x !== undefined && y !== undefined && typeof x !== typeof y) return undefined;
+    break;
+  }
+  return compareVersions(a, b);
+}
+
+// A listed release's trains: its own, and for a release padded with zeros ("7.3.1.0") that of its shorter
+// spelling ("7.3.1", train 7 3), since compareVersions makes the two equal (review r1 S1).
+function trainsOf(value: string): Token[][] {
+  const t = tokenize(value);
+  let n = t.length;
+  while (n > 0 && t[n - 1] === 0) n--;
+  return [trainHead(t), n < t.length ? trainHead(t.slice(0, n)) : undefined].filter((x): x is Token[] => x !== undefined);
+}
+
+// A version strictly between two listed affected exact releases of one train (same qualifier) is likely a
+// skipped release in the vendor's list, not a clear one (D-26, U2.10e). The version is in a train when its tokens
+// start with the train's and go on ("7.3.2.0" and "9.16.2.7" are in 7.3 and 9.16; review r1 S1). A build is no
+// part of a train and orders as in contains (review r1 S1, N1). Train ends stay not_listed.
+function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict | undefined {
+  const base = (s: string) => (buildAware ? splitBuild(s)[0] : s);
+  const tv = tokenize(base(v));
+  const holds = (t: Token[]) => tv.length > t.length && t.every((x, i) => tv[i] === x);
+  // Below (-1) or above (1) v; equal, a build on one side only, or a first difference that is not two numbers
+  // ("3.5 Patch 3" against "3.5.0") is neither.
+  const side = (value: string) => {
+    let c = numericOrder(base(v), base(value));
+    if (c === 0 && buildAware) {
+      const [vb, pb] = [splitBuild(v)[1], splitBuild(value)[1]];
+      c = vb === undefined || pb === undefined ? undefined : numericOrder(vb, pb);
+    }
+    return c === undefined || c === 0 ? 0 : c > 0 ? -1 : 1;
+  };
+  const peers = rules.flatMap((rule) => {
+    if (rule.kind !== "exact" || rule.status !== "affected" || rule.value === undefined) return [];
+    const trains = trainsOf(base(rule.value))
+      .filter(holds)
+      .map((t) => t.join(" "));
+    return trains.length ? [{ rule, value: rule.value, q: normalizeForEquality(rule.qualifier ?? ""), trains, side: side(rule.value) }] : [];
+  });
+  const order = (a: string, b: string) => {
+    const c = compareBuilds(a, b, buildAware);
+    return c === "incomparable" ? 0 : c;
+  };
   let pair: [(typeof peers)[number], (typeof peers)[number]] | undefined;
-  // The nearest pair around v: the highest release below it with a same-qualifier release above it.
+  // The nearest pair around v: the highest release below it with a release above it in a shared train and qualifier.
   for (const lo of peers) {
-    if (compareVersions(lo.value, v) >= 0 || (pair && compareVersions(lo.value, pair[0].value) <= 0)) continue;
-    const above = peers.filter((h) => h.q === lo.q && compareVersions(v, h.value) < 0);
-    if (above.length) pair = [lo, above.reduce((a, b) => (compareVersions(b.value, a.value) < 0 ? b : a))];
+    if (lo.side !== -1 || (pair && order(lo.value, pair[0].value) <= 0)) continue;
+    const above = peers.filter((h) => h.side === 1 && h.q === lo.q && h.trains.some((t) => lo.trains.includes(t)));
+    if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 ? b : a))];
   }
   if (!pair) return undefined;
   const [lo, hi] = pair;
