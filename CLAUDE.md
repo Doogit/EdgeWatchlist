@@ -83,6 +83,7 @@ npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist
 
 # scripts workspace (from the repo root)
 npm run check-workflows -w scripts          # policy check of .github/workflows and .github/actions; exits 1 if no workflows exist
+npm run check-catalog -w scripts            # catalog lint; then lists the active products with no version_pattern (U2.5, D-22)
 npm test -w scripts
 npm run test:db -w scripts                  # needs the local stack: SUPABASE_LOCAL_URL and SUPABASE_LOCAL_SERVICE_KEY; one file at a time
 

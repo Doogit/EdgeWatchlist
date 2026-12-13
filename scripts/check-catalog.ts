@@ -389,7 +389,8 @@ export interface Unpatterned {
 
 // U2.5 (D-22, 2026-12-13): the products with no version_pattern, whose every version is "version pattern not set"
 // (unverified). Information, not a lint failure. Every product in the vendor files is active (retired ones leave).
-// Files that do not parse or have no products array are skipped; the lint reports them.
+// Files that do not parse or have no products array are skipped; the lint reports them. Callers lint first
+// (the CLI prints the list only when checkCatalog finds no issue), so slug and name are non-empty strings here.
 export function unpatternedProducts(files: CatalogFile[]): Unpatterned[] {
   const out: Unpatterned[] = [];
   for (const f of files) {
