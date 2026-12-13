@@ -408,7 +408,7 @@ export function unpatternedProducts(files: CatalogFile[]): Unpatterned[] {
 }
 
 function readCatalogDir(dir: string): { issues: Issue[]; files: CatalogFile[] } {
-  if (!existsSync(dir)) return [{ file: dir, message: "catalog directory not found" }];
+  if (!existsSync(dir)) return { issues: [{ file: dir, message: "catalog directory not found" }], files: [] };
   const entries = readdirSync(dir, { withFileTypes: true });
   const issues: Issue[] = [];
   const names: string[] = [];
