@@ -55,6 +55,7 @@ function pilotVersions(slug: string): Set<string> {
 
 const CISCO = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`;
 const UNIFI = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,3}$`;
+const AIRMAX_M = String.raw`^[1-6]\.\d{1,2}\.\d{1,3}$`;
 const UNIFI_OS_HINT =
   "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect";
 const UNIFI_OS_SERVER_HINT =
@@ -435,9 +436,12 @@ PATTERNS.push(
   X("unifi-connect-application", UNIFI, "The UniFi Connect application version (for example 3.24.22), not the UniFi OS firmware version",
     ["3.10.7", "3.24.22"], ["3.24", "v3.24.22"]),
   X("unifi-protect-floodlight", UNIFI, "The Floodlight firmware version (for example 1.13.6)", ["1.13.6"], ["1.13", "1.13.6.1"]),
-  // Real records also write XM.v6.3.24 and v6.3.24; the pattern rejects those spellings, so they stay unverified.
-  X("airmax-m", UNIFI, "The airMAX firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26)",
-    ["6.3.24", "6.3.26"], ["XM.v6.3.24", "v6.3.26", "6.3"]),
+  // Devices show XM.v6.3.24 or v6.3.24; the pattern rejects those spellings, so they stay unverified. airMAX AC
+  // firmware (8.x, CVE-2026-21639 lists it beside airMAX M) has no product yet: the pattern caps the major at 6 so an
+  // AC version typed here is unverified, not cleared by the airMAX M ranges (r2 S1).
+  X("airmax-m", AIRMAX_M,
+    "The airMAX M firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26). airMAX AC firmware (8.x) is not covered",
+    ["6.3.24", "6.3.26", "5.6.15"], ["XM.v6.3.24", "v6.3.26", "6.3", "8.7.20", "7.0.0"], ["8.x"]),
   X("ltu-ptmp", UNIFI, "The LTU firmware version (for example 2.4.2)", ["2.4.2"], ["v2.4.2", "2.4"]),
   X("solarpoint-solarswitch", UNIFI, "The SolarPoint or SolarSwitch firmware version (for example 2.0.3)", ["2.0.3"], ["2.0", "v2.0.3"]),
 );
@@ -749,16 +753,28 @@ for (const [id, entries, slug, version, want] of [
     assert.ok(new RegExp(vp as string).test(version), `pattern accepts ${version}`);
     assert.equal(verdictOf([...entries], slug, version), want);
   });
-// Why Protect and Access are held (r1 M1, S2): under the UniFi pattern these real records would clear a version their
+// CVE-2026-21639 lists airMAX M 0 to < 6.3.24 beside airMAX AC 0 to < 8.7.21 (no catalog product yet). An AC version
+// typed for airMAX M must be unverified, not cleared by the M range (r2 S1).
+const AIRMAX_21639 = [ubnt("airMAX M", { version: "0", lessThan: "6.3.24" })];
+test("N5 evaluate: CVE-2026-21639 airmax-m 8.7.20 (an airMAX AC version) is unverified", () => {
+  assert.equal(verdictOf([...AIRMAX_21639], "airmax-m", "8.7.20"), "unverified");
+});
+// Why the four products are held (r1 M1, S2; r2 N2): under the UniFi pattern these real records would clear a version their
 // own description calls affected. If a matcher change makes these unverified, the products can take the pattern.
 // CVE-2026-21633: "6.1.79 and earlier", written as 6.1.79 to < 6.2.72.
 const PROTECT_21633 = [ubnt("UniFi Protect Application", { version: "6.1.79", lessThan: "6.2.72" })];
 // CVE-2025-52665: "fixed in Version 4.0.21", written as 3.3.22 to <= 3.4.31.
 const ACCESS_52665 = [ubnt("UniFi Access Application", { version: "3.3.22", lessThanOrEqual: "3.4.31" })];
+const NETWORK_42028 = [ubnt("UniFi Network Application", { version: "8.4.62", lessThanOrEqual: "8.4.62" })];
+const LTU_PTP_116837 = [ubnt("LTU PTP", { version: "0", lessThan: "1.5.7" })];
 for (const [id, entries, slug, version] of [
   ["CVE-2026-21633", PROTECT_21633, "unifi-protect-application", "6.0.34"],
   ["CVE-2026-21633", PROTECT_21633, "unifi-protect-application", "5.3.45"],
   ["CVE-2025-52665", ACCESS_52665, "unifi-access-application", "4.0.20"],
+  // CVE-2024-42028: "8.4.62 and earlier", written as 8.4.62 to <= 8.4.62 (one point).
+  ["CVE-2024-42028", NETWORK_42028, "unifi-network-application", "8.3.32"],
+  // CVE-2026-116837: LTU PTP 0 to < 1.5.7; a 2.x line, if PTP radios run one, would be cleared.
+  ["CVE-2026-116837", LTU_PTP_116837, "ltu-ptp", "2.4.2"],
 ] as const)
   test(`H-why: ${id} ${slug} ${version} would be not_affected under the UniFi pattern, so ${slug} stays held`, () => {
     assert.ok(get(slug).version_pattern == null, `${slug} must stay held`);
