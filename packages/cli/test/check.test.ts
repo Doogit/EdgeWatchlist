@@ -1041,11 +1041,12 @@ Deno.test("U4.5 r6 (-): a CVE repeated in missing-records.json is one item on a 
 // ---------------------------------------------------------------------------------------------
 // 11. U4.5 r7
 
-Deno.test("U4.5 r7 (-): a huge inventory file gives the 10 MB file error without being read whole", async () => {
+Deno.test("U4.5 r7 (-): an inventory file over the limit gives the 10 MB file error", async () => {
   const dir = await Deno.makeTempDir();
   const path = `${dir}/big.csv`;
   const f = await Deno.open(path, { write: true, create: true });
-  await f.truncate(3 * 1024 * 1024 * 1024); // sparse: no disk or memory is used unless the file is read whole
+  // Just over the limit: on NTFS a truncate is not sparse, so a huge size would reserve real disk.
+  await f.truncate(11 * 1024 * 1024);
   f.close();
   const e = console.error;
   let text = "";
