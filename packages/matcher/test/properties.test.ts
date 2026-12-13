@@ -27,9 +27,13 @@ const comp = fc.tuple(num, fc.constantFrom("", "", "", "0", "00")).map(([n, z]) 
 const sep = fc.constantFrom(".", ".", ".", "-", "_", "+");
 
 /** A version isOrderable accepts: numeric components joined by . - _ or + ("7.3.3-7015", "2.0.2_1"). */
-const orderable = fc
-  .tuple(comp, fc.array(fc.tuple(sep, comp), { maxLength: 5 }))
-  .map(([head, rest]) => head + rest.map(([s, c]) => s + c).join(""));
+const orderableWith = (s: fc.Arbitrary<string>) =>
+  fc.tuple(comp, fc.array(fc.tuple(s, comp), { maxLength: 5 })).map(([head, rest]) => head + rest.map(([x, c]) => x + c).join(""));
+const orderable = orderableWith(sep);
+// QNAP writes no "+": since U2.10e its clean turns " build N" into "+N" and compares that as the build,
+// so a "+" in a QNAP core would be read as a build. QNAP cores use the other separators.
+const qnapOrderable = orderableWith(fc.constantFrom(".", ".", ".", "-", "_"));
+const coreFor = (id: string) => (id === "qnap" ? qnapOrderable : orderable);
 
 /** The same, optionally followed by a pre-release tag ("2.8.0-rc1", "1.2beta", "7.0.PREVIEW.2"). */
 const preTag = fc
@@ -146,7 +150,7 @@ const toEntry = (e: EntrySpec, pad: boolean | ((s: Spec) => boolean) = false, or
 });
 
 /** An installed version in the profile's own format, kept with its numeric core. */
-const installedFor = (id: string) => fc.tuple(orderable, decorFor(id)).map(([core, d]) => ({ core, d }));
+const installedFor = (id: string) => fc.tuple(coreFor(id), decorFor(id)).map(([core, d]) => ({ core, d }));
 
 /**
  * An entry and an installed version for one profile. Half the entry's bounds and values are the
@@ -156,7 +160,7 @@ const caseFor = (ids: string[] = PROFILE_IDS) =>
   fc.constantFrom(...ids).chain((id) =>
     installedFor(id).chain((inst) => {
       const near = fc.constantFrom(inst.core, `${inst.core}.0`, `${inst.core}.1`, `${inst.core.match(/^\d+/)?.[0]}`);
-      return fc.tuple(entrySpec([id], fc.oneof(orderable, near)), fc.constant(inst));
+      return fc.tuple(entrySpec([id], fc.oneof(coreFor(id), near)), fc.constant(inst));
     }),
   );
 
@@ -443,7 +447,7 @@ test("property: the order of a CVE's version statements, and of its entries, nev
     fc.property(
       fc.constantFrom(...PROFILE_IDS).chain((id) =>
         installedFor(id).chain((inst) =>
-          fc.tuple(fc.array(entrySpec([id], fc.oneof(orderable, fc.constant(inst.core))), { minLength: 2, maxLength: 4 }), fc.constant(inst)),
+          fc.tuple(fc.array(entrySpec([id], fc.oneof(coreFor(id), fc.constant(inst.core))), { minLength: 2, maxLength: 4 }), fc.constant(inst)),
         ),
       ),
       ([es, { core, d }]) => {
@@ -647,7 +651,9 @@ test("generators: every decorated installed version cleans to its orderable core
       fc.constantFrom(...PROFILE_IDS).chain((id) => fc.tuple(fc.constant(id), installedFor(id))),
       ([id, { core, d }]) => {
         const c = (profileById(id).clean ?? genericClean)(d(core));
-        assert.equal(c.value, core, `${id}: ${d(core)}`);
+        // QNAP keeps the build as "+N" (U2.10e).
+        const build = id === "qnap" && d(core).endsWith(" build 20240712") ? "+20240712" : "";
+        assert.equal(c.value, core + build, `${id}: ${d(core)}`);
         assert.ok(isOrderable(c.value));
       },
     ),

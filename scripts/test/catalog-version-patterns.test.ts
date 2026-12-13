@@ -607,7 +607,9 @@ for (const [id, slug, version, want] of [
   ["CVE-2025-68404", "qurouter", "2.6.4.1", "not_affected"],
   ["CVE-2025-68404", "qurouter", "2.6.4.0", "affected"],
   ["CVE-2026-22896", "network-virtual-switch", "QuTS hero h5.2.1.2928", "affected"],
-  ["CVE-2026-22896", "network-virtual-switch", "QuTS cloud c5.2.4.3041", "not_affected"],
+  // U2.10e item 3: the bound is "< c5.2.4.3041 build 20250211", so the fix release without a build cannot be placed.
+  ["CVE-2026-22896", "network-virtual-switch", "QuTS cloud c5.2.4.3041", "unverified"],
+  ["CVE-2026-22896", "network-virtual-switch", "QuTS cloud c5.2.4.3041 build 20250211", "not_affected"],
   ["CVE-2025-29895", "qsync-central", "5.0.0.3_20260119", "affected"],
   ["CVE-2025-29895", "qsync-central", "5.0.0.4_20260120", "not_affected"],
   ["CVE-2026-50612", "qumagie", "2.9.1", "affected"],
