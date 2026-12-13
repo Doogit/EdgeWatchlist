@@ -405,7 +405,7 @@
     "cves": 199,
     "version_examples": [
      "5.2.0",
-     "5.2.x"
+     "4.3.4"
     ]
    }
   },
@@ -453,8 +453,7 @@
    "observed": {
     "cves": 43,
     "version_examples": [
-     "c5.0.0",
-     "c5.0.x"
+     "c5.0.0"
     ]
    }
   },
@@ -495,10 +494,7 @@
    "platforms": [],
    "observed": {
     "cves": 10,
-    "version_examples": [
-     "6.4.x",
-     "5.4.x"
-    ]
+    "version_examples": []
    }
   },
   {
@@ -517,10 +513,7 @@
    "platforms": [],
    "observed": {
     "cves": 7,
-    "version_examples": [
-     "1.8.x.x",
-     "1.7.x.x"
-    ]
+    "version_examples": []
    }
   },
   {
@@ -540,8 +533,7 @@
    "observed": {
     "cves": 6,
     "version_examples": [
-     "1.9.0",
-     "2.0.x"
+     "1.9.0"
     ]
    }
   },
@@ -561,9 +553,7 @@
    "platforms": [],
    "observed": {
     "cves": 6,
-    "version_examples": [
-     "500.1.x"
-    ]
+    "version_examples": []
    }
   },
   {
@@ -582,9 +572,7 @@
    "platforms": [],
    "observed": {
     "cves": 4,
-    "version_examples": [
-     "2.0.x"
-    ]
+    "version_examples": []
    }
   },
   {
@@ -603,10 +591,7 @@
    "platforms": [],
    "observed": {
     "cves": 3,
-    "version_examples": [
-     "2.4.x",
-     "2.3.x"
-    ]
+    "version_examples": []
    }
   },
   {
@@ -625,9 +610,7 @@
    "platforms": [],
    "observed": {
     "cves": 3,
-    "version_examples": [
-     "3.3.x"
-    ]
+    "version_examples": []
    }
   },
   {
@@ -647,8 +630,7 @@
    "observed": {
     "cves": 2,
     "version_examples": [
-     "1.10.0",
-     "2.1.x"
+     "1.10.0"
     ]
    }
   },
@@ -668,9 +650,7 @@
    "platforms": [],
    "observed": {
     "cves": 1,
-    "version_examples": [
-     "1.2.x"
-    ]
+    "version_examples": []
    }
   },
   {
@@ -689,9 +669,7 @@
    "platforms": [],
    "observed": {
     "cves": 1,
-    "version_examples": [
-     "1.0.x"
-    ]
+    "version_examples": []
    }
   },
   {
@@ -710,9 +688,7 @@
    "platforms": [],
    "observed": {
     "cves": 1,
-    "version_examples": [
-     "3.13.x"
-    ]
+    "version_examples": []
    }
   },
   {
@@ -731,9 +707,7 @@
    "platforms": [],
    "observed": {
     "cves": 1,
-    "version_examples": [
-     "6.6.x"
-    ]
+    "version_examples": []
    }
   },
   {
@@ -752,9 +726,7 @@
    "platforms": [],
    "observed": {
     "cves": 1,
-    "version_examples": [
-     "5.4.x"
-    ]
+    "version_examples": []
    }
   }
  ],
