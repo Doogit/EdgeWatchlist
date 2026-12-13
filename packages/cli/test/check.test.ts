@@ -793,7 +793,13 @@ Deno.test("U4.5 r3 (+): the state step's history reaches the output writer, and 
 
 Deno.test("U4.5 r3 (-): when the output writer fails the history is never committed, so the next run still shows the changes", async () => {
   let committed = false;
-  const stateWriter: StateWriter = { write: () => ({ commit: () => void (committed = true) }) };
+  const stateWriter: StateWriter = {
+    write: () => ({
+      commit: () => {
+        committed = true;
+      },
+    }),
+  };
   const outputWriter: OutputWriter = {
     write: () => {
       throw new Error("disk full");
