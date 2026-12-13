@@ -196,13 +196,11 @@ const owners = (vendor: string, product: string) => {
   return out;
 };
 
-test("NP0: 62 new products, unique slugs; the catalog grows from 95 to 157 products", () => {
+test("NP0: 62 new products, unique slugs, each once across all vendor files", () => {
   assert.equal(NEW.length, 62);
   assert.equal(new Set(NEW.map((n) => n.slug)).size, 62);
-  assert.equal(
-    VENDORS.reduce((sum, v) => sum + files[v].products.length, 0),
-    157,
-  );
+  const all = VENDORS.flatMap((v) => files[v].products.map((p) => p.slug));
+  for (const n of NEW) assert.equal(all.filter((s) => s === n.slug).length, 1, n.slug);
 });
 
 for (const n of NEW)
