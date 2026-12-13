@@ -1037,3 +1037,75 @@ Deno.test("U4.5 r6 (-): a CVE repeated in missing-records.json is one item on a 
   assert.deepEqual(d.items.filter((i) => i.cve === "CVE-2024-0001").length, 1);
   assert.deepEqual(d.counts, { affected: 1, unverified: 1, not_affected: 0, not_listed: 0 });
 });
+
+// ---------------------------------------------------------------------------------------------
+// 11. U4.5 r7
+
+Deno.test("U4.5 r7 (-): a huge inventory file gives the 10 MB file error without being read whole", async () => {
+  const dir = await Deno.makeTempDir();
+  const path = `${dir}/big.csv`;
+  const f = await Deno.open(path, { write: true, create: true });
+  await f.truncate(3 * 1024 * 1024 * 1024); // sparse: no disk or memory is used unless the file is read whole
+  f.close();
+  const e = console.error;
+  let text = "";
+  console.error = (...a: unknown[]) => {
+    text += `${a.join(" ")}\n`;
+  };
+  try {
+    const code = await run(["--inventory", path], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, { now: fresh });
+    assert.equal(code, 1);
+    assert.match(text, /larger than 10 MB/);
+  } finally {
+    console.error = e;
+    await Deno.remove(path);
+    await Deno.remove(dir);
+  }
+});
+
+Deno.test("U4.5 r7 (-): a record_missing CVE that the device already has as a matcher item is one item, not two", async () => {
+  const store = await checkStore({ missing: [{ vendor: "fortinet", cve: "CVE-2025-43892", reason: MISSING_REASON }] });
+  const d = byLine(await ok(FORTIOS_725, store), 2);
+  assert.deepEqual(d.items.map((i) => [i.cve, i.verdict, i.code]), [["CVE-2025-43892", "affected", null]]);
+});
+
+Deno.test("U4.5 r7 (+) D-13: an unmapped item carries the vendor record's updated_at", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2025-43892"] }];
+    f.cves.find((c: Json) => c.id === "CVE-2025-43892").updated_at = "2026-12-12T00:00:00Z";
+  });
+  const item = byLine(await ok(ONE_FORTIOS, store), 2).items[0];
+  assert.equal(item.code, "unmapped_product");
+  assert.equal(item.updated_at, "2026-12-12T00:00:00Z");
+});
+
+Deno.test("U4.5 r7 (+): a record_missing item is ranked with the device's tags", async () => {
+  const store = await checkStore({ missing: [{ vendor: "fortinet", cve: "CVE-2024-0001", reason: MISSING_REASON }] });
+  const tagged = csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,yes,3"]);
+  const item = byLine(await ok(tagged, store), 2).items.find((i) => i.cve === "CVE-2024-0001");
+  assert.ok(item);
+  const signals = await loadSignals(store, fresh);
+  const want = prioritise({ verdict: "unverified" as MatchVerdict, cve: { id: "CVE-2024-0001" } }, { internetFacing: true, criticality: 3 }, signals);
+  const bare = prioritise({ verdict: "unverified" as MatchVerdict, cve: { id: "CVE-2024-0001" } }, {}, signals);
+  assert.notDeepEqual(want, bare, "the tags must change the ranking, else this test proves nothing");
+  assert.deepEqual(item.priority, want);
+});
+
+Deno.test("U4.5 r7 (-): updated_at with text before or after the timestamp is not carried", async () => {
+  for (const bad of ["x2026-12-12T00:00:00Z", "2026-12-12T00:00:00Zx"]) {
+    const store = await checkStore();
+    await rewriteVendor(store, "fortinet", (f) => (f.cves.find((c: Json) => c.id === "CVE-2025-43892").updated_at = bad));
+    assert.equal(byLine(await ok(FORTIOS_725, store), 2).items[0].updated_at, null, bad);
+  }
+});
+
+Deno.test("U4.5 r7 (+): a range with no lower bound still gets a first_fixed hint", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    const r = f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries[0].rules.find((x: Json) => x.hi === "7.2.14");
+    delete r.lo;
+    r.hiInclusive = false;
+  });
+  assert.deepEqual(byLine(await ok(FORTIOS_725, store), 2).items[0].fix, { kind: "first_fixed", version: "7.2.14" });
+});
