@@ -118,11 +118,12 @@ export function vendorItem(id: string): Json {
 }
 
 /** Rewrite one vendor file in a store and its local index entry (the file stays hash-valid). */
-export async function rewriteVendor(store: Store, slug: string, change: (file: Json) => Json | void): Promise<void> {
+export async function rewriteVendor(store: Store, slug: string, change: (file: Json) => void): Promise<void> {
   const index = decode(store.read(LOCAL_INDEX) as Uint8Array);
   const i = index.files.findIndex((f: Json) => f.kind === "vendor" && f.name === slug);
   const file = decode(store.read(index.files[i].path) as Uint8Array);
-  const bytes = encode(change(file) ?? file);
+  change(file); // the return value is ignored: assignment expressions return the assigned value
+  const bytes = encode(file);
   index.files[i] = await entryFor("vendor", slug, bytes);
   store.write(index.files[i].path, bytes);
   store.write(LOCAL_INDEX, encode(index));
