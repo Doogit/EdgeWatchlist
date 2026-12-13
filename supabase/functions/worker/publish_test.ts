@@ -1165,9 +1165,19 @@ Deno.test("E2 a malformed train row fails publish_catalog and nothing is uploade
   const bad = { train: "7.4", eol_date: null, status: "supported", source_url: "https://support.fortinet.com/x" } as unknown as Train;
   const w = await world({ catalog: eolCatalog({ fortios: [bad] }) });
   await w.drain(makePublishHandlers(deps(w)));
-  const failed = w.jobs.filter((j) => j.status === "failed" || (j.kind === "publish_catalog" && j.status !== "done"));
-  ok(failed.some((j) => j.kind === "publish_catalog"), `publish_catalog fails: ${JSON.stringify(w.jobs.map((j) => [j.kind, j.status]))}`);
+  const seen = JSON.stringify(w.jobs.map((j) => [j.kind, j.status]));
+  const cat = w.jobs.find((j) => j.kind === "publish_catalog");
+  eq(cat?.status, "failed", `publish_catalog fails: ${seen}`);
+  ok(/malformed train row/.test(String(cat?.last_error)), `publish_catalog last_error names the row: ${cat?.last_error}`);
   ok(!w.puts.some((p) => p.path.startsWith("v1/catalog.")), "no catalog file uploaded");
+  // The safe-versions path has the same guard (review r1): fortios's job fails, and no file carries an eol without as_of.
+  const sv = w.jobs.find((j) => j.kind === "publish_safe_versions" && (j.payload as Obj).product === "fortios");
+  eq(sv?.status, "failed", `publish_safe_versions fortios fails: ${seen}`);
+  ok(/malformed train row/.test(String(sv?.last_error)), `publish_safe_versions last_error names the row: ${sv?.last_error}`);
+  for (const p of w.puts.filter((x) => x.path.startsWith("v1/safe-versions."))) {
+    const rows = (JSON.parse(textOf(p.body)) as { rows: Row[] }).rows;
+    ok(!rows.some((r) => r.eol !== undefined && !("as_of" in (r.eol as Obj))), `${p.path}: no eol without as_of`);
+  }
 });
 
 Deno.test("E3 safe-versions 1.1: a train's row gives its eol; a '*' row gives every train of the product its eol; no row, no eol key", async () => {
@@ -1218,17 +1228,32 @@ Deno.test("E6 property over generated inputs: withEol only adds an eol key, from
       product: "p", train: t, lowest_clear: rnd(2) ? `${t}.${rnd(9)}` : null, lowest_clear_kind: rnd(2) ? "first_fixed" : null,
       status: ["clear_from", "no_fix", "unparsed"][rnd(3)], cves: rnd(5), not_listed: rnd(5), as_of: AS_OF, coverage: COVERAGE,
     }) as unknown as Row);
-    const trains: Train[] | null = rnd(4) === 0 ? null : rnd(3) === 0
-      ? [{ ...STAR, as_of: `2026-0${1 + rnd(9)}-01` }]
-      : keys.filter(() => rnd(2) === 0).map((t) => ({ ...T74, train: t, status: statuses[rnd(4)], eol_date: rnd(2) ? null : "2027-01-01" }));
+    // The generator records which eol each train should get as it builds the rows, so the oracle never repeats
+    // withEol's lookup (review r1): a star run gives every train the star eol; a per-train run only the listed ones.
+    const expected = new Map<string, ReturnType<typeof eolOf>>();
+    let trains: Train[] | null = null;
+    const pick = rnd(4) === 0 ? "none" : rnd(3) === 0 ? "star" : "own";
+    if (pick === "star") {
+      const star = { ...STAR, as_of: `2026-0${1 + rnd(9)}-01` };
+      trains = [star];
+      for (const t of keys) expected.set(t, { status: star.status, eol_date: star.eol_date, source_url: star.source_url, as_of: star.as_of });
+    } else if (pick === "own") {
+      trains = [];
+      for (const t of keys) {
+        if (rnd(2) !== 0) continue;
+        const status = statuses[rnd(4)];
+        const eol_date = rnd(2) ? null : "2027-01-01";
+        trains.push({ ...T74, train: t, status, eol_date });
+        expected.set(t, { status, eol_date, source_url: T74.source_url, as_of: T74.as_of });
+      }
+    }
     const before = JSON.stringify(rows);
     const out = withEol!(rows, trains);
     eq(JSON.stringify(rows), before, "input rows are not mutated");
     eq(stripEol(out), stripEol(rows), "identical apart from eol");
     for (const r of out) {
-      const own = trains?.find((t) => t.train === r.train) ?? trains?.find((t) => t.train === "*");
-      eq(r.eol, own ? eolOf(own) : undefined, `train ${r.train} eol`);
-      ok(own ? "eol" in r : !("eol" in r), "eol key only when a row applies");
+      eq(r.eol, expected.get(r.train), `train ${r.train} eol`);
+      ok(expected.has(r.train) ? "eol" in r : !("eol" in r), "eol key only when a row applies");
     }
   }
 });
@@ -1242,6 +1267,17 @@ Deno.test("E7 every catalog train key other than '*' is passed as a known train,
   const r78 = rowsOf(w).find((r) => r.product === "fortios" && r.train === "7.8");
   eq(r78?.status, "no_data_in_window", "7.8 has a row");
   eq(r78?.eol, eolOf(t78), "with its eol");
+  // Review r1: a row present only because of a catalog key never carries a version; every other row is unchanged.
+  const without = rowsOf((await drained()).w);
+  const keyOf = (r: Row) => `${r.product} ${r.train}`;
+  const before = new Map(stripEol(without).map((r) => [keyOf(r as Row), JSON.stringify(r)]));
+  const added = rowsOf(w).filter((r) => !before.has(keyOf(r)));
+  ok(added.length > 0, "the catalog key added a row");
+  for (const r of added) eq(r.lowest_clear, null, `${keyOf(r)}: a row added by a catalog key has no version`);
+  for (const r of stripEol(rowsOf(w))) {
+    const old = before.get(keyOf(r as Row));
+    if (old !== undefined) eq(JSON.stringify(r), old, `${keyOf(r as Row)} unchanged`);
+  }
 });
 
 // Nit retargeted to U3.11: a data file past 70% of the bucket's 10 MiB file_size_limit (0018) warns, so growth (the
