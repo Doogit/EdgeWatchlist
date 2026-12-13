@@ -59,7 +59,7 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - `renormalize_cve` jobs when stored rules carry an older `normalizer_version` (C10).
 - Labelled set of 30 to 40 records across the seven vendors, run in CI, reporting the missed-CVE rate per vendor with an interval (D-45). Property check: no `not_affected` or `not_listed` from an entry with unparsed data.
 
-**Exit:** every in-scope affected entry from the backfill resolves to a product, is marked out of scope, or is listed as unmapped; every product has a version pattern or is listed by the no-pattern check (its versions stay `unverified`); a catalog merge reaches the database through the Action; the fixtures regression passes, and every changed count is explained in the PR; the labelled set runs in CI and prints per-vendor rates; the property check passes.
+**Exit:** every in-scope affected entry from the backfill resolves to a product, is marked out of scope, or is listed as unmapped; every product has a version pattern or is listed by U2.5's no-pattern check (its versions stay `unverified`); a catalog merge reaches the database through the Action; the fixtures regression passes, and every changed count is explained in the PR; the labelled set runs in CI and prints per-vendor rates; the property check passes.
 
 ## Phase 3: Publish rules and the safe-version table
 
