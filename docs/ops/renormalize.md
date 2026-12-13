@@ -14,6 +14,8 @@ The database refuses an entry whose integer version is below the highest stored 
 
 Never roll the version back. To undo a normalizer change, revert the code and bump to a new, higher number.
 
+From U3.7 the worker claims `renormalize_cve` ahead of every other kind, so publishing waits for the drain. If a run was killed inside a publish job just before the drain (the deploy itself, or a 546), that job stays `running` with an expired lease until the drain ends, and after an hour the ops check reports `FAIL stuck-running`. It clears when the drain ends; no action is needed.
+
 Read back after the worker has drained (no pending `renormalize_cve` jobs):
 
 ```sql

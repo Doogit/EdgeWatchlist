@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(68);
+select plan(73);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -345,6 +345,29 @@ select results_eq($$
 $$, $$ values ('public.queue_renormalize(text, integer)', 'postgres,service_role'),
               ('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb)', 'postgres,service_role') $$,
   'the renormalize RPCs are executable by their owner and service_role only');
+
+-- ------------------------------------ publish lock and bootstrap (U3.7, 0022)
+
+select is(pg_temp.attempt('anon', $q$select public.publish_lock_try('11111111-1111-4111-8111-111111111111', 160)$q$), '42501', 'anon calling publish_lock_try fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.publish_lock_try('11111111-1111-4111-8111-111111111111', 160)$q$), '42501', 'authenticated calling publish_lock_try fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.publish_lock_release('11111111-1111-4111-8111-111111111111')$q$), '42501', 'anon calling publish_lock_release fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.publish_lock_release('11111111-1111-4111-8111-111111111111')$q$), '42501', 'authenticated calling publish_lock_release fails with 42501');
+
+select results_eq($$
+  select f, string_agg(distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end, ',' order by
+                       case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end)
+    from (values ('ops.publish_bootstrap()'),
+                 ('public.publish_lock_release(uuid)'),
+                 ('public.publish_lock_try(uuid, integer)')) v (f)
+   cross join lateral aclexplode(coalesce(
+           (select proacl from pg_proc where oid = to_regprocedure(v.f)),
+           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure(v.f))))) a
+   where a.privilege_type = 'EXECUTE'
+   group by f order by f
+$$, $$ values ('ops.publish_bootstrap()', 'postgres'),
+              ('public.publish_lock_release(uuid)', 'postgres,service_role'),
+              ('public.publish_lock_try(uuid, integer)', 'postgres,service_role') $$,
+  'the publish lock RPCs are executable by their owner and service_role only; ops.publish_bootstrap() by its owner only');
 
 -- ------------------------------------------ published bucket (U3.2, D-50)
 
