@@ -1,8 +1,11 @@
 // U3.11 (D-67): the daily ops check warns, never fails, on a stale or near end-of-life catalog train row.
 // Offline: the catalog rows and the clock are injected.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { type FetchLike, runOpsCheck } from "../ops-check.ts";
 // Read through the namespace, so a missing export fails a test, not the module load.
 import * as opsCheck from "../ops-check.ts";
@@ -61,9 +64,17 @@ test("U3.11 eol_date boundary: 60 days ahead warns, 61 does not", () => {
   assert.deepEqual(trainWarnings(vendors(row({ eol_date: "2027-02-12" })), TODAY), []);
 });
 
-test("U3.11 a supported row whose eol_date has passed warns; an end_of_life row does not", () => {
-  assert.equal(trainWarnings(vendors(row({ eol_date: "2026-10-01" })), TODAY).length, 1);
-  assert.deepEqual(trainWarnings(vendors(row({ status: "end_of_life", eol_date: "2026-10-01" })), TODAY), []);
+test("U3.11 a passed eol_date does not warn (it reads as end of life without an edit); today does", () => {
+  assert.deepEqual(trainWarnings(vendors(row({ eol_date: "2026-10-01" })), TODAY), []);
+  assert.deepEqual(trainWarnings(vendors(row({ status: "end_of_life", eol_date: "2026-12-20" })), TODAY), []);
+  assert.equal(trainWarnings(vendors(row({ eol_date: "2026-12-13" })), TODAY).length, 1);
+  assert.deepEqual(trainWarnings(vendors(row({ eol_date: "2026-12-12" })), TODAY), []);
+});
+
+test("U3.11 month-end: 9 months before 2026-11-30 is 2026-02-28, not rolled to March", () => {
+  const eve = new Date("2026-11-30T12:00:00.000Z");
+  assert.deepEqual(trainWarnings(vendors(row({ as_of: "2026-02-28" })), eve), []);
+  assert.equal(trainWarnings(vendors(row({ as_of: "2026-02-27" })), eve).length, 1);
 });
 
 test("U3.11 the * product row counts for staleness", () => {
@@ -92,6 +103,64 @@ test("U3.11 warnings print WARN and never change the exit code", async () => {
   assert.match(r.log, /WARN .*v-product/);
   assert.match(r.log, /::warning::/);
   assert.doesNotMatch(r.log, /FAIL/);
+});
+
+test("U3.11 train warnings are not counted as acknowledged and keep the ok line", async () => {
+  const r = await run(vendors(row({ as_of: "2025-01-01" })));
+  assert.match(r.log, /ops-check: 0 failing, 0 acknowledged, 1 train warning/);
+  assert.match(r.log, /ok ops-check: every rule passed/);
+  assert.match(r.log, /WARN train-stale/);
+});
+
+test("U3.11 train warnings also print on the status-missing path", async () => {
+  const lines: string[] = [];
+  const f: FetchLike = async () => new Response("x", { status: 500 });
+  const code = await runOpsCheck({
+    supabaseUrl: "https://example-ref.supabase.co",
+    fetch: f,
+    now: () => NOW,
+    log: (l) => lines.push(l),
+    vendors: vendors(row({ as_of: "2025-01-01" })),
+  });
+  assert.equal(code, 1);
+  assert.match(lines.join("\n"), /WARN train-stale/);
+});
+
+test("U3.11 an unreadable catalog is one WARN and the status rules still run", async () => {
+  const lines: string[] = [];
+  const f: FetchLike = async () => new Response(HEALTHY, { status: 200 });
+  const code = await runOpsCheck({
+    supabaseUrl: "https://example-ref.supabase.co",
+    fetch: f,
+    now: () => NOW,
+    log: (l) => lines.push(l),
+    vendorsError: "Unexpected end of JSON input",
+  });
+  assert.equal(code, 0);
+  assert.match(lines.join("\n"), /WARN train-catalog-unreadable: Unexpected end of JSON input/);
+});
+
+test("U3.11 loadVendors reads only .json files, sorted", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vendors-"));
+  writeFileSync(join(dir, "b.json"), '{"n":"b"}');
+  writeFileSync(join(dir, "a.json"), '{"n":"a"}');
+  writeFileSync(join(dir, "c.txt"), "not json");
+  assert.deepEqual(opsCheck.loadVendors(dir), [{ n: "a" }, { n: "b" }]);
+});
+
+test("U3.11 buildDeps loads one entry per catalog/vendors file", () => {
+  const dir = fileURLToPath(new URL("../../catalog/vendors", import.meta.url));
+  const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+  const d = opsCheck.buildDeps({ SUPABASE_URL: "https://example-ref.supabase.co" });
+  assert.ok(files.length > 0);
+  assert.equal(d.vendors?.length, files.length);
+  assert.ok((d.vendors as { products?: unknown }[]).every((v) => Array.isArray(v.products)));
+  assert.equal(d.vendorsError, undefined);
+});
+
+test("U3.11 buildDeps turns a catalog read error into vendorsError, not a throw", () => {
+  const d = opsCheck.buildDeps({ SUPABASE_URL: "https://example-ref.supabase.co" }, join(tmpdir(), "no-such-vendors-dir"));
+  assert.equal(typeof d.vendorsError, "string");
 });
 
 test("U3.11 empty catalog: the healthy run still prints ok", async () => {
