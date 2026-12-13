@@ -7,11 +7,12 @@
 // Module API pinned here (src/check.ts):
 //   runCheck({ csv, store, now, stateWriter?, outputWriter? }) -> Promise<CheckOutcome>
 //   CheckOutcome = { ok: true; result: CheckResult } | { ok: false; exitCode: 1 | 2; message: string }
-//   CheckResult  = { devices: CheckDevice[]; counts: VerdictCounts; signalsAvailable: boolean }
+//   CheckResult  = { devices: CheckDevice[]; counts: VerdictCounts; signalsAvailable: boolean; withdrawn: string[] }
 //   CheckDevice  = { line; row: ValidRow | null; status: "checked" | "unverified" | "out_of_scope";
-//                    code: string | null; reason: string | null; items: CheckItem[]; counts: VerdictCounts }
+//                    code: string | null; reason: string | null; catalogReason: string | null (out of scope only);
+//                    items: CheckItem[]; counts: VerdictCounts }
 //   CheckItem    = { cve; verdict: VerdictStatus; reason; note: string | null; code: string | null;
-//                    priority: PriorityResult | null }
+//                    fix: { kind; version } | null; updated_at: string | null; priority: PriorityResult | null }
 //   StateWriter / OutputWriter = { write(result: CheckResult): void | Promise<void> }
 import { strict as assert } from "node:assert";
 import { type DeviceTags, loadSignals, type MatchVerdict, prioritise, type SignalsTable } from "../src/priority/adapter.ts";
@@ -215,9 +216,17 @@ Deno.test("U4.5 (-) 4b: unresolvable rows are unverified with resolve's code; ou
     assert.equal(d.status, "unverified", `line ${line}`);
     assert.equal(d.code, code, `line ${line}`);
     assert.ok(d.reason && d.reason.length > 0);
+    assert.deepEqual(d.items, [], `line ${line}`);
+    assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 0, not_listed: 0 }, `line ${line}`);
+    assert.ok(!/x-0\d|Acme/.test(d.reason ?? ""), `line ${line}: reason names a device or client`);
   }
-  assert.equal(byLine(r, 5).status, "out_of_scope");
-  assert.ok(r.devices.every((d) => d.items.every((i) => i.verdict !== "not_affected")));
+  const oos = byLine(r, 5);
+  assert.equal(oos.status, "out_of_scope");
+  // csv-spec section 10: the code is out_of_scope; the catalog's free text is kept apart from `reason`.
+  assert.equal(oos.code, "out_of_scope");
+  assert.ok(oos.catalogReason && oos.catalogReason.length > 0);
+  assert.ok(!(oos.reason ?? "").includes(oos.catalogReason), "reason is fixed wording, not fetched text");
+  assert.deepEqual(oos.items, []);
 });
 
 Deno.test("U4.5 (-) 4c: a version the matcher cannot compare is an unverified item, never not_affected", async () => {
@@ -227,6 +236,8 @@ Deno.test("U4.5 (-) 4c: a version the matcher cannot compare is an unverified it
   assert.equal(d.items.length, 1);
   assert.equal(d.items[0].verdict, "unverified");
   assert.ok(d.items[0].reason.length > 0);
+  assert.ok(!/Acme|mail-02/.test(d.items[0].reason), "reason names a client or device");
+  assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 0, not_listed: 0 });
 });
 
 Deno.test("U4.5 (-) 4d: a resolved device whose vendor rules file is not held locally is unverified (vendor_file_missing)", async () => {
@@ -249,7 +260,7 @@ Deno.test("U4.5 (-) 4d: a vendor file listed but gone or failing its hash is unv
     const r = await ok(csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,", "Beta,sma-01,SonicWall,SMA1000,12.4.3-03300,,,"]), store);
     const d = byLine(r, 2);
     assert.equal(d.status, "unverified", mode);
-    assert.match(d.code ?? "", /^vendor_file_/, mode);
+    assert.equal(d.code, "vendor_file_mismatch", mode);
     assert.deepEqual(d.items, [], mode);
     assert.equal(byLine(r, 3).status, "checked", mode);
   }
@@ -464,7 +475,10 @@ Deno.test("U4.5 r1 (-) D-13: an unmapped product string's CVEs are unverified it
   });
   const r = await ok(ONE_FORTIOS, store);
   const d = byLine(r, 2);
-  assert.equal(d.status, "checked");
+  // D-13 (and ARCHITECTURE 7): any unmapped string leaves every device of the vendor unverified; the
+  // per-CVE items are kept beside that.
+  assert.equal(d.status, "unverified");
+  assert.equal(d.code, "unmapped_product");
   const item = d.items.find((i) => i.cve === "CVE-2026-99999");
   assert.ok(item, "the unmapped CVE is listed");
   assert.equal(item.verdict, "unverified");
@@ -486,13 +500,57 @@ Deno.test("U4.5 r1 (-) D-13: an unmapped string with no CVE list leaves the devi
   assert.equal(d.counts.unverified, 1);
 });
 
-Deno.test("U4.5 r1 (-) D-13: an unmapped CVE that also has a mapped entry stays listed unverified beside it", async () => {
+Deno.test("U4.5 r2 (-) D-13: an unmapped CVE that also has a mapped entry is one item, never two (one device, one CVE)", async () => {
   const store = await checkStore();
   await rewriteVendor(store, "fortinet", (f) => {
     f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2025-43892"] }];
   });
-  const items = byLine(await ok(ONE_FORTIOS, store), 2).items;
-  assert.deepEqual(items.map((i) => [i.cve, i.verdict]).sort(), [["CVE-2025-43892", "not_affected"], ["CVE-2025-43892", "unverified"]]);
+  // A mapped not_affected is overridden: the unmapped string may be this very product.
+  const r = await ok(ONE_FORTIOS, store);
+  const d = byLine(r, 2);
+  assert.deepEqual(d.items.map((i) => [i.cve, i.verdict, i.code]), [["CVE-2025-43892", "unverified", "unmapped_product"]]);
+  assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 0, not_listed: 0 });
+  assert.deepEqual(r.counts, d.counts);
+  // A mapped affected verdict is kept, not replaced by a weaker one; the counts do not double.
+  const r2 = await ok(FORTIOS_725, store);
+  const d2 = byLine(r2, 2);
+  assert.deepEqual(d2.items.map((i) => [i.cve, i.verdict]), [["CVE-2025-43892", "affected"]]);
+  assert.equal(d2.counts.affected, 1);
+  assert.equal(d2.counts.not_affected + d2.counts.not_listed, 0);
+});
+
+Deno.test("U4.5 r2 (-) D-13: an unmapped item is ranked from the vendor file's CVE record, so its would-be level matches", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2025-43892"] }];
+  });
+  const r = await ok(csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.6.1,,yes,"]), store);
+  const item = byLine(r, 2).items[0];
+  const want = prioritise({ verdict: "unverified" as MatchVerdict, cve: vendorItem("CVE-2025-43892") }, { internetFacing: true }, await loadSignals(store, fresh));
+  assert.deepEqual(item.priority, want);
+  const bare = prioritise({ verdict: "unverified" as MatchVerdict, cve: { id: "CVE-2025-43892" } }, { internetFacing: true }, await loadSignals(store, fresh));
+  assert.notDeepEqual(want, bare, "the fixture's CVSS must change the would-be level, else this test proves nothing");
+});
+
+Deno.test("U4.5 r2 (-): a withdrawn id is no item, whether listed under an unmapped product or in missing-records", async () => {
+  const store = await checkStore({ missing: [{ vendor: "fortinet", cve: "CVE-2025-43892", reason: MISSING_REASON }] });
+  await rewriteVendor(store, "fortinet", (f) => {
+    const c = f.cves.find((x: Json) => x.id === "CVE-2025-43892");
+    c.state = "withdrawn";
+    delete c.entries;
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2025-43892"] }];
+  });
+  const r = await ok(ONE_FORTIOS, store);
+  assert.deepEqual(byLine(r, 2).items, []);
+  assert.deepEqual(r.withdrawn, ["CVE-2025-43892"]);
+});
+
+Deno.test("U4.5 r2 (+): an item carries the record's updated_at, for U4.6's record_updated change", async () => {
+  const r = await ok(csv(HAPPY_ROWS), await checkStore());
+  assert.equal(byLine(r, 2).items[0].updated_at, vendorItem("CVE-2025-43892").updated_at);
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => (f.cves.find((c: Json) => c.id === "CVE-2025-43892").updated_at = "2026-12-12T00:00:00Z"));
+  assert.equal(byLine(await ok(FORTIOS_725, store), 2).items[0].updated_at, "2026-12-12T00:00:00Z");
 });
 
 const MALFORMED: Array<[string, (f: Json) => void]> = [
@@ -507,6 +565,7 @@ const MALFORMED: Array<[string, (f: Json) => void]> = [
   ["unmapped_products not a list", (f) => (f.unmapped_products = {})],
   ["unmapped_products item has no product_raw", (f) => (f.unmapped_products = [{ cves: [] }])],
   ["unmapped_products cves not strings", (f) => (f.unmapped_products = [{ product_raw: "x", cves: [1] }])],
+  ["unmapped_products cves null", (f) => (f.unmapped_products = [{ product_raw: "x", cves: null }])],
   ["schema_version not 1.x", (f) => (f.schema_version = "x")],
   ["cves not a list", (f) => (f.cves = {})],
 ];
@@ -602,6 +661,28 @@ Deno.test("U4.5 r1 (+): an exclusive upper bound gives first_fixed; an exact rul
   const item = byLine(await ok(FORTIOS_725, exact), 2).items[0];
   assert.equal(item.verdict, "affected");
   assert.equal(item.fix, null);
+});
+
+Deno.test("U4.5 r2 (-): a hint is given only when the matcher calls the hinted version unaffected", async () => {
+  // A second entry that covers more versions: the returned rule's bound (7.2.14) is not a fix.
+  const wider = await checkStore();
+  await rewriteVendor(wider, "fortinet", (f) => {
+    const entries = f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries;
+    const second = structuredClone(entries[0]);
+    second.rules.find((r: Json) => r.hi === "7.2.14").hi = "7.2.20";
+    entries.push(second);
+  });
+  const w = byLine(await ok(FORTIOS_725, wider), 2).items[0];
+  assert.equal(w.verdict, "affected");
+  assert.equal(w.fix, null, "7.2.15 is still affected through the second entry");
+  // default_status affected: everything outside the listed ranges is affected too.
+  const dflt = await checkStore();
+  await rewriteVendor(dflt, "fortinet", (f) => {
+    f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries[0].default_status = "affected";
+  });
+  const d = byLine(await ok(FORTIOS_725, dflt), 2).items[0];
+  assert.equal(d.verdict, "affected");
+  assert.equal(d.fix, null, "7.2.15 is affected by default");
 });
 
 Deno.test("U4.5 r1 (-): a writer error never reaches the command's output (rule 3)", async () => {

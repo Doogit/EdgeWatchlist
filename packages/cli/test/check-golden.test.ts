@@ -3,7 +3,14 @@
 // (design cohort); the numbers below are copied from there by hand. The vendor files are built from the
 // raw records through the matcher's normaliser and the real catalog (catalog/vendors/*.json), then
 // served to the CLI as a synced store, so the CLI's published-file reading (snake_case keys, product
-// slugs, catalog pattern and profile) is checked against real shapes, not only the 4 sample CVEs.
+// slugs, catalog pattern and profile) is checked against real rule shapes, not only the 4 sample CVEs.
+//
+// What this does NOT check: the built vendor files are not schema-complete (entries lack `has_unparsed`
+// and `exact_only`; CVEs lack title, dates, references and ADP notes; the CLI reads none of them). Entries
+// whose vendor and product string has no catalog alias are dropped, and `unmapped_products` is always
+// empty, so D-13 data from real records is never exercised here: it is covered by the unmapped-product
+// tests in check.test.ts. Putting those entries in `unmapped_products` would also turn every device
+// `unverified` (D-13) and break the pinned counts, which are the matcher's verdicts for mapped entries.
 import { strict as assert } from "node:assert";
 import { normalizeEntry } from "../../matcher/src/normalize.ts";
 import type { CnaAffected } from "../../matcher/src/types.ts";
