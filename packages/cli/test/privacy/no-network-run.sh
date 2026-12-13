@@ -107,7 +107,11 @@ run_cli 2 "sync: takes no arguments" sync extra
 # path (no synced data here, so it refuses and says to run sync).
 run_cli 2 "safe-versions: takes no arguments" safe-versions extra
 run_cli 2 "edge-watchlist sync" safe-versions
-for c in check ack; do
+# check is built (U4.5) and reads only the local copy: the usage refusal, and the real path with an
+# inventory (no synced data here, so it refuses and says to run sync).
+run_cli 1 "check: usage: check --inventory" check
+run_cli 2 "edge-watchlist sync" check --inventory "$root/packages/cli/test/fixtures/csv/example.csv"
+for c in ack; do
   run_cli 2 "$c: not implemented yet" "$c"
 done
 exit "$fail"
