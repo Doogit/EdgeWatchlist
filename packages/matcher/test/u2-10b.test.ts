@@ -182,10 +182,13 @@ test("(+/-) exclusive range with lo >= hi (CVE-2025-23091 equal bounds, syntheti
   assert.equal(status(syn, "4.1.13"), "not_affected");
   assert.equal(status(syn, "4.0.9"), "not_affected");
 
-  // An inclusive range with equal bounds is unparsed too since U2.10e item 4 (CVE-2024-42028).
+  // An inclusive range with equal bounds may mean "4.1.13 and earlier" since U2.10e item 4 (CVE-2024-42028; review
+  // r1 S2): 4.1.13 affected, earlier unverified, later follows the default.
   const incl = ubnt({ version: "4.1.13", lessThanOrEqual: "4.1.13" });
-  assert.deepEqual(incl.rules.map((r) => [r.kind, r.parser]), [["unparsed", "generic:range"]]);
-  for (const v of ["4.1.12", "4.1.13", "4.2.0"]) assert.equal(status(incl, v), "unverified", v);
+  assert.deepEqual(incl.rules.map((r) => [r.kind, r.parser]), [["exact", "generic:range"], ["range", "generic:single-point"]]);
+  assert.equal(status(incl, "4.1.12"), "unverified");
+  assert.equal(status(incl, "4.1.13"), "affected");
+  assert.equal(status(incl, "4.2.0"), "not_affected");
 });
 
 // ---------------------------------------------------------------------------------------------------------
@@ -350,7 +353,7 @@ test("(+/-) pfSense -pN on an unaffected lower bound or exact value (affected < 
   assert.equal(pfStatus(exactFixed, "26.07"), "affected");
 });
 
-test("(+/-) reversed inclusive range (lessThanOrEqual below version; Ubiquiti and generic) is unparsed and never not_affected; lo == hi with <= is unparsed too (U2.10e item 4)", () => {
+test("(+/-) reversed inclusive range (lessThanOrEqual below version; Ubiquiti and generic) is unparsed and never not_affected; lo == hi with <= keeps lo affected and makes earlier versions unverified (U2.10e item 4)", () => {
   // C: Ubiquiti 4.1.13 .. <= 4.1.11.
   const c = ubnt({ version: "4.1.13", lessThanOrEqual: "4.1.11" });
   for (const v of ["4.1.10", "4.1.11", "4.1.12", "4.1.13", "4.2.0"]) assert.equal(status(c, v), "unverified", `C ${v}`);
@@ -360,12 +363,14 @@ test("(+/-) reversed inclusive range (lessThanOrEqual below version; Ubiquiti an
   for (const v of ["1.8", "1.9", "2.0", "2.1"]) assert.equal(status(c2, v), "unverified", `C2 ${v}`);
   assert.deepEqual(c2.rules.map((r) => r.kind), ["unparsed"]);
 
-  // Equal bounds with <= (also equal by comparison only) are unparsed since U2.10e item 4 (CVE-2024-42028:
-  // "X .. <= X" likely means "X and earlier"), so every version is unverified.
+  // Equal bounds with <= (also equal by comparison only) may mean "X and earlier" since U2.10e item 4
+  // (CVE-2024-42028; review r1 S2): X affected, earlier unverified, later follows the default.
   for (const hi of ["4.1.13", "4.1.13.0"]) {
     const one = ubnt({ version: "4.1.13", lessThanOrEqual: hi });
-    assert.deepEqual(one.rules.map((r) => [r.kind, r.parser]), [["unparsed", "generic:range"]], hi);
-    for (const v of ["4.1.12", "4.1.13", "4.1.14"]) assert.equal(status(one, v), "unverified", `${hi} ${v}`);
+    assert.deepEqual(one.rules.map((r) => [r.kind, r.parser]), [["exact", "generic:range"], ["range", "generic:single-point"]], hi);
+    assert.equal(status(one, "4.1.12"), "unverified", hi);
+    assert.equal(status(one, "4.1.13"), "affected", hi);
+    assert.equal(status(one, "4.1.14"), "not_affected", hi);
   }
   // Negative: an ordinary inclusive range is unchanged.
   const ord = ubnt({ version: "4.1.0", lessThanOrEqual: "4.1.11" });

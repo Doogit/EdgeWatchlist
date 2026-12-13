@@ -573,8 +573,9 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // - cisco-finesse: CVE-2024-20404 and CVE-2024-20405 list only 12.6(2) builds while the advisory covers 11.6(1) and
 //   earlier trains, so those give not_listed (r6 M2).
 // - unifi-network-application: CVE-2024-42028 writes "version 8.4.62, lessThanOrEqual 8.4.62" under defaultStatus
-//   unaffected, meaning "8.4.62 and earlier"; it parses as a single point, so 8.3.x or 7.x would give not_affected.
-//   Waits for a matcher rule that treats this equal-bound lessThanOrEqual shape as unparsed.
+//   unaffected, meaning "8.4.62 and earlier". Before NORMALIZER_VERSION 8 it parsed as a single point, so 8.3.x or 7.x
+//   gave not_affected; since U2.10e earlier versions are unverified (pinned below), so the hold reason is gone and the
+//   hold waits only for a re-check of the product's records.
 // - ltu-ptp: one record (CVE-2026-116837, 0 to < 1.5.7); whether LTU PTP radios also run a 2.x firmware line (as
 //   LTU PTMP does) is unchecked, and such a version would be cleared.
 // - unifi-protect-application: CVE-2026-21633 and CVE-2026-21634 write "6.1.79 < 6.2.72" while the description says
@@ -781,7 +782,7 @@ for (const [id, entries, slug, version] of [
     assert.equal(evaluate(entries.map((a) => normalizeEntry(a)), { version, versionPattern: UNIFI }).status, "not_affected");
   });
 // CVE-2024-42028: "8.4.62 and earlier", written as 8.4.62 to <= 8.4.62 (one point). Since NORMALIZER_VERSION 8 (U2.10e) the
-// single-point shape is unparsed, so an earlier version is unverified, not cleared: the hold reason is gone, and
+// single-point shape keeps 8.4.62 affected and makes an earlier version unverified, not cleared: the hold reason is gone, and
 // unifi-network-application may take the pattern after a re-check (the catalog still holds it here).
 test("H-why: CVE-2024-42028 unifi-network-application 8.3.32 is unverified under the UniFi pattern (hold reason gone)", () => {
   assert.equal(evaluate(NETWORK_42028.map((a) => normalizeEntry(a)), { version: "8.3.32", versionPattern: UNIFI }).status, "unverified");
