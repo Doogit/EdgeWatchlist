@@ -34,6 +34,9 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   if (v.versionType !== undefined && v.versionType !== "semver" && v.versionType !== "custom") return fail("generic:versionType");
   // "< 2.0" and "<= 2.5" on one statement disagree about where the range ends; reading either would hide the other.
   if (v.lessThan !== undefined && v.lessThanOrEqual !== undefined) return fail("generic:range");
+  // A placeholder build ("7.0.1-5xxx") names no build: kept as a bound or an exact value it would place nothing right.
+  const placeholder = profile.placeholder;
+  if (placeholder && [v.version, v.lessThan, v.lessThanOrEqual].some((s) => typeof s === "string" && placeholder.test(s))) return fail(`${profile.id}:placeholder`);
 
   // 1. One string, no upper bound.
   if (rawUpper === undefined) {
@@ -78,6 +81,10 @@ export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
   if (lo && hi && !hi.wildcard) {
     const c = compareVersions(lo.value, hi.value);
     if (inclusive ? c > 0 : c >= 0) return fail("generic:range");
+    // "8.4.62 .. <= 8.4.62" (CVE-2024-42028) likely means "8.4.62 and earlier", as "X .. < X" above; a lossy
+    // "2.7.2-RELEASE .. <= 2.7.2-RELEASE-p1" is a real p0..p1 range. "0.0 .. <= 0.0" stays "<= 0", as "0 .. <= 0"
+    // does (a lone "0" lower bound is no bound), so padding a bound never changes a verdict.
+    if (hiInclusive && !lossyHi && c === 0 && compareVersions(lo.value, "0") !== 0) return fail("generic:range");
   }
   // "0 .. < 0" (no lower bound) is empty in the same way: nothing is below 0.
   if (!lo && hi && !hi.wildcard && !inclusive && compareVersions(hi.value, "0") <= 0) return fail("generic:range");

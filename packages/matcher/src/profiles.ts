@@ -34,6 +34,10 @@ export interface Profile {
   lossyBound?: RegExp;
   /** Adjust one entry's rules after normalisation (the CNA product string is given). */
   entryRules?: (rules: Rule[], product: string) => void;
+  /** A value that names no build ("7.0.1-5xxx"); a statement with one in any bound is unparsed. */
+  placeholder?: RegExp;
+  /** Values may end in "+build"; a build is compared only when both sides carry one (see evaluate's contains). */
+  buildAware?: boolean;
 }
 
 /**
@@ -91,6 +95,8 @@ const sonicwall: Profile = {
   vendorPattern: /\bsonicwall\b/i,
   // Checked against SonicWall advisories SNWLID-2026-0014 (Gen7 / Gen8) and -0017 (12.4 / 12.5).
   scopeTrains: "hard",
+  // "7.0.1-5xxx" (nits row 278): the clean below would read it as build 5. The ".x" train wildcard follows a dot.
+  placeholder: /\dx+(?![a-z0-9])/i,
   // Gen6 builds carry a letter suffix ("6.5.5.1-6n", "10.2.1.15-81sv"); it does not affect ordering.
   // Some records name the product first ("SonicOS 7.1.1-7040", CVE-2024-22394).
   clean: (s) => genericClean(stripSonicOs(s).replace(/(\d)[a-z]{1,3}$/i, "$1")),
@@ -110,6 +116,7 @@ const qnap: Profile = {
   id: "qnap",
   vendorPattern: /\bqnap\b/i,
   qualifierRestricts: true,
+  buildAware: true,
   // "QuTS hero h5.2.x", "QTS 5.1.8.2823 build 20240712", "QuTS cloud c5.2.4.3041 build 20250211"
   clean: (s) => {
     let value = s.trim();
@@ -120,7 +127,8 @@ const qnap: Profile = {
       value = value.slice(flavor[0].length);
     }
     value = value.replace(/\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\)$/, ""); // "5.7.2 ( 2023/11/23 )": the release date
-    value = value.replace(/\s+build\s+\d+$/i, ""); // the build date adds no ordering information
+    // "X build N" -> "X+N": "< X build N" holds the earlier builds of X (nits row 756), so the build is kept.
+    value = value.replace(/\s+build\s+(\d+)$/i, "+$1");
     value = value.replace(/^[hc](?=\d)/i, ""); // h5.2.x (hero) / c5.2.x (cloud)
     const g = genericClean(value);
     return { ...g, qualifier };

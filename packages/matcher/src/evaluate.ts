@@ -20,28 +20,56 @@ export interface Installed {
 // A prefix on a range with no lower bound comes only from scopeTrains (hard mode): the statement's train.
 const isTrainScoped = (rule: Rule): boolean => rule.kind === "range" && rule.lo === undefined && rule.prefix !== undefined;
 
-function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[]): Hit {
+// A build-aware profile (QNAP "X build N", cleaned to "X+N", U2.10e) compares builds only when both sides carry
+// one: a value without a build stands for every build of it. An installed X with no build against a bound X+N
+// cannot be placed. The version is compared before the build, so "5.1" and "5.1.0" stay equal.
+function compareBuilds(v: string, b: string, buildAware: boolean): number | "incomparable" {
+  if (!buildAware) return compareVersions(v, b);
+  const [vBase, vBuild] = splitBuild(v);
+  const [bBase, bBuild] = splitBuild(b);
+  const c = compareVersions(vBase, bBase);
+  if (c !== 0 || bBuild === undefined) return c;
+  if (vBuild === undefined) return "incomparable";
+  return compareVersions(vBuild, bBuild);
+}
+// The clean appends the build last.
+const splitBuild = (s: string): [string, string | undefined] => {
+  const i = s.lastIndexOf("+");
+  return i < 0 ? [s, undefined] : [s.slice(0, i), s.slice(i + 1)];
+};
+
+function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean): Hit {
   if (rule.kind === "all") return true;
   if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
   if (rule.qualifier && qualifier && normalizeForEquality(rule.qualifier) !== normalizeForEquality(qualifier)) return false;
   if (rule.kind === "exact") {
     const value = rule.value!;
-    if (isOrderable(v) && isOrderable(value)) return compareVersions(v, value) === 0;
+    if (isOrderable(v) && isOrderable(value)) {
+      const c = compareBuilds(v, value, buildAware);
+      return c === "incomparable" ? c : c === 0;
+    }
     return normalizeForEquality(v) === normalizeForEquality(value);
   }
   // range
   if (!isOrderable(v)) return "incomparable";
+  // A build is no part of the release train ("5.1+20240712" is in the 5.1.0 train).
+  const inTrain = (prefix: string) => startsWithTokens(buildAware ? splitBuild(v)[0] : v, prefix);
   const scoped = isTrainScoped(rule);
-  if (rule.prefix && !scoped && !startsWithTokens(v, rule.prefix)) return false;
-  if (rule.lo !== undefined && compareVersions(v, rule.lo) < 0) return false;
+  if (rule.prefix && !scoped && !inTrain(rule.prefix)) return false;
+  if (rule.lo !== undefined) {
+    const c = compareBuilds(v, rule.lo, buildAware);
+    if (c === "incomparable") return c;
+    if (c < 0) return false;
+  }
   if (rule.hi !== undefined) {
-    const c = compareVersions(v, rule.hi);
+    const c = compareBuilds(v, rule.hi, buildAware);
+    if (c === "incomparable") return c;
     if (rule.hiInclusive ? c > 0 : c >= 0) return false;
   }
   // Inside the bound, outside the statement's train: another stated train's version is not matched
   // here; a version in no stated train was not mentioned by the vendor.
-  if (scoped && !startsWithTokens(v, rule.prefix!)) return trains.some((t) => startsWithTokens(v, t)) ? false : "off-train";
-  if (rule.softPrefix && !startsWithTokens(v, rule.softPrefix)) return "off-train";
+  if (scoped && !inTrain(rule.prefix!)) return trains.some(inTrain) ? false : "off-train";
+  if (rule.softPrefix && !inTrain(rule.softPrefix)) return "off-train";
   return true;
 }
 
@@ -232,7 +260,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
   const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule)) || `could not evaluate: ${describe(rule)}`, rule });
   for (const rule of entry.rules) {
-    const hit = contains(rule, v, qualifier, trains);
+    const hit = contains(rule, v, qualifier, trains, profile.buildAware === true);
     if (hit === true && rule.status === "affected") {
       // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
       if (rule.qualifier && !qualifier && profile.qualifierRestricts) {
@@ -264,7 +292,45 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   }
   if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
   if (entry.defaultStatus === "unaffected") return { status: "not_affected", reason: "outside every affected range; vendor default is unaffected" };
+  const skip = withinTrainSkip(entry.rules.filter((r) => !excluded(r)), v);
+  if (skip) return skip;
   return { status: "not_listed", reason: "outside every stated version; vendor declared no default" };
+}
+
+// Release train for item 1 of U2.10e: every token before the last number ("X8.5.2" -> x 8 5, "2.7.0 p8" ->
+// 2 7 0 p, "14SU2a" -> 14 su), so only the last number varies within it. No number left ("14"): no train.
+function trainTokens(value: string): string | undefined {
+  const t = tokenize(value);
+  let i = t.length - 1;
+  while (i >= 0 && typeof t[i] !== "number") i--;
+  const head = t.slice(0, Math.max(i, 0));
+  return head.some((x) => typeof x === "number") ? head.join(" ") : undefined;
+}
+
+// A version strictly between two listed affected exact releases of its train (same qualifier) is likely a
+// skipped release in the vendor's list, not a clear one (D-26, U2.10e). Train ends stay not_listed.
+function withinTrainSkip(rules: Rule[], v: string): Verdict | undefined {
+  const train = trainTokens(v);
+  if (train === undefined) return undefined;
+  const peers = rules.flatMap((rule) =>
+    rule.kind === "exact" && rule.status === "affected" && rule.value !== undefined && trainTokens(rule.value) === train
+      ? [{ rule, value: rule.value, q: normalizeForEquality(rule.qualifier ?? "") }]
+      : [],
+  );
+  let pair: [(typeof peers)[number], (typeof peers)[number]] | undefined;
+  // The nearest pair around v: the highest release below it with a same-qualifier release above it.
+  for (const lo of peers) {
+    if (compareVersions(lo.value, v) >= 0 || (pair && compareVersions(lo.value, pair[0].value) <= 0)) continue;
+    const above = peers.filter((h) => h.q === lo.q && compareVersions(v, h.value) < 0);
+    if (above.length) pair = [lo, above.reduce((a, b) => (compareVersions(b.value, a.value) < 0 ? b : a))];
+  }
+  if (!pair) return undefined;
+  const [lo, hi] = pair;
+  return {
+    status: "unverified",
+    reason: `the record lists ${safe(lo.value)} and ${safe(hi.value)} as affected but not ${safe(v)}, which falls between them; check the advisory`,
+    rule: lo.rule,
+  };
 }
 
 const RANK: Record<VerdictStatus, number> = { affected: 3, unverified: 2, not_listed: 1, not_affected: 0 };
