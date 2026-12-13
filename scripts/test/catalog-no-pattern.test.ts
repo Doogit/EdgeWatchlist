@@ -112,10 +112,13 @@ test("NP5: the CLI prints the no-pattern list with its count after OK, and still
   const r = spawnSync(process.execPath, ["--import", "tsx", script], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /check-catalog: OK/);
-  assert.match(r.stdout, /84 active products have no version_pattern \(every version is unverified\):/);
+  // the count is pinned once, in NP4; here it only has to agree with the function
+  const n = unpatternedProducts(realFiles()).length;
+  const header = `${n} active products have no version_pattern (every version is unverified):`;
+  assert.ok(r.stdout.includes(header), header);
   assert.match(r.stdout, /^ {2}watchguard\/fireware-os {2}Fireware OS$/m);
   assert.match(r.stdout, /^ {2}pfsense\/pfsense-pkg-frr /m);
-  assert.ok(r.stdout.indexOf("check-catalog: OK") < r.stdout.indexOf("84 active products"), "list follows OK");
+  assert.ok(r.stdout.indexOf("check-catalog: OK") < r.stdout.indexOf(header), "list follows OK");
 });
 
 test("NP6: one unpatterned product reads in the singular; a failing lint prints no list", () => {
