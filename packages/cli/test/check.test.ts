@@ -1,0 +1,449 @@
+// U4.5 `check`: CSV in, resolve (U4.4b), match (packages/matcher), rank only through U4.18's adapter,
+// a result model out, and two empty writer interfaces that U4.6 (history) and U4.7 (output files)
+// implement. Written before the code from ARCHITECTURE 4.3, 5, 6 and 7, csv-spec sections 5, 9 and
+// 10, D-21, D-26, D-34 and D-54. Oracles: verdicts hand-pinned from the published sample ranges
+// (schemas/v1/fixtures, which the CLI did not write) and the U4.18 adapter called directly.
+//
+// Module API pinned here (src/check.ts):
+//   runCheck({ csv, store, now, stateWriter?, outputWriter? }) -> Promise<CheckOutcome>
+//   CheckOutcome = { ok: true; result: CheckResult } | { ok: false; exitCode: 1 | 2; message: string }
+//   CheckResult  = { devices: CheckDevice[]; counts: VerdictCounts; signalsAvailable: boolean }
+//   CheckDevice  = { line; row: ValidRow | null; status: "checked" | "unverified" | "out_of_scope";
+//                    code: string | null; reason: string | null; items: CheckItem[]; counts: VerdictCounts }
+//   CheckItem    = { cve; verdict: VerdictStatus; reason; note: string | null; code: string | null;
+//                    priority: PriorityResult | null }
+//   StateWriter / OutputWriter = { write(result: CheckResult): void | Promise<void> }
+import { strict as assert } from "node:assert";
+import { type DeviceTags, loadSignals, type MatchVerdict, prioritise, type SignalsTable } from "../src/priority/adapter.ts";
+import { run } from "../src/commands/check.ts";
+import { type CheckDevice, type CheckItem, type CheckResult, type OutputWriter, runCheck, type StateWriter } from "../src/check.ts";
+import { MISSING_REASON, memoryStore, type Store } from "../src/sync.ts";
+import {
+  checkStore,
+  csv,
+  fresh,
+  HAPPY_ROWS,
+  HAPPY_VERDICTS,
+  HEADER,
+  stale,
+  vendorItem,
+  withNoFetch,
+} from "./check-fixtures.ts";
+import { encode, type Json, sample } from "./sync-fixtures.ts";
+
+const VERDICTS = ["affected", "unverified", "not_affected", "not_listed"] as const;
+
+async function ok(csvBytes: Uint8Array, store: Store, extra: { stateWriter?: StateWriter; outputWriter?: OutputWriter } = {}) {
+  const out = await runCheck({ csv: csvBytes, store, now: fresh, ...extra });
+  assert.ok(out.ok, out.ok ? "" : `refused: ${out.message}`);
+  return out.result;
+}
+
+const byLine = (r: CheckResult, line: number): CheckDevice => {
+  const d = r.devices.find((x) => x.line === line);
+  assert.ok(d, `no device for line ${line}`);
+  return d;
+};
+
+const countOf = (items: CheckItem[]) => Object.fromEntries(VERDICTS.map((v) => [v, items.filter((i) => i.verdict === v).length]));
+
+// Tags by hand from HAPPY_ROWS (csv-spec section 5), not read back from the result.
+const TAGS: Record<number, DeviceTags> = {
+  2: { internetFacing: true, criticality: 3 },
+  3: { internetFacing: false },
+  4: {},
+  5: { internetFacing: true, criticality: 1 },
+  6: { internetFacing: true },
+  7: {},
+  8: { criticality: 2 },
+  9: {},
+  10: {},
+};
+
+function expectedPriority(item: CheckItem, line: number, signals: SignalsTable) {
+  return prioritise({ verdict: item.verdict as MatchVerdict, cve: vendorItem(item.cve) }, TAGS[line], signals);
+}
+
+// The verdict part of a result: everything but priority.
+const verdictView = (r: CheckResult) => ({
+  counts: r.counts,
+  devices: r.devices.map((d) => ({
+    line: d.line,
+    status: d.status,
+    code: d.code,
+    reason: d.reason,
+    counts: d.counts,
+    items: d.items.map((i) => ({ cve: i.cve, verdict: i.verdict, reason: i.reason, note: i.note, code: i.code })),
+  })),
+});
+
+// ---------------------------------------------------------------------------------------------
+// 1. Happy path
+
+Deno.test("U4.5 (+): each device x CVE gets the matcher's verdict, hand-pinned from the published ranges", async () => {
+  const r = await ok(csv(HAPPY_ROWS), await checkStore());
+  assert.equal(r.devices.length, HAPPY_ROWS.length - 1);
+  for (const [line, want] of Object.entries(HAPPY_VERDICTS)) {
+    const d = byLine(r, Number(line));
+    assert.equal(d.status, "checked", `line ${line}`);
+    assert.equal(d.code, null, `line ${line}`);
+    assert.deepEqual(d.items.map((i) => [i.cve, i.verdict]), want, `line ${line}`);
+  }
+});
+
+Deno.test("U4.5 (+): the matcher's reason is carried on the item (cli-output sample: FortiOS 7.2.5)", async () => {
+  const r = await ok(csv(HAPPY_ROWS), await checkStore());
+  const item = byLine(r, 2).items[0];
+  assert.equal(item.reason, ">= 7.2.0 and <= 7.2.14");
+  assert.equal(item.note, null);
+});
+
+Deno.test("U4.5 (+): per-device and total counts cover all four verdicts (D-21)", async () => {
+  const r = await ok(csv(HAPPY_ROWS), await checkStore());
+  for (const d of r.devices) assert.deepEqual(d.counts, countOf(d.items), `line ${d.line}`);
+  assert.deepEqual(r.counts, { affected: 4, unverified: 1, not_affected: 1, not_listed: 2 });
+});
+
+Deno.test("U4.5 (+): priority and reasons equal the U4.18 adapter's result for the same inputs", async () => {
+  const store = await checkStore();
+  const r = await ok(csv(HAPPY_ROWS), store);
+  assert.equal(r.signalsAvailable, true);
+  const signals = await loadSignals(store, fresh);
+  for (const d of r.devices) {
+    for (const i of d.items) assert.deepEqual(i.priority, expectedPriority(i, d.line, signals), `line ${d.line} ${i.cve}`);
+  }
+  // KEV items rank act; not_affected and not_listed carry no priority.
+  assert.equal(byLine(r, 4).items[0].priority?.level, "act");
+  assert.equal(byLine(r, 3).items[0].priority, null);
+  assert.equal(byLine(r, 7).items[0].priority, null);
+});
+
+// ---------------------------------------------------------------------------------------------
+// 2. X-04: the priority table lives only in P1, reached through the adapter
+
+Deno.test("U4.5 X-04: src/check*.ts uses only the adapter and holds no level table of its own", async () => {
+  const src = new URL("../src/", import.meta.url);
+  const files: string[] = [];
+  for await (const e of Deno.readDir(src)) if (e.isFile && /^check.*\.ts$/.test(e.name)) files.push(e.name);
+  assert.ok(files.includes("check.ts"), `found ${files.join(", ")}`);
+  let usesAdapter = false;
+  for (const f of files) {
+    const text = await Deno.readTextFile(new URL(f, src));
+    assert.ok(!/display\/src\/priority/.test(text), `${f} imports P1 directly`);
+    assert.ok(!/["'`](act|schedule|track)["'`]/.test(text), `${f} holds a priority level literal`);
+    if (/priority\/adapter\.ts/.test(text)) usesAdapter = true;
+  }
+  assert.ok(usesAdapter, "no src/check*.ts imports src/priority/adapter.ts");
+});
+
+// ---------------------------------------------------------------------------------------------
+// 3. Signals degrade, they never refuse and never change a verdict (D-54)
+
+async function signalsGoneStores(): Promise<Array<[string, Store]>> {
+  return [
+    ["signals not in the local index", await checkStore({ index: (i) => (i.files = i.files.filter((f: Json) => f.kind !== "signals")) })],
+    ["signals file missing", await (async () => {
+      const s = await checkStore();
+      const idx = JSON.parse(new TextDecoder().decode(s.read("index.json") as Uint8Array));
+      s.remove(idx.files.find((f: Json) => f.kind === "signals").path);
+      return s;
+    })()],
+    ["signals file fails its hash", await checkStore({ signalsBytes: encode({ ...sample.signals(), cves: [] }) })],
+  ];
+}
+
+Deno.test("U4.5 golden: verdicts and counts are identical with and without signals; only priority differs", async () => {
+  const withSignals = await ok(csv(HAPPY_ROWS), await checkStore());
+  for (const [name, store] of await signalsGoneStores()) {
+    const without = await ok(csv(HAPPY_ROWS), store);
+    assert.equal(without.signalsAvailable, false, name);
+    assert.deepEqual(verdictView(without), verdictView(withSignals), name);
+    let differs = false;
+    for (const d of without.devices) {
+      for (const i of d.items) {
+        assert.deepEqual(i.priority, expectedPriority(i, d.line, { ok: false }), `${name}: line ${d.line}`);
+        if (i.verdict === "affected") assert.equal(i.priority?.label, "unknown (signals unavailable)", `${name}: line ${d.line}`);
+        if (i.verdict === "unverified") assert.equal(i.priority?.level, "check", `${name}: line ${d.line}`);
+        const other = byLine(withSignals, d.line).items.find((x) => x.cve === i.cve);
+        if (JSON.stringify(other?.priority) !== JSON.stringify(i.priority)) differs = true;
+      }
+    }
+    assert.ok(differs, `${name}: priority should change when signals are unavailable`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 4. Rule 2: never fail silently
+
+Deno.test("U4.5 (-) 4a: CSV row errors appear as unverified with their line and reason", async () => {
+  const r = await ok(
+    csv([
+      HEADER,
+      "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,",
+      "Acme,fw-blank,Fortinet,FortiOS,,,,", // 3: required_blank
+      "Acme,fw-short,Fortinet", // 4: wrong_cell_count
+    ]),
+    await checkStore(),
+  );
+  assert.equal(r.devices.length, 3);
+  for (const [line, code] of [[3, "required_blank"], [4, "wrong_cell_count"]] as const) {
+    const d = byLine(r, line);
+    assert.equal(d.status, "unverified");
+    assert.equal(d.code, code);
+    assert.ok(d.reason?.includes(`Line ${line}`), d.reason ?? "");
+    assert.deepEqual(d.items, []);
+  }
+  assert.deepEqual(r.devices.map((d) => d.line), [2, 3, 4], "file order, none dropped");
+});
+
+Deno.test("U4.5 (-) 4b: unresolvable rows are unverified with resolve's code; out of scope is its own status", async () => {
+  const r = await ok(
+    csv([
+      HEADER,
+      "Acme,x-01,Foo,Bar,1.0.0,,,", // 2: vendor_product_unknown
+      "Acme,x-02,Fortinet,FortiOS,7.2,,,", // 3: version_pattern_failed
+      "Acme,x-03,Fortinet,FortiManager Cloud,1.0.0,,,", // 4: version_pattern_missing
+      "Acme,x-04,Fortinet,FortiClientWindows,7.0.1,,,", // 5: out of scope
+    ]),
+    await checkStore(),
+  );
+  assert.equal(r.devices.length, 4);
+  for (const [line, code] of [[2, "vendor_product_unknown"], [3, "version_pattern_failed"], [4, "version_pattern_missing"]] as const) {
+    const d = byLine(r, line);
+    assert.equal(d.status, "unverified", `line ${line}`);
+    assert.equal(d.code, code, `line ${line}`);
+    assert.ok(d.reason && d.reason.length > 0);
+  }
+  assert.equal(byLine(r, 5).status, "out_of_scope");
+  assert.ok(r.devices.every((d) => d.items.every((i) => i.verdict !== "not_affected")));
+});
+
+Deno.test("U4.5 (-) 4c: a version the matcher cannot compare is an unverified item, never not_affected", async () => {
+  const r = await ok(csv(HAPPY_ROWS), await checkStore());
+  const d = byLine(r, 5);
+  assert.equal(d.status, "checked");
+  assert.equal(d.items.length, 1);
+  assert.equal(d.items[0].verdict, "unverified");
+  assert.ok(d.items[0].reason.length > 0);
+});
+
+Deno.test("U4.5 (-) 4d: a resolved device whose vendor rules file is not held locally is unverified (vendor_file_missing)", async () => {
+  const r = await ok(csv([HEADER, "Acme,nas-01,QNAP,QTS,5.1.0,,,", "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,"]), await checkStore());
+  const d = byLine(r, 2);
+  assert.equal(d.status, "unverified");
+  assert.equal(d.code, "vendor_file_missing");
+  assert.ok(d.reason && /sync/.test(d.reason), d.reason ?? "");
+  assert.deepEqual(d.items, []);
+  assert.equal(byLine(r, 3).status, "checked", "other vendors still checked");
+});
+
+Deno.test("U4.5 (-) 4d: a vendor file listed but gone or failing its hash is unverified, not read", async () => {
+  for (const mode of ["gone", "hash"] as const) {
+    const store = await checkStore();
+    const idx = JSON.parse(new TextDecoder().decode(store.read("index.json") as Uint8Array));
+    const path = idx.files.find((f: Json) => f.kind === "vendor" && f.name === "fortinet").path;
+    if (mode === "gone") store.remove(path);
+    else store.write(path, encode({ ...sample.fortinet(), cves: [] }));
+    const r = await ok(csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,", "Beta,sma-01,SonicWall,SMA1000,12.4.3-03300,,,"]), store);
+    const d = byLine(r, 2);
+    assert.equal(d.status, "unverified", mode);
+    assert.match(d.code ?? "", /^vendor_file_/, mode);
+    assert.deepEqual(d.items, [], mode);
+    assert.equal(byLine(r, 3).status, "checked", mode);
+  }
+});
+
+Deno.test("U4.5 (-): a vendor named in the index's out_of_sync list leaves its devices unverified (data_out_of_sync)", async () => {
+  const store = await checkStore({ index: (i) => (i.out_of_sync = ["fortinet"]) });
+  const r = await ok(csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,"]), store);
+  assert.equal(byLine(r, 2).status, "unverified");
+  assert.equal(byLine(r, 2).code, "data_out_of_sync");
+});
+
+Deno.test("U4.5 (-) 4e: CVEs named in missing-records.json are unverified items for that vendor's devices", async () => {
+  const store = await checkStore({ missing: [{ vendor: "fortinet", cve: "CVE-2024-0001", reason: MISSING_REASON }] });
+  const r = await ok(csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,", "Beta,sma-01,SonicWall,SMA1000,12.4.3-03300,,,"]), store);
+  const forti = byLine(r, 2).items.find((i) => i.cve === "CVE-2024-0001");
+  assert.ok(forti, "missing record listed for the fortinet device");
+  assert.equal(forti.verdict, "unverified");
+  assert.equal(forti.reason, MISSING_REASON);
+  assert.equal(forti.code, "record_missing");
+  assert.equal(forti.priority?.level, "check");
+  assert.equal(byLine(r, 2).counts.unverified, 1);
+  assert.ok(!byLine(r, 3).items.some((i) => i.cve === "CVE-2024-0001"), "not for another vendor");
+});
+
+Deno.test("U4.5 (-) 4f: the CSV model column never reaches the matcher as a platform (csv-spec section 5, evaluate.ts platformKey)", async () => {
+  // With platform "Gen6" the matcher adds a note to CVE-2026-19868; with "/" or "," the value is not a
+  // closed-list name at all. In 1.0 the model is informational only, so every row equals the no-model row.
+  const rows = ["", "Gen6", "Gen6/Gen7", "Gen7,Gen8", "Gen7"].map((m, i) => `Beta,gw-${i},SonicWall,SonicOS,7.3.0-7012,"${m}",,`);
+  const r = await ok(csv([HEADER, ...rows]), await checkStore());
+  assert.equal(r.devices.length, rows.length);
+  const base = byLine(r, 2).items.map((i) => ({ cve: i.cve, verdict: i.verdict, reason: i.reason, note: i.note }));
+  assert.equal(base[0].verdict, "affected");
+  for (const d of r.devices) {
+    assert.equal(d.status, "checked", `line ${d.line}`);
+    assert.deepEqual(d.items.map((i) => ({ cve: i.cve, verdict: i.verdict, reason: i.reason, note: i.note })), base, `line ${d.line}`);
+  }
+});
+
+Deno.test("U4.5 (-): every CSV data row is one device in the output, in file order", async () => {
+  const lines = [
+    HEADER,
+    ...HAPPY_ROWS.slice(1),
+    "Acme,bad-01,Fortinet,FortiOS,,,,",
+    "Acme,bad-02,Nope,Nothing,1.0.0,,,",
+    "Acme,nas-01,QNAP,QTS,5.1.0,,,",
+    "Acme,x-04,Fortinet,FortiClientWindows,7.0.1,,,",
+  ];
+  const r = await ok(csv(lines), await checkStore());
+  assert.equal(r.devices.length, lines.length - 1);
+  assert.deepEqual(r.devices.map((d) => d.line), lines.slice(1).map((_, i) => i + 2));
+});
+
+// ---------------------------------------------------------------------------------------------
+// 5. Unusable catalog or index refuses the whole run (exit 2, run sync)
+
+const NAMES = ["Zebra Clinic", "secret-fw-77"];
+const PRIVATE_CSV = csv([HEADER, `${NAMES[0]},${NAMES[1]},Fortinet,FortiOS,7.2.5,,,`]);
+
+async function refusals(): Promise<Array<[string, Store, () => Date]>> {
+  const catalogHashBad = await checkStore();
+  const idx = JSON.parse(new TextDecoder().decode(catalogHashBad.read("index.json") as Uint8Array));
+  catalogHashBad.write(idx.files.find((f: Json) => f.kind === "catalog").path, encode({ ...sample.catalog(), vendors: [] }));
+  const catalogGone = await checkStore();
+  catalogGone.remove(idx.files.find((f: Json) => f.kind === "catalog").path);
+  return [
+    ["no synced data", memoryStore(), fresh],
+    ["stale data", await checkStore(), stale],
+    ["catalog not in the local index", await checkStore({ index: (i) => (i.files = i.files.filter((f: Json) => f.kind !== "catalog")) }), fresh],
+    ["catalog file missing", catalogGone, fresh],
+    ["catalog fails its hash", catalogHashBad, fresh],
+    ["local index unreadable", (() => {
+      const s = memoryStore();
+      s.write("index.json", new TextEncoder().encode("{not json"));
+      return s;
+    })(), fresh],
+  ];
+}
+
+Deno.test("U4.5 (-): stale, missing or hash-bad catalog or index refuses the run with exit 2 and a run-sync message", async () => {
+  for (const [name, store, now] of await refusals()) {
+    const calls: string[] = [];
+    const out = await runCheck({
+      csv: PRIVATE_CSV,
+      store,
+      now,
+      stateWriter: { write: () => void calls.push("state") },
+      outputWriter: { write: () => void calls.push("output") },
+    });
+    assert.equal(out.ok, false, name);
+    if (out.ok) continue;
+    assert.equal(out.exitCode, 2, name);
+    assert.ok(out.message.includes("edge-watchlist sync"), `${name}: ${out.message}`);
+    for (const n of NAMES) assert.ok(!out.message.includes(n), `${name}: message names ${n}`);
+    assert.deepEqual(calls, [], `${name}: no writer runs on a refusal`);
+  }
+});
+
+Deno.test("U4.5 (-): a CSV file error stops the run with exit 1 (csv-spec section 10)", async () => {
+  const out = await runCheck({ csv: csv([HEADER]), store: await checkStore(), now: fresh });
+  assert.equal(out.ok, false);
+  if (!out.ok) assert.equal(out.exitCode, 1);
+});
+
+Deno.test("U4.5 (-): the check command refuses with exit 2 and a run-sync message when there is no synced data", async () => {
+  const dir = await Deno.makeTempDir();
+  const csvPath = `${dir}/inventory.csv`;
+  await Deno.writeFile(csvPath, PRIVATE_CSV);
+  const e = console.error;
+  const l = console.log;
+  let text = "";
+  const capture = (...a: unknown[]) => {
+    text += `${a.join(" ")}\n`;
+  };
+  console.error = capture;
+  console.log = capture;
+  try {
+    const code = await run(["--inventory", csvPath], { data: `${dir}/no-data`, state: `${dir}/state`, config: `${dir}/config` });
+    assert.equal(code, 2);
+    assert.ok(text.includes("edge-watchlist sync"), text);
+    for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}`);
+  } finally {
+    console.error = e;
+    console.log = l;
+    await Deno.remove(csvPath);
+    await Deno.remove(dir);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 6. Rule 3: no network
+
+Deno.test("U4.5 rule 3: check never calls fetch, with data present or refused", async () => {
+  const store = await checkStore();
+  const a = await withNoFetch(() => runCheck({ csv: csv(HAPPY_ROWS), store, now: fresh }));
+  assert.equal(a.calls, 0);
+  assert.equal(a.value.ok, true);
+  const b = await withNoFetch(() => runCheck({ csv: csv(HAPPY_ROWS), store, now: stale }));
+  assert.equal(b.calls, 0);
+  assert.equal(b.value.ok, false);
+});
+
+Deno.test("U4.5 rule 3: device-level reasons from data problems name no client or device", async () => {
+  const store = await checkStore({ index: (i) => (i.out_of_sync = ["fortinet"]) });
+  const r = await ok(csv([HEADER, `${NAMES[0]},${NAMES[1]},Fortinet,FortiOS,7.2.5,,,`, `${NAMES[0]},nas-${NAMES[1]},QNAP,QTS,5.1.0,,,`]), store);
+  for (const d of r.devices) {
+    for (const n of NAMES) assert.ok(!(d.reason ?? "").includes(n), `line ${d.line} reason names ${n}`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 7. Wiring for U4.6 and U4.7
+
+Deno.test("U4.5 wiring: the state writer then the output writer are each called once with the result", async () => {
+  const calls: Array<[string, CheckResult]> = [];
+  const stateWriter: StateWriter = { write: (r) => void calls.push(["state", r]) };
+  const outputWriter: OutputWriter = { write: (r) => void calls.push(["output", r]) };
+  const out = await runCheck({ csv: csv(HAPPY_ROWS), store: await checkStore(), now: fresh, stateWriter, outputWriter });
+  assert.ok(out.ok);
+  if (!out.ok) return;
+  assert.deepEqual(calls.map((c) => c[0]), ["state", "output"]);
+  for (const [, r] of calls) assert.equal(r, out.result);
+});
+
+Deno.test("U4.5 wiring: async writers are awaited before runCheck returns", async () => {
+  let done = 0;
+  const later = {
+    write: () =>
+      new Promise<void>((res) =>
+        setTimeout(() => {
+          done++;
+          res();
+        }, 5)
+      ),
+  };
+  const out = await runCheck({ csv: csv(HAPPY_ROWS), store: await checkStore(), now: fresh, stateWriter: later, outputWriter: later });
+  assert.ok(out.ok);
+  assert.equal(done, 2);
+});
+
+Deno.test("U4.5 wiring: with no writers check still runs (defaults are no-ops)", async () => {
+  const out = await runCheck({ csv: csv(HAPPY_ROWS), store: await checkStore(), now: fresh });
+  assert.ok(out.ok);
+});
+
+// ---------------------------------------------------------------------------------------------
+// 8. Unverified items rank check with the would-be level, passed through unchanged
+
+Deno.test("U4.5 (+): an unverified matcher item gets the adapter's check level with its would-be reason", async () => {
+  const store = await checkStore();
+  const r = await ok(csv(HAPPY_ROWS), store);
+  const item = byLine(r, 5).items[0];
+  assert.equal(item.verdict, "unverified");
+  const want = expectedPriority(item, 5, await loadSignals(store, fresh));
+  assert.deepEqual(item.priority, want);
+  assert.equal(item.priority?.level, "check");
+  assert.equal(item.priority?.would_be, "act", "CVE-2026-104286 is in KEV");
+  assert.ok(item.priority?.priority_reasons.includes("would_be_act"));
+});
