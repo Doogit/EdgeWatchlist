@@ -1,4 +1,5 @@
 import { type OutputWriter, runCheck, type StateWriter } from "../check.ts";
+import { MAX_FILE_BYTES } from "../csv.ts";
 import type { Dirs } from "../main.ts";
 import { diskStore } from "../sync.ts";
 
@@ -19,7 +20,21 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
   }
   let csv: Uint8Array;
   try {
-    csv = await Deno.readFile(args[1]);
+    // At most one byte past the limit is read, so a mistaken path to a huge file gives csv.ts's file_too_large
+    // error and not an out-of-memory crash.
+    const file = await Deno.open(args[1], { read: true });
+    try {
+      const buf = new Uint8Array(MAX_FILE_BYTES + 1);
+      let n = 0;
+      while (n < buf.length) {
+        const got = await file.read(buf.subarray(n));
+        if (got === null) break;
+        n += got;
+      }
+      csv = buf.subarray(0, n);
+    } finally {
+      file.close();
+    }
   } catch {
     console.error("check: the inventory file could not be read");
     return 1;
