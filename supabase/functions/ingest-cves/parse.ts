@@ -13,6 +13,10 @@ import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 export const RAW_BASE = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/";
 export const DELTALOG_URL = `${RAW_BASE}deltaLog.json`;
 
+// The deltaLog is about 27 MB (docs/research/deltalog-schema.md); refuse
+// anything far larger rather than parse it.
+export const MAX_DELTALOG_CHARS = 128 * 1024 * 1024;
+
 export const LIMITS = {
   // Hard cap: a fetched record longer than this is invalid_record, before JSON.parse. The
   // largest real record seen is 2,293,524 chars raw (CVE-2024-20481: indentation and a
