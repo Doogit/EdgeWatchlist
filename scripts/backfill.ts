@@ -341,6 +341,7 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
       const aliases = await rows(
         "/product_aliases?select=vendor_id,vendor_string,product_string,product_id,out_of_scope_reason&source=eq.cna&order=id",
       );
+      const partial = await rows("/products?select=id&partial_exact_lists=is.true&order=id");
       return {
         vendors: vendors.map((v) => ({
           id: v.id as number,
@@ -357,6 +358,7 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
           productId: (a.product_id as number | null) ?? null,
           outOfScope: a.out_of_scope_reason !== null,
         })),
+        partialListProductIds: partial.map((p) => p.id as number),
       };
     },
     async start() {

@@ -914,6 +914,7 @@ const HOSTILE = "CVE-2026-99999";
 const FORTI_CATALOG = {
   vendors: [{ id: 2, slug: "fortinet", name: "Fortinet", vendorStrings: ["Fortinet"], ownFilers: [], ownFilerOrgIds: [] }],
   aliases: [{ vendorId: 2, vendorString: "Fortinet", productString: "FortiOS", productId: 1, outOfScope: false }],
+  partialListProductIds: [],
 };
 const HOSTILE_KEPT = [
   "https://example.com/advisories/FICTIONAL-2026-0001",

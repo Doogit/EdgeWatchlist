@@ -23,6 +23,12 @@ export const STATUSES = ["affected", "unaffected", "unknown"] as const;
 
 // D-26: parser id of the catch-all "unknown" rule added to an exact-only record from a non-vendor filer.
 export const EXACT_ONLY_PARSER = "d26:exact-only";
+// D-26 (2026-12-11): the same catch-all on a vendor-filed exact-only entry of a product flagged partial_exact_lists.
+export const PARTIAL_LIST_PARSER = "d26:partial-list";
+// D-26 (2026-12-11): an unknown range from a two-part affected exact under default unaffected ("2025.1" and up).
+export const OPEN_HEAD_PARSER = "generic:open-head";
+// IOS XR (2026-12-11): an unknown band for maintenance releases (third part 10 or more) in a bounded train.
+export const XR_MAINTENANCE_PARSER = "cisco:xr-maintenance";
 export type Status = (typeof STATUSES)[number];
 
 export const RULE_KINDS = [
