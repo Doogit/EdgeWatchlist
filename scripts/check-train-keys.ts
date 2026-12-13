@@ -39,6 +39,9 @@ const SUFFIXES = [
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
+const produces = (product: { vendor: string; versionPattern: string | null }, train: string): boolean =>
+  PREFIXES.some((pre) => SUFFIXES.some((suf) => trainOf(product, `${pre}${train}${suf}`) === train));
+
 /** Issues for every train key trainOf could not produce; [] when every key is one it produces. */
 export function trainKeyIssues(files: unknown[]): TrainKeyIssue[] {
   const issues: TrainKeyIssue[] = [];
@@ -51,8 +54,18 @@ export function trainKeyIssues(files: unknown[]): TrainKeyIssue[] {
       for (const row of p.trains) {
         const train = isObj(row) && typeof row.train === "string" ? row.train : String(isObj(row) ? row.train : row);
         if (train === "*") continue;
-        const found = PREFIXES.some((pre) => SUFFIXES.some((suf) => trainOf(product, `${pre}${train}${suf}`) === train));
-        if (!found) {
+        const found = produces(product, train);
+        // trainOf keeps parts as written, so "7.04" round-trips where versions are written "7.4". A leading-zero key
+        // is refused when the unpadded key also passes; pfSense Plus "23.05" stays, as its pattern never admits "23.5".
+        const unpadded = train.replace(/(^|\.)0+(\d)/g, "$1$2");
+        if (found && unpadded !== train && produces(product, unpadded)) {
+          issues.push({
+            vendor,
+            product: String(p.slug),
+            train,
+            message: `train ${JSON.stringify(train)} is not the spelling versions use: write ${JSON.stringify(unpadded)} (F-08)`,
+          });
+        } else if (!found) {
           issues.push({
             vendor,
             product: String(p.slug),
