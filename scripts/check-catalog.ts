@@ -381,7 +381,33 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
   return issues;
 }
 
-export function checkCatalogDir(dir: string): Issue[] {
+export interface Unpatterned {
+  vendor: string;
+  slug: string;
+  name: string;
+}
+
+// U2.5 (D-22, 2026-12-13): the products with no version_pattern, whose every version is "version pattern not set"
+// (unverified). Information, not a lint failure. Every product in the vendor files is active (retired ones leave).
+// Files that do not parse or have no products array are skipped; the lint reports them.
+export function unpatternedProducts(files: CatalogFile[]): Unpatterned[] {
+  const out: Unpatterned[] = [];
+  for (const f of files) {
+    let j: unknown;
+    try {
+      j = JSON.parse(f.text);
+    } catch {
+      continue;
+    }
+    if (!isObj(j) || !isObj(j.vendor) || !Array.isArray(j.products)) continue;
+    const vendor = String(j.vendor.slug);
+    for (const p of j.products)
+      if (isObj(p) && p.version_pattern == null) out.push({ vendor, slug: String(p.slug), name: String(p.name) });
+  }
+  return out.sort((a, b) => (a.vendor === b.vendor ? (a.slug < b.slug ? -1 : 1) : a.vendor < b.vendor ? -1 : 1));
+}
+
+function readCatalogDir(dir: string): { issues: Issue[]; files: CatalogFile[] } {
   if (!existsSync(dir)) return [{ file: dir, message: "catalog directory not found" }];
   const entries = readdirSync(dir, { withFileTypes: true });
   const issues: Issue[] = [];
@@ -396,16 +422,26 @@ export function checkCatalogDir(dir: string): Issue[] {
   names.sort();
   if (names.length === 0) {
     issues.push({ file: dir, message: "no vendor files found" });
-    return issues;
+    return { issues, files: [] };
   }
   const files = names.map((n) => ({ path: `${dir}/${n}`, text: readFileSync(`${dir}/${n}`, "utf8") }));
-  return [...issues, ...checkCatalog(files)];
+  return { issues: [...issues, ...checkCatalog(files)], files };
+}
+
+export function checkCatalogDir(dir: string): Issue[] {
+  return readCatalogDir(dir).issues;
 }
 
 const self = fileURLToPath(import.meta.url);
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
-  const issues = checkCatalogDir(process.argv[2] ?? fileURLToPath(new URL("../catalog/vendors", import.meta.url)));
+  const { issues, files } = readCatalogDir(process.argv[2] ?? fileURLToPath(new URL("../catalog/vendors", import.meta.url)));
   for (const i of issues) console.error(`${i.file}: ${i.message}`);
   if (issues.length > 0) process.exit(1);
   console.log("check-catalog: OK");
+  const list = unpatternedProducts(files);
+  if (list.length > 0) {
+    const n = list.length === 1 ? "1 active product has" : `${list.length} active products have`;
+    console.log(`${n} no version_pattern (every version is unverified):`);
+    for (const p of list) console.log(`  ${p.vendor}/${p.slug}  ${p.name}`);
+  }
 }
