@@ -22,10 +22,10 @@ export interface PriorityDevice {
 
 /** KEV entry for the CVE. */
 export interface KevSignal {
-  /** KEV `dueDate`, ISO date (YYYY-MM-DD). */
-  due_date: string;
-  /** KEV `knownRansomwareCampaignUse` is "Known". */
-  ransomware: boolean;
+  /** KEV `dueDate`, ISO date (YYYY-MM-DD); null = no due date given (still KEV, reason kev_no_due_date). */
+  due_date: string | null;
+  /** KEV `knownRansomwareCampaignUse` is "Known"; null = not given, read as not known ransomware. */
+  ransomware: boolean | null;
 }
 
 /** SSVC fields from the CISA ADP container. null = the field is missing (not assessed). */
@@ -70,6 +70,8 @@ export type PriorityLevel = TableLevel | "check" | "unknown";
 /** Inputs that fired (ARCHITECTURE section 6), plus `would_be_<level>` for an unverified item. */
 export type PriorityReason =
   | "kev"
+  /** In KEV with no due date; shown as "no due date". The level is the same as with a date. */
+  | "kev_no_due_date"
   | "ssvc_active"
   | "ssvc_poc"
   | "automatable"
@@ -106,7 +108,7 @@ export interface PriorityResult {
   urgent: boolean;
   /** "not assessed" when any SSVC field is missing; otherwise null. */
   ssvc_note: "not assessed" | null;
-  /** KEV due date for sorting and display; null if not in KEV, or if the signals are missing, stale or invalid. */
+  /** KEV due date for sorting and display; null if not in KEV, if KEV gives no due date (reason kev_no_due_date), or if the signals are missing, stale or invalid. */
   kev_due_date: string | null;
   /** KEV ransomware flag, shown with KEV items. */
   kev_ransomware: boolean;
@@ -165,6 +167,7 @@ export function priority(
   if (kev || ssvc.exploitation === "active") {
     const reasons: PriorityReason[] = [];
     if (kev) reasons.push("kev");
+    if (kev && kev.due_date === null) reasons.push("kev_no_due_date");
     if (ssvc.exploitation === "active") reasons.push("ssvc_active");
     result = { level: "act", reasons };
   } else if (inet && automatable && totalImpact) {
@@ -207,7 +210,7 @@ export function priority(
     urgent,
     ssvc_note: notAssessed ? "not assessed" : null,
     kev_due_date: kev?.due_date ?? null,
-    kev_ransomware: kev?.ransomware ?? false,
+    kev_ransomware: kev?.ransomware === true,
     cvss,
     device_criticality,
   };
@@ -248,10 +251,15 @@ const isIsoDate = (v: unknown): v is string => {
 };
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** KEV is null or a well-formed entry; EPSS is null or 0 to 1; each CVSS metric is null or valid. */
+/** KEV is null or a well-formed entry (due date ISO or null, ransomware boolean or null); EPSS is null or 0 to 1; each CVSS metric is null or valid. */
 function validSignals(s: CveSignals): boolean {
   const kev: unknown = s.kev;
-  if (kev !== null && !(isObj(kev) && isIsoDate(kev.due_date) && typeof kev.ransomware === "boolean")) return false;
+  if (
+    kev !== null &&
+    !(isObj(kev) && (kev.due_date === null || isIsoDate(kev.due_date)) && (kev.ransomware === null || typeof kev.ransomware === "boolean"))
+  ) {
+    return false;
+  }
   const epss: unknown = s.epss;
   if (epss !== null && !(typeof epss === "number" && Number.isFinite(epss) && epss >= 0 && epss <= 1)) return false;
   return [s.cvss_cna, s.cvss_adp].every((m) => m === null || isValidCvssMetric(m));
@@ -292,9 +300,9 @@ function floorTable(
 }
 
 /**
- * Order within a level: KEV items first, by KEV due date, earliest first; then device
- * criticality, high first (untagged last). Callers group by level before sorting.
- * Throws RangeError on a KEV due date that is not YYYY-MM-DD (priority() never emits one).
+ * Order within a level: KEV items first, by KEV due date, earliest first, then KEV items with
+ * no due date; then device criticality, high first (untagged last). Callers group by level
+ * before sorting. Throws RangeError on a KEV due date that is not YYYY-MM-DD (priority() never emits one).
  */
 export function comparePriority(a: PriorityResult, b: PriorityResult): number {
   for (const d of [a.kev_due_date, b.kev_due_date]) {
@@ -305,5 +313,7 @@ export function comparePriority(a: PriorityResult, b: PriorityResult): number {
     if (b.kev_due_date === null) return -1;
     return a.kev_due_date < b.kev_due_date ? -1 : 1;
   }
+  const noDue = (r: PriorityResult) => (r.priority_reasons.includes("kev_no_due_date") ? 0 : 1);
+  if (noDue(a) !== noDue(b)) return noDue(a) - noDue(b);
   return (b.device_criticality ?? 0) - (a.device_criticality ?? 0);
 }
