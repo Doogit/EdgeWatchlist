@@ -50,6 +50,8 @@ export function checkCatalog(): Json {
 export type StoreOptions = {
   /** Change the local index after the catalog entry is rewritten. */
   index?: (index: Json) => void;
+  /** Change the check catalog before it is written. */
+  catalog?: (catalog: Json) => void;
   /** missing-records.json content; none written when absent. */
   missing?: Json[];
   /** Replace the signals file with these bytes under the same index entry (a hash mismatch). */
@@ -60,7 +62,9 @@ export type StoreOptions = {
 export async function checkStore(opts: StoreOptions = {}): Promise<Store & { files: Map<string, Uint8Array> }> {
   const store = memoryStore();
   for (const [path, bytes] of await fixtureFiles()) store.write(path, bytes);
-  const catBytes = encode(checkCatalog());
+  const cat = checkCatalog();
+  opts.catalog?.(cat);
+  const catBytes = encode(cat);
   const entry = await entryFor("catalog", "catalog", catBytes);
   store.write(entry.path, catBytes);
   const index = baseIndex();

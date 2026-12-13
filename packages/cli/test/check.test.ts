@@ -925,3 +925,115 @@ Deno.test("U4.5 r3 (-): an unknown default_status gives an unverified item, neve
   assert.equal(item.verdict, "unverified");
   assert.ok(item.reason.length > 0);
 });
+
+// ---------------------------------------------------------------------------------------------
+// 10. U4.5 r6
+
+/** Run the check command on a disk copy of the store; returns its exit code and everything it printed. */
+async function commandRun(csvAt: (dir: string) => string, csvBytes: Uint8Array | null): Promise<{ code: number; text: string }> {
+  const dir = await Deno.makeTempDir();
+  const mem = await checkStore();
+  const disk = diskStore(`${dir}/data`);
+  for (const [name, bytes] of mem.files) disk.write(name, bytes);
+  const csvPath = csvAt(dir);
+  if (csvBytes) await Deno.writeFile(csvPath, csvBytes);
+  const e = console.error;
+  const l = console.log;
+  let text = "";
+  const capture = (...a: unknown[]) => {
+    text += `${a.join(" ")}\n`;
+  };
+  console.error = capture;
+  console.log = capture;
+  try {
+    const code = await run(["--inventory", csvPath], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, { now: fresh });
+    return { code, text };
+  } finally {
+    console.error = e;
+    console.log = l;
+    if (csvBytes) await Deno.remove(csvPath);
+    for (const name of mem.files.keys()) await Deno.remove(`${dir}/data/${name}`);
+    for (const sub of ["data/v1/vendors", "data/v1", "data"]) await Deno.remove(`${dir}/${sub}`);
+    await Deno.remove(dir);
+  }
+}
+
+Deno.test("U4.5 r6 (+) rule 3: a successful check prints only the totals line, with no client or device names", async () => {
+  const { code, text } = await commandRun((d) => `${d}/inventory.csv`, PRIVATE_CSV);
+  assert.equal(code, 0);
+  assert.equal(text, "Devices: 1. Affected: 1, unverified: 0, not affected: 0, not listed: 0.\n");
+  for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}`);
+});
+
+Deno.test("U4.5 r6 (-) rule 3: an unreadable inventory file gives exit 1 and a fixed text that does not echo the path or the system error", async () => {
+  const { code, text } = await commandRun((d) => `${d}/${NAMES[0]}/${NAMES[1]}.csv`, null);
+  assert.equal(code, 1);
+  assert.equal(text, "check: the inventory file could not be read\n");
+  for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}`);
+});
+
+Deno.test("U4.5 r6 (-) D-47: an unknown or missing vendor profile in the catalog makes the device's items unverified, never a generic fallback", async () => {
+  for (const profile of ["weird", undefined, 7]) {
+    const store = await checkStore({
+      catalog: (c) => {
+        const forti = c.vendors.find((v: Json) => v.slug === "fortinet");
+        if (profile === undefined) delete forti.profile;
+        else forti.profile = profile;
+      },
+    });
+    const d = byLine(await ok(FORTIOS_725, store), 2);
+    assert.ok(d.items.length > 0, `profile ${String(profile)}: items present`);
+    for (const i of d.items) assert.equal(i.verdict, "unverified", `profile ${String(profile)}`);
+  }
+});
+
+Deno.test("U4.5 r6 (+): a later_than hint is kept when the next version does not fit the product's pattern", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries[0].rules.find((r: Json) => r.hi === "7.2.14").hi = "7.2.99";
+  });
+  const item = byLine(await ok(FORTIOS_725, store), 2).items[0];
+  assert.equal(item.verdict, "affected");
+  assert.deepEqual(item.fix, { kind: "later_than", version: "7.2.99" });
+});
+
+Deno.test("U4.5 r6 (-): a later_than hint is still dropped when another entry makes the next version affected", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    const entries = f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries;
+    entries[0].rules.find((r: Json) => r.hi === "7.2.14").hi = "7.2.99";
+    const second = structuredClone(entries[0]);
+    second.rules.find((r: Json) => r.hi === "7.2.99").hi = "7.2.120";
+    entries.push(second);
+  });
+  assert.equal(byLine(await ok(FORTIOS_725, store), 2).items[0].fix, null);
+});
+
+Deno.test("U4.5 r6 (-): two out-of-sync vendors that share a vendor string give a device only the missing records of its own vendor", async () => {
+  const store = await checkStore({
+    index: (i) => (i.out_of_sync = ["fortinet", "fortinetx"]),
+    catalog: (c) =>
+      c.vendors.push({
+        slug: "fortinetx",
+        name: "Fortinet X",
+        profile: "fortinet",
+        products: [{ slug: "otheros", name: "OtherOS", kind: null, version_pattern: null, platforms: [], aliases: [{ source: "cna", vendor: "Fortinet", product: "OtherOS" }] }],
+        out_of_scope: [],
+      }),
+    missing: [
+      { vendor: "fortinet", cve: "CVE-2024-0001", reason: MISSING_REASON },
+      { vendor: "fortinetx", cve: "CVE-2024-0002", reason: MISSING_REASON },
+    ],
+  });
+  const d = byLine(await ok(FORTIOS_725, store), 2);
+  assert.equal(d.code, "data_out_of_sync");
+  assert.deepEqual(d.items.map((i) => i.cve), ["CVE-2024-0001"]);
+});
+
+Deno.test("U4.5 r6 (-): a CVE repeated in missing-records.json is one item on a device", async () => {
+  const rec = { vendor: "fortinet", cve: "CVE-2024-0001", reason: MISSING_REASON };
+  const r = await ok(FORTIOS_725, await checkStore({ missing: [rec, rec] }));
+  const d = byLine(r, 2);
+  assert.deepEqual(d.items.filter((i) => i.cve === "CVE-2024-0001").length, 1);
+  assert.deepEqual(d.counts, { affected: 1, unverified: 1, not_affected: 0, not_listed: 0 });
+});
