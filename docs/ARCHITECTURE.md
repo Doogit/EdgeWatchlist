@@ -93,6 +93,8 @@ The SQL is in `supabase/migrations/0001_init.sql`. Every table holds public data
 
 `rules` is JSON, not rows, because matching runs in TypeScript and one Cisco entry can hold hundreds of enumerated versions.
 
+Record limits in `ingest-cves` (`parse.ts` `LIMITS`; D-47, 2026-12-13). The whole fetched text over 4 MiB is `invalid_record`, and so is a CNA container over 1 MiB minified or over 1000 `affected` entries, and the record outside its ADP containers when it is nested deeper than 64 levels or holds U+0000 or an unpaired surrogate (Postgres `jsonb` refuses them). Each ADP container is checked on its own with the same depth, bad-text and 1000-entry limits and the `affected` shape check; kept ADP entries are capped at 1000 in all, taking containers in record order. A container that fails is dropped from the ADP notes and from `raw`, is never a CVSS or SSVC source, and gets one `invalid_record` issue whose `raw_value` starts `ADP container <shortName or adp<i>> dropped, record kept:`; the record is stored with its CNA rules. Then `raw` is the record minus the dropped containers, while `raw_sha256` stays the hash of the fetched text. An out-of-scope record stores nothing, so it raises no such issue. Known gap: ADP data still counts toward the 4 MiB hard cap, and an `adp` value that is not a list of objects still makes the record `invalid_record`.
+
 The `publish_seq` sequence gives `index.json` a new, higher `seq` on every publish, so the CLI can refuse an index older than its own copy (D-59). The CLI detects changed files by hash, so records carry no sequence of their own.
 
 ### 3.3 Operations

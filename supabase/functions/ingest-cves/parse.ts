@@ -26,8 +26,11 @@ export const LIMITS = {
   maxRefUrlChars: 2048, // a longer reference URL is dropped
   maxTitleChars: 500, // clipped; raw keeps the full text
   maxDescriptionChars: 10_000, // clipped; raw keeps the full text
-  maxAffectedEntries: 1000, // more CNA + ADP entries than this is invalid_record
-  maxDepth: 64, // objects and arrays nested deeper than this are invalid_record (real records reach 10)
+  // More CNA entries than this is invalid_record. An ADP container over it, or one that would take the kept ADP
+  // entries over it in all, is dropped (D-47, 2026-12-13).
+  maxAffectedEntries: 1000,
+  // Objects and arrays nested deeper than this are invalid_record, or drop the ADP container they are in (real records reach 10).
+  maxDepth: 64,
   maxIssueText: 1000, // vendor_raw / product_raw / raw_value clipped to this
   maxErrorText: 4000, // ingest_runs.error clipped to this
 };
@@ -609,6 +612,60 @@ function tooDeep(root: unknown, max: number): boolean {
   return false;
 }
 
+// An ADP container sits at level 4 of the record (record, containers, adp list, container).
+const ADP_CONTAINER_LEVEL = 4;
+
+/** Why one ADP container must be dropped, or null when it can be kept with its `affected` list. */
+function adpProblem(c: Json, i: number): { why: string } | { list: Json[] } {
+  if (tooDeep(c, LIMITS.maxDepth - ADP_CONTAINER_LEVEL + 1)) return { why: `nested deeper than ${LIMITS.maxDepth} levels` };
+  if (hasBadText(c)) return { why: "holds U+0000 or an unpaired surrogate" };
+  let list: Json[];
+  try {
+    list = checkAffected(c.affected, `adp[${i}]`);
+  } catch (e) {
+    if (e instanceof InvalidRecord) return { why: e.message };
+    throw e;
+  }
+  if (list.length > LIMITS.maxAffectedEntries) return { why: `has more than ${LIMITS.maxAffectedEntries} affected entries` };
+  return { list };
+}
+
+/** The container's providerMetadata.shortName, or adp<i> when it has none (or it is bad text, in a dropped container). */
+function adpName(c: Json, i: number): string {
+  const s = isObject(c.providerMetadata) ? c.providerMetadata.shortName : undefined;
+  return typeof s === "string" && !badText(s) ? clip(s, MAX_SHORT_TEXT) : `adp${i}`;
+}
+
+interface KeptAdp {
+  container: Json;
+  name: string;
+  list: Json[];
+}
+
+/**
+ * Checks each ADP container on its own (D-47, 2026-12-13): only CNA data decides a verdict, so ADP data must not
+ * make the record invalid. A container that fails, or that would take the kept ADP entries over
+ * maxAffectedEntries in all (containers are taken in record order), is dropped with one issue naming it.
+ */
+function checkAdps(adps: Json[], cveId: string): { kept: KeptAdp[]; issues: IssueRow[] } {
+  const kept: KeptAdp[] = [];
+  const issues: IssueRow[] = [];
+  let total = 0;
+  adps.forEach((c, i) => {
+    const name = adpName(c, i);
+    const p = adpProblem(c, i);
+    const overTotal = "list" in p && total + p.list.length > LIMITS.maxAffectedEntries;
+    if ("list" in p && !overTotal) {
+      total += p.list.length;
+      kept.push({ container: c, name, list: p.list });
+      return;
+    }
+    const why = "why" in p ? p.why : `would take the record's kept ADP entries over ${LIMITS.maxAffectedEntries}`;
+    issues.push(issue("invalid_record", cveId, "", "", `ADP container ${name} dropped, record kept: ${why}`));
+  });
+  return { kept, issues };
+}
+
 /** Test seams for parseRecord; the handler passes none, so the real functions run. */
 export interface ParseHooks {
   normalizeEntry?: typeof normalizeEntry;
@@ -626,11 +683,13 @@ export async function parseRecord(text: string, item: DeltaItem, catalog: Catalo
   } catch {
     return invalid("record is not JSON");
   }
+  // ADP containers are checked one by one in parseChecked (adpProblem); these checks cover the rest of the record.
+  const core = isObject(rec) && isObject(rec.containers) ? { ...rec, containers: { ...rec.containers, adp: undefined } } : rec;
   // A record nested deeper than any real one could parse here and then fail its apply batch.
-  if (tooDeep(rec, LIMITS.maxDepth)) return invalid(`record is nested deeper than ${LIMITS.maxDepth} levels`);
+  if (tooDeep(core, LIMITS.maxDepth)) return invalid(`record is nested deeper than ${LIMITS.maxDepth} levels`);
   try {
     // Postgres jsonb refuses U+0000 and unpaired surrogates in any key or string.
-    if (hasBadText(rec)) return invalid("record holds U+0000 or an unpaired surrogate");
+    if (hasBadText(core)) return invalid("record holds U+0000 or an unpaired surrogate");
     return await parseChecked(rec, text, item, catalog, hooks.normalizeEntry ?? normalizeEntry, hooks.classifyVendor ?? classifyVendor);
   } catch (e) {
     if (e instanceof InvalidRecord) return invalid(e.message);
@@ -655,12 +714,17 @@ async function parseChecked(
   if (!isObject(rec.containers) || !isObject(rec.containers.cna)) throw new InvalidRecord("record has no CNA container");
   const cna = rec.containers.cna;
   // Only CNA data decides a verdict, so the size limit is on the CNA part, not the raw text.
-  // ADP size is bounded only by the hard cap and maxAffectedEntries. Known gap: ADP data
-  // can still make the whole record invalid_record (CNA + ADP entries over
-  // maxAffectedEntries, or ADP too deep or holding bad text), losing its CNA rules.
+  // Each ADP container is checked on its own (checkAdps): one that fails is dropped with an
+  // issue, never the record. ADP size is bounded by the hard cap and maxAffectedEntries.
+  // Known gap: ADP data still counts toward the whole-text hard cap (maxRecordChars), and
+  // an adp value that is not a list of objects still makes the record invalid_record.
   if (JSON.stringify(cna).length > LIMITS.maxCnaChars) throw new InvalidRecord(`record CNA container is longer than ${LIMITS.maxCnaChars} characters`);
   const adps: Json[] = rec.containers.adp === undefined ? [] : rec.containers.adp;
   if (!Array.isArray(adps) || !adps.every(isObject)) throw new InvalidRecord("record adp is not a list of objects");
+  const adp = checkAdps(adps, item.cveId);
+  // A dropped container leaves the stored raw too (its bad text would fail the jsonb insert); raw_sha256 stays
+  // the hash of the fetched text.
+  const raw = adp.kept.length === adps.length ? rec : { ...rec, containers: { ...rec.containers, adp: adp.kept.map((k) => k.container) } };
 
   const publishedAt = normalizeUpstreamAt(meta.datePublished);
   const updatedAt = normalizeUpstreamAt(meta.dateUpdated);
@@ -673,7 +737,7 @@ async function parseChecked(
     filed_by_org_id: orgId,
     published_at: publishedAt,
     record_updated_at: updatedAt,
-    raw: rec,
+    raw,
     raw_sha256: await sha256(text),
   };
   const noCvss = { cvss_version: null, cvss_score: null, cvss_severity: null, cvss_vector: null, cvss_source: null };
@@ -691,13 +755,12 @@ async function parseChecked(
       refs: [],
       entries: [],
     };
-    return { kind: "record", row, issues: [], refsDropped: 0 };
+    return { kind: "record", row, issues: adp.issues, refsDropped: 0 };
   }
 
   if (!Array.isArray(cna.affected)) throw new InvalidRecord("CNA container has no affected list");
   const cnaList = checkAffected(cna.affected, "cna");
-  const adpLists = adps.map((a, i) => checkAffected(a.affected, `adp[${i}]`));
-  if (cnaList.length + adpLists.reduce((n, l) => n + l.length, 0) > LIMITS.maxAffectedEntries) {
+  if (cnaList.length > LIMITS.maxAffectedEntries) {
     throw new InvalidRecord(`record has more than ${LIMITS.maxAffectedEntries} affected entries`);
   }
 
@@ -715,7 +778,8 @@ async function parseChecked(
     return cls;
   });
   if (!classes.some((c) => c.kind === "match")) {
-    // Out of scope: the only issues are near misses, in entry order, as before.
+    // Out of scope: the only issues are near misses, in entry order, as before. Nothing of the record is
+    // stored, so a dropped ADP container raises no issue.
     const issues = cnaList.flatMap((a, i) => {
       const cls = classes[i];
       return cls.kind === "near_miss" ? [issue("vendor_near_miss", item.cveId, a.vendor ?? "", a.product ?? "", cls.pattern)] : [];
@@ -754,18 +818,18 @@ async function parseChecked(
     entries.push(row);
   }
 
-  // ADP entries are stored as notes only: no vendor or product match, no issues.
-  for (let i = 0; i < adps.length; i++) {
-    const shortName = str(adps[i].providerMetadata?.shortName, MAX_SHORT_TEXT) ?? `adp${i}`;
-    for (const a of adpLists[i]) entries.push(await entryRow(normalize, a, shortName, null, null));
+  // Kept ADP entries are stored as notes only: no vendor or product match, no issues.
+  for (const k of adp.kept) {
+    for (const a of k.list) entries.push(await entryRow(normalize, a, k.name, null, null));
   }
+  issues.push(...adp.issues);
 
-  // CVSS from the CNA, else from the first ADP container that has one.
+  // CVSS from the CNA, else from the first kept ADP container that has one.
   const cnaCvss = cvssOf(cna.metrics);
   let cvss = cnaCvss ? { ...cnaCvss, cvss_source: "cna" } : null;
-  for (let i = 0; cvss === null && i < adps.length; i++) {
-    const c = cvssOf(adps[i].metrics);
-    if (c) cvss = { ...c, cvss_source: str(adps[i].providerMetadata?.shortName, MAX_SHORT_TEXT) ?? `adp${i}` };
+  for (let i = 0; cvss === null && i < adp.kept.length; i++) {
+    const c = cvssOf(adp.kept[i].container.metrics);
+    if (c) cvss = { ...c, cvss_source: adp.kept[i].name };
   }
   const { kept, dropped } = filterRefs(cna.references);
   const row: RecordRow = {
