@@ -6,11 +6,11 @@
 // CSV row or from resolve can: see CheckDevice.reason). Rule 5: the published files are data.
 import { evaluate } from "../../matcher/src/evaluate.ts";
 import type { NormalizedEntry, Verdict, VerdictStatus } from "../../matcher/src/types.ts";
-import { type CsvWarning, type UnverifiedRow, type ValidRow, parseInventoryCsv } from "./csv.ts";
+import { type CsvWarning, keyOf, type UnverifiedRow, type ValidRow, parseInventoryCsv } from "./csv.ts";
 import { loadLocalFile } from "./local-data.ts";
 import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
 import { resolveFromStore } from "./resolve.ts";
-import { type IndexFileEntry, type LocalIndex, MISSING_REASON, readLocalIndex, sha256Hex, type Store } from "./sync.ts";
+import { type IndexFileEntry, type LocalIndex, MISSING_REASON, type MissingRecord, readMissingRecords, sha256Hex, type Store } from "./sync.ts";
 
 export type VerdictCounts = Record<VerdictStatus, number>;
 
@@ -205,8 +205,7 @@ export async function runCheck(
 
   const loaded = await loadLocalFile(store, "catalog", now);
   if (!loaded.ok) return { ok: false, exitCode: 2, message: `check: ${loaded.reason}` };
-  const index = readLocalIndex(store);
-  if (index === null) return { ok: false, exitCode: 2, message: `check: there is no synced data; ${RUN_SYNC}` };
+  const index = loaded.index;
 
   const resolved = await resolveFromStore(store, parsed, now);
   const signals: SignalsTable = await loadSignals(store, now);
@@ -240,12 +239,35 @@ export async function runCheck(
     return out;
   };
 
+  const outOfSyncItems = (row: ValidRow): CheckItem[] => {
+    let missing: MissingRecord[];
+    try {
+      missing = readMissingRecords(store);
+    } catch {
+      return [];
+    }
+    const key = keyOf(row.vendor);
+    const slugs = new Set<string>();
+    for (const v of Array.isArray(loaded.data.vendors) ? loaded.data.vendors : []) {
+      if (!isObj(v) || typeof v.slug !== "string" || !index.out_of_sync.includes(v.slug)) continue;
+      const names = [v.slug, v.name, ...(Array.isArray(v.products) ? v.products : []).flatMap((p) => (isObj(p) && Array.isArray(p.aliases) ? p.aliases : []).map((a) => (isObj(a) ? a.vendor : null))),
+        ...(Array.isArray(v.out_of_scope) ? v.out_of_scope : []).map((o) => (isObj(o) ? o.vendor : null))];
+      if (names.some((n) => typeof n === "string" && keyOf(n) === key)) slugs.add(v.slug);
+    }
+    const ids = new Set<string>();
+    for (const m of missing) if (slugs.has(m.vendor)) ids.add(m.cve);
+    return missingItems({ row, missingRecords: [...ids] }, new Set(), new Set());
+  };
+
   for (const u of resolved.csvUnverified) {
     add({ line: u.line, row: null, status: "unverified", code: u.code, reason: u.reason, items: [], failed: u });
   }
   for (const d of resolved.devices) {
     if (d.status === "unverified") {
-      add({ line: d.line, row: d.row, status: "unverified", code: d.code, reason: d.reason, items: [] });
+      // A vendor out of sync still lists its missing records (csv-spec section 10): resolve does not name
+      // the vendor for such a device, so it is found again here from the CSV vendor string.
+      const items = d.code === "data_out_of_sync" ? outOfSyncItems(d.row) : [];
+      add({ line: d.line, row: d.row, status: "unverified", code: d.code, reason: d.reason, items });
     } else if (d.status === "out_of_scope") {
       add({ line: d.line, row: d.row, status: "out_of_scope", code: "out_of_scope", reason: OUT_OF_SCOPE_REASON, catalogReason: d.catalogReason, items: [] });
     } else {
