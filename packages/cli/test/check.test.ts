@@ -25,10 +25,12 @@ import {
   HAPPY_ROWS,
   HAPPY_VERDICTS,
   HEADER,
+  rewriteVendor,
   stale,
   vendorItem,
   withNoFetch,
 } from "./check-fixtures.ts";
+import { diskStore } from "../src/sync.ts";
 import { encode, type Json, sample } from "./sync-fixtures.ts";
 
 const VERDICTS = ["affected", "unverified", "not_affected", "not_listed"] as const;
@@ -446,4 +448,191 @@ Deno.test("U4.5 (+): an unverified matcher item gets the adapter's check level w
   assert.equal(item.priority?.level, "check");
   assert.equal(item.priority?.would_be, "act", "CVE-2026-104286 is in KEV");
   assert.ok(item.priority?.priority_reasons.includes("would_be_act"));
+});
+
+// ---------------------------------------------------------------------------------------------
+// 9. r1 fixes: D-13 unmapped products, unreadable published data, device-level counts, fix hints,
+//    withdrawn ids, error messages
+
+const ONE_FORTIOS = csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.6.1,,,"]);
+const FORTIOS_725 = csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,"]);
+
+Deno.test("U4.5 r1 (-) D-13: an unmapped product string's CVEs are unverified items on every device of the vendor", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2026-99999"] }];
+  });
+  const r = await ok(ONE_FORTIOS, store);
+  const d = byLine(r, 2);
+  assert.equal(d.status, "checked");
+  const item = d.items.find((i) => i.cve === "CVE-2026-99999");
+  assert.ok(item, "the unmapped CVE is listed");
+  assert.equal(item.verdict, "unverified");
+  assert.equal(item.code, "unmapped_product");
+  assert.equal(item.priority?.level, "check");
+  assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 1, not_listed: 0 });
+  assert.equal(r.counts.unverified, 1);
+});
+
+Deno.test("U4.5 r1 (-) D-13: an unmapped string with no CVE list leaves the device unverified, items kept", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K" }];
+  });
+  const d = byLine(await ok(ONE_FORTIOS, store), 2);
+  assert.equal(d.status, "unverified");
+  assert.equal(d.code, "unmapped_product");
+  assert.equal(d.items.length, 1, "the matcher item is still shown");
+  assert.equal(d.counts.unverified, 1);
+});
+
+Deno.test("U4.5 r1 (-) D-13: an unmapped CVE that also has a mapped entry stays listed unverified beside it", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2025-43892"] }];
+  });
+  const items = byLine(await ok(ONE_FORTIOS, store), 2).items;
+  assert.deepEqual(items.map((i) => [i.cve, i.verdict]).sort(), [["CVE-2025-43892", "not_affected"], ["CVE-2025-43892", "unverified"]]);
+});
+
+const MALFORMED: Array<[string, (f: Json) => void]> = [
+  ["id is a number", (f) => (f.cves.find((c: Json) => c.id === "CVE-2025-43892").id = 7)],
+  ["id deleted", (f) => delete f.cves.find((c: Json) => c.id === "CVE-2025-43892").id],
+  ["entries is an object", (f) => (f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries = {})],
+  ["entries holds a non-object", (f) => f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries.push("garbage")],
+  ["entry product is a number", (f) => (f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries[0].product = 7)],
+  ["duplicate CVE id", (f) => f.cves.push(structuredClone(f.cves.find((c: Json) => c.id === "CVE-2025-43892")))],
+  ["vendor field names another vendor", (f) => (f.vendor = "cisco")],
+  ["unmapped_products missing", (f) => delete f.unmapped_products],
+  ["unmapped_products not a list", (f) => (f.unmapped_products = {})],
+  ["unmapped_products item has no product_raw", (f) => (f.unmapped_products = [{ cves: [] }])],
+  ["unmapped_products cves not strings", (f) => (f.unmapped_products = [{ product_raw: "x", cves: [1] }])],
+  ["schema_version not 1.x", (f) => (f.schema_version = "x")],
+  ["cves not a list", (f) => (f.cves = {})],
+];
+
+Deno.test("U4.5 r1 (-): a published CVE or entry the CLI cannot read makes the vendor file invalid, never a clean device", async () => {
+  for (const [name, change] of MALFORMED) {
+    const store = await checkStore();
+    await rewriteVendor(store, "fortinet", change);
+    const d = byLine(await ok(FORTIOS_725, store), 2);
+    assert.equal(d.status, "unverified", name);
+    assert.equal(d.code, "vendor_file_invalid", name);
+    assert.deepEqual(d.items, [], name);
+  }
+});
+
+Deno.test("U4.5 r1 (-): a newer major schema_version says to update the CLI, not to run sync", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => (f.schema_version = "2.0"));
+  const d = byLine(await ok(FORTIOS_725, store), 2);
+  assert.equal(d.code, "vendor_file_invalid");
+  assert.match(d.reason ?? "", /update the CLI/);
+  assert.ok(!/run `edge-watchlist sync`/.test(d.reason ?? ""));
+});
+
+Deno.test("U4.5 r1 (+): a withdrawn CVE gives no item and its id is exposed for U4.6; an unknown state is evaluated as published", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    const c = f.cves.find((x: Json) => x.id === "CVE-2025-43892");
+    c.state = "withdrawn";
+    delete c.entries;
+    f.cves.find((x: Json) => x.id === "CVE-2026-104286").state = "disputed";
+  });
+  const r = await ok(csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,", "Acme,mail-01,Fortinet,FortiMail,7.4.2,,,"]), store);
+  assert.deepEqual(byLine(r, 2).items, []);
+  assert.deepEqual(r.withdrawn, ["CVE-2025-43892"]);
+  assert.deepEqual(byLine(r, 3).items.map((i) => [i.cve, i.verdict]), [["CVE-2026-104286", "affected"]]);
+});
+
+Deno.test("U4.5 r1 (-): a rule kind, status or key the CLI does not know gives an unverified item (D-47)", async () => {
+  const changes: Array<[string, (r: Json) => void]> = [
+    ["kind", (r) => (r.kind = "weird")],
+    ["status", (r) => (r.status = "weird")],
+    ["key", (r) => (r.weird = 1)],
+  ];
+  for (const [name, change] of changes) {
+    const store = await checkStore();
+    await rewriteVendor(store, "fortinet", (f) => {
+      const e = f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries[0];
+      change(e.rules.find((r: Json) => r.lo === "7.2.0"));
+    });
+    const item = byLine(await ok(FORTIOS_725, store), 2).items[0];
+    assert.equal(item.verdict, "unverified", name);
+    assert.ok(item.reason.length > 0, name);
+  }
+});
+
+Deno.test("U4.5 r1 (-): a device that is unverified as a whole counts as one unverified in its counts and the totals", async () => {
+  const store = await checkStore({ index: (i) => (i.out_of_sync = ["fortinet"]) });
+  const r = await ok(csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,", "Acme,nas-01,QNAP,QTS,5.1.0,,,", "Acme,bad,Fortinet,FortiOS,,,,"]), store);
+  for (const line of [2, 3, 4]) {
+    assert.deepEqual(byLine(r, line).counts, { affected: 0, unverified: 1, not_affected: 0, not_listed: 0 }, `line ${line}`);
+  }
+  assert.deepEqual(r.counts, { affected: 0, unverified: 3, not_affected: 0, not_listed: 0 });
+});
+
+Deno.test("U4.5 r1 (-): an out of scope device adds no count", async () => {
+  const r = await ok(csv([HEADER, "Acme,x-04,Fortinet,FortiClientWindows,7.0.1,,,"]), await checkStore());
+  assert.deepEqual(r.counts, { affected: 0, unverified: 0, not_affected: 0, not_listed: 0 });
+});
+
+Deno.test("U4.5 r1 (+): fix hints follow ARCHITECTURE 5.1 from the matching rule's upper bound", async () => {
+  const r = await ok(csv(HAPPY_ROWS), await checkStore());
+  // FortiOS 7.2.5 against ">= 7.2.0 and <= 7.2.14": inclusive bound, later_than.
+  assert.deepEqual(byLine(r, 2).items[0].fix, { kind: "later_than", version: "7.2.14" });
+  // SMA1000 12.4.3-03300 against 12.4.3-03245 .. 12.4.3-03434 inclusive.
+  assert.deepEqual(byLine(r, 6).items[0].fix, { kind: "later_than", version: "12.4.3-03434" });
+  // Not affected, not listed and unverified items carry no hint.
+  for (const line of [3, 5, 7, 9]) assert.equal(byLine(r, line).items[0].fix, null, `line ${line}`);
+});
+
+Deno.test("U4.5 r1 (+): an exclusive upper bound gives first_fixed; an exact rule gives no hint", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    const rules = f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries[0].rules;
+    rules.find((r: Json) => r.hi === "7.2.14").hiInclusive = false;
+  });
+  assert.deepEqual(byLine(await ok(FORTIOS_725, store), 2).items[0].fix, { kind: "first_fixed", version: "7.2.14" });
+  const exact = await checkStore();
+  await rewriteVendor(exact, "fortinet", (f) => {
+    const rules = f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries[0].rules;
+    rules.splice(0, rules.length, { kind: "exact", status: "affected", value: "7.2.5", parser: "generic:exact", raw: { version: "7.2.5" } });
+  });
+  const item = byLine(await ok(FORTIOS_725, exact), 2).items[0];
+  assert.equal(item.verdict, "affected");
+  assert.equal(item.fix, null);
+});
+
+Deno.test("U4.5 r1 (-): a writer error never reaches the command's output (rule 3)", async () => {
+  const dir = await Deno.makeTempDir();
+  const csvPath = `${dir}/inventory.csv`;
+  await Deno.writeFile(csvPath, PRIVATE_CSV);
+  const mem = await checkStore();
+  const disk = diskStore(`${dir}/data`);
+  for (const [name, bytes] of mem.files) disk.write(name, bytes);
+  const e = console.error;
+  const l = console.log;
+  let text = "";
+  const capture = (...a: unknown[]) => {
+    text += `${a.join(" ")}\n`;
+  };
+  console.error = capture;
+  console.log = capture;
+  try {
+    const code = await run(["--inventory", csvPath], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, {
+      now: fresh,
+      stateWriter: { write: () => { throw new Error(`cannot write /state/${NAMES[0]}/${NAMES[1]}.json`); } },
+    });
+    assert.equal(code, 2);
+    for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}: ${text}`);
+    assert.ok(text.includes("check:"), text);
+  } finally {
+    console.error = e;
+    console.log = l;
+    await Deno.remove(csvPath);
+    for (const name of mem.files.keys()) await Deno.remove(`${dir}/data/${name}`);
+    for (const sub of ["data/v1/vendors", "data/v1", "data"]) await Deno.remove(`${dir}/${sub}`);
+    await Deno.remove(dir);
+  }
 });

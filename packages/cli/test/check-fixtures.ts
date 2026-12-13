@@ -3,7 +3,7 @@
 // extended so the vendor files' products resolve. The catalog additions use the real catalog's
 // patterns where it has one (catalog/vendors/*.json); SonicOS has none yet, so a test pattern is set.
 import { LOCAL_INDEX, MISSING_RECORDS, memoryStore, type Store } from "../src/sync.ts";
-import { baseIndex, encode, entryFor, fixtureFiles, HOUR, INGEST_AT, type Json, sample } from "./sync-fixtures.ts";
+import { baseIndex, decode, encode, entryFor, fixtureFiles, HOUR, INGEST_AT, type Json, sample } from "./sync-fixtures.ts";
 
 export const fresh = () => new Date(INGEST_AT + HOUR);
 export const stale = () => new Date(INGEST_AT + 25 * HOUR);
@@ -115,6 +115,17 @@ export function vendorItem(id: string): Json {
     if (found) return found;
   }
   throw new Error(`no fixture item ${id}`);
+}
+
+/** Rewrite one vendor file in a store and its local index entry (the file stays hash-valid). */
+export async function rewriteVendor(store: Store, slug: string, change: (file: Json) => Json | void): Promise<void> {
+  const index = decode(store.read(LOCAL_INDEX) as Uint8Array);
+  const i = index.files.findIndex((f: Json) => f.kind === "vendor" && f.name === slug);
+  const file = decode(store.read(index.files[i].path) as Uint8Array);
+  const bytes = encode(change(file) ?? file);
+  index.files[i] = await entryFor("vendor", slug, bytes);
+  store.write(index.files[i].path, bytes);
+  store.write(LOCAL_INDEX, encode(index));
 }
 
 /** Calls to globalThis.fetch are recorded and refused while `body` runs. */
