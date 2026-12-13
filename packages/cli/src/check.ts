@@ -100,6 +100,8 @@ const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d
 const updatedOf = (cve: Record<string, unknown> | undefined): string | null =>
   typeof cve?.updated_at === "string" && cve.updated_at.length <= 40 && RFC3339.test(cve.updated_at) ? cve.updated_at : null;
 
+const ANY_VERSION = "^.{1,64}$";
+
 /** The version just above `v`: its last run of digits plus one, width kept. Null when it has none. */
 function bump(v: string): string | null {
   const m = /^(.*?)(\d+)(\D*)$/.exec(v);
@@ -122,7 +124,11 @@ function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): 
   const probe = kind === "first_fixed" ? r.hi : bump(r.hi);
   if (probe === null) return null;
   try {
-    const s = evaluate(entries, { version: probe, versionPattern: pattern }).status;
+    let s = evaluate(entries, { version: probe, versionPattern: pattern }).status;
+    // The next version after an inclusive bound is made up: it may not fit the product's pattern
+    // (1.2.9 -> 1.2.10 under one digit per part). The hint is about the bound, so compare it under a pattern
+    // that accepts any short text (the matcher refuses a missing pattern).
+    if (s === "unverified" && kind === "later_than" && pattern !== null) s = evaluate(entries, { version: probe, versionPattern: ANY_VERSION }).status;
     if (s === "affected" || s === "unverified") return null;
   } catch {
     return null;
@@ -227,7 +233,7 @@ export async function runCheck(
   // A CVE named in missing-records.json is unverified for every device of its vendor (sync wrote it).
   const missingItems = (d: { row: ValidRow; missingRecords: readonly string[] }, seen: Set<string>, withdrawn: Set<string>): CheckItem[] => {
     const out: CheckItem[] = [];
-    for (const id of d.missingRecords) {
+    for (const id of new Set(d.missingRecords)) {
       if (seen.has(id) || withdrawn.has(id)) continue;
       out.push({
         cve: id,
@@ -254,15 +260,24 @@ export async function runCheck(
     }
     const missing = missingRead;
     const key = keyOf(row.vendor);
+    const productKey = keyOf(row.product);
     const slugs = new Set<string>();
+    const ownProduct = new Set<string>(); // of those, the vendors that also know the row's product
     for (const v of Array.isArray(loaded.data.vendors) ? loaded.data.vendors : []) {
       if (!isObj(v) || typeof v.slug !== "string" || !index.out_of_sync.includes(v.slug)) continue;
-      const names = [v.slug, v.name, ...(Array.isArray(v.products) ? v.products : []).flatMap((p) => (isObj(p) && Array.isArray(p.aliases) ? p.aliases : []).map((a) => (isObj(a) ? a.vendor : null))),
-        ...(Array.isArray(v.out_of_scope) ? v.out_of_scope : []).map((o) => (isObj(o) ? o.vendor : null))];
-      if (names.some((n) => typeof n === "string" && keyOf(n) === key)) slugs.add(v.slug);
+      const products = (Array.isArray(v.products) ? v.products : []).filter(isObj);
+      const aliases = products.flatMap((p) => (Array.isArray(p.aliases) ? p.aliases : []).filter(isObj));
+      const names = [v.slug, v.name, ...aliases.map((a) => a.vendor), ...(Array.isArray(v.out_of_scope) ? v.out_of_scope : []).map((o) => (isObj(o) ? o.vendor : null))];
+      if (!names.some((n) => typeof n === "string" && keyOf(n) === key)) continue;
+      slugs.add(v.slug);
+      const pnames = products.flatMap((p) => [p.slug, p.name]).concat(aliases.map((a) => a.product));
+      if (pnames.some((n) => typeof n === "string" && keyOf(n) === productKey)) ownProduct.add(v.slug);
     }
+    // Resolve picks one vendor by vendor key plus product key; when several share the vendor string, the
+    // one that knows the product is the device's. If none does, all stay (more unverified items, never fewer).
+    const own = ownProduct.size > 0 ? ownProduct : slugs;
     const ids = new Set<string>();
-    for (const m of missing) if (slugs.has(m.vendor)) ids.add(m.cve);
+    for (const m of missing) if (own.has(m.vendor)) ids.add(m.cve);
     return missingItems({ row, missingRecords: [...ids] }, new Set(), new Set());
   };
 
