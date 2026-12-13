@@ -112,6 +112,43 @@ const PINS: Array<[string, string, string, number[]]> = [
   ["Netgate", "pfSense Plus", "26.07.1", [0, 17, 0, 0]],
 ];
 
+// The other 13 of the sample watchlist's 20 rows are not pinned to the pilot counts, for two reasons.
+// Eight products have no catalog `version_pattern` (or the pattern fails on the version), so the CLI
+// makes the device `unverified` as a whole, counted once, where the matcher-only pilot counts run per
+// CVE under an any-version pattern. The other five (FortiManager, SMA1000, FTD x2, HBS) are checked,
+// and the pilot test has no pin for them under the real catalog. Pinned here: the device status and code.
+const OTHER_ROWS: Array<[string, string, string, string, string | null]> = [
+  // vendor, product, version, status, code
+  ["Fortinet", "FortiOS", "7.6", "unverified", "version_pattern_failed"],
+  ["Fortinet", "FortiManager", "7.4.11", "checked", null],
+  ["SonicWall", "SonicOS", "7.1.3-7015", "unverified", "version_pattern_missing"],
+  ["SonicWall", "SonicOS", "7.3.4-7020", "unverified", "version_pattern_missing"],
+  ["SonicWall", "SonicOS", "6.5.4.15-117n", "unverified", "version_pattern_missing"],
+  ["SonicWall", "SMA1000", "12.5.0-03100", "checked", null],
+  ["Cisco", "Cisco Secure Firewall Threat Defense (FTD) Software", "7.2.5", "checked", null],
+  ["Cisco", "Cisco Secure Firewall Threat Defense (FTD) Software", "7.7.11", "checked", null],
+  ["Cisco", "Cisco Meraki MX Firmware", "17.6", "unverified", "version_pattern_missing"],
+  ["Ubiquiti Inc", "UniFi Access Application", "4.3.20", "unverified", "version_pattern_missing"],
+  ["Ubiquiti Inc", "airMAX M", "6.3.26", "unverified", "version_pattern_missing"],
+  ["WatchGuard", "Fireware OS", "12.11.2", "unverified", "version_pattern_missing"],
+  ["WatchGuard", "Fireware OS", "2026.4", "unverified", "version_pattern_missing"],
+  ["QNAP Systems Inc.", "Hybrid Backup Sync", "26.4.0.500", "checked", null],
+];
+
+Deno.test("U4.5 acceptance: the sample watchlist's other rows are device-unverified with a code, or checked, never dropped", async () => {
+  const store = await goldenStore();
+  const rows = [HEADER, ...OTHER_ROWS.map(([vendor, product, version], i) => `Acme,dev-${i},${vendor},"${product}",${version},,,`)];
+  const out = await runCheck({ csv: csv(rows), store, now: fresh });
+  assert.ok(out.ok, out.ok ? "" : out.message);
+  assert.equal(out.result.devices.length, OTHER_ROWS.length);
+  OTHER_ROWS.forEach(([, product, version, status, code], i) => {
+    const d = out.result.devices.find((x) => x.line === i + 2);
+    assert.ok(d, `${product} ${version}`);
+    assert.deepEqual([d.status, d.code], [status, code], `${product} ${version}`);
+    if (status === "unverified") assert.equal(d.counts.unverified, 1, `${product} ${version}`);
+  });
+});
+
 Deno.test("U4.5 acceptance: sample watchlist rows as a CSV give the pilot verdict counts over the real records", async () => {
   const store = await goldenStore();
   const rows = [HEADER, ...PINS.map(([vendor, product, version], i) => `Acme,dev-${i},${vendor},"${product}",${version},,,`)];
