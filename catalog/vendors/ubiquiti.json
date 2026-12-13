@@ -555,7 +555,7 @@
    "kind": null,
    "reviewed": false,
    "version_pattern": "^[1-6]\\.\\d{1,2}\\.\\d{1,3}$",
-   "version_hint": "The airMAX M firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26). airMAX AC firmware (8.x) is not covered",
+   "version_hint": "The airMAX M firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26). airMAX AC (7.x or 8.x) and airFiber firmware are not covered",
    "aliases": [
     {
      "source": "cna",
