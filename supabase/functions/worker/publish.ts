@@ -191,6 +191,8 @@ export interface PublishDeps {
   now: () => Date;
   latestCliVersion: string;
   buildSafeVersionTable?: (input: SafeVersionInput) => SafeVersionRow[];
+  /** Where a size warning goes; default console.warn (the function logs). */
+  warn?: (message: string) => void;
 }
 
 // ------------------------------------------------------------------ constants
@@ -247,6 +249,8 @@ export const COVERAGE = { since: "2024-01-01", plus_kev: true };
 export const ATTRIBUTION =
   "CVE data from the CVE Program (cve.org); KEV from CISA; EPSS from FIRST (first.org/epss); SSVC from CISA ADP Vulnrichment.";
 export const INDEX_PATH = "v1/index.json";
+/** 70% of the bucket's 10 MiB file_size_limit (0018): a data file past it logs a warning, never a failure. */
+export const SIZE_WARN_BYTES = Math.floor(0.7 * 10 * 1024 * 1024);
 /** Data files the CLI fetches (ARCHITECTURE 4.1); collect_old_files deletes nothing else. */
 export const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
 /** The kinds every index names exactly once (ARCHITECTURE 4.1); publish_index waits until each is current. */
@@ -557,6 +561,9 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
     const path = kind === "vendor" ? `v1/vendors/${name}.${sha.slice(0, 16)}.json` : `v1/${kind}.${sha.slice(0, 16)}.json`;
     if (!DATA_PATH.test(path)) throw new Error(`refusing to publish to ${path}`);
     await storage.put(path, bytes, { contentType: CONTENT_TYPE, cacheControl: DATA_CACHE_CONTROL, upsert: false });
+    if (bytes.length > SIZE_WARN_BYTES) {
+      (deps.warn ?? console.warn)(`${path} is ${bytes.length} bytes, past 70% of the 10 MiB bucket limit (${SIZE_WARN_BYTES})`);
+    }
     await db.setCurrentFile({ kind, name, path, sha256: sha, bytes: bytes.length }, current?.sha256 ?? null);
     await db.queue("publish_index", {}, "index");
     return true;
