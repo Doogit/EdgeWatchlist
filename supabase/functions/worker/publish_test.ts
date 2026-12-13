@@ -47,6 +47,7 @@ import ciscoRec from "../ingest-cves/fixtures/cisco-CVE-2026-20191.json" with { 
 import fortinetRec from "../ingest-cves/fixtures/fortinet-CVE-2025-62675.json" with { type: "json" };
 import sonicwallRec from "../ingest-cves/fixtures/sonicwall-CVE-2026-107154.json" with { type: "json" };
 import rejectedRec from "../ingest-cves/fixtures/synthetic-rejected-CVE-2026-20191.json" with { type: "json" };
+import { eolDisplay } from "../../../packages/display/src/eol.ts";
 import { evaluate } from "../../../packages/matcher/src/evaluate.ts";
 import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
 import { buildSafeVersionTable, type SafeVersionRow } from "../../../packages/matcher/src/safe-versions.ts";
@@ -1114,4 +1115,140 @@ Deno.test("LK4 a lock left by a crashed run blocks publishing until its TTL pass
   ok(w.claimKinds.slice(c0).some((ks) => ks.includes("publish_vendor")), "after expiry the run claims publish kinds");
   ok(w.jobs.some((j) => j.kind === "publish_vendor" && j.status === "done"), "a publish job ran");
   eq(w.lock.holder, null, "and released the lock");
+});
+
+// ------------------------------------------------------------------------------------- U3.11 end-of-life fields
+// D-67, D-47: catalog 1.1 carries the lifecycle rows, upgrade_url, hosts and hardware_eol_url; each safe-versions
+// row gains `eol` from its train's row, or from the product's "*" row (every train); no row, no key (reads unknown).
+// eol never changes a row's other fields. Every catalog train key other than "*" is a known train, so it gets a row.
+
+type Train = { train: string; eol_date: string | null; status: string; source_url: string | null; as_of: string };
+const T74: Train = { train: "7.4", eol_date: "2026-01-01", status: "end_of_life", source_url: "https://support.fortinet.com/x", as_of: "2026-12-01" };
+const STAR: Train = { train: "*", eol_date: null, status: "unknown", source_url: null, as_of: "2026-12-01" };
+const eolOf = (t: Train) => ({ status: t.status, eol_date: t.eol_date, source_url: t.source_url, as_of: t.as_of });
+
+function eolCatalog(trains: Record<string, Train[]>, extra: { hosts?: string[]; hardware_eol_url?: string; upgrade?: Record<string, string> } = {}): CatalogFile[] {
+  const forti = structuredClone(fortinetCat) as unknown as CatalogFile;
+  if (extra.hosts) forti.vendor.hosts = extra.hosts;
+  if (extra.hardware_eol_url) forti.vendor.hardware_eol_url = extra.hardware_eol_url;
+  for (const p of forti.products) {
+    if (trains[p.slug]) p.trains = structuredClone(trains[p.slug]);
+    if (extra.upgrade?.[p.slug]) p.upgrade_url = extra.upgrade[p.slug];
+  }
+  return [ciscoCat as unknown as CatalogFile, forti, sonicwallCat as unknown as CatalogFile];
+}
+type Row = SafeVersionRow & { eol?: unknown };
+const rowsOf = (w: World) => file(w, "safe-versions").rows as Row[];
+const stripEol = (rows: Row[]) => rows.map(({ eol: _e, ...r }) => r);
+
+Deno.test("E1 catalog 1.1: vendor hosts and hardware_eol_url, product trains (five keys, catalog order) and upgrade_url; null when not recorded", async () => {
+  const hosts = ["www.fortinet.com", "support.fortinet.com"];
+  const hw = "https://support.fortinet.com/Information/ProductLifeCycle.aspx";
+  const t72: Train = { train: "7.2", eol_date: null, status: "supported", source_url: "https://support.fortinet.com/y", as_of: "2026-11-01" };
+  const { w } = await drained({ catalog: eolCatalog({ fortios: [T74, t72] }, { hosts, hardware_eol_url: hw, upgrade: { fortios: "https://docs.fortinet.com/u" } }) });
+  const cat = file(w, "catalog") as Obj & { vendors: (Obj & { products: Obj[] })[] };
+  eq(cat.schema_version, "1.1", "catalog schema_version");
+  const forti = cat.vendors.find((v) => v.slug === "fortinet")!;
+  eq(forti.hosts, hosts, "hosts");
+  eq(forti.hardware_eol_url, hw, "hardware_eol_url");
+  const fortios = forti.products.find((p) => p.slug === "fortios")!;
+  eq(fortios.trains, [T74, t72], "trains as the catalog lists them, keys train, eol_date, status, source_url, as_of");
+  eq(fortios.upgrade_url, "https://docs.fortinet.com/u", "upgrade_url");
+  const pam = forti.products.find((p) => p.slug === "fortipam")!;
+  ok("trains" in pam && pam.trains === null, "a product with no rows publishes trains: null");
+  ok("upgrade_url" in pam && pam.upgrade_url === null, "and upgrade_url: null");
+  const cisco = cat.vendors.find((v) => v.slug === "cisco")!;
+  ok("hosts" in cisco && cisco.hosts === null && cisco.hardware_eol_url === null, "a vendor with none publishes nulls");
+});
+
+Deno.test("E2 a malformed train row fails publish_catalog and nothing is uploaded for it (never a schema-invalid file)", async () => {
+  const bad = { train: "7.4", eol_date: null, status: "supported", source_url: "https://support.fortinet.com/x" } as unknown as Train;
+  const w = await world({ catalog: eolCatalog({ fortios: [bad] }) });
+  await w.drain(makePublishHandlers(deps(w)));
+  const failed = w.jobs.filter((j) => j.status === "failed" || (j.kind === "publish_catalog" && j.status !== "done"));
+  ok(failed.some((j) => j.kind === "publish_catalog"), `publish_catalog fails: ${JSON.stringify(w.jobs.map((j) => [j.kind, j.status]))}`);
+  ok(!w.puts.some((p) => p.path.startsWith("v1/catalog.")), "no catalog file uploaded");
+});
+
+Deno.test("E3 safe-versions 1.1: a train's row gives its eol; a '*' row gives every train of the product its eol; no row, no eol key", async () => {
+  const { w } = await drained({ catalog: eolCatalog({ fortios: [T74], fortiproxy: [STAR] }) });
+  const sf = file(w, "safe-versions");
+  eq(sf.schema_version, "1.1", "safe-versions schema_version");
+  const rows = rowsOf(w);
+  eq(rows.find((r) => r.product === "fortios" && r.train === "7.4")?.eol, eolOf(T74), "fortios 7.4");
+  const proxy = rows.filter((r) => r.product === "fortiproxy");
+  ok(proxy.length > 0, "fortiproxy has rows");
+  for (const r of proxy) eq(r.eol, eolOf(STAR), `fortiproxy ${r.train}`);
+  for (const r of rows.filter((x) => x.product !== "fortiproxy" && !(x.product === "fortios" && x.train === "7.4"))) {
+    ok(!("eol" in r), `${r.product} ${r.train}: no row, no eol key`);
+  }
+});
+
+Deno.test("E4 with no catalog rows (today) no safe-versions row carries eol, and the rows equal the matcher's own table", async () => {
+  const { w } = await drained();
+  const rows = rowsOf(w);
+  ok(rows.length > 0, "rows published");
+  ok(!rows.some((r) => "eol" in r), "no eol anywhere");
+  eq(byTrain(rows.filter((r) => r.product === "fortios")), byTrain(oracleRows()), "fortios rows unchanged");
+});
+
+Deno.test("E5 property: eol never changes status, lowest_clear or any count; with and without rows the files are equal apart from eol", async () => {
+  // Rows only for trains that already have a table row, so the set of rows is the same in both runs.
+  const trains = oracleRows().map((r) => r.train);
+  ok(trains.length >= 2, "fortios has several trains");
+  const rowsFor = trains.map((t, i): Train => ({ ...T74, train: t, status: i % 2 ? "supported" : "end_of_life" }));
+  const without = rowsOf((await drained()).w);
+  const withEol = rowsOf((await drained({ catalog: eolCatalog({ fortios: rowsFor, fortiproxy: [STAR], fortipam: [STAR] }) })).w);
+  ok(withEol.some((r) => "eol" in r), "the second run did attach eol");
+  eq(stripEol(withEol), stripEol(without), "identical apart from the eol key");
+});
+
+Deno.test("E6 property over generated inputs: withEol only adds an eol key, from the train's row, else the '*' row, else none", () => {
+  const withEol = (publish as unknown as { withEol?: (rows: Row[], trains: Train[] | null | undefined) => Row[] }).withEol;
+  ok(typeof withEol === "function", "publish.ts exports withEol");
+  let seed = 7;
+  const rnd = (n: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % n;
+  };
+  const keys = ["5.6", "6.4", "7.0", "7.2", "7.4", "7.10"];
+  const statuses = ["supported", "end_of_life", "unknown", "future_value"];
+  for (let i = 0; i < 300; i++) {
+    const rows: Row[] = keys.filter(() => rnd(2) === 0).map((t) => ({
+      product: "p", train: t, lowest_clear: rnd(2) ? `${t}.${rnd(9)}` : null, lowest_clear_kind: rnd(2) ? "first_fixed" : null,
+      status: ["clear_from", "no_fix", "unparsed"][rnd(3)], cves: rnd(5), not_listed: rnd(5), as_of: AS_OF, coverage: COVERAGE,
+    }) as unknown as Row);
+    const trains: Train[] | null = rnd(4) === 0 ? null : rnd(3) === 0
+      ? [{ ...STAR, as_of: `2026-0${1 + rnd(9)}-01` }]
+      : keys.filter(() => rnd(2) === 0).map((t) => ({ ...T74, train: t, status: statuses[rnd(4)], eol_date: rnd(2) ? null : "2027-01-01" }));
+    const before = JSON.stringify(rows);
+    const out = withEol!(rows, trains);
+    eq(JSON.stringify(rows), before, "input rows are not mutated");
+    eq(stripEol(out), stripEol(rows), "identical apart from eol");
+    for (const r of out) {
+      const own = trains?.find((t) => t.train === r.train) ?? trains?.find((t) => t.train === "*");
+      eq(r.eol, own ? eolOf(own) : undefined, `train ${r.train} eol`);
+      ok(own ? "eol" in r : !("eol" in r), "eol key only when a row applies");
+    }
+  }
+});
+
+Deno.test("E7 every catalog train key other than '*' is passed as a known train, so a train with no CVE gets a row and its eol", async () => {
+  const t78: Train = { ...T74, train: "7.8", status: "supported", eol_date: null };
+  const { w } = await drained({ catalog: eolCatalog({ fortios: [t78, T74], fortiproxy: [STAR] }) });
+  const call = w.tableCalls.find((c) => c.product.id === "fortios")!;
+  eq([...(call.knownTrains ?? [])].sort(), ["5.6", "7.4", "7.8"], "source known_trains plus the catalog keys");
+  eq(w.tableCalls.find((c) => c.product.id === "fortiproxy")!.knownTrains, [], "'*' is never a known train");
+  const r78 = rowsOf(w).find((r) => r.product === "fortios" && r.train === "7.8");
+  eq(r78?.status, "no_data_in_window", "7.8 has a row");
+  eq(r78?.eol, eolOf(t78), "with its eol");
+});
+
+Deno.test("E8 a reader on its own clock: the published end_of_life eol reads end_of_life; a row with no eol reads unknown, never supported", async () => {
+  const { w } = await drained({ catalog: eolCatalog({ fortios: [T74] }) });
+  const rows = rowsOf(w);
+  const r74 = rows.find((r) => r.product === "fortios" && r.train === "7.4")!;
+  eq(eolDisplay(r74.eol as Train, "2026-12-13"), { status: "end_of_life", stale: false }, "7.4");
+  const other = rows.find((r) => !("eol" in r))!;
+  eq(eolDisplay(other.eol as undefined, "2026-12-13").status, "unknown", "no eol reads unknown");
 });
