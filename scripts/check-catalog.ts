@@ -244,7 +244,9 @@ function checkShape(j: unknown, todayUtc: string): string[] {
         out.push(`${pp}: must be an object`);
         return;
       }
-      unknownKeys(p, ["slug", "name", "kind", "reviewed", "aliases", "cpe", "platforms", "version_hint", "version_pattern", "observed", "trains", "upgrade_url"], pp);
+      unknownKeys(p, ["slug", "name", "kind", "reviewed", "aliases", "cpe", "platforms", "version_hint", "version_pattern", "partial_exact_lists", "observed", "trains", "upgrade_url"], pp);
+      // Optional; absent is seeded as false. Set only on evidence (D-26, 2026-12-11); a change needs a NORMALIZER_VERSION bump.
+      if (p.partial_exact_lists !== undefined) bool(p, "partial_exact_lists", pp);
       // Optional; absent is seeded as null.
       if (p.version_hint !== undefined && p.version_hint !== null && !(nonEmpty(p.version_hint) && p.version_hint.length <= VERSION_HINT_MAX))
         out.push(`${pp}.version_hint: must be a non-empty string of at most ${VERSION_HINT_MAX} characters, or null`);

@@ -1,5 +1,5 @@
 // Seeds catalog/vendors/*.json into the database through the seed_catalog RPC
-// (supabase/migrations/0003_seed_catalog.sql, last redefined in 0020), in one transaction.
+// (supabase/migrations/0003_seed_catalog.sql, last redefined in 0021), in one transaction.
 //
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx seed-catalog.ts   (hosted, via seed.yml)
 //   SUPABASE_LOCAL_URL=... SUPABASE_LOCAL_SERVICE_KEY=... npx tsx seed-catalog.ts --local

@@ -338,7 +338,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
       let batch: Batch = timed(() => planBatch(entries, run.cursor, deps.maxItems));
       if (batch.fetch.length > 0 && catalog === null) catalog = await deps.db.catalog();
-      const cat: Catalog = catalog ?? { vendors: [], aliases: [] };
+      const cat: Catalog = catalog ?? { vendors: [], aliases: [], partialListProductIds: [] };
 
       // Fetch phase: concurrent, capped, under the deadline. Parsing waits until
       // every fetch has settled, so network time never lands in cpu_ms.
