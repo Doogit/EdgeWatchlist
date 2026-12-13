@@ -104,11 +104,12 @@ export function trainWarnings(vendors: readonly unknown[], now: Date): string[] 
     for (const p of products) {
       const trains = (p as { trains?: unknown } | null)?.trains;
       if (!Array.isArray(trains)) continue;
-      const slug = sanitize(String((p as { slug?: unknown }).slug ?? "?"), 80);
+      const rawSlug = (p as { slug?: unknown }).slug;
+      const slug = sanitize(typeof rawSlug === "string" ? rawSlug : "?", 80);
       for (const t of trains) {
         if (t === null || typeof t !== "object") continue;
         const r = t as Record<string, unknown>;
-        const who = `${slug} train ${sanitize(String(r.train ?? "?"), 40)}`;
+        const who = `${slug} train ${sanitize(typeof r.train === "string" ? r.train : "?", 40)}`;
         if (isDate(r.as_of) && r.as_of < staleBefore) {
           out.push(`train-stale: ${who}: as_of ${r.as_of} is over ${TRAIN_MAX_AGE_MONTHS} months old`);
         }
@@ -125,7 +126,13 @@ export function loadVendors(dir: string): unknown[] {
   return readdirSync(dir)
     .filter((f) => f.endsWith(".json"))
     .sort()
-    .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as unknown);
+    .map((f) => {
+      try {
+        return JSON.parse(readFileSync(join(dir, f), "utf8")) as unknown;
+      } catch (e) {
+        throw new Error(`${f}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    });
 }
 
 const ms = (s: string) => Date.parse(s);
