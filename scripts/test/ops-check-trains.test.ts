@@ -126,6 +126,50 @@ test("U3.11 train warnings also print on the status-missing path", async () => {
   assert.match(lines.join("\n"), /WARN train-stale/);
 });
 
+test("U3.11 train warnings also print on the config path", async () => {
+  const lines: string[] = [];
+  const f: FetchLike = async () => new Response(HEALTHY, { status: 200 });
+  const code = await runOpsCheck({
+    supabaseUrl: undefined,
+    fetch: f,
+    now: () => NOW,
+    log: (l) => lines.push(l),
+    vendors: vendors(row({ as_of: "2025-01-01" })),
+  });
+  assert.equal(code, 1);
+  assert.match(lines.join("\n"), /WARN train-stale/);
+});
+
+test("U3.11 train warnings also print on the status-unparseable path", async () => {
+  const lines: string[] = [];
+  const f: FetchLike = async () => new Response("{}", { status: 200 });
+  const code = await runOpsCheck({
+    supabaseUrl: "https://example-ref.supabase.co",
+    fetch: f,
+    now: () => NOW,
+    log: (l) => lines.push(l),
+    vendors: vendors(row({ as_of: "2025-01-01" })),
+  });
+  assert.equal(code, 1);
+  assert.match(lines.join("\n"), /WARN train-stale/);
+});
+
+test("U3.11 object slug or train does not stop the status rules", async () => {
+  const bad = JSON.parse(
+    '[{"products":[{"slug":{"toString":1},"trains":[{"train":{"valueOf":1,"toString":2},"as_of":"2020-01-01"}]}]}]',
+  ) as unknown[];
+  assert.doesNotThrow(() => trainWarnings(bad, TODAY));
+  const r = await run(bad);
+  assert.equal(r.code, 0);
+  assert.match(r.log, /ok ops-check: every rule passed/);
+});
+
+test("U3.11 loadVendors names the failing file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vendors-"));
+  writeFileSync(join(dir, "broken.json"), '{"products": [}');
+  assert.throws(() => opsCheck.loadVendors(dir), /broken\.json/);
+});
+
 test("U3.11 an unreadable catalog is one WARN and the status rules still run", async () => {
   const lines: string[] = [];
   const f: FetchLike = async () => new Response(HEALTHY, { status: 200 });
