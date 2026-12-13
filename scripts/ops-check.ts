@@ -96,7 +96,12 @@ export function trainWarnings(vendors: readonly unknown[], now: Date): string[] 
   const staleBefore = day(oldest);
   const today = day(now);
   const soon = day(new Date(now.getTime() + TRAIN_EOL_SOON_DAYS * 86_400_000));
-  const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  // Shape and calendar: 2026-99-99 and 2026-02-30 are not dates (the catalog lint rejects them too).
+  const isDate = (v: unknown): v is string => {
+    if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && day(d) === v;
+  };
   const out: string[] = [];
   for (const v of vendors) {
     const products = (v as { products?: unknown } | null)?.products;
@@ -122,17 +127,21 @@ export function trainWarnings(vendors: readonly unknown[], now: Date): string[] 
   return out;
 }
 
-export function loadVendors(dir: string): unknown[] {
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))
-    .sort()
-    .map((f) => {
-      try {
-        return JSON.parse(readFileSync(join(dir, f), "utf8")) as unknown;
-      } catch (e) {
-        throw new Error(`${f}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    });
+// Without `onError`, the first bad file throws. With it, each bad file is reported and the others still load.
+export function loadVendors(dir: string, onError?: (message: string) => void): unknown[] {
+  const out: unknown[] = [];
+  for (const f of readdirSync(dir)
+    .filter((n) => n.endsWith(".json"))
+    .sort()) {
+    try {
+      out.push(JSON.parse(readFileSync(join(dir, f), "utf8")) as unknown);
+    } catch (e) {
+      const message = `${f}: ${e instanceof Error ? e.message : String(e)}`;
+      if (!onError) throw new Error(message);
+      onError(message);
+    }
+  }
+  return out;
 }
 
 const ms = (s: string) => Date.parse(s);
@@ -464,10 +473,17 @@ function report(d: RunDeps, fails: string[], warns: string[], notes: string[], t
 
 export async function runOpsCheck(d: RunDeps): Promise<number> {
   // Local to the checkout, so it does not depend on the status fetch.
-  const train = [
-    ...(d.vendorsError === undefined ? [] : [`train-catalog-unreadable: ${sanitize(d.vendorsError, 200)}`]),
-    ...trainWarnings(d.vendors ?? [], d.now()),
-  ].map((l) => `WARN ${sanitize(l, 600)}`);
+  let found: string[] = [];
+  let unreadable = d.vendorsError;
+  try {
+    found = trainWarnings(d.vendors ?? [], d.now());
+  } catch (e) {
+    // A catalog row that makes the check throw must not stop the status rules or the keepalive fetch.
+    unreadable = [unreadable, e instanceof Error ? e.message : String(e)].filter(Boolean).join("; ");
+  }
+  const train = [...(unreadable === undefined ? [] : [`train-catalog-unreadable: ${sanitize(unreadable, 200)}`]), ...found].map(
+    (l) => `WARN ${sanitize(l, 600)}`,
+  );
   let url: string;
   try {
     url = statusUrl(d.supabaseUrl);
@@ -500,11 +516,13 @@ export function buildDeps(
   const summaryFile = env.GITHUB_STEP_SUMMARY;
   let vendors: unknown[] = [];
   let vendorsError: string | undefined;
+  const fileErrors: string[] = [];
   try {
-    vendors = loadVendors(vendorsDir);
+    vendors = loadVendors(vendorsDir, (m) => fileErrors.push(m));
   } catch (e) {
-    vendorsError = e instanceof Error ? e.message : String(e);
+    fileErrors.push(e instanceof Error ? e.message : String(e));
   }
+  if (fileErrors.length) vendorsError = fileErrors.join("; ");
   return {
     supabaseUrl: env.SUPABASE_URL,
     fetch: (url, init) => fetch(url, init),
