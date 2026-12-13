@@ -31,7 +31,7 @@ function iso(ms: number): string {
 function body(now: Date, over: Record<string, unknown> = {}): string {
   const t = now.getTime();
   return JSON.stringify({
-    schema_version: "1.1",
+    schema_version: "1.2",
     generated_at: iso(t - 3 * 60_000),
     cvelist_last_ok_at: iso(t - 15 * 60_000),
     kev_last_ok_at: iso(t - 3600_000),
@@ -41,6 +41,11 @@ function body(now: Date, over: Record<string, unknown> = {}): string {
     function_failures: 0,
     unmapped_over_24h: COUNT,
     cvelist_data_lag_seconds: 0,
+    held_jobs: 0,
+    oldest_held_at: null,
+    queue_depth: 0,
+    oldest_pending_at: null,
+    stuck_running_jobs: 0,
     ...over,
   });
 }
