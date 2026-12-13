@@ -178,6 +178,10 @@ test("(+/-) item 1 review r1 S1: SYNTHETIC a release written with more or fewer 
   assert.equal(status(acme(["7.3.1", "7.3.3"]), "7.3.4.0"), "not_listed");
   assert.equal(status(acme(["7.3.1", "7.3.3"]), "7.4.2"), "not_listed");
   assert.equal(status(acme(["9.16.1.28", "9.16.3.4"]), "9.16.1.30"), "not_listed");
+  // Zeros are dropped only down to three parts: 6.4.0 and 6.6.0 are the 6.4 and 6.6 trains, not one 6 train, so
+  // 6.5.1 and a 6.4.0.x past the list are not between them.
+  assert.equal(status(acme(["6.4.0", "6.6.0"]), "6.5.1"), "not_listed");
+  assert.equal(status(acme(["6.4.0", "6.4.0.17", "6.6.0"]), "6.4.0.18"), "not_listed");
   // Known limit (documented): a version with fewer parts than both peers' trains is not paired.
   assert.equal(status(acme(["9.16.1.28", "9.16.3.4"]), "9.16.2"), "not_listed");
 });
