@@ -12,6 +12,7 @@
     "test:db": "tsx --test --test-concurrency=1 test/db/*.db.ts",
     "typecheck": "tsc --noEmit -p .",
     "check-workflows": "tsx check-workflows.ts",
+    "check-catalog": "tsx check-catalog.ts",
     "check-migrations": "tsx check-migrations.ts",
     "check-tests-first": "tsx check-tests-first.ts",
     "check-schemas": "tsx check-schemas.ts",

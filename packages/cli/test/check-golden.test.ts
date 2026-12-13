@@ -113,9 +113,9 @@ const PINS: Array<[string, string, string, number[]]> = [
 ];
 
 // The other 13 of the sample watchlist's 20 rows are not pinned to the pilot counts, for two reasons.
-// Eight products have no catalog `version_pattern` (or the pattern fails on the version), so the CLI
+// Seven have no catalog `version_pattern` (or the pattern fails on the version), so the CLI
 // makes the device `unverified` as a whole, counted once, where the matcher-only pilot counts run per
-// CVE under an any-version pattern. The other five (FortiManager, SMA1000, FTD x2, HBS) are checked,
+// CVE under an any-version pattern. The other six (FortiManager, SMA1000, FTD x2, airMAX M, HBS) are checked,
 // and the pilot test has no pin for them under the real catalog. Pinned here: the device status and code.
 const OTHER_ROWS: Array<[string, string, string, string, string | null]> = [
   // vendor, product, version, status, code
@@ -129,7 +129,7 @@ const OTHER_ROWS: Array<[string, string, string, string, string | null]> = [
   ["Cisco", "Cisco Secure Firewall Threat Defense (FTD) Software", "7.7.11", "checked", null],
   ["Cisco", "Cisco Meraki MX Firmware", "17.6", "unverified", "version_pattern_missing"],
   ["Ubiquiti Inc", "UniFi Access Application", "4.3.20", "unverified", "version_pattern_missing"],
-  ["Ubiquiti Inc", "airMAX M", "6.3.26", "unverified", "version_pattern_missing"],
+  ["Ubiquiti Inc", "airMAX M", "6.3.26", "checked", null], // patterned since the catalog change in #178
   ["WatchGuard", "Fireware OS", "12.11.2", "unverified", "version_pattern_missing"],
   ["WatchGuard", "Fireware OS", "2026.4", "unverified", "version_pattern_missing"],
   ["QNAP Systems Inc.", "Hybrid Backup Sync", "26.4.0.500", "checked", null],

@@ -49,7 +49,7 @@
    "kind": "firmware",
    "reviewed": false,
    "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
-   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -96,6 +96,8 @@
    "name": "Dream Wall",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -123,7 +125,7 @@
    "kind": "firmware",
    "reviewed": false,
    "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
-   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -161,7 +163,7 @@
    "kind": "firmware",
    "reviewed": false,
    "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
-   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the UniFi Network application version",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -203,6 +205,8 @@
    "name": "Enterprise Fortress Gateway",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -229,6 +233,8 @@
    "name": "Express 7",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -250,6 +256,8 @@
    "name": "Cloud Keys",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -286,6 +294,8 @@
    "name": "Network Video Recorders",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -337,6 +347,8 @@
    "name": "Enterprise Video Recorders",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -373,6 +385,8 @@
    "name": "Enterprise Firewall Core",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -394,6 +408,8 @@
    "name": "UniFi Protect AI Key",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The AI Key firmware version (for example 2.2.8)",
    "aliases": [
     {
      "source": "cna",
@@ -415,7 +431,8 @@
    "name": "UniFi OS Server",
    "kind": "application",
    "reviewed": false,
-   "version_hint": "The UniFi OS Server version (for example 5.1.42), not your host's OS version",
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS Server version (for example 5.1.42), not your host's OS version or the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -437,6 +454,8 @@
    "name": "Network Attached Storage",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi OS firmware version (for example 4.1.13), not the version of an application such as UniFi Network or Protect",
    "aliases": [
     {
      "source": "cna",
@@ -535,6 +554,8 @@
    "name": "airMAX M",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^[1-6]\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The airMAX M firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26). airMAX AC (7.x or 8.x) and airFiber firmware are not covered",
    "aliases": [
     {
      "source": "cna",
@@ -556,6 +577,8 @@
    "name": "UniFi Talk Application",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi Talk application version (for example 5.3.2), not the UniFi OS firmware version",
    "aliases": [
     {
      "source": "cna",
@@ -577,6 +600,8 @@
    "name": "UniFi Connect Application",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi Connect application version (for example 3.24.22), not the UniFi OS firmware version",
    "aliases": [
     {
      "source": "cna",
@@ -598,6 +623,8 @@
    "name": "UniFi Protect Floodlight",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The Floodlight firmware version (for example 1.13.6)",
    "aliases": [
     {
      "source": "cna",
@@ -619,6 +646,8 @@
    "name": "LTU PTMP",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The LTU firmware version (for example 2.4.2)",
    "aliases": [
     {
      "source": "cna",
@@ -661,6 +690,8 @@
    "name": "SolarPoint / SolarSwitch",
    "kind": null,
    "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The SolarPoint or SolarSwitch firmware version (for example 2.0.3)",
    "aliases": [
     {
      "source": "cna",
@@ -674,6 +705,325 @@
     "cves": 1,
     "version_examples": [
      "2.0.3"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-express",
+   "name": "UniFi Express",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "Express"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi Express"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 13,
+    "version_examples": [
+     "4.0.21",
+     "4.0.17"
+    ]
+   }
+  },
+  {
+   "slug": "uisp-application",
+   "name": "UISP Application",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UISP Application"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": [
+     "2.4.220",
+     "2.4.211"
+    ]
+   }
+  },
+  {
+   "slug": "edgemax-edgeswitch",
+   "name": "EdgeMAX EdgeSwitch",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "EdgeMAX EdgeSwitch"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "1.12.2",
+     "1.11.1"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-building-bridge",
+   "name": "UniFi Building Bridge",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UBB"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "3.1.7"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-building-bridge-xg",
+   "name": "UniFi Building Bridge XG",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UBB-XG"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.2.3"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-device-bridge",
+   "name": "UniFi Device Bridge",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDB-Pro/UDB-Pro-Sector"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.4.2"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-access-points",
+   "name": "UniFi Access Points",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi Access Points"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti",
+     "product": "UniFi U6+ Access Point"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti",
+     "product": "UniFi UAP Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "6.6.55",
+     "6.6.74"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-switches",
+   "name": "UniFi Switches",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi Switches"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti",
+     "product": "UniFi USW Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "6.6.61",
+     "4.0.6"
+    ]
+   }
+  },
+  {
+   "slug": "airfiber-af60",
+   "name": "airFiber 60",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "airFiber AF60"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.6.8"
+    ]
+   }
+  },
+  {
+   "slug": "airfiber-af60-xg",
+   "name": "airFiber 60 XG",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "airFiber AF60-XG"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.2.3"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-usg-firmware",
+   "name": "UniFi Security Gateway (USG)",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti",
+     "product": "UniFi USG Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "4.4.34"
+    ]
+   }
+  },
+  {
+   "slug": "airmax-ac",
+   "name": "airMAX AC",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "airMAX AC"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "8.7.21"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-lte-backup",
+   "name": "UniFi LTE Backup",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi LTE Backup"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "6.6.57"
+    ]
+   }
+  },
+  {
+   "slug": "aircontrol",
+   "name": "airControl",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti, Inc.",
+     "product": "AirControl"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.4.2"
     ]
    }
   }

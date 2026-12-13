@@ -95,6 +95,27 @@
    },
    "version_pattern": "^\\d\\.\\d{1,2}(\\.\\d{1,2})?$",
    "version_hint": "For example 7.6.0"
+  },
+  {
+   "slug": "watchguard-ap",
+   "name": "WatchGuard AP",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "WatchGuard AP"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "1.0"
+    ]
+   }
   }
  ],
  "out_of_scope": [

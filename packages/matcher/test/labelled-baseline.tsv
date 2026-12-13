@@ -1,5 +1,5 @@
 cve_id	vendor	product	version	expected	status	reason
-CVE-2023-25610	fortinet	fortios	7.2.1	affected	unverified	product name not yet mapped: FortiOS-6K7K, FortiWeb
+CVE-2023-25610	fortinet	fortios	7.2.1	affected	unverified	product name not yet mapped: FortiOS-6K7K
 CVE-2023-47219	qnap	qumagie	2.2.0	affected	affected	>= 2.2 and < 2.2.1
 CVE-2023-47219	qnap	qumagie	2.2.1	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2024-20478	cisco	cisco-application-policy-infrastructure-controller-apic	6.0(6b)	affected	unverified	version pattern not set
@@ -28,11 +28,11 @@ CVE-2026-111224	pfsense	pfsense-ce	2.9.0	affected	affected	< 2.9.1
 CVE-2026-111224	pfsense	pfsense-plus	26.07	affected	affected	< 26.07.1
 CVE-2026-111228	pfsense	pfsense-ce	2.9.0	affected	affected	>= 2.7.1 and < 2.9.1
 CVE-2026-111228	pfsense	pfsense-plus	26.07	affected	affected	< 26.07.1
-CVE-2026-116838	ubiquiti	airmax-m	6.3.24	affected	unverified	version pattern not set
+CVE-2026-116838	ubiquiti	airmax-m	6.3.24	affected	affected	< 6.3.26
 CVE-2026-20180	cisco	cisco-identity-services-engine-software	3.4 Patch 3	affected	affected	version 3.4 Patch 3
 CVE-2026-21633	ubiquiti	unifi-protect-application	6.1.79	affected	unverified	version pattern not set
 CVE-2026-26083	fortinet	fortisandbox	4.4.9	not_affected	not_affected	outside every affected range; vendor default is unaffected
-CVE-2026-34911	ubiquiti	unifi-os-server	5.0.6	affected	unverified	version pattern not set
+CVE-2026-34911	ubiquiti	unifi-os-server	5.0.6	affected	affected	< 5.0.8
 CVE-2026-4266	watchguard	fireware-os	12.5.0	affected	unverified	version pattern not set
 CVE-2026-56128	pfsense	pfsense-ce	2.8.1	affected	affected	< 2.9.0
 CVE-2026-56128	pfsense	pfsense-ce	2.9.0	not_affected	affected	vendor default is affected and no fixed version matched
