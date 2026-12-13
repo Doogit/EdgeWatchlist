@@ -1244,6 +1244,36 @@ Deno.test("E7 every catalog train key other than '*' is passed as a known train,
   eq(r78?.eol, eolOf(t78), "with its eol");
 });
 
+// Nit retargeted to U3.11: a data file past 70% of the bucket's 10 MiB file_size_limit (0018) warns, so growth (the
+// Cisco vendor file was ~7.1 MiB scaled) shows before an upload is refused. A warning only: the job still succeeds.
+Deno.test("W1 a data file over 70% of the 10 MiB bucket limit logs a warning naming it; the job still succeeds; a small one does not warn", async () => {
+  const w = makeWorld(CATALOG);
+  await w.ingest(fortinetRec, "2026-11-30T10:00:00Z");
+  const warns: string[] = [];
+  const db = {
+    ...w.db,
+    async loadVendor(slug: string) {
+      const src = await w.db.loadVendor(slug);
+      if (src) src.records[0].title = "x".repeat(7_400_000); // ~7.06 MiB, over 7 MiB
+      return src;
+    },
+  };
+  const h = makePublishHandlers({ ...deps(w), db, warn: (m: string) => warns.push(m) } as PublishDeps);
+  await h.publish_vendor(job("publish_vendor", { vendor: "fortinet" }));
+  const put = w.puts.find((p) => p.path.startsWith("v1/vendors/fortinet."));
+  ok(put, "the large vendor file was still uploaded");
+  eq(warns.length, 1, `one warning: ${JSON.stringify(warns)}`);
+  ok(warns[0].includes(put!.path) && /70%/.test(warns[0]), `the warning names the file and the threshold: ${warns[0]}`);
+  eq((publish as unknown as { SIZE_WARN_BYTES?: number }).SIZE_WARN_BYTES, Math.floor(0.7 * 10 * 1024 * 1024), "threshold is 70% of 10 MiB");
+
+  const w2 = makeWorld(CATALOG);
+  await w2.ingest(fortinetRec, "2026-11-30T10:00:00Z");
+  const warns2: string[] = [];
+  const h2 = makePublishHandlers({ ...deps(w2), warn: (m: string) => warns2.push(m) } as PublishDeps);
+  await h2.publish_vendor(job("publish_vendor", { vendor: "fortinet" }));
+  eq(warns2, [], "a small file does not warn");
+});
+
 Deno.test("E8 a reader on its own clock: the published end_of_life eol reads end_of_life; a row with no eol reads unknown, never supported", async () => {
   const { w } = await drained({ catalog: eolCatalog({ fortios: [T74] }) });
   const rows = rowsOf(w);
