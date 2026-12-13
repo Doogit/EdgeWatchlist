@@ -478,7 +478,8 @@ export function catalogFileBody(src: CatalogSource): Obj {
         slug: v.slug,
         name: v.name,
         profile: v.profile,
-        hosts: Array.isArray(v.hosts) ? [...v.hosts] : null,
+        // An empty array means "not recorded" too (0020); publish one spelling, null (review r2).
+        hosts: Array.isArray(v.hosts) && v.hosts.length > 0 ? [...v.hosts] : null,
         hardware_eol_url: v.hardware_eol_url ?? null,
         products: [...v.products]
           .sort((a, b) => cmpStr(a.slug, b.slug))
@@ -490,7 +491,7 @@ export function catalogFileBody(src: CatalogSource): Obj {
             ...(typeof p.version_hint === "string" ? { version_hint: p.version_hint } : {}),
             platforms: [...p.platforms],
             aliases: [...p.aliases].sort(cmpAlias).map(alias),
-            trains: Array.isArray(p.trains) ? p.trains.map((r) => trainRow(r, `${v.slug}/${p.slug}`)) : null,
+            trains: Array.isArray(p.trains) && p.trains.length > 0 ? p.trains.map((r) => trainRow(r, `${v.slug}/${p.slug}`)) : null,
             upgrade_url: p.upgrade_url ?? null,
           })),
         out_of_scope: [...v.out_of_scope].sort(cmpAlias).map((a) => ({ ...alias(a), reason: a.reason })),
