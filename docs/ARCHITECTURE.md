@@ -209,9 +209,11 @@ Implemented in `packages/matcher`. Read `src/types.ts` first.
 | Verdict | Meaning | In CLI output |
 |---|---|---|
 | `affected` | A rule with status affected contains the version, or the vendor default is affected and no fixed version matched | Yes |
-| `unverified` | A rule could not be parsed, the version could not be compared or fails the product's pattern (or the product has no pattern yet), the platform is ambiguous, the train was not mentioned (D-24), the record is exact-only from a non-vendor filer (D-26), or the product string is not mapped (D-13) | Yes |
-| `not_listed` | Outside every stated rule and the vendor declared no default | Counted per device, with drill-down; never called noise (D-21) |
+| `unverified` | A rule could not be parsed, the version could not be compared or fails the product's pattern (or the product has no pattern yet), the platform is ambiguous, the train was not mentioned (D-24), the record is exact-only from a non-vendor filer (D-26), the version falls strictly between two listed affected exact releases of the same train and qualifier in an entry with no default (a likely skipped release, D-26: the train is every token before the last number, train ends stay `not_listed`), a QNAP bound names a build the installed version does not carry, or the product string is not mapped (D-13) | Yes |
+| `not_listed` | Outside every stated rule and the vendor declared no default (not between two listed releases of one train) | Counted per device, with drill-down; never called noise (D-21) |
 | `not_affected` | The vendor says so | Counted; the only verdict "noise removed" counts |
+
+Normalisation as of `NORMALIZER_VERSION` "8" (U2.10e): a range whose lower bound equals its inclusive upper bound (`8.4.62 .. <= 8.4.62`) is `unparsed` for every vendor, as `X .. < X` already was, except a pfSense `-pN` bound (a real range) and an all-zero lower bound (read as `<= 0`). A SonicWall value with a placeholder build (`7.0.1-5xxx`) is `unparsed`. A QNAP `X build N` is kept as `X+N`; a bound or exact value with no build stands for every build of that version, one with a build is compared with the installed build, and an installed version with no build against a bound that names one is `unverified`. The within-train rule in the table above is evaluation only: it needs no re-normalisation and older CLIs keep returning `not_listed`.
 
 ### Matcher changes owed
 
