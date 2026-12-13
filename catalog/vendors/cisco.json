@@ -724,6 +724,390 @@
      "13.5.1-277"
     ]
    }
+  },
+  {
+   "slug": "cisco-ios-xe-software",
+   "name": "Cisco IOS XE Software",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco IOS XE Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 99,
+    "version_examples": [
+     "17.3.1",
+     "17.3.1a"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-ios-software",
+   "name": "Cisco IOS Software",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "IOS"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 38,
+    "version_examples": [
+     "15.2(7)E7",
+     "15.2(8)E3"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-catalyst-sd-wan-manager",
+   "name": "Cisco Catalyst SD-WAN Manager",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Catalyst SD-WAN Manager"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 46,
+    "version_examples": [
+     "20.1.12",
+     "19.2.1"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-catalyst-sd-wan-controller",
+   "name": "Cisco Catalyst SD-WAN Controller",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Catalyst SD-WAN Controller"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "20.6.4",
+     "20.9.2"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-small-business-rv-series-router-firmware",
+   "name": "Cisco Small Business RV Series Routers",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Small Business RV Series Router Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 24,
+    "version_examples": [
+     "4.0.2.08-tm",
+     "4.2.3.08"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-nexus-dashboard",
+   "name": "Cisco Nexus Dashboard",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Nexus Dashboard"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "2.1(1d)",
+     "2.1(1e)"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-prime-infrastructure",
+   "name": "Cisco Prime Infrastructure",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Prime Infrastructure"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "3.6.0",
+     "3.7.0"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-data-center-network-manager",
+   "name": "Cisco Data Center Network Manager",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Data Center Network Manager"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 15,
+    "version_examples": [
+     "11.2(1)",
+     "7.0(2)"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-secure-email-and-web-manager",
+   "name": "Cisco Secure Email and Web Manager",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Email and Web Manager"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco IronPort Security Management Appliance"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 14,
+    "version_examples": [
+     "13.6.2-023",
+     "13.6.2-078"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-secure-web-appliance",
+   "name": "Cisco Secure Web Appliance",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Web Appliance"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 10,
+    "version_examples": [
+     "11.8.0-453",
+     "12.5.3-002"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-sd-wan-vedge",
+   "name": "Cisco SD-WAN vEdge Routers",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco SD-WAN vEdge Router"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco SD-WAN vEdge Cloud"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "20.3.1",
+     "20.3.2"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-business-wireless-access-point-software",
+   "name": "Cisco Business Wireless Access Point Software",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Business Wireless Access Point Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 5,
+    "version_examples": [
+     "1.0.0.3",
+     "1.0.0.4"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-fxos",
+   "name": "Cisco Firepower Extensible Operating System (FXOS)",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Firepower Extensible Operating System (FXOS)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "2.3.1.99",
+     "2.3.1.56"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-aironet-access-point-software",
+   "name": "Cisco Aironet Access Point Software",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Aironet Access Point Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "8.2.100.0",
+     "8.2.130.0"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-industrial-ethernet-switches",
+   "name": "Cisco Industrial Ethernet Switches",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Industrial Ethernet Switches"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "1.1",
+     "1.2"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-small-business-smart-and-managed-switches",
+   "name": "Cisco Small Business Smart and Managed Switches",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Small Business Smart and Managed Switches"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "2.5.9.54",
+     "2.5.9.55"
+    ]
+   }
+  },
+  {
+   "slug": "cisco-wireless-lan-controller",
+   "name": "Cisco Wireless LAN Controller (AireOS)",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Wireless LAN Controller (WLC)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "8.10.112.0",
+     "8.8.120.0"
+    ]
+   }
   }
  ],
  "out_of_scope": [

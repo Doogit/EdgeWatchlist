@@ -707,6 +707,325 @@
      "2.0.3"
     ]
    }
+  },
+  {
+   "slug": "unifi-express",
+   "name": "UniFi Express",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "Express"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi Express"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 13,
+    "version_examples": [
+     "4.0.21",
+     "4.0.17"
+    ]
+   }
+  },
+  {
+   "slug": "uisp-application",
+   "name": "UISP Application",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UISP Application"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": [
+     "2.4.220",
+     "2.4.211"
+    ]
+   }
+  },
+  {
+   "slug": "edgemax-edgeswitch",
+   "name": "EdgeMAX EdgeSwitch",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "EdgeMAX EdgeSwitch"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "1.12.2",
+     "1.11.1"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-building-bridge",
+   "name": "UniFi Building Bridge",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UBB"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "3.1.7"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-building-bridge-xg",
+   "name": "UniFi Building Bridge XG",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UBB-XG"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.2.3"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-device-bridge",
+   "name": "UniFi Device Bridge",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UDB-Pro/UDB-Pro-Sector"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.4.2"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-access-points",
+   "name": "UniFi Access Points",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi Access Points"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti",
+     "product": "UniFi U6+ Access Point"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti",
+     "product": "UniFi UAP Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "6.6.55",
+     "6.6.74"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-switches",
+   "name": "UniFi Switches",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi Switches"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti",
+     "product": "UniFi USW Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "6.6.61",
+     "4.0.6"
+    ]
+   }
+  },
+  {
+   "slug": "airfiber-af60",
+   "name": "airFiber 60",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "airFiber AF60"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.6.8"
+    ]
+   }
+  },
+  {
+   "slug": "airfiber-af60-xg",
+   "name": "airFiber 60 XG",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "airFiber AF60-XG"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.2.3"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-usg-firmware",
+   "name": "UniFi Security Gateway (USG)",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti",
+     "product": "UniFi USG Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "4.4.34"
+    ]
+   }
+  },
+  {
+   "slug": "airmax-ac",
+   "name": "airMAX AC",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "airMAX AC"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "8.7.21"
+    ]
+   }
+  },
+  {
+   "slug": "unifi-lte-backup",
+   "name": "UniFi LTE Backup",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi LTE Backup"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "6.6.57"
+    ]
+   }
+  },
+  {
+   "slug": "aircontrol",
+   "name": "airControl",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti, Inc.",
+     "product": "AirControl"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.4.2"
+    ]
+   }
   }
  ],
  "out_of_scope": [
