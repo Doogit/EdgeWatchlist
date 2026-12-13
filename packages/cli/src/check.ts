@@ -4,7 +4,7 @@
 // device in the result; anything not parsed, resolved or compared is `unverified` with a code. Rule 3:
 // no network, and no reason below names a client or device. Rule 5: the published files are data.
 import { evaluate } from "../../matcher/src/evaluate.ts";
-import type { NormalizedEntry, VerdictStatus } from "../../matcher/src/types.ts";
+import type { NormalizedEntry, Verdict, VerdictStatus } from "../../matcher/src/types.ts";
 import { type ValidRow, parseInventoryCsv } from "./csv.ts";
 import { loadLocalFile } from "./local-data.ts";
 import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
@@ -13,12 +13,16 @@ import { type IndexFileEntry, type LocalIndex, MISSING_REASON, readLocalIndex, s
 
 export type VerdictCounts = Record<VerdictStatus, number>;
 
+export type CheckFix = { kind: "first_fixed" | "later_than"; version: string };
+
 export type CheckItem = {
   cve: string;
   verdict: VerdictStatus;
   reason: string;
   note: string | null;
   code: string | null;
+  /** ARCHITECTURE 5.1; null unless the item is affected through a range with an upper bound. */
+  fix: CheckFix | null;
   priority: ReturnType<typeof prioritise>;
 };
 
@@ -32,7 +36,8 @@ export type CheckDevice = {
   counts: VerdictCounts;
 };
 
-export type CheckResult = { devices: CheckDevice[]; counts: VerdictCounts; signalsAvailable: boolean };
+/** `withdrawn`: ids of the CVEs the read vendor files publish as withdrawn, for U4.6's history. */
+export type CheckResult = { devices: CheckDevice[]; counts: VerdictCounts; signalsAvailable: boolean; withdrawn: string[] };
 
 export type StateWriter = { write(result: CheckResult): void | Promise<void> };
 export type OutputWriter = { write(result: CheckResult): void | Promise<void> };
@@ -51,7 +56,21 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const RUN_SYNC = "run `edge-watchlist sync`";
 
 type Product = { pattern: string | null; profile: string };
-type VendorData = { cves: Record<string, unknown>[] } | { code: string; reason: string };
+type VendorData =
+  | { cves: Record<string, unknown>[]; withdrawn: string[]; unmapped: string[]; unmappedNoList: boolean }
+  | { code: string; reason: string };
+
+const UNMAPPED_REASON =
+  "a product string in this vendor's data is not mapped to the catalog, so this CVE may apply to this device; check the vendor's advisory";
+const UNMAPPED_DEVICE_REASON =
+  "this vendor's data has a product string that is not mapped and names no CVE, so any CVE of the vendor may apply; check the vendor's advisories";
+
+/** ARCHITECTURE 5.1: an exclusive upper bound is `first_fixed`, an inclusive one `later_than`; other rules give no hint. */
+function fixOf(v: Verdict): CheckFix | null {
+  const r = v.rule;
+  if (v.status !== "affected" || !r || r.kind !== "range" || r.status !== "affected" || typeof r.hi !== "string") return null;
+  return { kind: r.hiInclusive ? "later_than" : "first_fixed", version: r.hi };
+}
 
 /** Catalog vendor profile and product pattern by slug; the catalog's shape was already checked by resolve. */
 function catalogIndex(catalog: Record<string, unknown>): Map<string, Product> {
@@ -83,9 +102,39 @@ async function loadVendor(store: Store, index: LocalIndex, slug: string): Promis
   } catch {
     return invalid;
   }
-  if (!isObj(data) || typeof data.schema_version !== "string" || !/^1\.(0|[1-9][0-9]*)$/.test(data.schema_version)) return invalid;
-  if (!Array.isArray(data.cves) || !data.cves.every(isObj)) return invalid;
-  return { cves: data.cves as Record<string, unknown>[] };
+  if (!isObj(data) || typeof data.schema_version !== "string") return invalid;
+  const major = /^([1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(data.schema_version)?.[1];
+  if (major !== undefined && major !== "1") {
+    return { code: "vendor_file_invalid", reason: "the vendor's rules file is from a newer data version; update the CLI" };
+  }
+  if (major === undefined || data.vendor !== slug) return invalid;
+  if (!Array.isArray(data.cves) || !data.cves.every(isObj) || !Array.isArray(data.unmapped_products)) return invalid;
+  // A CVE or entry the CLI cannot read must not vanish (rule 2): the whole file is then unreadable.
+  const ids = new Set<string>();
+  const withdrawn: string[] = [];
+  for (const cve of data.cves as Record<string, unknown>[]) {
+    if (typeof cve.id !== "string" || ids.has(cve.id)) return invalid;
+    ids.add(cve.id);
+    if (cve.state === "withdrawn") {
+      withdrawn.push(cve.id);
+    } else if (!Array.isArray(cve.entries) || !cve.entries.every((e) => isObj(e) && typeof e.product === "string")) {
+      return invalid;
+    }
+  }
+  const unmapped = new Set<string>();
+  let unmappedNoList = false;
+  for (const u of data.unmapped_products) {
+    if (!isObj(u) || typeof u.product_raw !== "string") return invalid;
+    if (u.cves === undefined || (Array.isArray(u.cves) && u.cves.length === 0)) unmappedNoList = true;
+    else if (Array.isArray(u.cves) && u.cves.every((c) => typeof c === "string")) for (const c of u.cves as string[]) unmapped.add(c);
+    else return invalid;
+  }
+  return {
+    cves: (data.cves as Record<string, unknown>[]).filter((c) => c.state !== "withdrawn"),
+    withdrawn,
+    unmapped: [...unmapped],
+    unmappedNoList,
+  };
 }
 
 export async function runCheck(
@@ -106,7 +155,12 @@ export async function runCheck(
   const vendors = new Map<string, Promise<VendorData>>();
 
   const devices: CheckDevice[] = [];
-  const add = (d: Omit<CheckDevice, "counts">) => devices.push({ ...d, counts: countOf(d.items) });
+  // A device that is unverified as a whole counts once as unverified (csv-spec sections 5 and 10).
+  const add = (d: Omit<CheckDevice, "counts">) => {
+    const counts = countOf(d.items);
+    if (d.status === "unverified") counts.unverified++;
+    devices.push({ ...d, counts });
+  };
 
   for (const u of resolved.csvUnverified) {
     add({ line: u.line, row: null, status: "unverified", code: u.code, reason: u.reason, items: [] });
@@ -131,25 +185,39 @@ export async function runCheck(
       const items: CheckItem[] = [];
       const seen = new Set<string>();
       for (const cve of vendor.cves) {
-        if (typeof cve.id !== "string" || cve.state === "withdrawn") continue;
-        const entries = (Array.isArray(cve.entries) ? cve.entries : []).filter((e) => isObj(e) && e.product === d.product);
+        const id = cve.id as string;
+        const entries = (cve.entries as Record<string, unknown>[]).filter((e) => e.product === d.product);
         if (entries.length === 0) continue;
         const published = entries.map((e) => ({ ...e, vendor: d.vendor, defaultStatus: e.default_status, profile: product?.profile ?? "" }));
-        let v: { status: VerdictStatus; reason: string; note?: string };
+        let v: Verdict;
         try {
           // The CSV model column is informational only (csv-spec section 5): no platform is passed.
           v = evaluate(published as unknown as NormalizedEntry[], { version: d.row.version, versionPattern: product?.pattern ?? null });
         } catch {
           v = { status: "unverified", reason: "the published rules could not be compared" };
         }
-        seen.add(cve.id);
+        seen.add(id);
         items.push({
-          cve: cve.id,
+          cve: id,
           verdict: v.status,
           reason: v.reason,
           note: v.note ?? null,
           code: null,
+          fix: fixOf(v),
           priority: prioritise({ verdict: v.status, cve }, d.row, signals),
+        });
+      }
+      // D-13: a CVE listed under an unmapped product string may apply to any device of the vendor.
+      for (const id of vendor.unmapped) {
+        seen.add(id);
+        items.push({
+          cve: id,
+          verdict: "unverified",
+          reason: UNMAPPED_REASON,
+          note: null,
+          code: "unmapped_product",
+          fix: null,
+          priority: prioritise({ verdict: "unverified", cve: { id } }, d.row, signals),
         });
       }
       for (const id of d.missingRecords) {
@@ -160,17 +228,24 @@ export async function runCheck(
           reason: MISSING_REASON,
           note: null,
           code: "record_missing",
+          fix: null,
           priority: prioritise({ verdict: "unverified", cve: { id } }, d.row, signals),
         });
       }
-      add({ line: d.line, row: d.row, status: "checked", code: null, reason: null, items });
+      if (vendor.unmappedNoList) {
+        add({ line: d.line, row: d.row, status: "unverified", code: "unmapped_product", reason: UNMAPPED_DEVICE_REASON, items });
+      } else {
+        add({ line: d.line, row: d.row, status: "checked", code: null, reason: null, items });
+      }
     }
   }
   devices.sort((a, b) => a.line - b.line);
 
   const counts = zero();
   for (const d of devices) for (const k of Object.keys(counts) as VerdictStatus[]) counts[k] += d.counts[k];
-  const result: CheckResult = { devices, counts, signalsAvailable: signals.ok };
+  const withdrawn = new Set<string>();
+  for (const vp of vendors.values()) for (const id of (await vp as { withdrawn?: string[] }).withdrawn ?? []) withdrawn.add(id);
+  const result: CheckResult = { devices, counts, signalsAvailable: signals.ok, withdrawn: [...withdrawn].sort() };
   await (args.stateWriter ?? noop).write(result);
   await (args.outputWriter ?? noop).write(result);
   return { ok: true, result };
