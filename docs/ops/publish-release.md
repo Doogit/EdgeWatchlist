@@ -189,6 +189,10 @@ npx supabase db query --remote --read-only "select split_part(name, '.', 1) as f
 
 The second gives each vendor file's versions in the bucket (one per change, kept 7 days after it was replaced), so its change rate.
 
+## Recovery: the bucket was wiped
+
+A handler uploads a data file only when its bytes differ from the current file in `ops.publish_files`, so after a wipe it would skip every file the bucket no longer holds. Clear the record, then queue one publish per kind (`publish_vendor` per vendor, `publish_signals`, `publish_catalog`; each vendor publish queues its products' `publish_safe_versions`, and each written file queues `publish_index`): `npx supabase db query --remote "delete from ops.publish_files; select ops.publish_bootstrap();"`. No index goes up until catalog, signals and safe-versions are all current again; read back `select kind, count(*) from ops.publish_files group by kind`.
+
 ## Rollback
 
 Publishing cannot be unpublished by a deploy: files already in the bucket stay public. Files already written stay public. To stop further publishing:
