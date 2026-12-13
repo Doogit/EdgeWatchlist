@@ -196,7 +196,7 @@ const owners = (vendor: string, product: string) => {
   return out;
 };
 
-test("NP0: 62 new products, unique slugs, each once across all vendor files", () => {
+test("NP0: the 62 new slugs are unique and each appears in exactly one vendor file", () => {
   assert.equal(NEW.length, 62);
   assert.equal(new Set(NEW.map((n) => n.slug)).size, 62);
   const all = VENDORS.flatMap((v) => files[v].products.map((p) => p.slug));
