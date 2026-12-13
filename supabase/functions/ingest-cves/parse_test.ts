@@ -26,6 +26,7 @@ import {
   filterRefs,
   type InvalidItem,
   LIMITS,
+  MAX_ADP_ISSUES,
   normalizeUpstreamAt,
   type ParseHooks,
   type ParseOutcome,
@@ -1129,8 +1130,9 @@ Deno.test("U2.10d (+) a WatchGuard two-part head keeps exact_only true: the open
 
 // ------------------------------------------- ADP containers checked one by one
 // D-47 (2026-12-13): only CNA data decides a verdict, so ADP data must not be able to remove one. Each ADP
-// container is checked on its own (entry count, depth, bad text, shape); a failing one is dropped from the
-// entries and from the stored raw, with one invalid_record issue naming it, and the record is still stored.
+// container is checked on its own (entry count, depth, bad text, shape), with one invalid_record issue naming a
+// failing one, and the record is still stored. Bad text or excess depth drops the container from the entries and
+// the stored raw; a count or shape failure drops only its notes, and it stays in raw as a CVSS and SSVC source.
 // Real shapes: CVE-2024-20481 (Cisco ASA/FTD, in scope) has 2 CNA and 287 CISA-ADP entries; Red Hat's
 // redhat-SADP container holds 1,168 to 2,748 entries on 7 Go/urllib3/grpc records (2026-12-12).
 
@@ -1147,19 +1149,23 @@ function cisco20481Shape(): Json {
 }
 const adpDrops = (o: ParseOutcome) => o.issues.filter((i) => i.kind === "invalid_record");
 const adpNames = (raw: unknown): string[] => ((raw as Json).containers.adp ?? []).map((a: Json) => a.providerMetadata?.shortName);
-// `label` is "adp[<index in the fetched list>]", then the shortName when it is usable text.
-function oneDrop(o: ParseOutcome, label: string, why: RegExp, what: string): void {
+// The row names the container by its shortName ("" when it has no usable one) and a hash of its content, never
+// by its index: re-parsing the stored raw, which lacks the dropped containers, must give the same row.
+const ADP_ID = /^[0-9a-f]{12} /;
+function oneDrop(o: ParseOutcome, name: string, why: RegExp, what: string): void {
   const d = adpDrops(o);
   eq(d.length, 1, `${what}: one issue row for the dropped container`);
   eq([d[0].vendor_raw, d[0].product_raw], ["", ""], `${what}: row key fields as other record issues`);
-  ok(d[0].raw_value.startsWith(`ADP container ${label} `) || d[0].raw_value.startsWith(`ADP container ${label}:`), `${what}: names the container: ${d[0].raw_value}`);
+  const head = name === "" ? "ADP container #" : `ADP container ${name} #`;
+  ok(d[0].raw_value.startsWith(head) && ADP_ID.test(d[0].raw_value.slice(head.length)), `${what}: names the container: ${d[0].raw_value}`);
+  ok(!/adp\[\d/.test(d[0].raw_value), `${what}: no index in the row: ${d[0].raw_value}`);
   ok(/dropped/.test(d[0].raw_value), `${what}: says what was dropped: ${d[0].raw_value}`);
   ok(why.test(d[0].raw_value), `${what}: gives the reason ${why}: ${d[0].raw_value}`);
   ok(!/^record /.test(d[0].raw_value), `${what}: not the invalid_record text of a whole record`);
   ok(d[0].raw_value.length <= LIMITS.maxIssueText, `${what}: clipped`);
 }
 
-Deno.test("ADP1 (+) CVE-2024-20481 shape plus a 1,500-entry Red Hat container: CNA rules kept, the container dropped from entries and raw, one issue", async () => {
+Deno.test("ADP1 (+) CVE-2024-20481 shape plus a 1,500-entry Red Hat container: CNA rules kept, its notes dropped, it stays in raw, one issue", async () => {
   const base = cisco20481Shape();
   const baseRow = asRecord(await parse(base), "base");
   const rec = clone(base);
@@ -1171,21 +1177,23 @@ Deno.test("ADP1 (+) CVE-2024-20481 shape plus a 1,500-entry Red Hat container: C
   ok(row.entries.some((e) => e.container === "cna" && e.vendor_id === vendorId("cisco")), "CNA entry mapped to Cisco");
   eq(row.entries.filter((e) => e.container === "CISA-ADP").length, 287, "CISA-ADP entries kept");
   eq(row.entries.filter((e) => e.container === "redhat-SADP").length, 0, "no Red Hat entries");
-  eq(adpNames(row.raw), ["CISA-ADP"], "raw holds only the kept container");
-  eq(row.raw, base, "raw is the record minus the dropped container");
+  // Too many entries is no bad text, so the container stays in raw (only bad text or depth would fail the jsonb insert).
+  eq(adpNames(row.raw), ["CISA-ADP", "redhat-SADP"], "raw keeps the container");
+  eq(row.raw, rec, "raw is the whole record");
   eq(row.raw_sha256, await sha256Hex(text), "raw_sha256 is the hash of the fetched text");
-  oneDrop(o, "adp[1] redhat-SADP", /1000/, "1,500 entries");
+  oneDrop(o, "redhat-SADP", /1000/, "1,500 entries");
+  ok(/notes dropped/.test(adpDrops(o)[0].raw_value), `only the notes are dropped: ${adpDrops(o)[0].raw_value}`);
   eq(adpDrops(o)[0].cve_id, "CVE-2026-20191", "issue cve_id");
   eq(o.issues.filter((i) => i.kind !== "invalid_record"), baseRow._issues, "other issues unchanged");
 });
 
 Deno.test("ADP2 (+) U+0000 or an unpaired surrogate in an ADP container drops that container only", async () => {
   const cases: [string, (c: Json) => void, string][] = [
-    ["NUL in an entry", (c) => (c.affected[0].product = "rhel\u0000"), "adp[1] redhat-SADP"],
-    ["lone surrogate in a field nothing reads", (c) => (c.x_note = "x\uD83D"), "adp[1] redhat-SADP"],
-    ["NUL in a key", (c) => (c["bad\u0000key"] = 1), "adp[1] redhat-SADP"],
-    // The short name itself is bad text: the row names the container by its index only.
-    ["lone surrogate in the short name", (c) => (c.providerMetadata.shortName = "redhat\uDBFF"), "adp[1]"],
+    ["NUL in an entry", (c) => (c.affected[0].product = "rhel\u0000"), "redhat-SADP"],
+    ["lone surrogate in a field nothing reads", (c) => (c.x_note = "x\uD83D"), "redhat-SADP"],
+    ["NUL in a key", (c) => (c["bad\u0000key"] = 1), "redhat-SADP"],
+    // The short name itself is bad text: the row names the container by its content hash only.
+    ["lone surrogate in the short name", (c) => (c.providerMetadata.shortName = "redhat\uDBFF"), ""],
   ];
   for (const [what, mutate, name] of cases) {
     const rec = cisco20481Shape();
@@ -1214,10 +1222,10 @@ Deno.test("ADP3 (+) an ADP container nested past the depth limit is dropped; the
   const o = await parseRecord(JSON.stringify(rec, null, 2), itemFor(rec), CATALOG);
   const row = asRecord(o, "deep ADP");
   eq(adpNames(row.raw), ["CISA-ADP"], "dropped from raw");
-  oneDrop(o, "adp[1] deep-ADP", /nested deeper/, "deep ADP");
+  oneDrop(o, "deep-ADP", /nested deeper/, "deep ADP");
 });
 
-Deno.test("ADP4 (+) two ADP containers are judged on their own: CISA-ADP kept, a too-large Red Hat container dropped, whatever the order", async () => {
+Deno.test("ADP4 (+) two ADP containers are judged on their own: CISA-ADP kept, a too-large Red Hat container loses its notes, whatever the order", async () => {
   for (const order of ["rh-first", "cisa-first"]) {
     const rec = cisco20481Shape();
     const rh = adpContainer("redhat-SADP", LIMITS.maxAffectedEntries + 1);
@@ -1225,9 +1233,10 @@ Deno.test("ADP4 (+) two ADP containers are judged on their own: CISA-ADP kept, a
     else rec.containers.adp.push(rh);
     const o = await parse(rec);
     const row = asRecord(o, order);
-    eq(adpNames(row.raw), ["CISA-ADP"], `${order}: only CISA-ADP in raw`);
+    eq(row.raw, rec, `${order}: both containers in raw`);
     eq(row.entries.filter((e) => e.container === "CISA-ADP").length, 287, `${order}: CISA-ADP entries kept`);
-    oneDrop(o, order === "rh-first" ? "adp[0] redhat-SADP" : "adp[1] redhat-SADP", /1000/, order);
+    eq(row.entries.filter((e) => e.container === "redhat-SADP").length, 0, `${order}: no Red Hat notes`);
+    oneDrop(o, "redhat-SADP", /1000/, order);
   }
 });
 
@@ -1248,7 +1257,7 @@ Deno.test("ADP5 (+) CNA and ADP entries no longer share one limit; kept ADP entr
   eq(adpNames(r2.raw), ["CISA-ADP", "first-ADP", "second-ADP"], "the later container stays in raw");
   eq(r2.raw, two, "raw is the whole record");
   eq(r2.entries.filter((e) => e.container !== "cna").length, 600, "kept ADP entries");
-  oneDrop(o, "adp[2] second-ADP", /1000/, "over the total");
+  oneDrop(o, "second-ADP", /1000/, "over the total");
   ok(/notes dropped/.test(adpDrops(o)[0].raw_value), `only the notes are dropped: ${adpDrops(o)[0].raw_value}`);
   // CISA-ADP after a 1000-entry container: its CVSS still counts (D-34 ranks on it).
   const cisaLate = clone(sonicwallRec) as Json;
@@ -1260,7 +1269,7 @@ Deno.test("ADP5 (+) CNA and ADP entries no longer share one limit; kept ADP entr
   const rc = asRecord(oc, "CISA-ADP after 1000");
   eq([rc.cvss_source, rc.cvss_score], ["CISA-ADP", 8.8], "CVSS from CISA-ADP");
   eq(adpNames(rc.raw), ["big-ADP", "CISA-ADP"], "CISA-ADP stays in raw (SSVC source)");
-  oneDrop(oc, "adp[1] CISA-ADP", /1000/, "CISA-ADP notes over the total");
+  oneDrop(oc, "CISA-ADP", /1000/, "CISA-ADP notes over the total");
   // One container of exactly 1000 entries is kept.
   const one = clone(ciscoRec) as Json;
   one.containers.adp = [adpContainer("redhat-SADP", LIMITS.maxAffectedEntries)];
@@ -1283,17 +1292,28 @@ Deno.test("ADP6 (+) a dropped container is never a CVSS or SSVC source", async (
   eq([row.cvss_version, row.cvss_score, row.cvss_source], [null, null, null], "no CVSS from the dropped container");
   // ops.ssvc_refresh reads SSVC from the CISA-ADP container in the stored raw: it is gone, so SSVC is not assessed.
   ok(!adpNames(row.raw).includes("CISA-ADP"), "CISA-ADP gone from raw");
-  oneDrop(o, `adp[${cisa}] CISA-ADP`, /U\+0000|surrogate/, "CISA-ADP");
+  oneDrop(o, "CISA-ADP", /U\+0000|surrogate/, "CISA-ADP");
+  // A clean CISA-ADP container that only fails on its entry count keeps its CVSS and stays in raw (SSVC).
+  const big = clone(sonicwallRec) as Json;
+  big.containers.adp[cisa].affected = Array.from({ length: LIMITS.maxAffectedEntries + 1 }, () => clone(big.containers.cna.affected[0]));
+  const ob = await parse(big);
+  const rb = asRecord(ob, "sonicwall, CISA-ADP over 1000 entries");
+  eq([rb.cvss_source, rb.cvss_score], ["CISA-ADP", 8.8], "CVSS from the oversized CISA-ADP container");
+  ok(adpNames(rb.raw).includes("CISA-ADP"), "CISA-ADP stays in raw");
+  eq(rb.entries.filter((e) => e.container === "CISA-ADP").length, 0, "no CISA-ADP notes");
+  oneDrop(ob, "CISA-ADP", /notes dropped.*1000/, "oversized CISA-ADP");
 });
 
-Deno.test("ADP7 (+) an ADP container with a malformed affected list is dropped, not the record", async () => {
+Deno.test("ADP7 (+) an ADP container with a malformed affected list loses its notes, not the record; it stays in raw", async () => {
   const rec = cisco20481Shape();
   const c = adpContainer("redhat-SADP", 2);
   c.affected[1].versions = "not a list";
   rec.containers.adp.push(c);
   const o = await parse(rec);
-  eq(adpNames(asRecord(o, "malformed ADP").raw), ["CISA-ADP"], "dropped from raw");
-  oneDrop(o, "adp[1] redhat-SADP", /versions/, "malformed ADP");
+  const row = asRecord(o, "malformed ADP");
+  eq(adpNames(row.raw), ["CISA-ADP", "redhat-SADP"], "kept in raw");
+  eq(row.entries.filter((e) => e.container === "redhat-SADP").length, 0, "no notes from it");
+  oneDrop(o, "redhat-SADP", /notes dropped.*versions/, "malformed ADP");
 });
 
 Deno.test("ADP8 (+) a REJECTED record with a bad ADP container is stored withdrawn without it", async () => {
@@ -1304,7 +1324,7 @@ Deno.test("ADP8 (+) a REJECTED record with a bad ADP container is stored withdra
   const row = asRecord(o, "rejected");
   eq(row.state, "withdrawn", "state");
   eq(adpNames(row.raw), [], "dropped from raw");
-  oneDrop(o, "adp[0] redhat-SADP", /U\+0000|surrogate/, "rejected");
+  oneDrop(o, "redhat-SADP", /U\+0000|surrogate/, "rejected");
 });
 
 Deno.test("ADP9 (-) an out-of-scope record with a too-large ADP container is out_of_scope, with no issue row (the Red Hat records)", async () => {
@@ -1364,12 +1384,16 @@ Deno.test("ADP14 (-) an adp value that is not a list of objects still makes the 
   }
 });
 
-Deno.test("ADP15 (+) two dropped containers with the same name and reason get distinct issue rows", async () => {
+Deno.test("ADP15 (+) two failing containers with the same name and reason get distinct issue rows; identical ones share one", async () => {
   const rec = clone(ciscoRec) as Json;
-  rec.containers.adp.push(adpContainer("redhat-SADP", 1001), adpContainer("redhat-SADP", 1001));
+  rec.containers.adp.push(adpContainer("redhat-SADP", 1001), adpContainer("redhat-SADP", 1002));
   const values = adpDrops(await parse(rec)).map((i) => i.raw_value);
   eq(values.length, 2, "two rows");
   ok(values[0] !== values[1], `distinct raw_value (the row key): ${JSON.stringify(values)}`);
+  // The same container twice is one row: its key is its content, not its place.
+  const twice = clone(ciscoRec) as Json;
+  twice.containers.adp.push(adpContainer("redhat-SADP", 1001), adpContainer("redhat-SADP", 1001));
+  eq(adpDrops(await parse(twice)).length, 1, "one row for identical containers");
 });
 
 Deno.test("ADP16 (+) an unnamed kept container has the same label at ingest and when its stored raw is re-parsed", async () => {
@@ -1383,6 +1407,50 @@ Deno.test("ADP16 (+) an unnamed kept container has the same label at ingest and 
   eq(first.cvss_source, again.cvss_source, "cvss_source");
   eq(first.entries.map((e) => e.container), again.entries.map((e) => e.container), "entry containers");
   eq(first.cvss_source, "adp0", "labelled by its index in the stored raw");
+  // An empty or blank shortName is no name: the label is never "".
+  for (const blank of ["", "  "]) {
+    const r = clone(rec);
+    r.containers.adp[1].providerMetadata.shortName = blank;
+    r.containers.adp[0].providerMetadata.shortName = blank;
+    const o = await parse(r);
+    eq(asRecord(o, `shortName ${JSON.stringify(blank)}`).cvss_source, "adp0", `shortName ${JSON.stringify(blank)}: cvss_source`);
+    oneDrop(o, "", /U\+0000|surrogate/, `shortName ${JSON.stringify(blank)}`);
+  }
+});
+
+// A jsonb-like round trip: Postgres returns object keys in its own order. Reverse-sorted here, so the order
+// differs from both the fetched text and a plain sort.
+function jsonbLike(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(jsonbLike);
+  if (v !== null && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(o).sort().reverse().map((k) => [k, jsonbLike(o[k])]));
+  }
+  return v;
+}
+
+Deno.test("ADP19 (+) re-parsing the stored raw (as re-normalise does) gives no ADP issue row that ingest did not", async () => {
+  const rec = clone(sonicwallRec) as Json;
+  const cisa = rec.containers.adp.find((a: Json) => a.providerMetadata?.shortName === "CISA-ADP");
+  rec.containers.adp = [
+    { ...adpContainer("bad-ADP", 1), x_note: "\u0000" }, // removed from raw
+    adpContainer("big-ADP", LIMITS.maxAffectedEntries + 1), // notes dropped, kept in raw
+    cisa,
+    adpContainer("bad-ADP", 2, { vendor: "\u0000" }), // removed from raw
+    ...Array.from({ length: 12 }, (_, i) => ({ providerMetadata: { shortName: `shape-${i}` }, affected: 1 })), // notes dropped
+  ];
+  const first = await parse(rec);
+  const row = asRecord(first, "ingest");
+  eq(adpNames(row.raw), ["big-ADP", "CISA-ADP", ...Array.from({ length: 12 }, (_, i) => `shape-${i}`)], "bad-text containers removed from raw");
+  const again = await parseRecord(JSON.stringify(jsonbLike(row.raw)), itemFor(rec), CATALOG);
+  const before = new Set(adpDrops(first).map((i) => i.raw_value));
+  const after = adpDrops(again).map((i) => i.raw_value);
+  ok(after.length > 0, "the re-parse reports the kept failing containers");
+  for (const v of after) ok(before.has(v), `re-parse row not opened at ingest: ${v}\ningest rows: ${JSON.stringify([...before], null, 1)}`);
+  eq([asRecord(again, "re-parse").cvss_source, row.cvss_source], ["CISA-ADP", "CISA-ADP"], "CVSS source on both paths");
+  ok(adpDrops(first).length <= MAX_ADP_ISSUES + 1, "bounded rows");
+  ok(adpDrops(first).some((i) => /^More ADP containers/.test(i.raw_value)), "a summary row at ingest");
+  ok(!adpDrops(first).some((i) => /\d+ more ADP/.test(i.raw_value)), "the summary row has no count that a re-parse would change");
 });
 
 Deno.test("ADP17 (+) a record with very many failing ADP containers is stored with a bounded number of issue rows", async () => {
@@ -1394,14 +1462,15 @@ Deno.test("ADP17 (+) a record with very many failing ADP containers is stored wi
   const ms = performance.now() - t0;
   const row = asRecord(o, "200,000 bad containers");
   ok(row.entries.some((e) => e.container === "cna" && e.vendor_id === vendorId("cisco")), "CNA rules kept");
-  eq(adpNames(row.raw), [], "no container in raw");
+  // A malformed affected value is no bad text: the first 100 stay in raw without notes; the rest are dropped unexamined.
+  eq(adpNames(row.raw).length, 100, "the examined containers stay in raw");
   const drops = adpDrops(o);
   ok(drops.length >= 2 && drops.length <= 11, `at most 10 per-container rows plus one summary: ${drops.length}`);
-  ok(drops.some((i) => /199,?990 more ADP containers dropped/.test(i.raw_value)), `summary row counts the rest: ${drops.at(-1)?.raw_value}`);
+  ok(/^More ADP containers dropped or without notes/.test(drops.at(-1)?.raw_value ?? ""), `summary row for the rest: ${drops.at(-1)?.raw_value}`);
   ok(ms < 5000, `parse took ${Math.round(ms)} ms`);
 });
 
-Deno.test("ADP18 (+) only the first ADP containers are examined; the rest are dropped and counted in one row", async () => {
+Deno.test("ADP18 (+) only the first ADP containers are examined; the rest are dropped with one row", async () => {
   const rec = clone(ciscoRec) as Json;
   rec.containers.adp = Array.from({ length: 150 }, (_, i) => adpContainer(`ok-${i}`, 1));
   const o = await parse(rec);
@@ -1410,7 +1479,7 @@ Deno.test("ADP18 (+) only the first ADP containers are examined; the rest are dr
   eq(row.entries.filter((e) => e.container !== "cna").length, 100, "their notes kept");
   const drops = adpDrops(o);
   eq(drops.length, 1, "one summary row");
-  ok(/^50 more ADP containers dropped/.test(drops[0].raw_value), `summary: ${drops[0].raw_value}`);
+  ok(/^More ADP containers dropped or without notes, record kept/.test(drops[0].raw_value), `summary: ${drops[0].raw_value}`);
 });
 
 Deno.test("ADP12 (-) well-formed ADP containers under the limit are stored as today", async () => {
