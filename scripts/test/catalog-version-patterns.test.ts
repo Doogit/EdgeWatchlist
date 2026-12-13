@@ -773,8 +773,6 @@ for (const [id, entries, slug, version] of [
   ["CVE-2026-21633", PROTECT_21633, "unifi-protect-application", "6.0.34"],
   ["CVE-2026-21633", PROTECT_21633, "unifi-protect-application", "5.3.45"],
   ["CVE-2025-52665", ACCESS_52665, "unifi-access-application", "4.0.20"],
-  // CVE-2024-42028: "8.4.62 and earlier", written as 8.4.62 to <= 8.4.62 (one point).
-  ["CVE-2024-42028", NETWORK_42028, "unifi-network-application", "8.3.32"],
   // CVE-2026-116837: LTU PTP 0 to < 1.5.7; a 2.x line, if PTP radios run one, would be cleared.
   ["CVE-2026-116837", LTU_PTP_116837, "ltu-ptp", "2.4.2"],
 ] as const)
@@ -782,6 +780,12 @@ for (const [id, entries, slug, version] of [
     assert.ok(get(slug).version_pattern == null, `${slug} must stay held`);
     assert.equal(evaluate(entries.map((a) => normalizeEntry(a)), { version, versionPattern: UNIFI }).status, "not_affected");
   });
+// CVE-2024-42028: "8.4.62 and earlier", written as 8.4.62 to <= 8.4.62 (one point). Since NORMALIZER_VERSION 8 (U2.10e) the
+// single-point shape is unparsed, so an earlier version is unverified, not cleared: the hold reason is gone, and
+// unifi-network-application may take the pattern after a re-check (the catalog still holds it here).
+test("H-why: CVE-2024-42028 unifi-network-application 8.3.32 is unverified under the UniFi pattern (hold reason gone)", () => {
+  assert.equal(evaluate(NETWORK_42028.map((a) => normalizeEntry(a)), { version: "8.3.32", versionPattern: UNIFI }).status, "unverified");
+});
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
   const files = VENDORS.map((v) => {
