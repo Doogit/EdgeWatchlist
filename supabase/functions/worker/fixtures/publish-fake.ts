@@ -107,12 +107,24 @@ export interface SignalRow {
   ssvc_technical_impact: string | null;
 }
 
-// The catalog file's vendors[] as published (schemas/v1/catalog.1.0.schema.json); the publisher wraps it.
+// A catalog lifecycle row (D-67; products.trains, 0020), as the catalog file and the database hold it.
+export interface TrainRow {
+  train: string;
+  eol_date: string | null;
+  status: string;
+  source_url: string | null;
+  as_of: string;
+}
+
+// The catalog file's vendors[] as published (schemas/v1/catalog.1.1.schema.json); the publisher wraps it.
+// U3.11 (0023): hosts, hardware_eol_url, trains and upgrade_url, each null when not recorded.
 export interface CatalogSource {
   vendors: {
     slug: string;
     name: string;
     profile: string;
+    hosts?: string[] | null;
+    hardware_eol_url?: string | null;
     products: {
       slug: string;
       name: string;
@@ -121,6 +133,8 @@ export interface CatalogSource {
       version_hint?: string;
       platforms: string[];
       aliases: { source: string; vendor: string; product: string }[];
+      trains?: TrainRow[] | null;
+      upgrade_url?: string | null;
     }[];
     out_of_scope: { source: string; vendor: string; product: string; reason: string }[];
   }[];
@@ -130,8 +144,9 @@ export interface SafeVersionSource {
   product: { slug: string; vendor: string; version_pattern: string | null }; // vendor = the vendor slug
   cves: { cve_id: string; state: "published" | "withdrawn"; entries: StoredEntry[] }[]; // CNA entries of this product
   unmapped_count: number;
-  known_trains: string[]; // trains known from elsewhere (catalog lifecycle rows from U3.10); passed as knownTrains
+  known_trains: string[]; // trains known from elsewhere; passed as knownTrains
   as_of: string; // the data date; the file must not use the wall clock
+  trains?: TrainRow[] | null; // the product's catalog lifecycle rows (U3.11, 0023); null when not recorded
 }
 
 export interface PublishDb {
@@ -175,7 +190,16 @@ export interface PublishDeps {
 // ------------------------------------------------------------------ catalog files
 
 export interface CatalogFile {
-  vendor: { slug: string; name: string; profile: string; vendor_strings?: string[]; own_filers?: string[]; own_filer_org_ids?: string[] };
+  vendor: {
+    slug: string;
+    name: string;
+    profile: string;
+    vendor_strings?: string[];
+    own_filers?: string[];
+    own_filer_org_ids?: string[];
+    hosts?: string[];
+    hardware_eol_url?: string;
+  };
   products: {
     slug: string;
     name: string;
@@ -185,6 +209,8 @@ export interface CatalogFile {
     platforms?: string[];
     partial_exact_lists?: boolean;
     aliases?: { source: string; vendor: string; product: string }[];
+    trains?: TrainRow[];
+    upgrade_url?: string;
   }[];
   out_of_scope?: { source: string; vendor: string; product: string; reason: string }[];
 }
@@ -283,7 +309,15 @@ export function makeWorld(
   const rev = <T>(xs: T[]): T[] => (opts.reverse ? [...xs].reverse() : [...xs]);
   const retired = new Set(opts.retired ?? []);
   const catalog: Catalog = { vendors: [], aliases: [], partialListProductIds: [] };
-  const products: { id: number; slug: string; vendorId: number; vendorSlug: string; pattern: string | null; retired: boolean }[] = [];
+  const products: {
+    id: number;
+    slug: string;
+    vendorId: number;
+    vendorSlug: string;
+    pattern: string | null;
+    retired: boolean;
+    trains: TrainRow[] | null;
+  }[] = [];
   let pid = 0;
   catalogFiles.forEach((f, i) => {
     const vendorId = i + 1;
@@ -297,6 +331,7 @@ export function makeWorld(
         vendorSlug: f.vendor.slug,
         pattern: p.version_pattern ?? null,
         retired: retired.has(p.slug),
+        trains: p.trains !== undefined ? structuredClone(p.trains) : null,
       });
       if (p.partial_exact_lists === true) catalog.partialListProductIds.push(pid);
       for (const a of p.aliases ?? []) {
@@ -478,6 +513,8 @@ export function makeWorld(
           slug: f.vendor.slug,
           name: f.vendor.name,
           profile: f.vendor.profile,
+          hosts: f.vendor.hosts !== undefined ? [...f.vendor.hosts] : null,
+          hardware_eol_url: f.vendor.hardware_eol_url ?? null,
           products: f.products.map((p) => ({
             slug: p.slug,
             name: p.name,
@@ -486,6 +523,9 @@ export function makeWorld(
             ...(p.version_hint !== undefined ? { version_hint: p.version_hint } : {}),
             platforms: p.platforms ?? [],
             aliases: (p.aliases ?? []).map((a) => ({ source: a.source, vendor: a.vendor, product: a.product })),
+            // 0023: jsonb keys come back in jsonb's own order, not the catalog file's.
+            trains: p.trains !== undefined ? p.trains.map((r) => ({ as_of: r.as_of, eol_date: r.eol_date, source_url: r.source_url, status: r.status, train: r.train })) : null,
+            upgrade_url: p.upgrade_url ?? null,
           })),
           out_of_scope: (f.out_of_scope ?? []).map((a) => ({ source: a.source, vendor: a.vendor, product: a.product, reason: a.reason })),
         })),
@@ -507,6 +547,7 @@ export function makeWorld(
         unmapped_count: new Set(vendorUnmapped(p.vendorId).map((u) => u.product_raw)).size,
         known_trains: [...(w.knownTrains.get(slug) ?? [])],
         as_of: AS_OF,
+        trains: p.trains !== null ? structuredClone(p.trains) : null,
       });
     },
     saveSafeVersionRows(product, rows) {

@@ -587,6 +587,18 @@ test("a train no bound names gets no row; the caller's known trains give it one,
   expectRow(rowOf(known, "25.07"), "no_fix", null, null, 1, 0);
 });
 
+test("a known train no bound names never gets a version: a covering fix in a later train, or spelled as another train", () => {
+  // U3.11 passes every catalog train key as a known train. Such a row is covered either by a range whose fix lies in
+  // a later train (no_fix) or by one whose bound is the train by value but spelled as another ("7.08.3" against key
+  // "7.8"): evaluate() reads the train from the spelling, so the row is unparsed, never clear_from.
+  const later = build([[fortiOS([lt("7.6.0", "7.10.2")])]], { knownTrains: ["7.8"] });
+  expectRow(rowOf(later, "7.8"), "no_fix", null, null, 1, 0);
+  const padded = build([[fortiOS([lt("7.08.0", "7.08.3")])]], { knownTrains: ["7.8"] });
+  assert.ok(!padded.some((r) => r.train === "7.8" && r.lowest_clear !== null), "no version for 7.8");
+  expectRow(rowOf(padded, "7.8"), "unparsed", null, null);
+  for (const r of [...later, ...padded]) if (r.lowest_clear === null) assert.equal(r.lowest_clear_kind, null);
+});
+
 test("a caller-supplied train that is not two numeric components gives no version", () => {
   const a = fortiOS([lt("7.0.0", "7.0.5")]);
   const rows = build([[a]], { knownTrains: ["7", "7.x", "7.0.1", "seven"] });

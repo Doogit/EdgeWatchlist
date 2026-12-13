@@ -45,8 +45,9 @@ Design choices that trade one user against another favour the MSP (D-09).
 
 Each story has acceptance criteria the build must meet. The phase is the roadmap phase that delivers it (D-46).
 
-### S1. Look up the lowest clear version, with no input (Phase 3)
-- For each catalog product and release train, a public table gives the lowest version with no known affected rule (D-39 (1)).
+### S1. Look up the lowest version with no listed CVE, with no input (Phase 3)
+- For each catalog product and release train, a public table gives the "lowest version with no listed CVE": the lowest version with no known affected rule (D-39 (1), D-68). The fields keep their names `lowest_clear` and `lowest_clear_kind` (D-47).
+- Each row has an end-of-life column from the catalog's lifecycle rows (D-67): supported, end of life, or unknown when no row covers the train; a row checked more than 12 months ago shows as stale. It never changes the version given or the row's status.
 - Where a train has a CVE with no fixed version, only enumerated versions, unparsed data or unmapped product strings, the row says so and gives no version. The word "safe" is not used.
 - CVEs that did not mention a train are counted as "not mentioned", not as clear (D-21).
 - Each row states its data date and the coverage window.

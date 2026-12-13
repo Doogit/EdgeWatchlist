@@ -80,6 +80,61 @@ test("the publisher's real output validates against every 1.x schema of its kind
   assert.deepEqual([...seen].sort(), ["catalog", "index", "safe-versions", "signals", "vendor"], "every published kind was checked");
 });
 
+// U3.11 (D-67, D-47): with catalog lifecycle rows, the publisher writes catalog 1.1 (trains, upgrade_url, hosts,
+// hardware_eol_url) and safe-versions 1.1 (an `eol` per row, from the train's row or the product's "*" row), and both
+// still validate against every 1.x schema of their kind, old and new.
+test("U3.11 with lifecycle rows, catalog 1.1 and safe-versions 1.1 with eol validate against every 1.x schema of their kind", async () => {
+  const { makePublishHandlers } = await api();
+  assert.equal(typeof makePublishHandlers, "function", "publish.ts exports makePublishHandlers");
+  assert.ok(schemasOf("safe-versions").some((s) => s.endsWith("safe-versions.1.1.schema.json")), "safe-versions.1.1.schema.json exists");
+
+  const forti = readJson("catalog/vendors/fortinet.json") as CatalogFile;
+  forti.vendor.hosts = ["www.fortinet.com", "support.fortinet.com", "docs.fortinet.com"];
+  forti.vendor.hardware_eol_url = "https://support.fortinet.com/Information/ProductLifeCycle.aspx";
+  const eol74 = { train: "7.4", eol_date: "2026-01-01", status: "end_of_life", source_url: "https://support.fortinet.com/x", as_of: "2026-12-01" };
+  const star = { train: "*", eol_date: null, status: "unknown", source_url: null, as_of: "2026-12-01" };
+  for (const p of forti.products) {
+    if (p.slug === "fortios") {
+      p.trains = [eol74];
+      p.upgrade_url = "https://docs.fortinet.com/upgrade-tool";
+    }
+    if (p.slug === "fortiproxy") p.trains = [star];
+  }
+  const w = makeWorld([forti]);
+  await w.ingest(readJson("supabase/functions/ingest-cves/fixtures/fortinet-CVE-2025-62675.json"), "2026-11-30T10:00:00Z");
+  queueVendor(w, "fortinet");
+  const handlers = makePublishHandlers?.({ storage: w.storage, db: w.db, now: w.now, latestCliVersion: "0.1.0" });
+  await w.drain(handlers as Record<string, Handler>);
+  assert.deepEqual(w.jobs.filter((j) => j.status === "failed").map((j) => `${j.kind}: ${j.last_error}`), [], "no job failed");
+
+  const last = (kind: string) => {
+    const p = [...w.puts].reverse().find((x) => kindOf(x.path) === kind);
+    assert.ok(p, `a ${kind} file was uploaded`);
+    return JSON.parse(textOf(p.body)) as Record<string, unknown>;
+  };
+  const cat = last("catalog") as { schema_version: string; vendors: { hosts: unknown; hardware_eol_url: unknown; products: Record<string, unknown>[] }[] };
+  assert.equal(cat.schema_version, "1.1");
+  assert.deepEqual(cat.vendors[0].hosts, forti.vendor.hosts);
+  assert.equal(cat.vendors[0].hardware_eol_url, forti.vendor.hardware_eol_url);
+  const fortios = cat.vendors[0].products.find((p) => p.slug === "fortios");
+  assert.deepEqual(fortios?.trains, [eol74]);
+  assert.equal(fortios?.upgrade_url, "https://docs.fortinet.com/upgrade-tool");
+  for (const s of schemasOf("catalog")) assert.deepEqual(validate(s, cat), [], `catalog against ${s}`);
+
+  const sv = last("safe-versions") as { schema_version: string; rows: { product: string; train: string; eol?: unknown }[] };
+  assert.equal(sv.schema_version, "1.1");
+  const { train: _t, ...eolOf74 } = eol74;
+  const { train: _s, ...eolOfStar } = star;
+  assert.deepEqual(sv.rows.find((r) => r.product === "fortios" && r.train === "7.4")?.eol, eolOf74, "fortios 7.4 carries its row");
+  const proxy = sv.rows.filter((r) => r.product === "fortiproxy");
+  assert.ok(proxy.length > 0, "fortiproxy has rows");
+  for (const r of proxy) assert.deepEqual(r.eol, eolOfStar, `the '*' row applies to fortiproxy ${r.train}`);
+  for (const r of sv.rows.filter((x) => x.product !== "fortiproxy" && !(x.product === "fortios" && x.train === "7.4"))) {
+    assert.equal("eol" in r, false, `${r.product} ${r.train} has no row: no eol key`);
+  }
+  for (const s of schemasOf("safe-versions")) assert.deepEqual(validate(s, sv), [], `safe-versions against ${s}`);
+});
+
 // U3.7 (C23): the synthetic hostile record (bad reference schemes, markup, an instruction-shaped sentence, RTL,
 // zero-width and control characters) still gives a vendor file that every vendor 1.x schema accepts.
 test("U3.7 the hostile record's vendor file validates against every vendor 1.x schema (C23)", async () => {
