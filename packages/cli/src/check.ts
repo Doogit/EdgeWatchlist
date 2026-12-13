@@ -2,10 +2,11 @@
 // only through U4.18's adapter, and a result model out. The state writer (U4.6) and the output writer
 // (U4.7) are empty interfaces, each called once with the result. Rule 2: every CSV data row is one
 // device in the result; anything not parsed, resolved or compared is `unverified` with a code. Rule 3:
-// no network, and no reason below names a client or device. Rule 5: the published files are data.
+// no network, and no reason from published data names a client or device (a reason that comes from a
+// CSV row or from resolve can: see CheckDevice.reason). Rule 5: the published files are data.
 import { evaluate } from "../../matcher/src/evaluate.ts";
 import type { NormalizedEntry, Verdict, VerdictStatus } from "../../matcher/src/types.ts";
-import { type ValidRow, parseInventoryCsv } from "./csv.ts";
+import { type CsvWarning, type UnverifiedRow, type ValidRow, parseInventoryCsv } from "./csv.ts";
 import { loadLocalFile } from "./local-data.ts";
 import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
 import { resolveFromStore } from "./resolve.ts";
@@ -33,23 +34,46 @@ export type CheckDevice = {
   row: ValidRow | null;
   status: "checked" | "unverified" | "out_of_scope";
   code: string | null;
-  /** Fixed wording only; never fetched text. */
+  /**
+   * Never fetched text, but not always free of input text: a reason from a CSV row (csv-spec section 9)
+   * or from resolve can name the client or device or quote the CSV vendor and product (for example
+   * `conflicting_duplicate`, `vendor_product_unknown`). U4.7's agent mode prints a fixed text by `code`
+   * and aliases names, and never prints this field as it is.
+   */
   reason: string | null;
+  /** The CSV row that failed validation, with its column and other lines; null for every other device. */
+  failed: UnverifiedRow | null;
   /** Out of scope only: the catalog's free text, for human-mode output; never for agent mode (rule 3). */
   catalogReason: string | null;
   items: CheckItem[];
   counts: VerdictCounts;
 };
 
-/** `withdrawn`: ids of the CVEs the read vendor files publish as withdrawn, for U4.6's history. */
-export type CheckResult = { devices: CheckDevice[]; counts: VerdictCounts; signalsAvailable: boolean; withdrawn: string[] };
+/**
+ * `withdrawn`: ids of the CVEs the read vendor files publish as withdrawn, for U4.6's history.
+ * `warnings` and `criticalityNumbersUsed` come from the CSV (csv-spec sections 5, 9 and 10) for U4.7.
+ */
+export type CheckResult = {
+  devices: CheckDevice[];
+  counts: VerdictCounts;
+  signalsAvailable: boolean;
+  withdrawn: string[];
+  warnings: CsvWarning[];
+  criticalityNumbersUsed: boolean;
+};
 
-export type StateWriter = { write(result: CheckResult): void | Promise<void> };
-export type OutputWriter = { write(result: CheckResult): void | Promise<void> };
+/**
+ * What the state step hands on. `history` is U4.6's per-item view (change, first_seen, acknowledged_at)
+ * that the output writer needs (ARCHITECTURE 4.3). `commit` makes the new state final; it runs only after
+ * the output was written, so a failed output write leaves the changes to show again on the next run.
+ */
+export type StateStep = { history?: unknown; commit?: () => void | Promise<void> };
+export type StateWriter = { write(result: CheckResult): void | StateStep | Promise<void | StateStep> };
+export type OutputWriter = { write(result: CheckResult, history?: unknown): void | Promise<void> };
 
 export type CheckOutcome = { ok: true; result: CheckResult } | { ok: false; exitCode: 1 | 2; message: string };
 
-const noop = { write: () => {} };
+const noop: { write(result: CheckResult, history?: unknown): void | StateStep } = { write: () => {} };
 const zero = (): VerdictCounts => ({ affected: 0, unverified: 0, not_affected: 0, not_listed: 0 });
 const countOf = (items: CheckItem[]): VerdictCounts => {
   const c = zero();
@@ -57,6 +81,7 @@ const countOf = (items: CheckItem[]): VerdictCounts => {
   return c;
 };
 
+const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const RUN_SYNC = "run `edge-watchlist sync`";
 
@@ -119,7 +144,12 @@ function catalogIndex(catalog: Record<string, unknown>): Map<string, Product> {
 
 async function loadVendor(store: Store, index: LocalIndex, slug: string): Promise<VendorData> {
   const entry: IndexFileEntry | undefined = index.files.find((f) => f.kind === "vendor" && f.name === slug);
-  if (!entry) return { code: "vendor_file_missing", reason: `the vendor's rules file is not held locally; ${RUN_SYNC}` };
+  if (!entry) {
+    return {
+      code: "vendor_file_missing",
+      reason: `the vendor's rules file is not held locally (it may no longer be published); ${RUN_SYNC}`,
+    };
+  }
   const bytes = store.read(entry.path);
   if (bytes === null || bytes.byteLength !== entry.bytes || (await sha256Hex(bytes)) !== entry.sha256) {
     return { code: "vendor_file_mismatch", reason: `the vendor's rules file is missing or does not match the local index; ${RUN_SYNC}` };
@@ -142,7 +172,7 @@ async function loadVendor(store: Store, index: LocalIndex, slug: string): Promis
   const ids = new Set<string>();
   const withdrawn: string[] = [];
   for (const cve of data.cves as Record<string, unknown>[]) {
-    if (typeof cve.id !== "string" || ids.has(cve.id)) return invalid;
+    if (typeof cve.id !== "string" || !CVE_ID.test(cve.id) || ids.has(cve.id)) return invalid;
     ids.add(cve.id);
     if (cve.state === "withdrawn") {
       withdrawn.push(cve.id);
@@ -154,7 +184,7 @@ async function loadVendor(store: Store, index: LocalIndex, slug: string): Promis
   for (const u of data.unmapped_products) {
     if (!isObj(u) || typeof u.product_raw !== "string") return invalid;
     if (u.cves === undefined) continue;
-    if (Array.isArray(u.cves) && u.cves.every((c) => typeof c === "string")) for (const c of u.cves as string[]) unmapped.add(c);
+    if (Array.isArray(u.cves) && u.cves.every((c) => typeof c === "string" && CVE_ID.test(c))) for (const c of u.cves as string[]) unmapped.add(c);
     else return invalid;
   }
   return {
@@ -186,14 +216,32 @@ export async function runCheck(
   const devices: CheckDevice[] = [];
   // A device that is unverified as a whole counts once as unverified (csv-spec sections 5 and 10).
   // Its own unverified count is added only when no item already counts one, so the totals do not double.
-  const add = (d: Omit<CheckDevice, "counts" | "catalogReason"> & { catalogReason?: string }) => {
+  const add = (d: Omit<CheckDevice, "counts" | "catalogReason" | "failed"> & { catalogReason?: string; failed?: UnverifiedRow }) => {
     const counts = countOf(d.items);
     if (d.status === "unverified" && counts.unverified === 0) counts.unverified++;
-    devices.push({ ...d, catalogReason: d.catalogReason ?? null, counts });
+    devices.push({ ...d, catalogReason: d.catalogReason ?? null, failed: d.failed ?? null, counts });
+  };
+  // A CVE named in missing-records.json is unverified for every device of its vendor (sync wrote it).
+  const missingItems = (d: { row: ValidRow; missingRecords: readonly string[] }, seen: Set<string>, withdrawn: Set<string>): CheckItem[] => {
+    const out: CheckItem[] = [];
+    for (const id of d.missingRecords) {
+      if (seen.has(id) || withdrawn.has(id)) continue;
+      out.push({
+        cve: id,
+        verdict: "unverified",
+        reason: MISSING_REASON,
+        note: null,
+        code: "record_missing",
+        fix: null,
+        updated_at: null,
+        priority: prioritise({ verdict: "unverified", cve: { id } }, d.row, signals),
+      });
+    }
+    return out;
   };
 
   for (const u of resolved.csvUnverified) {
-    add({ line: u.line, row: null, status: "unverified", code: u.code, reason: u.reason, items: [] });
+    add({ line: u.line, row: null, status: "unverified", code: u.code, reason: u.reason, items: [], failed: u });
   }
   for (const d of resolved.devices) {
     if (d.status === "unverified") {
@@ -208,7 +256,14 @@ export async function runCheck(
       }
       const vendor = await vp;
       if ("code" in vendor) {
-        add({ line: d.line, row: d.row, status: "unverified", code: vendor.code, reason: vendor.reason, items: [] });
+        add({
+          line: d.line,
+          row: d.row,
+          status: "unverified",
+          code: vendor.code,
+          reason: vendor.reason,
+          items: missingItems(d, new Set(), new Set()),
+        });
         continue;
       }
       const product = products.get(`${d.vendor}/${d.product}`);
@@ -261,19 +316,7 @@ export async function runCheck(
         else items.push(item);
         seen.add(id);
       }
-      for (const id of d.missingRecords) {
-        if (seen.has(id) || withdrawn.has(id)) continue;
-        items.push({
-          cve: id,
-          verdict: "unverified",
-          reason: MISSING_REASON,
-          note: null,
-          code: "record_missing",
-          fix: null,
-          updated_at: null,
-          priority: prioritise({ verdict: "unverified", cve: { id } }, d.row, signals),
-        });
-      }
+      items.push(...missingItems(d, seen, withdrawn));
       if (vendor.hasUnmapped) {
         add({ line: d.line, row: d.row, status: "unverified", code: "unmapped_product", reason: UNMAPPED_DEVICE_REASON, items });
       } else {
@@ -287,8 +330,16 @@ export async function runCheck(
   for (const d of devices) for (const k of Object.keys(counts) as VerdictStatus[]) counts[k] += d.counts[k];
   const withdrawn = new Set<string>();
   for (const vp of vendors.values()) for (const id of (await vp as { withdrawn?: string[] }).withdrawn ?? []) withdrawn.add(id);
-  const result: CheckResult = { devices, counts, signalsAvailable: signals.ok, withdrawn: [...withdrawn].sort() };
-  await (args.stateWriter ?? noop).write(result);
-  await (args.outputWriter ?? noop).write(result);
+  const result: CheckResult = {
+    devices,
+    counts,
+    signalsAvailable: signals.ok,
+    withdrawn: [...withdrawn].sort(),
+    warnings: parsed.warnings,
+    criticalityNumbersUsed: parsed.criticalityNumbersUsed,
+  };
+  const step = (await (args.stateWriter ?? noop).write(result)) as StateStep | undefined;
+  await (args.outputWriter ?? noop).write(result, step?.history);
+  await step?.commit?.();
   return { ok: true, result };
 }
