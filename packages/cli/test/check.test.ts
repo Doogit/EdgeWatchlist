@@ -605,6 +605,35 @@ Deno.test("U4.5 r1 (+): a withdrawn CVE gives no item and its id is exposed for 
   assert.deepEqual(byLine(r, 3).items.map((i) => [i.cve, i.verdict]), [["CVE-2026-104286", "affected"]]);
 });
 
+Deno.test("U4.5 r4 (-): a vendor in out_of_sync still lists its missing-records CVEs as unverified record_missing items", async () => {
+  const store = await checkStore({
+    index: (i) => (i.out_of_sync = ["fortinet"]),
+    missing: [{ vendor: "fortinet", cve: "CVE-2024-0001", reason: MISSING_REASON }],
+  });
+  const r = await ok(csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,", "Acme,nas-01,QNAP,QTS,5.1.0,,,"]), store);
+  const d = byLine(r, 2);
+  assert.equal(d.code, "data_out_of_sync");
+  assert.deepEqual(d.items.map((i) => [i.cve, i.verdict, i.code]), [["CVE-2024-0001", "unverified", "record_missing"]]);
+  assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 0, not_listed: 0 });
+  assert.ok(!byLine(r, 3).items.some((i) => i.cve === "CVE-2024-0001"), "another vendor's device gets no item");
+});
+
+Deno.test("U4.5 r4 (+): a vendor file with a later 1.x schema_version is read (D-47)", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => (f.schema_version = "1.3"));
+  const d = byLine(await ok(FORTIOS_725, store), 2);
+  assert.equal(d.status, "checked");
+  assert.equal(d.code, null);
+});
+
+Deno.test("U4.5 r4 (-): a withdrawn CVE that still has entries gives no item", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => (f.cves.find((x: Json) => x.id === "CVE-2025-43892").state = "withdrawn"));
+  const r = await ok(FORTIOS_725, store);
+  assert.ok(!byLine(r, 2).items.some((i) => i.cve === "CVE-2025-43892"));
+  assert.deepEqual(r.withdrawn, ["CVE-2025-43892"]);
+});
+
 Deno.test("U4.5 r1 (-): a rule kind, status or key the CLI does not know gives an unverified item (D-47)", async () => {
   const changes: Array<[string, (r: Json) => void]> = [
     ["kind", (r) => (r.kind = "weird")],
