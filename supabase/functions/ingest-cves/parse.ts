@@ -630,39 +630,62 @@ function adpProblem(c: Json, i: number): { why: string } | { list: Json[] } {
   return { list };
 }
 
-/** The container's providerMetadata.shortName, or adp<i> when it has none (or it is bad text, in a dropped container). */
-function adpName(c: Json, i: number): string {
+// Bounds on a hostile record with very many ADP containers (real ones hold a few): only the first
+// MAX_ADP_CONTAINERS are examined, and at most MAX_ADP_ISSUES of them get their own issue row.
+export const MAX_ADP_CONTAINERS = 100;
+export const MAX_ADP_ISSUES = 10;
+
+/** The container's providerMetadata.shortName when it is usable text, else null. */
+function adpShortName(c: Json): string | null {
   const s = isObject(c.providerMetadata) ? c.providerMetadata.shortName : undefined;
-  return typeof s === "string" && !badText(s) ? clip(s, MAX_SHORT_TEXT) : `adp${i}`;
+  return typeof s === "string" && !badText(s) ? clip(s, MAX_SHORT_TEXT) : null;
 }
 
 interface KeptAdp {
   container: Json;
-  name: string;
-  list: Json[];
+  name: string; // the shortName, else adp<index in the stored raw>, so a re-parse of raw gives the same label
+  list: Json[]; // [] when only its notes were dropped
 }
 
 /**
  * Checks each ADP container on its own (D-47, 2026-12-13): only CNA data decides a verdict, so ADP data must not
- * make the record invalid. A container that fails, or that would take the kept ADP entries over
- * maxAffectedEntries in all (containers are taken in record order), is dropped with one issue naming it.
+ * make the record invalid. A container that fails is dropped from the notes and from raw. One that would take the
+ * kept ADP notes over maxAffectedEntries in all (record order) loses only its notes: it holds no bad text, so it
+ * stays in raw as a CVSS and SSVC source. Each gets an issue naming adp[<index>] and its shortName; past
+ * MAX_ADP_ISSUES rows, and for containers past MAX_ADP_CONTAINERS (dropped unexamined), one row counts the rest.
  */
 function checkAdps(adps: Json[], cveId: string): { kept: KeptAdp[]; issues: IssueRow[] } {
   const kept: KeptAdp[] = [];
   const issues: IssueRow[] = [];
   let total = 0;
-  adps.forEach((c, i) => {
-    const name = adpName(c, i);
-    const p = adpProblem(c, i);
-    const overTotal = "list" in p && total + p.list.length > LIMITS.maxAffectedEntries;
-    if ("list" in p && !overTotal) {
-      total += p.list.length;
-      kept.push({ container: c, name, list: p.list });
+  let unlisted = Math.max(0, adps.length - MAX_ADP_CONTAINERS);
+  const report = (i: number, c: Json, what: string): void => {
+    if (issues.length >= MAX_ADP_ISSUES) {
+      unlisted++;
       return;
     }
-    const why = "why" in p ? p.why : `would take the record's kept ADP entries over ${LIMITS.maxAffectedEntries}`;
-    issues.push(issue("invalid_record", cveId, "", "", `ADP container ${name} dropped, record kept: ${why}`));
-  });
+    const sn = adpShortName(c);
+    issues.push(issue("invalid_record", cveId, "", "", `ADP container adp[${i}]${sn === null ? "" : ` ${sn}`} ${what}`));
+  };
+  for (let i = 0; i < Math.min(adps.length, MAX_ADP_CONTAINERS); i++) {
+    const c = adps[i];
+    const p = adpProblem(c, i);
+    if ("why" in p) {
+      report(i, c, `dropped, record kept: ${p.why}`);
+      continue;
+    }
+    let list = p.list;
+    if (total + list.length > LIMITS.maxAffectedEntries) {
+      report(i, c, `notes dropped, container and record kept: would take the record's ADP notes over ${LIMITS.maxAffectedEntries}`);
+      list = [];
+    }
+    total += list.length;
+    kept.push({ container: c, name: adpShortName(c) ?? `adp${kept.length}`, list });
+  }
+  if (unlisted > 0) {
+    const why = `past ${MAX_ADP_ISSUES} rows or the first ${MAX_ADP_CONTAINERS} containers`;
+    issues.push(issue("invalid_record", cveId, "", "", `${unlisted} more ADP containers dropped, record kept (${why})`));
+  }
   return { kept, issues };
 }
 
@@ -822,7 +845,7 @@ async function parseChecked(
   for (const k of adp.kept) {
     for (const a of k.list) entries.push(await entryRow(normalize, a, k.name, null, null));
   }
-  issues.push(...adp.issues);
+  for (const x of adp.issues) issues.push(x);
 
   // CVSS from the CNA, else from the first kept ADP container that has one.
   const cnaCvss = cvssOf(cna.metrics);
