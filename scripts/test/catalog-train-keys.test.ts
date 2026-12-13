@@ -72,6 +72,25 @@ test("U3.11 a key trainOf would not produce fails the train-key test (F-08)", as
   }
 });
 
+test("U3.11 a leading-zero key fails when the key without the zero also passes (one train, one spelling; F-08)", async () => {
+  const { trainKeyIssues } = await api();
+  assert.equal(typeof trainKeyIssues, "function", "scripts/check-train-keys.ts exports trainKeyIssues");
+  for (const bad of ["7.04", "07.4"]) {
+    const issues = trainKeyIssues?.(withTrains("fortios", ["7.4", bad])) ?? [];
+    assert.deepEqual(
+      issues.map((i) => `${i.product}:${i.train}`),
+      [`fortios:${bad}`],
+      `train key ${JSON.stringify(bad)} is refused: FortiOS writes the train 7.4`,
+    );
+  }
+  // pfSense Plus versions are written 23.05: its pattern needs two digits, so 23.5 never passes and 23.05 is canonical.
+  const pf = JSON.parse(readFileSync(`${vendorDir}pfsense.json`, "utf8")) as { vendor: unknown; products: Record<string, unknown>[] };
+  const plus = pf.products.find((x) => x.slug === "pfsense-plus");
+  assert.ok(plus, "pfsense has pfsense-plus");
+  plus.trains = [{ train: "23.05", eol_date: "2027-01-01", status: "supported", source_url: "https://x", as_of: "2026-12-01" }];
+  assert.deepEqual(trainKeyIssues?.([{ vendor: pf.vendor, products: [plus] }]), []);
+});
+
 test("U3.11 a non-'*' train row on a product with no version_pattern fails (trainOf gives no train)", async () => {
   const { trainKeyIssues } = await api();
   assert.equal(typeof trainKeyIssues, "function", "scripts/check-train-keys.ts exports trainKeyIssues");
