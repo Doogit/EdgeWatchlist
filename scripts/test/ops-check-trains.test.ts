@@ -207,6 +207,52 @@ test("U3.11 buildDeps turns a catalog read error into vendorsError, not a throw"
   assert.equal(typeof d.vendorsError, "string");
 });
 
+test("U3.11 an impossible calendar date does not warn", () => {
+  assert.deepEqual(trainWarnings(vendors(row({ as_of: "2020-13-45", eol_date: "2026-99-99" })), TODAY), []);
+  assert.deepEqual(trainWarnings(vendors(row({ eol_date: "2026-02-30" })), new Date("2026-02-20T00:00:00Z")), []);
+});
+
+test("U3.11 one broken vendor file does not hide the other files' train warnings", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vendors-"));
+  writeFileSync(join(dir, "a-broken.json"), '{"products": [}');
+  writeFileSync(join(dir, "b-good.json"), JSON.stringify(vendors(row({ as_of: "2020-01-01" }))[0]));
+  const d = opsCheck.buildDeps({ SUPABASE_URL: "https://example-ref.supabase.co" }, dir);
+  assert.equal(d.vendors?.length, 1);
+  assert.match(d.vendorsError ?? "", /a-broken\.json/);
+  assert.equal(trainWarnings(d.vendors ?? [], TODAY).length, 1);
+});
+
+test("U3.11 a throw inside trainWarnings becomes one WARN and the status rules still run", async () => {
+  const hostile = [
+    new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("boom");
+        },
+      },
+    ),
+  ];
+  const r = await run(hostile);
+  assert.equal(r.code, 0);
+  assert.match(r.log, /WARN train-catalog-unreadable: .*boom/);
+});
+
+test("U3.11 train warnings reach the run summary", async () => {
+  const summaries: string[] = [];
+  const f: FetchLike = async () => new Response(HEALTHY, { status: 200 });
+  const code = await runOpsCheck({
+    supabaseUrl: "https://example-ref.supabase.co",
+    fetch: f,
+    now: () => NOW,
+    log: () => {},
+    vendors: vendors(row({ as_of: "2020-01-01" })),
+    summary: (md) => summaries.push(md),
+  });
+  assert.equal(code, 0);
+  assert.match(summaries.join("\n"), /\| WARN \| train-stale: /);
+});
+
 test("U3.11 empty catalog: the healthy run still prints ok", async () => {
   assert.deepEqual(trainWarnings([], NOW), []);
   const r = await run([]);
