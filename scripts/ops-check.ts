@@ -20,7 +20,8 @@
 // field, one field to OpsStatus: optional if an older server may omit it (D2),
 // otherwise required, which makes a status without it fail closed as
 // status-unparseable (U2.1's two fields).
-import { appendFileSync, realpathSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MAX_BODY_BYTES = 16 * 1024;
@@ -75,6 +76,50 @@ export interface RunDeps {
   timeoutMs?: number;
   acks?: readonly unknown[]; // default none; main passes ACKS
   summary?: (markdown: string) => void; // $GITHUB_STEP_SUMMARY sink; default none
+  vendors?: readonly unknown[]; // parsed catalog/vendors/*.json for the train warnings; default none
+}
+
+// U3.11 (D-67): a train row older than 9 months, or ending within 60 days (or already past while still "supported"),
+// is a WARN. It never fails the check.
+export const TRAIN_MAX_AGE_MONTHS = 9;
+export const TRAIN_EOL_SOON_DAYS = 60;
+
+export function trainWarnings(vendors: readonly unknown[], now: Date): string[] {
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const oldest = new Date(now);
+  oldest.setUTCMonth(oldest.getUTCMonth() - TRAIN_MAX_AGE_MONTHS);
+  const staleBefore = day(oldest);
+  const soon = day(new Date(now.getTime() + TRAIN_EOL_SOON_DAYS * 86_400_000));
+  const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const out: string[] = [];
+  for (const v of vendors) {
+    const products = (v as { products?: unknown } | null)?.products;
+    if (!Array.isArray(products)) continue;
+    for (const p of products) {
+      const trains = (p as { trains?: unknown } | null)?.trains;
+      if (!Array.isArray(trains)) continue;
+      const slug = sanitize(String((p as { slug?: unknown }).slug ?? "?"), 80);
+      for (const t of trains) {
+        if (t === null || typeof t !== "object") continue;
+        const r = t as Record<string, unknown>;
+        const who = `${slug} train ${sanitize(String(r.train ?? "?"), 40)}`;
+        if (isDate(r.as_of) && r.as_of < staleBefore) {
+          out.push(`train-stale: ${who}: as_of ${r.as_of} is over ${TRAIN_MAX_AGE_MONTHS} months old`);
+        }
+        if (r.status !== "end_of_life" && isDate(r.eol_date) && r.eol_date <= soon) {
+          out.push(`train-eol-soon: ${who}: eol_date ${r.eol_date} is within ${TRAIN_EOL_SOON_DAYS} days or passed`);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function loadVendors(dir: string): unknown[] {
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .sort()
+    .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as unknown);
 }
 
 const ms = (s: string) => Date.parse(s);
@@ -422,7 +467,7 @@ export async function runOpsCheck(d: RunDeps): Promise<number> {
   return report(
     d,
     c.fails.map((l) => `FAIL ${sanitize(l, 600)}`),
-    c.warns.map((l) => `WARN ${sanitize(l, 600)}`),
+    [...c.warns, ...trainWarnings(d.vendors ?? [], d.now())].map((l) => `WARN ${sanitize(l, 600)}`),
     c.notes.map((l) => `NOTE ${sanitize(l, 600)}`),
   );
 }
@@ -436,6 +481,7 @@ export function buildDeps(env: Record<string, string | undefined>): RunDeps {
     now: () => new Date(),
     log: (line) => console.log(line),
     acks: ACKS,
+    vendors: loadVendors(fileURLToPath(new URL("../catalog/vendors", import.meta.url))),
     ...(summaryFile ? { summary: (md: string) => appendFileSync(summaryFile, md) } : {}),
   };
 }
