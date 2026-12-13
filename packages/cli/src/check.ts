@@ -95,7 +95,10 @@ const UNMAPPED_REASON =
 const UNMAPPED_DEVICE_REASON =
   "this vendor's data has a product string that is not mapped to the catalog, so any CVE of the vendor may apply; check the vendor's advisories";
 const OUT_OF_SCOPE_REASON = "this product is out of scope for this tool";
-const updatedOf = (cve: Record<string, unknown> | undefined): string | null => (typeof cve?.updated_at === "string" ? cve.updated_at : null);
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+// Only an RFC 3339 timestamp is carried; anything else is unknown (null), as with a CVE id.
+const updatedOf = (cve: Record<string, unknown> | undefined): string | null =>
+  typeof cve?.updated_at === "string" && cve.updated_at.length <= 40 && RFC3339.test(cve.updated_at) ? cve.updated_at : null;
 
 /** The version just above `v`: its last run of digits plus one, width kept. Null when it has none. */
 function bump(v: string): string | null {
@@ -109,7 +112,8 @@ function bump(v: string): string | null {
  * ARCHITECTURE 5.1: an exclusive upper bound is `first_fixed`, an inclusive one `later_than`; other rules
  * give no hint. The returned rule is only one of the entry's rules, so the hint is given only when the
  * matcher itself, run over all the entries, does not call the hinted version (`first_fixed`) or the next
- * one (`later_than`) affected; another entry, a default status of affected or a train rule can say so.
+ * one (`later_than`) affected; another entry, a default status of affected or a train rule can say so. A probe
+ * the matcher cannot compare (unverified, or an error) drops the hint too: the fix is then not known.
  */
 function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): CheckFix | null {
   const r = v.rule;
@@ -239,13 +243,16 @@ export async function runCheck(
     return out;
   };
 
+  let missingRead: MissingRecord[] | undefined;
   const outOfSyncItems = (row: ValidRow): CheckItem[] => {
-    let missing: MissingRecord[];
-    try {
-      missing = readMissingRecords(store);
-    } catch {
-      return [];
+    if (missingRead === undefined) {
+      try {
+        missingRead = readMissingRecords(store);
+      } catch {
+        missingRead = [];
+      }
     }
+    const missing = missingRead;
     const key = keyOf(row.vendor);
     const slugs = new Set<string>();
     for (const v of Array.isArray(loaded.data.vendors) ? loaded.data.vendors : []) {
@@ -319,11 +326,13 @@ export async function runCheck(
       // D-13: a CVE listed under an unmapped product string may apply to any device of the vendor. One
       // item per device and CVE: an affected or unverified mapped item stays; a not_affected or
       // not_listed one is replaced, since the unmapped string may be this very product.
+      const itemAt = new Map(items.map((i, n) => [i.cve, n] as const));
+      const recById = new Map(vendor.cves.map((c) => [c.id as string, c] as const));
       for (const id of vendor.unmapped) {
         if (withdrawn.has(id)) continue;
-        const at = items.findIndex((i) => i.cve === id);
+        const at = itemAt.get(id) ?? -1;
         if (at >= 0 && (items[at].verdict === "affected" || items[at].verdict === "unverified")) continue;
-        const rec = vendor.cves.find((c) => c.id === id);
+        const rec = recById.get(id);
         const item: CheckItem = {
           cve: id,
           verdict: "unverified",
@@ -335,7 +344,10 @@ export async function runCheck(
           priority: prioritise({ verdict: "unverified", cve: rec ?? { id } }, d.row, signals),
         };
         if (at >= 0) items[at] = item;
-        else items.push(item);
+        else {
+          itemAt.set(id, items.length);
+          items.push(item);
+        }
         seen.add(id);
       }
       items.push(...missingItems(d, seen, withdrawn));
