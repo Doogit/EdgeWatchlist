@@ -129,6 +129,20 @@ export async function rewriteVendor(store: Store, slug: string, change: (file: J
   store.write(LOCAL_INDEX, encode(index));
 }
 
+/** Put raw bytes in a vendor file's place. `hashValid` true: the index entry is rewritten to match; false: it is left as it was. */
+export async function putVendorBytes(store: Store, slug: string, change: (bytes: Uint8Array) => Uint8Array<ArrayBuffer>, hashValid: boolean): Promise<void> {
+  const index = decode(store.read(LOCAL_INDEX) as Uint8Array);
+  const i = index.files.findIndex((f: Json) => f.kind === "vendor" && f.name === slug);
+  const bytes = change(store.read(index.files[i].path) as Uint8Array);
+  if (!hashValid) {
+    store.write(index.files[i].path, bytes);
+    return;
+  }
+  index.files[i] = await entryFor("vendor", slug, bytes);
+  store.write(index.files[i].path, bytes);
+  store.write(LOCAL_INDEX, encode(index));
+}
+
 /** Calls to globalThis.fetch are recorded and refused while `body` runs. */
 export async function withNoFetch<T>(body: () => Promise<T>): Promise<{ value: T; calls: number }> {
   const real = globalThis.fetch;

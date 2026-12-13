@@ -27,6 +27,7 @@ import {
   HAPPY_ROWS,
   HAPPY_VERDICTS,
   HEADER,
+  putVendorBytes,
   rewriteVendor,
   stale,
   vendorItem,
@@ -580,6 +581,70 @@ Deno.test("U4.5 r1 (-): a published CVE or entry the CLI cannot read makes the v
     assert.equal(d.code, "vendor_file_invalid", name);
     assert.deepEqual(d.items, [], name);
   }
+});
+
+Deno.test("U4.5 r5 (-): a vendor file of the same size with one changed byte fails its hash (vendor_file_mismatch)", async () => {
+  const store = await checkStore();
+  await putVendorBytes(store, "fortinet", (b) => {
+    const text = new TextDecoder().decode(b);
+    assert.ok(text.includes("7.2.14"));
+    const out = new TextEncoder().encode(text.replace("7.2.14", "7.2.04"));
+    assert.equal(out.byteLength, b.byteLength);
+    return out;
+  }, false);
+  const d = byLine(await ok(FORTIOS_725, store), 2);
+  assert.equal(d.status, "unverified");
+  assert.equal(d.code, "vendor_file_mismatch");
+  assert.deepEqual(d.items, []);
+});
+
+Deno.test("U4.5 r5 (-): a vendor file that is not JSON, not UTF-8, null, or holds a null CVE is vendor_file_invalid for that device only", async () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const cases: Array<[string, Uint8Array<ArrayBuffer>]> = [
+    ["not JSON", enc("{not json")],
+    ["bad UTF-8", new Uint8Array([0x7b, 0xff, 0x7d])],
+    ["JSON null", enc("null")],
+    ["cves holds null", enc(JSON.stringify({ schema_version: "1.0", vendor: "fortinet", cves: [null], unmapped_products: [] }))],
+  ];
+  for (const [name, bytes] of cases) {
+    const store = await checkStore();
+    await putVendorBytes(store, "fortinet", () => bytes, true);
+    const r = await ok(csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,", "Beta,sma-01,SonicWall,SMA1000,12.4.3-03300,,,"]), store);
+    assert.equal(byLine(r, 2).code, "vendor_file_invalid", name);
+    assert.equal(byLine(r, 2).status, "unverified", name);
+    assert.equal(byLine(r, 3).status, "checked", `${name}: other vendors still checked`);
+  }
+});
+
+Deno.test("U4.5 r5 (-) D-13: a mapped not_listed item is replaced by the unmapped unverified item", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "sonicwall", (f) => {
+    f.unmapped_products = [{ product_raw: "SMA 1000 X", cves: ["CVE-2026-15409"] }];
+  });
+  const d = byLine(await ok(csv([HEADER, "Beta,sma-02,SonicWall,SMA1000,12.4.3-03500,,,"]), store), 2);
+  assert.deepEqual(d.items.map((i) => [i.cve, i.verdict, i.code]), [["CVE-2026-15409", "unverified", "unmapped_product"]]);
+  assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 0, not_listed: 0 });
+});
+
+Deno.test("U4.5 r5 (+): updated_at is carried only when it is an RFC 3339 timestamp", async () => {
+  for (const [bad, want] of [["not a date", null], ["x".repeat(500), null], ["2026-12-12T00:00:00+01:00", "2026-12-12T00:00:00+01:00"]] as const) {
+    const store = await checkStore();
+    await rewriteVendor(store, "fortinet", (f) => (f.cves.find((c: Json) => c.id === "CVE-2025-43892").updated_at = bad));
+    assert.equal(byLine(await ok(FORTIOS_725, store), 2).items[0].updated_at, want, bad.slice(0, 20));
+  }
+});
+
+Deno.test("U4.5 r5 (-): no fix hint when the matcher cannot compare the hinted version (unverified probe)", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    const entries = f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries;
+    const second = structuredClone(entries[0]);
+    second.rules = [{ kind: "weird", status: "affected", lo: "7.2.15", hi: "7.2.30" }];
+    entries.push(second);
+  });
+  const item = byLine(await ok(FORTIOS_725, store), 2).items[0];
+  assert.equal(item.verdict, "affected");
+  assert.equal(item.fix, null);
 });
 
 Deno.test("U4.5 r1 (-): a newer major schema_version says to update the CLI, not to run sync", async () => {
