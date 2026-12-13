@@ -4,7 +4,7 @@
 // `affected` data decides anything (rule 6).
 
 import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
-import { EXACT_ONLY_PARSER } from "../../../packages/matcher/src/types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER } from "../../../packages/matcher/src/types.ts";
 import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 
@@ -12,6 +12,10 @@ import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 // githubLink or any other URL text found in the deltaLog.
 export const RAW_BASE = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/";
 export const DELTALOG_URL = `${RAW_BASE}deltaLog.json`;
+
+// The deltaLog is about 27 MB (docs/research/deltalog-schema.md); refuse
+// anything far larger rather than parse it.
+export const MAX_DELTALOG_CHARS = 128 * 1024 * 1024;
 
 export const LIMITS = {
   // Hard cap: a fetched record longer than this is invalid_record, before JSON.parse. The
@@ -55,6 +59,7 @@ export interface CatalogAlias {
 export interface Catalog {
   vendors: CatalogVendor[];
   aliases: CatalogAlias[]; // source 'cna' only
+  partialListProductIds: number[]; // products.partial_exact_lists = true (D-26, 2026-12-11)
 }
 
 export type VendorClass =
@@ -521,8 +526,9 @@ async function entryRow(
   vendorId: number | null,
   productId: number | null,
   filedByVendor?: boolean,
+  partialList?: boolean,
 ): Promise<EntryRow> {
-  const n = normalize(cnaAffected(a), { filedByVendor });
+  const n = normalize(cnaAffected(a), { filedByVendor, partialList });
   return {
     container,
     vendor_raw: clip(a.vendor ?? "", LIMITS.maxIssueText),
@@ -541,6 +547,8 @@ async function entryRow(
         (r) =>
           r.kind === "exact" ||
           r.parser === EXACT_ONLY_PARSER ||
+          r.parser === PARTIAL_LIST_PARSER ||
+          r.parser === OPEN_HEAD_PARSER ||
           ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected"),
       ),
     normalizer_version: NORMALIZER_VERSION,
@@ -734,7 +742,8 @@ async function parseChecked(
     }
     const own = vendorId === null ? undefined : catalog.vendors.find((cv) => cv.id === vendorId)?.ownFilerOrgIds;
     const filedByVendor = own === undefined ? undefined : orgId !== null && own.some((o) => o.toLowerCase() === orgId.toLowerCase());
-    const row = await entryRow(normalize, a, "cna", vendorId, productId, filedByVendor);
+    const partialList = productId !== null && catalog.partialListProductIds.includes(productId);
+    const row = await entryRow(normalize, a, "cna", vendorId, productId, filedByVendor, partialList);
     if (vendorId !== null) {
       for (const r of row.rules) {
         if (r.kind !== "unparsed") continue;

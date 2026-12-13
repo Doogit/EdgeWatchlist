@@ -11,6 +11,7 @@ const RAW_SHA = "d".repeat(64);
 const CATALOG: Catalog = {
   vendors: [{ id: 1, slug: "fortinet", name: "Fortinet", vendorStrings: ["Fortinet"], ownFilers: ["fortinet"], ownFilerOrgIds: [] }],
   aliases: [],
+  partialListProductIds: [],
 };
 
 function eq(got: unknown, want: unknown, what: string): void {

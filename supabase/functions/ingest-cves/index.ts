@@ -2,6 +2,7 @@
 // the service-role key, fetch, console). No client library: plain fetch.
 // Needs `[functions.ingest-cves] verify_jwt = false` (see 0004_function_auth.sql).
 import { SECRET_ENV } from "../_shared/auth.ts";
+import { fetchCapped } from "./fetch.ts";
 import {
   type ApplyArgs,
   BATCH_START_DEADLINE_MS,
@@ -59,6 +60,7 @@ function restDb(): Db {
       const aliases = await rows(
         "/product_aliases?select=vendor_id,vendor_string,product_string,product_id,out_of_scope_reason&source=eq.cna&order=id",
       );
+      const partial = await rows("/products?select=id&partial_exact_lists=is.true&order=id");
       return {
         vendors: vendors.map((v) => ({
           id: v.id as number,
@@ -75,6 +77,7 @@ function restDb(): Db {
           productId: (a.product_id as number | null) ?? null,
           outOfScope: a.out_of_scope_reason !== null,
         })),
+        partialListProductIds: partial.map((p) => p.id as number),
       };
     },
     apply(a: ApplyArgs) {
@@ -95,9 +98,9 @@ function restDb(): Db {
   };
 }
 
-async function fetchText(url: string): Promise<{ status: number; text: string }> {
-  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  return { status: res.status, text: await res.text() };
+// Stops reading within one chunk past the URL's cap (fetch.ts).
+function fetchText(url: string): Promise<{ status: number; text: string }> {
+  return fetchCapped(url, FETCH_TIMEOUT_MS);
 }
 
 Deno.serve((req) =>

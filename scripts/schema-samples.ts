@@ -93,7 +93,7 @@ function catalogFiles(): CatalogFile[] {
 // The catalog as ingest reads it from the database (backfill.ts catalog()), with ids by position.
 function ingestCatalog(files: CatalogFile[]): { catalog: Catalog; productSlug: Map<number, string> } {
   const productSlug = new Map<number, string>();
-  const catalog: Catalog = { vendors: [], aliases: [] };
+  const catalog: Catalog = { vendors: [], aliases: [], partialListProductIds: [] };
   let pid = 0;
   files.forEach((f, i) => {
     const vendorId = i + 1;

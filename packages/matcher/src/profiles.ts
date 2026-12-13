@@ -1,5 +1,7 @@
 // Per-vendor knowledge. A profile only has to describe what is unusual about a
 // vendor's version strings; everything else falls through to the generic rules.
+import { compareVersions, isOrderable } from "./compare.ts";
+import { XR_MAINTENANCE_PARSER } from "./types.ts";
 import type { Rule } from "./types.ts";
 
 export interface Cleaned {
@@ -30,6 +32,44 @@ export interface Profile {
    * with status unknown.
    */
   lossyBound?: RegExp;
+  /** Adjust one entry's rules after normalisation (the CNA product string is given). */
+  entryRules?: (rules: Rule[], product: string) => void;
+}
+
+/**
+ * An unaffected rule covering every version: kind `all`, or a range with no upper bound from a lower bound equal
+ * to 0 ("0", "0.0.0", "0.0.0-0"; review r2 S1, r3 N1). It is the default written as a row (N3, 2026-12-11).
+ * A qualifier, if any, is kept; normalizeEntry decides which rules it stands for.
+ */
+export function everyVersionUnaffected(r: Rule): boolean {
+  return (
+    r.status === "unaffected" &&
+    (r.kind === "all" || (r.kind === "range" && r.hi === undefined && r.prefix === undefined && isOrderable(r.lo) && compareVersions(r.lo, "0") === 0))
+  );
+}
+
+/** The row turned into one evaluate ignores (unaffected and unspecified), keeping its parser and raw text. */
+export const ignoredRow = (r: Rule): Rule => ({ kind: "unspecified", status: "unaffected", parser: r.parser, raw: r.raw });
+
+// IOS XR numbers maintenance releases with a two- or three-digit third part (6.6.25 shipped before 6.6.3), and
+// CNA data does not give their order (6.5.90 to 6.5.93 and 7.0.90 exist with no 6.5.9 or 7.0.9). For a range with
+// a three-part bound a.b.c, a version in train a.b whose third part is 10 or more is unverified (2026-12-11,
+// CVE-2020-3118). An unaffected range with such a bound could clear one of them, so it becomes unknown. An
+// unaffected every-version row is the default written as a row: it adds no band and, once a band is added, is
+// ignored, so it cannot clear a version the band covers (review r3 S2, N2).
+function xrMaintenance(rules: Rule[], product: string): void {
+  // "IOS XR", "IOS-XR", "IOS_XR", "IOSXR", "IOS XRv 9000", "IOS XRd" (review r1 N4, r2 N4).
+  if (!/\bIOS[ _-]?XR[vd]?\b/i.test(product)) return;
+  const trains = new Set<string>();
+  for (const [i, r] of rules.entries()) {
+    if (r.kind !== "range" || everyVersionUnaffected(r)) continue;
+    const bounds = [r.lo, r.hi].filter((b): b is string => b !== undefined && /^\d+\.\d+\.\d+$/.test(b));
+    if (!bounds.length) continue;
+    if (r.status === "unaffected") rules[i] = { ...r, status: "unknown" };
+    for (const b of bounds) trains.add(b.split(".").slice(0, 2).join("."));
+  }
+  if (trains.size) for (const [i, r] of rules.entries()) if (everyVersionUnaffected(r)) rules[i] = ignoredRow(r);
+  for (const t of trains) rules.push({ kind: "range", status: "unknown", lo: `${t}.10`, prefix: t, parser: XR_MAINTENANCE_PARSER, raw: {} });
 }
 
 export function genericClean(s: string): Cleaned {
@@ -111,7 +151,8 @@ const plain = (id: string, vendorPattern: RegExp): Profile => ({ id, vendorPatte
 export const PROFILES: Profile[] = [
   plain("fortinet", /\bfortinet\b/i),
   sonicwall,
-  plain("cisco", /\bcisco\b/i), // enumerates exact versions; equality matching does the work
+  // Enumerates exact versions; equality matching does the work.
+  { id: "cisco", vendorPattern: /\bcisco\b/i, entryRules: xrMaintenance },
   plain("ubiquiti", /\b(ubiquiti|unifi)\b/i),
   plain("watchguard", /\bwatchguard\b/i),
   qnap,

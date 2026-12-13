@@ -321,6 +321,7 @@
    "name": "Cisco Campus Gateway Software",
    "kind": null,
    "reviewed": false,
+   "partial_exact_lists": true,
    "aliases": [
     {
      "source": "cna",
@@ -342,6 +343,7 @@
    "name": "Cisco Meraki MR Wireless Access Points Software",
    "kind": "firmware",
    "reviewed": false,
+   "partial_exact_lists": true,
    "aliases": [
     {
      "source": "cna",
@@ -364,6 +366,7 @@
    "name": "Cisco Meraki MV Firmware",
    "kind": null,
    "reviewed": false,
+   "partial_exact_lists": true,
    "aliases": [
     {
      "source": "cna",
@@ -386,6 +389,7 @@
    "name": "Cisco Meraki MX Firmware",
    "kind": "firmware",
    "reviewed": false,
+   "partial_exact_lists": true,
    "aliases": [
     {
      "source": "cna",
@@ -503,6 +507,7 @@
    "name": "Cisco ISE Passive Identity Connector",
    "kind": null,
    "reviewed": false,
+   "partial_exact_lists": true,
    "aliases": [
     {
      "source": "cna",
