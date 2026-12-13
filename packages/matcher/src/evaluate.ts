@@ -341,11 +341,12 @@ function numericOrder(a: string, b: string): number | undefined {
 }
 
 // A listed release's trains: its own, and for a release padded with zeros ("7.3.1.0") that of its shorter
-// spelling ("7.3.1", train 7 3), since compareVersions makes the two equal (review r1 S1).
+// spelling ("7.3.1", train 7 3), since compareVersions makes the two equal (review r1 S1). Zeros are dropped only
+// down to three parts: "6.4.0" stays the 6.4 train, so listed 6.4.0 and 6.6.0 do not make one 6 train.
 function trainsOf(value: string): Token[][] {
   const t = tokenize(value);
   let n = t.length;
-  while (n > 0 && t[n - 1] === 0) n--;
+  while (n > 3 && t[n - 1] === 0) n--;
   return [trainHead(t), n < t.length ? trainHead(t.slice(0, n)) : undefined].filter((x): x is Token[] => x !== undefined);
 }
 
