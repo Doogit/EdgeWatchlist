@@ -1161,6 +1161,14 @@ Deno.test("E1 catalog 1.1: vendor hosts and hardware_eol_url, product trains (fi
   ok("hosts" in cisco && cisco.hosts === null && cisco.hardware_eol_url === null, "a vendor with none publishes nulls");
 });
 
+Deno.test("E1b an empty trains or hosts array is published as null, one spelling of 'not recorded' (review r2)", async () => {
+  const { w } = await drained({ catalog: eolCatalog({ fortios: [] }, { hosts: [] }) });
+  const cat = file(w, "catalog") as Obj & { vendors: (Obj & { products: Obj[] })[] };
+  const forti = cat.vendors.find((v) => v.slug === "fortinet")!;
+  eq(forti.hosts, null, "hosts [] publishes null");
+  eq(forti.products.find((p) => p.slug === "fortios")!.trains, null, "trains [] publishes null");
+});
+
 Deno.test("E2 a malformed train row fails publish_catalog and nothing is uploaded for it (never a schema-invalid file)", async () => {
   const bad = { train: "7.4", eol_date: null, status: "supported", source_url: "https://support.fortinet.com/x" } as unknown as Train;
   const w = await world({ catalog: eolCatalog({ fortios: [bad] }) });
@@ -1267,7 +1275,9 @@ Deno.test("E7 every catalog train key other than '*' is passed as a known train,
   const r78 = rowsOf(w).find((r) => r.product === "fortios" && r.train === "7.8");
   eq(r78?.status, "no_data_in_window", "7.8 has a row");
   eq(r78?.eol, eolOf(t78), "with its eol");
-  // Review r1: a row present only because of a catalog key never carries a version; every other row is unchanged.
+  // Review r1: a row present only because of a catalog key (one no bound's train names) never carries a version: with
+  // no covering CVE it is no_data_in_window, as here; a covering fix in a later train or spelled as another train
+  // gives no_fix or unparsed (matcher safe-versions test "a known train no bound names"). Every other row is unchanged.
   const without = rowsOf((await drained()).w);
   const keyOf = (r: Row) => `${r.product} ${r.train}`;
   const before = new Map(stripEol(without).map((r) => [keyOf(r as Row), JSON.stringify(r)]));
@@ -1311,10 +1321,14 @@ Deno.test("W1 a data file over 70% of the 10 MiB bucket limit logs a warning nam
 });
 
 Deno.test("E8 a reader on its own clock: the published end_of_life eol reads end_of_life; a row with no eol reads unknown, never supported", async () => {
-  const { w } = await drained({ catalog: eolCatalog({ fortios: [T74] }) });
+  const { w } = await drained({ catalog: eolCatalog({ fortios: [T74], fortiproxy: [STAR] }) });
   const rows = rowsOf(w);
   const r74 = rows.find((r) => r.product === "fortios" && r.train === "7.4")!;
   eq(eolDisplay(r74.eol as Train, "2026-12-13"), { status: "end_of_life", stale: false }, "7.4");
+  // Review r2: an eol the publisher took from a "*" row reads unknown too.
+  const proxy = rows.find((r) => r.product === "fortiproxy")!;
+  eq(proxy.eol, eolOf(STAR), "fortiproxy carries the '*' eol");
+  eq(eolDisplay(proxy.eol as Train, "2026-12-13").status, "unknown", "a '*' unknown row reads unknown");
   const other = rows.find((r) => !("eol" in r))!;
   eq(eolDisplay(other.eol as undefined, "2026-12-13").status, "unknown", "no eol reads unknown");
 });
