@@ -27,7 +27,7 @@ export const LIMITS = {
   maxTitleChars: 500, // clipped; raw keeps the full text
   maxDescriptionChars: 10_000, // clipped; raw keeps the full text
   // More CNA entries than this is invalid_record. An ADP container over it, or one that would take the kept ADP
-  // entries over it in all, is dropped (D-47, 2026-12-13).
+  // entries over it in all, loses its notes (D-47, 2026-12-13).
   maxAffectedEntries: 1000,
   // Objects and arrays nested deeper than this are invalid_record, or drop the ADP container they are in (real records reach 10).
   maxDepth: 64,
@@ -615,18 +615,21 @@ function tooDeep(root: unknown, max: number): boolean {
 // An ADP container sits at level 4 of the record (record, containers, adp list, container).
 const ADP_CONTAINER_LEVEL = 4;
 
-/** Why one ADP container must be dropped, or null when it can be kept with its `affected` list. */
-function adpProblem(c: Json, i: number): { why: string } | { list: Json[] } {
-  if (tooDeep(c, LIMITS.maxDepth - ADP_CONTAINER_LEVEL + 1)) return { why: `nested deeper than ${LIMITS.maxDepth} levels` };
-  if (hasBadText(c)) return { why: "holds U+0000 or an unpaired surrogate" };
+/**
+ * Why one ADP container fails, else its `affected` list. Excess depth or bad text would fail the jsonb insert,
+ * so the container leaves raw (`remove`); an entry count or shape failure drops only its notes (`notes`).
+ */
+function adpProblem(c: Json): { remove: string } | { notes: string } | { list: Json[] } {
+  if (tooDeep(c, LIMITS.maxDepth - ADP_CONTAINER_LEVEL + 1)) return { remove: `nested deeper than ${LIMITS.maxDepth} levels` };
+  if (hasBadText(c)) return { remove: "holds U+0000 or an unpaired surrogate" };
   let list: Json[];
   try {
-    list = checkAffected(c.affected, `adp[${i}]`);
+    list = checkAffected(c.affected, "adp");
   } catch (e) {
-    if (e instanceof InvalidRecord) return { why: e.message };
+    if (e instanceof InvalidRecord) return { notes: e.message };
     throw e;
   }
-  if (list.length > LIMITS.maxAffectedEntries) return { why: `has more than ${LIMITS.maxAffectedEntries} affected entries` };
+  if (list.length > LIMITS.maxAffectedEntries) return { notes: `has more than ${LIMITS.maxAffectedEntries} affected entries` };
   return { list };
 }
 
@@ -635,10 +638,29 @@ function adpProblem(c: Json, i: number): { why: string } | { list: Json[] } {
 export const MAX_ADP_CONTAINERS = 100;
 export const MAX_ADP_ISSUES = 10;
 
-/** The container's providerMetadata.shortName when it is usable text, else null. */
+/** The container's providerMetadata.shortName when it is usable, non-blank text, else null. */
 function adpShortName(c: Json): string | null {
   const s = isObject(c.providerMetadata) ? c.providerMetadata.shortName : undefined;
-  return typeof s === "string" && !badText(s) ? clip(s, MAX_SHORT_TEXT) : null;
+  return typeof s === "string" && s.trim() !== "" && !badText(s) ? clip(s, MAX_SHORT_TEXT) : null;
+}
+
+/** A copy of v with anything nested past `levels` replaced by a marker, so canonicalJson stays shallow. */
+function capDepth(v: unknown, levels: number): unknown {
+  if (v === null || typeof v !== "object") return v;
+  if (levels <= 0) return "…";
+  if (Array.isArray(v)) return v.map((x) => capDepth(x, levels - 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, capDepth(x, levels - 1)]));
+}
+
+/**
+ * Names a container in an issue row: its shortName and a hash of its sorted-key JSON, never its index. A re-parse
+ * of the stored raw (jsonb reorders keys, and the removed containers are gone) gives the same name, and two
+ * containers with one shortName get different ones.
+ */
+async function adpIssueName(c: Json): Promise<string> {
+  const sn = adpShortName(c);
+  const h = (await sha256(canonicalJson(capDepth(c, LIMITS.maxDepth)))).slice(0, 12);
+  return sn === null ? `#${h}` : `${sn} #${h}`;
 }
 
 interface KeptAdp {
@@ -649,42 +671,49 @@ interface KeptAdp {
 
 /**
  * Checks each ADP container on its own (D-47, 2026-12-13): only CNA data decides a verdict, so ADP data must not
- * make the record invalid. A container that fails is dropped from the notes and from raw. One that would take the
- * kept ADP notes over maxAffectedEntries in all (record order) loses only its notes: it holds no bad text, so it
- * stays in raw as a CVSS and SSVC source. Each gets an issue naming adp[<index>] and its shortName; past
- * MAX_ADP_ISSUES rows, and for containers past MAX_ADP_CONTAINERS (dropped unexamined), one row counts the rest.
+ * make the record invalid. A container nested too deep or holding bad text is dropped from the notes and from raw.
+ * One over maxAffectedEntries, with a malformed `affected` list, or that would take the kept ADP notes over
+ * maxAffectedEntries in all (record order) loses only its notes: it holds no bad text, so it stays in raw as a
+ * CVSS and SSVC source. Each gets an issue named by adpIssueName. Rows for kept containers come first: a re-parse
+ * of raw sees exactly those again, so it opens no row ingest did not. Past MAX_ADP_ISSUES rows, and for
+ * containers past MAX_ADP_CONTAINERS (dropped unexamined), one row with no count stands for the rest.
  */
-function checkAdps(adps: Json[], cveId: string): { kept: KeptAdp[]; issues: IssueRow[] } {
+async function checkAdps(adps: Json[], cveId: string): Promise<{ kept: KeptAdp[]; issues: IssueRow[] }> {
   const kept: KeptAdp[] = [];
-  const issues: IssueRow[] = [];
+  const notesDropped: [Json, string][] = [];
+  const removed: [Json, string][] = [];
   let total = 0;
-  let unlisted = Math.max(0, adps.length - MAX_ADP_CONTAINERS);
-  const report = (i: number, c: Json, what: string): void => {
-    if (issues.length >= MAX_ADP_ISSUES) {
-      unlisted++;
-      return;
-    }
-    const sn = adpShortName(c);
-    issues.push(issue("invalid_record", cveId, "", "", `ADP container adp[${i}]${sn === null ? "" : ` ${sn}`} ${what}`));
-  };
   for (let i = 0; i < Math.min(adps.length, MAX_ADP_CONTAINERS); i++) {
     const c = adps[i];
-    const p = adpProblem(c, i);
-    if ("why" in p) {
-      report(i, c, `dropped, record kept: ${p.why}`);
+    const p = adpProblem(c);
+    if ("remove" in p) {
+      removed.push([c, `dropped, record kept: ${p.remove}`]);
       continue;
     }
-    let list = p.list;
-    if (total + list.length > LIMITS.maxAffectedEntries) {
-      report(i, c, `notes dropped, container and record kept: would take the record's ADP notes over ${LIMITS.maxAffectedEntries}`);
-      list = [];
-    }
+    let list: Json[] = [];
+    if ("notes" in p) notesDropped.push([c, `notes dropped, container and record kept: ${p.notes}`]);
+    else if (total + p.list.length > LIMITS.maxAffectedEntries) {
+      notesDropped.push([c, `notes dropped, container and record kept: would take the record's ADP notes over ${LIMITS.maxAffectedEntries}`]);
+    } else list = p.list;
     total += list.length;
     kept.push({ container: c, name: adpShortName(c) ?? `adp${kept.length}`, list });
   }
-  if (unlisted > 0) {
+  const issues: IssueRow[] = [];
+  const seen = new Set<string>(); // identical containers share one row
+  let unlisted = adps.length > MAX_ADP_CONTAINERS;
+  for (const [c, what] of [...notesDropped, ...removed]) {
+    const row = issue("invalid_record", cveId, "", "", `ADP container ${await adpIssueName(c)} ${what}`);
+    if (seen.has(row.raw_value)) continue;
+    if (issues.length >= MAX_ADP_ISSUES) {
+      unlisted = true;
+      break;
+    }
+    seen.add(row.raw_value);
+    issues.push(row);
+  }
+  if (unlisted) {
     const why = `past ${MAX_ADP_ISSUES} rows or the first ${MAX_ADP_CONTAINERS} containers`;
-    issues.push(issue("invalid_record", cveId, "", "", `${unlisted} more ADP containers dropped, record kept (${why})`));
+    issues.push(issue("invalid_record", cveId, "", "", `More ADP containers dropped or without notes, record kept (${why})`));
   }
   return { kept, issues };
 }
@@ -737,16 +766,16 @@ async function parseChecked(
   if (!isObject(rec.containers) || !isObject(rec.containers.cna)) throw new InvalidRecord("record has no CNA container");
   const cna = rec.containers.cna;
   // Only CNA data decides a verdict, so the size limit is on the CNA part, not the raw text.
-  // Each ADP container is checked on its own (checkAdps): one that fails is dropped with an
-  // issue, never the record. ADP size is bounded by the hard cap and maxAffectedEntries.
+  // Each ADP container is checked on its own (checkAdps): one that fails is dropped, or loses
+  // its notes, with an issue, never the record. ADP size is bounded by the hard cap and maxAffectedEntries.
   // Known gap: ADP data still counts toward the whole-text hard cap (maxRecordChars), and
   // an adp value that is not a list of objects still makes the record invalid_record.
   if (JSON.stringify(cna).length > LIMITS.maxCnaChars) throw new InvalidRecord(`record CNA container is longer than ${LIMITS.maxCnaChars} characters`);
   const adps: Json[] = rec.containers.adp === undefined ? [] : rec.containers.adp;
   if (!Array.isArray(adps) || !adps.every(isObject)) throw new InvalidRecord("record adp is not a list of objects");
-  const adp = checkAdps(adps, item.cveId);
-  // A dropped container leaves the stored raw too (its bad text would fail the jsonb insert); raw_sha256 stays
-  // the hash of the fetched text.
+  const adp = await checkAdps(adps, item.cveId);
+  // A container dropped for depth or bad text leaves the stored raw too (it would fail the jsonb insert);
+  // raw_sha256 stays the hash of the fetched text.
   const raw = adp.kept.length === adps.length ? rec : { ...rec, containers: { ...rec.containers, adp: adp.kept.map((k) => k.container) } };
 
   const publishedAt = normalizeUpstreamAt(meta.datePublished);
