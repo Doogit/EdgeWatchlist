@@ -54,12 +54,12 @@ Eight phases in the order set by D-46 (rewritten 24 Nov 2026 for local-first mat
 - Resolve `affected_entries.product_id` through `product_aliases`. Unmapped catalog-vendor strings are recorded in `ingest_issues`; the ops check fails when one is older than 24 hours (D-13).
 - A query or script listing unresolved strings, most frequent first. Aliases are added by hand in `catalog/*.json` (D-48), including out-of-scope aliases for known strings we do not track (D-13).
 - Catalog seed GitHub Action on merge to `main` when `catalog/` changes: upserts and queues `publish_vendor` (D-13, D-58).
-- Every catalog product gets a `version_pattern`, a reviewed `version_hint` and its closed `platforms` list (D-22, C3). A new migration makes `version_pattern` NOT NULL.
+- Every catalog product gets a `version_pattern`, a reviewed `version_hint` and its closed `platforms` list (D-22, C3). `version_pattern` stays nullable: a product with no pattern gives `unverified` for every version, and a check lists the active products that have none (D-22, 2026-12-13).
 - Matcher changes, each with fixtures and a `normalizer_version` bump: `NORMALIZER_VERSION` and `RULES_FORMAT` exports (C2, D-47); unknown-status hits, wildcard bounds, `changes` arrays and unknown `versionType` (C1); version patterns (D-22); SonicWall asymmetric train scoping with Gen6 and between-train fixtures (D-24); exact-only non-vendor records after checking CVE-2026-92182 and `own_filer_org_ids` (D-26, C4); catalog platforms (D-25, C3).
 - `renormalize_cve` jobs when stored rules carry an older `normalizer_version` (C10).
 - Labelled set of 30 to 40 records across the seven vendors, run in CI, reporting the missed-CVE rate per vendor with an interval (D-45). Property check: no `not_affected` or `not_listed` from an entry with unparsed data.
 
-**Exit:** every in-scope affected entry from the backfill resolves to a product, is marked out of scope, or is listed as unmapped; every product has a version pattern and the NOT NULL migration is applied; a catalog merge reaches the database through the Action; the fixtures regression passes, and every changed count is explained in the PR; the labelled set runs in CI and prints per-vendor rates; the property check passes.
+**Exit:** every in-scope affected entry from the backfill resolves to a product, is marked out of scope, or is listed as unmapped; every product has a version pattern or is listed by U2.5's no-pattern check (its versions stay `unverified`); a catalog merge reaches the database through the Action; the fixtures regression passes, and every changed count is explained in the PR; the labelled set runs in CI and prints per-vendor rates; the property check passes.
 
 ## Phase 3: Publish rules and the safe-version table
 
