@@ -676,7 +676,11 @@ Deno.test("U4.7 r1 C-S5 (+): warnings are listed in the file of the client whose
     "ACME,fw-2,Fortinet,FortiOS,7.2.5,,,", // line 3: spelling merged (Acme file)
     "Beta,fw-3,Fortinet,FortiOS,7.2.5,,maybe,", // line 4: internet_facing_invalid (Beta file)
   ]);
-  const warn = (client: string) => (files.find((f) => f.client === client)?.json as Json).warnings.map((w: Json) => [w.line, w.code]);
+  const warn = (client: string) => {
+    const f = files.find((x) => x.client === client);
+    assert.ok(f, client);
+    return ((f.json as Json).warnings as Json[]).map((w) => [w.line, w.code]);
+  };
   assert.deepEqual(warn("Acme"), [[3, "client_spelling_merged"]]);
   assert.deepEqual(warn("Beta"), [[4, "internet_facing_invalid"]]);
   for (const f of files) for (const w of (f.json as Json).warnings) assert.equal(typeof w.message, "string");
