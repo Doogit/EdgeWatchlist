@@ -780,6 +780,8 @@ test("(+/-) item 1: SYNTHETIC a base release and its suffix series in other spel
   assertGap(cisco("Identity Services Engine Software", ["3.3", "3.3 Patch 3"]), "3.3 Patch 1");
   const wg: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", versions: [{ version: "12.10.3", status: "affected" }, { version: "12.10.3_U3", status: "affected" }] };
   assertGap(wg, "12.10.3_U1");
+  // A suffix of two words (CVE-2026-20075 writes '3.10.6' and '3.10.6 Security Update 03').
+  assertGap(cisco("Secure Firewall Management Center", ["3.10.6", "3.10.6 Security Update 03"]), "3.10.6 Security Update 1");
   // Negatives: train ends, and a release that is not the series' base.
   assert.equal(status(cisco("IOS", ["15.2(4)M", "15.2(4)M2"]), "15.2(4)M3"), "not_listed");
   assert.equal(status(cisco("Identity Services Engine Software", ["3.3", "3.3 Patch 3"]), "3.3 Patch 4"), "not_listed");
