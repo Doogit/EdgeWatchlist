@@ -198,9 +198,9 @@ Per client, one JSON file and one CSV file. Each row is one device and one CVE w
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Ran; nothing new at `act` |
-| 1 | Ran; at least one new or changed `act` item, or new `unverified` item |
-| 2 | Could not run (bad input, no data, data older than the stale limit) |
+| 0 | The run finished; findings do not change the code (rows may be `unverified`, listed and counted in the summary) |
+| 1 | Hard failure: a file error, bad usage, no usable data, an unreadable or unsavable history file; also no data row got a verdict (csv-spec section 10) |
+| 2 | `--strict` was set, the run finished, and at least one row is `unverified`; data that is stale or whose age cannot be checked also exits 2 (section 4.1) |
 
 ## 5. Matching
 
