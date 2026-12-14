@@ -459,6 +459,14 @@ test("(+) item 3 case 7: SYNTHETIC an unaffected bound with a build never clears
   ]);
   assert.equal(status(e, "QTS 5.2.0.2851"), "unverified");
   assert.match(run(e, "QTS 5.2.0.2851").reason, /^could not evaluate: /);
+  // An unaffected build bound it cannot compare is skipped: the other rules and the default decide.
+  const rows = [
+    { version: "5.0.0", lessThan: "5.1.0", status: "affected" },
+    { version: "QTS 5.1.8.2823 build 20240712", lessThan: "*", status: "unaffected" },
+  ];
+  assert.equal(status(qnap(rows, "unaffected"), "QTS 5.1.8.2823"), "not_affected");
+  assert.equal(status(qnap(rows), "QTS 5.1.8.2823"), "not_listed");
+  assert.equal(status(qnap(rows, "affected"), "QTS 5.1.8.2823"), "affected");
 });
 
 test("(+/-) item 3 review r1 N4, S3: SYNTHETIC a build lower bound cannot be compared; 'Build N' in capitals is a build", () => {
@@ -506,23 +514,30 @@ test("(+/-) item 3: CVE-2023-39300 earlier build affected; WatchGuard '+build' v
 
 const SINGLE_POINT = /^the record gives (.+) as both the start and the end of a range, which may mean \1 and earlier; check the advisory$/;
 
-test("(+/-) item 4 case 1: CVE-2024-42028 UniFi Network Application '8.4.62 .. <= 8.4.62', default unaffected: 8.4.62 affected, earlier unverified, later not_affected", () => {
+test("(+/-) item 4 case 1: CVE-2024-42028 UniFi Network Application '8.4.62 .. <= 8.4.62', default unaffected, not vendor-filed: 8.4.62 affected, every other version unverified (D-26)", () => {
   const unifi = real("CVE-2024-42028", /UniFi Network Application/);
   assert.equal(record("CVE-2024-42028").filedByVendor, false);
-  // Review r1 S2: 8.4.62 is affected under both readings ("only 8.4.62", "8.4.62 and earlier").
+  // 8.4.62 is affected under both readings ("only 8.4.62", "8.4.62 and earlier").
   assert.equal(status(unifi, "8.4.62"), "affected");
   const earlier = run(unifi, "8.3.32");
   assert.equal(earlier.status, "unverified");
   assert.match(earlier.reason, SINGLE_POINT);
   assert.equal(status(unifi, "7.0.0"), "unverified");
-  assert.equal(status(unifi, "8.4.63"), "not_affected");
+  // The record names one version and nothing above it, so it is the D-26 exact-only shape: it clears nothing,
+  // as the same record written as a plain exact '8.4.62' does.
+  for (const v of ["8.4.63", "8.5.6", "9.0.114"]) assert.equal(status(unifi, v), "unverified", v);
+  const plain: Real = { a: { ...unifi.a, versions: [{ version: "8.4.62", status: "affected" }] }, opts: unifi.opts };
+  for (const v of ["8.3.32", "8.4.62", "8.4.63", "9.0.114"]) assert.equal(status(unifi, v), status(plain, v), v);
   assert.deepEqual(
     rulesOf(unifi).map((r) => [r.kind, r.status, r.value, r.lo, r.hi, r.hiInclusive, r.parser]),
     [
       ["exact", "affected", "8.4.62", undefined, undefined, undefined, "generic:range"],
       ["range", "unknown", undefined, undefined, "8.4.62", false, "generic:single-point"],
+      ["all", "unknown", undefined, undefined, undefined, undefined, "d26:exact-only"],
     ],
   );
+  // Negative: the same record filed by the vendor says the versions above X follow the default.
+  assert.equal(status({ a: unifi.a, opts: VENDOR }, "8.4.63"), "not_affected");
 });
 
 test("(+/-) item 4 cases 2, 3, 4, 5, 6: SYNTHETIC single point unknown unverified, unaffected ignored; lossy pfSense, real ranges and exacts unchanged", () => {
@@ -743,4 +758,87 @@ test("(+) review r3 tests N2, N3: SYNTHETIC pins for placeholder edges, build re
   // A one-number release is in the train of its own tokens: '14' and '14.5' pair.
   const one: CnaAffected = { vendor: "Acme", product: "Widget", versions: [{ version: "14", status: "affected" }, { version: "14.5", status: "affected" }] };
   assertGap(one, "14.3");
+});
+
+test("(+/-) item 1: CVE-2024-20352 Emergency Responder lists '11.5(4)' and '11.5(4)SU2' ... 'SU11': the base release starts the SU series, so 11.5(4)SU1 is unverified", () => {
+  const cer = real("CVE-2024-20352", /Emergency Responder/);
+  assert.equal(record("CVE-2024-20352").filedByVendor, true);
+  const r = run(cer, "11.5(4)SU1");
+  assert.equal(r.status, "unverified", r.reason);
+  assert.equal(r.reason, "the record lists 11.5(4) and 11.5(4)SU2 as affected but not 11.5(4)SU1, which falls between them; check the advisory");
+  assert.equal(status(cer, "11.5(4)SU5"), "unverified");
+  assert.equal(status(cer, "11.5(4)"), "affected");
+  assert.equal(status(cer, "11.5(4)SU2"), "affected");
+  // Negative: past the series' last listed member is a train end.
+  assert.equal(status(cer, "11.5(4)SU12"), "not_listed");
+});
+
+test("(+/-) item 1: SYNTHETIC a base release and its suffix series in other spellings (IOS 'M', ISE ' Patch', WatchGuard '_U')", () => {
+  const cisco = (product: string, values: string[]): CnaAffected => ({ vendor: "Cisco", product, versions: values.map((version) => ({ version, status: "affected" })) });
+  // The base's tokens are the series' train ('15.2(4)M' before '15.2(4)M2'), or the train less its word.
+  assertGap(cisco("IOS", ["15.2(4)M", "15.2(4)M2"]), "15.2(4)M1");
+  assertGap(cisco("Identity Services Engine Software", ["3.3", "3.3 Patch 3"]), "3.3 Patch 1");
+  const wg: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", versions: [{ version: "12.10.3", status: "affected" }, { version: "12.10.3_U3", status: "affected" }] };
+  assertGap(wg, "12.10.3_U1");
+  // Negatives: train ends, and a release that is not the series' base.
+  assert.equal(status(cisco("IOS", ["15.2(4)M", "15.2(4)M2"]), "15.2(4)M3"), "not_listed");
+  assert.equal(status(cisco("Identity Services Engine Software", ["3.3", "3.3 Patch 3"]), "3.3 Patch 4"), "not_listed");
+  assert.equal(status(wg, "12.10.4"), "not_listed");
+  assert.equal(status(cisco("Emergency Responder", ["11.5(3)", "11.5(4)SU2"]), "11.5(4)SU1"), "not_listed");
+  assert.equal(status(cisco("IOS", ["15.2(3)M", "15.2(4)M2"]), "15.2(4)M1"), "not_listed");
+});
+
+test("(+/-) item 4: a single point filed by someone other than the vendor, or on a partial-list product, is exact-only (D-26)", () => {
+  const mx = (version: string): CnaAffected => ({ vendor: "Cisco", product: "Meraki MX", versions: [{ version, lessThanOrEqual: version, status: "affected" }] });
+  const partial: Real = { a: mx("18.107"), opts: { filedByVendor: true, partialList: true } };
+  assert.equal(status(partial, "18.107"), "affected");
+  for (const v of ["18.106", "18.108", "19.1"]) assert.equal(status(partial, v), "unverified", v);
+  // Negative: the vendor on a product without the flag; the versions above X follow the (absent) default.
+  assert.equal(status(mx("18.107"), "18.108"), "not_listed");
+  // A QNAP single point with a build, not vendor-filed: no build or release above it is cleared.
+  const q: Real = { a: qnap([{ version: "QTS 5.1.8.2823 build 20240712", lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "affected" }], "unaffected"), opts: { filedByVendor: false } };
+  for (const v of ["QTS 5.1.8.2823 build 20240801", "QTS 5.2.0.2851 build 20240808"]) assert.equal(status(q, v), "unverified", v);
+  assert.equal(status(q, "QTS 5.1.8.2823 build 20240712"), "affected");
+  // Negative: a real range beside the point makes the entry more than exact-only.
+  const ranged: Real = {
+    a: { vendor: "Ubiquiti Inc", product: "UniFi Network Application", defaultStatus: "unaffected", versions: [{ version: "8.4.62", lessThanOrEqual: "8.4.62", status: "affected" }, { version: "7.0.0", lessThan: "7.1.0", status: "affected" }] },
+    opts: { filedByVendor: false },
+  };
+  assert.equal(status(ranged, "8.5.6"), "not_affected");
+});
+
+test("(+/-) item 4: SYNTHETIC a reversed pfSense lossy range ('-p2 .. <= -p1') is unparsed, not a single point", () => {
+  const e: CnaAffected = { vendor: "Netgate", product: "pfSense Plus", defaultStatus: "unaffected", versions: [{ version: "23.05-RELEASE-p2", lessThanOrEqual: "23.05-RELEASE-p1", status: "affected" }] };
+  assert.deepEqual(rulesOf(e).map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]]);
+  assert.equal(status(e, "23.05"), "unverified");
+  // Negative: the same -pN on both sides is still the single point.
+  const same: CnaAffected = { ...e, versions: [{ version: "23.05-RELEASE-p1", lessThanOrEqual: "23.05-RELEASE-p1", status: "affected" }] };
+  assert.ok(rulesOf(same).some((r) => r.parser === "generic:single-point"));
+});
+
+test("(+/-) item 3: SYNTHETIC a QNAP range between two builds of one release ('X build N .. <= X build M', N < M) is the range as written", () => {
+  const e = qnap([{ version: "QTS 5.1.8.2823 build 20240601", lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "affected" }], "unaffected");
+  assert.ok(!rulesOf(e).some((r) => r.parser === "generic:single-point"));
+  assert.equal(status(e, "QTS 5.1.7.2000 build 20240101"), "not_affected");
+  assert.equal(status(e, "QTS 5.1.8.2823 build 20240501"), "not_affected");
+  assert.equal(status(e, "QTS 5.1.8.2823 build 20240601"), "affected");
+  assert.equal(status(e, "QTS 5.1.8.2823 build 20240712"), "affected");
+  assert.equal(status(e, "QTS 5.1.8.2823 build 20240801"), "not_affected");
+});
+
+test("(+/-) item 3: SYNTHETIC a QNAP build is no part of a release train, for a train wildcard and for a train-scoped bound", () => {
+  // '5.1.0.x' is the 5.1.0 train; '5.1 build N' is 5.1 (equal to 5.1.0) with a build.
+  const train = qnap([{ version: "QTS 5.1.0.x", status: "affected" }], "unaffected");
+  assert.equal(status(train, "QTS 5.1 build 20240712"), "affected");
+  assert.equal(status(train, "QTS 5.2 build 20240712"), "not_affected");
+  // A train-scoped bound (no lower bound, a train prefix), as published.
+  const scoped = {
+    vendor: "QNAP",
+    product: "QTS",
+    defaultStatus: "unaffected" as const,
+    profile: "qnap",
+    rules: [{ kind: "range" as const, status: "affected" as const, hi: "5.1.9", hiInclusive: false, prefix: "5.1.0", parser: "generic:range", raw: {} }],
+  };
+  assert.equal(evaluate([scoped], { version: "QTS 5.1 build 20240712" }).status, "affected");
+  assert.equal(evaluate([scoped], { version: "QTS 5.2 build 20240712" }).status, "not_affected");
 });

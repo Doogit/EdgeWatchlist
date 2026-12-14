@@ -68,7 +68,7 @@ const DECOR: Record<string, fc.Arbitrary<Decor>> = {
   sonicwall: fc.tuple(vPrefix, fc.constantFrom("", "", "n", "sv", "N")).map(([d, s]): Decor => (c) => d(c + s)),
   // "QTS 5.1.8.2823 build 20240712", "QuTS hero h5.2.4", "QuTS cloud c5.2.4.3041".
   qnap: fc
-    .tuple(fc.constantFrom("", "QTS ", "QuTS hero h", "QuTS cloud c", "h"), fc.constantFrom("", " build 20240712"))
+    .tuple(fc.constantFrom("", "QTS ", "QuTS hero h", "QuTS cloud c", "h"), fc.constantFrom("", " build 20240712", " build 20240601"))
     .map(([p, b]): Decor => (c) => p + c + b),
   // "2.7.2-RELEASE", "2.7.2-RELEASE-p3", "2.8.1 CE", "26.07.1 Plus". Not both at once: the profile
   // strips "-RELEASE" only at the end, so "2.7.2-RELEASE CE" stays unorderable (it matches as
@@ -654,7 +654,8 @@ test("generators: every decorated installed version cleans to its orderable core
       ([id, { core, d }]) => {
         const c = (profileById(id).clean ?? genericClean)(d(core));
         // QNAP keeps the build as "+N" (U2.10e).
-        const build = id === "qnap" && d(core).endsWith(" build 20240712") ? "+20240712" : "";
+        const b = / build (\d+)$/.exec(d(core));
+        const build = id === "qnap" && b ? `+${b[1]}` : "";
         assert.equal(c.value, core + build, `${id}: ${d(core)}`);
         assert.ok(isOrderable(c.value));
       },
