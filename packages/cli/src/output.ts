@@ -381,6 +381,7 @@ export function summaryLines(result: CheckResult): string[] {
     lines.push(`A product missing from the catalog? Ask for it at ${ISSUE_URL}`);
     lines.push(PUBLIC_ISSUE_NOTE);
   }
+  if (!result.signalsAvailable) lines.push('Signals were missing, stale or failed their hash check: every priority is "unknown (signals unavailable)". Verdicts are not changed.');
   if (result.criticalityNumbersUsed) lines.push("criticality 1 read as low, 3 as high; use low/medium/high to avoid doubt.");
   return lines.map(termSafe);
 }

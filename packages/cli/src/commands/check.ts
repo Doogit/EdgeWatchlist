@@ -1,4 +1,4 @@
-import { type OutputWriter, runCheck, type StateWriter } from "../check.ts";
+import { type CheckResult, type OutputWriter, runCheck, type StateWriter } from "../check.ts";
 import { MAX_FILE_BYTES } from "../csv.ts";
 import type { Dirs } from "../main.ts";
 import { exitCodeOf, fileOutputWriter, messageLines, OutputCollisionError, OutputWriteError, summaryLines, termSafe } from "../output.ts";
@@ -66,8 +66,17 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     before = undefined;
   }
   const files = deps.outputWriter ? null : fileOutputWriter({ dir: outDir, store, now, index: before ?? undefined });
+  const inner = deps.outputWriter ?? files ?? undefined;
+  // The result is kept so a failed write still prints the row messages and the run summary (csv-spec section 5).
+  let computed: CheckResult | undefined;
+  const outputWriter: OutputWriter | undefined = inner && {
+    write(result, history) {
+      computed = result;
+      return inner.write(result, history);
+    },
+  };
   try {
-    const out = await runCheck({ csv, store, now, stateWriter: deps.stateWriter, outputWriter: deps.outputWriter ?? files ?? undefined });
+    const out = await runCheck({ csv, store, now, stateWriter: deps.stateWriter, outputWriter });
     // `out.exitCode` (2 for no usable data) is not used: csv-spec section 10 makes that exit 1.
     if (!out.ok) {
       console.error(termSafe(out.message));
@@ -82,6 +91,10 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     console.error("check: the check could not be completed");
     if (e instanceof OutputCollisionError) console.error("Two clients would share one output file name. Rename one of them in the inventory and run again.");
     else if (e instanceof OutputWriteError) console.error("Some output files may be missing or from an earlier run.");
+    if (computed) {
+      for (const m of messageLines(computed)) console.error(m);
+      for (const s of summaryLines(computed)) console.log(s);
+    }
     return 1;
   }
 }
