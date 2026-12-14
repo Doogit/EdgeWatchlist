@@ -4,7 +4,7 @@
 // `affected` data decides anything (rule 6).
 
 import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
-import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, SINGLE_POINT_PARSER } from "../../../packages/matcher/src/types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, SINGLE_POINT_PARSER, XR_MAINTENANCE_PARSER } from "../../../packages/matcher/src/types.ts";
 import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 
@@ -546,8 +546,9 @@ async function entryRow(
     platforms: n.platforms ?? [],
     rules: n.rules,
     has_unparsed: n.rules.some((r) => r.kind === "unparsed"),
-    // At least one exact rule or single point; the rest are exact, single points, the D-26 rule, or inert
-    // (unaffected unparsed/unspecified, ignored by evaluate), as in normalizeEntry.
+    // At least one exact rule or single point; the rest are exact, single points, the D-26 rule, the IOS XR
+    // maintenance band (a profile rule, not a CNA statement), or inert (unaffected unparsed/unspecified, ignored by
+    // evaluate), as in normalizeEntry.
     exact_only:
       n.rules.some((r) => r.kind === "exact" || point(r)) &&
       n.rules.every(
@@ -557,6 +558,7 @@ async function entryRow(
           r.parser === EXACT_ONLY_PARSER ||
           r.parser === PARTIAL_LIST_PARSER ||
           r.parser === OPEN_HEAD_PARSER ||
+          r.parser === XR_MAINTENANCE_PARSER ||
           ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected"),
       ),
     normalizer_version: NORMALIZER_VERSION,

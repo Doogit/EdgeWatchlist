@@ -95,6 +95,7 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     if (
       profile.buildAware &&
       hiInclusive &&
+      !lo.wildcard &&
       (c === 0 || !lo.value.includes("+")) &&
       hi.value.includes("+") &&
       compareVersions(splitBuild(lo.value)[0], splitBuild(hi.value)[0]) === 0
@@ -118,9 +119,12 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     if (hiInclusive && !lo.wildcard && c === 0 && compareVersions(lo.value, "0") !== 0 && (!lossyHi || pLevel(rawVer) === pLevel(upperTrim))) {
       if (status === "unaffected") return fail("generic:range");
       const qualifier = lo.qualifier ?? hi.qualifier;
+      // The bounds compare equal; the shorter spelling is the value, so "8.4.0 .. <= 8.4" is two-part, as
+      // "8.4 .. <= 8.4.0" is (D-26 open head).
+      const value = tokenize(hi.value).length < tokenize(lo.value).length ? hi.value : lo.value;
       return [
-        { kind: "exact", status, value: lo.value, qualifier, parser: "generic:range", raw },
-        { kind: "range", status: "unknown", hi: lo.value, hiInclusive: false, qualifier, parser: SINGLE_POINT_PARSER, raw },
+        { kind: "exact", status, value, qualifier, parser: "generic:range", raw },
+        { kind: "range", status: "unknown", hi: value, hiInclusive: false, qualifier, parser: SINGLE_POINT_PARSER, raw },
       ];
     }
   }
@@ -147,8 +151,10 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
   // "6.x .. < 7.0.5": the train prefix would cut off 7.0.0 to 7.0.4, which are inside the stated range.
   // A wildcard lower bound is only understood when the upper bound is in its train and past its start
   // ("7.0.x .. <= 7.0" names the train but bounds it at 7.0, which would clear 7.0.5). With no upper bound,
-  // "7.0.x .. *" could mean the 7.0 train or 7.0 onward.
-  if (lo?.wildcard && (!hi || !startsWithTokens(hi.value, lo.value) || compareVersions(hi.value, lo.value) <= 0)) return fail("generic:range");
+  // "7.0.x .. *" could mean the 7.0 train or 7.0 onward. A QNAP build on the upper bound is no part of it:
+  // "5.1.x .. <= 5.1 build N" bounds the train at 5.1 as well.
+  const hiBase = hi && (profile.buildAware ? splitBuild(hi.value)[0] : hi.value);
+  if (lo?.wildcard && (!hiBase || !startsWithTokens(hiBase, lo.value) || compareVersions(hiBase, lo.value) <= 0)) return fail("generic:range");
   return {
     kind: "range",
     status,
@@ -255,8 +261,8 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // affected the "< X" may be gone, but the row still stands for a default the entry contradicts: ignored too.
   for (const [i, r] of rules.entries()) if (everyVersionUnaffected(r) && singlePoints.some((s) => samePlatform(s, r))) rules[i] = ignoredRow(r);
   // Profile hooks run last, so an every-version row has opened its heads before a hook (the IOS XR band) makes it
-  // inert (review r4 S1). A hook only rewrites ranges, which already make an entry not exact-only.
-  profile.entryRules?.(rules, (entry.product ?? "").trim());
+  // inert (review r4 S1). A hook's rules are not CNA statements, so exact-only is decided before it runs.
+  profile.entryRules?.(rules, (entry.product ?? "").trim(), defaultStatus);
   return {
     vendor: (entry.vendor ?? "").trim(),
     product: (entry.product ?? "").trim(),

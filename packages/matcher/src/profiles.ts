@@ -32,8 +32,8 @@ export interface Profile {
    * with status unknown.
    */
   lossyBound?: RegExp;
-  /** Adjust one entry's rules after normalisation (the CNA product string is given). */
-  entryRules?: (rules: Rule[], product: string) => void;
+  /** Adjust one entry's rules after normalisation (the CNA product string and the entry's default are given). */
+  entryRules?: (rules: Rule[], product: string, defaultStatus: Rule["status"]) => void;
   /** A value the profile cannot read as written ("7.0.1-5xxx" names no build); a statement with one in any bound is unparsed. */
   placeholder?: RegExp;
   /** Values may end in "+build"; a build is compared only when both sides carry one (see evaluate's contains). */
@@ -66,20 +66,27 @@ export const ignoredRow = (r: Rule): Rule => ({ kind: "unspecified", status: "un
 // a three-part bound a.b.c, a version in train a.b whose third part is 10 or more is unverified (2026-12-11,
 // CVE-2020-3118). An unaffected range with such a bound could clear one of them, so it becomes unknown. An
 // unaffected every-version row is the default written as a row: it adds no band and, once a band is added, is
-// ignored, so it cannot clear a version the band covers (review r3 S2, N2).
-function xrMaintenance(rules: Rule[], product: string): void {
+// ignored, so it cannot clear a version the band covers (review r3 S2, N2). In an entry with no default, an affected
+// three-part exact a.b.c adds the band for train a.b too, so an unlisted maintenance release is not placed by
+// numeric order between or past the listed releases (U2.10e, CVE-2024-20262); a listed release, affected or
+// unaffected, still decides first, and with a default the default decides the unlisted ones, as before.
+function xrMaintenance(rules: Rule[], product: string, defaultStatus: Rule["status"]): void {
   // "IOS XR", "IOS-XR", "IOS_XR", "IOSXR", "IOS XRv 9000", "IOS XRd" (review r1 N4, r2 N4).
   if (!/\bIOS[ _-]?XR[vd]?\b/i.test(product)) return;
+  const threePart = (b: string | undefined): b is string => b !== undefined && /^\d+\.\d+\.\d+$/.test(b);
+  const trainOf = (b: string) => b.split(".").slice(0, 2).join(".");
   const trains = new Set<string>();
   for (const [i, r] of rules.entries()) {
     if (r.kind !== "range" || everyVersionUnaffected(r)) continue;
-    const bounds = [r.lo, r.hi].filter((b): b is string => b !== undefined && /^\d+\.\d+\.\d+$/.test(b));
+    const bounds = [r.lo, r.hi].filter(threePart);
     if (!bounds.length) continue;
     if (r.status === "unaffected") rules[i] = { ...r, status: "unknown" };
-    for (const b of bounds) trains.add(b.split(".").slice(0, 2).join("."));
+    for (const b of bounds) trains.add(trainOf(b));
   }
   if (trains.size) for (const [i, r] of rules.entries()) if (everyVersionUnaffected(r)) rules[i] = ignoredRow(r);
-  for (const t of trains) rules.push({ kind: "range", status: "unknown", lo: `${t}.10`, prefix: t, parser: XR_MAINTENANCE_PARSER, raw: {} });
+  const listed = new Set<string>();
+  if (defaultStatus === "unknown") for (const r of rules) if (r.kind === "exact" && r.status === "affected" && threePart(r.value)) listed.add(trainOf(r.value));
+  for (const t of new Set([...trains, ...listed])) rules.push({ kind: "range", status: "unknown", lo: `${t}.10`, prefix: t, parser: XR_MAINTENANCE_PARSER, raw: {} });
 }
 
 export function genericClean(s: string): Cleaned {
