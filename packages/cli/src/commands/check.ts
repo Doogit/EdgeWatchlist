@@ -1,6 +1,7 @@
 import { type OutputWriter, runCheck, type StateWriter } from "../check.ts";
 import { MAX_FILE_BYTES } from "../csv.ts";
 import type { Dirs } from "../main.ts";
+import { fileStateWriter, StateError } from "../state.ts";
 import { diskStore } from "../sync.ts";
 
 // U4.5: `check --inventory <file.csv>`. Exit 1: the inventory could not be read or has a file error
@@ -40,7 +41,10 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     return 1;
   }
   try {
-    const out = await runCheck({ csv, store: diskStore(dirs.data), now: deps.now ?? (() => new Date()), stateWriter: deps.stateWriter, outputWriter: deps.outputWriter });
+    const store = diskStore(dirs.data);
+    const now = deps.now ?? (() => new Date());
+    const stateWriter = deps.stateWriter ?? fileStateWriter({ dir: dirs.state, now, store });
+    const out = await runCheck({ csv, store, now, stateWriter, outputWriter: deps.outputWriter });
     if (!out.ok) {
       console.error(out.message);
       return out.exitCode;
@@ -48,9 +52,10 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     const c = out.result.counts;
     console.log(`Devices: ${out.result.devices.length}. Affected: ${c.affected}, unverified: ${c.unverified}, not affected: ${c.not_affected}, not listed: ${c.not_listed}.`);
     return 0;
-  } catch {
-    // A fixed message: an error from a writer or the disk can name a path built from a client or device name (rule 3).
-    console.error("check: the check could not be completed");
+  } catch (e) {
+    // A StateError names a CSV line, never a file name. Anything else gets a fixed message: an error from a
+    // writer or the disk can name a path built from a client or device name (rule 3).
+    console.error(e instanceof StateError ? `check: ${e.message}` : "check: the check could not be completed");
     return 2;
   }
 }

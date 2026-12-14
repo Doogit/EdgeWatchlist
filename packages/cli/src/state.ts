@@ -1,0 +1,463 @@
+// U4.6: local history (D-35, D-56, ARCHITECTURE 4.3 and 7.2). One JSON file per client in the state
+// folder, named by a slug of the client name with a collision check (the real name is kept inside).
+// Keyed by device and CVE: first seen, each verdict and priority change with its date, withdrawn date,
+// acknowledged date and note. Writes are atomic (temp file in the same folder, fsync, rename) and keep one
+// `.bak` of the previous good file. A file that cannot be read is never replaced by an empty history: the
+// `.bak` is used with a warning, or the run stops (rule 2). Nothing here touches the network (rule 3), and
+// no message names a client or device the user did not type: `check` messages name a CSV line instead.
+import type { CheckDevice, CheckResult, StateStep, StateWriter } from "./check.ts";
+import { keyOf } from "./csv.ts";
+import { checkPerms } from "./dirs.ts";
+import { readLocalIndex, sha256Hex, type Store } from "./sync.ts";
+
+export const STATE_SCHEMA_VERSION = "1.0";
+
+/** A state problem whose message is safe to print: it names a CSV line or what the user typed, never a file name. */
+export class StateError extends Error {}
+
+export type Change = "new" | "verdict_changed" | "priority_changed" | "record_updated" | "withdrawn";
+
+/** What the output (U4.7) prints per row, ARCHITECTURE 4.3. `cve` null is the device-level row. */
+export type HistoryRow = {
+  line: number;
+  cve: string | null;
+  verdict: string;
+  change: Change | null;
+  first_seen: string;
+  acknowledged_at: string | null;
+  note: string | null;
+  withdrawn_at: string | null;
+};
+
+/**
+ * One row per device of this run and: CVE item that is affected or unverified, item whose verdict changed
+ * (also to not_affected or not_listed), CVE that moved to withdrawn this run, and device-level unverified row.
+ */
+export type HistoryView = { rows: HistoryRow[]; get(line: number, cve: string | null): HistoryRow | undefined };
+
+type Event = { at: string; change: Change | "acknowledged"; verdict?: string; priority?: string | null };
+export type Entry = {
+  cve: string | null;
+  /** Device-level rows only: the reason code that made the whole device unverified. */
+  code?: string | null;
+  verdict: string;
+  priority: string | null;
+  record_updated_at: string | null;
+  first_seen: string;
+  last_seen: string;
+  withdrawn_at: string | null;
+  acknowledged_at: string | null;
+  note: string | null;
+  events: Event[];
+};
+export type DeviceState = { device: string; key: string; entries: Entry[] };
+export type StateFile = {
+  schema_version: string;
+  client: string;
+  client_key: string;
+  updated_at: string;
+  /** The last `check` run that wrote this file (an `ack` does not move it). */
+  last_run_at: string | null;
+  devices: DeviceState[];
+};
+
+const isWindows = () => Deno.build.os === "windows";
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isStrOrNull = (v: unknown): boolean => v === null || typeof v === "string";
+const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
+const MAX_COLLISIONS = 100;
+
+// ---------------------------------------------------------------- file names
+
+const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
+
+/** D-56: a slug of the client name (ASCII letters, digits and `-`, at most 40), never a Windows device name. */
+export function slugOf(client: string): string {
+  let s = keyOf(client)
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+  if (s === "") s = "client";
+  if (RESERVED.test(s)) s = `client-${s}`;
+  return s;
+}
+
+// ---------------------------------------------------------------- atomic write
+
+export type FsOps = { rename?: (from: string, to: string) => void };
+
+/** D-56: Windows may refuse a rename for a moment while another program (an indexer, antivirus) holds the file. */
+async function renameWithRetry(from: string, to: string, rename: (from: string, to: string) => void): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      rename(from, to);
+      return;
+    } catch (e) {
+      const busy = isWindows() && (e instanceof Deno.errors.PermissionDenied || e instanceof Deno.errors.Busy);
+      if (!busy || i >= 5) throw e;
+      await new Promise((r) => setTimeout(r, 50 * (i + 1)));
+    }
+  }
+}
+
+/**
+ * D-56: write to a new 0600 temp file in the same folder, fsync it, then rename it over `path`. A crash at any
+ * point leaves either the old file or the new one; a failed write removes its temp file.
+ */
+export async function writeFileAtomic(path: string, data: Uint8Array, ops: FsOps = {}): Promise<void> {
+  const tmp = `${path}.${crypto.randomUUID()}.tmp`;
+  try {
+    const f = Deno.openSync(tmp, { write: true, createNew: true, mode: 0o600 });
+    try {
+      let n = 0;
+      while (n < data.length) n += f.writeSync(data.subarray(n));
+      f.syncSync();
+    } finally {
+      f.close();
+    }
+    if (!isWindows()) Deno.chmodSync(tmp, 0o600);
+    await renameWithRetry(tmp, path, ops.rename ?? Deno.renameSync);
+  } catch (e) {
+    try {
+      Deno.removeSync(tmp);
+    } catch {
+      // never created, or already renamed
+    }
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------- reading
+
+type Parsed = { ok: true; file: StateFile } | { ok: false; newer: string | null };
+
+function validEntry(e: unknown): boolean {
+  if (!isObj(e)) return false;
+  if (!(e.cve === null || (isStr(e.cve) && CVE_ID.test(e.cve)))) return false;
+  if (e.code !== undefined && !isStrOrNull(e.code)) return false;
+  if (!isStr(e.verdict) || !isStr(e.first_seen) || !isStr(e.last_seen)) return false;
+  for (const k of ["priority", "record_updated_at", "withdrawn_at", "acknowledged_at", "note"]) if (!isStrOrNull(e[k])) return false;
+  return Array.isArray(e.events) && e.events.every((x) => isObj(x) && isStr(x.at) && isStr(x.change));
+}
+
+/** Strict for the fields this CLI reads; unknown fields are kept as they are (D-47). */
+function parseState(bytes: Uint8Array): Parsed {
+  let v: unknown;
+  try {
+    v = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return { ok: false, newer: null };
+  }
+  if (!isObj(v) || !isStr(v.schema_version)) return { ok: false, newer: null };
+  const major = /^([1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(v.schema_version)?.[1];
+  if (major === undefined) return { ok: false, newer: null };
+  if (major !== "1") return { ok: false, newer: v.schema_version };
+  if (!isStr(v.client) || !isStr(v.client_key) || !isStr(v.updated_at) || !isStrOrNull(v.last_run_at ?? null)) return { ok: false, newer: null };
+  if (!Array.isArray(v.devices)) return { ok: false, newer: null };
+  for (const d of v.devices) {
+    if (!isObj(d) || !isStr(d.device) || !isStr(d.key) || !Array.isArray(d.entries) || !d.entries.every(validEntry)) return { ok: false, newer: null };
+  }
+  if (v.last_run_at === undefined) v.last_run_at = null;
+  return { ok: true, file: v as unknown as StateFile };
+}
+
+type Seen = Uint8Array | "missing" | "unreadable";
+
+function readSeen(path: string): Seen {
+  try {
+    return Deno.readFileSync(path);
+  } catch (e) {
+    return e instanceof Deno.errors.NotFound ? "missing" : "unreadable";
+  }
+}
+
+const sameSeen = (a: Seen, b: Seen): boolean =>
+  typeof a === "string" || typeof b === "string" ? a === b : a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** One client's file as read at the start of the run. */
+export type Loaded = { dir: string; path: string; label: string; seen: Seen; file: StateFile | null };
+
+function fileModeWarning(path: string, label: string): string | null {
+  if (isWindows()) return null;
+  try {
+    const mode = (Deno.statSync(path).mode ?? 0) & 0o777;
+    if ((mode & 0o077) === 0) return null;
+    return `warning: the history file for ${label} has permissions ${mode.toString(8)}, expected 600 (owner only)`;
+  } catch {
+    return null;
+  }
+}
+
+function loadAt(dir: string, path: string, label: string, warn: (m: string) => void): Loaded {
+  const seen = readSeen(path);
+  const where = `nothing was changed; repair it or move it aside (state folder: ${dir})`;
+  if (seen instanceof Uint8Array) {
+    const p = parseState(seen);
+    if (p.ok) {
+      const w = fileModeWarning(path, label);
+      if (w) warn(w);
+      return { dir, path, label, seen, file: p.file };
+    }
+    if (p.newer !== null) {
+      throw new StateError(`history: the file for ${label} is from a newer version of the CLI (schema ${p.newer.slice(0, 20)}); update the CLI. Nothing was changed`);
+    }
+  }
+  const bak = readSeen(`${path}.bak`);
+  if (bak instanceof Uint8Array) {
+    const p = parseState(bak);
+    if (p.ok) {
+      warn(
+        seen === "missing"
+          ? `warning: the history file for ${label} is missing; using its .bak (the last good copy)`
+          : `warning: the history file for ${label} could not be read; using its .bak (the last good copy); changes made after that copy are lost`,
+      );
+      return { dir, path, label, seen, file: p.file };
+    }
+  }
+  if (seen === "missing" && bak === "missing") return { dir, path, label, seen, file: null };
+  throw new StateError(`history: the file for ${label} cannot be read, and neither can its .bak; ${where}`);
+}
+
+const exists = (path: string): boolean => {
+  try {
+    Deno.statSync(path);
+    return true;
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return false;
+    throw e;
+  }
+};
+
+/**
+ * Finds the client's file by its slug and the key kept inside (D-56 collision check): `<slug>.json`, then
+ * `<slug>-2.json` and on. With no file yet, `file` is null and `path` is the first free name.
+ */
+export function loadClient(dir: string, client: string, label: string, warn: (m: string) => void): Loaded {
+  const key = keyOf(client);
+  const slug = slugOf(client);
+  let free: Loaded | null = null;
+  for (let i = 1; i <= MAX_COLLISIONS; i++) {
+    const path = `${dir}/${i === 1 ? slug : `${slug}-${i}`}.json`;
+    if (!exists(path) && !exists(`${path}.bak`)) {
+      free ??= { dir, path, label, seen: "missing", file: null };
+      continue;
+    }
+    const l = loadAt(dir, path, label, warn);
+    if (l.file?.client_key === key) return l;
+  }
+  if (free) return free;
+  throw new StateError(`history: more than ${MAX_COLLISIONS} clients share the file name of ${label}; nothing was changed`);
+}
+
+/** D-56: a missing state folder is made 0700; an existing one (perhaps the user's own `--state-dir`) is never chmodded. */
+function ensureStateDir(dir: string): void {
+  if (exists(dir)) {
+    if (!Deno.statSync(dir).isDirectory) throw new StateError(`history: the state folder is not a folder: ${dir}`);
+    return;
+  }
+  Deno.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (!isWindows()) Deno.chmodSync(dir, 0o700);
+}
+
+/** Warnings for a state folder readable by others (Unix; Windows relies on the profile's ACLs). */
+export function stateDirWarnings(dir: string): string[] {
+  try {
+    return checkPerms(dir).map((m) => `warning: state folder ${m}`);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Saves `file` over what `loadClient` read: refuses if another run changed the file since (nothing is lost),
+ * copies the current file to `.bak` only if it is a good one, then writes the new file. Both writes are atomic.
+ */
+export async function saveClient(loaded: Loaded, file: StateFile, ops: FsOps = {}): Promise<void> {
+  ensureStateDir(loaded.dir);
+  const now = readSeen(loaded.path);
+  if (!sameSeen(now, loaded.seen)) {
+    throw new StateError(`history: the file for ${loaded.label} changed during this run (another check or ack?); it was not saved; run again`);
+  }
+  if (now instanceof Uint8Array && parseState(now).ok) await writeFileAtomic(`${loaded.path}.bak`, now, ops);
+  await writeFileAtomic(loaded.path, new TextEncoder().encode(`${JSON.stringify(file, null, 1)}\n`), ops);
+}
+
+// ---------------------------------------------------------------- the check's state writer
+
+/** CVE ids every vendor file in the local copy publishes as withdrawn (also vendors no device was matched against). */
+async function withdrawnInStore(store: Store): Promise<string[]> {
+  const out: string[] = [];
+  let index: ReturnType<typeof readLocalIndex>;
+  try {
+    index = readLocalIndex(store);
+  } catch {
+    return out;
+  }
+  for (const f of index?.files ?? []) {
+    if (f.kind !== "vendor") continue;
+    try {
+      const bytes = store.read(f.path);
+      if (bytes === null || bytes.byteLength !== f.bytes || (await sha256Hex(bytes)) !== f.sha256) continue;
+      const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      for (const c of Array.isArray(data?.cves) ? data.cves : []) {
+        if (isObj(c) && c.state === "withdrawn" && isStr(c.id) && CVE_ID.test(c.id)) out.push(c.id);
+      }
+    } catch {
+      // An unreadable file makes its devices unverified in the check itself; the mark waits for a good copy.
+    }
+  }
+  return out;
+}
+
+const newEntry = (cve: string | null, verdict: string, priority: string | null, at: string): Entry => ({
+  cve,
+  verdict,
+  priority,
+  record_updated_at: null,
+  first_seen: at,
+  last_seen: at,
+  withdrawn_at: null,
+  acknowledged_at: null,
+  note: null,
+  events: [],
+});
+
+const rowOf = (line: number, e: Entry, change: Change | null): HistoryRow => ({
+  line,
+  cve: e.cve,
+  verdict: e.verdict,
+  change,
+  first_seen: e.first_seen,
+  acknowledged_at: e.acknowledged_at,
+  note: e.note,
+  withdrawn_at: e.withdrawn_at,
+});
+
+function applyDevice(file: StateFile, d: CheckDevice & { row: NonNullable<CheckDevice["row"]> }, at: string, prevRun: string | null, rows: HistoryRow[]): void {
+  const key = keyOf(d.row.device);
+  let ds = file.devices.find((x) => x.key === key);
+  if (!ds) {
+    ds = { device: d.row.device, key, entries: [] };
+    file.devices.push(ds);
+  }
+  if (d.status === "unverified") {
+    const code = d.code ?? "unverified";
+    let e = ds.entries.find((x) => x.cve === null && x.code === code);
+    let change: Change | null = null;
+    if (!e) {
+      e = { ...newEntry(null, "unverified", null, at), code };
+      ds.entries.push(e);
+      change = "new";
+    } else if (e.last_seen !== prevRun) {
+      change = "new"; // it cleared in between, or the device was not in the last run
+    }
+    if (change) e.events.push({ at, change, verdict: "unverified" });
+    e.last_seen = at;
+    rows.push(rowOf(d.line, e, change));
+  }
+  for (const it of d.items) {
+    const level = it.priority?.level ?? null;
+    const listed = it.verdict === "affected" || it.verdict === "unverified";
+    let e = ds.entries.find((x) => x.cve === it.cve);
+    let change: Change | null = null;
+    if (!e) {
+      if (!listed) continue;
+      e = newEntry(it.cve, it.verdict, level, at);
+      ds.entries.push(e);
+      change = "new";
+    } else if (e.withdrawn_at !== null) {
+      e.withdrawn_at = null; // published again after a withdrawal
+      change = "verdict_changed";
+    } else if (e.verdict !== it.verdict) change = "verdict_changed";
+    else if (e.priority !== level) change = "priority_changed";
+    else if (it.updated_at !== null && e.record_updated_at !== null && it.updated_at !== e.record_updated_at) change = "record_updated";
+    e.verdict = it.verdict;
+    e.priority = level;
+    if (it.updated_at !== null) e.record_updated_at = it.updated_at;
+    e.last_seen = at;
+    if (change) e.events.push({ at, change, verdict: it.verdict, priority: level });
+    if (listed || change) rows.push(rowOf(d.line, e, change));
+  }
+}
+
+export type StateWriterOptions = {
+  dir: string;
+  now: () => Date;
+  /** The local data copy: withdrawn ids are read from every vendor file in it, not only the matched ones. */
+  store?: Store;
+  warn?: (message: string) => void;
+  /** Tests only: replaces the rename of the atomic write. */
+  rename?: (from: string, to: string) => void;
+};
+
+/**
+ * The state writer `check` calls once per run. `write` reads every client's file and computes the rows;
+ * nothing is written until `commit`, which `check` calls after the output was written.
+ */
+export function fileStateWriter(opts: StateWriterOptions): StateWriter {
+  const warn = opts.warn ?? ((m: string) => console.error(m));
+  return {
+    async write(result: CheckResult): Promise<StateStep> {
+      const at = opts.now().toISOString();
+      if (exists(opts.dir)) for (const w of stateDirWarnings(opts.dir)) warn(w);
+      const withdrawn = new Set(result.withdrawn);
+      if (opts.store) for (const id of await withdrawnInStore(opts.store)) withdrawn.add(id);
+
+      const clients = new Map<string, Array<CheckDevice & { row: NonNullable<CheckDevice["row"]> }>>();
+      for (const d of result.devices) {
+        if (d.row === null) continue;
+        const k = keyOf(d.row.client);
+        const list = clients.get(k) ?? [];
+        list.push(d as CheckDevice & { row: NonNullable<CheckDevice["row"]> });
+        clients.set(k, list);
+      }
+
+      const rows: HistoryRow[] = [];
+      const pending: Array<{ loaded: Loaded; file: StateFile }> = [];
+      for (const devices of clients.values()) {
+        const first = devices[0];
+        const loaded = loadClient(opts.dir, first.row.client, `the client on line ${first.line}`, warn);
+        const file: StateFile = loaded.file ?? {
+          schema_version: STATE_SCHEMA_VERSION,
+          client: first.row.client,
+          client_key: keyOf(first.row.client),
+          updated_at: at,
+          last_run_at: null,
+          devices: [],
+        };
+        const prevRun = file.last_run_at;
+        const lineOf = new Map<string, number>();
+        for (const d of devices) {
+          lineOf.set(keyOf(d.row.device), d.line);
+          applyDevice(file, d, at, prevRun, rows);
+        }
+        // D-47: a withdrawn CVE moves to withdrawn and is kept, on every device of the client.
+        for (const ds of file.devices) {
+          for (const e of ds.entries) {
+            if (e.cve === null || e.withdrawn_at !== null || !withdrawn.has(e.cve)) continue;
+            e.withdrawn_at = at;
+            e.events.push({ at, change: "withdrawn" });
+            const line = lineOf.get(ds.key);
+            if (line !== undefined) rows.push(rowOf(line, e, "withdrawn"));
+          }
+        }
+        file.last_run_at = at;
+        file.updated_at = at;
+        pending.push({ loaded, file });
+      }
+
+      const byKey = new Map(rows.map((r) => [`${r.line}\u0000${r.cve ?? ""}`, r] as const));
+      const history: HistoryView = { rows, get: (line, cve) => byKey.get(`${line}\u0000${cve ?? ""}`) };
+      return {
+        history,
+        commit: async () => {
+          for (const p of pending) await saveClient(p.loaded, p.file, { rename: opts.rename });
+        },
+      };
+    },
+  };
+}
