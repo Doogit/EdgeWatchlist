@@ -11,7 +11,9 @@
 //       are another listed release's train, or that train less its final words (`11.5(4)` and `11.5(4)SU2`,
 //       CVE-2024-20352), pairs with it. A QNAP build is no part of a train, and builds order as in item 3. Train
 //       ends are unchanged. Evaluation only. Panel question 1 decided as option (a): outlier top-of-train peers
-//       (NX-OS `10.3(99w)`) stay in.
+//       (NX-OS `10.3(99w)`) stay in. IOS XR maintenance releases (third part 10 or more) cannot be ordered
+//       against three-part releases, so in an IOS XR exact list with no default an unlisted one in a train with a
+//       listed affected three-part release is unverified (the U2.10d band, now for exact lists too).
 //   Item 2. SonicWall: a value with a digit followed by an x-run or a run of other placeholder characters
 //       (`7.0.1-5xxx`, `7.0.1-5***`) names no build; the statement is unparsed (parser "sonicwall:placeholder"),
 //       and so is an x-run or placeholder run straight after `-` (`7.0.1-xxxx`, `7.0.1-x`) or a run of two or
@@ -33,7 +35,9 @@
 //       default; under default affected, an affected one is just X (earlier versions are affected under both
 //       readings). An unaffected one is unparsed (ignored). A lossy pfSense bound is a real range when the upper
 //       bound's `-pN` is above the lower bound's, a single point when equal, unparsed when below (whichever
-//       side carries the `-pN`). A wildcard lower bound (`7.0.x .. <= 7.0`) is no single point. `0 .. <= 0`
+//       side carries the `-pN`). A wildcard lower bound (`7.0.x .. <= 7.0`, also with a QNAP build on the upper
+//       bound) is no single point; it stays unparsed. The shorter spelling of the two bounds is the point's
+//       value (`8.4.0 .. <= 8.4` is two-part, as `8.4 .. <= 8.4.0`). `0 .. <= 0`
 //       padded stays `<= 0`. An every-version unaffected row (the default written as a row) on the point's
 //       platform is ignored, so it cannot clear the versions below X. A two-part X opens its D-26 open head, as
 //       the plain two-part exact does; three-part X opens none. For QNAP, a point whose bounds name the same release and one carries a build is the range as
@@ -922,4 +926,105 @@ test("(+/-) item 3: SYNTHETIC a QNAP build is no part of a release train, for a 
   };
   assert.equal(evaluate([scoped], { version: "QTS 5.1 build 20240712" }).status, "affected");
   assert.equal(evaluate([scoped], { version: "QTS 5.2 build 20240712" }).status, "not_affected");
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// IOS XR maintenance releases in exact lists, the wildcard guard with a QNAP build, peer order, point spelling.
+// ---------------------------------------------------------------------------------------------------------
+
+// CVE-2022-20846 (IOS XR, vendor-filed, no default, an exact list) from the U2.10d fixtures.
+const xrRecord = (JSON.parse(readFileSync(new URL("../fixtures/u2-10d-cves.json", import.meta.url), "utf8")) as Fixture[]).find((x) => x.id === "CVE-2022-20846");
+const xrList = (): CnaAffected => {
+  const a = xrRecord?.affected.find((x) => /IOS XR/.test(x.product ?? ""));
+  assert.ok(a, "CVE-2022-20846 has an IOS XR entry");
+  return a;
+};
+
+test("(+/-) item 1: CVE-2022-20846 IOS XR exact list, no default: an unlisted maintenance release (third part 10 or more) is unverified", () => {
+  // IOS XR maintenance releases cannot be ordered against three-part releases (7.3.15 shipped between 7.3.1 and
+  // 7.3.2), so numeric order would call 7.3.26 a train end. The record lists 7.3.1, 7.3.15, 7.3.16, 7.3.2, 7.3.27,
+  // 7.3.3, 7.3.4; 7.2.0, 7.2.1, 7.2.12, 7.2.2; 7.4.1, 7.4.15, 7.4.16, 7.4.2.
+  const xr = xrList();
+  for (const v of ["7.3.26", "7.3.51", "7.2.13", "7.4.17", "7.3.10"]) {
+    const r = run(xr, v);
+    assert.equal(r.status, "unverified", `${v}: ${r.reason}`);
+    assert.equal(r.rule?.parser, "cisco:xr-maintenance", v);
+  }
+  // Listed releases are matched first.
+  for (const v of ["7.3.16", "7.3.27", "7.2.12", "6.5.92", "7.3.2"]) assert.equal(status(xr, v), "affected", v);
+  // A three-part release above the train's top, and a train with no listed release, stay not_listed.
+  for (const v of ["7.3.5", "7.2.3", "7.8.1", "7.8.12"]) assert.equal(status(xr, v), "not_listed", v);
+});
+
+test("(+/-) item 1: SYNTHETIC the IOS XR exact-list band applies only with no default; a listed unaffected release still wins", () => {
+  const xr = (defaultStatus: string | undefined, extra: CnaAffected["versions"] = []): CnaAffected => ({
+    vendor: "Cisco",
+    product: "Cisco IOS XR Software",
+    ...(defaultStatus ? { defaultStatus } : {}),
+    versions: [...["7.3.1", "7.3.15", "7.3.2", "7.3.3", "7.3.5"].map((version) => ({ version, status: "affected" })), ...extra],
+  });
+  for (const d of [undefined, "unknown"]) {
+    assert.equal(status(xr(d), "7.3.16"), "unverified", String(d));
+    assert.equal(status(xr(d), "7.3.15"), "affected", String(d));
+  }
+  // The vendor's default decides the unlisted releases, as before.
+  assert.equal(status(xr("unaffected"), "7.3.16"), "not_affected");
+  assert.equal(status(xr("affected"), "7.3.16"), "affected");
+  for (const d of ["unaffected", "affected"]) assert.ok(!rulesOf(xr(d)).some((r) => r.parser === "cisco:xr-maintenance"), d);
+  // A maintenance release the record lists as unaffected is not_affected.
+  assert.equal(status(xr(undefined, [{ version: "7.3.16", status: "unaffected" }]), "7.3.16"), "not_affected");
+  // Other Cisco products are unchanged: an ASA exact list orders its releases numerically.
+  const asa: CnaAffected = { vendor: "Cisco", product: "Cisco Adaptive Security Appliance (ASA) Software", versions: ["9.18.1", "9.18.2"].map((version) => ({ version, status: "affected" })) };
+  assert.equal(status(asa, "9.18.12"), "not_listed");
+  assert.ok(!rulesOf(asa).some((r) => r.parser === "cisco:xr-maintenance"));
+});
+
+test("(+/-) item 4: SYNTHETIC a QNAP build on the upper bound does not get a wildcard lower bound past the guard ('5.1.x .. <= 5.1 build N')", () => {
+  // '5.1.x .. <= 5.1' names the 5.1 train but bounds it at 5.1, which would clear 5.1.5: unparsed. A build on the
+  // upper bound does not change that.
+  for (const upper of [{ lessThanOrEqual: "5.1 build 20230101" }, { lessThan: "5.1 build 20230101" }, { lessThanOrEqual: "QTS 5.1 build 20230101" }]) {
+    const e = qnap([{ version: "5.1.x", ...upper, status: "affected" }], "unaffected");
+    const what = JSON.stringify(upper);
+    assert.deepEqual(rulesOf(e).map((r) => r.kind), ["unparsed"], what);
+    for (const v of ["QTS 5.1.5.2645 build 20231001", "QTS 5.1.0.2444", "QTS 5.1 build 20230101"]) {
+      const r = run(e, v);
+      assert.equal(r.status, "unverified", `${what} ${v}: ${r.reason}`);
+    }
+  }
+  // Negative: the hosted shapes, a wildcard lower bound with an upper bound past the train start, are real ranges.
+  const real = qnap([{ version: "5.1.x", lessThan: "QTS 5.1.8.2823 build 20240712", status: "affected" }], "unaffected");
+  assert.equal(status(real, "QTS 5.1.5.2645 build 20231001"), "affected");
+  assert.equal(status(real, "QTS 5.1.9.2900 build 20241001"), "not_affected");
+});
+
+test("(+/-) item 1: SYNTHETIC a qualified lower peer pairs with an unqualified upper peer ('2.7.0 CE' and '2.7.2')", () => {
+  const pf: CnaAffected = { vendor: "Netgate", product: "pfSense", versions: [{ version: "2.7.0 CE", status: "affected" }, { version: "2.7.2", status: "affected" }] };
+  for (const v of ["2.7.1 CE", "2.7.1"]) {
+    const r = run(pf, v);
+    assert.equal(r.status, "unverified", `${v}: ${r.reason}`);
+    assert.match(r.reason, GAP, v);
+  }
+  const q: CnaAffected = { vendor: "QNAP", product: "QTS", versions: [{ version: "QTS 5.1.0.2444", status: "affected" }, { version: "5.1.0.2466", status: "affected" }] };
+  for (const v of ["QTS 5.1.0.2450", "5.1.0.2450"]) {
+    const r = run(q, v);
+    assert.equal(r.status, "unverified", `${v}: ${r.reason}`);
+    assert.match(r.reason, GAP, v);
+  }
+  // Negatives: on another platform the qualified lower peer does not apply; train ends stay.
+  assert.equal(status(pf, "2.7.1 Plus"), "not_listed");
+  assert.equal(status(pf, "2.7.3"), "not_listed");
+  assert.equal(status(q, "QuTS hero h5.1.0.2450"), "not_listed");
+});
+
+test("(+/-) item 4: SYNTHETIC a single point's shorter spelling decides whether it is two-part ('8.4.0 .. <= 8.4' as '8.4 .. <= 8.4.0')", () => {
+  for (const [lo, hi] of [["8.4", "8.4.0"], ["8.4.0", "8.4"]]) {
+    const e: CnaAffected = { vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [{ version: lo, lessThanOrEqual: hi, status: "affected" }] };
+    assert.ok(rulesOf(e).some((r) => r.parser === "generic:open-head"), `${lo} .. <= ${hi}`);
+    for (const v of ["8.4.5", "8.5"]) assert.equal(status(e, v), "unverified", `${lo} .. <= ${hi}: ${v}`);
+    assert.equal(status(e, "8.4"), "affected");
+    assert.equal(status(e, "8.4.0"), "affected");
+  }
+  // Negative: both bounds three-part opens no head.
+  const three: CnaAffected = { vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [{ version: "8.4.0", lessThanOrEqual: "8.4.0", status: "affected" }] };
+  assert.equal(status(three, "8.4.5"), "not_affected");
 });

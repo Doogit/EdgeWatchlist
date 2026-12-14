@@ -1151,6 +1151,36 @@ Deno.test("U2.10e (+/-) a single point ('X .. <= X') counts as an exact for exac
   eq(ranged.exact_only, false, "a real range makes the entry more than exact-only");
 });
 
+Deno.test("U2.10e (+/-) a QNAP single point with a build and no exact rule counts for exact_only", async () => {
+  const shaped = async (versions: Json[]) => {
+    const rec = clone(qnapRec) as Json;
+    rec.containers.cna.affected = [{ vendor: "QNAP Systems Inc.", product: "Hybrid Backup Sync", defaultStatus: "unaffected", versions }];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "qnap");
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  for (const version of ["5.1.8.2823", "5.1.8.2823 build 20240712"]) {
+    const e = await shaped([{ version, lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" }]);
+    ok(!e.rules.some((r) => r.kind === "exact"), `${version}: no exact rule (the point is a range plus '< X')`);
+    ok(e.rules.some((r) => r.parser === "generic:single-point"), `${version}: single-point rule present`);
+    eq(e.exact_only, true, `${version}: a lone QNAP single point is exact-only`);
+  }
+  // Negative: the same point beside a real range.
+  const ranged = await shaped([
+    { version: "5.1.8.2823", lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" },
+    { version: "5.0.0", lessThan: "5.0.1", status: "affected" },
+  ]);
+  eq(ranged.exact_only, false, "a real range makes the entry more than exact-only");
+});
+
+Deno.test("U2.10e (+) an IOS XR exact list with no default keeps exact_only true: its maintenance band is not a CNA statement", async () => {
+  const rec = clone(ciscoRec) as Json;
+  rec.containers.cna.affected = [{ vendor: "Cisco", product: "Cisco IOS XR Software", versions: [{ version: "7.3.1", status: "affected" }, { version: "7.3.2", status: "affected" }] }];
+  const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "cisco");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  ok(cna[0].rules.some((r) => r.parser === "cisco:xr-maintenance"), "maintenance band present");
+  eq(cna[0].exact_only, true, "exact_only");
+});
+
 // ------------------------------------------- ADP containers checked one by one
 // D-47 (2026-12-13): only CNA data decides a verdict, so ADP data must not be able to remove one. Each ADP
 // container is checked on its own (entry count, depth, bad text, shape), with one invalid_record issue naming a
