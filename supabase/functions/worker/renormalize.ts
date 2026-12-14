@@ -1,6 +1,6 @@
 // U2.12 renormalize_cve handler. Pure logic: all I/O goes through
 // RenormalizeDeps, so it runs in Deno tests with fakes and no stack.
-import { type Catalog, type EntryRow, type IssueRow, parseRecord } from "../ingest-cves/parse.ts";
+import { type Catalog, type EntryRow, type IssueRow, parseRecord, STALE_ATTRIBUTION } from "../ingest-cves/parse.ts";
 import type { Handler } from "./loop.ts";
 
 // Arguments of the RPC renormalize_cve_apply(p_job_id, p_attempts, p_cve_id,
@@ -13,6 +13,18 @@ export interface ApplyArgs {
   version: string;
   rawSha256: string;
   entries: EntryRow[];
+  issues: IssueRow[];
+}
+
+// Arguments of the RPC renormalize_cve_descope(p_job_id, p_attempts, p_cve_id,
+// p_version, p_raw_sha256, p_issues) (0024). It keeps the record with in_scope
+// 'none' and no entries.
+export interface DescopeArgs {
+  jobId: number;
+  attempts: number;
+  cveId: string;
+  version: string;
+  rawSha256: string;
   issues: IssueRow[];
 }
 
@@ -32,6 +44,8 @@ export interface RenormalizeDeps {
   catalog: Catalog;
   // Calls renormalize_cve_apply; resolves to the number of entries written.
   apply(args: ApplyArgs): Promise<number>;
+  // Calls renormalize_cve_descope; resolves to 1 if it descoped the record, else 0.
+  descope(args: DescopeArgs): Promise<number>;
 }
 
 const CVE_ID = /^CVE-\d{4}-\d{4,12}$/;
@@ -50,10 +64,15 @@ const CVE_ID = /^CVE-\d{4}-\d{4,12}$/;
 // queued) is a no-op: the handler resolves without calling apply, so the loop
 // completes it (review r2 A1).
 //
+// A stored record that parses as out of scope (its CVE left KEV, or a catalog
+// change) is descoped as ingest does for an upstream update (D-13): kept with
+// in_scope 'none' and no entries, its out-of-scope issues written. When an
+// attribution row names it and the CVE is no longer on KEV, the row would sit
+// inert with no trace, so an unmapped_product issue says so ("...: not on KEV").
+//
 // Anything else unexpected throws, so the loop fails the job (retried, then
 // failed for the ops check): a malformed payload, a missing record, a record
-// that no longer parses or is no longer in scope, and any RPC refusal.
-// Nothing is applied in those cases.
+// that no longer parses, and any RPC refusal. Nothing is applied in those cases.
 export function makeRenormalizeHandler(deps: RenormalizeDeps): Handler {
   return async (job) => {
     const p = job.payload as Record<string, unknown> | null;
@@ -67,11 +86,26 @@ export function makeRenormalizeHandler(deps: RenormalizeDeps): Handler {
     }
     const rec = await deps.loadRecord(cveId);
     if (rec === null || rec === undefined) throw new Error(`record ${cveId} not found`);
-    // upstreamAt is only read for an out-of-scope record, which is refused below.
+    // upstreamAt is only read for an out-of-scope record's descoped row, which is not used here.
     const out = await parseRecord(JSON.stringify(rec.raw), { cveId, upstreamAt: "" }, deps.catalog);
     if (out.kind === "record" && out.row.state === "withdrawn") return;
+    if (out.kind === "out_of_scope") {
+      const issues = [...out.issues];
+      const row = deps.catalog.kevAttributions?.find((r) => r.cveId === cveId);
+      if (row !== undefined && deps.catalog.kevIds?.has(cveId) !== true) {
+        issues.push({
+          kind: "unmapped_product",
+          cve_id: cveId,
+          vendor_raw: row.cnaVendor,
+          product_raw: row.cnaProduct,
+          raw_value: `${STALE_ATTRIBUTION}: not on KEV`,
+        });
+      }
+      await deps.descope({ jobId: job.id, attempts: job.attempts, cveId, version, rawSha256: rec.rawSha256, issues });
+      return;
+    }
     if (out.kind !== "record" || out.row.state !== "published") {
-      const why = out.kind === "invalid" ? out.issues[0]?.raw_value ?? "invalid" : out.kind === "record" ? out.row.state : out.kind;
+      const why = out.kind === "invalid" ? out.issues[0]?.raw_value ?? "invalid" : out.row.state;
       throw new Error(`record ${cveId} cannot be re-normalised: ${why}`);
     }
     await deps.apply({
