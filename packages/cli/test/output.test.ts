@@ -1032,13 +1032,18 @@ Deno.test("U4.7 r5 C-S1..S13 K-S1..S13 (+) schema: every field the output writes
     return props;
   };
   const seen = new Map<string, Set<string>>();
+  const always = new Map<string, Set<string>>(); // keys present in every object written at a level
+  const nodes = new Map<string, SchemaNode>();
   const check = (obj: Json, node: SchemaNode, where: string) => {
     const props = declared(node);
+    nodes.set(where, node);
     for (const k of Object.keys(obj)) {
       assert.ok(Object.hasOwn(props, k), `${where}: the output writes ${k} but the schema does not declare it`);
       if (!seen.has(where)) seen.set(where, new Set());
       seen.get(where)?.add(k);
     }
+    const prev = always.get(where);
+    always.set(where, new Set(Object.keys(obj).filter((k) => prev === undefined || prev.has(k))));
   };
   for (const f of files) {
     const j = f.json as Json;
@@ -1048,7 +1053,12 @@ Deno.test("U4.7 r5 C-S1..S13 K-S1..S13 (+) schema: every field the output writes
       for (const x of (j[list] ?? []) as Json[]) check(x, node, list);
     }
   }
-  // They stay optional in the schema: the sample builder in scripts/ writes the older shape (r5 blocker).
+  // r6: a key the output writes in every object at a level is required by the schema.
+  for (const [where, keys] of always) {
+    const req = requiredOf(nodes.get(where) as SchemaNode);
+    for (const k of keys) assert.ok(req.includes(k), `${where}: the output always writes ${k} but the schema does not require it`);
+  }
+  assert.ok(always.get("rows")?.has("line") && always.get("devices")?.has("status") && always.get("input_rows")?.has("model"), "the check saw the levels it claims");
   for (const k of ["catalog_reason", "issue_url"]) assert.ok(seen.get("input_rows")?.has(k), `the sample wrote input_rows.${k}`);
   assert.ok(seen.get("warnings")?.has("code"), "the sample wrote a warning");
   for (const f of files) assertSchema(f.json);
