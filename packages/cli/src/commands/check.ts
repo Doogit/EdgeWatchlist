@@ -5,7 +5,8 @@ import { fileStateWriter, StateError } from "../state.ts";
 import { diskStore } from "../sync.ts";
 
 // U4.5: `check --inventory <file.csv>`. Exit 1: the inventory could not be read or has a file error
-// (csv-spec section 10); 2: no usable synced data (run sync) or the run could not finish. Output files
+// (csv-spec section 10), or the run could not finish (history unreadable or not saved); 2: no usable
+// synced data (run sync). Output files
 // and history come with U4.6 and U4.7; until then the command prints the totals only (no client or
 // device names). The writers are injected so U4.6 and U4.7 wire in here and tests can reach them.
 export type CheckDeps = {
@@ -55,7 +56,8 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
   } catch (e) {
     // A StateError names a CSV line, never a file name. Anything else gets a fixed message: an error from a
     // writer or the disk can name a path built from a client or device name (rule 3).
+    // Either is a hard failure: exit 1 (csv-spec section 10; 2 is kept for `--strict`).
     console.error(e instanceof StateError ? `check: ${e.message}` : "check: the check could not be completed");
-    return 2;
+    return 1;
   }
 }

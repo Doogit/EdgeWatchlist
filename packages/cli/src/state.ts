@@ -1,7 +1,7 @@
 // U4.6: local history (D-35, D-56, ARCHITECTURE 4.3 and 7.2). One JSON file per client in the state
 // folder, named by a slug of the client name with a collision check (the real name is kept inside).
 // Keyed by device and CVE: first seen, each verdict and priority change with its date, withdrawn date,
-// acknowledged date and note. Writes are atomic (temp file in the same folder, fsync, rename) and keep one
+// acknowledged date and note (cleared, and kept as an `ack_cleared` event, when the item gets worse). Writes are atomic (temp file in the same folder, fsync, rename) and keep one
 // `.bak` of the previous good file. A file that cannot be read is never replaced by an empty history: the
 // `.bak` is used with a warning, or the run stops (rule 2). Nothing here touches the network (rule 3), and
 // no message names a client or device the user did not type: `check` messages name a CSV line instead.
@@ -35,7 +35,19 @@ export type HistoryRow = {
  */
 export type HistoryView = { rows: HistoryRow[]; get(line: number, cve: string | null): HistoryRow | undefined };
 
-type Event = { at: string; change: Change | "acknowledged"; verdict?: string; priority?: string | null };
+/**
+ * A dated event. `acknowledged` (from `ack`) carries the note, verdict and priority it covered; `ack_cleared`
+ * carries the cleared `acknowledged_at` and `note` and the change that cleared it. Unknown fields are kept.
+ */
+export type Event = {
+  at: string;
+  change: Change | "acknowledged" | "ack_cleared";
+  verdict?: string;
+  priority?: string | null;
+  note?: string | null;
+  acknowledged_at?: string | null;
+  reason?: Change;
+};
 export type Entry = {
   cve: string | null;
   /** Device-level rows only: the reason code that made the whole device unverified. */
@@ -337,6 +349,21 @@ const rowOf = (line: number, e: Entry, change: Change | null): HistoryRow => ({
   withdrawn_at: e.withdrawn_at,
 });
 
+const RANK = new Map([["act", 3], ["schedule", 2], ["track", 1]]);
+
+/**
+ * Panel 2026-12-14: an item gets worse when its verdict moves to affected or unverified (a withdrawn CVE
+ * published again counts), or its priority level moves in any way not provably lower. Only two table levels
+ * can be compared; a move into or out of `check`, `unknown`, null or an unknown string counts as worse.
+ */
+function escalated(change: Change | null, verdict: string, prevLevel: string | null, level: string | null): boolean {
+  if (change === "verdict_changed") return verdict === "affected" || verdict === "unverified";
+  if (change !== "priority_changed") return false;
+  const from = prevLevel === null ? undefined : RANK.get(prevLevel);
+  const to = level === null ? undefined : RANK.get(level);
+  return from === undefined || to === undefined || to > from;
+}
+
 function applyDevice(file: StateFile, d: CheckDevice & { row: NonNullable<CheckDevice["row"]> }, at: string, prevRun: string | null, rows: HistoryRow[]): void {
   const key = keyOf(d.row.device);
   let ds = file.devices.find((x) => x.key === key);
@@ -375,11 +402,18 @@ function applyDevice(file: StateFile, d: CheckDevice & { row: NonNullable<CheckD
     } else if (e.verdict !== it.verdict) change = "verdict_changed";
     else if (e.priority !== level) change = "priority_changed";
     else if (it.updated_at !== null && e.record_updated_at !== null && it.updated_at !== e.record_updated_at) change = "record_updated";
+    const prevLevel = e.priority;
     e.verdict = it.verdict;
     e.priority = level;
     if (it.updated_at !== null) e.record_updated_at = it.updated_at;
     e.last_seen = at;
     if (change) e.events.push({ at, change, verdict: it.verdict, priority: level });
+    if (e.acknowledged_at !== null && escalated(change, it.verdict, prevLevel, level)) {
+      // One event per run; `change` is already verdict_changed when the verdict and the priority both moved.
+      e.events.push({ at, change: "ack_cleared", acknowledged_at: e.acknowledged_at, note: e.note, reason: change as Change });
+      e.acknowledged_at = null;
+      e.note = null;
+    }
     if (listed || change) rows.push(rowOf(d.line, e, change));
   }
 }

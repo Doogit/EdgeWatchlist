@@ -1,6 +1,6 @@
 // U4.6: `ack <client> <device> <cve> [--note <text>]` marks one device and CVE acknowledged in the client's
-// local history (D-35, D-56). Exit 0 done; 1 bad usage or an unknown client, device or CVE (never a silent
-// no-op; csv-spec section 10); 2 the history file could not be read or written. Messages echo only what
+// local history (D-35, D-56). Exit 0 done; 1 bad usage, an unknown client, device or CVE (never a silent
+// no-op), or a history file that could not be read or written (hard failures, csv-spec section 10). Messages echo only what
 // the user typed, escaped (csv-spec section 9). Reads and writes only the state folder (rule 3).
 import { esc, keyOf, MAX_LENGTH } from "../csv.ts";
 import type { Dirs } from "../main.ts";
@@ -72,7 +72,7 @@ export async function run(args: string[], dirs: Dirs, deps: AckDeps = {}): Promi
       return 1;
     }
     err("ack: the state folder could not be read");
-    return 2;
+    return 1;
   }
   for (const w of stateDirWarnings(dirs.state)) err(w);
   try {
@@ -95,7 +95,7 @@ export async function run(args: string[], dirs: Dirs, deps: AckDeps = {}): Promi
     const at = (deps.now ?? (() => new Date()))().toISOString();
     entry.acknowledged_at = at;
     if (note !== undefined) entry.note = note;
-    entry.events.push({ at, change: "acknowledged" });
+    entry.events.push({ at, change: "acknowledged", note: entry.note, verdict: entry.verdict, priority: entry.priority });
     file.updated_at = at;
     await saveClient(loaded, file);
     log(`Acknowledged ${cve} on device "${esc(device)}" of ${shownClient}.`);
@@ -103,9 +103,9 @@ export async function run(args: string[], dirs: Dirs, deps: AckDeps = {}): Promi
   } catch (e) {
     if (e instanceof StateError) {
       err(`ack: ${e.message}`);
-      return 2;
+      return 1;
     }
     err("ack: the history file could not be read or written");
-    return 2;
+    return 1;
   }
 }
