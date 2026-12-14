@@ -60,6 +60,8 @@ export interface OpsStatus {
   stuck_running_jobs?: number; // running jobs whose lease expired more than 1 hour ago
   // Optional: a 1.2 server omits it (ops-status 1.3, 0024). CVE ids of KEV records not pulled in after 24 hours.
   kev_not_pulled_in_over_24h?: string[];
+  // Optional on the same terms: how many such issues carry a cve_id that is not a CVE id (the list leaves them out).
+  kev_not_pulled_in_bad_ids?: number;
 }
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
 export interface Rule {
@@ -70,6 +72,8 @@ export interface Rule {
   skip?: (s: OpsStatus) => string | null;
   // The CVE ids a failing rule names, for a rule acked per CVE (PER_CVE_ACKABLE); see classify().
   cves?: (s: OpsStatus) => readonly string[] | undefined;
+  // For a rule acked per CVE: a failure that names no CVE, so no ack covers it.
+  unackable?: (s: OpsStatus) => string | null;
 }
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export type FetchResult = { ok: true; body: string } | { ok: false; reason: string };
@@ -169,6 +173,16 @@ const idList = (ids: readonly string[]) =>
     ? `${ids.slice(0, MAX_IDS_IN_LINE).join(", ")} and ${ids.length - MAX_IDS_IN_LINE} more`
     : ids.join(", ");
 const records = (n: number) => `${n} KEV record${n === 1 ? "" : "s"}`;
+// Not-pulled-in issues whose cve_id is not a CVE id: the list leaves them out, so they fail the rule and no ack covers
+// them (rule 2: never fail silently).
+function kevBadIds(s: OpsStatus): string | null {
+  const n = s.kev_not_pulled_in_bad_ids;
+  if (n === undefined) return "count of not-pulled-in issues with no CVE id not reported";
+  if (n === 0) return null;
+  return n === 1
+    ? "1 not-pulled-in issue over 24 hours names no well-formed CVE id"
+    : `${n} not-pulled-in issues over 24 hours name no well-formed CVE id`;
+}
 
 export const RULES: Rule[] = [
   {
@@ -250,11 +264,15 @@ export const RULES: Rule[] = [
     id: "kev-not-pulled-in",
     skip: fieldSkip("kev_not_pulled_in_over_24h", 3),
     cves: (s) => s.kev_not_pulled_in_over_24h,
+    unackable: kevBadIds,
     check: (s) => {
       const ids = s.kev_not_pulled_in_over_24h;
       if (ids === undefined) return "KEV records not pulled in not reported";
-      if (ids.length === 0) return null;
-      return `${records(ids.length)} not pulled in over 24 hours: ${idList(ids)}`;
+      const parts: string[] = [];
+      const bad = kevBadIds(s);
+      if (bad !== null) parts.push(bad);
+      if (ids.length > 0) parts.push(`${records(ids.length)} not pulled in over 24 hours: ${idList(ids)}`);
+      return parts.length ? parts.join("; ") : null;
     },
   },
 ];
@@ -334,6 +352,11 @@ export function parseStatus(body: string): ParseResult {
   if (kev !== undefined) {
     if (!Array.isArray(kev) || !kev.every((x) => typeof x === "string" && CVE_ID.test(x))) p.push("kev_not_pulled_in_over_24h");
     else queue.kev_not_pulled_in_over_24h = kev;
+  }
+  const bad = o.kev_not_pulled_in_bad_ids;
+  if (bad !== undefined) {
+    if (typeof bad !== "number" || !Number.isSafeInteger(bad) || bad < 0) p.push("kev_not_pulled_in_bad_ids");
+    else queue.kev_not_pulled_in_bad_ids = bad;
   }
   if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
   const {
@@ -478,7 +501,7 @@ export function classify(s: OpsStatus, now: Date, acks: readonly (Ack | CveAck)[
     }
     const m = r.check(s, now);
     if (PER_CVE_ACKABLE.has(r.id)) {
-      classifyPerCve(r, m, r.cves?.(s), acks.filter((x): x is CveAck => x.rule === r.id && "cve" in x), today, out);
+      classifyPerCve(r, m, r.cves?.(s), r.unackable?.(s) ?? null, acks.filter((x): x is CveAck => x.rule === r.id && "cve" in x), today, out);
       continue;
     }
     const a = acks.find((x): x is Ack => x.rule === r.id && "ceiling" in x);
@@ -498,8 +521,16 @@ export function classify(s: OpsStatus, now: Date, acks: readonly (Ack | CveAck)[
 
 // One FAIL line naming the listed CVEs with no ack in its window (and those whose ack expired); one WARN line per
 // ack window and reason for the acked ones; a NOTE for an ack whose CVE is no longer listed. A list at the server's
-// cap fails whatever the acks: CVEs past the cap are not shown.
-function classifyPerCve(r: Rule, m: string | null, ids: readonly string[] | undefined, acks: CveAck[], today: string, out: Classified) {
+// cap fails whatever the acks: CVEs past the cap are not shown. So does `hard`, a failure that names no CVE.
+function classifyPerCve(
+  r: Rule,
+  m: string | null,
+  ids: readonly string[] | undefined,
+  hard: string | null,
+  acks: CveAck[],
+  today: string,
+  out: Classified,
+) {
   // A list the server did not report says nothing about which acks are still needed.
   if (ids !== undefined) {
     const listed = new Set(ids);
@@ -523,6 +554,7 @@ function classifyPerCve(r: Rule, m: string | null, ids: readonly string[] | unde
     }
   }
   const parts: string[] = [];
+  if (hard !== null) parts.push(hard);
   if (unacked.length) parts.push(`${records(unacked.length)} not pulled in over 24 hours with no ack: ${idList(unacked)}`);
   if (expired.length) parts.push(`ack expired for ${idList(expired)}`);
   if (ids.length >= KEV_NOT_PULLED_IN_MAX) parts.push(`the list is at the ops-status cap of ${KEV_NOT_PULLED_IN_MAX}; more may be missing`);
