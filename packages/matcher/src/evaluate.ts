@@ -1,7 +1,7 @@
 // Decide whether one installed version is affected, given normalized rules.
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
-import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
+import { genericClean, PROFILES, GENERIC, splitBuild } from "./profiles.ts";
 import {
   EXACT_ONLY_PARSER,
   OPEN_HEAD_PARSER,
@@ -42,11 +42,6 @@ function compareBuilds(v: string, b: string, buildAware: boolean): number | "inc
   if (vBuild === undefined) return "incomparable";
   return compareVersions(vBuild, bBuild);
 }
-// The clean appends the build last.
-const splitBuild = (s: string): [string, string | undefined] => {
-  const i = s.lastIndexOf("+");
-  return i < 0 ? [s, undefined] : [s.slice(0, i), s.slice(i + 1)];
-};
 
 function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean): Hit {
   if (rule.kind === "all") return true;
@@ -223,13 +218,15 @@ function patternVerdict(installed: Installed): Verdict | undefined {
   return version.length <= MAX_VERSION && re.test(version) ? undefined : { status: "unverified", reason: BAD_FORMAT };
 }
 
-// A version with fewer parts than a rule bound it is compared to (7.4 against 7.4.3) cannot be placed.
-function lessPreciseThanBound(entry: NormalizedEntry, v: string): boolean {
-  const tv = tokenize(v);
+// A version with fewer parts than a rule bound it is compared to (7.4 against 7.4.3) cannot be placed. A QNAP
+// build is no version part: "5.1.8 build N" is less precise than 5.1.8.2823 (review r3 S3).
+function lessPreciseThanBound(entry: NormalizedEntry, v: string, buildAware: boolean): boolean {
+  const base = (s: string) => (buildAware ? splitBuild(s)[0] : s);
+  const tv = tokenize(base(v));
   return entry.rules.some((r) =>
     ([r.lo, r.hi, r.value] as (string | undefined)[]).some((b) => {
       if (b === undefined) return false;
-      const tb = tokenize(b);
+      const tb = tokenize(base(b));
       // Missing parts count as zero: the bound is more precise only if its extra tokens are not all numeric zero.
       return tv.length < tb.length && tv.every((t, i) => t === tb[i]) && !tb.slice(tv.length).every((t) => t === 0);
     }),
@@ -245,19 +242,22 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   // A short version can only hide a miss when it lands outside; affected and unverified stand (owner, 2026-12-08, D-22).
   if (verdict.status === "not_affected" || verdict.status === "not_listed") {
     const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
-    if (lessPreciseThanBound(entry, (profile.clean ?? genericClean)(installed.version).value)) return { status: "unverified", reason: BAD_FORMAT };
+    if (lessPreciseThanBound(entry, (profile.clean ?? genericClean)(installed.version).value, profile.buildAware === true)) return { status: "unverified", reason: BAD_FORMAT };
   }
   return verdict;
 }
 
 // Why a rule the normaliser added blocks a verdict. A Map: the parser string is published data.
-const BLOCK_REASON = new Map<unknown, (rule: Rule) => string>([
+const BLOCK_REASON = new Map<unknown, (rule: Rule, buildAware: boolean) => string>([
   [EXACT_ONLY_PARSER, () => "this record was filed by someone other than the vendor and lists only exact versions; check the vendor's advisory"],
   [PARTIAL_LIST_PARSER, () => "the vendor's record lists only some releases for this product; check the vendor's advisory"],
-  [OPEN_HEAD_PARSER, (r) => `the vendor lists ${safe(r.lo ?? "")} alone; where it ends is not stated. Check the advisory.`],
+  [OPEN_HEAD_PARSER, (r, b) => `the vendor lists ${safe(showBuild(r.lo ?? "", b))} alone; where it ends is not stated. Check the advisory.`],
   [
     SINGLE_POINT_PARSER,
-    (r) => `the record gives ${safe(r.hi ?? "")} as both the start and the end of a range, which may mean ${safe(r.hi ?? "")} and earlier; check the advisory`,
+    (r, b) => {
+      const x = safe(showBuild(r.hi ?? "", b));
+      return `the record gives ${x} as both the start and the end of a range, which may mean ${x} and earlier; check the advisory`;
+    },
   ],
   [XR_MAINTENANCE_PARSER, (r) => `IOS XR maintenance releases in the ${safe(r.prefix ?? "")} train cannot be ordered against the record's bound; check the advisory`],
 ]);
@@ -277,7 +277,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   let blocker: Verdict | undefined;
   let offTrain: Rule | undefined;
   // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
-  const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule)) || `could not evaluate: ${describeRule(rule, buildAware)}`, rule });
+  const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule, buildAware)) || `could not evaluate: ${describeRule(rule, buildAware)}`, rule });
   for (const rule of entry.rules) {
     const hit = contains(rule, v, qualifier, trains, buildAware);
     if (hit === true && rule.status === "affected") {
@@ -350,16 +350,13 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
   const base = (s: string) => (buildAware ? splitBuild(s)[0] : s);
   const tv = tokenize(base(v));
   const holds = (t: Token[]) => tv.length > t.length && t.every((x, i) => tv[i] === x);
-  // Below (-1) or above (1) v; equal, or a build on one side only, is neither. A word where a peer has a number
-  // ("3.5 Patch 3" against "3.5.0") orders below every number, so such a version is never between two peers of
-  // one train (review r2 tests N4).
+  // Below (-1) or above (1) v, or equal (0). A word where a peer has a number ("3.5 Patch 3" against "3.5.0")
+  // orders below every number, so such a version is never between two peers of one train (review r2 tests N4).
+  // Builds are not compared: a version with the base of an affected exact peer never gets here, since contains
+  // calls it affected (same build) or incomparable (another build, or a build on one side only; review r3 tests N1).
   const side = (value: string) => {
-    let c: number | undefined = compareVersions(base(v), base(value));
-    if (c === 0 && buildAware) {
-      const [vb, pb] = [splitBuild(v)[1], splitBuild(value)[1]];
-      c = vb === undefined || pb === undefined ? undefined : compareVersions(vb, pb);
-    }
-    return c === undefined || c === 0 ? 0 : c > 0 ? -1 : 1;
+    const c = compareVersions(base(v), base(value));
+    return c === 0 ? 0 : c > 0 ? -1 : 1;
   };
   const peers = rules.flatMap((rule) => {
     if (rule.kind !== "exact" || rule.status !== "affected" || rule.value === undefined) return [];

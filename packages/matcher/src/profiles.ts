@@ -52,6 +52,12 @@ export function everyVersionUnaffected(r: Rule): boolean {
   );
 }
 
+/** A build-aware profile's "X+N" as [X, N]; the clean appends the build last. */
+export const splitBuild = (s: string): [string, string | undefined] => {
+  const i = s.lastIndexOf("+");
+  return i < 0 ? [s, undefined] : [s.slice(0, i), s.slice(i + 1)];
+};
+
 /** The row turned into one evaluate ignores (unaffected and unspecified), keeping its parser and raw text. */
 export const ignoredRow = (r: Rule): Rule => ({ kind: "unspecified", status: "unaffected", parser: r.parser, raw: r.raw });
 
@@ -89,6 +95,7 @@ export function genericClean(s: string): Cleaned {
 }
 
 const stripSonicOs = (s: string) => s.trim().replace(/^SonicOSv?\s+/i, "");
+const stripGen6 = (s: string) => s.replace(/(\d)(?:sv|n|o)$/i, "$1");
 
 const sonicwall: Profile = {
   id: "sonicwall",
@@ -100,11 +107,15 @@ const sonicwall: Profile = {
   // or digit. Quotes and brackets are not placeholders ('7.3.3-7015 ("Gen7")'). The ".x" and ".*" train wildcards
   // follow a dot; Gen6 suffixes ("28n") are letters. A run with no digit before it is one too (review r2 N1): any
   // run straight after "-" ("7.0.1-xxxx", "7.0.1-x"), and after "." a run of two or more or a ? or # ("7.0.1.xxxx"),
-  // since a single ".x" or ".*" is the train wildcard.
-  placeholder: /(?:\d|-)(?:x+|[*?#]+)(?![a-z0-9])|\.(?:x{2,}|[*?#]{2,}|[?#])(?![a-z0-9])/i,
-  // Gen6 builds carry a letter suffix ("6.5.5.1-6n", "10.2.1.15-81sv"); it does not affect ordering.
+  // since a single ".x" or ".*" is the train wildcard. A run may end in a Gen6 suffix ("10.2.0.8-xxsv"), and a
+  // single ".x" or ".*" followed by another separator ("10.2.x.x", "7.x.x", "7.0.x-5035") is no train wildcard
+  // (review r3 S2).
+  placeholder: /(?:\d|-)(?:x+|[*?#]+)(?:sv|n|o)?(?![a-z0-9])|\.(?:x{2,}|[*?#]{2,}|[?#])(?![a-z0-9])|\.[x*](?=[.-])/i,
+  // Gen6 builds carry a letter suffix ("6.5.5.1-6n", "5.9.2.14-12o", "10.2.1.15-81sv"); it does not affect
+  // ordering. Only these three, the ones the corpus holds, are dropped: other letters ("7.0.1-5zz") leave the
+  // value unorderable, so a bound with them is unparsed (review r3 N5).
   // Some records name the product first ("SonicOS 7.1.1-7040", CVE-2024-22394).
-  clean: (s) => genericClean(stripSonicOs(s).replace(/(\d)[a-z]{1,3}$/i, "$1")),
+  clean: (s) => genericClean(stripGen6(stripSonicOs(s))),
   // "7.3.3-7015 and older versions", "12.4.3-03526 (platform-hotfix) and older versions",
   // "9.5.2 and earlier versions", "12.4.3-02804 (platform-hotfix) and earlier versions." (CVE-2025-23006),
   // "SonicOS 6.5.4.7-79n and earlier" (CVE-2020-5135)
@@ -113,7 +124,7 @@ const sonicwall: Profile = {
     if (!m) return null;
     // "(platform-hotfix)" names the build type, not a platform; as a qualifier it would exclude every stated platform.
     const qualifier = m[2] !== undefined && !/hotfix/i.test(m[2]) ? m[2] : undefined;
-    return { kind: "range", hi: m[1].replace(/(\d)[a-z]{1,3}$/i, "$1"), hiInclusive: true, qualifier };
+    return { kind: "range", hi: stripGen6(m[1]), hiInclusive: true, qualifier };
   },
 };
 

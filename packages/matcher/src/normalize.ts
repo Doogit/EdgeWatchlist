@@ -1,6 +1,6 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
-import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, type Profile } from "./profiles.ts";
+import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, splitBuild, type Profile } from "./profiles.ts";
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
@@ -89,6 +89,16 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
   if (lo && hi && !hi.wildcard) {
     const c = compareVersions(lo.value, hi.value);
     if (inclusive ? c > 0 : c >= 0) return fail("generic:range");
+    // QNAP "X build N .. <= X build N" and "X .. <= X build N" name one release, as below, but an exact would
+    // block X's later builds (review r3 N3): the range as written, plus the unknown "< X" below it.
+    if (profile.buildAware && hiInclusive && (lo.value.includes("+") || hi.value.includes("+")) && compareVersions(splitBuild(lo.value)[0], splitBuild(hi.value)[0]) === 0) {
+      if (status === "unaffected") return fail("generic:range");
+      const qualifier = lo.qualifier ?? hi.qualifier;
+      return [
+        { kind: "range", status, lo: lo.value, hi: hi.value, hiInclusive: true, qualifier, parser: "generic:range", raw },
+        { kind: "range", status: "unknown", hi: lo.value, hiInclusive: false, qualifier, parser: SINGLE_POINT_PARSER, raw },
+      ];
+    }
     // "8.4.62 .. <= 8.4.62" (CVE-2024-42028) may mean "only 8.4.62" or "8.4.62 and earlier", as "X .. < X" above.
     // Both readings give X the statement's status, and say nothing above X; below X only the second applies, so
     // the versions below X are unknown (review r1 S2). An unaffected one would clear X under one reading and
@@ -171,9 +181,11 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
   const defaultStatus = toStatus(entry.defaultStatus, "unknown");
   // Under default affected, the versions below an affected "X .. <= X" are affected under both readings, so its
-  // unknown "< X" is dropped (review r1 S2). The two rules share one raw object.
+  // unknown "< X" is dropped (review r1 S2). The two rules share one raw object (the first is an exact, or a QNAP range).
+  const singlePoints = rules.filter((r) => r.parser === SINGLE_POINT_PARSER);
+  const fromPoint = (r: Rule) => singlePoints.some((s) => s !== r && s.raw === r.raw);
   if (defaultStatus === "affected") {
-    rules = rules.filter((r) => !(r.parser === SINGLE_POINT_PARSER && rules.some((x) => x.kind === "exact" && x.status === "affected" && x.raw === r.raw)));
+    rules = rules.filter((r) => !(r.parser === SINGLE_POINT_PARSER && rules.some((x) => x !== r && x.status === "affected" && x.raw === r.raw)));
   }
   // Whatever the filer's default (D-26, 2026-12-09), except "affected", which a catch-all unknown would weaken.
   // An unaffected unparsed or unspecified rule is ignored by evaluate, so it does not make the entry more than
@@ -213,6 +225,8 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
         r.kind === "exact" &&
         r.status === "affected" &&
         twoPart(r.value) &&
+        // A single point's X has an upper bound: the versions above it follow the default (review r3 N2).
+        !fromPoint(r) &&
         (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r))),
     );
     for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => samePlatform(h, r))) rules[i] = ignoredRow(r);
@@ -223,6 +237,10 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
       rules.push({ kind: "range", status: "unknown", lo: h.value, qualifier: h.qualifier, parser: OPEN_HEAD_PARSER, raw: h.raw });
     }
   }
+  // An every-version unaffected row would clear the versions below a single point before its unknown "< X"
+  // blocks them, so on the point's platform the row is ignored, as for open heads (review r3 M1). Under default
+  // affected the "< X" may be gone, but the row still stands for a default the entry contradicts: ignored too.
+  for (const [i, r] of rules.entries()) if (everyVersionUnaffected(r) && singlePoints.some((s) => samePlatform(s, r))) rules[i] = ignoredRow(r);
   // Profile hooks run last, so an every-version row has opened its heads before a hook (the IOS XR band) makes it
   // inert (review r4 S1). A hook only rewrites ranges, which already make an entry not exact-only.
   profile.entryRules?.(rules, (entry.product ?? "").trim());
