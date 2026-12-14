@@ -34,6 +34,39 @@ export interface DescopeArgs {
   kevRev: string | null; // as ApplyArgs.kevRev
 }
 
+/**
+ * The apply and descope RPCs (index.ts passes its rpc). p_kev_rev is always in the body, null included: it
+ * names 0024's overloads, which check the rev. Without it PostgREST would pick 0012's 7-argument apply, which
+ * checks nothing (review r4 tests S1; renormalize_rpc_test.ts).
+ */
+export function renormalizeRpcs(
+  rpc: (fn: string, args: Record<string, unknown>) => Promise<unknown>,
+): Pick<RenormalizeDeps, "apply" | "descope"> {
+  return {
+    apply: async (a) =>
+      (await rpc("renormalize_cve_apply", {
+        p_job_id: a.jobId,
+        p_attempts: a.attempts,
+        p_cve_id: a.cveId,
+        p_version: a.version,
+        p_raw_sha256: a.rawSha256,
+        p_entries: a.entries,
+        p_issues: a.issues,
+        p_kev_rev: a.kevRev,
+      })) as number,
+    descope: async (a) =>
+      (await rpc("renormalize_cve_descope", {
+        p_job_id: a.jobId,
+        p_attempts: a.attempts,
+        p_cve_id: a.cveId,
+        p_version: a.version,
+        p_raw_sha256: a.rawSha256,
+        p_issues: a.issues,
+        p_kev_rev: a.kevRev,
+      })) as number,
+  };
+}
+
 // A stored record: cve_records.raw and cve_records.raw_sha256.
 export interface StoredRecord {
   raw: unknown;

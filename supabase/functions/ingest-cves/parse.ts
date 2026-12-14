@@ -80,7 +80,8 @@ export interface Catalog {
   kevIds?: ReadonlySet<string>;
   kevAttributions?: CatalogAttribution[]; // every vendor file's kev_attributions; absent means none
   // catalog_kev()'s rev: a hash of the attribution rows read. Every write built from a parse sends it back, and
-  // the database refuses it with 40001 if a seed changed the rows since (0024), so the write is retried.
+  // the database refuses it with 40001 if a seed changed the rows since (0024), so the write is retried. Always
+  // set by catalogFromRows (a catalog_kev result without one throws); absent only in a hand-built test Catalog.
   kevRev?: string;
 }
 
@@ -113,9 +114,10 @@ export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttribu
     }
     return { vendorId: r.vendor_id, cveId: r.cve_id, assignerOrgId: r.assigner_org_id, cnaVendor: r.cna_vendor, cnaProduct: r.cna_product, productIds: r.product_ids };
   });
-  if (v.rev !== undefined && typeof v.rev !== "string") bad("a rev that is not text");
-  const kev = { kevIds: new Set(v.kev_ids as string[]), kevAttributions };
-  return typeof v.rev === "string" ? { ...kev, kevRev: v.rev } : kev;
+  // Required (review r4 N2): ingest sends kev_rev only when it has one, and the database checks only a batch
+  // that carries it, so a result without a rev would turn the ingest check off with no error.
+  if (typeof v.rev !== "string") return bad("no rev, or a rev that is not text");
+  return { kevIds: new Set(v.kev_ids as string[]), kevAttributions, kevRev: v.rev };
 }
 
 /** The rows ingest-cves, ingest-kev and the worker read for the catalog, as fetched. */

@@ -28,7 +28,7 @@ import {
   type SignalRow,
   type VendorSource,
 } from "./publish.ts";
-import { type ApplyArgs, type DescopeArgs, makeRenormalizeHandler } from "./renormalize.ts";
+import { makeRenormalizeHandler, renormalizeRpcs } from "./renormalize.ts";
 import { makeStorage } from "./storage.ts";
 
 // The anon-check self-test row is a publish_index job. The worker claims
@@ -173,28 +173,8 @@ function makeHandlers(sb: Sb, rpc: Rpc, catalog: Catalog, url: string, key: stri
         const d = data as { raw: unknown; raw_sha256: string };
         return { raw: d.raw, rawSha256: d.raw_sha256 };
       },
-      apply: (a: ApplyArgs) =>
-        rpc<number>("renormalize_cve_apply", {
-          p_job_id: a.jobId,
-          p_attempts: a.attempts,
-          p_cve_id: a.cveId,
-          p_version: a.version,
-          p_raw_sha256: a.rawSha256,
-          p_entries: a.entries,
-          p_issues: a.issues,
-          // Names the 0024 overload, which refuses a stale rev (40001; the job is retried).
-          p_kev_rev: a.kevRev,
-        }),
-      descope: (a: DescopeArgs) =>
-        rpc<number>("renormalize_cve_descope", {
-          p_job_id: a.jobId,
-          p_attempts: a.attempts,
-          p_cve_id: a.cveId,
-          p_version: a.version,
-          p_raw_sha256: a.rawSha256,
-          p_issues: a.issues,
-          p_kev_rev: a.kevRev,
-        }),
+      // Name the 0024 overloads, which refuse a stale rev (40001; the job is retried).
+      ...renormalizeRpcs(rpc),
     }),
   };
 }
