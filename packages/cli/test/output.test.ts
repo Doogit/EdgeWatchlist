@@ -38,7 +38,7 @@ import {
 } from "../src/output.ts";
 import { diskStore, LOCAL_INDEX, memoryStore, readLocalIndex, type Store } from "../src/sync.ts";
 import { CLI_VERSION } from "../src/version.ts";
-import { checkStore, csv, fresh, HAPPY_ROWS, HEADER, withNoFetch } from "./check-fixtures.ts";
+import { checkStore, csv, fresh, HAPPY_ROWS, HEADER, stale, withNoFetch } from "./check-fixtures.ts";
 import { baseIndex, encode, type Json } from "./sync-fixtures.ts";
 
 const isWindows = Deno.build.os === "windows";
@@ -999,5 +999,111 @@ Deno.test("U4.7 r3 K-S2 (-) a whole run with the file writer, summary and issue 
     assert.ok(value.out.includes(ISSUE_URL), "the issue link is printed, not fetched");
   } finally {
     removeAll(value.dir);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 10. Review r5 (#190): the schema declares every field written; CSV data columns; failed-row cells; stale data
+
+/** Every key written at each level must be a declared property, and the always-written ones required. */
+Deno.test("U4.7 r5 C-S1..S13 K-S1..S13 (+) schema: every field the output writes is declared, and the always-written ones are required", async () => {
+  const store = await checkStore({
+    catalog: (c) => {
+      for (const o of c.vendors.find((v: Json) => v.slug === "fortinet").out_of_scope) o.reason = "endpoint app only";
+    },
+  });
+  const r = await result(
+    [
+      HEADER,
+      ...HAPPY_ROWS.slice(1),
+      "Acme,bad-01,Fortinet,FortiOS,,,,",
+      "Acme,bad-02,Nope,Nothing,1.0.0,,,",
+      "Acme,x-04,Fortinet,FortiClientWindows,7.0.1,,,",
+      "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,60F,yes,high", // a repeat: duplicate_repeat warning
+      "Gamma,nas-01,QNAP,QTS,5.1.0,,,",
+    ],
+    store,
+  );
+  const files = await buildClientFiles(r, await header());
+  const top = schema as unknown as SchemaNode;
+  const declared = (node: SchemaNode) => {
+    const props = { ...(node.properties ?? {}) };
+    for (const a of node.allOf ?? []) Object.assign(props, defs[a.$ref.replace("#/definitions/", "")]?.properties ?? {});
+    return props;
+  };
+  const seen = new Map<string, Set<string>>();
+  const check = (obj: Json, node: SchemaNode, where: string) => {
+    const props = declared(node);
+    for (const k of Object.keys(obj)) {
+      assert.ok(Object.hasOwn(props, k), `${where}: the output writes ${k} but the schema does not declare it`);
+      if (!seen.has(where)) seen.set(where, new Set());
+      seen.get(where)?.add(k);
+    }
+  };
+  for (const f of files) {
+    const j = f.json as Json;
+    check(j, top, "file");
+    check(j.data, top.properties!.data, "data");
+    for (const [list, node] of [["devices", top.properties!.devices.items!], ["rows", top.properties!.rows.items!], ["input_rows", top.properties!.input_rows.items!], ["warnings", top.properties!.warnings?.items ?? {}]] as const) {
+      for (const x of (j[list] ?? []) as Json[]) check(x, node, list);
+    }
+  }
+  const must = (node: SchemaNode) => new Set(requiredOf(node));
+  assert.ok(must(top).has("warnings"), "file requires warnings");
+  for (const k of ["line", "status", "code", "reason"]) assert.ok(must(top.properties!.devices.items!).has(k), `devices require ${k}`);
+  for (const k of ["line", "code", "fix_text", "priority_label"]) assert.ok(must(top.properties!.rows.items!).has(k), `rows require ${k}`);
+  assert.ok(must(top.properties!.input_rows.items!).has("code"), "input_rows require code");
+  for (const k of ["generated_at", "last_ingest_at"]) assert.ok(must(top.properties!.data).has(k), `data requires ${k}`);
+  for (const k of ["catalog_reason", "issue_url"]) assert.ok(seen.get("input_rows")?.has(k), `the sample wrote input_rows.${k}`);
+  assert.ok(seen.get("warnings")?.has("code"), "the sample wrote a warning");
+  for (const f of files) assertSchema(f.json);
+});
+
+Deno.test("U4.7 r5 K-S14 (+) CSV: each data column carries its own value, and data_as_of is the last ingest, not the index time", async () => {
+  const res = await result(HAPPY_ROWS);
+  const hdr = await header();
+  const h = { ...hdr, data: { ...hdr.data, generated_at: "2020-01-01T00:00:00.000Z", last_ingest_at: "2020-02-02T02:02:02.000Z" } };
+  const first = res.devices.find((d) => d.line === 2)?.items.find((i) => i.verdict === "affected");
+  assert.ok(first);
+  first.note = "a note";
+  const history = {
+    lookup: (client: string, device: string, cve: string | null) =>
+      client === "Acme" && device === "fw-edge-01" && cve === first.cve ? { change: "new", first_seen: "2026-11-30", acknowledged_at: "2026-12-01T00:00:00Z" } : null,
+  };
+  const files = await buildClientFiles(res, h, history);
+  const f = files.find((x) => x.client === "Acme");
+  assert.ok(f);
+  const lines = f.csv.slice(1).split("\r\n").filter((l) => l !== "");
+  const row = (n: number) => Object.fromEntries(SPEC_COLUMNS.map((c, k) => [c, cellsOf(lines[n])[k]]));
+  const c = row(1);
+  assert.equal(c.line, "2");
+  assert.deepEqual(
+    [c.client, c.device, c.vendor, c.product, c.version, c.model, c.cve, c.verdict, c.note],
+    ["Acme", "fw-edge-01", "Fortinet", "FortiOS", "7.2.5", "60F", first.cve, "affected", "a note"],
+  );
+  assert.equal(c.generated_at, hdr.generated_at);
+  assert.equal(c.data_as_of, "2020-02-02T02:02:02.000Z");
+  assert.equal(c.data_seq, String(hdr.data.seq));
+  assert.deepEqual([c.change, c.first_seen, c.acknowledged_at], ["new", "2026-11-30", "2026-12-01T00:00:00Z"]);
+  const other = row(2);
+  assert.equal(other.first_seen, hdr.generated_at.slice(0, 10));
+  assert.equal(other.change, "");
+});
+
+Deno.test("U4.7 r5 K-N1 (+) a failed row's input_row has trimmed cells and null for a blank one, as devices do", async () => {
+  const [f] = await filesOf([HEADER, "Acme, bad-01 ,Fortinet,FortiOS,,,,"]);
+  const [x] = (f.json as Json).input_rows as Json[];
+  assert.equal(x.code, "required_blank");
+  assert.equal(x.device, "bad-01");
+  assert.equal(x.model, null);
+});
+
+Deno.test("U4.7 r5 K-N2 (-) command: stale synced data exits 1 for check", async () => {
+  const r = await command(HAPPY_ROWS, [], undefined, { now: stale });
+  try {
+    assert.equal(r.code, 1);
+    assert.ok((r.out + r.err).includes("edge-watchlist sync"), r.out + r.err);
+  } finally {
+    removeAll(r.dir);
   }
 });
