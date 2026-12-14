@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(73);
+select plan(76);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -368,6 +368,21 @@ $$, $$ values ('ops.publish_bootstrap()', 'postgres'),
               ('public.publish_lock_release(uuid)', 'postgres,service_role'),
               ('public.publish_lock_try(uuid, integer)', 'postgres,service_role') $$,
   'the publish lock RPCs are executable by their owner and service_role only; ops.publish_bootstrap() by its owner only');
+
+-- ------------------------------------ catalog_kev (0024, D-13 2026-12-14)
+
+select is(pg_temp.attempt('anon', $q$select public.catalog_kev()$q$), '42501', 'anon calling catalog_kev fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.catalog_kev()$q$), '42501', 'authenticated calling catalog_kev fails with 42501');
+
+select results_eq($$
+  select distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+    from aclexplode(coalesce(
+           (select proacl from pg_proc where oid = to_regprocedure('public.catalog_kev()')),
+           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure('public.catalog_kev()'))))) a
+   where a.privilege_type = 'EXECUTE'
+   order by 1
+$$, $$ values ('postgres'), ('service_role') $$,
+  'catalog_kev is executable by its owner and service_role only');
 
 -- ------------------------------------------ published bucket (U3.2, D-50)
 
