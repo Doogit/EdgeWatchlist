@@ -236,6 +236,7 @@ const THIN = new Set([
   "qsirch",
   "qumagie",
   "qurouter",
+  "qts",
   "smedio-dtcp-move",
   "video-station",
   "virtualization-station",
@@ -338,6 +339,21 @@ PATTERNS.push(
     ["QTS 5.2.1.2930 build 20241025","QuTS hero h5.2.1.2929","QuTS cloud c5.2.3.3006","QTS 5.1.7.2770"],
     // "QuTScloud" (one word) is a different qualifier in the qnap profile, so it must stay unverified (r4 N3)
     ["5.1.7.2770","QuTS hero 5.1.7.2770","QTS 5.1.x","qts 5.2.1.2930","QuTScloud c5.2.0.2851"]),
+  // QTS, narrowed to 5.2 from 5.2.0.2850 on (2026-12-14). 196 of 212 QTS entries have defaultStatus unaffected and list
+  // only the trains QNAP still patches; from 2024-09 QNAP names only 5.2 fixes. A 5.1, 5.0 or 4.x user (and 5.2.0 builds
+  // 2737, 2782 and 2802, older than the 5.1-only fixes 5.1.7.2770 and 5.1.8.2823) would read not_affected on records that
+  // never considered their train, so those versions are rejected and stay unverified. The floor relies on QNAP's build
+  // counter being shared across 5.1 and 5.2 (CVE-2024-53691 pairs fix 5.1.8.2823 with 5.2.0.2802); re-check it if a
+  // 5.1-only fix newer than 5.2.0.2850 appears. A future 5.3 or 6.0 is rejected
+  // until the catalog adds it. The "QTS " prefix is required: qualified rules (CVE-2024-13086) match only with it.
+  // pilot-cves.json has no QTS entry, so real is empty (THIN); the pins below use qts-cves.json.
+  X("qts", String.raw`^QTS 5\.2\.(?:0\.(?:28[5-9]|29\d)\d|[1-9]\d?\.\d{4})(?: build \d{8})?$`, "QTS version with the \"QTS \" prefix, e.g. QTS 5.2.6.3195 build 20250715 (build optional). Only QTS 5.2 from 5.2.0.2850 on is accepted; 5.1, 5.0, 4.5 and early 5.2.0 builds show as unverified.",
+    ["QTS 5.2.6.3195 build 20250715","QTS 5.2.0.2851 build 20240808","QTS 5.2.0.2850","QTS 5.2.9.3492 build 20260507","QTS 5.2.3.3006","QTS 5.2.10.3600"],
+    ["QTS 5.1.9.2954","QTS 5.0.1.2514","QTS 4.5.4.2627 build 20231225","QTS 4.3.6.2805 build 20240619","QTS 5.2.0.2802 build 20240620","QTS 5.2.0.2849",
+     "QTS 5.2.0.2737 build 20240417","QTS 5.3.0.3300","5.2.6.3195","QuTS hero h5.2.6.3195","QTS 5.2.6.3195 Build 20250715","QTS 5.2.x",
+     "qts 5.2.6.3195","QTS 4.2.6 build 20240618","QTS  5.2.6.3195","QTS 5.2.6.31950","QTS 5.2.6.3195 build 2025071",
+     "QTS 5.1.3.2578 build 20231110","QTS 4.5.4.2280 build 20230112","QTS 4.4.1.1260","QTS 4.3.6.2804","QTS 5.1.8.2823 build 20240712"],
+    ["5.2","5.1","5.0","4.5","5.2.0"]),
   X("notes-station-3", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part version from App Center, for example 3.9.12",
     ["3.9.12"],
     ["3.9.x","3.9","3.9.12.1","v3.9.12","3.9.12 ( 2024/02/26 )","3.912"]),
@@ -639,9 +655,9 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (8: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, the 16 Ubiquiti ones and the 12 earlier ones carry a pattern; the 19 held products carry none; 8 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 73);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 73);
+test("P6: the 44 U2.4e products, QuMagie, QTS, the 16 Ubiquiti ones and the 12 earlier ones carry a pattern; the 19 held products carry none; 8 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 74);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 74);
   assert.equal(HELD_NO_PATTERN.length, 19);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 8);
@@ -780,6 +796,53 @@ for (const [id, entries, slug, version] of [
   test(`H-why: ${id} ${slug} ${version} would be not_affected under the UniFi pattern, so ${slug} stays held`, () => {
     assert.ok(get(slug).version_pattern == null, `${slug} must stay held`);
     assert.equal(evaluate(entries.map((a) => normalizeEntry(a)), { version, versionPattern: UNIFI }).status, "not_affected");
+  });
+
+// QTS pins on real QNAP-filed records (qts-cves.json, copied from the hosted records; CVE data is parsed, never run).
+// Each version is accepted by the qts pattern, so the verdict comes from the record, not from a missing or rejecting
+// pattern. Normalised as hosted does for a QNAP-filed record (filedByVendor true).
+const qtsRecords = JSON.parse(readFileSync(`${repoRoot}packages/matcher/fixtures/qts-cves.json`, "utf8")) as {
+  id: string;
+  affected: CnaAffected[];
+}[];
+const qtsVerdict = (id: string, version: string) => {
+  const rec = qtsRecords.find((r) => r.id === id);
+  assert.ok(rec, `${id} missing from qts-cves.json`);
+  const entries = rec.affected.filter((a) => a.product === "QTS").map((a) => normalizeEntry(a, { filedByVendor: true }));
+  assert.ok(entries.length > 0, `${id} has no QTS entry`);
+  const versionPattern = get("qts").version_pattern;
+  assert.equal(typeof versionPattern, "string", "version_pattern not set");
+  assert.ok(new RegExp(versionPattern as string).test(version), `pattern accepts ${version}`);
+  return evaluate(entries, { version, versionPattern: versionPattern as string }).status;
+};
+for (const [id, version, want] of [
+  // fixed in QTS 5.2.3.3006 build 20250108
+  ["CVE-2024-50405", "QTS 5.2.2.2950 build 20241114", "affected"],
+  ["CVE-2024-50405", "QTS 5.2.3.3006 build 20250108", "not_affected"],
+  // fixed in QTS 5.2.4.3079 build 20250321
+  ["CVE-2024-56805", "QTS 5.2.3.3006 build 20250108", "affected"],
+  ["CVE-2024-56805", "QTS 5.2.4.3079 build 20250321", "not_affected"],
+  // fixed in QTS 5.2.3.3006 (and 5.1.9.2954)
+  ["CVE-2024-14026", "QTS 5.2.2.2950 build 20241114", "affected"],
+  // fixed in QTS 5.2.9.3410 build 20260214
+  ["CVE-2025-62850", "QTS 5.2.8.3350 build 20251216", "affected"],
+  ["CVE-2025-62850", "QTS 5.2.9.3410 build 20260214", "not_affected"],
+  // the fix itself
+  ["CVE-2024-13086", "QTS 5.2.0.2851 build 20240808", "not_affected"],
+  // fixed in 5.1.4.2596; 5.2.0.2851 is a later build
+  ["CVE-2023-51365", "QTS 5.2.0.2851 build 20240808", "not_affected"],
+  // default unknown; every range ends at 4.4.2.1270
+  ["CVE-2018-19943", "QTS 5.2.0.2851 build 20240808", "not_listed"],
+  // unparsed "5.1.x .. < 5.2.0.2782"
+  ["CVE-2024-32771", "QTS 5.2.0.2851 build 20240808", "unverified"],
+  // unparsed "4.5.x, 4.4.x .." row
+  ["CVE-2023-50358", "QTS 5.2.0.2851 build 20240808", "unverified"],
+  // unverified from the empty "4.2.6 .. < 4.2.6 build 20240618" row; a matcher that keeps the QNAP build as an ordering
+  // token parses that row and gives not_affected, which is right ("legacy QTS" only): update this pin then.
+  ["CVE-2023-39300", "QTS 5.2.1.2930 build 20241025", "unverified"],
+] as const)
+  test(`N5 evaluate: ${id} qts ${version} is ${want}`, () => {
+    assert.equal(qtsVerdict(id, version), want);
   });
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
