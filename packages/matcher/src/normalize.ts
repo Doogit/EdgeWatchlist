@@ -90,8 +90,15 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     const c = compareVersions(lo.value, hi.value);
     if (inclusive ? c > 0 : c >= 0) return fail("generic:range");
     // QNAP "X build N .. <= X build N" and "X .. <= X build N" name one release, as below, but an exact would
-    // block X's later builds (review r3 N3): the range as written, plus the unknown "< X" below it.
-    if (profile.buildAware && hiInclusive && (lo.value.includes("+") || hi.value.includes("+")) && compareVersions(splitBuild(lo.value)[0], splitBuild(hi.value)[0]) === 0) {
+    // block X's later builds: the range as written, plus the unknown "< X" below it. "X build N .. <= X build M"
+    // with N below M is a real range between two builds, read as written.
+    if (
+      profile.buildAware &&
+      hiInclusive &&
+      (c === 0 || !lo.value.includes("+")) &&
+      hi.value.includes("+") &&
+      compareVersions(splitBuild(lo.value)[0], splitBuild(hi.value)[0]) === 0
+    ) {
       if (status === "unaffected") return fail("generic:range");
       const qualifier = lo.qualifier ?? hi.qualifier;
       return [
@@ -101,12 +108,14 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     }
     // "8.4.62 .. <= 8.4.62" (CVE-2024-42028) may mean "only 8.4.62" or "8.4.62 and earlier", as "X .. < X" above.
     // Both readings give X the statement's status, and say nothing above X; below X only the second applies, so
-    // the versions below X are unknown (review r1 S2). An unaffected one would clear X under one reading and
-    // earlier versions under the other: unparsed. A lossy "2.7.2-RELEASE .. <= 2.7.2-RELEASE-p1" is a real p0..p1
-    // range only when the upper bound's -pN is above the lower bound's (review r1 M1). "0.0 .. <= 0.0" stays
-    // "<= 0", as "0 .. <= 0" does (a lone "0" lower bound is no bound), so padding a bound never changes a verdict.
-    // A wildcard lower bound ("7.0.x .. <= 7.0") is no single point; it is handled below.
-    if (hiInclusive && !lo.wildcard && c === 0 && compareVersions(lo.value, "0") !== 0 && (!lossyHi || pLevel(rawVer) >= pLevel(upperTrim))) {
+    // the versions below X are unknown. An unaffected one would clear X under one reading and earlier versions
+    // under the other: unparsed. A lossy "2.7.2-RELEASE .. <= 2.7.2-RELEASE-p1" is a real p0..p1 range when the
+    // upper bound's -pN is above the lower bound's, a single point when they are equal, and reversed (unparsed)
+    // when it is below. "0.0 .. <= 0.0" stays "<= 0", as "0 .. <= 0" does (a lone "0" lower bound is no bound), so
+    // padding a bound never changes a verdict. A wildcard lower bound ("7.0.x .. <= 7.0") is no single point; it is
+    // handled below.
+    if (hiInclusive && c === 0 && lossyHi && pLevel(rawVer) > pLevel(upperTrim)) return fail(profile.id + ":range");
+    if (hiInclusive && !lo.wildcard && c === 0 && compareVersions(lo.value, "0") !== 0 && (!lossyHi || pLevel(rawVer) === pLevel(upperTrim))) {
       if (status === "unaffected") return fail("generic:range");
       const qualifier = lo.qualifier ?? hi.qualifier;
       return [
@@ -198,7 +207,11 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
     a.qualifier === undefined || b.qualifier === undefined || normalizeForEquality(a.qualifier) === normalizeForEquality(b.qualifier);
   const allRow = (r: Rule) => everyVersionUnaffected(r) && (r.qualifier === undefined || rules.some((x) => x.kind === "exact" && samePlatform(x, r)));
   const inert = (r: Rule) => ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected") || allRow(r);
-  const exactOnly = defaultStatus !== "affected" && rules.some((r) => r.kind === "exact") && rules.every((r) => r.kind === "exact" || inert(r));
+  // A single point ("X .. <= X": X and the unknown "< X") names one version and nothing above it, so it counts as
+  // an exact here: a non-vendor single point clears no other version (CVE-2024-42028).
+  const point = (r: Rule) => r.parser === SINGLE_POINT_PARSER || fromPoint(r);
+  const exactOnly =
+    defaultStatus !== "affected" && rules.some((r) => r.kind === "exact" || point(r)) && rules.every((r) => r.kind === "exact" || point(r) || inert(r));
   // Non-vendor filer (D-26), or the vendor on a product the catalog flags partial_exact_lists (D-26, 2026-12-11).
   // filedByVendor undefined (a vendor with no own_filer_org_ids) gives neither; the normalizer-version tripwire
   // refuses a vendor file without the array, so callers always pass true or false.

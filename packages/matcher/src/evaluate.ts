@@ -352,19 +352,24 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
   const holds = (t: Token[]) => tv.length > t.length && t.every((x, i) => tv[i] === x);
   // Below (-1) or above (1) v, or equal (0). A word where a peer has a number ("3.5 Patch 3" against "3.5.0")
   // orders below every number, so such a version is never between two peers of one train (review r2 tests N4).
-  // Builds are not compared: a version with the base of an affected exact peer never gets here, since contains
-  // calls it affected (same build) or incomparable (another build, or a build on one side only; review r3 tests N1).
+  // Builds are not compared: an orderable version with the base of an affected exact peer never gets here, since
+  // contains calls it affected (same build) or incomparable (another build, or a build on one side only). An
+  // unorderable spelling of a peer ("9.3.5a" for "9.3(5a)") is equal to no peer here; the pattern gate rejects it.
   const side = (value: string) => {
     const c = compareVersions(base(v), base(value));
     return c === 0 ? 0 : c > 0 ? -1 : 1;
   };
   const peers = rules.flatMap((rule) => {
     if (rule.kind !== "exact" || rule.status !== "affected" || rule.value === undefined) return [];
-    const trains = trainsOf(base(rule.value))
-      .filter(holds)
-      .map((t) => t.join(" "));
-    return trains.length ? [{ rule, value: rule.value, q: normalizeForEquality(rule.qualifier ?? ""), trains, side: side(rule.value) }] : [];
+    const held = trainsOf(base(rule.value)).filter(holds);
+    const trains = held.map((t) => t.join(" "));
+    const own = tokenize(base(rule.value));
+    return held.length ? [{ rule, value: rule.value, q: normalizeForEquality(rule.qualifier ?? ""), trains, held, own, side: side(rule.value) }] : [];
   });
+  // A base release starts its suffix series ("11.5(4)" before "11.5(4)SU2", CVE-2024-20352; "15.2(4)M" before
+  // "15.2(4)M2"; "3.3" before "3.3 Patch 3"): its tokens are the series' train, or that train less its final word.
+  const same = (a: Token[], b: Token[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const starts = (own: Token[], t: Token[]) => same(own, t) || (typeof t[t.length - 1] === "string" && same(own, t.slice(0, -1)));
   const order = (a: string, b: string) => {
     const c = compareBuilds(a, b, buildAware);
     return c === "incomparable" ? 0 : c;
@@ -373,7 +378,7 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
   // The nearest pair around v: the highest release below it with a release above it in a shared train and qualifier.
   for (const lo of peers) {
     if (lo.side !== -1 || (pair && order(lo.value, pair[0].value) <= 0)) continue;
-    const above = peers.filter((h) => h.side === 1 && h.q === lo.q && h.trains.some((t) => lo.trains.includes(t)));
+    const above = peers.filter((h) => h.side === 1 && h.q === lo.q && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
     if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 ? b : a))];
   }
   if (!pair) return undefined;
