@@ -10,7 +10,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { CLI_VERSION } from "../../../packages/cli/src/version.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { SECRET_ENV } from "../_shared/auth.ts";
-import type { Catalog } from "../ingest-cves/parse.ts";
+import { type Catalog, kevCatalogFrom } from "../ingest-cves/parse.ts";
 import { handle } from "./handler.ts";
 import { BATCH, type Handler, type Job, type JobsDb, LEASE_SECONDS, runWorker } from "./loop.ts";
 import {
@@ -110,7 +110,11 @@ async function readCatalog(sb: Sb): Promise<Catalog> {
     "source",
     "cna",
   ]);
+  // Stored records on KEV and the attribution rows (0024), so a re-normalise keeps a pulled-in record in scope.
+  const { data: kev, error: kevError } = await sb.rpc("catalog_kev", {});
+  if (kevError) throw new Error(`catalog_kev failed: ${kevError.message}`);
   return {
+    ...kevCatalogFrom(kev),
     vendors: vendors.map((v) => ({
       id: v.id as number,
       slug: v.slug as string,

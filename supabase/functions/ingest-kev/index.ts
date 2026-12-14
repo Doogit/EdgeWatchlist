@@ -3,7 +3,7 @@
 // Needs `[functions.ingest-kev] verify_jwt = false` (see 0004_function_auth.sql).
 import { SECRET_ENV } from "../_shared/auth.ts";
 import { readCapped } from "../ingest-cves/fetch.ts";
-import { type Catalog, LIMITS } from "../ingest-cves/parse.ts";
+import { type Catalog, kevCatalogFrom, LIMITS } from "../ingest-cves/parse.ts";
 import { type Db, FETCH_TIMEOUT_MS, type FetchResult, handle, type KevApplyArgs, MAX_PULL_INS, PULL_TEXT_CHARS, RPC_TIMEOUT_MS } from "./handler.ts";
 import { KEV_LIMITS, KEV_URL } from "./parse.ts";
 
@@ -47,12 +47,15 @@ function restDb(): Db {
     },
     async catalog(): Promise<Catalog> {
       // In parallel: the two reads cost one RPC timeout, not two (time budget in handler.ts).
-      const [vendors, aliases, partial] = await Promise.all([
+      const [vendors, aliases, partial, kev] = await Promise.all([
         rows("/vendors?select=id,slug,name,own_filers,own_filer_org_ids&order=id"),
         rows("/product_aliases?select=vendor_id,vendor_string,product_string,product_id,out_of_scope_reason&source=eq.cna&order=id"),
         rows("/products?select=id&partial_exact_lists=is.true&order=id"),
+        rpc("catalog_kev", {}),
       ]);
+      // The attribution rows (0024); the handler replaces kevIds with the feed's ids.
       return {
+        ...kevCatalogFrom(kev),
         vendors: vendors.map((v) => ({
           id: v.id as number,
           slug: v.slug as string,

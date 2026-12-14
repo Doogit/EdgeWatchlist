@@ -15,7 +15,7 @@ import {
   MAX_ITEMS,
   RPC_TIMEOUT_MS,
 } from "./handler.ts";
-import type { Catalog } from "./parse.ts";
+import { type Catalog, kevCatalogFrom } from "./parse.ts";
 
 const CATALOG_ROW_LIMIT = 1000; // PostgREST max_rows; a full page may be truncated
 
@@ -61,7 +61,10 @@ function restDb(): Db {
         "/product_aliases?select=vendor_id,vendor_string,product_string,product_id,out_of_scope_reason&source=eq.cna&order=id",
       );
       const partial = await rows("/products?select=id&partial_exact_lists=is.true&order=id");
+      // Stored records on KEV and the attribution rows (0024), so an update keeps a pulled-in record in scope.
+      const kev = kevCatalogFrom(await rpc("catalog_kev", {}));
       return {
+        ...kev,
         vendors: vendors.map((v) => ({
           id: v.id as number,
           slug: v.slug as string,

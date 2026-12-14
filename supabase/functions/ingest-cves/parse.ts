@@ -59,10 +59,59 @@ export interface CatalogAlias {
   outOfScope: boolean;
 }
 
+/**
+ * A kev_attributions row of a vendor file (D-13, 2026-12-14): a KEV record whose CNA vendor names no catalog
+ * vendor, put on the listed products by hand. Pinned to the record's assigner org id and its exact CNA strings.
+ */
+export interface CatalogAttribution {
+  vendorId: number; // the vendor file the row sits in
+  cveId: string;
+  assignerOrgId: string; // compared with cveMetadata.assignerOrgId, case ignored
+  cnaVendor: string; // compared exactly with affected[].vendor
+  cnaProduct: string; // compared exactly with affected[].product
+  productIds: number[]; // one entry per product, in this order
+}
+
 export interface Catalog {
   vendors: CatalogVendor[];
   aliases: CatalogAlias[]; // source 'cna' only
   partialListProductIds: number[]; // products.partial_exact_lists = true (D-26, 2026-12-11)
+  // CVE ids on KEV. Absent means none: the own-filer gate and the attribution rows are then off.
+  kevIds?: ReadonlySet<string>;
+  kevAttributions?: CatalogAttribution[]; // every vendor file's kev_attributions; absent means none
+}
+
+// The matcher's "no value" strings (packages/matcher/src/normalize.ts NA, not exported there). A CNA vendor
+// that is one of these names no vendor; only the own-filer gate can put its entry in scope.
+const NA_VENDOR = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable"]);
+export const STALE_ATTRIBUTION = "attribution no longer matches CNA data";
+
+/**
+ * The KEV part of a Catalog from the catalog_kev() RPC (0024): the ids of stored records on KEV and every
+ * attribution row. Throws on any other shape, so a bad read fails the run rather than drop records from scope.
+ */
+export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttributions"> {
+  const bad = (what: string): never => {
+    throw new Error(`catalog_kev returned ${what}`);
+  };
+  if (!isObject(v) || !Array.isArray(v.kev_ids) || !Array.isArray(v.attributions)) return bad("no kev_ids and attributions lists");
+  if (!v.kev_ids.every((x: unknown) => typeof x === "string")) bad("a kev id that is not text");
+  const kevAttributions = v.attributions.map((r: unknown): CatalogAttribution => {
+    if (
+      !isObject(r) ||
+      typeof r.vendor_id !== "number" ||
+      typeof r.cve_id !== "string" ||
+      typeof r.assigner_org_id !== "string" ||
+      typeof r.cna_vendor !== "string" ||
+      typeof r.cna_product !== "string" ||
+      !Array.isArray(r.product_ids) ||
+      !r.product_ids.every((p: unknown) => typeof p === "number")
+    ) {
+      return bad("a malformed attribution row");
+    }
+    return { vendorId: r.vendor_id, cveId: r.cve_id, assignerOrgId: r.assigner_org_id, cnaVendor: r.cna_vendor, cnaProduct: r.cna_product, productIds: r.product_ids };
+  });
+  return { kevIds: new Set(v.kev_ids as string[]), kevAttributions };
 }
 
 export type VendorClass =
@@ -829,22 +878,73 @@ async function parseChecked(
     }
     return cls;
   });
-  if (!classes.some((c) => c.kind === "match")) {
-    // Out of scope: the only issues are near misses, in entry order, as before. Nothing of the record is
-    // stored, so a dropped ADP container raises no issue.
+  // KEV records whose CNA vendor names no catalog vendor (D-13, 2026-12-14). Both paths need the CVE on KEV;
+  // no KEV text is read. (1) A kev_attributions row puts the one CNA entry it pins on its listed products, only
+  // while the org id and both CNA strings match exactly and every rule from the entry blocks (unspecified or
+  // unparsed, not all "unaffected"), so hand data can only ever give unverified. Otherwise the row is inert and
+  // an issue says so. (2) The own-filer gate: an empty or "n/a" CNA vendor of a record filed by exactly one
+  // catalog vendor's org id takes that vendor; the product comes from the normal alias lookup.
+  const onKev = catalog.kevIds?.has(item.cveId) === true;
+  const orgIs = (o: string): boolean => orgId !== null && o.toLowerCase() === orgId.toLowerCase();
+  const filedByVendorOf = (vendorId: number): boolean | undefined => {
+    const own = catalog.vendors.find((cv) => cv.id === vendorId)?.ownFilerOrgIds;
+    return own === undefined ? undefined : own.some(orgIs);
+  };
+  const owners = onKev && orgId !== null ? catalog.vendors.filter((cv) => cv.ownFilerOrgIds.some(orgIs)) : [];
+  const gateVendorId = owners.length === 1 ? owners[0].id : null;
+  const gated = (a: Json): boolean => gateVendorId !== null && NA_VENDOR.has(String(a.vendor ?? "").trim().toLowerCase());
+  const stale: IssueRow[] = [];
+  const staleIssue = (r: CatalogAttribution, why: string): void => {
+    const row = issue("unmapped_product", item.cveId, r.cnaVendor, r.cnaProduct, `${STALE_ATTRIBUTION}: ${why}`);
+    if (!stale.some((s) => s.raw_value === row.raw_value && s.product_raw === row.product_raw)) stale.push(row);
+  };
+  const attributed: (EntryRow[] | undefined)[] = [];
+  for (const r of onKev ? (catalog.kevAttributions ?? []).filter((x) => x.cveId === item.cveId) : []) {
+    if (!orgIs(r.assignerOrgId)) staleIssue(r, "assigner org id");
+    else if (!cnaList.some((a) => a.vendor === r.cnaVendor)) staleIssue(r, "cna_vendor");
+    else if (!cnaList.some((a) => a.vendor === r.cnaVendor && a.product === r.cnaProduct)) staleIssue(r, "cna_product");
+    else {
+      for (const [i, a] of cnaList.entries()) {
+        if (attributed[i] !== undefined || a.vendor !== r.cnaVendor || a.product !== r.cnaProduct) continue;
+        const partial = r.productIds.some((p) => catalog.partialListProductIds.includes(p));
+        const e = await entryRow(normalize, a, "cna", r.vendorId, r.productIds[0] ?? null, filedByVendorOf(r.vendorId), partial);
+        const blocks =
+          e.rules.length > 0 &&
+          e.rules.every((x) => x.kind === "unspecified" || x.kind === "unparsed") &&
+          e.rules.some((x) => x.status !== "unaffected");
+        if (!blocks || r.productIds.length === 0) staleIssue(r, "rules parse");
+        else attributed[i] = r.productIds.map((p) => ({ ...e, product_id: p }));
+      }
+    }
+  }
+
+  if (!classes.some((c) => c.kind === "match") && !attributed.some((x) => x !== undefined) && !cnaList.some(gated)) {
+    // Out of scope: the only issues are near misses, in entry order, as before, then stale attribution rows.
+    // Nothing of the record is stored, so a dropped ADP container raises no issue.
     const issues = cnaList.flatMap((a, i) => {
       const cls = classes[i];
       return cls.kind === "near_miss" ? [issue("vendor_near_miss", item.cveId, a.vendor ?? "", a.product ?? "", cls.pattern)] : [];
     });
+    issues.push(...stale);
     return { kind: "out_of_scope", issues, descoped: { cve_id: item.cveId, date_updated: updatedAt ?? item.upstreamAt, raw_sha256: base.raw_sha256 } };
   }
 
-  const issues: IssueRow[] = [];
+  const issues: IssueRow[] = [...stale];
   const entries: EntryRow[] = [];
   for (const [i, a] of cnaList.entries()) {
     const vendorRaw: string = a.vendor ?? "";
     const productRaw: string = a.product ?? "";
-    const cls = classes[i];
+    const copies = attributed[i];
+    if (copies !== undefined) {
+      // One entry per attributed product; its unparsed rules are reported once.
+      entries.push(...copies);
+      for (const r of copies[0].rules) {
+        if (r.kind !== "unparsed") continue;
+        issues.push(issue("unparsed_version", item.cveId, vendorRaw, productRaw, [r.raw.version, r.raw.upper].filter((x) => x !== undefined).join(" .. ")));
+      }
+      continue;
+    }
+    const cls: VendorClass = gated(a) ? { kind: "match", vendorId: gateVendorId as number } : classes[i];
     let vendorId: number | null = null;
     let productId: number | null = null;
     if (cls.kind === "near_miss") {
