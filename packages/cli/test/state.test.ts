@@ -19,7 +19,7 @@ import { run as checkCommand } from "../src/commands/check.ts";
 import type { ValidRow } from "../src/csv.ts";
 import { fileStateWriter, type HistoryView, STATE_SCHEMA_VERSION, StateError, slugOf, writeFileAtomic } from "../src/state.ts";
 import { diskStore } from "../src/sync.ts";
-import { checkStore, csv, fresh, HEADER, rewriteVendor } from "./check-fixtures.ts";
+import { checkStore, csv, fresh, HEADER, putVendorBytes, rewriteVendor } from "./check-fixtures.ts";
 import type { Json } from "./sync-fixtures.ts";
 
 const isWindows = Deno.build.os === "windows";
@@ -761,4 +761,164 @@ Deno.test("U4.6 ack-clear 17 (-): ack with a non-CVE third argument exits 1 and 
     const h = await runOnce(dir, r, day(2));
     assert.equal(h.get(3, null)?.acknowledged_at, null);
   });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 8. Review r1 (#189)
+
+Deno.test("U4.6 r1 C-S1 (+): two new clients with the same slug in one run get their own files and both are saved", async () => {
+  await withDir(async (dir) => {
+    const r = result([dev(2, "Acme Inc", "fw-01", [item("CVE-2025-0001", "affected")]), dev(3, "acme-inc", "fw-01", [item("CVE-2025-0002", "affected")])]);
+    const h = await runOnce(dir, r, T1);
+    assert.deepEqual(names(dir).filter((n) => n.endsWith(".json")), ["acme-inc-2.json", "acme-inc.json"]);
+    assert.equal(readJson(`${dir}/acme-inc.json`).client, "Acme Inc");
+    assert.equal(readJson(`${dir}/acme-inc-2.json`).client, "acme-inc");
+    assert.ok(h.get(2, "CVE-2025-0001") && h.get(3, "CVE-2025-0002"));
+    const h2 = await runOnce(dir, r, T2);
+    assert.equal(h2.get(3, "CVE-2025-0002")?.first_seen, T1.toISOString());
+  });
+});
+
+Deno.test("U4.6 r1 C-S2 (+): a CVE listed this run and also withdrawn in another vendor file does not flip on every run", async () => {
+  await withDir(async (dir) => {
+    const W = () => result([dev(2, "Acme", "fw-01", [item(C, "affected")])], [C]);
+    const h1 = await play(dir, [W()]);
+    assert.deepEqual(h1.rows.filter((r) => r.cve === C).map((r) => r.change), ["withdrawn"], "one row for the CVE");
+    const h = await play(dir, [W(), { ack: "kept" }, W(), W()]);
+    const rows = h.rows.filter((r) => r.cve === C);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].change, null);
+    assert.ok(rows[0].withdrawn_at !== null);
+    assert.ok(rows[0].acknowledged_at !== null, "the ack stays");
+    assert.ok(!entryOf(dir).events.some((x: Json) => x.change === "verdict_changed" || x.change === "ack_cleared"));
+  });
+});
+
+Deno.test("U4.6 r1 C-S3 (+) rule 2: a missing state file with a good .bak uses the .bak with a warning", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    await runOnce(dir, ACME_1(), T2);
+    Deno.removeSync(`${dir}/acme.json`);
+    const warn: string[] = [];
+    const h = await runOnce(dir, ACME_1(), T3, { warn });
+    assert.equal(h.get(2, "CVE-2025-0001")?.first_seen, T1.toISOString());
+    assert.equal(warn.length, 1, warn.join("\n"));
+    assert.match(warn[0], /missing/);
+    assert.match(warn[0], /\.bak/);
+  });
+});
+
+Deno.test("U4.6 r1 C-S3 (-) rule 2: a missing state file with a corrupt .bak stops the run, and the .bak is left as it is", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    await runOnce(dir, ACME_1(), T2);
+    Deno.removeSync(`${dir}/acme.json`);
+    Deno.writeTextFileSync(`${dir}/acme.json.bak`, "garbage");
+    const w = fileStateWriter({ dir, now: () => T3 });
+    await assert.rejects(Promise.resolve().then(() => w.write(ACME_1())), (e) => e instanceof StateError && /line 2/.test(e.message));
+    assert.deepEqual(names(dir), ["acme.json.bak"]);
+    assert.equal(Deno.readTextFileSync(`${dir}/acme.json.bak`), "garbage");
+  });
+});
+
+Deno.test("U4.6 r1 C-S4 (-) D-53: a vendor file that does not match the index is not read for withdrawn CVEs", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runOnce(dir, result([dev(2, "Acme", "fw-edge-01", [item("CVE-2025-43892", "affected")])]), T1);
+    await putVendorBytes(store, "fortinet", (bytes) => {
+      const f = JSON.parse(new TextDecoder().decode(bytes));
+      f.cves.find((x: Json) => x.id === "CVE-2025-43892").state = "withdrawn";
+      return new TextEncoder().encode(JSON.stringify(f));
+    }, false);
+    const h = await runOnce(dir, result([dev(2, "Acme", "fw-edge-01", [], "unverified", "data_out_of_sync")], []), T2, { store });
+    assert.equal(h.get(2, "CVE-2025-43892")?.change ?? null, null);
+    assert.equal(h.get(2, "CVE-2025-43892")?.withdrawn_at ?? null, null);
+  });
+});
+
+Deno.test("U4.6 r1 C-N1 (+): the first updated_at an entry learns is not a change; a later move is record_updated", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, one("affected", "act", null), day(0));
+    const h2 = await runOnce(dir, one("affected", "act", "2026-11-30T00:00:00.000Z"), day(1));
+    assert.equal(h2.get(2, C)?.change ?? null, null);
+    const h3 = await runOnce(dir, one("affected", "act", "2026-12-01T00:00:00.000Z"), day(2));
+    assert.equal(h3.get(2, C)?.change, "record_updated");
+  });
+});
+
+Deno.test("U4.6 r1 C-N2 (+) K-N2: a re-ack without --note keeps the live note, and its event records no note", async () => {
+  await withDir(async (dir) => {
+    await play(dir, [one("affected"), { ack: "first" }, { ack: null }]);
+    const e = entryOf(dir);
+    assert.deepEqual([e.acknowledged_at, e.note], [iso(2), "first"]);
+    const acks = e.events.filter((x: Json) => x.change === "acknowledged");
+    assert.deepEqual(acks.map((x: Json) => x.note), ["first", null]);
+  });
+});
+
+Deno.test({
+  name: "U4.6 r1 K-S2 (+) D-56: on Windows a busy rename is retried; after six refusals the write fails and leaves no temp file",
+  ignore: !isWindows,
+  fn: async () => {
+    await withDir(async (dir) => {
+      Deno.mkdirSync(dir, { recursive: true });
+      const path = `${dir}/f.json`;
+      let calls = 0;
+      await writeFileAtomic(path, new TextEncoder().encode("ok"), {
+        rename: (from, to) => {
+          if (++calls <= 2) throw new Deno.errors.PermissionDenied("busy");
+          Deno.renameSync(from, to);
+        },
+      });
+      assert.equal(calls, 3);
+      assert.deepEqual(names(dir), ["f.json"]);
+      let n = 0;
+      await assert.rejects(
+        writeFileAtomic(path, new TextEncoder().encode("no"), {
+          rename: () => {
+            n++;
+            throw new Deno.errors.PermissionDenied("busy");
+          },
+        }),
+        Deno.errors.PermissionDenied,
+      );
+      assert.equal(n, 6);
+      assert.deepEqual(names(dir), ["f.json"]);
+      assert.equal(Deno.readTextFileSync(path), "ok");
+    });
+  },
+});
+
+Deno.test("U4.6 r1 K-S2 (-): a rename that fails for any other reason is not retried, and leaves no temp file", async () => {
+  await withDir(async (dir) => {
+    Deno.mkdirSync(dir, { recursive: true });
+    let n = 0;
+    await assert.rejects(
+      writeFileAtomic(`${dir}/f.json`, new TextEncoder().encode("x"), {
+        rename: () => {
+          n++;
+          throw new Deno.errors.NotFound("gone");
+        },
+      }),
+      Deno.errors.NotFound,
+    );
+    assert.equal(n, 1);
+    assert.deepEqual(names(dir), []);
+  });
+});
+
+Deno.test({
+  name: "U4.6 r1 K-N9 (-) D-56: a .bak with loose permissions that is used gives a warning",
+  ignore: isWindows,
+  fn: async () => {
+    await withDir(async (dir) => {
+      await runOnce(dir, ACME_1(), T1);
+      await runOnce(dir, ACME_1(), T2);
+      Deno.writeTextFileSync(`${dir}/acme.json`, "{ broken");
+      Deno.chmodSync(`${dir}/acme.json.bak`, 0o644);
+      const warn: string[] = [];
+      await runOnce(dir, ACME_1(), T3, { warn });
+      assert.ok(warn.some((w) => /644/.test(w) && /line 2/.test(w)), warn.join("\n"));
+    });
+  },
 });

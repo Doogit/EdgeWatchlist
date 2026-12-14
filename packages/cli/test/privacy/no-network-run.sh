@@ -93,9 +93,9 @@ run_cli() { # expected-exit expected-output-fragment args...
   echo "cli $*: exit $status (want $want) -> $verdict"
 }
 
-# Exit codes the U4.2 scaffold documents: --help 0, no command 1 (usage), unknown option 1,
-# each stub command 2 ("not implemented yet"). The scaffold has no --version yet, so it is an
-# unknown option; when a unit adds --version, this case changes to exit 0.
+# Exit codes the commands document: --help 0, no command 1 (usage), unknown option 1, and each
+# command's own refusals. The CLI has no --version yet, so it is an unknown option; when a unit
+# adds --version, this case changes to exit 0.
 # sync is built (U4.3) and fetches the published data, so a plain sync is not run here: any connect
 # would fail this step. Its network behaviour is covered by the recorder test (sync.net.test.ts) and
 # U4.11b. `sync extra` refuses before any file or network access, so sync's dispatch stays covered.
@@ -115,4 +115,17 @@ run_cli 2 "edge-watchlist sync" check --inventory "$root/packages/cli/test/fixtu
 # real path (no history here, so it refuses and says to run check first).
 run_cli 1 "ack: usage: ack <client> <device> <cve>" ack
 run_cli 1 "ack: no history" ack Acme fw-01 CVE-2025-0001
+# The same command on a real history file: it reads the file and writes the new file and the .bak
+# (the namespace has no network, and strace must see none). The state folder is the calling user's.
+state_dir=$(mktemp -d)
+chown "$uid:$gid" "$state_dir"
+chmod 700 "$state_dir"
+seed='{"schema_version":"1.0","client":"Acme","client_key":"acme","updated_at":"2026-12-01T10:00:00.000Z","last_run_at":null,"devices":[{"device":"fw-01","key":"fw-01","entries":[{"cve":"CVE-2025-0001","verdict":"affected","priority":"act","record_updated_at":null,"first_seen":"2026-12-01T10:00:00.000Z","last_seen":"2026-12-01T10:00:00.000Z","withdrawn_at":null,"acknowledged_at":null,"note":null,"events":[]}]}]}'
+printf '%s\n' "$seed" > "$state_dir/acme.json"
+chown "$uid:$gid" "$state_dir/acme.json"
+chmod 600 "$state_dir/acme.json"
+run_cli 0 "Acknowledged CVE-2025-0001" --state-dir "$state_dir" ack Acme fw-01 CVE-2025-0001
+[ -f "$state_dir/acme.json.bak" ] || { echo "no-network run: ack wrote no .bak" >&2; fail=1; }
+rm -f "$state_dir"/acme.json "$state_dir"/acme.json.bak
+rmdir "$state_dir"
 exit "$fail"

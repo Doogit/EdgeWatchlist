@@ -183,6 +183,44 @@ Deno.test("U4.6 ack (-) D-47, csv-spec 10: a state file from a newer major versi
   });
 });
 
+Deno.test("U4.6 r1 K-S1 (-) csv-spec 10: a history file that cannot be written is exit 1 with the generic message, and the file is left as it is", async () => {
+  await withState(true, async (c) => {
+    const before = Deno.readTextFileSync(`${c.state}/acme.json`);
+    Deno.mkdirSync(`${c.state}/acme.json.bak`); // a folder where the .bak copy goes: the save fails
+    assert.equal(await runAck(c, ["Acme", "fw-01", "CVE-2025-0001"]), 1);
+    assert.deepEqual(c.err, ["ack: the history file could not be read or written"]);
+    assert.equal(Deno.readTextFileSync(`${c.state}/acme.json`), before);
+  });
+});
+
+Deno.test("U4.6 r1 K-S1 (-) csv-spec 10: a state folder that cannot be examined is exit 1 with its own message", async () => {
+  await withState(true, async (c) => {
+    const dirs = { ...c.dirs, state: `${c.state}\u0000x` };
+    const code = await ack(["Acme", "fw-01", "CVE-2025-0001"], dirs, { now: () => T2, log: (m) => c.out.push(m), err: (m) => c.err.push(m) });
+    assert.equal(code, 1);
+    assert.deepEqual(c.err, ["ack: the state folder could not be read"]);
+  });
+});
+
+Deno.test("U4.6 r1 K-N8 (+): client and device are trimmed, as the inventory trims them", async () => {
+  await withState(true, async (c) => {
+    assert.equal(await runAck(c, ["  Acme ", " fw-01  ", "CVE-2025-0001"]), 0, c.err.join("\n"));
+    assert.equal((await checkRun(c.state, T3)).get(2, "CVE-2025-0001")?.acknowledged_at, T2.toISOString());
+  });
+});
+
+Deno.test({
+  name: "U4.6 r1 K-N8 (-) D-56: ack warns about a state folder readable by others and still acknowledges",
+  ignore: Deno.build.os === "windows",
+  fn: async () => {
+    await withState(true, async (c) => {
+      Deno.chmodSync(c.state, 0o755);
+      assert.equal(await runAck(c, ["Acme", "fw-01", "CVE-2025-0001"]), 0, c.err.join("\n"));
+      assert.ok(c.err.some((m) => /^warning: state folder/.test(m) && /755/.test(m)), c.err.join("\n"));
+    });
+  },
+});
+
 Deno.test("U4.6 ack (+): ack --help prints the usage and exits 0", async () => {
   await withState(false, async (c) => {
     assert.equal(await runAck(c, ["--help"]), 0);
