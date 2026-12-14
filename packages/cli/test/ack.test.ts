@@ -2,7 +2,8 @@
 // It marks one device and CVE acknowledged in the client's local state file, with the date and an optional
 // note, and writes the file atomically with a .bak (src/state.ts). Inputs are checked at the boundary. An
 // unknown client, device or CVE is an error, never a silent no-op: exit 1, as bad usage (csv-spec section 10).
-// A state file that cannot be read is exit 2 (could not run) and is left as it is. No network (rule 3).
+// A state file that cannot be read or written is exit 1 (hard failure, csv-spec section 10) and is left as
+// it is. No network (rule 3).
 //
 // Module API pinned here (src/commands/ack.ts):
 //   run(args, dirs, deps?: { now?: () => Date; log?: (m: string) => void; err?: (m: string) => void }) -> Promise<number>
@@ -161,12 +162,24 @@ Deno.test("U4.6 ack (-): bad usage is exit 1: wrong argument count, a bad CVE id
   });
 });
 
-Deno.test("U4.6 ack (-) rule 2: an unreadable state file with no usable .bak is exit 2 and is left as it is", async () => {
+Deno.test("U4.6 ack (-) rule 2, csv-spec 10: an unreadable state file with no usable .bak is exit 1 (hard failure) and is left as it is", async () => {
   await withState(true, async (c) => {
     Deno.writeTextFileSync(`${c.state}/acme.json`, "{ broken");
-    assert.equal(await runAck(c, ["Acme", "fw-01", "CVE-2025-0001"]), 2);
+    assert.equal(await runAck(c, ["Acme", "fw-01", "CVE-2025-0001"]), 1);
     assert.match(c.err.join("\n"), /history/);
     assert.equal(Deno.readTextFileSync(`${c.state}/acme.json`), "{ broken");
+  });
+});
+
+Deno.test("U4.6 ack (-) D-47, csv-spec 10: a state file from a newer major version is exit 1 and is left as it is", async () => {
+  await withState(true, async (c) => {
+    const f = JSON.parse(Deno.readTextFileSync(`${c.state}/acme.json`));
+    f.schema_version = "2.0";
+    const text = JSON.stringify(f);
+    Deno.writeTextFileSync(`${c.state}/acme.json`, text);
+    assert.equal(await runAck(c, ["Acme", "fw-01", "CVE-2025-0001"]), 1);
+    assert.match(c.err.join("\n"), /newer/);
+    assert.equal(Deno.readTextFileSync(`${c.state}/acme.json`), text);
   });
 });
 

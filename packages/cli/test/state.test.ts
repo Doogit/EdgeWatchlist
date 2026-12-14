@@ -14,6 +14,7 @@
 import { strict as assert } from "node:assert";
 import type { CheckDevice, CheckItem, CheckResult } from "../src/check.ts";
 import { runCheck } from "../src/check.ts";
+import { run as ackCommand } from "../src/commands/ack.ts";
 import { run as checkCommand } from "../src/commands/check.ts";
 import type { ValidRow } from "../src/csv.ts";
 import { fileStateWriter, type HistoryView, STATE_SCHEMA_VERSION, StateError, slugOf, writeFileAtomic } from "../src/state.ts";
@@ -27,7 +28,8 @@ const T2 = new Date("2026-12-02T10:00:00.000Z");
 const T3 = new Date("2026-12-03T10:00:00.000Z");
 const NAMES = ["Zebra Clinic", "secret-fw-77"];
 
-type Level = "act" | "schedule" | "track" | "check";
+// Any string: the clearing tests also feed `unknown` and a level the CLI does not know.
+type Level = string;
 
 function item(cve: string, verdict: CheckItem["verdict"], level: Level | null = verdict === "affected" ? "act" : verdict === "unverified" ? "check" : null, updated_at: string | null = null): CheckItem {
   return {
@@ -463,7 +465,7 @@ Deno.test("U4.6 (+): the check command writes the client's state file under dirs
   }
 });
 
-Deno.test("U4.6 (-): the check command gives exit 2 and the state error's text when a state file cannot be read", async () => {
+Deno.test("U4.6 (-) csv-spec 10: the check command gives exit 1 (hard failure) and the state error's text when a state file cannot be read", async () => {
   const root = await Deno.makeTempDir();
   try {
     const mem = await checkStore();
@@ -488,7 +490,7 @@ Deno.test("U4.6 (-): the check command gives exit 2 and the state error's text w
       console.error = e;
       console.log = l;
     }
-    assert.equal(code, 2);
+    assert.equal(code, 1);
     assert.match(text, /history/);
     assert.match(text, /line 2/);
     for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}`);
@@ -496,4 +498,267 @@ Deno.test("U4.6 (-): the check command gives exit 2 and the state error's text w
   } finally {
     cleanup(root);
   }
+});
+
+Deno.test("U4.6 (-) csv-spec 10: the check command gives exit 1 when the history cannot be saved (changed by another run)", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    const mem = await checkStore();
+    const disk = diskStore(`${root}/data`);
+    for (const [name, bytes] of mem.files) disk.write(name, bytes);
+    const csvPath = `${root}/inventory.csv`;
+    await Deno.writeFile(csvPath, csv([HEADER, `${NAMES[0]},${NAMES[1]},Fortinet,FortiOS,7.2.5,,,`]));
+    const stateWriter = {
+      write: () => ({
+        history: { rows: [], get: () => undefined },
+        commit: () => Promise.reject(new StateError("history: the file for the client on line 2 changed during this run (another check or ack?); it was not saved; run again")),
+      }),
+    };
+    const e = console.error;
+    const l = console.log;
+    let text = "";
+    const capture = (...a: unknown[]) => {
+      text += `${a.join(" ")}\n`;
+    };
+    console.error = capture;
+    console.log = capture;
+    let code: number;
+    try {
+      code = await checkCommand(["--inventory", csvPath], { data: `${root}/data`, state: `${root}/state`, config: `${root}/config` }, { now: fresh, stateWriter });
+    } finally {
+      console.error = e;
+      console.log = l;
+    }
+    assert.equal(code, 1, text);
+    assert.match(text, /changed during this run/);
+  } finally {
+    cleanup(root);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 7. Acknowledgement clearing (panel 2026-12-14, ARCHITECTURE 7.2): a later escalation clears the live
+// ack (acknowledged_at and note go to null) and writes one `ack_cleared` event with the old date and note.
+// Compared with the previous run. Escalation: the verdict moves to affected or unverified (a withdrawn CVE
+// published again counts, even with the same verdict string), or the priority level moves in any way that
+// is not provably lower (act > schedule > track; into or out of check, unknown, null or an unknown string).
+// Kept: de-escalation, record_updated, withdrawn, no change.
+
+const C = "CVE-2025-0001";
+const day = (i: number) => new Date(Date.UTC(2026, 11, 1 + i, 10));
+const iso = (i: number) => day(i).toISOString();
+const one = (verdict: CheckItem["verdict"], level?: Level | null, updated_at: string | null = null) => result([dev(2, "Acme", "fw-01", [item(C, verdict, level, updated_at)])]);
+const WITHDRAWN = () => result([dev(2, "Acme", "fw-01", [])], [C]);
+type Play = CheckResult | { ack: string | null };
+
+/** Runs each step on its own day (index = day): a check run, or an `ack` of CVE C on Acme fw-01. Returns the last check's history. */
+async function play(dir: string, steps: Play[]): Promise<HistoryView> {
+  let h: HistoryView | undefined;
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i];
+    if ("ack" in s) {
+      const err: string[] = [];
+      const args = ["Acme", "fw-01", C, ...(s.ack === null ? [] : ["--note", s.ack])];
+      const code = await ackCommand(args, { data: `${dir}-data`, state: dir, config: `${dir}-config` }, { now: () => day(i), log: () => {}, err: (m) => err.push(m) });
+      assert.equal(code, 0, err.join("\n"));
+    } else {
+      h = await runOnce(dir, s, day(i));
+    }
+  }
+  assert.ok(h, "no check run");
+  return h;
+}
+
+const entryOf = (dir: string): Json => readJson(`${dir}/acme.json`).devices[0].entries.find((e: Json) => e.cve === C);
+const clears = (dir: string): Json[] => entryOf(dir).events.filter((e: Json) => e.change === "ack_cleared");
+
+function assertCleared(dir: string, h: HistoryView, ackDay: number, note: string | null, runDay: number, reason: string): void {
+  const r = h.get(2, C);
+  assert.ok(r);
+  assert.deepEqual([r.acknowledged_at, r.note], [null, null], "the row shows no acknowledgement");
+  const e = entryOf(dir);
+  assert.deepEqual([e.acknowledged_at, e.note], [null, null], "the entry's live ack is cleared");
+  assert.deepEqual(clears(dir), [{ at: iso(runDay), change: "ack_cleared", acknowledged_at: iso(ackDay), note, reason }]);
+  const changes = e.events.map((x: Json) => x.change);
+  assert.equal(changes.at(-1), "ack_cleared", "ack_cleared comes after the run's change event");
+  assert.equal(changes.at(-2), reason);
+}
+
+function assertKept(dir: string, h: HistoryView, ackDay: number, note: string | null, change: string | null): void {
+  const r = h.get(2, C);
+  assert.ok(r);
+  assert.equal(r.change, change);
+  assert.deepEqual([r.acknowledged_at, r.note], [iso(ackDay), note]);
+  assert.deepEqual([entryOf(dir).acknowledged_at, entryOf(dir).note], [iso(ackDay), note]);
+  assert.deepEqual(clears(dir), []);
+}
+
+Deno.test("U4.6 ack-clear 1 (+): not_listed -> affected clears the ack; the ack_cleared event keeps the old date and note", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected"), one("not_listed"), { ack: "n1" }, one("affected")]);
+    assert.equal(h.get(2, C)?.change, "verdict_changed");
+    assertCleared(dir, h, 2, "n1", 3, "verdict_changed");
+  });
+});
+
+Deno.test("U4.6 ack-clear 2 (+): unverified -> affected clears the ack", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("unverified"), { ack: "n1" }, one("affected")]);
+    assertCleared(dir, h, 1, "n1", 2, "verdict_changed");
+  });
+});
+
+Deno.test("U4.6 ack-clear 3 (+): affected -> unverified clears the ack", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected"), { ack: "n1" }, one("unverified")]);
+    assertCleared(dir, h, 1, "n1", 2, "verdict_changed");
+  });
+});
+
+Deno.test("U4.6 ack-clear 4 (-): affected -> not_affected keeps the ack; the row shows the change with acknowledged_at", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected"), { ack: "n1" }, one("not_affected")]);
+    assertKept(dir, h, 1, "n1", "verdict_changed");
+  });
+});
+
+Deno.test("U4.6 ack-clear 5 (-): affected -> not_listed keeps the ack", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected"), { ack: "n1" }, one("not_listed")]);
+    assertKept(dir, h, 1, "n1", "verdict_changed");
+  });
+});
+
+Deno.test("U4.6 ack-clear 6 (+): a rise in the table (track -> act, schedule -> act) clears the ack", async () => {
+  for (const from of ["track", "schedule"]) {
+    await withDir(async (dir) => {
+      const h = await play(dir, [one("affected", from), { ack: "n1" }, one("affected", "act")]);
+      assert.equal(h.get(2, C)?.change, "priority_changed", from);
+      assertCleared(dir, h, 1, "n1", 2, "priority_changed");
+    });
+  }
+});
+
+Deno.test("U4.6 ack-clear 7 (-): a fall in the table (act -> schedule, schedule -> track, act -> track) keeps the ack", async () => {
+  for (const [from, to] of [["act", "schedule"], ["schedule", "track"], ["act", "track"]]) {
+    await withDir(async (dir) => {
+      const h = await play(dir, [one("affected", from), { ack: "n1" }, one("affected", to)]);
+      assertKept(dir, h, 1, "n1", "priority_changed");
+    });
+  }
+});
+
+Deno.test("U4.6 ack-clear 8 (+): any move into or out of check, unknown, null or an unknown level string clears the ack", async () => {
+  const moves: Array<[string | null, string | null]> = [
+    ["act", "unknown"],
+    ["unknown", "track"],
+    ["check", "track"],
+    ["track", "check"],
+    [null, "act"],
+    ["act", null],
+    ["track", "x_future_level"],
+    ["x_future_level", "track"],
+  ];
+  for (const [from, to] of moves) {
+    await withDir(async (dir) => {
+      const h = await play(dir, [one("affected", from), { ack: "n1" }, one("affected", to)]);
+      assert.equal(h.get(2, C)?.change, "priority_changed", `${from} -> ${to}`);
+      assertCleared(dir, h, 1, "n1", 2, "priority_changed");
+    });
+  }
+});
+
+Deno.test("U4.6 ack-clear 9 (-): record_updated only keeps the ack and writes no ack_cleared event", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected", "act", "2026-11-01T00:00:00Z"), { ack: "n1" }, one("affected", "act", "2026-12-01T00:00:00Z")]);
+    assertKept(dir, h, 1, "n1", "record_updated");
+  });
+});
+
+Deno.test("U4.6 ack-clear 10 (+/-): withdrawn keeps the ack; published again as affected (same verdict string) clears it; again as not_affected keeps it", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected"), { ack: "n1" }, WITHDRAWN()]);
+    assertKept(dir, h, 1, "n1", "withdrawn");
+  });
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected"), { ack: "n1" }, WITHDRAWN(), one("affected")]);
+    assert.equal(h.get(2, C)?.change, "verdict_changed");
+    assertCleared(dir, h, 1, "n1", 3, "verdict_changed");
+  });
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected"), { ack: "n1" }, WITHDRAWN(), one("not_affected")]);
+    assertKept(dir, h, 1, "n1", "verdict_changed");
+  });
+});
+
+Deno.test("U4.6 ack-clear 11 (-): a run with no change keeps the ack and writes no ack_cleared event", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected"), { ack: "n1" }, one("affected")]);
+    assertKept(dir, h, 1, "n1", null);
+  });
+});
+
+Deno.test("U4.6 ack-clear 12 (+): verdict and priority both change in one run: exactly one ack_cleared, reason verdict_changed", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected", "track"), { ack: "n1" }, one("unverified", "check")]);
+    assert.equal(h.get(2, C)?.change, "verdict_changed");
+    assertCleared(dir, h, 1, "n1", 2, "verdict_changed");
+  });
+});
+
+Deno.test("U4.6 ack-clear 13 (+): a re-ack after a clear adds a new acknowledged event; the earlier events stay in order", async () => {
+  await withDir(async (dir) => {
+    await play(dir, [one("affected"), { ack: "n1" }, one("unverified"), { ack: "n2" }, one("unverified")]);
+    const e = entryOf(dir);
+    assert.deepEqual(e.events.map((x: Json) => x.change), ["new", "acknowledged", "verdict_changed", "ack_cleared", "acknowledged"]);
+    assert.deepEqual([e.acknowledged_at, e.note], [iso(3), "n2"]);
+    const acks = e.events.filter((x: Json) => x.change === "acknowledged");
+    assert.deepEqual(acks[0], { at: iso(1), change: "acknowledged", note: "n1", verdict: "affected", priority: "act" });
+    assert.deepEqual(acks[1], { at: iso(3), change: "acknowledged", note: "n2", verdict: "unverified", priority: "check" });
+  });
+});
+
+Deno.test("U4.6 ack-clear 14 (+): two acks with different notes keep both notes in the events", async () => {
+  await withDir(async (dir) => {
+    await play(dir, [one("affected"), { ack: "first note" }, { ack: "second note" }, one("affected")]);
+    const e = entryOf(dir);
+    assert.deepEqual(e.events.filter((x: Json) => x.change === "acknowledged").map((x: Json) => x.note), ["first note", "second note"]);
+    assert.equal(e.note, "second note");
+  });
+});
+
+Deno.test("U4.6 ack-clear 15 (+) D-47: an ack_cleared event, unknown event fields and an unknown change value survive a load and rewrite", async () => {
+  await withDir(async (dir) => {
+    await play(dir, [one("affected"), { ack: "n1" }, one("unverified")]);
+    const f = readJson(`${dir}/acme.json`);
+    const e = f.devices[0].entries.find((x: Json) => x.cve === C);
+    e.events.find((x: Json) => x.change === "ack_cleared").x_extra = { keep: 1 };
+    e.events.push({ at: iso(3), change: "x_future_change", x_field: [1, 2] });
+    Deno.writeTextFileSync(`${dir}/acme.json`, JSON.stringify(f));
+    const before = structuredClone(e.events);
+    await runOnce(dir, one("unverified"), day(4));
+    assert.deepEqual(entryOf(dir).events, before);
+  });
+});
+
+Deno.test("U4.6 ack-clear 16 (-): an unacknowledged entry that escalates gets no ack_cleared event", async () => {
+  await withDir(async (dir) => {
+    await play(dir, [one("affected", "track"), one("unverified"), one("affected", "act")]);
+    assert.deepEqual(clears(dir), []);
+    assert.equal(entryOf(dir).acknowledged_at, null);
+  });
+});
+
+Deno.test("U4.6 ack-clear 17 (-): ack with a non-CVE third argument exits 1 and leaves the file unchanged; device-level rows print acknowledged_at null", async () => {
+  await withDir(async (dir) => {
+    const r = result([dev(3, "Acme", "fw-02", [], "unverified", "unmapped_product")]);
+    await runOnce(dir, r, day(0));
+    const before = Deno.readTextFileSync(`${dir}/acme.json`);
+    const err: string[] = [];
+    const code = await ackCommand(["Acme", "fw-02", "unmapped_product"], { data: `${dir}-data`, state: dir, config: `${dir}-config` }, { now: () => day(1), log: () => {}, err: (m) => err.push(m) });
+    assert.equal(code, 1);
+    assert.equal(Deno.readTextFileSync(`${dir}/acme.json`), before);
+    const h = await runOnce(dir, r, day(2));
+    assert.equal(h.get(3, null)?.acknowledged_at, null);
+  });
 });
