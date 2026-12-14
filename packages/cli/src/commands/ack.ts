@@ -13,7 +13,7 @@ const HELP = `Usage: edge-watchlist ack <client> <device> <cve> [--note <text>]
 
 Marks a match acknowledged in the local history, with today's date and an optional note.
 Client and device are compared as in the inventory (case does not matter). Run check first.`;
-const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,20}$/;
+const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
 const MAX_NOTE = 1000;
 
 const codePoints = (s: string): number => [...s].length;

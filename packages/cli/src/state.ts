@@ -86,16 +86,26 @@ const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
 
 /** D-56: a slug of the client name (ASCII letters, digits and `-`, at most 40), never a Windows device name. */
 export function slugOf(client: string): string {
-  let s = keyOf(client)
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+  const stripped = keyOf(client).normalize("NFKD").replace(/[̀-ͯ]/g, "");
+  let s = stripped
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40)
     .replace(/-+$/, "");
-  if (s === "") s = "client";
+  // A name with characters outside ASCII, or with none that can be used, loses them in the slug: add a short hash
+  // of the key so such clients do not all share one file name (and run into the collision limit).
+  if (s === "" || /[^\x00-\x7f]/.test(stripped)) {
+    s = `${s === "" ? "client" : s.slice(0, 31).replace(/-+$/, "")}-${fnv1a(keyOf(client))}`;
+  }
   if (RESERVED.test(s)) s = `client-${s}`;
   return s;
+}
+
+/** FNV-1a (32 bit) of the UTF-8 bytes, as 8 hex digits: a file-name tag, not a security measure. */
+function fnv1a(text: string): string {
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode(text)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0");
 }
 
 // ---------------------------------------------------------------- atomic write
@@ -218,6 +228,8 @@ function loadAt(dir: string, path: string, label: string, warn: (m: string) => v
       throw new StateError(`history: the file for ${label} is from a newer version of the CLI (schema ${p.newer.slice(0, 20)}); update the CLI. Nothing was changed`);
     }
   }
+  // A file that exists but cannot be read (I/O or permission error) may be newer than the .bak: stop, never replace it.
+  if (seen === "unreadable") throw new StateError(`history: the file for ${label} cannot be read; ${where}`);
   const bak = readSeen(`${path}.bak`);
   if (bak instanceof Uint8Array) {
     const p = parseState(bak);
@@ -271,12 +283,16 @@ export function loadClient(dir: string, client: string, label: string, warn: (m:
   throw new StateError(`history: more than ${MAX_COLLISIONS} clients share the file name of ${label}; nothing was changed`);
 }
 
+/** True if the state folder exists; throws if the path is something other than a folder. */
+function checkStateDir(dir: string): boolean {
+  if (!exists(dir)) return false;
+  if (!Deno.statSync(dir).isDirectory) throw new StateError(`history: the state folder is not a folder: ${dir}`);
+  return true;
+}
+
 /** D-56: a missing state folder is made 0700; an existing one (perhaps the user's own `--state-dir`) is never chmodded. */
 function ensureStateDir(dir: string): void {
-  if (exists(dir)) {
-    if (!Deno.statSync(dir).isDirectory) throw new StateError(`history: the state folder is not a folder: ${dir}`);
-    return;
-  }
+  if (checkStateDir(dir)) return;
   Deno.mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!isWindows()) Deno.chmodSync(dir, 0o700);
 }
@@ -454,7 +470,7 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
   return {
     async write(result: CheckResult): Promise<StateStep> {
       const at = opts.now().toISOString();
-      if (exists(opts.dir)) for (const w of stateDirWarnings(opts.dir)) warn(w);
+      if (checkStateDir(opts.dir)) for (const w of stateDirWarnings(opts.dir)) warn(w);
       const withdrawn = new Set(result.withdrawn);
       if (opts.store) for (const id of await withdrawnInStore(opts.store)) withdrawn.add(id);
 
