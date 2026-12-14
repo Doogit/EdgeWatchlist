@@ -371,8 +371,14 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
     else vendors.set(vendor.slug, f.path);
 
     // Every alias and out-of-scope vendor string must be one the vendor file declares.
-    const declared = new Set(((json as { vendor: { vendor_strings: string[] } }).vendor.vendor_strings ?? []).map(norm));
+    const vendorStrings = (json as { vendor: { vendor_strings?: string[] } }).vendor.vendor_strings ?? [];
+    const declared = new Set(vendorStrings.map(norm));
     const notDeclared = (v: string) => !declared.has(norm(v));
+    // An NA string here would let an alias or out_of_scope entry seed it, and the vendor would then claim every
+    // "n/a" record from any assigner (D-13, 2026-12-14: only a kev_attributions row may place such an entry).
+    vendorStrings.forEach((x, i) => {
+      if (NO_VENDOR.has(x.trim().toLowerCase().replace(/\s+/g, " "))) add(`vendor.vendor_strings[${i}]: "${x}" names no vendor`);
+    });
 
     prods.forEach((p, i) => {
       const slug = p.slug as string;
