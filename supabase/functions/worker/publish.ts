@@ -372,7 +372,8 @@ export function vendorFileBody(src: VendorSource): Obj {
         });
       // Ingest stores ADP entries with no vendor id (notes only, never matched), so an ADP entry belongs to this
       // file when its vendor string is one this record's CNA entries for the vendor use (as publish_unmapped
-      // decides an issue's vendor), compared trimmed and without case (review r2).
+      // decides an issue's vendor), compared trimmed and without case (review r2). scripts/schema-samples.ts
+      // adpNotesFor copies this filter for the contract samples: change both together.
       const key = (s: string) => s.trim().toLowerCase();
       const vendorRaws = new Set(es.filter((e) => e.container === "cna" && e.vendor_id === vendorId).map((e) => key(e.vendor_raw)));
       const adpNotes = es
