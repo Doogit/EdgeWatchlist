@@ -1,0 +1,367 @@
+// U4.7: the output of `check` (ARCHITECTURE 4.3 and 7.2, csv-spec sections 5, 7, 9 and 10, D-21, D-47,
+// D-48, D-56, review C23). Per client, one JSON file (schemas/v1/cli-output.1.0.schema.json) and one CSV
+// file in the output folder; the run summary and the row messages for the terminal; the exit code.
+// Rule 2: every input row is in some file, as a device or an input row. Rule 3: the files stay on this
+// machine; the issue link is printed, never fetched, and carries no inventory value. Rule 5: fetched text
+// (reasons, notes, the catalog's out-of-scope reason, the attribution) is written as plain JSON strings,
+// neutralised in CSV cells and escaped when printed.
+import type { CheckDevice, CheckFix, CheckItem, CheckResult, OutputWriter } from "./check.ts";
+import { esc, keyOf } from "./csv.ts";
+import { ensureDir, writePrivateFile } from "./dirs.ts";
+import { type LocalIndex, readLocalIndex, sha256Hex, type Store } from "./sync.ts";
+import { CLI_VERSION } from "./version.ts";
+
+export const OUTPUT_SCHEMA_VERSION = "1.0";
+/** D-48: where to ask for a missing product. No query values: nothing from the inventory goes in it. */
+export const ISSUE_URL = "https://github.com/Doogit/EdgeWatchlist/issues/new";
+export const PUBLIC_ISSUE_NOTE = "This goes to a public issue. Use the vendor's product name, not your client's.";
+/** The file for rows whose client cell cannot be read. A slug name never starts with "_". */
+export const NO_CLIENT_FILE = "_no-client";
+
+// C0 and C1 controls, DEL, ALM, zero-width marks with LRM and RLM, bidi embeddings and isolates, the
+// line and paragraph separators and the BOM: they can move the cursor, forge a line or hide a difference.
+const UNSAFE_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x00, 0x1f],
+  [0x7f, 0x9f],
+  [0x61c, 0x61c],
+  [0x200b, 0x200f],
+  [0x2028, 0x202e],
+  [0x2066, 0x2069],
+  [0xfeff, 0xfeff],
+];
+const isUnsafe = (cp: number) => UNSAFE_RANGES.some(([a, b]) => cp >= a && cp <= b);
+const hex = (cp: number) => `\\u${cp.toString(16).padStart(4, "0")}`;
+const BOM = String.fromCodePoint(0xfeff);
+
+/** Unsafe characters written as \uXXXX; everything else as it is. */
+function escapeUnsafe(s: string): string {
+  let out = "";
+  for (const ch of s) {
+    const cp = ch.codePointAt(0) as number;
+    out += isUnsafe(cp) ? hex(cp) : ch;
+  }
+  return out;
+}
+
+/** Text safe to print: unsafe characters written as \uXXXX; everything else as it is. */
+export function termSafe(s: string): string {
+  return escapeUnsafe(s);
+}
+
+/**
+ * One quoted CSV cell. A cell that starts with = + - @ tab or CR gets a leading single quote, so a
+ * spreadsheet never reads it as a formula (C23, csv-spec section 7); unsafe characters, line breaks
+ * included, are written as \uXXXX, so every row is one line.
+ */
+export function csvCell(s: string): string {
+  const lead = /^[=+\-@\t\r]/.test(s) ? "'" : "";
+  return `"${escapeUnsafe(lead + s).replaceAll('"', '""')}"`;
+}
+
+/**
+ * ARCHITECTURE 7.2, D-56: a client's file name is a slug of the name plus 8 hex digits of the SHA-256 of
+ * its key (csv-spec section 3), so names that slug alike ("Acme Inc", "Acme-Inc") never share a file, and
+ * the name is the same on every run. Only [a-z0-9-]: no separator, dot, reserved device name or
+ * trailing dot can reach the file system.
+ */
+export async function clientFileName(client: string | null): Promise<string> {
+  if (client === null) return NO_CLIENT_FILE;
+  const key = keyOf(client);
+  const slug = key.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
+  const hash = (await sha256Hex(new TextEncoder().encode(key))).slice(0, 8);
+  return `${slug || "client"}-${hash}`;
+}
+
+/** ARCHITECTURE 5.1. A `later_than` hint holds only for the device's own release line. */
+export function fixText(fix: CheckFix | null): string {
+  if (fix === null) return "";
+  return fix.kind === "first_fixed" ? `fixed in ${fix.version}` : `fixed in a version after ${fix.version} in this release line`;
+}
+
+export type OutputHeader = {
+  generated_at: string;
+  cli_version: string;
+  rules_format: string;
+  data: { seq: number; generated_at: string | null; last_ingest_at: string; age_minutes: number };
+  coverage: { since: string; plus_kev: boolean };
+  attribution: string;
+};
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The file header from the local index (sync checked its shape). Throws when a field is missing. */
+export function headerFrom(index: LocalIndex, now: Date): OutputHeader {
+  const c = index.coverage;
+  if (!isObj(c) || typeof c.since !== "string" || typeof c.plus_kev !== "boolean" || typeof index.attribution !== "string") {
+    throw new Error("the local index has no coverage or attribution");
+  }
+  const last = index.status.last_ingest_at;
+  return {
+    generated_at: now.toISOString(),
+    cli_version: CLI_VERSION,
+    rules_format: index.rules_format,
+    data: {
+      seq: index.seq,
+      generated_at: typeof index.generated_at === "string" ? index.generated_at : null,
+      last_ingest_at: last,
+      age_minutes: Math.max(0, Math.floor((now.getTime() - Date.parse(last)) / 60_000)),
+    },
+    coverage: { since: c.since, plus_kev: c.plus_kev },
+    attribution: index.attribution,
+  };
+}
+
+/**
+ * The seam for U4.6: the state step's `history`, when it has this shape, gives each row's change,
+ * first_seen and acknowledged_at (`cve` null for a whole-device row). Anything else is ignored.
+ */
+export type HistoryEntry = { change?: string | null; first_seen?: string | null; acknowledged_at?: string | null };
+export type OutputHistory = { lookup(client: string, device: string, cve: string | null): HistoryEntry | null | undefined };
+const isHistory = (h: unknown): h is OutputHistory => isObj(h) && typeof h.lookup === "function";
+
+export type ClientFile = { name: string; client: string | null; json: Record<string, unknown>; csv: string };
+
+const INPUT_CODES = new Set(["vendor_product_unknown", "vendor_product_ambiguous", "out_of_scope"]);
+/** A row that maps to no device goes in `input_rows` (ARCHITECTURE 4.3). */
+const isInputRow = (d: CheckDevice) => d.row === null || d.status === "out_of_scope" || INPUT_CODES.has(d.code ?? "");
+const RANK: Record<string, number> = { act: 0, schedule: 1, track: 2, check: 3, unknown: 4 };
+const CSV_COLUMNS = [
+  "schema_version", "generated_at", "data_seq", "data_as_of", "line", "client", "device", "vendor", "product", "version", "model",
+  "cve", "verdict", "code", "reason", "note", "fix", "priority", "priority_reasons", "change", "first_seen", "acknowledged_at",
+] as const;
+
+/** Spaces, tabs and NBSP, as the CSV reader trims (csv-spec section 3). */
+const isTrimmed = (c: number) => c === 0x20 || c === 0x09 || c === 0xa0;
+function trimCell(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && isTrimmed(s.charCodeAt(a))) a++;
+  while (b > a && isTrimmed(s.charCodeAt(b - 1))) b--;
+  return s.slice(a, b);
+}
+
+function clientOf(d: CheckDevice): string | null {
+  if (d.row) return d.row.client;
+  const raw = d.failed?.raw?.client;
+  return raw === undefined || trimCell(raw) === "" ? null : trimCell(raw);
+}
+
+type Group = { client: string | null; devices: Record<string, unknown>[]; rows: Record<string, unknown>[]; input_rows: Record<string, unknown>[]; warnings: Record<string, unknown>[] };
+
+/** One file per client, in order of first line. Pure apart from hashing. */
+export async function buildClientFiles(result: CheckResult, header: OutputHeader, history?: unknown): Promise<ClientFile[]> {
+  const hist = isHistory(history) ? history : null;
+  const today = header.generated_at.slice(0, 10);
+  const groups = new Map<string, Group>(); // by file name
+  const keyByName = new Map<string, string | null>();
+  const nameByLine = new Map<number, string>();
+
+  const groupFor = async (client: string | null): Promise<Group> => {
+    const name = await clientFileName(client);
+    const key = client === null ? null : keyOf(client);
+    if (keyByName.has(name) && keyByName.get(name) !== key) throw new Error("two clients give the same output file name");
+    keyByName.set(name, key);
+    let g = groups.get(name);
+    if (!g) {
+      g = { client, devices: [], rows: [], input_rows: [], warnings: [] };
+      groups.set(name, g);
+    }
+    return g;
+  };
+
+  for (const d of result.devices) {
+    const client = clientOf(d);
+    const g = await groupFor(client);
+    nameByLine.set(d.line, await clientFileName(client));
+    const raw = d.failed?.raw;
+    const who = {
+      client,
+      device: d.row?.device ?? raw?.device ?? null,
+      vendor: d.row?.vendor ?? raw?.vendor ?? null,
+      product: d.row?.product ?? raw?.product ?? null,
+      version: d.row?.version ?? raw?.version ?? null,
+      model: d.row?.model ?? raw?.model ?? null,
+    };
+    if (isInputRow(d)) {
+      const x: Record<string, unknown> = {
+        line: d.line,
+        ...who,
+        verdict: d.status === "out_of_scope" ? "out_of_scope" : "unverified",
+        code: d.code,
+        reason: d.reason ?? "",
+      };
+      if (d.status === "out_of_scope") x.catalog_reason = d.catalogReason;
+      if (d.code === "vendor_product_unknown") x.issue_url = ISSUE_URL;
+      g.input_rows.push(x);
+      continue;
+    }
+    g.devices.push({ line: d.line, ...who, status: d.status, code: d.code, reason: d.reason, counts: { ...d.counts } });
+    const past = (cve: string | null): Required<HistoryEntry> => {
+      const h = hist && d.row ? hist.lookup(d.row.client, d.row.device, cve) : null;
+      return { change: h?.change ?? null, first_seen: h?.first_seen ?? today, acknowledged_at: h?.acknowledged_at ?? null };
+    };
+    if (d.status === "unverified") {
+      g.rows.push({ line: d.line, ...who, cve: null, verdict: "unverified", code: d.code, reason: d.reason ?? "", note: null, fix: null, fix_text: "", priority: "check", priority_label: "check", priority_reasons: [], ...past(null) });
+    }
+    const items = d.items.filter((i) => i.verdict === "affected" || i.verdict === "unverified").sort(byPriority);
+    for (const i of items) {
+      g.rows.push({
+        line: d.line,
+        ...who,
+        cve: i.cve,
+        verdict: i.verdict,
+        code: i.code,
+        reason: i.reason,
+        note: i.note,
+        fix: i.fix,
+        fix_text: fixText(i.fix),
+        priority: i.priority?.level ?? "check",
+        priority_label: i.priority?.label ?? "check",
+        priority_reasons: i.priority ? [...i.priority.priority_reasons] : [],
+        ...past(i.cve),
+      });
+    }
+  }
+  for (const w of result.warnings) {
+    const name = nameByLine.get(w.line);
+    const g = name ? groups.get(name) as Group : await groupFor(w.client === undefined ? null : w.client);
+    g.warnings.push({ line: w.line, code: w.code, message: w.message });
+  }
+
+  const files: ClientFile[] = [];
+  for (const [name, g] of groups) {
+    const json = {
+      schema_version: OUTPUT_SCHEMA_VERSION,
+      generated_at: header.generated_at,
+      client: g.client,
+      cli_version: header.cli_version,
+      rules_format: header.rules_format,
+      data: header.data,
+      coverage: header.coverage,
+      attribution: header.attribution,
+      devices: g.devices,
+      rows: g.rows,
+      input_rows: g.input_rows,
+      warnings: g.warnings,
+    };
+    files.push({ name, client: g.client, json, csv: toCsv(header, g) });
+  }
+  return files;
+}
+
+function byPriority(a: CheckItem, b: CheckItem): number {
+  const r = (RANK[a.priority?.level ?? "check"] ?? 5) - (RANK[b.priority?.level ?? "check"] ?? 5);
+  return r !== 0 ? r : a.cve < b.cve ? -1 : a.cve > b.cve ? 1 : 0;
+}
+
+function toCsv(header: OutputHeader, g: Group): string {
+  const lines = [...g.rows, ...g.input_rows].sort((a, b) => (a.line as number) - (b.line as number));
+  const text = (v: unknown): string => (v === null || v === undefined ? "" : Array.isArray(v) ? v.join(" ") : String(v));
+  const out = [CSV_COLUMNS.map(csvCell).join(",")];
+  for (const r of lines) {
+    const cells: Record<(typeof CSV_COLUMNS)[number], unknown> = {
+      schema_version: OUTPUT_SCHEMA_VERSION,
+      generated_at: header.generated_at,
+      data_seq: header.data.seq,
+      data_as_of: header.data.last_ingest_at,
+      line: r.line,
+      client: r.client,
+      device: r.device,
+      vendor: r.vendor,
+      product: r.product,
+      version: r.version,
+      model: r.model,
+      cve: r.cve,
+      verdict: r.verdict,
+      code: r.code,
+      reason: r.catalog_reason ? `${r.reason}: ${r.catalog_reason}` : r.reason,
+      note: r.note,
+      fix: r.fix_text,
+      priority: r.priority,
+      priority_reasons: r.priority_reasons,
+      change: r.change,
+      first_seen: r.first_seen,
+      acknowledged_at: r.acknowledged_at,
+    };
+    out.push(CSV_COLUMNS.map((c) => csvCell(text(cells[c]))).join(","));
+  }
+  // A BOM so spreadsheet tools read the file as UTF-8; CRLF line ends (RFC 4180).
+  return `${BOM}${out.join("\r\n")}\r\n`;
+}
+
+/** Writes each client's files into `dir` (0700), each file 0600 on Unix and replaced by rename (D-56). */
+export function fileOutputWriter(opts: { dir: string; store: Store; now: () => Date }): OutputWriter & { written: string[] } {
+  const written: string[] = [];
+  return {
+    written,
+    async write(result: CheckResult, history?: unknown) {
+      const index = readLocalIndex(opts.store);
+      if (index === null) throw new Error("no local index");
+      const files = await buildClientFiles(result, headerFrom(index, opts.now()), history);
+      ensureDir(opts.dir);
+      for (const f of files) {
+        for (const [ext, body] of [["json", `${JSON.stringify(f.json, null, 2)}\n`], ["csv", f.csv]] as const) {
+          const path = `${opts.dir}/${f.name}.${ext}`;
+          writePrivateFile(path, body);
+          written.push(path);
+        }
+      }
+    },
+  };
+}
+
+/**
+ * csv-spec section 10: 1 when no data row got a verdict (unverified and out-of-scope rows count as no
+ * verdict), with or without --strict; 2 with --strict and anything unverified; otherwise 0. Findings do
+ * not change the code. File errors, usage errors and runs that cannot finish are 1 in the command.
+ */
+export function exitCodeOf(result: CheckResult, strict: boolean): 0 | 1 | 2 {
+  if (!result.devices.some((d) => d.status === "checked")) return 1;
+  if (strict && result.counts.unverified > 0) return 2;
+  return 0;
+}
+
+/** The run summary (csv-spec section 5), printed on every run, even when every count is zero. */
+export function summaryLines(result: CheckResult): string[] {
+  const ds = result.devices;
+  const n = (f: (d: CheckDevice) => boolean) => ds.filter(f).length;
+  // A repeat that agrees with an earlier row is read but adds no device; it has a duplicate_repeat warning.
+  const repeats = new Set(result.warnings.filter((w) => w.code === "duplicate_repeat").map((w) => w.line)).size;
+  const c = result.counts;
+  const lines = [
+    `Rows read: ${ds.length + repeats}; with a verdict: ${n((d) => d.status === "checked")}; unverified rows: ${n((d) => d.status === "unverified")}; warnings: ${result.warnings.length}; out of scope: ${n((d) => d.status === "out_of_scope")}.`,
+    `Devices assumed internet-facing: ${n((d) => d.row !== null && d.status !== "out_of_scope" && d.row.internetFacing === undefined)}. Merged client spellings: ${result.warnings.filter((w) => w.code === "client_spelling_merged").length}.`,
+    `Devices: ${n((d) => !isInputRow(d))}. Affected: ${c.affected}, unverified: ${c.unverified}, not affected: ${c.not_affected}, not listed: ${c.not_listed}.`,
+  ];
+  const pairs = new Map<string, { shown: string; count: number; line: number }>();
+  for (const d of ds) {
+    if (d.code !== "vendor_product_unknown" || !d.row) continue;
+    const k = `${keyOf(d.row.vendor)}\u0000${keyOf(d.row.product)}`;
+    const p = pairs.get(k);
+    if (p) p.count++;
+    else pairs.set(k, { shown: `"${esc(d.row.vendor)} / ${esc(d.row.product)}"`, count: 1, line: d.line });
+  }
+  if (pairs.size > 0) {
+    const top = [...pairs.values()].sort((a, b) => b.count - a.count || a.line - b.line).slice(0, 5);
+    lines.push(`Unmatched vendor/product pairs: ${pairs.size}; top: ${top.map((p) => `${p.shown} (${p.count})`).join(", ")}.`);
+    lines.push(`A product missing from the catalog? Ask for it at ${ISSUE_URL}`);
+    lines.push(PUBLIC_ISSUE_NOTE);
+  }
+  if (result.criticalityNumbersUsed) lines.push("criticality 1 read as low, 3 as high; use low/medium/high to avoid doubt.");
+  return lines.map(termSafe);
+}
+
+/** One line per row error, unresolved or out-of-scope row, unverified device and warning, by line (csv-spec section 9). */
+export function messageLines(result: CheckResult): string[] {
+  const out: Array<[number, string]> = [];
+  for (const d of result.devices) {
+    const pair = d.row ? `"${esc(d.row.vendor)} / ${esc(d.row.product)}"` : "";
+    if (d.failed) out.push([d.line, d.reason ?? `Line ${d.line}: unverified.`]);
+    else if (d.status === "out_of_scope") out.push([d.line, `Line ${d.line}: vendor/product ${pair} is out of scope: ${esc(d.catalogReason ?? "")}.`]);
+    else if (d.code === "vendor_product_unknown") out.push([d.line, `Line ${d.line}: vendor/product ${pair} is not in the catalog. Unverified.`]);
+    else if (d.code === "vendor_product_ambiguous") out.push([d.line, `Line ${d.line}: vendor/product ${pair} matches more than one catalog product. Unverified.`]);
+    else if (d.status === "unverified") out.push([d.line, `Line ${d.line}: ${d.reason ?? "unverified"}.`]);
+  }
+  for (const w of result.warnings) out.push([w.line, w.message]);
+  return out.sort((a, b) => a[0] - b[0]).map(([, s]) => termSafe(s));
+}
