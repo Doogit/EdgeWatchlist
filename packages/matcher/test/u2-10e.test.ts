@@ -1030,3 +1030,60 @@ test("(+/-) item 4: SYNTHETIC a single point's shorter spelling decides whether 
   const three: CnaAffected = { vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [{ version: "8.4.0", lessThanOrEqual: "8.4.0", status: "affected" }] };
   assert.equal(status(three, "8.4.5"), "not_affected");
 });
+
+test("(+/-) items 3, 4: SYNTHETIC a QNAP two-part value with a build opens its D-26 open head, as the plain two-part value does", () => {
+  // '5.2 build N' names a two-part release; the build is no version part, so the versions above it are not
+  // stated (D-26), exactly as for '5.2'. Exact, single point with a build on both sides, and on the upper bound only.
+  const shapes: [string, CnaAffected["versions"]][] = [
+    ["exact", [{ version: "QTS 5.2 build 20240101", status: "affected" }]],
+    ["point", [{ version: "QTS 5.2 build 20240101", lessThanOrEqual: "QTS 5.2 build 20240101", status: "affected" }]],
+    ["half point", [{ version: "QTS 5.2", lessThanOrEqual: "QTS 5.2 build 20240101", status: "affected" }]],
+  ];
+  for (const [what, versions] of shapes) {
+    const e = qnap(versions, "unaffected");
+    assert.ok(rulesOf(e).some((r) => r.parser === "generic:open-head"), `${what}: open head`);
+    for (const v of ["QTS 5.2.1 build 20240301", "QTS 5.3.0.1234 build 20250101", "QTS 5.2.1"]) {
+      const r = run(e, v);
+      assert.equal(r.status, "unverified", `${what} ${v}: ${r.reason}`);
+    }
+    assert.equal(status(e, "QTS 5.2 build 20240101"), "affected", what);
+    // Negative: a release below the two-part value follows the default, as before.
+    assert.equal(status(e, "QTS 5.1.0.2444 build 20230101"), "not_affected", what);
+  }
+  // Negative: a three-part value with a build opens no head.
+  const three = qnap([{ version: "QTS 5.2.0 build 20240101", status: "affected" }], "unaffected");
+  assert.ok(!rulesOf(three).some((r) => r.parser === "generic:open-head"));
+  assert.equal(status(three, "QTS 5.2.1 build 20240301"), "not_affected");
+});
+
+test("(+/-) item 3: SYNTHETIC a three-part bound with a build holds the four-part spelling of its release ('< 5.1.8 build N' and 5.1.8.2823)", () => {
+  // The record spells the release 5.1.8 and the device 5.1.8.2823: the builds decide, so the base alone cannot.
+  const e = qnap([{ version: "QTS 5.1.0", lessThan: "QTS 5.1.8 build 20240712", status: "affected" }], "unaffected");
+  for (const v of ["QTS 5.1.8.2823 build 20240601", "QTS 5.1.8.2823 build 20240801", "QTS 5.1.8.2823"]) {
+    const r = run(e, v);
+    assert.equal(r.status, "unverified", `${v}: ${r.reason}`);
+  }
+  const exact = qnap([{ version: "QTS 5.1.8 build 20240712", status: "affected" }], "unaffected");
+  assert.equal(status(exact, "QTS 5.1.8.2823 build 20240601"), "unverified");
+  // Negatives: the same spelling compares as before; other releases are placed by their base.
+  assert.equal(status(e, "QTS 5.1.8 build 20240601"), "affected");
+  assert.equal(status(e, "QTS 5.1.8 build 20240801"), "not_affected");
+  assert.equal(status(e, "QTS 5.1.7.2770 build 20240101"), "affected");
+  assert.equal(status(e, "QTS 5.1.9.2900 build 20241001"), "not_affected");
+  assert.equal(status(exact, "QTS 5.1.9.2900 build 20241001"), "not_affected");
+});
+
+test("(-) item 1: SYNTHETIC the IOS XR exact-list band comes only from affected three-part exacts, not unaffected ones", () => {
+  const xr: CnaAffected = {
+    vendor: "Cisco",
+    product: "Cisco IOS XR Software",
+    versions: [
+      { version: "7.3.1", status: "unaffected" },
+      { version: "7.4.1", status: "affected" },
+    ],
+  };
+  assert.ok(!rulesOf(xr).some((r) => r.parser === "cisco:xr-maintenance" && r.prefix === "7.3"), "no 7.3 band");
+  assert.equal(status(xr, "7.3.16"), "not_listed");
+  // The affected exact's train gets its band.
+  assert.equal(status(xr, "7.4.16"), "unverified");
+});
