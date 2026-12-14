@@ -409,7 +409,7 @@
     ]
    },
    "version_pattern": "^QTS 5\\.2\\.(?:0\\.(?:28[5-9]|29\\d)\\d|[1-9]\\d?\\.\\d{4})(?: build \\d{8})?$",
-   "version_hint": "QTS version with the \"QTS \" prefix, e.g. QTS 5.2.6.3195 build 20250715 (build optional). Only QTS 5.2 from 5.2.0.2851 on is accepted; 5.1, 5.0, 4.5 and early 5.2.0 builds show as unverified."
+   "version_hint": "QTS version with the \"QTS \" prefix, e.g. QTS 5.2.6.3195 build 20250715 (build optional). Only QTS 5.2 from 5.2.0.2850 on is accepted; 5.1, 5.0, 4.5 and early 5.2.0 builds show as unverified."
   },
   {
    "slug": "quts-hero",
