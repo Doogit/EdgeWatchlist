@@ -936,6 +936,7 @@ async function parseChecked(
     if (!stale.some((s) => s.raw_value === row.raw_value && s.product_raw === row.product_raw)) stale.push(row);
   };
   const attributed: (EntryRow[] | undefined)[] = [];
+  const applied: CatalogAttribution[] = [];
   // Rows are read only for a record on KEV. When an upstream update brings a stored attributed record whose CVE left
   // KEV back through ingest, it is descoped here with no issue; only the worker's re-normalisation writes the
   // "not on KEV" stale issue (renormalize.ts).
@@ -954,8 +955,22 @@ async function parseChecked(
           e.rules.every((x) => x.kind === "unspecified" || x.kind === "unparsed") &&
           e.rules.some((x) => x.status !== "unaffected");
         if (!blocks || r.productIds.length === 0) staleIssue(r, "rules parse");
-        else attributed[i] = r.productIds.map((p) => ({ ...e, product_id: p }));
+        else {
+          attributed[i] = r.productIds.map((p) => ({ ...e, product_id: p }));
+          if (!applied.includes(r)) applied.push(r);
+        }
       }
+    }
+  }
+  // A row pins one CNA entry. Any other entry whose vendor is an NA string or the row's own vendor string, and that
+  // neither the gate nor a catalog vendor takes, would be stored with no vendor and no issue (review r5 S1). It
+  // raises a stale issue under the row's vendor string instead, so publish_unmapped lists it beside the attributed
+  // entries (every device of the vendor unverified on the CVE) and a person sees it.
+  for (const r of applied) {
+    for (const [i, a] of cnaList.entries()) {
+      const v: string = a.vendor ?? "";
+      if (attributed[i] !== undefined || gated(a) || classes[i].kind === "match") continue;
+      if (v === r.cnaVendor || NA.has(v.trim().toLowerCase())) staleIssue({ ...r, cnaProduct: a.product ?? "" }, "a CNA entry the row does not pin");
     }
   }
 
