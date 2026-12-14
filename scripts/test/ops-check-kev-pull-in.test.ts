@@ -188,6 +188,37 @@ test("Q2-O9 an invalid per-CVE ack fails closed: ack-invalid and the listed CVE 
   assert.ok(lineFor(r.lines, "FAIL kev-not-pulled-in: ").some((l) => l.includes(A)), r.log);
 });
 
+test("Q2-O10 an ack whose CVE is no longer listed prints a NOTE to remove it; the run still passes", async () => {
+  const r = await run(body({ kev_not_pulled_in_over_24h: [] }), [ack(A)]);
+  assert.equal(r.code, 0, r.log);
+  assert.ok(r.lines.some((l) => l.startsWith("NOTE ack for kev-not-pulled-in ") && l.includes(A) && l.includes("remove")), r.log);
+});
+
+test("Q2-O11 a list at the ops-status cap fails even when every listed CVE is acked (more may be missing)", async () => {
+  const ids = Array.from({ length: ops.KEV_NOT_PULLED_IN_MAX }, (_, i) => `CVE-2099-${String(i).padStart(5, "0")}`);
+  const r = await run(body({ kev_not_pulled_in_over_24h: ids }), ids.map((id) => ack(id)));
+  assert.equal(r.code, 1, r.log);
+  const f = lineFor(r.lines, "FAIL kev-not-pulled-in: ");
+  assert.equal(f.length, 1, r.log);
+  assert.match(f[0], /cap/);
+  const under = await run(body({ kev_not_pulled_in_over_24h: ids.slice(1) }), ids.slice(1).map((id) => ack(id)));
+  assert.equal(under.code, 0, "one under the cap, all acked, passes");
+});
+
+test("Q2-O12 a long unacked list names 20 ids and a count of the rest, so the line is not cut", async () => {
+  const ids = Array.from({ length: 48 }, (_, i) => `CVE-2020-${String(1000 + i)}`);
+  const r = await run(body({ kev_not_pulled_in_over_24h: ids }));
+  const f = lineFor(r.lines, "FAIL kev-not-pulled-in: ");
+  assert.equal(f.length, 1, r.log);
+  assert.ok(f[0].includes("CVE-2020-1019") && !f[0].includes("CVE-2020-1020") && f[0].includes("and 28 more"), f[0]);
+});
+
+test("Q2-O13 per-CVE and ceiling ack shapes do not mix", () => {
+  assert.ok(ops.validateAcks([ack(A, { ceiling: 1 })]).length > 0, "a per-CVE ack with a ceiling is invalid");
+  const unmapped = { rule: "unmapped-products", ceiling: 10, since: SINCE, until: UNTIL, reason: "alias backlog", cve: A };
+  assert.ok(ops.validateAcks([unmapped]).length > 0, "a ceiling ack with a cve is invalid");
+});
+
 test("Q2-O9 the shipped unmapped-products ack still validates next to per-CVE acks", () => {
   const unmapped = { rule: "unmapped-products", ceiling: 10, since: SINCE, until: UNTIL, reason: "alias backlog" };
   assert.deepEqual(ops.validateAcks([unmapped, ack(A)]), []);
