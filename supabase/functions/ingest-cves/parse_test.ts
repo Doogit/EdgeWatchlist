@@ -1128,6 +1128,29 @@ Deno.test("U2.10d (+) a WatchGuard two-part head keeps exact_only true: the open
   eq(cna[0].exact_only, true, "exact_only");
 });
 
+Deno.test("U2.10e (+/-) a single point ('X .. <= X') counts as an exact for exact_only, as in normalizeEntry", async () => {
+  const shaped = async (versions: Json[]) => {
+    const rec = clone(watchguardRec) as Json;
+    rec.containers.cna.affected = [{ vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", versions }];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "watchguard");
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  const point = await shaped([{ version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" }]);
+  ok(point.rules.some((r) => r.parser === "generic:single-point"), "single-point rule present");
+  eq(point.exact_only, true, "a lone single point is exact-only");
+  const withExact = await shaped([
+    { version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" },
+    { version: "12.3.1", status: "affected" },
+  ]);
+  eq(withExact.exact_only, true, "a single point beside an exact is exact-only");
+  // Negative: a real range beside the point.
+  const ranged = await shaped([
+    { version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" },
+    { version: "12.0", lessThan: "12.1", status: "affected" },
+  ]);
+  eq(ranged.exact_only, false, "a real range makes the entry more than exact-only");
+});
+
 // ------------------------------------------- ADP containers checked one by one
 // D-47 (2026-12-13): only CNA data decides a verdict, so ADP data must not be able to remove one. Each ADP
 // container is checked on its own (entry count, depth, bad text, shape), with one invalid_record issue naming a

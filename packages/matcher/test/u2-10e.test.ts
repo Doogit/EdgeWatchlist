@@ -176,6 +176,25 @@ test("(+/-) item 1 cases 6, 10: SYNTHETIC pfSense '2.7.0 CE' and '2.7.2 CE', no 
   assert.equal(status(mixed, "2.7.1"), "not_listed");
 });
 
+test("(+/-) item 1: SYNTHETIC a release with no qualifier applies to every platform, so it pairs with a qualified one ('2.7.0' and '2.7.2 CE')", () => {
+  const pf: CnaAffected = { vendor: "Netgate", product: "pfSense", versions: [{ version: "2.7.0", status: "affected" }, { version: "2.7.2 CE", status: "affected" }] };
+  for (const v of ["2.7.1 CE", "2.7.1"]) {
+    const r = run(pf, v);
+    assert.equal(r.status, "unverified", `${v}: ${r.reason}`);
+    assert.match(r.reason, GAP, v);
+  }
+  // QNAP (qualifierRestricts): '5.1.0.2444' and 'QTS 5.1.0.2466'.
+  const q: CnaAffected = { vendor: "QNAP", product: "QTS", versions: [{ version: "5.1.0.2444", status: "affected" }, { version: "QTS 5.1.0.2466", status: "affected" }] };
+  for (const v of ["QTS 5.1.0.2450", "5.1.0.2450"]) {
+    const r = run(q, v);
+    assert.equal(r.status, "unverified", `${v}: ${r.reason}`);
+    assert.match(r.reason, GAP, v);
+  }
+  // Negatives: on another platform the qualified peer does not apply, so there is no pair; train ends stay.
+  assert.equal(status(pf, "2.7.1 Plus"), "not_listed");
+  assert.equal(status(pf, "2.7.3 CE"), "not_listed");
+});
+
 const acme = (values: string[]): CnaAffected => ({ vendor: "Acme", product: "Widget", versions: values.map((version) => ({ version, status: "affected" })) });
 
 test("(+/-) item 1 review r1 S1: SYNTHETIC a release written with more or fewer parts than its peers pairs; train ends do not", () => {
@@ -232,6 +251,21 @@ test("(+) item 1 review r2 tests N1: the reason names the nearest upper peer", (
     run(acme(["1.2.1", "1.2.5", "1.2.9"]), "1.2.3").reason,
     "the record lists 1.2.1 and 1.2.5 as affected but not 1.2.3, which falls between them; check the advisory",
   );
+  // Whatever the record's order: descending, and two lower peers out of order.
+  for (const values of [["1.2.9", "1.2.5", "1.2.1"], ["1.2.5", "1.2.1", "1.2.9"]]) {
+    assert.equal(
+      run(acme(values), "1.2.3").reason,
+      "the record lists 1.2.1 and 1.2.5 as affected but not 1.2.3, which falls between them; check the advisory",
+      values.join(" "),
+    );
+  }
+  for (const values of [["1.2.2", "1.2.1", "1.2.5"], ["1.2.5", "1.2.1", "1.2.2"], ["1.2.9", "1.2.1", "1.2.5", "1.2.2"]]) {
+    assert.equal(
+      run(acme(values), "1.2.3").reason,
+      "the record lists 1.2.2 and 1.2.5 as affected but not 1.2.3, which falls between them; check the advisory",
+      values.join(" "),
+    );
+  }
 });
 
 test("(+/-) item 1 review r1 S1/N1: SYNTHETIC QNAP builds are no part of the train and order by build", () => {
@@ -584,6 +618,28 @@ test("(+/-) item 4 cases 2, 3, 4, 5, 6: SYNTHETIC single point unknown unverifie
   assert.equal(status(zero, "1.0"), "not_affected");
 });
 
+test("(+/-) item 4: SYNTHETIC a wildcard lower bound ('7.0.x .. <= 7.0') is no single point; it stays unparsed", () => {
+  for (const vendor of ["Acme", "SonicWall"]) {
+    const e: CnaAffected = { vendor, product: vendor === "SonicWall" ? "SonicOS" : "Widget", defaultStatus: "unaffected", versions: [{ version: "7.0.x", lessThanOrEqual: "7.0", status: "affected" }] };
+    assert.ok(!rulesOf(e).some((r) => r.parser === "generic:single-point"), vendor);
+    assert.deepEqual(rulesOf(e).map((r) => r.kind), ["unparsed"], vendor);
+    for (const v of vendor === "SonicWall" ? ["7.0.1-5035", "7.0.0-5000", "6.5.4.4-44n"] : ["7.0.1", "7.0", "6.9"]) {
+      assert.notEqual(status(e, v), "not_affected", `${vendor} ${v}`);
+      assert.equal(status(e, v), "unverified", `${vendor} ${v}`);
+    }
+  }
+});
+
+test("(+/-) item 4 case 3: SYNTHETIC an unaffected QNAP single point with a build is unparsed and ignored: the default decides", () => {
+  for (const version of ["QTS 5.1.8.2823 build 20240712", "QTS 5.1.8.2823"]) {
+    const e = qnap([{ version, lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "unaffected" }], "affected");
+    assert.deepEqual(rulesOf(e).map((r) => [r.kind, r.status]), [["unparsed", "unaffected"]], version);
+    for (const v of ["QTS 5.1.8.2823 build 20240712", "QTS 5.1.8.2823 build 20240601", "QTS 5.1.7.2770 build 20240101"]) {
+      assert.equal(status(e, v), "affected", `${version}: ${v}`);
+    }
+  }
+});
+
 test("(+/-) item 4 review r1 M1: SYNTHETIC a pfSense single point with the same -pN on both sides is a single point, not a real range", () => {
   const pf = (version: string, upper: string, product = "pfSense CE"): CnaAffected => ({
     vendor: "Netgate",
@@ -667,16 +723,24 @@ test("(+/-) item 4 review r3 M1: SYNTHETIC an every-version unaffected row canno
   assert.equal(status(q, "QuTS hero h5.1.7"), "not_affected");
 });
 
-test("(+/-) item 4 review r3 N2: SYNTHETIC a two-part single point under default unaffected opens no head: later versions follow the default", () => {
-  const e: CnaAffected = { vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [{ version: "8.4", lessThanOrEqual: "8.4.0", status: "affected" }] };
-  assert.equal(status(e, "8.4.1"), "not_affected");
-  assert.equal(status(e, "9.0"), "not_affected");
-  assert.equal(status(e, "8.4"), "affected");
-  assert.equal(status(e, "8.3.9"), "unverified");
-  assert.ok(!rulesOf(e).some((r) => r.parser === "generic:open-head"));
-  // Negative: a two-part exact listed alone still opens its head (D-26, 2026-12-11).
-  const alone: CnaAffected = { vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [{ version: "8.4", status: "affected" }] };
-  assert.equal(status(alone, "8.4.1"), "unverified");
+test("(+/-) item 4: SYNTHETIC a two-part single point under default unaffected opens its D-26 head, as the plain two-part exact does", () => {
+  // '8.4' may be the whole 8.4 line, whether written as an exact or as '8.4 .. <= 8.4' (D-26, 2026-12-11).
+  for (const upper of ["8.4", "8.4.0"]) {
+    const e: CnaAffected = { vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [{ version: "8.4", lessThanOrEqual: upper, status: "affected" }] };
+    for (const v of ["8.4.1", "8.4.5", "8.5", "9.0"]) assert.equal(status(e, v), "unverified", `${upper}: ${v}`);
+    assert.ok(rulesOf(e).some((r) => r.parser === "generic:open-head"), upper);
+    assert.equal(status(e, "8.4"), "affected");
+    assert.equal(status(e, "8.3.9"), "unverified");
+    // Never safer than the plain exact: every version the plain exact does not clear, the point does not clear.
+    const alone: CnaAffected = { vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [{ version: "8.4", status: "affected" }] };
+    for (const v of ["8.3", "8.3.9", "8.4", "8.4.1", "8.4.5", "8.5", "9.0"]) {
+      if (status(alone, v) !== "not_affected") assert.notEqual(status(e, v), "not_affected", `${upper}: ${v}`);
+    }
+  }
+  // Negative: a three-part single point opens no head (CVE-2024-42028 filed by the vendor: above X follows the default).
+  const three: CnaAffected = { vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [{ version: "8.4.62", lessThanOrEqual: "8.4.62", status: "affected" }] };
+  assert.equal(status(three, "8.4.63"), "not_affected");
+  assert.ok(!rulesOf(three).some((r) => r.parser === "generic:open-head"));
 });
 
 test("(+/-) item 4 review r3 N3: SYNTHETIC QNAP single points with builds", () => {
@@ -817,6 +881,16 @@ test("(+/-) item 4: SYNTHETIC a reversed pfSense lossy range ('-p2 .. <= -p1') i
   const e: CnaAffected = { vendor: "Netgate", product: "pfSense Plus", defaultStatus: "unaffected", versions: [{ version: "23.05-RELEASE-p2", lessThanOrEqual: "23.05-RELEASE-p1", status: "affected" }] };
   assert.deepEqual(rulesOf(e).map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]]);
   assert.equal(status(e, "23.05"), "unverified");
+  // Reversed with '-pN' on the lower bound only ('-p2 .. <= p0'): unparsed too, as its '-p2 .. <= -p1' twin.
+  for (const [version, upper] of [["2.7.2-RELEASE-p2", "2.7.2-RELEASE"], ["2.7.2-RELEASE-p2", "2.7.2"]]) {
+    const rev: CnaAffected = { vendor: "Netgate", product: "pfSense CE", defaultStatus: "unaffected", versions: [{ version, lessThanOrEqual: upper, status: "affected" }] };
+    assert.deepEqual(rulesOf(rev).map((r) => [r.kind, r.parser]), [["unparsed", "pfsense:range"]], `${version} .. <= ${upper}`);
+  }
+  // Negative: '-p1 .. <= -p1' and 'p0 .. <= p0' stay single points.
+  for (const v of ["2.7.2-RELEASE", "2.7.2"]) {
+    const p0: CnaAffected = { ...e, versions: [{ version: v, lessThanOrEqual: "2.7.2-RELEASE", status: "affected" }] };
+    assert.ok(rulesOf(p0).some((r) => r.parser === "generic:single-point"), v);
+  }
   // Negative: the same -pN on both sides is still the single point.
   const same: CnaAffected = { ...e, versions: [{ version: "23.05-RELEASE-p1", lessThanOrEqual: "23.05-RELEASE-p1", status: "affected" }] };
   assert.ok(rulesOf(same).some((r) => r.parser === "generic:single-point"));
