@@ -1,6 +1,6 @@
 {
   "normalizer_version": "8",
-  "rules_sha256": "ffee5309bee092f43986611a02f78a1d5a961d641efd8c6683024ab1b19f6b1c",
+  "rules_sha256": "dd1ee0468684535645186aedf649ab33264e0bd03daa3b8a583b92e575a3e14a",
   "own_filer_org_ids_sha256": "4b3d4bcc32007326347b1fd9ed048b8aa12ed9dd34627a4dfc2ece19b82acafe",
   "partial_exact_lists": [
     "cisco/cisco-campus-gateway-software",

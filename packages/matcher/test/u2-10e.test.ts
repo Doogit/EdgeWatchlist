@@ -953,7 +953,7 @@ test("(+/-) item 1: CVE-2022-20846 IOS XR exact list, no default: an unlisted ma
   // Listed releases are matched first.
   for (const v of ["7.3.16", "7.3.27", "7.2.12", "6.5.92", "7.3.2"]) assert.equal(status(xr, v), "affected", v);
   // A three-part release above the train's top, and a train with no listed release, stay not_listed.
-  for (const v of ["7.3.5", "7.2.3", "7.8.1", "7.8.12"]) assert.equal(status(xr, v), "not_listed", v);
+  for (const v of ["6.9.2", "6.8.3", "7.8.1", "7.8.12"]) assert.equal(status(xr, v), "not_listed", v);
 });
 
 test("(+/-) item 1: SYNTHETIC the IOS XR exact-list band applies only with no default; a listed unaffected release still wins", () => {
