@@ -28,7 +28,8 @@
 -- 5. A stale-attribution issue (raw_value starting "attribution no longer matches CNA
 --    data", written by ingest when a row no longer matches its record) is never resolved
 --    automatically: it has no alias to wait for, and its record may be out of scope with
---    no entry at all, which the sweep would read as an orphan. Only a person resolves it.
+--    no entry at all, which the sweep would read as an orphan. Only a person resolves it
+--    (docs/ops/unmapped-report.md says when and how).
 --    Every other unmapped_product issue behaves as before (all open ones carry an empty
 --    raw_value on hosted, 2026-12-14).
 -- 6. ops_status.kev_not_pulled_in_over_24h (ops-status 1.3, additive): the CVE ids of KEV
@@ -40,6 +41,11 @@
 --    upstream update (0007): entries removed, in_scope 'none', the record kept, issues
 --    written and its vendors' publish jobs queued. Same checks as renormalize_cve_apply
 --    (0012). service_role only.
+-- 8. The attribution rev check (review r3 S1): catalog_kev() returns "rev", a hash of the
+--    attribution rows; the worker's apply (a new 8-argument renormalize_cve_apply that wraps
+--    0012's) and descope, and the ingest runs (a trigger on ingest_runs), refuse a write parsed
+--    with rows a seed has changed since (40001), ordered against the seed by advisory lock 24001.
+--    See "attribution rev check" at the end.
 -- Everything else in the redefined functions is 0011's (or 0021's, or 0022's) text unchanged.
 
 -- ============================================================ table
@@ -58,7 +64,8 @@ revoke all on public.kev_attributions from public, anon, authenticated;
 
 -- ============================================================ catalog_kev
 -- Read by ingest-cves, ingest-kev, the worker and the backfill with the rest of the catalog. jsonb,
--- so PostgREST's row limit does not cut it.
+-- so PostgREST's row limit does not cut it. "rev" is the md5 of the attribution rows as returned;
+-- every write built from a parse sends it back (see "attribution rev check" below).
 create function public.catalog_kev()
 returns jsonb
 language sql
@@ -68,12 +75,14 @@ as $$
   select pg_catalog.jsonb_build_object(
     'kev_ids', coalesce((select pg_catalog.jsonb_agg(s.cve_id order by s.cve_id)
                            from public.cve_signals s where s.kev_added is not null), '[]'::jsonb),
-    'attributions', coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-                                       'vendor_id', a.vendor_id, 'cve_id', a.cve_id,
-                                       'assigner_org_id', a.assigner_org_id::text,
-                                       'cna_vendor', a.cna_vendor, 'cna_product', a.cna_product,
-                                       'product_ids', pg_catalog.to_jsonb(a.product_ids)) order by a.cve_id)
-                                from public.kev_attributions a), '[]'::jsonb))
+    'attributions', x.a,
+    'rev', pg_catalog.md5(x.a::text))
+  from (select coalesce((select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                                  'vendor_id', a.vendor_id, 'cve_id', a.cve_id,
+                                  'assigner_org_id', a.assigner_org_id::text,
+                                  'cna_vendor', a.cna_vendor, 'cna_product', a.cna_product,
+                                  'product_ids', pg_catalog.to_jsonb(a.product_ids)) order by a.cve_id)
+                           from public.kev_attributions a), '[]'::jsonb) as a) x
 $$;
 revoke all on function public.catalog_kev() from public, anon, authenticated;
 grant execute on function public.catalog_kev() to service_role;
@@ -459,6 +468,11 @@ begin
   -- version is the old one, so the worker refuses this job and it ends 'failed'
   -- (the ops check's failed-jobs rule shows it until it is cleared).
   if cardinality(kev_changed) > 0 then
+    -- The attribution lock (see "attribution rev check" below), taken after the row writes and
+    -- before the marker: a worker apply or descope in flight holds it shared, so the seed waits
+    -- for it to commit and the marker update below then sees its entries; one that starts after
+    -- this waits for the seed to commit and then fails its rev check (40001, retried).
+    perform pg_catalog.pg_advisory_xact_lock(24001);
     select max(case when e.normalizer_version ~ '^[0-9]{1,9}$' then e.normalizer_version::bigint end)
       into kev_version from public.affected_entries e;
     with m as (
@@ -1127,10 +1141,11 @@ revoke all on function ops.refresh_status() from public, anon, authenticated, se
 -- Called by the worker (worker/renormalize.ts) when a renormalize_cve job's re-parse is
 -- out of scope. Checks and locks as renormalize_cve_apply (0012); the descope as
 -- ingest_cvelist_apply's (0007): the record is kept (raw unchanged), never deleted.
--- Returns 1 when it descoped the record, 0 when there was nothing to do.
+-- Returns 1 when it descoped the record, 0 when there was nothing to do. p_kev_rev is the
+-- rev of the attribution rows the job was parsed with (see "attribution rev check").
 create function public.renormalize_cve_descope(
   p_job_id bigint, p_attempts integer, p_cve_id text, p_version text,
-  p_raw_sha256 text, p_issues jsonb)
+  p_raw_sha256 text, p_issues jsonb, p_kev_rev text)
 returns integer
 language plpgsql
 set search_path = ''
@@ -1162,6 +1177,9 @@ begin
                  or j->>'cve_id' is distinct from p_cve_id) then
     raise exception 'every issue must be an object for %', p_cve_id using errcode = '22023';
   end if;
+
+  -- The attribution lock, shared, before any row is locked or written (see "attribution rev check").
+  perform pg_catalog.pg_advisory_xact_lock_shared(24001);
 
   perform pg_catalog.set_config('lock_timeout', '100ms', true);
 
@@ -1249,9 +1267,82 @@ begin
    order by v.id
   on conflict (dedup_key) where status = 'pending' do nothing;
 
+  -- Last, under the shared lock taken first: a stale rev undoes all of the above.
+  if p_kev_rev is null or p_kev_rev is distinct from public.catalog_kev()->>'rev' then
+    raise exception 'the attribution rows changed since % was parsed', p_cve_id using errcode = '40001';
+  end if;
+
   perform pg_catalog.set_config('lock_timeout', v_lock, true);
   return 1;
 end;
 $$;
-revoke all on function public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb) from public, anon, authenticated;
-grant execute on function public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb) to service_role;
+revoke all on function public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb, text) from public, anon, authenticated;
+grant execute on function public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb, text) to service_role;
+
+-- ============================================================ attribution rev check
+-- Review r3 S1: the worker, ingest-cves, ingest-kev and the backfill read the catalog once per
+-- run, so a seed can change an attribution row between that read and a write built from it. The
+-- seed marks the record's entries and queues a re-parse in its own transaction, but a write that
+-- lands after it, parsed with the old rows, would clear the marker (or rewrite the entries at an
+-- integer version) and the new row would never reach the record: a silent miss.
+-- So catalog_kev() returns "rev", every such write sends it back, and the database refuses a
+-- write whose rev is not current with 40001 and nothing written; the job or run is retried and
+-- reads the new rows. Advisory lock 24001 orders the check against the seed:
+-- - The worker's apply (the overload below) and descope take it shared before they lock or write
+--   any row, and check the rev at the end. The seed takes it exclusively after its row writes and
+--   before its marker update. So a writer in flight makes the seed wait until it commits (the
+--   marker then sees its entries), and a writer that starts while the seed holds it waits and
+--   then fails its check. The seed changes no row these writers lock before it takes the lock, so
+--   the two never deadlock.
+-- - ingest_cvelist_apply (0007) and ingest_kev_apply (0010) cannot be changed here, so they are
+--   checked by a trigger on their last statement, the run's update to 'ok' with "kev_rev" in its
+--   stats: the lock is taken at the end, after the batch's records and entries are locked. If a
+--   seed then marks one of the same records, the seed and the batch can deadlock (40P01). One
+--   side is aborted visibly: the ingest run fails and is retried by the next run, or seed.yml
+--   fails and is re-run. Never silent.
+-- A run whose stats carry no kev_rev read no catalog, so it wrote no entries; it is not checked.
+-- A missing rev (null) is refused like a stale one.
+
+-- 0012's renormalize_cve_apply with the rev: the worker calls this one. The 7-argument function
+-- keeps its grants, so a worker deployed before this migration still runs.
+create function public.renormalize_cve_apply(
+  p_job_id bigint, p_attempts integer, p_cve_id text, p_version text,
+  p_raw_sha256 text, p_entries jsonb, p_issues jsonb, p_kev_rev text)
+returns integer
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_n integer;
+begin
+  perform pg_catalog.pg_advisory_xact_lock_shared(24001);
+  v_n := public.renormalize_cve_apply(p_job_id, p_attempts, p_cve_id, p_version, p_raw_sha256, p_entries, p_issues);
+  if p_kev_rev is null or p_kev_rev is distinct from public.catalog_kev()->>'rev' then
+    raise exception 'the attribution rows changed since % was parsed', p_cve_id using errcode = '40001';
+  end if;
+  return v_n;
+end;
+$$;
+revoke all on function public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb, text) from public, anon, authenticated;
+grant execute on function public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb, text) to service_role;
+
+create function ops.ingest_runs_kev_rev_trg()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform pg_catalog.pg_advisory_xact_lock_shared(24001);
+  if new.stats->>'kev_rev' is distinct from public.catalog_kev()->>'rev' then
+    raise exception 'the attribution rows changed since ingest run % was parsed', new.id using errcode = '40001';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function ops.ingest_runs_kev_rev_trg() from public, anon, authenticated, service_role;
+
+create trigger ingest_runs_kev_rev
+  before update on public.ingest_runs
+  for each row when (new.status = 'ok' and new.stats ? 'kev_rev')
+  execute function ops.ingest_runs_kev_rev_trg();
