@@ -39,6 +39,7 @@ function body(over: Record<string, unknown> = {}): string {
     oldest_pending_at: null,
     stuck_running_jobs: 0,
     kev_not_pulled_in_over_24h: [],
+    kev_not_pulled_in_bad_ids: 0,
     ...over,
   });
 }
@@ -222,4 +223,36 @@ test("Q2-O13 per-CVE and ceiling ack shapes do not mix", () => {
 test("Q2-O9 the shipped unmapped-products ack still validates next to per-CVE acks", () => {
   const unmapped = { rule: "unmapped-products", ceiling: 10, since: SINCE, until: UNTIL, reason: "alias backlog" };
   assert.deepEqual(ops.validateAcks([unmapped, ack(A)]), []);
+});
+
+// ops-status 1.3 also serves kev_not_pulled_in_bad_ids: how many such issues over 24 hours carry a cve_id that is
+// not a CVE id, so the list leaves them out (rule 2: never fail silently). Any is a failure no ack covers.
+test("Q2-O14 not-pulled-in issues with no well-formed CVE id fail the rule, even with every listed CVE acked", async () => {
+  const r = await run(body({ kev_not_pulled_in_over_24h: [A], kev_not_pulled_in_bad_ids: 2 }), [ack(A)]);
+  assert.equal(r.code, 1, r.log);
+  const f = lineFor(r.lines, "FAIL kev-not-pulled-in: ");
+  assert.equal(f.length, 1, r.log);
+  assert.match(f[0], /2 not-pulled-in issues over 24 hours name no well-formed CVE id/);
+  const alone = await run(body({ kev_not_pulled_in_bad_ids: 1 }));
+  assert.equal(alone.code, 1, alone.log);
+  assert.ok(lineFor(alone.lines, "FAIL kev-not-pulled-in: ").some((l) => /1 not-pulled-in issue over 24 hours names no well-formed CVE id/.test(l)), alone.log);
+});
+
+test("Q2-O15 a 1.3 server that omits the bad-id count fails the rule as not reported; a malformed one is unparseable", async () => {
+  const r = await run(body({ kev_not_pulled_in_bad_ids: undefined }));
+  assert.equal(r.code, 1, r.log);
+  assert.ok(lineFor(r.lines, "FAIL kev-not-pulled-in: ").some((l) => /not reported/.test(l)), r.log);
+  for (const bad of [-1, "1", 1.5, null]) {
+    const b = await run(body({ kev_not_pulled_in_bad_ids: bad }));
+    assert.equal(b.code, 1, `${JSON.stringify(bad)}: ${b.log}`);
+    assert.ok(lineFor(b.lines, "FAIL status-unparseable: ").some((l) => l.includes("kev_not_pulled_in_bad_ids")), b.log);
+  }
+  const skip = await run(body({ schema_version: "1.2", kev_not_pulled_in_over_24h: undefined, kev_not_pulled_in_bad_ids: undefined }));
+  assert.equal(skip.code, 0, `a 1.2 server still skips the rule: ${skip.log}`);
+});
+
+test("Q2-O16 an ack whose since is after today does not cover the CVE yet", async () => {
+  const r = await run(body({ kev_not_pulled_in_over_24h: [A] }), [ack(A, { since: "2026-12-16", until: "2026-12-28" })]);
+  assert.equal(r.code, 1, r.log);
+  assert.ok(lineFor(r.lines, "FAIL kev-not-pulled-in: ").some((l) => l.includes(A) && l.includes("no ack")), r.log);
 });

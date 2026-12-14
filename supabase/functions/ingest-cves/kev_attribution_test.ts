@@ -253,6 +253,71 @@ Deno.test("Q2-N4 attribution inert when the CNA version becomes parseable (9.1.1
   eq([entries[0].vendor_id, entries[0].product_id], [VID.get("cisco"), null], "vendor from the gate, product unmapped");
   ok(o.issues.some((x) => x.kind === "unmapped_product"), "unmapped_product issue");
   ok(o.issues.some((x) => x.cve_id === "CVE-2014-2120" && x.raw_value.startsWith(STALE)), "stale-attribution issue row");
+  // The database exempts stale rows from automatic resolution within unmapped_product only (0024).
+  eq(o.issues.filter((x) => x.raw_value.startsWith(STALE)).map((x) => x.kind), ["unmapped_product"], "the stale issue's kind");
+});
+
+// Condition (c) of D-47 on an entry with more than one rule: every rule must block, and not every rule may be
+// "unaffected". Each case makes the row inert: the gate entry (no product), the stale issue, no copies.
+async function inertOn2120(rec: Json, what: string): Promise<void> {
+  const o = await parse(rec, kevCatalog());
+  const entries = cnaEntries(o, what);
+  eq(entries.length, 1, `${what}: one entry, not one per attributed product`);
+  eq([entries[0].vendor_id, entries[0].product_id], [VID.get("cisco"), null], `${what}: vendor from the gate, no product`);
+  ok(o.issues.some((x) => x.kind === "unmapped_product" && x.raw_value === `${STALE}: rules parse`), `${what}: stale issue "rules parse"`);
+}
+
+Deno.test("Q2-N8 attribution inert when one of two CNA versions parses (prose n/a + 9.1.1 on CVE-2014-2120)", async () => {
+  const rec = recordOf("CVE-2014-2120");
+  rec.containers.cna.affected[0].versions.push({ status: "affected", version: "9.1.1" });
+  await inertOn2120(rec, "prose + 9.1.1");
+});
+
+Deno.test("Q2-N8 attribution inert when the only CNA version is prose marked unaffected (CVE-2014-2120)", async () => {
+  const rec = recordOf("CVE-2014-2120");
+  rec.containers.cna.affected[0].versions = [{ status: "unaffected", version: "see the advisory" }];
+  rec.containers.cna.affected[0].defaultStatus = "unaffected";
+  // Precondition: the one rule is unparsed and unaffected, so only the "not all unaffected" condition blocks the row.
+  const plain = cnaEntries(await parse(rec, kevCatalog({ attributions: [] })), "precondition");
+  eq(plain[0].rules.map((r) => [r.kind, r.status]), [["unparsed", "unaffected"]], "precondition: rules");
+  await inertOn2120(rec, "unaffected prose");
+});
+
+Deno.test("Q2-N9 the gate reads every NA spelling of the CNA vendor and org ids in any case", async () => {
+  for (const vendor of ["N/A", "", " n/a ", "unknown", "Not Applicable"]) {
+    const rec = recordOf("CVE-2017-12231");
+    rec.containers.cna.affected[0].vendor = vendor;
+    const e = cnaEntries(await parse(rec, kevCatalog()), `vendor ${JSON.stringify(vendor)}`);
+    eq(e.map((x) => x.vendor_id), [VID.get("cisco")], `vendor ${JSON.stringify(vendor)}: Cisco by the gate`);
+  }
+  const up = recordOf("CVE-2017-12231");
+  up.cveMetadata.assignerOrgId = ORG.cisco.toUpperCase();
+  eq(slugsOf(cnaEntries(await parse(up, kevCatalog()), "upper-case org id (gate)")), ["cisco-ios-software"], "gate, upper-case org id");
+  const row = recordOf("CVE-2014-2120");
+  row.cveMetadata.assignerOrgId = ORG.cisco.toUpperCase();
+  eq(
+    slugsOf(cnaEntries(await parse(row, kevCatalog()), "upper-case org id (row)")),
+    ["cisco-secure-firewall-adaptive-security-appliance-asa-software"],
+    "attribution row, upper-case org id",
+  );
+});
+
+Deno.test("Q2-N10 attribution inert when only the CNA vendor changes (CVE-2017-6739 IntelliShield re-filed as Cisco)", async () => {
+  const rec = recordOf("CVE-2017-6739");
+  rec.containers.cna.affected[0].vendor = "Cisco";
+  const o = await parse(rec, kevCatalog());
+  const entries = cnaEntries(o, "6739 as Cisco");
+  eq([entries.length, entries[0].product_id], [1, null], "one entry, no product");
+  ok(o.issues.some((x) => x.kind === "unmapped_product" && x.raw_value === `${STALE}: cna_vendor`), "stale issue names cna_vendor");
+});
+
+Deno.test("Q2-N11 a row with cna_vendor \"\" matches a CNA entry with no vendor key (as the database's vendor_raw does)", async () => {
+  const rec = recordOf("CVE-2010-5330");
+  delete rec.containers.cna.affected[0].vendor;
+  const rows = attributionRows().map((r) => (r.cveId === "CVE-2010-5330" ? { ...r, cnaVendor: "" } : r));
+  const o = await parse(rec, kevCatalog({ attributions: rows }));
+  eq(slugsOf(cnaEntries(o, "5330 no vendor key")), ["airmax-m", "airmax-ac"], "attributed products");
+  ok(!o.issues.some((x) => x.raw_value.startsWith(STALE)), "no stale issue");
 });
 
 Deno.test("Q2-N4 attribution inert when the CNA product string changes: gate + unmapped_product, stale issue", async () => {

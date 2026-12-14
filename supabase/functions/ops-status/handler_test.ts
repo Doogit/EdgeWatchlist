@@ -30,6 +30,7 @@ const ROW = {
   oldest_pending_at: null,
   stuck_running_jobs: 0,
   kev_not_pulled_in_over_24h: [],
+  kev_not_pulled_in_bad_ids: 0,
 } satisfies Snapshot;
 const URL_BASE = "http://localhost/functions/v1/ops-status";
 
@@ -144,6 +145,16 @@ Deno.test("1.3 SNAPSHOT_FIELDS adds kev_not_pulled_in_over_24h (add only); the l
   eq(body.kev_not_pulled_in_over_24h, ids, "the list in the body, in order");
   const empty = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })))).json();
   eq(empty.kev_not_pulled_in_over_24h, [], "an empty list is served as [], not dropped");
+});
+
+// 1.3 also serves the count of such issues whose cve_id is not a CVE id (the list leaves them out; rule 2).
+Deno.test("1.3 SNAPSHOT_FIELDS adds kev_not_pulled_in_bad_ids, served as stored (0 included)", async () => {
+  const fields: readonly string[] = SNAPSHOT_FIELDS;
+  ok(fields.includes("kev_not_pulled_in_bad_ids"), "kev_not_pulled_in_bad_ids is served");
+  const body = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW, kev_not_pulled_in_bad_ids: 3 })))).json();
+  eq(body.kev_not_pulled_in_bad_ids, 3, "the count in the body");
+  const zero = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })))).json();
+  eq(zero.kev_not_pulled_in_bad_ids, 0, "0 is served as 0");
 });
 
 Deno.test("GET serves only the known snapshot fields, never an extra column", async () => {

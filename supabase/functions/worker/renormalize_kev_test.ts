@@ -3,8 +3,8 @@
 // readCatalog). Expected behaviour, written before the build.
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { type Catalog, parseRecord } from "../ingest-cves/parse.ts";
-import { kevCatalog, recordOf } from "../ingest-cves/fixtures/kev-na-groups.ts";
-import { type ApplyArgs, makeRenormalizeHandler } from "./renormalize.ts";
+import { attributionRows, KEV_IDS, kevCatalog, PID, recordOf } from "../ingest-cves/fixtures/kev-na-groups.ts";
+import { type ApplyArgs, type DescopeArgs, makeRenormalizeHandler } from "./renormalize.ts";
 
 function eq(got: unknown, want: unknown, what: string): void {
   const g = JSON.stringify(got);
@@ -37,9 +37,72 @@ for (const cveId of ["CVE-2017-12231", "CVE-2018-0167", "CVE-2010-5330", "CVE-20
         applied.push(a);
         return Promise.resolve(a.entries.length);
       },
+      descope: () => Promise.reject(new Error("descope not expected")),
     });
     await handler({ id: 5, kind: "renormalize_cve", payload: { cve_id: cveId, normalizer_version: NORMALIZER_VERSION }, dedup_key: `renormalize_cve:${cveId}`, attempts: 1, max_attempts: 5 });
     eq(applied.length, 1, "applied once");
     eq(applied[0].entries, ingest.row.entries, "same entries as ingest");
   });
 }
+
+// A renormalize_cve job whose record no longer parses in scope (its CVE left KEV, or a catalog change) descopes it as
+// ingest does for an upstream update (D-13: kept with in_scope 'none', no entries), instead of failing every retry.
+// The descope carries the out-of-scope issues; an attribution row whose stored CVE is off KEV gets a visible
+// stale-attribution issue, since the worker's KEV set is authoritative for a stored record.
+async function runOn(cveId: string, ingestCat: Catalog, jobCat: Catalog) {
+  const rec = recordOf(cveId);
+  const ingest = await parseRecord(JSON.stringify(rec), { cveId, upstreamAt: rec.cveMetadata.dateUpdated }, ingestCat);
+  if (ingest.kind !== "record") throw new Error(`ingest: expected record, got ${ingest.kind}`);
+  const applied: ApplyArgs[] = [];
+  const descoped: DescopeArgs[] = [];
+  const handler = makeRenormalizeHandler({
+    version: NORMALIZER_VERSION,
+    loadRecord: () => Promise.resolve({ raw: jsonbOrder(ingest.row.raw), rawSha256: ingest.row.raw_sha256 }),
+    catalog: jobCat,
+    apply: (a) => {
+      applied.push(a);
+      return Promise.resolve(a.entries.length);
+    },
+    descope: (a) => {
+      descoped.push(a);
+      return Promise.resolve(1);
+    },
+  });
+  await handler({ id: 7, kind: "renormalize_cve", payload: { cve_id: cveId, normalizer_version: NORMALIZER_VERSION }, dedup_key: `renormalize_cve:${cveId}`, attempts: 2, max_attempts: 5 });
+  return { applied, descoped, rawSha256: ingest.row.raw_sha256 };
+}
+const offKev = (cveId: string) => kevCatalog({ kevIds: new Set([...KEV_IDS].filter((x) => x !== cveId)) }) as unknown as Catalog;
+const STALE = "attribution no longer matches CNA data";
+
+Deno.test("Q2-W2 a pulled-in attribution record whose CVE left KEV is descoped, with a stale issue \"not on KEV\"", async () => {
+  const cveId = "CVE-2018-0167";
+  const r = await runOn(cveId, kevCatalog() as unknown as Catalog, offKev(cveId));
+  eq(r.applied.length, 0, "nothing applied");
+  eq(r.descoped.length, 1, "descoped once");
+  const d = r.descoped[0];
+  eq([d.jobId, d.attempts, d.cveId, d.version, d.rawSha256], [7, 2, cveId, NORMALIZER_VERSION, r.rawSha256], "descope args");
+  eq(
+    d.issues.filter((x) => x.raw_value.startsWith(STALE)).map((x) => [x.kind, x.cve_id, x.raw_value]),
+    [["unmapped_product", cveId, `${STALE}: not on KEV`]],
+    "one stale issue naming the KEV removal",
+  );
+});
+
+Deno.test("Q2-W2 a gate record whose CVE left KEV is descoped with no stale issue (it has no attribution row)", async () => {
+  const cveId = "CVE-2017-12231";
+  const r = await runOn(cveId, kevCatalog() as unknown as Catalog, offKev(cveId));
+  eq([r.applied.length, r.descoped.length], [0, 1], "descoped, not applied");
+  eq(r.descoped[0].issues.filter((x) => x.raw_value.startsWith(STALE)), [], "no stale issue");
+});
+
+Deno.test("Q2-W3 a widened attribution row reaches a stored record on re-normalisation (2 products, then 3)", async () => {
+  const cveId = "CVE-2018-0175";
+  const narrow = attributionRows().map((r) => (r.cveId === cveId ? { ...r, productIds: r.productIds.slice(0, 2) } : r));
+  const r = await runOn(cveId, kevCatalog({ attributions: narrow }) as unknown as Catalog, kevCatalog() as unknown as Catalog);
+  eq(r.descoped.length, 0, "not descoped");
+  eq(
+    r.applied[0].entries.filter((e) => e.container === "cna").map((e) => e.product_id),
+    ["ios", "ios-xe", "ios-xr"].map((s) => PID.get(`cisco/cisco-${s}-software`)),
+    "three attributed copies",
+  );
+});

@@ -7,7 +7,14 @@
 import assert from "node:assert/strict";
 import { basename } from "node:path";
 import { test } from "node:test";
-import { type CatalogFile, checkCatalog, type Issue } from "../check-catalog.ts";
+import { NA } from "../../packages/matcher/src/normalize.ts";
+import { type CatalogFile, checkCatalog, type Issue, NO_VENDOR } from "../check-catalog.ts";
+
+// The lint's no-vendor strings are the matcher's NA set plus "intellishield" (the scripts do not import the matcher,
+// so this pins the copy).
+test("Q2-L0 NO_VENDOR is the matcher's NA set plus intellishield", () => {
+  assert.deepEqual([...NO_VENDOR].sort(), [...NA, "intellishield"].sort());
+});
 
 // biome-ignore lint/suspicious/noExplicitAny: test builder mutates arbitrary shapes
 type Json = any;
