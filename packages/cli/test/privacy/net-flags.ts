@@ -15,12 +15,15 @@ const grepRan = (what: string) =>
   `if ! grep -Eq '^ok \\| [1-9][0-9]* passed \\| 0 failed' <<<"$out"; then\n  echo "${what}: no test ran" >&2\n  exit 1\nfi`;
 
 // The CLI steps of ci.yml, exactly (trimmed). --cached-only and --no-remote --no-npm stop Deno's module
-// loader fetching npm:, jsr: or https specifiers (review r3 M1).
+// loader fetching npm:, jsr: or https specifiers (review r3 M1). The tests read only these repo paths and
+// the temp dir, and write only the temp dir (/tmp on the ubuntu runner); a test that needs another path
+// adds it here and in ci.yml.
+const CLI_READ = "packages/cli,packages/matcher/fixtures,catalog/vendors,docs/csv-spec.md,docs/research/data,apps/web/src,.github,/tmp";
 export const CLI_RUN = [
   "set -euo pipefail",
   "deno check --config packages/cli/deno.json --no-remote --no-npm packages/cli/src/main.ts",
   "status=0",
-  `out=$(deno test --config packages/cli/deno.json --cached-only --allow-read --allow-write ${ENV} --ignore='**/*.net.test.ts' packages/cli/ 2>&1) || status=$?`,
+  `out=$(deno test --config packages/cli/deno.json --cached-only --allow-read=${CLI_READ} --allow-write=/tmp ${ENV} --ignore='**/*.net.test.ts' packages/cli/ 2>&1) || status=$?`,
   "printf '%s\\n' \"$out\"",
   '[ "$status" = 0 ]',
   grepRan("cli under Deno"),
