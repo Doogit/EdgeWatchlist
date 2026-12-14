@@ -483,9 +483,17 @@ select is(pg_temp.vers('CVE-2026-95021'), '7 -', 'W5 a record out of scope is no
 select is(pg_temp.vers('CVE-2026-95022'), '7 -', 'W6 an unchanged row marks nothing');
 
 delete from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95020';
-select ok(public.queue_renormalize('7', 1000) > 0
-          and exists (select 1 from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95020' and status = 'pending'),
-  'W7 queue_renormalize sees a marked record as stale');
+-- In plpgsql, so the check after the call sees the job it inserted (one SQL statement
+-- would read the jobs table from its own start).
+create function pg_temp.queued_after(cve text) returns boolean
+language plpgsql as $$
+declare n integer;
+begin
+  n := public.queue_renormalize('7', 1000);
+  return n > 0 and exists (select 1 from public.jobs where dedup_key = 'renormalize_cve:' || cve and status = 'pending');
+end;
+$$;
+select ok(pg_temp.queued_after('CVE-2026-95020'), 'W7 queue_renormalize sees a marked record as stale');
 select pg_temp.reset_vers();
 
 select is(pg_temp.seed(jsonb_build_array(pg_temp.arow('CVE-2026-95020', array['q2kp1', 'q2kp2']),
