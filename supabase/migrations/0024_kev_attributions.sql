@@ -57,7 +57,7 @@ alter table public.kev_attributions enable row level security;
 revoke all on public.kev_attributions from public, anon, authenticated;
 
 -- ============================================================ catalog_kev
--- Read by ingest-cves, ingest-kev and the worker with the rest of the catalog. jsonb,
+-- Read by ingest-cves, ingest-kev, the worker and the backfill with the rest of the catalog. jsonb,
 -- so PostgREST's row limit does not cut it.
 create function public.catalog_kev()
 returns jsonb
@@ -454,7 +454,10 @@ begin
   -- version reader in 0012 treats it as stale or skips it: queue_renormalize and
   -- renormalize_cve_apply take it as older than any version, the version floor ignores
   -- it. So if the job is refused (a worker of another version), the next
-  -- queue_renormalize still picks the record up.
+  -- queue_renormalize still picks the record up. Known and accepted: right after a
+  -- normaliser bump is deployed, before any entry is rewritten, the highest stored
+  -- version is the old one, so the worker refuses this job and it ends 'failed'
+  -- (the ops check's failed-jobs rule shows it until it is cleared).
   if cardinality(kev_changed) > 0 then
     select max(case when e.normalizer_version ~ '^[0-9]{1,9}$' then e.normalizer_version::bigint end)
       into kev_version from public.affected_entries e;

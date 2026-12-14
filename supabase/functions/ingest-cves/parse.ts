@@ -929,6 +929,9 @@ async function parseChecked(
     if (!stale.some((s) => s.raw_value === row.raw_value && s.product_raw === row.product_raw)) stale.push(row);
   };
   const attributed: (EntryRow[] | undefined)[] = [];
+  // Rows are read only for a record on KEV. When an upstream update brings a stored attributed record whose CVE left
+  // KEV back through ingest, it is descoped here with no issue; only the worker's re-normalisation writes the
+  // "not on KEV" stale issue (renormalize.ts).
   for (const r of onKev ? (catalog.kevAttributions ?? []).filter((x) => x.cveId === item.cveId) : []) {
     if (!orgIs(r.assignerOrgId)) staleIssue(r, "assigner org id");
     // An entry with no vendor key has vendor_raw "" (as stored), so it matches a row with cna_vendor "".
