@@ -42,13 +42,20 @@ Deno.test("unknown command returns 1 with usage on stderr", async () => {
   for (const c of commands) assert.ok(r.err.includes(c), c);
 });
 
-for (const c of commands.filter((c) => c !== "sync" && c !== "safe-versions")) {
+for (const c of commands.filter((c) => c !== "sync" && c !== "safe-versions" && c !== "check")) {
   Deno.test(`command ${c} dispatches to its file (not implemented, 2)`, async () => {
     const r = await capture([c]);
     assert.equal(r.code, 2);
     assert.ok(r.err.includes(`${c}: not implemented yet`));
   });
 }
+
+// check is built (U4.5; test/check.test.ts). Without --inventory it stops before reading any file.
+Deno.test("command check dispatches to its file (no inventory: usage, 1)", async () => {
+  const r = await capture(["check"]);
+  assert.equal(r.code, 1);
+  assert.ok(r.err.includes("check: usage: check --inventory <file.csv>"), r.err);
+});
 
 // sync is built (U4.3; test/sync.test.ts). An argument stops it before any file or network access.
 Deno.test("command sync dispatches to its file (an argument is refused, 2)", async () => {
