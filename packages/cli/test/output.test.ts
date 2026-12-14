@@ -761,7 +761,7 @@ Deno.test("U4.7 r1 C-S4 K-S1 K-N8 (-): two clients with one file name stop the r
     const r = await command(rows);
     try {
       assert.equal(r.code, 1);
-      assert.ok(r.err.includes("rename"), r.err);
+      assert.ok(r.err.includes("Rename one of them"), r.err);
       for (const n of [a, b]) assert.ok(!r.err.includes(n), "no client name in the message");
     } finally {
       removeAll(r.dir);
