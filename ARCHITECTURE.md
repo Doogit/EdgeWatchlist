@@ -158,11 +158,11 @@ Sync checks:
 | Check | Result |
 |---|---|
 | A hashed file returns 404 | Refetch the index once, then treat as a mismatch |
-| A file's hash does not match the index, after one retry | That vendor's devices are `unverified` ("data out of sync"); for catalog, signals or safe-versions, exit 2 |
+| A file's hash does not match the index, after one retry | That vendor's devices are `unverified` ("data out of sync"); for catalog, signals or safe-versions, exit 2 (`sync`, `safe-versions`; `check` exits 1, csv-spec section 10) |
 | `index.json`'s `seq` is lower than the local copy's | Refuse the index and keep the local copy; warn (rollback, D-59) |
 | A CVE in local history is missing from a newer vendor file | `unverified` ("record missing from published data"); withdrawn records are never deleted, so this should not happen (D-59). It does happen, and stays, when a record leaves the vendor's file for good: its newer version names no catalog vendor (`in_scope` `none`) or no longer has a CNA entry of that vendor; the device stays `unverified`, never silently clear. If the previous held copy cannot be read, warn that vanished CVEs cannot be listed |
 | A vendor in the local copy is missing from a newer `index.json` | Every CVE its held file named is `unverified` ("record missing from published data"); warn, naming the vendor (D-59) |
-| `status.last_ingest_at` is more than 24 hours old, or more than 24 hours in the future | Exit 2 ("data is stale", or staleness cannot be checked) |
+| `status.last_ingest_at` is more than 24 hours old, or more than 24 hours in the future | Exit 2 ("data is stale", or staleness cannot be checked); `check` exits 1 (csv-spec section 10) |
 | `latest_cli_version` is newer than the CLI | Print an update notice; carry on. The worker publishes the `CLI_VERSION` of the source it was deployed from, so it is redeployed only after that version's binaries are released (review r3) |
 
 Contract rules:
@@ -196,11 +196,16 @@ Wording is fixed: the public name is "lowest version with no listed CVE" (D-68),
 
 Per client, one JSON file and one CSV file. Each row is one device and one CVE whose verdict is `affected` or `unverified`, with `verdict`, `reason`, `note`, `fix`, `priority`, `priority_reasons`, `change` (`new`, `verdict_changed`, `priority_changed`, `record_updated`, `withdrawn`), `first_seen`, `acknowledged_at`. A verdict that covers the whole device (an unmapped product, data out of sync, a rules format too new) is a row with `cve` null and the reason. Input rows that map to no device (a row error, a product not in the catalog, an ambiguous or out-of-scope product) go in the top-level `input_rows` list, each with `line` (a required integer in 1.x: the CSV line, and a later console connector's rows will carry a row index), `verdict` and `reason`, so none is dropped (rule 2). Each device also carries counts for all four verdicts, including `not_listed` (D-21). The file header carries `schema_version`, `generated_at`, data `seq` and age, `rules_format`, the CLI version, coverage and attribution.
 
+`check` writes the files to `<state>/output` (section 7.2). A file is named from a slug of the client's key (only `a-z`, `0-9` and `-`, at most 40 characters) plus `-` and 8 hex digits of the SHA-256 of the key, so names that slug alike never share a file and a name is the same on every run; rows whose client cell cannot be read go to `_no-client`. Two clients that would share a file name stop the run with exit 1; no file is overwritten by another client's. Files from earlier runs for clients no longer in the inventory are left in place. Fields added in 1.0 beyond the list above: a top-level `warnings` list (`line`, `code`, `message`); on rows, `fix_text` (the fix hint as text, section 5.1) and `priority_label`; on out-of-scope input rows, `catalog_reason` (the catalog's text, data); on `vendor_product_unknown` input rows, `issue_url` (D-48, csv-spec section 5). Until local history exists (U4.6), `change` and `acknowledged_at` are null and `first_seen` is the run date. The CSV file's layout is in csv-spec section 7.
+
+Exit codes are those of csv-spec section 10, the single list:
+
 | Exit code | Meaning |
 |---|---|
-| 0 | Ran; nothing new at `act` |
-| 1 | Ran; at least one new or changed `act` item, or new `unverified` item |
-| 2 | Could not run (bad input, no data, data older than the stale limit) |
+| 0 | The run finished and at least one data row got a verdict. Findings and `unverified` rows do not change the code |
+| 1 | Hard failure (bad usage, an unreadable inventory or a file error, no usable synced data, a run that could not finish), or no data row got a verdict |
+| 2 | `--strict` was set and anything is `unverified` |
+| 3 | Reserved for a later 1.x ("findings at or above a chosen level"); not used in 1.0 |
 
 ## 5. Matching
 
@@ -288,7 +293,7 @@ Packaging: one binary per OS that needs nothing installed (D-51). Releases are b
 | Command | Does |
 |---|---|
 | `sync` | Fetch `index.json` and changed files into a local data folder (section 4.1) |
-| `check --inventory <csv>` | Sync if needed, resolve devices, match, prioritise, update history, write per-client output, set the exit code |
+| `check --inventory <csv> [--strict]` | Sync if needed, resolve devices, match, prioritise, update history, write per-client output, set the exit code |
 | `check --connector <name>` | Same, reading devices from a vendor console (Phase 5) |
 | `ack <client> <device> <cve>` | Mark a match acknowledged in local history |
 | `safe-versions` | Print the safe-version table (section 4.2) from the local copy, one line per product and train, worded "lowest version with no listed CVE" (D-68). Exit 2 and no table when there is no synced data, the data is stale (older than 24 hours), the table is out of sync, missing or malformed. Prints a warning line when the table's earliest `as_of` is more than 24 hours before, or more than 24 hours after, the index's `last_ingest_at`; the first warning holds only if the publisher moves `as_of` on every rebuild of the table (U3.5). Prints "the window differs between rows" in place of the window when a row's own `coverage` differs from the top-level one. Takes no arguments and does not fetch |
