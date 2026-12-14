@@ -31,13 +31,14 @@ import {
   headerFrom,
   ISSUE_URL,
   messageLines,
+  OutputWriteError,
   PUBLIC_ISSUE_NOTE,
   summaryLines,
   termSafe,
 } from "../src/output.ts";
 import { diskStore, LOCAL_INDEX, memoryStore, readLocalIndex, type Store } from "../src/sync.ts";
 import { CLI_VERSION } from "../src/version.ts";
-import { checkStore, csv, fresh, HAPPY_ROWS, HEADER } from "./check-fixtures.ts";
+import { checkStore, csv, fresh, HAPPY_ROWS, HEADER, withNoFetch } from "./check-fixtures.ts";
 import { baseIndex, encode, type Json } from "./sync-fixtures.ts";
 
 const isWindows = Deno.build.os === "windows";
@@ -921,4 +922,51 @@ Deno.test("U4.7 r2 C-N3 (-) a lone surrogate is written as \\uXXXX in CSV cells 
   assert.notEqual(csvCell("a\ud800b"), csvCell("a\udc00b"));
   assert.equal(termSafe("x\udc00y"), "x\\udc00y");
   assert.equal(termSafe("😀"), "😀", "a valid pair stays");
+});
+
+Deno.test("U4.7 r3 C-S1 C-N3 (-) signals that fail their hash: exit 0, every priority unknown, and the summary says so", async () => {
+  const bad = await checkStore({ signalsBytes: encode({}) });
+  const r = await command(HAPPY_ROWS, [], bad);
+  try {
+    assert.equal(r.code, 0);
+    assert.match(r.out, /signals/i, "the summary names the missing signals");
+    assert.match(r.out, /unknown \(signals unavailable\)/);
+    const good = await command(HAPPY_ROWS);
+    try {
+      assert.doesNotMatch(good.out, /signals unavailable/i, "no such line when the signals are there");
+    } finally {
+      removeAll(good.dir);
+    }
+  } finally {
+    removeAll(r.dir);
+  }
+});
+
+Deno.test("U4.7 r3 C-N1 (-) an output file that cannot be written still prints the row messages and the run summary", async () => {
+  const failing = {
+    // biome-ignore lint/suspicious/useAwait: the OutputWriter type is async
+    async write(): Promise<void> {
+      throw new OutputWriteError("the output files could not be written");
+    },
+  };
+  const r = await command([HEADER, "Acme,bad-02,Nope,Nothing,1.0.0,,,"], [], undefined, { outputWriter: failing });
+  try {
+    assert.equal(r.code, 1);
+    assert.match(r.out, /Rows read: 1/, "the summary is printed");
+    assert.match(r.err, /Line 2/, "the row message is printed");
+    assert.match(r.err, /could not be completed/);
+  } finally {
+    removeAll(r.dir);
+  }
+});
+
+Deno.test("U4.7 r3 K-S2 (-) a whole run with the file writer, summary and issue link makes no fetch", async () => {
+  const { value, calls } = await withNoFetch(() => command([...HAPPY_ROWS, "Acme,bad-02,Nope,Nothing,1.0.0,,,"]));
+  try {
+    assert.equal(calls, 0);
+    assert.ok(value.after.length > value.before.length, "the files were written");
+    assert.ok(value.out.includes(ISSUE_URL), "the issue link is printed, not fetched");
+  } finally {
+    removeAll(value.dir);
+  }
 });
