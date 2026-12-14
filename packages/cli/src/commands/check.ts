@@ -1,8 +1,8 @@
 import { type OutputWriter, runCheck, type StateWriter } from "../check.ts";
 import { MAX_FILE_BYTES } from "../csv.ts";
 import type { Dirs } from "../main.ts";
-import { exitCodeOf, fileOutputWriter, messageLines, summaryLines, termSafe } from "../output.ts";
-import { diskStore } from "../sync.ts";
+import { exitCodeOf, fileOutputWriter, messageLines, OutputCollisionError, OutputWriteError, summaryLines, termSafe } from "../output.ts";
+import { diskStore, readLocalIndex } from "../sync.ts";
 
 // `check --inventory <file.csv> [--strict]`. Exit codes (csv-spec section 10): 0 the run finished and
 // some row got a verdict; 1 a hard failure (bad usage, an unreadable inventory or a file error, no
@@ -23,7 +23,8 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
   let strict = false;
   let bad = false;
   for (let i = 0; i < args.length && !bad; i++) {
-    if (args[i] === "--inventory" && path === undefined && i + 1 < args.length) path = args[++i];
+    // A value that starts with "--" is a flag, not a path (write ./--name.csv for such a file).
+    if (args[i] === "--inventory" && path === undefined && i + 1 < args.length && !args[i + 1].startsWith("--")) path = args[++i];
     else if (args[i] === "--strict" && !strict) strict = true;
     else bad = true;
   }
@@ -55,9 +56,12 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
   const now = deps.now ?? (() => new Date());
   const store = diskStore(dirs.data);
   const outDir = `${dirs.state}/output`;
-  const files = deps.outputWriter ? null : fileOutputWriter({ dir: outDir, store, now });
+  // The file header comes from the index as it is before the run, so a state step that rewrites index.json
+  // cannot make the header describe other data than the verdicts used.
+  const files = deps.outputWriter ? null : fileOutputWriter({ dir: outDir, store, now, index: readLocalIndex(store) ?? undefined });
   try {
     const out = await runCheck({ csv, store, now, stateWriter: deps.stateWriter, outputWriter: deps.outputWriter ?? files ?? undefined });
+    // `out.exitCode` (2 for no usable data) is not used: csv-spec section 10 makes that exit 1.
     if (!out.ok) {
       console.error(termSafe(out.message));
       return 1;
@@ -66,9 +70,11 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     if (files) console.log(termSafe(`Output: ${outDir} (${files.written.length} files).`));
     for (const s of summaryLines(out.result)) console.log(s);
     return exitCodeOf(out.result, strict);
-  } catch {
-    // A fixed message: an error from a writer or the disk can name a path built from a client or device name (rule 3).
+  } catch (e) {
+    // Fixed messages: an error from a writer or the disk can name a path built from a client or device name (rule 3).
     console.error("check: the check could not be completed");
+    if (e instanceof OutputCollisionError) console.error("Two clients would share one output file name. Rename one of them in the inventory and run again.");
+    else if (e instanceof OutputWriteError) console.error("Some output files may be missing or from an earlier run.");
     return 1;
   }
 }

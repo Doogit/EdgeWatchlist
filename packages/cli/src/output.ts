@@ -1,7 +1,9 @@
 // U4.7: the output of `check` (ARCHITECTURE 4.3 and 7.2, csv-spec sections 5, 7, 9 and 10, D-21, D-47,
 // D-48, D-56, review C23). Per client, one JSON file (schemas/v1/cli-output.1.0.schema.json) and one CSV
 // file in the output folder; the run summary and the row messages for the terminal; the exit code.
-// Rule 2: every input row is in some file, as a device or an input row. Rule 3: the files stay on this
+// Rule 2: every input row that is a device or cannot be read is in some file, as a device or an input row
+// (a repeat of an earlier device is neither: the JSON names it in a duplicate_repeat warning, the CSV has
+// no warnings). Rule 3: the files stay on this
 // machine; the issue link is printed, never fetched, and carries no inventory value. Rule 5: fetched text
 // (reasons, notes, the catalog's out-of-scope reason, the attribution) is written as plain JSON strings,
 // neutralised in CSV cells and escaped when printed.
@@ -19,15 +21,27 @@ export const PUBLIC_ISSUE_NOTE = "This goes to a public issue. Use the vendor's 
 export const NO_CLIENT_FILE = "_no-client";
 
 // C0 and C1 controls, DEL, ALM, zero-width marks with LRM and RLM, bidi embeddings and isolates, the
-// line and paragraph separators and the BOM: they can move the cursor, forge a line or hide a difference.
+// line and paragraph separators, the BOM and other invisible format characters: they can move the cursor,
+// forge a line or hide a difference.
 const UNSAFE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x00, 0x1f],
   [0x7f, 0x9f],
+  [0xad, 0xad], // soft hyphen
+  [0x34f, 0x34f], // combining grapheme joiner
   [0x61c, 0x61c],
+  [0x115f, 0x1160], // Hangul fillers
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f], // Mongolian free variation selectors and vowel separator
   [0x200b, 0x200f],
   [0x2028, 0x202e],
-  [0x2066, 0x2069],
+  [0x2060, 0x206f], // word joiner, invisible operators, isolates, deprecated format controls
+  [0x3164, 0x3164], // Hangul filler
+  [0xfe00, 0xfe0f], // variation selectors
   [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0], // halfwidth Hangul filler
+  [0xfff9, 0xfffb], // interlinear annotation
+  [0xe0000, 0xe007f], // tag characters
+  [0xe0100, 0xe01ef], // variation selectors supplement
 ];
 const isUnsafe = (cp: number) => UNSAFE_RANGES.some(([a, b]) => cp >= a && cp <= b);
 const hex = (cp: number) => `\\u${cp.toString(16).padStart(4, "0")}`;
@@ -50,12 +64,13 @@ export function termSafe(s: string): string {
 
 /**
  * One quoted CSV cell. A cell that starts with = + - @ tab or CR gets a leading single quote, so a
- * spreadsheet never reads it as a formula (C23, csv-spec section 7); unsafe characters, line breaks
- * included, are written as \uXXXX, so every row is one line.
+ * spreadsheet never reads it as a formula (C23, csv-spec section 7); a backslash is doubled and unsafe
+ * characters, line breaks included, are written as \uXXXX, so every row is one line and a typed
+ * "‮" never reads the same as the real character.
  */
 export function csvCell(s: string): string {
   const lead = /^[=+\-@\t\r]/.test(s) ? "'" : "";
-  return `"${escapeUnsafe(lead + s).replaceAll('"', '""')}"`;
+  return `"${escapeUnsafe((lead + s).replaceAll("\\", "\\\\")).replaceAll('"', '""')}"`;
 }
 
 /**
@@ -78,11 +93,16 @@ export function fixText(fix: CheckFix | null): string {
   return fix.kind === "first_fixed" ? `fixed in ${fix.version}` : `fixed in a version after ${fix.version} in this release line`;
 }
 
+/** Two clients give one output file name (ARCHITECTURE 4.3). The message names no client. */
+export class OutputCollisionError extends Error {}
+/** The files could not be written. The message names no client, device or path (rule 3). */
+export class OutputWriteError extends Error {}
+
 export type OutputHeader = {
   generated_at: string;
   cli_version: string;
   rules_format: string;
-  data: { seq: number; generated_at: string | null; last_ingest_at: string; age_minutes: number };
+  data: { seq: number; generated_at: string; last_ingest_at: string; age_minutes: number };
   coverage: { since: string; plus_kev: boolean };
   attribution: string;
 };
@@ -92,8 +112,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 /** The file header from the local index (sync checked its shape). Throws when a field is missing. */
 export function headerFrom(index: LocalIndex, now: Date): OutputHeader {
   const c = index.coverage;
-  if (!isObj(c) || typeof c.since !== "string" || typeof c.plus_kev !== "boolean" || typeof index.attribution !== "string") {
-    throw new Error("the local index has no coverage or attribution");
+  if (!isObj(c) || typeof c.since !== "string" || typeof c.plus_kev !== "boolean" || typeof index.attribution !== "string" || typeof index.generated_at !== "string") {
+    throw new Error("the local index has no coverage, attribution or generated_at");
   }
   const last = index.status.last_ingest_at;
   return {
@@ -102,7 +122,7 @@ export function headerFrom(index: LocalIndex, now: Date): OutputHeader {
     rules_format: index.rules_format,
     data: {
       seq: index.seq,
-      generated_at: typeof index.generated_at === "string" ? index.generated_at : null,
+      generated_at: index.generated_at,
       last_ingest_at: last,
       age_minutes: Math.max(0, Math.floor((now.getTime() - Date.parse(last)) / 60_000)),
     },
@@ -159,7 +179,7 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
   const groupFor = async (client: string | null): Promise<Group> => {
     const name = await clientFileName(client);
     const key = client === null ? null : keyOf(client);
-    if (keyByName.has(name) && keyByName.get(name) !== key) throw new Error("two clients give the same output file name");
+    if (keyByName.has(name) && keyByName.get(name) !== key) throw new OutputCollisionError("two clients give the same output file name");
     keyByName.set(name, key);
     let g = groups.get(name);
     if (!g) {
@@ -222,9 +242,14 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
       });
     }
   }
+  // A repeat row makes no device, so a warning on its line (a row spanning lines, an invalid tag) has no
+  // client of its own: a sibling warning on that line that names the client files it (r1 C-S1).
+  for (const w of result.warnings) {
+    if (w.client !== undefined && !nameByLine.has(w.line)) nameByLine.set(w.line, await clientFileName(w.client));
+  }
   for (const w of result.warnings) {
     const name = nameByLine.get(w.line);
-    const g = name ? groups.get(name) as Group : await groupFor(w.client === undefined ? null : w.client);
+    const g = name !== undefined && groups.has(name) ? (groups.get(name) as Group) : await groupFor(w.client === undefined ? null : w.client);
     g.warnings.push({ line: w.line, code: w.code, message: w.message });
   }
 
@@ -290,21 +315,28 @@ function toCsv(header: OutputHeader, g: Group): string {
 }
 
 /** Writes each client's files into `dir` (0700), each file 0600 on Unix and replaced by rename (D-56). */
-export function fileOutputWriter(opts: { dir: string; store: Store; now: () => Date }): OutputWriter & { written: string[] } {
+export function fileOutputWriter(opts: { dir: string; store: Store; now: () => Date; index?: LocalIndex }): OutputWriter & { written: string[] } {
   const written: string[] = [];
   return {
     written,
     async write(result: CheckResult, history?: unknown) {
-      const index = readLocalIndex(opts.store);
+      // `opts.index` is the index read before the run: a state step may rewrite index.json in between, and
+      // the header must describe the data the verdicts came from (r1 C-S2).
+      const index = opts.index ?? readLocalIndex(opts.store);
       if (index === null) throw new Error("no local index");
       const files = await buildClientFiles(result, headerFrom(index, opts.now()), history);
-      ensureDir(opts.dir);
-      for (const f of files) {
-        for (const [ext, body] of [["json", `${JSON.stringify(f.json, null, 2)}\n`], ["csv", f.csv]] as const) {
-          const path = `${opts.dir}/${f.name}.${ext}`;
-          writePrivateFile(path, body);
-          written.push(path);
+      try {
+        ensureDir(opts.dir);
+        for (const f of files) {
+          for (const [ext, body] of [["json", `${JSON.stringify(f.json, null, 2)}\n`], ["csv", f.csv]] as const) {
+            const path = `${opts.dir}/${f.name}.${ext}`;
+            writePrivateFile(path, body);
+            written.push(path);
+          }
         }
+      } catch {
+        // A system error can name a path built from a client name (rule 3): keep none of it.
+        throw new OutputWriteError("the output files could not be written");
       }
     },
   };
