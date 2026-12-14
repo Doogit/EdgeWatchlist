@@ -227,3 +227,16 @@ Deno.test("U4.6 ack (+): ack --help prints the usage and exits 0", async () => {
     assert.match(c.out.join("\n"), /ack <client> <device> <cve>/);
   });
 });
+
+Deno.test("U4.6 r2 K-N3 (+): client and device are trimmed like the inventory (space, tab, NBSP), not like String.trim", async () => {
+  const root = await Deno.makeTempDir();
+  const state = `${root}/state`;
+  try {
+    const s = (await fileStateWriter({ dir: state, now: () => T1 }).write(result([dev(2, "Acme", "fw-01 ", ["CVE-2025-0001"])]))) as unknown as { commit: () => Promise<void> };
+    await s.commit();
+    const c: Ctx = { state, dirs: { data: `${root}/data`, state, config: `${root}/config` }, out: [], err: [] };
+    assert.equal(await runAck(c, [" Acme\t", " fw-01  ", "CVE-2025-0001"]), 0, c.err.join("\n"));
+  } finally {
+    cleanup(root);
+  }
+});

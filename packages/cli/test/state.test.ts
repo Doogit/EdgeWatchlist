@@ -922,3 +922,69 @@ Deno.test({
     });
   },
 });
+
+// ---------------------------------------------------------------------------------------------
+// 9. Review r2 (#189)
+
+Deno.test("U4.6 r2 C-S1 (+): a CVE still withdrawn in another vendor file that escalates clears the ack and records the change", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected", "track"), { ack: "low risk" }, WITHDRAWN(), result([dev(2, "Acme", "fw-01", [item(C, "unverified", "check")])], [C])]);
+    assert.equal(h.get(2, C)?.change, "verdict_changed");
+    assert.ok(entryOf(dir).withdrawn_at !== null, "still withdrawn");
+    assertCleared(dir, h, 1, "low risk", 3, "verdict_changed");
+  });
+});
+
+Deno.test("U4.6 r2 K-N2 (+): a CVE that becomes listed and withdrawn in the same run keeps its ack", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected"), { ack: "n1" }, one("not_affected"), result([dev(2, "Acme", "fw-01", [item(C, "affected")])], [C])]);
+    assertKept(dir, h, 1, "n1", "withdrawn");
+    assert.ok(entryOf(dir).withdrawn_at !== null);
+  });
+});
+
+Deno.test("U4.6 r2 C-N1 (-): a not_affected item whose only change is record_updated gives no row", async () => {
+  await withDir(async (dir) => {
+    const h = await play(dir, [one("affected", "act", "2026-11-01T00:00:00Z"), one("not_affected", null, "2026-11-01T00:00:00Z"), one("not_affected", null, "2026-12-01T00:00:00Z")]);
+    assert.equal(h.get(2, C), undefined);
+    assert.equal(h.rows.length, 0);
+  });
+});
+
+Deno.test("U4.6 r2 C-N2 (-): a newer-schema .bak behind an unreadable file gives the newer-version message", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    await runOnce(dir, ACME_1(), T2);
+    Deno.writeTextFileSync(`${dir}/acme.json`, "{ broken");
+    const bak = readJson(`${dir}/acme.json.bak`);
+    bak.schema_version = "2.0";
+    Deno.writeTextFileSync(`${dir}/acme.json.bak`, JSON.stringify(bak));
+    const w = fileStateWriter({ dir, now: () => T3 });
+    await assert.rejects(Promise.resolve().then(() => w.write(ACME_1())), (e) => e instanceof StateError && /newer version/.test(e.message));
+  });
+});
+
+Deno.test("U4.6 r2 K-S1 (+) D-47: a state file with a newer 1.x minor is accepted and rewritten with its unknown fields", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    const f = readJson(`${dir}/acme.json`);
+    f.schema_version = "1.1";
+    f.devices[0].x_dev = { keep: 1 };
+    f.devices[0].entries[0].x_ent = [2];
+    Deno.writeTextFileSync(`${dir}/acme.json`, JSON.stringify(f));
+    await runOnce(dir, ACME_1(), T2);
+    const g = readJson(`${dir}/acme.json`);
+    assert.deepEqual(g.devices[0].x_dev, { keep: 1 });
+    assert.deepEqual(g.devices[0].entries[0].x_ent, [2]);
+    assert.equal(g.last_run_at, T2.toISOString());
+  });
+});
+
+Deno.test("U4.6 r2 K-S2 (+): device-level entries are kept per reason code; a new code is `new`", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, result([dev(2, "Acme", "fw-01", [], "unverified", "unmapped_product")]), T1);
+    const h = await runOnce(dir, result([dev(2, "Acme", "fw-01", [], "unverified", "data_out_of_sync")]), T2);
+    assert.equal(h.get(2, null)?.change, "new");
+    assert.deepEqual(readJson(`${dir}/acme.json`).devices[0].entries.map((e: Json) => e.code).sort(), ["data_out_of_sync", "unmapped_product"]);
+  });
+});
