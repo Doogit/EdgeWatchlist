@@ -950,6 +950,8 @@ test("(+/-) item 1: CVE-2022-20846 IOS XR exact list, no default: an unlisted ma
     assert.equal(r.status, "unverified", `${v}: ${r.reason}`);
     assert.equal(r.rule?.parser, "cisco:xr-maintenance", v);
   }
+  // The reason fits an exact list as well as a range: it names no bound.
+  assert.equal(run(xr, "7.3.26").reason, "IOS XR maintenance releases in the 7.3 train cannot be ordered against the versions the record names; check the advisory");
   // Listed releases are matched first.
   for (const v of ["7.3.16", "7.3.27", "7.2.12", "6.5.92", "7.3.2"]) assert.equal(status(xr, v), "affected", v);
   // A three-part release above the train's top, and a train with no listed release, stay not_listed.
