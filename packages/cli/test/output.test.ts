@@ -878,3 +878,47 @@ Deno.test("U4.7 r1 C-N4 (+) usage: --strict may come before --inventory", async 
     removeAll(p.dir);
   }
 });
+
+Deno.test("U4.7 r2 C-S1 K-S1 (-) a local index.json that cannot be read refuses with 'run sync' (exit 1), it does not throw", async () => {
+  for (const bad of ["{not json", '{"seq": 1}', '{"seq":"x"}']) {
+    const p = await prepared(HAPPY_ROWS);
+    const e = console.error;
+    let err = "";
+    console.error = (...a: unknown[]) => {
+      err += `${a.join(" ")}\n`;
+    };
+    try {
+      diskStore(p.dirs.data).write(LOCAL_INDEX, new TextEncoder().encode(bad));
+      assert.equal(await run(["--inventory", p.csvPath], p.dirs, { now: fresh }), 1, bad);
+    } finally {
+      console.error = e;
+      removeAll(p.dir);
+    }
+    assert.match(err, /sync/, bad);
+  }
+});
+
+Deno.test("U4.7 r2 K-S2 (+) --strict exits 2 for an unverified row or device even when no CVE item is unverified", async () => {
+  const r = await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,", "Acme,bad-02,Nope,Nothing,1.0.0,,,"]);
+  assert.ok(!r.devices.some((d) => d.items.some((i) => i.verdict === "unverified")), "no unverified CVE item");
+  assert.equal(exitCodeOf(r, true), 2);
+  assert.equal(exitCodeOf(r, false), 0);
+  const short = await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,", "only,three,cells"]);
+  assert.ok(!short.devices.some((d) => d.items.some((i) => i.verdict === "unverified")));
+  assert.equal(exitCodeOf(short, true), 2);
+});
+
+Deno.test("U4.7 r2 C-N2 (-) a row whose client cell has a line break is filed in _no-client, not under its own name", async () => {
+  const files = await filesOf([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,", '"Ac\nme",fw-2,Fortinet,FortiOS,7.2.5,,,']);
+  const names = files.map((f) => f.name);
+  assert.ok(names.includes("_no-client"), names.join(","));
+  assert.equal(names.length, 2, names.join(","));
+});
+
+Deno.test("U4.7 r2 C-N3 (-) a lone surrogate is written as \\uXXXX in CSV cells and printed text", () => {
+  assert.ok(!csvCell("a\ud800b").includes("\ud800"));
+  assert.ok(csvCell("a\ud800b").includes("\\ud800"));
+  assert.notEqual(csvCell("a\ud800b"), csvCell("a\udc00b"));
+  assert.equal(termSafe("x\udc00y"), "x\\udc00y");
+  assert.equal(termSafe("😀"), "😀", "a valid pair stays");
+});
