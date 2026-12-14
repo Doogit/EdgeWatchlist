@@ -27,9 +27,12 @@ test("an ADP entry (vendor_id null) whose vendor string a CNA entry of this vend
   assert.deepEqual(notes, [{ container: "CISA-ADP", vendor_raw: "Fortinet", product_raw: "FortiOS", default_status: "unaffected", rules: [] }]);
 });
 
-test("the vendor string compares trimmed and without case", () => {
-  const notes = adpNotesFor([entry("cna", "Fortinet", 1), entry("CISA-ADP", "  fortinet ", null)], 1);
-  assert.equal(notes.length, 1);
+test("the vendor string compares trimmed and without case, on both sides, from any ADP container", () => {
+  const notes = adpNotesFor([entry("cna", " FORTINET  ", 1), entry("CISA-ADP", "  fortinet ", null), entry("other-adp", "Fortinet", null)], 1);
+  assert.deepEqual(
+    notes.map((n) => n.container),
+    ["CISA-ADP", "other-adp"],
+  );
 });
 
 test("in a multi-vendor record only this vendor's ADP entries are notes; CNA entries never are", () => {
