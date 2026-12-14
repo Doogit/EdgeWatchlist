@@ -386,6 +386,8 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
         if (notDeclared(a.vendor)) add(`products[${i}].aliases[${n}]: vendor "${a.vendor}" is not in vendor.vendor_strings`);
         if (NO_VENDOR.has(a.vendor.trim().toLowerCase()))
           add(`products[${i}].aliases[${n}]: vendor "${a.vendor}" names no vendor; use the vendor's real vendor string, or a kev_attributions row`);
+        if (NO_VENDOR.has(a.product.trim().toLowerCase()))
+          add(`products[${i}].aliases[${n}]: product "${a.product}" names no product; use a kev_attributions row`);
         const key = aliasKey(a.vendor, a.product);
         const prevA = aliases.get(key);
         if (prevA === undefined) {
@@ -400,6 +402,9 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
     // An out-of-scope string shares the alias key space: it must not repeat an alias or another entry.
     oos.forEach((e, n) => {
       if (notDeclared(e.vendor)) add(`out_of_scope[${n}]: vendor "${e.vendor}" is not in vendor.vendor_strings`);
+      // A gate record whose CNA product is "n/a" would map out of scope with no issue (D-13 needs unmapped_product).
+      if (NO_VENDOR.has(e.product.trim().toLowerCase()))
+        add(`out_of_scope[${n}]: product "${e.product}" names no product; it would hide KEV records with no usable product`);
       const key = aliasKey(e.vendor, e.product);
       const prevA = aliases.get(key);
       if (prevA === undefined) {
