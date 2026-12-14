@@ -262,6 +262,10 @@ run_anon() {
   # catalog_kev (0024): SECURITY INVOKER, service_role only.
   api POST /rest/v1/rpc/catalog_kev '{}'
   denied "anon rpc catalog_kev" "permission denied for function catalog_kev"
+  # renormalize_cve_descope (0024): service_role only, like renormalize_cve_apply.
+  api POST /rest/v1/rpc/renormalize_cve_descope \
+    '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_issues":[]}'
+  denied "anon rpc renormalize_cve_descope" "permission denied for function renormalize_cve_descope"
   # ops.refresh_status (U1.8) lives in the internal ops schema: the API must not
   # find it in public (404 PGRST202), so it cannot be called from outside.
   api POST /rest/v1/rpc/refresh_status '{}'
@@ -392,7 +396,7 @@ run_service_role() {
     "/rpc/publish_safe_versions_source", "/rpc/publish_safe_versions_save", "/rpc/publish_safe_versions_rows",
     "/rpc/publish_files", "/rpc/publish_file_set", "/rpc/publish_next_seq", "/rpc/publish_index_record",
     "/rpc/publish_indexes", "/rpc/publish_ingest_status", "/rpc/publish_stamp", "/rpc/publish_queue",
-    "/rpc/publish_lock_try", "/rpc/publish_lock_release", "/rpc/catalog_kev"] | sort')
+    "/rpc/publish_lock_try", "/rpc/publish_lock_release", "/rpc/catalog_kev", "/rpc/renormalize_cve_descope"] | sort')
   api GET /rest/v1/
   if [ "$STATUS" = 200 ] &&
     jq -e --argjson want "$want" '(.paths // {}) | keys == $want' <<<"$BODY" >/dev/null 2>&1; then

@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(76);
+select plan(79);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -383,6 +383,19 @@ select results_eq($$
    order by 1
 $$, $$ values ('postgres'), ('service_role') $$,
   'catalog_kev is executable by its owner and service_role only');
+
+select is(pg_temp.attempt('anon', $q$select public.renormalize_cve_descope(1, 1, 'CVE-2099-1', '3', repeat('a', 64), '[]')$q$), '42501', 'anon calling renormalize_cve_descope fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.renormalize_cve_descope(1, 1, 'CVE-2099-1', '3', repeat('a', 64), '[]')$q$), '42501', 'authenticated calling renormalize_cve_descope fails with 42501');
+
+select results_eq($$
+  select distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+    from aclexplode(coalesce(
+           (select proacl from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb)')),
+           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb)'))))) a
+   where a.privilege_type = 'EXECUTE'
+   order by 1
+$$, $$ values ('postgres'), ('service_role') $$,
+  'renormalize_cve_descope is executable by its owner and service_role only');
 
 -- ------------------------------------------ published bucket (U3.2, D-50)
 

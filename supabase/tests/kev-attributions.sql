@@ -11,16 +11,22 @@
 --   * A stale-attribution issue ("attribution no longer matches CNA data...") is never
 --     resolved automatically: not by the sweep (orphan or not), not by an aliased
 --     entry, not at its own insert.
--- seed_catalog's writes are specified in scripts/test/db/seed-catalog.db.ts; only its
--- kev_attributions backstop is checked here. Own vendor q2kv, products q2kp1 to
--- q2kp3, CVE ids CVE-2026-9500x. One transaction, rolled back.
+--   * seed_catalog refuses a malformed row and a CVE listed twice, writes exactly the
+--     files' rows (product ids in row order), and marks the stored in-scope record of
+--     each inserted, changed or removed row stale (normalizer_version 'kev_attribution')
+--     with a renormalize_cve job, so the change reaches it.
+--   * public.renormalize_cve_descope (service_role only) keeps a record whose re-parse
+--     is out of scope with in_scope 'none' and no entries, writes its issues and queues
+--     its vendors' publish jobs.
+-- Own vendor q2kv, products q2kp1 to q2kp3, CVE ids CVE-2026-950xx. One transaction,
+-- rolled back.
 
 begin;
 
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(43);
+select plan(69);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -300,6 +306,161 @@ select throws_like(
     'cna_product', '', 'products', jsonb_build_array('q2kp1'), 'basis', 'x', 'reviewed', '2026-12-14')))))),
   '%kev_attributions[0]%',
   'seed_catalog refuses an attribution row with an empty cna_product');
+
+-- ------------------------------------------------------- seed_catalog writes
+
+-- The whole catalog: vendor q2kv with its three products (each keeps an alias, so the
+-- seed deletes none), plus the kev_attributions key when rows is not null.
+create function pg_temp.prod(slug text, name text, alias text) returns jsonb
+language sql as $$
+  select jsonb_build_object('slug', slug, 'name', name, 'kind', null, 'reviewed', true, 'platforms', '[]'::jsonb,
+    'aliases', jsonb_build_array(jsonb_build_object('source', 'cna', 'vendor', 'Q2K', 'product', alias)))
+$$;
+create function pg_temp.cat(rows jsonb) returns jsonb
+language sql as $$
+  select jsonb_build_array(
+    jsonb_build_object(
+      'vendor', jsonb_build_object('slug', 'q2kv', 'name', 'Q2K Vendor', 'profile', 'generic', 'status', 'active', 'own_filers', '[]'::jsonb),
+      'products', jsonb_build_array(pg_temp.prod('q2kp1', 'Q2K P1', 'Q2K P1'), pg_temp.prod('q2kp2', 'Q2K P2', 'Q2K P2'),
+                                    pg_temp.prod('q2kp3', 'Q2K P3', 'Q2K Aliased')))
+    || case when rows is null then '{}'::jsonb else jsonb_build_object('kev_attributions', rows) end)
+$$;
+create function pg_temp.arow(cve text, prods text[], cna_product text default 'n/a') returns jsonb
+language sql as $$
+  select jsonb_build_object('cve_id', cve, 'assigner_org_id', '11111111-1111-4111-8111-111111111111', 'cna_vendor', 'n/a',
+    'cna_product', cna_product, 'products', to_jsonb(prods), 'basis', 'Q2K Vendor', 'reviewed', '2026-12-14')
+$$;
+create function pg_temp.seed(rows jsonb) returns text
+language sql as $$ select pg_temp.state(format('select public.seed_catalog(%L::jsonb)', pg_temp.cat(rows))) $$;
+-- The table's rows as "cve:slug,slug" in cve order, products in row order.
+create function pg_temp.krows() returns text
+language sql as $$
+  select coalesce(string_agg(k.cve_id || ':' || (select string_agg(p.slug, ',' order by s.n)
+                                                   from unnest(k.product_ids) with ordinality s (id, n)
+                                                   join public.products p on p.id = s.id), ' ' order by k.cve_id), '(none)')
+    from public.kev_attributions k
+$$;
+
+select is(pg_temp.seed(jsonb_build_array(pg_temp.arow('CVE-2026-95001', array['q2kp1', 'q2kp2']),
+                                         pg_temp.arow('CVE-2026-95010', array['q2kp2', 'q2kp1']))),
+  'ok', 'S3a seed_catalog with two attribution rows succeeds');
+select is(pg_temp.krows(), 'CVE-2026-95001:q2kp1,q2kp2 CVE-2026-95010:q2kp2,q2kp1',
+  'S3b the table holds exactly the files'' rows, product ids in row order (95003, not in the files, is gone)');
+
+select is(pg_temp.seed(jsonb_build_array(pg_temp.arow('CVE-2026-95001', array['q2kp3'], 'Q2K Foo'))),
+  'ok', 'S3c re-seeding with one row changed and one removed succeeds');
+select is(pg_temp.krows() || ' ' || (select cna_product from public.kev_attributions where cve_id = 'CVE-2026-95001'),
+  'CVE-2026-95001:q2kp3 Q2K Foo', 'S3d the changed row is updated and the removed row deleted');
+
+select is(pg_temp.seed(null), 'ok', 'S3e seeding a file with no kev_attributions key succeeds');
+select is(pg_temp.krows(), '(none)', 'S3f an absent key leaves no row');
+
+select throws_like(
+  format('select public.seed_catalog(%L::jsonb)', pg_temp.cat(jsonb_build_array(
+    pg_temp.arow('CVE-2026-95001', array['q2kp1']), pg_temp.arow('CVE-2026-95001', array['q2kp2'])))),
+  '%list a CVE more than once: CVE-2026-95001%',
+  'S3g seed_catalog refuses a CVE listed twice');
+
+-- ------------------------------------------- descope on re-normalisation (S2)
+
+-- 95030: an in-scope record with one aliased entry at version 6 and a running
+-- renormalize_cve job for version 7, as the worker sees it when the CVE left KEV.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+values ('CVE-2026-95030', 'kev', '{}'::jsonb, repeat('a', 64));
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     rules, normalizer_version, entry_sha256)
+values ('CVE-2026-95030', 'cna', 'Q2K', 'Q2K Aliased', pg_temp.vid('q2kv'), null, '[{"kind": "unspecified"}]'::jsonb, '6', repeat('b', 64));
+insert into public.jobs (kind, payload, dedup_key, status, attempts)
+values ('renormalize_cve', '{"cve_id": "CVE-2026-95030", "normalizer_version": "7"}', 'renormalize_cve:CVE-2026-95030', 'running', 1);
+delete from public.jobs where kind = 'publish_vendor' and dedup_key = 'vendor:q2kv';
+
+create function pg_temp.descope(attempts int, sha text) returns text
+language sql as $$
+  select pg_temp.state(format(
+    'select public.renormalize_cve_descope(%s, %s, %L, %L, %L, %L::jsonb)',
+    (select id from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95030'), attempts, 'CVE-2026-95030', '7', sha,
+    '[{"kind": "unmapped_product", "cve_id": "CVE-2026-95030", "vendor_raw": "n/a", "product_raw": "n/a", "raw_value": "attribution no longer matches CNA data: not on KEV"}]'))
+$$;
+
+select has_function('public', 'renormalize_cve_descope', array['bigint', 'integer', 'text', 'text', 'text', 'jsonb'],
+  'D1 public.renormalize_cve_descope exists');
+select is(pg_temp.descope(2, repeat('a', 64)), '22023', 'D2 a wrong claim token is refused (22023)');
+select is(pg_temp.descope(1, repeat('c', 64)), '40001', 'D3 a record whose raw changed since it was read is refused (40001)');
+select is(pg_temp.products_of('CVE-2026-95030'), 'q2kp3', 'D4 the refused calls changed nothing');
+select is((select public.renormalize_cve_descope((select id from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95030'),
+            1, 'CVE-2026-95030', '7', repeat('a', 64),
+            '[{"kind": "unmapped_product", "cve_id": "CVE-2026-95030", "vendor_raw": "n/a", "product_raw": "n/a", "raw_value": "attribution no longer matches CNA data: not on KEV"}]'::jsonb)),
+  1, 'D5 the descope returns 1');
+select is(pg_temp.products_of('CVE-2026-95030') || ' ' || (select in_scope from public.cve_records where cve_id = 'CVE-2026-95030'),
+  '(none) none', 'D6 the record is kept with in_scope none and no entry');
+select is(pg_temp.stale_open('CVE-2026-95030'), 1, 'D7 the issues are written');
+select is((select count(*)::int from public.jobs where kind = 'publish_vendor' and status = 'pending' and dedup_key = 'vendor:q2kv'), 1,
+  'D8 the vendor it named gets a publish_vendor job');
+select is((select public.renormalize_cve_descope((select id from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95030'),
+            1, 'CVE-2026-95030', '7', repeat('a', 64), '[]'::jsonb)),
+  0, 'D9 a record already out of scope is a no-op (0)');
+select results_eq($$
+  select distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+    from aclexplode(coalesce(
+           (select proacl from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb)')),
+           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb)'))))) a
+   where a.privilege_type = 'EXECUTE'
+   order by 1
+$$, $$ values ('postgres'), ('service_role') $$,
+  'D10 renormalize_cve_descope is executable by its owner and service_role only');
+
+-- ------------------------------------------- a row change re-parses its record (S1)
+
+-- 95020 and 95022: in-scope records with entries at version 7. 95021: out of scope.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+values ('CVE-2026-95020', 'kev', '{}'::jsonb, repeat('a', 64)),
+       ('CVE-2026-95021', 'none', '{}'::jsonb, repeat('a', 64)),
+       ('CVE-2026-95022', 'kev', '{}'::jsonb, repeat('a', 64));
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     rules, normalizer_version, entry_sha256)
+select c, 'cna', 'Q2K', 'Q2K Aliased', pg_temp.vid('q2kv'), null, '[{"kind": "unspecified"}]'::jsonb, '7', repeat('b', 64)
+  from unnest(array['CVE-2026-95020', 'CVE-2026-95021', 'CVE-2026-95022']) c;
+
+-- Entry versions of a CVE, and its pending renormalize_cve job's version ('-' for none).
+create function pg_temp.vers(cve text) returns text
+language sql as $$
+  select coalesce((select string_agg(distinct normalizer_version, ',') from public.affected_entries where cve_id = cve), '(none)')
+      || ' ' || coalesce((select payload->>'normalizer_version' from public.jobs
+                           where dedup_key = 'renormalize_cve:' || cve and status = 'pending'), '-')
+$$;
+create function pg_temp.reset_vers() returns void
+language sql as $$
+  update public.affected_entries set normalizer_version = '7' where cve_id like 'CVE-2026-9502_';
+  delete from public.jobs where dedup_key like 'renormalize_cve:CVE-2026-9502_';
+$$;
+
+select is(pg_temp.seed(jsonb_build_array(pg_temp.arow('CVE-2026-95020', array['q2kp1']),
+                                         pg_temp.arow('CVE-2026-95021', array['q2kp1']),
+                                         pg_temp.arow('CVE-2026-95022', array['q2kp1']))),
+  'ok', 'W1 seeding three new rows succeeds');
+select is(pg_temp.vers('CVE-2026-95020'), 'kev_attribution 7',
+  'W2 a new row marks its stored in-scope record''s entries stale and queues a renormalize_cve job at the stored version');
+select pg_temp.reset_vers();
+
+select is(pg_temp.seed(jsonb_build_array(pg_temp.arow('CVE-2026-95020', array['q2kp1', 'q2kp2']),
+                                         pg_temp.arow('CVE-2026-95021', array['q2kp1', 'q2kp2']),
+                                         pg_temp.arow('CVE-2026-95022', array['q2kp1']))),
+  'ok', 'W3 re-seeding with two rows widened succeeds');
+select is(pg_temp.vers('CVE-2026-95020'), 'kev_attribution 7', 'W4 a widened row marks its record and queues a re-normalise');
+select is(pg_temp.vers('CVE-2026-95021'), '7 -', 'W5 a record out of scope is not marked or queued');
+select is(pg_temp.vers('CVE-2026-95022'), '7 -', 'W6 an unchanged row marks nothing');
+
+delete from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95020';
+select ok(public.queue_renormalize('7', 1000) > 0
+          and exists (select 1 from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95020' and status = 'pending'),
+  'W7 queue_renormalize sees a marked record as stale');
+select pg_temp.reset_vers();
+
+select is(pg_temp.seed(jsonb_build_array(pg_temp.arow('CVE-2026-95020', array['q2kp1', 'q2kp2']),
+                                         pg_temp.arow('CVE-2026-95021', array['q2kp1', 'q2kp2']))),
+  'ok', 'W8 re-seeding with one row removed succeeds');
+select is(pg_temp.vers('CVE-2026-95022') || ' / ' || pg_temp.vers('CVE-2026-95020'), 'kev_attribution 7 / 7 -',
+  'W9 a removed row marks its record; the unchanged ones are left');
 
 select * from finish();
 rollback;
