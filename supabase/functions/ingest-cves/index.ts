@@ -50,6 +50,7 @@ function restDb(): Db {
     return r;
   }
 
+  let kevRev: string | undefined; // catalog_kev()'s rev, from the last catalog read
   return {
     async start() {
       const r = (await rpc("ingest_cvelist_start", {})) as { run_id: number; cursor: string | null } | null;
@@ -63,7 +64,9 @@ function restDb(): Db {
       const partial = await rows("/products?select=id&partial_exact_lists=is.true&order=id");
       // Stored records on KEV and the attribution rows (0024), so an update keeps a pulled-in record in scope.
       const kev = await rpc("catalog_kev", {});
-      return catalogFromRows({ vendors, aliases, partial, kev });
+      const cat = catalogFromRows({ vendors, aliases, partial, kev });
+      kevRev = cat.kevRev;
+      return cat;
     },
     apply(a: ApplyArgs) {
       return rpc("ingest_cvelist_apply", {
@@ -73,7 +76,9 @@ function restDb(): Db {
         p_records: a.records,
         p_issues: a.issues,
         p_changes: a.changes,
-        p_stats: a.stats,
+        // The rev of the attribution rows the batch was parsed with: the database refuses the batch (40001)
+        // if a seed changed them since, and the run is retried with the new rows (0024).
+        p_stats: kevRev === undefined ? a.stats : { ...a.stats, kev_rev: kevRev },
         p_descoped: a.descoped,
       });
     },

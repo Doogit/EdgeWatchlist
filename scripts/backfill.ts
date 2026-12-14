@@ -317,6 +317,7 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
     return r;
   }
 
+  let kevRev: string | undefined; // catalog_kev()'s rev, from the last catalog read
   return {
     async state() {
       const r = await rows("/ingest_state?select=cursor,locked_until&source=eq.cvelist");
@@ -346,7 +347,9 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
       // The KEV ids and attribution rows too, as every other reader: without them a stored gate or
       // attribution record parses out of scope and would be sent descoped (D-13, 2026-12-14).
       const kev = await rpc("catalog_kev", {});
-      return catalogFromRows({ vendors, aliases, partial, kev });
+      const cat = catalogFromRows({ vendors, aliases, partial, kev });
+      kevRev = cat.kevRev;
+      return cat;
     },
     async start() {
       const r = (await rpc("ingest_cvelist_start", {})) as { run_id: number; cursor: string | null } | null;
@@ -368,7 +371,9 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
         p_records: a.records,
         p_issues: a.issues,
         p_changes: a.changes,
-        p_stats: a.stats,
+        // As ingest-cves: the database refuses the batch (40001) if a seed changed the attribution rows it was
+        // parsed with (0024).
+        p_stats: kevRev === undefined ? a.stats : { ...a.stats, kev_rev: kevRev },
         p_descoped: a.descoped,
       })) as { replay?: boolean; written?: number; skipped?: number } | null;
       return { replay: r?.replay === true, written: Number(r?.written ?? 0), skipped: Number(r?.skipped ?? 0) };

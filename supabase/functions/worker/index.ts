@@ -182,6 +182,8 @@ function makeHandlers(sb: Sb, rpc: Rpc, catalog: Catalog, url: string, key: stri
           p_raw_sha256: a.rawSha256,
           p_entries: a.entries,
           p_issues: a.issues,
+          // Names the 0024 overload, which refuses a stale rev (40001; the job is retried).
+          p_kev_rev: a.kevRev,
         }),
       descope: (a: DescopeArgs) =>
         rpc<number>("renormalize_cve_descope", {
@@ -191,6 +193,7 @@ function makeHandlers(sb: Sb, rpc: Rpc, catalog: Catalog, url: string, key: stri
           p_version: a.version,
           p_raw_sha256: a.rawSha256,
           p_issues: a.issues,
+          p_kev_rev: a.kevRev,
         }),
     }),
   };

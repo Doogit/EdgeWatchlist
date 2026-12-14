@@ -79,6 +79,9 @@ export interface Catalog {
   // CVE ids on KEV. Absent means none: the own-filer gate and the attribution rows are then off.
   kevIds?: ReadonlySet<string>;
   kevAttributions?: CatalogAttribution[]; // every vendor file's kev_attributions; absent means none
+  // catalog_kev()'s rev: a hash of the attribution rows read. Every write built from a parse sends it back, and
+  // the database refuses it with 40001 if a seed changed the rows since (0024), so the write is retried.
+  kevRev?: string;
 }
 
 // A CNA vendor that is one of the matcher's "no value" strings (NA) names no vendor; only the own-filer gate can
@@ -89,7 +92,7 @@ export const STALE_ATTRIBUTION = "attribution no longer matches CNA data";
  * The KEV part of a Catalog from the catalog_kev() RPC (0024): the ids of stored records on KEV and every
  * attribution row. Throws on any other shape, so a bad read fails the run rather than drop records from scope.
  */
-export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttributions"> {
+export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttributions" | "kevRev"> {
   const bad = (what: string): never => {
     throw new Error(`catalog_kev returned ${what}`);
   };
@@ -110,7 +113,9 @@ export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttribu
     }
     return { vendorId: r.vendor_id, cveId: r.cve_id, assignerOrgId: r.assigner_org_id, cnaVendor: r.cna_vendor, cnaProduct: r.cna_product, productIds: r.product_ids };
   });
-  return { kevIds: new Set(v.kev_ids as string[]), kevAttributions };
+  if (v.rev !== undefined && typeof v.rev !== "string") bad("a rev that is not text");
+  const kev = { kevIds: new Set(v.kev_ids as string[]), kevAttributions };
+  return typeof v.rev === "string" ? { ...kev, kevRev: v.rev } : kev;
 }
 
 /** The rows ingest-cves, ingest-kev and the worker read for the catalog, as fetched. */

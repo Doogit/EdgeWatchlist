@@ -40,6 +40,7 @@ function restDb(): Db {
     return r;
   }
 
+  let kevRev: string | undefined; // catalog_kev()'s rev, from the last catalog read
   return {
     async start() {
       const r = (await rpc("ingest_kev_start", {})) as { run_id: number; cursor: string | null } | null;
@@ -54,7 +55,9 @@ function restDb(): Db {
         rpc("catalog_kev", {}),
       ]);
       // The attribution rows (0024); the handler replaces kevIds with the feed's ids.
-      return catalogFromRows({ vendors, aliases, partial, kev });
+      const cat = catalogFromRows({ vendors, aliases, partial, kev });
+      kevRev = cat.kevRev;
+      return cat;
     },
     async held(cveIds) {
       const r = await rpc("ingest_kev_held", { p_cve_ids: cveIds });
@@ -69,7 +72,9 @@ function restDb(): Db {
         p_entries: a.entries,
         p_pulled: a.pulled,
         p_issues: a.issues,
-        p_stats: a.stats,
+        // As ingest-cves: the database refuses the batch (40001) if a seed changed the attribution rows the
+        // pulled-in records were parsed with (0024).
+        p_stats: kevRev === undefined ? a.stats : { ...a.stats, kev_rev: kevRev },
         p_keep: a.keep,
       });
     },

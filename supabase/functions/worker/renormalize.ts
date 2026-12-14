@@ -4,8 +4,8 @@ import { type Catalog, type EntryRow, type IssueRow, parseRecord, STALE_ATTRIBUT
 import type { Handler } from "./loop.ts";
 
 // Arguments of the RPC renormalize_cve_apply(p_job_id, p_attempts, p_cve_id,
-// p_version, p_raw_sha256, p_entries, p_issues). It replaces the CVE's
-// affected_entries.
+// p_version, p_raw_sha256, p_entries, p_issues, p_kev_rev) (0024's overload of
+// 0012's). It replaces the CVE's affected_entries.
 export interface ApplyArgs {
   jobId: number;
   attempts: number;
@@ -14,11 +14,16 @@ export interface ApplyArgs {
   rawSha256: string;
   entries: EntryRow[];
   issues: IssueRow[];
+  // The catalog's kevRev (null if it had none). The worker reads the catalog
+  // once per run, so a seed may change an attribution row while the run is
+  // still claiming; the database refuses a stale rev (40001) and the job is
+  // retried by a later run that reads the new rows (review r3 S1).
+  kevRev: string | null;
 }
 
 // Arguments of the RPC renormalize_cve_descope(p_job_id, p_attempts, p_cve_id,
-// p_version, p_raw_sha256, p_issues) (0024). It keeps the record with in_scope
-// 'none' and no entries.
+// p_version, p_raw_sha256, p_issues, p_kev_rev) (0024). It keeps the record
+// with in_scope 'none' and no entries.
 export interface DescopeArgs {
   jobId: number;
   attempts: number;
@@ -26,6 +31,7 @@ export interface DescopeArgs {
   version: string;
   rawSha256: string;
   issues: IssueRow[];
+  kevRev: string | null; // as ApplyArgs.kevRev
 }
 
 // A stored record: cve_records.raw and cve_records.raw_sha256.
@@ -88,6 +94,7 @@ export function makeRenormalizeHandler(deps: RenormalizeDeps): Handler {
     if (rec === null || rec === undefined) throw new Error(`record ${cveId} not found`);
     // upstreamAt is only read for an out-of-scope record's descoped row, which is not used here.
     const out = await parseRecord(JSON.stringify(rec.raw), { cveId, upstreamAt: "" }, deps.catalog);
+    const kevRev = deps.catalog.kevRev ?? null;
     if (out.kind === "record" && out.row.state === "withdrawn") return;
     if (out.kind === "out_of_scope") {
       const issues = [...out.issues];
@@ -101,7 +108,7 @@ export function makeRenormalizeHandler(deps: RenormalizeDeps): Handler {
           raw_value: `${STALE_ATTRIBUTION}: not on KEV`,
         });
       }
-      await deps.descope({ jobId: job.id, attempts: job.attempts, cveId, version, rawSha256: rec.rawSha256, issues });
+      await deps.descope({ jobId: job.id, attempts: job.attempts, cveId, version, rawSha256: rec.rawSha256, issues, kevRev });
       return;
     }
     if (out.kind !== "record" || out.row.state !== "published") {
@@ -116,6 +123,7 @@ export function makeRenormalizeHandler(deps: RenormalizeDeps): Handler {
       rawSha256: rec.rawSha256,
       entries: out.row.entries,
       issues: out.issues,
+      kevRev,
     });
   };
 }
