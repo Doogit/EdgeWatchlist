@@ -551,6 +551,17 @@ Deno.test("D-13 2026-12-14 (-) an unlisted string before a listed one still make
   }
 });
 
+Deno.test("D-13 (-) a listed CVE also named in missing-records is one item, never two", async () => {
+  const store = await checkStore({ missing: [{ vendor: "fortinet", cve: "CVE-2026-99999", reason: MISSING_REASON }] });
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2026-99999"] }];
+  });
+  const d = byLine(await ok(ONE_FORTIOS, store), 2);
+  const items = d.items.filter((i) => i.cve === "CVE-2026-99999");
+  assert.deepEqual(items.map((i) => [i.verdict, i.code]), [["unverified", "unmapped_product"]]);
+  assert.equal(d.counts.unverified, 1);
+});
+
 Deno.test("D-13 (-) a mapped unverified item for a listed CVE stays as it is, not replaced", async () => {
   const store = await checkStore();
   await rewriteVendor(store, "fortinet", (f) => {
