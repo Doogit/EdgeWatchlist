@@ -58,7 +58,14 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
   const outDir = `${dirs.state}/output`;
   // The file header comes from the index as it is before the run, so a state step that rewrites index.json
   // cannot make the header describe other data than the verdicts used.
-  const files = deps.outputWriter ? null : fileOutputWriter({ dir: outDir, store, now, index: readLocalIndex(store) ?? undefined });
+  // A local index that cannot be read is left to runCheck, which refuses with "run sync" (exit 1).
+  let before: ReturnType<typeof readLocalIndex> | undefined;
+  try {
+    before = readLocalIndex(store);
+  } catch {
+    before = undefined;
+  }
+  const files = deps.outputWriter ? null : fileOutputWriter({ dir: outDir, store, now, index: before ?? undefined });
   try {
     const out = await runCheck({ csv, store, now, stateWriter: deps.stateWriter, outputWriter: deps.outputWriter ?? files ?? undefined });
     // `out.exitCode` (2 for no usable data) is not used: csv-spec section 10 makes that exit 1.

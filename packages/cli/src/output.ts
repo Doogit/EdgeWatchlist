@@ -40,6 +40,7 @@ const UNSAFE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0xfeff, 0xfeff],
   [0xffa0, 0xffa0], // halfwidth Hangul filler
   [0xfff9, 0xfffb], // interlinear annotation
+  [0xd800, 0xdfff], // lone surrogates (a valid pair is one code point above this range)
   [0xe0000, 0xe007f], // tag characters
   [0xe0100, 0xe01ef], // variation selectors supplement
 ];
@@ -163,7 +164,8 @@ function trimCell(s: string): string {
 function clientOf(d: CheckDevice): string | null {
   if (d.row) return d.row.client;
   const raw = d.failed?.raw?.client;
-  return raw === undefined || trimCell(raw) === "" ? null : trimCell(raw);
+  // A cell with a line break is unreadable (a stray quote swallowed lines): _no-client (ARCHITECTURE 4.3).
+  return raw === undefined || trimCell(raw) === "" || /[\r\n]/.test(raw) ? null : trimCell(raw);
 }
 
 type Group = { client: string | null; devices: Record<string, unknown>[]; rows: Record<string, unknown>[]; input_rows: Record<string, unknown>[]; warnings: Record<string, unknown>[] };
