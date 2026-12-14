@@ -322,29 +322,44 @@ export async function saveClient(loaded: Loaded, file: StateFile, ops: FsOps = {
 
 // ---------------------------------------------------------------- the check's state writer
 
-/** CVE ids every vendor file in the local copy publishes as withdrawn (also vendors no device was matched against). */
-async function withdrawnInStore(store: Store): Promise<string[]> {
-  const out: string[] = [];
+/**
+ * What the local copy's vendor files say (also vendors no device was matched against): `withdrawn` ids, and
+ * `present`, every CVE id in them. `present` is null unless every vendor file in the index was read, so that
+ * a CVE is never called vanished because a file could not be read (D-59: only a valid file can lose a CVE).
+ */
+async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; present: Set<string> | null }> {
+  const withdrawn: string[] = [];
+  const present = new Set<string>();
+  let complete = true;
   let index: ReturnType<typeof readLocalIndex>;
   try {
     index = readLocalIndex(store);
   } catch {
-    return out;
+    return { withdrawn, present: null };
   }
-  for (const f of index?.files ?? []) {
+  if (!index) return { withdrawn, present: null };
+  // A vendor out of sync has no file to compare with; its CVEs are already unverified in the check (D-59).
+  if (Array.isArray(index.out_of_sync) && index.out_of_sync.length > 0) complete = false;
+  for (const f of index.files ?? []) {
     if (f.kind !== "vendor") continue;
     try {
       const bytes = store.read(f.path);
-      if (bytes === null || bytes.byteLength !== f.bytes || (await sha256Hex(bytes)) !== f.sha256) continue;
+      if (bytes === null || bytes.byteLength !== f.bytes || (await sha256Hex(bytes)) !== f.sha256) {
+        complete = false;
+        continue;
+      }
       const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       for (const c of Array.isArray(data?.cves) ? data.cves : []) {
-        if (isObj(c) && c.state === "withdrawn" && isStr(c.id) && CVE_ID.test(c.id)) out.push(c.id);
+        if (!isObj(c) || !isStr(c.id) || !CVE_ID.test(c.id)) continue;
+        present.add(c.id);
+        if (c.state === "withdrawn") withdrawn.push(c.id);
       }
     } catch {
       // An unreadable file makes its devices unverified in the check itself; the mark waits for a good copy.
+      complete = false;
     }
   }
-  return out;
+  return { withdrawn, present: complete ? present : null };
 }
 
 const newEntry = (cve: string | null, verdict: string, priority: string | null, at: string): Entry => ({
@@ -393,6 +408,7 @@ function applyDevice(
   prevRun: string | null,
   rows: HistoryRow[],
   withdrawn: ReadonlySet<string>,
+  present: ReadonlySet<string> | null,
 ): void {
   const key = keyOf(d.row.device);
   let ds = file.devices.find((x) => x.key === key);
@@ -449,6 +465,28 @@ function applyDevice(
     }
     if (listed || change === "verdict_changed") rows.push(rowOf(d.line, e, change));
   }
+  if (present === null || d.status === "out_of_scope") return;
+  // D-59: a CVE this device's history holds as affected or unverified that is in no vendor file any more (and not
+  // withdrawn) is unverified, never silently clean. The entry stays unverified, with a row each run, until the CVE
+  // returns or is withdrawn. An ack is cleared like any other move to unverified.
+  const inItems = new Set(d.items.map((i) => i.cve));
+  for (const e of ds.entries) {
+    if (e.cve === null || inItems.has(e.cve) || present.has(e.cve) || withdrawn.has(e.cve) || e.withdrawn_at !== null) continue;
+    if (e.verdict !== "affected" && e.verdict !== "unverified") continue;
+    let change: Change | null = null;
+    if (e.verdict !== "unverified") {
+      change = "verdict_changed";
+      e.verdict = "unverified";
+      e.events.push({ at, change, verdict: "unverified", priority: e.priority });
+      if (e.acknowledged_at !== null) {
+        e.events.push({ at, change: "ack_cleared", acknowledged_at: e.acknowledged_at, note: e.note, reason: change });
+        e.acknowledged_at = null;
+        e.note = null;
+      }
+    }
+    e.last_seen = at;
+    rows.push(rowOf(d.line, e, change));
+  }
 }
 
 export type StateWriterOptions = {
@@ -472,7 +510,12 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
       const at = opts.now().toISOString();
       if (checkStateDir(opts.dir)) for (const w of stateDirWarnings(opts.dir)) warn(w);
       const withdrawn = new Set(result.withdrawn);
-      if (opts.store) for (const id of await withdrawnInStore(opts.store)) withdrawn.add(id);
+      let present: Set<string> | null = null;
+      if (opts.store) {
+        const ids = await readVendorIds(opts.store);
+        for (const id of ids.withdrawn) withdrawn.add(id);
+        present = ids.present;
+      }
 
       const clients = new Map<string, Array<CheckDevice & { row: NonNullable<CheckDevice["row"]> }>>();
       for (const d of result.devices) {
@@ -502,7 +545,7 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
         const lineOf = new Map<string, number>();
         for (const d of devices) {
           lineOf.set(keyOf(d.row.device), d.line);
-          applyDevice(file, d, at, prevRun, rows, withdrawn);
+          applyDevice(file, d, at, prevRun, rows, withdrawn, present);
         }
         // D-47: a withdrawn CVE moves to withdrawn and is kept, on every device of the client.
         for (const ds of file.devices) {

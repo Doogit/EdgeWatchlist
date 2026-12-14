@@ -8,8 +8,9 @@ import { loadClient, saveClient, StateError, stateDirWarnings } from "../state.t
 
 export type AckDeps = { now?: () => Date; log?: (m: string) => void; err?: (m: string) => void };
 
-const USAGE = "ack: usage: ack <client> <device> <cve> [--note <text>]";
+const USAGE = "ack: usage: ack <client> <device> <cve> [--note <text>] (put -- before a name that starts with --)";
 const HELP = `Usage: edge-watchlist ack <client> <device> <cve> [--note <text>]
+       edge-watchlist ack [--note <text>] -- <client> <device> <cve>   (when a name starts with --)
 
 Marks a match acknowledged in the local history, with today's date and an optional note.
 Client and device are compared as in the inventory (case does not matter). Run check first.`;
@@ -37,9 +38,14 @@ export async function run(args: string[], dirs: Dirs, deps: AckDeps = {}): Promi
   }
   const positional: string[] = [];
   let note: string | undefined;
+  let options = true;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === "--note") {
+    if (options && a === "--") {
+      options = false; // everything after is a positional argument (a client named like an option)
+    } else if (!options) {
+      positional.push(a);
+    } else if (a === "--note") {
       if (note !== undefined || i + 1 >= args.length) {
         err(USAGE);
         return 1;
@@ -75,7 +81,10 @@ export async function run(args: string[], dirs: Dirs, deps: AckDeps = {}): Promi
   const shownClient = `client "${esc(client)}"`;
   const noHistory = `ack: no history for ${shownClient} in the state folder; run \`edge-watchlist check\` first`;
   try {
-    if (!Deno.statSync(dirs.state).isDirectory) throw new Deno.errors.NotFound();
+    if (!Deno.statSync(dirs.state).isDirectory) {
+      err("ack: the state folder is not a folder");
+      return 1;
+    }
   } catch (e) {
     if (e instanceof Deno.errors.NotFound) {
       err(noHistory);
