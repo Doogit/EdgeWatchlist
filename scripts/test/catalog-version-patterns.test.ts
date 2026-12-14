@@ -342,12 +342,14 @@ PATTERNS.push(
   // QTS, narrowed to 5.2 from 5.2.0.2850 on (2026-12-14). 196 of 212 QTS entries have defaultStatus unaffected and list
   // only the trains QNAP still patches; from 2024-09 QNAP names only 5.2 fixes. A 5.1, 5.0 or 4.x user (and 5.2.0 builds
   // 2737, 2782 and 2802, older than the 5.1-only fixes 5.1.7.2770 and 5.1.8.2823) would read not_affected on records that
-  // never considered their train, so those versions are rejected and stay unverified. A future 5.3 or 6.0 is rejected
+  // never considered their train, so those versions are rejected and stay unverified. The floor relies on QNAP's build
+  // counter being shared across 5.1 and 5.2 (CVE-2024-53691 pairs fix 5.1.8.2823 with 5.2.0.2802); re-check it if a
+  // 5.1-only fix newer than 5.2.0.2850 appears. A future 5.3 or 6.0 is rejected
   // until the catalog adds it. The "QTS " prefix is required: qualified rules (CVE-2024-13086) match only with it.
   // pilot-cves.json has no QTS entry, so real is empty (THIN); the pins below use qts-cves.json.
-  X("qts", String.raw`^QTS 5\.2\.(?:0\.(?:28[5-9]|29\d)\d|[1-9]\d?\.\d{4})(?: build \d{8})?$`, "QTS version with the \"QTS \" prefix, e.g. QTS 5.2.6.3195 build 20250715 (build optional). Only QTS 5.2 from 5.2.0.2851 on is accepted; 5.1, 5.0, 4.5 and early 5.2.0 builds show as unverified.",
-    ["QTS 5.2.6.3195 build 20250715","QTS 5.2.0.2851 build 20240808","QTS 5.2.9.3492 build 20260507","QTS 5.2.3.3006","QTS 5.2.10.3600"],
-    ["QTS 5.1.9.2954","QTS 5.0.1.2514","QTS 4.5.4.2627 build 20231225","QTS 4.3.6.2805 build 20240619","QTS 5.2.0.2802 build 20240620",
+  X("qts", String.raw`^QTS 5\.2\.(?:0\.(?:28[5-9]|29\d)\d|[1-9]\d?\.\d{4})(?: build \d{8})?$`, "QTS version with the \"QTS \" prefix, e.g. QTS 5.2.6.3195 build 20250715 (build optional). Only QTS 5.2 from 5.2.0.2850 on is accepted; 5.1, 5.0, 4.5 and early 5.2.0 builds show as unverified.",
+    ["QTS 5.2.6.3195 build 20250715","QTS 5.2.0.2851 build 20240808","QTS 5.2.0.2850","QTS 5.2.9.3492 build 20260507","QTS 5.2.3.3006","QTS 5.2.10.3600"],
+    ["QTS 5.1.9.2954","QTS 5.0.1.2514","QTS 4.5.4.2627 build 20231225","QTS 4.3.6.2805 build 20240619","QTS 5.2.0.2802 build 20240620","QTS 5.2.0.2849",
      "QTS 5.2.0.2737 build 20240417","QTS 5.3.0.3300","5.2.6.3195","QuTS hero h5.2.6.3195","QTS 5.2.6.3195 Build 20250715","QTS 5.2.x",
      "qts 5.2.6.3195","QTS 4.2.6 build 20240618","QTS  5.2.6.3195","QTS 5.2.6.31950","QTS 5.2.6.3195 build 2025071",
      "QTS 5.1.3.2578 build 20231110","QTS 4.5.4.2280 build 20230112","QTS 4.4.1.1260","QTS 4.3.6.2804","QTS 5.1.8.2823 build 20240712"],
