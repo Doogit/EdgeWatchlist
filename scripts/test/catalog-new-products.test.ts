@@ -206,8 +206,10 @@ test("NP0: the 62 new slugs are unique and each appears in exactly one vendor fi
   for (const n of NEW) assert.equal(all.filter((s) => s === n.slug).length, 1, n.slug);
 });
 
+// New products that later got a pattern; catalog-version-patterns.test.ts pins their pattern and hint.
+const PATTERNED_LATER = new Set(["qts"]);
 for (const n of NEW)
-  test(`NP1: ${n.slug} is in ${n.vendor}.json with its name, kind and aliases, and no pattern or hint`, () => {
+  test(`NP1: ${n.slug} is in ${n.vendor}.json with its name, kind and aliases${PATTERNED_LATER.has(n.slug) ? "" : ", and no pattern or hint"}`, () => {
     const p = files[n.vendor].products.find((x) => x.slug === n.slug);
     assert.ok(p, `${n.slug} missing`);
     assert.equal(p.name, n.name);
@@ -216,6 +218,10 @@ for (const n of NEW)
       (p.aliases ?? []).map((a) => [a.source, a.vendor, a.product]),
       n.aliases.map(([v, s]) => ["cna", v, s]),
     );
+    if (PATTERNED_LATER.has(n.slug)) {
+      assert.equal(typeof p.version_pattern, "string", `${n.slug} should carry its pattern`);
+      return;
+    }
     assert.ok(p.version_pattern == null, `${n.slug} must start without a version_pattern`);
     assert.ok(p.version_hint == null, `${n.slug} must start without a version_hint`);
   });
