@@ -3,7 +3,7 @@
 // Needs `[functions.ingest-kev] verify_jwt = false` (see 0004_function_auth.sql).
 import { SECRET_ENV } from "../_shared/auth.ts";
 import { readCapped } from "../ingest-cves/fetch.ts";
-import { type Catalog, kevCatalogFrom, LIMITS } from "../ingest-cves/parse.ts";
+import { type Catalog, catalogFromRows, LIMITS } from "../ingest-cves/parse.ts";
 import { type Db, FETCH_TIMEOUT_MS, type FetchResult, handle, type KevApplyArgs, MAX_PULL_INS, PULL_TEXT_CHARS, RPC_TIMEOUT_MS } from "./handler.ts";
 import { KEV_LIMITS, KEV_URL } from "./parse.ts";
 
@@ -54,25 +54,7 @@ function restDb(): Db {
         rpc("catalog_kev", {}),
       ]);
       // The attribution rows (0024); the handler replaces kevIds with the feed's ids.
-      return {
-        ...kevCatalogFrom(kev),
-        vendors: vendors.map((v) => ({
-          id: v.id as number,
-          slug: v.slug as string,
-          name: v.name as string,
-          vendorStrings: [...new Set(aliases.filter((a) => a.vendor_id === v.id).map((a) => a.vendor_string as string))],
-          ownFilers: v.own_filers as string[],
-          ownFilerOrgIds: v.own_filer_org_ids as string[],
-        })),
-        aliases: aliases.map((a) => ({
-          vendorId: a.vendor_id as number,
-          vendorString: a.vendor_string as string,
-          productString: a.product_string as string,
-          productId: (a.product_id as number | null) ?? null,
-          outOfScope: a.out_of_scope_reason !== null,
-        })),
-        partialListProductIds: partial.map((p) => p.id as number),
-      };
+      return catalogFromRows({ vendors, aliases, partial, kev });
     },
     async held(cveIds) {
       const r = await rpc("ingest_kev_held", { p_cve_ids: cveIds });

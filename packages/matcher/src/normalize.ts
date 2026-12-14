@@ -4,7 +4,8 @@ import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, type Prof
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
-const NA = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable"]);
+// The "no value" strings. Exported for ingest's own-filer gate and the catalog lint's pin (D-48, 2026-12-14).
+export const NA: ReadonlySet<string> = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable"]);
 
 const isNA = (s: string | undefined) => s === undefined || NA.has(s.trim().toLowerCase());
 

@@ -10,7 +10,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { CLI_VERSION } from "../../../packages/cli/src/version.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { SECRET_ENV } from "../_shared/auth.ts";
-import { type Catalog, kevCatalogFrom } from "../ingest-cves/parse.ts";
+import { type Catalog, catalogFromRows } from "../ingest-cves/parse.ts";
 import { handle } from "./handler.ts";
 import { BATCH, type Handler, type Job, type JobsDb, LEASE_SECONDS, runWorker } from "./loop.ts";
 import {
@@ -113,25 +113,7 @@ async function readCatalog(sb: Sb): Promise<Catalog> {
   // Stored records on KEV and the attribution rows (0024), so a re-normalise keeps a pulled-in record in scope.
   const { data: kev, error: kevError } = await sb.rpc("catalog_kev", {});
   if (kevError) throw new Error(`catalog_kev failed: ${kevError.message}`);
-  return {
-    ...kevCatalogFrom(kev),
-    vendors: vendors.map((v) => ({
-      id: v.id as number,
-      slug: v.slug as string,
-      name: v.name as string,
-      vendorStrings: [...new Set(aliases.filter((a) => a.vendor_id === v.id).map((a) => a.vendor_string as string))],
-      ownFilers: v.own_filers as string[],
-      ownFilerOrgIds: v.own_filer_org_ids as string[],
-    })),
-    aliases: aliases.map((a) => ({
-      vendorId: a.vendor_id as number,
-      vendorString: a.vendor_string as string,
-      productString: a.product_string as string,
-      productId: (a.product_id as number | null) ?? null,
-      outOfScope: a.out_of_scope_reason !== null,
-    })),
-    partialListProductIds: partial.map((p) => p.id as number),
-  };
+  return catalogFromRows({ vendors, aliases, partial, kev });
 }
 
 // The publisher's database: one RPC per method (0019), each returning one jsonb value.

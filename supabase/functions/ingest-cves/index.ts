@@ -15,7 +15,7 @@ import {
   MAX_ITEMS,
   RPC_TIMEOUT_MS,
 } from "./handler.ts";
-import { type Catalog, kevCatalogFrom } from "./parse.ts";
+import { type Catalog, catalogFromRows } from "./parse.ts";
 
 const CATALOG_ROW_LIMIT = 1000; // PostgREST max_rows; a full page may be truncated
 
@@ -62,26 +62,8 @@ function restDb(): Db {
       );
       const partial = await rows("/products?select=id&partial_exact_lists=is.true&order=id");
       // Stored records on KEV and the attribution rows (0024), so an update keeps a pulled-in record in scope.
-      const kev = kevCatalogFrom(await rpc("catalog_kev", {}));
-      return {
-        ...kev,
-        vendors: vendors.map((v) => ({
-          id: v.id as number,
-          slug: v.slug as string,
-          name: v.name as string,
-          vendorStrings: [...new Set(aliases.filter((a) => a.vendor_id === v.id).map((a) => a.vendor_string as string))],
-          ownFilers: v.own_filers as string[],
-          ownFilerOrgIds: v.own_filer_org_ids as string[],
-        })),
-        aliases: aliases.map((a) => ({
-          vendorId: a.vendor_id as number,
-          vendorString: a.vendor_string as string,
-          productString: a.product_string as string,
-          productId: (a.product_id as number | null) ?? null,
-          outOfScope: a.out_of_scope_reason !== null,
-        })),
-        partialListProductIds: partial.map((p) => p.id as number),
-      };
+      const kev = await rpc("catalog_kev", {});
+      return catalogFromRows({ vendors, aliases, partial, kev });
     },
     apply(a: ApplyArgs) {
       return rpc("ingest_cvelist_apply", {

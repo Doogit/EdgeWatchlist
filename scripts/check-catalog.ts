@@ -19,7 +19,8 @@ const CVE_ID = /^CVE-\d{4}-\d{4,}$/;
 // Alias vendor strings that name no vendor (D-48, 2026-12-14): the matcher's "no value" strings
 // (packages/matcher/src/normalize.ts NA) and "IntelliShield". Ingest reads every alias vendor string as one of the
 // vendor's strings, so such an alias would pull every record with that vendor, from any assigner, into this vendor.
-const NO_VENDOR = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable", "intellishield"]);
+// A copy (the scripts do not import the matcher); catalog-kev-attributions.test.ts pins it to the matcher's NA.
+export const NO_VENDOR: ReadonlySet<string> = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable", "intellishield"]);
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);

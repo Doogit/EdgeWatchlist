@@ -3,7 +3,7 @@
 // that fails becomes an invalid_record issue, never a silent drop. Only CNA
 // `affected` data decides anything (rule 6).
 
-import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
+import { NA, normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER } from "../../../packages/matcher/src/types.ts";
 import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
@@ -81,9 +81,8 @@ export interface Catalog {
   kevAttributions?: CatalogAttribution[]; // every vendor file's kev_attributions; absent means none
 }
 
-// The matcher's "no value" strings (packages/matcher/src/normalize.ts NA, not exported there). A CNA vendor
-// that is one of these names no vendor; only the own-filer gate can put its entry in scope.
-const NA_VENDOR = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable"]);
+// A CNA vendor that is one of the matcher's "no value" strings (NA) names no vendor; only the own-filer gate can
+// put its entry in scope.
 export const STALE_ATTRIBUTION = "attribution no longer matches CNA data";
 
 /**
@@ -112,6 +111,37 @@ export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttribu
     return { vendorId: r.vendor_id, cveId: r.cve_id, assignerOrgId: r.assigner_org_id, cnaVendor: r.cna_vendor, cnaProduct: r.cna_product, productIds: r.product_ids };
   });
   return { kevIds: new Set(v.kev_ids as string[]), kevAttributions };
+}
+
+/** The rows ingest-cves, ingest-kev and the worker read for the catalog, as fetched. */
+export interface CatalogRows {
+  vendors: Record<string, unknown>[]; // vendors: id, slug, name, own_filers, own_filer_org_ids
+  aliases: Record<string, unknown>[]; // product_aliases (source cna): vendor_id, vendor_string, product_string, product_id, out_of_scope_reason
+  partial: Record<string, unknown>[]; // products with partial_exact_lists: id
+  kev: unknown; // catalog_kev()
+}
+
+/** The one mapping from the catalog reads to a Catalog, shared by every reader, KEV part included. */
+export function catalogFromRows(r: CatalogRows): Catalog {
+  return {
+    ...kevCatalogFrom(r.kev),
+    vendors: r.vendors.map((v) => ({
+      id: v.id as number,
+      slug: v.slug as string,
+      name: v.name as string,
+      vendorStrings: [...new Set(r.aliases.filter((a) => a.vendor_id === v.id).map((a) => a.vendor_string as string))],
+      ownFilers: v.own_filers as string[],
+      ownFilerOrgIds: v.own_filer_org_ids as string[],
+    })),
+    aliases: r.aliases.map((a) => ({
+      vendorId: a.vendor_id as number,
+      vendorString: a.vendor_string as string,
+      productString: a.product_string as string,
+      productId: (a.product_id as number | null) ?? null,
+      outOfScope: a.out_of_scope_reason !== null,
+    })),
+    partialListProductIds: r.partial.map((p) => p.id as number),
+  };
 }
 
 export type VendorClass =
@@ -892,7 +922,7 @@ async function parseChecked(
   };
   const owners = onKev && orgId !== null ? catalog.vendors.filter((cv) => cv.ownFilerOrgIds.some(orgIs)) : [];
   const gateVendorId = owners.length === 1 ? owners[0].id : null;
-  const gated = (a: Json): boolean => gateVendorId !== null && NA_VENDOR.has(String(a.vendor ?? "").trim().toLowerCase());
+  const gated = (a: Json): boolean => gateVendorId !== null && NA.has(String(a.vendor ?? "").trim().toLowerCase());
   const stale: IssueRow[] = [];
   const staleIssue = (r: CatalogAttribution, why: string): void => {
     const row = issue("unmapped_product", item.cveId, r.cnaVendor, r.cnaProduct, `${STALE_ATTRIBUTION}: ${why}`);
@@ -901,11 +931,12 @@ async function parseChecked(
   const attributed: (EntryRow[] | undefined)[] = [];
   for (const r of onKev ? (catalog.kevAttributions ?? []).filter((x) => x.cveId === item.cveId) : []) {
     if (!orgIs(r.assignerOrgId)) staleIssue(r, "assigner org id");
-    else if (!cnaList.some((a) => a.vendor === r.cnaVendor)) staleIssue(r, "cna_vendor");
-    else if (!cnaList.some((a) => a.vendor === r.cnaVendor && a.product === r.cnaProduct)) staleIssue(r, "cna_product");
+    // An entry with no vendor key has vendor_raw "" (as stored), so it matches a row with cna_vendor "".
+    else if (!cnaList.some((a) => (a.vendor ?? "") === r.cnaVendor)) staleIssue(r, "cna_vendor");
+    else if (!cnaList.some((a) => (a.vendor ?? "") === r.cnaVendor && a.product === r.cnaProduct)) staleIssue(r, "cna_product");
     else {
       for (const [i, a] of cnaList.entries()) {
-        if (attributed[i] !== undefined || a.vendor !== r.cnaVendor || a.product !== r.cnaProduct) continue;
+        if (attributed[i] !== undefined || (a.vendor ?? "") !== r.cnaVendor || a.product !== r.cnaProduct) continue;
         const partial = r.productIds.some((p) => catalog.partialListProductIds.includes(p));
         const e = await entryRow(normalize, a, "cna", r.vendorId, r.productIds[0] ?? null, filedByVendorOf(r.vendorId), partial);
         const blocks =
