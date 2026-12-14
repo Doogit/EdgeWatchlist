@@ -98,8 +98,10 @@ const sonicwall: Profile = {
   // "7.0.1-5xxx" (nits row 278), "7.0.1-5***", "7.0.1-5??" (review r1 N2): the clean below would read them as
   // build 5. A run of x, or of the placeholder characters * ? #, right after a digit and not followed by a letter
   // or digit. Quotes and brackets are not placeholders ('7.3.3-7015 ("Gen7")'). The ".x" and ".*" train wildcards
-  // follow a dot; Gen6 suffixes ("28n") are letters.
-  placeholder: /\d(?:x+|[*?#]+)(?![a-z0-9])/i,
+  // follow a dot; Gen6 suffixes ("28n") are letters. A run with no digit before it is one too (review r2 N1): any
+  // run straight after "-" ("7.0.1-xxxx", "7.0.1-x"), and after "." a run of two or more or a ? or # ("7.0.1.xxxx"),
+  // since a single ".x" or ".*" is the train wildcard.
+  placeholder: /(?:\d|-)(?:x+|[*?#]+)(?![a-z0-9])|\.(?:x{2,}|[*?#]{2,}|[?#])(?![a-z0-9])/i,
   // Gen6 builds carry a letter suffix ("6.5.5.1-6n", "10.2.1.15-81sv"); it does not affect ordering.
   // Some records name the product first ("SonicOS 7.1.1-7040", CVE-2024-22394).
   clean: (s) => genericClean(stripSonicOs(s).replace(/(\d)[a-z]{1,3}$/i, "$1")),

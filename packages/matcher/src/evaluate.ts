@@ -56,7 +56,11 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
     const value = rule.value!;
     if (isOrderable(v) && isOrderable(value)) {
       const c = compareBuilds(v, value, buildAware);
-      return c === "incomparable" ? c : c === 0;
+      // Another build of a listed release (a beta, a re-spin) is not named by the record: neither in nor out
+      // (review r2 M2). A range bound orders builds; an exact names one.
+      if (c === "incomparable") return c;
+      if (c === 0) return true;
+      return buildAware && compareVersions(splitBuild(v)[0], splitBuild(value)[0]) === 0 ? "incomparable" : false;
     }
     return normalizeForEquality(v) === normalizeForEquality(value);
   }
@@ -263,6 +267,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const cleaned = (profile.clean ?? genericClean)(installed.version);
   const v = cleaned.value;
   const qualifier = installed.qualifier ?? cleaned.qualifier;
+  const buildAware = profile.buildAware === true;
   if (!/\d/.test(v)) return { status: "unverified", reason: "installed version has no version number" };
 
   // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train.
@@ -272,16 +277,16 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   let blocker: Verdict | undefined;
   let offTrain: Rule | undefined;
   // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
-  const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule)) || `could not evaluate: ${describe(rule)}`, rule });
+  const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule)) || `could not evaluate: ${describeRule(rule, buildAware)}`, rule });
   for (const rule of entry.rules) {
-    const hit = contains(rule, v, qualifier, trains, profile.buildAware === true);
+    const hit = contains(rule, v, qualifier, trains, buildAware);
     if (hit === true && rule.status === "affected") {
       // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
       if (rule.qualifier && !qualifier && profile.qualifierRestricts) {
         blocker ??= block(rule);
         continue;
       }
-      return { status: "affected", reason: describe(rule), rule };
+      return { status: "affected", reason: describeRule(rule, buildAware), rule };
     }
     if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
     // The vendor says nothing about this version's status: show it, do not guess.
@@ -309,7 +314,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const skip = withinTrainSkip(
     entry.rules.filter((r) => !excluded(r)),
     v,
-    profile.buildAware === true,
+    buildAware,
   );
   if (skip) return skip;
   return { status: "not_listed", reason: "outside every stated version; vendor declared no default" };
@@ -324,30 +329,17 @@ function trainHead(t: Token[]): Token[] | undefined {
   return head.some((x) => typeof x === "number") ? head : undefined;
 }
 
-// compareVersions, except undefined where the first difference is a number against a word ("3.5 Patch 3"
-// against "3.5.0"), whose order the record does not give. A missing part is 0 against a number and orders as in
-// compareVersions against a word ("14SU1a" is above "14SU1").
-function numericOrder(a: string, b: string): number | undefined {
-  const ta = tokenize(a);
-  const tb = tokenize(b);
-  for (let i = 0; i < Math.max(ta.length, tb.length); i++) {
-    const x = ta[i];
-    const y = tb[i];
-    if (x === y || (x === undefined && y === 0) || (y === undefined && x === 0)) continue;
-    if (x !== undefined && y !== undefined && typeof x !== typeof y) return undefined;
-    break;
-  }
-  return compareVersions(a, b);
-}
-
-// A listed release's trains: its own, and for a release padded with zeros ("7.3.1.0") that of its shorter
-// spelling ("7.3.1", train 7 3), since compareVersions makes the two equal (review r1 S1). Zeros are dropped only
-// down to three parts: "6.4.0" stays the 6.4 train, so listed 6.4.0 and 6.6.0 do not make one 6 train.
+// A listed release's trains: its own; for a release padded with zeros ("7.3.1.0") that of its shorter spelling
+// ("7.3.1", train 7 3); and for a release ending in a number ("9.23.1") that of its padded spelling ("9.23.1.0",
+// train 9 23 1), which is its own tokens. compareVersions makes each pair of spellings equal (review r1 S1, r2 M1).
+// Zeros are dropped only down to three parts: "6.4.0" stays the 6.4 train, so listed 6.4.0 and 6.6.0 do not make
+// one 6 train. The padded train is narrower than the release's own, so it joins nothing across trains.
 function trainsOf(value: string): Token[][] {
   const t = tokenize(value);
   let n = t.length;
   while (n > 3 && t[n - 1] === 0) n--;
-  return [trainHead(t), n < t.length ? trainHead(t.slice(0, n)) : undefined].filter((x): x is Token[] => x !== undefined);
+  const padded = typeof t[t.length - 1] === "number" ? t : undefined;
+  return [trainHead(t), n < t.length ? trainHead(t.slice(0, n)) : undefined, padded].filter((x): x is Token[] => x !== undefined);
 }
 
 // A version strictly between two listed affected exact releases of one train (same qualifier) is likely a
@@ -358,13 +350,14 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
   const base = (s: string) => (buildAware ? splitBuild(s)[0] : s);
   const tv = tokenize(base(v));
   const holds = (t: Token[]) => tv.length > t.length && t.every((x, i) => tv[i] === x);
-  // Below (-1) or above (1) v; equal, a build on one side only, or a first difference that is not two numbers
-  // ("3.5 Patch 3" against "3.5.0") is neither.
+  // Below (-1) or above (1) v; equal, or a build on one side only, is neither. A word where a peer has a number
+  // ("3.5 Patch 3" against "3.5.0") orders below every number, so such a version is never between two peers of
+  // one train (review r2 tests N4).
   const side = (value: string) => {
-    let c = numericOrder(base(v), base(value));
+    let c: number | undefined = compareVersions(base(v), base(value));
     if (c === 0 && buildAware) {
       const [vb, pb] = [splitBuild(v)[1], splitBuild(value)[1]];
-      c = vb === undefined || pb === undefined ? undefined : numericOrder(vb, pb);
+      c = vb === undefined || pb === undefined ? undefined : compareVersions(vb, pb);
     }
     return c === undefined || c === 0 ? 0 : c > 0 ? -1 : 1;
   };
@@ -390,7 +383,7 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
   const [lo, hi] = pair;
   return {
     status: "unverified",
-    reason: `the record lists ${safe(lo.value)} and ${safe(hi.value)} as affected but not ${safe(v)}, which falls between them; check the advisory`,
+    reason: `the record lists ${safe(showBuild(lo.value, buildAware))} and ${safe(showBuild(hi.value, buildAware))} as affected but not ${safe(showBuild(v, buildAware))}, which falls between them; check the advisory`,
     rule: lo.rule,
   };
 }
@@ -508,15 +501,20 @@ const UNPARSED_WHY = new Map<unknown, string>([
   ["generic:versionType", " (version type not supported)"],
 ]);
 
-export function describe(rule: Rule): string {
+// A build-aware profile's "X+N" (the clean's spelling) is shown as the vendor writes it, "X build N" (review r2 N3).
+const showBuild = (s: string, buildAware: boolean): string => (buildAware ? s.replace(/\+(\d+)$/, " build $1") : s);
+
+export const describe = (rule: Rule): string => describeRule(rule, false);
+
+function describeRule(rule: Rule, buildAware: boolean): string {
   switch (rule.kind) {
     case "all":
       return "all versions";
     case "exact":
-      return `version ${safe(rule.value ?? "")}`;
+      return `version ${safe(showBuild(rule.value ?? "", buildAware))}`;
     case "range": {
-      const lo = rule.lo !== undefined ? `>= ${safe(rule.lo)}` : "";
-      const hi = rule.hi !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${safe(rule.hi)}` : "";
+      const lo = rule.lo !== undefined ? `>= ${safe(showBuild(rule.lo, buildAware))}` : "";
+      const hi = rule.hi !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${safe(showBuild(rule.hi, buildAware))}` : "";
       const q = rule.qualifier ? ` (${safe(rule.qualifier)})` : "";
       return [lo, hi].filter(Boolean).join(" and ") + q || `the ${safe(rule.prefix ?? "")} train`;
     }
