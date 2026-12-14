@@ -12,6 +12,7 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
+// ops-status 1.3 (0024) added the kev-not-pulled-in rule, acked per CVE, with the optional kev_not_pulled_in_over_24h.
 // U3.7 added the held-jobs, queue-stale and stuck-running rules with the optional ops-status 1.2 queue fields.
 // D2 added the cvelist-data-lag rule with the optional cvelist_data_lag_seconds.
 // U2.1 added the unmapped-products and alias-reconcile-stale rules with
@@ -57,6 +58,8 @@ export interface OpsStatus {
   queue_depth?: number; // pending jobs, any kind
   oldest_pending_at?: string | null; // null = no pending job
   stuck_running_jobs?: number; // running jobs whose lease expired more than 1 hour ago
+  // Optional: a 1.2 server omits it (ops-status 1.3, 0024). CVE ids of KEV records not pulled in after 24 hours.
+  kev_not_pulled_in_over_24h?: string[];
 }
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
 export interface Rule {
@@ -65,6 +68,8 @@ export interface Rule {
   // A reason when the rule does not apply to this server (it predates the field); the rule then prints a NOTE skip
   // line instead of running.
   skip?: (s: OpsStatus) => string | null;
+  // The CVE ids a failing rule names, for a rule acked per CVE (PER_CVE_ACKABLE); see classify().
+  cves?: (s: OpsStatus) => readonly string[] | undefined;
 }
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export type FetchResult = { ok: true; body: string } | { ok: false; reason: string };
@@ -148,10 +153,22 @@ const ms = (s: string) => Date.parse(s);
 
 // The U3.7 queue fields come with ops-status 1.2. A server older than that (the check runs from main before the
 // ops-status deploy) omits them: skip the rule. From 1.2 a missing field fails the rule as "not reported".
-const queueSkip = (k: keyof OpsStatus) => (s: OpsStatus) =>
-  s[k] === undefined && Number(s.schema_version.split(".")[1]) < 2
-    ? `skipped: ops-status ${s.schema_version} does not serve ${k} (1.2 does)`
+const fieldSkip = (k: keyof OpsStatus, minor: number) => (s: OpsStatus) =>
+  s[k] === undefined && Number(s.schema_version.split(".")[1]) < minor
+    ? `skipped: ops-status ${s.schema_version} does not serve ${k} (1.${minor} does)`
     : null;
+const queueSkip = (k: keyof OpsStatus) => fieldSkip(k, 2);
+
+// ops-status 1.3 lists at most this many CVE ids (0024); a list this long may be cut, so the rule fails on it.
+export const KEV_NOT_PULLED_IN_MAX = 400;
+export const CVE_ID = /^CVE-\d{4}-\d{4,}$/;
+// A line names at most this many CVE ids, then "and N more", so it stays under the log line limit.
+const MAX_IDS_IN_LINE = 20;
+const idList = (ids: readonly string[]) =>
+  ids.length > MAX_IDS_IN_LINE
+    ? `${ids.slice(0, MAX_IDS_IN_LINE).join(", ")} and ${ids.length - MAX_IDS_IN_LINE} more`
+    : ids.join(", ");
+const records = (n: number) => `${n} KEV record${n === 1 ? "" : "s"}`;
 
 export const RULES: Rule[] = [
   {
@@ -227,6 +244,19 @@ export const RULES: Rule[] = [
       return s.stuck_running_jobs > 0 ? `${s.stuck_running_jobs} running jobs whose lease expired over 1 hour ago` : null;
     },
   },
+  // KEV records whose CNA data names no catalog vendor and that no attribution row pulls in, still open after 24
+  // hours (D-13, D-47 dated lines 2026-12-14). Acked per CVE (PER_CVE_ACKABLE), so a new one is a new failure.
+  {
+    id: "kev-not-pulled-in",
+    skip: fieldSkip("kev_not_pulled_in_over_24h", 3),
+    cves: (s) => s.kev_not_pulled_in_over_24h,
+    check: (s) => {
+      const ids = s.kev_not_pulled_in_over_24h;
+      if (ids === undefined) return "KEV records not pulled in not reported";
+      if (ids.length === 0) return null;
+      return `${records(ids.length)} not pulled in over 24 hours: ${idList(ids)}`;
+    },
+  },
 ];
 
 export function statusUrl(u: string | undefined): string {
@@ -284,7 +314,8 @@ export function parseStatus(body: string): ParseResult {
   if (dl !== undefined && dl !== null && (typeof dl !== "number" || !Number.isSafeInteger(dl) || dl < 0)) {
     p.push("cvelist_data_lag_seconds");
   }
-  // U3.7 queue fields: optional (a 1.1 server omits them), but present ones must be well formed.
+  // U3.7 queue fields: optional (a 1.1 server omits them), but present ones must be well formed. The 1.3 list joins
+  // them below.
   const queue: Record<string, unknown> = {};
   for (const k of ["held_jobs", "queue_depth", "stuck_running_jobs"]) {
     const v = o[k];
@@ -297,6 +328,12 @@ export function parseStatus(body: string): ParseResult {
     if (v === undefined) continue;
     if (v !== null && (typeof v !== "string" || !TS.test(v) || Number.isNaN(Date.parse(v)))) p.push(k);
     else queue[k] = v;
+  }
+  // ops-status 1.3: optional (a 1.2 server omits it); present, it must be a list of CVE ids.
+  const kev = o.kev_not_pulled_in_over_24h;
+  if (kev !== undefined) {
+    if (!Array.isArray(kev) || !kev.every((x) => typeof x === "string" && CVE_ID.test(x))) p.push("kev_not_pulled_in_over_24h");
+    else queue.kev_not_pulled_in_over_24h = kev;
   }
   if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
   const {
@@ -351,6 +388,16 @@ export interface Ack {
   until: string;
   reason: string;
 }
+// A rule on PER_CVE_ACKABLE names CVE ids; an ack covers one of them and has no ceiling. The rule fails while any
+// listed CVE has no ack within its window, and names only those.
+export interface CveAck {
+  rule: string;
+  cve: string;
+  since: string;
+  until: string;
+  reason: string;
+}
+export const PER_CVE_ACKABLE: ReadonlySet<string> = new Set(["kev-not-pulled-in"]);
 export const ACK_MAX_DAYS = 14;
 export const ACK_MAX_REASON = 200;
 // The metric may be missing or null (cvelist_data_lag_seconds); isWithin() then fails closed.
@@ -381,10 +428,18 @@ export function validateAcks(acks: readonly unknown[]): string[] {
     }
     const o = a as Record<string, unknown>;
     const name = `ack ${i} (${sanitize(typeof o.rule === "string" ? o.rule : String(o.rule), 40)})`;
-    if (typeof o.rule !== "string" || !Object.hasOwn(ACKABLE, o.rule)) problems.push(`${name}: rule is not ackable`);
-    else if (seen.has(o.rule)) problems.push(`${name}: duplicate rule`);
-    else seen.add(o.rule);
-    if (typeof o.ceiling !== "number" || !Number.isSafeInteger(o.ceiling) || o.ceiling < 0) problems.push(`${name}: bad ceiling`);
+    if (typeof o.rule === "string" && PER_CVE_ACKABLE.has(o.rule)) {
+      if (typeof o.cve !== "string" || !CVE_ID.test(o.cve)) problems.push(`${name}: bad cve`);
+      else if (seen.has(`${o.rule} ${o.cve}`)) problems.push(`${name}: duplicate cve`);
+      else seen.add(`${o.rule} ${o.cve}`);
+      if (o.ceiling !== undefined) problems.push(`${name}: a per-CVE ack has no ceiling`);
+    } else {
+      if (typeof o.rule !== "string" || !Object.hasOwn(ACKABLE, o.rule)) problems.push(`${name}: rule is not ackable`);
+      else if (seen.has(o.rule)) problems.push(`${name}: duplicate rule`);
+      else seen.add(o.rule);
+      if (typeof o.ceiling !== "number" || !Number.isSafeInteger(o.ceiling) || o.ceiling < 0) problems.push(`${name}: bad ceiling`);
+      if (o.cve !== undefined) problems.push(`${name}: cve is only for a per-CVE rule`);
+    }
     const since = dayMs(o.since);
     const until = dayMs(o.until);
     if (since === null) problems.push(`${name}: bad since`);
@@ -412,7 +467,7 @@ const isWithin = (v: unknown, ceiling: number): boolean => typeof v === "number"
 const describeMetric = (v: unknown): string => (typeof v === "number" && Number.isFinite(v) ? String(v) : "an invalid count, treated as");
 
 // `acks` must already have passed validateAcks (runOpsCheck does that).
-export function classify(s: OpsStatus, now: Date, acks: readonly Ack[], rules: Rule[] = RULES): Classified {
+export function classify(s: OpsStatus, now: Date, acks: readonly (Ack | CveAck)[], rules: Rule[] = RULES): Classified {
   const out: Classified = { fails: [], warns: [], notes: [] };
   const today = now.toISOString().slice(0, 10);
   for (const r of rules) {
@@ -422,7 +477,11 @@ export function classify(s: OpsStatus, now: Date, acks: readonly Ack[], rules: R
       continue;
     }
     const m = r.check(s, now);
-    const a = acks.find((x) => x.rule === r.id);
+    if (PER_CVE_ACKABLE.has(r.id)) {
+      classifyPerCve(r, m, r.cves?.(s), acks.filter((x): x is CveAck => x.rule === r.id && "cve" in x), today, out);
+      continue;
+    }
+    const a = acks.find((x): x is Ack => x.rule === r.id && "ceiling" in x);
     const metric = a ? ACKABLE[a.rule] : undefined;
     if (m === null) {
       if (a) out.notes.push(`ack for ${r.id} is no longer needed; remove it`);
@@ -435,6 +494,40 @@ export function classify(s: OpsStatus, now: Date, acks: readonly Ack[], rules: R
     else out.warns.push(`${line} (ACK until ${a.until}, ceiling ${a.ceiling}: ${sanitize(a.reason, ACK_MAX_REASON)})`);
   }
   return out;
+}
+
+// One FAIL line naming the listed CVEs with no ack in its window (and those whose ack expired); one WARN line per
+// ack window and reason for the acked ones; a NOTE for an ack whose CVE is no longer listed. A list at the server's
+// cap fails whatever the acks: CVEs past the cap are not shown.
+function classifyPerCve(r: Rule, m: string | null, ids: readonly string[] | undefined, acks: CveAck[], today: string, out: Classified) {
+  // A list the server did not report says nothing about which acks are still needed.
+  if (ids !== undefined) {
+    const listed = new Set(ids);
+    for (const a of acks) if (!listed.has(a.cve)) out.notes.push(`ack for ${r.id} ${a.cve} is no longer needed; remove it`);
+  }
+  if (m === null) return;
+  if (ids === undefined || ids.length === 0) {
+    out.fails.push(`${r.id}: ${m}`);
+    return;
+  }
+  const unacked: string[] = [];
+  const expired: string[] = [];
+  const warned = new Map<string, string[]>();
+  for (const id of ids) {
+    const a = acks.find((x) => x.cve === id);
+    if (!a || today < a.since) unacked.push(id);
+    else if (today > a.until) expired.push(`${id} (until ${a.until})`);
+    else {
+      const k = `ACK until ${a.until}: ${sanitize(a.reason, ACK_MAX_REASON)}`;
+      warned.set(k, [...(warned.get(k) ?? []), id]);
+    }
+  }
+  const parts: string[] = [];
+  if (unacked.length) parts.push(`${records(unacked.length)} not pulled in over 24 hours with no ack: ${idList(unacked)}`);
+  if (expired.length) parts.push(`ack expired for ${idList(expired)}`);
+  if (ids.length >= KEV_NOT_PULLED_IN_MAX) parts.push(`the list is at the ops-status cap of ${KEV_NOT_PULLED_IN_MAX}; more may be missing`);
+  if (parts.length) out.fails.push(`${r.id}: ${parts.join("; ")}`);
+  for (const [k, v] of warned) out.warns.push(`${r.id}: ${records(v.length)} not pulled in over 24 hours: ${idList(v)} (${k})`);
 }
 
 const cell = (t: string) => t.replace(/\|/g, "\\|");

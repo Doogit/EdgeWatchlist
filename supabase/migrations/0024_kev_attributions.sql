@@ -30,7 +30,10 @@
 --    no entry at all, which the sweep would read as an orphan. Only a person resolves it.
 --    Every other unmapped_product issue behaves as before (all open ones carry an empty
 --    raw_value on hosted, 2026-12-14).
--- Everything else in the redefined functions is 0011's (or 0021's) text unchanged.
+-- 6. ops_status.kev_not_pulled_in_over_24h (ops-status 1.3, additive): the CVE ids of KEV
+--    records still not pulled in after 24 hours, for the ops check's kev-not-pulled-in rule.
+--    ops.refresh_status() is 0022's text plus this one column.
+-- Everything else in the redefined functions is 0011's (or 0021's, or 0022's) text unchanged.
 
 -- ============================================================ table
 create table public.kev_attributions (
@@ -989,3 +992,75 @@ revoke all on function ops.alias_resolve_key(bigint, text) from public, anon, au
 revoke all on function ops.affected_entries_resolve_trg() from public, anon, authenticated, service_role;
 revoke all on function ops.ingest_issues_resolve_trg() from public, anon, authenticated, service_role;
 revoke all on function ops.alias_reconcile() from public, anon, authenticated, service_role;
+
+-- ============================================================ ops_status (ops-status 1.3)
+-- The CVE ids, sorted, of open invalid_record issues with ingest-kev's "names no catalog
+-- vendor" text first seen over 24 hours ago: KEV records nothing pulled in. ingest-kev
+-- (handler.ts) writes the text; ingest_kev_apply resolves the issue once the record is
+-- stored. At most 400 ids, so the public body stays far under the ops check's 16 KiB limit
+-- (400 ids is about 7 KiB); the ops check fails a list at the cap, since more may be missing.
+-- Only ids that are CVE ids are listed (ingest-kev writes only feed ids that are), and the
+-- column check refuses anything else, so the served field holds no free text.
+alter table public.ops_status add column kev_not_pulled_in_over_24h text[] not null default '{}'
+  check (pg_catalog.cardinality(kev_not_pulled_in_over_24h) <= 400
+         and pg_catalog.array_to_string(kev_not_pulled_in_over_24h, ',')
+             ~ '^(CVE-[0-9]{4}-[0-9]{4,}(,CVE-[0-9]{4}-[0-9]{4,})*)?$');
+
+-- 0022's definition plus kev_not_pulled_in_over_24h. Nothing else changes.
+create or replace function ops.refresh_status() returns void
+language sql security definer set search_path = '' as $$
+  insert into public.ops_status (id, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures,
+                                 unmapped_over_24h, alias_reconcile_last_ok_at, held_jobs, oldest_held_at, cvelist_data_lag_seconds,
+                                 queue_depth, oldest_pending_at, stuck_running_jobs, kev_not_pulled_in_over_24h)
+  select 1, pg_catalog.now(),
+    (select last_ok_at from public.ingest_state where source = 'cvelist'),
+    (select last_ok_at from public.ingest_state where source = 'kev'),
+    (select last_ok_at from public.ingest_state where source = 'epss'),
+    (select count(*) from public.jobs
+      where status = 'failed' and coalesce(dedup_key, '') not like 'anon-check-selftest-%'),
+    (select count(*) from ops.function_failures()),
+    (select count(*) from public.ingest_issues
+      where kind = 'unmapped_product' and resolved_at is null
+        and first_seen_at < pg_catalog.now() - interval '24 hours'),
+    (select last_ok_at from ops.alias_reconcile_state where id = 1),
+    (select count(*) from public.jobs where status = 'pending' and kind not in (
+       'renormalize_cve', 'publish_vendor', 'publish_signals', 'publish_catalog', 'publish_index',
+       'publish_safe_versions', 'collect_old_files')),
+    (select pg_catalog.min(created_at) from public.jobs where status = 'pending' and kind not in (
+       'renormalize_cve', 'publish_vendor', 'publish_signals', 'publish_catalog', 'publish_index',
+       'publish_safe_versions', 'collect_old_files')),
+    (select case when r.lag ~ '^[0-9]{1,9}(\.[0-9]+)?$' then pg_catalog.round(r.lag::numeric)::integer end
+       from (select case when pg_catalog.jsonb_typeof(stats->'lag_seconds') = 'number' then stats->>'lag_seconds' end as lag
+               from public.ingest_runs
+              where source = 'cvelist' and status = 'ok' and finished_at is not null and stats->>'backfill' is null
+              order by finished_at desc, id desc
+              limit 1) r),
+    (select count(*) from public.jobs
+      where status = 'pending' and coalesce(dedup_key, '') not like 'anon-check-selftest-%'),
+    (select pg_catalog.min(created_at) from public.jobs
+      where status = 'pending' and coalesce(dedup_key, '') not like 'anon-check-selftest-%'),
+    (select count(*) from public.jobs
+      where status = 'running' and locked_until < pg_catalog.now() - interval '1 hour'
+        and coalesce(dedup_key, '') not like 'anon-check-selftest-%'),
+    (select coalesce(pg_catalog.array_agg(k.cve_id order by k.cve_id), '{}')
+       from (select distinct i.cve_id from public.ingest_issues i
+              where i.kind = 'invalid_record' and i.resolved_at is null
+                and i.first_seen_at < pg_catalog.now() - interval '24 hours'
+                and pg_catalog.starts_with(i.raw_value, 'record names no catalog vendor in its CNA data; not pulled in')
+                and i.cve_id ~ '^CVE-[0-9]{4}-[0-9]{4,}$'
+              order by i.cve_id
+              limit 400) k)
+  on conflict (id) do update set
+    generated_at = excluded.generated_at, cvelist_last_ok_at = excluded.cvelist_last_ok_at,
+    kev_last_ok_at = excluded.kev_last_ok_at, epss_last_ok_at = excluded.epss_last_ok_at,
+    failed_jobs = excluded.failed_jobs, function_failures = excluded.function_failures,
+    unmapped_over_24h = excluded.unmapped_over_24h,
+    alias_reconcile_last_ok_at = excluded.alias_reconcile_last_ok_at,
+    held_jobs = excluded.held_jobs, oldest_held_at = excluded.oldest_held_at,
+    cvelist_data_lag_seconds = excluded.cvelist_data_lag_seconds,
+    queue_depth = excluded.queue_depth, oldest_pending_at = excluded.oldest_pending_at,
+    stuck_running_jobs = excluded.stuck_running_jobs,
+    kev_not_pulled_in_over_24h = excluded.kev_not_pulled_in_over_24h;
+$$;
+-- create or replace keeps 0022's grants; restated so this file reads on its own.
+revoke all on function ops.refresh_status() from public, anon, authenticated, service_role;
