@@ -15,6 +15,11 @@ export interface CatalogFile {
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VERSION_HINT_MAX = 200;
+const CVE_ID = /^CVE-\d{4}-\d{4,}$/;
+// Alias vendor strings that name no vendor (D-48, 2026-12-14): the matcher's "no value" strings
+// (packages/matcher/src/normalize.ts NA) and "IntelliShield". Ingest reads every alias vendor string as one of the
+// vendor's strings, so such an alias would pull every record with that vendor, from any assigner, into this vendor.
+const NO_VENDOR = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable", "intellishield"]);
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -166,7 +171,30 @@ function checkShape(j: unknown, todayUtc: string): string[] {
   };
 
   if (!isObj(j)) return ["top level must be an object"];
-  unknownKeys(j, ["vendor", "products", "out_of_scope"], "");
+  unknownKeys(j, ["vendor", "products", "out_of_scope", "kev_attributions"], "");
+
+  // Optional (D-13, 2026-12-14): KEV records whose CNA vendor names no catalog vendor, put on this file's products
+  // by hand. Pinned to the record's assigner org id and its exact CNA strings; absent is the same as empty.
+  if (j.kev_attributions !== undefined) {
+    if (!Array.isArray(j.kev_attributions)) out.push("kev_attributions: must be an array");
+    else
+      j.kev_attributions.forEach((r, i) => {
+        const rp = `kev_attributions[${i}]`;
+        if (!isObj(r)) {
+          out.push(`${rp}: must be an object`);
+          return;
+        }
+        unknownKeys(r, ["cve_id", "assigner_org_id", "cna_vendor", "cna_product", "products", "basis", "reviewed"], rp);
+        if (typeof r.cve_id !== "string" || !CVE_ID.test(r.cve_id)) out.push(`${rp}.cve_id: must be a CVE id such as CVE-2017-6739`);
+        if (typeof r.assigner_org_id !== "string" || !UUID.test(r.assigner_org_id)) out.push(`${rp}.assigner_org_id: must be a lowercase UUID`);
+        // Compared exactly with the record's CNA strings; the vendor may be empty (an empty CNA vendor).
+        if (typeof r.cna_vendor !== "string") out.push(`${rp}.cna_vendor: must be a string`);
+        str(r, "cna_product", rp);
+        strArray(r, "products", rp, "nonempty");
+        str(r, "basis", rp);
+        if (!isDate(r.reviewed)) out.push(`${rp}.reviewed: must be a YYYY-MM-DD date`);
+      });
+  }
 
   // Optional: known strings that map to no product, with a reason (D-13). Seeded as
   // product_aliases rows with product_id null; absent is the same as empty.
@@ -313,6 +341,7 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
   const vendors = new Map<string, string>(); // slug -> path
   const products = new Map<string, string>();
   const aliases = new Map<string, string>();
+  const attributed = new Map<string, string>(); // kev_attributions cve_id -> path
 
   if (files.length === 0) return [{ file: "(none)", message: "no vendor files found" }];
 
@@ -354,6 +383,8 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
 
       (p.aliases as { vendor: string; product: string }[]).forEach((a, n) => {
         if (notDeclared(a.vendor)) add(`products[${i}].aliases[${n}]: vendor "${a.vendor}" is not in vendor.vendor_strings`);
+        if (NO_VENDOR.has(a.vendor.trim().toLowerCase()))
+          add(`products[${i}].aliases[${n}]: vendor "${a.vendor}" names no vendor; use the vendor's real vendor string, or a kev_attributions row`);
         const key = aliasKey(a.vendor, a.product);
         const prevA = aliases.get(key);
         if (prevA === undefined) {
@@ -376,6 +407,23 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
       }
       const where = prevA === f.path ? "earlier in this file" : `in ${basename(prevA)}`;
       add(`out_of_scope[${n}]: duplicate alias "${e.vendor}" / "${e.product}" (already ${where})`);
+    });
+
+    // kev_attributions: products of this file only (a retired or out-of-scope product is not one), each CVE in
+    // one row of one file, and a cna_product that no alias of this file already maps.
+    const slugs = new Set(prods.map((p) => p.slug as string));
+    const aliasProducts = new Set(prods.flatMap((p) => (p.aliases as { product: string }[]).map((a) => norm(a.product))));
+    const rows = ((json as Obj).kev_attributions ?? []) as { cve_id: string; cna_product: string; products: string[] }[];
+    rows.forEach((r, k) => {
+      const rp = `kev_attributions[${k}]`;
+      r.products.forEach((s, m) => {
+        if (!slugs.has(s)) add(`${rp}.products[${m}]: no active product "${s}" in this vendor file`);
+      });
+      const prevC = attributed.get(r.cve_id);
+      if (prevC === undefined) attributed.set(r.cve_id, f.path);
+      else add(`${rp}: ${r.cve_id} is already attributed ${prevC === f.path ? "earlier in this file" : `in ${basename(prevC)}`}`);
+      if (aliasProducts.has(norm(r.cna_product)))
+        add(`${rp}.cna_product: "${r.cna_product}" is an alias product string of this vendor; the alias already maps it`);
     });
   }
   return issues;
