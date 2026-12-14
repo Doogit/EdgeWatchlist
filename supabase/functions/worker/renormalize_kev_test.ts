@@ -4,6 +4,7 @@
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { type Catalog, parseRecord } from "../ingest-cves/parse.ts";
 import { attributionRows, KEV_IDS, kevCatalog, PID, recordOf } from "../ingest-cves/fixtures/kev-na-groups.ts";
+import CISCO_2026 from "../ingest-cves/fixtures/cisco-CVE-2026-20191.json" with { type: "json" };
 import { type ApplyArgs, type DescopeArgs, makeRenormalizeHandler } from "./renormalize.ts";
 
 function eq(got: unknown, want: unknown, what: string): void {
@@ -93,6 +94,41 @@ Deno.test("Q2-W2 a gate record whose CVE left KEV is descoped with no stale issu
   const r = await runOn(cveId, kevCatalog() as unknown as Catalog, offKev(cveId));
   eq([r.applied.length, r.descoped.length], [0, 1], "descoped, not applied");
   eq(r.descoped[0].issues.filter((x) => x.raw_value.startsWith(STALE)), [], "no stale issue");
+});
+
+Deno.test("Q2-W4 a since_2024 record whose vendor left the catalog is descoped on re-normalisation, not failed", async () => {
+  const cveId = "CVE-2026-20191";
+  const rec = CISCO_2026;
+  const text = JSON.stringify(rec);
+  const full = kevCatalog() as unknown as Catalog;
+  const ingest = await parseRecord(text, { cveId, upstreamAt: rec.cveMetadata.dateUpdated }, full);
+  if (ingest.kind !== "record") throw new Error(`ingest: expected record, got ${ingest.kind}`);
+  const ciscoId = full.vendors.find((v) => v.slug === "cisco")?.id;
+  const noCisco: Catalog = {
+    ...full,
+    vendors: full.vendors.filter((v) => v.id !== ciscoId),
+    aliases: full.aliases.filter((a) => a.vendorId !== ciscoId),
+    kevAttributions: (full.kevAttributions ?? []).filter((a) => a.vendorId !== ciscoId),
+  };
+  const applied: ApplyArgs[] = [];
+  const descoped: DescopeArgs[] = [];
+  const handler = makeRenormalizeHandler({
+    version: NORMALIZER_VERSION,
+    loadRecord: () => Promise.resolve({ raw: jsonbOrder(ingest.row.raw), rawSha256: ingest.row.raw_sha256 }),
+    catalog: noCisco,
+    apply: (a) => {
+      applied.push(a);
+      return Promise.resolve(a.entries.length);
+    },
+    descope: (a) => {
+      descoped.push(a);
+      return Promise.resolve(1);
+    },
+  });
+  await handler({ id: 9, kind: "renormalize_cve", payload: { cve_id: cveId, normalizer_version: NORMALIZER_VERSION }, dedup_key: `renormalize_cve:${cveId}`, attempts: 1, max_attempts: 5 });
+  eq([applied.length, descoped.length], [0, 1], "descoped, not applied");
+  eq([descoped[0].cveId, descoped[0].rawSha256], [cveId, ingest.row.raw_sha256], "descope args");
+  eq(descoped[0].issues.filter((x) => x.raw_value.startsWith(STALE)), [], "no stale issue (no attribution row)");
 });
 
 Deno.test("Q2-W3 a widened attribution row reaches a stored record on re-normalisation (2 products, then 3)", async () => {

@@ -93,6 +93,21 @@ test('Q2-L1 an alias whose vendor string is "IntelliShield" is rejected', () => 
   expectIssue([cisco([], "IntelliShield")], "cisco.json", /products\[0\]\.aliases\[1\]: vendor "IntelliShield"/);
 });
 
+// A gate record whose CNA product is "n/a" must give unmapped_product, never hit an out-of-scope or alias key silently.
+test("Q2-L7 an out_of_scope entry whose product string is in the NA set is rejected (n/a, Unknown)", () => {
+  for (const na of ["n/a", "Unknown"]) {
+    const f = cisco([]);
+    f.out_of_scope = [{ source: "cna", vendor: "Cisco", product: na, reason: "x" }];
+    expectIssue([f], "cisco.json", new RegExp(`out_of_scope\\[0\\]: product "${na.replace("/", "\\/")}" names no product`));
+  }
+});
+
+test("Q2-L7 an alias whose product string is in the NA set is rejected", () => {
+  const f = cisco([]);
+  f.products[0].aliases.push({ source: "cna", vendor: "Cisco", product: "N/A" });
+  expectIssue([f], "cisco.json", /products\[0\]\.aliases\[1\]: product "N\/A" names no product/);
+});
+
 test("Q2-L2 a row naming a product slug that is not in its vendor file is rejected (unknown, retired or out of scope)", () => {
   expectIssue([cisco([row({ products: ["cisco-ios-software", "cisco-nope"] })])], "cisco.json", /kev_attributions\[0\]\.products\[1\]: .*"cisco-nope"/);
 });

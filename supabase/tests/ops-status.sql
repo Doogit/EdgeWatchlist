@@ -411,7 +411,7 @@ insert into public.ingest_issues (kind, cve_id, raw_value, first_seen_at, resolv
 select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
 select is(pg_temp.val($q$select kev_not_pulled_in_bad_ids || ' ' || kev_not_pulled_in_over_24h::text from public.ops_status$q$),
   '2 {CVE-2020-5555}',
-  'K8 open rows over 24 hours whose cve_id is not a CVE id are counted, not listed; younger and resolved ones are not');
+  'K9 open rows over 24 hours whose cve_id is not a CVE id are counted, not listed; younger and resolved ones are not');
 
 -- ----------------------------------------------------------------- schedule
 

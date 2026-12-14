@@ -299,6 +299,7 @@ function fakeApi(over: Record<string, Route> = {}) {
         ? { status: 200, body: rows.partial }
         : { status: 400, body: { message: "products query without partial_exact_lists=is.true" } },
     cve_records: () => ({ status: 200, body: [] }),
+    "rpc/catalog_kev": () => ({ status: 200, body: { kev_ids: [], attributions: [] } }),
     "rpc/ingest_cvelist_start": () => ({ status: 200, body: { run_id: ++runId, cursor: CURSOR } }),
     "rpc/ingest_cvelist_apply": (b) => ({
       status: 200,
@@ -561,6 +562,47 @@ test("restDb storedIds pages through every stored cve_id by key (cve_id=gt.<last
   const ids = await restDb(URL_, KEY, api.fetch).storedIds();
   assert.equal(ids.size, all.length);
   assert.ok(api.calls.every((c) => new URL(c.url).searchParams.get("order") === "cve_id"));
+});
+
+test("restDb catalog reads catalog_kev: a stored KEV record with an attribution row is applied as a record, never sent descoped", async () => {
+  // CVE-2004-1464: MITRE-filed, vendor and product "n/a", attributed to Cisco by a catalog row.
+  const KEV_NA = fileURLToPath(new URL("../../supabase/functions/ingest-cves/fixtures/kev-na-48.json", import.meta.url));
+  const rec = (JSON.parse(readFileSync(KEV_NA, "utf8")) as Json[]).find((r) => r.cveMetadata.cveId === "CVE-2004-1464");
+  assert.ok(rec, "fixture record present");
+  const rows = catalogRows();
+  const cisco = rows.vendors.find((v) => v.slug === "cisco");
+  assert.ok(cisco);
+  const productId = rows.aliases.find((a) => a.vendor_id === cisco.id)?.product_id;
+  assert.equal(typeof productId, "number");
+  const kev = {
+    kev_ids: ["CVE-2004-1464"],
+    attributions: [
+      {
+        vendor_id: cisco.id,
+        cve_id: "CVE-2004-1464",
+        assigner_org_id: rec.cveMetadata.assignerOrgId,
+        cna_vendor: "n/a",
+        cna_product: "n/a",
+        product_ids: [productId],
+      },
+    ],
+  };
+  const api = fakeApi({
+    "rpc/catalog_kev": () => ({ status: 200, body: kev }),
+    cve_records: () => ({ status: 200, body: [{ cve_id: "CVE-2004-1464", record_updated_at: null }] }),
+  });
+  const m = mainDeps(api.fetch, memSource({ "CVE-2004-1464.json": JSON.stringify(rec) }));
+  assert.equal(await main(["--from", "2005-02-13", "--to", "2005-02-13", "--dir", FIX], ENV, m.d), 0, m.all());
+  assert.equal(api.count("rpc/catalog_kev"), 1, "catalog_kev is read once");
+  const applies = api.calls.filter((c) => c.path === "rpc/ingest_cvelist_apply").map((c) => JSON.parse(c.body));
+  assert.deepEqual(
+    applies.flatMap((b) => b.p_records.map((r: Json) => r.cve_id)),
+    ["CVE-2004-1464"],
+  );
+  assert.deepEqual(
+    applies.flatMap((b) => b.p_descoped.map((r: Json) => r.cve_id)),
+    [],
+  );
 });
 
 test("a REJECTED record published in the window is sent as a withdrawn row", async () => {
