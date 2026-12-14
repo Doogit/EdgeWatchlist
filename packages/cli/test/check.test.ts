@@ -955,11 +955,15 @@ async function commandRun(csvAt: (dir: string) => string, csvBytes: Uint8Array |
     for (const name of mem.files.keys()) await Deno.remove(`${dir}/data/${name}`);
     for (const sub of ["data/v1/vendors", "data/v1", "data"]) await Deno.remove(`${dir}/${sub}`);
     // U4.6: a finished check writes the client's history under dirs.state.
+    let hasState = false;
     try {
+      hasState = Deno.statSync(`${dir}/state`).isDirectory;
+    } catch {
+      // no state folder: the check stopped before it wrote history
+    }
+    if (hasState) {
       for (const f of Deno.readDirSync(`${dir}/state`)) await Deno.remove(`${dir}/state/${f.name}`);
       await Deno.remove(`${dir}/state`);
-    } catch (e) {
-      if (!(e instanceof Deno.errors.NotFound)) throw e;
     }
     await Deno.remove(dir);
   }

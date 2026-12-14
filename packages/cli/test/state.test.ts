@@ -222,10 +222,16 @@ Deno.test("U4.6 (+) exit check, through runCheck: a CVE the vendor file publishe
     const w1 = fileStateWriter({ dir, now: () => T1, store });
     const r1 = await runCheck({ csv: inv, store, now: fresh, stateWriter: w1 });
     assert.ok(r1.ok);
-    await rewriteVendor(store, "fortinet", (f) => (f.cves.find((x: Json) => x.id === "CVE-2025-43892").state = "withdrawn"));
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.cves.find((x: Json) => x.id === "CVE-2025-43892").state = "withdrawn";
+    });
     let history: HistoryView | undefined;
     const w2 = fileStateWriter({ dir, now: () => T2, store });
-    const r2 = await runCheck({ csv: inv, store, now: fresh, stateWriter: w2, outputWriter: { write: (_r, h) => void (history = h as HistoryView) } });
+    const r2 = await runCheck({ csv: inv, store, now: fresh, stateWriter: w2, outputWriter: {
+      write: (_r, h) => {
+        history = h as HistoryView;
+      },
+    } });
     assert.ok(r2.ok);
     assert.equal(history?.get(2, "CVE-2025-43892")?.change, "withdrawn");
   });
@@ -235,7 +241,9 @@ Deno.test("U4.6 (+) nit: a withdrawn CVE is found in the vendor file even when n
   await withDir(async (dir) => {
     const store = await checkStore();
     await runOnce(dir, result([dev(2, "Acme", "fw-edge-01", [item("CVE-2025-43892", "affected")])]), T1);
-    await rewriteVendor(store, "fortinet", (f) => (f.cves.find((x: Json) => x.id === "CVE-2025-43892").state = "withdrawn"));
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.cves.find((x: Json) => x.id === "CVE-2025-43892").state = "withdrawn";
+    });
     // The device is unverified as a whole this run, so check read no fortinet file and result.withdrawn is empty.
     const h = await runOnce(dir, result([dev(2, "Acme", "fw-edge-01", [], "unverified", "data_out_of_sync")], []), T2, { store });
     assert.equal(h.get(2, "CVE-2025-43892")?.change, "withdrawn");
@@ -431,7 +439,11 @@ Deno.test("U4.6 (+): the check command writes the client's state file under dirs
     const e = console.error;
     const l = console.log;
     let text = "";
-    console.error = console.log = (...a: unknown[]) => void (text += `${a.join(" ")}\n`);
+    const capture = (...a: unknown[]) => {
+      text += `${a.join(" ")}\n`;
+    };
+    console.error = capture;
+    console.log = capture;
     try {
       const dirs = { data: `${root}/data`, state: `${root}/state`, config: `${root}/config` };
       assert.equal(await checkCommand(["--inventory", csvPath], dirs, { now: fresh }), 0);
@@ -464,7 +476,11 @@ Deno.test("U4.6 (-): the check command gives exit 2 and the state error's text w
     const e = console.error;
     const l = console.log;
     let text = "";
-    console.error = console.log = (...a: unknown[]) => void (text += `${a.join(" ")}\n`);
+    const capture = (...a: unknown[]) => {
+      text += `${a.join(" ")}\n`;
+    };
+    console.error = capture;
+    console.log = capture;
     let code: number;
     try {
       code = await checkCommand(["--inventory", csvPath], { data: `${root}/data`, state: `${root}/state`, config: `${root}/config` }, { now: fresh });
