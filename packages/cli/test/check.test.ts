@@ -475,21 +475,25 @@ const FORTIOS_725 = csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,"]);
 Deno.test("U4.5 r1 (-) D-13: an unmapped product string's CVEs are unverified items on every device of the vendor", async () => {
   const store = await checkStore();
   await rewriteVendor(store, "fortinet", (f) => {
-    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2026-99999"] }];
+    // Two listed strings: neither one, nor the pair, makes the device unverified as a whole (D-13, 2026-12-14).
+    f.unmapped_products = [
+      { product_raw: "FortiOS-6K7K", cves: ["CVE-2026-99999"] },
+      { product_raw: "FortiOS-X", cves: ["CVE-2026-99998", "CVE-2026-99999"] },
+    ];
   });
   const r = await ok(ONE_FORTIOS, store);
   const d = byLine(r, 2);
-  // D-13 (and ARCHITECTURE 7): any unmapped string leaves every device of the vendor unverified; the
-  // per-CVE items are kept beside that.
-  assert.equal(d.status, "unverified");
-  assert.equal(d.code, "unmapped_product");
-  const item = d.items.find((i) => i.cve === "CVE-2026-99999");
-  assert.ok(item, "the unmapped CVE is listed");
-  assert.equal(item.verdict, "unverified");
-  assert.equal(item.code, "unmapped_product");
-  assert.equal(item.priority?.level, "check");
-  assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 1, not_listed: 0 });
-  assert.equal(r.counts.unverified, 1);
+  assert.equal(d.status, "checked");
+  assert.equal(d.code, null);
+  for (const id of ["CVE-2026-99998", "CVE-2026-99999"]) {
+    const items = d.items.filter((i) => i.cve === id);
+    assert.equal(items.length, 1, `${id} is one item, though two strings list it`);
+    assert.equal(items[0].verdict, "unverified");
+    assert.equal(items[0].code, "unmapped_product");
+    assert.equal(items[0].priority?.level, "check");
+  }
+  assert.deepEqual(d.counts, { affected: 0, unverified: 2, not_affected: 1, not_listed: 0 });
+  assert.equal(r.counts.unverified, 2);
 });
 
 Deno.test("U4.5 r1 (-) D-13: an unmapped string with no CVE list leaves the device unverified, items kept", async () => {
@@ -502,6 +506,88 @@ Deno.test("U4.5 r1 (-) D-13: an unmapped string with no CVE list leaves the devi
   assert.equal(d.code, "unmapped_product");
   assert.equal(d.items.length, 1, "the matcher item is still shown");
   assert.equal(d.counts.unverified, 1);
+});
+
+Deno.test("D-13 2026-12-14 (+) an unmapped string with a CVE list: the device stays checked, only the listed CVE is unverified", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2026-99999"] }];
+  });
+  const r = await ok(ONE_FORTIOS, store);
+  const d = byLine(r, 2);
+  assert.equal(d.status, "checked");
+  assert.equal(d.code, null);
+  assert.equal(d.reason, null);
+  assert.deepEqual(
+    d.items.map((i) => [i.cve, i.verdict, i.code]).sort(),
+    [["CVE-2025-43892", "not_affected", null], ["CVE-2026-99999", "unverified", "unmapped_product"]],
+    "the mapped item keeps its verdict; only the listed CVE is unverified",
+  );
+  assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 1, not_listed: 0 });
+  assert.deepEqual(r.counts, d.counts);
+});
+
+Deno.test("D-13 2026-12-14 (-) one string with a CVE list and one without: the vendor's devices are still unverified as a whole", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2026-99999"] }, { product_raw: "FortiOS-X" }];
+  });
+  const d = byLine(await ok(ONE_FORTIOS, store), 2);
+  assert.equal(d.status, "unverified");
+  assert.equal(d.code, "unmapped_product");
+  assert.match(d.reason ?? "", /any CVE of the vendor may apply/);
+  assert.ok(d.items.some((i) => i.cve === "CVE-2026-99999" && i.code === "unmapped_product"), "the listed CVE is still an item");
+  // The listed item already counts one unverified, so the device's own is not added (no double count).
+  assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 1, not_listed: 0 });
+});
+
+Deno.test("D-13 2026-12-14 (-) an unlisted string before a listed one still makes the device unverified (order does not matter)", async () => {
+  for (const unlisted of [{ product_raw: "FortiOS-A" }, { product_raw: "FortiOS-A", cves: [] }]) {
+    const store = await checkStore();
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.unmapped_products = [unlisted, { product_raw: "FortiOS-B", cves: ["CVE-2026-99999"] }];
+    });
+    const d = byLine(await ok(ONE_FORTIOS, store), 2);
+    assert.equal(d.status, "unverified", JSON.stringify(unlisted));
+    assert.equal(d.code, "unmapped_product");
+  }
+});
+
+Deno.test("D-13 (-) a listed CVE also named in missing-records is one item, never two", async () => {
+  const store = await checkStore({ missing: [{ vendor: "fortinet", cve: "CVE-2026-99999", reason: MISSING_REASON }] });
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2026-99999"] }];
+  });
+  const d = byLine(await ok(ONE_FORTIOS, store), 2);
+  const items = d.items.filter((i) => i.cve === "CVE-2026-99999");
+  assert.deepEqual(items.map((i) => [i.verdict, i.code]), [["unverified", "unmapped_product"]]);
+  assert.equal(d.counts.unverified, 1);
+});
+
+Deno.test("D-13 (-) a mapped unverified item for a listed CVE stays as it is, not replaced", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    for (const e of f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries) e.rules = "not rules";
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2025-43892"] }];
+  });
+  const d = byLine(await ok(ONE_FORTIOS, store), 2);
+  assert.equal(d.items.length, 1);
+  assert.equal(d.items[0].verdict, "unverified");
+  assert.equal(d.items[0].code, null, "the mapped item is kept, not replaced by the unmapped_product one");
+  assert.equal(d.status, "checked");
+});
+
+Deno.test("D-13 2026-12-14 (-) an unmapped string with an empty CVE list narrows nothing: the device is unverified as a whole", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: [] }];
+  });
+  const d = byLine(await ok(ONE_FORTIOS, store), 2);
+  assert.equal(d.status, "unverified");
+  assert.equal(d.code, "unmapped_product");
+  assert.match(d.reason ?? "", /any CVE of the vendor may apply/);
+  // No item is unverified, so the device counts once as unverified beside its mapped item.
+  assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 1, not_listed: 0 });
 });
 
 Deno.test("U4.5 r2 (-) D-13: an unmapped CVE that also has a mapped entry is one item, never two (one device, one CVE)", async () => {
@@ -546,6 +632,8 @@ Deno.test("U4.5 r2 (-): a withdrawn id is no item, whether listed under an unmap
   });
   const r = await ok(ONE_FORTIOS, store);
   assert.deepEqual(byLine(r, 2).items, []);
+  // A listed string whose only CVE is withdrawn still narrows: the device stays checked (D-13, 2026-12-14).
+  assert.equal(byLine(r, 2).status, "checked");
   assert.deepEqual(r.withdrawn, ["CVE-2025-43892"]);
 });
 
