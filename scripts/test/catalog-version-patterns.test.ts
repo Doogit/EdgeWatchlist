@@ -599,21 +599,22 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // - unifi-access-application: CVE-2025-52665 lists 3.3.22 through 3.4.31 while the description says "fixed in Version
 //   4.0.21", so 4.0.0 to 4.0.20 would give not_affected (r1 S2; pinned below).
 // Held after #182 (new products), one reason each:
-// - cisco-ios-xe-software: records list only some affected trains under defaultStatus unknown and skip whole trains
-//   between listed ones (CVE-2025-20196 lists 16.1 to 16.5 and 17.x and skips 16.6 to 16.12), so those give
-//   not_listed. 3.x rebuilds such as 3.18.2aSP also order before their base release.
+// - cisco-ios-xe-software: records list exact releases under defaultStatus unknown and skip whole trains between
+//   listed ones (CVE-2025-20196 lists 16.1 to 16.5 and 17.x and skips 16.6 to 16.12), so the skipped trains give
+//   not_listed though the record cannot speak for them. 3.x rebuilds such as 3.18.2aSP also order before their base.
 // - cisco-catalyst-sd-wan-manager: records skip whole affected trains (CVE-2026-20128 lists up to 20.6 plus a few later
 //   builds while its text says only 20.18 and later are not affected; CVE-2026-20182 lists nothing past 20.3.2), so
-//   20.9.x to 20.16.x give not_listed.
+//   20.9.5 to 20.16.x give not_listed.
 // - fortiweb: records' CNA data clears versions their own text calls affected (CVE-2025-58034 omits 8.0, ends 7.6 and
 //   7.4 early and starts 7.0 at 7.0.2; CVE-2025-32766 starts 7.4 at 7.4.1 under "before 7.4.8"), so those give
 //   not_affected, also with a pattern for 7.4/7.6/8.0 only.
 // - cisco-small-business-rv-series-router-firmware: one product string spans RV016/042/082 (4.x, 3.x-tm), RV320/325
 //   (1.x, 1.3.12.x-tm) and RV340/345 (1.0.0x.xx) lines; CVE-2023-20118 names RV016/042/082 but lists only RV320 1.x
-//   builds, so 4.2.3.14 gives not_listed (22 real builds), and -tm builds give not_listed where only the bare build is
-//   listed. An RV340-only pattern still leaves 11 records that clear by absence.
+//   builds, so 4.2.3.14 gives not_listed (22 real builds). A pattern for the RV340 line alone shows no silent miss,
+//   but RV340 1.0.01.17 compares equal to RV320 1.0.1.17 and reads affected on 10 RV320-only records; it waits for the
+//   product to be split per model line.
 // - cisco-ios-software: records skip rebuilds inside a listed series (CVE-2017-6737 lists 15.0(2)EX2 and
-//   15.0(2)EX8 but not EX3 to EX7) and skip whole trains and series between listed ones, so affected releases give
+//   15.0(2)EX8 but not EX3 to EX5, which other records list) and skip whole trains and series between listed ones, so affected releases give
 //   not_listed.
 // Fireware OS is held too (see N2b).
 // NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
