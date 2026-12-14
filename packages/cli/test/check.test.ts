@@ -477,10 +477,9 @@ Deno.test("U4.5 r1 (-) D-13: an unmapped product string's CVEs are unverified it
   });
   const r = await ok(ONE_FORTIOS, store);
   const d = byLine(r, 2);
-  // D-13 (and ARCHITECTURE 7): any unmapped string leaves every device of the vendor unverified; the
-  // per-CVE items are kept beside that.
-  assert.equal(d.status, "unverified");
-  assert.equal(d.code, "unmapped_product");
+  // D-13 (2026-12-14): a string with a CVE list makes only those CVEs unverified; the device stays checked.
+  assert.equal(d.status, "checked");
+  assert.equal(d.code, null);
   const item = d.items.find((i) => i.cve === "CVE-2026-99999");
   assert.ok(item, "the unmapped CVE is listed");
   assert.equal(item.verdict, "unverified");
