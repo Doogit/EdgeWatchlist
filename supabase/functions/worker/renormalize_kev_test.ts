@@ -131,6 +131,21 @@ Deno.test("Q2-W4 a since_2024 record whose vendor left the catalog is descoped o
   eq(descoped[0].issues.filter((x) => x.raw_value.startsWith(STALE)), [], "no stale issue (no attribution row)");
 });
 
+// The worker reads the catalog once per run, so a seed can change a row while the run is still claiming. The apply and
+// the descope carry the rev of the rows the job was parsed with; the database refuses a stale one (0024), and the job
+// is retried by a later run that reads the new rows. No rev read: null, which the database also refuses.
+Deno.test("Q2-W11 apply and descope carry the catalog's kevRev (null when the catalog has none)", async () => {
+  const withRev = (c: unknown, rev: string) => ({ ...(c as Record<string, unknown>), kevRev: rev }) as unknown as Catalog;
+  const revOf = (a: unknown) => (a as Record<string, unknown>).kevRev;
+  const on = withRev(kevCatalog(), "rev-a");
+  const a = await runOn("CVE-2017-12231", on, on);
+  eq(a.applied.map(revOf), ["rev-a"], "apply carries kevRev");
+  const d = await runOn("CVE-2018-0167", on, withRev(offKev("CVE-2018-0167"), "rev-b"));
+  eq(d.descoped.map(revOf), ["rev-b"], "descope carries the job catalog's kevRev");
+  const none = await runOn("CVE-2017-12231", kevCatalog() as unknown as Catalog, kevCatalog() as unknown as Catalog);
+  eq(none.applied.map(revOf), [null], "no kevRev: null");
+});
+
 Deno.test("Q2-W3 a widened attribution row reaches a stored record on re-normalisation (2 products, then 3)", async () => {
   const cveId = "CVE-2018-0175";
   const narrow = attributionRows().map((r) => (r.cveId === cveId ? { ...r, productIds: r.productIds.slice(0, 2) } : r));

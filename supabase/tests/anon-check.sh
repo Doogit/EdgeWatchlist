@@ -236,6 +236,10 @@ run_anon() {
   api POST /rest/v1/rpc/renormalize_cve_apply \
     '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_entries":[],"p_issues":[]}'
   denied "anon rpc renormalize_cve_apply" "permission denied for function renormalize_cve_apply"
+  # Its overload with p_kev_rev (0024), which the worker calls.
+  api POST /rest/v1/rpc/renormalize_cve_apply \
+    '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_entries":[],"p_issues":[],"p_kev_rev":"0"}'
+  denied "anon rpc renormalize_cve_apply (p_kev_rev)" "permission denied for function renormalize_cve_apply"
   # The publish RPCs (0019, U3.5; the lock RPCs 0022, U3.7): SECURITY DEFINER, service_role only. Each payload
   # matches the signature, or PostgREST answers 404 PGRST202.
   local rpc
@@ -264,7 +268,7 @@ run_anon() {
   denied "anon rpc catalog_kev" "permission denied for function catalog_kev"
   # renormalize_cve_descope (0024): service_role only, like renormalize_cve_apply.
   api POST /rest/v1/rpc/renormalize_cve_descope \
-    '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_issues":[]}'
+    '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_issues":[],"p_kev_rev":"0"}'
   denied "anon rpc renormalize_cve_descope" "permission denied for function renormalize_cve_descope"
   # ops.refresh_status (U1.8) lives in the internal ops schema: the API must not
   # find it in public (404 PGRST202), so it cannot be called from outside.

@@ -331,6 +331,41 @@ Deno.test("Q2-N4 attribution inert when the CNA product string changes: gate + u
   ok(o.issues.some((x) => x.raw_value.startsWith(STALE)), "stale-attribution issue row");
 });
 
+Deno.test("Q2-N4 the CNA pins match exactly: an upper-cased CNA product makes the row inert with a cna_product stale issue", async () => {
+  const rec = recordOf("CVE-2018-0151");
+  rec.containers.cna.affected[0].product = String(rec.containers.cna.affected[0].product).toUpperCase();
+  const o = await parse(rec, kevCatalog());
+  const entries = cnaEntries(o, "0151 upper-cased");
+  eq(entries.length, 1, "one entry, not one per attributed product");
+  eq(entries[0].product_id, null, "no attributed product");
+  ok(o.issues.some((x) => x.kind === "unmapped_product" && x.raw_value === `${STALE}: cna_product`), "stale issue \"cna_product\"");
+});
+
+// A record with more than one CNA entry: the row binds only the entry it pins, by its own index. An aliased entry
+// beside it keeps its own rules, and an n/a entry with another product goes through the gate, unmapped.
+for (const extraFirst of [true, false]) {
+  Deno.test(`Q2-P8 CVE-2014-2120 with an aliased ASA entry and a second n/a entry, the aliased one ${extraFirst ? "first" : "last"}: each entry keeps its own place and rules`, async () => {
+    const plain = cnaEntries(await parse(recordOf("CVE-2014-2120"), kevCatalog()), "2120 as filed");
+    const asa = plain[0].product_id;
+    ok(asa !== null, "the row puts 2120 on a product");
+    const rec = recordOf("CVE-2014-2120");
+    const pinned = rec.containers.cna.affected[0];
+    const aliased = { vendor: "Cisco", product: "Cisco Adaptive Security Appliance (ASA) Software", versions: [{ status: "affected", version: "9.1.1" }] };
+    const other = { ...structuredClone(pinned), product: "Some Other Product" };
+    rec.containers.cna.affected = extraFirst ? [aliased, pinned, other] : [pinned, other, aliased];
+    const o = await parse(rec, kevCatalog());
+    const entries = cnaEntries(o, "2120 with three entries");
+    const got = entries.map((e) => [e.product_raw, e.product_id === asa ? "asa" : e.product_id]);
+    const want = [[aliased.product, "asa"], [pinned.product, "asa"], [other.product, null]];
+    eq(got, extraFirst ? want : [want[1], want[2], want[0]], "entries in record order, the pinned one attributed once");
+    const byProduct = (p: string) => entries.find((e) => e.product_raw === p) as EntryRow;
+    eq(verdicts(byProduct(aliased.product), ["9.1.1"]), ["affected"], "the aliased entry keeps its exact rule");
+    allUnverified([byProduct(pinned.product)], "the attributed entry");
+    eq(o.issues.filter((x) => x.raw_value.startsWith(STALE)).length, 0, "no stale issue");
+    ok(o.issues.some((x) => x.kind === "unmapped_product" && x.product_raw === other.product), "the other n/a entry is unmapped");
+  });
+}
+
 Deno.test("Q2-N4 attribution inert when the assignerOrgId changes: no attributed entries, stale issue row", async () => {
   // Re-filed by MITRE: not an own filer, so the gate does not apply either; the record is out of scope with a visible row.
   const rec = recordOf("CVE-2016-6366");

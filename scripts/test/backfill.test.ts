@@ -575,6 +575,7 @@ test("restDb catalog reads catalog_kev: a stored KEV record with an attribution 
   const productId = rows.aliases.find((a) => a.vendor_id === cisco.id)?.product_id;
   assert.equal(typeof productId, "number");
   const kev = {
+    rev: "rev-1464",
     kev_ids: ["CVE-2004-1464"],
     attributions: [
       {
@@ -603,6 +604,8 @@ test("restDb catalog reads catalog_kev: a stored KEV record with an attribution 
     applies.flatMap((b) => b.p_descoped.map((r: Json) => r.cve_id)),
     [],
   );
+  // The rows' rev goes back with the batch, so the database refuses it if a seed changed them since (0024).
+  assert.deepEqual(applies.map((b) => b.p_stats.kev_rev), ["rev-1464"], "p_stats carries catalog_kev's rev");
 });
 
 test("a REJECTED record published in the window is sent as a withdrawn row", async () => {

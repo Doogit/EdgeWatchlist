@@ -26,7 +26,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(72);
+select plan(88);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -176,6 +176,9 @@ select ok(public.catalog_kev()->'attributions' @> jsonb_build_array(jsonb_build_
     'cna_vendor', 'n/a', 'cna_product', 'n/a',
     'product_ids', jsonb_build_array(pg_temp.pid('q2kp1'), pg_temp.pid('q2kp2')))),
   'catalog_kev returns the attribution row with its pins and product ids in order');
+
+select is(public.catalog_kev()->>'rev', md5((public.catalog_kev()->'attributions')::text),
+  'R1 catalog_kev returns rev, the md5 of its attribution rows');
 
 select results_eq($$
   select distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
@@ -384,19 +387,21 @@ delete from public.jobs where kind = 'publish_vendor' and dedup_key = 'vendor:q2
 create function pg_temp.descope(attempts int, sha text) returns text
 language sql as $$
   select pg_temp.state(format(
-    'select public.renormalize_cve_descope(%s, %s, %L, %L, %L, %L::jsonb)',
+    'select public.renormalize_cve_descope(%s, %s, %L, %L, %L, %L::jsonb, %L)',
     (select id from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95030'), attempts, 'CVE-2026-95030', '7', sha,
-    '[{"kind": "unmapped_product", "cve_id": "CVE-2026-95030", "vendor_raw": "n/a", "product_raw": "n/a", "raw_value": "attribution no longer matches CNA data: not on KEV"}]'))
+    '[{"kind": "unmapped_product", "cve_id": "CVE-2026-95030", "vendor_raw": "n/a", "product_raw": "n/a", "raw_value": "attribution no longer matches CNA data: not on KEV"}]',
+    public.catalog_kev()->>'rev'))
 $$;
 
-select has_function('public', 'renormalize_cve_descope', array['bigint', 'integer', 'text', 'text', 'text', 'jsonb'],
+select has_function('public', 'renormalize_cve_descope', array['bigint', 'integer', 'text', 'text', 'text', 'jsonb', 'text'],
   'D1 public.renormalize_cve_descope exists');
 select is(pg_temp.descope(2, repeat('a', 64)), '22023', 'D2 a wrong claim token is refused (22023)');
 select is(pg_temp.descope(1, repeat('c', 64)), '40001', 'D3 a record whose raw changed since it was read is refused (40001)');
 select is(pg_temp.products_of('CVE-2026-95030'), 'q2kp3', 'D4 the refused calls changed nothing');
 select is((select public.renormalize_cve_descope((select id from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95030'),
             1, 'CVE-2026-95030', '7', repeat('a', 64),
-            '[{"kind": "unmapped_product", "cve_id": "CVE-2026-95030", "vendor_raw": "n/a", "product_raw": "n/a", "raw_value": "attribution no longer matches CNA data: not on KEV"}]'::jsonb)),
+            '[{"kind": "unmapped_product", "cve_id": "CVE-2026-95030", "vendor_raw": "n/a", "product_raw": "n/a", "raw_value": "attribution no longer matches CNA data: not on KEV"}]'::jsonb,
+            public.catalog_kev()->>'rev')),
   1, 'D5 the descope returns 1');
 select is(pg_temp.products_of('CVE-2026-95030') || ' ' || (select in_scope from public.cve_records where cve_id = 'CVE-2026-95030'),
   '(none) none', 'D6 the record is kept with in_scope none and no entry');
@@ -404,13 +409,13 @@ select is(pg_temp.stale_open('CVE-2026-95030'), 1, 'D7 the issues are written');
 select is((select count(*)::int from public.jobs where kind = 'publish_vendor' and status = 'pending' and dedup_key = 'vendor:q2kv'), 1,
   'D8 the vendor it named gets a publish_vendor job');
 select is((select public.renormalize_cve_descope((select id from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95030'),
-            1, 'CVE-2026-95030', '7', repeat('a', 64), '[]'::jsonb)),
+            1, 'CVE-2026-95030', '7', repeat('a', 64), '[]'::jsonb, public.catalog_kev()->>'rev')),
   0, 'D9 a record already out of scope is a no-op (0)');
 select results_eq($$
   select distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
     from aclexplode(coalesce(
-           (select proacl from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb)')),
-           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb)'))))) a
+           (select proacl from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb, text)')),
+           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb, text)'))))) a
    where a.privilege_type = 'EXECUTE'
    order by 1
 $$, $$ values ('postgres'), ('service_role') $$,
@@ -426,7 +431,7 @@ values ('CVE-2026-95032', 'cna', 'Q2K', 'Q2K Aliased', pg_temp.vid('q2kv'), null
 insert into public.jobs (kind, payload, dedup_key, status, attempts)
 values ('renormalize_cve', '{"cve_id": "CVE-2026-95032", "normalizer_version": "7"}', 'renormalize_cve:CVE-2026-95032', 'running', 1);
 select is((select public.renormalize_cve_descope((select id from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95032'),
-            1, 'CVE-2026-95032', '7', repeat('c', 64), '[]'::jsonb)),
+            1, 'CVE-2026-95032', '7', repeat('c', 64), '[]'::jsonb, public.catalog_kev()->>'rev')),
   0, 'D11 a record whose entries ingest already rewrote at the job''s version is left (0), even with another raw_sha256');
 select is(pg_temp.products_of('CVE-2026-95032') || ' ' || (select in_scope from public.cve_records where cve_id = 'CVE-2026-95032'),
   'q2kp3 kev', 'D12 that record stays in scope with its entry');
@@ -490,10 +495,12 @@ language plpgsql as $$
 declare n integer;
 begin
   n := public.queue_renormalize('7', 1000);
-  return n > 0 and exists (select 1 from public.jobs where dedup_key = 'renormalize_cve:' || cve and status = 'pending');
+  -- 95022 (unchanged row, entries at 7) is the negative control: it must not be queued.
+  return n > 0 and exists (select 1 from public.jobs where dedup_key = 'renormalize_cve:' || cve and status = 'pending')
+         and not exists (select 1 from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-95022' and status = 'pending');
 end;
 $$;
-select ok(pg_temp.queued_after('CVE-2026-95020'), 'W7 queue_renormalize sees a marked record as stale');
+select ok(pg_temp.queued_after('CVE-2026-95020'), 'W7 queue_renormalize sees a marked record as stale, and leaves a current one');
 select pg_temp.reset_vers();
 
 select is(pg_temp.seed(jsonb_build_array(pg_temp.arow('CVE-2026-95020', array['q2kp1', 'q2kp2']),
@@ -501,6 +508,80 @@ select is(pg_temp.seed(jsonb_build_array(pg_temp.arow('CVE-2026-95020', array['q
   'ok', 'W8 re-seeding with one row removed succeeds');
 select is(pg_temp.vers('CVE-2026-95022') || ' / ' || pg_temp.vers('CVE-2026-95020'), 'kev_attribution 7 / 7 -',
   'W9 a removed row marks its record; the unchanged ones are left');
+
+select is(pg_temp.seed(jsonb_build_array(pg_temp.arow('CVE-2026-95020', array['q2kp1', 'q2kp2'], 'Q2K Bar'),
+                                         pg_temp.arow('CVE-2026-95021', array['q2kp1', 'q2kp2']))),
+  'ok', 'W11 re-seeding with only one row''s cna_product changed succeeds');
+select is((select cna_product from public.kev_attributions where cve_id = 'CVE-2026-95020') || ' ' || pg_temp.vers('CVE-2026-95020'),
+  'Q2K Bar kev_attribution 7', 'W12 a pin-only change updates the row and marks its record');
+
+-- ------------------------------- a write parsed with old attribution rows (r3 S1)
+
+-- Every write built from a parse carries the rev of the rows it parsed with; a seed that
+-- changed them since makes it fail (40001) with nothing written, so the seed's marker
+-- stays and the job is retried with the new rows. 95034 and 95035: in-scope records
+-- whose entries carry the marker, each with a running job for version 7.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+values ('CVE-2026-95034', 'kev', '{}'::jsonb, repeat('a', 64)),
+       ('CVE-2026-95035', 'kev', '{}'::jsonb, repeat('a', 64));
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     rules, normalizer_version, entry_sha256)
+select c, 'cna', 'Q2K', 'Q2K Aliased', pg_temp.vid('q2kv'), null, '[{"kind": "unspecified"}]'::jsonb, 'kev_attribution', repeat('b', 64)
+  from (values ('CVE-2026-95034'), ('CVE-2026-95035')) x (c);
+insert into public.jobs (kind, payload, dedup_key, status, attempts)
+values ('renormalize_cve', '{"cve_id": "CVE-2026-95034", "normalizer_version": "7"}', 'renormalize_cve:CVE-2026-95034', 'running', 1),
+       ('renormalize_cve', '{"cve_id": "CVE-2026-95035", "normalizer_version": "7"}', 'renormalize_cve:CVE-2026-95035', 'running', 1);
+
+create function pg_temp.job(cve text) returns bigint
+language sql as $$ select id from public.jobs where dedup_key = 'renormalize_cve:' || cve and status = 'running' $$;
+create function pg_temp.apply8(cve text, rev text) returns text
+language sql as $$
+  select pg_temp.state(format(
+    'select public.renormalize_cve_apply(%s, 1, %L, ''7'', repeat(''a'', 64), %L::jsonb, ''[]''::jsonb, %L)',
+    pg_temp.job(cve), cve,
+    jsonb_build_array(jsonb_build_object('container', 'cna', 'vendor_raw', 'Q2K', 'product_raw', 'Q2K Aliased',
+      'vendor_id', pg_temp.vid('q2kv'), 'product_id', null, 'rules', '[{"kind": "unspecified"}]'::jsonb,
+      'has_unparsed', false, 'exact_only', false, 'normalizer_version', '7', 'entry_sha256', repeat('c', 64))),
+    rev))
+$$;
+
+select has_function('public', 'renormalize_cve_apply', array['bigint', 'integer', 'text', 'text', 'text', 'jsonb', 'jsonb', 'text'],
+  'R0 public.renormalize_cve_apply with p_kev_rev exists');
+select is(pg_temp.apply8('CVE-2026-95034', 'stale'), '40001',
+  'R2 an apply parsed with attribution rows that changed since is refused (40001)');
+select is(pg_temp.vers('CVE-2026-95034'), 'kev_attribution -', 'R3 the refused apply keeps the seed''s marker');
+select is(pg_temp.apply8('CVE-2026-95034', public.catalog_kev()->>'rev'), 'ok', 'R4 the same apply with the current rev runs');
+select is(pg_temp.vers('CVE-2026-95034'), '7 -', 'R5 and its entries are at the job''s version');
+select is(pg_temp.apply8('CVE-2026-95035', null), '40001', 'R6 an apply with no rev is refused');
+select is(pg_temp.state(format('select public.renormalize_cve_descope(%s, 1, %L, ''7'', repeat(''a'', 64), ''[]''::jsonb, %L)',
+            pg_temp.job('CVE-2026-95035'), 'CVE-2026-95035', 'stale')),
+  '40001', 'R7 a descope with a stale rev is refused');
+select is(pg_temp.vers('CVE-2026-95035') || ' ' || (select in_scope from public.cve_records where cve_id = 'CVE-2026-95035'),
+  'kev_attribution - kev', 'R8 and changes nothing');
+
+-- ingest-cves and ingest-kev put the rev in the run's stats; the run's last write (status
+-- 'ok') is checked, after the batch's records are locked and written.
+insert into public.ingest_runs (source, status) values ('cvelist', 'running');
+create function pg_temp.finish_run(stats jsonb) returns text
+language sql as $$
+  select pg_temp.state(format(
+    'update public.ingest_runs set status = ''ok'', stats = %L::jsonb where id = (select max(id) from public.ingest_runs where source = ''cvelist'')',
+    stats))
+$$;
+select is(pg_temp.finish_run('{"kev_rev": "stale"}'), '40001', 'R9 an ingest batch whose stats carry a stale kev_rev is refused (40001)');
+select is(pg_temp.finish_run(jsonb_build_object('kev_rev', public.catalog_kev()->>'rev')), 'ok', 'R10 with the current kev_rev it finishes');
+select is(pg_temp.finish_run('{}'), 'ok', 'R11 a batch that read no catalog (no kev_rev, so no entries) is not checked');
+
+-- A writer checks under a shared lock the seed takes exclusively before it marks records,
+-- so a writer in flight commits first and the seed's marker then sees its entries.
+select ok((select prosrc from pg_proc where oid = to_regprocedure('public.seed_catalog(jsonb, text[])')) like '%pg_advisory_xact_lock(24001)%',
+  'R12 seed_catalog takes the attribution lock before it marks records');
+select is((select count(*)::int from pg_proc
+            where oid in (to_regprocedure('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb, text)'),
+                          to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb, text)'),
+                          to_regprocedure('ops.ingest_runs_kev_rev_trg()'))
+              and prosrc like '%pg_advisory_xact_lock_shared(24001)%'), 3,
+  'R13 each write check takes the shared attribution lock');
 
 select * from finish();
 rollback;

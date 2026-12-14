@@ -58,6 +58,16 @@ Deno.test("Q2-R2 kevCatalogFrom throws on any other shape, so a bad read fails t
   for (const [what, v] of bad) throws(() => kevCatalogFrom(v), what);
 });
 
+// catalog_kev()'s "rev" (a hash of the attribution rows) goes back to the database with every write built from them,
+// so a write parsed with rows a seed has since changed is refused (0024). Typed loosely: written before the field.
+Deno.test("Q2-R4 kevCatalogFrom keeps catalog_kev()'s rev as kevRev; a rev that is not text throws", () => {
+  const rev = (v: unknown) => (kevCatalogFrom(v) as Record<string, unknown>).kevRev;
+  eq(rev({ ...KEV, rev: "0123abcd" }), "0123abcd", "kevRev");
+  eq(rev(KEV), undefined, "absent rev: no kevRev");
+  throws(() => kevCatalogFrom({ ...KEV, rev: 5 }), "a rev that is not text");
+  eq((catalogFromRows({ vendors: [], aliases: [], partial: [], kev: { ...KEV, rev: "r1" } }) as Record<string, unknown>).kevRev, "r1", "catalogFromRows keeps it");
+});
+
 Deno.test("Q2-R3 catalogFromRows builds the whole Catalog, KEV part included, from the rows the readers fetch", () => {
   const cat = catalogFromRows({
     vendors: [{ id: 1, slug: "cisco", name: "Cisco", own_filers: ["cisco"], own_filer_org_ids: ["d1c1063e-7a18-46af-9102-31f8928bc633"] }],

@@ -108,6 +108,17 @@ test("Q2-L7 an alias whose product string is in the NA set is rejected", () => {
   expectIssue([f], "cisco.json", /products\[0\]\.aliases\[1\]: product "N\/A" names no product/);
 });
 
+// An NA vendor string in vendor_strings would let an out_of_scope entry (or an alias) carry it into the seeded aliases,
+// so classifyVendor would match that vendor for every "n/a" record from any assigner. Both need it declared here.
+test("Q2-L8 a vendor_strings entry in the NA set is rejected (n/a, Unknown)", () => {
+  for (const na of ["n/a", "Unknown"]) {
+    const f = cisco([]);
+    f.vendor.vendor_strings = [...(f.vendor.vendor_strings ?? []), na];
+    f.out_of_scope = [{ source: "cna", vendor: na, product: "Some Tool", reason: "x" }];
+    expectIssue([f], "cisco.json", new RegExp(`vendor\\.vendor_strings\\[\\d+\\]: "${na.replace("/", "\\/")}" names no vendor`));
+  }
+});
+
 test("Q2-L2 a row naming a product slug that is not in its vendor file is rejected (unknown, retired or out of scope)", () => {
   expectIssue([cisco([row({ products: ["cisco-ios-software", "cisco-nope"] })])], "cisco.json", /kev_attributions\[0\]\.products\[1\]: .*"cisco-nope"/);
 });

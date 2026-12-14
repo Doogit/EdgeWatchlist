@@ -336,14 +336,16 @@ select results_eq($$
   select f, string_agg(distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end, ',' order by
                        case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end)
     from (values ('public.queue_renormalize(text, integer)'),
-                 ('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb)')) v (f)
+                 ('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb)'),
+                 ('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb, text)')) v (f)
    cross join lateral aclexplode(coalesce(
            (select proacl from pg_proc where oid = to_regprocedure(v.f)),
            acldefault('f', (select proowner from pg_proc where oid = to_regprocedure(v.f))))) a
    where a.privilege_type = 'EXECUTE'
    group by f order by f
 $$, $$ values ('public.queue_renormalize(text, integer)', 'postgres,service_role'),
-              ('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb)', 'postgres,service_role') $$,
+              ('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb)', 'postgres,service_role'),
+              ('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb, text)', 'postgres,service_role') $$,
   'the renormalize RPCs are executable by their owner and service_role only');
 
 -- ------------------------------------ publish lock and bootstrap (U3.7, 0022)
@@ -384,14 +386,14 @@ select results_eq($$
 $$, $$ values ('postgres'), ('service_role') $$,
   'catalog_kev is executable by its owner and service_role only');
 
-select is(pg_temp.attempt('anon', $q$select public.renormalize_cve_descope(1, 1, 'CVE-2099-1', '3', repeat('a', 64), '[]')$q$), '42501', 'anon calling renormalize_cve_descope fails with 42501');
-select is(pg_temp.attempt('authenticated', $q$select public.renormalize_cve_descope(1, 1, 'CVE-2099-1', '3', repeat('a', 64), '[]')$q$), '42501', 'authenticated calling renormalize_cve_descope fails with 42501');
+select is(pg_temp.attempt('anon', $q$select public.renormalize_cve_descope(1, 1, 'CVE-2099-1', '3', repeat('a', 64), '[]', 'r')$q$), '42501', 'anon calling renormalize_cve_descope fails with 42501');
+select is(pg_temp.attempt('authenticated', $q$select public.renormalize_cve_descope(1, 1, 'CVE-2099-1', '3', repeat('a', 64), '[]', 'r')$q$), '42501', 'authenticated calling renormalize_cve_descope fails with 42501');
 
 select results_eq($$
   select distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
     from aclexplode(coalesce(
-           (select proacl from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb)')),
-           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb)'))))) a
+           (select proacl from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb, text)')),
+           acldefault('f', (select proowner from pg_proc where oid = to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb, text)'))))) a
    where a.privilege_type = 'EXECUTE'
    order by 1
 $$, $$ values ('postgres'), ('service_role') $$,
