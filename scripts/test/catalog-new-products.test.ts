@@ -75,7 +75,8 @@ const NEW: New[] = [
   q("quts-hero", "QuTS hero", "os"),
   q("qutscloud", "QuTScloud", "os", "QuTScloud", "QuTS cloud"),
   q("qes", "QES", "os"),
-  q("photo-station", "Photo Station", "application"),
+  // + the hand alias for the KEV records CVE-2019-7192/7194/7195 (D-13, D-48, 2026-12-14)
+  q("photo-station", "Photo Station", "application", "Photo Station", "QNAP NAS devices running Photo Station"),
   q("qulog-center", "QuLog Center", "application"),
   q("license-center", "QNAP License Center", "application", "License Center"),
   q("media-streaming-add-on", "Media Streaming add-on", "application"),
@@ -89,8 +90,9 @@ const NEW: New[] = [
   q("malware-remover", "Malware Remover", "application"),
   q("music-station", "Music Station", "application"),
   // Cisco (17)
-  c("cisco-ios-xe-software", "Cisco IOS XE Software", "os"),
-  c("cisco-ios-software", "Cisco IOS Software", "os", "IOS"),
+  // + the hand aliases for KEV records whose CNA vendor is "n/a" (D-13, D-48, 2026-12-14)
+  c("cisco-ios-xe-software", "Cisco IOS XE Software", "os", "Cisco IOS XE Software", "Cisco IOS XE"),
+  c("cisco-ios-software", "Cisco IOS Software", "os", "IOS", "Cisco IOS"),
   c("cisco-catalyst-sd-wan-manager", "Cisco Catalyst SD-WAN Manager", "application"),
   c("cisco-catalyst-sd-wan-controller", "Cisco Catalyst SD-WAN Controller", "application"),
   c(
@@ -98,6 +100,7 @@ const NEW: New[] = [
     "Cisco Small Business RV Series Routers",
     "firmware",
     "Cisco Small Business RV Series Router Firmware",
+    "Cisco RV132W and RV134W",
   ),
   c("cisco-nexus-dashboard", "Cisco Nexus Dashboard", "application"),
   c("cisco-prime-infrastructure", "Cisco Prime Infrastructure", "application"),
