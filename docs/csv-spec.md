@@ -205,6 +205,7 @@ Rules:
 
 - The summary line (section 5) is printed on every run, so a scheduled job that exits 0 still shows the unverified count.
 - If both code 1 and code 2 could apply, the code is 1.
+- A local history file that cannot be read (and has no usable `.bak`), is from a newer CLI, or cannot be saved (for example because another run changed it) is a hard failure: `check` and `ack` exit 1 and leave the file as it is (the maintainer, 2026-12-14).
 - Exit code 0 with unverified rows is deliberate: some rows are nearly always unverified in a real fleet, and a non-zero default would teach people to ignore the code. The unverified rows stay visible in the output and the summary (rule 2).
 - The flag name `--strict` can change in 1.x. The meaning of each code cannot.
 
