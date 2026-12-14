@@ -1301,10 +1301,22 @@ grant execute on function public.renormalize_cve_descope(bigint, integer, text, 
 --   side is aborted visibly: the ingest run fails and is retried by the next run, or seed.yml
 --   fails and is re-run. Never silent.
 -- A run whose stats carry no kev_rev read no catalog, so it wrote no entries; it is not checked.
--- A missing rev (null) is refused like a stale one.
+-- A missing rev (null) is refused like a stale one by the worker's writes; the readers refuse a
+-- catalog_kev() result without "rev" (parse.ts kevCatalogFrom), so ingest always sends one.
+-- Not checked: the KEV id set. An ingest-cves batch whose catalog read came just before
+-- ingest-kev pulled a record in can descope that record on an upstream update in the same
+-- invocation; the next ingest-kev run (hourly) pulls it in again, as it does any held record
+-- that is 'none'. A window of one invocation that heals itself, so the rev covers the rows only.
+-- A seed that changes a row fails any ingest run in flight (function-failures shows it until it
+-- ages out) and stops a running backfill, which is re-run (docs/ops/backfill-recovery.md).
 
 -- 0012's renormalize_cve_apply with the rev: the worker calls this one. The 7-argument function
--- keeps its grants, so a worker deployed before this migration still runs.
+-- keeps its service_role grant on purpose: 0024 is applied before the functions are redeployed
+-- (docs/ops/publish-release.md), and in between the old worker calls it; revoking it here would
+-- fail every re-normalise job then, and again after any functions rollback. While it stays
+-- granted, a worker older than this migration writes unchecked. Revoking it is a later
+-- migration, once the new worker is deployed and a rollback past it is no longer planned (that
+-- one must also make this wrapper security definer or inline the 7-argument body).
 create function public.renormalize_cve_apply(
   p_job_id bigint, p_attempts integer, p_cve_id text, p_version text,
   p_raw_sha256 text, p_entries jsonb, p_issues jsonb, p_kev_rev text)
