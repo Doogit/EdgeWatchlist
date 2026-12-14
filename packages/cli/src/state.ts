@@ -231,6 +231,9 @@ function loadAt(dir: string, path: string, label: string, warn: (m: string) => v
       if (w) warn(w);
       return { dir, path, label, seen, file: p.file };
     }
+    if (p.newer !== null) {
+      throw new StateError(`history: the .bak for ${label} is from a newer version of the CLI (schema ${p.newer.slice(0, 20)}); update the CLI. Nothing was changed`);
+    }
   }
   if (seen === "missing" && bak === "missing") return { dir, path, label, seen, file: null };
   throw new StateError(`history: the file for ${label} cannot be read, and neither can its .bak; ${where}`);
@@ -406,12 +409,11 @@ function applyDevice(
       e = newEntry(it.cve, it.verdict, level, at);
       ds.entries.push(e);
       change = "new";
-    } else if (e.withdrawn_at !== null) {
-      // Published again after a withdrawal; unless another local vendor file still withdraws it (no flip each run).
-      if (!withdrawn.has(it.cve)) {
-        e.withdrawn_at = null;
-        change = "verdict_changed";
-      }
+    } else if (e.withdrawn_at !== null && !withdrawn.has(it.cve)) {
+      // Published again after a withdrawal. While another local vendor file still withdraws it, it is compared
+      // like any other entry (no flip each run, and an escalation is still seen).
+      e.withdrawn_at = null;
+      change = "verdict_changed";
     } else if (e.verdict !== it.verdict) change = "verdict_changed";
     else if (e.priority !== level) change = "priority_changed";
     else if (it.updated_at !== null && e.record_updated_at !== null && it.updated_at !== e.record_updated_at) change = "record_updated";
@@ -421,13 +423,15 @@ function applyDevice(
     if (it.updated_at !== null) e.record_updated_at = it.updated_at;
     e.last_seen = at;
     if (change) e.events.push({ at, change, verdict: it.verdict, priority: level });
-    if (e.acknowledged_at !== null && escalated(change, it.verdict, prevLevel, level)) {
+    // An entry that the sweep below marks withdrawn in this very run keeps its ack (a withdrawn item does).
+    const withdrawnNow = e.withdrawn_at === null && withdrawn.has(it.cve);
+    if (e.acknowledged_at !== null && !withdrawnNow && escalated(change, it.verdict, prevLevel, level)) {
       // One event per run; `change` is already verdict_changed when the verdict and the priority both moved.
       e.events.push({ at, change: "ack_cleared", acknowledged_at: e.acknowledged_at, note: e.note, reason: change as Change });
       e.acknowledged_at = null;
       e.note = null;
     }
-    if (listed || change) rows.push(rowOf(d.line, e, change));
+    if (listed || change === "verdict_changed") rows.push(rowOf(d.line, e, change));
   }
 }
 

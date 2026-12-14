@@ -18,6 +18,16 @@ const MAX_NOTE = 1000;
 
 const codePoints = (s: string): number => [...s].length;
 
+/** The inventory's trim (csv.ts): space, tab and NBSP only, not every Unicode space. */
+function trimCell(s: string): string {
+  const isWs = (c: number) => c === 32 || c === 9 || c === 0xa0;
+  let a = 0;
+  let b = s.length;
+  while (a < b && isWs(s.charCodeAt(a))) a++;
+  while (b > a && isWs(s.charCodeAt(b - 1))) b--;
+  return s.slice(a, b);
+}
+
 export async function run(args: string[], dirs: Dirs, deps: AckDeps = {}): Promise<number> {
   const log = deps.log ?? ((m: string) => console.log(m));
   const err = deps.err ?? ((m: string) => console.error(m));
@@ -46,8 +56,8 @@ export async function run(args: string[], dirs: Dirs, deps: AckDeps = {}): Promi
     err(USAGE);
     return 1;
   }
-  const client = positional[0].trim();
-  const device = positional[1].trim();
+  const client = trimCell(positional[0]);
+  const device = trimCell(positional[1]);
   const cve = positional[2].toUpperCase();
   if (client === "" || device === "" || codePoints(client) > MAX_LENGTH.client || codePoints(device) > MAX_LENGTH.device) {
     err(`ack: client and device must be 1 to ${MAX_LENGTH.client} characters\n${USAGE}`);
