@@ -502,6 +502,46 @@ Deno.test("U4.5 r1 (-) D-13: an unmapped string with no CVE list leaves the devi
   assert.equal(d.counts.unverified, 1);
 });
 
+Deno.test("D-13 2026-12-14 (+) an unmapped string with a CVE list: the device stays checked, only the listed CVE is unverified", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2026-99999"] }];
+  });
+  const r = await ok(ONE_FORTIOS, store);
+  const d = byLine(r, 2);
+  assert.equal(d.status, "checked");
+  assert.equal(d.code, null);
+  assert.equal(d.reason, null);
+  assert.deepEqual(
+    d.items.map((i) => [i.cve, i.verdict, i.code]).sort(),
+    [["CVE-2025-43892", "not_affected", null], ["CVE-2026-99999", "unverified", "unmapped_product"]],
+    "the mapped item keeps its verdict; only the listed CVE is unverified",
+  );
+  assert.deepEqual(d.counts, { affected: 0, unverified: 1, not_affected: 1, not_listed: 0 });
+  assert.deepEqual(r.counts, d.counts);
+});
+
+Deno.test("D-13 2026-12-14 (-) one string with a CVE list and one without: the vendor's devices are still unverified as a whole", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: ["CVE-2026-99999"] }, { product_raw: "FortiOS-X" }];
+  });
+  const d = byLine(await ok(ONE_FORTIOS, store), 2);
+  assert.equal(d.status, "unverified");
+  assert.equal(d.code, "unmapped_product");
+  assert.ok(d.items.some((i) => i.cve === "CVE-2026-99999" && i.code === "unmapped_product"), "the listed CVE is still an item");
+});
+
+Deno.test("D-13 2026-12-14 (-) an unmapped string with an empty CVE list narrows nothing: the device is unverified as a whole", async () => {
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: [] }];
+  });
+  const d = byLine(await ok(ONE_FORTIOS, store), 2);
+  assert.equal(d.status, "unverified");
+  assert.equal(d.code, "unmapped_product");
+});
+
 Deno.test("U4.5 r2 (-) D-13: an unmapped CVE that also has a mapped entry is one item, never two (one device, one CVE)", async () => {
   const store = await checkStore();
   await rewriteVendor(store, "fortinet", (f) => {
