@@ -988,3 +988,100 @@ Deno.test("U4.6 r2 K-S2 (+): device-level entries are kept per reason code; a ne
     assert.deepEqual(readJson(`${dir}/acme.json`).devices[0].entries.map((e: Json) => e.code).sort(), ["data_out_of_sync", "unmapped_product"]);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// 10. Review r3 (#189)
+
+Deno.test("U4.6 r3 C-S1 (+) D-56: clients whose names have no ASCII letters get different slugs, and 101 of them can be saved", async () => {
+  assert.notEqual(slugOf("Сбербанк"), slugOf("株式会社テスト"));
+  for (const n of ["Сбербанк", "株式会社テスト", "Ελληνική", "שלום", "!!!"]) {
+    assert.match(slugOf(n), /^[a-z0-9-]+$/);
+    assert.ok(slugOf(n).length <= 40);
+  }
+  await withDir(async (dir) => {
+    const devices: CheckDevice[] = [];
+    for (let i = 0; i < 101; i++) {
+      const name = `Клиент ${String.fromCodePoint(0x430 + Math.floor(i / 12))}${String.fromCodePoint(0x430 + (i % 12))}`;
+      devices.push(dev(i + 2, name, "fw-01", [item("CVE-2025-0001", "affected")]));
+    }
+    await runOnce(dir, result(devices), T1);
+    assert.equal(names(dir).filter((n) => n.endsWith(".json")).length, 101);
+  });
+});
+
+Deno.test("U4.6 r3 K-S1 (-) rule 2: a state file of the wrong shape (valid JSON) falls back to the .bak with a warning", async () => {
+  const breakers: Array<[string, (f: Json) => void]> = [
+    ["events null", (f) => {
+      f.devices[0].entries[0].events = null;
+    }],
+    ["bad cve id", (f) => {
+      f.devices[0].entries[0].cve = "bogus";
+    }],
+    ["code a number", (f) => {
+      f.devices[0].entries[0].code = 5;
+    }],
+    ["verdict a number", (f) => {
+      f.devices[0].entries[0].verdict = 1;
+    }],
+    ["client_key missing", (f) => {
+      delete f.client_key;
+    }],
+    ["client missing", (f) => {
+      delete f.client;
+    }],
+  ];
+  for (const [label, brk] of breakers) {
+    await withDir(async (dir) => {
+      await runOnce(dir, ACME_1(), T1);
+      await runOnce(dir, ACME_1(), T2);
+      const f = readJson(`${dir}/acme.json`);
+      brk(f);
+      Deno.writeTextFileSync(`${dir}/acme.json`, JSON.stringify(f));
+      const warn: string[] = [];
+      const h = await runOnce(dir, ACME_1(), T3, { warn });
+      assert.ok(warn.some((m) => /\.bak/.test(m)), `${label}: ${warn.join("\n")}`);
+      assert.equal(h.get(2, "CVE-2025-0001")?.first_seen, T1.toISOString(), label);
+      assert.deepEqual(names(dir), ["acme.json", "acme.json.bak"], label);
+    });
+  }
+});
+
+Deno.test("U4.6 r3 K-S2 (-): a first-seen not_affected or not_listed item makes no entry; a later affected one is `new` with that day", async () => {
+  await withDir(async (dir) => {
+    const two = (a: CheckItem["verdict"], b: CheckItem["verdict"]) => result([dev(2, "Acme", "fw-01", [item("CVE-2025-0001", a), item("CVE-2025-0002", b)])]);
+    await runOnce(dir, two("not_listed", "not_affected"), T1);
+    const text = Deno.readTextFileSync(`${dir}/acme.json`);
+    assert.ok(!text.includes("CVE-2025-0001") && !text.includes("CVE-2025-0002"), "an entry was made");
+    const h = await runOnce(dir, two("affected", "not_affected"), T2);
+    assert.deepEqual([h.get(2, "CVE-2025-0001")?.change, h.get(2, "CVE-2025-0001")?.first_seen], ["new", T2.toISOString()]);
+  });
+});
+
+Deno.test("U4.6 r3 K-N1 (+): a run with no updated_at keeps the last one, so a later date is record_updated", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, one("affected", "act", "2026-11-01T00:00:00.000Z"), day(0));
+    await runOnce(dir, one("affected", "act", null), day(1));
+    const h = await runOnce(dir, one("affected", "act", "2026-12-01T00:00:00.000Z"), day(2));
+    assert.equal(h.get(2, C)?.change, "record_updated");
+  });
+});
+
+Deno.test("U4.6 r3 C-N4 (-) rule 2: a history file that cannot be read (not corrupt) stops the run and is not replaced from the .bak", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    await runOnce(dir, ACME_1(), T2);
+    Deno.removeSync(`${dir}/acme.json`);
+    Deno.mkdirSync(`${dir}/acme.json`); // a folder where the file is: reading it fails, and it is not NotFound
+    const w = fileStateWriter({ dir, now: () => T3 });
+    await assert.rejects(Promise.resolve().then(() => w.write(ACME_1())), (e) => e instanceof StateError && /line 2/.test(e.message));
+    assert.ok(Deno.statSync(`${dir}/acme.json`).isDirectory);
+  });
+});
+
+Deno.test("U4.6 r3 K-N5 (-): a state folder that is a file gives the StateError, not the generic message", async () => {
+  await withDir(async (dir) => {
+    Deno.writeTextFileSync(dir, "x");
+    const w = fileStateWriter({ dir, now: () => T1 });
+    await assert.rejects(Promise.resolve().then(() => w.write(ACME_1())), (e) => e instanceof StateError && /not a folder/.test(e.message));
+  });
+});

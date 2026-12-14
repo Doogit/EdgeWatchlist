@@ -221,6 +221,24 @@ Deno.test({
   },
 });
 
+Deno.test("U4.6 r3 K-N4 (+): ack moves updated_at to its date and leaves last_run_at at the check's", async () => {
+  await withState(true, async (c) => {
+    assert.equal(await runAck(c, ["Acme", "fw-01", "CVE-2025-0001"]), 0, c.err.join("\n"));
+    const f = JSON.parse(Deno.readTextFileSync(`${c.state}/acme.json`));
+    assert.equal(f.updated_at, T2.toISOString());
+    assert.equal(f.last_run_at, T1.toISOString());
+  });
+});
+
+Deno.test("U4.6 r3 K-N6 (+): a CVE id with more than 20 digits that is in the history can be acknowledged", async () => {
+  const long = "CVE-2024-123456789012345678901";
+  await withState(false, async (c) => {
+    const s = (await fileStateWriter({ dir: c.state, now: () => T1 }).write(result([dev(2, "Acme", "fw-01", [long])]))) as unknown as { commit: () => Promise<void> };
+    await s.commit();
+    assert.equal(await runAck(c, ["Acme", "fw-01", long]), 0, c.err.join("\n"));
+  });
+});
+
 Deno.test("U4.6 ack (+): ack --help prints the usage and exits 0", async () => {
   await withState(false, async (c) => {
     assert.equal(await runAck(c, ["--help"]), 0);
