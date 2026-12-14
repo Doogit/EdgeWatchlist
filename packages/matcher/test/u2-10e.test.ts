@@ -2,7 +2,8 @@
 //   Item 1. Within-train skips: in an entry with no default (or `unknown`), a version that no rule decides and
 //       that orders strictly between two listed `affected` exact releases of the same train and qualifier is
 //       unverified, not not_listed. A listed release's train = every token before the last number (`X8.5.2` ->
-//       `x 8 5`, `2.7.0 p8` -> `2 7 0 p`, `14SU2a` -> `14 su`; `14` has none); a release padded with zeros
+//       `x 8 5`, `2.7.0 p8` -> `2 7 0 p`, `14SU2a` -> `14 su`; `14` has no head, but is in the train of its own
+//       tokens below, so `14` and `14.5` pair while `14` and `16` share no train); a release padded with zeros
 //       (`7.3.1.0`) is also in the train of its shorter spelling (`7 3`), and a release ending in a number
 //       (`9.23.1`) is also in the train of its padded spelling (`9.23.1.0`), which is its own tokens (`9 23 1`;
 //       review r2 M1). The installed version is in a train when
@@ -14,16 +15,25 @@
 //       (`7.0.1-5xxx`, `7.0.1-5***`; review r1 N2) names no build; the statement is unparsed (parser
 //       "sonicwall:placeholder"), and so is an x-run or placeholder run straight after `-` (`7.0.1-xxxx`,
 //       `7.0.1-x`) or a run of two or more after `.` (`7.0.1.xxxx`; review r2 N1). Gen6 letter suffixes (`28n`, `92sv`), `7.0.x` and `7.0.*` unchanged.
+//       A single `.x` or `.*` followed by another separator (`10.2.x.x`, `7.x.x`) and a run before a Gen6 suffix
+//       (`10.2.0.8-xxsv`) are placeholders too (review r3 S2). Only the Gen6 suffixes the corpus holds (`n`, `o`,
+//       `sv`) are dropped; any other letters (`7.0.1-5zz`) leave the value unorderable (review r3 N5).
 //   Item 3. QNAP ` build N`: the build is kept as an ordering token; builds compare only when both sides carry
 //       one, and a build bound against an installed version without a build cannot be compared (unverified).
 //       An exact release with a build against another build of the same release cannot be compared either
 //       (review r2 M2). Reasons show a build as ` build N`, the vendor's spelling (review r2 N3). A QNAP value that already holds `+` is unparsed (parser "qnap:placeholder"), not read as a build.
+//       A build is no version part when counting whether an installed version is less precise than a bound
+//       (`5.1.8 build N` against `5.1.8.2823` is unverified; review r3 S3).
 //   Item 4. A range `{version X, lessThanOrEqual X}` may mean "X and earlier" (CVE-2024-42028). An affected or
 //       unknown one becomes an exact X with its status plus an `unknown` range `< X` (parser
 //       "generic:single-point"), so X keeps its status, earlier versions are unverified and later ones follow the
 //       default (review r1 S2); under default affected, an affected one is just X (earlier versions are affected
 //       under both readings). An unaffected one is unparsed (ignored). A lossy pfSense bound is a real range only
 //       when the upper bound's `-pN` is above the lower bound's (review r1 M1). `0 .. <= 0` padded stays `<= 0`.
+//       An every-version unaffected row (the default written as a row) on the point's platform is ignored, so it
+//       cannot clear the versions below X (review r3 M1). The point's exact X opens no D-26 open head: later
+//       versions follow the default (review r3 N2). For QNAP, a point whose bounds name the same release and one
+//       carries a build is the range as written plus the unknown `< X` (review r3 N3).
 //   NORMALIZER_VERSION "8" is pinned in normalizer-version.test.ts.
 // Each test puts its positive assertions first, so it fails by assertion on the unchanged source; the
 // negative cases (behaviour that must not change) follow in the same test.
@@ -137,7 +147,7 @@ test("(+/-) item 1 case 14: CVE-2025-20112 entry 5 CUCM '14SUn' list: 14SU2a unv
   // Above 14SU4, the train's top: unchanged.
   assert.equal(status(cucm, "14SU5"), "not_listed");
   assert.equal(status(cucm, "14"), "affected");
-  // SYNTHETIC: a value with one number has no train, so '14' and '16' are never peers of '15'.
+  // SYNTHETIC: '14' and '16' share no train ('14' is only in the train of its own tokens), so they are never peers of '15'.
   const bare: CnaAffected = { vendor: "Cisco", product: "Cisco Unified Communications Manager", versions: [{ version: "14", status: "affected" }, { version: "16", status: "affected" }] };
   assert.equal(status(bare, "15"), "not_listed");
 });
@@ -602,4 +612,135 @@ test("(-) item 4: the single point's unknown '< X' range is no D-24 train statem
     { version: "8.2.2-8015 and older versions", status: "affected" },
   ]));
   assert.deepEqual(rules.slice(0, 2), base);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Review r3.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) item 4 review r3 M1: SYNTHETIC an every-version unaffected row cannot clear the versions below a single point", () => {
+  // CVE-2024-42028's entry with its default written as a row (N3, 2026-12-11), in each every-version spelling.
+  const point = { version: "8.4.62", lessThanOrEqual: "8.4.62", status: "affected", versionType: "semver" };
+  for (const [row, defaultStatus] of [
+    [{ version: "0", lessThan: "*", status: "unaffected", versionType: "semver" }, undefined],
+    [{ version: "0.0.0", lessThan: "*", status: "unaffected", versionType: "semver" }, "unknown"],
+  ] as const) {
+    const e: CnaAffected = { vendor: "Ubiquiti", product: "UniFi Network Application", ...(defaultStatus ? { defaultStatus } : {}), versions: [point, row] };
+    for (const v of ["8.3.32", "7.5.187"]) {
+      const r = run(e, v);
+      assert.equal(r.status, "unverified", `${row.version}, ${v}: ${r.reason}`);
+      assert.match(r.reason, SINGLE_POINT);
+    }
+    assert.equal(status(e, "8.4.62"), "affected");
+    // Above the point the row is ignored too: nothing decides, so not_listed (never affected).
+    assert.equal(status(e, "8.4.63"), "not_listed");
+  }
+  // The qualified row form: a QTS row is ignored for a QTS point; a QuTS hero row still clears hero versions.
+  const q = qnap([
+    { version: "QTS 5.1.8", lessThanOrEqual: "QTS 5.1.8", status: "affected" },
+    { version: "QTS 0", lessThan: "*", status: "unaffected" },
+    { version: "QuTS hero h0", lessThan: "*", status: "unaffected" },
+  ]);
+  const below = run(q, "QTS 5.1.7");
+  assert.equal(below.status, "unverified", below.reason);
+  assert.match(below.reason, SINGLE_POINT);
+  assert.equal(status(q, "QTS 5.1.8"), "affected");
+  assert.equal(status(q, "QuTS hero h5.1.7"), "not_affected");
+});
+
+test("(+/-) item 4 review r3 N2: SYNTHETIC a two-part single point under default unaffected opens no head: later versions follow the default", () => {
+  const e: CnaAffected = { vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [{ version: "8.4", lessThanOrEqual: "8.4.0", status: "affected" }] };
+  assert.equal(status(e, "8.4.1"), "not_affected");
+  assert.equal(status(e, "9.0"), "not_affected");
+  assert.equal(status(e, "8.4"), "affected");
+  assert.equal(status(e, "8.3.9"), "unverified");
+  assert.ok(!rulesOf(e).some((r) => r.parser === "generic:open-head"));
+  // Negative: a two-part exact listed alone still opens its head (D-26, 2026-12-11).
+  const alone: CnaAffected = { vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [{ version: "8.4", status: "affected" }] };
+  assert.equal(status(alone, "8.4.1"), "unverified");
+});
+
+test("(+/-) item 4 review r3 N3: SYNTHETIC QNAP single points with builds", () => {
+  // 'X build N .. <= X build N': a later build of X is past the point under both readings; an earlier one is not.
+  const same = qnap([{ version: "QTS 5.1.8.2823 build 20240712", lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "affected" }], "unaffected");
+  assert.equal(status(same, "QTS 5.1.8.2823 build 20240712"), "affected");
+  assert.equal(status(same, "QTS 5.1.8.2823 build 20240801"), "not_affected");
+  const earlierBuild = run(same, "QTS 5.1.8.2823 build 20240601");
+  assert.equal(earlierBuild.status, "unverified", earlierBuild.reason);
+  assert.equal(
+    earlierBuild.reason,
+    "the record gives 5.1.8.2823 build 20240712 as both the start and the end of a range, which may mean 5.1.8.2823 build 20240712 and earlier; check the advisory",
+  );
+  assert.equal(status(same, "QTS 5.1.7.2770 build 20240101"), "unverified");
+  assert.equal(status(same, "QTS 5.1.8.2823"), "unverified");
+  // 'X .. <= X build N' names one release, too: earlier releases are unknown, not cleared.
+  const half = qnap([{ version: "QTS 5.1.8.2823", lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "affected" }], "unaffected");
+  const r = run(half, "QTS 5.1.7.2770");
+  assert.equal(r.status, "unverified", r.reason);
+  assert.match(r.reason, /^the record gives 5\.1\.8\.2823 as both the start and the end/);
+  assert.equal(status(half, "QTS 5.1.8.2823 build 20240601"), "affected");
+  assert.equal(status(half, "QTS 5.1.8.2823 build 20240801"), "not_affected");
+  // Under default affected the versions below an affected point are affected under both readings.
+  const halfAffected = qnap([{ version: "QTS 5.1.8.2823", lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "affected" }], "affected");
+  assert.equal(status(halfAffected, "QTS 5.1.7.2770"), "affected");
+  // Negative: '4.2.6 .. < 4.2.6 build N' (strict) stays a real range (item 3 case 2).
+  const strict = qnap([{ version: "QTS 4.2.6", lessThan: "QTS 4.2.6 build 20240618", status: "affected" }], "unaffected");
+  assert.equal(status(strict, "QTS 4.2.5"), "not_affected");
+});
+
+test("(+/-) item 3 review r3 S3: SYNTHETIC a QNAP build is no version part when checking precision against a bound", () => {
+  const e = qnap([{ version: "QTS 5.1.8.2823", lessThan: "QTS 5.2", status: "affected" }], "unaffected");
+  const r = run(e, "QTS 5.1.8 build 20240801");
+  assert.equal(r.status, "unverified", r.reason);
+  assert.equal(r.reason, "version format not recognised");
+  assert.equal(status(e, "QTS 5.1.8"), "unverified");
+  // Negatives: full versions with builds are placed as before.
+  assert.equal(status(e, "QTS 5.1.8.2900 build 20240801"), "affected");
+  assert.equal(status(e, "QTS 5.1.7.2000 build 20230101"), "not_affected");
+});
+
+test("(+/-) item 2 review r3 S2: SYNTHETIC several wildcard parts, and a run before a Gen6 suffix, are placeholders", () => {
+  for (const [version, installed] of [
+    ["10.2.x.x", "10.2.1.5"],
+    ["7.x.x", "7.0.1-5035"],
+    ["10.2.0.8-xxsv", "10.2.0.8-37sv"],
+    ["10.2.*.*", "10.2.1.5"],
+    ["7.0.x-5035", "7.0.1-5035"],
+  ]) {
+    const e = sonicos([{ version, status: "affected" }], "unaffected");
+    assert.equal(status(e, installed), "unverified", version);
+    assert.equal(placeholder(e).length, 1, version);
+  }
+  // Negatives: a single trailing '.x' / '.*' is the train wildcard; a real Gen6 build is no placeholder.
+  for (const version of ["10.2.x", "7.x", "10.2.0.8-37sv"]) assert.equal(placeholder(sonicos([{ version, status: "affected" }])).length, 0, version);
+});
+
+test("(+/-) item 2 review r3 N5: SYNTHETIC only the Gen6 suffixes the corpus holds (n, o, sv) are dropped", () => {
+  for (const upper of ["7.0.1-5zz", "7.0.1-5nnn", "7.0.1-5yyy"]) {
+    const e = sonicos([{ version: "0", lessThanOrEqual: upper, status: "affected" }], "unaffected");
+    assert.equal(status(e, "7.0.1-5035"), "unverified", upper);
+    const prose = sonicos([{ version: `${upper} and older versions`, status: "affected" }], "unaffected");
+    assert.equal(status(prose, "7.0.1-5035"), "unverified", `${upper} prose`);
+  }
+  // Negatives: the three real suffixes still order (CVE-2026-0516 'n', CVE-2025-40603 'sv' above; 'o' here).
+  const o = sonicos([{ version: "5.9.2.14-12o and older versions", status: "affected" }], "unaffected");
+  assert.equal(status(o, "5.9.2.14-11o"), "affected");
+  assert.equal(status(o, "5.9.2.14-13o"), "not_affected");
+  const sv = sonicos([{ version: "10.2.1.15-81sv and earlier versions", status: "affected" }], "unaffected");
+  assert.equal(status(sv, "10.2.1.15-80sv"), "affected");
+});
+
+test("(+) review r3 tests N2, N3: SYNTHETIC pins for placeholder edges, build reasons and one-number trains", () => {
+  // '.?' alone is a placeholder; '.xx86' (a run followed by a digit) is not.
+  assert.equal(placeholder(sonicos([{ version: "7.0.1.?", status: "affected" }])).length, 1);
+  assert.equal(placeholder(sonicos([{ version: "7.0.1.xx86", status: "affected" }])).length, 0);
+  // WatchGuard is not build-aware: its '+' stays in the reason.
+  const wg: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", versions: [{ version: "12.0", lessThan: "12.5.12+701324", status: "affected" }] };
+  assert.equal(run(wg, "12.5.11").reason, ">= 12.0 and < 12.5.12+701324");
+  // A QNAP lower bound with a build reads ' build N'.
+  const lower = qnap([{ version: "QTS 5.2.0.2851 build 20240808", lessThan: "QTS 5.3", status: "affected" }]);
+  assert.equal(run(lower, "QTS 5.2.0.2851 build 20240901").reason, ">= 5.2.0.2851 build 20240808 and < 5.3 (QTS)");
+  // A one-number release is in the train of its own tokens: '14' and '14.5' pair.
+  const one: CnaAffected = { vendor: "Acme", product: "Widget", versions: [{ version: "14", status: "affected" }, { version: "14.5", status: "affected" }] };
+  assertGap(one, "14.3");
 });

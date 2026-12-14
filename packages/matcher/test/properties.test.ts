@@ -291,11 +291,13 @@ test("property: numeric versions order like integer tuples padded with zeros", (
 });
 
 // Found while writing U2.14 and kept as a record, not a pass: with a letter suffix that is not a
-// pre-release tag, the order is not transitive ("1" < "1.zzz" < "1.0", yet "1" == "1.0"). The verdict
-// path never compares such strings (isOrderable gates every range comparison), so the total-order
+// pre-release tag, the order is not transitive ("1" < "1.zzz" < "1.0", yet "1" == "1.0"). isOrderable gates
+// every range comparison, but withinTrainSkip (U2.10e item 1) orders exact values that are not orderable, so the
+// verdict can depend on how a record spells one release ("3.3" or "3.3.0" beside "3.3.2" for an installed
+// "3.3 Patch 4": unverified or not_listed; both safe directions; review r3 tests N4). The total-order
 // property above is narrowed to numeric and pre-release versions. Reported as a possible matcher bug.
 // Marked todo, so it reports without failing the run; when it passes, drop the todo.
-test("regression record: compare is transitive across non pre-release letter suffixes", { todo: "possible matcher bug, unreachable from evaluate today" }, () => {
+test("regression record: compare is transitive across non pre-release letter suffixes", { todo: "possible matcher bug, reaches a verdict only through withinTrainSkip's spelling dependence" }, () => {
   const intransitive = compareVersions("1", "1.zzz") < 0 && compareVersions("1.zzz", "1.0") < 0 && compareVersions("1", "1.0") === 0;
   assert.equal(intransitive, false, `"1" < "1.zzz" < "1.0" but "1" == "1.0"`);
 });
