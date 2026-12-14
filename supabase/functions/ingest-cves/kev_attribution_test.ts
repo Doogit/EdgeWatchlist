@@ -366,6 +366,40 @@ for (const extraFirst of [true, false]) {
   });
 }
 
+// A row pins one CNA entry. On a record the gate does not take (MITRE, or the IntelliShield vendor string), another
+// entry with an NA vendor or the row's own vendor string matches no catalog vendor. It must not be stored with no
+// vendor and no issue: it raises a stale-attribution unmapped_product issue under the row's vendor string, so
+// publish_unmapped lists it beside the attributed entries (vendor-wide unverified) and a person sees it.
+for (const [cve, extra] of [
+  ["CVE-2010-5330", { vendor: "n/a", product: "AirOS 8 / IOS XR", versions: [{ status: "affected", version: "n/a" }] }],
+  ["CVE-2010-5330", { product: "Another Product", versions: [{ status: "affected", version: "n/a" }] }],
+  ["CVE-2017-6739", { vendor: "IntelliShield", product: "Other Product", versions: [{ version: "N/A", status: "affected" }] }],
+] as const) {
+  Deno.test(`Q2-P9 ${cve} with a second CNA entry the row does not pin (vendor ${JSON.stringify(extra.vendor ?? null)}): the attributed entries stay, the other raises a stale issue`, async () => {
+    const plain = cnaEntries(await parse(recordOf(cve), kevCatalog()), `${cve} as filed`);
+    const rec = recordOf(cve);
+    rec.containers.cna.affected = [...rec.containers.cna.affected, structuredClone(extra)];
+    const o = await parse(rec, kevCatalog());
+    const entries = cnaEntries(o, `${cve} with two entries`);
+    eq(slugsOf(entries), [...slugsOf(plain), null], "the attributed entries, then the other one with no product");
+    const stale = o.issues.filter((x) => x.raw_value.startsWith(STALE));
+    eq(stale.length, 1, "one stale issue");
+    eq([stale[0].kind, stale[0].product_raw], ["unmapped_product", extra.product], "it names the unpinned entry's product");
+    ok(
+      plain.some((e) => e.vendor_raw.toLowerCase() === stale[0].vendor_raw.toLowerCase()),
+      "its vendor string is an attributed entry's, so publish_unmapped lists it under that vendor",
+    );
+  });
+}
+
+Deno.test("Q2-P9 a second CNA entry from an unrelated vendor beside an attributed one raises no stale issue", async () => {
+  const rec = recordOf("CVE-2010-5330");
+  rec.containers.cna.affected = [...rec.containers.cna.affected, { vendor: "Acme", product: "Widget", versions: [{ status: "affected", version: "1.0" }] }];
+  const o = await parse(rec, kevCatalog());
+  eq(slugsOf(cnaEntries(o, "5330 + Acme")), ["airmax-m", "airmax-ac", null], "entries");
+  eq(o.issues.filter((x) => x.raw_value.startsWith(STALE)).length, 0, "no stale issue");
+});
+
 Deno.test("Q2-N4 attribution inert when the assignerOrgId changes: no attributed entries, stale issue row", async () => {
   // Re-filed by MITRE: not an own filer, so the gate does not apply either; the record is out of scope with a visible row.
   const rec = recordOf("CVE-2016-6366");

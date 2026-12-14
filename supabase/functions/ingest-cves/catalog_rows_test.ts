@@ -8,10 +8,13 @@ function eq(got: unknown, want: unknown, what: string): void {
   const w = JSON.stringify(want);
   if (g !== w) throw new Error(`${what}: expected ${w}, got ${g}`);
 }
-function throws(f: () => unknown, what: string): void {
+// With `reason`, the throw must name it, so a case refused for another defect does not pass (review r5 S1).
+function throws(f: () => unknown, what: string, reason?: string): void {
   try {
     f();
-  } catch {
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (reason !== undefined && !msg.includes(reason)) throw new Error(`${what}: expected a throw naming "${reason}", got "${msg}"`);
     return;
   }
   throw new Error(`${what}: expected a throw`);
@@ -44,19 +47,27 @@ Deno.test("Q2-R1 kevCatalogFrom maps catalog_kev()'s shape to a Set of KEV ids a
 });
 
 Deno.test("Q2-R2 kevCatalogFrom throws on any other shape, so a bad read fails the run", () => {
+  // Every object case carries a valid rev, so the shape check it names is what refuses it (review r5 S1).
   const row = KEV.attributions[0];
-  const bad: [string, unknown][] = [
-    ["null", null],
-    ["no kev_ids", { attributions: [] }],
-    ["no attributions", { kev_ids: [] }],
-    ["a kev id that is not text", { kev_ids: [1], attributions: [] }],
-    ["a row missing cna_product", { kev_ids: [], attributions: [{ ...row, cna_product: undefined }] }],
-    ["a row missing assigner_org_id", { kev_ids: [], attributions: [{ ...row, assigner_org_id: undefined }] }],
-    ["a text vendor_id", { kev_ids: [], attributions: [{ ...row, vendor_id: "1" }] }],
-    ["a text product id", { kev_ids: [], attributions: [{ ...row, product_ids: [101, "102"] }] }],
-    ["product_ids not a list", { kev_ids: [], attributions: [{ ...row, product_ids: 101 }] }],
+  const rev = "r";
+  const lists = "no kev_ids and attributions lists";
+  const kevId = "a kev id that is not text";
+  const malformed = "a malformed attribution row";
+  const bad: [string, unknown, string][] = [
+    ["null", null, lists],
+    ["no kev_ids", { rev, attributions: [] }, lists],
+    ["no attributions", { rev, kev_ids: [] }, lists],
+    ["a kev id that is not text", { rev, kev_ids: [1], attributions: [] }, kevId],
+    ["a row that is not an object", { rev, kev_ids: [], attributions: [null] }, malformed],
+    ["a row missing cna_product", { rev, kev_ids: [], attributions: [{ ...row, cna_product: undefined }] }, malformed],
+    ["a row missing cna_vendor", { rev, kev_ids: [], attributions: [{ ...row, cna_vendor: undefined }] }, malformed],
+    ["a row missing cve_id", { rev, kev_ids: [], attributions: [{ ...row, cve_id: undefined }] }, malformed],
+    ["a row missing assigner_org_id", { rev, kev_ids: [], attributions: [{ ...row, assigner_org_id: undefined }] }, malformed],
+    ["a text vendor_id", { rev, kev_ids: [], attributions: [{ ...row, vendor_id: "1" }] }, malformed],
+    ["a text product id", { rev, kev_ids: [], attributions: [{ ...row, product_ids: [101, "102"] }] }, malformed],
+    ["product_ids not a list", { rev, kev_ids: [], attributions: [{ ...row, product_ids: 101 }] }, malformed],
   ];
-  for (const [what, v] of bad) throws(() => kevCatalogFrom(v), what);
+  for (const [what, v, reason] of bad) throws(() => kevCatalogFrom(v), what, reason);
 });
 
 // catalog_kev()'s "rev" (a hash of the attribution rows) goes back to the database with every write built from them,
@@ -66,9 +77,9 @@ Deno.test("Q2-R2 kevCatalogFrom throws on any other shape, so a bad read fails t
 Deno.test("Q2-R4 kevCatalogFrom keeps catalog_kev()'s rev as kevRev; a missing rev, or one that is not text, throws", () => {
   const rev = (v: unknown) => (kevCatalogFrom(v) as Record<string, unknown>).kevRev;
   eq(rev({ ...KEV, rev: "0123abcd" }), "0123abcd", "kevRev");
-  throws(() => kevCatalogFrom({ ...KEV, rev: undefined }), "a missing rev");
-  throws(() => kevCatalogFrom({ ...KEV, rev: null }), "a null rev");
-  throws(() => kevCatalogFrom({ ...KEV, rev: 5 }), "a rev that is not text");
+  throws(() => kevCatalogFrom({ ...KEV, rev: undefined }), "a missing rev", "no rev");
+  throws(() => kevCatalogFrom({ ...KEV, rev: null }), "a null rev", "no rev");
+  throws(() => kevCatalogFrom({ ...KEV, rev: 5 }), "a rev that is not text", "no rev");
   eq((catalogFromRows({ vendors: [], aliases: [], partial: [], kev: { ...KEV, rev: "r1" } }) as unknown as Record<string, unknown>).kevRev, "r1", "catalogFromRows keeps it");
 });
 
