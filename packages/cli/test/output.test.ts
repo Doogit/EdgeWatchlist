@@ -200,7 +200,7 @@ Deno.test("U4.7 (+): rows with no readable client go to one file of their own", 
 // ---------------------------------------------------------------------------------------------
 // 4. File content (ARCHITECTURE 4.3, the cli-output 1.0 schema)
 
-type SchemaNode = { required?: string[]; properties?: Record<string, SchemaNode>; items?: SchemaNode; allOf?: Array<{ $ref: string }>; type?: string | string[] };
+type SchemaNode = { required?: string[]; properties?: Record<string, SchemaNode>; items?: SchemaNode; allOf?: Array<{ $ref: string }>; type?: string | string[]; $ref?: string; pattern?: string; minimum?: number };
 const defs = (schema as Json).definitions as Record<string, SchemaNode>;
 
 /** Required keys of a schema node, following one level of allOf $ref (the schema's own shape). */
@@ -222,11 +222,21 @@ const typeOk = (v: unknown, t: string | string[] | undefined): boolean => {
   );
 };
 
+/** One value against its node: type, pattern, minimum, then nested properties and array items (r4 K-N2). */
+function assertValue(v: unknown, node: SchemaNode, where: string) {
+  const n = node.$ref ? { ...(defs[node.$ref.replace("#/definitions/", "")] ?? {}), ...node } : node;
+  assert.ok(typeOk(v, n.type), `${where}: ${JSON.stringify(v)} is not ${JSON.stringify(n.type)}`);
+  if (typeof v === "string" && n.pattern !== undefined) assert.ok(new RegExp(n.pattern).test(v), `${where}: ${JSON.stringify(v)} does not match ${n.pattern}`);
+  if (typeof v === "number" && n.minimum !== undefined) assert.ok(v >= n.minimum, `${where}: ${v} is below ${n.minimum}`);
+  if (Array.isArray(v) && n.items) for (const [i, x] of v.entries()) assertValue(x, n.items, `${where}[${i}]`);
+  if (v !== null && typeof v === "object" && !Array.isArray(v) && n.properties) assertTypes(v as Record<string, unknown>, n, where);
+}
+
 function assertTypes(obj: Record<string, unknown>, node: SchemaNode, where: string) {
   const props = { ...(node.properties ?? {}) };
   for (const r of node.allOf ?? []) Object.assign(props, defs[r.$ref.replace("#/definitions/", "")]?.properties ?? {});
   for (const [k, p] of Object.entries(props)) {
-    if (Object.hasOwn(obj, k)) assert.ok(typeOk(obj[k], p.type), `${where}.${k}: ${JSON.stringify(obj[k])} is not ${JSON.stringify(p.type)}`);
+    if (Object.hasOwn(obj, k)) assertValue(obj[k], p, `${where}.${k}`);
   }
 }
 
@@ -334,6 +344,18 @@ Deno.test("U4.7 (+) whole-device verdict: an unverified device has a row with cv
   assertSchema(f.json);
 });
 
+Deno.test("U4.7 r4 K-S2 (+) csv-spec 7: the CSV holds the whole-device unverified row with a blank cve", async () => {
+  const store = await checkStore({ index: (i) => (i.out_of_sync = ["fortinet"]) });
+  const [f] = await buildClientFiles(await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"], store), await header());
+  const lines = f.csv.replace(/^﻿/, "").split("\r\n").filter((l) => l !== "");
+  assert.equal(lines.length, 2, f.csv);
+  const cols = lines[0].split(",").map((c) => c.replace(/^"|"$/g, ""));
+  const cells = lines[1].split('","').map((c) => c.replace(/^"|"$/g, ""));
+  assert.equal(cells[cols.indexOf("cve")], "");
+  assert.equal(cells[cols.indexOf("verdict")], "unverified");
+  assert.equal(cells[cols.indexOf("code")], "data_out_of_sync");
+});
+
 Deno.test("U4.7 (-) rule 2: every input row is accounted for, as a device or an input row, across all files", async () => {
   const lines = [
     HEADER,
@@ -413,6 +435,14 @@ Deno.test("U4.7 exit 1: no data row got a verdict (only unverified and out-of-sc
   const r = await result([HEADER, "Acme,bad-02,Nope,Nothing,1.0.0,,,", "Acme,x-04,Fortinet,FortiClientWindows,7.0.1,,,"]);
   assert.equal(exitCodeOf(r, false), 1);
   assert.equal(exitCodeOf(r, true), 1, "if both 1 and 2 could apply, the code is 1");
+});
+
+Deno.test("U4.7 r4 K-S1 exit 1: every device is a whole-device unverified result (no input row), with or without --strict", async () => {
+  const store = await checkStore({ index: (i) => (i.out_of_sync = ["fortinet"]) });
+  const r = await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"], store);
+  assert.ok(r.devices.every((d) => d.status === "unverified"), JSON.stringify(r.devices.map((d) => d.status)));
+  assert.equal(exitCodeOf(r, false), 1);
+  assert.equal(exitCodeOf(r, true), 1);
 });
 
 Deno.test("U4.7 exit 2: --strict and at least one unverified row", async () => {
@@ -949,11 +979,12 @@ Deno.test("U4.7 r3 C-N1 (-) an output file that cannot be written still prints t
       throw new OutputWriteError("the output files could not be written");
     },
   };
-  const r = await command([HEADER, "Acme,bad-02,Nope,Nothing,1.0.0,,,"], [], undefined, { outputWriter: failing });
+  // Row 2 gets a verdict, so only the write failure can make the code 1 (r4 K-N3).
+  const r = await command([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,", "Acme,bad-02,Nope,Nothing,1.0.0,,,"], [], undefined, { outputWriter: failing });
   try {
     assert.equal(r.code, 1);
-    assert.match(r.out, /Rows read: 1/, "the summary is printed");
-    assert.match(r.err, /Line 2/, "the row message is printed");
+    assert.match(r.out, /Rows read: 2/, "the summary is printed");
+    assert.match(r.err, /Line 3/, "the row message is printed");
     assert.match(r.err, /could not be completed/);
   } finally {
     removeAll(r.dir);
