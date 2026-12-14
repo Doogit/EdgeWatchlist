@@ -364,7 +364,7 @@ test("(+/-) reversed inclusive range (lessThanOrEqual below version; Ubiquiti an
   assert.deepEqual(c2.rules.map((r) => r.kind), ["unparsed"]);
 
   // Equal bounds with <= (also equal by comparison only) may mean "X and earlier" since U2.10e item 4
-  // (CVE-2024-42028; review r1 S2): X affected, earlier unverified, later follows the default.
+  // (CVE-2024-42028): X affected, earlier unverified, later follows the default.
   for (const hi of ["4.1.13", "4.1.13.0"]) {
     const one = ubnt({ version: "4.1.13", lessThanOrEqual: hi });
     assert.deepEqual(one.rules.map((r) => [r.kind, r.parser]), [["exact", "generic:range"], ["range", "generic:single-point"]], hi);

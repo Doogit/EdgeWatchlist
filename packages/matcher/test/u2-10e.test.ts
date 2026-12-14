@@ -6,34 +6,38 @@
 //       tokens below, so `14` and `14.5` pair while `14` and `16` share no train); a release padded with zeros
 //       (`7.3.1.0`) is also in the train of its shorter spelling (`7 3`), and a release ending in a number
 //       (`9.23.1`) is also in the train of its padded spelling (`9.23.1.0`), which is its own tokens (`9 23 1`;
-//       review r2 M1). The installed version is in a train when
-//       its tokens start with it and go on (`7.3.2.0` and `9.16.2.7` are in `7 3` and `9 16`; review r1 S1). A
-//       QNAP build is no part of a train, and builds order as in item 3 (review r1 S1/N1). Train ends are
-//       unchanged. Evaluation only. Panel question 1 decided as option (a): outlier top-of-train peers (NX-OS
-//       `10.3(99w)`) stay in.
+//       CVE-2026-20023). The installed version is in a train when its tokens start with it and go on (`7.3.2.0`
+//       and `9.16.2.7` are in `7 3` and `9 16`). A base release starts its suffix series: a release whose tokens
+//       are another listed release's train, or that train less its final words (`11.5(4)` and `11.5(4)SU2`,
+//       CVE-2024-20352), pairs with it. A QNAP build is no part of a train, and builds order as in item 3. Train
+//       ends are unchanged. Evaluation only. Panel question 1 decided as option (a): outlier top-of-train peers
+//       (NX-OS `10.3(99w)`) stay in.
 //   Item 2. SonicWall: a value with a digit followed by an x-run or a run of other placeholder characters
-//       (`7.0.1-5xxx`, `7.0.1-5***`; review r1 N2) names no build; the statement is unparsed (parser
-//       "sonicwall:placeholder"), and so is an x-run or placeholder run straight after `-` (`7.0.1-xxxx`,
-//       `7.0.1-x`) or a run of two or more after `.` (`7.0.1.xxxx`; review r2 N1). Gen6 letter suffixes (`28n`, `92sv`), `7.0.x` and `7.0.*` unchanged.
+//       (`7.0.1-5xxx`, `7.0.1-5***`) names no build; the statement is unparsed (parser "sonicwall:placeholder"),
+//       and so is an x-run or placeholder run straight after `-` (`7.0.1-xxxx`, `7.0.1-x`) or a run of two or
+//       more after `.` (`7.0.1.xxxx`). Gen6 letter suffixes (`28n`, `92sv`), `7.0.x` and `7.0.*` unchanged.
 //       A single `.x` or `.*` followed by another separator (`10.2.x.x`, `7.x.x`) and a run before a Gen6 suffix
-//       (`10.2.0.8-xxsv`) are placeholders too (review r3 S2). Only the Gen6 suffixes the corpus holds (`n`, `o`,
-//       `sv`) are dropped; any other letters (`7.0.1-5zz`) leave the value unorderable (review r3 N5).
+//       (`10.2.0.8-xxsv`) are placeholders too. Only the Gen6 suffixes the corpus holds (`n`, `o`, `sv`) are
+//       dropped; any other letters (`7.0.1-5zz`) leave the value unorderable.
 //   Item 3. QNAP ` build N`: the build is kept as an ordering token; builds compare only when both sides carry
-//       one, and a build bound against an installed version without a build cannot be compared (unverified).
-//       An exact release with a build against another build of the same release cannot be compared either
-//       (review r2 M2). Reasons show a build as ` build N`, the vendor's spelling (review r2 N3). A QNAP value that already holds `+` is unparsed (parser "qnap:placeholder"), not read as a build.
-//       A build is no version part when counting whether an installed version is less precise than a bound
-//       (`5.1.8 build N` against `5.1.8.2823` is unverified; review r3 S3).
+//       one. An `affected` or `unknown` build bound against an installed version without a build cannot be
+//       compared (unverified); an `unaffected` one is skipped, so the other rules and the default decide.
+//       An exact release with a build against another build of the same release cannot be compared either.
+//       Reasons show a build as ` build N`, the vendor's spelling. A QNAP value that already holds `+` is
+//       unparsed (parser "qnap:placeholder"), not read as a build. A build is no version part when counting
+//       whether an installed version is less precise than a bound (`5.1.8 build N` against `5.1.8.2823` is
+//       unverified). `X build N .. <= X build M` with N below M is a range between two builds.
 //   Item 4. A range `{version X, lessThanOrEqual X}` may mean "X and earlier" (CVE-2024-42028). An affected or
 //       unknown one becomes an exact X with its status plus an `unknown` range `< X` (parser
 //       "generic:single-point"), so X keeps its status, earlier versions are unverified and later ones follow the
-//       default (review r1 S2); under default affected, an affected one is just X (earlier versions are affected
-//       under both readings). An unaffected one is unparsed (ignored). A lossy pfSense bound is a real range only
-//       when the upper bound's `-pN` is above the lower bound's (review r1 M1). `0 .. <= 0` padded stays `<= 0`.
-//       An every-version unaffected row (the default written as a row) on the point's platform is ignored, so it
-//       cannot clear the versions below X (review r3 M1). The point's exact X opens no D-26 open head: later
-//       versions follow the default (review r3 N2). For QNAP, a point whose bounds name the same release and one
-//       carries a build is the range as written plus the unknown `< X` (review r3 N3).
+//       default; under default affected, an affected one is just X (earlier versions are affected under both
+//       readings). An unaffected one is unparsed (ignored). A lossy pfSense bound is a real range when the upper
+//       bound's `-pN` is above the lower bound's, a single point when equal, unparsed when below. `0 .. <= 0`
+//       padded stays `<= 0`. An every-version unaffected row (the default written as a row) on the point's
+//       platform is ignored, so it cannot clear the versions below X. The point's exact X opens no D-26 open
+//       head. For QNAP, a point whose bounds name the same release and one carries a build is the range as
+//       written plus the unknown `< X`. For D-26 a single point counts as an exact: filed by someone other than
+//       the vendor, or on a partial-list product, it gets the catch-all, so the versions above X are unverified.
 //   NORMALIZER_VERSION "8" is pinned in normalizer-version.test.ts.
 // Each test puts its positive assertions first, so it fails by assertion on the unchanged source; the
 // negative cases (behaviour that must not change) follow in the same test.
