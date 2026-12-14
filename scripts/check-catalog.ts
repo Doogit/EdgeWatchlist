@@ -409,7 +409,7 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
       add(`out_of_scope[${n}]: duplicate alias "${e.vendor}" / "${e.product}" (already ${where})`);
     });
 
-    // kev_attributions: products of this file only (a retired or out-of-scope product is not one), each CVE in
+    // kev_attributions: products of this file only (a retired or out-of-scope product is not one), each once, each CVE in
     // one row of one file, and a cna_product that no alias of this file already maps.
     const slugs = new Set(prods.map((p) => p.slug as string));
     const aliasProducts = new Set(prods.flatMap((p) => (p.aliases as { product: string }[]).map((a) => norm(a.product))));
@@ -418,6 +418,7 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
       const rp = `kev_attributions[${k}]`;
       r.products.forEach((s, m) => {
         if (!slugs.has(s)) add(`${rp}.products[${m}]: no active product "${s}" in this vendor file`);
+        if (r.products.indexOf(s) < m) add(`${rp}.products[${m}]: "${s}" is listed twice`);
       });
       const prevC = attributed.get(r.cve_id);
       if (prevC === undefined) attributed.set(r.cve_id, f.path);
