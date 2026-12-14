@@ -65,7 +65,7 @@ Deno.test("Q2-R4 kevCatalogFrom keeps catalog_kev()'s rev as kevRev; a rev that 
   eq(rev({ ...KEV, rev: "0123abcd" }), "0123abcd", "kevRev");
   eq(rev(KEV), undefined, "absent rev: no kevRev");
   throws(() => kevCatalogFrom({ ...KEV, rev: 5 }), "a rev that is not text");
-  eq((catalogFromRows({ vendors: [], aliases: [], partial: [], kev: { ...KEV, rev: "r1" } }) as Record<string, unknown>).kevRev, "r1", "catalogFromRows keeps it");
+  eq((catalogFromRows({ vendors: [], aliases: [], partial: [], kev: { ...KEV, rev: "r1" } }) as unknown as Record<string, unknown>).kevRev, "r1", "catalogFromRows keeps it");
 });
 
 Deno.test("Q2-R3 catalogFromRows builds the whole Catalog, KEV part included, from the rows the readers fetch", () => {
