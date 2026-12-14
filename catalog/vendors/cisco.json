@@ -669,6 +669,11 @@
      "source": "cna",
      "vendor": "Cisco",
      "product": "Cisco Adaptive Security Appliance (ASA) Software"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Adaptive Security Appliance unknown"
     }
    ],
    "cpe": [],
@@ -735,6 +740,11 @@
      "source": "cna",
      "vendor": "Cisco",
      "product": "Cisco IOS XE Software"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco IOS XE"
     }
    ],
    "cpe": [],
@@ -757,6 +767,11 @@
      "source": "cna",
      "vendor": "Cisco",
      "product": "IOS"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco IOS"
     }
    ],
    "cpe": [],
@@ -823,6 +838,11 @@
      "source": "cna",
      "vendor": "Cisco",
      "product": "Cisco Small Business RV Series Router Firmware"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco RV132W and RV134W"
     }
    ],
    "cpe": [],
@@ -833,6 +853,25 @@
      "4.0.2.08-tm",
      "4.2.3.08"
     ]
+   }
+  },
+  {
+   "slug": "cisco-secure-access-control-system",
+   "name": "Cisco Secure Access Control System",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Access Control System"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": []
    }
   },
   {
@@ -1524,6 +1563,315 @@
    "vendor": "cisco",
    "product": "openh264",
    "reason": "codec library; lowercase vendor irrelevant (U2.4 aliases panel 2026-12-08)"
+  }
+ ],
+ "kev_attributions": [
+  {
+   "cve_id": "CVE-2004-1464",
+   "assigner_org_id": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-ios-software"
+   ],
+   "basis": "Cisco IOS",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2008-4128",
+   "assigner_org_id": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-ios-software"
+   ],
+   "basis": "Cisco IOS",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2009-2055",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-ios-xr-software"
+   ],
+   "basis": "Cisco IOS XR",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2010-3035",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-ios-xr-software"
+   ],
+   "basis": "Cisco IOS XR",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2014-2120",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-secure-firewall-adaptive-security-appliance-asa-software"
+   ],
+   "basis": "Cisco Adaptive Security Appliance (ASA)",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2015-0666",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-data-center-network-manager"
+   ],
+   "basis": "Cisco Prime Data Center Network Manager (DCNM)",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2016-6366",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-secure-firewall-adaptive-security-appliance-asa-software"
+   ],
+   "basis": "Cisco Adaptive Security Appliance (ASA)",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2016-6367",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-secure-firewall-adaptive-security-appliance-asa-software"
+   ],
+   "basis": "Cisco Adaptive Security Appliance (ASA)",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2016-6415",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software",
+    "cisco-ios-xr-software"
+   ],
+   "basis": "Cisco IOS, IOS XR, and IOS XE",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-3881",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE Software",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-6627",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and Cisco IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-6663",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-6739",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "IntelliShield",
+   "cna_product": "Universal Product",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-12237",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-12240",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0151",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0155",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco Catalyst 4500 Series Switches and Cisco Catalyst 4500-X Series Switches",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0156",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS Software and Cisco IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0158",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS Software and Cisco IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0159",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS Software and Cisco IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0167",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS, IOS XE, and IOS XR",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software",
+    "cisco-ios-xr-software"
+   ],
+   "basis": "Cisco IOS, XR, and XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0171",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0172",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0173",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0174",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0175",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS, IOS XE, and IOS XR",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software",
+    "cisco-ios-xr-software"
+   ],
+   "basis": "Cisco IOS, XR, and XE Software",
+   "reviewed": "2026-12-14"
   }
  ]
 }

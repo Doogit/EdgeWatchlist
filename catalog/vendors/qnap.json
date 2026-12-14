@@ -488,6 +488,11 @@
      "source": "cna",
      "vendor": "QNAP Systems Inc.",
      "product": "Photo Station"
+    },
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QNAP NAS devices running Photo Station"
     }
    ],
    "cpe": [],
@@ -772,6 +777,19 @@
    "vendor": "QNAP Systems Inc.",
    "product": "QVR Smart Client",
    "reason": "desktop client (U2.4 aliases panel 2026-12-08)"
+  }
+ ],
+ "kev_attributions": [
+  {
+   "cve_id": "CVE-2019-7193",
+   "assigner_org_id": "2fd009eb-170a-4625-932b-17a53af1051f",
+   "cna_vendor": "n/a",
+   "cna_product": "QNAP NAS devices",
+   "products": [
+    "qts"
+   ],
+   "basis": "QNAP QTS",
+   "reviewed": "2026-12-14"
   }
  ]
 }
