@@ -52,7 +52,7 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
     if (isOrderable(v) && isOrderable(value)) {
       const c = compareBuilds(v, value, buildAware);
       // Another build of a listed release (a beta, a re-spin) is not named by the record: neither in nor out
-      // (review r2 M2). A range bound orders builds; an exact names one.
+      // (U2.10e). A range bound orders builds; an exact names one.
       if (c === "incomparable") return c;
       if (c === 0) return true;
       return buildAware && compareVersions(splitBuild(v)[0], splitBuild(value)[0]) === 0 ? "incomparable" : false;
@@ -219,7 +219,7 @@ function patternVerdict(installed: Installed): Verdict | undefined {
 }
 
 // A version with fewer parts than a rule bound it is compared to (7.4 against 7.4.3) cannot be placed. A QNAP
-// build is no version part: "5.1.8 build N" is less precise than 5.1.8.2823 (review r3 S3).
+// build is no version part: "5.1.8 build N" is less precise than 5.1.8.2823.
 function lessPreciseThanBound(entry: NormalizedEntry, v: string, buildAware: boolean): boolean {
   const base = (s: string) => (buildAware ? splitBuild(s)[0] : s);
   const tv = tokenize(base(v));
@@ -331,7 +331,7 @@ function trainHead(t: Token[]): Token[] | undefined {
 
 // A listed release's trains: its own; for a release padded with zeros ("7.3.1.0") that of its shorter spelling
 // ("7.3.1", train 7 3); and for a release ending in a number ("9.23.1") that of its padded spelling ("9.23.1.0",
-// train 9 23 1), which is its own tokens. compareVersions makes each pair of spellings equal (review r1 S1, r2 M1).
+// train 9 23 1), which is its own tokens. compareVersions makes each pair of spellings equal (CVE-2026-20023).
 // Zeros are dropped only down to three parts: "6.4.0" stays the 6.4 train, so listed 6.4.0 and 6.6.0 do not make
 // one 6 train. The padded train is narrower than the release's own, so it joins nothing across trains.
 function trainsOf(value: string): Token[][] {
@@ -344,14 +344,14 @@ function trainsOf(value: string): Token[][] {
 
 // A version strictly between two listed affected exact releases of one train (same qualifier) is likely a
 // skipped release in the vendor's list, not a clear one (D-26, U2.10e). The version is in a train when its tokens
-// start with the train's and go on ("7.3.2.0" and "9.16.2.7" are in 7.3 and 9.16; review r1 S1). A build is no
-// part of a train and orders as in contains (review r1 S1, N1). Train ends stay not_listed.
+// start with the train's and go on ("7.3.2.0" and "9.16.2.7" are in 7.3 and 9.16). A build is no part of a
+// train and orders as in contains. Train ends stay not_listed.
 function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict | undefined {
   const base = (s: string) => (buildAware ? splitBuild(s)[0] : s);
   const tv = tokenize(base(v));
   const holds = (t: Token[]) => tv.length > t.length && t.every((x, i) => tv[i] === x);
   // Below (-1) or above (1) v, or equal (0). A word where a peer has a number ("3.5 Patch 3" against "3.5.0")
-  // orders below every number, so such a version is never between two peers of one train (review r2 tests N4).
+  // orders below every number, so such a version is never between two peers of one train.
   // Builds are not compared: an orderable version with the base of an affected exact peer never gets here, since
   // contains calls it affected (same build) or incomparable (another build, or a build on one side only). An
   // unorderable spelling of a peer ("9.3.5a" for "9.3(5a)") is equal to no peer here; the pattern gate rejects it.
@@ -507,7 +507,7 @@ const UNPARSED_WHY = new Map<unknown, string>([
   ["generic:versionType", " (version type not supported)"],
 ]);
 
-// A build-aware profile's "X+N" (the clean's spelling) is shown as the vendor writes it, "X build N" (review r2 N3).
+// A build-aware profile's "X+N" (the clean's spelling) is shown as the vendor writes it, "X build N".
 const showBuild = (s: string, buildAware: boolean): string => (buildAware ? s.replace(/\+(\d+)$/, " build $1") : s);
 
 export const describe = (rule: Rule): string => describeRule(rule, false);

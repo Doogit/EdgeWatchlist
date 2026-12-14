@@ -190,7 +190,7 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
   const defaultStatus = toStatus(entry.defaultStatus, "unknown");
   // Under default affected, the versions below an affected "X .. <= X" are affected under both readings, so its
-  // unknown "< X" is dropped (review r1 S2). The two rules share one raw object (the first is an exact, or a QNAP range).
+  // unknown "< X" is dropped. The two rules share one raw object (the first is an exact, or a QNAP range).
   const singlePoints = rules.filter((r) => r.parser === SINGLE_POINT_PARSER);
   const fromPoint = (r: Rule) => singlePoints.some((s) => s !== r && s.raw === r.raw);
   if (defaultStatus === "affected") {
@@ -238,7 +238,7 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
         r.kind === "exact" &&
         r.status === "affected" &&
         twoPart(r.value) &&
-        // A single point's X has an upper bound: the versions above it follow the default (review r3 N2).
+        // A single point's X has an upper bound: the versions above it follow the default.
         !fromPoint(r) &&
         (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r))),
     );
@@ -251,7 +251,7 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
     }
   }
   // An every-version unaffected row would clear the versions below a single point before its unknown "< X"
-  // blocks them, so on the point's platform the row is ignored, as for open heads (review r3 M1). Under default
+  // blocks them, so on the point's platform the row is ignored, as for open heads. Under default
   // affected the "< X" may be gone, but the row still stands for a default the entry contradicts: ignored too.
   for (const [i, r] of rules.entries()) if (everyVersionUnaffected(r) && singlePoints.some((s) => samePlatform(s, r))) rules[i] = ignoredRow(r);
   // Profile hooks run last, so an every-version row has opened its heads before a hook (the IOS XR band) makes it

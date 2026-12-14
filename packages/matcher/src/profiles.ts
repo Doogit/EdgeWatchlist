@@ -102,18 +102,17 @@ const sonicwall: Profile = {
   vendorPattern: /\bsonicwall\b/i,
   // Checked against SonicWall advisories SNWLID-2026-0014 (Gen7 / Gen8) and -0017 (12.4 / 12.5).
   scopeTrains: "hard",
-  // "7.0.1-5xxx" (nits row 278), "7.0.1-5***", "7.0.1-5??" (review r1 N2): the clean below would read them as
+  // "7.0.1-5xxx", "7.0.1-5***", "7.0.1-5??" (a SonicWall placeholder build, U2.10e item 2): the clean below would read them as
   // build 5. A run of x, or of the placeholder characters * ? #, right after a digit and not followed by a letter
   // or digit. Quotes and brackets are not placeholders ('7.3.3-7015 ("Gen7")'). The ".x" and ".*" train wildcards
-  // follow a dot; Gen6 suffixes ("28n") are letters. A run with no digit before it is one too (review r2 N1): any
+  // follow a dot; Gen6 suffixes ("28n") are letters. A run with no digit before it is one too: any
   // run straight after "-" ("7.0.1-xxxx", "7.0.1-x"), and after "." a run of two or more or a ? or # ("7.0.1.xxxx"),
   // since a single ".x" or ".*" is the train wildcard. A run may end in a Gen6 suffix ("10.2.0.8-xxsv"), and a
-  // single ".x" or ".*" followed by another separator ("10.2.x.x", "7.x.x", "7.0.x-5035") is no train wildcard
-  // (review r3 S2).
+  // single ".x" or ".*" followed by another separator ("10.2.x.x", "7.x.x", "7.0.x-5035") is no train wildcard.
   placeholder: /(?:\d|-)(?:x+|[*?#]+)(?:sv|n|o)?(?![a-z0-9])|\.(?:x{2,}|[*?#]{2,}|[?#])(?![a-z0-9])|\.[x*](?=[.-])/i,
   // Gen6 builds carry a letter suffix ("6.5.5.1-6n", "5.9.2.14-12o", "10.2.1.15-81sv"); it does not affect
   // ordering. Only these three, the ones the corpus holds, are dropped: other letters ("7.0.1-5zz") leave the
-  // value unorderable, so a bound with them is unparsed (review r3 N5).
+  // value unorderable, so a bound with them is unparsed.
   // Some records name the product first ("SonicOS 7.1.1-7040", CVE-2024-22394).
   clean: (s) => genericClean(stripGen6(stripSonicOs(s))),
   // "7.3.3-7015 and older versions", "12.4.3-03526 (platform-hotfix) and older versions",
@@ -145,7 +144,7 @@ const qnap: Profile = {
       value = value.slice(flavor[0].length);
     }
     value = value.replace(/\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\)$/, ""); // "5.7.2 ( 2023/11/23 )": the release date
-    // "X build N" -> "X+N": "< X build N" holds the earlier builds of X (nits row 756), so the build is kept.
+    // "X build N" -> "X+N": "< X build N" holds the earlier builds of X (CVE-2026-22896), so the build is kept.
     value = value.replace(/\s+build\s+(\d+)$/i, "+$1");
     value = value.replace(/^[hc](?=\d)/i, ""); // h5.2.x (hero) / c5.2.x (cloud)
     const g = genericClean(value);
