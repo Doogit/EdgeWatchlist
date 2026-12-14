@@ -968,9 +968,10 @@ async function parseChecked(
   // entries (every device of the vendor unverified on the CVE) and a person sees it.
   for (const r of applied) {
     for (const [i, a] of cnaList.entries()) {
-      const v: string = a.vendor ?? "";
+      // Folded like the NA check, so a case or space variant of the row's vendor string is caught too.
+      const v: string = (a.vendor ?? "").trim().toLowerCase();
       if (attributed[i] !== undefined || gated(a) || classes[i].kind === "match") continue;
-      if (v === r.cnaVendor || NA.has(v.trim().toLowerCase())) staleIssue({ ...r, cnaProduct: a.product ?? "" }, "a CNA entry the row does not pin");
+      if (v === r.cnaVendor.trim().toLowerCase() || NA.has(v)) staleIssue({ ...r, cnaProduct: a.product ?? "" }, "a CNA entry the row does not pin");
     }
   }
 
