@@ -94,7 +94,7 @@ export function slugOf(client: string): string {
     .replace(/-+$/, "");
   // A name with characters outside ASCII, or with none that can be used, loses them in the slug: add a short hash
   // of the key so such clients do not all share one file name (and run into the collision limit).
-  if (s === "" || /[^\x00-\x7f]/.test(stripped)) {
+  if (s === "" || /[^ -~]/.test(stripped)) {
     s = `${s === "" ? "client" : s.slice(0, 31).replace(/-+$/, "")}-${fnv1a(keyOf(client))}`;
   }
   if (RESERVED.test(s)) s = `client-${s}`;
