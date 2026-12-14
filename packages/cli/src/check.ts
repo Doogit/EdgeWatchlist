@@ -87,7 +87,7 @@ const RUN_SYNC = "run `edge-watchlist sync`";
 
 type Product = { pattern: string | null; profile: string };
 type VendorData =
-  | { cves: Record<string, unknown>[]; withdrawn: string[]; unmapped: string[]; hasUnmapped: boolean }
+  | { cves: Record<string, unknown>[]; withdrawn: string[]; unmapped: string[]; unmappedUnlisted: boolean }
   | { code: string; reason: string };
 
 const UNMAPPED_REASON =
@@ -191,18 +191,24 @@ async function loadVendor(store: Store, index: LocalIndex, slug: string): Promis
     }
   }
   const unmapped = new Set<string>();
+  // D-13 (2026-12-14): a string with a CVE list makes only those CVEs unverified; a string with no (or an
+  // empty) CVE list narrows nothing, so it leaves the vendor's devices unverified as a whole.
+  let unlisted = false;
   for (const u of data.unmapped_products) {
     if (!isObj(u) || typeof u.product_raw !== "string") return invalid;
-    if (u.cves === undefined) continue;
+    if (u.cves === undefined) {
+      unlisted = true;
+      continue;
+    }
     if (Array.isArray(u.cves) && u.cves.every((c) => typeof c === "string" && CVE_ID.test(c))) for (const c of u.cves as string[]) unmapped.add(c);
     else return invalid;
+    if (u.cves.length === 0) unlisted = true;
   }
   return {
     cves: (data.cves as Record<string, unknown>[]).filter((c) => c.state !== "withdrawn"),
     withdrawn,
     unmapped: [...unmapped],
-    // D-13: any unmapped string, with or without a CVE list, leaves the vendor's devices unverified.
-    hasUnmapped: data.unmapped_products.length > 0,
+    unmappedUnlisted: unlisted,
   };
 }
 
@@ -366,7 +372,7 @@ export async function runCheck(
         seen.add(id);
       }
       items.push(...missingItems(d, seen, withdrawn));
-      if (vendor.hasUnmapped) {
+      if (vendor.unmappedUnlisted) {
         add({ line: d.line, row: d.row, status: "unverified", code: "unmapped_product", reason: UNMAPPED_DEVICE_REASON, items });
       } else {
         add({ line: d.line, row: d.row, status: "checked", code: null, reason: null, items });
