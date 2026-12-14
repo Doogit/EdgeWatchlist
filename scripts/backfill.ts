@@ -49,6 +49,7 @@ import { fileURLToPath } from "node:url";
 import {
   type Catalog,
   type Change,
+  catalogFromRows,
   clip,
   type DescopedRow,
   type IssueRow,
@@ -146,7 +147,7 @@ export interface ApplyArgs {
 
 export interface BackfillDb {
   state(): Promise<{ cursor: string | null; lockedUntil: string | null } | null>; // ingest_state 'cvelist'
-  catalog(): Promise<Catalog>; // vendors + product_aliases (source cna), as ingest-cves reads them
+  catalog(): Promise<Catalog>; // vendors + product_aliases (source cna) + catalog_kev(), as ingest-cves reads them
   storedIds(): Promise<Set<string>>; // every cve_records.cve_id
   start(): Promise<{ runId: number; cursor: string | null } | null>; // ingest_cvelist_start
   storedUpdatedAt(ids: string[]): Promise<Map<string, string | null>>; // cve_records.record_updated_at by id
@@ -342,24 +343,10 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
         "/product_aliases?select=vendor_id,vendor_string,product_string,product_id,out_of_scope_reason&source=eq.cna&order=id",
       );
       const partial = await rows("/products?select=id&partial_exact_lists=is.true&order=id");
-      return {
-        vendors: vendors.map((v) => ({
-          id: v.id as number,
-          slug: v.slug as string,
-          name: v.name as string,
-          vendorStrings: [...new Set(aliases.filter((a) => a.vendor_id === v.id).map((a) => a.vendor_string as string))],
-          ownFilers: v.own_filers as string[],
-          ownFilerOrgIds: v.own_filer_org_ids as string[],
-        })),
-        aliases: aliases.map((a) => ({
-          vendorId: a.vendor_id as number,
-          vendorString: a.vendor_string as string,
-          productString: a.product_string as string,
-          productId: (a.product_id as number | null) ?? null,
-          outOfScope: a.out_of_scope_reason !== null,
-        })),
-        partialListProductIds: partial.map((p) => p.id as number),
-      };
+      // The KEV ids and attribution rows too, as every other reader: without them a stored gate or
+      // attribution record parses out of scope and would be sent descoped (D-13, 2026-12-14).
+      const kev = await rpc("catalog_kev", {});
+      return catalogFromRows({ vendors, aliases, partial, kev });
     },
     async start() {
       const r = (await rpc("ingest_cvelist_start", {})) as { run_id: number; cursor: string | null } | null;
