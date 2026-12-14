@@ -367,9 +367,13 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
     return held.length ? [{ rule, value: rule.value, q: normalizeForEquality(rule.qualifier ?? ""), trains, held, own, side: side(rule.value) }] : [];
   });
   // A base release starts its suffix series ("11.5(4)" before "11.5(4)SU2", CVE-2024-20352; "15.2(4)M" before
-  // "15.2(4)M2"; "3.3" before "3.3 Patch 3"): its tokens are the series' train, or that train less its final word.
+  // "15.2(4)M2"; "3.3" before "3.3 Patch 3"): its tokens are the series' train, or that train less its final words.
   const same = (a: Token[], b: Token[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-  const starts = (own: Token[], t: Token[]) => same(own, t) || (typeof t[t.length - 1] === "string" && same(own, t.slice(0, -1)));
+  const starts = (own: Token[], t: Token[]) => {
+    let n = t.length;
+    while (n > own.length && typeof t[n - 1] === "string") n--;
+    return same(own, t.slice(0, n));
+  };
   const order = (a: string, b: string) => {
     const c = compareBuilds(a, b, buildAware);
     return c === "incomparable" ? 0 : c;
