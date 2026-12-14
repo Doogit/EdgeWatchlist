@@ -4,7 +4,7 @@
 // `affected` data decides anything (rule 6).
 
 import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
-import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER } from "../../../packages/matcher/src/types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, SINGLE_POINT_PARSER } from "../../../packages/matcher/src/types.ts";
 import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 
@@ -532,6 +532,10 @@ async function entryRow(
   partialList?: boolean,
 ): Promise<EntryRow> {
   const n = normalize(cnaAffected(a), { filedByVendor, partialList });
+  // A single point ("X .. <= X": its unknown "< X" and the rule it was split from, which share one raw object)
+  // counts as an exact, as in normalizeEntry.
+  const points = n.rules.filter((r) => r.parser === SINGLE_POINT_PARSER);
+  const point = (r: Rule) => points.some((s) => s.raw === r.raw);
   return {
     container,
     vendor_raw: clip(a.vendor ?? "", LIMITS.maxIssueText),
@@ -542,13 +546,14 @@ async function entryRow(
     platforms: n.platforms ?? [],
     rules: n.rules,
     has_unparsed: n.rules.some((r) => r.kind === "unparsed"),
-    // At least one exact rule; the rest are exact, the D-26 rule, or inert (unaffected unparsed/unspecified,
-    // ignored by evaluate), as in normalizeEntry.
+    // At least one exact rule or single point; the rest are exact, single points, the D-26 rule, or inert
+    // (unaffected unparsed/unspecified, ignored by evaluate), as in normalizeEntry.
     exact_only:
-      n.rules.some((r) => r.kind === "exact") &&
+      n.rules.some((r) => r.kind === "exact" || point(r)) &&
       n.rules.every(
         (r) =>
           r.kind === "exact" ||
+          point(r) ||
           r.parser === EXACT_ONLY_PARSER ||
           r.parser === PARTIAL_LIST_PARSER ||
           r.parser === OPEN_HEAD_PARSER ||

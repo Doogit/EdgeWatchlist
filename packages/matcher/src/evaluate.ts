@@ -342,7 +342,7 @@ function trainsOf(value: string): Token[][] {
   return [trainHead(t), n < t.length ? trainHead(t.slice(0, n)) : undefined, padded].filter((x): x is Token[] => x !== undefined);
 }
 
-// A version strictly between two listed affected exact releases of one train (same qualifier) is likely a
+// A version strictly between two listed affected exact releases of one train (same platform) is likely a
 // skipped release in the vendor's list, not a clear one (D-26, U2.10e). The version is in a train when its tokens
 // start with the train's and go on ("7.3.2.0" and "9.16.2.7" are in 7.3 and 9.16). A build is no part of a
 // train and orders as in contains. Train ends stay not_listed.
@@ -379,10 +379,13 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
     return c === "incomparable" ? 0 : c;
   };
   let pair: [(typeof peers)[number], (typeof peers)[number]] | undefined;
-  // The nearest pair around v: the highest release below it with a release above it in a shared train and qualifier.
+  // The nearest pair around v: the highest release below it with a release above it in a shared train, on the same
+  // platform: equal qualifiers, or one with none (a release with no qualifier applies to every platform, as in
+  // contains). Two different qualifiers (CE and Plus) never pair.
+  const samePlatform = (a: string, b: string) => a === b || a === "" || b === "";
   for (const lo of peers) {
     if (lo.side !== -1 || (pair && order(lo.value, pair[0].value) <= 0)) continue;
-    const above = peers.filter((h) => h.side === 1 && h.q === lo.q && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
+    const above = peers.filter((h) => h.side === 1 && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
     if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 ? b : a))];
   }
   if (!pair) return undefined;

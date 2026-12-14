@@ -111,10 +111,10 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     // the versions below X are unknown. An unaffected one would clear X under one reading and earlier versions
     // under the other: unparsed. A lossy "2.7.2-RELEASE .. <= 2.7.2-RELEASE-p1" is a real p0..p1 range when the
     // upper bound's -pN is above the lower bound's, a single point when they are equal, and reversed (unparsed)
-    // when it is below. "0.0 .. <= 0.0" stays "<= 0", as "0 .. <= 0" does (a lone "0" lower bound is no bound), so
+    // when it is below, whichever side carries the -pN ("2.7.2-RELEASE-p2 .. <= 2.7.2-RELEASE" too). "0.0 .. <= 0.0" stays "<= 0", as "0 .. <= 0" does (a lone "0" lower bound is no bound), so
     // padding a bound never changes a verdict. A wildcard lower bound ("7.0.x .. <= 7.0") is no single point; it is
     // handled below.
-    if (hiInclusive && c === 0 && lossyHi && pLevel(rawVer) > pLevel(upperTrim)) return fail(profile.id + ":range");
+    if (hiInclusive && c === 0 && (lossyHi || profile.lossyBound?.test(rawVer)) && pLevel(rawVer) > pLevel(upperTrim)) return fail(profile.id + ":range");
     if (hiInclusive && !lo.wildcard && c === 0 && compareVersions(lo.value, "0") !== 0 && (!lossyHi || pLevel(rawVer) === pLevel(upperTrim))) {
       if (status === "unaffected") return fail("generic:range");
       const qualifier = lo.qualifier ?? hi.qualifier;
@@ -237,9 +237,9 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
       (r) =>
         r.kind === "exact" &&
         r.status === "affected" &&
+        // A two-part single point ("8.4 .. <= 8.4") names the same two-part value, which may be the whole 8.4
+        // line, so it opens its head too; never safer than the plain exact.
         twoPart(r.value) &&
-        // A single point's X has an upper bound: the versions above it follow the default.
-        !fromPoint(r) &&
         (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r))),
     );
     for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => samePlatform(h, r))) rules[i] = ignoredRow(r);
