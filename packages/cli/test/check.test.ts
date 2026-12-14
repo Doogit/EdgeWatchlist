@@ -888,7 +888,7 @@ Deno.test("U4.5 r1 (-): a writer error never reaches the command's output (rule 
       now: fresh,
       stateWriter: { write: () => { throw new Error(`cannot write /state/${NAMES[0]}/${NAMES[1]}.json`); } },
     });
-    assert.equal(code, 2);
+    assert.equal(code, 1, "a run that could not finish is a hard failure (csv-spec section 10)");
     for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}: ${text}`);
     assert.ok(text.includes("check:"), text);
   } finally {
