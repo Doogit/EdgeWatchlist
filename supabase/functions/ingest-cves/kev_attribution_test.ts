@@ -374,6 +374,9 @@ for (const [cve, extra] of [
   ["CVE-2010-5330", { vendor: "n/a", product: "AirOS 8 / IOS XR", versions: [{ status: "affected", version: "n/a" }] }],
   ["CVE-2010-5330", { product: "Another Product", versions: [{ status: "affected", version: "n/a" }] }],
   ["CVE-2017-6739", { vendor: "IntelliShield", product: "Other Product", versions: [{ version: "N/A", status: "affected" }] }],
+  // NA spellings are folded (trim, lower case), and the row's own vendor string is compared the same way.
+  ["CVE-2010-5330", { vendor: " N/A ", product: "Third Product", versions: [{ status: "affected", version: "n/a" }] }],
+  ["CVE-2017-6739", { vendor: " intellishield ", product: "Other Product", versions: [{ version: "N/A", status: "affected" }] }],
 ] as const) {
   Deno.test(`Q2-P9 ${cve} with a second CNA entry the row does not pin (vendor ${JSON.stringify(extra.vendor ?? null)}): the attributed entries stay, the other raises a stale issue`, async () => {
     const plain = cnaEntries(await parse(recordOf(cve), kevCatalog()), `${cve} as filed`);
@@ -384,7 +387,11 @@ for (const [cve, extra] of [
     eq(slugsOf(entries), [...slugsOf(plain), null], "the attributed entries, then the other one with no product");
     const stale = o.issues.filter((x) => x.raw_value.startsWith(STALE));
     eq(stale.length, 1, "one stale issue");
-    eq([stale[0].kind, stale[0].product_raw], ["unmapped_product", extra.product], "it names the unpinned entry's product");
+    eq(
+      [stale[0].kind, stale[0].product_raw, stale[0].raw_value],
+      ["unmapped_product", extra.product, `${STALE}: a CNA entry the row does not pin`],
+      "it names the unpinned entry's product",
+    );
     ok(
       plain.some((e) => e.vendor_raw.toLowerCase() === stale[0].vendor_raw.toLowerCase()),
       "its vendor string is an attributed entry's, so publish_unmapped lists it under that vendor",
@@ -398,6 +405,18 @@ Deno.test("Q2-P9 a second CNA entry from an unrelated vendor beside an attribute
   const o = await parse(rec, kevCatalog());
   eq(slugsOf(cnaEntries(o, "5330 + Acme")), ["airmax-m", "airmax-ac", null], "entries");
   eq(o.issues.filter((x) => x.raw_value.startsWith(STALE)).length, 0, "no stale issue");
+});
+
+// A row that never applied pins nothing, so it raises only its own reason: no "does not pin" issue for the record's
+// own entry. Both cases are on the MITRE-filed CVE-2010-5330, which the gate does not take.
+Deno.test("Q2-P10 a row that does not apply raises exactly its own stale issue, not one per unpinned entry", async () => {
+  const staleOf = (o: { issues: { raw_value: string }[] }) => o.issues.map((x) => x.raw_value).filter((v) => v.startsWith(STALE));
+  const moved = recordOf("CVE-2010-5330");
+  moved.cveMetadata.assignerOrgId = "00000000-0000-4000-8000-000000000000";
+  eq(staleOf(await parse(moved, kevCatalog())), [`${STALE}: assigner org id`], "re-filed by another org");
+  const parses = recordOf("CVE-2010-5330");
+  parses.containers.cna.affected[0].versions = [{ status: "affected", version: "1.0" }];
+  eq(staleOf(await parse(parses, kevCatalog())), [`${STALE}: rules parse`], "the pinned entry's version parses");
 });
 
 Deno.test("Q2-N4 attribution inert when the assignerOrgId changes: no attributed entries, stale issue row", async () => {
