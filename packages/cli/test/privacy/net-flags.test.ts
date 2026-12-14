@@ -121,6 +121,19 @@ Deno.test("every allowlisted run passes the deno flag rules", () => {
   assert.match(NET_RUN, /deno test --config packages\/cli\/deno\.json --cached-only --allow-net=127\.0\.0\.1 /);
 });
 
+// The CLI step reads only the repo paths the tests use plus the runner's temp dir, and writes only the temp
+// dir (ubuntu: Deno.makeTempDir uses /tmp), so a test cannot touch the rest of the checkout or the home dir.
+Deno.test("the CLI step scopes --allow-read and --allow-write", () => {
+  const cmd = CLI_RUN.split("\n").find((l) => l.startsWith("out=$(deno test")) ?? "";
+  assert.doesNotMatch(cmd, / --allow-read /, "bare --allow-read");
+  assert.doesNotMatch(cmd, / --allow-write /, "bare --allow-write");
+  assert.match(
+    cmd,
+    / --allow-read=packages\/cli,packages\/matcher\/fixtures,catalog\/vendors,docs\/csv-spec\.md,docs\/research\/data,apps\/web\/src,\.github,\/tmp /,
+  );
+  assert.match(cmd, / --allow-write=\/tmp /);
+});
+
 // Review r4 M1: the net step and the test:net task write Deno's permission audit log to the one file
 // the recorder reads, and may read only that file.
 Deno.test("the net step and the test:net task turn on the permission audit log", () => {
