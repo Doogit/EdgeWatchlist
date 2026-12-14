@@ -20,7 +20,8 @@
 // field, one field to OpsStatus: optional if an older server may omit it (D2),
 // otherwise required, which makes a status without it fail closed as
 // status-unparseable (U2.1's two fields).
-import { appendFileSync, realpathSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MAX_BODY_BYTES = 16 * 1024;
@@ -75,6 +76,72 @@ export interface RunDeps {
   timeoutMs?: number;
   acks?: readonly unknown[]; // default none; main passes ACKS
   summary?: (markdown: string) => void; // $GITHUB_STEP_SUMMARY sink; default none
+  vendors?: readonly unknown[]; // parsed catalog/vendors/*.json for the train warnings; default none
+  vendorsError?: string; // why the catalog could not be read; becomes one WARN, the status rules still run
+}
+
+// U3.11 (D-67): a train row older than 9 months, or ending within the next 60 days, is a WARN. A passed date needs no
+// edit (it reads as end of life), so it does not warn. It never fails the check.
+export const TRAIN_MAX_AGE_MONTHS = 9;
+export const TRAIN_EOL_SOON_DAYS = 60;
+
+export function trainWarnings(vendors: readonly unknown[], now: Date): string[] {
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  // Clamp the day so month-end does not roll over (2026-11-30 minus 9 months is 2026-02-28, not 03-02).
+  const oldest = new Date(now);
+  const dom = oldest.getUTCDate();
+  oldest.setUTCDate(1);
+  oldest.setUTCMonth(oldest.getUTCMonth() - TRAIN_MAX_AGE_MONTHS);
+  oldest.setUTCDate(Math.min(dom, new Date(Date.UTC(oldest.getUTCFullYear(), oldest.getUTCMonth() + 1, 0)).getUTCDate()));
+  const staleBefore = day(oldest);
+  const today = day(now);
+  const soon = day(new Date(now.getTime() + TRAIN_EOL_SOON_DAYS * 86_400_000));
+  // Shape and calendar: 2026-99-99 and 2026-02-30 are not dates (the catalog lint rejects them too).
+  const isDate = (v: unknown): v is string => {
+    if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && day(d) === v;
+  };
+  const out: string[] = [];
+  for (const v of vendors) {
+    const products = (v as { products?: unknown } | null)?.products;
+    if (!Array.isArray(products)) continue;
+    for (const p of products) {
+      const trains = (p as { trains?: unknown } | null)?.trains;
+      if (!Array.isArray(trains)) continue;
+      const rawSlug = (p as { slug?: unknown }).slug;
+      const slug = sanitize(typeof rawSlug === "string" ? rawSlug : "?", 80);
+      for (const t of trains) {
+        if (t === null || typeof t !== "object") continue;
+        const r = t as Record<string, unknown>;
+        const who = `${slug} train ${sanitize(typeof r.train === "string" ? r.train : "?", 40)}`;
+        if (isDate(r.as_of) && r.as_of < staleBefore) {
+          out.push(`train-stale: ${who}: as_of ${r.as_of} is over ${TRAIN_MAX_AGE_MONTHS} months old`);
+        }
+        if (r.status !== "end_of_life" && isDate(r.eol_date) && r.eol_date >= today && r.eol_date <= soon) {
+          out.push(`train-eol-soon: ${who}: eol_date ${r.eol_date} is within ${TRAIN_EOL_SOON_DAYS} days`);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// Without `onError`, the first bad file throws. With it, each bad file is reported and the others still load.
+export function loadVendors(dir: string, onError?: (message: string) => void): unknown[] {
+  const out: unknown[] = [];
+  for (const f of readdirSync(dir)
+    .filter((n) => n.endsWith(".json"))
+    .sort()) {
+    try {
+      out.push(JSON.parse(readFileSync(join(dir, f), "utf8")) as unknown);
+    } catch (e) {
+      const message = `${f}: ${e instanceof Error ? e.message : String(e)}`;
+      if (!onError) throw new Error(message);
+      onError(message);
+    }
+  }
+  return out;
 }
 
 const ms = (s: string) => Date.parse(s);
@@ -377,17 +444,18 @@ const cell = (t: string) => t.replace(/\|/g, "\\|");
 const annotation = (l: string) => l.replace(/%/g, "%25");
 
 // One report for every outcome, so an early failure also gets the counts line, an annotation and a summary row.
-function report(d: RunDeps, fails: string[], warns: string[], notes: string[]): number {
-  d.log(`ops-check: ${fails.length} failing, ${warns.length} acknowledged`);
-  for (const l of [...fails, ...warns, ...notes]) d.log(l);
+// `warns` are acknowledged failures; `train` are catalog train warnings (not failures, not acks).
+function report(d: RunDeps, fails: string[], warns: string[], notes: string[], train: string[]): number {
+  d.log(`ops-check: ${fails.length} failing, ${warns.length} acknowledged${train.length ? `, ${train.length} train warning${train.length === 1 ? "" : "s"}` : ""}`);
+  for (const l of [...fails, ...warns, ...train, ...notes]) d.log(l);
   for (const l of fails) d.log(`::error::${annotation(l)}`);
-  for (const l of warns) d.log(`::warning::${annotation(l)}`);
+  for (const l of [...warns, ...train]) d.log(`::warning::${annotation(l)}`);
   if (fails.length === 0 && warns.length === 0) {
     const skipped = notes.filter((n) => n.includes(": skipped")).length;
     d.log(skipped > 0 ? `ok ops-check: every rule passed (${skipped} skipped)` : "ok ops-check: every rule passed");
   }
-  if (d.summary && (fails.length || warns.length || notes.length)) {
-    const rows = [...fails, ...warns, ...notes].map((l) => {
+  if (d.summary && (fails.length || warns.length || train.length || notes.length)) {
+    const rows = [...fails, ...warns, ...train, ...notes].map((l) => {
       const i = l.indexOf(" ");
       return `| ${l.slice(0, i)} | ${cell(l.slice(i + 1))} |`;
     });
@@ -404,16 +472,28 @@ function report(d: RunDeps, fails: string[], warns: string[], notes: string[]): 
 }
 
 export async function runOpsCheck(d: RunDeps): Promise<number> {
+  // Local to the checkout, so it does not depend on the status fetch.
+  let found: string[] = [];
+  let unreadable = d.vendorsError;
+  try {
+    found = trainWarnings(d.vendors ?? [], d.now());
+  } catch (e) {
+    // A catalog row that makes the check throw must not stop the status rules or the keepalive fetch.
+    unreadable = [unreadable, e instanceof Error ? e.message : String(e)].filter(Boolean).join("; ");
+  }
+  const train = [...(unreadable === undefined ? [] : [`train-catalog-unreadable: ${sanitize(unreadable, 200)}`]), ...found].map(
+    (l) => `WARN ${sanitize(l, 600)}`,
+  );
   let url: string;
   try {
     url = statusUrl(d.supabaseUrl);
   } catch {
-    return report(d, ["FAIL config: SUPABASE_URL is missing or not https"], [], []);
+    return report(d, ["FAIL config: SUPABASE_URL is missing or not https"], [], [], train);
   }
   const f = await fetchStatus(url, d.fetch, d.timeoutMs);
-  if (!f.ok) return report(d, [`FAIL status-missing: ${sanitize(f.reason)}`], [], []);
+  if (!f.ok) return report(d, [`FAIL status-missing: ${sanitize(f.reason)}`], [], [], train);
   const p = parseStatus(f.body);
-  if (!p.ok) return report(d, [`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`], [], []);
+  if (!p.ok) return report(d, [`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`], [], [], train);
   const given = d.acks ?? [];
   const invalid = validateAcks(given);
   // An invalid list fails closed: report it, apply no ack, hide nothing.
@@ -424,18 +504,33 @@ export async function runOpsCheck(d: RunDeps): Promise<number> {
     c.fails.map((l) => `FAIL ${sanitize(l, 600)}`),
     c.warns.map((l) => `WARN ${sanitize(l, 600)}`),
     c.notes.map((l) => `NOTE ${sanitize(l, 600)}`),
+    train,
   );
 }
 
 // The wiring main uses: the shipped ACKS, and a step-summary sink when $GITHUB_STEP_SUMMARY is set.
-export function buildDeps(env: Record<string, string | undefined>): RunDeps {
+export function buildDeps(
+  env: Record<string, string | undefined>,
+  vendorsDir: string = fileURLToPath(new URL("../catalog/vendors", import.meta.url)),
+): RunDeps {
   const summaryFile = env.GITHUB_STEP_SUMMARY;
+  let vendors: unknown[] = [];
+  let vendorsError: string | undefined;
+  const fileErrors: string[] = [];
+  try {
+    vendors = loadVendors(vendorsDir, (m) => fileErrors.push(m));
+  } catch (e) {
+    fileErrors.push(e instanceof Error ? e.message : String(e));
+  }
+  if (fileErrors.length) vendorsError = fileErrors.join("; ");
   return {
     supabaseUrl: env.SUPABASE_URL,
     fetch: (url, init) => fetch(url, init),
     now: () => new Date(),
     log: (line) => console.log(line),
     acks: ACKS,
+    vendors,
+    ...(vendorsError === undefined ? {} : { vendorsError }),
     ...(summaryFile ? { summary: (md: string) => appendFileSync(summaryFile, md) } : {}),
   };
 }

@@ -80,6 +80,14 @@ test("catalog: good fixture dir passes", () => {
   assert.deepEqual(checkCatalogDir(`${fx}good`), []);
 });
 
+test("catalog: a missing dir gives one issue, and the CLI exits 1 on it", () => {
+  const dir = `${fx}does-not-exist`;
+  assert.deepEqual(checkCatalogDir(dir), [{ file: dir, message: "catalog directory not found" }]);
+  const r = spawnSync(process.execPath, ["--import", "tsx", script, dir], { encoding: "utf8" });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /catalog directory not found/);
+});
+
 test("catalog: optional vendor notes and a string kind pass", () => {
   const j = vendorFile("acme");
   j.vendor.notes = "n";

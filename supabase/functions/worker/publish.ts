@@ -114,11 +114,34 @@ export interface SignalRow {
   ssvc_technical_impact: string | null;
 }
 
+/** A catalog lifecycle row (D-67; products.trains, 0020). Display only, never a verdict input. */
+export interface TrainRow {
+  train: string;
+  eol_date: string | null;
+  status: string;
+  source_url: string | null;
+  as_of: string;
+}
+
+/** A safe-versions row's `eol` (safe-versions 1.1): the train's catalog row without its key. */
+export interface Eol {
+  status: string;
+  eol_date: string | null;
+  source_url: string | null;
+  as_of: string;
+}
+
+/** A safe-versions row as stored and published: the matcher's row, plus `eol` when a catalog row applies. */
+export type PublishedSafeVersionRow = SafeVersionRow & { eol?: Eol };
+
+// The U3.11 fields (0023) are null, or absent from an older source, when not recorded.
 export interface CatalogSource {
   vendors: {
     slug: string;
     name: string;
     profile: string;
+    hosts?: string[] | null;
+    hardware_eol_url?: string | null;
     products: {
       slug: string;
       name: string;
@@ -127,6 +150,8 @@ export interface CatalogSource {
       version_hint?: string;
       platforms: string[];
       aliases: { source: string; vendor: string; product: string }[];
+      trains?: TrainRow[] | null;
+      upgrade_url?: string | null;
     }[];
     out_of_scope: { source: string; vendor: string; product: string; reason: string }[];
   }[];
@@ -138,6 +163,7 @@ export interface SafeVersionSource {
   unmapped_count: number;
   known_trains: string[];
   as_of: string;
+  trains?: TrainRow[] | null; // the product's catalog lifecycle rows (0023)
 }
 
 export interface PublishDb {
@@ -145,8 +171,8 @@ export interface PublishDb {
   loadSignals(): Promise<SignalRow[]>;
   loadCatalog(): Promise<CatalogSource>;
   loadSafeVersionSource(product: string): Promise<SafeVersionSource | null>;
-  saveSafeVersionRows(product: string, rows: SafeVersionRow[]): Promise<void>;
-  loadSafeVersionRows(): Promise<SafeVersionRow[]>;
+  saveSafeVersionRows(product: string, rows: PublishedSafeVersionRow[]): Promise<void>;
+  loadSafeVersionRows(): Promise<PublishedSafeVersionRow[]>;
   currentFiles(): Promise<FileRef[]>;
   /** Compare-and-set: fails when the current sha is neither expectedSha256 (null: none) nor f's own (review r3). */
   setCurrentFile(f: FileRef, expectedSha256: string | null): Promise<void>;
@@ -165,6 +191,8 @@ export interface PublishDeps {
   now: () => Date;
   latestCliVersion: string;
   buildSafeVersionTable?: (input: SafeVersionInput) => SafeVersionRow[];
+  /** Where a size warning goes; default console.warn (the function logs). */
+  warn?: (message: string) => void;
 }
 
 // ------------------------------------------------------------------ constants
@@ -214,10 +242,15 @@ export const PUBLISH_LOCK_TTL_SECONDS = 180;
 export const DATA_CACHE_CONTROL = "public, max-age=31536000, immutable";
 export const INDEX_CACHE_CONTROL = "public, max-age=60";
 export const SCHEMA_VERSION = "1.0";
+/** catalog 1.1 and safe-versions 1.1 add the end-of-life fields (U3.11, D-67); the other kinds stay 1.0. */
+export const CATALOG_SCHEMA_VERSION = "1.1";
+export const SAFE_VERSIONS_SCHEMA_VERSION = "1.1";
 export const COVERAGE = { since: "2024-01-01", plus_kev: true };
 export const ATTRIBUTION =
   "CVE data from the CVE Program (cve.org); KEV from CISA; EPSS from FIRST (first.org/epss); SSVC from CISA ADP Vulnrichment.";
 export const INDEX_PATH = "v1/index.json";
+/** 70% of the bucket's 10 MiB file_size_limit (0018): a data file past it logs a warning, never a failure. */
+export const SIZE_WARN_BYTES = Math.floor(0.7 * 10 * 1024 * 1024);
 /** Data files the CLI fetches (ARCHITECTURE 4.1); collect_old_files deletes nothing else. */
 export const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
 /** The kinds every index names exactly once (ARCHITECTURE 4.1); publish_index waits until each is current. */
@@ -409,12 +442,35 @@ export function signalsFileBody(rows: SignalRow[]): Obj {
   return { schema_version: SCHEMA_VERSION, coverage: COVERAGE, cves };
 }
 
+// A lifecycle row with exactly its five keys in a fixed order (jsonb reorders keys). A row the catalog 1.1 schema
+// would refuse fails the job, so no schema-invalid file is published; the catalog lint checks the values.
+function trainRow(r: unknown, where: string): TrainRow {
+  const strOrNull = (x: unknown) => x === null || typeof x === "string";
+  if (!isObj(r) || typeof r.train !== "string" || typeof r.status !== "string" || typeof r.as_of !== "string" ||
+      !strOrNull(r.eol_date) || !strOrNull(r.source_url)) {
+    throw new Error(`${where}: malformed train row ${JSON.stringify(r)}`);
+  }
+  return { train: r.train, eol_date: r.eol_date as string | null, status: r.status, source_url: r.source_url as string | null, as_of: r.as_of };
+}
+
+/**
+ * Each row plus `eol` from the product's catalog row for its train, else from the product's "*" row (it applies to
+ * every train); no key when neither exists, which a reader shows as unknown. Never changes any other field (D-67).
+ */
+export function withEol(rows: SafeVersionRow[], trains: TrainRow[] | null | undefined): PublishedSafeVersionRow[] {
+  const list = Array.isArray(trains) ? trains : [];
+  return rows.map((r) => {
+    const t = list.find((x) => x.train === r.train) ?? list.find((x) => x.train === "*");
+    return t ? { ...r, eol: { status: t.status, eol_date: t.eol_date, source_url: t.source_url, as_of: t.as_of } } : { ...r };
+  });
+}
+
 export function catalogFileBody(src: CatalogSource): Obj {
   const alias = (a: { source: string; vendor: string; product: string }) => ({ source: a.source, vendor: a.vendor, product: a.product });
   const cmpAlias = (a: { source: string; vendor: string; product: string }, b: typeof a) =>
     cmpStr(a.source, b.source) || cmpStr(a.vendor, b.vendor) || cmpStr(a.product, b.product);
   return {
-    schema_version: SCHEMA_VERSION,
+    schema_version: CATALOG_SCHEMA_VERSION,
     coverage: COVERAGE,
     vendors: [...src.vendors]
       .sort((a, b) => cmpStr(a.slug, b.slug))
@@ -422,6 +478,9 @@ export function catalogFileBody(src: CatalogSource): Obj {
         slug: v.slug,
         name: v.name,
         profile: v.profile,
+        // An empty array means "not recorded" too (0020); publish one spelling, null (review r2).
+        hosts: Array.isArray(v.hosts) && v.hosts.length > 0 ? [...v.hosts] : null,
+        hardware_eol_url: v.hardware_eol_url ?? null,
         products: [...v.products]
           .sort((a, b) => cmpStr(a.slug, b.slug))
           .map((p) => ({
@@ -432,6 +491,8 @@ export function catalogFileBody(src: CatalogSource): Obj {
             ...(typeof p.version_hint === "string" ? { version_hint: p.version_hint } : {}),
             platforms: [...p.platforms],
             aliases: [...p.aliases].sort(cmpAlias).map(alias),
+            trains: Array.isArray(p.trains) && p.trains.length > 0 ? p.trains.map((r) => trainRow(r, `${v.slug}/${p.slug}`)) : null,
+            upgrade_url: p.upgrade_url ?? null,
           })),
         out_of_scope: [...v.out_of_scope].sort(cmpAlias).map((a) => ({ ...alias(a), reason: a.reason })),
       })),
@@ -439,9 +500,9 @@ export function catalogFileBody(src: CatalogSource): Obj {
 }
 
 // Rows with the key order buildSafeVersionTable gives, whatever order the database stored the keys in.
-export function safeVersionsFileBody(rows: SafeVersionRow[]): Obj {
+export function safeVersionsFileBody(rows: PublishedSafeVersionRow[]): Obj {
   return {
-    schema_version: SCHEMA_VERSION,
+    schema_version: SAFE_VERSIONS_SCHEMA_VERSION,
     coverage: COVERAGE,
     rows: [...rows]
       .sort((a, b) => cmpStr(a.product, b.product) || cmpDotted(a.train, b.train))
@@ -455,6 +516,7 @@ export function safeVersionsFileBody(rows: SafeVersionRow[]): Obj {
         not_listed: r.not_listed,
         as_of: r.as_of,
         coverage: { since: r.coverage.since, plus_kev: r.coverage.plus_kev },
+        ...(r.eol ? { eol: { status: r.eol.status, eol_date: r.eol.eol_date, source_url: r.eol.source_url, as_of: r.eol.as_of } } : {}),
       })),
   };
 }
@@ -500,6 +562,9 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
     const path = kind === "vendor" ? `v1/vendors/${name}.${sha.slice(0, 16)}.json` : `v1/${kind}.${sha.slice(0, 16)}.json`;
     if (!DATA_PATH.test(path)) throw new Error(`refusing to publish to ${path}`);
     await storage.put(path, bytes, { contentType: CONTENT_TYPE, cacheControl: DATA_CACHE_CONTROL, upsert: false });
+    if (bytes.length > SIZE_WARN_BYTES) {
+      (deps.warn ?? console.warn)(`${path} is ${bytes.length} bytes, past 70% of the 10 MiB bucket limit (${SIZE_WARN_BYTES})`);
+    }
     await db.setCurrentFile({ kind, name, path, sha256: sha, bytes: bytes.length }, current?.sha256 ?? null);
     await db.queue("publish_index", {}, "index");
     return true;
@@ -545,15 +610,19 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
         .filter((c) => c.state === "published")
         .sort((a, b) => cmpCve(a.cve_id, b.cve_id))
         .map((c) => ({ id: c.cve_id, entries: [...c.entries].sort((a, b) => a.id - b.id).map(toNormalized) }));
+      // Every train the catalog names gets a row (ARCHITECTURE 4.2), so an end-of-life train with no CVE still shows.
+      const trains = Array.isArray(src.trains) ? src.trains.map((r) => trainRow(r, slug)) : [];
+      const known = [...src.known_trains];
+      for (const t of trains) if (t.train !== "*" && !known.includes(t.train)) known.push(t.train);
       const rows = build({
         product: { id: src.product.slug, vendor: src.product.vendor, versionPattern: src.product.version_pattern },
         cves,
         unmappedCount: src.unmapped_count,
-        knownTrains: src.known_trains,
+        knownTrains: known,
         asOf: src.as_of,
         coverage: COVERAGE,
       });
-      await db.saveSafeVersionRows(slug, rows);
+      await db.saveSafeVersionRows(slug, withEol(rows, trains));
       await writeData("safe-versions", "safe-versions", current, safeVersionsFileBody(await db.loadSafeVersionRows()));
     },
 

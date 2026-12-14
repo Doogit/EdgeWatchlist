@@ -584,6 +584,7 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // - unifi-access-application: CVE-2025-52665 lists 3.3.22 through 3.4.31 while the description says "fixed in Version
 //   4.0.21", so 4.0.0 to 4.0.20 would give not_affected (r1 S2; pinned below).
 // Fireware OS is held too (see N2b).
+// NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
 const HELD_NO_PATTERN = [
   "unifi-network-application",
   "ltu-ptp",

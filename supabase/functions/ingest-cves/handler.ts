@@ -409,7 +409,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
           continue;
         }
         const o = await timedAsync(() => parseRecord(text, item, cat));
-        issues.push(...o.issues);
+        for (const x of o.issues) issues.push(x); // a loop, not a spread: a long list must not overflow the stack
         if (o.kind === "record") {
           records.push(o.row);
           stats.stored++;

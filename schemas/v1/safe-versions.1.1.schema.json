@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Doogit/EdgeWatchlist/schemas/v1/safe-versions.1.1.schema.json",
+  "title": "v1/safe-versions.<sha>.json, schema_version 1.x from 1.1 (ARCHITECTURE 4.2): adds a row's optional eol, copied from the catalog's lifecycle row (D-67)",
+  "type": "object",
+  "required": ["schema_version", "coverage", "rows"],
+  "properties": {
+    "schema_version": { "$ref": "#/definitions/schema_version" },
+    "coverage": { "$ref": "#/definitions/coverage" },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "product",
+          "train",
+          "lowest_clear",
+          "lowest_clear_kind",
+          "status",
+          "cves",
+          "not_listed",
+          "as_of",
+          "coverage"
+        ],
+        "properties": {
+          "product": { "type": "string" },
+          "train": { "type": "string" },
+          "lowest_clear": { "type": ["string", "null"] },
+          "lowest_clear_kind": { "type": ["string", "null"] },
+          "status": { "type": "string" },
+          "cves": { "type": "integer", "minimum": 0 },
+          "not_listed": { "type": "integer", "minimum": 0 },
+          "as_of": { "type": "string" },
+          "coverage": { "$ref": "#/definitions/coverage" },
+          "eol": { "$ref": "#/definitions/eol" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "schema_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
+    "coverage": {
+      "type": "object",
+      "required": ["since", "plus_kev"],
+      "properties": {
+        "since": { "type": "string" },
+        "plus_kev": { "type": "boolean" }
+      }
+    },
+    "eol": {
+      "type": "object",
+      "required": ["status", "eol_date", "source_url", "as_of"],
+      "properties": {
+        "status": { "type": "string" },
+        "eol_date": { "type": ["string", "null"] },
+        "source_url": { "type": ["string", "null"] },
+        "as_of": { "type": "string" }
+      }
+    }
+  }
+}
