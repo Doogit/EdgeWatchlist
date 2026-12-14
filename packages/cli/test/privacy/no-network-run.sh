@@ -111,7 +111,8 @@ run_cli 2 "edge-watchlist sync" safe-versions
 # inventory (no synced data here, so it refuses and says to run sync).
 run_cli 1 "check: usage: check --inventory" check
 run_cli 2 "edge-watchlist sync" check --inventory "$root/packages/cli/test/fixtures/csv/example.csv"
-for c in ack; do
-  run_cli 2 "$c: not implemented yet" "$c"
-done
+# ack is built (U4.6) and reads and writes only the local state folder: the usage refusal, and the
+# real path (no history here, so it refuses and says to run check first).
+run_cli 1 "ack: usage: ack <client> <device> <cve>" ack
+run_cli 1 "ack: no history" ack Acme fw-01 CVE-2025-0001
 exit "$fail"
