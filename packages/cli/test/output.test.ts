@@ -132,6 +132,7 @@ Deno.test("U4.7 C23 (-): line breaks, control, bidi and invisible characters nev
 
 Deno.test("U4.7 (-): termSafe escapes terminal control, line, bidi and invisible characters", () => {
   const s = termSafe("ok\u001b[2J\r\nforged\u2028\u202eexe\u200b\u0085");
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for control characters
   assert.ok(!/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b-\u200f\ufeff\u061c]/.test(s), s);
   assert.ok(s.startsWith("ok\\u001b[2J"), s);
 });
@@ -351,7 +352,8 @@ Deno.test("U4.7 (-) rule 2: every input row is accounted for, as a device or an 
   assert.equal(noClient.client, null);
   assert.deepEqual(((noClient.json as Json).input_rows as Json[]).map((x) => x.line), [lines.length - 1]);
   const acme = files.find((f) => f.client === "Acme");
-  const inputs = (acme?.json as Json).input_rows as Json[];
+  assert.ok(acme, files.map((f) => f.name).join(","));
+  const inputs = (acme.json as Json).input_rows as Json[];
   assert.deepEqual(inputs.map((x) => [x.line, x.verdict, x.code]), [
     [11, "unverified", "required_blank"],
     [12, "unverified", "vendor_product_unknown"],
@@ -478,6 +480,7 @@ Deno.test("U4.7 (-) messages: row errors, input rows and warnings name the line,
   const lines = messageLines(r);
   for (const l of lines) {
     assert.match(l, /^Line \d+: /, l);
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for control characters
     assert.ok(!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/.test(l), JSON.stringify(l));
   }
   assert.ok(lines.some((l) => l.startsWith("Line 2: ")), lines.join("\n"));
@@ -537,6 +540,7 @@ Deno.test("U4.7 (-) hostile-name fixture: the command writes nothing outside the
     const lines = jsons.flatMap((j) => [...j.devices, ...j.input_rows].map((x: Json) => x.line));
     assert.equal(lines.length, HOSTILE_ROWS.length - 1);
     // Nothing printed carries a raw terminal control or bidi character from a name.
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for control characters
     assert.ok(!/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(r.out + r.err), JSON.stringify(r.out + r.err));
   } finally {
     removeAll(r.dir);

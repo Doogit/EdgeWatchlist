@@ -963,6 +963,7 @@ async function commandRun(csvAt: (dir: string) => string, csvBytes: Uint8Array |
         for (const f of Deno.readDirSync(`${dir}/${sub}`)) if (f.isFile) Deno.removeSync(`${dir}/${sub}/${f.name}`);
         Deno.removeSync(`${dir}/${sub}`);
       } catch (e) {
+        // biome-ignore lint/correctness/noUnsafeFinally: cleanup; only a missing folder is expected here
         if (!(e instanceof Deno.errors.NotFound)) throw e;
       }
     }
