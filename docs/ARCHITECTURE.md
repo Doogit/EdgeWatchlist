@@ -290,7 +290,7 @@ Packaging: one binary per OS that needs nothing installed (D-51). Releases are b
 | `sync` | Fetch `index.json` and changed files into a local data folder (section 4.1) |
 | `check --inventory <csv>` | Sync if needed, resolve devices, match, prioritise, update history, write per-client output, set the exit code |
 | `check --connector <name>` | Same, reading devices from a vendor console (Phase 5) |
-| `ack <client> <device> <cve>` | Mark a match acknowledged in local history |
+| `ack <client> <device> <cve> [--note <text>]` | Mark a match acknowledged in local history, with the date and an optional one-line note (at most 1000 characters). Client and device compare by the inventory's key rule. Exit 1 for bad usage or a client, device or CVE that is not in the history (never a silent no-op); exit 2 when the history file cannot be read or written |
 | `safe-versions` | Print the safe-version table (section 4.2) from the local copy, one line per product and train, worded "lowest version with no listed CVE" (D-68). Exit 2 and no table when there is no synced data, the data is stale (older than 24 hours), the table is out of sync, missing or malformed. Prints a warning line when the table's earliest `as_of` is more than 24 hours before, or more than 24 hours after, the index's `last_ingest_at`; the first warning holds only if the publisher moves `as_of` on every rebuild of the table (U3.5). Prints "the window differs between rows" in place of the window when a row's own `coverage` differs from the top-level one. Takes no arguments and does not fetch |
 
 ### 7.1 Inventory
@@ -306,6 +306,14 @@ A device the CLI cannot resolve to a catalog product and a version that passes t
 ### 7.2 Local state
 
 Per client: first seen, verdict and priority changes, and acknowledgements for each device and CVE (D-35). Client names come from untrusted CSV or console data, so state and output file names are a slug of the name with a collision check; the real name is kept inside the file. Format is D-56. Data, state and the key file live in per-user directories (`%LOCALAPPDATA%\<name>` on Windows, XDG directories on Linux, `~/Library/Application Support/<name>` on macOS); on Unix, files are 0600 and folders 0700; on Windows they rely on the profile's ACLs, and the docs say so. The history is the evidence trail for "identify and rank" requirements (Q-04).
+
+As built (U4.6, `packages/cli/src/state.ts`):
+
+- **File.** `<state>/<slug>.json`, `schema_version` 1.0 (D-47: unknown fields are kept on rewrite; a newer major is refused, not rewritten). The slug is ASCII letters, digits and `-`, at most 40 characters, never a Windows device name; the file keeps the client's first spelling and its key, and a different client whose slug is taken gets `<slug>-2.json` and on. Per device (by the inventory key) and CVE: `verdict`, priority level, the record's `updated_at`, `first_seen`, `last_seen`, `withdrawn_at`, `acknowledged_at`, `note` and a dated event list. A device unverified as a whole has an entry with `cve` null per reason code.
+- **Change values** (section 4.3), in this order: `new` (first time affected or unverified; for a device-level row, also when it was absent in the client's last run), `verdict_changed` (also to `not_affected` or `not_listed`, and when a withdrawn CVE is published again), `priority_changed` (the level), `record_updated` (the record's `updated_at` moved). `withdrawn`: a CVE that any local vendor file publishes as withdrawn gets `withdrawn_at` and is kept, never deleted. An acknowledgement is not a change.
+- **Write.** `check` computes the rows first and saves only after the output was written. Each save writes a new 0600 temp file in the state folder, fsyncs it and renames it over the file, retrying a few times when Windows reports the file busy; the current file, if it is a good one, is first saved the same way as the one `.bak`. A file changed by another run since it was read is not overwritten.
+- **Unreadable file.** The `.bak` is used with a warning; if it is unusable too, the run stops with exit 2 and the file is left as it is. It is never replaced by an empty history (rule 2). Messages name the CSV line of the client's first device, not the client.
+- **Permissions.** A missing state folder is made 0700. An existing one, such as a `--state-dir` the user chose, is never chmodded; on Unix a folder or state file readable by group or others gives a warning on every run. On Windows nothing is checked: the files rely on the profile's ACLs under `%LOCALAPPDATA%`.
 
 ## 8. In-browser page (Phase 6)
 
