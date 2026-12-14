@@ -95,7 +95,7 @@ export async function run(args: string[], dirs: Dirs, deps: AckDeps = {}): Promi
     const at = (deps.now ?? (() => new Date()))().toISOString();
     entry.acknowledged_at = at;
     if (note !== undefined) entry.note = note;
-    entry.events.push({ at, change: "acknowledged", note: entry.note, verdict: entry.verdict, priority: entry.priority });
+    entry.events.push({ at, change: "acknowledged", note: note ?? null, verdict: entry.verdict, priority: entry.priority });
     file.updated_at = at;
     await saveClient(loaded, file);
     log(`Acknowledged ${cve} on device "${esc(device)}" of ${shownClient}.`);

@@ -227,6 +227,8 @@ function loadAt(dir: string, path: string, label: string, warn: (m: string) => v
           ? `warning: the history file for ${label} is missing; using its .bak (the last good copy)`
           : `warning: the history file for ${label} could not be read; using its .bak (the last good copy); changes made after that copy are lost`,
       );
+      const w = fileModeWarning(`${path}.bak`, label);
+      if (w) warn(w);
       return { dir, path, label, seen, file: p.file };
     }
   }
@@ -246,16 +248,17 @@ const exists = (path: string): boolean => {
 
 /**
  * Finds the client's file by its slug and the key kept inside (D-56 collision check): `<slug>.json`, then
- * `<slug>-2.json` and on. With no file yet, `file` is null and `path` is the first free name.
+ * `<slug>-2.json` and on. With no file yet, `file` is null and `path` is the first free name that is not in
+ * `taken` (names another new client of the same run already holds, since nothing is on disk before commit).
  */
-export function loadClient(dir: string, client: string, label: string, warn: (m: string) => void): Loaded {
+export function loadClient(dir: string, client: string, label: string, warn: (m: string) => void, taken: ReadonlySet<string> = new Set()): Loaded {
   const key = keyOf(client);
   const slug = slugOf(client);
   let free: Loaded | null = null;
   for (let i = 1; i <= MAX_COLLISIONS; i++) {
     const path = `${dir}/${i === 1 ? slug : `${slug}-${i}`}.json`;
     if (!exists(path) && !exists(`${path}.bak`)) {
-      free ??= { dir, path, label, seen: "missing", file: null };
+      if (!taken.has(path)) free ??= { dir, path, label, seen: "missing", file: null };
       continue;
     }
     const l = loadAt(dir, path, label, warn);
@@ -364,7 +367,14 @@ function escalated(change: Change | null, verdict: string, prevLevel: string | n
   return from === undefined || to === undefined || to > from;
 }
 
-function applyDevice(file: StateFile, d: CheckDevice & { row: NonNullable<CheckDevice["row"]> }, at: string, prevRun: string | null, rows: HistoryRow[]): void {
+function applyDevice(
+  file: StateFile,
+  d: CheckDevice & { row: NonNullable<CheckDevice["row"]> },
+  at: string,
+  prevRun: string | null,
+  rows: HistoryRow[],
+  withdrawn: ReadonlySet<string>,
+): void {
   const key = keyOf(d.row.device);
   let ds = file.devices.find((x) => x.key === key);
   if (!ds) {
@@ -397,8 +407,11 @@ function applyDevice(file: StateFile, d: CheckDevice & { row: NonNullable<CheckD
       ds.entries.push(e);
       change = "new";
     } else if (e.withdrawn_at !== null) {
-      e.withdrawn_at = null; // published again after a withdrawal
-      change = "verdict_changed";
+      // Published again after a withdrawal; unless another local vendor file still withdraws it (no flip each run).
+      if (!withdrawn.has(it.cve)) {
+        e.withdrawn_at = null;
+        change = "verdict_changed";
+      }
     } else if (e.verdict !== it.verdict) change = "verdict_changed";
     else if (e.priority !== level) change = "priority_changed";
     else if (it.updated_at !== null && e.record_updated_at !== null && it.updated_at !== e.record_updated_at) change = "record_updated";
@@ -452,9 +465,11 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
 
       const rows: HistoryRow[] = [];
       const pending: Array<{ loaded: Loaded; file: StateFile }> = [];
+      const taken = new Set<string>();
       for (const devices of clients.values()) {
         const first = devices[0];
-        const loaded = loadClient(opts.dir, first.row.client, `the client on line ${first.line}`, warn);
+        const loaded = loadClient(opts.dir, first.row.client, `the client on line ${first.line}`, warn, taken);
+        taken.add(loaded.path);
         const file: StateFile = loaded.file ?? {
           schema_version: STATE_SCHEMA_VERSION,
           client: first.row.client,
@@ -467,7 +482,7 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
         const lineOf = new Map<string, number>();
         for (const d of devices) {
           lineOf.set(keyOf(d.row.device), d.line);
-          applyDevice(file, d, at, prevRun, rows);
+          applyDevice(file, d, at, prevRun, rows, withdrawn);
         }
         // D-47: a withdrawn CVE moves to withdrawn and is kept, on every device of the client.
         for (const ds of file.devices) {
@@ -476,7 +491,10 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
             e.withdrawn_at = at;
             e.events.push({ at, change: "withdrawn" });
             const line = lineOf.get(ds.key);
-            if (line !== undefined) rows.push(rowOf(line, e, "withdrawn"));
+            if (line === undefined) continue;
+            const had = rows.findIndex((r) => r.line === line && r.cve === e.cve);
+            if (had >= 0) rows[had] = rowOf(line, e, "withdrawn"); // listed this run too: one row per item
+            else rows.push(rowOf(line, e, "withdrawn"));
           }
         }
         file.last_run_at = at;

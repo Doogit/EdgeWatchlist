@@ -6,9 +6,8 @@ import { diskStore } from "../sync.ts";
 
 // U4.5: `check --inventory <file.csv>`. Exit 1: the inventory could not be read or has a file error
 // (csv-spec section 10), or the run could not finish (history unreadable or not saved); 2: no usable
-// synced data (run sync). Output files
-// and history come with U4.6 and U4.7; until then the command prints the totals only (no client or
-// device names). The writers are injected so U4.6 and U4.7 wire in here and tests can reach them.
+// synced data (run sync). The history writer (U4.6, state.ts) is wired in here; the output writer
+// (U4.7) comes in the same way. The writers are injected so tests can reach them.
 export type CheckDeps = {
   now?: () => Date;
   stateWriter?: StateWriter;
