@@ -342,7 +342,7 @@ select results_eq($$
            (select proacl from pg_proc where oid = to_regprocedure(v.f)),
            acldefault('f', (select proowner from pg_proc where oid = to_regprocedure(v.f))))) a
    where a.privilege_type = 'EXECUTE'
-   group by f order by f
+   group by f order by f collate "C"
 $$, $$ values ('public.queue_renormalize(text, integer)', 'postgres,service_role'),
               ('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb)', 'postgres,service_role'),
               ('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb, text)', 'postgres,service_role') $$,

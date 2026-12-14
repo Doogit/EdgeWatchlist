@@ -540,7 +540,7 @@ language sql as $$
     'select public.renormalize_cve_apply(%s, 1, %L, ''7'', repeat(''a'', 64), %L::jsonb, ''[]''::jsonb, %L)',
     pg_temp.job(cve), cve,
     jsonb_build_array(jsonb_build_object('container', 'cna', 'vendor_raw', 'Q2K', 'product_raw', 'Q2K Aliased',
-      'vendor_id', pg_temp.vid('q2kv'), 'product_id', null, 'rules', '[{"kind": "unspecified"}]'::jsonb,
+      'vendor_id', pg_temp.vid('q2kv'), 'product_id', null, 'default_status', 'unknown', 'rules', '[{"kind": "unspecified"}]'::jsonb,
       'has_unparsed', false, 'exact_only', false, 'normalizer_version', '7', 'entry_sha256', repeat('c', 64))),
     rev))
 $$;
