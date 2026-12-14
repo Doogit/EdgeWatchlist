@@ -1,0 +1,642 @@
+// U4.7 output: per-client JSON and CSV files, the run summary, the missing-product link and the exit
+// code. Written before the code from ARCHITECTURE 4.3 and 7.2, csv-spec sections 5, 7, 9 and 10, D-21,
+// D-47, D-48, D-56 and review C23. Oracles not written here: the CLI output JSON Schema
+// (schemas/v1/cli-output.1.0.schema.json, written with U3.4) for the file shape, and the published
+// sample set (schemas/v1/fixtures) for the header values.
+//
+// Module API pinned here (src/output.ts):
+//   csvCell(s) -> string                 one quoted CSV cell, formula-leading text neutralised (C23)
+//   termSafe(s) -> string                text safe to print: control, bidi and invisible characters as \uXXXX
+//   clientFileName(client | null) -> Promise<string>   "<slug>-<8 hex>" or "_no-client"
+//   fixText(fix) -> string
+//   headerFrom(index, now) -> OutputHeader
+//   buildClientFiles(result, header, history?) -> Promise<ClientFile[]>  { name, client, json, csv }
+//   fileOutputWriter({ dir, store, now }) -> OutputWriter & { written: string[] }
+//   exitCodeOf(result, strict) -> 0 | 1 | 2
+//   summaryLines(result) -> string[];  messageLines(result) -> string[]
+//   ISSUE_URL, PUBLIC_ISSUE_NOTE
+// History seam (U4.6): the second argument of OutputWriter.write, when it has a `lookup(client,
+// device, cve)` function, gives each row's change, first_seen and acknowledged_at.
+import { strict as assert } from "node:assert";
+import schema from "../../../schemas/v1/cli-output.1.0.schema.json" with { type: "json" };
+import { type CheckResult, runCheck } from "../src/check.ts";
+import { run } from "../src/commands/check.ts";
+import {
+  buildClientFiles,
+  clientFileName,
+  csvCell,
+  exitCodeOf,
+  fileOutputWriter,
+  fixText,
+  headerFrom,
+  ISSUE_URL,
+  messageLines,
+  PUBLIC_ISSUE_NOTE,
+  summaryLines,
+  termSafe,
+} from "../src/output.ts";
+import { diskStore, memoryStore, readLocalIndex, type Store } from "../src/sync.ts";
+import { CLI_VERSION } from "../src/version.ts";
+import { checkStore, csv, fresh, HAPPY_ROWS, HEADER } from "./check-fixtures.ts";
+import { baseIndex, type Json } from "./sync-fixtures.ts";
+
+const isWindows = Deno.build.os === "windows";
+
+async function result(lines: string[], store?: Store): Promise<CheckResult> {
+  const out = await runCheck({ csv: csv(lines), store: store ?? (await checkStore()), now: fresh });
+  assert.ok(out.ok, out.ok ? "" : out.message);
+  return out.result;
+}
+
+async function header() {
+  const idx = readLocalIndex(await checkStore());
+  assert.ok(idx);
+  return headerFrom(idx, fresh());
+}
+
+const filesOf = async (lines: string[], history?: unknown) => buildClientFiles(await result(lines), await header(), history);
+
+/** Every file under dir, as paths relative to dir with "/" separators. */
+function walk(dir: string, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const e of Deno.readDirSync(dir)) {
+    const rel = prefix ? `${prefix}/${e.name}` : e.name;
+    if (e.isDirectory) out.push(`${rel}/`, ...walk(`${dir}/${e.name}`, rel));
+    else out.push(rel);
+  }
+  return out.sort();
+}
+
+/** Removes what walk() listed, deepest first, one entry at a time (no recursive delete). */
+function removeAll(dir: string): void {
+  for (const rel of walk(dir).reverse()) Deno.removeSync(`${dir}/${rel.replace(/\/$/, "")}`);
+  Deno.removeSync(dir);
+}
+
+/** Runs the check command on a disk copy of a check store; returns the exit code, stdout and stderr, and the temp dir. */
+async function command(lines: string[] | Uint8Array, args: string[] = [], store?: Store & { files: Map<string, Uint8Array> }) {
+  const dir = await Deno.makeTempDir();
+  const mem = store ?? (await checkStore());
+  const disk = diskStore(`${dir}/data`);
+  for (const [name, bytes] of mem.files) disk.write(name, bytes);
+  const csvPath = `${dir}/inventory.csv`;
+  await Deno.writeFile(csvPath, lines instanceof Uint8Array ? lines : csv(lines));
+  const before = walk(dir);
+  const o = console.log;
+  const e = console.error;
+  let out = "";
+  let err = "";
+  console.log = (...a: unknown[]) => {
+    out += `${a.join(" ")}\n`;
+  };
+  console.error = (...a: unknown[]) => {
+    err += `${a.join(" ")}\n`;
+  };
+  try {
+    const code = await run(["--inventory", csvPath, ...args], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, { now: fresh });
+    return { code, out, err, dir, before, after: walk(dir) };
+  } finally {
+    console.log = o;
+    console.error = e;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 1. CSV cells (C23, csv-spec section 7)
+
+Deno.test("U4.7 C23 (-): a cell starting with = + - @ tab or CR gets a leading single quote", () => {
+  for (const s of ["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx", '=HYPERLINK("http://x","y")']) {
+    const cell = csvCell(s);
+    assert.ok(cell.startsWith(`"'`), `${JSON.stringify(s)} -> ${cell}`);
+  }
+});
+
+Deno.test("U4.7 C23 (+): ordinary text is quoted and kept; an inner quote is doubled", () => {
+  assert.equal(csvCell("FortiOS 7.2.5"), '"FortiOS 7.2.5"');
+  assert.equal(csvCell('say "hi"'), '"say ""hi"""');
+  assert.equal(csvCell(""), '""');
+  assert.equal(csvCell("a=b"), '"a=b"', "only a leading formula character is neutralised");
+});
+
+Deno.test("U4.7 C23 (-): line breaks, control, bidi and invisible characters never reach a CSV cell raw", () => {
+  const bad = ["\n", "\r", "\u0000", "\u001b", "\u007f", "\u0085", "\u000b", "\u000c", "\u2028", "\u2029", "\u202e", "\u2066", "\u200b", "\u200e", "\u061c", "\ufeff"];
+  for (const ch of bad) {
+    const cell = csvCell(`a${ch}b`);
+    assert.ok(!cell.includes(ch), `U+${ch.codePointAt(0)?.toString(16)} is raw in ${cell}`);
+    assert.ok(cell.includes("\\u"), cell);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 2. Printing (rule 5: fetched text is data; csv-spec section 9 escaping)
+
+Deno.test("U4.7 (-): termSafe escapes terminal control, line, bidi and invisible characters", () => {
+  const s = termSafe("ok\u001b[2J\r\nforged\u2028\u202eexe\u200b\u0085");
+  assert.ok(!/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\u200b-\u200f\ufeff\u061c]/.test(s), s);
+  assert.ok(s.startsWith("ok\\u001b[2J"), s);
+});
+
+Deno.test("U4.7 (+): termSafe leaves ordinary text alone", () => {
+  assert.equal(termSafe('Line 3: vendor/product "Foo / Bar" is not in the catalog. Unverified.'), 'Line 3: vendor/product "Foo / Bar" is not in the catalog. Unverified.');
+  assert.equal(termSafe("Müller GmbH"), "Müller GmbH");
+});
+
+// ---------------------------------------------------------------------------------------------
+// 3. Client file names (ARCHITECTURE 7.2, D-56)
+
+const SAFE_NAME = /^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{8}$/;
+const HOSTILE_CLIENTS = [
+  "../../escape",
+  "..\\..\\escape",
+  "/etc/passwd",
+  "C:\\Windows\\System32",
+  "\\\\server\\share",
+  "CON",
+  "nul",
+  "COM1",
+  "LPT9",
+  "aux.txt",
+  "trailing. . .",
+  ".",
+  "..",
+  "x".repeat(200),
+  "\u202eexe.txt",
+  "a\u200bb",
+  "=cmd|' /C calc'!A0",
+  "\u001b[2Jclear",
+  "Ａｃｍｅ",
+  "日本語",
+  "con:stream",
+  "a\u0000b",
+];
+
+Deno.test("U4.7 (-) hostile names: every client file name is a short slug plus a hash, with no path or reserved name", async () => {
+  const reserved = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+  for (const c of HOSTILE_CLIENTS) {
+    const n = await clientFileName(c);
+    assert.match(n, SAFE_NAME, JSON.stringify(c));
+    assert.ok(n.length <= 60, `${JSON.stringify(c)} -> ${n}`);
+    assert.ok(!reserved.test(n), n);
+  }
+});
+
+Deno.test("U4.7 (+): the file name is stable and follows the key rule (Acme and ACME are one client)", async () => {
+  assert.equal(await clientFileName("Acme"), await clientFileName("ACME"));
+  assert.equal(await clientFileName("Acme"), await clientFileName("Acme"));
+  assert.match(await clientFileName("Acme Ltd"), /^acme-ltd-[0-9a-f]{8}$/);
+});
+
+Deno.test("U4.7 (-): two clients that slug alike get different file names", async () => {
+  const pairs = [["Acme Inc", "Acme-Inc"], ["a\u200bb", "ab"], ["Acme.", "Acme"], ["../x", "x"], ["Ａｃｍｅ", "Acme"]];
+  for (const [a, b] of pairs) assert.notEqual(await clientFileName(a), await clientFileName(b), `${a} / ${b}`);
+});
+
+Deno.test("U4.7 (+): rows with no readable client go to one file of their own", async () => {
+  assert.equal(await clientFileName(null), "_no-client");
+});
+
+// ---------------------------------------------------------------------------------------------
+// 4. File content (ARCHITECTURE 4.3, the cli-output 1.0 schema)
+
+type SchemaNode = { required?: string[]; properties?: Record<string, SchemaNode>; items?: SchemaNode; allOf?: Array<{ $ref: string }>; type?: string | string[] };
+const defs = (schema as Json).definitions as Record<string, SchemaNode>;
+
+/** Required keys of a schema node, following one level of allOf $ref (the schema's own shape). */
+function requiredOf(node: SchemaNode): string[] {
+  const own = node.required ?? [];
+  const refs = (node.allOf ?? []).flatMap((r) => defs[r.$ref.replace("#/definitions/", "")]?.required ?? []);
+  return [...own, ...refs];
+}
+
+function assertRequired(obj: Record<string, unknown>, node: SchemaNode, where: string) {
+  for (const k of requiredOf(node)) assert.ok(Object.hasOwn(obj, k), `${where}: missing ${k}`);
+}
+
+const typeOk = (v: unknown, t: string | string[] | undefined): boolean => {
+  if (t === undefined) return true;
+  const ts = Array.isArray(t) ? t : [t];
+  return ts.some((x) =>
+    x === "null" ? v === null : x === "array" ? Array.isArray(v) : x === "integer" ? Number.isInteger(v) : x === "object" ? typeof v === "object" && v !== null && !Array.isArray(v) : typeof v === x
+  );
+};
+
+function assertTypes(obj: Record<string, unknown>, node: SchemaNode, where: string) {
+  const props = { ...(node.properties ?? {}) };
+  for (const r of node.allOf ?? []) Object.assign(props, defs[r.$ref.replace("#/definitions/", "")]?.properties ?? {});
+  for (const [k, p] of Object.entries(props)) {
+    if (Object.hasOwn(obj, k)) assert.ok(typeOk(obj[k], p.type), `${where}.${k}: ${JSON.stringify(obj[k])} is not ${JSON.stringify(p.type)}`);
+  }
+}
+
+/** Checks a client file against the schema's required keys and property types, at every level it defines. */
+function assertSchema(json: Json) {
+  const top = schema as unknown as SchemaNode;
+  assertRequired(json, top, "file");
+  assertTypes(json, top, "file");
+  assertRequired(json.data, top.properties!.data, "data");
+  assertTypes(json.data, top.properties!.data, "data");
+  assertRequired(json.coverage, defs.coverage, "coverage");
+  for (const [list, node] of [["devices", top.properties!.devices.items!], ["rows", top.properties!.rows.items!], ["input_rows", top.properties!.input_rows.items!]] as const) {
+    for (const [i, x] of (json[list] as Json[]).entries()) {
+      assertRequired(x, node, `${list}[${i}]`);
+      assertTypes(x, node, `${list}[${i}]`);
+    }
+  }
+}
+
+Deno.test("U4.7 (+) schema: each client file has every field the cli-output 1.0 schema requires, with its type", async () => {
+  const files = await filesOf(HAPPY_ROWS);
+  assert.deepEqual(files.map((f) => f.client).sort(), ["Acme", "Beta"]);
+  for (const f of files) assertSchema(f.json);
+});
+
+Deno.test("U4.7 (+) header: schema_version, generated_at, data seq and age, rules_format, CLI version, coverage and attribution", async () => {
+  const idx = baseIndex();
+  const [f] = await filesOf([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]);
+  const j = f.json as Json;
+  assert.equal(j.schema_version, "1.0");
+  assert.equal(j.generated_at, fresh().toISOString());
+  assert.equal(j.cli_version, CLI_VERSION);
+  assert.equal(j.rules_format, idx.rules_format);
+  assert.equal(j.data.seq, idx.seq);
+  assert.equal(j.data.generated_at, idx.generated_at);
+  assert.equal(j.data.last_ingest_at, idx.status.last_ingest_at);
+  assert.equal(j.data.age_minutes, 60, "fresh() is one hour after the sample's last ingest");
+  assert.deepEqual(j.coverage, idx.coverage);
+  assert.equal(j.attribution, idx.attribution);
+  assert.equal(j.client, "Acme");
+});
+
+Deno.test("U4.7 (+) ARCHITECTURE 4.3: rows hold only affected and unverified items, with fix, priority and its reasons", async () => {
+  const files = await filesOf(HAPPY_ROWS);
+  const rows = files.flatMap((f) => (f.json as Json).rows as Json[]);
+  assert.ok(rows.length > 0);
+  for (const r of rows) assert.ok(r.verdict === "affected" || r.verdict === "unverified", JSON.stringify(r));
+  // Hand-pinned from HAPPY_VERDICTS: lines 2, 4, 6, 8 affected, line 5 unverified; 3, 7, 9 and 10 have no row.
+  assert.deepEqual(rows.map((r) => [r.line, r.cve, r.verdict]).sort(), [
+    [2, "CVE-2025-43892", "affected"],
+    [4, "CVE-2026-104286", "affected"],
+    [5, "CVE-2026-104286", "unverified"],
+    [6, "CVE-2026-15409", "affected"],
+    [8, "CVE-2026-19868", "affected"],
+  ]);
+  const unverified = rows.find((r) => r.line === 5);
+  assert.equal(unverified.priority, "check");
+  for (const r of rows) assert.ok(Array.isArray(r.priority_reasons));
+});
+
+Deno.test("U4.7 (+) D-21: every device carries counts for all four verdicts, not_listed included", async () => {
+  const files = await filesOf(HAPPY_ROWS);
+  const devices = files.flatMap((f) => (f.json as Json).devices as Json[]);
+  assert.equal(devices.length, 9);
+  const d7 = devices.find((d) => d.line === 7);
+  assert.deepEqual(d7.counts, { affected: 0, unverified: 0, not_affected: 0, not_listed: 1 });
+  const d3 = devices.find((d) => d.line === 3);
+  assert.deepEqual(d3.counts, { affected: 0, unverified: 0, not_affected: 1, not_listed: 0 });
+});
+
+Deno.test("U4.7 (+) history seam: without history, change and acknowledged_at are null and first_seen is the run date", async () => {
+  const [f] = await filesOf([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]);
+  const [r] = (f.json as Json).rows;
+  assert.equal(r.change, null);
+  assert.equal(r.acknowledged_at, null);
+  assert.equal(r.first_seen, fresh().toISOString().slice(0, 10));
+});
+
+Deno.test("U4.7 (+) history seam: a history with lookup(client, device, cve) fills change, first_seen and acknowledged_at", async () => {
+  const calls: Array<[string, string, string | null]> = [];
+  const history = {
+    lookup(client: string, device: string, cve: string | null) {
+      calls.push([client, device, cve]);
+      return { change: "verdict_changed", first_seen: "2026-11-30", acknowledged_at: "2026-12-01T00:00:00Z" };
+    },
+  };
+  const [f] = await filesOf([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"], history);
+  const [r] = (f.json as Json).rows;
+  assert.equal(r.change, "verdict_changed");
+  assert.equal(r.first_seen, "2026-11-30");
+  assert.equal(r.acknowledged_at, "2026-12-01T00:00:00Z");
+  assert.deepEqual(calls, [["Acme", "fw-1", "CVE-2025-43892"]]);
+});
+
+Deno.test("U4.7 (+) whole-device verdict: an unverified device has a row with cve null and the reason", async () => {
+  const store = await checkStore({ index: (i) => (i.out_of_sync = ["fortinet"]) });
+  const files = buildClientFiles(await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"], store), await header());
+  const [f] = await files;
+  const rows = (f.json as Json).rows as Json[];
+  const whole = rows.find((r) => r.cve === null);
+  assert.ok(whole, JSON.stringify(rows));
+  assert.equal(whole.verdict, "unverified");
+  assert.equal(whole.code, "data_out_of_sync");
+  assert.ok(whole.reason.includes("out of sync"));
+  assertSchema(f.json);
+});
+
+Deno.test("U4.7 (-) rule 2: every input row is accounted for, as a device or an input row, across all files", async () => {
+  const lines = [
+    HEADER,
+    ...HAPPY_ROWS.slice(1),
+    "Acme,bad-01,Fortinet,FortiOS,,,,", // required blank: input row
+    "Acme,bad-02,Nope,Nothing,1.0.0,,,", // not in catalog: input row
+    "Acme,x-04,Fortinet,FortiClientWindows,7.0.1,,,", // out of scope (sample catalog): input row
+    "only,three,cells", // wrong cell count, no readable client: _no-client
+    "Gamma,nas-01,QNAP,QTS,5.1.0,,,", // vendor file missing: a device with a whole-device row
+  ];
+  const r = await result(lines);
+  const files = await buildClientFiles(r, await header());
+  const lineSet = files.flatMap((f) => [...((f.json as Json).devices as Json[]), ...((f.json as Json).input_rows as Json[])].map((x) => x.line)).sort((a, b) => a - b);
+  assert.deepEqual(lineSet, lines.slice(1).map((_, i) => i + 2));
+  const noClient = files.find((f) => f.name === "_no-client");
+  assert.ok(noClient, files.map((f) => f.name).join(","));
+  assert.equal(noClient.client, null);
+  assert.deepEqual(((noClient.json as Json).input_rows as Json[]).map((x) => x.line), [lines.length - 1]);
+  const acme = files.find((f) => f.client === "Acme");
+  const inputs = (acme?.json as Json).input_rows as Json[];
+  assert.deepEqual(inputs.map((x) => [x.line, x.verdict, x.code]), [
+    [11, "unverified", "required_blank"],
+    [12, "unverified", "vendor_product_unknown"],
+    [13, "out_of_scope", "out_of_scope"],
+  ]);
+  for (const f of files) assertSchema(f.json);
+});
+
+Deno.test("U4.7 D-48 (+): a product not in the catalog carries the issue link, with no inventory value in it", async () => {
+  const [f] = await filesOf([HEADER, "Zebra Clinic,secret-fw,Nope,Nothing,1.0.0,,,"]);
+  const [x] = (f.json as Json).input_rows;
+  assert.equal(x.issue_url, ISSUE_URL);
+  for (const v of ["Zebra", "secret", "Nope", "Nothing", "1.0.0"]) assert.ok(!ISSUE_URL.includes(v));
+  assert.match(ISSUE_URL, /^https:\/\/github\.com\/Doogit\/EdgeWatchlist\/issues\/new/);
+});
+
+Deno.test("U4.7 (+) ARCHITECTURE 5.1: a later_than hint says the fix is in this release line", () => {
+  assert.equal(fixText(null), "");
+  assert.match(fixText({ kind: "first_fixed", version: "7.2.6" }), /7\.2\.6/);
+  const t = fixText({ kind: "later_than", version: "7.2.14" });
+  assert.match(t, /7\.2\.14/);
+  assert.match(t, /in this release line/);
+});
+
+Deno.test("U4.7 (+) CSV: a header row, one line per row and input row, schema_version on each line", async () => {
+  const [f] = await filesOf([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,", "Acme,bad-02,Nope,Nothing,1.0.0,,,"]);
+  const text = f.csv.replace(/^\ufeff/, "");
+  const lines = text.split("\r\n").filter((l) => l !== "");
+  assert.equal(lines.length, 3, text);
+  const head = lines[0].split(",").map((c) => c.replace(/^"|"$/g, ""));
+  for (const c of ["schema_version", "line", "client", "device", "vendor", "product", "version", "cve", "verdict", "reason", "fix", "priority", "change", "first_seen", "acknowledged_at"]) {
+    assert.ok(head.includes(c), `CSV header lacks ${c}`);
+  }
+  assert.ok(lines[1].startsWith('"1.0"'), lines[1]);
+});
+
+Deno.test("U4.7 C23 (-) hostile names: CSV cells from client, device and version are neutralised", async () => {
+  const [f] = await filesOf([HEADER, '"=cmd|\' /C calc\'!A0","+fw\u001b[2J",Fortinet,FortiOS,7.2.5,,,']);
+  assert.ok(!f.csv.includes("\u001b"), "raw ESC in CSV");
+  assert.ok(!/(^|,)"[=+\-@]/m.test(f.csv), f.csv);
+  assert.ok(f.csv.includes(`"'=cmd|' /C calc'!A0"`), f.csv);
+  // JSON keeps the real name as a plain string (csv-spec section 7).
+  assert.equal((f.json as Json).client, "=cmd|' /C calc'!A0");
+});
+
+// ---------------------------------------------------------------------------------------------
+// 5. Exit codes (csv-spec section 10)
+
+Deno.test("U4.7 exit 0: the run finished and some rows got a verdict, unverified rows included", async () => {
+  const r = await result(HAPPY_ROWS);
+  assert.ok(r.counts.unverified > 0, "the happy set has an unverified item");
+  assert.equal(exitCodeOf(r, false), 0);
+});
+
+Deno.test("U4.7 exit 1: no data row got a verdict (only unverified and out-of-scope rows), with or without --strict", async () => {
+  const r = await result([HEADER, "Acme,bad-02,Nope,Nothing,1.0.0,,,", "Acme,x-04,Fortinet,FortiClientWindows,7.0.1,,,"]);
+  assert.equal(exitCodeOf(r, false), 1);
+  assert.equal(exitCodeOf(r, true), 1, "if both 1 and 2 could apply, the code is 1");
+});
+
+Deno.test("U4.7 exit 2: --strict and at least one unverified row", async () => {
+  const r = await result(HAPPY_ROWS);
+  assert.equal(exitCodeOf(r, true), 2);
+});
+
+Deno.test("U4.7 exit 0 with --strict: nothing unverified", async () => {
+  const r = await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]);
+  assert.equal(exitCodeOf(r, true), 0);
+});
+
+// ---------------------------------------------------------------------------------------------
+// 6. Summary and messages (csv-spec sections 5 and 9)
+
+Deno.test("U4.7 (+) summary: rows read, with a verdict, unverified, warnings, out of scope, assumed internet-facing, merged spellings", async () => {
+  const r = await result([
+    HEADER,
+    "Acme,fw-1,Fortinet,FortiOS,7.2.5,,yes,", // verdict, tagged
+    "ACME,fw-2,Fortinet,FortiOS,7.2.5,,,", // verdict, assumed internet-facing, spelling merged
+    "Acme,fw-1,Fortinet,FortiOS,7.2.5,,yes,", // repeat of line 2: a row read, no new device
+    "Acme,bad-02,Nope,Nothing,1.0.0,,,", // unverified, unmatched pair
+    "Acme,bad-03,nope,nothing,2.0.0,,,", // unverified, same unmatched pair by key
+    "Acme,x-04,Fortinet,FortiClientWindows,7.0.1,,,", // out of scope
+  ]);
+  const text = summaryLines(r).join("\n");
+  assert.match(text, /rows read: 6\b/i);
+  assert.match(text, /with a verdict: 2\b/i);
+  assert.match(text, /unverified rows: 2\b/i);
+  assert.match(text, /warnings: 2\b/i);
+  assert.match(text, /out of scope: 1\b/i);
+  assert.match(text, /assumed internet-facing: 3\b/i, "fw-2, bad-02 and bad-03 have no tag; x-04 is out of scope and not counted");
+  assert.match(text, /merged client spellings: 1\b/i);
+  assert.match(text, /"Nope \/ Nothing" \(2\)/);
+});
+
+Deno.test("U4.7 (+) summary: the criticality note appears only when a number was used", async () => {
+  const withNum = summaryLines(await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,3"])).join("\n");
+  assert.match(withNum, /criticality 1 read as low, 3 as high/);
+  const words = summaryLines(await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,high"])).join("\n");
+  assert.doesNotMatch(words, /criticality 1 read as low/);
+});
+
+Deno.test("U4.7 D-48 (+) summary: an unmatched product prints the issue link and the public-issue note", async () => {
+  const text = summaryLines(await result([HEADER, "Acme,bad-02,Nope,Nothing,1.0.0,,,"])).join("\n");
+  assert.ok(text.includes(ISSUE_URL), text);
+  assert.ok(text.includes(PUBLIC_ISSUE_NOTE), text);
+  assert.equal(PUBLIC_ISSUE_NOTE, "This goes to a public issue. Use the vendor's product name, not your client's.");
+  const none = summaryLines(await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"])).join("\n");
+  assert.ok(!none.includes(ISSUE_URL), "no link when every product resolved");
+});
+
+Deno.test("U4.7 (-) messages: row errors, input rows and warnings name the line, escaped; out-of-scope shows the catalog reason escaped", async () => {
+  const store = await checkStore({
+    catalog: (c) => {
+      const f = c.vendors.find((v: Json) => v.slug === "fortinet");
+      for (const o of f.out_of_scope) o.reason = "endpoint app\u001b[2J\u202e";
+    },
+  });
+  const r = await result([
+    HEADER,
+    "Acme,bad-01,Fortinet,FortiOS,,,,",
+    "Acme,\"bad\u001b]0;x\u0007\",Nope,Nothing,1.0.0,,,",
+    "Acme,x-04,Fortinet,FortiClientWindows,7.0.1,,,",
+  ], store);
+  const lines = messageLines(r);
+  for (const l of lines) {
+    assert.match(l, /^Line \d+: /, l);
+    assert.ok(!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/.test(l), JSON.stringify(l));
+  }
+  assert.ok(lines.some((l) => l.startsWith("Line 2: ")), lines.join("\n"));
+  assert.ok(lines.some((l) => l.startsWith("Line 3: ") && l.includes("Nope / Nothing") && l.includes("not in the catalog")), lines.join("\n"));
+  assert.ok(lines.some((l) => l.startsWith("Line 4: ") && l.includes("out of scope") && l.includes("endpoint app")), lines.join("\n"));
+});
+
+// ---------------------------------------------------------------------------------------------
+// 7. The writer (D-56 files, rule 3)
+
+Deno.test("U4.7 (+) writer: one JSON and one CSV per client in the output folder, owner-only on Unix", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const store = await checkStore();
+    const w = fileOutputWriter({ dir: `${dir}/out`, store, now: fresh });
+    const out = await runCheck({ csv: csv(HAPPY_ROWS), store, now: fresh, outputWriter: w });
+    assert.ok(out.ok);
+    const names = walk(`${dir}/out`);
+    assert.equal(names.length, 4, names.join(","));
+    for (const n of names) assert.match(n, /^[a-z0-9-]+-[0-9a-f]{8}\.(json|csv)$/);
+    assert.equal(w.written.length, 4);
+    for (const n of names.filter((x) => x.endsWith(".json"))) assertSchema(JSON.parse(Deno.readTextFileSync(`${dir}/out/${n}`)));
+    if (!isWindows) {
+      for (const n of names) assert.equal((Deno.statSync(`${dir}/out/${n}`).mode ?? 0) & 0o777, 0o600, n);
+      assert.equal((Deno.statSync(`${dir}/out`).mode ?? 0) & 0o777, 0o700);
+    }
+  } finally {
+    removeAll(dir);
+  }
+});
+
+const HOSTILE_ROWS = [
+  HEADER,
+  ...HOSTILE_CLIENTS.filter((c) => !c.includes("\u0000")).map((c, i) => `"${c.replaceAll('"', '""')}","../dev-${i}",Fortinet,FortiOS,7.2.5,,,`),
+  "Acme Inc,fw-a,Fortinet,FortiOS,7.2.5,,,",
+  "Acme-Inc,fw-b,Fortinet,FortiOS,7.2.5,,,",
+  "ACME INC,fw-c,Fortinet,FortiOS,7.2.5,,,",
+  "only,three,cells",
+];
+
+Deno.test("U4.7 (-) hostile-name fixture: the command writes nothing outside the CLI's folders, and two clients never share a file", async () => {
+  const r = await command(HOSTILE_ROWS);
+  try {
+    assert.equal(r.code, 0, r.err);
+    const added = r.after.filter((p) => !r.before.includes(p));
+    for (const p of added) assert.ok(p === "state/" || p.startsWith("state/output"), `written outside the output folder: ${p}`);
+    const files = added.filter((p) => !p.endsWith("/")).map((p) => p.slice("state/output/".length));
+    for (const n of files) assert.match(n, /^([a-z0-9-]+-[0-9a-f]{8}|_no-client)\.(json|csv)$/, n);
+    const jsons = files.filter((n) => n.endsWith(".json")).map((n) => JSON.parse(Deno.readTextFileSync(`${r.dir}/state/output/${n}`)));
+    const clients = jsons.map((j) => j.client);
+    assert.equal(new Set(clients).size, clients.length, "one file per client");
+    // Acme Inc and ACME INC are one client (key rule); Acme-Inc is another.
+    const acme = jsons.find((j) => j.client === "Acme Inc");
+    assert.deepEqual(acme.devices.map((d: Json) => d.device).sort(), ["fw-a", "fw-c"]);
+    assert.deepEqual(jsons.find((j) => j.client === "Acme-Inc").devices.map((d: Json) => d.device), ["fw-b"]);
+    // Every input row is in some file (rule 2).
+    const lines = jsons.flatMap((j) => [...j.devices, ...j.input_rows].map((x: Json) => x.line));
+    assert.equal(lines.length, HOSTILE_ROWS.length - 1);
+    // Nothing printed carries a raw terminal control or bidi character from a name.
+    assert.ok(!/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(r.out + r.err), JSON.stringify(r.out + r.err));
+  } finally {
+    removeAll(r.dir);
+  }
+});
+
+Deno.test("U4.7 (-) rule 3: a writer failure prints a fixed message with no client name or path, and exits 1", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    // The output folder's place is taken by a file, so the writer cannot create it.
+    Deno.mkdirSync(`${dir}/state`);
+    Deno.writeTextFileSync(`${dir}/state/output`, "not a folder");
+    const mem = await checkStore();
+    const disk = diskStore(`${dir}/data`);
+    for (const [name, bytes] of mem.files) disk.write(name, bytes);
+    Deno.writeFileSync(`${dir}/inv.csv`, csv([HEADER, "Zebra Clinic,secret-fw-77,Fortinet,FortiOS,7.2.5,,,"]));
+    const e = console.error;
+    const l = console.log;
+    let text = "";
+    console.error = console.log = (...a: unknown[]) => {
+      text += `${a.join(" ")}\n`;
+    };
+    let code: number;
+    try {
+      code = await run(["--inventory", `${dir}/inv.csv`], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, { now: fresh });
+    } finally {
+      console.error = e;
+      console.log = l;
+    }
+    assert.equal(code, 1);
+    assert.ok(text.includes("check: the check could not be completed"), text);
+    for (const n of ["Zebra", "secret-fw-77", "zebra-clinic", dir]) assert.ok(!text.includes(n), `prints ${n}: ${text}`);
+  } finally {
+    removeAll(dir);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 8. The command's exit codes end to end (csv-spec section 10)
+
+Deno.test("U4.7 command exit 0: a finished run, the summary printed, the output folder named", async () => {
+  const r = await command(HAPPY_ROWS);
+  try {
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /rows read: 9\b/i);
+    assert.ok(r.out.includes(`${r.dir}/state/output`), r.out);
+  } finally {
+    removeAll(r.dir);
+  }
+});
+
+Deno.test("U4.7 command exit 1: no row got a verdict; the rows are still written", async () => {
+  const r = await command([HEADER, "Acme,bad-02,Nope,Nothing,1.0.0,,,"]);
+  try {
+    assert.equal(r.code, 1);
+    assert.ok(r.after.some((p) => p.startsWith("state/output/") && p.endsWith(".json")), r.after.join(","));
+    assert.ok(r.out.includes(ISSUE_URL), r.out);
+  } finally {
+    removeAll(r.dir);
+  }
+});
+
+Deno.test("U4.7 command exit 1: a file error, and no usable synced data (a hard failure, csv-spec section 10)", async () => {
+  const bad = await command([HEADER]);
+  try {
+    assert.equal(bad.code, 1);
+    assert.ok(!bad.after.some((p) => p.startsWith("state/")), "no output on a file error");
+  } finally {
+    removeAll(bad.dir);
+  }
+  const empty = await command([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"], [], memoryStore());
+  try {
+    assert.equal(empty.code, 1);
+    assert.ok((empty.out + empty.err).includes("edge-watchlist sync"));
+  } finally {
+    removeAll(empty.dir);
+  }
+});
+
+Deno.test("U4.7 command exit 1: an unknown argument is a usage error", async () => {
+  const r = await command(HAPPY_ROWS, ["--nope"]);
+  try {
+    assert.equal(r.code, 1);
+    assert.match(r.err, /check: usage: check --inventory <file\.csv>/);
+  } finally {
+    removeAll(r.dir);
+  }
+});
+
+Deno.test("U4.7 command exit 2: --strict with an unverified row; without --strict the same file exits 0", async () => {
+  const strict = await command(HAPPY_ROWS, ["--strict"]);
+  try {
+    assert.equal(strict.code, 2, strict.err);
+  } finally {
+    removeAll(strict.dir);
+  }
+  const plain = await command(HAPPY_ROWS);
+  try {
+    assert.equal(plain.code, 0);
+  } finally {
+    removeAll(plain.dir);
+  }
+});

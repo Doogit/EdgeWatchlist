@@ -367,7 +367,9 @@ Deno.test("U4.5 (-): a CSV file error stops the run with exit 1 (csv-spec sectio
   if (!out.ok) assert.equal(out.exitCode, 1);
 });
 
-Deno.test("U4.5 (-): the check command refuses with exit 2 and a run-sync message when there is no synced data", async () => {
+// U4.7 changed the command's code from 2 to 1: csv-spec section 10 keeps 2 for --strict, and no usable
+// data is a hard failure (1). runCheck's own outcome still says 2 (test above); the command maps it.
+Deno.test("U4.5 (-): the check command refuses with exit 1 and a run-sync message when there is no synced data", async () => {
   const dir = await Deno.makeTempDir();
   const csvPath = `${dir}/inventory.csv`;
   await Deno.writeFile(csvPath, PRIVATE_CSV);
@@ -381,7 +383,7 @@ Deno.test("U4.5 (-): the check command refuses with exit 2 and a run-sync messag
   console.log = capture;
   try {
     const code = await run(["--inventory", csvPath], { data: `${dir}/no-data`, state: `${dir}/state`, config: `${dir}/config` });
-    assert.equal(code, 2);
+    assert.equal(code, 1);
     assert.ok(text.includes("edge-watchlist sync"), text);
     for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}`);
   } finally {
@@ -800,7 +802,8 @@ Deno.test("U4.5 r1 (-): a writer error never reaches the command's output (rule 
       now: fresh,
       stateWriter: { write: () => { throw new Error(`cannot write /state/${NAMES[0]}/${NAMES[1]}.json`); } },
     });
-    assert.equal(code, 2);
+    // U4.7: a run that cannot finish is a hard failure, code 1 (csv-spec section 10).
+    assert.equal(code, 1);
     for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}: ${text}`);
     assert.ok(text.includes("check:"), text);
   } finally {
@@ -954,14 +957,24 @@ async function commandRun(csvAt: (dir: string) => string, csvBytes: Uint8Array |
     if (csvBytes) await Deno.remove(csvPath);
     for (const name of mem.files.keys()) await Deno.remove(`${dir}/data/${name}`);
     for (const sub of ["data/v1/vendors", "data/v1", "data"]) await Deno.remove(`${dir}/${sub}`);
+    // U4.7 writes the output files under state/output.
+    for (const sub of ["state/output", "state"]) {
+      try {
+        for (const f of Deno.readDirSync(`${dir}/${sub}`)) if (f.isFile) Deno.removeSync(`${dir}/${sub}/${f.name}`);
+        Deno.removeSync(`${dir}/${sub}`);
+      } catch (e) {
+        if (!(e instanceof Deno.errors.NotFound)) throw e;
+      }
+    }
     await Deno.remove(dir);
   }
 }
 
-Deno.test("U4.5 r6 (+) rule 3: a successful check prints only the totals line, with no client or device names", async () => {
+// U4.7 replaced the totals-only line with the run summary (csv-spec section 5); the rule 3 check stays.
+Deno.test("U4.5 r6 (+) rule 3: a successful check prints the summary, with no client or device names", async () => {
   const { code, text } = await commandRun((d) => `${d}/inventory.csv`, PRIVATE_CSV);
   assert.equal(code, 0);
-  assert.equal(text, "Devices: 1. Affected: 1, unverified: 0, not affected: 0, not listed: 0.\n");
+  assert.match(text, /Affected: 1, unverified: 0, not affected: 0, not listed: 0\./);
   for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}`);
 });
 
