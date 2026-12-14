@@ -16,8 +16,9 @@
 --    added. The backstop refuses a malformed row, a product slug that is not in the same
 --    vendor file and a CVE listed twice. catalog/ owns the rows (D-48): the table then
 --    holds exactly the rows sent; an absent key means none for that file. The result
---    shape is unchanged. A row change does not re-parse anything: it takes effect on the
---    record's next upstream change, its next KEV pull-in or the next normalizer bump.
+--    shape is unchanged. A row inserted, changed or removed re-parses its stored record:
+--    the record's entries get the stale marker version 'kev_attribution' and a
+--    renormalize_cve job is queued (see the seed's comment).
 -- 4. The 0011 alias authority leaves attributed entries alone. An attributed entry has
 --    no alias by design (the lint refuses an alias for a row's cna_product), so the
 --    resolve-at-write trigger, ops.alias_resolve_key and ops.alias_reconcile would set
@@ -33,6 +34,12 @@
 -- 6. ops_status.kev_not_pulled_in_over_24h (ops-status 1.3, additive): the CVE ids of KEV
 --    records still not pulled in after 24 hours, for the ops check's kev-not-pulled-in rule.
 --    ops.refresh_status() is 0022's text plus this one column.
+--    ops_status.kev_not_pulled_in_bad_ids counts such issues whose cve_id is not a CVE id.
+-- 7. public.renormalize_cve_descope: a renormalize_cve job whose re-parse is out of scope
+--    (its CVE left KEV, or a catalog change) descopes the record as ingest does for an
+--    upstream update (0007): entries removed, in_scope 'none', the record kept, issues
+--    written and its vendors' publish jobs queued. Same checks as renormalize_cve_apply
+--    (0012). service_role only.
 -- Everything else in the redefined functions is 0011's (or 0021's, or 0022's) text unchanged.
 
 -- ============================================================ table
@@ -115,6 +122,9 @@ declare
   vendors_queued   jsonb;
   n_out_of_scope   integer;
   removed_oos      jsonb;
+  kev_changed      text[];
+  kev_more         text[];
+  kev_version      bigint;
 begin
   if p_catalog is null or jsonb_typeof(p_catalog) <> 'array' or jsonb_array_length(p_catalog) = 0 then
     raise exception 'seed_catalog: p_catalog must be a non-empty array';
@@ -394,14 +404,19 @@ begin
                   where split_part(s, '/', 1) = r);
 
   -- kev_attributions: the table holds exactly the files' rows (D-48), product slugs
-  -- resolved within the row's vendor, in row order. Writes only rows that differ.
-  delete from public.kev_attributions k
-   where not exists (
-           select 1
-             from jsonb_array_elements(p_catalog) f
-            cross join lateral jsonb_array_elements(coalesce(f->'kev_attributions', '[]'::jsonb)) r
-            where r->>'cve_id' = k.cve_id);
+  -- resolved within the row's vendor, in row order. Writes only rows that differ, and
+  -- collects the CVE ids of every row deleted, inserted or changed.
+  with d as (
+    delete from public.kev_attributions k
+     where not exists (
+             select 1
+               from jsonb_array_elements(p_catalog) f
+              cross join lateral jsonb_array_elements(coalesce(f->'kev_attributions', '[]'::jsonb)) r
+              where r->>'cve_id' = k.cve_id)
+    returning k.cve_id)
+  select coalesce(array_agg(cve_id), '{}') into kev_changed from d;
 
+  with w as (
   insert into public.kev_attributions as t (cve_id, vendor_id, assigner_org_id, cna_vendor, cna_product, product_ids, basis, reviewed)
   select r->>'cve_id',
          ven.id,
@@ -426,7 +441,37 @@ begin
          basis = excluded.basis,
          reviewed = excluded.reviewed
    where (t.vendor_id, t.assigner_org_id, t.cna_vendor, t.cna_product, t.product_ids, t.basis, t.reviewed)
-         is distinct from (excluded.vendor_id, excluded.assigner_org_id, excluded.cna_vendor, excluded.cna_product, excluded.product_ids, excluded.basis, excluded.reviewed);
+         is distinct from (excluded.vendor_id, excluded.assigner_org_id, excluded.cna_vendor, excluded.cna_product, excluded.product_ids, excluded.basis, excluded.reviewed)
+  returning t.cve_id)
+  select coalesce(array_agg(cve_id), '{}') into kev_more from w;
+  kev_changed := kev_changed || kev_more;
+
+  -- A row change must reach a record already stored (D-13, 2026-12-14): its entries were
+  -- written under the old row, and an old record rarely changes upstream. Mark every entry
+  -- of each such record that is published and in scope with the non-integer version
+  -- 'kev_attribution', and queue a renormalize_cve job at the highest stored version. The
+  -- marker is never published (ops.publish_entry has no normalizer_version) and every
+  -- version reader in 0012 treats it as stale or skips it: queue_renormalize and
+  -- renormalize_cve_apply take it as older than any version, the version floor ignores
+  -- it. So if the job is refused (a worker of another version), the next
+  -- queue_renormalize still picks the record up.
+  if cardinality(kev_changed) > 0 then
+    select max(case when e.normalizer_version ~ '^[0-9]{1,9}$' then e.normalizer_version::bigint end)
+      into kev_version from public.affected_entries e;
+    with m as (
+      update public.affected_entries e
+         set normalizer_version = 'kev_attribution'
+        from public.cve_records r
+       where r.cve_id = e.cve_id and e.cve_id = any (kev_changed)
+         and r.state = 'published' and r.in_scope <> 'none'
+      returning e.cve_id)
+    insert into public.jobs (kind, payload, dedup_key)
+    select 'renormalize_cve', jsonb_build_object('cve_id', c, 'normalizer_version', kev_version::text), 'renormalize_cve:' || c
+      from (select distinct cve_id as c from m) x
+     where kev_version is not null
+     order by c
+    on conflict (dedup_key) where status = 'pending' do nothing;
+  end if;
 
   with d as (
     delete from public.product_aliases pa
@@ -1005,13 +1050,17 @@ alter table public.ops_status add column kev_not_pulled_in_over_24h text[] not n
   check (pg_catalog.cardinality(kev_not_pulled_in_over_24h) <= 400
          and pg_catalog.array_to_string(kev_not_pulled_in_over_24h, ',')
              ~ '^(CVE-[0-9]{4}-[0-9]{4,}(,CVE-[0-9]{4}-[0-9]{4,})*)?$');
+-- How many such issues carry a cve_id that is not a CVE id: the list leaves them out, so
+-- this count keeps them visible (rule 2). The ops check fails on any.
+alter table public.ops_status add column kev_not_pulled_in_bad_ids integer not null default 0;
 
--- 0022's definition plus kev_not_pulled_in_over_24h. Nothing else changes.
+-- 0022's definition plus kev_not_pulled_in_over_24h and kev_not_pulled_in_bad_ids. Nothing else changes.
 create or replace function ops.refresh_status() returns void
 language sql security definer set search_path = '' as $$
   insert into public.ops_status (id, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures,
                                  unmapped_over_24h, alias_reconcile_last_ok_at, held_jobs, oldest_held_at, cvelist_data_lag_seconds,
-                                 queue_depth, oldest_pending_at, stuck_running_jobs, kev_not_pulled_in_over_24h)
+                                 queue_depth, oldest_pending_at, stuck_running_jobs, kev_not_pulled_in_over_24h,
+                                 kev_not_pulled_in_bad_ids)
   select 1, pg_catalog.now(),
     (select last_ok_at from public.ingest_state where source = 'cvelist'),
     (select last_ok_at from public.ingest_state where source = 'kev'),
@@ -1049,7 +1098,12 @@ language sql security definer set search_path = '' as $$
                 and pg_catalog.starts_with(i.raw_value, 'record names no catalog vendor in its CNA data; not pulled in')
                 and i.cve_id ~ '^CVE-[0-9]{4}-[0-9]{4,}$'
               order by i.cve_id
-              limit 400) k)
+              limit 400) k),
+    (select count(*) from public.ingest_issues i
+      where i.kind = 'invalid_record' and i.resolved_at is null
+        and i.first_seen_at < pg_catalog.now() - interval '24 hours'
+        and pg_catalog.starts_with(i.raw_value, 'record names no catalog vendor in its CNA data; not pulled in')
+        and i.cve_id !~ '^CVE-[0-9]{4}-[0-9]{4,}$')
   on conflict (id) do update set
     generated_at = excluded.generated_at, cvelist_last_ok_at = excluded.cvelist_last_ok_at,
     kev_last_ok_at = excluded.kev_last_ok_at, epss_last_ok_at = excluded.epss_last_ok_at,
@@ -1060,7 +1114,141 @@ language sql security definer set search_path = '' as $$
     cvelist_data_lag_seconds = excluded.cvelist_data_lag_seconds,
     queue_depth = excluded.queue_depth, oldest_pending_at = excluded.oldest_pending_at,
     stuck_running_jobs = excluded.stuck_running_jobs,
-    kev_not_pulled_in_over_24h = excluded.kev_not_pulled_in_over_24h;
+    kev_not_pulled_in_over_24h = excluded.kev_not_pulled_in_over_24h,
+    kev_not_pulled_in_bad_ids = excluded.kev_not_pulled_in_bad_ids;
 $$;
 -- create or replace keeps 0022's grants; restated so this file reads on its own.
 revoke all on function ops.refresh_status() from public, anon, authenticated, service_role;
+
+-- ============================================================ renormalize_cve_descope
+-- Called by the worker (worker/renormalize.ts) when a renormalize_cve job's re-parse is
+-- out of scope. Checks and locks as renormalize_cve_apply (0012); the descope as
+-- ingest_cvelist_apply's (0007): the record is kept (raw unchanged), never deleted.
+-- Returns 1 when it descoped the record, 0 when there was nothing to do.
+create function public.renormalize_cve_descope(
+  p_job_id bigint, p_attempts integer, p_cve_id text, p_version text,
+  p_raw_sha256 text, p_issues jsonb)
+returns integer
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_lock    text := pg_catalog.current_setting('lock_timeout');
+  v_payload jsonb;
+  v_rec     record;
+  v_locked  integer;
+  v_total   integer;
+  v_current integer;
+  v_vendors bigint[];
+begin
+  -- ---------------------------------------------------------- arguments
+  if p_version is null or p_version !~ '^[0-9]{1,9}$' then
+    raise exception 'version must be an integer string' using errcode = '22023';
+  end if;
+  if coalesce(p_cve_id, '') !~ '^CVE-[0-9]{4}-[0-9]{4,}$' then
+    raise exception 'invalid cve id' using errcode = '22023';
+  end if;
+  if coalesce(p_raw_sha256, '') !~ '^[0-9a-f]{64}$' then
+    raise exception 'raw_sha256 must be 64 hex characters' using errcode = '22023';
+  end if;
+  if pg_catalog.jsonb_typeof(p_issues) is distinct from 'array' then
+    raise exception 'issues must be an array' using errcode = '22023';
+  end if;
+  if exists (select 1 from pg_catalog.jsonb_array_elements(p_issues) j
+              where pg_catalog.jsonb_typeof(j) is distinct from 'object'
+                 or j->>'cve_id' is distinct from p_cve_id) then
+    raise exception 'every issue must be an object for %', p_cve_id using errcode = '22023';
+  end if;
+
+  perform pg_catalog.set_config('lock_timeout', '100ms', true);
+
+  -- ---------------------------------------------------------- job
+  select j.payload into v_payload
+    from public.jobs j
+   where j.id = p_job_id and j.kind = 'renormalize_cve' and j.status = 'running'
+     and j.attempts = p_attempts
+     for update;
+  if not found then
+    raise exception 'job % is not a running renormalize_cve job with claim token %', p_job_id, p_attempts
+      using errcode = '22023';
+  end if;
+  if v_payload->>'cve_id' is distinct from p_cve_id
+     or v_payload->>'normalizer_version' is distinct from p_version then
+    raise exception 'job % was queued for another cve or version', p_job_id using errcode = '22023';
+  end if;
+
+  -- ---------------------------------------------------------- record and entries
+  select r.state, r.in_scope, r.raw_sha256 into v_rec
+    from public.cve_records r where r.cve_id = p_cve_id for no key update skip locked;
+  if not found then
+    if exists (select 1 from public.cve_records r where r.cve_id = p_cve_id) then
+      raise exception 'record % is held by another transaction', p_cve_id using errcode = '55P03';
+    end if;
+    raise exception 'record % does not exist', p_cve_id using errcode = '22023';
+  end if;
+  -- Withdrawn, rejected or already descoped: nothing to do.
+  if v_rec.state <> 'published' or v_rec.in_scope = 'none' then
+    perform pg_catalog.set_config('lock_timeout', v_lock, true);
+    return 0;
+  end if;
+
+  select pg_catalog.count(*) into v_locked
+    from (select e.id from public.affected_entries e
+           where e.cve_id = p_cve_id
+           order by e.id
+             for update skip locked) l;
+  select pg_catalog.count(*) into v_total from public.affected_entries e where e.cve_id = p_cve_id;
+  if v_locked < v_total then
+    raise exception 'entries of % are held by another transaction', p_cve_id using errcode = '55P03';
+  end if;
+
+  -- Ingest rewrote every entry at p_version or above since the job was queued: it found
+  -- the record in scope with the same KEV set and catalog, so leave it.
+  select pg_catalog.count(*) into v_current
+    from public.affected_entries e
+   where e.cve_id = p_cve_id and e.normalizer_version ~ '^[0-9]{1,9}$'
+     and e.normalizer_version::bigint >= p_version::bigint;
+  if v_current > 0 and v_current = v_total then
+    perform pg_catalog.set_config('lock_timeout', v_lock, true);
+    return 0;
+  end if;
+
+  if v_rec.raw_sha256 is distinct from p_raw_sha256 then
+    raise exception 'record % changed since it was read', p_cve_id using errcode = '40001';
+  end if;
+
+  -- ---------------------------------------------------------- descope (as 0007)
+  select coalesce(pg_catalog.array_agg(distinct e.vendor_id), '{}') into v_vendors
+    from public.affected_entries e
+   where e.cve_id = p_cve_id and e.container = 'cna' and e.vendor_id is not null;
+
+  delete from public.affected_entries where cve_id = p_cve_id;
+  update public.cve_records set in_scope = 'none', last_changed_at = pg_catalog.now() where cve_id = p_cve_id;
+
+  -- ---------------------------------------------------------- issues (as 0012)
+  insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value)
+  select distinct on (x.kind, x.cve_id, pg_catalog.lower(x.vendor_raw), pg_catalog.lower(x.product_raw), x.raw_value)
+         x.kind, x.cve_id, x.vendor_raw, x.product_raw, x.raw_value
+    from (select coalesce(j->>'kind', '') as kind,
+                 pg_catalog.left(coalesce(j->>'cve_id', ''), 1000) as cve_id,
+                 pg_catalog.left(coalesce(j->>'vendor_raw', ''), 1000) as vendor_raw,
+                 pg_catalog.left(coalesce(j->>'product_raw', ''), 1000) as product_raw,
+                 pg_catalog.left(coalesce(j->>'raw_value', ''), 1000) as raw_value
+            from pg_catalog.jsonb_array_elements(p_issues) j) x
+  on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
+  do update set last_seen_at = pg_catalog.now();
+
+  -- ---------------------------------------------------------- publish (as 0007), last
+  insert into public.jobs (kind, payload, dedup_key)
+  select 'publish_vendor', pg_catalog.jsonb_build_object('vendor', v.slug), 'vendor:' || v.slug
+    from public.vendors v
+   where v.id = any (v_vendors)
+   order by v.id
+  on conflict (dedup_key) where status = 'pending' do nothing;
+
+  perform pg_catalog.set_config('lock_timeout', v_lock, true);
+  return 1;
+end;
+$$;
+revoke all on function public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb) from public, anon, authenticated;
+grant execute on function public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb) to service_role;
