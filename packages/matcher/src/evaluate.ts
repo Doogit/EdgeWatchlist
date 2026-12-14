@@ -259,7 +259,7 @@ const BLOCK_REASON = new Map<unknown, (rule: Rule, buildAware: boolean) => strin
       return `the record gives ${x} as both the start and the end of a range, which may mean ${x} and earlier; check the advisory`;
     },
   ],
-  [XR_MAINTENANCE_PARSER, (r) => `IOS XR maintenance releases in the ${safe(r.prefix ?? "")} train cannot be ordered against the record's bound; check the advisory`],
+  [XR_MAINTENANCE_PARSER, (r) => `IOS XR maintenance releases in the ${safe(r.prefix ?? "")} train cannot be ordered against the versions the record names; check the advisory`],
 ]);
 
 function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
