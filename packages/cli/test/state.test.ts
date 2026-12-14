@@ -17,7 +17,7 @@ import { runCheck } from "../src/check.ts";
 import { run as ackCommand } from "../src/commands/ack.ts";
 import { run as checkCommand } from "../src/commands/check.ts";
 import type { ValidRow } from "../src/csv.ts";
-import { fileStateWriter, type HistoryView, STATE_SCHEMA_VERSION, StateError, slugOf, writeFileAtomic } from "../src/state.ts";
+import { fileStateWriter, type HistoryView, loadClient, STATE_SCHEMA_VERSION, StateError, slugOf, writeFileAtomic } from "../src/state.ts";
 import { diskStore } from "../src/sync.ts";
 import { checkStore, csv, fresh, HEADER, putVendorBytes, rewriteVendor } from "./check-fixtures.ts";
 import type { Json } from "./sync-fixtures.ts";
@@ -1083,5 +1083,115 @@ Deno.test("U4.6 r3 K-N5 (-): a state folder that is a file gives the StateError,
     Deno.writeTextFileSync(dir, "x");
     const w = fileStateWriter({ dir, now: () => T1 });
     await assert.rejects(Promise.resolve().then(() => w.write(ACME_1())), (e) => e instanceof StateError && /not a folder/.test(e.message));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 8. r4: a CVE that vanishes from a valid vendor file (D-59, ARCHITECTURE 4.1), ack argument and folder messages
+
+async function twoRuns(dir: string, store: Awaited<ReturnType<typeof checkStore>>, between: () => Promise<void>): Promise<HistoryView | undefined> {
+  const inv = csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,"]);
+  const r1 = await runCheck({ csv: inv, store, now: fresh, stateWriter: fileStateWriter({ dir, now: () => T1, store }) });
+  assert.ok(r1.ok);
+  await between();
+  let history: HistoryView | undefined;
+  const r2 = await runCheck({
+    csv: inv,
+    store,
+    now: fresh,
+    stateWriter: fileStateWriter({ dir, now: () => T2, store }),
+    outputWriter: { write: (_r, h) => { history = h as HistoryView; } },
+  });
+  assert.ok(r2.ok);
+  return history;
+}
+
+const dropCve = (store: Awaited<ReturnType<typeof checkStore>>) =>
+  rewriteVendor(store, "fortinet", (f) => {
+    f.cves = f.cves.filter((x: Json) => x.id !== "CVE-2025-43892");
+  });
+
+Deno.test("U4.6 r4 K-M1 (-) rule 2, D-59: an affected CVE that vanishes from a valid vendor file becomes unverified, with a row and an event", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const h = await twoRuns(dir, store, () => dropCve(store));
+    const r = h?.get(2, "CVE-2025-43892");
+    assert.equal(r?.verdict, "unverified");
+    assert.equal(r?.change, "verdict_changed");
+    const e = readJson(`${dir}/acme.json`).devices[0].entries.find((x: Json) => x.cve === "CVE-2025-43892");
+    assert.equal(e.verdict, "unverified");
+    assert.equal(e.events.at(-1).change, "verdict_changed");
+  });
+});
+
+Deno.test("U4.6 r4 K-M1 (-): a vanished CVE clears a live acknowledgement (the verdict moved to unverified)", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const h = await twoRuns(dir, store, async () => {
+      assert.equal(await ackCommand(["Acme", "fw-edge-01", "CVE-2025-43892"], { data: `${dir}-d`, state: dir, config: `${dir}-c` }, { now: () => T1, log: () => {}, err: () => {} }), 0);
+      await dropCve(store);
+    });
+    assert.equal(h?.get(2, "CVE-2025-43892")?.acknowledged_at, null);
+  });
+});
+
+Deno.test("U4.6 r4 K-M1 (-): a vanished CVE keeps a row on every later run", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const inv = csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,"]);
+    await twoRuns(dir, store, () => dropCve(store));
+    let h: HistoryView | undefined;
+    await runCheck({ csv: inv, store, now: fresh, stateWriter: fileStateWriter({ dir, now: () => T3, store }), outputWriter: { write: (_r, x) => { h = x as HistoryView; } } });
+    assert.equal(h?.get(2, "CVE-2025-43892")?.verdict, "unverified");
+    assert.equal(h?.get(2, "CVE-2025-43892")?.change, null);
+  });
+});
+
+Deno.test("U4.6 r4 K-M1 (+): a CVE still in the file is not treated as vanished", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const h = await twoRuns(dir, store, async () => {});
+    assert.equal(h?.get(2, "CVE-2025-43892")?.verdict, "affected");
+  });
+});
+
+Deno.test("U4.6 r4 K-M1 (-) rule 2: an unreadable vendor file does not make anything vanish (those devices are unverified in the check itself)", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const h = await twoRuns(dir, store, () => putVendorBytes(store, "fortinet", () => new TextEncoder().encode("not json"), true));
+    assert.notEqual(h?.get(2, "CVE-2025-43892")?.change, "verdict_changed");
+    assert.equal(readJson(`${dir}/acme.json`).devices[0].entries.find((x: Json) => x.cve === "CVE-2025-43892").verdict, "affected");
+  });
+});
+
+Deno.test("U4.6 r4 K-N3 (-): more than 100 clients on one file name stops with a StateError", () => {
+  const dir = Deno.makeTempDirSync();
+  try {
+    const mk = (key: string) => JSON.stringify({ schema_version: "1.0", client: key, client_key: key, updated_at: "x", last_run_at: null, devices: [] });
+    Deno.writeTextFileSync(`${dir}/acme.json`, mk("other-1"));
+    for (let i = 2; i <= 100; i++) Deno.writeTextFileSync(`${dir}/acme-${i}.json`, mk(`other-${i}`));
+    assert.throws(() => loadClient(dir, "Acme", "the client on line 2", () => {}), (e) => e instanceof StateError && /more than 100 clients/.test(e.message));
+  } finally {
+    cleanup(dir);
+  }
+});
+
+Deno.test("U4.6 r4 K-N4 (+): ack accepts -- before the arguments, so a client named like an option can be acknowledged", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, result([dev(2, "--Lab", "fw-01", [item("CVE-2025-0001", "affected")])]), T1);
+    const err: string[] = [];
+    const code = await ackCommand(["--", "--Lab", "fw-01", "CVE-2025-0001"], { data: `${dir}-d`, state: dir, config: `${dir}-c` }, { now: () => T2, log: () => {}, err: (m) => err.push(m) });
+    assert.equal(code, 0, err.join("\n"));
+  });
+});
+
+Deno.test("U4.6 r4 C-N1 (-): ack with a state path that is a file says it is not a folder", async () => {
+  await withDir(async (dir) => {
+    Deno.writeTextFileSync(dir, "x");
+    const err: string[] = [];
+    const code = await ackCommand(["Acme", "fw-01", "CVE-2025-0001"], { data: `${dir}-d`, state: dir, config: `${dir}-c` }, { now: () => T2, log: () => {}, err: (m) => err.push(m) });
+    assert.equal(code, 1);
+    assert.match(err.join("\n"), /not a folder/);
+    assert.doesNotMatch(err.join("\n"), /run `edge-watchlist check` first/);
   });
 });
