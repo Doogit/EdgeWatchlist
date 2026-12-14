@@ -19,6 +19,7 @@ function throws(f: () => unknown, what: string): void {
 
 // The shape catalog_kev() returns (supabase/tests/kev-attributions.sql "catalog_kev returns the attribution row").
 const KEV = {
+  rev: "0123abcd",
   kev_ids: ["CVE-2018-0151", "CVE-2020-12812"],
   attributions: [
     {
@@ -38,7 +39,7 @@ Deno.test("Q2-R1 kevCatalogFrom maps catalog_kev()'s shape to a Set of KEV ids a
   eq([...(k.kevIds ?? [])], KEV.kev_ids, "kevIds");
   eq(k.kevIds instanceof Set, true, "kevIds is a Set");
   eq(k.kevAttributions, [ROW], "rows");
-  const empty = kevCatalogFrom({ kev_ids: [], attributions: [] });
+  const empty = kevCatalogFrom({ kev_ids: [], attributions: [], rev: "r0" });
   eq([[...(empty.kevIds ?? [])], empty.kevAttributions], [[], []], "empty lists");
 });
 
@@ -60,10 +61,13 @@ Deno.test("Q2-R2 kevCatalogFrom throws on any other shape, so a bad read fails t
 
 // catalog_kev()'s "rev" (a hash of the attribution rows) goes back to the database with every write built from them,
 // so a write parsed with rows a seed has since changed is refused (0024). Typed loosely: written before the field.
-Deno.test("Q2-R4 kevCatalogFrom keeps catalog_kev()'s rev as kevRev; a rev that is not text throws", () => {
+// A missing rev throws (review r4 N2): ingest would otherwise send no kev_rev, and the database checks only a
+// batch that carries one, so a catalog_kev() that dropped "rev" would turn the ingest check off silently.
+Deno.test("Q2-R4 kevCatalogFrom keeps catalog_kev()'s rev as kevRev; a missing rev, or one that is not text, throws", () => {
   const rev = (v: unknown) => (kevCatalogFrom(v) as Record<string, unknown>).kevRev;
   eq(rev({ ...KEV, rev: "0123abcd" }), "0123abcd", "kevRev");
-  eq(rev(KEV), undefined, "absent rev: no kevRev");
+  throws(() => kevCatalogFrom({ ...KEV, rev: undefined }), "a missing rev");
+  throws(() => kevCatalogFrom({ ...KEV, rev: null }), "a null rev");
   throws(() => kevCatalogFrom({ ...KEV, rev: 5 }), "a rev that is not text");
   eq((catalogFromRows({ vendors: [], aliases: [], partial: [], kev: { ...KEV, rev: "r1" } }) as unknown as Record<string, unknown>).kevRev, "r1", "catalogFromRows keeps it");
 });

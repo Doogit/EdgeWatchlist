@@ -26,7 +26,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(88);
+select plan(94);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -572,16 +572,81 @@ select is(pg_temp.finish_run('{"kev_rev": "stale"}'), '40001', 'R9 an ingest bat
 select is(pg_temp.finish_run(jsonb_build_object('kev_rev', public.catalog_kev()->>'rev')), 'ok', 'R10 with the current kev_rev it finishes');
 select is(pg_temp.finish_run('{}'), 'ok', 'R11 a batch that read no catalog (no kev_rev, so no entries) is not checked');
 
+-- The same check reached through the two ingest writes (review r4 tests N1): their last
+-- statement sets the run to 'ok' with p_stats, so a stale kev_rev refuses the whole batch
+-- and the records it wrote roll back with it. Run as service_role, as the functions do.
+create temp table t_ing (src text primary key, run_id bigint, cur text);
+create function pg_temp.ing_start(src text) returns void
+language plpgsql as $$
+declare v jsonb;
+begin
+  v := case src when 'cvelist' then public.ingest_cvelist_start() else public.ingest_kev_start() end;
+  insert into t_ing values (src, (v->>'run_id')::bigint, v->>'cursor');
+end;
+$$;
+create function pg_temp.ing_rec(cve text, win text) returns jsonb
+language sql as $$
+  select jsonb_build_object('cve_id', cve, 'state', 'published', 'window', win, 'raw', '{}'::jsonb,
+                            'raw_sha256', repeat('a', 64), 'entries', '[]'::jsonb)
+$$;
+create function pg_temp.cvelist_batch(rev text) returns text
+language sql as $$
+  select pg_temp.attempt('service_role', format(
+    'select public.ingest_cvelist_apply(%s, %L, ''r4-to'', %L::jsonb, ''[]''::jsonb, ''[]''::jsonb, %L::jsonb)',
+    (select run_id from t_ing where src = 'cvelist'), (select cur from t_ing where src = 'cvelist'),
+    jsonb_build_array(pg_temp.ing_rec('CVE-2026-95040', 'since_2024')), jsonb_build_object('kev_rev', rev)))
+$$;
+create function pg_temp.kev_batch(rev text) returns text
+language sql as $$
+  select pg_temp.attempt('service_role', format(
+    'select public.ingest_kev_apply(%s, %L, ''r4-to'', %L::jsonb, %L::jsonb, ''[]''::jsonb, %L::jsonb, ''["*"]''::jsonb)',
+    (select run_id from t_ing where src = 'kev'), (select cur from t_ing where src = 'kev'),
+    jsonb_build_array(jsonb_build_object('cve_id', 'CVE-2026-95041', 'date_added', '2026-12-01')),
+    jsonb_build_array(pg_temp.ing_rec('CVE-2026-95041', 'before_2024')), jsonb_build_object('kev_rev', rev)))
+$$;
+create function pg_temp.stored(cve text) returns text
+language sql as $$
+  select coalesce((select in_scope from public.cve_records where cve_id = cve), '-') || ' '
+      || coalesce((select kev_added::text from public.cve_signals where cve_id = cve), '-')
+$$;
+select pg_temp.ing_start('cvelist');
+select pg_temp.ing_start('kev');
+select is(pg_temp.cvelist_batch('stale') || ' ' || pg_temp.stored('CVE-2026-95040'), '40001 - -',
+  'R16 ingest_cvelist_apply with a stale kev_rev is refused and stores nothing');
+select is(pg_temp.cvelist_batch(public.catalog_kev()->>'rev') || ' ' || pg_temp.stored('CVE-2026-95040'), 'ok since_2024 -',
+  'R17 the same batch with the current kev_rev stores its record');
+select is(pg_temp.kev_batch('stale') || ' ' || pg_temp.stored('CVE-2026-95041'), '40001 - -',
+  'R18 ingest_kev_apply with a stale kev_rev is refused and stores neither the pulled record nor the KEV fields');
+select is(pg_temp.kev_batch(public.catalog_kev()->>'rev') || ' ' || pg_temp.stored('CVE-2026-95041'), 'ok kev 2026-12-01',
+  'R19 the same batch with the current kev_rev stores both');
+
 -- A writer checks under a shared lock the seed takes exclusively before it marks records,
--- so a writer in flight commits first and the seed's marker then sees its entries.
-select ok((select prosrc from pg_proc where oid = to_regprocedure('public.seed_catalog(jsonb, text[])')) like '%pg_advisory_xact_lock(24001)%',
-  'R12 seed_catalog takes the attribution lock before it marks records');
+-- so a writer in flight commits first and the seed's marker then sees its entries. The
+-- order is the fix (review r4 tests S2), so it is pinned by position in the function text:
+-- the seed's lock after its attribution row writes and before the marker update; the
+-- wrapper's and descope's before any row is locked or written.
+create function pg_temp.before(fn text, a text, b text) returns boolean
+language sql as $$
+  select strpos(s, a) > 0 and strpos(s, b) > strpos(s, a)
+    from (select prosrc as s from pg_proc where oid = to_regprocedure(fn)) x
+$$;
+select ok(pg_temp.before('public.seed_catalog(jsonb, text[])', 'insert into public.kev_attributions', 'pg_advisory_xact_lock(24001)')
+      and pg_temp.before('public.seed_catalog(jsonb, text[])', 'pg_advisory_xact_lock(24001)', 'set normalizer_version = ''kev_attribution'''),
+  'R12 seed_catalog takes the attribution lock after its row writes and before it marks records');
 select is((select count(*)::int from pg_proc
             where oid in (to_regprocedure('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb, text)'),
                           to_regprocedure('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb, text)'),
                           to_regprocedure('ops.ingest_runs_kev_rev_trg()'))
               and prosrc like '%pg_advisory_xact_lock_shared(24001)%'), 3,
   'R13 each write check takes the shared attribution lock');
+select ok(pg_temp.before('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb, text)',
+                         'pg_advisory_xact_lock_shared(24001)', 'public.renormalize_cve_apply(p_job_id'),
+  'R14 the 8-argument apply takes the shared lock before it calls the 7-argument one');
+select ok(pg_temp.before('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb, text)',
+                         'pg_advisory_xact_lock_shared(24001)', 'from public.jobs j')
+      and pg_temp.before('public.renormalize_cve_descope(bigint, integer, text, text, text, jsonb, text)',
+                         'pg_advisory_xact_lock_shared(24001)', 'delete from public.affected_entries'),
+  'R15 descope takes the shared lock before it locks the job or writes');
 
 select * from finish();
 rollback;
