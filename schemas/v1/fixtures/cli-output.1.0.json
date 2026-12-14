@@ -7,6 +7,7 @@
   "data": {
     "seq": 1,
     "generated_at": "2026-12-02T12:00:00Z",
+    "last_ingest_at": "2026-12-02T12:00:00Z",
     "age_minutes": 0
   },
   "coverage": {
@@ -16,12 +17,16 @@
   "attribution": "CVE data from the CVE Program (cve.org); KEV from CISA; EPSS from FIRST (first.org/epss); SSVC from CISA ADP Vulnrichment.",
   "devices": [
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
       "product": "FortiOS",
       "version": "7.2.5",
       "model": "60F",
+      "status": "checked",
+      "code": null,
+      "reason": null,
       "counts": {
         "affected": 14,
         "unverified": 0,
@@ -32,6 +37,7 @@
   ],
   "rows": [
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -40,19 +46,23 @@
       "model": "60F",
       "cve": "CVE-2025-43892",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.14",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.14"
       },
+      "fix_text": "fixed in a version after 7.2.14 in this release line",
       "priority": "track",
+      "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
       "first_seen": "2026-12-02",
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -61,19 +71,23 @@
       "model": "60F",
       "cve": "CVE-2025-62675",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.13",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.13"
       },
+      "fix_text": "fixed in a version after 7.2.13 in this release line",
       "priority": "track",
+      "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
       "first_seen": "2026-12-02",
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -82,19 +96,23 @@
       "model": "60F",
       "cve": "CVE-2025-62826",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.13",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.13"
       },
+      "fix_text": "fixed in a version after 7.2.13 in this release line",
       "priority": "track",
+      "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
       "first_seen": "2026-12-02",
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -103,19 +121,23 @@
       "model": "60F",
       "cve": "CVE-2026-23573",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.13",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.13"
       },
+      "fix_text": "fixed in a version after 7.2.13 in this release line",
       "priority": "track",
+      "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
       "first_seen": "2026-12-02",
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -124,19 +146,23 @@
       "model": "60F",
       "cve": "CVE-2026-59837",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.14",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.14"
       },
+      "fix_text": "fixed in a version after 7.2.14 in this release line",
       "priority": "track",
+      "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
       "first_seen": "2026-12-02",
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -145,19 +171,23 @@
       "model": "60F",
       "cve": "CVE-2026-59839",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.13",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.13"
       },
+      "fix_text": "fixed in a version after 7.2.13 in this release line",
       "priority": "track",
+      "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
       "first_seen": "2026-12-02",
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -166,19 +196,23 @@
       "model": "60F",
       "cve": "CVE-2026-59840",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.13",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.13"
       },
+      "fix_text": "fixed in a version after 7.2.13 in this release line",
       "priority": "track",
+      "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
       "first_seen": "2026-12-02",
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -187,13 +221,16 @@
       "model": "60F",
       "cve": "CVE-2026-121528",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.13",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.13"
       },
+      "fix_text": "fixed in a version after 7.2.13 in this release line",
       "priority": "schedule",
+      "priority_label": "schedule",
       "priority_reasons": [
         "network_no_login_cvss_7"
       ],
@@ -202,6 +239,7 @@
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -210,13 +248,16 @@
       "model": "60F",
       "cve": "CVE-2026-126253",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.13",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.13"
       },
+      "fix_text": "fixed in a version after 7.2.13 in this release line",
       "priority": "schedule",
+      "priority_label": "schedule",
       "priority_reasons": [
         "automatable"
       ],
@@ -225,6 +266,7 @@
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -233,19 +275,23 @@
       "model": "60F",
       "cve": "CVE-2026-126254",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.13",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.13"
       },
+      "fix_text": "fixed in a version after 7.2.13 in this release line",
       "priority": "track",
+      "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
       "first_seen": "2026-12-02",
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -254,13 +300,16 @@
       "model": "60F",
       "cve": "CVE-2026-126255",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.13",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.13"
       },
+      "fix_text": "fixed in a version after 7.2.13 in this release line",
       "priority": "schedule",
+      "priority_label": "schedule",
       "priority_reasons": [
         "network_no_login_cvss_7"
       ],
@@ -269,6 +318,7 @@
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -277,13 +327,16 @@
       "model": "60F",
       "cve": "CVE-2026-126256",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.14",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.14"
       },
+      "fix_text": "fixed in a version after 7.2.14 in this release line",
       "priority": "schedule",
+      "priority_label": "schedule",
       "priority_reasons": [
         "network_no_login_cvss_7"
       ],
@@ -292,6 +345,7 @@
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -300,13 +354,16 @@
       "model": "60F",
       "cve": "CVE-2026-126259",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.13",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.13"
       },
+      "fix_text": "fixed in a version after 7.2.13 in this release line",
       "priority": "act",
+      "priority_label": "act",
       "priority_reasons": [
         "internet_facing",
         "automatable",
@@ -317,6 +374,7 @@
       "acknowledged_at": null
     },
     {
+      "line": 2,
       "client": "Acme Ltd",
       "device": "fw-edge-01",
       "vendor": "Fortinet",
@@ -325,13 +383,16 @@
       "model": "60F",
       "cve": "CVE-2026-106175",
       "verdict": "affected",
+      "code": null,
       "reason": ">= 7.2.0 and <= 7.2.14",
       "note": null,
       "fix": {
         "kind": "later_than",
         "version": "7.2.14"
       },
+      "fix_text": "fixed in a version after 7.2.14 in this release line",
       "priority": "track",
+      "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
       "first_seen": "2026-12-02",
@@ -347,7 +408,10 @@
       "product": "FortiExample",
       "version": "1.0",
       "verdict": "unverified",
-      "reason": "product not in catalog: FortiExample"
+      "code": "vendor_product_unknown",
+      "reason": "product not in catalog: FortiExample",
+      "issue_url": "https://github.com/Doogit/EdgeWatchlist/issues/new"
     }
-  ]
+  ],
+  "warnings": []
 }
