@@ -370,6 +370,13 @@ values ('CVE-2026-95030', 'kev', '{}'::jsonb, repeat('a', 64));
 insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
                                      rules, normalizer_version, entry_sha256)
 values ('CVE-2026-95030', 'cna', 'Q2K', 'Q2K Aliased', pg_temp.vid('q2kv'), null, '[{"kind": "unspecified"}]'::jsonb, '6', repeat('b', 64));
+-- 95031 (for W2): no row, one entry at version 6. Written here, before any entry at 7,
+-- because the version floor refuses an entry older than the newest stored one.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+values ('CVE-2026-95031', 'kev', '{}'::jsonb, repeat('a', 64));
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     rules, normalizer_version, entry_sha256)
+values ('CVE-2026-95031', 'cna', 'Q2K', 'Q2K Aliased', pg_temp.vid('q2kv'), null, '[{"kind": "unspecified"}]'::jsonb, '6', repeat('b', 64));
 insert into public.jobs (kind, payload, dedup_key, status, attempts)
 values ('renormalize_cve', '{"cve_id": "CVE-2026-95030", "normalizer_version": "7"}', 'renormalize_cve:CVE-2026-95030', 'running', 1);
 delete from public.jobs where kind = 'publish_vendor' and dedup_key = 'vendor:q2kv';
@@ -428,22 +435,21 @@ select is(pg_temp.products_of('CVE-2026-95032') || ' ' || (select in_scope from 
 
 -- 95020 and 95022: in-scope records with entries at version 7. 95021: out of scope.
 -- 95023: withdrawn, with an entry at 7 (0012 never re-normalises a withdrawn record).
--- 95031: no row, one entry at version 6, so the job's version must be the highest
+-- 95031 (written above at version 6, no row): the job's version must be the highest
 -- stored one (7), not the lowest.
 -- (95001's entries were marked by the S3a seed above, which changed its row; that is
 -- the marker working, not a leak.)
 insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
 values ('CVE-2026-95020', 'kev', '{}'::jsonb, repeat('a', 64)),
        ('CVE-2026-95021', 'none', '{}'::jsonb, repeat('a', 64)),
-       ('CVE-2026-95022', 'kev', '{}'::jsonb, repeat('a', 64)),
-       ('CVE-2026-95031', 'kev', '{}'::jsonb, repeat('a', 64));
+       ('CVE-2026-95022', 'kev', '{}'::jsonb, repeat('a', 64));
 insert into public.cve_records (cve_id, in_scope, raw, raw_sha256, state, withdrawn_at)
 values ('CVE-2026-95023', 'kev', '{}'::jsonb, repeat('a', 64), 'withdrawn', now());
 insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
                                      rules, normalizer_version, entry_sha256)
 select c, 'cna', 'Q2K', 'Q2K Aliased', pg_temp.vid('q2kv'), null, '[{"kind": "unspecified"}]'::jsonb, v, repeat('b', 64)
   from (values ('CVE-2026-95020', '7'), ('CVE-2026-95021', '7'), ('CVE-2026-95022', '7'),
-               ('CVE-2026-95023', '7'), ('CVE-2026-95031', '6')) x (c, v);
+               ('CVE-2026-95023', '7')) x (c, v);
 
 -- Entry versions of a CVE, and its pending renormalize_cve job's version ('-' for none).
 create function pg_temp.vers(cve text) returns text
