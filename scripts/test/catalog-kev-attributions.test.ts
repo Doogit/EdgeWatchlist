@@ -112,6 +112,10 @@ test("Q2-L4 a CVE listed twice in one vendor file is rejected", () => {
   expectIssue([cisco([row(), row()])], "cisco.json", /kev_attributions\[1\]: .*CVE-2017-6739/);
 });
 
+test("Q2-L2 a row naming the same product slug twice is rejected", () => {
+  expectIssue([cisco([row({ products: ["cisco-ios-software", "cisco-ios-xe-software", "cisco-ios-software"] })])], "cisco.json", /kev_attributions\[0\]\.products\[2\]: .*"cisco-ios-software".*twice/);
+});
+
 test("Q2-L5 a row whose cna_product is also an alias product string of that vendor is rejected", () => {
   expectIssue([cisco([row({ cna_vendor: "n/a", cna_product: "cisco ios xe software" })])], "cisco.json", /kev_attributions\[0\]\.cna_product/);
 });
