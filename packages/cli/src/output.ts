@@ -196,13 +196,15 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
     const g = await groupFor(client);
     nameByLine.set(d.line, await clientFileName(client));
     const raw = d.failed?.raw;
+    // A failed row's cells are as typed: trim them and make a blank one null, as a device's are (r5 K-N1).
+    const cell = (v: string | undefined): string | null => (v === undefined || trimCell(v) === "" ? null : trimCell(v));
     const who = {
       client,
-      device: d.row?.device ?? raw?.device ?? null,
-      vendor: d.row?.vendor ?? raw?.vendor ?? null,
-      product: d.row?.product ?? raw?.product ?? null,
-      version: d.row?.version ?? raw?.version ?? null,
-      model: d.row?.model ?? raw?.model ?? null,
+      device: d.row?.device ?? cell(raw?.device),
+      vendor: d.row?.vendor ?? cell(raw?.vendor),
+      product: d.row?.product ?? cell(raw?.product),
+      version: d.row?.version ?? cell(raw?.version),
+      model: d.row?.model ?? cell(raw?.model),
     };
     if (isInputRow(d)) {
       const x: Record<string, unknown> = {

@@ -13,9 +13,23 @@
     "attribution",
     "devices",
     "rows",
-    "input_rows"
+    "input_rows",
+    "warnings"
   ],
   "properties": {
+    "warnings": {
+      "description": "Warnings on this client's rows, by input line. A repeated row appears only here (rule 2).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["line", "code", "message"],
+        "properties": {
+          "line": { "type": "integer", "minimum": 1 },
+          "code": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
     "schema_version": { "$ref": "#/definitions/schema_version" },
     "generated_at": { "type": "string" },
     "client": { "type": ["string", "null"] },
@@ -23,10 +37,11 @@
     "rules_format": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
     "data": {
       "type": "object",
-      "required": ["seq", "age_minutes"],
+      "required": ["seq", "generated_at", "last_ingest_at", "age_minutes"],
       "properties": {
         "seq": { "type": "integer", "minimum": 0 },
         "generated_at": { "type": "string" },
+        "last_ingest_at": { "description": "The time of the last ingest; the data_as_of column of the CSV", "type": "string" },
         "age_minutes": { "type": "number", "minimum": 0 }
       }
     },
@@ -37,8 +52,12 @@
       "items": {
         "type": "object",
         "allOf": [{ "$ref": "#/definitions/device" }],
-        "required": ["counts"],
+        "required": ["line", "status", "code", "reason", "counts"],
         "properties": {
+          "line": { "type": "integer", "minimum": 1 },
+          "status": { "description": "checked or unverified; unverified is a whole-device result", "type": "string" },
+          "code": { "type": ["string", "null"] },
+          "reason": { "type": ["string", "null"] },
           "counts": {
             "type": "object",
             "required": ["affected", "unverified", "not_affected", "not_listed"],
@@ -58,18 +77,26 @@
         "type": "object",
         "allOf": [{ "$ref": "#/definitions/device" }],
         "required": [
+          "line",
           "cve",
           "verdict",
+          "code",
           "reason",
           "note",
           "fix",
+          "fix_text",
           "priority",
+          "priority_label",
           "priority_reasons",
           "change",
           "first_seen",
           "acknowledged_at"
         ],
         "properties": {
+          "line": { "type": "integer", "minimum": 1 },
+          "code": { "type": ["string", "null"] },
+          "fix_text": { "type": "string" },
+          "priority_label": { "type": "string" },
           "cve": {
             "description": "null: the verdict is for the whole device (for example an unmapped product or data out of sync), see reason",
             "type": ["string", "null"],
@@ -99,9 +126,12 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["line", "verdict", "reason"],
+        "required": ["line", "verdict", "code", "reason"],
         "properties": {
           "line": { "type": "integer", "minimum": 1 },
+          "code": { "type": ["string", "null"] },
+          "catalog_reason": { "description": "The catalog's text on an out-of-scope row", "type": ["string", "null"] },
+          "issue_url": { "description": "Written on vendor_product_unknown rows (D-48)", "type": "string" },
           "verdict": { "type": "string" },
           "reason": { "type": "string" },
           "client": { "type": ["string", "null"] },
