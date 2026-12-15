@@ -251,3 +251,120 @@ test("(+/-) QNAP exact '5.2.0.2737 beta bld 20240101' and '5.2.0.2737 build 2024
   assert.equal(status(plain, "5.2.0.2737 build 20240101"), "affected");
   assert.equal(status(plain, "5.2.0.2800 build 20240101"), "not_affected");
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Pre-push adversary (U2.10f). Every value below is stored as an exact. At 90e05d8 and at the first U2.10f build
+// each gave not_affected under default unaffected (not_listed under default none); now each is unverified.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) M1: a QNAP unread exact whose clean leaves a flavour qualifier blocks an installed version of another flavour", () => {
+  // The clean reads "QuTS hero" as the qualifier, so the value's other flavour ("QTS") was ruled out by the
+  // qualifier before the value was seen to be no single release.
+  for (const value of ["QuTS hero h5.1.x.x, QTS 5.1.x.x", "QuTS hero h5.1.0 to QTS 5.1.4"]) {
+    const e = qnap([affected(value)]);
+    assert.equal(e.rules[0].kind, "exact", `'${value}' is stored as an exact`);
+    for (const v of ["QTS 5.1.0.2444", "QTS 5.1.4", "5.1.0.2444"]) assertUnread(e, v);
+  }
+  // A readable qualified exact still rules out another flavour.
+  const hero = qnap([affected("QuTS hero h5.1.0")]);
+  assert.equal(status(hero, "QTS 5.1.0"), "not_affected");
+  assert.equal(status(hero, "QuTS hero h5.1.0"), "affected");
+});
+
+const ADV_SHAPES: [string, string, string][] = [
+  // [clause, exact value, an installed version the value names]
+  // (a) a character outside letters, digits, space and . _ ( ) + -
+  ["'/'", "7.2.1/7.2.0", "7.2.0"],
+  ["'&'", "7.2.1 & 7.2.0", "7.2.0"],
+  ["'|'", "7.2.1|7.2.0", "7.2.0"],
+  ["'~'", "7.2.1~7.2.3", "7.2.2"],
+  ["full-width comma", "7.2.1，7.2.0", "7.2.0"],
+  ["ideographic comma", "7.2.1、7.2.0", "7.2.0"],
+  ["en dash", "7.2.1–7.2.3", "7.2.2"],
+  ["tab", "7.2.1\t7.2.0", "7.2.0"],
+  ["newline", "7.2.1\n7.2.0", "7.2.0"],
+  ["zero-width space", "7.2.1​", "7.2.1"],
+  ["'?'", "7.2.?", "7.2.1"],
+  ["'#'", "7.2.#", "7.2.1"],
+  // (b) range, scope and prefix words
+  ["word 'til'", "til 7.4.3", "7.4.3"],
+  ["word 'untill'", "untill 7.4.3", "7.4.3"],
+  ["word 'unto'", "unto 7.4.3", "7.4.3"],
+  ["word 'pre'", "pre 7.4.3", "7.4.2"],
+  ["word 'min'", "min 7.4.3", "7.4.3"],
+  ["word 'max'", "max 7.4.3", "7.4.3"],
+  ["word 'starting'", "starting 7.4.3", "7.4.4"],
+  ["word 'previous'", "previous 7.4.3", "7.4.2"],
+  ["word 'any'", "any 7.4", "7.4.3"],
+  ["word 'every'", "every 7.4", "7.4.3"],
+  ["word 'series'", "7.4 series", "7.4.3"],
+  ["word 'branch'", "7.4 branch", "7.4.3"],
+  ["word 'train'", "7.4 train", "7.4.3"],
+  ["word 'line'", "7.4 line", "7.4.3"],
+  ["word 'family'", "7.4 family", "7.4.3"],
+  ["word 'up'", "7.4.3 up", "7.4.4"],
+  ["word 'forward'", "7.4.3 forward", "7.4.4"],
+  ["word 'ver'", "ver 7.4.3", "7.4.3"],
+  ["'ver' glued to a digit", "ver7.4.3", "7.4.3"],
+  ["'version' glued to a digit", "version7.4.3", "7.4.3"],
+  // (c) wildcard parts
+  ["'xx' part at the end", "7.0.xx", "7.0.5"],
+  ["'xx' part after the major", "7.xx", "7.0.5"],
+  ["lone 'n' part at the end", "7.0.n", "7.0.5"],
+  ["lone 'n' part in the middle", "7.n.1", "7.4.1"],
+  // (d) a range or list between two dotted runs
+  ["'..'", "7.0.0..7.0.6", "7.0.3"],
+  ["'...'", "7.0.0...7.0.6", "7.0.3"],
+  ["two runs with a space", "7.0.0 7.0.6", "7.0.3"],
+  ["two three-part runs with '-'", "7.0.0-7.0.6", "7.0.3"],
+  ["two three-part runs with ' - '", "7.0.0 - 7.0.6", "7.0.3"],
+  // S1: kill the mutants the adversary left alive (these already pass at the first build)
+  ["'*' wildcard part in the middle", "7.*.*", "7.4.3"],
+  ["'x' wildcard part at the end after '-'", "7.0-x", "7.0.3"],
+  ["'*' wildcard part at the end after a space", "7.0 *", "7.0.3"],
+  ["upper-case wildcard parts", "7.X.X", "7.4.3"],
+  ["upper-case range word", "UPTO 7.4.3", "7.4.3"],
+  ["upper-case 'V' prefix", "V 7.4.3", "7.4.3"],
+];
+
+for (const [clause, value, installed] of ADV_SHAPES) {
+  test(`(+) adversary ${clause}: affected exact ${JSON.stringify(value)} gives unverified for ${installed}, default none and default unaffected`, () => {
+    for (const d of [undefined, "unaffected"]) {
+      const e = forti([affected(value)], d);
+      assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `${JSON.stringify(value)} is stored as an exact`);
+      assertUnread(e, installed, value);
+      assertUnread(e, "1.0.0", value);
+    }
+  });
+}
+
+test("(-) adversary clauses leave single releases alone: Cisco letter suffixes, SonicWall builds, QNAP builds", () => {
+  // A letter glued to a digit or a bracket is a release (D-21), not a wildcard part.
+  for (const value of ["17.3.1x", "17.9.1x1", "12.2(31)SB3x", "12.3(8)XX", "12.3(8)XX2d", "3.3.0XO", "10.3(99x)", "4.1(2x)", "3.10.1xbS"]) {
+    const e = synth("Cisco", "Cisco IOS XE Software", [affected(value)], "unknown");
+    assert.equal(status(e, value), "affected", `${value} matches itself`);
+    assert.equal(status(e, "99.9.9"), "not_listed", `99.9.9 against ${value}`);
+  }
+  // A dash between a release and a build number, or between runs shorter than three parts, is no range.
+  const sw = synth("SonicWall", "SonicOS", [affected("7.0.1-5035")], "unaffected");
+  assert.equal(status(sw, "7.0.1-5035"), "affected");
+  assert.equal(status(sw, "7.0.1-5036"), "not_affected");
+  const build = qnap([affected("QTS 5.1.0.2444 build 20230629")]);
+  assert.equal(status(build, "QTS 5.1.0.2444 build 20230629"), "affected");
+  assert.equal(status(build, "5.1.0.2466"), "not_affected");
+  // One dotted run beside words or a build is one release.
+  const e = forti([affected("7.2.1")], "unaffected");
+  assert.equal(status(e, "7.2.1"), "affected");
+  assert.equal(status(e, "7.2.0"), "not_affected");
+});
+
+test("(+/-) N3 safe-version table: an unaffected unread exact beside a fix range in the same entry makes the train unparsed", () => {
+  const e = forti([{ version: "7.4.0", lessThan: "7.4.3", status: "affected", versionType: "semver" }, { version: "7.4.3, 7.4.4", status: "unaffected" }], "unaffected");
+  const r = table([[e]]).find((x) => x.train === "7.4");
+  assert.ok(r, "a 7.4 row");
+  assert.equal(r.status, "unparsed");
+  assert.equal(r.lowest_clear, null);
+  // The same entry with a readable unaffected exact is clear from the fix.
+  const readable = forti([{ version: "7.4.0", lessThan: "7.4.3", status: "affected", versionType: "semver" }, { version: "7.4.4", status: "unaffected" }], "unaffected");
+  assert.equal(table([[readable]]).find((x) => x.train === "7.4")?.status, "clear_from");
+});
