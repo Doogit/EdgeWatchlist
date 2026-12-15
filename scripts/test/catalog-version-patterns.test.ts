@@ -382,7 +382,9 @@ PATTERNS.push(
   // train: no July 2025 record (CVE-2025-40596 to 40599, "10.2.1.15-81sv and earlier versions") names it, and the first
   // 10.2.2 release any record names is 10.2.2.2-92sv (CVE-2025-40603). Nothing in the records says whether 10.2.2.0 or
   // 10.2.2.1 carry the July fixes, so they are rejected and stay unverified; 10.2.2 is accepted from 10.2.2.2. 8.x, 10.0
-  // and 10.1 are named by no bound. pilot-cves.json has no SMA 100 entry (THIN); the pins below use sma100-cves.json.
+  // and 10.1 are named by no bound. Known limit: a second build of a bound release (10.2.1.15-82sv against "10.2.1.15-81sv
+  // and earlier") would read not_listed; no record shows two builds of one SMA 100 release. pilot-cves.json has no SMA 100
+  // entry (THIN); the pins below use sma100-cves.json.
   X("sma100", String.raw`^(?:9\.0\.0\.(?:[0-24-9]|[1-9]\d)|10\.2\.[01]\.(?:0|[1-9]\d?)|10\.2\.2\.(?:[2-9]|[1-9]\d))-\d{1,3}(?:sv)?$`, "Firmware version and build as the appliance shows it, for example 10.2.1.15-81sv (leave off \"SMA\"). Most 9.0 and 10.2 releases work; 9.0.0.3, 10.2.2.0, 10.2.2.1, 8.x, 10.0 and 10.1 stay unverified.",
     ["10.2.1.15-81sv","10.2.1.15-81","9.0.0.10-28sv","10.2.0.7-34sv","10.2.2.2-92sv","9.0.0.2-5sv","9.0.0.4-1sv","10.2.2.10-1sv"],
     ["10.2.1.15","9.0.0.10","10.2.2.0-88sv","10.2.2.1-90sv","9.0.0.3-17sv","9.0.0.3-1","9.0.0.03-1sv","10.2.3.0-1sv","8.6.0.1-1sv","10.0.0.1-1sv","10.1.0.1-1sv","SMA 10.2.1.15-81sv",
@@ -993,6 +995,19 @@ test("N5-why: CVE-2025-24470 fortiportal 6.0.15 is not_affected under the generi
   assert.equal(fixtureVerdict("fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2025-24470", "6.0.15", FORTI).status, "not_affected");
   assert.equal(fixtureVerdict("fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2025-24470", "6.0.15").accepted, false);
 });
+
+// Why the other rejections: each version would read a clear verdict on a record that says or may mean it is affected.
+const ANY = String.raw`^.*$`;
+for (const [file, names, slug, id, version, want] of [
+  ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2026-49938", "7.0.15", "not_affected"],
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2019-7481", "9.0.0.3-17sv", "not_listed"],
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40596", "10.2.2.0-88sv", "not_listed"],
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40596", "10.2.2.1-90sv", "not_listed"],
+] as const)
+  test(`N5-why: ${id} ${slug} ${version} reads ${want} if accepted, so the catalog pattern rejects it`, () => {
+    assert.equal(fixtureVerdict(file, [...names], slug, id, version, ANY).status, want);
+    assert.equal(fixtureVerdict(file, [...names], slug, id, version).accepted, false);
+  });
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
   const files = VENDORS.map((v) => {
