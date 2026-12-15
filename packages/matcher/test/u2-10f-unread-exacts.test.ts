@@ -522,3 +522,149 @@ test("(+/-) known exact words: every letter run of every exact the real fixtures
   }
   assert.ok(checked > 100, `checked ${checked} exacts`);
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Pre-push adversary round 3 (U2.10f). Each value is stored as an exact and must give unverified for the
+// installed version it names and for 1.0.0, under default none and default unaffected.
+// S1: two Cisco-style runs with brackets (a range or a list) read as one release.
+// S2: a letter run standing alone (between spaces or at the value's ends) is a connector unless it is a word
+//     real Cisco exacts write alone (the Cisco spaced words); for any other vendor no word stands alone.
+// S3: one row per surviving mutant of round 2's clauses (each row kills that mutant).
+// N1, N2, N5: SonicWall release-build-build ranges, ranges and runs in brackets, wildcard parts before "_ + space".
+// ---------------------------------------------------------------------------------------------------------
+
+const ADV3_SHAPES: [string, "Fortinet" | "Cisco" | "SonicWall", string, string][] = [
+  // [group, vendor, exact value, an installed version the value names]
+  ["S1 bracketed runs joined by '-'", "Cisco", "15.2(4)M1-15.2(4)M5", "15.2(4)M3"],
+  ["S1 bracketed runs joined by ' - '", "Cisco", "15.2(4)M1 - 15.2(4)M5", "15.2(4)M3"],
+  ["S1 bracketed runs joined by a space after a letter suffix", "Cisco", "15.2(4)M1 15.2(4)M5", "15.2(4)M3"],
+  ["S1 bracketed runs joined by '-'", "Cisco", "9.3(5)-9.3(7)", "9.3(7)"],
+  ["S1 bracketed runs joined by '-'", "Fortinet", "9.3(5)-9.3(7)", "9.3(7)"],
+  ["S1 bracketed runs joined by a space", "Cisco", "9.3(5) 9.3(7)", "9.3(7)"],
+  ["S1 bracketed runs joined by '_'", "Cisco", "9.3(5)_9.3(7)", "9.3(7)"],
+  ["S1 bracketed runs joined by '+'", "Cisco", "9.3(5)+9.3(7)", "9.3(7)"],
+  ["S1 bracketed runs joined by a spaced word", "Cisco", "12.2(33)SXI e 12.2(33)SXJ", "12.2(33)SXJ"],
+  ["S1/S2 bracketed runs joined by a spaced 'w'", "Cisco", "15.2(4)M1 w 15.2(4)M5", "15.2(4)M5"],
+  // S2: spaced connector words (each word is a known glued exact word)
+  ["S2 spaced 'da' before a run", "Fortinet", "da 7.0.6", "7.0.6"],
+  ["S2 spaced 'da' before a run", "Cisco", "da 7.0.6", "7.0.6"],
+  ["S2 spaced 'de' and 'a'", "Fortinet", "de 7.0 a 8.0", "8.0"],
+  ["S2 spaced 'de' and 'a'", "Cisco", "de 7.0 a 8.0", "8.0"],
+  ["S2 spaced 'e' between runs", "Fortinet", "7.0 e 8.0", "8.0"],
+  ["S2 spaced 'e' between runs", "Cisco", "7.0 e 8.0", "8.0"],
+  ["S2 spaced 'y' between runs", "Fortinet", "7.0 y 8.0", "8.0"],
+  ["S2 spaced 'y' between runs", "Cisco", "7.0 y 8.0", "8.0"],
+  ["S2 spaced 'o' between runs", "Fortinet", "7.0 o 8.0", "8.0"],
+  ["S2 spaced 'o' between runs", "Cisco", "7.0 o 8.0", "8.0"],
+  ["S2 spaced 'et' between runs (a Cisco spaced word, so Fortinet only)", "Fortinet", "7.0 et 8.0", "8.0"],
+  ["S2 spaced 'a' between runs", "Fortinet", "7.0 a 8.0", "7.5"],
+  ["S2 spaced 'e' before a bare major", "Fortinet", "7.0.1 e 8", "8"],
+  ["S2 spaced 'w' between zero-part runs", "Fortinet", "7.0 w 8.0", "8.0"],
+  ["S2 spaced 'w' before a bare major", "Fortinet", "7.0.1 w 8", "8"],
+  ["S2 spaced 'w' before a run", "Fortinet", "w 7.0.6", "7.0.6"],
+  ["S2 spaced 'w' after a run", "Fortinet", "7.0.6 w", "7.0.6"],
+  ["S2 spaced 'w' after a run", "Cisco", "7.0.6 w", "7.0.6"],
+  // S3: each row kills one surviving mutant of round 2
+  ["S3 char class ',' (a list)", "Fortinet", "7.0.1, 8", "8"],
+  ["S3 char class ',' (no space)", "Fortinet", "7,8", "8"],
+  ["S3 char class '/'", "Fortinet", "7.0.1/8", "8"],
+  ["S3 char class ';'", "Fortinet", "7;8", "8"],
+  ["S3 char class tab", "Fortinet", "7\t8", "8"],
+  ["S3 char class '~'", "Fortinet", "7~8", "8"],
+  ["S3 char class '*'", "Fortinet", "7*8", "8"],
+  ["S3 char class '&'", "Fortinet", "7&8", "8"],
+  ["S3 char class '|'", "Fortinet", "7|8", "8"],
+  ["S3 char class '[ ]'", "Fortinet", "7[8]", "8"],
+  ["S3 spaced bracket note", "Fortinet", "7.0.1 (B)", "7.0.1"],
+  ["S3 spaced runs, bare second major", "Fortinet", "7.0 8", "8"],
+  ["S3 spaced runs, bare second major after three parts", "Fortinet", "7.0.1 8", "8"],
+  ["S3 spaced dash between zero-part runs", "Fortinet", "7.0 - 8.0", "7.5"],
+  ["S3 two spaces before a bare major", "Fortinet", "7.0  8", "8"],
+  ["S3 same major after a dotted run", "Fortinet", "7.0.1-7", "7.0.1"],
+  ["S3 same major after a two-part run", "Fortinet", "7.0-7", "7.0"],
+  // N1: SonicWall release, build, '-', build
+  ["N1 SonicWall build range", "SonicWall", "7.0.1-5035-5050", "7.0.1-5040"],
+  // N2: ranges and runs in brackets
+  ["N2 range in brackets", "Fortinet", "7.0.(1-6)", "7.0.3"],
+  ["N2 run in brackets", "Fortinet", "7.0.1(7.0.6)", "7.0.3"],
+  ["N2 dashed run in brackets", "Fortinet", "7.0.1(-7.0.6)", "7.0.3"],
+  // N5: wildcard parts before '_', '+' or a space, and 'xx' alone in brackets (mutant killers)
+  ["N5 wildcard part before '_'", "Fortinet", "7.0.x_1", "7.0.3"],
+  ["N5 wildcard part before '+'", "Fortinet", "7.0.x+1", "7.0.3"],
+  ["N5 wildcard part before a space", "Fortinet", "7.0.x 1", "7.0.3"],
+  ["N5 'xx' alone in brackets", "Fortinet", "7.0(xx)", "7.0.3"],
+];
+
+const PRODUCT: Record<string, string> = { Fortinet: "FortiOS", Cisco: "Cisco IOS XE Software", SonicWall: "SonicOS" };
+for (const [group, vendor, value, installed] of ADV3_SHAPES) {
+  test(`(+) adversary r3 ${group} (${vendor}): affected exact ${JSON.stringify(value)} gives unverified for ${installed} and 1.0.0, default none and default unaffected`, () => {
+    for (const d of [undefined, "unaffected"]) {
+      const e = synth(vendor, PRODUCT[vendor], [affected(value)], d);
+      assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `${JSON.stringify(value)} is stored as an exact`);
+      assertUnread(e, "1.0.0");
+      assertUnread(e, installed);
+    }
+  });
+}
+
+test("(+/-) adversary r3 N3: QNAP installed builds in any other spelling are unverified; 'build N' stays read", () => {
+  const e = qnap([affected("QTS 5.2.0.2737 build 20240101")]);
+  for (const v of [
+    "QTS 5.2.0.2737 build20240101",
+    "QTS 5.2.0.2737 bld20240101",
+    "QTS 5.2.0.2737 Build: 20240101.1",
+    "QTS 5.2.0.2737 build 20240101 .1",
+    "QTS 5.2.0.2737 build 20240101-1",
+    "QTS 5.2.0.2737 build 20240101,1",
+    "QTS 5.2.0.2737 b20240101.1",
+    "QTS 5.2.0.2737 beta build 20240101",
+    "QTS 5.2.0.2737 20240101",
+  ]) {
+    const verdict = run(e, v);
+    assert.equal(verdict.status, "unverified", `${v}: ${verdict.status} (${verdict.reason})`);
+    assert.equal(verdict.reason, "version format not recognised", v);
+  }
+  assert.equal(status(e, "QTS 5.2.0.2737 build 20240101"), "affected");
+  assert.equal(status(e, "QTS 5.2.0.2737 build 20240102"), "not_affected");
+  assert.equal(status(e, "QTS 5.2.1.2800 build 20240301"), "not_affected");
+  assert.equal(status(e, "5.2.1.2800"), "not_affected");
+  const hero = qnap([affected("QuTS hero h5.2.1.2929 build 20241025")]);
+  assert.equal(status(hero, "QuTS hero h5.2.1.2929 build 20241025"), "affected");
+});
+
+test("(-) adversary r3: real single releases with brackets, builds and spaced words stay equality-matched", () => {
+  const cisco = [
+    "9.3(4) 3rd Party",
+    "9.3(4)SR3 3rd Party",
+    "11.0.0(Ritz)-128",
+    "10.1(1.9)",
+    "4.3(2.230207)",
+    "6.0(2)A3(1)",
+    "11.6(1)_ES3",
+    "12.3(8)XX",
+    "17.3.1x",
+    "16.12.4a",
+    "15.2(4)M2",
+    "9.3(7a)",
+    "12.5(1) SU ET",
+    "3.1.5-VA on AWS",
+    "Connector 3 Jan 2023",
+    "VA Launchpad 1.2.1",
+    "3.10.6 Security Update 03",
+    "20.15.3_ LI _Images",
+    "8.5.182.11 ME",
+    "11.0(0.7) MPP",
+    "RoomOS 10.19 StepUpg",
+    "Cisco CCGM 1.0.0.0",
+  ];
+  for (const value of cisco) {
+    const e = synth("Cisco", "Cisco IOS XE Software", [affected(value)], "unaffected");
+    assert.equal(status(e, value), "affected", `${value} matches itself`);
+    assert.equal(status(e, "99.9.9"), "not_affected", `99.9.9 against ${value}`);
+  }
+  for (const value of ["7.0.1-5035", "10.2.1.13-72", "7.1.1-7058", "7.3.3-7015"]) {
+    const sw = synth("SonicWall", "SonicOS", [affected(value)], "unaffected");
+    assert.equal(status(sw, value), "affected", `${value} matches itself`);
+    assert.equal(status(sw, "1.0.0"), "not_affected", `1.0.0 against ${value}`);
+  }
+});
