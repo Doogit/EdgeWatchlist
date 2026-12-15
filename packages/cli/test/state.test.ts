@@ -574,6 +574,119 @@ Deno.test("U4.6 r9 C-N1 (-) csv-spec 10: when the history cannot be saved after 
   }
 });
 
+async function captureCheck(root: string, store: Awaited<ReturnType<typeof checkStore>>, lines: string[]): Promise<{ code: number; text: string }> {
+  const disk = diskStore(`${root}/data`);
+  for (const [name, bytes] of store.files) disk.write(name, bytes);
+  const csvPath = `${root}/inventory.csv`;
+  await Deno.writeFile(csvPath, csv([HEADER, ...lines]));
+  const e = console.error;
+  const l = console.log;
+  let text = "";
+  const capture = (...a: unknown[]) => {
+    text += `${a.join(" ")}\n`;
+  };
+  console.error = capture;
+  console.log = capture;
+  try {
+    const code = await checkCommand(["--inventory", csvPath], { data: `${root}/data`, state: `${root}/state`, config: `${root}/config` }, { now: fresh });
+    return { code, text };
+  } finally {
+    console.error = e;
+    console.log = l;
+  }
+}
+
+Deno.test("U4.6 r10 K-N3 (-) csv-spec 10: when the history cannot be read, the summary line is still printed, and says its counts are incomplete", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    Deno.mkdirSync(`${root}/state`);
+    Deno.writeTextFileSync(`${root}/state/zebra-clinic.json`, "not json");
+    const { code, text } = await captureCheck(root, await checkStore(), [`${NAMES[0]},${NAMES[1]},Fortinet,FortiOS,7.2.5,,,`]);
+    assert.equal(code, 1, text);
+    assert.match(text, /^Devices: 1\. Affected: 1,/m, text);
+    assert.match(text, /incomplete/);
+  } finally {
+    cleanup(root);
+  }
+});
+
+Deno.test("U4.6 r10 C-S1 (-) rule 2: a history that fails on a later client does not print a reassuring 'unverified: 0' without saying the counts are incomplete", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    const store = await checkStore();
+    const acme = "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,";
+    assert.equal((await captureCheck(root, store, [acme])).code, 0);
+    await dropCve(store);
+    Deno.writeTextFileSync(`${root}/state/zed.json`, "not json");
+    const { code, text } = await captureCheck(root, store, [acme, "Zed,fw-02,Fortinet,FortiOS,7.2.5,,,"]);
+    assert.equal(code, 1, text);
+    assert.match(text, /line 3/);
+    assert.match(text, /^Devices: 2\./m, text);
+    assert.match(text, /incomplete/);
+  } finally {
+    cleanup(root);
+  }
+});
+
+Deno.test("U4.6 r10 C-S1 (+): when the history was computed and only the save fails, the summary carries no incomplete note", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    const disk = diskStore(`${root}/data`);
+    for (const [name, bytes] of (await checkStore()).files) disk.write(name, bytes);
+    const csvPath = `${root}/inventory.csv`;
+    await Deno.writeFile(csvPath, csv([HEADER, `${NAMES[0]},${NAMES[1]},Fortinet,FortiOS,7.2.5,,,`]));
+    const stateWriter = {
+      write: () => ({ history: { rows: [], get: () => undefined }, commit: () => Promise.reject(new StateError("history: changed during this run")) }),
+    };
+    const e = console.error;
+    const l = console.log;
+    let text = "";
+    const capture = (...a: unknown[]) => {
+      text += `${a.join(" ")}\n`;
+    };
+    console.error = capture;
+    console.log = capture;
+    try {
+      await checkCommand(["--inventory", csvPath], { data: `${root}/data`, state: `${root}/state`, config: `${root}/config` }, { now: fresh, stateWriter });
+    } finally {
+      console.error = e;
+      console.log = l;
+    }
+    assert.match(text, /^Devices: 1\./m, text);
+    assert.ok(!/incomplete/.test(text), text);
+  } finally {
+    cleanup(root);
+  }
+});
+
+Deno.test("U4.6 r10 C-N1 (-): an unreadable file read for a client whose name only shares its slug is not called that client's own", async () => {
+  await withDir(async (dir) => {
+    Deno.writeTextFileSync(`${dir}/acme.json`, "not json");
+    let msg = "";
+    try {
+      loadClient(dir, "ACME!", "the client on line 4", () => {});
+    } catch (e) {
+      msg = (e as Error).message;
+    }
+    assert.match(msg, /line 4 or a client sharing its file name/);
+  });
+});
+
+Deno.test("U4.6 r10 K-N1 (-) D-47: an entry whose stored verdict this CLI does not know can vanish, as unverified", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const h = await twoRuns(dir, store, async () => {
+      const f = readJson(`${dir}/acme.json`);
+      f.devices[0].entries.find((x: Json) => x.cve === "CVE-2025-43892").verdict = "x_future_verdict";
+      Deno.writeTextFileSync(`${dir}/acme.json`, JSON.stringify(f));
+      await dropCve(store);
+    });
+    const r = h?.get(2, "CVE-2025-43892");
+    assert.equal(r?.verdict, "unverified");
+    assert.equal(readJson(`${dir}/acme.json`).devices[0].entries.find((x: Json) => x.cve === "CVE-2025-43892").verdict, "unverified");
+  });
+});
+
 // ---------------------------------------------------------------------------------------------
 // 7. Acknowledgement clearing (panel 2026-12-14, ARCHITECTURE 7.2): a later escalation clears the live
 // ack (acknowledged_at and note go to null) and writes one `ack_cleared` event with the old date and note.
