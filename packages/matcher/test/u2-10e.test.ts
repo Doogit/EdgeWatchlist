@@ -448,7 +448,9 @@ test("(+/-) item 3 case 2: CVE-2023-39300 entry 1 QTS '4.2.6 .. < 4.2.6 build 20
   const qts = real("CVE-2023-39300", /^QTS$/);
   assert.ok(!rulesOf(qts).some((r) => r.kind === "unparsed"), "every statement parses");
   assert.equal(status(qts, "4.2.6 build 20240301"), "affected");
-  assert.equal(status(qts, "4.2.6 build 20240618"), "not_affected");
+  // U2.10e r11 re-pin: both bounds name one release, so only the build decides; under NV8 a build comparison can
+  // add affected but never clear (NV7 read no builds), so the fix build is unverified (was not_affected).
+  assert.equal(status(qts, "4.2.6 build 20240618"), "unverified");
   assert.equal(status(qts, "4.2.6"), "unverified");
 });
 
@@ -498,7 +500,9 @@ test("(+/-) item 3: SYNTHETIC an exact with a build against another build of the
   // A range bound with a build orders builds: a later build is past '<= X build N' (probe Q4; documented move).
   const upTo = qnap([{ version: "5.1.x", lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "affected" }], "unaffected");
   assert.equal(status(upTo, "QTS 5.1.8.2823 build 20240601"), "affected");
-  assert.equal(status(upTo, "QTS 5.1.8.2823 build 20240801"), "not_affected");
+  // U2.10e r11 re-pin: only the build places 20240801 past the bound, and under NV8 a build comparison never
+  // clears (NV7 read no builds), so it is unverified (was not_affected).
+  assert.equal(status(upTo, "QTS 5.1.8.2823 build 20240801"), "unverified");
 });
 
 test("(+) item 3: SYNTHETIC reasons show a build as the vendor writes it, ' build N'", () => {
@@ -524,13 +528,14 @@ test("(+) item 3 case 7: SYNTHETIC an unaffected bound with a build never clears
   ]);
   assert.equal(status(e, "QTS 5.2.0.2851"), "unverified");
   assert.match(run(e, "QTS 5.2.0.2851").reason, /^could not evaluate: /);
-  // An unaffected build bound it cannot compare is skipped: the other rules and the default decide.
+  // U2.10e r11 re-pin: an unaffected build bound it cannot compare is no longer skipped; under NV8 a rule that
+  // cannot be compared for the version blocks every clear verdict (was not_affected and not_listed). Affected stands.
   const rows = [
     { version: "5.0.0", lessThan: "5.1.0", status: "affected" },
     { version: "QTS 5.1.8.2823 build 20240712", lessThan: "*", status: "unaffected" },
   ];
-  assert.equal(status(qnap(rows, "unaffected"), "QTS 5.1.8.2823"), "not_affected");
-  assert.equal(status(qnap(rows), "QTS 5.1.8.2823"), "not_listed");
+  assert.equal(status(qnap(rows, "unaffected"), "QTS 5.1.8.2823"), "unverified");
+  assert.equal(status(qnap(rows), "QTS 5.1.8.2823"), "unverified");
   assert.equal(status(qnap(rows, "affected"), "QTS 5.1.8.2823"), "affected");
 });
 
@@ -774,7 +779,9 @@ test("(+/-) item 4: SYNTHETIC QNAP single points with builds ('X build N .. <= X
   // 'X build N .. <= X build N': a later build of X is past the point under both readings; an earlier one is not.
   const same = qnap([{ version: "QTS 5.1.8.2823 build 20240712", lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "affected" }], "unaffected");
   assert.equal(status(same, "QTS 5.1.8.2823 build 20240712"), "affected");
-  assert.equal(status(same, "QTS 5.1.8.2823 build 20240801"), "not_affected");
+  // U2.10e r11 re-pin: only the build places a later build past the point; a build comparison never clears under
+  // NV8 (was not_affected).
+  assert.equal(status(same, "QTS 5.1.8.2823 build 20240801"), "unverified");
   const earlierBuild = run(same, "QTS 5.1.8.2823 build 20240601");
   assert.equal(earlierBuild.status, "unverified", earlierBuild.reason);
   assert.equal(
@@ -789,13 +796,16 @@ test("(+/-) item 4: SYNTHETIC QNAP single points with builds ('X build N .. <= X
   assert.equal(r.status, "unverified", r.reason);
   assert.match(r.reason, /^the record gives 5\.1\.8\.2823 as both the start and the end/);
   assert.equal(status(half, "QTS 5.1.8.2823 build 20240601"), "affected");
-  assert.equal(status(half, "QTS 5.1.8.2823 build 20240801"), "not_affected");
+  // U2.10e r11 re-pin: only the build places 20240801 past the bound; a build never clears under NV8 (was not_affected).
+  assert.equal(status(half, "QTS 5.1.8.2823 build 20240801"), "unverified");
   // Under default affected the versions below an affected point are affected under both readings.
   const halfAffected = qnap([{ version: "QTS 5.1.8.2823", lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "affected" }], "affected");
   assert.equal(status(halfAffected, "QTS 5.1.7.2770"), "affected");
   // Negative: '4.2.6 .. < 4.2.6 build N' (strict) stays a real range (item 3 case 2).
   const strict = qnap([{ version: "QTS 4.2.6", lessThan: "QTS 4.2.6 build 20240618", status: "affected" }], "unaffected");
-  assert.equal(status(strict, "QTS 4.2.5"), "not_affected");
+  // U2.10e r11 re-pin: both bounds name one release, so only a build decides; under NV8 a build comparison never
+  // clears, so 4.2.5 is unverified (was not_affected).
+  assert.equal(status(strict, "QTS 4.2.5"), "unverified");
 });
 
 test("(+/-) item 3: SYNTHETIC a QNAP build is no version part when checking precision against a bound", () => {
@@ -938,14 +948,16 @@ test("(+/-) item 4: SYNTHETIC a reversed pfSense lossy range ('-p2 .. <= -p1') i
   assert.ok(rulesOf(same).some((r) => r.parser === "generic:single-point"));
 });
 
-test("(+/-) item 3: SYNTHETIC a QNAP range between two builds of one release ('X build N .. <= X build M', N < M) is the range as written", () => {
+test("(+/-) item 3: SYNTHETIC a QNAP range between two builds of one release ('X build N .. <= X build M', N < M) is the range as written for affected; a build never clears", () => {
   const e = qnap([{ version: "QTS 5.1.8.2823 build 20240601", lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "affected" }], "unaffected");
   assert.ok(!rulesOf(e).some((r) => r.parser === "generic:single-point"));
-  assert.equal(status(e, "QTS 5.1.7.2000 build 20240101"), "not_affected");
-  assert.equal(status(e, "QTS 5.1.8.2823 build 20240501"), "not_affected");
+  // U2.10e r11 re-pin: both bounds name one release, so the build decides for every version; under NV8 a build
+  // comparison adds affected but never clears (was not_affected for 5.1.7.2000 and for builds 20240501, 20240801).
+  assert.equal(status(e, "QTS 5.1.7.2000 build 20240101"), "unverified");
+  assert.equal(status(e, "QTS 5.1.8.2823 build 20240501"), "unverified");
   assert.equal(status(e, "QTS 5.1.8.2823 build 20240601"), "affected");
   assert.equal(status(e, "QTS 5.1.8.2823 build 20240712"), "affected");
-  assert.equal(status(e, "QTS 5.1.8.2823 build 20240801"), "not_affected");
+  assert.equal(status(e, "QTS 5.1.8.2823 build 20240801"), "unverified");
 });
 
 test("(+/-) item 3: SYNTHETIC a QNAP build is no part of a release train, for a train wildcard and for a train-scoped bound", () => {
@@ -1247,13 +1259,14 @@ test("(+/-) r10 A: SYNTHETIC an affected or unknown rule that cannot be read or 
     const p = sonicos([{ version: "7.0.1-5xxx", status: st }, { version: "7.0.1-5035", status: "unaffected" }], "unaffected");
     assert.equal(status(p, "7.0.1-5035"), "unverified", st);
   }
-  // Negatives: a readable affected rule that does not cover the version leaves the unaffected hit standing; an
-  // unaffected unparsed rule blocks nothing; a rule with no version ('n/a', unspecified) does not outrank a listed
-  // unaffected version, as before.
+  // Negatives: a readable affected rule that does not cover the version leaves the unaffected hit standing; a rule
+  // with no version ('n/a', unspecified) does not outrank a listed unaffected version, as before.
   assert.equal(status(q, "5.1.8.2823 build 20240712"), "not_affected");
   assert.equal(status(q, "5.1.7.2770 build 20240520"), "affected");
+  // U2.10e r11 re-pin: an unaffected unparsed rule now blocks a clear verdict too (NV8: no clear verdict while a
+  // statement cannot be read for the version), so the listed unaffected 7.0.1-5035 is unverified (was not_affected).
   const inert = sonicos([{ version: "7.0.1-5xxx", status: "unaffected" }, { version: "7.0.1-5035", status: "unaffected" }, { version: "6.5.4.4-44n", status: "affected" }], "affected");
-  assert.equal(status(inert, "7.0.1-5035"), "not_affected");
+  assert.equal(status(inert, "7.0.1-5035"), "unverified");
   const na = acme([]);
   na.versions = [{ version: "n/a", status: "affected" }, { version: "7.0.5", status: "unaffected" }];
   assert.equal(status(na, "7.0.5"), "not_affected");
@@ -1309,10 +1322,11 @@ test("(+/-) r10 C: SYNTHETIC an unaffected statement read as unparsed keeps the 
   assert.equal(status(sonicos([{ version: "7.0.1-5xxx", status: "unaffected" }, { version: "6.5.4.4-44n", status: "affected" }], "unaffected"), "7.0"), "unverified");
   // QNAP: a build-only reversed unaffected range still names 5.1.8.2823.
   assert.equal(status(qnap([{ version: "QTS 5.1.8.2823 build 20240712", lessThan: "QTS 5.1.8.2823 build 20240601", status: "unaffected" }], "unaffected"), "QTS 5.1.8"), "unverified");
-  // Negatives: a version as precise as the statement is placed by the other rules; another IOS XR train is not
-  // in the band.
+  // Negatives: a version as precise as the statement is placed by the other rules.
+  // U2.10e r11 re-pin: under NV8 the unparsed unaffected statement blocks every clear verdict, so 9.20 is
+  // unverified (was not_affected); the affected 9.16.2 stands.
   const asa = asaE([{ version: "9.23", status: "unaffected", lessThanOrEqual: "9.23", versionType: "custom" }, { version: "9.16.2", status: "affected" }], "unaffected");
-  assert.equal(status(asa, "9.20"), "not_affected");
+  assert.equal(status(asa, "9.20"), "unverified");
   assert.equal(status(asa, "9.16.2"), "affected");
 });
 
@@ -1337,14 +1351,14 @@ test("(+/-) r10 matcher N2: SYNTHETIC a QNAP '_' suffix ('4.4.0.16_20240819') is
   const qsync = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "QNAP Systems Inc.", product: "Qsync Central", defaultStatus: "unaffected", versions });
   const exact = qsync([{ version: "4.4.0.16", status: "affected" }]);
   const range = qsync([{ version: "4.4.0", lessThanOrEqual: "4.4.0.16", status: "affected", versionType: "custom" }]);
-  // '_YYYYMMDD' is the app's build date, read as a build as ' build N' is: a value with no build stands for every build.
-  for (const e of [exact, range]) assert.equal(status(e, "4.4.0.16_20240819"), "affected");
+  // U2.10e r11 re-pin: NV8 no longer reads '_YYYYMMDD' as a build (a follow-up unit reads it). Every '_' spelling,
+  // in a statement or installed, is unread: the statement is unparsed and every version against it unverified.
+  // Was: installed '4.4.0.16_20240819' affected against the exact and the range; the bound '< 4.4.0.16_20240819' a
+  // range with 20240818 affected and 20240819 and 4.4.0.17 not_affected.
+  for (const e of [exact, range]) assert.equal(status(e, "4.4.0.16_20240819"), "unverified");
   const bound = qsync([{ version: "0", lessThan: "4.4.0.16_20240819", status: "affected", versionType: "custom" }]);
-  assert.equal(rulesOf(bound)[0].hi, "4.4.0.16+20240819");
-  assert.equal(status(bound, "4.4.0.16_20240818"), "affected");
-  assert.equal(status(bound, "4.4.0.16_20240819"), "not_affected");
-  assert.equal(status(bound, "4.4.0.16"), "unverified", "no build against a build bound cannot be placed");
-  // Any other '_' would be read as a version part: the statement is unparsed and an installed version unverified.
+  assert.equal(rulesOf(bound)[0].kind, "unparsed");
+  for (const v of ["4.4.0.16_20240818", "4.4.0.16_20240819", "4.4.0.16", "4.4.0.17"]) assert.equal(status(bound, v), "unverified", v);
   for (const odd of ["4.4.0_16", "4.4.0.16_2024", "4.4.0.16_20240819_1"]) {
     const e = qsync([{ version: "0", lessThan: odd, status: "affected", versionType: "custom" }]);
     assert.equal(rulesOf(e)[0].kind, "unparsed", odd);
@@ -1357,7 +1371,6 @@ test("(+/-) r10 matcher N2: SYNTHETIC a QNAP '_' suffix ('4.4.0.16_20240819') is
   assert.equal(status(exact, "4.4.0.16"), "affected");
   assert.equal(status(exact, "4.4.0.17"), "not_affected");
   assert.equal(status(range, "4.4.0.17"), "not_affected");
-  assert.equal(status(bound, "4.4.0.17"), "not_affected");
 });
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1388,7 +1401,9 @@ test("(+/-) r10 adversary M1: SYNTHETIC an exact this version cannot read still 
   // Negatives: vendor-filed, not a partial list: no catch-all, the default decides. An unparsed range (it has an
   // upper bound) is no exact: a non-vendor entry with only that gets no catch-all.
   assert.ok(!rulesOf(cases[0][0]).some((r) => r.parser === EXACT_ONLY_PARSER));
-  assert.equal(status(cases[0][0], "5.2.0.2850"), "not_affected");
+  // U2.10e r11 re-pin: the default no longer decides while the unparsed statement cannot be read for the version
+  // (NV8 central rule), so 5.2.0.2850 is unverified (was not_affected).
+  assert.equal(status(cases[0][0], "5.2.0.2850"), "unverified");
   const range = { a: sonicos([{ version: "0", status: "unaffected", lessThan: "7.0.1-5xxx", versionType: "custom" }], "unaffected"), opts: nonVendor };
   assert.ok(!rulesOf(range).some((r) => r.parser === EXACT_ONLY_PARSER));
 });
@@ -1408,20 +1423,19 @@ test("(+/-) r10 adversary S2: SYNTHETIC a SonicWall two-part value with a letter
   assert.ok(!rulesOf(sonicos([{ version: "7.0.1-5035a", status: "affected" }], "unaffected")).some((r) => r.parser === OPEN_HEAD_PARSER));
 });
 
-test("(+/-) r10 adversary N1: SYNTHETIC QNAP reads the real Qsync spelling '4.4.0.16_20240819 ( 2024/08/19 )' as a build", () => {
+test("(+/-) r10 adversary N1: SYNTHETIC QNAP leaves the real Qsync spelling '4.4.0.16_20240819 ( 2024/08/19 )' unread", () => {
+  // U2.10e r11 re-pin: NV8 leaves the dated spellings unparsed (a follow-up unit reads them), so every version
+  // against such a bound is unverified. Was: a range with hi '4.4.0.16+20240819', 20240818 affected, 4.4.0.17
+  // not_affected; and CVE-2024-50404's '4.4.x.x' bound unparsed by its lower bound (generic:range).
   const qsync = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "QNAP Systems Inc.", product: "Qsync Central", defaultStatus: "unaffected", versions });
   const real = "4.4.0.16_20240819 ( 2024/08/19 )";
   const bound = qsync([{ version: "0", lessThan: real, status: "affected", versionType: "custom" }]);
-  assert.equal(rulesOf(bound)[0].kind, "range");
-  assert.equal(rulesOf(bound)[0].hi, "4.4.0.16+20240819");
-  assert.equal(status(bound, "4.4.0.16_20240818"), "affected");
-  assert.equal(status(bound, "4.4.0.17"), "not_affected");
-  // CVE-2024-50404 as filed: '4.4.x.x' names no train, so the statement is unparsed, but by its lower bound
-  // (generic:range), not by the date.
+  assert.equal(rulesOf(bound)[0].kind, "unparsed");
+  assert.equal(rulesOf(bound)[0].parser, "qnap:placeholder");
+  for (const v of ["4.4.0.16_20240818", "4.4.0.16", "4.4.0.17"]) assert.equal(status(bound, v), "unverified", v);
   const cve = qsync([{ version: "4.4.x.x", lessThan: real, status: "affected", versionType: "custom" }]);
   assert.equal(rulesOf(cve)[0].kind, "unparsed");
-  assert.equal(rulesOf(cve)[0].parser, "generic:range");
-  // Negatives: only that bracketed-date shape; another '_' or another date spelling stays unread.
+  // Every other '_' or date spelling stays unread too.
   for (const odd of ["4.4.0.16_2024 ( 2024/08/19 )", "4.4.0.16_20240819 (2024-08-19)", "4.4.0.16_1 ( 2024/08/19 )"]) {
     const e = qsync([{ version: "0", lessThan: odd, status: "affected", versionType: "custom" }]);
     assert.equal(rulesOf(e)[0].parser, "qnap:placeholder", odd);
@@ -1453,9 +1467,11 @@ test("(+/-) r10 adversary 2 S-A: SYNTHETIC a QNAP range whose two bounds are one
       // The stated builds keep their status.
       assert.equal(status(e, "4.2.6 build 20240301"), "affected", `${JSON.stringify(versions)} ${parser}`);
     }
-    // Negative: vendor-filed, not a partial list: no catch-all; versions outside the range are not listed.
+    // Negative: vendor-filed, not a partial list: no catch-all.
     assert.ok(!rulesOf(qnap(versions)).some((r) => r.parser === EXACT_ONLY_PARSER || r.parser === PARTIAL_LIST_PARSER));
-    assert.equal(status(qnap(versions), "5.0.1"), "not_listed");
+    // U2.10e r11 re-pin: both bounds name one release, so only builds decide; under NV8 a build comparison never
+    // clears, so 5.0.1 is unverified (was not_listed).
+    assert.equal(status(qnap(versions), "5.0.1"), "unverified");
   }
   // The adversary's seed 9004 shape: an affected build exact beside an unaffected '5.1.0 .. < 5.1 build N'.
   const seed = { a: qnap([{ version: "5.1 build 20240101", status: "affected" }, { version: "5.1.0", status: "unaffected", lessThan: "5.1 build 20240101", versionType: "custom" }]), opts: nonVendor };
@@ -1506,10 +1522,19 @@ test("(+/-) SYNTHETIC an entry whose only statements are unaffected single point
     [pf(point("2.8.1", "2.8.1")), ["2.7.2", "2.8.0"]],
     [qnap(point("5.1.8.2823 build 20240712", "5.1.8.2823 build 20240712"), "unaffected"), ["5.1.8.2823 build 20240713", "5.2.0.2850", "4.5.4.1000"]],
     [qnap(point("5.1.8.2823", "5.1.8.2823 build 20240712"), "unaffected"), ["5.1.8.2823 build 20240713", "5.2.0.2850"]],
+  ];
+  // U2.10e r11 re-pin: the '_YYYYMMDD' forms are unread under NV8 (a follow-up unit reads them), so they no longer
+  // count as single points for D-26; every version against them is unverified by the central rule instead, with or
+  // without a catch-all, vendor-filed too. Was: in the list above (catch-all expected).
+  for (const [e, versions] of [
     [qnap(point("4.4.0.16", "4.4.0.16_20240819"), "unaffected"), ["4.4.0.17", "4.3.0"]],
     [qnap(point("4.4.0.16_20240819", "4.4.0.16_20240819"), "unaffected"), ["4.4.0.17", "4.3.0"]],
     [qnap(point("5.1.8.2823 build 20240712", "5.1.8.2823_20240712"), "unaffected"), ["5.1.8.2823 build 20240713", "5.2.0.2850"]],
-  ];
+  ] as [CnaAffected, string[]][]) {
+    for (const opts of [{ filedByVendor: false }, { filedByVendor: true, partialList: true }, { filedByVendor: true }]) {
+      for (const v of versions) assert.equal(status({ a: e, opts }, v), "unverified", `${JSON.stringify(e.versions)} ${JSON.stringify(opts)} ${v}`);
+    }
+  }
   for (const [e, versions] of cases) {
     for (const [opts, parser] of [
       [{ filedByVendor: false }, EXACT_ONLY_PARSER],
@@ -1542,28 +1567,41 @@ test("(+/-) SYNTHETIC a SonicWall placeholder run followed by other letters ('7.
   for (const value of ["7.0.1-x86", "6.5.4.4-44v"]) assert.notEqual(rulesOf(sonicos([{ version: value, status: "affected" }]))[0].parser, "sonicwall:placeholder", value);
 });
 
-test("(+/-) SYNTHETIC QNAP: an installed version in the bracketed-date spelling is unverified; the bare dated spelling is placed", () => {
+test("(+/-) SYNTHETIC QNAP: an installed version in the bracketed-date or the bare dated spelling is unverified", () => {
+  // U2.10e r11 re-pin: NV8 reads neither dated spelling (a follow-up unit does). Was: the bare '_YYYYMMDD' spelling
+  // placed against a dated bound (20240819 not_affected, 20240818 affected). A plain bound places plain versions.
   const qsync = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "QNAP Systems Inc.", product: "Qsync Central", defaultStatus: "unaffected", versions });
-  const e = qsync([{ version: "0", lessThan: "4.4.0.16_20240819", status: "affected", versionType: "custom" }]);
-  const r = run(e, "4.4.0.16_20240819 ( 2024/08/19 )");
-  assert.equal(r.status, "unverified");
-  assert.equal(r.reason, "version format not recognised");
-  assert.equal(status(e, "4.4.0.16_20240819"), "not_affected");
-  assert.equal(status(e, "4.4.0.16_20240818"), "affected");
+  const e = qsync([{ version: "0", lessThan: "4.4.0.17", status: "affected", versionType: "custom" }]);
+  for (const v of ["4.4.0.16_20240819 ( 2024/08/19 )", "4.4.0.16_20240819", "4.4.0.16_20240818"]) {
+    const r = run(e, v);
+    assert.equal(r.status, "unverified", v);
+    assert.equal(r.reason, "version format not recognised", v);
+  }
+  assert.equal(status(e, "4.4.0.16"), "affected");
+  assert.equal(status(e, "4.4.0.17"), "not_affected");
 });
 
 test("(+/-) SYNTHETIC an unparsed statement's trailing words do not make its own version less precise than itself", () => {
   const acmeE = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions });
   const e = acmeE([{ version: "1.0", status: "affected", lessThan: "2.0.0", versionType: "custom" }, { version: "2.0.0 and later", status: "unaffected" }]);
-  for (const v of ["2.0.0", "2.0", "3.0.0"]) assert.equal(status(e, v), "not_affected", v);
+  // U2.10e r11 re-pin: the precision check no longer rejects these versions ("could not evaluate", not "version
+  // format not recognised"), but under NV8 the unparsed statement blocks every clear verdict, so they are
+  // unverified (was not_affected). The affected 1.5 stands.
+  for (const v of ["2.0.0", "2.0", "3.0.0"]) {
+    const r = run(e, v);
+    assert.equal(r.status, "unverified", v);
+    assert.match(r.reason, /^could not evaluate: /, v);
+  }
   assert.equal(status(e, "1.5"), "affected");
   const plus = { vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "23.05", status: "affected", lessThan: "23.09", versionType: "custom" }, { version: "23.09 and later", status: "unaffected" }] };
-  assert.equal(status(plus, "23.09"), "not_affected");
+  assert.equal(status(plus, "23.09"), "unverified");
   // Negative: a version with fewer parts than the statement's own is still less precise.
   const asa = asaE([{ version: "9.23 and later", status: "unaffected" }, { version: "9.16.2", status: "affected" }], "unaffected");
   const r = run(asa, "9");
   assert.equal(r.status, "unverified");
-  assert.equal(r.reason, "version format not recognised");
+  // U2.10e r11 re-pin (reason only): under NV8 the statement that cannot be read gives the reason first (was
+  // "version format not recognised"); the status is unverified either way.
+  assert.equal(r.reason, 'could not evaluate: unparsed "9.23 and later"');
 });
 
 test("(+/-) SYNTHETIC an exact with a train wildcard followed by a word ('8.x firmware') is unparsed, never compared by equality", () => {
