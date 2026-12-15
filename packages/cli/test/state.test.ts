@@ -19,7 +19,7 @@ import { run as checkCommand } from "../src/commands/check.ts";
 import type { ValidRow } from "../src/csv.ts";
 import { fileStateWriter, type HistoryView, loadClient, STATE_SCHEMA_VERSION, StateError, slugOf, writeFileAtomic } from "../src/state.ts";
 import { diskStore, LOCAL_INDEX } from "../src/sync.ts";
-import { checkStore, csv, fresh, HEADER, putVendorBytes, rewriteVendor } from "./check-fixtures.ts";
+import { checkStore, csv, fresh, HEADER, putVendorBytes, rewriteVendor, vendorItem } from "./check-fixtures.ts";
 import { decode, encode, type Json } from "./sync-fixtures.ts";
 
 const isWindows = Deno.build.os === "windows";
@@ -1375,5 +1375,80 @@ Deno.test("U4.6 r6 C-N3 (+): the warning for a file read through its .bak says t
     const warn: string[] = [];
     loadClient(dir, "Acme", "the client on line 2", (m) => warn.push(m));
     assert.ok(warn.some((w) => /\.bak/.test(w) && /replaced/.test(w)), warn.join("\n"));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 11. r7: vanished-CVE presence is per the device's own vendor file (ARCHITECTURE 4.1, D-59)
+
+const runAcme = (dir: string, store: Awaited<ReturnType<typeof checkStore>>, version: string, at: Date, warn: string[] = []) =>
+  runCheck({
+    csv: csv([HEADER, `Acme,fw-edge-01,Fortinet,FortiOS,${version},,,`]),
+    store,
+    now: fresh,
+    stateWriter: fileStateWriter({ dir, now: () => at, store, warn: (m) => warn.push(m) }),
+  });
+
+Deno.test("U4.6 r7 K-M1 (-) rule 2, D-59: a CVE that leaves the device's vendor file but is in another vendor's file still vanishes", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const record = vendorItem(CVE_X);
+    const h = await twoRuns(dir, store, async () => {
+      await dropCve(store);
+      await rewriteVendor(store, "sonicwall", (f) => { f.cves.push(record); });
+    });
+    assert.equal(h?.get(2, CVE_X)?.verdict, "unverified");
+    assert.equal(h?.get(2, CVE_X)?.change, "verdict_changed");
+    assert.equal(entryX(dir).verdict, "unverified");
+  });
+});
+
+Deno.test("U4.6 r7 C-S1 (-) rule 2: a device the resolve made unverified, whose vendor file is unusable, does not make a CVE vanish or clear its ack", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    assert.ok((await runAcme(dir, store, "7.2.5", T1)).ok);
+    await ackX(dir);
+    await putVendorBytes(store, "fortinet", () => new TextEncoder().encode("not json"), true);
+    const r2 = await runAcme(dir, store, "7.2.x", T2); // version_pattern_failed: no vendor_file_* code
+    assert.ok(r2.ok);
+    assert.equal(r2.result.devices[0].code, "version_pattern_failed");
+    assert.ok(!r2.result.devices[0].items.some((i) => i.code === "record_vanished"));
+    assert.equal(entryX(dir).verdict, "affected");
+    assert.equal(entryX(dir).acknowledged_at, T1.toISOString());
+    assert.equal(entryX(dir).note, "mitigated");
+  });
+});
+
+Deno.test("U4.6 r7 K-N3 (-): when the vanished check cannot run for a device with history, a warning says so, naming no client or device", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    assert.ok((await runAcme(dir, store, "7.2.5", T1)).ok);
+    await putVendorBytes(store, "fortinet", () => new TextEncoder().encode("not json"), true);
+    const warn: string[] = [];
+    assert.ok((await runAcme(dir, store, "7.2.5", T2, warn)).ok);
+    assert.ok(warn.some((w) => /vanish/.test(w)), warn.join("\n"));
+    for (const w of warn) assert.doesNotMatch(w, /Acme|fw-edge-01/);
+  });
+});
+
+Deno.test("U4.6 r7 K-N3 (+): no vanished-check warning when every vendor file is usable", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    assert.ok((await runAcme(dir, store, "7.2.5", T1)).ok);
+    const warn: string[] = [];
+    assert.ok((await runAcme(dir, store, "7.2.5", T2, warn)).ok);
+    assert.ok(!warn.some((w) => /vanish/.test(w)), warn.join("\n"));
+  });
+});
+
+Deno.test("U4.6 r7 K-N2 (-): ack refuses a note with a bidi control character", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, result([dev(2, "Acme", "fw-01", [item("CVE-2025-0001", "affected")])]), T1);
+    for (const ch of ["‮", "⁦", "⁩", "‏"]) {
+      const err: string[] = [];
+      const code = await ackCommand(["Acme", "fw-01", "CVE-2025-0001", "--note", `ok${ch}fdp`], { data: `${dir}-d`, state: dir, config: `${dir}-c` }, { now: () => T2, log: () => {}, err: (m) => err.push(m) });
+      assert.equal(code, 1, JSON.stringify(ch));
+      assert.match(err.join("\n"), /note/);
+    }
   });
 });
