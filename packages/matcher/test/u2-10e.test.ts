@@ -1577,3 +1577,30 @@ test("(+/-) SYNTHETIC an exact with a train wildcard followed by a word ('8.x fi
   assert.equal(rulesOf(sonicos([{ version: "8.x", status: "affected" }]))[0].parser, "generic:train");
   assert.equal(rulesOf(sonicos([{ version: "8.1.0", status: "affected" }]))[0].kind, "exact");
 });
+
+// Real records for the unaffected-train, dated-value and wildcard-word shapes (they are in the rules hash too).
+test("(+/-) real records: CVE-2024-32771 QTS, CVE-2024-50404 Qsync Central, CVE-2021-20028 SMA100", () => {
+  // CVE-2024-32771 QTS: affected '5.1.x .. < 5.2.0.2782 build 20240601' cannot be read (a train as the lower bound), so
+  // every version is unverified, the listed unaffected trains 5.0.x and 4.5.x too (version 7: not_affected).
+  const qtsE = real("CVE-2024-32771", /^QTS$/);
+  assert.equal(rulesOf(qtsE)[0].kind, "unparsed");
+  for (const v of ["5.0.1.2425", "4.5.4.2627", "5.1.7.2770 build 20240520", "5.2.0.2851 build 20240808"]) assert.equal(status(qtsE, v), "unverified", v);
+  // CVE-2024-50404 Qsync Central: the upper bound '4.4.0.16_20240819 ( 2024/08/19 )' is a dated build the profile reads,
+  // but the lower bound '4.4.x.x' is no train: the statement is unparsed, and every version unverified.
+  const qsync = real("CVE-2024-50404", /Qsync/);
+  assert.equal(rulesOf(qsync).length, 1);
+  assert.equal(rulesOf(qsync)[0].kind, "unparsed");
+  for (const v of ["4.4.0.15", "4.4.0.16", "4.4.0.16 build 20240819", "4.4.0.17"]) assert.equal(status(qsync, v), "unverified", v);
+  // CVE-2021-20028 SMA100: '8.x firmware' is unparsed (no exact that clears the train), '9.0.0.9-26sv and earlier.' is
+  // '<= 9.0.0.9-26'. Versions up to the bound are affected; later ones unverified (version 7: not_listed).
+  const sma = real("CVE-2021-20028", /SMA100/);
+  assert.deepEqual(
+    rulesOf(sma).map((r) => [r.kind, r.status]),
+    [
+      ["unparsed", "affected"],
+      ["range", "affected"],
+    ],
+  );
+  for (const v of ["8.1.0", "9.0.0.9-26sv"]) assert.equal(status(sma, v), "affected", v);
+  for (const v of ["9.0.0.10-28sv", "10.2.1.15-81sv"]) assert.equal(status(sma, v), "unverified", v);
+});

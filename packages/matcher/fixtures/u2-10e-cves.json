@@ -3997,5 +3997,106 @@
         ]
       }
     ]
+  },
+  {
+    "id": "CVE-2024-32771",
+    "filedBy": "qnap",
+    "filedByVendor": true,
+    "affected": [
+      {
+        "vendor": "QNAP Systems Inc.",
+        "product": "QTS",
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "version": "5.1.x",
+            "status": "affected",
+            "lessThan": "5.2.0.2782 build 20240601",
+            "versionType": "custom"
+          },
+          {
+            "version": "5.0.x",
+            "status": "unaffected"
+          },
+          {
+            "version": "4.5.x",
+            "status": "unaffected"
+          }
+        ]
+      },
+      {
+        "vendor": "QNAP Systems Inc.",
+        "product": "QuTS hero",
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "version": "h5.1.x",
+            "status": "affected",
+            "lessThan": "h5.2.0.2782 build 20240601",
+            "versionType": "custom"
+          },
+          {
+            "version": "h5.0.x",
+            "status": "unaffected"
+          },
+          {
+            "version": "h4.5.x",
+            "status": "unaffected"
+          }
+        ]
+      },
+      {
+        "vendor": "QNAP Systems Inc.",
+        "product": "QuTScloud",
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "version": "c5.0.x",
+            "status": "unaffected"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CVE-2024-50404",
+    "filedBy": "qnap",
+    "filedByVendor": true,
+    "affected": [
+      {
+        "vendor": "QNAP Systems Inc.",
+        "product": "Qsync Central",
+        "defaultStatus": "unaffected",
+        "versions": [
+          {
+            "version": "4.4.x.x",
+            "status": "affected",
+            "lessThan": "4.4.0.16_20240819 ( 2024/08/19 )",
+            "versionType": "custom"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "CVE-2021-20028",
+    "filedBy": "sonicwall",
+    "filedByVendor": true,
+    "affected": [
+      {
+        "vendor": "SonicWall",
+        "product": "SonicWall SRA/SMA100",
+        "versions": [
+          {
+            "version": "8.x firmware",
+            "status": "affected"
+          },
+          {
+            "version": "9.0.0.9-26sv and earlier.",
+            "status": "affected"
+          }
+        ]
+      }
+    ]
   }
 ]
