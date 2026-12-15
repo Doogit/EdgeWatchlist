@@ -115,10 +115,11 @@ test("(+/-) item 3: CVE-2026-59839 FortiPAM trains and CVE-2021-26091 FortiMail 
 // ---------------------------------------------------------------------------------------------------------
 
 test("(+/-) item 4: CVE-2023-41287 Video Station '5.7.x .. < 5.7.2 ( 2023/11/23 )' reads as '< 5.7.2'", () => {
+  // U2.10e r11 re-pin: NV8 leaves the bracketed-date spelling unparsed (a follow-up unit reads it), so every
+  // version is unverified. Was: range '< 5.7.2', 5.7.1 and 5.7.0 affected, 5.7.2, 5.8.0 and 5.6.9 not_affected.
   const a = entry("CVE-2023-41287", "Video Station");
-  for (const v of ["5.7.1", "5.7.0"]) assert.equal(status(a, v), "affected", v);
-  for (const v of ["5.7.2", "5.8.0", "5.6.9"]) assert.equal(status(a, v), "not_affected", v);
-  assert.deepEqual(kinds(a), ["range"]);
+  for (const v of ["5.7.1", "5.7.0", "5.7.2", "5.8.0", "5.6.9"]) assert.equal(status(a, v), "unverified", v);
+  assert.deepEqual(kinds(a), ["unparsed"]);
 
   // Negative: CVE-2025-30261 Qsync Central "5.0.x.x .. < 5.0.0.0 ( 2025/06/13 )" stays unparsed (not an empty range).
   const q = entry("CVE-2025-30261", "Qsync Central");
@@ -225,7 +226,9 @@ test("(+/-) r1 N3: unknown '< X.*', QNAP unaffected dated exact, unaffected both
   assert.equal(status(unknown, "7.4.9"), "unverified");
   assert.equal(status(unknown, "7.2.9"), "not_affected");
   const qnap: CnaAffected = { vendor: "QNAP Systems Inc.", product: "Video Station", defaultStatus: "affected", versions: [{ version: "5.7.2 ( 2023/11/23 )", status: "unaffected" }] };
-  assert.equal(status(qnap, "5.7.2"), "not_affected");
+  // U2.10e r11 re-pin: the bracketed-date exact is unparsed under NV8, an unaffected statement that cannot be read
+  // clears nothing, and the default 'affected' stands for 5.7.2 too (was not_affected). Over-reports, never hides.
+  assert.equal(status(qnap, "5.7.2"), "affected");
   assert.equal(status(qnap, "5.7.1"), "affected");
   const both: CnaAffected = { vendor: "Example", product: "Widget", defaultStatus: "affected", versions: [{ version: "1.0", lessThan: "2.0", lessThanOrEqual: "2.5", status: "unaffected" }] };
   assert.deepEqual(kinds(both), ["unparsed"]);
