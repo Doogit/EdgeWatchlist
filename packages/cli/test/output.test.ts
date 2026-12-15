@@ -251,10 +251,11 @@ function assertSchema(json: Json) {
   const top = schema as unknown as SchemaNode;
   assertRequired(json, top, "file");
   assertTypes(json, top, "file");
-  assertRequired(json.data, top.properties!.data, "data");
-  assertTypes(json.data, top.properties!.data, "data");
+  const props = top.properties as Record<string, SchemaNode>;
+  assertRequired(json.data, props.data, "data");
+  assertTypes(json.data, props.data, "data");
   assertRequired(json.coverage, defs.coverage, "coverage");
-  for (const [list, node] of [["devices", top.properties!.devices.items!], ["rows", top.properties!.rows.items!], ["input_rows", top.properties!.input_rows.items!]] as const) {
+  for (const [list, node] of [["devices", props.devices.items as SchemaNode], ["rows", props.rows.items as SchemaNode], ["input_rows", props.input_rows.items as SchemaNode]] as const) {
     for (const [i, x] of (json[list] as Json[]).entries()) {
       assertRequired(x, node, `${list}[${i}]`);
       assertTypes(x, node, `${list}[${i}]`);
@@ -938,7 +939,7 @@ Deno.test("U4.7 (-) rule 3: a writer failure prints a fixed message with no clie
   const dir = await Deno.makeTempDir();
   try {
     // The output folder's place is taken by a file, so the writer cannot create it.
-    Deno.mkdirSync(`${dir}/state`);
+    Deno.mkdirSync(`${dir}/state`, { mode: 0o700 });
     Deno.writeTextFileSync(`${dir}/state/output`, "not a folder");
     const mem = await checkStore();
     const disk = diskStore(`${dir}/data`);
@@ -1374,7 +1375,6 @@ Deno.test("U4.7 r3 C-S1 C-N3 (-) signals that fail their hash: exit 0, every pri
 
 Deno.test("U4.7 r3 C-N1 (-) an output file that cannot be written still prints the row messages and the run summary", async () => {
   const failing = {
-    // biome-ignore lint/suspicious/useAwait: the OutputWriter type is async
     async write(): Promise<void> {
       throw new OutputWriteError("the output files could not be written");
     },
@@ -1429,7 +1429,8 @@ Deno.test("U4.7 r5 C-S1..S13 K-S1..S13 (+) schema: every field the output writes
   );
   const files = await buildClientFiles(r, await header());
   const top = schema as unknown as SchemaNode;
-  const declared = (node: SchemaNode) => {
+  const topProps = top.properties as Record<string, SchemaNode>;
+  const declared =(node: SchemaNode) => {
     const props = { ...(node.properties ?? {}) };
     for (const a of node.allOf ?? []) Object.assign(props, defs[a.$ref.replace("#/definitions/", "")]?.properties ?? {});
     return props;
@@ -1451,8 +1452,8 @@ Deno.test("U4.7 r5 C-S1..S13 K-S1..S13 (+) schema: every field the output writes
   for (const f of files) {
     const j = f.json as Json;
     check(j, top, "file");
-    check(j.data, top.properties!.data, "data");
-    for (const [list, node] of [["devices", top.properties!.devices.items!], ["rows", top.properties!.rows.items!], ["input_rows", top.properties!.input_rows.items!], ["warnings", top.properties!.warnings?.items ?? {}]] as const) {
+    check(j.data, topProps.data, "data");
+    for (const [list, node] of [["devices", topProps.devices.items as SchemaNode], ["rows", topProps.rows.items as SchemaNode], ["input_rows", topProps.input_rows.items as SchemaNode], ["warnings", topProps.warnings?.items ?? {}]] as const) {
       for (const x of (j[list] ?? []) as Json[]) check(x, node, list);
     }
   }
@@ -1517,6 +1518,16 @@ Deno.test("U4.7 r16 C-N1 (-) client spellings that differ only by case and have 
   const rows = (zed[0].json as Json).input_rows as Json[];
   assert.deepEqual(rows.map((x) => x.client), ["Zed", "Zed"]);
   assert.equal(zed[0].client, "Zed");
+});
+
+Deno.test("U4.7 r17 C-N1 (-) a failed row the parser never keyed keeps its typed client spelling, so no merge goes unwarned", async () => {
+  const res = await result([HEADER, "Zed,,Fortinet,FortiOS,7.2.5,,,", "ZED,fw,Fortinet,FortiOS,7.2.5,,,"]);
+  assert.equal(res.warnings.filter((w) => w.code === "client_spelling_merged").length, 0);
+  const files = await buildClientFiles(res, await header());
+  const zed = files.filter((f) => f.client !== null && f.client.toLowerCase() === "zed");
+  assert.equal(zed.length, 1, "one file for the client");
+  const rows = (zed[0].json as Json).input_rows as Json[];
+  assert.deepEqual(rows.map((x) => x.client), ["Zed"]);
 });
 
 Deno.test("U4.7 r5 K-S14 (+) CSV: each data column carries its own value, and data_as_of is the last ingest, not the index time", async () => {
