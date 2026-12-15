@@ -710,8 +710,12 @@ for (const [id, slug, version, want] of [
   // U2.10e item 3: the bound is "< c5.2.4.3041 build 20250211", so the fix release without a build cannot be placed.
   ["CVE-2026-22896", "network-virtual-switch", "QuTS cloud c5.2.4.3041", "unverified"],
   ["CVE-2026-22896", "network-virtual-switch", "QuTS cloud c5.2.4.3041 build 20250211", "not_affected"],
-  ["CVE-2025-29895", "qsync-central", "5.0.0.3_20260119", "affected"],
-  ["CVE-2025-29895", "qsync-central", "5.0.0.4_20260120", "not_affected"],
+  // r11: QNAP dated spellings ("_YYYYMMDD") are unparsed under NV8, so the installed version is "version format not
+  // recognised" and unverified (was affected / not_affected). The undated 5.0.0.3 / 5.0.0.4 pins below keep the verdicts.
+  ["CVE-2025-29895", "qsync-central", "5.0.0.3_20260119", "unverified"],
+  ["CVE-2025-29895", "qsync-central", "5.0.0.4_20260120", "unverified"],
+  ["CVE-2025-29895", "qsync-central", "5.0.0.3", "affected"],
+  ["CVE-2025-29895", "qsync-central", "5.0.0.4", "not_affected"],
   ["CVE-2026-50612", "qumagie", "2.9.1", "affected"],
   ["CVE-2026-50612", "qumagie", "2.9.2", "not_affected"],
   ["CVE-2026-41545", "qumagie", "2.9.0", "affected"],
@@ -844,9 +848,11 @@ for (const [id, version, want] of [
   ["CVE-2024-32771", "QTS 5.2.0.2851 build 20240808", "unverified"],
   // unparsed "4.5.x, 4.4.x .." row
   ["CVE-2023-50358", "QTS 5.2.0.2851 build 20240808", "unverified"],
-  // every affected range is a legacy 4.x train and a second entry lists 5.x as unaffected. Since NORMALIZER_VERSION 8 the
-  // QNAP build is an ordering token, so the "4.2.6 .. < 4.2.6 build 20240618" row parses (it was empty, so unverified).
-  ["CVE-2023-39300", "QTS 5.2.1.2930 build 20241025", "not_affected"],
+  // every affected range is a legacy 4.x train and a second entry lists 5.x as unaffected. The "4.2.6 .. < 4.2.6 build
+  // 20240618" row parses under NV8, but its bound differs from its start only by a build, and NV8 (r11) lets a
+  // build-decided rule give only affected: the matcher reports "could not evaluate" for it, and an unplaced rule blocks
+  // every clear verdict. So unverified, as under NV7 (was not_affected earlier in this PR).
+  ["CVE-2023-39300", "QTS 5.2.1.2930 build 20241025", "unverified"],
 ] as const)
   test(`N5 evaluate: ${id} qts ${version} is ${want}`, () => {
     assert.equal(qtsVerdict(id, version), want);
