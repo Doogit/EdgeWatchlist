@@ -1172,6 +1172,26 @@ Deno.test("U2.10e (+/-) a QNAP single point with a build and no exact rule count
   eq(ranged.exact_only, false, "a real range makes the entry more than exact-only");
 });
 
+Deno.test("U2.10e (+/-) an unaffected statement naming one release ('X .. <= X', a QNAP build point) counts for exact_only", async () => {
+  const shaped = async (versions: Json[]) => {
+    const rec = clone(qnapRec) as Json;
+    rec.containers.cna.affected = [{ vendor: "QNAP Systems Inc.", product: "Hybrid Backup Sync", defaultStatus: "unaffected", versions }];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "qnap");
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  for (const [version, upper] of [
+    ["5.1.8.2823", "5.1.8.2823"],
+    ["5.1.8.2823 build 20240712", "5.1.8.2823 build 20240712"],
+    ["5.1.8.2823", "5.1.8.2823_20240712"],
+  ]) {
+    const e = await shaped([{ version, lessThanOrEqual: upper, status: "unaffected" }]);
+    eq(e.exact_only, true, `${version} .. <= ${upper}: exact-only`);
+  }
+  // Negative: an unaffected statement over two releases (reversed, so unparsed) names no one version.
+  const two = await shaped([{ version: "5.1.8.2823", lessThanOrEqual: "5.0.1", status: "unaffected" }]);
+  eq(two.exact_only, false, "a two-release statement is no one version");
+});
+
 Deno.test("U2.10e (+/-) under default affected a QNAP single point still counts for exact_only, as a generic one does", async () => {
   const shaped = async (rec0: Json, entry: Json, slug: string) => {
     const rec = clone(rec0) as Json;

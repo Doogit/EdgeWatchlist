@@ -1488,3 +1488,92 @@ test("(+/-) r10 adversary 2 N-b: SYNTHETIC IOS XR: an unparsed unaffected statem
   assert.equal(none.kind, "unparsed");
   assert.equal(none.status, "unaffected");
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Unaffected one-release statements, SonicWall placeholder letters, unparsed text precision, wildcard words.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) SYNTHETIC an entry whose only statements are unaffected single points counts as exact-only for D-26", () => {
+  // Each unaffected form is unparsed (ignored), but names one version or one release, as the plain unaffected exact
+  // does: filed by someone other than the vendor, or on a partial-list product, it clears no other version.
+  const ubnt = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({ vendor: "Ubiquiti Inc", product: "UniFi Network Application", ...(defaultStatus ? { defaultStatus } : {}), versions });
+  const pf = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions });
+  const point = (version: string, upper: string, lt = false) => [{ version, status: "unaffected", ...(lt ? { lessThan: upper } : { lessThanOrEqual: upper }), versionType: "custom" }];
+  const cases: [CnaAffected, string[]][] = [
+    [ubnt(point("8.4.62", "8.4.62"), "unaffected"), ["8.4.63", "8.4.10", "7.0.0"]],
+    [ubnt(point("8.4.62", "8.4.62")), ["8.4.63", "8.4.10"]],
+    [ubnt(point("8.4.62", "8.4.62", true), "unaffected"), ["8.4.63", "8.4.10"]],
+    [pf(point("2.8.1", "2.8.1")), ["2.7.2", "2.8.0"]],
+    [qnap(point("5.1.8.2823 build 20240712", "5.1.8.2823 build 20240712"), "unaffected"), ["5.1.8.2823 build 20240713", "5.2.0.2850", "4.5.4.1000"]],
+    [qnap(point("5.1.8.2823", "5.1.8.2823 build 20240712"), "unaffected"), ["5.1.8.2823 build 20240713", "5.2.0.2850"]],
+    [qnap(point("4.4.0.16", "4.4.0.16_20240819"), "unaffected"), ["4.4.0.17", "4.3.0"]],
+    [qnap(point("4.4.0.16_20240819", "4.4.0.16_20240819"), "unaffected"), ["4.4.0.17", "4.3.0"]],
+    [qnap(point("5.1.8.2823 build 20240712", "5.1.8.2823_20240712"), "unaffected"), ["5.1.8.2823 build 20240713", "5.2.0.2850"]],
+  ];
+  for (const [e, versions] of cases) {
+    for (const [opts, parser] of [
+      [{ filedByVendor: false }, EXACT_ONLY_PARSER],
+      [{ filedByVendor: true, partialList: true }, PARTIAL_LIST_PARSER],
+    ] as const) {
+      const x = { a: e, opts };
+      assert.ok(rulesOf(x).some((r) => r.parser === parser), `${JSON.stringify(e.versions)} ${parser}`);
+      for (const v of versions) {
+        const r = run(x, v);
+        assert.equal(r.status, "unverified", `${JSON.stringify(e.versions)} ${parser} ${v}: ${r.reason}`);
+      }
+    }
+    // Negative: vendor-filed on a full-list product, no catch-all.
+    assert.ok(!rulesOf(e).some((r) => r.parser === EXACT_ONLY_PARSER || r.parser === PARTIAL_LIST_PARSER), JSON.stringify(e.versions));
+  }
+  // Negatives: an unaffected statement over two releases (reversed, unparsed) names no one version.
+  const two = { a: ubnt(point("8.4.70", "8.4.62"), "unaffected"), opts: { filedByVendor: false } };
+  assert.ok(!rulesOf(two).some((r) => r.parser === EXACT_ONLY_PARSER));
+});
+
+test("(+/-) SYNTHETIC a SonicWall placeholder run followed by other letters ('7.0.1-5xxxv') is a placeholder", () => {
+  for (const value of ["7.0.1-5xxxv", "7.0.1-5xxxa", "7.0.1-5XXXV"]) {
+    for (const def of ["unaffected", undefined]) {
+      const e = sonicos([{ version: value, status: "affected" }], def);
+      assert.equal(rulesOf(e)[0].parser, "sonicwall:placeholder", value);
+      for (const v of ["7.0.1-5035", "7.0.1-5100"]) assert.equal(status(e, v), "unverified", `${value} ${def} ${v}`);
+    }
+  }
+  // Negatives: a run followed by a digit, and a letter suffix with no run, are no placeholders.
+  for (const value of ["7.0.1-x86", "6.5.4.4-44v"]) assert.notEqual(rulesOf(sonicos([{ version: value, status: "affected" }]))[0].parser, "sonicwall:placeholder", value);
+});
+
+test("(+/-) SYNTHETIC QNAP: an installed version in the bracketed-date spelling is unverified; the bare dated spelling is placed", () => {
+  const qsync = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "QNAP Systems Inc.", product: "Qsync Central", defaultStatus: "unaffected", versions });
+  const e = qsync([{ version: "0", lessThan: "4.4.0.16_20240819", status: "affected", versionType: "custom" }]);
+  const r = run(e, "4.4.0.16_20240819 ( 2024/08/19 )");
+  assert.equal(r.status, "unverified");
+  assert.equal(r.reason, "version format not recognised");
+  assert.equal(status(e, "4.4.0.16_20240819"), "not_affected");
+  assert.equal(status(e, "4.4.0.16_20240818"), "affected");
+});
+
+test("(+/-) SYNTHETIC an unparsed statement's trailing words do not make its own version less precise than itself", () => {
+  const acmeE = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions });
+  const e = acmeE([{ version: "1.0", status: "affected", lessThan: "2.0.0", versionType: "custom" }, { version: "2.0.0 and later", status: "unaffected" }]);
+  for (const v of ["2.0.0", "2.0", "3.0.0"]) assert.equal(status(e, v), "not_affected", v);
+  assert.equal(status(e, "1.5"), "affected");
+  const plus = { vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "23.05", status: "affected", lessThan: "23.09", versionType: "custom" }, { version: "23.09 and later", status: "unaffected" }] };
+  assert.equal(status(plus, "23.09"), "not_affected");
+  // Negative: a version with fewer parts than the statement's own is still less precise.
+  const asa = asaE([{ version: "9.23 and later", status: "unaffected" }, { version: "9.16.2", status: "affected" }], "unaffected");
+  const r = run(asa, "9");
+  assert.equal(r.status, "unverified");
+  assert.equal(r.reason, "version format not recognised");
+});
+
+test("(+/-) SYNTHETIC an exact with a train wildcard followed by a word ('8.x firmware') is unparsed, never compared by equality", () => {
+  const sma = sonicos([{ version: "8.x firmware", status: "affected" }], "unaffected");
+  const forti: CnaAffected = { vendor: "Fortinet", product: "FortiOS", defaultStatus: "unaffected", versions: [{ version: "7.2.x firmware", status: "affected" }] };
+  assert.equal(rulesOf(sma)[0].kind, "unparsed");
+  assert.equal(rulesOf(forti)[0].kind, "unparsed");
+  assert.equal(status(sma, "8.1.0"), "unverified");
+  assert.equal(status(forti, "7.2.5"), "unverified");
+  // Negatives: the plain wildcard is still the train; a value with no wildcard is still an exact.
+  assert.equal(rulesOf(sonicos([{ version: "8.x", status: "affected" }]))[0].parser, "generic:train");
+  assert.equal(rulesOf(sonicos([{ version: "8.1.0", status: "affected" }]))[0].kind, "exact");
+});
