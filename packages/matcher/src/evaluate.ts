@@ -57,7 +57,7 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
   // An exact that is not one release: equality would place every version outside it; it blocks the entry's clear
   // verdicts under rule (a). Checked before the qualifier, which the clean takes from the value's first flavour only
   // ("QuTS hero h5.1.x.x, QTS 5.1.x.x").
-  if (rule.kind === "exact" && unreadExact(rule.value!, profile)) return "incomparable";
+  if (rule.kind === "exact" && rule.value !== undefined && unreadExact(rule.value, profile)) return "incomparable";
   if (rule.qualifier && qualifier && normalizeForEquality(rule.qualifier) !== normalizeForEquality(qualifier)) return false;
   if (rule.kind === "exact") {
     const value = rule.value!;

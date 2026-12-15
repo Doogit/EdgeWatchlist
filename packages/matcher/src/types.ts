@@ -66,7 +66,7 @@ const UNREAD_EXACT_PARTS = [
   // A "v" prefix the clean keeps ("v 7.4.3", "v.7.4.3").
   String.raw`^v(?:\.\s*|\s+)\d`,
   // A trailing ".", "-" or "+" ("X15.2.4.").
-  String.raw`[.+-]$`,
+  "[.+-]$",
   // A parenthesised note after a space ("5.1.0 (LD)"; Cisco "15.2(4)M2" has no space).
   String.raw`\s\(`,
   // A range or list of versions: ".." anywhere ("7.0.0..7.0.6").
