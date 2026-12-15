@@ -255,7 +255,7 @@ const causeOf = (rec: DiffRecord, version: string): string => {
       return r8.every((r) => r.status === "unaffected" && (r.kind === "unparsed" || r.kind === "unspecified")) && r7.some((r) => r.kind !== "unparsed" && r.kind !== "unspecified");
     }),
   );
-  if (ignored) return "C: a statement NV8 now ignores (unaffected, unparsed) took NV7's guard with it (bound precision, IOS XR band)";
+  if (ignored) return "C: a statement NV8 cannot read (unaffected, unparsed) lost NV7's guard (bound precision, IOS XR band)";
   return "D: other";
 };
 

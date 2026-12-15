@@ -260,8 +260,8 @@ const HAND: [string, DiffRecord][] = [
     ]),
   ],
   // Seed 7035: vendor, an unknown point of build 20240712 of 5.1.8.2823 (written once dated, once with ' build'), and
-  // an unaffected reversed range NV8 cannot read (ignored): a later release, '6.1.8.2823_20240712', is outside the only
-  // statement: not_listed, as after any vendor point.
+  // an unaffected reversed range NV8 cannot read: the installed '6.1.8.2823_20240712' is a dated spelling NV8 does not
+  // read, so NV8 gives unverified (as NV7 does).
   [
     "seed 7035: unknown dated point, later release installed",
     rec([
@@ -275,7 +275,8 @@ const HAND: [string, DiffRecord][] = [
     ]),
   ],
   // Seed 13004: the same unknown dated point beside other statements of the second entry; '5.4.0.16' is above 5.1.8.2823
-  // and above every affected or unknown statement: not_listed.
+  // and above every affected or unknown statement, but the entry holds a statement NV8 cannot read (the dated point), so
+  // NV8 gives unverified (as NV7 does).
   [
     "seed 13004: unknown dated point among other statements, later release installed",
     rec([

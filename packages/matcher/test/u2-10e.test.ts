@@ -629,7 +629,7 @@ test("(+/-) item 4 case 1: CVE-2024-42028 UniFi Network Application '8.4.62 .. <
   assert.equal(status({ a: unifi.a, opts: VENDOR }, "8.4.63"), "not_affected");
 });
 
-test("(+/-) item 4 cases 2, 3, 4, 5, 6: SYNTHETIC single point unknown unverified, unaffected ignored; lossy pfSense, real ranges and exacts unchanged", () => {
+test("(+/-) item 4 cases 2, 3, 4, 5, 6: SYNTHETIC single point unknown unverified, unaffected unparsed (blocks clear verdicts); lossy pfSense, real ranges and exacts unchanged", () => {
   const point = (st: string, defaultStatus?: string): CnaAffected => ({
     vendor: "Ubiquiti Inc",
     product: "UniFi Network Application",
@@ -649,7 +649,7 @@ test("(+/-) item 4 cases 2, 3, 4, 5, 6: SYNTHETIC single point unknown unverifie
   assert.equal(status(point("affected"), "8.4.61"), "unverified");
   assert.equal(status(point("affected"), "8.4.62"), "affected");
   assert.equal(status(point("affected"), "8.4.63"), "not_listed");
-  // Case 3: the unparsed unaffected point is ignored; the default decides.
+  // Case 3: the unparsed unaffected point blocks clear verdicts (rule (a)); under default affected that is affected.
   assert.equal(status(point("unaffected", "affected"), "8.4.62"), "affected");
   // Case 4: pfSense lossy '-RELEASE-pN' bound stays the point 2.7.2.
   const pf: CnaAffected = { vendor: "Netgate", product: "pfSense", versions: [{ version: "2.7.2-RELEASE", status: "affected", lessThanOrEqual: "2.7.2-RELEASE-p1" }] };
@@ -681,7 +681,7 @@ test("(+/-) item 4: SYNTHETIC a wildcard lower bound ('7.0.x .. <= 7.0') is no s
   }
 });
 
-test("(+/-) item 4 case 3: SYNTHETIC an unaffected QNAP single point with a build is unparsed and ignored: the default decides", () => {
+test("(+/-) item 4 case 3: SYNTHETIC an unaffected QNAP single point with a build is unparsed and blocks clear verdicts: under default affected, affected", () => {
   for (const version of ["QTS 5.1.8.2823 build 20240712", "QTS 5.1.8.2823"]) {
     const e = qnap([{ version, lessThanOrEqual: "QTS 5.1.8.2823 build 20240712", status: "unaffected" }], "affected");
     assert.deepEqual(rulesOf(e).map((r) => [r.kind, r.status]), [["unparsed", "unaffected"]], version);
@@ -1518,7 +1518,7 @@ test("(+/-) r10 adversary 2 N-b: SYNTHETIC IOS XR: an unparsed unaffected statem
     assert.equal(r.status, "unknown", first.version);
     for (const v of ["7.3.1", "7.3.15", "7.5.1"]) assert.equal(status(e, v), "unverified", `${first.version} ${v}`);
   }
-  // Negative: no three-part value on either side ('7.3a .. <= 7.4'): stays unaffected (ignored).
+  // Negative: no three-part value on either side ('7.3a .. <= 7.4'): stays unaffected (unparsed; blocks clear verdicts).
   const none = rulesOf(xrE([{ version: "7.3a", status: "unaffected", lessThanOrEqual: "7.4", versionType: "custom" }, { version: "7.3.2", status: "affected" }]))[0];
   assert.equal(none.kind, "unparsed");
   assert.equal(none.status, "unaffected");
@@ -1529,7 +1529,7 @@ test("(+/-) r10 adversary 2 N-b: SYNTHETIC IOS XR: an unparsed unaffected statem
 // ---------------------------------------------------------------------------------------------------------
 
 test("(+/-) SYNTHETIC an entry whose only statements are unaffected single points counts as exact-only for D-26", () => {
-  // Each unaffected form is unparsed (ignored), but names one version or one release, as the plain unaffected exact
+  // Each unaffected form is unparsed (it blocks clear verdicts), but names one version or one release, as the plain unaffected exact
   // does: filed by someone other than the vendor, or on a partial-list product, it clears no other version.
   const ubnt = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({ vendor: "Ubiquiti Inc", product: "UniFi Network Application", ...(defaultStatus ? { defaultStatus } : {}), versions });
   const pf = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions });
