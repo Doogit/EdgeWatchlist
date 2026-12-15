@@ -154,8 +154,9 @@ for (const [shape, value, installed] of SHAPES) {
       assertUnread(e, installed, value);
       assertUnread(e, "1.0.0", value);
     }
-    // Under default affected nothing changes.
-    assert.equal(status(forti([affected(value)], "affected"), "1.0.0"), "affected");
+    // Under default affected it blocks the default as an unparsed statement does.
+    assertUnread(forti([affected(value)], "affected"), "1.0.0", value);
+    assert.equal(status(forti([affected(value)], "affected"), "1.0.0"), status(forti([{ version: "1.0.0", lessThan: "nonsense", status: "affected" }], "affected"), "1.0.0"));
   });
 }
 
