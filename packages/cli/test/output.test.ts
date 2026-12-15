@@ -38,6 +38,7 @@ import {
   summaryLines,
   termSafe,
 } from "../src/output.ts";
+import { StateError } from "../src/state.ts";
 import { diskStore, LOCAL_INDEX, memoryStore, readLocalIndex, type Store } from "../src/sync.ts";
 import { CLI_VERSION } from "../src/version.ts";
 import { checkStore, csv, fresh, HAPPY_ROWS, HEADER, rewriteVendor, stale, withNoFetch } from "./check-fixtures.ts";
@@ -771,7 +772,44 @@ Deno.test("U4.7 (-) rule 3: a writer failure prints a fixed message with no clie
     assert.equal(code, 1);
     assert.ok(text.includes("check: the check could not be completed"), text);
     assert.ok(text.includes("Some output files may be missing or from an earlier run."), text);
+    // r9 C-N1: the history is saved only after the output, so a failed output leaves it unsaved, and says so.
+    assert.ok(text.includes("check: the history was not saved"), text);
     for (const n of ["Zebra", "secret-fw-77", "zebra-clinic", dir]) assert.ok(!text.includes(n), `prints ${n}: ${text}`);
+  } finally {
+    removeAll(dir);
+  }
+});
+
+Deno.test("U4.7 r9 C-N3 (-) a history failure says where the output files stand: unchanged before the save, written before a failed save", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const mem = await checkStore();
+    const disk = diskStore(`${dir}/data`);
+    for (const [name, bytes] of mem.files) disk.write(name, bytes);
+    Deno.writeFileSync(`${dir}/inv.csv`, csv([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]));
+    const dirs = { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` };
+    const attempt = async (stateWriter: Json): Promise<string> => {
+      const e = console.error;
+      const l = console.log;
+      let text = "";
+      console.error = console.log = (...a: unknown[]) => {
+        text += `${a.join(" ")}\n`;
+      };
+      try {
+        assert.equal(await run(["--inventory", `${dir}/inv.csv`], dirs, { now: fresh, stateWriter } as never), 1);
+      } finally {
+        console.error = e;
+        console.log = l;
+      }
+      return text;
+    };
+    const early = await attempt({ write: () => Promise.reject(new StateError("the history file of the client on line 2 is corrupt")) });
+    assert.ok(early.includes("The output files were not changed"), early);
+    const late = await attempt({ write: () => ({ history: { rows: [], get: () => undefined }, commit: () => Promise.reject(new StateError("the history file of the client on line 2 changed during the run")) }) });
+    assert.ok(late.includes("The output files were written before the history failed"), late);
+    // A non-StateError failure while saving: earlier clients may be saved.
+    const other = await attempt({ write: () => ({ history: { rows: [], get: () => undefined }, commit: () => Promise.reject(new Error("disk")) }) });
+    assert.ok(other.includes("check: the history was not saved") && other.includes("earlier client may be saved"), other);
   } finally {
     removeAll(dir);
   }
