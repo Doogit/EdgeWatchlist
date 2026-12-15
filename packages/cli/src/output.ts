@@ -252,8 +252,32 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
         });
       }
     };
+    const itemRows = (): CheckDevice["items"] => {
+      const items = d.items.filter((i) => i.verdict === "affected" || i.verdict === "unverified").sort(byPriority);
+      for (const i of items) {
+        g.rows.push({
+          line: d.line,
+          ...who,
+          cve: i.cve,
+          verdict: i.verdict,
+          code: i.code,
+          reason: i.reason,
+          note: i.note,
+          fix: i.fix,
+          fix_text: fixText(i.fix),
+          priority: i.priority?.level ?? "check",
+          priority_label: i.priority?.label ?? "check",
+          priority_reasons: i.priority ? [...i.priority.priority_reasons] : [],
+          ...past(i.cve),
+        });
+      }
+      return items;
+    };
     if (isInputRow(d)) {
-      changeRows(new Set(), true);
+      // A CVE that vanished on a line that is an input row now is still an item (unverified, record_vanished): write it,
+      // so its move and cleared acknowledgement are reported (r12 C-S1).
+      const kept = itemRows();
+      changeRows(new Set(kept.map((i) => i.cve)), true);
       const x: Record<string, unknown> = {
         line: d.line,
         ...who,
@@ -270,24 +294,7 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
     if (d.status === "unverified") {
       g.rows.push({ line: d.line, ...who, cve: null, verdict: "unverified", code: d.code, reason: d.reason ?? "", note: null, fix: null, fix_text: "", priority: "check", priority_label: "check", priority_reasons: [], ...past(null) });
     }
-    const items = d.items.filter((i) => i.verdict === "affected" || i.verdict === "unverified").sort(byPriority);
-    for (const i of items) {
-      g.rows.push({
-        line: d.line,
-        ...who,
-        cve: i.cve,
-        verdict: i.verdict,
-        code: i.code,
-        reason: i.reason,
-        note: i.note,
-        fix: i.fix,
-        fix_text: fixText(i.fix),
-        priority: i.priority?.level ?? "check",
-        priority_label: i.priority?.label ?? "check",
-        priority_reasons: i.priority ? [...i.priority.priority_reasons] : [],
-        ...past(i.cve),
-      });
-    }
+    const items = itemRows();
     changeRows(new Set(items.map((i) => i.cve)));
   }
   // A repeat row makes no device, so a warning on its line (a row spanning lines, an invalid tag) has no
