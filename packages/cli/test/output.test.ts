@@ -1136,7 +1136,7 @@ Deno.test("U4.7 r7 K-S2 C-S2 exit: a device whose CVE items are all unverified h
 });
 
 Deno.test("U4.7 r7 C-N1 (+): a failed row's client takes the spelling of the merged client's devices", async () => {
-  const files = await filesOf([HEADER, "ACME, bad-01 ,Fortinet,FortiOS,,,,", "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]);
+  const files = await filesOf([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,", "ACME, bad-01 ,Fortinet,FortiOS,,,,"]);
   assert.equal(files.length, 1);
   const j = files[0].json as Json;
   assert.equal(j.client, "Acme");
