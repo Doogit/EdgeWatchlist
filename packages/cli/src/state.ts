@@ -366,21 +366,54 @@ function vendorFileValid(data: unknown, slug: unknown): boolean {
   return true;
 }
 
+/** A catalog vendor as the check reads it: the keys a CSV vendor string can match, and the product keys it knows. */
+type CatalogVendor = { slug: string; names: Set<string>; products: Set<string> };
+
+/** The catalog's vendors (same name keys as resolve), or null when the catalog cannot be read. */
+async function readCatalogVendors(store: Store, index: NonNullable<ReturnType<typeof readLocalIndex>>): Promise<CatalogVendor[] | null> {
+  try {
+    const f = index.files.find((x) => x.kind === "catalog");
+    if (!f) return null;
+    const bytes = store.read(f.path);
+    if (bytes === null || bytes.byteLength !== f.bytes || (await sha256Hex(bytes)) !== f.sha256) return null;
+    const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (!isObj(data) || !Array.isArray(data.vendors)) return null;
+    const out: CatalogVendor[] = [];
+    for (const v of data.vendors) {
+      if (!isObj(v) || !isStr(v.slug)) continue;
+      const products = (Array.isArray(v.products) ? v.products : []).filter(isObj);
+      const aliases = products.flatMap((p) => (Array.isArray(p.aliases) ? p.aliases : []).filter(isObj));
+      const names = [v.slug, v.name, ...aliases.map((a) => a.vendor), ...(Array.isArray(v.out_of_scope) ? v.out_of_scope : []).map((o) => (isObj(o) ? o.vendor : null))];
+      const pnames = products.flatMap((p) => [p.slug, p.name]).concat(aliases.map((a) => a.product));
+      out.push({
+        slug: v.slug,
+        names: new Set(names.filter(isStr).map(keyOf)),
+        products: new Set(pnames.filter(isStr).map(keyOf)),
+      });
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * What the local copy's vendor files say (also vendors no device was matched against): `withdrawn` ids, and
- * `present`, every CVE id in them. `present` is null unless every vendor file in the index was read, so that
- * a CVE is never called vanished because a file could not be read (D-59: only a valid file can lose a CVE).
+ * `byVendor`, the CVE ids of each vendor file that was read and is valid. A vendor whose file is missing, out
+ * of sync or rejected has no entry, so a CVE is never called vanished because its file could not be used
+ * (D-59: only a valid file can lose a CVE). `byVendor` is null when the index or the catalog cannot be read.
  */
-async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; present: Set<string> | null }> {
+async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; byVendor: Map<string, Set<string>> | null; catalog: CatalogVendor[] | null }> {
   const withdrawn: string[] = [];
-  const present = new Set<string>();
+  const byVendor = new Map<string, Set<string>>();
   let index: ReturnType<typeof readLocalIndex>;
   try {
     index = readLocalIndex(store);
   } catch {
-    return { withdrawn, present: null };
+    return { withdrawn, byVendor: null, catalog: null };
   }
-  if (!index) return { withdrawn, present: null };
+  if (!index) return { withdrawn, byVendor: null, catalog: null };
+  const catalog = await readCatalogVendors(store, index);
   // A vendor out of sync is not read (D-59); the devices of a vendor whose file cannot be used are unverified in
   // the check itself and are skipped by the vanished sweep (`noVanishSweep`), so it does not blind other vendors.
   const outOfSync = new Set(Array.isArray(index.out_of_sync) ? index.out_of_sync : []);
@@ -392,16 +425,45 @@ async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; prese
       const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       // A file the check rejects (vendor_file_invalid) is trusted for nothing here: no withdrawn mark, no presence.
       if (!vendorFileValid(data, f.name)) continue;
+      const present = new Set<string>();
       for (const c of data.cves as unknown[]) {
         if (!isObj(c) || !isStr(c.id) || !CVE_ID.test(c.id)) continue;
         present.add(c.id);
         if (c.state === "withdrawn") withdrawn.push(c.id);
       }
+      byVendor.set(f.name, present);
     } catch {
       // An unreadable file makes its devices unverified in the check itself; the mark waits for a good copy.
     }
   }
-  return { withdrawn, present };
+  return { withdrawn, byVendor, catalog };
+}
+
+/**
+ * The CVE ids a device's own vendor file(s) hold, or null when the vanished check cannot run for it: the
+ * vendor is not found in the catalog, or a vendor file it would be matched against was not read or is invalid
+ * (ARCHITECTURE 4.1: a CVE vanishes from the device's vendor file, not from every file). Several vendors that
+ * share the CSV vendor string: those that know the product, as `check` does; all of them if none does.
+ */
+function presenceFor(row: ValidRow, byVendor: Map<string, Set<string>> | null, catalog: CatalogVendor[] | null, cache: Map<string, Set<string>>): Set<string> | null {
+  if (byVendor === null || catalog === null) return null;
+  const key = keyOf(row.vendor);
+  const cands = catalog.filter((v) => v.names.has(key));
+  if (cands.length === 0) return null;
+  const pkey = keyOf(row.product);
+  const own = cands.filter((v) => v.products.has(pkey));
+  const use = own.length > 0 ? own : cands;
+  const id = use.map((v) => v.slug).sort().join("\u0000");
+  const hit = cache.get(id);
+  if (hit) return hit;
+  const union = new Set<string>();
+  for (const v of use) {
+    const s = byVendor.get(v.slug);
+    if (!s) return null;
+    for (const c of s) union.add(c);
+  }
+  cache.set(id, union);
+  return union;
 }
 
 /** Device codes that say the vendor data could not be used for this device: it cannot lose a CVE to a file it could not read. */
@@ -458,6 +520,7 @@ function applyDevice(
   withdrawn: ReadonlySet<string>,
   present: ReadonlySet<string> | null,
   vanished: (cve: string, row: ValidRow) => CheckItem,
+  skipped: { n: number },
 ): number {
   let added = 0;
   const key = keyOf(d.row.device);
@@ -516,11 +579,17 @@ function applyDevice(
     }
     if (listed || change === "verdict_changed") rows.push(rowOf(d.line, e, change));
   }
-  if (present === null || d.status === "out_of_scope" || noVanishSweep(d)) return added;
-  // D-59: a CVE this device's history holds as affected or unverified that is in no vendor file any more (and not
-  // withdrawn) is unverified, never silently clean. The entry stays unverified, with a row each run, until the CVE
-  // returns or is withdrawn. An ack is cleared like any other move to unverified.
+  if (d.status === "out_of_scope") return added;
   const inItems = new Set(d.items.map((i) => i.cve));
+  const canLose = (e: Entry): boolean =>
+    e.cve !== null && !inItems.has(e.cve) && !withdrawn.has(e.cve) && e.withdrawn_at === null && (e.verdict === "affected" || e.verdict === "unverified");
+  if (present === null || noVanishSweep(d)) {
+    if (ds.entries.some(canLose)) skipped.n++;
+    return added;
+  }
+  // D-59: a CVE this device's history holds as affected or unverified that is in none of its vendor's files any
+  // more (and not withdrawn) is unverified, never silently clean. The entry stays unverified, with a row each run,
+  // until the CVE returns or is withdrawn. An ack is cleared like any other move to unverified.
   // A device unverified as a whole counts once, by its own mark, when no item is unverified; the first vanished
   // item takes that place (check.ts add(), csv-spec section 10), so the count does not double.
   let ownMark = d.status === "unverified" && !d.items.some((i) => i.verdict === "unverified");
@@ -572,14 +641,15 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
       const at = opts.now().toISOString();
       if (checkStateDir(opts.dir)) for (const w of stateDirWarnings(opts.dir)) warn(w);
       const withdrawn = new Set(result.withdrawn);
-      let present: Set<string> | null = null;
+      let ids: Awaited<ReturnType<typeof readVendorIds>> = { withdrawn: [], byVendor: null, catalog: null };
       let signals: SignalsTable = { ok: false };
       if (opts.store) {
-        const ids = await readVendorIds(opts.store);
+        ids = await readVendorIds(opts.store);
         for (const id of ids.withdrawn) withdrawn.add(id);
-        present = ids.present;
-        if (present !== null) signals = await loadSignals(opts.store, opts.now);
+        if (ids.byVendor !== null) signals = await loadSignals(opts.store, opts.now);
       }
+      const presenceCache = new Map<string, Set<string>>();
+      const skipped = { n: 0 };
       const vanished = (cve: string, row: ValidRow): CheckItem => ({
         cve,
         verdict: "unverified",
@@ -620,7 +690,8 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
         const lineOf = new Map<string, number>();
         for (const d of devices) {
           lineOf.set(keyOf(d.row.device), d.line);
-          vanishedCount += applyDevice(file, d, at, prevRun, rows, withdrawn, present, vanished);
+          const present = presenceFor(d.row, ids.byVendor, ids.catalog, presenceCache);
+          vanishedCount += applyDevice(file, d, at, prevRun, rows, withdrawn, present, vanished, skipped);
         }
         // D-47: a withdrawn CVE moves to withdrawn and is kept, on every device of the client.
         for (const ds of file.devices) {
@@ -640,6 +711,9 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
         pending.push({ loaded, file });
       }
 
+      if (opts.store && skipped.n > 0) {
+        warn(`warning: for ${skipped.n} device${skipped.n === 1 ? "" : "s"} with history the vendor data could not be used, so CVEs that vanished from it cannot be listed this run; run \`edge-watchlist sync\``);
+      }
       result.counts.unverified += vanishedCount;
       const byKey = new Map(rows.map((r) => [`${r.line}\u0000${r.cve ?? ""}`, r] as const));
       const history: HistoryView = { rows, get: (line, cve) => byKey.get(`${line}\u0000${cve ?? ""}`) };

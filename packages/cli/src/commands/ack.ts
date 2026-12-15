@@ -73,8 +73,8 @@ export async function run(args: string[], dirs: Dirs, deps: AckDeps = {}): Promi
     err(`ack: not a CVE id: "${esc(positional[2].slice(0, 40))}"\n${USAGE}`);
     return 1;
   }
-  if (note !== undefined && (codePoints(note) > MAX_NOTE || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(note))) {
-    err(`ack: the note must be at most ${MAX_NOTE} characters on one line, with no control characters`);
+  if (note !== undefined && (codePoints(note) > MAX_NOTE || /[\p{Cc}\p{Zl}\p{Zp}؜‎‏‪-‮⁦-⁩]/u.test(note))) {
+    err(`ack: the note must be at most ${MAX_NOTE} characters on one line, with no control or bidi characters`);
     return 1;
   }
 
