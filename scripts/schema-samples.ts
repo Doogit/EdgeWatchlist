@@ -60,7 +60,7 @@ const SAFE_PRODUCTS = [
 // CLI sample: the first device of packages/cli/test/fixtures/csv/example.csv.
 const DEVICE = { client: "Acme Ltd", device: "fw-edge-01", vendor: "Fortinet", product: "FortiOS", version: "7.2.5", model: "60F" };
 const DEVICE_LINE = 2; // the device's line in the CLI's example CSV (header is line 1)
-const DEVICE_PRODUCT ={ vendor: "fortinet", product: "fortios" };
+const DEVICE_PRODUCT = { vendor: "fortinet", product: "fortios" };
 
 type Obj = Record<string, unknown>;
 interface CatalogFile {
