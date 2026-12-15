@@ -40,7 +40,7 @@ export interface Profile {
   buildAware?: boolean;
   /** An installed version ending in letters the clean keeps ("6.5.4.4-44v") is unverified against an exact of its release. */
   unreadSuffix?: boolean;
-  /** An installed version this profile cannot read ("4.4.0.16_20240819" for QNAP) is unverified. */
+  /** An installed version this profile cannot read ("4.4.0.16_20240819" for QNAP) is unverified; an exact with one cannot be compared. */
   unreadInstalled?: RegExp;
 }
 
@@ -160,9 +160,11 @@ const qnap: Profile = {
   // The clean writes a build as "+N", so a "+" the vendor wrote would be read as a build: unparsed instead. A "_"
   // ("4.4.0.16_20240819", Qsync Central's build date; "5.1.8.2823_1") and a bracketed release date ("5.7.2 ( 2023/11/23 )")
   // are not read either: unparsed in a statement, and an installed version with one is unverified
-  // (a "+" there is the clean's own build spelling).
+  // (a "+" there is the clean's own build spelling). A "bld" ("5.2.0.2737 beta bld 20240101") and a dotted build
+  // ("5.2.0.2737 build 20240101.1") are not read either: an installed version with one is unverified, and an exact
+  // with one cannot be compared (U2.10f).
   placeholder: /\+|_|\(\s*\d{4}\/\d{2}\/\d{2}\s*\)/,
-  unreadInstalled: /_|\(/,
+  unreadInstalled: /_|\(|\bbld\b|\bbuild\s+\d+\.\d/i,
   // "QuTS hero h5.2.x", "QTS 5.1.8.2823 build 20240712", "QuTS cloud c5.2.4.3041 build 20250211"
   clean: (s) => {
     let value = s.trim();

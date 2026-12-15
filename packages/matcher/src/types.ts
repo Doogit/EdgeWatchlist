@@ -50,6 +50,14 @@ export const RULE_FIELDS = ["kind", "status", "lo", "hi", "hiInclusive", "value"
 // value that matches this; the evaluator refuses one that does.
 export const PROSE = /(<|>|=|\b(and|or|prior|before|earlier|older|later|through|thru|up to|all|versions?|below|above)\b)/i;
 
+// An exact value (as stored) that is not one release, so equality would read every version as outside it (U2.10f,
+// D-21): a list ("7.2.1, 7.2.0"); a wildcard part other than a single trailing ".x" ("7.x.x", "x.2", "7.0-x"); a
+// range word PROSE misses ("upto 7.4.3"); a "v" prefix the clean keeps ("v 7.4.3", "v.7.4.3"); a trailing ".", "-" or
+// "+" ("X15.2.4."); a parenthesised note after a space ("5.1.0 (LD)"; Cisco "15.2(4)M2" has no space). Evaluation
+// only: not part of PROSE, which the normaliser also reads.
+export const UNREAD_EXACT =
+  /[,;]|(?:^|[.\s-])[x*](?=[.\s-])|(?:^|[\s-])[x*]$|\b(?:upto|until|till|onwards?|from|since|to|lower|higher|less|greater|newer|except|latest)\b|^v(?:\.\s*|\s+)\d|[.+-]$|\s\(/i;
+
 export interface Rule {
   kind: RuleKind;
   status: Status;

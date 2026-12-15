@@ -11,6 +11,7 @@ import {
   RULE_KINDS,
   SINGLE_POINT_PARSER,
   STATUSES,
+  UNREAD_EXACT,
   XR_MAINTENANCE_PARSER,
 } from "./types.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
@@ -47,12 +48,17 @@ function compareBuilds(v: string, b: string, buildAware: boolean): number | "inc
   return compareVersions(vBuild, bBuild);
 }
 
-function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean, unreadSuffix = false): Hit {
+/** An exact value that is not one release (UNREAD_EXACT), or a spelling the profile does not read (U2.10f). */
+export const unreadExact = (value: string, profile: Profile): boolean => UNREAD_EXACT.test(value) || profile.unreadInstalled?.test(value) === true;
+
+function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean, unreadSuffix = false, profile = GENERIC): Hit {
   if (rule.kind === "all") return true;
   if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
   if (rule.qualifier && qualifier && normalizeForEquality(rule.qualifier) !== normalizeForEquality(qualifier)) return false;
   if (rule.kind === "exact") {
     const value = rule.value!;
+    // Equality would place every version outside it; it blocks the entry's clear verdicts under rule (a).
+    if (unreadExact(value, profile)) return "incomparable";
     if (isOrderable(v) && isOrderable(value)) {
       const c = compareBuilds(v, value, buildAware);
       // Another build of a listed release (a beta, a re-spin) is not named by the record: neither in nor out
@@ -312,7 +318,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule, buildAware)) || `could not evaluate: ${describeRule(rule, buildAware)}`, rule });
   const clear = (verdict: Verdict): Verdict => unread ?? verdict;
   for (const rule of entry.rules) {
-    const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true);
+    const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
     const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, hit, qualifier, trains));
     if (unplaced && !(hit === true && rule.status === "affected")) unread ??= block(rule, false);
     if (hit === true && rule.status === "affected") {
