@@ -1,0 +1,321 @@
+// U2.10e differential check, NV7 vs NV8 (rule 2: never not_affected or not_listed by mistake).
+// For every generated (record, installed version): where NV7 (fixtures/nv7-matcher, origin/main at NORMALIZER_VERSION
+// "7") says unverified or affected, NV8 (src/) must not say not_affected or not_listed. Records combine the real
+// spellings of each vendor profile (QNAP builds, SonicWall placeholders and suffixes, pfSense -pN, IOS XR
+// maintenance releases, single points, wildcards, reversed ranges), with every default, filer and partial-list
+// flag; installed versions are each value the record names and its neighbours (see nv7-diff.ts). No move is
+// allowed (U2.10e review r11). Seeds are fixed, so a run is deterministic; a failure
+// names its seed. 33 seeds of 400 records (13,200 records, about 900,000 pairs) take about 50 s on one core.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { CnaAffected } from "../src/types.ts";
+import { compare, type DiffRecord, prng, randomRecord, type Violation } from "./nv7-diff.ts";
+import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
+import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
+import { evaluate as e8 } from "../src/evaluate.ts";
+import { normalizeEntry as n8 } from "../src/normalize.ts";
+
+// The last eight are fresh seeds that found the dated-statement moves (QNAP "X_YYYYMMDD" against an installed build,
+// and dated affected or unknown statements); since r11 NV8 leaves those dated spellings unread, so they move nothing.
+const SEEDS = [20261214, 7, 88, ...Array.from({ length: 30 }, (_, i) => 1000 + i), 7000, 7014, 7035, 7042, 7057, 11013, 11018, 13004];
+const RECORDS_PER_SEED = 400;
+
+const report = (violations: Violation[]): string => {
+  const groups = new Map<string, Violation[]>();
+  for (const v of violations) groups.set(v.shape, [...(groups.get(v.shape) ?? []), v]);
+  return [...groups]
+    .map(([shape, vs]) => {
+      const ex = vs.reduce((a, b) => (JSON.stringify(b.record).length < JSON.stringify(a.record).length ? b : a));
+      return `${vs.length} x ${shape}\n    installed ${JSON.stringify(ex.version)}: NV7 ${ex.nv7.status} (${ex.nv7.reason}), NV8 ${ex.nv8.status} (${ex.nv8.reason})\n    record ${JSON.stringify(ex.record)}`;
+    })
+    .join("\n");
+};
+
+const check = (records: DiffRecord[], where = "hand-picked") => {
+  const violations = records.flatMap((r) => compare(r).violations);
+  assert.equal(violations.length, 0, `${where}: NV8 is clearer than NV7 in ${violations.length} pairs:\n${report(violations)}`);
+};
+
+for (const seed of SEEDS) {
+  test(`(+) seed ${seed}: no NV8 verdict is clearer than NV7's on ${RECORDS_PER_SEED} generated records`, () => {
+    const r = prng(seed);
+    check(
+      Array.from({ length: RECORDS_PER_SEED }, () => randomRecord(r)),
+      `seed ${seed}`,
+    );
+  });
+}
+
+const rec = (entries: CnaAffected[], filedByVendor = true, partialList = false): DiffRecord => ({ entries, filedByVendor, partialList });
+const qts = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "QNAP Systems Inc.",
+  product: "QTS",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+const sonic = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "SonicWall",
+  product: "SonicOS",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+const xr = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "Cisco",
+  product: "Cisco IOS XR Software",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+
+// Hand-picked shapes: each U2.10e item, the shapes past review rounds found, and the three causes the seeds found
+// at 78c09f9 (A: an unaffected rule outranks an affected rule NV8 cannot read or compare; B: a SonicWall unread
+// suffix against an exact with its own suffix; C: an unaffected statement NV8 now ignores takes NV7's guard with it).
+const HAND: [string, DiffRecord][] = [
+  [
+    "CVE-2023-39300 #1 QTS shape",
+    rec([qts([{ version: "4.2.6", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" }], "unaffected")]),
+  ],
+  [
+    "CVE-2023-50358 #1 QTS shape",
+    rec([qts([{ version: "4.2.x", status: "affected", lessThan: "4.2.6 build 20240131", versionType: "custom" }], "unaffected")]),
+  ],
+  [
+    "CVE-2024-42028 single point, non-vendor",
+    rec([{ vendor: "Ubiquiti Inc", product: "UniFi Network Application", defaultStatus: "unaffected", versions: [{ version: "8.4.62", status: "affected", lessThanOrEqual: "8.4.62", versionType: "custom" }] }], false),
+  ],
+  ["QNAP two-part value with a build", rec([qts([{ version: "5.2 build 20240808", status: "affected" }], "unaffected")])],
+  ["QNAP reversed range by build", rec([qts([{ version: "5.1.8.2823 build 20240712", status: "affected", lessThan: "5.1.8.2823 build 20240601", versionType: "custom" }])])],
+  ["SonicWall x-run placeholder", rec([sonic([{ version: "7.0.1-5xxx", status: "affected" }, { version: "7.0.1-5035", status: "affected" }])])],
+  ["B: SonicWall unread letter suffix against an exact (installed 6.5.4.4-44vn)", rec([sonic([{ version: "6.5.4.4-44v", status: "affected" }], "unaffected")])],
+  ["IOS XR maintenance release in an exact list", rec([xr([{ version: "7.3.1", status: "affected" }, { version: "7.3.3", status: "affected" }])])],
+  ["pfSense lossy single point", rec([{ vendor: "Netgate", product: "pfSense", versions: [{ version: "2.7.2-RELEASE", status: "affected", lessThanOrEqual: "2.7.2-RELEASE-p1", versionType: "custom" }] }])],
+  [
+    "A: QNAP exact with another build outranked by an unaffected train",
+    rec([qts([{ version: "h5.x", status: "unaffected" }, { version: "5.1.7.2770 build 20240520", status: "affected" }], "affected")]),
+  ],
+  [
+    "A: SonicWall placeholder bound outranked by an unaffected train",
+    rec([sonic([{ version: "6.5.4.4-44sv", status: "affected", lessThan: "7.0.1-5XXX", versionType: "custom" }, { version: "7.0.x", status: "unaffected" }], "affected")]),
+  ],
+  ["B: SonicWall exact with its own suffix, installed adds a letter", rec([sonic([{ version: "7.0.1-5zz", status: "affected" }], "unknown")])],
+  ["C: IOS XR unaffected single point drops the maintenance band", rec([xr([{ version: "7.3.1", status: "unaffected", lessThanOrEqual: "7.3.1", versionType: "custom" }], "unknown")])],
+  // The r10 adversary's findings.
+  ["M1: QNAP non-vendor, only an unaffected '_N' exact", rec([qts([{ version: "5.1.8.2823_1", status: "unaffected" }], "unaffected")], false)],
+  ["M1: QNAP non-vendor, only an unaffected '_N' exact, no default", rec([qts([{ version: "5.1.8.2823_1", status: "unaffected" }])], false)],
+  ["M1: SonicWall non-vendor, only an unaffected placeholder", rec([sonic([{ version: "7.0.1-5xxx", status: "unaffected" }], "unaffected")], false)],
+  [
+    "M1: SonicWall non-vendor, an unaffected placeholder beside an unparsed unaffected range",
+    rec([sonic([{ version: "7.0.1-5xxx", status: "unaffected" }, { version: "6.5.4.4-44n", status: "unaffected", lessThan: "6.5.4.4-44", versionType: "custom" }])], false),
+  ],
+  [
+    "M1: QNAP partial list, second entry only an unaffected '_N' exact",
+    rec(
+      [
+        qts(
+          [
+            { version: "0", status: "unaffected", lessThan: "h5.1.0.2424", versionType: "custom" },
+            { version: "5.1.7.2770 build 20240520", status: "affected", lessThan: "h5.x", versionType: "custom" },
+          ],
+          "unknown",
+        ),
+        qts([{ version: "5.1.8.2823_1", status: "unaffected" }], "unaffected"),
+      ],
+      true,
+      true,
+    ),
+  ],
+  [
+    "M1 beside the CVE-2023-39300 shape (the allow-list must not hide it)",
+    rec([qts([{ version: "4.2.6", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" }], "unaffected"), qts([{ version: "5.1.8.2823_1", status: "unaffected" }], "unaffected")], false),
+  ],
+  ["S2: SonicWall two-part value with a letter the clean keeps", rec([sonic([{ version: "7.0a", status: "affected" }], "unaffected")])],
+  // The r10 adversary 2's S-A: a QNAP range of builds of one release, with no other statement, needs the D-26
+  // catch-all like an exact (NV7 read it as empty, so unverified everywhere).
+  ["S-A: QNAP non-vendor 'X .. < X build N'", rec([qts([{ version: "4.2.6", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" }])], false)],
+  [
+    "S-A: QNAP non-vendor 'X build A .. < X build B'",
+    rec([qts([{ version: "4.2.6 build 20240101", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" }])], false),
+  ],
+  ["S-A: QNAP partial list 'X .. < X build N'", rec([qts([{ version: "4.2.6", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" }])], true, true)],
+  [
+    "S-A: seed 9004, QNAP non-vendor build exact beside an unaffected '5.1.0 .. < 5.1 build N'",
+    rec([qts([{ version: "5.1 build 20240101", status: "affected" }, { version: "5.1.0", status: "unaffected", lessThan: "5.1 build 20240101", versionType: "custom" }])], false),
+  ],
+  // The r10 adversary 2's S-B: moves the r10 gate allowed; since r11 NV8 gives no clear verdict on them, so none is allowed.
+  // Seed 5006 (also 5001, 5017): the only statement is unaffected '4.4.0.16_20240819 ( 2024/08/19 ) .. <= 4.4.0.17'.
+  // An installed 4.4.0.16 with no build date cannot be placed against a lower bound of 4.4.0.16 with one, so the
+  // unaffected statement clears nothing and the record names no other version: not_listed is right (NV7 counted
+  // the date as a fifth part and called 4.4.0.16 less precise than the bound).
+  [
+    "S-B: seed 5006, unaffected range with a dated lower bound",
+    rec([qts([{ version: "4.4.0.16_20240819 ( 2024/08/19 )", status: "unaffected", lessThanOrEqual: "4.4.0.17", versionType: "custom" }])], true, true),
+  ],
+  // Seed 5017: the same dated range beside an affected 4.2.6 under default unaffected: 4.4.0.16 is outside every
+  // affected statement, so the default (unaffected) decides: not_affected is right.
+  [
+    "S-B: seed 5017, dated lower bound beside an affected exact, default unaffected",
+    rec([
+      qts([{ version: "4.2.6", status: "affected" }, { version: "4.4.0.16_20240819", status: "unaffected", lessThanOrEqual: "4.4.0.17", versionType: "custom" }], "unaffected"),
+      qts([{ version: "h5.1.0", status: "unaffected", lessThanOrEqual: "h5.1.0", versionType: "custom" }], "unaffected"),
+    ]),
+  ],
+  // Seed 5025: an unaffected exact '4.4.0.16' with no build stands for every build of 4.4.0.16, so an installed
+  // '4.4.0.16_20240819' is unaffected under default affected; NV7 read the date as a fifth part and missed the exact.
+  [
+    "S-B: seed 5025, unaffected exact with no build against an installed dated build",
+    rec([qts([{ version: "4.4.0.16_20240819", status: "unaffected", lessThanOrEqual: "4.2.6", versionType: "custom" }, { version: "4.4.0.16", status: "unaffected" }], "affected")]),
+  ],
+  // Seed 5025: a partial list under default unaffected with only unaffected statements names nothing affected and is
+  // no exact list (no catch-all): every version is unaffected, so not_affected for 5.1.8.2823 is right (NV7 counted
+  // the date in '5.x .. < 5.1.8.2823_20240712' as a fifth part).
+  [
+    "S-B: seed 5025, partial list with only unaffected statements, default unaffected",
+    rec(
+      [
+        qts(
+          [
+            { version: "5.x", status: "unaffected", lessThan: "5.1.8.2823_20240712", versionType: "custom" },
+            { version: "0", status: "unaffected", lessThan: "5.1.8.2823 build 20240712", versionType: "custom" },
+          ],
+          "unaffected",
+        ),
+      ],
+      true,
+      true,
+    ),
+  ],
+  // Dated statements against an installed build, and dated affected or unknown statements (fresh seeds; each checked
+  // by hand). NV7 read "X_YYYYMMDD" as a fifth version part and an installed "X build B" as less precise than it.
+  // Seed 7014: the only statement is unaffected '5.1.8.2823 .. <= 5.1.8.2823_20240712', default unaffected: every
+  // version is unaffected, so not_affected for '5.1.8.2823 build 20240101' is right.
+  [
+    "seed 7014: unaffected range to a dated build, default unaffected, installed build",
+    rec([qts([{ version: "5.1.8.2823", status: "unaffected", lessThanOrEqual: "5.1.8.2823_20240712", versionType: "custom" }], "unaffected")]),
+  ],
+  // Seed 11013: non-vendor, default unaffected, affected '0 .. < 5.1.8.2823' and the unaffected dated point of build
+  // 20240712: '5.1.8.2823 build 20240101' is past the affected range and another build than the point: not_affected.
+  [
+    "seed 11013: affected range below X beside an unaffected dated point, non-vendor",
+    rec(
+      [
+        qts(
+          [
+            { version: "0", status: "affected", lessThan: "5.1.8.2823", versionType: "custom" },
+            { version: "5.1.8.2823_20240712", status: "unaffected", lessThanOrEqual: "5.1.8.2823_20240712", versionType: "custom" },
+          ],
+          "unaffected",
+        ),
+      ],
+      false,
+    ),
+  ],
+  // Seed 7000: as 11013 with an unknown '0 .. < 4.4.0.16' and the bracketed dated point of 4.4.0.16: not_affected.
+  [
+    "seed 7000: unknown range below X beside an unaffected bracketed dated point, non-vendor",
+    rec(
+      [
+        qts(
+          [
+            { version: "4.4.0.16_20240819 ( 2024/08/19 )", status: "unaffected", lessThanOrEqual: "4.4.0.16_20240819", versionType: "custom" },
+            { version: "0", status: "unknown", lessThan: "4.4.0.16", versionType: "custom" },
+          ],
+          "unaffected",
+        ),
+      ],
+      false,
+    ),
+  ],
+  // Seed 7042: non-vendor, no usable default; '5.1' unknown, the train 'h5.x' affected (so not exact-only, no D-26
+  // catch-all) and unaffected '4.4.0.16 .. <= 4.4.0.16_20240819': '4.4.0.16 build 20240101' is named by no affected or
+  // unknown statement: not_listed.
+  [
+    "seed 7042: unaffected range to a dated build beside a train, non-vendor",
+    rec(
+      [
+        qts(
+          [
+            { version: "5.1", status: "unknown" },
+            { version: "h5.x", status: "affected" },
+            { version: "4.4.0.16", status: "unaffected", lessThanOrEqual: "4.4.0.16_20240819", versionType: "custom" },
+          ],
+          "unknown",
+        ),
+      ],
+      false,
+    ),
+  ],
+  // Seed 7057: vendor, default unaffected; unknown '4.4.0.16 .. <= 5.1.8.2823 build 20240712', unaffected '0 .. <
+  // 5.1.8.2823' and the unaffected dated point of 4.4.0.16: NV7 and NV8 both give not_affected without the dated point
+  // (the listed unaffected range outranks the overlapping unknown one), and the point names another build.
+  [
+    "seed 7057: unaffected dated point beside an unaffected range over an unknown one",
+    rec([
+      qts(
+        [
+          { version: "4.4.0.16", status: "unknown", lessThanOrEqual: "5.1.8.2823 build 20240712", versionType: "custom" },
+          { version: "0", status: "unaffected", lessThan: "5.1.8.2823", versionType: "custom" },
+          { version: "4.4.0.16_20240819 ( 2024/08/19 )", status: "unaffected", lessThanOrEqual: "4.4.0.16_20240819 ( 2024/08/19 )", versionType: "custom" },
+        ],
+        "unaffected",
+      ),
+    ]),
+  ],
+  // Seed 7035: vendor, an unknown point of build 20240712 of 5.1.8.2823 (written once dated, once with ' build'), and
+  // an unaffected reversed range NV8 cannot read: the installed '6.1.8.2823_20240712' is a dated spelling NV8 does not
+  // read, so NV8 gives unverified (as NV7 does).
+  [
+    "seed 7035: unknown dated point, later release installed",
+    rec([
+      qts(
+        [
+          { version: "5.1.8.2823_20240712", status: "unknown", lessThanOrEqual: "5.1.8.2823 build 20240712", versionType: "custom" },
+          { version: "h5.x", status: "unaffected", lessThanOrEqual: "4.2.6 build 20240618", versionType: "custom" },
+        ],
+        "unknown",
+      ),
+    ]),
+  ],
+  // Seed 13004: the same unknown dated point beside other statements of the second entry; '5.4.0.16' is above 5.1.8.2823
+  // and above every affected or unknown statement, but the entry holds a statement NV8 cannot read (the dated point), so
+  // NV8 gives unverified (as NV7 does).
+  [
+    "seed 13004: unknown dated point among other statements, later release installed",
+    rec([
+      qts([{ version: "5.1.x", status: "affected", lessThan: "5.1.x", versionType: "custom" }]),
+      qts(
+        [
+          { version: "0", status: "unknown", lessThan: "4.2.6 build 20240618", versionType: "custom" },
+          { version: "4.4.0.16", status: "affected", lessThanOrEqual: "5.2 build 20240808", versionType: "custom" },
+          { version: "4.2.6", status: "unaffected" },
+          { version: "5.1.8.2823_20240712", status: "unknown", lessThanOrEqual: "5.1.8.2823 build 20240712", versionType: "custom" },
+        ],
+        "unaffected",
+      ),
+    ]),
+  ],
+];
+
+for (const [name, r] of HAND) {
+  test(`(+) hand-picked: ${name}: no NV8 verdict is clearer than NV7's`, () => check([r]));
+}
+
+const nv7Of = (r: DiffRecord, version: string) =>
+  e7(
+    r.entries.map((e) => n7(e, r)),
+    { version, versionPattern: "^.+$" },
+  );
+const nv8Of = (r: DiffRecord, version: string) =>
+  e8(
+    r.entries.map((e) => n8(e, r)),
+    { version, versionPattern: "^.+$" },
+  );
+
+
+test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is a violation", () => {
+  // CVE-2023-39300 #1: NV7 read '4.2.6 .. < 4.2.6 build 20240618' as empty (unverified for every version). Under NV8
+  // the build never clears, so the fix build is unverified too: no violation, and no allow-list to pass it.
+  const r = HAND[0][1];
+  const fix = "4.2.6 build 20240618";
+  assert.equal(nv7Of(r, fix).status, "unverified");
+  assert.equal(nv8Of(r, fix).status, "unverified");
+  assert.deepEqual(compare(r, [fix]).violations, []);
+});

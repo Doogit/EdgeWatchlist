@@ -41,7 +41,8 @@ import {
 import * as parseModule from "./parse.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { normalizeEntry, type NormalizeOptions } from "../../../packages/matcher/src/normalize.ts";
-import type { CnaAffected } from "../../../packages/matcher/src/types.ts";
+import type { CnaAffected, NormalizedEntry } from "../../../packages/matcher/src/types.ts";
+import { evaluate } from "../../../packages/matcher/src/evaluate.ts";
 
 // ------------------------------------------------------------------ helpers
 
@@ -1125,6 +1126,189 @@ Deno.test("U2.10d (+) a WatchGuard two-part head keeps exact_only true: the open
   const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "watchguard");
   const cna = row.entries.filter((e) => e.container === "cna");
   ok(cna[0].rules.some((r) => r.parser === "generic:open-head"), "open-head rule present");
+  eq(cna[0].exact_only, true, "exact_only");
+});
+
+Deno.test("U2.10e (+/-) a single point ('X .. <= X') counts as an exact for exact_only, as in normalizeEntry", async () => {
+  const shaped = async (versions: Json[]) => {
+    const rec = clone(watchguardRec) as Json;
+    rec.containers.cna.affected = [{ vendor: "WatchGuard", product: "Fireware OS", defaultStatus: "unaffected", versions }];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "watchguard");
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  const point = await shaped([{ version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" }]);
+  ok(point.rules.some((r) => r.parser === "generic:single-point"), "single-point rule present");
+  eq(point.exact_only, true, "a lone single point is exact-only");
+  const withExact = await shaped([
+    { version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" },
+    { version: "12.3.1", status: "affected" },
+  ]);
+  eq(withExact.exact_only, true, "a single point beside an exact is exact-only");
+  // Negative: a real range beside the point.
+  const ranged = await shaped([
+    { version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" },
+    { version: "12.0", lessThan: "12.1", status: "affected" },
+  ]);
+  eq(ranged.exact_only, false, "a real range makes the entry more than exact-only");
+});
+
+Deno.test("U2.10e (+/-) a QNAP single point with a build and no exact rule counts for exact_only", async () => {
+  const shaped = async (versions: Json[]) => {
+    const rec = clone(qnapRec) as Json;
+    rec.containers.cna.affected = [{ vendor: "QNAP Systems Inc.", product: "Hybrid Backup Sync", defaultStatus: "unaffected", versions }];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "qnap");
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  for (const version of ["5.1.8.2823", "5.1.8.2823 build 20240712"]) {
+    const e = await shaped([{ version, lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" }]);
+    ok(!e.rules.some((r) => r.kind === "exact"), `${version}: no exact rule (the point is a range plus '< X')`);
+    ok(e.rules.some((r) => r.parser === "generic:single-point"), `${version}: single-point rule present`);
+    eq(e.exact_only, true, `${version}: a lone QNAP single point is exact-only`);
+  }
+  // Negative: the same point beside a real range.
+  const ranged = await shaped([
+    { version: "5.1.8.2823", lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" },
+    { version: "5.0.0", lessThan: "5.0.1", status: "affected" },
+  ]);
+  eq(ranged.exact_only, false, "a real range makes the entry more than exact-only");
+});
+
+Deno.test("U2.10e (+/-) an unaffected statement naming one release ('X .. <= X', a QNAP build point) counts for exact_only", async () => {
+  const shaped = async (versions: Json[]) => {
+    const rec = clone(qnapRec) as Json;
+    rec.containers.cna.affected = [{ vendor: "QNAP Systems Inc.", product: "Hybrid Backup Sync", defaultStatus: "unaffected", versions }];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "qnap");
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  for (const [version, upper] of [
+    ["5.1.8.2823", "5.1.8.2823"],
+    ["5.1.8.2823 build 20240712", "5.1.8.2823 build 20240712"],
+  ]) {
+    const e = await shaped([{ version, lessThanOrEqual: upper, status: "unaffected" }]);
+    eq(e.exact_only, true, `${version} .. <= ${upper}: exact-only`);
+  }
+  // r11: the dated QNAP spelling "_YYYYMMDD" is unparsed under NV8, so the statement's upper bound cannot be read and
+  // it no longer names one release: exact_only is false (was true). Safe: an unparsed rule blocks every clear verdict
+  // (NV8 rule (a)), so the stored entry gives unverified for the named release and for an unlisted one, never
+  // not_affected or not_listed. Checked through the matcher below.
+  const dated = await shaped([{ version: "5.1.8.2823", lessThanOrEqual: "5.1.8.2823_20240712", status: "unaffected" }]);
+  eq(dated.exact_only, false, "5.1.8.2823 .. <= 5.1.8.2823_20240712: not exact-only (dated spelling unparsed)");
+  ok(dated.has_unparsed, "the dated statement is unparsed");
+  const stored = { vendor: dated.vendor_raw, product: dated.product_raw, defaultStatus: dated.default_status, rules: dated.rules, profile: "qnap", platforms: dated.platforms };
+  for (const version of ["5.1.8.2823", "5.1.8.2822", "5.2.0.2850", "4.0.0.1", "5.1.8.2823 build 20240712"]) {
+    const v = evaluate([stored as NormalizedEntry], { version, versionPattern: "^\\d\\.\\d\\.\\d\\.\\d{1,4}(?: build \\d{8})?$" });
+    eq(v.status, "unverified", `${version}: the unparsed dated statement blocks a clear verdict`);
+    ok(v.reason.startsWith("could not evaluate: unparsed"), `${version}: unverified from the unparsed rule, not the pattern (${v.reason})`);
+  }
+  // Negative: an unaffected statement over two releases (reversed, so unparsed) names no one version.
+  const two = await shaped([{ version: "5.1.8.2823", lessThanOrEqual: "5.0.1", status: "unaffected" }]);
+  eq(two.exact_only, false, "a two-release statement is no one version");
+});
+
+Deno.test("U2.10e (+/-) under default affected a QNAP single point still counts for exact_only, as a generic one does", async () => {
+  const shaped = async (rec0: Json, entry: Json, slug: string) => {
+    const rec = clone(rec0) as Json;
+    rec.containers.cna.affected = [{ ...entry, defaultStatus: "affected" }];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), slug);
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  for (const version of ["5.1.8.2823", "5.1.8.2823 build 20240712"]) {
+    const versions = [{ version, lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" }];
+    const e = await shaped(qnapRec, { vendor: "QNAP Systems Inc.", product: "Hybrid Backup Sync", versions }, "qnap");
+    ok(!e.rules.some((r) => r.parser === "generic:single-point"), `${version}: the '< X' is dropped under default affected`);
+    eq(e.exact_only, true, `${version}: a lone QNAP single point is exact-only under default affected`);
+  }
+  const generic = await shaped(watchguardRec, { vendor: "WatchGuard", product: "Fireware OS", versions: [{ version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" }] }, "watchguard");
+  eq(generic.exact_only, true, "a generic single point is exact-only under default affected");
+  // A range between two builds of one release names that release only, so it counts as an exact (r10 adversary 2
+  // S-A); a real range beside the point is not exact-only.
+  const builds = await shaped(qnapRec, { vendor: "QNAP Systems Inc.", product: "Hybrid Backup Sync", versions: [{ version: "5.1.8.2823 build 20240601", lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" }] }, "qnap");
+  eq(builds.exact_only, true, "a range between two builds of one release is exact-only");
+  const ranged = await shaped(qnapRec, {
+    vendor: "QNAP Systems Inc.",
+    product: "Hybrid Backup Sync",
+    versions: [
+      { version: "5.1.8.2823", lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" },
+      { version: "5.0.0", lessThan: "5.0.1", status: "affected" },
+    ],
+  }, "qnap");
+  eq(ranged.exact_only, false, "a real range makes the entry more than exact-only");
+});
+
+Deno.test("U2.10e (+/-) a statement with a point's text but not its comparator ('X .. < X') is no single point for exact_only", async () => {
+  const shaped = async (rec0: Json, entry: Json, slug: string, defaultStatus?: string) => {
+    const rec = clone(rec0) as Json;
+    rec.containers.cna.affected = [{ ...entry, ...(defaultStatus ? { defaultStatus } : {}) }];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), slug);
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  for (const def of ["unaffected", undefined, "affected"]) {
+    // The '<' twin is an empty range: an unparsed affected rule that blocks every version.
+    for (const status of ["affected", "unknown"]) {
+      const e = await shaped(watchguardRec, {
+        vendor: "WatchGuard",
+        product: "Fireware OS",
+        versions: [
+          { version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" },
+          { version: "12.5.1", lessThan: "12.5.1", status },
+        ],
+      }, "watchguard", def);
+      ok(e.has_unparsed, `${def} ${status}: the '<' twin is unparsed`);
+      eq(e.exact_only, false, `${def} ${status}: an unparsed affected or unknown statement makes the entry more than exact-only`);
+    }
+    // QNAP: 'X .. < X build N' is no single point, but it names builds of one release only, so it counts as an exact
+    // as in normalizeEntry (r10 adversary 2 S-A); a range over two releases does not.
+    const q = await shaped(qnapRec, {
+      vendor: "QNAP Systems Inc.",
+      product: "Hybrid Backup Sync",
+      versions: [
+        { version: "5.1.8.2823", lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" },
+        { version: "5.1.8.2823", lessThan: "5.1.8.2823 build 20240712", status: "affected" },
+      ],
+    }, "qnap", def);
+    eq(q.exact_only, true, `${def}: a QNAP range of builds of one release counts as an exact`);
+    const two = await shaped(qnapRec, {
+      vendor: "QNAP Systems Inc.",
+      product: "Hybrid Backup Sync",
+      versions: [
+        { version: "5.1.8.2823", lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" },
+        { version: "5.1.7.2770", lessThan: "5.1.8.2823 build 20240712", status: "affected" },
+      ],
+    }, "qnap", def);
+    eq(two.exact_only, false, `${def}: a QNAP range over two releases makes the entry more than exact-only`);
+  }
+  // Negative: the point alone stays exact-only.
+  const alone = await shaped(watchguardRec, { vendor: "WatchGuard", product: "Fireware OS", versions: [{ version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" }] }, "watchguard", "unaffected");
+  eq(alone.exact_only, true, "a lone single point is exact-only");
+});
+
+Deno.test("U2.10e r10 adversary 2 (+/-) N-c: an unreadable unaffected exact counts for exact_only, as in normalizeEntry", async () => {
+  const shaped = async (entry: Json) => {
+    const rec = clone(qnapRec) as Json;
+    rec.containers.cna.affected = [entry];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "qnap");
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  const hbs = (versions: Json[]) => ({ vendor: "QNAP Systems Inc.", product: "Hybrid Backup Sync", defaultStatus: "unaffected", versions });
+  const unread = await shaped(hbs([{ version: "5.1.8.2823_1", status: "unaffected" }]));
+  ok(unread.has_unparsed, "'5.1.8.2823_1' is unparsed");
+  eq(unread.exact_only, true, "an unreadable unaffected statement with no upper bound names one version");
+  const beside = await shaped(hbs([{ version: "5.1.8.2823_1", status: "unaffected" }, { version: "5.2.0.2850", status: "affected" }]));
+  eq(beside.exact_only, true, "beside a real exact");
+  // Negatives: an unreadable range (it has an upper bound) is no exact; an unreadable affected exact is not counted
+  // (it blocks every version anyway) and makes the entry more than exact-only.
+  const range = await shaped(hbs([{ version: "0", lessThan: "5.1.8.2823_1", status: "unaffected" }]));
+  eq(range.exact_only, false, "an unreadable unaffected range");
+  const affected = await shaped(hbs([{ version: "5.1.8.2823_1", status: "affected" }, { version: "5.2.0.2850", status: "affected" }]));
+  eq(affected.exact_only, false, "an unreadable affected exact");
+});
+
+Deno.test("U2.10e (+) an IOS XR exact list with no default keeps exact_only true: its maintenance band is not a CNA statement", async () => {
+  const rec = clone(ciscoRec) as Json;
+  rec.containers.cna.affected = [{ vendor: "Cisco", product: "Cisco IOS XR Software", versions: [{ version: "7.3.1", status: "affected" }, { version: "7.3.2", status: "affected" }] }];
+  const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), "cisco");
+  const cna = row.entries.filter((e) => e.container === "cna");
+  ok(cna[0].rules.some((r) => r.parser === "cisco:xr-maintenance"), "maintenance band present");
   eq(cna[0].exact_only, true, "exact_only");
 });
 

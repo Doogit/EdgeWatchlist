@@ -589,8 +589,9 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // - cisco-finesse: CVE-2024-20404 and CVE-2024-20405 list only 12.6(2) builds while the advisory covers 11.6(1) and
 //   earlier trains, so those give not_listed (r6 M2).
 // - unifi-network-application: CVE-2024-42028 writes "version 8.4.62, lessThanOrEqual 8.4.62" under defaultStatus
-//   unaffected, meaning "8.4.62 and earlier"; it parses as a single point, so 8.3.x or 7.x would give not_affected.
-//   Waits for a matcher rule that treats this equal-bound lessThanOrEqual shape as unparsed.
+//   unaffected, meaning "8.4.62 and earlier". Before NORMALIZER_VERSION 8 it parsed as a single point, so 8.3.x or 7.x
+//   gave not_affected; since U2.10e earlier versions are unverified (pinned below), so the hold reason is gone and the
+//   hold waits only for a re-check of the product's records.
 // - ltu-ptp: one record (CVE-2026-116837, 0 to < 1.5.7); whether LTU PTP radios also run a 2.x firmware line (as
 //   LTU PTMP does) is unchecked, and such a version would be cleared.
 // - unifi-protect-application: CVE-2026-21633 and CVE-2026-21634 write "6.1.79 < 6.2.72" while the description says
@@ -706,9 +707,15 @@ for (const [id, slug, version, want] of [
   ["CVE-2025-68404", "qurouter", "2.6.4.1", "not_affected"],
   ["CVE-2025-68404", "qurouter", "2.6.4.0", "affected"],
   ["CVE-2026-22896", "network-virtual-switch", "QuTS hero h5.2.1.2928", "affected"],
-  ["CVE-2026-22896", "network-virtual-switch", "QuTS cloud c5.2.4.3041", "not_affected"],
-  ["CVE-2025-29895", "qsync-central", "5.0.0.3_20260119", "affected"],
-  ["CVE-2025-29895", "qsync-central", "5.0.0.4_20260120", "not_affected"],
+  // U2.10e item 3: the bound is "< c5.2.4.3041 build 20250211", so the fix release without a build cannot be placed.
+  ["CVE-2026-22896", "network-virtual-switch", "QuTS cloud c5.2.4.3041", "unverified"],
+  ["CVE-2026-22896", "network-virtual-switch", "QuTS cloud c5.2.4.3041 build 20250211", "not_affected"],
+  // r11: QNAP dated spellings ("_YYYYMMDD") are unparsed under NV8, so the installed version is "version format not
+  // recognised" and unverified (was affected / not_affected). The undated 5.0.0.3 / 5.0.0.4 pins below keep the verdicts.
+  ["CVE-2025-29895", "qsync-central", "5.0.0.3_20260119", "unverified"],
+  ["CVE-2025-29895", "qsync-central", "5.0.0.4_20260120", "unverified"],
+  ["CVE-2025-29895", "qsync-central", "5.0.0.3", "affected"],
+  ["CVE-2025-29895", "qsync-central", "5.0.0.4", "not_affected"],
   ["CVE-2026-50612", "qumagie", "2.9.1", "affected"],
   ["CVE-2026-50612", "qumagie", "2.9.2", "not_affected"],
   ["CVE-2026-41545", "qumagie", "2.9.0", "affected"],
@@ -788,8 +795,6 @@ for (const [id, entries, slug, version] of [
   ["CVE-2026-21633", PROTECT_21633, "unifi-protect-application", "6.0.34"],
   ["CVE-2026-21633", PROTECT_21633, "unifi-protect-application", "5.3.45"],
   ["CVE-2025-52665", ACCESS_52665, "unifi-access-application", "4.0.20"],
-  // CVE-2024-42028: "8.4.62 and earlier", written as 8.4.62 to <= 8.4.62 (one point).
-  ["CVE-2024-42028", NETWORK_42028, "unifi-network-application", "8.3.32"],
   // CVE-2026-116837: LTU PTP 0 to < 1.5.7; a 2.x line, if PTP radios run one, would be cleared.
   ["CVE-2026-116837", LTU_PTP_116837, "ltu-ptp", "2.4.2"],
 ] as const)
@@ -797,6 +802,12 @@ for (const [id, entries, slug, version] of [
     assert.ok(get(slug).version_pattern == null, `${slug} must stay held`);
     assert.equal(evaluate(entries.map((a) => normalizeEntry(a)), { version, versionPattern: UNIFI }).status, "not_affected");
   });
+// CVE-2024-42028: "8.4.62 and earlier", written as 8.4.62 to <= 8.4.62 (one point). Since NORMALIZER_VERSION 8 (U2.10e) the
+// single-point shape keeps 8.4.62 affected and makes an earlier version unverified, not cleared: the hold reason is gone, and
+// unifi-network-application may take the pattern after a re-check (the catalog still holds it here).
+test("H-why: CVE-2024-42028 unifi-network-application 8.3.32 is unverified under the UniFi pattern (hold reason gone)", () => {
+  assert.equal(evaluate(NETWORK_42028.map((a) => normalizeEntry(a)), { version: "8.3.32", versionPattern: UNIFI }).status, "unverified");
+});
 
 // QTS pins on real QNAP-filed records (qts-cves.json, copied from the hosted records; CVE data is parsed, never run).
 // Each version is accepted by the qts pattern, so the verdict comes from the record, not from a missing or rejecting
@@ -837,8 +848,10 @@ for (const [id, version, want] of [
   ["CVE-2024-32771", "QTS 5.2.0.2851 build 20240808", "unverified"],
   // unparsed "4.5.x, 4.4.x .." row
   ["CVE-2023-50358", "QTS 5.2.0.2851 build 20240808", "unverified"],
-  // unverified from the empty "4.2.6 .. < 4.2.6 build 20240618" row; a matcher that keeps the QNAP build as an ordering
-  // token parses that row and gives not_affected, which is right ("legacy QTS" only): update this pin then.
+  // every affected range is a legacy 4.x train and a second entry lists 5.x as unaffected. The "4.2.6 .. < 4.2.6 build
+  // 20240618" row parses under NV8, but its bound differs from its start only by a build, and NV8 (r11) lets a
+  // build-decided rule give only affected: the matcher reports "could not evaluate" for it, and an unplaced rule blocks
+  // every clear verdict. So unverified, as under NV7 (was not_affected earlier in this PR).
   ["CVE-2023-39300", "QTS 5.2.1.2930 build 20241025", "unverified"],
 ] as const)
   test(`N5 evaluate: ${id} qts ${version} is ${want}`, () => {

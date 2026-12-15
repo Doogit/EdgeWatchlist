@@ -182,11 +182,12 @@ test("(+/-) exclusive range with lo >= hi (CVE-2025-23091 equal bounds, syntheti
   assert.equal(status(syn, "4.1.13"), "not_affected");
   assert.equal(status(syn, "4.0.9"), "not_affected");
 
-  // Negative: an inclusive range with equal bounds is one version, not unparsed.
+  // An inclusive range with equal bounds may mean "4.1.13 and earlier" since U2.10e item 4 (CVE-2024-42028; review
+  // r1 S2): 4.1.13 affected, earlier unverified, later follows the default.
   const incl = ubnt({ version: "4.1.13", lessThanOrEqual: "4.1.13" });
-  assert.deepEqual(incl.rules.map((r) => [r.kind, r.lo, r.hi, r.hiInclusive]), [["range", "4.1.13", "4.1.13", true]]);
+  assert.deepEqual(incl.rules.map((r) => [r.kind, r.parser]), [["exact", "generic:range"], ["range", "generic:single-point"]]);
+  assert.equal(status(incl, "4.1.12"), "unverified");
   assert.equal(status(incl, "4.1.13"), "affected");
-  assert.equal(status(incl, "4.1.12"), "not_affected");
   assert.equal(status(incl, "4.2.0"), "not_affected");
 });
 
@@ -352,7 +353,7 @@ test("(+/-) pfSense -pN on an unaffected lower bound or exact value (affected < 
   assert.equal(pfStatus(exactFixed, "26.07"), "affected");
 });
 
-test("(+/-) reversed inclusive range (lessThanOrEqual below version; Ubiquiti and generic) is unparsed and never not_affected; lo == hi with <= stays one affected version", () => {
+test("(+/-) reversed inclusive range (lessThanOrEqual below version; Ubiquiti and generic) is unparsed and never not_affected; lo == hi with <= keeps lo affected and makes earlier versions unverified (U2.10e item 4)", () => {
   // C: Ubiquiti 4.1.13 .. <= 4.1.11.
   const c = ubnt({ version: "4.1.13", lessThanOrEqual: "4.1.11" });
   for (const v of ["4.1.10", "4.1.11", "4.1.12", "4.1.13", "4.2.0"]) assert.equal(status(c, v), "unverified", `C ${v}`);
@@ -362,12 +363,13 @@ test("(+/-) reversed inclusive range (lessThanOrEqual below version; Ubiquiti an
   for (const v of ["1.8", "1.9", "2.0", "2.1"]) assert.equal(status(c2, v), "unverified", `C2 ${v}`);
   assert.deepEqual(c2.rules.map((r) => r.kind), ["unparsed"]);
 
-  // Negative: equal bounds with <= (also equal by comparison only) are one affected version.
+  // Equal bounds with <= (also equal by comparison only) may mean "X and earlier" since U2.10e item 4
+  // (CVE-2024-42028): X affected, earlier unverified, later follows the default.
   for (const hi of ["4.1.13", "4.1.13.0"]) {
     const one = ubnt({ version: "4.1.13", lessThanOrEqual: hi });
-    assert.deepEqual(one.rules.map((r) => r.kind), ["range"], hi);
+    assert.deepEqual(one.rules.map((r) => [r.kind, r.parser]), [["exact", "generic:range"], ["range", "generic:single-point"]], hi);
+    assert.equal(status(one, "4.1.12"), "unverified", hi);
     assert.equal(status(one, "4.1.13"), "affected", hi);
-    assert.equal(status(one, "4.1.12"), "not_affected", hi);
     assert.equal(status(one, "4.1.14"), "not_affected", hi);
   }
   // Negative: an ordinary inclusive range is unchanged.
@@ -433,7 +435,10 @@ test("(+/-) D-26 keeps its catch-all beside inert unaffected rules (non-vendor e
       { filedByVendor: true },
     );
     assert.equal(own.rules.some(isD26), false, `N3 own ${other}`);
-    assert.equal(status(own, "2.7.2"), "not_affected", `N3 own ${other}`);
+    // U2.10e r11 re-pin: "2.9.0 and later" is an unparsed statement, and under NV8 a statement that cannot be read
+    // for the version blocks a clear verdict, so the vendor's default no longer clears 2.7.2 (was not_affected).
+    // "n/a" carries no version (unspecified), so the default still stands.
+    assert.equal(status(own, "2.7.2"), other === "n/a" ? "not_affected" : "unverified", `N3 own ${other}`);
   }
 
   // N4: vendor-filed, affected 0 .. < 26.07.1 plus exact unaffected 26.07.1-RELEASE-p2. Only p2 is named as
@@ -472,12 +477,20 @@ test("(+/-) D-26 keeps its catch-all beside inert unaffected rules (non-vendor e
   );
   assert.equal(ranged.rules.some(isD26), false);
   assert.equal(status(ranged, "2.7.2"), "not_affected");
-  // Negative: only inert unaffected rules and no real exact rule: no catch-all.
+  // Only an unaffected statement with no upper bound that could not be read: it still names one version, so it counts
+  // as an exact and the entry gets the catch-all (U2.10e review r10 adversary M1; was: no catch-all, every version
+  // not_affected). Negative: an entry with only an unreadable unaffected range gets none.
   const inert = normalizeEntry(
     { vendor: "Netgate", product: "pfSense CE", defaultStatus: "unaffected", versions: [{ version: "2.9.0 and later", status: "unaffected" }] },
     { filedByVendor: false },
   );
-  assert.equal(inert.rules.some(isD26), false);
+  assert.equal(inert.rules.some(isD26), true);
+  assert.equal(status(inert, "2.7.2"), "unverified");
+  const inertRange = normalizeEntry(
+    { vendor: "Netgate", product: "pfSense CE", defaultStatus: "unaffected", versions: [{ version: "2.9.0", lessThan: "2.8.0", status: "unaffected" }] },
+    { filedByVendor: false },
+  );
+  assert.equal(inertRange.rules.some(isD26), false);
 });
 
 // ---------------------------------------------------------------------------------------------------------

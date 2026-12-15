@@ -23,7 +23,7 @@ test("every pilot record normalises with no unparsed rules", () => {
         if (r.kind === "unparsed") bad.push(`${f.id} ${e.product}: ${JSON.stringify(r.raw)}`);
       }
   assert.equal(fixtures.length, 402);
-  assert.equal(rules, 13440);
+  assert.equal(rules, 13458);
   assert.deepEqual(bad, []);
 });
 
