@@ -4,14 +4,19 @@
 // spellings of each vendor profile (QNAP builds, SonicWall placeholders and suffixes, pfSense -pN, IOS XR
 // maintenance releases, single points, wildcards, reversed ranges), with every default, filer and partial-list
 // flag; installed versions are each value the record names and its neighbours (see nv7-diff.ts). The only
-// allowed moves are the checked QTS build-order shape (checkedQtsMove). Seeds are fixed, so a run is deterministic.
+// allowed moves are the checked QNAP shapes (checkedQtsMove). Seeds are fixed, so a run is deterministic; a failure
+// names its seed. 33 seeds of 400 records (13,200 records, about 900,000 pairs) take about 50 s on one core.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { CnaAffected } from "../src/types.ts";
-import { compare, type DiffRecord, prng, randomRecord, type Violation } from "./nv7-diff.ts";
+import { checkedQtsMove, compare, type DiffRecord, prng, randomRecord, type Violation } from "./nv7-diff.ts";
+import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
+import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
+import { evaluate as e8 } from "../src/evaluate.ts";
+import { normalizeEntry as n8 } from "../src/normalize.ts";
 
-const SEEDS = [20261214, 7, 88];
-const RECORDS_PER_SEED = 600;
+const SEEDS = [20261214, 7, 88, ...Array.from({ length: 30 }, (_, i) => 1000 + i)];
+const RECORDS_PER_SEED = 400;
 
 const report = (violations: Violation[]): string => {
   const groups = new Map<string, Violation[]>();
@@ -24,15 +29,18 @@ const report = (violations: Violation[]): string => {
     .join("\n");
 };
 
-const check = (records: DiffRecord[]) => {
+const check = (records: DiffRecord[], where = "hand-picked") => {
   const violations = records.flatMap((r) => compare(r).violations);
-  assert.equal(violations.length, 0, `NV8 is clearer than NV7 in ${violations.length} pairs:\n${report(violations)}`);
+  assert.equal(violations.length, 0, `${where}: NV8 is clearer than NV7 in ${violations.length} pairs:\n${report(violations)}`);
 };
 
 for (const seed of SEEDS) {
   test(`(+) seed ${seed}: no NV8 verdict is clearer than NV7's on ${RECORDS_PER_SEED} generated records`, () => {
     const r = prng(seed);
-    check(Array.from({ length: RECORDS_PER_SEED }, () => randomRecord(r)));
+    check(
+      Array.from({ length: RECORDS_PER_SEED }, () => randomRecord(r)),
+      `seed ${seed}`,
+    );
   });
 }
 
@@ -88,6 +96,36 @@ const HAND: [string, DiffRecord][] = [
   ],
   ["B: SonicWall exact with its own suffix, installed adds a letter", rec([sonic([{ version: "7.0.1-5zz", status: "affected" }], "unknown")])],
   ["C: IOS XR unaffected single point drops the maintenance band", rec([xr([{ version: "7.3.1", status: "unaffected", lessThanOrEqual: "7.3.1", versionType: "custom" }], "unknown")])],
+  // The r10 adversary's findings.
+  ["M1: QNAP non-vendor, only an unaffected '_N' exact", rec([qts([{ version: "5.1.8.2823_1", status: "unaffected" }], "unaffected")], false)],
+  ["M1: QNAP non-vendor, only an unaffected '_N' exact, no default", rec([qts([{ version: "5.1.8.2823_1", status: "unaffected" }])], false)],
+  ["M1: SonicWall non-vendor, only an unaffected placeholder", rec([sonic([{ version: "7.0.1-5xxx", status: "unaffected" }], "unaffected")], false)],
+  [
+    "M1: SonicWall non-vendor, an unaffected placeholder beside an unparsed unaffected range",
+    rec([sonic([{ version: "7.0.1-5xxx", status: "unaffected" }, { version: "6.5.4.4-44n", status: "unaffected", lessThan: "6.5.4.4-44", versionType: "custom" }])], false),
+  ],
+  [
+    "M1: QNAP partial list, second entry only an unaffected '_N' exact",
+    rec(
+      [
+        qts(
+          [
+            { version: "0", status: "unaffected", lessThan: "h5.1.0.2424", versionType: "custom" },
+            { version: "5.1.7.2770 build 20240520", status: "affected", lessThan: "h5.x", versionType: "custom" },
+          ],
+          "unknown",
+        ),
+        qts([{ version: "5.1.8.2823_1", status: "unaffected" }], "unaffected"),
+      ],
+      true,
+      true,
+    ),
+  ],
+  [
+    "M1 beside the CVE-2023-39300 shape (the allow-list must not hide it)",
+    rec([qts([{ version: "4.2.6", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" }], "unaffected"), qts([{ version: "5.1.8.2823_1", status: "unaffected" }], "unaffected")], false),
+  ],
+  ["S2: SonicWall two-part value with a letter the clean keeps", rec([sonic([{ version: "7.0a", status: "affected" }], "unaffected")])],
 ];
 
 for (const [name, r] of HAND) {
@@ -100,4 +138,75 @@ test("(-) the checked QTS moves are allowed, and they are real moves", () => {
   const res = compare(r, ["4.2.6 build 20240301", "4.2.6 build 20240618"]);
   assert.equal(res.violations.length, 0);
   assert.equal(res.allowed, 1, "4.2.6 build 20240618: NV7 unverified, NV8 not_affected, allowed as build order");
+});
+
+const nv7Of = (r: DiffRecord, version: string) =>
+  e7(
+    r.entries.map((e) => n7(e, r)),
+    { version, versionPattern: "^.+$" },
+  );
+const nv8Of = (r: DiffRecord, version: string) =>
+  e8(
+    r.entries.map((e) => n8(e, r)),
+    { version, versionPattern: "^.+$" },
+  );
+
+test("(-) r10 adversary S1: the empty-statement clause allows only moves that statement causes", () => {
+  // Entry 1 is the CVE-2023-39300 shape (NV7 unverified for every version); entry 2 alone makes NV7 unverified too
+  // (non-vendor, exact-only). A clear NV8 verdict for 5.2.0.2850 would come from entry 2, so it is not allowed.
+  const r = HAND.find(([name]) => name.startsWith("M1 beside"))?.[1] as DiffRecord;
+  for (const v of ["5.2.0.2850", "4.5.4.1000"]) {
+    const nv7 = nv7Of(r, v);
+    assert.equal(nv7.status, "unverified", v);
+    assert.equal(checkedQtsMove(r, v, nv7), false, v);
+  }
+  // With entry 1 alone, the same versions are its moves, and allowed.
+  const alone = rec([r.entries[0]], false);
+  assert.equal(checkedQtsMove(alone, "5.2.0.2850", nv7Of(alone, "5.2.0.2850")), true);
+});
+
+test("(-) r10 adversary S1: a QTS build range 'X build A .. < X build B' moves versions outside it, as the record says", () => {
+  // Only builds 20240601 up to 20240712 of 5.1.8.2823 are affected; no default. NV7 read 'X .. < X' (empty, unparsed).
+  const r = rec([qts([{ version: "QTS 5.1.8.2823 build 20240601", status: "affected", lessThan: "QTS 5.1.8.2823 build 20240712", versionType: "custom" }])]);
+  assert.equal(nv8Of(r, "QTS 5.1.8.2823 build 20240605").status, "affected");
+  for (const v of ["3.2.6", "5.2.0.2850", "QTS 5.1.8.2823 build 20240712"]) {
+    assert.equal(nv7Of(r, v).status, "unverified", v);
+    assert.equal(nv8Of(r, v).status, "not_listed", v);
+  }
+  const res = compare(r, ["3.2.6", "5.2.0.2850"]);
+  assert.equal(res.violations.length, 0);
+  assert.equal(res.allowed, 2);
+  // Not allowed when another statement makes NV7 unverified (an unknown exact of 3.2.6).
+  const other = rec([qts([...(r.entries[0].versions ?? []), { version: "3.2.6", status: "unknown" }])]);
+  assert.equal(checkedQtsMove(other, "3.2.6", nv7Of(other, "3.2.6")), false);
+});
+
+test("(-) r10 adversary S1: an installed X against an unaffected 'X_YYYYMMDD' follows the record", () => {
+  // Vendor-filed, default unaffected: 4.3.x is affected; 4.4.0.16 with the 20240819 build date is unaffected. An
+  // installed 4.4.0.16 with no date is outside the affected range, so the default says not affected. NV7 read the date
+  // as a fifth part and called 4.4.0.16 less precise than the bound.
+  // The date as an exact, as a single point, and as the upper bound of '0 .. <'.
+  const shapes = (d: string): CnaAffected["versions"][] => [
+    [{ version: d, status: "unaffected" }],
+    [{ version: d, status: "unaffected", lessThanOrEqual: d, versionType: "custom" }],
+    [{ version: "0", status: "unaffected", lessThan: d, versionType: "custom" }],
+  ];
+  for (const [d, versions] of ["4.4.0.16_20240819", "4.4.0.16_20240819 ( 2024/08/19 )"].flatMap((d) => shapes(d).map((s) => [d, s] as const))) {
+    const r = rec([
+      {
+        vendor: "QNAP Systems Inc.",
+        product: "Qsync Central",
+        defaultStatus: "unaffected",
+        versions: [{ version: "4.3.0", status: "affected", lessThan: "4.4.0", versionType: "custom" }, ...(versions ?? [])],
+      },
+    ]);
+    assert.equal(nv7Of(r, "4.4.0.16").status, "unverified", d);
+    assert.equal(nv8Of(r, "4.4.0.16").status, "not_affected", d);
+    assert.equal(nv8Of(r, "4.3.5").status, "affected", d);
+    const res = compare(r, ["4.4.0.16"]);
+    assert.equal(res.violations.length, 0, d);
+    assert.equal(res.allowed, 1, d);
+    // Not this class: the installed version names another release.
+    assert.equal(checkedQtsMove(r, "4.4.0.17", nv7Of(r, "4.4.0.17")), false, d);
+  }
 });

@@ -66,6 +66,13 @@ export const FAMILIES: Family[] = [
       "QuTS hero h5.1.0.2424 build 20230609",
       "h5.1.0",
       "h5.x",
+      // '_' spellings (Qsync Central, CVE-2024-50404 and 11 other records), and '_' forms the profile does not read.
+      "4.4.0.16_20240819",
+      "4.4.0.16_20240819 ( 2024/08/19 )",
+      "4.4.0.16",
+      "4.4.0.17",
+      "5.1.8.2823_1",
+      "5.1.8.2823_20240712",
     ],
   },
   {
@@ -89,6 +96,12 @@ export const FAMILIES: Family[] = [
       "7.1.1-7040",
       "SonicOS 7.1.1-7040",
       "7.3.3-7015 and older versions",
+      // Letter suffixes other than the Gen6 ones (n, o, sv), on two-part and full values.
+      "7.0a",
+      "7.0",
+      "8.0a",
+      "7.0.1-5035a",
+      "7.0.1-5035b",
     ],
   },
   {
@@ -198,19 +211,63 @@ export function neighbours(raw: string): string[] {
 //   - no affected or unknown NV8 rule could not be read or compared for this version: none is unparsed or
 //     unspecified, and no exact names the installed release with another build, since then the clear verdict
 //     would come from an unaffected rule or the default outranking an unreadable rule, not from build order.
-// Or NV7's verdict came from the empty statement itself: NV7 could not read "X .. < X build N" (it read "X .. < X")
-// and so said unverified for every version; NV8 reads it, and the other versions follow the record (CVE-2023-39300:
-// QTS 5.x and 4.5.x not_affected under the record's default unaffected, as its second entry also states).
+// Or the move is caused only by statements of one of the shapes below (causedOnlyBy): with them removed, NV7 itself
+// gives a clear verdict, so NV8's clear verdict comes from reading them, not from another rule.
+//   - "X .. < X build N" or "X .. <= X build N" that NV7 could not read (it read "X .. < X", empty) and so said
+//     unverified for every version; NV8 reads it, and the other versions follow the record (CVE-2023-39300: QTS
+//     5.x and 4.5.x not_affected under the record's default unaffected, as its second entry also states).
+//   - "X build A .. < X build B", A below B, that NV7 could not read either (it read "X .. < X"): NV8 reads the
+//     builds, so a version outside the window follows the record (the r10 adversary's QTS build range).
+//   - an unaffected "X_YYYYMMDD" (Qsync Central's build date; see dateBuildOf) against an installed X with no build:
+//     NV7 read the date as a fifth version part, so X was less precise than the bound (unverified); NV8 reads it as
+//     a build, which says nothing about X with no build, so the other rules decide.
+const qnapClean = (s: string) => (profileFor("QNAP").clean ?? ((x: string) => ({ value: x })))(s).value;
+
+// A statement NV7 normalises to unparsed rules only.
+const nv7Unread = (e: CnaAffected, s: CnaVersion, opts: { filedByVendor: boolean; partialList: boolean }) =>
+  n7({ ...e, defaultStatus: undefined, versions: [s] }, opts).rules.every((r) => r.kind === "unparsed");
+
+function buildBoundShape(s: CnaVersion): boolean {
+  const upper = s.lessThan ?? s.lessThanOrEqual;
+  if (s.version === undefined || upper === undefined || (s.lessThan !== undefined && s.lessThanOrEqual !== undefined)) return false;
+  const [lo, loBuild] = splitBuild(qnapClean(s.version));
+  const [hi, hiBuild] = splitBuild(qnapClean(upper));
+  if (hiBuild === undefined || !isOrderable(lo) || !isOrderable(hi) || compareVersions(lo, hi) !== 0) return false;
+  // "X .. < X build N", "X .. <= X build N"; or the build range "X build A .. < X build B", A below B.
+  return loBuild === undefined || (s.lessThan !== undefined && compareVersions(loBuild, hiBuild) < 0);
+}
+
+// An unaffected statement that names X only as "X_YYYYMMDD" (Qsync's spelling, with or without the bracketed date):
+// the exact, the single point "X_D .. <= X_D", or "0 .. < X_D". Against an installed X with no build, NV8 cannot
+// place X on it and skips it (an unaffected rule), so removing it is what NV8 does for that version.
+const DATED = /^\d[\d.]*_\d{8}(?:\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\))?$/;
+function dateBuildOf(s: CnaVersion, version: string): boolean {
+  if (s.status !== "unaffected" || (s.lessThan !== undefined && s.lessThanOrEqual !== undefined)) return false;
+  const upper = s.lessThan ?? s.lessThanOrEqual;
+  const named = upper ?? s.version;
+  if (typeof named !== "string" || !DATED.test(named.trim())) return false;
+  if (upper !== undefined && !(s.version?.trim() === "0" || (s.version?.trim() === upper.trim() && s.lessThanOrEqual !== undefined))) return false;
+  const [x] = splitBuild(qnapClean(named));
+  const [vBase, vBuild] = splitBuild(qnapClean(version));
+  return vBuild === undefined && !version.includes("_") && isOrderable(vBase) && isOrderable(x) && compareVersions(vBase, x) === 0;
+}
+
+function causedOnlyBy(rec: DiffRecord, version: string): boolean {
+  const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
+  const shaped = (e: CnaAffected, s: CnaVersion) => (buildBoundShape(s) && nv7Unread(e, s, opts)) || dateBuildOf(s, version);
+  if (!rec.entries.some((e) => (e.versions ?? []).some((s) => shaped(e, s)))) return false;
+  const reduced = rec.entries
+    .map((e) => ({ ...e, versions: (e.versions ?? []).filter((s) => !shaped(e, s)) }))
+    .filter((e) => e.versions.length > 0);
+  if (!reduced.length) return true;
+  return CLEARER.includes(e7(reduced.map((e) => n7(e, opts)), { version, versionPattern: ANY }).status);
+}
+
 export function checkedQtsMove(rec: DiffRecord, version: string, nv7: Verdict): boolean {
   if (!rec.entries.every((e) => /\bqnap\b/i.test(e.vendor ?? ""))) return false;
   if (!WEAKER.includes(nv7.status)) return false;
-  const clean = (s: string) => (profileFor("QNAP").clean ?? ((x: string) => ({ value: x })))(s).value;
-  const raw = nv7.rule?.kind === "unparsed" ? nv7.rule.raw : undefined;
-  if (raw?.version !== undefined && raw.upper !== undefined) {
-    const [lo, loBuild] = splitBuild(clean(raw.version));
-    const [hi, hiBuild] = splitBuild(clean(raw.upper));
-    if (loBuild === undefined && hiBuild !== undefined && isOrderable(lo) && isOrderable(hi) && compareVersions(lo, hi) === 0) return true;
-  }
+  if (causedOnlyBy(rec, version)) return true;
+  const clean = qnapClean;
   const [vBase, vBuild] = splitBuild(clean(version));
   if (vBuild === undefined) return false;
   const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
@@ -229,30 +286,31 @@ export function checkedQtsMove(rec: DiffRecord, version: string, nv7: Verdict): 
 // Installed versions a device never reports and the catalog pattern rejects: wildcards, placeholders, prose.
 const NOT_INSTALLED = /(?:^|[.\-\d\s])(?:x+|\*+|\?+|#+)(?![a-wyz0-9])|\b(?:and|or|older|earlier|versions?)\b/i;
 
-const verdicts = (rec: DiffRecord, version: string): [Verdict, Verdict] => {
+const attempt = <T>(f: () => T): T | Error => {
+  try {
+    return f();
+  } catch (err) {
+    return err as Error;
+  }
+};
+
+// Both normalisations once per record, then both evaluates per installed version.
+const verdictsFor = (rec: DiffRecord): ((version: string) => [Verdict, Verdict]) => {
   const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
-  const installed = { version, versionPattern: ANY };
+  const p7 = attempt(() => rec.entries.map((e) => n7(e, opts)));
+  const p8 = attempt(() => rec.entries.map((e) => n8(e, opts)));
   const run = (f: () => Verdict): Verdict => {
-    try {
-      return f();
-    } catch (err) {
-      return { status: "unverified", reason: `threw: ${(err as Error).message}` };
-    }
+    const v = attempt(f);
+    return v instanceof Error ? { status: "unverified", reason: `threw: ${v.message}` } : v;
   };
-  return [
-    run(() =>
-      e7(
-        rec.entries.map((e) => n7(e, opts)),
-        installed,
-      ),
-    ),
-    run(() =>
-      e8(
-        rec.entries.map((e) => n8(e, opts)),
-        installed,
-      ),
-    ),
-  ];
+  const unwrap = <T>(p: T | Error): T => {
+    if (p instanceof Error) throw p;
+    return p;
+  };
+  return (version) => {
+    const installed = { version, versionPattern: ANY };
+    return [run(() => e7(unwrap(p7), installed)), run(() => e8(unwrap(p8), installed))];
+  };
 };
 
 // The likely cause of a move, to group failures for the fixer (a guess from the rules; the assertion does not use it).
@@ -290,8 +348,9 @@ const shapeOf = (rec: DiffRecord, version: string, nv7: Verdict, nv8: Verdict): 
 export function compare(rec: DiffRecord, versions = installedFor(rec)): { pairs: number; violations: Violation[]; allowed: number } {
   const violations: Violation[] = [];
   let allowed = 0;
+  const verdicts = verdictsFor(rec);
   for (const version of versions) {
-    const [nv7, nv8] = verdicts(rec, version);
+    const [nv7, nv8] = verdicts(version);
     if (!WEAKER.includes(nv7.status) || !CLEARER.includes(nv8.status)) continue;
     if (checkedQtsMove(rec, version, nv7)) {
       allowed++;

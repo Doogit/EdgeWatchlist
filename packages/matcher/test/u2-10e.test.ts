@@ -52,7 +52,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { normalizeEntry, type NormalizeOptions } from "../src/normalize.ts";
 import { evaluate } from "./any-version.ts";
-import type { CnaAffected } from "../src/types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, type CnaAffected } from "../src/types.ts";
 
 interface Fixture { id: string; filedBy: string; filedByVendor: boolean; affected: CnaAffected[] }
 const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10e-cves.json", import.meta.url), "utf8"));
@@ -1358,4 +1358,72 @@ test("(+/-) r10 matcher N2: SYNTHETIC a QNAP '_' suffix ('4.4.0.16_20240819') is
   assert.equal(status(exact, "4.4.0.17"), "not_affected");
   assert.equal(status(range, "4.4.0.17"), "not_affected");
   assert.equal(status(bound, "4.4.0.17"), "not_affected");
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Review r10 adversary (pre-push check of the r10 fixes).
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) r10 adversary M1: SYNTHETIC an exact this version cannot read still counts as an exact for D-26 exact-only and partial lists", () => {
+  // A statement with no upper bound that is unparsed (QNAP '_N', a SonicWall placeholder) still names one version:
+  // version 7 read it as an exact, so a non-vendor entry with only such statements got the catch-all.
+  const nonVendor = { filedByVendor: false } as const;
+  const cases: [CnaAffected, string[]][] = [
+    [qnap([{ version: "5.1.8.2823_1", status: "unaffected" }], "unaffected"), ["5.2.0.2850", "4.5.4.1000", "5.1.8.2823"]],
+    [qnap([{ version: "5.1.8.2823_1", status: "unaffected" }]), ["5.2.0.2850", "5.1.8.2823"]],
+    [sonicos([{ version: "7.0.1-5xxx", status: "unaffected" }], "unaffected"), ["7.0.1-5035", "7.1.1-7040", "6.5.4.4-44n"]],
+    [sonicos([{ version: "7.0.1-5xxx", status: "unaffected" }, { version: "6.5.4.4-44n", status: "unaffected", lessThan: "6.5.4.4-44", versionType: "custom" }]), ["6.5.4.4-44n", "7.1.1-7040"]],
+  ];
+  for (const [e, versions] of cases) {
+    assert.ok(rulesOf({ a: e, opts: nonVendor }).some((r) => r.parser === EXACT_ONLY_PARSER), JSON.stringify(e.versions));
+    for (const v of versions) {
+      const r = run({ a: e, opts: nonVendor }, v);
+      assert.equal(r.status, "unverified", `${JSON.stringify(e.versions)} ${v}: ${r.reason}`);
+    }
+  }
+  // Partial list (vendor-filed): the same entry gets the partial-list catch-all.
+  const partial = { a: qnap([{ version: "5.1.8.2823_1", status: "unaffected" }], "unaffected"), opts: { filedByVendor: true, partialList: true } };
+  assert.ok(rulesOf(partial).some((r) => r.parser === PARTIAL_LIST_PARSER));
+  assert.equal(status(partial, "5.2.0.2850"), "unverified");
+  // Negatives: vendor-filed, not a partial list: no catch-all, the default decides. An unparsed range (it has an
+  // upper bound) is no exact: a non-vendor entry with only that gets no catch-all.
+  assert.ok(!rulesOf(cases[0][0]).some((r) => r.parser === EXACT_ONLY_PARSER));
+  assert.equal(status(cases[0][0], "5.2.0.2850"), "not_affected");
+  const range = { a: sonicos([{ version: "0", status: "unaffected", lessThan: "7.0.1-5xxx", versionType: "custom" }], "unaffected"), opts: nonVendor };
+  assert.ok(!rulesOf(range).some((r) => r.parser === EXACT_ONLY_PARSER));
+});
+
+test("(+/-) r10 adversary S2: SYNTHETIC a SonicWall two-part value with a letter the clean keeps ('7.0a') opens its D-26 head", () => {
+  // Version 7 dropped the letter and read 7.0, a two-part value: the versions above it are unverified.
+  const e = sonicos([{ version: "7.0a", status: "affected" }], "unaffected");
+  for (const v of ["7.0.5", "7.1", "8.0a", "7.0b", "7.0"]) {
+    const r = run(e, v);
+    assert.equal(r.status, "unverified", `${v}: ${r.reason}`);
+  }
+  assert.ok(rulesOf(e).some((r) => r.parser === OPEN_HEAD_PARSER && r.lo === "7.0"));
+  // Negatives: the value itself is affected; below the head the default decides; a full value with a letter
+  // ('7.0.1-5035a') is no two-part value and opens no head.
+  assert.equal(status(e, "7.0a"), "affected");
+  assert.equal(status(e, "6.9"), "not_affected");
+  assert.ok(!rulesOf(sonicos([{ version: "7.0.1-5035a", status: "affected" }], "unaffected")).some((r) => r.parser === OPEN_HEAD_PARSER));
+});
+
+test("(+/-) r10 adversary N1: SYNTHETIC QNAP reads the real Qsync spelling '4.4.0.16_20240819 ( 2024/08/19 )' as a build", () => {
+  const qsync = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "QNAP Systems Inc.", product: "Qsync Central", defaultStatus: "unaffected", versions });
+  const real = "4.4.0.16_20240819 ( 2024/08/19 )";
+  const bound = qsync([{ version: "0", lessThan: real, status: "affected", versionType: "custom" }]);
+  assert.equal(rulesOf(bound)[0].kind, "range");
+  assert.equal(rulesOf(bound)[0].hi, "4.4.0.16+20240819");
+  assert.equal(status(bound, "4.4.0.16_20240818"), "affected");
+  assert.equal(status(bound, "4.4.0.17"), "not_affected");
+  // CVE-2024-50404 as filed: '4.4.x.x' names no train, so the statement is unparsed, but by its lower bound
+  // (generic:range), not by the date.
+  const cve = qsync([{ version: "4.4.x.x", lessThan: real, status: "affected", versionType: "custom" }]);
+  assert.equal(rulesOf(cve)[0].kind, "unparsed");
+  assert.equal(rulesOf(cve)[0].parser, "generic:range");
+  // Negatives: only that bracketed-date shape; another '_' or another date spelling stays unread.
+  for (const odd of ["4.4.0.16_2024 ( 2024/08/19 )", "4.4.0.16_20240819 (2024-08-19)", "4.4.0.16_1 ( 2024/08/19 )"]) {
+    const e = qsync([{ version: "0", lessThan: odd, status: "affected", versionType: "custom" }]);
+    assert.equal(rulesOf(e)[0].parser, "qnap:placeholder", odd);
+  }
 });
