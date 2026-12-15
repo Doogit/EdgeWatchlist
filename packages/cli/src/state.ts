@@ -5,8 +5,9 @@
 // `.bak` of the previous good file. A file that cannot be read is never replaced by an empty history: the
 // `.bak` is used with a warning, or the run stops (rule 2). Nothing here touches the network (rule 3), and
 // no message names a client or device the user did not type: `check` messages name a CSV line instead.
-import type { CheckDevice, CheckResult, StateStep, StateWriter } from "./check.ts";
-import { keyOf } from "./csv.ts";
+import type { CheckDevice, CheckItem, CheckResult, StateStep, StateWriter } from "./check.ts";
+import { keyOf, type ValidRow } from "./csv.ts";
+import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
 import { checkPerms } from "./dirs.ts";
 import { readLocalIndex, sha256Hex, type Store } from "./sync.ts";
 
@@ -237,7 +238,7 @@ function loadAt(dir: string, path: string, label: string, warn: (m: string) => v
       warn(
         seen === "missing"
           ? `warning: the history file for ${label} is missing; using its .bak (the last good copy)`
-          : `warning: the history file for ${label} could not be read; using its .bak (the last good copy); changes made after that copy are lost`,
+          : `warning: the history file for ${label} could not be read; using its .bak (the last good copy); changes made after that copy may be lost`,
       );
       const w = fileModeWarning(`${path}.bak`, label);
       if (w) warn(w);
@@ -276,8 +277,11 @@ export function loadClient(dir: string, client: string, label: string, warn: (m:
       if (!taken.has(path)) free ??= { dir, path, label, seen: "missing", file: null };
       continue;
     }
-    const l = loadAt(dir, path, label, warn);
-    if (l.file?.client_key === key) return l;
+    // With more than one file on this name the file read may belong to another client: name the shared name,
+    // not this run's client, until its key is known.
+    const shared = i > 1 || exists(`${dir}/${slug}-2.json`) || exists(`${dir}/${slug}-2.json.bak`);
+    const l = loadAt(dir, path, shared ? `a client sharing the file name of ${label}` : label, warn);
+    if (l.file?.client_key === key) return { ...l, label };
   }
   if (free) return free;
   throw new StateError(`history: more than ${MAX_COLLISIONS} clients share the file name of ${label}; nothing was changed`);
@@ -322,6 +326,25 @@ export async function saveClient(loaded: Loaded, file: StateFile, ops: FsOps = {
 
 // ---------------------------------------------------------------- the check's state writer
 
+/** The same form check the `check` makes on a vendor file (loadVendor in check.ts); keep the two in step. */
+function vendorFileValid(data: unknown, slug: unknown): boolean {
+  if (!isObj(data) || typeof data.schema_version !== "string") return false;
+  const major = /^([1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(data.schema_version)?.[1];
+  if (major !== "1" || data.vendor !== slug) return false;
+  if (!Array.isArray(data.cves) || !data.cves.every(isObj) || !Array.isArray(data.unmapped_products)) return false;
+  const ids = new Set<string>();
+  for (const cve of data.cves as Record<string, unknown>[]) {
+    if (typeof cve.id !== "string" || !CVE_ID.test(cve.id) || ids.has(cve.id)) return false;
+    ids.add(cve.id);
+    if (cve.state !== "withdrawn" && (!Array.isArray(cve.entries) || !cve.entries.every((e) => isObj(e) && typeof e.product === "string"))) return false;
+  }
+  for (const u of data.unmapped_products) {
+    if (!isObj(u) || typeof u.product_raw !== "string") return false;
+    if (u.cves !== undefined && !(Array.isArray(u.cves) && u.cves.every((c) => typeof c === "string" && CVE_ID.test(c)))) return false;
+  }
+  return true;
+}
+
 /**
  * What the local copy's vendor files say (also vendors no device was matched against): `withdrawn` ids, and
  * `present`, every CVE id in them. `present` is null unless every vendor file in the index was read, so that
@@ -349,7 +372,12 @@ async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; prese
         continue;
       }
       const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-      for (const c of Array.isArray(data?.cves) ? data.cves : []) {
+      // A file the check rejects (vendor_file_invalid) is trusted for nothing here: no withdrawn mark, no presence.
+      if (!vendorFileValid(data, f.name)) {
+        complete = false;
+        continue;
+      }
+      for (const c of data.cves as unknown[]) {
         if (!isObj(c) || !isStr(c.id) || !CVE_ID.test(c.id)) continue;
         present.add(c.id);
         if (c.state === "withdrawn") withdrawn.push(c.id);
@@ -386,6 +414,8 @@ const rowOf = (line: number, e: Entry, change: Change | null): HistoryRow => ({
   withdrawn_at: e.withdrawn_at,
 });
 
+const VANISHED_REASON = "this CVE was reported for this device before and is in no vendor file of the local data any more; check the vendor's advisory";
+
 const RANK = new Map([["act", 3], ["schedule", 2], ["track", 1]]);
 
 /**
@@ -409,10 +439,13 @@ function applyDevice(
   rows: HistoryRow[],
   withdrawn: ReadonlySet<string>,
   present: ReadonlySet<string> | null,
-): void {
+  vanished: (cve: string, row: ValidRow) => CheckItem,
+): number {
+  let added = 0;
   const key = keyOf(d.row.device);
   let ds = file.devices.find((x) => x.key === key);
   if (!ds) {
+    if (d.status === "out_of_scope") return added; // nothing to remember about a device the tool does not cover
     ds = { device: d.row.device, key, entries: [] };
     file.devices.push(ds);
   }
@@ -465,7 +498,7 @@ function applyDevice(
     }
     if (listed || change === "verdict_changed") rows.push(rowOf(d.line, e, change));
   }
-  if (present === null || d.status === "out_of_scope") return;
+  if (present === null || d.status === "out_of_scope") return added;
   // D-59: a CVE this device's history holds as affected or unverified that is in no vendor file any more (and not
   // withdrawn) is unverified, never silently clean. The entry stays unverified, with a row each run, until the CVE
   // returns or is withdrawn. An ack is cleared like any other move to unverified.
@@ -486,7 +519,12 @@ function applyDevice(
     }
     e.last_seen = at;
     rows.push(rowOf(d.line, e, change));
+    // Rule 2: the vanished CVE is also an item of this run, so the counts, the summary and the output show it.
+    d.items.push(vanished(e.cve, d.row));
+    d.counts.unverified++;
+    added++;
   }
+  return added;
 }
 
 export type StateWriterOptions = {
@@ -511,11 +549,24 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
       if (checkStateDir(opts.dir)) for (const w of stateDirWarnings(opts.dir)) warn(w);
       const withdrawn = new Set(result.withdrawn);
       let present: Set<string> | null = null;
+      let signals: SignalsTable = { ok: false };
       if (opts.store) {
         const ids = await readVendorIds(opts.store);
         for (const id of ids.withdrawn) withdrawn.add(id);
         present = ids.present;
+        if (present !== null) signals = await loadSignals(opts.store, opts.now);
       }
+      const vanished = (cve: string, row: ValidRow): CheckItem => ({
+        cve,
+        verdict: "unverified",
+        reason: VANISHED_REASON,
+        note: null,
+        code: "record_vanished",
+        fix: null,
+        updated_at: null,
+        priority: prioritise({ verdict: "unverified", cve: { id: cve } }, row, signals),
+      });
+      let vanishedCount = 0;
 
       const clients = new Map<string, Array<CheckDevice & { row: NonNullable<CheckDevice["row"]> }>>();
       for (const d of result.devices) {
@@ -545,7 +596,7 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
         const lineOf = new Map<string, number>();
         for (const d of devices) {
           lineOf.set(keyOf(d.row.device), d.line);
-          applyDevice(file, d, at, prevRun, rows, withdrawn, present);
+          vanishedCount += applyDevice(file, d, at, prevRun, rows, withdrawn, present, vanished);
         }
         // D-47: a withdrawn CVE moves to withdrawn and is kept, on every device of the client.
         for (const ds of file.devices) {
@@ -565,6 +616,7 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
         pending.push({ loaded, file });
       }
 
+      result.counts.unverified += vanishedCount;
       const byKey = new Map(rows.map((r) => [`${r.line}\u0000${r.cve ?? ""}`, r] as const));
       const history: HistoryView = { rows, get: (line, cve) => byKey.get(`${line}\u0000${cve ?? ""}`) };
       return {
