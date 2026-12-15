@@ -237,6 +237,8 @@ const THIN = new Set([
   "qumagie",
   "qurouter",
   "qts",
+  "fortiportal",
+  "sma100",
   "smedio-dtcp-move",
   "video-station",
   "virtualization-station",
@@ -354,6 +356,27 @@ PATTERNS.push(
      "qts 5.2.6.3195","QTS 4.2.6 build 20240618","QTS  5.2.6.3195","QTS 5.2.6.31950","QTS 5.2.6.3195 build 2025071",
      "QTS 5.1.3.2578 build 20231110","QTS 4.5.4.2280 build 20230112","QTS 4.4.1.1260","QTS 4.3.6.2804","QTS 5.1.8.2823 build 20240712"],
     ["5.2","5.1","5.0","4.5","5.2.0"]),
+  // FortiPortal, narrowed to the 7.0, 7.2 and 7.4 trains (2026-12-15). Every FortiPortal entry has defaultStatus
+  // unaffected, and Fortinet stopped listing older trains: 5.3 last appears in CVE-2024-26011 and 6.0 in no 2025 or later
+  // record, while CVE-2024-21761 ("7.0.6 and below") lists no 6.0 or 5.3 range. A 6.0, 5.3 or older version would read
+  // not_affected on records that never considered its train (pinned below), so those versions are rejected and stay
+  // unverified. A future 7.6 or 8.0 is rejected until the catalog adds it. pilot-cves.json has no FortiPortal entry
+  // (THIN); the pins below use fortiportal-cves.json.
+  X("fortiportal", String.raw`^[vV]?7\.[024]\.\d{1,2}$`, "Three-part release number on the 7.0, 7.2 or 7.4 line, for example 7.2.4 (a leading v is fine; leave off the build number). Older lines stay unverified.",
+    ["7.2.4","7.0.14","7.2.8","7.4.7","7.0.0","v7.2.4","V7.0.8"],
+    ["6.0.15","5.3.8","4.2.1","7.6.0","8.0.0","7.2.4 build 1234","7.2","07.2.4","7.2.4.1","FortiPortal 7.2.4","7.2.100","7.0.010","7.x"],
+    ["7.0","7.2","7.4"]),
+  // SMA 100, narrowed to the trains the records' bounds name: 9.0.0, 10.2.0, 10.2.1 and 10.2.2 from 10.2.2.1 (2026-12-15).
+  // Records write "X-Nsv and earlier"; the build after the dash is an ordered part, so a version without it is less
+  // precise than every bound and is rejected. 10.2.2.0 sits between the bound "10.2.1.15-81sv and earlier" and the fix
+  // 10.2.2.1-90sv (CVE-2025-40596 to 40599) and would read not_listed with nothing showing it was fixed; 8.x, 10.0 and
+  // 10.1 are named by no bound. pilot-cves.json has no SMA 100 entry (THIN); the pins below use sma100-cves.json.
+  X("sma100", String.raw`^(?:9\.0\.0\.(?:0|[1-9]\d?)|10\.2\.[01]\.(?:0|[1-9]\d?)|10\.2\.2\.[1-9]\d?)-\d{1,3}(?:sv)?$`, "Firmware version with its build as the appliance shows it, for example 10.2.1.15-81sv (leave off \"SMA\"). 9.0 and 10.2 releases are accepted; 8.x, 10.0 and 10.1 show as unverified.",
+    ["10.2.1.15-81sv","10.2.1.15-81","9.0.0.10-28sv","10.2.0.7-34sv","10.2.2.1-90sv","10.2.2.2-92sv"],
+    ["10.2.1.15","9.0.0.10","10.2.2.0-88sv","10.2.3.0-1sv","8.6.0.1-1sv","10.0.0.1-1sv","10.1.0.1-1sv","SMA 10.2.1.15-81sv",
+     "v10.2.1.15-81sv","10.2.01.15-81sv","10.2.1.015-81sv","10.2.1.15-81SV","10.2.1.x","10.2.1.15-xxsv","10.2.1.15-81n",
+     "10.2.1","10.2","10.2.1.15-81-sv","10.2.1.15_81sv","10.2.1.15 81sv"],
+    ["9.0","10.2","8.x","10.0","10.1"]),
   X("notes-station-3", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part version from App Center, for example 3.9.12",
     ["3.9.12"],
     ["3.9.x","3.9","3.9.12.1","v3.9.12","3.9.12 ( 2024/02/26 )","3.912"]),
@@ -689,9 +712,9 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (8: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, the 16 Ubiquiti ones and the 12 earlier ones carry a pattern; the 26 held products carry none; 8 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 74);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 74);
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, the 16 Ubiquiti ones and the 12 earlier ones carry a pattern; the 26 held products carry none; 8 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 76);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 76);
   assert.equal(HELD_NO_PATTERN.length, 26);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 8);
@@ -890,6 +913,58 @@ for (const [id, version, want] of [
   test(`N5 evaluate: ${id} qts ${version} is ${want}`, () => {
     assert.equal(qtsVerdict(id, version), want);
   });
+
+// FortiPortal and SMA 100 pins on real vendor-filed records (fortiportal-cves.json, sma100-cves.json, copied from the
+// hosted records; CVE data is parsed, never run). Normalised as hosted does for a vendor-filed record (filedByVendor
+// true). `accepted` says whether the catalog pattern takes the version: an accepted version's verdict comes from the
+// record; a rejected one must stay unverified.
+const fixtureVerdict = (file: string, names: string[], slug: string, id: string, version: string, versionPattern?: string) => {
+  const recs = JSON.parse(readFileSync(`${repoRoot}packages/matcher/fixtures/${file}`, "utf8")) as { id: string; affected: CnaAffected[] }[];
+  const rec = recs.find((r) => r.id === id);
+  assert.ok(rec, `${id} missing from ${file}`);
+  const entries = rec.affected.filter((a) => names.includes(a.product ?? "")).map((a) => normalizeEntry(a, { filedByVendor: true }));
+  assert.ok(entries.length > 0, `${id} has no ${slug} entry`);
+  const vp = versionPattern ?? get(slug).version_pattern;
+  assert.equal(typeof vp, "string", "version_pattern not set");
+  return { accepted: new RegExp(vp as string).test(version), status: evaluate(entries, { version, versionPattern: vp as string }).status };
+};
+const FORTIPORTAL_NAMES = ["FortiPortal"];
+const SMA100_NAMES = ["SMA100", "SMA 100 Series", "SonicWall SMA100"];
+for (const [file, names, slug, id, version, accepted, want] of [
+  ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2026-49938", "7.0.14", true, "affected"],
+  // data ends 7.0.11
+  ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2025-24470", "7.0.12", true, "not_affected"],
+  // 7.2.0 listed alone
+  ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2024-21759", "7.2.1", true, "not_affected"],
+  ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2025-54838", "7.4.5", true, "affected"],
+  // older trains are rejected: the record lists no 6.0 range (default unaffected), and 5.3.8 would be affected
+  ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2025-24470", "6.0.15", false, "unverified"],
+  ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2023-48783", "5.3.8", false, "unverified"],
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40596", "10.2.1.15-81sv", true, "affected"],
+  // the named fix
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40596", "10.2.2.1-90sv", true, "not_listed"],
+  // several "and earlier" bounds on deep trains: soft train scope, "10.2.1.1-19sv and earlier" literally covers it
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2021-20038", "10.2.1.0-17sv", true, "unverified"],
+  // the 9.0 fix release, literally covered by "10.2.0.7-34sv and earlier"
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2021-20035", "9.0.0.11-31sv", true, "unverified"],
+  // "9.0.0.3 and earlier": 10.x not affected
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2019-7481", "10.2.1.15-81sv", true, "not_listed"],
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40603", "10.2.2.2-92sv", true, "affected"],
+  // between the bound 10.2.1.15-81sv and the fix 10.2.2.1-90sv: rejected, so unverified
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40596", "10.2.2.0-88sv", false, "unverified"],
+] as const)
+  test(`N5 evaluate: ${id} ${slug} ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    const got = fixtureVerdict(file, [...names], slug, id, version);
+    assert.equal(got.accepted, accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    assert.equal(got.status, want);
+  });
+
+// Why FortiPortal is narrowed: under the usual Fortinet pattern a 6.0 version reads not_affected on a record that lists
+// no 6.0 range at all, so the catalog pattern must reject it.
+test("N5-why: CVE-2025-24470 fortiportal 6.0.15 is not_affected under the generic Fortinet pattern, which the catalog pattern rejects", () => {
+  assert.equal(fixtureVerdict("fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2025-24470", "6.0.15", FORTI).status, "not_affected");
+  assert.equal(fixtureVerdict("fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2025-24470", "6.0.15").accepted, false);
+});
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
   const files = VENDORS.map((v) => {
