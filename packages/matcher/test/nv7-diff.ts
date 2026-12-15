@@ -211,8 +211,10 @@ export function neighbours(raw: string): string[] {
 //   - no affected or unknown NV8 rule could not be read or compared for this version: none is unparsed or
 //     unspecified, and no exact names the installed release with another build, since then the clear verdict
 //     would come from an unaffected rule or the default outranking an unreadable rule, not from build order.
-// Or the move is caused only by statements of one of the shapes below (causedOnlyBy): with them removed, NV7 itself
-// gives a clear verdict, so NV8's clear verdict comes from reading them, not from another rule.
+// Or the move is caused only by statements of one of the shapes below (causedOnlyBy): with them removed (the first
+// two shapes: replaced by the exact of their release, see standIn), NV7 itself gives a clear verdict, so NV8's clear
+// verdict comes from reading them, not from another rule. Neither applies when NV7 would give an entry the D-26
+// catch-all and NV8 gives none (catchAllMissing).
 //   - "X .. < X build N" or "X .. <= X build N" that NV7 could not read (it read "X .. < X", empty) and so said
 //     unverified for every version; NV8 reads it, and the other versions follow the record (CVE-2023-39300: QTS
 //     5.x and 4.5.x not_affected under the record's default unaffected, as its second entry also states).
@@ -240,25 +242,48 @@ function buildBoundShape(s: CnaVersion): boolean {
 // An unaffected statement that names X only as "X_YYYYMMDD" (Qsync's spelling, with or without the bracketed date):
 // the exact, the single point "X_D .. <= X_D", or "0 .. < X_D". Against an installed X with no build, NV8 cannot
 // place X on it and skips it (an unaffected rule), so removing it is what NV8 does for that version.
+// Also a range whose dated bound is the one naming X: "Y .. < X_D" (any lower bound Y) or "X_D .. <= Z" (review r10
+// adversary 2 S-B): NV8 cannot place an installed X with no build against that bound either, so it skips the rule.
 const DATED = /^\d[\d.]*_\d{8}(?:\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\))?$/;
 function dateBuildOf(s: CnaVersion, version: string): boolean {
   if (s.status !== "unaffected" || (s.lessThan !== undefined && s.lessThanOrEqual !== undefined)) return false;
   const upper = s.lessThan ?? s.lessThanOrEqual;
-  const named = upper ?? s.version;
-  if (typeof named !== "string" || !DATED.test(named.trim())) return false;
-  if (upper !== undefined && !(s.version?.trim() === "0" || (s.version?.trim() === upper.trim() && s.lessThanOrEqual !== undefined))) return false;
-  const [x] = splitBuild(qnapClean(named));
   const [vBase, vBuild] = splitBuild(qnapClean(version));
-  return vBuild === undefined && !version.includes("_") && isOrderable(vBase) && isOrderable(x) && compareVersions(vBase, x) === 0;
+  if (vBuild !== undefined || version.includes("_") || !isOrderable(vBase)) return false;
+  const namesX = (b: string | undefined) => {
+    if (typeof b !== "string" || !DATED.test(b.trim())) return false;
+    const [x] = splitBuild(qnapClean(b));
+    return isOrderable(x) && compareVersions(vBase, x) === 0;
+  };
+  return upper === undefined ? namesX(s.version) : namesX(upper) || namesX(s.version);
+}
+
+// A build-bound statement names builds of one release X only, so for D-26 it is an exact of X (review r10 adversary
+// 2 S-A): it stands in as the exact "X" with its status, which NV7 can read. Removing it instead would make a
+// non-vendor or partial-list entry look like more than exact-only (or empty) to NV7, so no catch-all, and the gate
+// would allow a not_listed the catch-all should have blocked.
+const standIn = (e: CnaAffected, s: CnaVersion, opts: { filedByVendor: boolean; partialList: boolean }): CnaVersion | undefined =>
+  buildBoundShape(s) && nv7Unread(e, s, opts) ? { version: splitBuild(qnapClean(s.version as string))[0], status: s.status } : undefined;
+
+// The D-26 catch-all NV7 gives the entry once its build-bound statements stand in as exacts: NV8 must give one too.
+const catchAllOf = (rules: { kind: string; status: string }[]) => rules.some((r) => r.kind === "all" && r.status === "unknown");
+function catchAllMissing(rec: DiffRecord): boolean {
+  const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
+  return rec.entries.some((e) => {
+    const versions = (e.versions ?? []).map((s) => standIn(e, s, opts) ?? s);
+    return catchAllOf(n7({ ...e, versions }, opts).rules) && !catchAllOf(n8(e, opts).rules);
+  });
 }
 
 function causedOnlyBy(rec: DiffRecord, version: string): boolean {
   const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
-  const shaped = (e: CnaAffected, s: CnaVersion) => (buildBoundShape(s) && nv7Unread(e, s, opts)) || dateBuildOf(s, version);
-  if (!rec.entries.some((e) => (e.versions ?? []).some((s) => shaped(e, s)))) return false;
+  const dated = (s: CnaVersion) => dateBuildOf(s, version);
+  if (!rec.entries.some((e) => (e.versions ?? []).some((s) => standIn(e, s, opts) !== undefined || dated(s)))) return false;
   const reduced = rec.entries
-    .map((e) => ({ ...e, versions: (e.versions ?? []).filter((s) => !shaped(e, s)) }))
+    .map((e) => ({ ...e, versions: (e.versions ?? []).filter((s) => !dated(s)).map((s) => standIn(e, s, opts) ?? s) }))
     .filter((e) => e.versions.length > 0);
+  // Empty only when every statement is a dated one (build-bound ones stand in, never removed): NV8 skips them all for
+  // this version, so its default decides. A D-26 catch-all NV8 should have given was checked first (catchAllMissing).
   if (!reduced.length) return true;
   return CLEARER.includes(e7(reduced.map((e) => n7(e, opts)), { version, versionPattern: ANY }).status);
 }
@@ -266,6 +291,7 @@ function causedOnlyBy(rec: DiffRecord, version: string): boolean {
 export function checkedQtsMove(rec: DiffRecord, version: string, nv7: Verdict): boolean {
   if (!rec.entries.every((e) => /\bqnap\b/i.test(e.vendor ?? ""))) return false;
   if (!WEAKER.includes(nv7.status)) return false;
+  if (catchAllMissing(rec)) return false;
   if (causedOnlyBy(rec, version)) return true;
   const clean = qnapClean;
   const [vBase, vBuild] = splitBuild(clean(version));
@@ -274,7 +300,13 @@ export function checkedQtsMove(rec: DiffRecord, version: string, nv7: Verdict): 
   const rules = rec.entries.flatMap((e) => n8(e, opts).rules);
   const ofRelease = (b: string | undefined) => b !== undefined && isOrderable(splitBuild(b)[0]) && compareVersions(splitBuild(b)[0], vBase) === 0;
   const bounds = (r: (typeof rules)[number]) => [r.lo, r.hi, r.value];
-  if (!rules.some((r) => bounds(r).some((b) => ofRelease(b) && splitBuild(b as string)[1] !== undefined))) return false;
+  // A bound or value of the installed release with a build decided it; or an unaffected exact of the installed release
+  // with no build, which stands for every build of it (review r10 adversary 2 S-B: NV7 read Qsync's "_YYYYMMDD" as a
+  // fifth part, so "4.4.0.16_20240819" missed the unaffected exact "4.4.0.16").
+  const decided = (r: (typeof rules)[number]) =>
+    bounds(r).some((b) => ofRelease(b) && splitBuild(b as string)[1] !== undefined) ||
+    (r.kind === "exact" && r.status === "unaffected" && ofRelease(r.value) && splitBuild(r.value as string)[1] === undefined);
+  if (!rules.some(decided)) return false;
   return rules.every((r) => {
     if (r.status === "unaffected") return true;
     if (r.kind === "unparsed" || r.kind === "unspecified") return false;

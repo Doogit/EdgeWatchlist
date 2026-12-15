@@ -1427,3 +1427,64 @@ test("(+/-) r10 adversary N1: SYNTHETIC QNAP reads the real Qsync spelling '4.4.
     assert.equal(rulesOf(e)[0].parser, "qnap:placeholder", odd);
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Review r10 adversary 2 (second pre-push check).
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) r10 adversary 2 S-A: SYNTHETIC a QNAP range whose two bounds are one release ('X .. < X build N', 'X build A .. < X build B') counts as an exact for D-26", () => {
+  // Such a range names builds of one release only, as the point 'X .. <= X build N' does: a non-vendor entry, or a
+  // vendor entry on a partial-list product, with only such statements says nothing about other releases.
+  const shapes: CnaAffected["versions"][] = [
+    [{ version: "4.2.6", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" }],
+    [{ version: "4.2.6 build 20240101", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" }],
+    [{ version: "4.2.6 build 20240101", status: "affected", lessThanOrEqual: "4.2.6 build 20240618", versionType: "custom" }],
+  ];
+  const nonVendor = { filedByVendor: false } as const;
+  const partial = { filedByVendor: true, partialList: true } as const;
+  for (const versions of shapes) {
+    for (const [opts, parser] of [
+      [nonVendor, EXACT_ONLY_PARSER],
+      [partial, PARTIAL_LIST_PARSER],
+    ] as const) {
+      const e = { a: qnap(versions), opts };
+      assert.ok(rulesOf(e).some((r) => r.parser === parser), `${JSON.stringify(versions)} ${parser}`);
+      for (const v of ["5.0.1", "4.2.7", "4.2.6 build 20240701", "6.1"]) assert.equal(status(e, v), "unverified", `${JSON.stringify(versions)} ${parser} ${v}`);
+      // The stated builds keep their status.
+      assert.equal(status(e, "4.2.6 build 20240301"), "affected", `${JSON.stringify(versions)} ${parser}`);
+    }
+    // Negative: vendor-filed, not a partial list: no catch-all; versions outside the range are not listed.
+    assert.ok(!rulesOf(qnap(versions)).some((r) => r.parser === EXACT_ONLY_PARSER || r.parser === PARTIAL_LIST_PARSER));
+    assert.equal(status(qnap(versions), "5.0.1"), "not_listed");
+  }
+  // The adversary's seed 9004 shape: an affected build exact beside an unaffected '5.1.0 .. < 5.1 build N'.
+  const seed = { a: qnap([{ version: "5.1 build 20240101", status: "affected" }, { version: "5.1.0", status: "unaffected", lessThan: "5.1 build 20240101", versionType: "custom" }]), opts: nonVendor };
+  assert.ok(rulesOf(seed).some((r) => r.parser === EXACT_ONLY_PARSER));
+  for (const v of ["6.1", "5.2.0.2850", "4.5.4"]) assert.equal(status(seed, v), "unverified", v);
+  // Negatives: bounds of two releases ('4.2.6 .. < 4.3.0 build N') or no build at all are no single release.
+  for (const versions of [
+    [{ version: "4.2.6", status: "affected", lessThan: "4.3.0 build 20240618", versionType: "custom" }],
+    [{ version: "4.2.6", status: "affected", lessThan: "4.2.7", versionType: "custom" }],
+  ] as CnaAffected["versions"][]) {
+    assert.ok(!rulesOf({ a: qnap(versions), opts: nonVendor }).some((r) => r.parser === EXACT_ONLY_PARSER), JSON.stringify(versions));
+  }
+});
+
+test("(+/-) r10 adversary 2 N-b: SYNTHETIC IOS XR: an unparsed unaffected statement whose upper bound alone is three-part becomes unknown", () => {
+  // '7.3a .. <= 7.3.1' and the reversed '7.4 .. < 7.3.1' cannot be read, but name 7.3.1, which may clear a
+  // maintenance release: unknown, as when the lower bound is the three-part one.
+  for (const first of [
+    { version: "7.3a", status: "unaffected", lessThanOrEqual: "7.3.1", versionType: "custom" },
+    { version: "7.4", status: "unaffected", lessThan: "7.3.1", versionType: "custom" },
+  ]) {
+    const e = xrE([first, { version: "7.3.2", status: "affected" }]);
+    const r = rulesOf(e)[0];
+    assert.equal(r.kind, "unparsed", first.version);
+    assert.equal(r.status, "unknown", first.version);
+    for (const v of ["7.3.1", "7.3.15", "7.5.1"]) assert.equal(status(e, v), "unverified", `${first.version} ${v}`);
+  }
+  // Negative: no three-part value on either side ('7.3a .. <= 7.4'): stays unaffected (ignored).
+  const none = rulesOf(xrE([{ version: "7.3a", status: "unaffected", lessThanOrEqual: "7.4", versionType: "custom" }, { version: "7.3.2", status: "affected" }]))[0];
+  assert.equal(none.kind, "unparsed");
+  assert.equal(none.status, "unaffected");
+});
