@@ -73,7 +73,7 @@ export const ignoredRow = (r: Rule): Rule => ({ kind: "unspecified", status: "un
 // a three-part bound a.b.c, a version in train a.b whose third part is 10 or more is unverified (2026-12-11,
 // CVE-2020-3118). An unaffected range with such a bound could clear one of them, so it becomes unknown. An
 // unaffected every-version row is the default written as a row: it adds no band and, once a band is added, is
-// ignored, so it cannot clear a version the band covers (review r3 S2, N2). In an entry with no default, an affected
+// ignored, so it cannot clear a version the band covers. In an entry with no default, an affected
 // three-part exact a.b.c adds the band for train a.b too, so an unlisted maintenance release is not placed by
 // numeric order between or past the listed releases (U2.10e, CVE-2024-20262); a listed release, affected or
 // unaffected, still decides first, and with a default the default decides the unlisted ones, as before.
@@ -159,7 +159,7 @@ const qnap: Profile = {
   buildAware: true,
   // The clean writes a build as "+N", so a "+" the vendor wrote would be read as a build: unparsed instead. A "_"
   // ("4.4.0.16_20240819", Qsync Central's build date; "5.1.8.2823_1") and a bracketed release date ("5.7.2 ( 2023/11/23 )")
-  // are not read either (U2.10e review r11): unparsed in a statement, and an installed version with one is unverified
+  // are not read either: unparsed in a statement, and an installed version with one is unverified
   // (a "+" there is the clean's own build spelling).
   placeholder: /\+|_|\(\s*\d{4}\/\d{2}\/\d{2}\s*\)/,
   unreadInstalled: /_|\(/,

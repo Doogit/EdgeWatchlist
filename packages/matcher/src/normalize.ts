@@ -317,7 +317,7 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // affected the "< X" may be gone, but the row still stands for a default the entry contradicts: ignored too.
   for (const [i, r] of rules.entries()) if (everyVersionUnaffected(r) && singlePoints.some((s) => samePlatform(s, r))) rules[i] = ignoredRow(r);
   // Profile hooks run last, so an every-version row has opened its heads before a hook (the IOS XR band) makes it
-  // inert (review r4 S1). A hook's rules are not CNA statements, so exact-only is decided before it runs.
+  // inert. A hook's rules are not CNA statements, so exact-only is decided before it runs.
   profile.entryRules?.(rules, (entry.product ?? "").trim(), defaultStatus);
   return {
     vendor: (entry.vendor ?? "").trim(),

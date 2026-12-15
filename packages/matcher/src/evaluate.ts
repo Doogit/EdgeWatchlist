@@ -63,7 +63,7 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
     }
     if (normalizeForEquality(v) === normalizeForEquality(value)) return true;
     // An exact that cannot be ordered ("5.2.0.2737 beta") against the same release with a build: another build of
-    // a listed release, neither in nor out (U2.10e pre-push r11).
+    // a listed release, neither in nor out.
     if (buildAware && splitBuild(v)[1] !== undefined && normalizeForEquality(splitBuild(v)[0]) === normalizeForEquality(value)) return "incomparable";
     // SonicWall: a letter suffix the clean does not drop ("6.5.4.4-44v") on the listed release may name that
     // release: neither in nor out, as against a range.
@@ -238,7 +238,7 @@ function patternVerdict(installed: Installed): Verdict | undefined {
 
 // A version with fewer parts than a rule bound it is compared to (7.4 against 7.4.3) cannot be placed. A QNAP
 // build is no version part: "5.1.8 build N" is less precise than 5.1.8.2823.
-// An unparsed statement needs no check here: it blocks every clear verdict for its entry (U2.10e review r11).
+// An unparsed statement needs no check here: it blocks every clear verdict for its entry.
 // A profile with unread letter suffixes ("6.5.4.4-44v") counts both sides without them.
 function lessPreciseThanBound(entry: NormalizedEntry, v: string, profile: Profile): boolean {
   const buildAware = profile.buildAware === true;
@@ -301,7 +301,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).map((r) => r.prefix!);
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
-  // Not_affected and not_listed come only from statements read and placed (rule 2, U2.10e review r11). A rule this
+  // Not_affected and not_listed come only from statements read and placed (rule 2). A rule this
   // version cannot read or place for the installed version (unparsed, or not comparable), whatever its status, may
   // cover it or clear it, so the entry gives no clear verdict (CVE-2024-32771: QTS "5.0.x" unaffected beside an
   // affected "5.1.x .. < 5.2.0.2782 build N" that cannot be read). A rule with no version (unspecified) is not one:
@@ -357,7 +357,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
 
 // A QNAP build decides a rule's answer for v when the answer differs with every build removed (the reading before
 // U2.10e, which dropped " build N"), or when the bounds name one release ("X .. < X build N", "X build A .. < X build B",
-// read as empty before). Such an answer may make v affected; it never clears v (U2.10e review r11).
+// read as empty before). Such an answer may make v affected; it never clears v.
 function buildDecides(rule: Rule, v: string, hit: Hit, qualifier: string | undefined, trains: string[]): boolean {
   if (rule.kind !== "range" && rule.kind !== "exact") return false;
   if (![rule.lo, rule.hi, rule.value].some((b) => b !== undefined && splitBuild(b)[1] !== undefined)) return false;
