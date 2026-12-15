@@ -199,6 +199,22 @@ const twoPart = (value: string | undefined): value is string => {
   return t.length === 2 && t.every((x) => typeof x === "number");
 };
 
+// Statements that are no exact or single point but still name one version or one release, so they count as an exact
+// for D-26 exact-only and partial lists (ingest-cves' exact_only uses this too):
+// - a statement with no upper bound that could not be read (QNAP "5.1.8.2823_1", SonicWall "7.0.1-5xxx"; review r10
+//   adversary M1). Only an unaffected one needs to: an affected or unknown unparsed rule already makes every version
+//   it does not name unverified.
+// - a QNAP range whose two bounds are one release with a build on either ("4.2.6 .. < 4.2.6 build N", "4.2.6 build A
+//   .. < 4.2.6 build B", and the "<=" forms): it names builds of that release only, as the point "X .. <= X build N"
+//   does (review r10 adversary 2 S-A).
+export function namesOneVersion(r: Rule, profile: Pick<Profile, "buildAware">): boolean {
+  if (r.kind === "unparsed") return r.status === "unaffected" && r.raw.upper === undefined;
+  if (r.kind !== "range" || !profile.buildAware || r.lo === undefined || r.hi === undefined || r.prefix !== undefined) return false;
+  const [lo, loBuild] = splitBuild(r.lo);
+  const [hi, hiBuild] = splitBuild(r.hi);
+  return (loBuild !== undefined || hiBuild !== undefined) && isOrderable(lo) && isOrderable(hi) && compareVersions(lo, hi) === 0;
+}
+
 // The overloads keep `.map(normalizeEntry)` type-valid: map's index argument is not an options object.
 // Only an explicit `filedByVendor === false` triggers the D-26 rule, so a stray number is harmless.
 export function normalizeEntry(entry: CnaAffected): NormalizedEntry;
@@ -230,11 +246,8 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // A single point ("X .. <= X": X and the unknown "< X") names one version and nothing above it, so it counts as
   // an exact here: a non-vendor single point clears no other version (CVE-2024-42028).
   const point = (r: Rule) => r.parser === SINGLE_POINT_PARSER || fromPoint(r);
-  // A statement with no upper bound that could not be read (QNAP "5.1.8.2823_1", SonicWall "7.0.1-5xxx") still names
-  // one version, so it counts as an exact too (review r10 adversary M1). Only an unaffected one needs to: an affected
-  // or unknown unparsed rule already makes every version it does not name affected unverified.
-  const unreadExact = (r: Rule) => r.kind === "unparsed" && r.status === "unaffected" && r.raw.upper === undefined;
-  const exactLike = (r: Rule) => r.kind === "exact" || point(r) || unreadExact(r);
+  // So do the statements namesOneVersion picks out (review r10 adversary M1, r10 adversary 2 S-A).
+  const exactLike = (r: Rule) => r.kind === "exact" || point(r) || namesOneVersion(r, profile);
   const exactOnly = defaultStatus !== "affected" && rules.some(exactLike) && rules.every((r) => exactLike(r) || inert(r));
   // Non-vendor filer (D-26), or the vendor on a product the catalog flags partial_exact_lists (D-26, 2026-12-11).
   // filedByVendor undefined (a vendor with no own_filer_org_ids) gives neither; the normalizer-version tripwire
@@ -260,8 +273,8 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
     // A QNAP build is no version part: "5.2 build N" is two-part, as "5.2" is. A QNAP single point with a build
     // is a range ("5.2 build N .. <= 5.2 build N"); its head starts at its upper bound. A letter the SonicWall clean
     // keeps ("7.0a") is no version part either: "7.0a" is two-part and its head starts at 7.0, as version 7 read it
-    // (review r10 adversary S2).
-    const base = (s: string) => (profile.buildAware ? splitBuild(s)[0] : profile.unreadSuffix ? suffixHead(s) : s);
+    // (review r10 adversary S2); headLo has already dropped the letter.
+    const base = (s: string) => (profile.buildAware ? splitBuild(s)[0] : s);
     const headLo = (r: Rule): string | undefined => {
       const lo = r.kind === "exact" ? r.value : profile.buildAware && r.kind === "range" && fromPoint(r) && r.hiInclusive ? r.hi : undefined;
       return lo !== undefined && profile.unreadSuffix ? suffixHead(lo) : lo;
