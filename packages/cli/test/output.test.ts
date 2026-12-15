@@ -1143,3 +1143,21 @@ Deno.test("U4.7 r7 C-N1 (+): a failed row's client takes the spelling of the mer
   assert.deepEqual((j.input_rows as Json[]).map((x) => x.client), ["Acme"]);
   assert.deepEqual((j.devices as Json[]).map((x) => x.client), ["Acme"]);
 });
+
+Deno.test("U4.7 r8 K-S1 (-) a failed row's cell that swallowed another row's text through a line break never reaches the client's files", async () => {
+  const swallowed = 'Acme,fw1,Fortinet,FortiOS,7.2.5,"60F\nBeta,secret-dev,Cisco,ASA,9.1",yes,low';
+  const files = await filesOf([HEADER, "Acme,fw-0,Fortinet,FortiOS,7.2.5,,,", swallowed]);
+  for (const f of files) {
+    assert.ok(!f.csv.includes("secret-dev"), `${f.name} csv`);
+    assert.ok(!JSON.stringify(f.json).includes("secret-dev"), `${f.name} json`);
+  }
+});
+
+Deno.test("U4.7 r8 K-S3 (-) every unsafe range of csv-spec 7 is written as \\uXXXX", () => {
+  const cps = [0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b, 0x180d, 0x180f, 0x3164, 0xfe00, 0xfe0f, 0xffa0, 0xfff9, 0xfffa, 0xfffb, 0xe0000, 0xe0041, 0xe007f, 0xe0100, 0xe01ef, 0x00ad, 0x034f, 0x2060, 0x206f];
+  for (const cp of cps) {
+    const ch = String.fromCodePoint(cp);
+    assert.ok(!csvCell(`a${ch}b`).includes(ch), `U+${cp.toString(16)} raw in CSV`);
+    assert.ok(!termSafe(`a${ch}b`).includes(ch), `U+${cp.toString(16)} raw in terminal text`);
+  }
+});
