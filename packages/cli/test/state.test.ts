@@ -18,9 +18,9 @@ import { run as ackCommand } from "../src/commands/ack.ts";
 import { run as checkCommand } from "../src/commands/check.ts";
 import type { ValidRow } from "../src/csv.ts";
 import { fileStateWriter, type HistoryView, loadClient, STATE_SCHEMA_VERSION, StateError, slugOf, writeFileAtomic } from "../src/state.ts";
-import { diskStore } from "../src/sync.ts";
+import { diskStore, LOCAL_INDEX } from "../src/sync.ts";
 import { checkStore, csv, fresh, HEADER, putVendorBytes, rewriteVendor } from "./check-fixtures.ts";
-import type { Json } from "./sync-fixtures.ts";
+import { decode, encode, type Json } from "./sync-fixtures.ts";
 
 const isWindows = Deno.build.os === "windows";
 const T1 = new Date("2026-12-01T10:00:00.000Z");
@@ -1298,5 +1298,82 @@ Deno.test("U4.6 r5 C-N2 (+): the .bak warning does not claim that changes are lo
     await runOnce(dir, ACME_1(), T3, { warn });
     assert.ok(warn.some((w) => /\.bak/.test(w) && /may be lost/.test(w)), warn.join("\n"));
     assert.ok(warn.every((w) => !/changes made after that copy are lost/.test(w)), warn.join("\n"));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 10. r6: one broken vendor does not hide a vanished CVE of another; counts; leftovers
+
+Deno.test("U4.6 r6 C-M1 (-) rule 2, D-59: an unrelated vendor out of sync does not stop a CVE vanishing from a valid vendor file", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const h = await twoRuns(dir, store, async () => {
+      await dropCve(store);
+      const index = decode(store.read(LOCAL_INDEX) as Uint8Array);
+      index.out_of_sync = ["sonicwall"];
+      store.write(LOCAL_INDEX, encode(index));
+    });
+    assert.equal(h?.get(2, CVE_X)?.verdict, "unverified");
+    assert.equal(h?.get(2, CVE_X)?.change, "verdict_changed");
+  });
+});
+
+Deno.test("U4.6 r6 C-M1 (-) rule 2: an unrelated vendor file the check rejects does not stop a CVE vanishing from a valid vendor file", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const h = await twoRuns(dir, store, async () => {
+      await dropCve(store);
+      await rewriteVendor(store, "sonicwall", (f) => {
+        f.cves = {};
+      });
+    });
+    assert.equal(h?.get(2, CVE_X)?.verdict, "unverified");
+  });
+});
+
+Deno.test("U4.6 r6 C-S1/K-S1 (-): a vanished CVE on a device that is unverified as a whole counts once, not twice", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const inv = csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,"]);
+    const r1 = await runCheck({ csv: inv, store, now: fresh, stateWriter: fileStateWriter({ dir, now: () => T1, store }) });
+    assert.ok(r1.ok);
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.cves = f.cves.filter((x: Json) => x.id !== CVE_X);
+      f.unmapped_products.push({ product_raw: "Some Fortinet thing" });
+    });
+    const r2 = await runCheck({ csv: inv, store, now: fresh, stateWriter: fileStateWriter({ dir, now: () => T2, store }) });
+    assert.ok(r2.ok);
+    const d = r2.result.devices[0];
+    assert.equal(d.status, "unverified");
+    assert.ok(d.items.some((i) => i.cve === CVE_X && i.code === "record_vanished"));
+    const own = d.items.filter((i) => i.verdict === "unverified").length;
+    assert.equal(d.counts.unverified, own);
+    assert.equal(r2.result.counts.unverified, own);
+  });
+});
+
+Deno.test("U4.6 r6 C-N2 (+): a temp file left by a killed run is removed on the next save; a fresh one is kept", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    const stale = `${dir}/acme.json.11111111-1111-1111-1111-111111111111.tmp`;
+    const recent = `${dir}/acme.json.22222222-2222-2222-2222-222222222222.tmp`;
+    Deno.writeTextFileSync(stale, "x");
+    Deno.writeTextFileSync(recent, "x");
+    const old = new Date(Date.now() - 2 * 3600 * 1000);
+    Deno.utimeSync(stale, old, old);
+    await runOnce(dir, ACME_1(), T2);
+    assert.throws(() => Deno.statSync(stale), Deno.errors.NotFound);
+    assert.ok(Deno.statSync(recent).isFile);
+  });
+});
+
+Deno.test("U4.6 r6 C-N3 (+): the warning for a file read through its .bak says the unreadable file is replaced", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    await runOnce(dir, ACME_1(), T2);
+    Deno.writeTextFileSync(`${dir}/acme.json`, "garbage");
+    const warn: string[] = [];
+    loadClient(dir, "Acme", "the client on line 2", (m) => warn.push(m));
+    assert.ok(warn.some((w) => /\.bak/.test(w) && /replaced/.test(w)), warn.join("\n"));
   });
 });
