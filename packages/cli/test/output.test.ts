@@ -542,6 +542,23 @@ Deno.test("U4.7 r10 C-N1 K-N1 (-) rule 2: a withdrawn CVE is still reported on a
   }
 });
 
+Deno.test("U4.7 r11 K-S1 (-) rule 2: a vanished CVE on a line that is an input row now gets no verdict_changed change row", async () => {
+  const h = await historyRuns();
+  try {
+    await h.check(T_RUN1);
+    await rewriteVendor(h.disk, "fortinet", (f) => {
+      f.cves = f.cves.filter((x: Json) => x.id !== CVE_A);
+    });
+    await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOSX,7.2.5,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
+    const r = await h.check(T_RUN2, { code: 1 });
+    assert.ok(r.json.input_rows.some((x: Json) => x.line === 2), JSON.stringify(r.json.input_rows));
+    assert.equal(r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A), undefined, JSON.stringify(r.json.rows));
+    assert.equal(r.csvRows.find((x) => x.line === "2" && x.cve === CVE_A), undefined);
+  } finally {
+    removeAll(h.dir);
+  }
+});
+
 Deno.test("U4.7 r10 K-N3 (-) --strict exits 2 when the only unverified item is a CVE that vanished from the vendor file", async () => {
   const h = await historyRuns();
   try {
@@ -910,6 +927,11 @@ Deno.test("U4.7 r9 C-N3 (-) a history failure says where the output files stand:
     // A non-StateError failure while saving: earlier clients may be saved.
     const other = await attempt({ write: () => ({ history: { rows: [], get: () => undefined }, commit: () => Promise.reject(new Error("disk")) }) });
     assert.ok(other.includes("check: the history was not saved") && other.includes("earlier client may be saved"), other);
+    // r11 C-N2: the same plain failure at the save also says the output files were written.
+    assert.ok(other.includes("The output files were written before the history failed"), other);
+    // r11 C-N1: a plain failure at the state step says the output files were not changed.
+    const plainEarly = await attempt({ write: () => Promise.reject(new Error("disk")) });
+    assert.ok(plainEarly.includes("The output files were not changed"), plainEarly);
   } finally {
     removeAll(dir);
   }
