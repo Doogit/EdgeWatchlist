@@ -188,11 +188,12 @@ for (const [name, r] of HAND) {
 }
 
 test("(-) r10 adversary 2 S-A: the gate does not allow a not_listed where NV7 reading the range as an exact gives the D-26 catch-all", () => {
-  // Gate only: NV8 here is a stand-in with no catch-all (as before the fix), so the move is the gate's to judge.
+  // Gate only: other releases, which the stand-in exact leaves to NV7's catch-all, whatever NV8 says. (A build of the
+  // same release is left to catchAllMissing, which compares with NV8's rules.)
   for (const name of ["S-A: QNAP non-vendor 'X .. < X build N'", "S-A: QNAP non-vendor 'X build A", "S-A: QNAP partial list", "S-A: seed 9004"]) {
     const r = HAND.find(([n]) => n.startsWith(name))?.[1] as DiffRecord;
     const vendorOnly = rec(r.entries, true, false);
-    for (const v of ["5.0.1", "6.1", "4.2.6 build 20240701"]) {
+    for (const v of ["5.0.1", "6.1"]) {
       const nv7 = nv7Of(r, v);
       assert.equal(nv7.status, "unverified", `${name} ${v}`);
       assert.equal(checkedQtsMove(r, v, nv7), false, `${name} ${v}`);
