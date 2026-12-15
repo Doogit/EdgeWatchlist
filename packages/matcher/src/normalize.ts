@@ -239,21 +239,29 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // once a head is added, so it clears nothing above the head (review r1 S1). A qualified row does this only for
   // heads on its platform (review r3 S1).
   if (defaultStatus === "unaffected" || (defaultStatus === "unknown" && rules.some(allRow))) {
-    const heads = rules.filter(
-      (r) =>
-        r.kind === "exact" &&
+    // A QNAP build is no version part: "5.2 build N" is two-part, as "5.2" is. A QNAP single point with a build
+    // is a range ("5.2 build N .. <= 5.2 build N"); its head starts at its upper bound.
+    const base = (s: string) => (profile.buildAware ? splitBuild(s)[0] : s);
+    const headLo = (r: Rule): string | undefined =>
+      r.kind === "exact" ? r.value : profile.buildAware && r.kind === "range" && fromPoint(r) && r.hiInclusive ? r.hi : undefined;
+    const heads = rules.filter((r) => {
+      const lo = headLo(r);
+      return (
+        lo !== undefined &&
         r.status === "affected" &&
         // A two-part single point ("8.4 .. <= 8.4") names the same two-part value, which may be the whole 8.4
         // line, so it opens its head too; never safer than the plain exact.
-        twoPart(r.value) &&
-        (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r))),
-    );
+        twoPart(base(lo)) &&
+        (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r)))
+      );
+    });
     for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => samePlatform(h, r))) rules[i] = ignoredRow(r);
     for (const h of heads) {
+      const lo = headLo(h);
       const sameQualifier = (r: Rule) =>
         r.qualifier === h.qualifier || (r.qualifier !== undefined && h.qualifier !== undefined && normalizeForEquality(r.qualifier) === normalizeForEquality(h.qualifier));
-      if (rules.some((r) => r.parser === OPEN_HEAD_PARSER && r.lo === h.value && sameQualifier(r))) continue;
-      rules.push({ kind: "range", status: "unknown", lo: h.value, qualifier: h.qualifier, parser: OPEN_HEAD_PARSER, raw: h.raw });
+      if (rules.some((r) => r.parser === OPEN_HEAD_PARSER && r.lo === lo && sameQualifier(r))) continue;
+      rules.push({ kind: "range", status: "unknown", lo, qualifier: h.qualifier, parser: OPEN_HEAD_PARSER, raw: h.raw });
     }
   }
   // An every-version unaffected row would clear the versions below a single point before its unknown "< X"

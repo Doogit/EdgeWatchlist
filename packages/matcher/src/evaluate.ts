@@ -38,7 +38,11 @@ function compareBuilds(v: string, b: string, buildAware: boolean): number | "inc
   const [vBase, vBuild] = splitBuild(v);
   const [bBase, bBuild] = splitBuild(b);
   const c = compareVersions(vBase, bBase);
-  if (c !== 0 || bBuild === undefined) return c;
+  if (bBuild === undefined) return c;
+  // "5.1.8.2823 build M" against "5.1.8 build N": the same release spelled with more parts, so only the builds
+  // could place it, and the extra part says nothing about them.
+  if (c !== 0 && tokenize(vBase).length > tokenize(bBase).length && startsWithTokens(vBase, bBase)) return "incomparable";
+  if (c !== 0) return c;
   if (vBuild === undefined) return "incomparable";
   return compareVersions(vBuild, bBuild);
 }
