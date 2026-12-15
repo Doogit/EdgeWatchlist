@@ -62,6 +62,9 @@ export const splitBuild = (s: string): [string, string | undefined] => {
   return i < 0 ? [s, undefined] : [s.slice(0, i), s.slice(i + 1)];
 };
 
+/** A version less the letters a profile does not read at its end ("6.5.4.4-44vn" -> "6.5.4.4-44"). */
+export const suffixHead = (s: string): string => /^(.*\d)[a-z]+$/i.exec(s)?.[1] ?? s;
+
 /** The row turned into one evaluate ignores (unaffected and unspecified), keeping its parser and raw text. */
 export const ignoredRow = (r: Rule): Rule => ({ kind: "unspecified", status: "unaffected", parser: r.parser, raw: r.raw });
 

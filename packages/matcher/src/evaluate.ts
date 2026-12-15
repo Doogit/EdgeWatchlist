@@ -1,7 +1,7 @@
 // Decide whether one installed version is affected, given normalized rules.
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
-import { genericClean, PROFILES, GENERIC, splitBuild, type Profile } from "./profiles.ts";
+import { genericClean, PROFILES, GENERIC, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import {
   EXACT_ONLY_PARSER,
   OPEN_HEAD_PARSER,
@@ -46,9 +46,6 @@ function compareBuilds(v: string, b: string, buildAware: boolean): number | "inc
   if (vBuild === undefined) return "incomparable";
   return compareVersions(vBuild, bBuild);
 }
-
-// A version less the letters a profile does not read at its end ("6.5.4.4-44vn" -> "6.5.4.4-44").
-const suffixHead = (s: string): string => /^(.*\d)[a-z]+$/i.exec(s)?.[1] ?? s;
 
 function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean, unreadSuffix = false): Hit {
   if (rule.kind === "all") return true;

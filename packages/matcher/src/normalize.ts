@@ -1,6 +1,6 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
-import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, splitBuild, type Profile } from "./profiles.ts";
+import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
@@ -230,8 +230,12 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // A single point ("X .. <= X": X and the unknown "< X") names one version and nothing above it, so it counts as
   // an exact here: a non-vendor single point clears no other version (CVE-2024-42028).
   const point = (r: Rule) => r.parser === SINGLE_POINT_PARSER || fromPoint(r);
-  const exactOnly =
-    defaultStatus !== "affected" && rules.some((r) => r.kind === "exact" || point(r)) && rules.every((r) => r.kind === "exact" || point(r) || inert(r));
+  // A statement with no upper bound that could not be read (QNAP "5.1.8.2823_1", SonicWall "7.0.1-5xxx") still names
+  // one version, so it counts as an exact too (review r10 adversary M1). Only an unaffected one needs to: an affected
+  // or unknown unparsed rule already makes every version it does not name affected unverified.
+  const unreadExact = (r: Rule) => r.kind === "unparsed" && r.status === "unaffected" && r.raw.upper === undefined;
+  const exactLike = (r: Rule) => r.kind === "exact" || point(r) || unreadExact(r);
+  const exactOnly = defaultStatus !== "affected" && rules.some(exactLike) && rules.every((r) => exactLike(r) || inert(r));
   // Non-vendor filer (D-26), or the vendor on a product the catalog flags partial_exact_lists (D-26, 2026-12-11).
   // filedByVendor undefined (a vendor with no own_filer_org_ids) gives neither; the normalizer-version tripwire
   // refuses a vendor file without the array, so callers always pass true or false.
@@ -254,10 +258,14 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // heads on its platform (review r3 S1).
   if (defaultStatus === "unaffected" || (defaultStatus === "unknown" && rules.some(allRow))) {
     // A QNAP build is no version part: "5.2 build N" is two-part, as "5.2" is. A QNAP single point with a build
-    // is a range ("5.2 build N .. <= 5.2 build N"); its head starts at its upper bound.
-    const base = (s: string) => (profile.buildAware ? splitBuild(s)[0] : s);
-    const headLo = (r: Rule): string | undefined =>
-      r.kind === "exact" ? r.value : profile.buildAware && r.kind === "range" && fromPoint(r) && r.hiInclusive ? r.hi : undefined;
+    // is a range ("5.2 build N .. <= 5.2 build N"); its head starts at its upper bound. A letter the SonicWall clean
+    // keeps ("7.0a") is no version part either: "7.0a" is two-part and its head starts at 7.0, as version 7 read it
+    // (review r10 adversary S2).
+    const base = (s: string) => (profile.buildAware ? splitBuild(s)[0] : profile.unreadSuffix ? suffixHead(s) : s);
+    const headLo = (r: Rule): string | undefined => {
+      const lo = r.kind === "exact" ? r.value : profile.buildAware && r.kind === "range" && fromPoint(r) && r.hiInclusive ? r.hi : undefined;
+      return lo !== undefined && profile.unreadSuffix ? suffixHead(lo) : lo;
+    };
     const heads = rules.filter((r) => {
       const lo = headLo(r);
       return (
