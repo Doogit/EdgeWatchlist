@@ -661,6 +661,7 @@ Deno.test("U4.6 r10 C-S1 (+): when the history was computed and only the save fa
 
 Deno.test("U4.6 r10 C-N1 (-): an unreadable file read for a client whose name only shares its slug is not called that client's own", async () => {
   await withDir(async (dir) => {
+    Deno.mkdirSync(dir);
     Deno.writeTextFileSync(`${dir}/acme.json`, "not json");
     let msg = "";
     try {
