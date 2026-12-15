@@ -238,7 +238,7 @@ function loadAt(dir: string, path: string, label: string, warn: (m: string) => v
       warn(
         seen === "missing"
           ? `warning: the history file for ${label} is missing; using its .bak (the last good copy)`
-          : `warning: the history file for ${label} could not be read; using its .bak (the last good copy); changes made after that copy may be lost`,
+          : `warning: the history file for ${label} could not be read; using its .bak (the last good copy); changes made after that copy may be lost; the unreadable file is replaced when this run saves`,
       );
       const w = fileModeWarning(`${path}.bak`, label);
       if (w) warn(w);
@@ -310,12 +310,33 @@ export function stateDirWarnings(dir: string): string[] {
   }
 }
 
+const STALE_TEMP_MS = 3600 * 1000;
+
+/** A run killed between the temp write and the rename leaves `<file>[.bak].<uuid>.tmp` (the whole history): remove such files older than an hour. */
+function sweepStaleTemp(dir: string, path: string): void {
+  const base = path.slice(path.lastIndexOf("/") + 1);
+  try {
+    for (const f of Deno.readDirSync(dir)) {
+      if (!f.isFile || !f.name.startsWith(`${base}.`) || !/\.[0-9a-f-]{36}\.tmp$/.test(f.name)) continue;
+      const p = `${dir}/${f.name}`;
+      try {
+        if (Date.now() - (Deno.statSync(p).mtime?.getTime() ?? Date.now()) > STALE_TEMP_MS) Deno.removeSync(p);
+      } catch {
+        // gone already, or not removable: it is only a leftover
+      }
+    }
+  } catch {
+    // an unreadable folder fails the save itself with a clearer message
+  }
+}
+
 /**
  * Saves `file` over what `loadClient` read: refuses if another run changed the file since (nothing is lost),
  * copies the current file to `.bak` only if it is a good one, then writes the new file. Both writes are atomic.
  */
 export async function saveClient(loaded: Loaded, file: StateFile, ops: FsOps = {}): Promise<void> {
   ensureStateDir(loaded.dir);
+  sweepStaleTemp(loaded.dir, loaded.path);
   const now = readSeen(loaded.path);
   if (!sameSeen(now, loaded.seen)) {
     throw new StateError(`history: the file for ${loaded.label} changed during this run (another check or ack?); it was not saved; run again`);
@@ -353,7 +374,6 @@ function vendorFileValid(data: unknown, slug: unknown): boolean {
 async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; present: Set<string> | null }> {
   const withdrawn: string[] = [];
   const present = new Set<string>();
-  let complete = true;
   let index: ReturnType<typeof readLocalIndex>;
   try {
     index = readLocalIndex(store);
@@ -361,22 +381,17 @@ async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; prese
     return { withdrawn, present: null };
   }
   if (!index) return { withdrawn, present: null };
-  // A vendor out of sync has no file to compare with; its CVEs are already unverified in the check (D-59).
-  if (Array.isArray(index.out_of_sync) && index.out_of_sync.length > 0) complete = false;
+  // A vendor out of sync is not read (D-59); the devices of a vendor whose file cannot be used are unverified in
+  // the check itself and are skipped by the vanished sweep (`noVanishSweep`), so it does not blind other vendors.
+  const outOfSync = new Set(Array.isArray(index.out_of_sync) ? index.out_of_sync : []);
   for (const f of index.files ?? []) {
-    if (f.kind !== "vendor") continue;
+    if (f.kind !== "vendor" || outOfSync.has(f.name)) continue;
     try {
       const bytes = store.read(f.path);
-      if (bytes === null || bytes.byteLength !== f.bytes || (await sha256Hex(bytes)) !== f.sha256) {
-        complete = false;
-        continue;
-      }
+      if (bytes === null || bytes.byteLength !== f.bytes || (await sha256Hex(bytes)) !== f.sha256) continue;
       const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       // A file the check rejects (vendor_file_invalid) is trusted for nothing here: no withdrawn mark, no presence.
-      if (!vendorFileValid(data, f.name)) {
-        complete = false;
-        continue;
-      }
+      if (!vendorFileValid(data, f.name)) continue;
       for (const c of data.cves as unknown[]) {
         if (!isObj(c) || !isStr(c.id) || !CVE_ID.test(c.id)) continue;
         present.add(c.id);
@@ -384,11 +399,14 @@ async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; prese
       }
     } catch {
       // An unreadable file makes its devices unverified in the check itself; the mark waits for a good copy.
-      complete = false;
     }
   }
-  return { withdrawn, present: complete ? present : null };
+  return { withdrawn, present };
 }
+
+/** Device codes that say the vendor data could not be used for this device: it cannot lose a CVE to a file it could not read. */
+const NO_SWEEP_CODES = new Set(["data_out_of_sync", "data_unavailable", "data_unreadable", "rules_format_newer"]);
+const noVanishSweep = (d: CheckDevice): boolean => d.code !== null && d.code !== undefined && (d.code.startsWith("vendor_file_") || NO_SWEEP_CODES.has(d.code));
 
 const newEntry = (cve: string | null, verdict: string, priority: string | null, at: string): Entry => ({
   cve,
@@ -498,11 +516,14 @@ function applyDevice(
     }
     if (listed || change === "verdict_changed") rows.push(rowOf(d.line, e, change));
   }
-  if (present === null || d.status === "out_of_scope") return added;
+  if (present === null || d.status === "out_of_scope" || noVanishSweep(d)) return added;
   // D-59: a CVE this device's history holds as affected or unverified that is in no vendor file any more (and not
   // withdrawn) is unverified, never silently clean. The entry stays unverified, with a row each run, until the CVE
   // returns or is withdrawn. An ack is cleared like any other move to unverified.
   const inItems = new Set(d.items.map((i) => i.cve));
+  // A device unverified as a whole counts once, by its own mark, when no item is unverified; the first vanished
+  // item takes that place (check.ts add(), csv-spec section 10), so the count does not double.
+  let ownMark = d.status === "unverified" && !d.items.some((i) => i.verdict === "unverified");
   for (const e of ds.entries) {
     if (e.cve === null || inItems.has(e.cve) || present.has(e.cve) || withdrawn.has(e.cve) || e.withdrawn_at !== null) continue;
     if (e.verdict !== "affected" && e.verdict !== "unverified") continue;
@@ -521,8 +542,11 @@ function applyDevice(
     rows.push(rowOf(d.line, e, change));
     // Rule 2: the vanished CVE is also an item of this run, so the counts, the summary and the output show it.
     d.items.push(vanished(e.cve, d.row));
-    d.counts.unverified++;
-    added++;
+    if (ownMark) ownMark = false;
+    else {
+      d.counts.unverified++;
+      added++;
+    }
   }
   return added;
 }
