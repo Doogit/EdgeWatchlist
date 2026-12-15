@@ -1047,8 +1047,8 @@ test("(+/-) items 3, 4: SYNTHETIC a QNAP two-part value with a build opens its D
       assert.equal(r.status, "unverified", `${what} ${v}: ${r.reason}`);
     }
     assert.equal(status(e, "QTS 5.2 build 20240101"), "affected", what);
-    // Negative: a release below the two-part value follows the default, as before.
-    assert.equal(status(e, "QTS 5.1.0.2444 build 20230101"), "not_affected", what);
+    // Negative: below the value nothing changes: the exact's default, and a single point's unknown "< X" (item 4).
+    assert.equal(status(e, "QTS 5.1.0.2444 build 20230101"), what === "exact" ? "not_affected" : "unverified", what);
   }
   // Negative: a three-part value with a build opens no head.
   const three = qnap([{ version: "QTS 5.2.0 build 20240101", status: "affected" }], "unaffected");
