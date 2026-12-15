@@ -1,0 +1,37 @@
+// Known exact words (U2.10f, D-21): every letter run in an exact value that one release is written with.
+// Derived 2026-12-15 from the hosted export of 2026-12-13 (4,416 CNA entries; 19,355 distinct exact values as
+// normalised): the lower-cased letter runs of every exact value read as one release, which leaves out the words
+// found only in the 6 values read as no release (fortios, fortiproxy, fortiswitchmanager, to, ld, pfsense, suricata,
+// package). No word of PROSE or of the UNREAD_EXACT word clause is in the set. Every exact in the real fixtures
+// (fixtures/*.json) that is read as one release uses only these words (test/u2-10f-unread-exacts.test.ts).
+// Fail safe: an exact with any other letter run (an English, foreign or glued word, a product name) cannot be
+// compared, so its entry gives no clear verdict (unverified). When a new real spelling appears, add its word here
+// with a test that names the record. Evaluation only: the normaliser does not read this set.
+export const KNOWN_EXACT_WORDS: ReadonlySet<string> = new Set([
+  "a", "ae", "agent", "airgap", "alaw", "amq", "ap", "as", "asp", "aws", "b", "bc", "be", "beta", "bs", "bsp", "bw",
+  "bx", "by", "bz", "c", "ca", "ccgm", "ce", "cg", "cisco", "cmm", "connector", "cs", "cscvz", "cscwf", "cscwi",
+  "cscwj", "cscwk", "cscwm", "cscwn", "cscwp", "cscws", "cscwu", "csp", "cx", "cy", "cz", "d", "da", "dd", "de",
+  "denali", "dp", "ds", "dx", "dy", "e", "ea", "eb", "ec", "ee", "eft", "ej", "ek", "es", "esm", "et", "eu", "eula",
+  "everest", "ew", "ewa", "ex", "excelissue", "ey", "ez", "f", "fc", "fed", "fileupload", "fips", "fuji", "fx", "fy",
+  "fz", "g", "gb", "gc", "gsmu", "h", "hf", "i", "ia", "ic", "im", "images", "imagess", "ipfm", "ira", "irb", "irc",
+  "ird", "ire", "irf", "irg", "irh", "issue", "ixa", "ixb", "ixc", "ixd", "ixe", "ixf", "ixg", "ixh", "j", "ja",
+  "jaa", "jab", "jal", "jam", "jan", "jao", "jap", "jax", "jaz", "jb", "jbb", "jc", "jca", "jd", "jda", "jdc", "jdd",
+  "jde", "je", "jea", "jeb", "jec", "jed", "jee", "jf", "jg", "jh", "jha", "jhc", "ji", "jj", "jk", "jl", "jma",
+  "jmb", "jmc", "jn", "jnb", "jnc", "jnd", "jnp", "jpb", "jpc", "jpd", "jpi", "jpj", "jpk", "jpl", "jpm", "jpn",
+  "jpo", "jpp", "jpq", "jpr", "jps", "jpt", "jpu", "jul", "jun", "jx", "jy", "k", "ks", "l", "la", "launchpad", "li",
+  "m", "may", "mb", "mc", "md", "mda", "mdb", "mdnac", "me", "monthly", "mpp", "mppsr", "mr", "mra", "mrb",
+  "msoauth", "msr", "mv", "mx", "n", "nuancemix", "o", "on", "oos", "p", "party", "patch", "permalink", "psirtaug",
+  "q", "r", "rd", "revup", "rh", "ri", "ritz", "rollback", "roomos", "rtpfallback", "s", "sb", "sbc", "sca", "scb",
+  "scc", "scd", "sce", "scf", "scg", "sch", "sci", "scj", "se", "sea", "seb", "sec", "security", "securitypatch",
+  "sed", "see", "sef", "seg", "sg", "sga", "smu", "sn", "so", "sp", "sq", "sqd", "sr", "sra", "srb", "src", "srd",
+  "sre", "ssl", "ste", "stepupg", "streaming", "su", "sv", "sva", "svb", "svc", "svd", "sve", "svf", "svg", "svj",
+  "sw", "sx", "sxa", "sxb", "sxd", "sxe", "sxf", "sxh", "sxi", "sxj", "sy", "sz", "t", "tm", "tms", "tpc",
+  "transcribe", "ts", "tsagent", "u", "ua", "uccx", "uj", "update", "upg", "uv", "v", "va", "w", "wo", "x", "xa",
+  "xb", "xbs", "xc", "xd", "xe", "xf", "xg", "xh", "xi", "xj", "xk", "xl", "xm", "xn", "xo", "xp", "xq", "xr", "xs",
+  "xt", "xu", "xv", "xw", "xx", "xy", "xz", "y", "ya", "yc", "yd", "ye", "yf", "yg", "yh", "yi", "yj", "yk", "yl",
+  "ym", "yn", "yo", "yp", "yq", "yr", "ys", "yt", "yu", "yv", "yw", "yx", "yy", "yz", "z", "za", "zb", "zc", "zd",
+  "ze", "zf", "zg", "zh", "zj", "zl", "zp", "zu", "zx", "zy", "zya",
+]);
+
+/** An exact value with a letter run (compared case-insensitively) that is not a known exact word. */
+export const hasUnknownWord = (value: string): boolean => (value.match(/[A-Za-z]+/g) ?? []).some((w) => !KNOWN_EXACT_WORDS.has(w.toLowerCase()));

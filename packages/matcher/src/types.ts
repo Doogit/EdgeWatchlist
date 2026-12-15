@@ -56,17 +56,19 @@ export const PROSE = /(<|>|=|\b(and|or|prior|before|earlier|older|later|through|
 const UNREAD_EXACT_PARTS = [
   // Any other character: a list (", ; / & |", a full-width or ideographic comma), "~", an en dash, a tab or newline, a zero-width space, "?", "#".
   String.raw`[^A-Za-z0-9 ._()+\-]`,
-  // A wildcard part: only "x" letters, "*" or a lone "n" between ".", "-" or spaces ("7.x.x", "7.0.xx", "x.2", "7.0-x", "7.0 *", "7.0.n").
+  // A wildcard part: only "x" letters, "*" or a lone "n" between ".", "_", "+", "-" or spaces ("7.x.x", "7.0.xx",
+  // "x.2", "7.0-x", "7.0 *", "7.0.n", "7.0_x", "7.0+x"), or alone in brackets ("7.0(x)", "7.0(*)", "7.0(n)").
   // A letter glued to a digit or bracket is a release (Cisco "17.3.1x", "12.3(8)XX", "10.3(99x)").
-  String.raw`(?:^|[.\s-])(?:x+|\*|n)(?=[.\s-]|$)`,
+  String.raw`(?:^|[._+\s-])(?:x+|\*|n)(?=[._+\s-]|$)`,
+  String.raw`\((?:x+|\*|n)\)`,
   // A range or scope word PROSE misses ("upto 7.4.3", "7.4 series", "ver 7.4.3").
   String.raw`\b(?:upto|until|untill|till|til|unto|onwards?|from|since|to|lower|higher|less|greater|newer|except|latest|pre|min|max|starting|previous|inclusive|any|every|series|branch|train|line|family|up|forward|ver)\b`,
   // "ver" or "version" glued to a digit ("version7.4.3").
   String.raw`\bver(?:sion)?\d`,
   // A "v" prefix the clean keeps ("v 7.4.3", "v.7.4.3").
   String.raw`^v(?:\.\s*|\s+)\d`,
-  // A trailing ".", "-" or "+" ("X15.2.4.").
-  "[.+-]$",
+  // A trailing ".", "_", "-" or "+" ("X15.2.4.", "7.0_").
+  "[._+-]$",
   // A parenthesised note after a space ("5.1.0 (LD)"; Cisco "15.2(4)M2" has no space).
   String.raw`\s\(`,
   // A range or list of versions: ".." anywhere ("7.0.0..7.0.6").
@@ -74,9 +76,15 @@ const UNREAD_EXACT_PARTS = [
   // A dotted run, a space, then a number or a spaced dash ("7.0.0 7.0.6", "7.0.0 - 7.0.6"). Nothing here reads the
   // last run's part count, so padding a value with ".0" never changes the answer.
   String.raw`\d+(?:\.\d+)+\s+(?:-\s*)?\d`,
-  // A dotted run, "-", then a run that starts with the same major ("7.0.0-7.0.6"); SonicWall "7.0.1-5035" and
-  // Cisco "18.001.3-2.02" are one release and build.
-  String.raw`(?<![\d.])(\d+)(?:\.\d+)+-\1(?!\d)`,
+  // A run, "-", then a run that starts with the same major: after a dotted run ("7.0.0-7.0.6"), or after a bare
+  // major when the second run has a non-zero part after its major ("7-7.0.6"). SonicWall "7.0.1-5035" and Cisco
+  // "18.001.3-2.02" are one release and build. The only capture group in UNREAD_EXACT, so "\1" is this one.
+  String.raw`(?<![\d.])(\d+)(?:(?:\.\d+)+-\1(?!\d)|-\1(?:\.\d+)*\.0*[1-9])`,
+  // Two dotted runs, the second with a non-zero part after its major, joined by anything but brackets ("6.4.9-7.0.1",
+  // "7.0.0_7.0.6", "7.0.0+7.0.6", "R7.0.0-R7.0.6", "7.0.1-5035-7.0.1-5050"). Padding a value with ".0" adds no
+  // non-zero part, so it never changes the answer. Brackets are left out for Cisco "10.1(1.9)", "4.3(2.230207)".
+  // Not caught: runs whose second run has only zero parts after its major ("7.0-8.0") or no dot ("6.4-7", "7-8").
+  String.raw`\d+(?:\.\d+)+[^()]*?[^\d.()]\d+(?:\.\d+)*\.0*[1-9]`,
 ];
 export const UNREAD_EXACT = new RegExp(UNREAD_EXACT_PARTS.join("|"), "i");
 
