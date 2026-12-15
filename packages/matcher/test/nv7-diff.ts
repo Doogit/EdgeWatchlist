@@ -66,7 +66,8 @@ export const FAMILIES: Family[] = [
       "QuTS hero h5.1.0.2424 build 20230609",
       "h5.1.0",
       "h5.x",
-      // '_' spellings (Qsync Central, CVE-2024-50404 and 11 other records), and '_' forms the profile does not read.
+      // '_' spellings (Qsync Central, CVE-2024-50404, the one hosted record with a dated value), and '_' forms the
+      // profile does not read.
       "4.4.0.16_20240819",
       "4.4.0.16_20240819 ( 2024/08/19 )",
       "4.4.0.16",

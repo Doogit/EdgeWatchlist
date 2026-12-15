@@ -1291,9 +1291,9 @@ test("(+) r10 tests N1: SYNTHETIC an upper-case or several-letter unread suffix 
   }
 });
 
-test("(+/-) r10 C: SYNTHETIC an unaffected statement read as unparsed keeps the precision check and the IOS XR band", () => {
+test("(+/-) r10 C: SYNTHETIC an unaffected statement read as unparsed keeps the precision check and still blocks IOS XR maintenance releases", () => {
   // IOS XR: an unaffected single point is unparsed; with a three-part bound it may clear a maintenance release, so
-  // it becomes unknown (as an unaffected XR range does) and its train gets the band.
+  // it becomes unknown (as an unaffected XR range does), which blocks every version; no band is added.
   for (const def of ["unknown", undefined, "unaffected"]) {
     const x = xrE([{ version: "7.3.1", status: "unaffected", lessThanOrEqual: "7.3.1", versionType: "custom" }], def);
     for (const v of ["7.3.1", "7.3.15", "7.3", "7"]) {
