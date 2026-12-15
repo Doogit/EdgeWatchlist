@@ -49,7 +49,7 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
   // summary line (csv-spec section 10: printed on every run).
   // `written` is true once the history was computed: before that the counts leave out the CVEs that vanished from
   // the vendor files, so a summary printed after a failed history is flagged as incomplete (rule 2).
-  const seen: { result: CheckResult | null; written: boolean } = { result: null, written: false };
+  const seen: { result: CheckResult | null; written: boolean; saveFailed: boolean } = { result: null, written: false, saveFailed: false };
   try {
     const store = diskStore(dirs.data);
     const now = deps.now ?? (() => new Date());
@@ -59,7 +59,19 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
         seen.result = r;
         const step = await inner.write(r);
         seen.written = true;
-        return step;
+        if (!step || !step.commit) return step;
+        const commit = step.commit;
+        return {
+          ...step,
+          commit: async () => {
+            try {
+              await commit();
+            } catch (err) {
+              seen.saveFailed = true;
+              throw err;
+            }
+          },
+        };
       },
     };
     const out = await runCheck({ csv, store, now, stateWriter, outputWriter: deps.outputWriter });
@@ -74,6 +86,8 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     // writer or the disk can name a path built from a client or device name (rule 3).
     // Either is a hard failure: exit 1 (csv-spec section 10; 2 is kept for `--strict`).
     console.error(e instanceof StateError ? `check: ${e.message}` : "check: the check could not be completed");
+    // The history step failed after the output was written: a re-run is safe, and the message names no path.
+    if (seen.saveFailed && !(e instanceof StateError)) console.error("check: the history was not saved");
     if (seen.result !== null) {
       printSummary(seen.result);
       if (!seen.written) console.error("check: the counts above are incomplete: the history could not be read, so CVEs that vanished from the vendor files are not counted");

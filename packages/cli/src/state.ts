@@ -288,8 +288,13 @@ export function loadClient(dir: string, client: string, label: string, warn: (m:
     const shared = i > 1 || exists(`${dir}/${slug}-2.json`) || exists(`${dir}/${slug}-2.json.bak`);
     // A file that cannot be read has no key to check, so even a lone file may belong to another client whose name
     // gives the same slug ('ACME!' next to acme.json): the message does not claim it is this client's.
-    const l = loadAt(dir, path, shared ? `a client sharing the file name of ${label}` : `${label} or a client sharing its file name`, warn);
-    if (l.file?.client_key === key) return { ...l, label };
+    // A missing file whose .bak belongs to another client says nothing about this client: its warning is dropped.
+    // A file that exists but cannot be read may still be this client's, so its warnings stay.
+    const held: string[] = [];
+    const l = loadAt(dir, path, shared ? `a client sharing the file name of ${label}` : `${label} or a client sharing its file name`, (m) => held.push(m));
+    const mine = l.file?.client_key === key;
+    if (mine || l.seen !== "missing") for (const m of held) warn(m);
+    if (mine) return { ...l, label };
   }
   if (free) return free;
   throw new StateError(`history: more than ${MAX_COLLISIONS} clients share the file name of ${label}; nothing was changed`);
@@ -411,16 +416,22 @@ async function readCatalogVendors(store: Store, index: NonNullable<ReturnType<ty
  * of sync or rejected has no entry, so a CVE is never called vanished because its file could not be used
  * (D-59: only a valid file can lose a CVE). `byVendor` is null when the index or the catalog cannot be read.
  */
-async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; byVendor: Map<string, Set<string>> | null; catalog: CatalogVendor[] | null }> {
+async function readVendorIds(
+  store: Store,
+): Promise<{ withdrawn: string[]; byVendor: Map<string, Set<string>> | null; catalog: CatalogVendor[] | null; published: Set<string> }> {
   const withdrawn: string[] = [];
   const byVendor = new Map<string, Set<string>>();
+  // The vendor files the index lists: a vendor in the catalog with no file here will not be read until a sync
+  // brings one, so an entry stored against it is checked against the device's current vendor instead.
+  const published = new Set<string>();
   let index: ReturnType<typeof readLocalIndex>;
   try {
     index = readLocalIndex(store);
   } catch {
-    return { withdrawn, byVendor: null, catalog: null };
+    return { withdrawn, byVendor: null, catalog: null, published };
   }
-  if (!index) return { withdrawn, byVendor: null, catalog: null };
+  if (!index) return { withdrawn, byVendor: null, catalog: null, published };
+  for (const f of index.files ?? []) if (f.kind === "vendor") published.add(f.name);
   const catalog = await readCatalogVendors(store, index);
   // A vendor out of sync is not read (D-59); the devices of a vendor whose file cannot be used are unverified in
   // the check itself and are skipped by the vanished sweep (`noVanishSweep`), so it does not blind other vendors.
@@ -444,7 +455,7 @@ async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; byVen
       // An unreadable file makes its devices unverified in the check itself; the mark waits for a good copy.
     }
   }
-  return { withdrawn, byVendor, catalog };
+  return { withdrawn, byVendor, catalog, published };
 }
 
 /**
@@ -624,7 +635,8 @@ function applyDevice(
     if (e.cve === null || inItems.has(e.cve) || withdrawn.has(e.cve) || e.withdrawn_at !== null) continue;
     if (!canVanish(e.verdict)) continue;
     // The files the entry was seen in (an older entry has none stored: the device's current vendor).
-    // A stored vendor that has left the catalog can never be read again (sync cannot bring it back): drop it, and
+    // A stored vendor that has left the catalog, or that the index no longer lists a file for, cannot be read
+    // (sync cannot bring it back): drop it, and
     // when none is left use the device's current vendor.
     const seenIn = (e.vendors ?? []).filter((s) => known.has(s));
     const present = presenceOfSlugs(seenIn.length > 0 ? seenIn : slugs);
@@ -682,7 +694,7 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
       const at = opts.now().toISOString();
       if (checkStateDir(opts.dir)) for (const w of stateDirWarnings(opts.dir)) warn(w);
       const withdrawn = new Set(result.withdrawn);
-      let ids: Awaited<ReturnType<typeof readVendorIds>> = { withdrawn: [], byVendor: null, catalog: null };
+      let ids: Awaited<ReturnType<typeof readVendorIds>> = { withdrawn: [], byVendor: null, catalog: null, published: new Set() };
       let signals: SignalsTable = { ok: false };
       if (opts.store) {
         ids = await readVendorIds(opts.store);
@@ -691,7 +703,7 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
       }
       const presenceCache = new Map<string, Set<string> | null>();
       const presenceOfSlugs = (slugs: readonly string[]) => presenceOf(slugs, ids.byVendor, presenceCache);
-      const knownSlugs = new Set((ids.catalog ?? []).map((v) => v.slug));
+      const knownSlugs = new Set((ids.catalog ?? []).map((v) => v.slug).filter((s) => ids.published.has(s)));
       const skipped = { n: 0 };
       const vanished = (cve: string, row: ValidRow): CheckItem => ({
         cve,
