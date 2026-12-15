@@ -62,7 +62,7 @@ test("E10 the seed step takes the retire list only from the dispatch input", () 
   // biome-ignore lint/suspicious/noExplicitAny: parsed steps
   const steps = (Object.values(wf.jobs)[0] as any).steps as any[];
   const seed = steps.find((s) => typeof s.run === "string" && s.run.includes("seed-catalog.ts"));
-  assert.equal(seed.env.SEED_RETIRE_VENDORS, "${{ inputs.retire_vendors }}");
+  assert.equal(seed.env.SEED_RETIRE_VENDORS, "$" + "{{ inputs.retire_vendors }}");
 });
 
 test("E10/E11 the file says to retire vendors through manual dispatch", () => {
@@ -164,14 +164,14 @@ test("SF1/SF2 the guards run before npm ci and before any step that has the serv
   }
 });
 
-test("SF1/SF2 the guards take github values through env, not ${{ }} in the script", () => {
+test("SF1/SF2 the guards take github values through env, not $" + "{{ }} in the script", () => {
   for (const i of [headGuard, prGuard]) {
     assert.ok(i >= 0);
     const s = guardSteps[i];
     assert.ok(!/\$\{\{/.test(s.run), "no expression inside the run script");
-    assert.equal(s.env.GH_TOKEN, "${{ github.token }}");
-    assert.equal(s.env.REPO, "${{ github.repository }}");
-    assert.equal(s.env.SHA, "${{ github.sha }}");
+    assert.equal(s.env.GH_TOKEN, "$" + "{{ github.token }}");
+    assert.equal(s.env.REPO, "$" + "{{ github.repository }}");
+    assert.equal(s.env.SHA, "$" + "{{ github.sha }}");
   }
 });
 

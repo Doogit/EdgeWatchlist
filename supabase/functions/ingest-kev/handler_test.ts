@@ -96,8 +96,8 @@ function fakeDeps(opts: {
       const tried = new Set(opts.tried ?? []);
       const out: { cve_id: string; in_scope: string | null; tried?: boolean; flaky_at?: string }[] = [];
       for (const id of ids) {
-        const inScope = (opts.held ?? {})[id] ?? null;
-        const flakyAt = (opts.flaky ?? {})[id];
+        const inScope = opts.held?.[id] ?? null;
+        const flakyAt = opts.flaky?.[id];
         if (inScope === null && !tried.has(id) && flakyAt === undefined) continue;
         const row: { cve_id: string; in_scope: string | null; tried?: boolean; flaky_at?: string } = { cve_id: id, in_scope: inScope };
         if (tried.has(id)) row.tried = true;

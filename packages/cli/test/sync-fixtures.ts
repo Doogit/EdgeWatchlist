@@ -12,6 +12,7 @@ import sonicwall from "../../../schemas/v1/fixtures/vendor.1.0.sonicwall.json" w
 
 export type Entry = { kind: string; name: string; path: string; sha256: string; bytes: number };
 // deno-lint-ignore no-explicit-any
+// biome-ignore lint/suspicious/noExplicitAny: a loose JSON shape the fixtures mutate freely; a narrower type breaks every caller
 export type Json = any;
 
 // The CLI's own version, so a version bump cannot leave the tests on a stale string.
