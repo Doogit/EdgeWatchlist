@@ -31,7 +31,7 @@ export function compareVersions(a: string, b: string): number {
     if (x === undefined || y === undefined) {
       // One side ran out of components: a trailing zero is a tie, so keep going.
       if (x === undefined && y === undefined) throw new Error("unreachable: equal components were skipped above");
-      const r = x === undefined ? -missingVs(y as number) : missingVs(x);
+      const r = x === undefined ? -missingVs(y as Token) : missingVs(x);
       if (r !== 0) return r;
       continue;
     }
