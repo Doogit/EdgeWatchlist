@@ -161,11 +161,14 @@ function trimCell(s: string): string {
   return s.slice(a, b);
 }
 
-function clientOf(d: CheckDevice): string | null {
+/** `canon` maps a client key to the spelling the devices carry (the first one, csv-spec section 5). */
+function clientOf(d: CheckDevice, canon: Map<string, string>): string | null {
   if (d.row) return d.row.client;
   const raw = d.failed?.raw?.client;
   // A cell with a line break is unreadable (a stray quote swallowed lines): _no-client (ARCHITECTURE 4.3).
-  return raw === undefined || trimCell(raw) === "" || /[\r\n]/.test(raw) ? null : trimCell(raw);
+  if (raw === undefined || trimCell(raw) === "" || /[\r\n]/.test(raw)) return null;
+  const t = trimCell(raw);
+  return canon.get(keyOf(t)) ?? t;
 }
 
 type Group = { client: string | null; devices: Record<string, unknown>[]; rows: Record<string, unknown>[]; input_rows: Record<string, unknown>[]; warnings: Record<string, unknown>[] };
@@ -191,8 +194,10 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
     return g;
   };
 
+  const canon = new Map<string, string>();
+  for (const d of result.devices) if (d.row && !canon.has(keyOf(d.row.client))) canon.set(keyOf(d.row.client), d.row.client);
   for (const d of result.devices) {
-    const client = clientOf(d);
+    const client = clientOf(d, canon);
     const g = await groupFor(client);
     nameByLine.set(d.line, await clientFileName(client));
     const raw = d.failed?.raw;
