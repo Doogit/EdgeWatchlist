@@ -289,6 +289,28 @@ test("(+/-) item 1: SYNTHETIC QNAP builds are no part of the train and order by 
   }
   // Peers 5.1.8.2800 and 5.1.8.2900 without builds, installed with a build.
   assert.match(run(q(["QTS 5.1.8.2800", "QTS 5.1.8.2900"]), "QTS 5.1.8.2823 build 20240601").reason, GAP);
+  // Peers order by build, and a peer listed with and without a build ties on its base: the reason names the
+  // spelling with the build, whatever the record's order.
+  for (const values of [
+    ["QTS 5.1.0.1000", "QTS 5.1.0.1000 build 20230101", "QTS 5.1.0.1200"],
+    ["QTS 5.1.0.1000 build 20230101", "QTS 5.1.0.1000", "QTS 5.1.0.1200"],
+  ]) {
+    assert.equal(
+      run(q(values), "QTS 5.1.0.1100").reason,
+      "the record lists 5.1.0.1000 build 20230101 and 5.1.0.1200 as affected but not 5.1.0.1100, which falls between them; check the advisory",
+      values.join(", "),
+    );
+  }
+  for (const values of [
+    ["QTS 5.1.0.1000", "QTS 5.1.0.1200", "QTS 5.1.0.1200 build 20230501"],
+    ["QTS 5.1.0.1000", "QTS 5.1.0.1200 build 20230501", "QTS 5.1.0.1200"],
+  ]) {
+    assert.equal(
+      run(q(values), "QTS 5.1.0.1100").reason,
+      "the record lists 5.1.0.1000 and 5.1.0.1200 build 20230501 as affected but not 5.1.0.1100, which falls between them; check the advisory",
+      values.join(", "),
+    );
+  }
   // Train ends.
   assert.equal(status(built, "QTS 5.1.0.1300 build 20230601"), "not_listed");
   assert.equal(status(bare, "QTS 5.1.0.900 build 20221201"), "not_listed");
@@ -818,6 +840,21 @@ test("(+/-) item 2: SYNTHETIC only the Gen6 suffixes the corpus holds (n, o, sv)
   assert.equal(status(sv, "10.2.1.15-80sv"), "affected");
 });
 
+test("(+/-) item 2: SYNTHETIC a '.x' or '.*' on a build number ('7.0.1-5.x') is a placeholder, not the train 7.0.1-5", () => {
+  // As '7.0.1-5xxx' names the 5xxx builds, '-5.x' may; read as the train 7.0.1-5, a lone affected exact under
+  // default unaffected would clear 7.0.1-5035.
+  for (const version of ["7.0.1-5.x", "7.0.1-5.*", "7.0.1-5.X"]) {
+    const e = sonicos([{ version, status: "affected" }], "unaffected");
+    assert.equal(status(e, "7.0.1-5035"), "unverified", version);
+    assert.equal(placeholder(e).length, 1, version);
+  }
+  const hi = sonicos([{ version: "7.0.0", lessThanOrEqual: "7.0.1-5.x", status: "affected" }], "unaffected");
+  assert.equal(status(hi, "7.0.1-5035"), "unverified");
+  assert.equal(placeholder(hi).length, 1);
+  // Negatives: the '.x' train wildcard after a dotted release, and a build followed by more parts, are unchanged.
+  for (const version of ["7.0.x", "7.0.1.x", "6.5.4.4-44n"]) assert.equal(placeholder(sonicos([{ version, status: "affected" }])).length, 0, version);
+});
+
 test("(+) items 1, 2, 3: SYNTHETIC pins for placeholder edges, build reasons and one-number trains", () => {
   // '.?' alone is a placeholder; '.xx86' (a run followed by a digit) is not.
   assert.equal(placeholder(sonicos([{ version: "7.0.1.?", status: "affected" }])).length, 1);
@@ -1086,4 +1123,13 @@ test("(-) item 1: SYNTHETIC the IOS XR exact-list band comes only from affected 
   assert.equal(status(xr, "7.3.16"), "not_listed");
   // The affected exact's train gets its band.
   assert.equal(status(xr, "7.4.16"), "unverified");
+  // Only a three-part exact a.b.c names train a.b: an affected two-part exact '7.3' adds no 7.3 band.
+  const twoPart: CnaAffected = { ...xr, versions: [
+      { version: "7.3", status: "affected" },
+      { version: "7.4.1", status: "affected" },
+    ],
+  };
+  assert.ok(!rulesOf(twoPart).some((r) => r.parser === "cisco:xr-maintenance" && r.prefix === "7.3"), "no 7.3 band from '7.3'");
+  assert.equal(status(twoPart, "7.3.16"), "not_listed");
+  assert.equal(status(twoPart, "7.4.16"), "unverified");
 });
