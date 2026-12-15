@@ -59,7 +59,7 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
   // messages and the run summary (csv-spec sections 5 and 10).
   // `written` is true once the history was computed: before that the counts leave out the CVEs that vanished from
   // the vendor files, so a summary printed after a failed history is flagged as incomplete (rule 2).
-  const seen: { result: CheckResult | null; written: boolean; saveFailed: boolean } = { result: null, written: false, saveFailed: false };
+  const seen: { result: CheckResult | null; written: boolean; saveFailed: boolean; outputFailed: boolean } = { result: null, written: false, saveFailed: false, outputFailed: false };
   try {
     const now = deps.now ?? (() => new Date());
     const store = diskStore(dirs.data);
@@ -97,9 +97,15 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     const files = deps.outputWriter ? null : fileOutputWriter({ dir: outDir, store, now, index: before ?? undefined });
     const innerOutput = deps.outputWriter ?? files ?? undefined;
     const outputWriter: OutputWriter | undefined = innerOutput && {
-      write(result, history) {
+      async write(result, history) {
         seen.result = result;
-        return innerOutput.write(result, history);
+        try {
+          await innerOutput.write(result, history);
+        } catch (err) {
+          // The history is committed after the output is written, so any output failure leaves it unsaved (r10 C-N3).
+          seen.outputFailed = true;
+          throw err;
+        }
       },
     };
     const out = await runCheck({ csv, store, now, stateWriter, outputWriter });
@@ -120,7 +126,7 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     if (e instanceof OutputCollisionError) console.error("Two clients would share one output file name. Rename one of them in the inventory and run again.");
     else if (e instanceof OutputWriteError) console.error("Some output files may be missing or from an earlier run.");
     // The history is saved only after the output is written (U4.5): a failed output leaves it unsaved, a re-run is safe.
-    if (e instanceof OutputWriteError || e instanceof OutputCollisionError) console.error("check: the history was not saved");
+    if (e instanceof OutputWriteError || e instanceof OutputCollisionError || seen.outputFailed) console.error("check: the history was not saved");
     // The history step failed after the output was written: a re-run is safe, and the message names no path.
     // Clients are saved one after another, so an earlier one may be saved already (ARCHITECTURE 7.2, known limits).
     else if (seen.saveFailed && !(e instanceof StateError)) {

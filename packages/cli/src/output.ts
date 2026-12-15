@@ -10,7 +10,7 @@
 import type { CheckDevice, CheckFix, CheckItem, CheckResult, OutputWriter } from "./check.ts";
 import { esc, keyOf } from "./csv.ts";
 import { ensureDir, writePrivateFile } from "./dirs.ts";
-import type { HistoryView } from "./state.ts";
+import type { HistoryRow, HistoryView } from "./state.ts";
 import { type LocalIndex, readLocalIndex, sha256Hex, type Store } from "./sync.ts";
 import { CLI_VERSION } from "./version.ts";
 
@@ -193,6 +193,16 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
     return g;
   };
 
+  // The history rows grouped by line once, so the change-row step is linear in devices plus rows (r10 C-S1).
+  const histByLine = new Map<number, HistoryRow[]>();
+  if (hist && Array.isArray(hist.rows)) {
+    for (const h of hist.rows) {
+      const list = histByLine.get(h.line);
+      if (list) list.push(h);
+      else histByLine.set(h.line, [h]);
+    }
+  }
+
   const canon = new Map<string, string>();
   for (const d of result.devices) if (d.row && !canon.has(keyOf(d.row.client))) canon.set(keyOf(d.row.client), d.row.client);
   for (const d of result.devices) {
@@ -211,7 +221,37 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
       version: d.row?.version ?? cell(raw?.version),
       model: d.row?.model ?? cell(raw?.model),
     };
+    const past = (cve: string | null) => {
+      const h = hist?.get(d.line, cve);
+      return { change: h?.change ?? null, first_seen: h?.first_seen ?? today, acknowledged_at: h?.acknowledged_at ?? null, ack_note: h?.note ?? null };
+    };
+    // A CVE that stopped being listed this run (withdrawn, or its verdict moved to not_affected or not_listed)
+    // has a history row but no item: report the change so the item does not vanish without a word (rule 2, r9 C-S1).
+    // A line that is an input row now has no items, so its withdrawn CVEs are reported too (r10 C-N1).
+    const changeRows = (listed: Set<string>) => {
+      for (const h of histByLine.get(d.line) ?? []) {
+        if (h.cve === null || listed.has(h.cve)) continue;
+        if (h.change !== "withdrawn" && h.change !== "verdict_changed") continue;
+        const withdrawn = h.change === "withdrawn";
+        g.rows.push({
+          line: d.line,
+          ...who,
+          cve: h.cve,
+          verdict: withdrawn ? "withdrawn" : h.verdict,
+          code: withdrawn ? "withdrawn" : "verdict_changed",
+          reason: withdrawn ? "this CVE was withdrawn since the last run" : "the verdict for this CVE changed since the last run",
+          note: null,
+          fix: null,
+          fix_text: "",
+          priority: "none",
+          priority_label: "none",
+          priority_reasons: [],
+          ...past(h.cve),
+        });
+      }
+    };
     if (isInputRow(d)) {
+      changeRows(new Set());
       const x: Record<string, unknown> = {
         line: d.line,
         ...who,
@@ -225,10 +265,6 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
       continue;
     }
     g.devices.push({ line: d.line, ...who, status: d.status, code: d.code, reason: d.reason, counts: { ...d.counts } });
-    const past = (cve: string | null) => {
-      const h = hist?.get(d.line, cve);
-      return { change: h?.change ?? null, first_seen: h?.first_seen ?? today, acknowledged_at: h?.acknowledged_at ?? null, ack_note: h?.note ?? null };
-    };
     if (d.status === "unverified") {
       g.rows.push({ line: d.line, ...who, cve: null, verdict: "unverified", code: d.code, reason: d.reason ?? "", note: null, fix: null, fix_text: "", priority: "check", priority_label: "check", priority_reasons: [], ...past(null) });
     }
@@ -250,29 +286,7 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
         ...past(i.cve),
       });
     }
-    // A CVE that stopped being listed this run (withdrawn, or its verdict moved to not_affected or not_listed)
-    // has a history row but no item: report the change so the item does not vanish without a word (rule 2, r9 C-S1).
-    const listed = new Set(items.map((i) => i.cve));
-    for (const h of Array.isArray(hist?.rows) ? hist.rows : []) {
-      if (h.line !== d.line || h.cve === null || listed.has(h.cve)) continue;
-      if (h.change !== "withdrawn" && h.change !== "verdict_changed") continue;
-      const withdrawn = h.change === "withdrawn";
-      g.rows.push({
-        line: d.line,
-        ...who,
-        cve: h.cve,
-        verdict: withdrawn ? "withdrawn" : h.verdict,
-        code: withdrawn ? "withdrawn" : "verdict_changed",
-        reason: withdrawn ? "this CVE was withdrawn since the last run" : "the verdict for this CVE changed since the last run and it is no longer listed as affected or unverified",
-        note: null,
-        fix: null,
-        fix_text: "",
-        priority: "none",
-        priority_label: "none",
-        priority_reasons: [],
-        ...past(h.cve),
-      });
-    }
+    changeRows(new Set(items.map((i) => i.cve)));
   }
   // A repeat row makes no device, so a warning on its line (a row spanning lines, an invalid tag) has no
   // client of its own: a sibling warning on that line that names the client files it (r1 C-S1).
