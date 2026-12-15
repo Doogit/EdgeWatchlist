@@ -279,7 +279,7 @@ test("(+/-) Q3: CVE-2020-3118 IOS XR '< 6.6.3': 6.6.11, 6.6.12, 6.6.25 unverifie
   for (const v of ["6.6.3", "6.6.4", "7.0.1", "7.0.12"]) assert.equal(status(xr, v), "not_listed", v);
 });
 
-test("(-) Q3: ASA four-part bounds, XR exact-only entries and other vendors are unchanged", () => {
+test("(-) Q3: ASA four-part bounds, XR exact-list releases and other vendors are unchanged", () => {
   const asa = entry("CVE-2020-3452", /Adaptive Security Appliance/);
   assert.equal(status(asa, "9.8.4.15"), "affected");
   // 9.8.4.20 is below "< 9.9.2.74" and Cisco has no train scoping, so it is affected today; unchanged.
@@ -288,7 +288,9 @@ test("(-) Q3: ASA four-part bounds, XR exact-only entries and other vendors are 
   assert.ok(!parsers(asa).includes("cisco:xr-maintenance"));
   const xrExact = entry("CVE-2022-20846", /IOS XR/);
   assert.equal(status(xrExact, "6.5.92"), "affected");
-  assert.ok(!parsers(xrExact).includes("cisco:xr-maintenance"));
+  // U2.10e: an XR exact list with no default now gets the band too (an unlisted maintenance release cannot be
+  // placed between the listed ones), so the listed releases above are what stays unchanged.
+  assert.ok(parsers(xrExact).includes("cisco:xr-maintenance"));
   // SYNTHETIC: a Fortinet range, where 7.0.12 > 7.0.9 is the real order.
   const fort: CnaAffected = { vendor: "Fortinet", product: "FortiOS", versions: [{ version: "7.0.0", lessThanOrEqual: "7.0.9", status: "affected" }] };
   assert.equal(status(fort, "7.0.12"), "not_listed");

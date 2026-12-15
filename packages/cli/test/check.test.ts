@@ -888,7 +888,7 @@ Deno.test("U4.5 r1 (-): a writer error never reaches the command's output (rule 
       now: fresh,
       stateWriter: { write: () => { throw new Error(`cannot write /state/${NAMES[0]}/${NAMES[1]}.json`); } },
     });
-    assert.equal(code, 2);
+    assert.equal(code, 1, "a run that could not finish is a hard failure (csv-spec section 10)");
     for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}: ${text}`);
     assert.ok(text.includes("check:"), text);
   } finally {
@@ -1042,6 +1042,17 @@ async function commandRun(csvAt: (dir: string) => string, csvBytes: Uint8Array |
     if (csvBytes) await Deno.remove(csvPath);
     for (const name of mem.files.keys()) await Deno.remove(`${dir}/data/${name}`);
     for (const sub of ["data/v1/vendors", "data/v1", "data"]) await Deno.remove(`${dir}/${sub}`);
+    // U4.6: a finished check writes the client's history under dirs.state.
+    let hasState = false;
+    try {
+      hasState = Deno.statSync(`${dir}/state`).isDirectory;
+    } catch {
+      // no state folder: the check stopped before it wrote history
+    }
+    if (hasState) {
+      for (const f of Deno.readDirSync(`${dir}/state`)) await Deno.remove(`${dir}/state/${f.name}`);
+      await Deno.remove(`${dir}/state`);
+    }
     await Deno.remove(dir);
   }
 }
