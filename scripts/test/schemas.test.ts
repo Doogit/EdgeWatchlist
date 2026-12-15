@@ -561,11 +561,12 @@ test("CLI output carries device-level and input-row unverified items (review r2 
   const deviceRow = withSet(sample, "rows.cve", null);
   assert.equal(validate(schema10("cli-output"), withSet(deviceRow, "rows.reason", "product name not yet mapped: X")).length, 0);
   assert.notEqual(validate(schema10("cli-output"), withSet(sample, "rows.cve", "not-a-cve")).length, 0, "bad cve validates");
-  // An input row whose cells could not be mapped has only line, verdict and reason.
-  const bare = withSet(sample, "input_rows", [{ line: 3, verdict: "unverified", reason: "wrong number of cells" }]);
+  // An input row whose cells could not be mapped still writes every field (null where unmapped), r6.
+  const full = { line: 3, code: null, client: null, device: null, vendor: null, product: null, version: null, model: null, verdict: "unverified", reason: "wrong number of cells" };
+  const bare = withSet(sample, "input_rows", [full]);
   assert.equal(validate(schema10("cli-output"), bare).length, 0);
-  for (const f of ["line", "verdict", "reason"]) {
-    const broken = withSet(sample, "input_rows", [Object.fromEntries(Object.entries({ line: 3, verdict: "unverified", reason: "r" }).filter(([k]) => k !== f))]);
+  for (const f of Object.keys(full)) {
+    const broken = withSet(sample, "input_rows", [Object.fromEntries(Object.entries(full).filter(([k]) => k !== f))]);
     assert.notEqual(validate(schema10("cli-output"), broken).length, 0, `input row without ${f} validates`);
   }
 });
