@@ -533,9 +533,13 @@ async function entryRow(
 ): Promise<EntryRow> {
   const n = normalize(cnaAffected(a), { filedByVendor, partialList });
   // A single point ("X .. <= X": its unknown "< X" and the rule it was split from, which share one raw object)
-  // counts as an exact, as in normalizeEntry.
-  const points = n.rules.filter((r) => r.parser === SINGLE_POINT_PARSER);
-  const point = (r: Rule) => points.some((s) => s.raw === r.raw);
+  // counts as an exact, as in normalizeEntry. Under default affected the "< X" is dropped, and a QNAP point
+  // with a build is a range, so the points are found in the entry normalised without its default, and matched
+  // by their statement's text.
+  const statement = (r: Rule) => JSON.stringify([r.raw?.version, r.raw?.upper]);
+  const pointRules = n.defaultStatus === "affected" ? normalize({ ...cnaAffected(a), defaultStatus: undefined }, { filedByVendor, partialList }).rules : n.rules;
+  const points = new Set(pointRules.filter((r) => r.parser === SINGLE_POINT_PARSER).map(statement));
+  const point = (r: Rule) => r.parser === SINGLE_POINT_PARSER || points.has(statement(r));
   return {
     container,
     vendor_raw: clip(a.vendor ?? "", LIMITS.maxIssueText),

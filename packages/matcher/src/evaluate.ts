@@ -61,7 +61,15 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
       if (c === 0) return true;
       return buildAware && compareVersions(splitBuild(v)[0], splitBuild(value)[0]) === 0 ? "incomparable" : false;
     }
-    return normalizeForEquality(v) === normalizeForEquality(value);
+    if (normalizeForEquality(v) === normalizeForEquality(value)) return true;
+    // A letter suffix the profile does not read ("6.5.4.4-44v", "16.12.4a") on the listed release may name that
+    // release or a respin of it: neither in nor out, as against a range.
+    const head = /^(.*\d)[a-z]+$/i.exec(v)?.[1];
+    if (head !== undefined && isOrderable(head) && isOrderable(value)) {
+      const c = compareBuilds(head, value, buildAware);
+      if (c === 0 || c === "incomparable") return "incomparable";
+    }
+    return false;
   }
   // range
   if (!isOrderable(v)) return "incomparable";

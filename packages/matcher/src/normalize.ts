@@ -15,6 +15,17 @@ function toStatus(s: string | undefined, fallback: Status): Status {
 // "-RELEASE-p2" -> 2; no "-pN" is p0.
 const pLevel = (s: string): number => Number(/-RELEASE-p(\d+)$/i.exec(s.trim())?.[1] ?? 0);
 
+// Two bounds of a build-aware profile ("X+N"): the releases, then the builds; no build sorts below any build.
+function compareBounds(a: string, b: string): number {
+  const [aBase, aBuild] = splitBuild(a);
+  const [bBase, bBuild] = splitBuild(b);
+  const c = compareVersions(aBase, bBase);
+  if (c !== 0 || aBuild === bBuild) return c;
+  if (aBuild === undefined) return -1;
+  if (bBuild === undefined) return 1;
+  return compareVersions(aBuild, bBuild);
+}
+
 // One CNA version statement -> its rules: one, except "X .. <= X" (item 4 below), which gives two.
 export function normalizeVersion(v: CnaVersion, profile: Profile): Rule[] {
   return [normalizeStatement(v, profile)].flat();
@@ -87,10 +98,13 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
   const readLossyHi = lossyHi && status !== "unaffected";
   const inclusive = hiInclusive || readLossyHi;
   if (lo && hi && !hi.wildcard) {
-    const c = compareVersions(lo.value, hi.value);
+    // A QNAP build is no version part: the releases are compared first, and the builds only within one release, where
+    // a release with no build is below its builds. "5.1.7.2770 .. < 5.1 build N" is reversed, not a range.
+    const c = profile.buildAware ? compareBounds(lo.value, hi.value) : compareVersions(lo.value, hi.value);
     if (inclusive ? c > 0 : c >= 0) return fail("generic:range");
     // QNAP "X build N .. <= X build N" and "X .. <= X build N" name one release, as below, but an exact would
-    // block X's later builds: the range as written, plus the unknown "< X" below it. "X build N .. <= X build M"
+    // block X's later builds: the range as written, plus the unknown "< X build N" below it ("< X" for
+    // "X .. <= X build N"). "X build N .. <= X build M"
     // with N below M is a real range between two builds, read as written.
     if (
       profile.buildAware &&
