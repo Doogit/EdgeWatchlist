@@ -574,6 +574,45 @@ Deno.test("U4.6 r9 C-N1 (-) csv-spec 10: when the history cannot be saved after 
   }
 });
 
+Deno.test("U4.6 r11 C-N1 (-) csv-spec 10: a non-StateError failure while saving the history says the history was not saved, names no path, and exits 1", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    const mem = await checkStore();
+    const disk = diskStore(`${root}/data`);
+    for (const [name, bytes] of mem.files) disk.write(name, bytes);
+    const csvPath = `${root}/inventory.csv`;
+    await Deno.writeFile(csvPath, csv([HEADER, `${NAMES[0]},${NAMES[1]},Fortinet,FortiOS,7.2.5,,,`]));
+    const stateWriter = {
+      write: () => ({
+        history: { rows: [], get: () => undefined },
+        commit: () => Promise.reject(new Error(`ENOSPC: no space left on device, write '/secret/${NAMES[0]}.json'`)),
+      }),
+    };
+    const e = console.error;
+    const l = console.log;
+    let text = "";
+    const capture = (...a: unknown[]) => {
+      text += `${a.join(" ")}\n`;
+    };
+    console.error = capture;
+    console.log = capture;
+    let code: number;
+    try {
+      code = await checkCommand(["--inventory", csvPath], { data: `${root}/data`, state: `${root}/state`, config: `${root}/config` }, { now: fresh, stateWriter });
+    } finally {
+      console.error = e;
+      console.log = l;
+    }
+    assert.equal(code, 1, text);
+    assert.match(text, /check: the history was not saved/);
+    assert.match(text, /^Devices: 1\. Affected: 1,/m, text);
+    assert.ok(!text.includes("secret"), text);
+    for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}`);
+  } finally {
+    cleanup(root);
+  }
+});
+
 async function captureCheck(root: string, store: Awaited<ReturnType<typeof checkStore>>, lines: string[]): Promise<{ code: number; text: string }> {
   const disk = diskStore(`${root}/data`);
   for (const [name, bytes] of store.files) disk.write(name, bytes);
@@ -1129,6 +1168,8 @@ Deno.test("U4.6 r2 K-S1 (+) D-47: a state file with a newer 1.x minor is accepte
     assert.deepEqual(g.devices[0].x_dev, { keep: 1 });
     assert.deepEqual(g.devices[0].entries[0].x_ent, [2]);
     assert.equal(g.last_run_at, T2.toISOString());
+    // ARCHITECTURE 7.2: the file keeps its own schema_version label.
+    assert.equal(g.schema_version, "1.1");
   });
 });
 
@@ -1761,6 +1802,34 @@ Deno.test("U4.6 r9 C-N2 (-): an entry whose stored vendor left the catalog is ch
     assert.ok(!warn.some((w) => /sync/.test(w)), warn.join("\n"));
     assert.equal(vanishedItems(items).length, 1);
     assert.equal(entryX(dir).verdict, "unverified");
+  });
+});
+
+Deno.test("U4.6 r11 C-N2 (-): an entry whose stored vendor is in the catalog but has no vendor file in the index is checked against the device's current vendor file, with no 'run sync' warning", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    // Fortinet stays in the catalog but its file is no longer published; the row becomes a SonicWall device.
+    const index = decode(store.read(LOCAL_INDEX) as Uint8Array);
+    index.files = index.files.filter((f: Json) => !(f.kind === "vendor" && f.name === "fortinet"));
+    store.write(LOCAL_INDEX, encode(index));
+    const warn: string[] = [];
+    const { items } = await runRow(dir, store, SONIC, day8(1), warn);
+    assert.ok(!warn.some((w) => /sync/.test(w)), warn.join("\n"));
+    assert.equal(vanishedItems(items).length, 1);
+    assert.equal(entryX(dir).verdict, "unverified");
+  });
+});
+
+Deno.test("U4.6 r11 K-N1 (-): the .bak warning is not given for another client's file that shares the file name", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    await runOnce(dir, ACME_1(), T2);
+    Deno.removeSync(`${dir}/acme.json`);
+    const warn: string[] = [];
+    const l = loadClient(dir, "ACME!", "the client on line 5", (m) => warn.push(m));
+    assert.equal(l.file, null);
+    assert.deepEqual(warn, []);
   });
 });
 
