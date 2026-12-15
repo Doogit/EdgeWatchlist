@@ -133,14 +133,16 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
       console.error("check: the history was not saved");
       console.error("Clients are saved one after another, so the history of an earlier client may be saved.");
     }
-    // A StateError at the state step stops before the output is written; one at the save comes after it.
-    if (e instanceof StateError) {
-      console.error(seen.saveFailed ? "The output files were written before the history failed, so they may not match the saved history." : "The output files were not changed: those in the output folder are from an earlier run.");
+    // A failure at the state step (any kind) stops before the output is written; one at the save comes after it.
+    if (seen.saveFailed) {
+      console.error("The output files were written before the history failed, so they may not match the saved history.");
+    } else if (e instanceof StateError || (seen.result !== null && !seen.written && !seen.outputFailed)) {
+      console.error("The output files were not changed: those in the output folder are from an earlier run.");
     }
     if (seen.result !== null) {
       for (const m of messageLines(seen.result)) console.error(m);
       for (const s of summaryLines(seen.result)) console.log(s);
-      if (!seen.written) console.error("check: the counts above are incomplete: the history could not be read, so CVEs that vanished from the vendor files are not counted");
+      if (!seen.written) console.error("check: the counts above are incomplete: the history step failed, so CVEs that vanished from the vendor files are not counted");
     }
     return 1;
   }

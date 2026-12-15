@@ -228,10 +228,12 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
     // A CVE that stopped being listed this run (withdrawn, or its verdict moved to not_affected or not_listed)
     // has a history row but no item: report the change so the item does not vanish without a word (rule 2, r9 C-S1).
     // A line that is an input row now has no items, so its withdrawn CVEs are reported too (r10 C-N1).
-    const changeRows = (listed: Set<string>) => {
+    // On an input-row line only withdrawn rows count: a verdict_changed row there would turn a vanished CVE
+    // (unverified, record_vanished) into a non-finding with priority none (r11 K-S1).
+    const changeRows = (listed: Set<string>, onlyWithdrawn = false) => {
       for (const h of histByLine.get(d.line) ?? []) {
         if (h.cve === null || listed.has(h.cve)) continue;
-        if (h.change !== "withdrawn" && h.change !== "verdict_changed") continue;
+        if (h.change !== "withdrawn" && (onlyWithdrawn || h.change !== "verdict_changed")) continue;
         const withdrawn = h.change === "withdrawn";
         g.rows.push({
           line: d.line,
@@ -251,7 +253,7 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
       }
     };
     if (isInputRow(d)) {
-      changeRows(new Set());
+      changeRows(new Set(), true);
       const x: Record<string, unknown> = {
         line: d.line,
         ...who,
