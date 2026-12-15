@@ -250,6 +250,29 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
         ...past(i.cve),
       });
     }
+    // A CVE that stopped being listed this run (withdrawn, or its verdict moved to not_affected or not_listed)
+    // has a history row but no item: report the change so the item does not vanish without a word (rule 2, r9 C-S1).
+    const listed = new Set(items.map((i) => i.cve));
+    for (const h of Array.isArray(hist?.rows) ? hist.rows : []) {
+      if (h.line !== d.line || h.cve === null || listed.has(h.cve)) continue;
+      if (h.change !== "withdrawn" && h.change !== "verdict_changed") continue;
+      const withdrawn = h.change === "withdrawn";
+      g.rows.push({
+        line: d.line,
+        ...who,
+        cve: h.cve,
+        verdict: withdrawn ? "withdrawn" : h.verdict,
+        code: withdrawn ? "withdrawn" : "verdict_changed",
+        reason: withdrawn ? "this CVE was withdrawn since the last run" : "the verdict for this CVE changed since the last run and it is no longer listed as affected or unverified",
+        note: null,
+        fix: null,
+        fix_text: "",
+        priority: "none",
+        priority_label: "none",
+        priority_reasons: [],
+        ...past(h.cve),
+      });
+    }
   }
   // A repeat row makes no device, so a warning on its line (a row spanning lines, an invalid tag) has no
   // client of its own: a sibling warning on that line that names the client files it (r1 C-S1).

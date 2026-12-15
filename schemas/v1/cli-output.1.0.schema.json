@@ -118,7 +118,7 @@
           "priority": { "type": "string" },
           "priority_reasons": { "type": "array", "items": { "type": "string" } },
           "change": { "type": ["string", "null"] },
-          "first_seen": { "type": "string" },
+          "first_seen": { "description": "When the CVE was first reported for the device: an ISO time from the local history, or the run's UTC date (YYYY-MM-DD) when no history is kept", "type": "string" },
           "acknowledged_at": { "type": ["string", "null"] },
           "ack_note": {
             "description": "the note given with the acknowledgement in acknowledged_at (local history); null when there is none. `note` is the matcher's note",

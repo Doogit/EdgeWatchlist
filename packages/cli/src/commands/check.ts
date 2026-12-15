@@ -79,7 +79,7 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
         seen.result = r;
         const step = await innerState.write(r);
         seen.written = true;
-        if (!step || !step.commit) return step;
+        if (!step?.commit) return step;
         const commit = step.commit;
         return {
           ...step,
@@ -119,8 +119,18 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     console.error(e instanceof StateError ? termSafe(`check: ${e.message}`) : "check: the check could not be completed");
     if (e instanceof OutputCollisionError) console.error("Two clients would share one output file name. Rename one of them in the inventory and run again.");
     else if (e instanceof OutputWriteError) console.error("Some output files may be missing or from an earlier run.");
+    // The history is saved only after the output is written (U4.5): a failed output leaves it unsaved, a re-run is safe.
+    if (e instanceof OutputWriteError || e instanceof OutputCollisionError) console.error("check: the history was not saved");
     // The history step failed after the output was written: a re-run is safe, and the message names no path.
-    if (seen.saveFailed && !(e instanceof StateError)) console.error("check: the history was not saved");
+    // Clients are saved one after another, so an earlier one may be saved already (ARCHITECTURE 7.2, known limits).
+    else if (seen.saveFailed && !(e instanceof StateError)) {
+      console.error("check: the history was not saved");
+      console.error("Clients are saved one after another, so the history of an earlier client may be saved.");
+    }
+    // A StateError at the state step stops before the output is written; one at the save comes after it.
+    if (e instanceof StateError) {
+      console.error(seen.saveFailed ? "The output files were written before the history failed, so they may not match the saved history." : "The output files were not changed: those in the output folder are from an earlier run.");
+    }
     if (seen.result !== null) {
       for (const m of messageLines(seen.result)) console.error(m);
       for (const s of summaryLines(seen.result)) console.log(s);
