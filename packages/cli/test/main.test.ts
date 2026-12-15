@@ -42,13 +42,12 @@ Deno.test("unknown command returns 1 with usage on stderr", async () => {
   for (const c of commands) assert.ok(r.err.includes(c), c);
 });
 
-for (const c of commands.filter((c) => c !== "sync" && c !== "safe-versions" && c !== "check")) {
-  Deno.test(`command ${c} dispatches to its file (not implemented, 2)`, async () => {
-    const r = await capture([c]);
-    assert.equal(r.code, 2);
-    assert.ok(r.err.includes(`${c}: not implemented yet`));
-  });
-}
+// ack is built (U4.6; test/ack.test.ts). Without arguments it stops before reading any file.
+Deno.test("command ack dispatches to its file (no arguments: usage, 1)", async () => {
+  const r = await capture(["ack"]);
+  assert.equal(r.code, 1);
+  assert.ok(r.err.includes("ack: usage: ack <client> <device> <cve>"), r.err);
+});
 
 // check is built (U4.5; test/check.test.ts). Without --inventory it stops before reading any file.
 Deno.test("command check dispatches to its file (no inventory: usage, 1)", async () => {
