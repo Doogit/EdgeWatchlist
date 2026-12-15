@@ -1337,18 +1337,25 @@ test("(+/-) r10 matcher N2: SYNTHETIC a QNAP '_' suffix ('4.4.0.16_20240819') is
   const qsync = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "QNAP Systems Inc.", product: "Qsync Central", defaultStatus: "unaffected", versions });
   const exact = qsync([{ version: "4.4.0.16", status: "affected" }]);
   const range = qsync([{ version: "4.4.0", lessThanOrEqual: "4.4.0.16", status: "affected", versionType: "custom" }]);
-  for (const e of [exact, range]) {
-    const r = run(e, "4.4.0.16_20240819");
-    assert.equal(r.status, "unverified", r.reason);
-    assert.equal(r.reason, "version format not recognised");
-  }
-  // A statement with the suffix is unparsed, not a bound past 4.4.0.16.
+  // '_YYYYMMDD' is the app's build date, read as a build as ' build N' is: a value with no build stands for every build.
+  for (const e of [exact, range]) assert.equal(status(e, "4.4.0.16_20240819"), "affected");
   const bound = qsync([{ version: "0", lessThan: "4.4.0.16_20240819", status: "affected", versionType: "custom" }]);
-  assert.equal(rulesOf(bound)[0].kind, "unparsed");
-  assert.equal(rulesOf(bound)[0].parser, "qnap:placeholder");
-  assert.equal(status(bound, "4.4.0.17"), "unverified");
+  assert.equal(rulesOf(bound)[0].hi, "4.4.0.16+20240819");
+  assert.equal(status(bound, "4.4.0.16_20240818"), "affected");
+  assert.equal(status(bound, "4.4.0.16_20240819"), "not_affected");
+  assert.equal(status(bound, "4.4.0.16"), "unverified", "no build against a build bound cannot be placed");
+  // Any other '_' would be read as a version part: the statement is unparsed and an installed version unverified.
+  for (const odd of ["4.4.0_16", "4.4.0.16_2024", "4.4.0.16_20240819_1"]) {
+    const e = qsync([{ version: "0", lessThan: odd, status: "affected", versionType: "custom" }]);
+    assert.equal(rulesOf(e)[0].kind, "unparsed", odd);
+    assert.equal(rulesOf(e)[0].parser, "qnap:placeholder", odd);
+    const r = run(exact, odd);
+    assert.equal(r.status, "unverified", `${odd}: ${r.reason}`);
+    assert.equal(r.reason, "version format not recognised", odd);
+  }
   // Negatives: plain versions are placed as before.
   assert.equal(status(exact, "4.4.0.16"), "affected");
   assert.equal(status(exact, "4.4.0.17"), "not_affected");
   assert.equal(status(range, "4.4.0.17"), "not_affected");
+  assert.equal(status(bound, "4.4.0.17"), "not_affected");
 });
