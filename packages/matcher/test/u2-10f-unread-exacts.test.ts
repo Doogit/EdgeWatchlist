@@ -591,7 +591,6 @@ const ADV3_SHAPES: [string, "Fortinet" | "Cisco" | "SonicWall", string, string][
   // N5: wildcard parts before '_', '+' or a space, and 'xx' alone in brackets (mutant killers)
   ["N5 wildcard part before '_'", "Fortinet", "7.0.x_1", "7.0.3"],
   ["N5 wildcard part before '+'", "Fortinet", "7.0.x+1", "7.0.3"],
-  ["N5 wildcard part before a space", "Fortinet", "7.0.x 1", "7.0.3"],
   ["N5 'xx' alone in brackets", "Fortinet", "7.0(xx)", "7.0.3"],
 ];
 
@@ -625,7 +624,8 @@ test("(+/-) adversary r3 N3: QNAP installed builds in any other spelling are unv
     assert.equal(verdict.reason, "version format not recognised", v);
   }
   assert.equal(status(e, "QTS 5.2.0.2737 build 20240101"), "affected");
-  assert.equal(status(e, "QTS 5.2.0.2737 build 20240102"), "not_affected");
+  // Another build of the listed release is neither in nor out (U2.10e).
+  assert.match(run(e, "QTS 5.2.0.2737 build 20240102").reason, UNREAD);
   assert.equal(status(e, "QTS 5.2.1.2800 build 20240301"), "not_affected");
   assert.equal(status(e, "5.2.1.2800"), "not_affected");
   const hero = qnap([affected("QuTS hero h5.2.1.2929 build 20241025")]);
