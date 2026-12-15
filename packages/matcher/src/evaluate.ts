@@ -303,16 +303,20 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).map((r) => r.prefix!);
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
-  // An affected or unknown rule with a version this version cannot read or compare may cover the installed
-  // version, so even a listed unaffected version is not cleared (CVE-2024-32771: QTS "5.0.x" unaffected beside an
-  // affected "5.1.x .. < 5.2.0.2782 build N" that cannot be read). A rule with no version (unspecified) is
-  // not one: the vendor named no version for it, and a listed unaffected version decides, as before.
-  let unreadable: Verdict | undefined;
+  // Not_affected and not_listed come only from statements read and placed (rule 2, U2.10e review r11). A rule this
+  // version cannot read or place for the installed version (unparsed, or not comparable), whatever its status, may
+  // cover it or clear it, so the entry gives no clear verdict (CVE-2024-32771: QTS "5.0.x" unaffected beside an
+  // affected "5.1.x .. < 5.2.0.2782 build N" that cannot be read). A rule with no version (unspecified) is not one:
+  // the vendor named no version for it. A comparison a QNAP build decides (buildDecides) may say affected, never clear.
+  let unread: Verdict | undefined;
   let offTrain: Rule | undefined;
   // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
   const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule, buildAware)) || `could not evaluate: ${describeRule(rule, buildAware)}`, rule });
+  const clear = (verdict: Verdict): Verdict => unread ?? verdict;
   for (const rule of entry.rules) {
     const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true);
+    const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, hit, qualifier, trains));
+    if (unplaced && !(hit === true && rule.status === "affected")) unread ??= block(rule, false);
     if (hit === true && rule.status === "affected") {
       // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
       if (rule.qualifier && !qualifier && profile.qualifierRestricts) {
@@ -324,13 +328,10 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
     // The vendor says nothing about this version's status: show it, do not guess.
     if (hit === true && rule.status === "unknown") blocker ??= block(rule);
-    if (hit === "incomparable" && rule.status !== "unaffected") {
-      blocker ??= block(rule, false);
-      if (rule.kind !== "unspecified") unreadable ??= block(rule, false);
-    }
+    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule, false);
     if (hit === "off-train") offTrain ??= rule;
   }
-  if (unaffectedHit) return unreadable ?? { status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit };
+  if (unaffectedHit) return clear({ status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit });
   if (blocker) return blocker;
   if (offTrain) {
     // The statement literally covers this version and the vendor default covers a train it did not
@@ -346,14 +347,26 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     };
   }
   if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
-  if (entry.defaultStatus === "unaffected") return { status: "not_affected", reason: "outside every affected range; vendor default is unaffected" };
+  if (entry.defaultStatus === "unaffected") return clear({ status: "not_affected", reason: "outside every affected range; vendor default is unaffected" });
   const skip = withinTrainSkip(
     entry.rules.filter((r) => !excluded(r)),
     v,
     buildAware,
   );
   if (skip) return skip;
-  return { status: "not_listed", reason: "outside every stated version; vendor declared no default" };
+  return clear({ status: "not_listed", reason: "outside every stated version; vendor declared no default" });
+}
+
+// A QNAP build decides a rule's answer for v when the answer differs with every build removed (the reading before
+// U2.10e, which dropped " build N"), or when the bounds name one release ("X .. < X build N", "X build A .. < X build B",
+// read as empty before). Such an answer may make v affected; it never clears v (U2.10e review r11).
+function buildDecides(rule: Rule, v: string, hit: Hit, qualifier: string | undefined, trains: string[]): boolean {
+  if (rule.kind !== "range" && rule.kind !== "exact") return false;
+  if (![rule.lo, rule.hi, rule.value].some((b) => b !== undefined && splitBuild(b)[1] !== undefined)) return false;
+  const bare = (b: string | undefined) => (b === undefined ? undefined : splitBuild(b)[0]);
+  const [lo, hi] = [bare(rule.lo), bare(rule.hi)];
+  if (lo !== undefined && hi !== undefined && compareVersions(lo, hi) === 0) return true;
+  return contains({ ...rule, lo, hi, value: bare(rule.value) }, splitBuild(v)[0], qualifier, trains, false) !== hit;
 }
 
 // Release train for item 1 of U2.10e: every token before the last number ("X8.5.2" -> x 8 5, "2.7.0 p8" ->

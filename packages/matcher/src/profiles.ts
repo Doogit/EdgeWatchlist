@@ -157,14 +157,12 @@ const qnap: Profile = {
   vendorPattern: /\bqnap\b/i,
   qualifierRestricts: true,
   buildAware: true,
-  // The clean writes a build as "+N", so a "+" the vendor wrote would be read as a build: unparsed instead. QNAP
-  // apps write a build date as "_YYYYMMDD" ("4.4.0.16_20240819", Qsync Central): read as a build, as " build N" is.
-  // The real spelling adds the release date in brackets ("4.4.0.16_20240819 ( 2024/08/19 )", CVE-2024-50404),
-  // which the clean drops. Any other "_" ("4.4.0_16", "5.1.8.2823_1") would be read as a version part: unparsed, and so is an installed
-  // version with one (a "+" there is the clean's own build spelling). An installed version is read only in the bare
-  // spelling: a device reports no bracketed date, and the catalog pattern rejects one.
-  placeholder: /\+|_(?!\d{8}(?:\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\))?$)/,
-  unreadInstalled: /_(?!\d{8}$)/,
+  // The clean writes a build as "+N", so a "+" the vendor wrote would be read as a build: unparsed instead. A "_"
+  // ("4.4.0.16_20240819", Qsync Central's build date; "5.1.8.2823_1") and a bracketed release date ("5.7.2 ( 2023/11/23 )")
+  // are not read either (U2.10e review r11): unparsed in a statement, and an installed version with one is unverified
+  // (a "+" there is the clean's own build spelling).
+  placeholder: /\+|_|\(\s*\d{4}\/\d{2}\/\d{2}\s*\)/,
+  unreadInstalled: /_|\(/,
   // "QuTS hero h5.2.x", "QTS 5.1.8.2823 build 20240712", "QuTS cloud c5.2.4.3041 build 20250211"
   clean: (s) => {
     let value = s.trim();
@@ -174,9 +172,8 @@ const qnap: Profile = {
       qualifier = flavor[1];
       value = value.slice(flavor[0].length);
     }
-    value = value.replace(/\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\)$/, ""); // "5.7.2 ( 2023/11/23 )": the release date
     // "X build N" -> "X+N": "< X build N" holds the earlier builds of X (CVE-2026-22896), so the build is kept.
-    value = value.replace(/\s+build\s+(\d+)$/i, "+$1").replace(/_(\d{8})$/, "+$1");
+    value = value.replace(/\s+build\s+(\d+)$/i, "+$1");
     value = value.replace(/^[hc](?=\d)/i, ""); // h5.2.x (hero) / c5.2.x (cloud)
     const g = genericClean(value);
     return { ...g, qualifier };
