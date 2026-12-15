@@ -38,6 +38,8 @@ export interface Profile {
   placeholder?: RegExp;
   /** Values may end in "+build"; a build is compared only when both sides carry one (see evaluate's contains). */
   buildAware?: boolean;
+  /** An installed version ending in letters the clean keeps ("6.5.4.4-44v") is unverified against an exact of its release. */
+  unreadSuffix?: boolean;
 }
 
 /**
@@ -123,6 +125,7 @@ const sonicwall: Profile = {
   // value unorderable, so a bound with them is unparsed.
   // Some records name the product first ("SonicOS 7.1.1-7040", CVE-2024-22394).
   clean: (s) => genericClean(stripGen6(stripSonicOs(s))),
+  unreadSuffix: true,
   // "7.3.3-7015 and older versions", "12.4.3-03526 (platform-hotfix) and older versions",
   // "9.5.2 and earlier versions", "12.4.3-02804 (platform-hotfix) and earlier versions." (CVE-2025-23006),
   // "SonicOS 6.5.4.7-79n and earlier" (CVE-2020-5135)

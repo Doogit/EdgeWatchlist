@@ -47,7 +47,7 @@ function compareBuilds(v: string, b: string, buildAware: boolean): number | "inc
   return compareVersions(vBuild, bBuild);
 }
 
-function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean): Hit {
+function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean, unreadSuffix = false): Hit {
   if (rule.kind === "all") return true;
   if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
   if (rule.qualifier && qualifier && normalizeForEquality(rule.qualifier) !== normalizeForEquality(qualifier)) return false;
@@ -62,13 +62,10 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
       return buildAware && compareVersions(splitBuild(v)[0], splitBuild(value)[0]) === 0 ? "incomparable" : false;
     }
     if (normalizeForEquality(v) === normalizeForEquality(value)) return true;
-    // A letter suffix the profile does not read ("6.5.4.4-44v", "16.12.4a") on the listed release may name that
-    // release or a respin of it: neither in nor out, as against a range.
-    const head = /^(.*\d)[a-z]+$/i.exec(v)?.[1];
-    if (head !== undefined && isOrderable(head) && isOrderable(value)) {
-      const c = compareBuilds(head, value, buildAware);
-      if (c === 0 || c === "incomparable") return "incomparable";
-    }
+    // SonicWall: a letter suffix the clean does not drop ("6.5.4.4-44v") on the listed release may name that
+    // release: neither in nor out, as against a range.
+    const head = unreadSuffix ? /^(.*\d)[a-z]+$/i.exec(v)?.[1] : undefined;
+    if (head !== undefined && isOrderable(head) && isOrderable(value) && compareVersions(head, value) === 0) return "incomparable";
     return false;
   }
   // range
@@ -291,7 +288,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
   const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule, buildAware)) || `could not evaluate: ${describeRule(rule, buildAware)}`, rule });
   for (const rule of entry.rules) {
-    const hit = contains(rule, v, qualifier, trains, buildAware);
+    const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true);
     if (hit === true && rule.status === "affected") {
       // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
       if (rule.qualifier && !qualifier && profile.qualifierRestricts) {
