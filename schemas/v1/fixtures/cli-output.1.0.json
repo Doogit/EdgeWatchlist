@@ -407,9 +407,10 @@
       "vendor": "Fortinet",
       "product": "FortiExample",
       "version": "1.0",
+      "model": null,
       "verdict": "unverified",
       "code": "vendor_product_unknown",
-      "reason": "product not in catalog: FortiExample",
+      "reason": "vendor/product not in catalog",
       "issue_url": "https://github.com/Doogit/EdgeWatchlist/issues/new"
     }
   ],

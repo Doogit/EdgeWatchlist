@@ -59,7 +59,8 @@ const SAFE_PRODUCTS = [
 ];
 // CLI sample: the first device of packages/cli/test/fixtures/csv/example.csv.
 const DEVICE = { client: "Acme Ltd", device: "fw-edge-01", vendor: "Fortinet", product: "FortiOS", version: "7.2.5", model: "60F" };
-const DEVICE_PRODUCT = { vendor: "fortinet", product: "fortios" };
+const DEVICE_LINE = 2; // the device's line in the CLI's example CSV (header is line 1)
+const DEVICE_PRODUCT ={ vendor: "fortinet", product: "fortios" };
 
 type Obj = Record<string, unknown>;
 interface CatalogFile {
@@ -335,7 +336,9 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     if (v.status !== "affected" && v.status !== "unverified") continue;
     // The CSV row's tags: internet_facing "yes", criticality "high" (3).
     const pr = priority({ cve_id: c.id, status: v.status }, { internet_facing: true, criticality: 3 }, signals.get(c.id) ?? { status: "missing" });
+    const fix = fixOf(v.rule);
     found.push({ pr, row: {
+      line: DEVICE_LINE,
       client: DEVICE.client,
       device: DEVICE.device,
       vendor: DEVICE.vendor,
@@ -344,10 +347,13 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
       model: DEVICE.model,
       cve: c.id,
       verdict: v.status,
+      code: null,
       reason: v.reason,
       note: v.note ?? null,
-      fix: fixOf(v.rule),
+      fix,
+      fix_text: fix === null ? "" : fix.kind === "first_fixed" ? `fixed in ${fix.version}` : `fixed in a version after ${fix.version} in this release line`,
       priority: pr.level,
+      priority_label: pr.level,
       priority_reasons: pr.priority_reasons,
       change: "new",
       first_seen: GENERATED_AT.slice(0, 10),
@@ -362,15 +368,16 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     client: DEVICE.client,
     cli_version: "0.1.0",
     rules_format: RULES_FORMAT,
-    data: { seq: 1, generated_at: GENERATED_AT, age_minutes: 0 },
+    data: { seq: 1, generated_at: GENERATED_AT, last_ingest_at: GENERATED_AT, age_minutes: 0 },
     coverage: COVERAGE,
     attribution: ATTRIBUTION,
-    devices: [{ client: DEVICE.client, device: DEVICE.device, vendor: DEVICE.vendor, product: DEVICE.product, version: DEVICE.version, model: DEVICE.model, counts }],
+    devices: [{ line: DEVICE_LINE, client: DEVICE.client, device: DEVICE.device, vendor: DEVICE.vendor, product: DEVICE.product, version: DEVICE.version, model: DEVICE.model, status: "checked", code: null, reason: null, counts }],
     rows,
     // Input rows that map to no device (csv-spec): never dropped. An example of a product not in the catalog (csv-spec).
     input_rows: [
-      { line: 5, client: DEVICE.client, device: "fw-branch-02", vendor: "Fortinet", product: "FortiExample", version: "1.0", verdict: "unverified", reason: "product not in catalog: FortiExample" },
+      { line: 5, client: DEVICE.client, device: "fw-branch-02", vendor: "Fortinet", product: "FortiExample", version: "1.0", model: null, verdict: "unverified", code: "vendor_product_unknown", reason: "vendor/product not in catalog", issue_url: "https://github.com/Doogit/EdgeWatchlist/issues/new" },
     ],
+    warnings: [],
   };
 }
 
