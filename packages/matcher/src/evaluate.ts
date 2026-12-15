@@ -62,13 +62,18 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
       return buildAware && compareVersions(splitBuild(v)[0], splitBuild(value)[0]) === 0 ? "incomparable" : false;
     }
     if (normalizeForEquality(v) === normalizeForEquality(value)) return true;
+    // An exact that cannot be ordered ("5.2.0.2737 beta") against the same release with a build: another build of
+    // a listed release, neither in nor out (U2.10e pre-push r11).
+    if (buildAware && splitBuild(v)[1] !== undefined && normalizeForEquality(splitBuild(v)[0]) === normalizeForEquality(value)) return "incomparable";
     // SonicWall: a letter suffix the clean does not drop ("6.5.4.4-44v") on the listed release may name that
     // release: neither in nor out, as against a range.
-    // The exact may carry such letters too ("7.0.1-5035a" against "7.0.1-5035b"): the heads are compared.
+    // The exact may carry such letters too ("7.0.1-5035a" against "7.0.1-5035b"): the heads are compared, by
+    // order when both can be ordered, else as text ("7.0.1-R5035v" against "7.0.1-R5035").
     if (unreadSuffix) {
       const head = suffixHead(v);
       const valueHead = suffixHead(value);
-      if ((head !== v || valueHead !== value) && isOrderable(head) && isOrderable(valueHead) && compareVersions(head, valueHead) === 0) return "incomparable";
+      const same = isOrderable(head) && isOrderable(valueHead) ? compareVersions(head, valueHead) === 0 : normalizeForEquality(head) === normalizeForEquality(valueHead);
+      if ((head !== v || valueHead !== value) && same) return "incomparable";
     }
     return false;
   }
