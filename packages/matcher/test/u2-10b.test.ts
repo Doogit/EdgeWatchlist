@@ -435,7 +435,10 @@ test("(+/-) D-26 keeps its catch-all beside inert unaffected rules (non-vendor e
       { filedByVendor: true },
     );
     assert.equal(own.rules.some(isD26), false, `N3 own ${other}`);
-    assert.equal(status(own, "2.7.2"), "not_affected", `N3 own ${other}`);
+    // U2.10e r11 re-pin: "2.9.0 and later" is an unparsed statement, and under NV8 a statement that cannot be read
+    // for the version blocks a clear verdict, so the vendor's default no longer clears 2.7.2 (was not_affected).
+    // "n/a" carries no version (unspecified), so the default still stands.
+    assert.equal(status(own, "2.7.2"), other === "n/a" ? "not_affected" : "unverified", `N3 own ${other}`);
   }
 
   // N4: vendor-filed, affected 0 .. < 26.07.1 plus exact unaffected 26.07.1-RELEASE-p2. Only p2 is named as

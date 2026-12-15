@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import type { Installed } from "../src/evaluate.ts";
+import { evaluate, type Installed } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import type { CnaAffected, NormalizedEntry } from "../src/types.ts";
 import { NORMALIZER_VERSION } from "../src/version.ts";
@@ -425,7 +425,7 @@ test("skips: counted per vendor from SKIPS.md; not-reached rows are not skips; t
 });
 
 // ---- Property check (D-45) ----
-test("property check flags a not_listed that came from an entry with unparsed data, and not a clean one", () => {
+test("property check: an entry with unparsed data gives unverified under NV8, so nothing is flagged; a clean not_listed is not flagged", () => {
   const { propertyViolations } = api();
   const entry = (versions: CnaAffected["versions"]) => normalizeEntry({ vendor: "Acme", product: "Acme OS", versions });
   const installed = { version: "2.5.0", versionPattern: ACME_OS };
@@ -440,9 +440,12 @@ test("property check flags a not_listed that came from an entry with unparsed da
     { id: "CVE-DIRTY", device: "acme|acme-os|2.5.0", entries: [dirty], installed },
     { id: "CVE-CLEAN", device: "acme|acme-os|2.5.0", entries: [clean], installed },
   ]);
-  assert.equal(found.length, 1);
-  assert.equal(found[0].id, "CVE-DIRTY");
-  assert.equal(found[0].status, "not_listed");
+  // U2.10e r11 re-pin: NV8's central rule (no clear verdict while a rule cannot be read for the version) turns
+  // the dirty case unverified, so the matcher can no longer give a negative from an entry with unparsed data and
+  // the check finds nothing. Was: 1 violation, CVE-DIRTY not_listed.
+  assert.equal(found.length, 0);
+  assert.equal(evaluate([dirty], installed).status, "unverified");
+  assert.equal(evaluate([clean], installed).status, "not_listed");
 });
 
 test("property check passes the real corpus: every labelled pair and every pilot (record, sample device) pair", () => {
