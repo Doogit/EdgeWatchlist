@@ -422,7 +422,7 @@ Deno.test({
       assert.equal((Deno.statSync(dir).mode ?? 0) & 0o777, 0o755, "a user's folder is not chmodded");
       assert.ok(warn.some((w) => /755/.test(w)), warn.join("\n"));
       assert.ok(warn.some((w) => /644/.test(w) && /line 2/.test(w)), warn.join("\n"));
-      for (const w of warn) assert.ok(!w.includes("acme"), "a warning names the client");
+      for (const w of warn) assert.ok(!w.toLowerCase().includes("acme"), "a warning names the client");
     });
   },
 });
@@ -1193,5 +1193,110 @@ Deno.test("U4.6 r4 C-N1 (-): ack with a state path that is a file says it is not
     assert.equal(code, 1);
     assert.match(err.join("\n"), /not a folder/);
     assert.doesNotMatch(err.join("\n"), /run `edge-watchlist check` first/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 9. r5: a vendor file the check rejects is trusted for nothing; a vanished CVE is an item of the run
+
+const CVE_X = "CVE-2025-43892";
+const entryX = (dir: string): Json => readJson(`${dir}/acme.json`).devices[0].entries.find((x: Json) => x.cve === CVE_X);
+const ackX = async (dir: string) =>
+  assert.equal(await ackCommand(["Acme", "fw-edge-01", CVE_X, "--note", "mitigated"], { data: `${dir}-d`, state: dir, config: `${dir}-c` }, { now: () => T1, log: () => {}, err: () => {} }), 0);
+
+for (const [name, change] of [
+  ["a newer major with a renamed CVE list", (f: Json) => { f.schema_version = "2.0"; f.records = f.cves; delete f.cves; }],
+  ["a cves that is not a list", (f: Json) => { f.cves = {}; }],
+] as const) {
+  Deno.test(`U4.6 r5 C-S1 (-) rule 2: ${name} in a vendor file the check rejects does not make a CVE vanish or clear its ack`, async () => {
+    await withDir(async (dir) => {
+      const store = await checkStore();
+      const h = await twoRuns(dir, store, async () => {
+        await ackX(dir);
+        await rewriteVendor(store, "fortinet", change);
+      });
+      assert.notEqual(h?.get(2, CVE_X)?.change, "verdict_changed");
+      assert.equal(entryX(dir).verdict, "affected");
+      assert.equal(entryX(dir).acknowledged_at, T1.toISOString());
+      assert.equal(entryX(dir).note, "mitigated");
+    });
+  });
+}
+
+Deno.test("U4.6 r5 C-S2 (-): a withdrawn mark in a vendor file the check rejects is not applied", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const h = await twoRuns(dir, store, () =>
+      rewriteVendor(store, "fortinet", (f) => {
+        f.vendor = "other";
+        f.cves.find((x: Json) => x.id === CVE_X).state = "withdrawn";
+      }));
+    assert.notEqual(h?.get(2, CVE_X)?.change, "withdrawn");
+    assert.equal(entryX(dir).withdrawn_at, null);
+  });
+});
+
+Deno.test("U4.6 r5 K-M1 (-) rule 2: a vanished CVE is an unverified item of the run, in the counts, the device items and the history", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const inv = csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,"]);
+    const r1 = await runCheck({ csv: inv, store, now: fresh, stateWriter: fileStateWriter({ dir, now: () => T1, store }) });
+    assert.ok(r1.ok);
+    const before = r1.result.counts.unverified;
+    assert.ok(r1.result.counts.affected >= 1);
+    await dropCve(store);
+    const r2 = await runCheck({ csv: inv, store, now: fresh, stateWriter: fileStateWriter({ dir, now: () => T2, store }) });
+    assert.ok(r2.ok);
+    const item = r2.result.devices[0].items.find((i) => i.cve === CVE_X);
+    assert.equal(item?.verdict, "unverified");
+    assert.equal(item?.code, "record_vanished");
+    assert.equal(r2.result.counts.unverified, before + 1);
+    assert.equal(r2.result.devices[0].counts.unverified, before + 1);
+    // Still listed on the next run (the entry stays unverified), counted once, not twice.
+    const r3 = await runCheck({ csv: inv, store, now: fresh, stateWriter: fileStateWriter({ dir, now: () => T3, store }) });
+    assert.ok(r3.ok);
+    assert.equal(r3.result.counts.unverified, before + 1);
+    assert.equal(r3.result.devices[0].items.filter((i) => i.cve === CVE_X).length, 1);
+  });
+});
+
+Deno.test("U4.6 r5 K-N2 (-): an out_of_scope device leaves no entry in the history file", async () => {
+  await withDir(async (dir) => {
+    await runOnce(
+      dir,
+      result([dev(2, "Acme", "fw-01", [item("CVE-2025-0001", "affected")]), dev(3, "Acme", "laptop-9", [], "out_of_scope", "out_of_scope")]),
+      T1,
+    );
+    const keys = readJson(`${dir}/acme.json`).devices.map((d: Json) => d.key);
+    assert.deepEqual(keys, ["fw-01"]);
+  });
+});
+
+Deno.test("U4.6 r5 C-N1/K-N3 (-): a warning raised while reading a file that may belong to another client names no one client's line", () => {
+  const dir = Deno.makeTempDirSync();
+  try {
+    const mk = (key: string) => JSON.stringify({ schema_version: "1.0", client: key, client_key: key, updated_at: "x", last_run_at: null, devices: [] });
+    Deno.writeTextFileSync(`${dir}/a-b.json`, "{ not json");
+    Deno.writeTextFileSync(`${dir}/a-b.json.bak`, mk("a b"));
+    Deno.writeTextFileSync(`${dir}/a-b-2.json`, mk("a-b"));
+    const warn: string[] = [];
+    const l = loadClient(dir, "a-b", "the client on line 7", (m) => warn.push(m));
+    assert.equal(l.label, "the client on line 7");
+    assert.ok(warn.length > 0);
+    for (const w of warn) assert.doesNotMatch(w, /for the client on line 7/, w);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+Deno.test("U4.6 r5 C-N2 (+): the .bak warning does not claim that changes are lost", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    await runOnce(dir, ACME_1(), T2);
+    Deno.writeTextFileSync(`${dir}/acme.json`, "{ not json");
+    const warn: string[] = [];
+    await runOnce(dir, ACME_1(), T3, { warn });
+    assert.ok(warn.some((w) => /\.bak/.test(w) && /may be lost/.test(w)), warn.join("\n"));
+    assert.ok(warn.every((w) => !/changes made after that copy are lost/.test(w)), warn.join("\n"));
   });
 });
