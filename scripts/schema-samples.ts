@@ -366,8 +366,9 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
       priority_label: pr.level,
       priority_reasons: pr.priority_reasons,
       change: "new",
-      first_seen: GENERATED_AT.slice(0, 10),
+      first_seen: GENERATED_AT,
       acknowledged_at: null,
+      ack_note: null,
     } });
   }
   // Highest priority first (the display package's sort); keep the top few.

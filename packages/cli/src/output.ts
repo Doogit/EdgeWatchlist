@@ -10,6 +10,7 @@
 import type { CheckDevice, CheckFix, CheckItem, CheckResult, OutputWriter } from "./check.ts";
 import { esc, keyOf } from "./csv.ts";
 import { ensureDir, writePrivateFile } from "./dirs.ts";
+import type { HistoryView } from "./state.ts";
 import { type LocalIndex, readLocalIndex, sha256Hex, type Store } from "./sync.ts";
 import { CLI_VERSION } from "./version.ts";
 
@@ -133,12 +134,10 @@ export function headerFrom(index: LocalIndex, now: Date): OutputHeader {
 }
 
 /**
- * The seam for U4.6: the state step's `history`, when it has this shape, gives each row's change,
- * first_seen and acknowledged_at (`cve` null for a whole-device row). Anything else is ignored.
+ * The state step's `history` (U4.6, state.ts) gives each row's change, first_seen, acknowledged_at and the
+ * acknowledgement's note by CSV line and CVE (`cve` null for a whole-device row). Anything else is ignored.
  */
-export type HistoryEntry = { change?: string | null; first_seen?: string | null; acknowledged_at?: string | null };
-export type OutputHistory = { lookup(client: string, device: string, cve: string | null): HistoryEntry | null | undefined };
-const isHistory = (h: unknown): h is OutputHistory => isObj(h) && typeof h.lookup === "function";
+const isHistory = (h: unknown): h is HistoryView => isObj(h) && typeof h.get === "function";
 
 export type ClientFile = { name: string; client: string | null; json: Record<string, unknown>; csv: string };
 
@@ -148,7 +147,7 @@ const isInputRow = (d: CheckDevice) => d.row === null || d.status === "out_of_sc
 const RANK: Record<string, number> = { act: 0, schedule: 1, track: 2, check: 3, unknown: 4 };
 const CSV_COLUMNS = [
   "schema_version", "generated_at", "data_seq", "data_as_of", "line", "client", "device", "vendor", "product", "version", "model",
-  "cve", "verdict", "code", "reason", "note", "fix", "priority", "priority_reasons", "change", "first_seen", "acknowledged_at",
+  "cve", "verdict", "code", "reason", "note", "fix", "priority", "priority_reasons", "change", "first_seen", "acknowledged_at", "ack_note",
 ] as const;
 
 /** Spaces, tabs and NBSP, as the CSV reader trims (csv-spec section 3). */
@@ -226,9 +225,9 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
       continue;
     }
     g.devices.push({ line: d.line, ...who, status: d.status, code: d.code, reason: d.reason, counts: { ...d.counts } });
-    const past = (cve: string | null): Required<HistoryEntry> => {
-      const h = hist && d.row ? hist.lookup(d.row.client, d.row.device, cve) : null;
-      return { change: h?.change ?? null, first_seen: h?.first_seen ?? today, acknowledged_at: h?.acknowledged_at ?? null };
+    const past = (cve: string | null) => {
+      const h = hist?.get(d.line, cve);
+      return { change: h?.change ?? null, first_seen: h?.first_seen ?? today, acknowledged_at: h?.acknowledged_at ?? null, ack_note: h?.note ?? null };
     };
     if (d.status === "unverified") {
       g.rows.push({ line: d.line, ...who, cve: null, verdict: "unverified", code: d.code, reason: d.reason ?? "", note: null, fix: null, fix_text: "", priority: "check", priority_label: "check", priority_reasons: [], ...past(null) });
@@ -317,6 +316,7 @@ function toCsv(header: OutputHeader, g: Group): string {
       change: r.change,
       first_seen: r.first_seen,
       acknowledged_at: r.acknowledged_at,
+      ack_note: r.ack_note,
     };
     out.push(CSV_COLUMNS.map((c) => csvCell(text(cells[c]))).join(","));
   }

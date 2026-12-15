@@ -91,7 +91,8 @@
           "priority_reasons",
           "change",
           "first_seen",
-          "acknowledged_at"
+          "acknowledged_at",
+          "ack_note"
         ],
         "properties": {
           "line": { "type": "integer", "minimum": 1 },
@@ -118,7 +119,11 @@
           "priority_reasons": { "type": "array", "items": { "type": "string" } },
           "change": { "type": ["string", "null"] },
           "first_seen": { "type": "string" },
-          "acknowledged_at": { "type": ["string", "null"] }
+          "acknowledged_at": { "type": ["string", "null"] },
+          "ack_note": {
+            "description": "the note given with the acknowledgement in acknowledged_at (local history); null when there is none. `note` is the matcher's note",
+            "type": ["string", "null"]
+          }
         }
       }
     },
