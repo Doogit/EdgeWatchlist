@@ -41,7 +41,7 @@
 //       padded stays `<= 0`. An every-version unaffected row (the default written as a row) on the point's
 //       platform is ignored, so it cannot clear the versions below X. A two-part X opens its D-26 open head, as
 //       the plain two-part exact does; three-part X opens none. For QNAP, a point whose bounds name the same release and one carries a build is the range as
-//       written plus the unknown `< X`. For D-26 a single point counts as an exact: filed by someone other than
+//       written plus the unknown `< X build N` (`< X` for `X .. <= X build N`). For D-26 a single point counts as an exact: filed by someone other than
 //       the vendor, or on a partial-list product, it gets the catch-all, so the versions above X are unverified.
 //   NORMALIZER_VERSION "8" is pinned in normalizer-version.test.ts.
 // Each test puts its positive assertions first, so it fails by assertion on the unchanged source; the
