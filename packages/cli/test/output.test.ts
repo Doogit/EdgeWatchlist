@@ -33,6 +33,7 @@ import {
   headerFrom,
   ISSUE_URL,
   messageLines,
+  OutputCollisionError,
   OutputWriteError,
   PUBLIC_ISSUE_NOTE,
   summaryLines,
@@ -552,10 +553,60 @@ Deno.test("U4.7 r11 K-S1 (-) rule 2: a vanished CVE on a line that is an input r
     await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOSX,7.2.5,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
     const r = await h.check(T_RUN2, { code: 1 });
     assert.ok(r.json.input_rows.some((x: Json) => x.line === 2), JSON.stringify(r.json.input_rows));
-    assert.equal(r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A), undefined, JSON.stringify(r.json.rows));
-    assert.equal(r.csvRows.find((x) => x.line === "2" && x.cve === CVE_A), undefined);
+    // r12 C-S1: the vanished CVE is an unverified item (record_vanished), so it keeps its row, with the move as its change.
+    const v = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
+    assert.ok(v, JSON.stringify(r.json.rows));
+    assert.deepEqual([v.verdict, v.code, v.change], ["unverified", "record_vanished", "verdict_changed"]);
+    assert.equal(r.json.rows.filter((x: Json) => x.line === 2 && x.cve === CVE_A).length, 1);
+    const c = r.csvRows.find((x) => x.line === "2" && x.cve === CVE_A);
+    assert.ok(c);
+    assert.deepEqual([c.verdict, c.code, c.change], ["unverified", "record_vanished", "verdict_changed"]);
   } finally {
     removeAll(h.dir);
+  }
+});
+
+Deno.test("U4.7 r12 C-S1 (-) rule 2: after the product is fixed, the vanished CVE of an earlier input-row line still has its record_vanished row", async () => {
+  const h = await historyRuns();
+  try {
+    await h.check(T_RUN1);
+    await rewriteVendor(h.disk, "fortinet", (f) => {
+      f.cves = f.cves.filter((x: Json) => x.id !== CVE_A);
+    });
+    await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOSX,7.2.5,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
+    await h.check(T_RUN2, { code: 1 });
+    await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
+    const r = await h.check(T_RUN3);
+    const v = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
+    assert.ok(v, JSON.stringify(r.json.rows));
+    assert.deepEqual([v.verdict, v.code], ["unverified", "record_vanished"]);
+  } finally {
+    removeAll(h.dir);
+  }
+});
+
+Deno.test("U4.7 r12 C-N1 (-) a collision before any file is written says the output files were not changed", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const mem = await checkStore();
+    const disk = diskStore(`${dir}/data`);
+    for (const [name, bytes] of mem.files) disk.write(name, bytes);
+    Deno.writeFileSync(`${dir}/inv.csv`, csv([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]));
+    const e = console.error;
+    const l = console.log;
+    let text = "";
+    console.error = console.log = (...a: unknown[]) => {
+      text += `${a.join(" ")}\n`;
+    };
+    try {
+      assert.equal(await run(["--inventory", `${dir}/inv.csv`], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, { now: fresh, outputWriter: { write: () => Promise.reject(new OutputCollisionError("x")) } } as never), 1);
+    } finally {
+      console.error = e;
+      console.log = l;
+    }
+    assert.ok(text.includes("The output files were not changed"), text);
+  } finally {
+    removeAll(dir);
   }
 });
 
