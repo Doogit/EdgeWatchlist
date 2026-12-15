@@ -20,7 +20,7 @@ import type { ValidRow } from "../src/csv.ts";
 import { fileStateWriter, type HistoryView, loadClient, STATE_SCHEMA_VERSION, StateError, slugOf, writeFileAtomic } from "../src/state.ts";
 import { diskStore, LOCAL_INDEX } from "../src/sync.ts";
 import { checkStore, csv, fresh, HEADER, putVendorBytes, rewriteVendor, vendorItem } from "./check-fixtures.ts";
-import { decode, encode, type Json } from "./sync-fixtures.ts";
+import { decode, encode, entryFor, type Json } from "./sync-fixtures.ts";
 
 const isWindows = Deno.build.os === "windows";
 const T1 = new Date("2026-12-01T10:00:00.000Z");
@@ -531,6 +531,44 @@ Deno.test("U4.6 (-) csv-spec 10: the check command gives exit 1 when the history
     }
     assert.equal(code, 1, text);
     assert.match(text, /changed during this run/);
+  } finally {
+    cleanup(root);
+  }
+});
+
+Deno.test("U4.6 r9 C-N1 (-) csv-spec 10: when the history cannot be saved after the output was written, the summary line is still printed and the exit is 1", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    const mem = await checkStore();
+    const disk = diskStore(`${root}/data`);
+    for (const [name, bytes] of mem.files) disk.write(name, bytes);
+    const csvPath = `${root}/inventory.csv`;
+    await Deno.writeFile(csvPath, csv([HEADER, `${NAMES[0]},${NAMES[1]},Fortinet,FortiOS,7.2.5,,,`]));
+    const stateWriter = {
+      write: () => ({
+        history: { rows: [], get: () => undefined },
+        commit: () => Promise.reject(new StateError("history: the file for the client on line 2 changed during this run; it was not saved; run again")),
+      }),
+    };
+    const e = console.error;
+    const l = console.log;
+    let text = "";
+    const capture = (...a: unknown[]) => {
+      text += `${a.join(" ")}\n`;
+    };
+    console.error = capture;
+    console.log = capture;
+    let code: number;
+    try {
+      code = await checkCommand(["--inventory", csvPath], { data: `${root}/data`, state: `${root}/state`, config: `${root}/config` }, { now: fresh, stateWriter });
+    } finally {
+      console.error = e;
+      console.log = l;
+    }
+    assert.equal(code, 1, text);
+    assert.match(text, /changed during this run/);
+    assert.match(text, /^Devices: 1\. Affected: 1,/m, text);
+    for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}`);
   } finally {
     cleanup(root);
   }
@@ -1587,6 +1625,45 @@ Deno.test("U4.6 r8 C-S2/K-S2/C-N2 (-): a vendor string not in the catalog leaves
     assert.equal(vanishedItems(items).length, 0);
     assert.equal(entryX(dir).verdict, "affected");
     assert.ok(!warn.some((w) => /sync/.test(w)), warn.join("\n"));
+  });
+});
+
+Deno.test("U4.6 r9 C-N2 (-): an entry whose stored vendor left the catalog is checked against the device's current vendor file, and no 'run sync' warning is repeated", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    // Fortinet leaves the catalog and the index; the row becomes a SonicWall device.
+    const index = decode(store.read(LOCAL_INDEX) as Uint8Array);
+    const cat = index.files.find((f: Json) => f.kind === "catalog");
+    const catalog = decode(store.read(cat.path) as Uint8Array);
+    catalog.vendors = catalog.vendors.filter((v: Json) => v.slug !== "fortinet");
+    const bytes = encode(catalog);
+    const entry = await entryFor("catalog", "catalog", bytes);
+    store.write(entry.path, bytes);
+    index.files = index.files.filter((f: Json) => !(f.kind === "vendor" && f.name === "fortinet")).map((f: Json) => (f.kind === "catalog" ? entry : f));
+    store.write(LOCAL_INDEX, encode(index));
+    const warn: string[] = [];
+    const { items } = await runRow(dir, store, SONIC, day8(1), warn);
+    assert.ok(!warn.some((w) => /sync/.test(w)), warn.join("\n"));
+    assert.equal(vanishedItems(items).length, 1);
+    assert.equal(entryX(dir).verdict, "unverified");
+  });
+});
+
+Deno.test("U4.6 r9 K-S1 (-): a vanished entry takes the vanished item's priority level, so an ack made after is not cleared by a false priority_changed", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    const before = entryX(dir).priority;
+    await dropCve(store);
+    const { items } = await runRow(dir, store, FORTI, day8(1));
+    const level = vanishedItems(items)[0].priority?.level ?? null;
+    assert.notEqual(level, before, "the test needs a level that differs from the affected one");
+    assert.equal(entryX(dir).priority, level);
+    assert.equal(entryX(dir).events.at(-1).priority, level);
+    // The acknowledged event records the level the user saw.
+    await ackX(dir);
+    assert.equal(entryX(dir).events.at(-1).priority, level);
   });
 });
 

@@ -2,7 +2,7 @@
 # U4.11a: run the CLI inside a fresh network namespace that has no network (Linux; needs sudo,
 # unshare, setpriv, ip and strace; CI runs it, never on Windows). The step fails if the namespace has
 # any route or any link but lo, if the CLI makes any IPv4, IPv6 or Unix-socket connect or send (strace), or if a
-# command's exit code or output is not what the scaffold documents.
+# command's exit code or output is not what the commands document.
 # Usage, from the repo root: bash packages/cli/test/privacy/no-network-run.sh
 # Inside the namespace the CLI gets --allow-net, as the shipped binary will: here the namespace is
 # the guard, not Deno's permissions. It runs as the calling user, not root.
