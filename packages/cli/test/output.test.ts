@@ -481,6 +481,7 @@ Deno.test("U4.7 r9 C-S1 (-) rule 2: a CVE withdrawn since the last run still has
       delete c.entries;
     });
     const r = await h.check(T_RUN2);
+    assertSchema(r.json);
     const w = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
     assert.ok(w, JSON.stringify(r.json.rows));
     assert.deepEqual([w.verdict, w.code, w.change, w.first_seen], ["withdrawn", "withdrawn", "withdrawn", T_RUN1.toISOString()]);
@@ -505,6 +506,7 @@ Deno.test("U4.7 r10 C-S2 K-S2 (-) rule 2: a CVE whose verdict moved to not_affec
     await h.check(T_RUN1);
     await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.6.1,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
     const r = await h.check(T_RUN2);
+    assertSchema(r.json);
     const v = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
     assert.ok(v, JSON.stringify(r.json.rows));
     assert.deepEqual([v.verdict, v.code, v.change, v.priority, v.priority_label, v.first_seen], ["not_affected", "verdict_changed", "verdict_changed", "none", "none", T_RUN1.toISOString()]);
@@ -533,6 +535,7 @@ Deno.test("U4.7 r10 C-N1 K-N1 (-) rule 2: a withdrawn CVE is still reported on a
     });
     await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOSX,7.2.5,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
     const r = await h.check(T_RUN2, { code: 1 });
+    assertSchema(r.json);
     assert.ok(r.json.input_rows.some((x: Json) => x.line === 2 && x.code === "vendor_product_unknown"), JSON.stringify(r.json.input_rows));
     const w = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
     assert.ok(w, JSON.stringify(r.json.rows));
@@ -552,6 +555,7 @@ Deno.test("U4.7 r11 K-S1 (-) rule 2: a vanished CVE on a line that is an input r
     });
     await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOSX,7.2.5,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
     const r = await h.check(T_RUN2, { code: 1 });
+    assertSchema(r.json);
     assert.ok(r.json.input_rows.some((x: Json) => x.line === 2), JSON.stringify(r.json.input_rows));
     // r12 C-S1: the vanished CVE is an unverified item (record_vanished), so it keeps its row, with the move as its change.
     const v = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
@@ -566,7 +570,7 @@ Deno.test("U4.7 r11 K-S1 (-) rule 2: a vanished CVE on a line that is an input r
   }
 });
 
-Deno.test("U4.7 r12 C-S1 (-) rule 2: after the product is fixed, the vanished CVE of an earlier input-row line still has its record_vanished row", async () => {
+Deno.test("U4.7 r12 C-S1 (-) rule 2: regression guard: after the product is fixed, the vanished CVE of an earlier input-row line has one record_vanished row", async () => {
   const h = await historyRuns();
   try {
     await h.check(T_RUN1);
@@ -580,7 +584,7 @@ Deno.test("U4.7 r12 C-S1 (-) rule 2: after the product is fixed, the vanished CV
     const v = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
     assert.ok(v, JSON.stringify(r.json.rows));
     assert.deepEqual([v.verdict, v.code], ["unverified", "record_vanished"]);
-    // r13 C-N1: one row, not one per run; the row is the one the earlier run produced (the fix itself is pinned by r11 K-S1).
+    // One row, not one per run. In run 3 the row comes from the vanish sweep again; the r12 fix itself is pinned by the r11 K-S1 test.
     assert.equal(r.json.rows.filter((x: Json) => x.line === 2 && x.cve === CVE_A).length, 1);
   } finally {
     removeAll(h.dir);
