@@ -161,8 +161,8 @@
      "10.2.1.14-75sv"
     ]
    },
-   "version_pattern": "^(?:9\\.0\\.0\\.(?:0|[1-9]\\d?)|10\\.2\\.[01]\\.(?:0|[1-9]\\d?)|10\\.2\\.2\\.[1-9]\\d?)-\\d{1,3}(?:sv)?$",
-   "version_hint": "Firmware version with its build as the appliance shows it, for example 10.2.1.15-81sv (leave off \"SMA\"). 9.0 and 10.2 releases are accepted; 8.x, 10.0 and 10.1 show as unverified."
+   "version_pattern": "^(?:9\\.0\\.0\\.(?:[0-24-9]|[1-9]\\d)|10\\.2\\.[01]\\.(?:0|[1-9]\\d?)|10\\.2\\.2\\.(?:[2-9]|[1-9]\\d))-\\d{1,3}(?:sv)?$",
+   "version_hint": "Firmware version and build as the appliance shows it, for example 10.2.1.15-81sv (leave off \"SMA\"). Most 9.0 and 10.2 releases work; 9.0.0.3, 10.2.2.0, 10.2.2.1, 8.x, 10.0 and 10.1 stay unverified."
   },
   {
    "slug": "sonicwall-email-security",
