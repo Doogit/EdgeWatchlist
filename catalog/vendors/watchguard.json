@@ -167,5 +167,29 @@
    "product": "Panda Dome",
    "reason": "consumer antivirus (U2.4 aliases panel 2026-12-08)"
   }
+ ],
+ "kev_attributions": [
+  {
+   "cve_id": "CVE-2022-23176",
+   "assigner_org_id": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "fireware-os"
+   ],
+   "basis": "WatchGuard Firebox and XTM",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2022-26318",
+   "assigner_org_id": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "fireware-os"
+   ],
+   "basis": "WatchGuard Firebox and XTM Appliances",
+   "reviewed": "2026-12-14"
+  }
  ]
 }

@@ -10,7 +10,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { CLI_VERSION } from "../../../packages/cli/src/version.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { SECRET_ENV } from "../_shared/auth.ts";
-import type { Catalog } from "../ingest-cves/parse.ts";
+import { type Catalog, catalogFromRows } from "../ingest-cves/parse.ts";
 import { handle } from "./handler.ts";
 import { BATCH, type Handler, type Job, type JobsDb, LEASE_SECONDS, runWorker } from "./loop.ts";
 import {
@@ -28,7 +28,7 @@ import {
   type SignalRow,
   type VendorSource,
 } from "./publish.ts";
-import { type ApplyArgs, makeRenormalizeHandler } from "./renormalize.ts";
+import { makeRenormalizeHandler, renormalizeRpcs } from "./renormalize.ts";
 import { makeStorage } from "./storage.ts";
 
 // The anon-check self-test row is a publish_index job. The worker claims
@@ -110,24 +110,10 @@ async function readCatalog(sb: Sb): Promise<Catalog> {
     "source",
     "cna",
   ]);
-  return {
-    vendors: vendors.map((v) => ({
-      id: v.id as number,
-      slug: v.slug as string,
-      name: v.name as string,
-      vendorStrings: [...new Set(aliases.filter((a) => a.vendor_id === v.id).map((a) => a.vendor_string as string))],
-      ownFilers: v.own_filers as string[],
-      ownFilerOrgIds: v.own_filer_org_ids as string[],
-    })),
-    aliases: aliases.map((a) => ({
-      vendorId: a.vendor_id as number,
-      vendorString: a.vendor_string as string,
-      productString: a.product_string as string,
-      productId: (a.product_id as number | null) ?? null,
-      outOfScope: a.out_of_scope_reason !== null,
-    })),
-    partialListProductIds: partial.map((p) => p.id as number),
-  };
+  // Stored records on KEV and the attribution rows (0024), so a re-normalise keeps a pulled-in record in scope.
+  const { data: kev, error: kevError } = await sb.rpc("catalog_kev", {});
+  if (kevError) throw new Error(`catalog_kev failed: ${kevError.message}`);
+  return catalogFromRows({ vendors, aliases, partial, kev });
 }
 
 // The publisher's database: one RPC per method (0019), each returning one jsonb value.
@@ -187,16 +173,8 @@ function makeHandlers(sb: Sb, rpc: Rpc, catalog: Catalog, url: string, key: stri
         const d = data as { raw: unknown; raw_sha256: string };
         return { raw: d.raw, rawSha256: d.raw_sha256 };
       },
-      apply: (a: ApplyArgs) =>
-        rpc<number>("renormalize_cve_apply", {
-          p_job_id: a.jobId,
-          p_attempts: a.attempts,
-          p_cve_id: a.cveId,
-          p_version: a.version,
-          p_raw_sha256: a.rawSha256,
-          p_entries: a.entries,
-          p_issues: a.issues,
-        }),
+      // Name the 0024 overloads, which refuse a stale rev (40001; the job is retried).
+      ...renormalizeRpcs(rpc),
     }),
   };
 }

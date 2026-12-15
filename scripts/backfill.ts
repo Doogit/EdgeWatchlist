@@ -49,6 +49,7 @@ import { fileURLToPath } from "node:url";
 import {
   type Catalog,
   type Change,
+  catalogFromRows,
   clip,
   type DescopedRow,
   type IssueRow,
@@ -146,7 +147,7 @@ export interface ApplyArgs {
 
 export interface BackfillDb {
   state(): Promise<{ cursor: string | null; lockedUntil: string | null } | null>; // ingest_state 'cvelist'
-  catalog(): Promise<Catalog>; // vendors + product_aliases (source cna), as ingest-cves reads them
+  catalog(): Promise<Catalog>; // vendors + product_aliases (source cna) + catalog_kev(), as ingest-cves reads them
   storedIds(): Promise<Set<string>>; // every cve_records.cve_id
   start(): Promise<{ runId: number; cursor: string | null } | null>; // ingest_cvelist_start
   storedUpdatedAt(ids: string[]): Promise<Map<string, string | null>>; // cve_records.record_updated_at by id
@@ -316,6 +317,7 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
     return r;
   }
 
+  let kevRev: string | undefined; // catalog_kev()'s rev, from the last catalog read
   return {
     async state() {
       const r = await rows("/ingest_state?select=cursor,locked_until&source=eq.cvelist");
@@ -342,24 +344,12 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
         "/product_aliases?select=vendor_id,vendor_string,product_string,product_id,out_of_scope_reason&source=eq.cna&order=id",
       );
       const partial = await rows("/products?select=id&partial_exact_lists=is.true&order=id");
-      return {
-        vendors: vendors.map((v) => ({
-          id: v.id as number,
-          slug: v.slug as string,
-          name: v.name as string,
-          vendorStrings: [...new Set(aliases.filter((a) => a.vendor_id === v.id).map((a) => a.vendor_string as string))],
-          ownFilers: v.own_filers as string[],
-          ownFilerOrgIds: v.own_filer_org_ids as string[],
-        })),
-        aliases: aliases.map((a) => ({
-          vendorId: a.vendor_id as number,
-          vendorString: a.vendor_string as string,
-          productString: a.product_string as string,
-          productId: (a.product_id as number | null) ?? null,
-          outOfScope: a.out_of_scope_reason !== null,
-        })),
-        partialListProductIds: partial.map((p) => p.id as number),
-      };
+      // The KEV ids and attribution rows too, as every other reader: without them a stored gate or
+      // attribution record parses out of scope and would be sent descoped (D-13, 2026-12-14).
+      const kev = await rpc("catalog_kev", {});
+      const cat = catalogFromRows({ vendors, aliases, partial, kev });
+      kevRev = cat.kevRev;
+      return cat;
     },
     async start() {
       const r = (await rpc("ingest_cvelist_start", {})) as { run_id: number; cursor: string | null } | null;
@@ -381,7 +371,9 @@ export function restDb(url: string, key: string, fetchFn: typeof fetch): Backfil
         p_records: a.records,
         p_issues: a.issues,
         p_changes: a.changes,
-        p_stats: a.stats,
+        // As ingest-cves: the database refuses the batch (40001) if a seed changed the attribution rows it was
+        // parsed with (0024).
+        p_stats: kevRev === undefined ? a.stats : { ...a.stats, kev_rev: kevRev },
         p_descoped: a.descoped,
       })) as { replay?: boolean; written?: number; skipped?: number } | null;
       return { replay: r?.replay === true, written: Number(r?.written ?? 0), skipped: Number(r?.skipped ?? 0) };
