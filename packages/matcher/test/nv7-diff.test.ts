@@ -3,33 +3,20 @@
 // "7") says unverified or affected, NV8 (src/) must not say not_affected or not_listed. Records combine the real
 // spellings of each vendor profile (QNAP builds, SonicWall placeholders and suffixes, pfSense -pN, IOS XR
 // maintenance releases, single points, wildcards, reversed ranges), with every default, filer and partial-list
-// flag; installed versions are each value the record names and its neighbours (see nv7-diff.ts). The only
-// allowed moves are the checked QNAP shapes (checkedQtsMove). Seeds are fixed, so a run is deterministic; a failure
+// flag; installed versions are each value the record names and its neighbours (see nv7-diff.ts). No move is
+// allowed (U2.10e review r11). Seeds are fixed, so a run is deterministic; a failure
 // names its seed. 33 seeds of 400 records (13,200 records, about 900,000 pairs) take about 50 s on one core.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { CnaAffected } from "../src/types.ts";
-import {
-  catchAllMissing,
-  causedOnlyBy,
-  checkedQtsMove,
-  compare,
-  dateBuildOf,
-  datedEquivalence,
-  datedStandIn,
-  type DiffRecord,
-  prng,
-  randomRecord,
-  respell,
-  type Violation,
-} from "./nv7-diff.ts";
+import { compare, type DiffRecord, prng, randomRecord, type Violation } from "./nv7-diff.ts";
 import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
 import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
 import { evaluate as e8 } from "../src/evaluate.ts";
 import { normalizeEntry as n8 } from "../src/normalize.ts";
 
 // The last eight are fresh seeds that found the dated-statement moves (QNAP "X_YYYYMMDD" against an installed build,
-// and dated affected or unknown statements), each checked by hand.
+// and dated affected or unknown statements); since r11 NV8 leaves those dated spellings unread, so they move nothing.
 const SEEDS = [20261214, 7, 88, ...Array.from({ length: 30 }, (_, i) => 1000 + i), 7000, 7014, 7035, 7042, 7057, 11013, 11018, 13004];
 const RECORDS_PER_SEED = 400;
 
@@ -84,11 +71,11 @@ const xr = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffec
 // suffix against an exact with its own suffix; C: an unaffected statement NV8 now ignores takes NV7's guard with it).
 const HAND: [string, DiffRecord][] = [
   [
-    "CVE-2023-39300 #1 QTS shape (allowed: build order)",
+    "CVE-2023-39300 #1 QTS shape",
     rec([qts([{ version: "4.2.6", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" }], "unaffected")]),
   ],
   [
-    "CVE-2023-50358 #1 QTS shape (allowed: build order)",
+    "CVE-2023-50358 #1 QTS shape",
     rec([qts([{ version: "4.2.x", status: "affected", lessThan: "4.2.6 build 20240131", versionType: "custom" }], "unaffected")]),
   ],
   [
@@ -153,7 +140,7 @@ const HAND: [string, DiffRecord][] = [
     "S-A: seed 9004, QNAP non-vendor build exact beside an unaffected '5.1.0 .. < 5.1 build N'",
     rec([qts([{ version: "5.1 build 20240101", status: "affected" }, { version: "5.1.0", status: "unaffected", lessThan: "5.1 build 20240101", versionType: "custom" }])], false),
   ],
-  // The r10 adversary 2's S-B: correct moves the gate must allow (each checked by hand).
+  // The r10 adversary 2's S-B: moves the r10 gate allowed; since r11 NV8 gives no clear verdict on them, so none is allowed.
   // Seed 5006 (also 5001, 5017): the only statement is unaffected '4.4.0.16_20240819 ( 2024/08/19 ) .. <= 4.4.0.17'.
   // An installed 4.4.0.16 with no build date cannot be placed against a lower bound of 4.4.0.16 with one, so the
   // unaffected statement clears nothing and the record names no other version: not_listed is right (NV7 counted
@@ -310,48 +297,6 @@ for (const [name, r] of HAND) {
   test(`(+) hand-picked: ${name}: no NV8 verdict is clearer than NV7's`, () => check([r]));
 }
 
-test("(-) r10 adversary 2 S-A: the gate does not allow a not_listed where NV7 reading the range as an exact gives the D-26 catch-all", () => {
-  // Gate only: other releases, which the stand-in exact leaves to NV7's catch-all, whatever NV8 says. (A build of the
-  // same release is left to catchAllMissing, which compares with NV8's rules.)
-  for (const name of ["S-A: QNAP non-vendor 'X .. < X build N'", "S-A: QNAP non-vendor 'X build A", "S-A: QNAP partial list", "S-A: seed 9004"]) {
-    const r = HAND.find(([n]) => n.startsWith(name))?.[1] as DiffRecord;
-    const vendorOnly = rec(r.entries, true, false);
-    for (const v of ["5.0.1", "6.1"]) {
-      const nv7 = nv7Of(r, v);
-      assert.equal(nv7.status, "unverified", `${name} ${v}`);
-      assert.equal(checkedQtsMove(r, v, nv7), false, `${name} ${v}`);
-    }
-    // Negative: the same statements vendor-filed on a full-list product get no catch-all from NV7 either: the
-    // move to not_listed for another release is the record's and stays allowed.
-    if (!name.startsWith("S-A: seed")) assert.equal(checkedQtsMove(vendorOnly, "5.0.1", nv7Of(vendorOnly, "5.0.1")), true, name);
-  }
-});
-
-test("(-) r10 adversary 2 S-B: the four correct moves are real moves, and allowed", () => {
-  const cases: [string, string, string, string][] = [
-    ["S-B: seed 5006", "4.4.0.16", "unverified", "not_listed"],
-    ["S-B: seed 5017", "4.4.0.16", "unverified", "not_affected"],
-    ["S-B: seed 5025, unaffected exact", "4.4.0.16_20240819", "affected", "not_affected"],
-    ["S-B: seed 5025, partial list", "5.1.8.2823", "unverified", "not_affected"],
-  ];
-  for (const [prefix, v, s7, s8] of cases) {
-    const r = HAND.find(([name]) => name.startsWith(prefix))?.[1] as DiffRecord;
-    assert.equal(nv7Of(r, v).status, s7, prefix);
-    assert.equal(nv8Of(r, v).status, s8, prefix);
-    const res = compare(r, [v]);
-    assert.equal(res.violations.length, 0, prefix);
-    assert.equal(res.allowed, 1, prefix);
-  }
-});
-
-test("(-) the checked QTS moves are allowed, and they are real moves", () => {
-  // CVE-2023-39300 #1: NV7 read "4.2.6 .. < 4.2.6 build 20240618" as empty (unverified); NV8 orders the build.
-  const r = HAND[0][1];
-  const res = compare(r, ["4.2.6 build 20240301", "4.2.6 build 20240618"]);
-  assert.equal(res.violations.length, 0);
-  assert.equal(res.allowed, 1, "4.2.6 build 20240618: NV7 unverified, NV8 not_affected, allowed as build order");
-});
-
 const nv7Of = (r: DiffRecord, version: string) =>
   e7(
     r.entries.map((e) => n7(e, r)),
@@ -363,161 +308,13 @@ const nv8Of = (r: DiffRecord, version: string) =>
     { version, versionPattern: "^.+$" },
   );
 
-test("(-) r10 adversary S1: the empty-statement clause allows only moves that statement causes", () => {
-  // Entry 1 is the CVE-2023-39300 shape (NV7 unverified for every version); entry 2 alone makes NV7 unverified too
-  // (non-vendor, exact-only). A clear NV8 verdict for 5.2.0.2850 would come from entry 2, so it is not allowed.
-  const r = HAND.find(([name]) => name.startsWith("M1 beside"))?.[1] as DiffRecord;
-  for (const v of ["5.2.0.2850", "4.5.4.1000"]) {
-    const nv7 = nv7Of(r, v);
-    assert.equal(nv7.status, "unverified", v);
-    assert.equal(checkedQtsMove(r, v, nv7), false, v);
-  }
-  // With entry 1 alone, vendor-filed (as CVE-2023-39300 is), the same versions are its moves, and allowed. Non-vendor,
-  // entry 1 alone needs the D-26 catch-all (r10 adversary 2 S-A), so the move is not allowed.
-  const alone = rec([r.entries[0]]);
-  assert.equal(checkedQtsMove(alone, "5.2.0.2850", nv7Of(alone, "5.2.0.2850")), true);
-  const aloneNonVendor = rec([r.entries[0]], false);
-  assert.equal(checkedQtsMove(aloneNonVendor, "5.2.0.2850", nv7Of(aloneNonVendor, "5.2.0.2850")), false);
-});
 
-test("(-) r10 adversary S1: a QTS build range 'X build A .. < X build B' moves versions outside it, as the record says", () => {
-  // Only builds 20240601 up to 20240712 of 5.1.8.2823 are affected; no default. NV7 read 'X .. < X' (empty, unparsed).
-  const r = rec([qts([{ version: "QTS 5.1.8.2823 build 20240601", status: "affected", lessThan: "QTS 5.1.8.2823 build 20240712", versionType: "custom" }])]);
-  assert.equal(nv8Of(r, "QTS 5.1.8.2823 build 20240605").status, "affected");
-  for (const v of ["3.2.6", "5.2.0.2850", "QTS 5.1.8.2823 build 20240712"]) {
-    assert.equal(nv7Of(r, v).status, "unverified", v);
-    assert.equal(nv8Of(r, v).status, "not_listed", v);
-  }
-  const res = compare(r, ["3.2.6", "5.2.0.2850"]);
-  assert.equal(res.violations.length, 0);
-  assert.equal(res.allowed, 2);
-  // Not allowed when another statement makes NV7 unverified (an unknown exact of 3.2.6).
-  const other = rec([qts([...(r.entries[0].versions ?? []), { version: "3.2.6", status: "unknown" }])]);
-  assert.equal(checkedQtsMove(other, "3.2.6", nv7Of(other, "3.2.6")), false);
-});
-
-test("(-) r10 adversary S1: an installed X against an unaffected 'X_YYYYMMDD' follows the record", () => {
-  // Vendor-filed, default unaffected: 4.3.x is affected; 4.4.0.16 with the 20240819 build date is unaffected. An
-  // installed 4.4.0.16 with no date is outside the affected range, so the default says not affected. NV7 read the date
-  // as a fifth part and called 4.4.0.16 less precise than the bound.
-  // The date as an exact, as a single point, and as the upper bound of '0 .. <'.
-  const shapes = (d: string): CnaAffected["versions"][] => [
-    [{ version: d, status: "unaffected" }],
-    [{ version: d, status: "unaffected", lessThanOrEqual: d, versionType: "custom" }],
-    [{ version: "0", status: "unaffected", lessThan: d, versionType: "custom" }],
-  ];
-  for (const [d, versions] of ["4.4.0.16_20240819", "4.4.0.16_20240819 ( 2024/08/19 )"].flatMap((d) => shapes(d).map((s) => [d, s] as const))) {
-    const r = rec([
-      {
-        vendor: "QNAP Systems Inc.",
-        product: "Qsync Central",
-        defaultStatus: "unaffected",
-        versions: [{ version: "4.3.0", status: "affected", lessThan: "4.4.0", versionType: "custom" }, ...(versions ?? [])],
-      },
-    ]);
-    assert.equal(nv7Of(r, "4.4.0.16").status, "unverified", d);
-    assert.equal(nv8Of(r, "4.4.0.16").status, "not_affected", d);
-    assert.equal(nv8Of(r, "4.3.5").status, "affected", d);
-    const res = compare(r, ["4.4.0.16"]);
-    assert.equal(res.violations.length, 0, d);
-    assert.equal(res.allowed, 1, d);
-    // Not this class: the installed version names another release.
-    assert.equal(checkedQtsMove(r, "4.4.0.17", nv7Of(r, "4.4.0.17")), false, d);
-  }
-});
-
-const hand = (prefix: string) => HAND.find(([name]) => name.startsWith(prefix))?.[1] as DiffRecord;
-
-test("(-) dated statements: the fresh-seed moves are real moves, and allowed", () => {
-  const cases: [string, string, string, string][] = [
-    ["seed 7014", "5.1.8.2823 build 20240101", "unverified", "not_affected"],
-    ["seed 11013", "5.1.8.2823 build 20240101", "unverified", "not_affected"],
-    ["seed 7000", "4.4.0.16 build 20240101", "unverified", "not_affected"],
-    ["seed 7042", "4.4.0.16 build 20240101", "unverified", "not_listed"],
-    ["seed 7057", "4.4.0.16 build 20240101", "unverified", "not_affected"],
-    ["seed 7035", "6.1.8.2823_20240712", "unverified", "not_listed"],
-    ["seed 13004", "5.4.0.16", "unverified", "not_listed"],
-  ];
-  for (const [prefix, v, s7, s8] of cases) {
-    const r = hand(prefix);
-    assert.equal(nv7Of(r, v).status, s7, prefix);
-    assert.equal(nv8Of(r, v).status, s8, prefix);
-    const res = compare(r, [v]);
-    assert.equal(res.violations.length, 0, prefix);
-    assert.equal(res.allowed, 1, prefix);
-  }
-});
-
-test("(-) dateBuildOf: unaffected dated statements only; an installed build only when the caller asks", () => {
-  const s = { version: "5.1.8.2823", status: "unaffected", lessThanOrEqual: "5.1.8.2823_20240712", versionType: "custom" };
-  assert.equal(dateBuildOf(s, "5.1.8.2823"), true);
-  assert.equal(dateBuildOf(s, "5.1.8.2823 build 20240101"), false);
-  assert.equal(dateBuildOf(s, "5.1.8.2823 build 20240101", true), true);
-  // Another release, a dated installed version, and an affected or unknown statement: never.
-  assert.equal(dateBuildOf(s, "5.1.7.2770 build 20240101", true), false);
-  assert.equal(dateBuildOf(s, "5.1.8.2823_20240101", true), false);
-  for (const status of ["affected", "unknown"]) {
-    assert.equal(dateBuildOf({ ...s, status }, "5.1.8.2823"), false, status);
-    assert.equal(dateBuildOf({ ...s, status }, "5.1.8.2823 build 20240101", true), false, status);
-  }
-  // A bound with no date names no build.
-  assert.equal(dateBuildOf({ ...s, lessThanOrEqual: "5.1.8.2823 build 20240712" }, "5.1.8.2823 build 20240101", true), false);
-});
-
-test("(-) datedStandIn: an affected or unknown dated statement of one release stands in as its exact", () => {
-  const opts = { filedByVendor: true, partialList: false };
-  const e = qts([]);
-  const point = { version: "5.1.8.2823_20240712", status: "unknown", lessThanOrEqual: "5.1.8.2823 build 20240712", versionType: "custom" };
-  assert.deepEqual(datedStandIn(e, point, opts), { version: "5.1.8.2823", status: "unknown" });
-  assert.deepEqual(datedStandIn(e, { version: "5.1.8.2823_20240712", status: "affected" }, opts), undefined, "NV7 reads a lone dated exact");
-  assert.equal(datedStandIn(e, { ...point, status: "unaffected" }, opts), undefined);
-  // Two releases, or no date: not this shape.
-  assert.equal(datedStandIn(e, { ...point, version: "4.4.0.16_20240819", lessThanOrEqual: "5.1.7.2770 build 20240520" }, opts), undefined);
-  assert.equal(datedStandIn(e, { ...point, version: "5.1.8.2823 build 20240601" }, opts), undefined);
-});
-
-test("(-) causedOnlyBy: the dated-statement clauses hold only in their narrow form", () => {
-  // An installed build: NV7 evaluates X with the dated statements removed.
-  assert.equal(causedOnlyBy(hand("seed 7014"), "5.1.8.2823 build 20240101"), true);
-  // Not when another rule orders builds of X (an unaffected exact of another build of 4.4.0.16), nor when NV7 could not
-  // read a statement that names no date (an unaffected build range).
-  const point = { version: "4.4.0.16_20240819", status: "unaffected", lessThanOrEqual: "4.4.0.16_20240819", versionType: "custom" };
-  // (Default unaffected: with the point removed, NV7 gives 4.4.0.16 not_affected in both.)
-  assert.equal(causedOnlyBy(rec([qts([point, { version: "5.1.x", status: "unaffected" }], "unaffected")]), "4.4.0.16 build 20240101"), true);
-  assert.equal(causedOnlyBy(rec([qts([point, { version: "4.4.0.16 build 20240301", status: "unaffected" }], "unaffected")]), "4.4.0.16 build 20240101"), false);
-  const unread = { version: "5.1.8.2823 build 20240601", status: "unaffected", lessThan: "5.1.8.2823 build 20240712", versionType: "custom" };
-  assert.equal(causedOnlyBy(rec([qts([point, unread], "unaffected")]), "4.4.0.16 build 20240101"), false);
-  // A dated unknown point stands in only for an installed release above it.
-  const r = hand("seed 7035");
-  assert.equal(causedOnlyBy(r, "6.1.8.2823_20240712"), true);
-  for (const v of ["5.1.8.2823 build 20240101", "5.1.8.2823", "4.2.6"]) assert.equal(causedOnlyBy(r, v), false, v);
-});
-
-test("(-) catchAllMissing: NV7 with the stand-ins gives a D-26 catch-all that NV8 does not", () => {
-  // Non-vendor: '4.2.6 .. < 4.2.6 build N' stands in as the exact 4.2.6, and NV7 reads '5.x firmware' as an exact, so
-  // NV7 sees an exact-only entry; NV8 reads '5.x firmware' as unparsed (affected), so it gives no catch-all.
-  const versions = [
-    { version: "4.2.6", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" },
-    { version: "5.x firmware", status: "affected" },
-  ];
-  assert.equal(catchAllMissing(rec([qts(versions)], false)), true);
-  // Vendor-filed on a full-list product: no catch-all either way.
-  assert.equal(catchAllMissing(rec([qts(versions)])), false);
-  // Every hand-picked record: NV8 gives every catch-all NV7 gives.
-  for (const [name, r] of HAND) assert.equal(catchAllMissing(r), false, name);
-});
-
-test("(-) the dated-value equivalence: NV8 reads 'X_D' as 'X build D'", () => {
-  assert.equal(respell("4.4.0.16_20240819 ( 2024/08/19 )"), "4.4.0.16 build 20240819");
-  assert.equal(respell("5.1.8.2823_1"), "5.1.8.2823_1");
-  assert.equal(datedEquivalence(hand("CVE-2023-39300")), undefined, "no dated value");
-  for (const prefix of ["seed 7014", "seed 7035", "seed 7057", "S-B: seed 5006"]) {
-    const r = hand(prefix);
-    const eq = datedEquivalence(r);
-    assert.ok(eq, prefix);
-    for (const v of ["4.4.0.16", "4.4.0.16_20240819", "5.1.8.2823 build 20240712", "5.1.8.2823_20240712", "6.1.8.2823"]) {
-      const [orig, resp] = eq(v);
-      assert.equal(orig.status, resp.status, `${prefix} ${v}`);
-    }
-  }
+test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is a violation", () => {
+  // CVE-2023-39300 #1: NV7 read '4.2.6 .. < 4.2.6 build 20240618' as empty (unverified for every version). Under NV8
+  // the build never clears, so the fix build is unverified too: no violation, and no allow-list to pass it.
+  const r = HAND[0][1];
+  const fix = "4.2.6 build 20240618";
+  assert.equal(nv7Of(r, fix).status, "unverified");
+  assert.equal(nv8Of(r, fix).status, "unverified");
+  assert.deepEqual(compare(r, [fix]).violations, []);
 });
