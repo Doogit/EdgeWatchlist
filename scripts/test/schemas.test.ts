@@ -268,6 +268,7 @@ const REQUIRED: Record<string, { sample: string; paths: string[] }> = {
       "rows.change",
       "rows.first_seen",
       "rows.acknowledged_at",
+      "rows.ack_note",
       // r6: every field the writer always writes is required (the optional ones are catalog_reason and issue_url).
       "client",
       "warnings",

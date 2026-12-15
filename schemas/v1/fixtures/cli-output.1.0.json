@@ -58,8 +58,9 @@
       "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -83,8 +84,9 @@
       "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -108,8 +110,9 @@
       "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -133,8 +136,9 @@
       "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -158,8 +162,9 @@
       "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -183,8 +188,9 @@
       "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -208,8 +214,9 @@
       "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -235,8 +242,9 @@
         "network_no_login_cvss_7"
       ],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -262,8 +270,9 @@
         "automatable"
       ],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -287,8 +296,9 @@
       "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -314,8 +324,9 @@
         "network_no_login_cvss_7"
       ],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -341,8 +352,9 @@
         "network_no_login_cvss_7"
       ],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -370,8 +382,9 @@
         "total_impact"
       ],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     },
     {
       "line": 2,
@@ -395,8 +408,9 @@
       "priority_label": "track",
       "priority_reasons": [],
       "change": "new",
-      "first_seen": "2026-12-02",
-      "acknowledged_at": null
+      "first_seen": "2026-12-02T12:00:00Z",
+      "acknowledged_at": null,
+      "ack_note": null
     }
   ],
   "input_rows": [
