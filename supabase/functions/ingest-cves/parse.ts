@@ -3,7 +3,8 @@
 // that fails becomes an invalid_record issue, never a silent drop. Only CNA
 // `affected` data decides anything (rule 6).
 
-import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
+import { namesOneVersion, normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
+import { profileFor } from "../../../packages/matcher/src/profiles.ts";
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, SINGLE_POINT_PARSER, XR_MAINTENANCE_PARSER } from "../../../packages/matcher/src/types.ts";
 import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
@@ -543,6 +544,7 @@ async function entryRow(
   const points = new Set(pointRules.filter((r) => r.parser === SINGLE_POINT_PARSER).map(statement));
   const point = (r: Rule) =>
     r.parser === SINGLE_POINT_PARSER || (points.has(statement(r)) && (r.kind === "exact" || (r.kind === "range" && r.hiInclusive === true)));
+  const profile = profileFor(a.vendor ?? "");
   return {
     container,
     vendor_raw: clip(a.vendor ?? "", LIMITS.maxIssueText),
@@ -553,15 +555,17 @@ async function entryRow(
     platforms: n.platforms ?? [],
     rules: n.rules,
     has_unparsed: n.rules.some((r) => r.kind === "unparsed"),
-    // At least one exact rule or single point; the rest are exact, single points, the D-26 rule, the IOS XR
-    // maintenance band (a profile rule, not a CNA statement), or inert (unaffected unparsed/unspecified, ignored by
+    // At least one exact rule, single point, or statement naming one version or release (namesOneVersion: an
+    // unreadable unaffected exact, a QNAP range of builds of one release); the rest are those, the D-26 rule, the IOS
+    // XR maintenance band (a profile rule, not a CNA statement), or inert (unaffected unparsed/unspecified, ignored by
     // evaluate), as in normalizeEntry.
     exact_only:
-      n.rules.some((r) => r.kind === "exact" || point(r)) &&
+      n.rules.some((r) => r.kind === "exact" || point(r) || namesOneVersion(r, profile)) &&
       n.rules.every(
         (r) =>
           r.kind === "exact" ||
           point(r) ||
+          namesOneVersion(r, profile) ||
           r.parser === EXACT_ONLY_PARSER ||
           r.parser === PARTIAL_LIST_PARSER ||
           r.parser === OPEN_HEAD_PARSER ||
