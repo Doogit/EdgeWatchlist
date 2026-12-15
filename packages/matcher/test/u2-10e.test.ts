@@ -23,7 +23,7 @@
 //       dropped; any other letters (`7.0.1-5zz`) leave the value unorderable.
 //   Item 3. QNAP ` build N`: the build is kept as an ordering token; builds compare only when both sides carry
 //       one. An `affected` or `unknown` build bound against an installed version without a build cannot be
-//       compared (unverified); an `unaffected` one is skipped, so the other rules and the default decide.
+//       compared (unverified); an `unaffected` one blocks clear verdicts too (rule (a), review r11).
 //       An exact release with a build against another build of the same release cannot be compared either.
 //       Reasons show a build as ` build N`, the vendor's spelling. A QNAP value that already holds `+` is
 //       unparsed (parser "qnap:placeholder"), not read as a build. A build is no version part when counting
@@ -33,7 +33,7 @@
 //       unknown one becomes an exact X with its status plus an `unknown` range `< X` (parser
 //       "generic:single-point"), so X keeps its status, earlier versions are unverified and later ones follow the
 //       default; under default affected, an affected one is just X (earlier versions are affected under both
-//       readings). An unaffected one is unparsed (ignored). A lossy pfSense bound is a real range when the upper
+//       readings). An unaffected one is unparsed (it blocks clear verdicts under rule (a)). A lossy pfSense bound is a real range when the upper
 //       bound's `-pN` is above the lower bound's, a single point when equal, unparsed when below (whichever
 //       side carries the `-pN`). A wildcard lower bound (`7.0.x .. <= 7.0`, also with a QNAP build on the upper
 //       bound) is no single point; it stays unparsed. The shorter spelling of the two bounds is the point's
@@ -503,6 +503,25 @@ test("(+/-) item 3: SYNTHETIC an exact with a build against another build of the
   // U2.10e r11 re-pin: only the build places 20240801 past the bound, and under NV8 a build comparison never
   // clears (NV7 read no builds), so it is unverified (was not_affected).
   assert.equal(status(upTo, "QTS 5.1.8.2823 build 20240801"), "unverified");
+});
+
+test("(-) item 3: SYNTHETIC an unknown or affected exact with a build, default affected: another build of the release is unverified", () => {
+  // Review r12 N2: pins the exact's "other build" branch in contains (a mutant that reads it as outside gives affected
+  // from the default). Pins existing behaviour.
+  for (const s of ["unknown", "affected"]) {
+    const r = run(qnap([{ version: "QTS 5.1.8 build 20240712", status: s }], "affected"), "QTS 5.1.8 build 20240101");
+    assert.equal(r.status, "unverified", `${s}: ${r.reason}`);
+    assert.match(r.reason, /^could not evaluate: /);
+  }
+});
+
+test("(-) item 3: SYNTHETIC an unaffected one-release build range, default affected, never clears an earlier build", () => {
+  // Review r12 N3: '4.2.6 .. < 4.2.6 build 20240618' unaffected covers 4.2.6 build 20240101 only by its build, and
+  // rule (b) lets a build comparison never clear (NV7 gave affected by the default). Pins existing behaviour.
+  const e = qnap([{ version: "4.2.6", status: "unaffected", lessThan: "4.2.6 build 20240618", versionType: "custom" }], "affected");
+  const r = run(e, "4.2.6 build 20240101");
+  assert.notEqual(r.status, "not_affected", r.reason);
+  assert.equal(r.status, "unverified", r.reason);
 });
 
 test("(+) item 3: SYNTHETIC reasons show a build as the vendor writes it, ' build N'", () => {
