@@ -238,24 +238,17 @@ function patternVerdict(installed: Installed): Verdict | undefined {
 
 // A version with fewer parts than a rule bound it is compared to (7.4 against 7.4.3) cannot be placed. A QNAP
 // build is no version part: "5.1.8 build N" is less precise than 5.1.8.2823.
-// An unparsed statement still names its versions: they are cleaned as the profile does and counted, so a statement
-// this version ignores (an unaffected single point, an unaffected placeholder) does not take the check with it. Only
-// the text before a prose word counts ("2.0.0 and later" names 2.0.0, so installed 2.0.0 is as precise as it).
+// An unparsed statement needs no check here: it blocks every clear verdict for its entry (U2.10e review r11).
 // A profile with unread letter suffixes ("6.5.4.4-44v") counts both sides without them.
-const beforeProse = (s: string) => s.split(/\s+(?=(?:and|or|prior|before|earlier|older|later|through|thru|up|all|versions?|below|above)\b)/i)[0];
 function lessPreciseThanBound(entry: NormalizedEntry, v: string, profile: Profile): boolean {
   const buildAware = profile.buildAware === true;
-  const clean = (s: string) => (profile.clean ?? genericClean)(beforeProse(s.trim())).value;
   const base = (s: string) => {
     const b = buildAware ? splitBuild(s)[0] : s;
     return profile.unreadSuffix ? suffixHead(b) : b;
   };
   const tv = tokenize(base(v));
   return entry.rules.some((r) =>
-    (r.kind === "unparsed"
-      ? [r.raw.version, r.raw.upper].filter((s): s is string => typeof s === "string" && /\d/.test(s)).map(clean)
-      : ([r.lo, r.hi, r.value] as (string | undefined)[])
-    ).some((b) => {
+    [r.lo, r.hi, r.value].some((b) => {
       if (b === undefined) return false;
       const tb = tokenize(base(b));
       // Missing parts count as zero: the bound is more precise only if its extra tokens are not all numeric zero.
