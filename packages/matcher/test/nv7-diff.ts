@@ -256,7 +256,7 @@ const verdicts = (rec: DiffRecord, version: string): [Verdict, Verdict] => {
 };
 
 // The likely cause of a move, to group failures for the fixer (a guess from the rules; the assertion does not use it).
-const causeOf = (rec: DiffRecord, version: string, nv8: Verdict): string => {
+const causeOf = (rec: DiffRecord, version: string): string => {
   const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
   const installed = { version, versionPattern: ANY };
   const sonicwall = /sonicwall/i.test(rec.entries[0].vendor ?? "");
@@ -285,7 +285,7 @@ const causeOf = (rec: DiffRecord, version: string, nv8: Verdict): string => {
 
 // A short name for the kind of move, to group failures: cause, family, NV7 -> NV8.
 const shapeOf = (rec: DiffRecord, version: string, nv7: Verdict, nv8: Verdict): string =>
-  `${causeOf(rec, version, nv8)} | ${rec.entries[0].vendor}/${rec.entries[0].product}: ${nv7.status} -> ${nv8.status}`;
+  `${causeOf(rec, version)} | ${rec.entries[0].vendor}/${rec.entries[0].product}: ${nv7.status} -> ${nv8.status}`;
 
 export function compare(rec: DiffRecord, versions = installedFor(rec)): { pairs: number; violations: Violation[]; allowed: number } {
   const violations: Violation[] = [];
