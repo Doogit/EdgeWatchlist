@@ -1,0 +1,1634 @@
+[
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "assignerShortName": "mitre",
+   "cveId": "CVE-2004-1464",
+   "datePublished": "2005-02-13T05:00:00.000Z",
+   "dateReserved": "2005-02-13T00:00:00.000Z",
+   "dateUpdated": "2025-10-22T00:05:57.162Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-07-10T14:57:01.000Z",
+     "orgId": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+     "shortName": "mitre"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "assignerShortName": "mitre",
+   "cveId": "CVE-2008-4128",
+   "datePublished": "2008-09-18T20:00:00.000Z",
+   "dateReserved": "2008-09-18T00:00:00.000Z",
+   "dateUpdated": "2026-09-24T03:55:17.329Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-09-28T12:57:01.000Z",
+     "orgId": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+     "shortName": "mitre"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2009-2055",
+   "datePublished": "2009-08-19T17:00:00.000Z",
+   "dateReserved": "2009-06-12T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T20:39:47.917Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2009-08-19T17:00:00.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2010-3035",
+   "datePublished": "2010-08-30T20:00:00.000Z",
+   "dateReserved": "2010-08-17T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T20:41:35.367Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-08-16T14:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "assignerShortName": "mitre",
+   "cveId": "CVE-2010-5330",
+   "datePublished": "2019-06-11T20:46:05.000Z",
+   "dateReserved": "2019-06-11T00:00:00.000Z",
+   "dateUpdated": "2025-10-21T23:45:35.107Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2019-06-11T20:46:05.000Z",
+     "orgId": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+     "shortName": "mitre"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2014-2120",
+   "datePublished": "2014-03-19T01:00:00.000Z",
+   "dateReserved": "2014-02-25T00:00:00.000Z",
+   "dateUpdated": "2025-10-22T00:05:38.543Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2015-05-04T16:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2015-0666",
+   "datePublished": "2015-04-03T10:00:00.000Z",
+   "dateReserved": "2015-01-07T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T20:44:11.340Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2015-04-08T17:57:00.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2016-6366",
+   "datePublished": "2016-08-18T18:00:00.000Z",
+   "dateReserved": "2016-07-26T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T20:50:50.619Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2016-11-25T20:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2016-6367",
+   "datePublished": "2016-08-18T18:00:00.000Z",
+   "dateReserved": "2016-07-26T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T20:49:46.066Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2016-11-25T20:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2016-6415",
+   "datePublished": "2016-09-19T01:00:00.000Z",
+   "dateReserved": "2016-07-26T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:16:07.939Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-07-29T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-12231",
+   "datePublished": "2017-09-28T07:00:00.000Z",
+   "dateReserved": "2017-08-03T00:00:00.000Z",
+   "dateUpdated": "2026-01-14T14:53:00.751Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-09-29T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-12232",
+   "datePublished": "2017-09-28T07:00:00.000Z",
+   "dateReserved": "2017-08-03T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:40:58.787Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-09-29T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-12233",
+   "datePublished": "2017-09-28T07:00:00.000Z",
+   "dateReserved": "2017-08-03T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:41:58.300Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-09-29T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-12234",
+   "datePublished": "2017-09-28T07:00:00.000Z",
+   "dateReserved": "2017-08-03T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:43:08.905Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-09-29T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-12235",
+   "datePublished": "2017-09-28T07:00:00.000Z",
+   "dateReserved": "2017-08-03T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:44:45.814Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-09-29T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-12237",
+   "datePublished": "2017-09-28T07:00:00.000Z",
+   "dateReserved": "2017-08-03T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:45:24.703Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-09-29T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-12238",
+   "datePublished": "2017-09-28T07:00:00.000Z",
+   "dateReserved": "2017-08-03T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:46:19.716Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-09-29T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-12240",
+   "datePublished": "2017-09-28T07:00:00.000Z",
+   "dateReserved": "2017-08-03T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:47:19.251Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-09-29T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-12319",
+   "datePublished": "2018-03-27T09:00:00.000Z",
+   "dateReserved": "2017-08-03T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:47:59.350Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-03-27T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-3881",
+   "datePublished": "2017-03-17T22:00:00.000Z",
+   "dateReserved": "2016-12-21T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T20:45:44.634Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-08-15T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE Software",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE Software"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-6627",
+   "datePublished": "2017-09-07T21:00:00.000Z",
+   "dateReserved": "2017-03-09T00:00:00.000Z",
+   "dateUpdated": "2025-10-21T23:55:34.940Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-09-08T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and Cisco IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and Cisco IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-6663",
+   "datePublished": "2017-08-07T06:00:00.000Z",
+   "dateReserved": "2017-03-09T00:00:00.000Z",
+   "dateUpdated": "2025-10-21T23:55:36.078Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2017-08-07T09:57:02.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2017-6739",
+   "datePublished": "2017-07-17T21:00:00.000Z",
+   "dateReserved": "2017-03-09T00:00:00.000Z",
+   "dateUpdated": "2025-10-21T23:55:37.377Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco",
+     "dateUpdated": "2025-07-31T16:23:06.082Z"
+    },
+    "affected": [
+     {
+      "vendor": "IntelliShield",
+      "product": "Universal Product",
+      "versions": [
+       {
+        "version": "N/A",
+        "status": "affected"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0125",
+   "datePublished": "2018-02-08T07:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-14T14:53:47.170Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-02-27T10:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco RV132W and RV134W",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco RV132W and RV134W"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0147",
+   "datePublished": "2018-03-08T07:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T22:14:20.636Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-03-09T10:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco Secure Access Control System",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco Secure Access Control System"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0151",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:49:09.987Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-19T13:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0154",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:51:50.881Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-03-31T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0155",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:52:53.398Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-19T13:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0156",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:54:00.542Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-19T13:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0158",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:54:43.737Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-19T13:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0159",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:55:25.443Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-04T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0161",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:56:13.785Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2019-05-24T16:22:54.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0167",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:58:25.472Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-19T14:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS, IOS XE, and IOS XR",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS, IOS XE, and IOS XR"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0171",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:34:43.255Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-19T13:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0172",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:59:22.400Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-19T13:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0173",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T22:00:15.918Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-19T13:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0174",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T22:01:10.567Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-19T13:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS and IOS XE",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS and IOS XE"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0175",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T22:02:18.981Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-04-19T14:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS, IOS XE, and IOS XR",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS, IOS XE, and IOS XR"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0179",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T22:02:59.950Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-03-31T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0180",
+   "datePublished": "2018-03-28T22:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T22:03:46.851Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2018-03-31T09:57:01.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco IOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco IOS"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "assignerShortName": "cisco",
+   "cveId": "CVE-2018-0296",
+   "datePublished": "2018-06-07T12:00:00.000Z",
+   "dateReserved": "2017-11-27T00:00:00.000Z",
+   "dateUpdated": "2026-01-12T21:33:51.840Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2019-08-12T18:06:11.000Z",
+     "orgId": "d1c1063e-7a18-46af-9102-31f8928bc633",
+     "shortName": "cisco"
+    },
+    "affected": [
+     {
+      "product": "Cisco Adaptive Security Appliance unknown",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "Cisco Adaptive Security Appliance unknown"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "2fd009eb-170a-4625-932b-17a53af1051f",
+   "assignerShortName": "qnap",
+   "cveId": "CVE-2019-7192",
+   "datePublished": "2019-12-05T16:17:29.000Z",
+   "dateReserved": "2019-01-29T00:00:00.000Z",
+   "dateUpdated": "2025-10-21T23:35:57.175Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2020-05-28T17:06:20.000Z",
+     "orgId": "2fd009eb-170a-4625-932b-17a53af1051f",
+     "shortName": "qnap"
+    },
+    "affected": [
+     {
+      "product": "QNAP NAS devices running Photo Station",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "QTS 4.4.1: Photo Station before version 6.0.3, QTS 4.3.4 - QTS 4.4.0: Photo Station before version 5.7.10, QTS 4.3.0 - QTS 4.3.3: Photo Station before version 5.4.9, QTS 4.2.6: Photo Station before version 5.2.11"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "2fd009eb-170a-4625-932b-17a53af1051f",
+   "assignerShortName": "qnap",
+   "cveId": "CVE-2019-7193",
+   "datePublished": "2019-12-05T16:22:19.000Z",
+   "dateReserved": "2019-01-29T00:00:00.000Z",
+   "dateUpdated": "2025-10-21T23:35:57.020Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2020-05-28T17:06:18.000Z",
+     "orgId": "2fd009eb-170a-4625-932b-17a53af1051f",
+     "shortName": "qnap"
+    },
+    "affected": [
+     {
+      "product": "QNAP NAS devices",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "QTS 4.4.0 - QTS 4.4.1: before build 20190918, QTS 4.3.6: before build 20190919"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "2fd009eb-170a-4625-932b-17a53af1051f",
+   "assignerShortName": "qnap",
+   "cveId": "CVE-2019-7194",
+   "datePublished": "2019-12-05T16:30:53.000Z",
+   "dateReserved": "2019-01-29T00:00:00.000Z",
+   "dateUpdated": "2025-10-21T23:35:56.883Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2020-05-28T17:06:19.000Z",
+     "orgId": "2fd009eb-170a-4625-932b-17a53af1051f",
+     "shortName": "qnap"
+    },
+    "affected": [
+     {
+      "product": "QNAP NAS devices running Photo Station",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "QTS 4.4.1: Photo Station before version 6.0.3, QTS 4.3.4 - QTS 4.4.0: Photo Station before version 5.7.10, QTS 4.3.0 - QTS 4.3.3: Photo Station before version 5.4.9, QTS 4.2.6: Photo Station before version 5.2.11"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "2fd009eb-170a-4625-932b-17a53af1051f",
+   "assignerShortName": "qnap",
+   "cveId": "CVE-2019-7195",
+   "datePublished": "2019-12-05T16:34:38.000Z",
+   "dateReserved": "2019-01-29T00:00:00.000Z",
+   "dateUpdated": "2025-10-21T23:35:56.749Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2020-05-28T17:06:20.000Z",
+     "orgId": "2fd009eb-170a-4625-932b-17a53af1051f",
+     "shortName": "qnap"
+    },
+    "affected": [
+     {
+      "product": "QNAP NAS devices running Photo Station",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "QTS 4.4.1: Photo Station before version 6.0.3, QTS 4.3.4 - QTS 4.4.0: Photo Station before version 5.7.10, QTS 4.3.0 - QTS 4.3.3: Photo Station before version 5.4.9, QTS 4.2.6: Photo Station before version 5.2.11"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.2",
+  "cveMetadata": {
+   "assignerOrgId": "6abe59d8-c742-4dff-8ce8-9b0ca1073da8",
+   "assignerShortName": "fortinet",
+   "cveId": "CVE-2020-12812",
+   "datePublished": "2020-07-24T22:28:43.000Z",
+   "dateReserved": "2020-05-12T00:00:00.000Z",
+   "dateUpdated": "2026-10-01T20:30:43.171Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2020-07-24T22:28:43.000Z",
+     "orgId": "6abe59d8-c742-4dff-8ce8-9b0ca1073da8",
+     "shortName": "fortinet"
+    },
+    "affected": [
+     {
+      "product": "Fortinet FortiOS",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "FortiOS 6.4.0, 6.2.0 to 6.2.3, 6.0.9 and below"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "assignerShortName": "mitre",
+   "cveId": "CVE-2022-23176",
+   "datePublished": "2022-02-24T00:52:48.000Z",
+   "dateReserved": "2022-01-12T00:00:00.000Z",
+   "dateUpdated": "2025-10-21T23:15:45.629Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2022-04-08T02:22:03.000Z",
+     "orgId": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+     "shortName": "mitre"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "dataType": "CVE_RECORD",
+  "dataVersion": "5.1",
+  "cveMetadata": {
+   "assignerOrgId": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "assignerShortName": "mitre",
+   "cveId": "CVE-2022-26318",
+   "datePublished": "2022-03-04T17:36:37.000Z",
+   "dateReserved": "2022-02-28T00:00:00.000Z",
+   "dateUpdated": "2025-10-21T23:15:44.814Z",
+   "state": "PUBLISHED"
+  },
+  "containers": {
+   "cna": {
+    "providerMetadata": {
+     "dateUpdated": "2022-03-13T18:13:24.000Z",
+     "orgId": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+     "shortName": "mitre"
+    },
+    "affected": [
+     {
+      "product": "n/a",
+      "vendor": "n/a",
+      "versions": [
+       {
+        "status": "affected",
+        "version": "n/a"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+]

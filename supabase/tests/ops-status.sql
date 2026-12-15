@@ -21,7 +21,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(42);
+select plan(51);
 
 -- Runs a scalar query and returns it as text, or 'ERR <sqlstate> <message>'.
 create function pg_temp.val(q text) returns text
@@ -82,9 +82,10 @@ select is(
   'cvelist_last_ok_at timestamp with time zone YES, epss_last_ok_at timestamp with time zone YES, '
   'failed_jobs integer NO, function_failures integer NO, generated_at timestamp with time zone NO, '
   'held_jobs integer NO, id smallint NO, kev_last_ok_at timestamp with time zone YES, '
+  'kev_not_pulled_in_bad_ids integer NO, kev_not_pulled_in_over_24h ARRAY NO, '
   'oldest_held_at timestamp with time zone YES, oldest_pending_at timestamp with time zone YES, '
   'queue_depth integer NO, stuck_running_jobs integer NO, unmapped_over_24h integer NO',
-  'ops_status has exactly the snapshot columns: timestamps and counts, no text or json (U2.1 adds unmapped_over_24h and alias_reconcile_last_ok_at; U2.12 adds held_jobs and oldest_held_at; D2 adds cvelist_data_lag_seconds; U3.7 adds queue_depth, oldest_pending_at and stuck_running_jobs)');
+  'ops_status has exactly the snapshot columns: timestamps, counts and one list of CVE ids (K2 below), no free text or json (U2.1 adds unmapped_over_24h and alias_reconcile_last_ok_at; U2.12 adds held_jobs and oldest_held_at; D2 adds cvelist_data_lag_seconds; U3.7 adds queue_depth, oldest_pending_at and stuck_running_jobs; ops-status 1.3 adds kev_not_pulled_in_over_24h)');
 
 select is(pg_temp.val($q$select relrowsecurity::text from pg_class where oid = 'public.ops_status'::regclass$q$),
   'true', 'ops_status has row-level security on');
@@ -332,6 +333,85 @@ select is(pg_temp.attempt('authenticated', 'select cvelist_data_lag_seconds from
 
 select is(pg_temp.attempt('service_role', 'select cvelist_data_lag_seconds from public.ops_status'), 'ok',
   'O5 service_role can select the new column (the ops-status function''s read)');
+
+-- ------------------------------------- ops-status 1.3 KEV records not pulled in (K1 to K7)
+-- kev_not_pulled_in_over_24h = the distinct CVE ids, sorted, of open invalid_record issues whose raw_value starts
+-- 'record names no catalog vendor in its CNA data; not pulled in' (ingest-kev's text) and that were first seen
+-- over 24 hours ago. At most 400 ids. Never null: none is '{}'.
+delete from public.ingest_issues
+ where kind = 'invalid_record' and raw_value like 'record names no catalog vendor in its CNA data; not pulled in%';
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+
+select is(pg_temp.val('select kev_not_pulled_in_over_24h::text from public.ops_status'), '{}',
+  'K1 with no such issue the list is empty, not null');
+
+insert into public.ingest_issues (kind, cve_id, raw_value, first_seen_at, resolved_at) values
+  ('invalid_record',   'CVE-2020-9999', 'record names no catalog vendor in its CNA data; not pulled in', now() - interval '25 hours', null),
+  ('invalid_record',   'CVE-2010-0001', 'record names no catalog vendor in its CNA data; not pulled in', now() - interval '24 hours 1 minute', null),
+  -- a second open row for the same CVE (a longer text) lists it once
+  ('invalid_record',   'CVE-2010-0001', 'record names no catalog vendor in its CNA data; not pulled in (again)', now() - interval '30 hours', null),
+  -- under 24 hours old
+  ('invalid_record',   'CVE-2011-0002', 'record names no catalog vendor in its CNA data; not pulled in', now() - interval '23 hours 59 minutes', null),
+  -- resolved
+  ('invalid_record',   'CVE-2011-0003', 'record names no catalog vendor in its CNA data; not pulled in', now() - interval '48 hours', now()),
+  -- another text, and the same text under another kind
+  ('invalid_record',   'CVE-2011-0004', 'record is withdrawn upstream; not pulled in', now() - interval '48 hours', null),
+  ('invalid_record',   'CVE-2011-0005', 'record fetch returned HTTP 404', now() - interval '48 hours', null),
+  ('unmapped_product', 'CVE-2011-0006', 'record names no catalog vendor in its CNA data; not pulled in', now() - interval '48 hours', null);
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+
+select is(pg_temp.val('select kev_not_pulled_in_over_24h::text from public.ops_status'), '{CVE-2010-0001,CVE-2020-9999}',
+  'K2 the list holds the distinct CVE ids of open invalid_record issues with the not-pulled-in text first seen over 24 hours ago, sorted; younger, resolved, other-text and other-kind rows are left out');
+
+update public.ingest_issues set resolved_at = now() where cve_id = 'CVE-2020-9999' and kind = 'invalid_record';
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+
+select is(pg_temp.val('select kev_not_pulled_in_over_24h::text from public.ops_status'), '{CVE-2010-0001}',
+  'K3 a refresh after an issue is resolved drops its CVE');
+
+insert into public.ingest_issues (kind, cve_id, raw_value, first_seen_at)
+select 'invalid_record', 'CVE-2099-' || lpad(g::text, 5, '0'),
+       'record names no catalog vendor in its CNA data; not pulled in', now() - interval '2 days'
+  from generate_series(1, 400) g;
+select is(
+  pg_temp.state('select ops.refresh_status()') || ' ' ||
+  pg_temp.val($q$select format('%s %s %s', cardinality(kev_not_pulled_in_over_24h), kev_not_pulled_in_over_24h[1],
+                                 kev_not_pulled_in_over_24h[400]) from public.ops_status$q$),
+  'ok 400 CVE-2010-0001 CVE-2099-00399',
+  'K4 with 401 CVEs the list keeps the first 400 in sort order and the refresh does not raise (the ops check fails a list at the cap)');
+
+select is(pg_temp.state($q$update public.ops_status set kev_not_pulled_in_over_24h = '{"not a cve"}'$q$), '23514',
+  'K5 the column refuses an item that is not a CVE id (check violation): the served field holds no free text');
+
+select is(
+  pg_temp.val($q$select string_agg(r || ' ' || has_column_privilege(r, 'public.ops_status', 'kev_not_pulled_in_over_24h', 'select'), ', ' order by r)
+                   from (values ('anon'), ('authenticated')) r (r)$q$),
+  'anon false, authenticated false',
+  'K6 anon and authenticated have no select privilege on the new column');
+
+select is(
+  pg_temp.attempt('anon', 'select kev_not_pulled_in_over_24h from public.ops_status') || ' ' ||
+  pg_temp.attempt('service_role', 'select kev_not_pulled_in_over_24h from public.ops_status'),
+  '42501 ok',
+  'K7 a real select of the new column is refused as anon (42501) and works as service_role (the ops-status function''s read)');
+
+-- kev_not_pulled_in_bad_ids counts the open not-pulled-in issues over 24 hours whose cve_id is not a CVE id: the
+-- list leaves them out, so the count makes them visible (rule 2). Never null.
+delete from public.ingest_issues
+ where kind = 'invalid_record' and raw_value like 'record names no catalog vendor in its CNA data; not pulled in%';
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+select is(pg_temp.val('select kev_not_pulled_in_bad_ids::text from public.ops_status'), '0',
+  'K8 with no such issue the bad-id count is 0, not null');
+insert into public.ingest_issues (kind, cve_id, raw_value, first_seen_at, resolved_at) values
+  ('invalid_record', 'cve-2020-1234', 'record names no catalog vendor in its CNA data; not pulled in', now() - interval '25 hours', null),
+  ('invalid_record', 'CVE-2020-12x', 'record names no catalog vendor in its CNA data; not pulled in', now() - interval '25 hours', null),
+  ('invalid_record', 'not an id', 'record names no catalog vendor in its CNA data; not pulled in', now() - interval '1 hour', null),
+  ('invalid_record', 'still not an id', 'record names no catalog vendor in its CNA data; not pulled in', now() - interval '25 hours', now()),
+  ('invalid_record', 'CVE-2020-5555', 'record names no catalog vendor in its CNA data; not pulled in', now() - interval '25 hours', null);
+select 'refresh: ' || pg_temp.state('select ops.refresh_status()');
+select is(pg_temp.val($q$select kev_not_pulled_in_bad_ids || ' ' || kev_not_pulled_in_over_24h::text from public.ops_status$q$),
+  '2 {CVE-2020-5555}',
+  'K9 open rows over 24 hours whose cve_id is not a CVE id are counted, not listed; younger and resolved ones are not');
 
 -- ----------------------------------------------------------------- schedule
 

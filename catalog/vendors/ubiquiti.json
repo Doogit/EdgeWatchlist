@@ -1209,5 +1209,19 @@
    "product": "Update UniFi Connect EV Station Pro",
    "reason": "Digital signage / EV charger devices; not network gear. Whitespace/\"Update \" prefix variants of the same strings (U2.4 aliases panel 2026-12-08)"
   }
+ ],
+ "kev_attributions": [
+  {
+   "cve_id": "CVE-2010-5330",
+   "assigner_org_id": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "airmax-m",
+    "airmax-ac"
+   ],
+   "basis": "Ubiquiti AirOS",
+   "reviewed": "2026-12-14"
+  }
  ]
 }

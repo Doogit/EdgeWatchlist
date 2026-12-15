@@ -20,7 +20,8 @@ set -euo pipefail
 # RPCs (the anon OpenAPI root may be denied on hosted, so it cannot be relied on).
 TABLES=(vendors products product_aliases cve_records cve_signals affected_entries
         jobs ingest_state ingest_runs ingest_issues publish_log
-        ops_status)  # U1.8 (0009): the one-row ops snapshot; service_role select only
+        ops_status   # U1.8 (0009): the one-row ops snapshot; service_role select only
+        kev_attributions)  # 0024: the catalog's hand-reviewed KEV attribution rows
 
 # The self-test job uses a kind the jobs CHECK allows (0001 has no 'selftest'),
 # marked by this dedup_key prefix. The worker claims publish_index once U3.7
@@ -154,7 +155,7 @@ run_anon() {
     denied "anon insert $t" "$msg"
     pk=id
     case $t in
-      cve_records | cve_signals) pk=cve_id ;;
+      cve_records | cve_signals | kev_attributions) pk=cve_id ;;
       ingest_state) pk=source ;;
     esac
     # The filter matches no row, so even a wrong grant changes nothing. The
@@ -178,6 +179,7 @@ run_anon() {
       ingest_issues) col=raw_value ;;
       publish_log) col=cve_id ;;
       ops_status) col=failed_jobs val=0 ;;
+      kev_attributions) col=basis ;;
     esac
     api PATCH "/rest/v1/$t?$pk=eq.-1" "{\"$col\":$val}" 'Prefer: return=minimal'
     denied "anon update $t" "$msg"
@@ -234,6 +236,10 @@ run_anon() {
   api POST /rest/v1/rpc/renormalize_cve_apply \
     '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_entries":[],"p_issues":[]}'
   denied "anon rpc renormalize_cve_apply" "permission denied for function renormalize_cve_apply"
+  # Its overload with p_kev_rev (0024), which the worker calls.
+  api POST /rest/v1/rpc/renormalize_cve_apply \
+    '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_entries":[],"p_issues":[],"p_kev_rev":"0"}'
+  denied "anon rpc renormalize_cve_apply (p_kev_rev)" "permission denied for function renormalize_cve_apply"
   # The publish RPCs (0019, U3.5; the lock RPCs 0022, U3.7): SECURITY DEFINER, service_role only. Each payload
   # matches the signature, or PostgREST answers 404 PGRST202.
   local rpc
@@ -257,6 +263,13 @@ run_anon() {
     api POST "/rest/v1/rpc/${rpc%%|*}" "${rpc#*|}"
     denied "anon rpc ${rpc%%|*}" "permission denied for function ${rpc%%|*}"
   done
+  # catalog_kev (0024): SECURITY INVOKER, service_role only.
+  api POST /rest/v1/rpc/catalog_kev '{}'
+  denied "anon rpc catalog_kev" "permission denied for function catalog_kev"
+  # renormalize_cve_descope (0024): service_role only, like renormalize_cve_apply.
+  api POST /rest/v1/rpc/renormalize_cve_descope \
+    '{"p_job_id":-1,"p_attempts":0,"p_cve_id":"CVE-2099-1","p_version":"0","p_raw_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_issues":[],"p_kev_rev":"0"}'
+  denied "anon rpc renormalize_cve_descope" "permission denied for function renormalize_cve_descope"
   # ops.refresh_status (U1.8) lives in the internal ops schema: the API must not
   # find it in public (404 PGRST202), so it cannot be called from outside.
   api POST /rest/v1/rpc/refresh_status '{}'
@@ -387,7 +400,7 @@ run_service_role() {
     "/rpc/publish_safe_versions_source", "/rpc/publish_safe_versions_save", "/rpc/publish_safe_versions_rows",
     "/rpc/publish_files", "/rpc/publish_file_set", "/rpc/publish_next_seq", "/rpc/publish_index_record",
     "/rpc/publish_indexes", "/rpc/publish_ingest_status", "/rpc/publish_stamp", "/rpc/publish_queue",
-    "/rpc/publish_lock_try", "/rpc/publish_lock_release"] | sort')
+    "/rpc/publish_lock_try", "/rpc/publish_lock_release", "/rpc/catalog_kev", "/rpc/renormalize_cve_descope"] | sort')
   api GET /rest/v1/
   if [ "$STATUS" = 200 ] &&
     jq -e --argjson want "$want" '(.paths // {}) | keys == $want' <<<"$BODY" >/dev/null 2>&1; then

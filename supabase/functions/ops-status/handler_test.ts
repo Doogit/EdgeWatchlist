@@ -29,6 +29,8 @@ const ROW = {
   queue_depth: 0,
   oldest_pending_at: null,
   stuck_running_jobs: 0,
+  kev_not_pulled_in_over_24h: [],
+  kev_not_pulled_in_bad_ids: 0,
 } satisfies Snapshot;
 const URL_BASE = "http://localhost/functions/v1/ops-status";
 
@@ -95,8 +97,8 @@ Deno.test("R4-5 the served snapshot fields include alias_reconcile_last_ok_at (a
   eq((await nul.json()).alias_reconcile_last_ok_at, null, "a null last_ok_at is served as null");
 });
 
-Deno.test("D2 the body is schema_version 1.2 (1.1 added cvelist_data_lag_seconds, U3.7 the queue fields) and serves cvelist_data_lag_seconds (add only)", async () => {
-  eq(SCHEMA_VERSION, "1.2", "schema_version after the additive fields");
+Deno.test("D2 the body is schema_version 1.3 (1.1 added cvelist_data_lag_seconds, 1.2 the queue fields, 1.3 kev_not_pulled_in_over_24h) and serves cvelist_data_lag_seconds (add only)", async () => {
+  eq(SCHEMA_VERSION, "1.3", "schema_version after the additive fields");
   const fields: readonly string[] = SNAPSHOT_FIELDS;
   ok(fields.includes("cvelist_data_lag_seconds"), "cvelist_data_lag_seconds is served");
   for (const f of ["cvelist_last_ok_at", "alias_reconcile_last_ok_at", "unmapped_over_24h", "failed_jobs"]) {
@@ -104,7 +106,7 @@ Deno.test("D2 the body is schema_version 1.2 (1.1 added cvelist_data_lag_seconds
   }
   const res = await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })));
   const body = await res.json();
-  eq(body.schema_version, "1.2", "schema_version in the body");
+  eq(body.schema_version, "1.3", "schema_version in the body");
   eq(body.cvelist_data_lag_seconds, 4321, "cvelist_data_lag_seconds in the body");
 });
 
@@ -131,6 +133,28 @@ Deno.test("U3.7 SNAPSHOT_FIELDS adds held_jobs, oldest_held_at, queue_depth, old
   const body = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve(row)))).json();
   eq([body.held_jobs, body.oldest_held_at, body.queue_depth, body.oldest_pending_at, body.stuck_running_jobs],
     [0, null, 7, "2026-12-03T05:30:00+00:00", 1], "the new fields in the body");
+});
+
+// ops-status 1.3 (additive): the CVE ids of KEV records not pulled in for over 24 hours, a list served as stored.
+Deno.test("1.3 SNAPSHOT_FIELDS adds kev_not_pulled_in_over_24h (add only); the list and an empty list are served as they are", async () => {
+  const fields: readonly string[] = SNAPSHOT_FIELDS;
+  ok(fields.includes("kev_not_pulled_in_over_24h"), "kev_not_pulled_in_over_24h is served");
+  for (const f of [...U37, "cvelist_data_lag_seconds", "unmapped_over_24h"]) ok(fields.includes(f), `${f} is still served`);
+  const ids = ["CVE-2008-4128", "CVE-2010-5330"];
+  const body = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW, kev_not_pulled_in_over_24h: ids })))).json();
+  eq(body.kev_not_pulled_in_over_24h, ids, "the list in the body, in order");
+  const empty = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })))).json();
+  eq(empty.kev_not_pulled_in_over_24h, [], "an empty list is served as [], not dropped");
+});
+
+// 1.3 also serves the count of such issues whose cve_id is not a CVE id (the list leaves them out; rule 2).
+Deno.test("1.3 SNAPSHOT_FIELDS adds kev_not_pulled_in_bad_ids, served as stored (0 included)", async () => {
+  const fields: readonly string[] = SNAPSHOT_FIELDS;
+  ok(fields.includes("kev_not_pulled_in_bad_ids"), "kev_not_pulled_in_bad_ids is served");
+  const body = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW, kev_not_pulled_in_bad_ids: 3 })))).json();
+  eq(body.kev_not_pulled_in_bad_ids, 3, "the count in the body");
+  const zero = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })))).json();
+  eq(zero.kev_not_pulled_in_bad_ids, 0, "0 is served as 0");
 });
 
 Deno.test("GET serves only the known snapshot fields, never an extra column", async () => {
