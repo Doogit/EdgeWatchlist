@@ -143,7 +143,11 @@ test("D2b with no acks the output is today's, plus a first line with the counts"
   const healthy = await run(body(NOW, { unmapped_over_24h: 0 }), []);
   assert.equal(healthy.lines[0], "ops-check: 0 failing, 0 acknowledged");
   assert.equal(healthy.code, 0, healthy.log);
-  assert.deepEqual(healthy.lines.slice(1), ["ok ops-check: every rule passed"]);
+  // The body is ops-status 1.2, which predates kev_not_pulled_in_over_24h (1.3): that rule prints its skip line.
+  assert.deepEqual(healthy.lines.slice(1), [
+    "NOTE kev-not-pulled-in: skipped: ops-status 1.2 does not serve kev_not_pulled_in_over_24h (1.3 does)",
+    "ok ops-check: every rule passed (1 skipped)",
+  ]);
   const failing = await run(body(NOW), []);
   assert.equal(failing.lines[0], "ops-check: 1 failing, 0 acknowledged");
   assert.equal(failing.code, 1);
@@ -243,7 +247,8 @@ test("D2b classify splits fails, warns and notes and leaves evaluate unchanged",
   assert.match(c.fails[0], /^failed-jobs: /);
   assert.equal(c.warns.length, 1, JSON.stringify(c));
   assert.match(c.warns[0], /^unmapped-products: /);
-  assert.deepEqual(c.notes, []);
+  // No "remove the ack" note; the only note is the 1.3 rule's skip line (the body is ops-status 1.2).
+  assert.deepEqual(c.notes, ["kev-not-pulled-in: skipped: ops-status 1.2 does not serve kev_not_pulled_in_over_24h (1.3 does)"]);
   assert.equal(ops.evaluate(st, NOW).length, 2, "evaluate still reports both");
 });
 

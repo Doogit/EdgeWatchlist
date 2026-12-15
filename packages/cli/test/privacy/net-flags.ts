@@ -15,15 +15,27 @@ const grepRan = (what: string) =>
   `if ! grep -Eq '^ok \\| [1-9][0-9]* passed \\| 0 failed' <<<"$out"; then\n  echo "${what}: no test ran" >&2\n  exit 1\nfi`;
 
 // The CLI steps of ci.yml, exactly (trimmed). --cached-only and --no-remote --no-npm stop Deno's module
-// loader fetching npm:, jsr: or https specifiers (review r3 M1).
+// loader fetching npm:, jsr: or https specifiers (review r3 M1). The tests read only these repo paths and
+// the temp dir, and write only the temp dir (/tmp on the ubuntu runner); a test that needs another path
+// adds it here and in ci.yml. Files named *.unscoped.test.ts hold the tests Deno cannot run under a
+// scoped grant (Deno.symlink checks unscoped --allow-read and --allow-write whatever the paths); they run
+// in a second invocation with bare read and write, no env and no net. The local `deno task test` stays
+// unscoped on purpose: the temp dir differs per OS, and CI is where the scope is enforced.
+export const CLI_READ =
+  "packages/cli,packages/matcher/fixtures,catalog/vendors,docs/csv-spec.md,docs/research/data,apps/web/src/config.ts,.github/workflows,.github/actions,/tmp";
+export const UNSCOPED_TEST = /\.unscoped\.test\.ts$/;
 export const CLI_RUN = [
   "set -euo pipefail",
   "deno check --config packages/cli/deno.json --no-remote --no-npm packages/cli/src/main.ts",
   "status=0",
-  `out=$(deno test --config packages/cli/deno.json --cached-only --allow-read --allow-write ${ENV} --ignore='**/*.net.test.ts' packages/cli/ 2>&1) || status=$?`,
+  `out=$(deno test --config packages/cli/deno.json --cached-only --allow-read=${CLI_READ} --allow-write=/tmp ${ENV} --ignore='**/*.net.test.ts,**/*.unscoped.test.ts' packages/cli/ 2>&1) || status=$?`,
   "printf '%s\\n' \"$out\"",
   '[ "$status" = 0 ]',
   grepRan("cli under Deno"),
+  "out=$(deno test --config packages/cli/deno.json --cached-only --allow-read --allow-write 'packages/cli/**/*.unscoped.test.ts' 2>&1) || status=$?",
+  "printf '%s\\n' \"$out\"",
+  '[ "$status" = 0 ]',
+  grepRan("cli unscoped tests"),
 ].join("\n");
 // Review r4 M1: Deno's permission audit log records every network attempt for the recorder to check
 // (recorder.ts); the step may read only that file. Review r5 M1: the log starts empty, and after the
@@ -354,7 +366,7 @@ const STEP_ENV: Readonly<Record<string, string>> = { NO_COLOR: "1" };
 // ---- deno flag rules (deno.json tasks and each allowlisted run) ----
 
 const ALLOWED_FLAGS = new Set(["--config", "--no-config", "--allow-read", "--allow-write", "--allow-env", "--cached-only", "--no-remote", "--no-npm"]);
-const ALLOWED_IGNORE = "--ignore=**/*.net.test.ts";
+const ALLOWED_IGNORE = new Set(["--ignore=**/*.net.test.ts", "--ignore=**/*.net.test.ts,**/*.unscoped.test.ts"]);
 const OPERATOR = /^[;&|()`]$/;
 
 // Shell words with quotes removed; each of ; & | ( ) ` outside quotes is a word of its own.
@@ -438,7 +450,7 @@ function callProblems(args: string[], cli: boolean): string[] {
       const name = t.split("=")[0];
       if (t === ALLOWED_NET) net = true;
       else if (t === "--config") i++;
-      else if (ALLOWED_FLAGS.has(name) || t === ALLOWED_IGNORE) continue;
+      else if (ALLOWED_FLAGS.has(name) || ALLOWED_IGNORE.has(t)) continue;
       else if (name === "--allow-all") problems.push(`${t} grants every permission`);
       else if (name === "--allow-net") problems.push(`${t} (only ${ALLOWED_NET} is allowed)`);
       else if (name === "--allow-import") problems.push(`${t} allows remote imports`);

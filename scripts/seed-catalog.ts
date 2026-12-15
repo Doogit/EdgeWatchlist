@@ -1,5 +1,5 @@
 // Seeds catalog/vendors/*.json into the database through the seed_catalog RPC
-// (supabase/migrations/0003_seed_catalog.sql, last redefined in 0021), in one transaction.
+// (supabase/migrations/0003_seed_catalog.sql, last redefined in 0024), in one transaction.
 //
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx seed-catalog.ts   (hosted, via seed.yml)
 //   SUPABASE_LOCAL_URL=... SUPABASE_LOCAL_SERVICE_KEY=... npx tsx seed-catalog.ts --local
@@ -20,6 +20,7 @@
 // vendor file's "out_of_scope" entries, product_id null with a reason; 0016). A vendor file that disappears is refused
 // unless the vendor is retired on purpose: list its slug in SEED_RETIRE_VENDORS
 // (comma-separated); it is then set to 'paused' and its products are retired.
+// catalog/ also owns the kev_attributions rows (0024): the table holds exactly the rows of the files sent.
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { GENERIC, PROFILES } from "../packages/matcher/src/profiles.ts";
@@ -31,6 +32,15 @@ export interface CatalogFile {
   vendor: Record<string, unknown>;
   products: Record<string, unknown>[];
   out_of_scope?: { source: string; vendor: string; product: string; reason: string }[];
+  kev_attributions?: {
+    cve_id: string;
+    assigner_org_id: string;
+    cna_vendor: string;
+    cna_product: string;
+    products: string[];
+    basis: string;
+    reviewed: string;
+  }[];
 }
 
 export interface Catalog {

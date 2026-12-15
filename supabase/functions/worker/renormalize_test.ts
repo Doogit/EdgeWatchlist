@@ -38,6 +38,7 @@ function deps(version: string, over: Partial<RenormalizeDeps> = {}): Renormalize
       d.applied.push(a);
       return Promise.resolve(a.entries.length);
     },
+    descope: () => Promise.reject(new Error("descope not expected")),
     ...over,
   };
   return d;
