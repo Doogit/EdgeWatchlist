@@ -15,6 +15,7 @@ import {
   releaseBuildProblems,
   testImportProblems,
   UNSCOPED_TEST,
+  words,
 } from "./net-flags.ts";
 import { parseYamlSubset } from "./yaml-subset.ts";
 
@@ -132,7 +133,9 @@ Deno.test("the CLI step scopes --allow-read and --allow-write", () => {
   const [scoped, unscoped] = runs;
   assert.doesNotMatch(scoped, / --allow-read /, "bare --allow-read");
   assert.doesNotMatch(scoped, / --allow-write /, "bare --allow-write");
-  assert.ok(scoped.includes(` --allow-read=${CLI_READ} `));
+  // One read and one write flag, so a second, wider flag on the line fails.
+  const flags = words(scoped).filter((w) => /^--allow-(read|write)/.test(w));
+  assert.deepEqual(flags, [`--allow-read=${CLI_READ}`, "--allow-write=/tmp"]);
   // Each entry is the temp dir or a repo path below a top-level dir, never the checkout root or a parent.
   for (const p of CLI_READ.split(",")) {
     if (p === "/tmp") continue;
@@ -158,6 +161,11 @@ Deno.test("only dirs-symlink.unscoped.test.ts runs with bare read and write", ()
   };
   walk(new URL("../../", import.meta.url), "packages/cli/");
   assert.deepEqual(found, ["packages/cli/test/dirs-symlink.unscoped.test.ts"]);
+  // And that file holds one test and imports only the assert module and the code under test.
+  const src = read("../dirs-symlink.unscoped.test.ts");
+  assert.equal(src.split("Deno.test(").length - 1, 1, "one Deno.test");
+  assert.deepEqual([...src.matchAll(/^import .* from "([^"]+)";\r?$/gm)].map((m) => m[1]), ["node:assert", "../src/dirs.ts"]);
+  assert.doesNotMatch(src, /\bimport\(/, "no dynamic import");
 });
 
 // Review r4 M1: the net step and the test:net task write Deno's permission audit log to the one file
