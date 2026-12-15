@@ -35,3 +35,18 @@ export const KNOWN_EXACT_WORDS: ReadonlySet<string> = new Set([
 
 /** An exact value with a letter run (compared case-insensitively) that is not a known exact word. */
 export const hasUnknownWord = (value: string): boolean => (value.match(/[A-Za-z]+/g) ?? []).some((w) => !KNOWN_EXACT_WORDS.has(w.toLowerCase()));
+
+// Words that stand alone (a letter run between spaces or the value's ends) in an exact read as one release.
+// Derived 2026-12-15 from the same hosted export: 26 words, every one from a Cisco entry ("3.3 Patch 2",
+// "12.5(1) SU ET", "3.1.5-VA on AWS"); no other vendor writes a word alone. A word standing alone anywhere else
+// is a connector ("7.0 e 8.0", "da 7.0.6"), so the exact cannot be compared (fail safe). The Cisco profile carries
+// this set; every other profile allows no word alone. Known limit: a Cisco exact joining two runs with one of these
+// words ("7.0 et 8.0") is still compared by equality.
+export const CISCO_SPACED_WORDS: ReadonlySet<string> = new Set([
+  "agent", "aws", "ccgm", "cg", "cisco", "connector", "et", "images", "jan", "launchpad", "li", "me", "mpp", "mr", "mv",
+  "mx", "on", "party", "patch", "roomos", "security", "stepupg", "su", "uccx", "update", "va",
+]);
+
+/** An exact value with a letter run standing alone that is not in `spaced` (no word may stand alone without a set). */
+export const hasUnknownSpacedWord = (value: string, spaced: ReadonlySet<string> = new Set()): boolean =>
+  value.split(/\s+/).some((t) => /^[A-Za-z]+$/.test(t) && !spaced.has(t.toLowerCase()));

@@ -58,12 +58,14 @@ const UNREAD_EXACT_PARTS = [
   String.raw`[^A-Za-z0-9 ._()+\-]`,
   // A wildcard part: only "x" letters, "*" or a lone "n" between ".", "_", "+", "-" or spaces ("7.x.x", "7.0.xx",
   // "x.2", "7.0-x", "7.0 *", "7.0.n", "7.0_x", "7.0+x"), or alone in brackets ("7.0(x)", "7.0(*)", "7.0(n)").
-  // A letter glued to a digit or bracket is a release (Cisco "17.3.1x", "12.3(8)XX", "10.3(99x)").
+  // A letter glued to a digit or bracket is a release (Cisco "17.3.1x", "12.3(8)XX", "10.3(99x)"). The "*" in this
+  // clause and the next is a backstop: the first clause already refuses "*".
   String.raw`(?:^|[._+\s-])(?:x+|\*|n)(?=[._+\s-]|$)`,
   String.raw`\((?:x+|\*|n)\)`,
-  // A range or scope word PROSE misses ("upto 7.4.3", "7.4 series", "ver 7.4.3").
+  // A range or scope word PROSE misses ("upto 7.4.3", "7.4 series", "ver 7.4.3"). A backstop: no word here is a
+  // known exact word (exact-words.ts), so hasUnknownWord also catches each one; kept should the word set grow.
   String.raw`\b(?:upto|until|untill|till|til|unto|onwards?|from|since|to|lower|higher|less|greater|newer|except|latest|pre|min|max|starting|previous|inclusive|any|every|series|branch|train|line|family|up|forward|ver)\b`,
-  // "ver" or "version" glued to a digit ("version7.4.3").
+  // "ver" or "version" glued to a digit ("version7.4.3"). A backstop, as the word clause above.
   String.raw`\bver(?:sion)?\d`,
   // A "v" prefix the clean keeps ("v 7.4.3", "v.7.4.3").
   String.raw`^v(?:\.\s*|\s+)\d`,
@@ -85,6 +87,15 @@ const UNREAD_EXACT_PARTS = [
   // non-zero part, so it never changes the answer. Brackets are left out for Cisco "10.1(1.9)", "4.3(2.230207)".
   // Not caught: runs whose second run has only zero parts after its major ("7.0-8.0") or no dot ("6.4-7", "7-8").
   String.raw`\d+(?:\.\d+)+[^()]*?[^\d.()]\d+(?:\.\d+)*\.0*[1-9]`,
+  // Two bracketed runs: a closing bracket, an optional letter or digit suffix, then a space, " - ", "-", "_" or "+"
+  // and a new run ("15.2(4)M1-15.2(4)M5", "9.3(5) 9.3(7)"). Cisco "9.3(4) 3rd Party" and "11.0.0(Ritz)-128" have no
+  // dot or bracket after the number.
+  String.raw`\)[A-Za-z\d]*(?:\s+(?:-\s*)?|[_+-])\d+[.(]\d`,
+  // A SonicWall release, a build, "-" and another build ("7.0.1-5035-5050").
+  String.raw`\.\d+-\d+-\d`,
+  // A range or a three-part run inside brackets ("7.0.(1-6)", "7.0.1(7.0.6)"). Cisco "10.1(1.9)" has two parts.
+  String.raw`\([^()]*\d\s*-\s*\d[^()]*\)`,
+  String.raw`\([^()]*\d\.\d+\.\d[^()]*\)`,
 ];
 export const UNREAD_EXACT = new RegExp(UNREAD_EXACT_PARTS.join("|"), "i");
 
