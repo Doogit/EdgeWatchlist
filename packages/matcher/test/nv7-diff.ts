@@ -224,6 +224,13 @@ export function neighbours(raw: string): string[] {
 //   - an unaffected "X_YYYYMMDD" (Qsync Central's build date; see dateBuildOf) against an installed X with no build:
 //     NV7 read the date as a fifth version part, so X was less precise than the bound (unverified); NV8 reads it as
 //     a build, which says nothing about X with no build, so the other rules decide.
+//   - the same against an installed "X build B" (datedAgainstBuild): NV8 reads the date as build D, so the statement
+//     names only build D of X. Allowed only when every statement NV7 could not read is a dated one, and no NV8 rule
+//     left has a bound or value of release X with a build: then NV8 gives "X build B" what it gives X (checked over
+//     15,154 generated cases), so NV7 on X with the dated statements removed stands for it.
+//   - an affected or unknown statement naming builds of one release X only through a date ("X_D", "X_D .. <= X build
+//     D"; datedStandIn) that NV7 could not read: it stands in as the exact "X", and only for an installed release
+//     above X, which no build of X covers.
 const qnapClean = (s: string) => (profileFor("QNAP").clean ?? ((x: string) => ({ value: x })))(s).value;
 
 // A statement NV7 normalises to unparsed rules only.
@@ -243,20 +250,34 @@ function buildBoundShape(s: CnaVersion): boolean {
 // An unaffected statement that names X only as "X_YYYYMMDD" (Qsync's spelling, with or without the bracketed date):
 // the exact, the single point "X_D .. <= X_D", or "0 .. < X_D". Against an installed X with no build, NV8 cannot
 // place X on it and skips it (an unaffected rule), so removing it is what NV8 does for that version.
-// Also a range whose dated bound is the one naming X: "Y .. < X_D" (any lower bound Y) or "X_D .. <= Z" (review r10
-// adversary 2 S-B): NV8 cannot place an installed X with no build against that bound either, so it skips the rule.
+// Also a range whose dated bound is the one naming X: "Y .. < X_D" (any lower bound Y) or "X_D .. <= Z": NV8 cannot
+// place an installed X with no build against that bound either, so it skips the rule. With `withBuild`, an installed
+// "X build B" counts as X too (the caller then checks that no other rule orders builds of X).
 const DATED = /^\d[\d.]*_\d{8}(?:\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\))?$/;
-function dateBuildOf(s: CnaVersion, version: string): boolean {
+const isDated = (b: string | undefined) => typeof b === "string" && DATED.test(b.trim());
+const datedStatement = (s: CnaVersion) => [s.version, s.lessThan, s.lessThanOrEqual].some(isDated);
+export function dateBuildOf(s: CnaVersion, version: string, withBuild = false): boolean {
   if (s.status !== "unaffected" || (s.lessThan !== undefined && s.lessThanOrEqual !== undefined)) return false;
   const upper = s.lessThan ?? s.lessThanOrEqual;
   const [vBase, vBuild] = splitBuild(qnapClean(version));
-  if (vBuild !== undefined || version.includes("_") || !isOrderable(vBase)) return false;
+  if ((vBuild !== undefined && !(withBuild && /\sbuild\s+\d+$/i.test(version))) || version.includes("_") || !isOrderable(vBase)) return false;
   const namesX = (b: string | undefined) => {
     if (typeof b !== "string" || !DATED.test(b.trim())) return false;
     const [x] = splitBuild(qnapClean(b));
     return isOrderable(x) && compareVersions(vBase, x) === 0;
   };
   return upper === undefined ? namesX(s.version) : namesX(upper) || namesX(s.version);
+}
+
+// An affected or unknown statement NV7 could not read that names builds of one release X, one of them through a date:
+// the exact "X_D", or "X_D .. <= X build D" (both bounds one release). It stands in as the exact "X" with its status.
+export function datedStandIn(e: CnaAffected, s: CnaVersion, opts: { filedByVendor: boolean; partialList: boolean }): CnaVersion | undefined {
+  if (s.status === "unaffected" || !datedStatement(s) || (s.lessThan !== undefined && s.lessThanOrEqual !== undefined)) return undefined;
+  if (s.version === undefined || !nv7Unread(e, s, opts)) return undefined;
+  const upper = s.lessThan ?? s.lessThanOrEqual;
+  const [lo] = splitBuild(qnapClean(s.version));
+  const hi = upper === undefined ? lo : splitBuild(qnapClean(upper))[0];
+  return isOrderable(lo) && isOrderable(hi) && compareVersions(lo, hi) === 0 ? { version: lo, status: s.status } : undefined;
 }
 
 // A build-bound statement names builds of one release X only, so for D-26 it is an exact of X (review r10 adversary
@@ -268,21 +289,40 @@ const standIn = (e: CnaAffected, s: CnaVersion, opts: { filedByVendor: boolean; 
 
 // The D-26 catch-all NV7 gives the entry once its build-bound statements stand in as exacts: NV8 must give one too.
 const catchAllOf = (rules: { kind: string; status: string }[]) => rules.some((r) => r.kind === "all" && r.status === "unknown");
-function catchAllMissing(rec: DiffRecord): boolean {
+export function catchAllMissing(rec: DiffRecord): boolean {
   const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
   return rec.entries.some((e) => {
-    const versions = (e.versions ?? []).map((s) => standIn(e, s, opts) ?? s);
+    const versions = (e.versions ?? []).map((s) => standIn(e, s, opts) ?? datedStandIn(e, s, opts) ?? s);
     return catchAllOf(n7({ ...e, versions }, opts).rules) && !catchAllOf(n8(e, opts).rules);
   });
 }
 
-function causedOnlyBy(rec: DiffRecord, version: string): boolean {
+export function causedOnlyBy(rec: DiffRecord, version: string): boolean {
   const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
-  const dated = (s: CnaVersion) => dateBuildOf(s, version);
-  if (!rec.entries.some((e) => (e.versions ?? []).some((s) => standIn(e, s, opts) !== undefined || dated(s)))) return false;
+  const [vBase, vBuild] = splitBuild(qnapClean(version));
+  // An installed "X build B" against unaffected dated statements (NV7's clean drops the build, so NV7 evaluates X).
+  const withBuild = vBuild !== undefined && rec.entries.some((e) => (e.versions ?? []).some((s) => dateBuildOf(s, version, true)));
+  const dated = (s: CnaVersion) => dateBuildOf(s, version, withBuild);
+  const standing = (e: CnaAffected, s: CnaVersion) => standIn(e, s, opts) ?? datedStandIn(e, s, opts);
+  if (!rec.entries.some((e) => (e.versions ?? []).some((s) => standing(e, s) !== undefined || dated(s)))) return false;
+  // A dated affected or unknown statement stands for some builds of its release X only: allowed for an installed
+  // release above X, never for X itself or below it.
+  const above = (s: CnaVersion) => isOrderable(vBase) && compareVersions(vBase, splitBuild(qnapClean(s.version as string))[0]) > 0;
+  if (rec.entries.some((e) => (e.versions ?? []).some((s) => datedStandIn(e, s, opts) !== undefined && !above(s)))) return false;
   const reduced = rec.entries
-    .map((e) => ({ ...e, versions: (e.versions ?? []).filter((s) => !dated(s)).map((s) => standIn(e, s, opts) ?? s) }))
+    .map((e) => ({ ...e, versions: (e.versions ?? []).filter((s) => !dated(s)).map((s) => standing(e, s) ?? s) }))
     .filter((e) => e.versions.length > 0);
+  if (withBuild) {
+    // Every statement NV7 could not read is a dated one, and no rule left orders builds of X.
+    if (rec.entries.some((e) => (e.versions ?? []).some((s) => nv7Unread(e, s, opts) && !datedStatement(s)))) return false;
+    const left = reduced.flatMap((e) => n8(e, opts).rules);
+    const builtX = (b: string | undefined) => {
+      if (b === undefined) return false;
+      const [x, build] = splitBuild(b);
+      return build !== undefined && isOrderable(x) && compareVersions(x, vBase) === 0;
+    };
+    if (left.some((r) => [r.lo, r.hi, r.value].some(builtX))) return false;
+  }
   // Empty only when every statement is a dated one (build-bound ones stand in, never removed): NV8 skips them all for
   // this version, so its default decides. A D-26 catch-all NV8 should have given was checked first (catchAllMissing).
   if (!reduced.length) return true;
@@ -378,12 +418,39 @@ const causeOf = (rec: DiffRecord, version: string): string => {
 const shapeOf = (rec: DiffRecord, version: string, nv7: Verdict, nv8: Verdict): string =>
   `${causeOf(rec, version)} | ${rec.entries[0].vendor}/${rec.entries[0].product}: ${nv7.status} -> ${nv8.status}`;
 
+// "X_YYYYMMDD" is build YYYYMMDD of X: the record with every dated value respelled "X build YYYYMMDD" (the bracketed
+// date dropped). NV8 must give the original no clearer verdict than the respelled one, for each installed version
+// (respelled too): not not_affected or not_listed where the respelled record is weaker (affected to unverified is
+// fail-safe: an installed version with the bracketed date is not read). This makes the dated-statement moves above
+// safe to allow.
+const RANK: Record<VerdictStatus, number> = { affected: 3, unverified: 2, not_listed: 1, not_affected: 0 };
+const DATED_PARTS = /^(\d[\d.]*)_(\d{8})(?:\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\))?$/;
+export const respell = <T>(v: T): T => (typeof v === "string" && DATED_PARTS.test(v.trim()) ? (v.trim().replace(DATED_PARTS, "$1 build $2") as T) : v);
+export function datedEquivalence(rec: DiffRecord): ((version: string) => [Verdict, Verdict]) | undefined {
+  if (!rec.entries.every((e) => /\bqnap\b/i.test(e.vendor ?? "")) || !rec.entries.some((e) => (e.versions ?? []).some(datedStatement))) return undefined;
+  const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
+  const respelled = rec.entries.map((e) => ({
+    ...e,
+    versions: (e.versions ?? []).map((s) => ({ ...s, version: respell(s.version), lessThan: respell(s.lessThan), lessThanOrEqual: respell(s.lessThanOrEqual) })),
+  }));
+  const a = attempt(() => rec.entries.map((e) => n8(e, opts)));
+  const b = attempt(() => respelled.map((e) => n8(e, opts)));
+  if (a instanceof Error || b instanceof Error) return undefined;
+  return (version) => [e8(a, { version, versionPattern: ANY }), e8(b, { version: respell(version), versionPattern: ANY })];
+}
+
 export function compare(rec: DiffRecord, versions = installedFor(rec)): { pairs: number; violations: Violation[]; allowed: number } {
   const violations: Violation[] = [];
   let allowed = 0;
   const verdicts = verdictsFor(rec);
+  const equivalence = datedEquivalence(rec);
   for (const version of versions) {
     const [nv7, nv8] = verdicts(version);
+    if (equivalence) {
+      const [orig, resp] = equivalence(version);
+      if (CLEARER.includes(orig.status) && RANK[orig.status] < RANK[resp.status])
+        violations.push({ record: rec, version, nv7: resp, nv8: orig, shape: `P: NV8 clearer on 'X_D' than on 'X build D' | ${resp.status} -> ${orig.status}` });
+    }
     if (!WEAKER.includes(nv7.status) || !CLEARER.includes(nv8.status)) continue;
     if (checkedQtsMove(rec, version, nv7)) {
       allowed++;

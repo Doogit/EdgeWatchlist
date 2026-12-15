@@ -9,7 +9,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { CnaAffected } from "../src/types.ts";
-import { checkedQtsMove, compare, type DiffRecord, prng, randomRecord, type Violation } from "./nv7-diff.ts";
+import {
+  catchAllMissing,
+  causedOnlyBy,
+  checkedQtsMove,
+  compare,
+  dateBuildOf,
+  datedEquivalence,
+  datedStandIn,
+  type DiffRecord,
+  prng,
+  randomRecord,
+  respell,
+  type Violation,
+} from "./nv7-diff.ts";
 import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
 import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
 import { evaluate as e8 } from "../src/evaluate.ts";
@@ -432,5 +445,79 @@ test("(-) dated statements: the fresh-seed moves are real moves, and allowed", (
     const res = compare(r, [v]);
     assert.equal(res.violations.length, 0, prefix);
     assert.equal(res.allowed, 1, prefix);
+  }
+});
+
+test("(-) dateBuildOf: unaffected dated statements only; an installed build only when the caller asks", () => {
+  const s = { version: "5.1.8.2823", status: "unaffected", lessThanOrEqual: "5.1.8.2823_20240712", versionType: "custom" };
+  assert.equal(dateBuildOf(s, "5.1.8.2823"), true);
+  assert.equal(dateBuildOf(s, "5.1.8.2823 build 20240101"), false);
+  assert.equal(dateBuildOf(s, "5.1.8.2823 build 20240101", true), true);
+  // Another release, a dated installed version, and an affected or unknown statement: never.
+  assert.equal(dateBuildOf(s, "5.1.7.2770 build 20240101", true), false);
+  assert.equal(dateBuildOf(s, "5.1.8.2823_20240101", true), false);
+  for (const status of ["affected", "unknown"]) {
+    assert.equal(dateBuildOf({ ...s, status }, "5.1.8.2823"), false, status);
+    assert.equal(dateBuildOf({ ...s, status }, "5.1.8.2823 build 20240101", true), false, status);
+  }
+  // A bound with no date names no build.
+  assert.equal(dateBuildOf({ ...s, lessThanOrEqual: "5.1.8.2823 build 20240712" }, "5.1.8.2823 build 20240101", true), false);
+});
+
+test("(-) datedStandIn: an affected or unknown dated statement of one release stands in as its exact", () => {
+  const opts = { filedByVendor: true, partialList: false };
+  const e = qts([]);
+  const point = { version: "5.1.8.2823_20240712", status: "unknown", lessThanOrEqual: "5.1.8.2823 build 20240712", versionType: "custom" };
+  assert.deepEqual(datedStandIn(e, point, opts), { version: "5.1.8.2823", status: "unknown" });
+  assert.deepEqual(datedStandIn(e, { version: "5.1.8.2823_20240712", status: "affected" }, opts), undefined, "NV7 reads a lone dated exact");
+  assert.equal(datedStandIn(e, { ...point, status: "unaffected" }, opts), undefined);
+  // Two releases, or no date: not this shape.
+  assert.equal(datedStandIn(e, { ...point, version: "4.4.0.16_20240819", lessThanOrEqual: "5.1.7.2770 build 20240520" }, opts), undefined);
+  assert.equal(datedStandIn(e, { ...point, version: "5.1.8.2823 build 20240601" }, opts), undefined);
+});
+
+test("(-) causedOnlyBy: the dated-statement clauses hold only in their narrow form", () => {
+  // An installed build: NV7 evaluates X with the dated statements removed.
+  assert.equal(causedOnlyBy(hand("seed 7014"), "5.1.8.2823 build 20240101"), true);
+  // Not when another rule orders builds of X (an unaffected exact of another build of 4.4.0.16), nor when NV7 could not
+  // read a statement that names no date (an unaffected build range).
+  const point = { version: "4.4.0.16_20240819", status: "unaffected", lessThanOrEqual: "4.4.0.16_20240819", versionType: "custom" };
+  // (Default unaffected: with the point removed, NV7 gives 4.4.0.16 not_affected in both.)
+  assert.equal(causedOnlyBy(rec([qts([point, { version: "5.1.x", status: "unaffected" }], "unaffected")]), "4.4.0.16 build 20240101"), true);
+  assert.equal(causedOnlyBy(rec([qts([point, { version: "4.4.0.16 build 20240301", status: "unaffected" }], "unaffected")]), "4.4.0.16 build 20240101"), false);
+  const unread = { version: "5.1.8.2823 build 20240601", status: "unaffected", lessThan: "5.1.8.2823 build 20240712", versionType: "custom" };
+  assert.equal(causedOnlyBy(rec([qts([point, unread], "unaffected")]), "4.4.0.16 build 20240101"), false);
+  // A dated unknown point stands in only for an installed release above it.
+  const r = hand("seed 7035");
+  assert.equal(causedOnlyBy(r, "6.1.8.2823_20240712"), true);
+  for (const v of ["5.1.8.2823 build 20240101", "5.1.8.2823", "4.2.6"]) assert.equal(causedOnlyBy(r, v), false, v);
+});
+
+test("(-) catchAllMissing: NV7 with the stand-ins gives a D-26 catch-all that NV8 does not", () => {
+  // Non-vendor: '4.2.6 .. < 4.2.6 build N' stands in as the exact 4.2.6, and NV7 reads '5.x firmware' as an exact, so
+  // NV7 sees an exact-only entry; NV8 reads '5.x firmware' as unparsed (affected), so it gives no catch-all.
+  const versions = [
+    { version: "4.2.6", status: "affected", lessThan: "4.2.6 build 20240618", versionType: "custom" },
+    { version: "5.x firmware", status: "affected" },
+  ];
+  assert.equal(catchAllMissing(rec([qts(versions)], false)), true);
+  // Vendor-filed on a full-list product: no catch-all either way.
+  assert.equal(catchAllMissing(rec([qts(versions)])), false);
+  // Every hand-picked record: NV8 gives every catch-all NV7 gives.
+  for (const [name, r] of HAND) assert.equal(catchAllMissing(r), false, name);
+});
+
+test("(-) the dated-value equivalence: NV8 reads 'X_D' as 'X build D'", () => {
+  assert.equal(respell("4.4.0.16_20240819 ( 2024/08/19 )"), "4.4.0.16 build 20240819");
+  assert.equal(respell("5.1.8.2823_1"), "5.1.8.2823_1");
+  assert.equal(datedEquivalence(hand("CVE-2023-39300")), undefined, "no dated value");
+  for (const prefix of ["seed 7014", "seed 7035", "seed 7057", "S-B: seed 5006"]) {
+    const r = hand(prefix);
+    const eq = datedEquivalence(r);
+    assert.ok(eq, prefix);
+    for (const v of ["4.4.0.16", "4.4.0.16_20240819", "5.1.8.2823 build 20240712", "5.1.8.2823_20240712", "6.1.8.2823"]) {
+      const [orig, resp] = eq(v);
+      assert.equal(orig.status, resp.status, `${prefix} ${v}`);
+    }
   }
 });
