@@ -856,11 +856,22 @@ Deno.test("U4.7 (-) messages: row errors, input rows and warnings name the line,
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for control characters
     assert.ok(!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/.test(l), JSON.stringify(l));
   }
-  const nums = lines.map((l) => Number(/^Line (\d+): /.exec(l)?.[1]));
-  assert.deepEqual(nums, [...nums].sort((a, b) => a - b), `messages come in line order: ${lines.join("\n")}`);
   assert.ok(lines.some((l) => l.startsWith("Line 2: ")), lines.join("\n"));
   assert.ok(lines.some((l) => l.startsWith("Line 3: ") && l.includes("Nope / Nothing") && l.includes("not in the catalog")), lines.join("\n"));
   assert.ok(lines.some((l) => l.startsWith("Line 4: ") && l.includes("out of scope") && l.includes("endpoint app")), lines.join("\n"));
+});
+
+Deno.test("U4.7 r15 K-N2 (-) messages: come in line order even when a warning's line is before a later device's line", async () => {
+  const r = await result([
+    HEADER,
+    "Acme,x-02,Fortinet,FortiClientWindows,7.0.1,,,",
+    "Acme,x-02,Fortinet,FortiClientWindows,7.0.1,,,",
+    "Acme,bad-04,Nope,Nothing,1.0.0,,,",
+  ]);
+  const lines = messageLines(r);
+  const nums = lines.map((l) => Number(/^Line (\d+): /.exec(l)?.[1]));
+  assert.ok(nums.length >= 3 && nums.every((n) => n > 0), lines.join("\n"));
+  assert.deepEqual(nums, [...nums].sort((a, b) => a - b), `messages come in line order: ${lines.join("\n")}`);
 });
 
 // ---------------------------------------------------------------------------------------------
