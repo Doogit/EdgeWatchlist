@@ -368,12 +368,12 @@ async function historyRuns() {
   // Line 2: affected CVE-2025-43892. Line 3: "7.2" fails the FortiOS pattern, a whole-device unverified row.
   await Deno.writeFile(csvPath, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
   const dirs = { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` };
-  const check = async (at: Date) => {
+  const check = async (at: Date, opts: { code?: number; args?: string[] } = {}) => {
     const o = console.log;
     const e = console.error;
     console.log = console.error = () => {};
     try {
-      assert.equal(await run(["--inventory", csvPath], dirs, { now: () => at }), 0);
+      assert.equal(await run(["--inventory", csvPath, ...(opts.args ?? [])], dirs, { now: () => at }), opts.code ?? 0);
     } finally {
       console.log = o;
       console.error = e;
@@ -495,6 +495,106 @@ Deno.test("U4.7 r9 C-S1 (-) rule 2: a CVE withdrawn since the last run still has
     assert.equal(r3.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A), undefined);
   } finally {
     removeAll(h.dir);
+  }
+});
+
+Deno.test("U4.7 r10 C-S2 K-S2 (-) rule 2: a CVE whose verdict moved to not_affected (device patched) has a verdict_changed row with priority none, in the JSON and CSV files", async () => {
+  const h = await historyRuns();
+  try {
+    await h.check(T_RUN1);
+    await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.6.1,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
+    const r = await h.check(T_RUN2);
+    const v = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
+    assert.ok(v, JSON.stringify(r.json.rows));
+    assert.deepEqual([v.verdict, v.code, v.change, v.priority, v.priority_label, v.first_seen], ["not_affected", "verdict_changed", "verdict_changed", "none", "none", T_RUN1.toISOString()]);
+    assert.ok(!/no longer listed/.test(v.reason), v.reason);
+    const c = r.csvRows.find((x) => x.line === "2" && x.cve === CVE_A);
+    assert.ok(c);
+    assert.deepEqual([c.verdict, c.code, c.change, c.priority], ["not_affected", "verdict_changed", "verdict_changed", "none"]);
+    // It is a change report, not a finding: the device's counts leave it out.
+    assert.equal(r.json.devices.find((d: Json) => d.line === 2).counts.affected, 0);
+    // The next run reports it no more.
+    const r3 = await h.check(T_RUN3);
+    assert.equal(r3.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A), undefined);
+  } finally {
+    removeAll(h.dir);
+  }
+});
+
+Deno.test("U4.7 r10 C-N1 K-N1 (-) rule 2: a withdrawn CVE is still reported on a line that is an input row in this run", async () => {
+  const h = await historyRuns();
+  try {
+    await h.check(T_RUN1);
+    await rewriteVendor(h.disk, "fortinet", (f) => {
+      const c = f.cves.find((x: Json) => x.id === CVE_A);
+      c.state = "withdrawn";
+      delete c.entries;
+    });
+    await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOSX,7.2.5,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
+    const r = await h.check(T_RUN2, { code: 1 });
+    assert.ok(r.json.input_rows.some((x: Json) => x.line === 2 && x.code === "vendor_product_unknown"), JSON.stringify(r.json.input_rows));
+    const w = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
+    assert.ok(w, JSON.stringify(r.json.rows));
+    assert.deepEqual([w.verdict, w.code, w.change], ["withdrawn", "withdrawn", "withdrawn"]);
+    assert.ok(r.csvRows.some((x) => x.line === "2" && x.cve === CVE_A && x.change === "withdrawn"));
+  } finally {
+    removeAll(h.dir);
+  }
+});
+
+Deno.test("U4.7 r10 K-N3 (-) --strict exits 2 when the only unverified item is a CVE that vanished from the vendor file", async () => {
+  const h = await historyRuns();
+  try {
+    await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,60F,,"]));
+    await h.check(T_RUN1, { code: 0, args: ["--strict"] });
+    await rewriteVendor(h.disk, "fortinet", (f) => {
+      f.cves = f.cves.filter((x: Json) => x.id !== CVE_A);
+    });
+    await h.check(T_RUN2, { code: 0 });
+    await h.check(T_RUN3, { code: 2, args: ["--strict"] });
+  } finally {
+    removeAll(h.dir);
+  }
+});
+
+Deno.test("U4.7 r10 C-S1 K-S1 (+) the change-row step reads the history rows once, not once per device", async () => {
+  const lines = Array.from({ length: 40 }, (_, i) => `Acme,fw-${i},Fortinet,FortiOS,7.2.5,,,`);
+  const rows = Array.from({ length: 40 }, (_, i) => ({ line: i + 2, cve: "CVE-2000-0001", verdict: "not_affected", change: "verdict_changed", first_seen: "2026-11-30", acknowledged_at: null, note: null, withdrawn_at: null }));
+  let reads = 0;
+  const counted = new Proxy(rows, {
+    get(t, p, r) {
+      if (typeof p === "string" && /^\d+$/.test(p)) reads++;
+      return Reflect.get(t, p, r);
+    },
+  });
+  const res = await result([HEADER, ...lines]);
+  const [f] = await buildClientFiles(res, await header(), { rows: counted, get: () => undefined });
+  assert.equal(((f.json as Json).rows as Json[]).filter((r) => r.cve === "CVE-2000-0001").length, 40);
+  assert.ok(reads <= rows.length * 2, `${reads} reads for ${rows.length} rows`);
+});
+
+Deno.test("U4.7 r10 C-N3 (-) a plain error from the output writer says the history was not saved", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const mem = await checkStore();
+    const disk = diskStore(`${dir}/data`);
+    for (const [name, bytes] of mem.files) disk.write(name, bytes);
+    Deno.writeFileSync(`${dir}/inv.csv`, csv([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]));
+    const e = console.error;
+    const l = console.log;
+    let text = "";
+    console.error = console.log = (...a: unknown[]) => {
+      text += `${a.join(" ")}\n`;
+    };
+    try {
+      assert.equal(await run(["--inventory", `${dir}/inv.csv`], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, { now: fresh, outputWriter: { write: () => Promise.reject(new Error("no coverage")) } } as never), 1);
+    } finally {
+      console.error = e;
+      console.log = l;
+    }
+    assert.ok(text.includes("check: the history was not saved"), text);
+  } finally {
+    removeAll(dir);
   }
 });
 
