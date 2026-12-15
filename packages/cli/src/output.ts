@@ -202,7 +202,8 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
     nameByLine.set(d.line, await clientFileName(client));
     const raw = d.failed?.raw;
     // A failed row's cells are as typed: trim them and make a blank one null, as a device's are (r5 K-N1).
-    const cell = (v: string | undefined): string | null => (v === undefined || trimCell(v) === "" ? null : trimCell(v));
+    // A cell with a line break swallowed other rows' text (a stray quote): it is unreadable, so null (r8 K-S1).
+    const cell = (v: string | undefined): string | null => (v === undefined || trimCell(v) === "" || /[\r\n]/.test(v) ? null : trimCell(v));
     const who = {
       client,
       device: d.row?.device ?? cell(raw?.device),
