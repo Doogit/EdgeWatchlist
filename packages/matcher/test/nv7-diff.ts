@@ -1,0 +1,303 @@
+// Test-only: the NV7-vs-NV8 differential check's generator and comparison (used by nv7-diff.test.ts).
+// NV7 is the vendored snapshot in fixtures/nv7-matcher (origin/main at NORMALIZER_VERSION "7"); NV8 is src/.
+// The promise (rule 2): where NV7 says unverified or affected, NV8 never says not_affected or not_listed.
+import { compareVersions, isOrderable } from "../src/compare.ts";
+import { evaluate as e8 } from "../src/evaluate.ts";
+import { normalizeEntry as n8 } from "../src/normalize.ts";
+import { profileFor, splitBuild } from "../src/profiles.ts";
+import type { CnaAffected, CnaVersion, Verdict, VerdictStatus } from "../src/types.ts";
+import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
+import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
+
+export interface DiffRecord {
+  entries: CnaAffected[];
+  filedByVendor: boolean;
+  partialList: boolean;
+}
+
+export interface Violation {
+  record: DiffRecord;
+  version: string;
+  nv7: Verdict;
+  nv8: Verdict;
+  shape: string;
+}
+
+const ANY = "^.+$";
+const CLEARER: VerdictStatus[] = ["not_affected", "not_listed"];
+const WEAKER: VerdictStatus[] = ["unverified", "affected"];
+
+// mulberry32: a small deterministic PRNG, so a seed gives the same records on every machine.
+export function prng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Families of real value spellings, one per vendor profile (and IOS XR, which has its own entry rules).
+interface Family {
+  vendor: string;
+  product: string;
+  values: string[];
+}
+export const FAMILIES: Family[] = [
+  {
+    vendor: "QNAP Systems Inc.",
+    product: "QTS",
+    values: [
+      "5.1.8.2823",
+      "5.1.8.2823 build 20240712",
+      "QTS 5.1.8.2823 build 20240601",
+      "5.1.7.2770 build 20240520",
+      "5.1.x",
+      "5.x",
+      "5.1",
+      "5.1 build 20240101",
+      "5.2 build 20240808",
+      "4.2.6",
+      "4.2.6 build 20240618",
+      "4.3.6.2805 build 20240619",
+      "4.3.6",
+      "QuTS hero h5.1.0.2424 build 20230609",
+      "h5.1.0",
+      "h5.x",
+    ],
+  },
+  {
+    vendor: "SonicWall",
+    product: "SonicOS",
+    values: [
+      "7.0.1-5035",
+      "7.0.1-5xxx",
+      "7.0.1-5XXX",
+      "7.0.1-xxxx",
+      "7.0.1.xxxx",
+      "7.0.1-5.x",
+      "7.0.x",
+      "7.0.1",
+      "6.5.4.4-44v",
+      "6.5.4.4-44n",
+      "6.5.4.4-44sv",
+      "6.5.4.4-44",
+      "7.0.1-5zz",
+      "10.2.1.15-81sv",
+      "7.1.1-7040",
+      "SonicOS 7.1.1-7040",
+      "7.3.3-7015 and older versions",
+    ],
+  },
+  {
+    vendor: "Netgate",
+    product: "pfSense",
+    values: ["2.7.2-RELEASE", "2.7.2-RELEASE-p1", "2.7.2-RELEASE-p2", "2.7.2", "2.8.1 CE", "2.8.1", "26.07.1-RELEASE-p2", "26.07.1-RELEASE", "2.7.0"],
+  },
+  {
+    vendor: "Cisco",
+    product: "Cisco IOS XR Software",
+    values: ["7.3.1", "7.3.2", "7.3.3", "7.3.10", "7.3.15", "7.4.1", "7.3", "6.5.32", "7.3.1.0", "7.3.x"],
+  },
+  {
+    vendor: "Cisco",
+    product: "Cisco Adaptive Security Appliance (ASA) Software",
+    values: ["9.23.1", "9.23.1.7", "9.16.2.7", "9.16.2", "9.16.3", "11.5(4)", "11.5(4)SU2", "14SU2a", "14", "X8.5.2", "9.23"],
+  },
+  {
+    vendor: "Ubiquiti Inc",
+    product: "UniFi Network Application",
+    values: ["8.4.62", "8.4", "8.4.0", "8.4.63", "8.4.61", "2025.1", "7.0.x", "7.2.0", "0", "8.4.62.0"],
+  },
+];
+
+const pick = <T>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)];
+const STATUS = ["affected", "affected", "unaffected", "unknown"] as const;
+const DEFAULTS = [undefined, "affected", "unaffected", "unaffected", "unknown"] as const;
+
+function statement(r: () => number, values: string[]): CnaVersion {
+  const a = pick(r, values);
+  const b = pick(r, values);
+  const status = pick(r, STATUS);
+  switch (Math.floor(r() * 6)) {
+    case 0:
+    case 1:
+      return { version: a, status };
+    case 2:
+      return { version: a, status, lessThan: b, versionType: "custom" };
+    case 3:
+      return { version: a, status, lessThanOrEqual: b, versionType: "custom" };
+    case 4:
+      // Single point and equal-bound shapes.
+      return r() < 0.5 ? { version: a, status, lessThanOrEqual: a, versionType: "custom" } : { version: a, status, lessThan: a, versionType: "custom" };
+    default:
+      return { version: "0", status, lessThan: b, versionType: "custom" };
+  }
+}
+
+export function randomRecord(r: () => number): DiffRecord {
+  const fam = pick(r, FAMILIES);
+  const nEntries = r() < 0.8 ? 1 : 2;
+  const entries: CnaAffected[] = [];
+  for (let i = 0; i < nEntries; i++) {
+    const n = 1 + Math.floor(r() * 4);
+    const versions = Array.from({ length: n }, () => statement(r, fam.values));
+    const d = pick(r, DEFAULTS);
+    entries.push({ vendor: fam.vendor, product: fam.product, ...(d ? { defaultStatus: d } : {}), versions });
+  }
+  return { entries, filedByVendor: r() < 0.6, partialList: r() < 0.3 };
+}
+
+// The installed versions to try: every value the record names, and its neighbours.
+export function installedFor(rec: DiffRecord): string[] {
+  const out = new Set<string>();
+  const add = (v: string) => {
+    if (v && v.length <= 64 && !NOT_INSTALLED.test(v)) out.add(v);
+  };
+  for (const e of rec.entries) {
+    for (const s of e.versions ?? []) {
+      for (const v of [s.version, s.lessThan, s.lessThanOrEqual]) if (typeof v === "string" && /\d/.test(v)) for (const n of neighbours(v)) add(n);
+    }
+  }
+  return [...out];
+}
+
+export function neighbours(raw: string): string[] {
+  const v = raw.trim();
+  const out = [v];
+  // Each number, one above and one below (other build, next release, earlier release).
+  for (const m of v.matchAll(/\d+/g)) {
+    const i = m.index ?? 0;
+    const n = Number(m[0]);
+    out.push(v.slice(0, i) + String(n + 1) + v.slice(i + m[0].length));
+    if (n > 0) out.push(v.slice(0, i) + String(n - 1) + v.slice(i + m[0].length));
+  }
+  const core = v.replace(/\s+build\s+\d+$/i, "");
+  out.push(core, `${core}.0`, `${core}.10`, `${core}.11`);
+  // Shorter: drop the last part (train head).
+  const dot = core.lastIndexOf(".");
+  if (dot > 0) out.push(core.slice(0, dot));
+  // QNAP builds: add one, change it.
+  out.push(`${core} build 20240101`, `${core} build 20991231`);
+  // SonicWall suffixes and pfSense patch levels.
+  out.push(`${core}n`, `${core}sv`, `${core}zz`, `${core}-p1`, `${core}-RELEASE-p1`, `${core}-RELEASE`);
+  // Wildcards turned into real releases.
+  if (/\.x$/i.test(core)) out.push(core.replace(/\.x$/i, ".0"), core.replace(/\.x$/i, ".5"), core.replace(/\.x$/i, ".12"));
+  return out.filter((x) => /\d/.test(x));
+}
+
+// The checked QTS moves (CVE-2023-39300 #1 "4.2.6 .. < 4.2.6 build 20240618", CVE-2023-50358 #1 "4.2.x .. < 4.2.6
+// build 20240131"; 86 hosted pairs, checked against the records, NV8 right): NV7 dropped QNAP's " build N", so it
+// read such a bound as the bare release (an empty range, unparsed, or a bound equal to the installed release);
+// NV8 keeps the build and orders builds of one release (U2.10e item 3). A move is that shape, and allowed, only
+// when all of these hold:
+//   - the record is QNAP, and the installed version names a build;
+//   - some NV8 rule has a bound or value of the installed release with a build (the build decided);
+//   - no affected or unknown NV8 rule could not be read or compared for this version: none is unparsed or
+//     unspecified, and no exact names the installed release with another build, since then the clear verdict
+//     would come from an unaffected rule or the default outranking an unreadable rule, not from build order.
+// Or NV7's verdict came from the empty statement itself: NV7 could not read "X .. < X build N" (it read "X .. < X")
+// and so said unverified for every version; NV8 reads it, and the other versions follow the record (CVE-2023-39300:
+// QTS 5.x and 4.5.x not_affected under the record's default unaffected, as its second entry also states).
+export function checkedQtsMove(rec: DiffRecord, version: string, nv7: Verdict): boolean {
+  if (!rec.entries.every((e) => /\bqnap\b/i.test(e.vendor ?? ""))) return false;
+  if (!WEAKER.includes(nv7.status)) return false;
+  const clean = (s: string) => (profileFor("QNAP").clean ?? ((x: string) => ({ value: x })))(s).value;
+  const raw = nv7.rule?.kind === "unparsed" ? nv7.rule.raw : undefined;
+  if (raw?.version !== undefined && raw.upper !== undefined) {
+    const [lo, loBuild] = splitBuild(clean(raw.version));
+    const [hi, hiBuild] = splitBuild(clean(raw.upper));
+    if (loBuild === undefined && hiBuild !== undefined && isOrderable(lo) && isOrderable(hi) && compareVersions(lo, hi) === 0) return true;
+  }
+  const [vBase, vBuild] = splitBuild(clean(version));
+  if (vBuild === undefined) return false;
+  const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
+  const rules = rec.entries.flatMap((e) => n8(e, opts).rules);
+  const ofRelease = (b: string | undefined) => b !== undefined && isOrderable(splitBuild(b)[0]) && compareVersions(splitBuild(b)[0], vBase) === 0;
+  const bounds = (r: (typeof rules)[number]) => [r.lo, r.hi, r.value];
+  if (!rules.some((r) => bounds(r).some((b) => ofRelease(b) && splitBuild(b as string)[1] !== undefined))) return false;
+  return rules.every((r) => {
+    if (r.status === "unaffected") return true;
+    if (r.kind === "unparsed" || r.kind === "unspecified") return false;
+    // A range bound with no build stands for every build of its release, so it compares with an installed build.
+    return r.kind !== "exact" || !ofRelease(r.value) || [undefined, vBuild].includes(splitBuild(r.value as string)[1]);
+  });
+}
+
+// Installed versions a device never reports and the catalog pattern rejects: wildcards, placeholders, prose.
+const NOT_INSTALLED = /(?:^|[.\-\d\s])(?:x+|\*+|\?+|#+)(?![a-wyz0-9])|\b(?:and|or|older|earlier|versions?)\b/i;
+
+const verdicts = (rec: DiffRecord, version: string): [Verdict, Verdict] => {
+  const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
+  const installed = { version, versionPattern: ANY };
+  const run = (f: () => Verdict): Verdict => {
+    try {
+      return f();
+    } catch (err) {
+      return { status: "unverified", reason: `threw: ${(err as Error).message}` };
+    }
+  };
+  return [
+    run(() =>
+      e7(
+        rec.entries.map((e) => n7(e, opts)),
+        installed,
+      ),
+    ),
+    run(() =>
+      e8(
+        rec.entries.map((e) => n8(e, opts)),
+        installed,
+      ),
+    ),
+  ];
+};
+
+// The likely cause of a move, to group failures for the fixer (a guess from the rules; the assertion does not use it).
+const causeOf = (rec: DiffRecord, version: string, nv8: Verdict): string => {
+  const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
+  const installed = { version, versionPattern: ANY };
+  const sonicwall = /sonicwall/i.test(rec.entries[0].vendor ?? "");
+  const outranked = rec.entries.some((e) => {
+    const n = n8(e, opts);
+    const without = { ...n, rules: n.rules.filter((r) => r.status !== "unaffected") };
+    return (
+      e8([n], installed).status === "not_affected" &&
+      without.rules.length > 0 &&
+      without.rules.length < n.rules.length &&
+      WEAKER.includes(e8([without], installed).status)
+    );
+  });
+  if (outranked) return "A: an unaffected rule outranks an affected/unknown rule NV8 cannot read or compare";
+  if (sonicwall && /\d[a-z]+$/i.test(version)) return "B: SonicWall unread letter suffix against an exact that has its own suffix";
+  const ignored = rec.entries.some((e) =>
+    (e.versions ?? []).some((s) => {
+      const r8 = n8({ ...e, versions: [s] }, opts).rules;
+      const r7 = n7({ ...e, versions: [s] }, opts).rules;
+      return r8.every((r) => r.status === "unaffected" && (r.kind === "unparsed" || r.kind === "unspecified")) && r7.some((r) => r.kind !== "unparsed" && r.kind !== "unspecified");
+    }),
+  );
+  if (ignored) return "C: a statement NV8 now ignores (unaffected, unparsed) took NV7's guard with it (bound precision, IOS XR band)";
+  return "D: other";
+};
+
+// A short name for the kind of move, to group failures: cause, family, NV7 -> NV8.
+const shapeOf = (rec: DiffRecord, version: string, nv7: Verdict, nv8: Verdict): string =>
+  `${causeOf(rec, version, nv8)} | ${rec.entries[0].vendor}/${rec.entries[0].product}: ${nv7.status} -> ${nv8.status}`;
+
+export function compare(rec: DiffRecord, versions = installedFor(rec)): { pairs: number; violations: Violation[]; allowed: number } {
+  const violations: Violation[] = [];
+  let allowed = 0;
+  for (const version of versions) {
+    const [nv7, nv8] = verdicts(rec, version);
+    if (!WEAKER.includes(nv7.status) || !CLEARER.includes(nv8.status)) continue;
+    if (checkedQtsMove(rec, version, nv7)) {
+      allowed++;
+      continue;
+    }
+    violations.push({ record: rec, version, nv7, nv8, shape: shapeOf(rec, version, nv7, nv8) });
+  }
+  return { pairs: versions.length, violations, allowed };
+}
