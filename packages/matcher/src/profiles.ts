@@ -40,6 +40,8 @@ export interface Profile {
   buildAware?: boolean;
   /** An installed version ending in letters the clean keeps ("6.5.4.4-44v") is unverified against an exact of its release. */
   unreadSuffix?: boolean;
+  /** An installed version this profile cannot read ("4.4.0.16_20240819" for QNAP) is unverified. */
+  unreadInstalled?: RegExp;
 }
 
 /**
@@ -79,6 +81,15 @@ function xrMaintenance(rules: Rule[], product: string, defaultStatus: Rule["stat
   const trainOf = (b: string) => b.split(".").slice(0, 2).join(".");
   const trains = new Set<string>();
   for (const [i, r] of rules.entries()) {
+    // An unaffected statement read as unparsed ("7.3.1 .. <= 7.3.1") still names its versions: with a three-part
+    // one it may clear a maintenance release too, so it becomes unknown and its train gets the band (r10 C).
+    if (r.kind === "unparsed") {
+      const named = [r.raw.version, r.raw.upper].map((s) => (typeof s === "string" ? genericClean(s).value : undefined)).filter(threePart);
+      if (!named.length) continue;
+      if (r.status === "unaffected") rules[i] = { ...r, status: "unknown" };
+      for (const b of named) trains.add(trainOf(b));
+      continue;
+    }
     if (r.kind !== "range" || everyVersionUnaffected(r)) continue;
     const bounds = [r.lo, r.hi].filter(threePart);
     if (!bounds.length) continue;
@@ -143,8 +154,11 @@ const qnap: Profile = {
   vendorPattern: /\bqnap\b/i,
   qualifierRestricts: true,
   buildAware: true,
-  // The clean writes a build as "+N", so a "+" the vendor wrote would be read as a build: unparsed instead.
-  placeholder: /\+/,
+  // The clean writes a build as "+N", so a "+" the vendor wrote would be read as a build: unparsed instead. An
+  // app build written "_YYYYMMDD" ("4.4.0.16_20240819", Qsync Central) would be read as a later version: unparsed
+  // too (r10), and so is an installed version with one (a "+" there is the clean's own build spelling).
+  placeholder: /[+_]/,
+  unreadInstalled: /_/,
   // "QuTS hero h5.2.x", "QTS 5.1.8.2823 build 20240712", "QuTS cloud c5.2.4.3041 build 20250211"
   clean: (s) => {
     let value = s.trim();

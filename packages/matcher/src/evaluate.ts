@@ -1,7 +1,7 @@
 // Decide whether one installed version is affected, given normalized rules.
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
-import { genericClean, PROFILES, GENERIC, splitBuild } from "./profiles.ts";
+import { genericClean, PROFILES, GENERIC, splitBuild, type Profile } from "./profiles.ts";
 import {
   EXACT_ONLY_PARSER,
   OPEN_HEAD_PARSER,
@@ -47,6 +47,9 @@ function compareBuilds(v: string, b: string, buildAware: boolean): number | "inc
   return compareVersions(vBuild, bBuild);
 }
 
+// A version less the letters a profile does not read at its end ("6.5.4.4-44vn" -> "6.5.4.4-44").
+const suffixHead = (s: string): string => /^(.*\d)[a-z]+$/i.exec(s)?.[1] ?? s;
+
 function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean, unreadSuffix = false): Hit {
   if (rule.kind === "all") return true;
   if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
@@ -64,8 +67,12 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
     if (normalizeForEquality(v) === normalizeForEquality(value)) return true;
     // SonicWall: a letter suffix the clean does not drop ("6.5.4.4-44v") on the listed release may name that
     // release: neither in nor out, as against a range.
-    const head = unreadSuffix ? /^(.*\d)[a-z]+$/i.exec(v)?.[1] : undefined;
-    if (head !== undefined && isOrderable(head) && isOrderable(value) && compareVersions(head, value) === 0) return "incomparable";
+    // The exact may carry such letters too ("7.0.1-5035a" against "7.0.1-5035b"): the heads are compared.
+    if (unreadSuffix) {
+      const head = suffixHead(v);
+      const valueHead = suffixHead(value);
+      if ((head !== v || valueHead !== value) && isOrderable(head) && isOrderable(valueHead) && compareVersions(head, valueHead) === 0) return "incomparable";
+    }
     return false;
   }
   // range
@@ -229,11 +236,22 @@ function patternVerdict(installed: Installed): Verdict | undefined {
 
 // A version with fewer parts than a rule bound it is compared to (7.4 against 7.4.3) cannot be placed. A QNAP
 // build is no version part: "5.1.8 build N" is less precise than 5.1.8.2823.
-function lessPreciseThanBound(entry: NormalizedEntry, v: string, buildAware: boolean): boolean {
-  const base = (s: string) => (buildAware ? splitBuild(s)[0] : s);
+// An unparsed statement still names its versions: they are cleaned as the profile does and counted, so a statement
+// this version ignores (an unaffected single point, an unaffected placeholder) does not take the check with it (r10 C).
+// A profile with unread letter suffixes ("6.5.4.4-44v") counts both sides without them.
+function lessPreciseThanBound(entry: NormalizedEntry, v: string, profile: Profile): boolean {
+  const buildAware = profile.buildAware === true;
+  const clean = (s: string) => (profile.clean ?? genericClean)(s).value;
+  const base = (s: string) => {
+    const b = buildAware ? splitBuild(s)[0] : s;
+    return profile.unreadSuffix ? suffixHead(b) : b;
+  };
   const tv = tokenize(base(v));
   return entry.rules.some((r) =>
-    ([r.lo, r.hi, r.value] as (string | undefined)[]).some((b) => {
+    (r.kind === "unparsed"
+      ? [r.raw.version, r.raw.upper].filter((s): s is string => typeof s === "string" && /\d/.test(s)).map(clean)
+      : ([r.lo, r.hi, r.value] as (string | undefined)[])
+    ).some((b) => {
       if (b === undefined) return false;
       const tb = tokenize(base(b));
       // Missing parts count as zero: the bound is more precise only if its extra tokens are not all numeric zero.
@@ -251,7 +269,7 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   // A short version can only hide a miss when it lands outside; affected and unverified stand (owner, 2026-12-08, D-22).
   if (verdict.status === "not_affected" || verdict.status === "not_listed") {
     const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
-    if (lessPreciseThanBound(entry, (profile.clean ?? genericClean)(installed.version).value, profile.buildAware === true)) return { status: "unverified", reason: BAD_FORMAT };
+    if (lessPreciseThanBound(entry, (profile.clean ?? genericClean)(installed.version).value, profile)) return { status: "unverified", reason: BAD_FORMAT };
   }
   return verdict;
 }
@@ -278,12 +296,18 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const qualifier = installed.qualifier ?? cleaned.qualifier;
   const buildAware = profile.buildAware === true;
   if (!/\d/.test(v)) return { status: "unverified", reason: "installed version has no version number" };
+  // A spelling the profile cannot read in a statement ("4.4.0.16_20240819" for QNAP) cannot be placed when installed either.
+  if (profile.unreadInstalled?.test(installed.version)) return { status: "unverified", reason: BAD_FORMAT };
 
   // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train.
   const excluded = (r: Rule) => r.qualifier !== undefined && qualifier !== undefined && normalizeForEquality(r.qualifier) !== normalizeForEquality(qualifier);
   const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).map((r) => r.prefix!);
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
+  // An affected or unknown rule with a version this version cannot read or compare may cover the installed
+  // version, so even a listed unaffected version is not cleared (r10 A). A rule with no version (unspecified) is
+  // not one: the vendor named no version for it, and a listed unaffected version decides, as before.
+  let unreadable: Verdict | undefined;
   let offTrain: Rule | undefined;
   // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
   const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule, buildAware)) || `could not evaluate: ${describeRule(rule, buildAware)}`, rule });
@@ -300,10 +324,13 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
     // The vendor says nothing about this version's status: show it, do not guess.
     if (hit === true && rule.status === "unknown") blocker ??= block(rule);
-    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule, false);
+    if (hit === "incomparable" && rule.status !== "unaffected") {
+      blocker ??= block(rule, false);
+      if (rule.kind !== "unspecified") unreadable ??= block(rule, false);
+    }
     if (hit === "off-train") offTrain ??= rule;
   }
-  if (unaffectedHit) return { status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit };
+  if (unaffectedHit) return unreadable ?? { status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit };
   if (blocker) return blocker;
   if (offTrain) {
     // The statement literally covers this version and the vendor default covers a train it did not
