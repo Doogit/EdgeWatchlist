@@ -286,7 +286,9 @@ export function loadClient(dir: string, client: string, label: string, warn: (m:
     // With more than one file on this name the file read may belong to another client: name the shared name,
     // not this run's client, until its key is known.
     const shared = i > 1 || exists(`${dir}/${slug}-2.json`) || exists(`${dir}/${slug}-2.json.bak`);
-    const l = loadAt(dir, path, shared ? `a client sharing the file name of ${label}` : label, warn);
+    // A file that cannot be read has no key to check, so even a lone file may belong to another client whose name
+    // gives the same slug ('ACME!' next to acme.json): the message does not claim it is this client's.
+    const l = loadAt(dir, path, shared ? `a client sharing the file name of ${label}` : `${label} or a client sharing its file name`, warn);
     if (l.file?.client_key === key) return { ...l, label };
   }
   if (free) return free;
@@ -524,6 +526,11 @@ function escalated(change: Change | null, verdict: string, prevLevel: string | n
   return from === undefined || to === undefined || to > from;
 }
 
+/** D-47: a stored verdict this CLI does not know (a later 1.x wrote it) counts as unverified, so it can vanish too. */
+function canVanish(verdict: string): boolean {
+  return verdict !== "not_affected" && verdict !== "not_listed";
+}
+
 function applyDevice(
   file: StateFile,
   d: CheckDevice & { row: NonNullable<CheckDevice["row"]> },
@@ -598,7 +605,7 @@ function applyDevice(
   if (d.status === "out_of_scope") return added;
   const inItems = new Set(d.items.map((i) => i.cve));
   const canLose = (e: Entry): boolean =>
-    e.cve !== null && !inItems.has(e.cve) && !withdrawn.has(e.cve) && e.withdrawn_at === null && (e.verdict === "affected" || e.verdict === "unverified");
+    e.cve !== null && !inItems.has(e.cve) && !withdrawn.has(e.cve) && e.withdrawn_at === null && canVanish(e.verdict);
   // A vendor not in the catalog leaves the device unverified in the check itself; the sync cannot change that, so
   // it is not a skipped check and gets no warning.
   if (slugs !== null && slugs.length === 0) return added;
@@ -615,7 +622,7 @@ function applyDevice(
   let ownMark = d.status === "unverified" && !d.items.some((i) => i.verdict === "unverified");
   for (const e of ds.entries) {
     if (e.cve === null || inItems.has(e.cve) || withdrawn.has(e.cve) || e.withdrawn_at !== null) continue;
-    if (e.verdict !== "affected" && e.verdict !== "unverified") continue;
+    if (!canVanish(e.verdict)) continue;
     // The files the entry was seen in (an older entry has none stored: the device's current vendor).
     // A stored vendor that has left the catalog can never be read again (sync cannot bring it back): drop it, and
     // when none is left use the device's current vendor.
