@@ -1201,6 +1201,43 @@ Deno.test("U2.10e (+/-) under default affected a QNAP single point still counts 
   eq(ranged.exact_only, false, "a real range makes the entry more than exact-only");
 });
 
+Deno.test("U2.10e (+/-) a statement with a point's text but not its comparator ('X .. < X') is no single point for exact_only", async () => {
+  const shaped = async (rec0: Json, entry: Json, slug: string, defaultStatus?: string) => {
+    const rec = clone(rec0) as Json;
+    rec.containers.cna.affected = [{ ...entry, ...(defaultStatus ? { defaultStatus } : {}) }];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), slug);
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  for (const def of ["unaffected", undefined, "affected"]) {
+    // The '<' twin is an empty range: an unparsed affected rule that blocks every version.
+    for (const status of ["affected", "unknown"]) {
+      const e = await shaped(watchguardRec, {
+        vendor: "WatchGuard",
+        product: "Fireware OS",
+        versions: [
+          { version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" },
+          { version: "12.5.1", lessThan: "12.5.1", status },
+        ],
+      }, "watchguard", def);
+      ok(e.has_unparsed, `${def} ${status}: the '<' twin is unparsed`);
+      eq(e.exact_only, false, `${def} ${status}: an unparsed affected or unknown statement makes the entry more than exact-only`);
+    }
+    // QNAP: 'X .. < X build N' is a real range of the earlier builds, beside the point 'X .. <= X build N'.
+    const q = await shaped(qnapRec, {
+      vendor: "QNAP Systems Inc.",
+      product: "Hybrid Backup Sync",
+      versions: [
+        { version: "5.1.8.2823", lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" },
+        { version: "5.1.8.2823", lessThan: "5.1.8.2823 build 20240712", status: "affected" },
+      ],
+    }, "qnap", def);
+    eq(q.exact_only, false, `${def}: a QNAP range of earlier builds is no single point`);
+  }
+  // Negative: the point alone stays exact-only.
+  const alone = await shaped(watchguardRec, { vendor: "WatchGuard", product: "Fireware OS", versions: [{ version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" }] }, "watchguard", "unaffected");
+  eq(alone.exact_only, true, "a lone single point is exact-only");
+});
+
 Deno.test("U2.10e (+) an IOS XR exact list with no default keeps exact_only true: its maintenance band is not a CNA statement", async () => {
   const rec = clone(ciscoRec) as Json;
   rec.containers.cna.affected = [{ vendor: "Cisco", product: "Cisco IOS XR Software", versions: [{ version: "7.3.1", status: "affected" }, { version: "7.3.2", status: "affected" }] }];

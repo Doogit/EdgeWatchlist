@@ -1212,3 +1212,143 @@ test("(+) item 1: SYNTHETIC two spellings of one release tie, and the reason nam
     );
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Review r10 and the NV7-vs-NV8 differential check (nv7-diff.test.ts). Rule 2: an affected or unknown rule this
+// version cannot read or compare, and a statement it ignores, must not let a version be cleared.
+// ---------------------------------------------------------------------------------------------------------
+
+const xrE = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "Cisco",
+  product: "Cisco IOS XR Software",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+const asaE = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "Cisco",
+  product: "Cisco Adaptive Security Appliance (ASA) Software",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+
+test("(+/-) r10 A: SYNTHETIC an affected or unknown rule that cannot be read or compared for the version outranks a listed unaffected one", () => {
+  // QNAP: the exact names another build of the installed release (incomparable); the unaffected 'h5.x' train
+  // covers the release, but the record also says this release is affected.
+  const q = qnap([{ version: "h5.x", status: "unaffected" }, { version: "5.1.7.2770 build 20240520", status: "affected" }], "affected");
+  for (const v of ["5.1.7.2770 build 20240521", "5.1.7.2770"]) {
+    const r = run(q, v);
+    assert.equal(r.status, "unverified", `${v}: ${r.reason}`);
+    assert.equal(r.rule?.status, "affected", v);
+  }
+  // SonicWall: a placeholder bound is unparsed, so it may cover any version the unaffected train covers.
+  for (const st of ["affected", "unknown"]) {
+    const s = sonicos([{ version: "6.5.4.4-44sv", status: st, lessThan: "7.0.1-5XXX", versionType: "custom" }, { version: "7.0.x", status: "unaffected" }], "affected");
+    for (const v of ["7.0", "7.0.1-5035", "7.0.2-7000"]) assert.equal(status(s, v), "unverified", `${st} ${v}`);
+    const p = sonicos([{ version: "7.0.1-5xxx", status: st }, { version: "7.0.1-5035", status: "unaffected" }], "unaffected");
+    assert.equal(status(p, "7.0.1-5035"), "unverified", st);
+  }
+  // Negatives: a readable affected rule that does not cover the version leaves the unaffected hit standing; an
+  // unaffected unparsed rule blocks nothing; a rule with no version ('n/a', unspecified) does not outrank a listed
+  // unaffected version, as before.
+  assert.equal(status(q, "5.1.8.2823 build 20240712"), "not_affected");
+  assert.equal(status(q, "5.1.7.2770 build 20240520"), "affected");
+  const inert = sonicos([{ version: "7.0.1-5xxx", status: "unaffected" }, { version: "7.0.1-5035", status: "unaffected" }, { version: "6.5.4.4-44n", status: "affected" }], "affected");
+  assert.equal(status(inert, "7.0.1-5035"), "not_affected");
+  const na = acme([]);
+  na.versions = [{ version: "n/a", status: "affected" }, { version: "7.0.5", status: "unaffected" }];
+  assert.equal(status(na, "7.0.5"), "not_affected");
+});
+
+test("(+/-) r10 B and tests N2: SYNTHETIC a SonicWall exact with its own unread suffix is not cleared for another suffix of its release", () => {
+  const cases: [CnaAffected, string[]][] = [
+    [sonicos([{ version: "6.5.4.4-44v", status: "affected" }], "unaffected"), ["6.5.4.4-44vn", "6.5.4.4-44w", "6.5.4.4-44"]],
+    [sonicos([{ version: "7.0.1-5zz", status: "affected" }], "unknown"), ["7.0.1-5zzn", "7.0.1-5z", "7.0.1-5"]],
+    [sonicos([{ version: "7.0.1-5035a", status: "affected" }], "unaffected"), ["7.0.1-5035b", "7.0.1-5035"]],
+    [sonicos([{ version: "7.0.1-5035a", status: "affected" }]), ["7.0.1-5035b", "7.0.1-5035"]],
+  ];
+  for (const [e, versions] of cases) {
+    for (const v of versions) {
+      const r = run(e, v);
+      assert.equal(r.status, "unverified", `${JSON.stringify(e.versions)} ${v}: ${r.reason}`);
+    }
+  }
+  // An installed version with fewer parts than the exact's release, once both lose their letters, cannot be placed.
+  assert.equal(status(sonicos([{ version: "7.0.1-5zz", status: "affected" }], "unaffected"), "7.0.1zz"), "unverified");
+  // Negatives: the exact itself is affected; another release is placed as before.
+  assert.equal(status(cases[0][0], "6.5.4.4-44v"), "affected");
+  assert.equal(status(cases[2][0], "7.0.1-5035a"), "affected");
+  assert.equal(status(cases[2][0], "7.0.1-5036b"), "not_affected");
+  assert.equal(status(cases[0][0], "6.5.4.4-45v"), "not_affected");
+});
+
+test("(+) r10 tests N1: SYNTHETIC an upper-case or several-letter unread suffix is not cleared by an exact of its release", () => {
+  for (const def of ["unaffected", undefined]) {
+    const e = sonicos([{ version: "6.5.4.4-44n", status: "affected" }], def);
+    for (const v of ["6.5.4.4-44V", "6.5.4.4-44nv", "6.5.4.4-44VN"]) {
+      const r = run(e, v);
+      assert.equal(r.status, "unverified", `${def} ${v}: ${r.reason}`);
+    }
+  }
+});
+
+test("(+/-) r10 C: SYNTHETIC an unaffected statement read as unparsed keeps the precision check and the IOS XR band", () => {
+  // IOS XR: an unaffected single point is unparsed; with a three-part bound it may clear a maintenance release, so
+  // it becomes unknown (as an unaffected XR range does) and its train gets the band.
+  for (const def of ["unknown", undefined, "unaffected"]) {
+    const x = xrE([{ version: "7.3.1", status: "unaffected", lessThanOrEqual: "7.3.1", versionType: "custom" }], def);
+    for (const v of ["7.3.1", "7.3.15", "7.3", "7"]) {
+      const r = run(x, v);
+      assert.equal(r.status, "unverified", `${def} ${v}: ${r.reason}`);
+    }
+  }
+  // ASA: an unaffected single point names 9.23; '9' has fewer parts and cannot be placed against it.
+  for (const def of ["unknown", "unaffected"]) {
+    assert.equal(status(asaE([{ version: "9.23", status: "unaffected", lessThanOrEqual: "9.23", versionType: "custom" }], def), "9"), "unverified", def);
+  }
+  // SonicWall: an unaffected placeholder still names its release: '7.0' is less precise than '7.0.1-5xxx'.
+  assert.equal(status(sonicos([{ version: "7.0.1-5xxx", status: "unaffected" }, { version: "6.5.4.4-44n", status: "affected" }], "unaffected"), "7.0"), "unverified");
+  // QNAP: a build-only reversed unaffected range still names 5.1.8.2823.
+  assert.equal(status(qnap([{ version: "QTS 5.1.8.2823 build 20240712", lessThan: "QTS 5.1.8.2823 build 20240601", status: "unaffected" }], "unaffected"), "QTS 5.1.8"), "unverified");
+  // Negatives: a version as precise as the statement is placed by the other rules; another IOS XR train is not
+  // in the band.
+  const asa = asaE([{ version: "9.23", status: "unaffected", lessThanOrEqual: "9.23", versionType: "custom" }, { version: "9.16.2", status: "affected" }], "unaffected");
+  assert.equal(status(asa, "9.20"), "not_affected");
+  assert.equal(status(asa, "9.16.2"), "affected");
+});
+
+test("(+/-) r10 tests S2: SYNTHETIC a QNAP range with a build only on its lower bound, up to the same release, is reversed", () => {
+  // Within one release a value with no build is below its builds, so 'X build N .. < X' and '.. <= X' run backwards.
+  for (const v of [
+    { version: "QTS 5.1.0.2000 build 20240301", lessThan: "QTS 5.1.0.2000" },
+    { version: "QTS 5.1.0.2000 build 20240301", lessThanOrEqual: "QTS 5.1.0.2000" },
+    { version: "QTS 5.1.7 build 20240301", lessThan: "QTS 5.1.7.0" },
+  ]) {
+    const e = qnap([{ ...v, status: "affected" }], "unaffected");
+    const rules = rulesOf(e);
+    assert.equal(rules.length, 1, JSON.stringify(v));
+    assert.equal(rules[0].kind, "unparsed", JSON.stringify(v));
+    for (const installed of ["QTS 5.1.0.2000 build 20240101", "QTS 5.1.0.2000 build 20240401", "QTS 5.0.1.2425 build 20230609", "QTS 5.2.0.2737 build 20240417"]) {
+      assert.equal(status(e, installed), "unverified", `${JSON.stringify(v)} ${installed}`);
+    }
+  }
+});
+
+test("(+/-) r10 matcher N2: SYNTHETIC a QNAP '_' suffix ('4.4.0.16_20240819') is not read as a later version", () => {
+  const qsync = (versions: CnaAffected["versions"]): CnaAffected => ({ vendor: "QNAP Systems Inc.", product: "Qsync Central", defaultStatus: "unaffected", versions });
+  const exact = qsync([{ version: "4.4.0.16", status: "affected" }]);
+  const range = qsync([{ version: "4.4.0", lessThanOrEqual: "4.4.0.16", status: "affected", versionType: "custom" }]);
+  for (const e of [exact, range]) {
+    const r = run(e, "4.4.0.16_20240819");
+    assert.equal(r.status, "unverified", r.reason);
+    assert.equal(r.reason, "version format not recognised");
+  }
+  // A statement with the suffix is unparsed, not a bound past 4.4.0.16.
+  const bound = qsync([{ version: "0", lessThan: "4.4.0.16_20240819", status: "affected", versionType: "custom" }]);
+  assert.equal(rulesOf(bound)[0].kind, "unparsed");
+  assert.equal(rulesOf(bound)[0].parser, "qnap:placeholder");
+  assert.equal(status(bound, "4.4.0.17"), "unverified");
+  // Negatives: plain versions are placed as before.
+  assert.equal(status(exact, "4.4.0.16"), "affected");
+  assert.equal(status(exact, "4.4.0.17"), "not_affected");
+  assert.equal(status(range, "4.4.0.17"), "not_affected");
+});
