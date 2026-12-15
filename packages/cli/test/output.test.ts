@@ -15,11 +15,13 @@
 //   exitCodeOf(result, strict) -> 0 | 1 | 2
 //   summaryLines(result) -> string[];  messageLines(result) -> string[]
 //   ISSUE_URL, PUBLIC_ISSUE_NOTE
-// History seam (U4.6): the second argument of OutputWriter.write, when it has a `lookup(client,
-// device, cve)` function, gives each row's change, first_seen and acknowledged_at.
+// History seam (U4.6): the second argument of OutputWriter.write is state.ts's HistoryView; its
+// `get(line, cve)` (cve null for a whole-device row) gives each row's change, first_seen,
+// acknowledged_at and the acknowledgement's note (`ack_note`; `note` stays the matcher's note).
 import { strict as assert } from "node:assert";
 import schema from "../../../schemas/v1/cli-output.1.0.schema.json" with { type: "json" };
 import { type CheckResult, runCheck } from "../src/check.ts";
+import { run as ackCommand } from "../src/commands/ack.ts";
 import { run } from "../src/commands/check.ts";
 import {
   buildClientFiles,
@@ -38,7 +40,7 @@ import {
 } from "../src/output.ts";
 import { diskStore, LOCAL_INDEX, memoryStore, readLocalIndex, type Store } from "../src/sync.ts";
 import { CLI_VERSION } from "../src/version.ts";
-import { checkStore, csv, fresh, HAPPY_ROWS, HEADER, stale, withNoFetch } from "./check-fixtures.ts";
+import { checkStore, csv, fresh, HAPPY_ROWS, HEADER, rewriteVendor, stale, withNoFetch } from "./check-fixtures.ts";
 import { baseIndex, encode, type Json } from "./sync-fixtures.ts";
 
 const isWindows = Deno.build.os === "windows";
@@ -308,28 +310,163 @@ Deno.test("U4.7 (+) D-21: every device carries counts for all four verdicts, not
   assert.deepEqual(d3.counts, { affected: 0, unverified: 0, not_affected: 1, not_listed: 0 });
 });
 
-Deno.test("U4.7 (+) history seam: without history, change and acknowledged_at are null and first_seen is the run date", async () => {
+Deno.test("U4.7 (+) history seam: without history, change, acknowledged_at and ack_note are null and first_seen is the run date", async () => {
   const [f] = await filesOf([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]);
   const [r] = (f.json as Json).rows;
   assert.equal(r.change, null);
   assert.equal(r.acknowledged_at, null);
+  assert.equal(r.ack_note, null);
   assert.equal(r.first_seen, fresh().toISOString().slice(0, 10));
 });
 
-Deno.test("U4.7 (+) history seam: a history with lookup(client, device, cve) fills change, first_seen and acknowledged_at", async () => {
-  const calls: Array<[string, string, string | null]> = [];
+Deno.test("U4.7 (+) history seam: a HistoryView's get(line, cve) fills change, first_seen, acknowledged_at and ack_note; the matcher note stays", async () => {
+  const calls: Array<[number, string | null]> = [];
   const history = {
-    lookup(client: string, device: string, cve: string | null) {
-      calls.push([client, device, cve]);
-      return { change: "verdict_changed", first_seen: "2026-11-30", acknowledged_at: "2026-12-01T00:00:00Z" };
+    rows: [],
+    get(line: number, cve: string | null) {
+      calls.push([line, cve]);
+      return { line, cve, verdict: "affected", change: "verdict_changed", first_seen: "2026-11-30T08:00:00.000Z", acknowledged_at: "2026-12-01T00:00:00.000Z", note: "mitigated by ACL", withdrawn_at: null };
     },
   };
-  const [f] = await filesOf([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"], history);
+  const res = await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]);
+  res.devices[0].items[0].note = "a matcher note";
+  const [f] = await buildClientFiles(res, await header(), history);
   const [r] = (f.json as Json).rows;
   assert.equal(r.change, "verdict_changed");
-  assert.equal(r.first_seen, "2026-11-30");
-  assert.equal(r.acknowledged_at, "2026-12-01T00:00:00Z");
-  assert.deepEqual(calls, [["Acme", "fw-1", "CVE-2025-43892"]]);
+  assert.equal(r.first_seen, "2026-11-30T08:00:00.000Z");
+  assert.equal(r.acknowledged_at, "2026-12-01T00:00:00.000Z");
+  assert.equal(r.ack_note, "mitigated by ACL");
+  assert.equal(r.note, "a matcher note", "the ack note does not replace the matcher's note");
+  assert.deepEqual(calls, [[2, "CVE-2025-43892"]]);
+});
+
+Deno.test("U4.7 (+) history seam: rows are keyed by CSV line, and a whole-device row asks get(line, null)", async () => {
+  const store = await checkStore({ index: (i) => (i.out_of_sync = ["fortinet"]) });
+  const res = await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,", "Acme,fw-2,Fortinet,FortiOS,7.2.5,,,"], store);
+  const history = {
+    rows: [],
+    get: (line: number, cve: string | null) =>
+      line === 3 && cve === null ? { line, cve, verdict: "unverified", change: "new", first_seen: "2026-11-29T00:00:00.000Z", acknowledged_at: null, note: null, withdrawn_at: null } : undefined,
+  };
+  const [f] = await buildClientFiles(res, await header(), history);
+  const rows = (f.json as Json).rows.filter((r: Json) => r.cve === null);
+  assert.equal(rows.length, 2);
+  const two = rows.find((r: Json) => r.line === 2);
+  const three = rows.find((r: Json) => r.line === 3);
+  assert.deepEqual([two.change, two.first_seen], [null, fresh().toISOString().slice(0, 10)], "no history row: the run date");
+  assert.deepEqual([three.change, three.first_seen], ["new", "2026-11-29T00:00:00.000Z"]);
+});
+
+/** Runs the check command `n` times on one state folder with the real history writer, as a user would. */
+async function historyRuns() {
+  const dir = await Deno.makeTempDir();
+  const mem = await checkStore();
+  const disk = diskStore(`${dir}/data`);
+  for (const [name, bytes] of mem.files) disk.write(name, bytes);
+  const csvPath = `${dir}/inventory.csv`;
+  // Line 2: affected CVE-2025-43892. Line 3: "7.2" fails the FortiOS pattern, a whole-device unverified row.
+  await Deno.writeFile(csvPath, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
+  const dirs = { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` };
+  const check = async (at: Date) => {
+    const o = console.log;
+    const e = console.error;
+    console.log = console.error = () => {};
+    try {
+      assert.equal(await run(["--inventory", csvPath], dirs, { now: () => at }), 0);
+    } finally {
+      console.log = o;
+      console.error = e;
+    }
+    const json = Deno.readDirSync(`${dir}/state/output`).find((x) => x.name.endsWith(".json"));
+    assert.ok(json);
+    const j = JSON.parse(Deno.readTextFileSync(`${dir}/state/output/${json.name}`));
+    const text = Deno.readTextFileSync(`${dir}/state/output/${json.name.replace(/\.json$/, ".csv")}`);
+    const lines = text.slice(1).split("\r\n").filter((l) => l !== "");
+    const header = cellsOf(lines[0]);
+    const csvRows = lines.slice(1).map((l) => Object.fromEntries(header.map((c, k) => [c, cellsOf(l)[k]])));
+    return { json: j, csvRows };
+  };
+  return { dir, disk, dirs, check };
+}
+
+const T_RUN1 = new Date(fresh().getTime());
+const T_ACK = new Date(fresh().getTime() + 30_000);
+const T_RUN2 = new Date(fresh().getTime() + 60_000);
+const T_RUN3 = new Date(fresh().getTime() + 120_000);
+const CVE_A = "CVE-2025-43892";
+
+Deno.test("U4.7 seam (+): the output files carry change, first_seen, acknowledged_at and ack_note from the real U4.6 history", async () => {
+  const h = await historyRuns();
+  try {
+    const r1 = await h.check(T_RUN1);
+    const a1 = r1.json.rows.find((r: Json) => r.line === 2 && r.cve === CVE_A);
+    assert.deepEqual([a1.change, a1.first_seen, a1.acknowledged_at, a1.ack_note], ["new", T_RUN1.toISOString(), null, null]);
+    const c1 = r1.csvRows.find((r) => r.line === "2" && r.cve === CVE_A);
+    assert.ok(c1);
+    assert.deepEqual([c1.change, c1.first_seen, c1.acknowledged_at, c1.ack_note], ["new", T_RUN1.toISOString(), "", ""]);
+
+    const ack = await ackCommand(["Acme", "fw-edge-01", CVE_A, "--note", "mitigated by ACL"], h.dirs, { now: () => T_ACK, log: () => {}, err: () => {} });
+    assert.equal(ack, 0);
+
+    const r2 = await h.check(T_RUN2);
+    const a2 = r2.json.rows.find((r: Json) => r.line === 2 && r.cve === CVE_A);
+    assert.deepEqual([a2.change, a2.first_seen, a2.acknowledged_at, a2.ack_note], [null, T_RUN1.toISOString(), T_ACK.toISOString(), "mitigated by ACL"]);
+    const c2 = r2.csvRows.find((r) => r.line === "2" && r.cve === CVE_A);
+    assert.ok(c2);
+    assert.deepEqual([c2.change, c2.first_seen, c2.acknowledged_at, c2.ack_note], ["", T_RUN1.toISOString(), T_ACK.toISOString(), "mitigated by ACL"]);
+  } finally {
+    removeAll(h.dir);
+  }
+});
+
+Deno.test("U4.7 seam (+): a whole-device row (cve null) carries its history: new on the first run, then no change and the first date", async () => {
+  const h = await historyRuns();
+  try {
+    const r1 = await h.check(T_RUN1);
+    const d1 = r1.json.rows.find((r: Json) => r.line === 3 && r.cve === null);
+    assert.ok(d1, JSON.stringify(r1.json.rows));
+    assert.equal(d1.code, "version_pattern_failed");
+    assert.deepEqual([d1.change, d1.first_seen], ["new", T_RUN1.toISOString()]);
+    const r2 = await h.check(T_RUN2);
+    const d2 = r2.json.rows.find((r: Json) => r.line === 3 && r.cve === null);
+    assert.deepEqual([d2.change, d2.first_seen], [null, T_RUN1.toISOString()]);
+    const c2 = r2.csvRows.find((r) => r.line === "3" && r.cve === "");
+    assert.ok(c2);
+    assert.deepEqual([c2.change, c2.first_seen], ["", T_RUN1.toISOString()]);
+  } finally {
+    removeAll(h.dir);
+  }
+});
+
+Deno.test("U4.7 seam (-) rule 2, D-59: a CVE that vanished from the vendor file is an unverified row in the JSON and CSV files, with its reason and change", async () => {
+  const h = await historyRuns();
+  try {
+    await h.check(T_RUN1);
+    assert.equal(await ackCommand(["Acme", "fw-edge-01", CVE_A, "--note", "mitigated by ACL"], h.dirs, { now: () => T_ACK, log: () => {}, err: () => {} }), 0);
+    await rewriteVendor(h.disk, "fortinet", (f) => {
+      f.cves = f.cves.filter((x: Json) => x.id !== CVE_A);
+    });
+    const r = await h.check(T_RUN2);
+    const v = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
+    assert.ok(v, JSON.stringify(r.json.rows));
+    assert.equal(v.verdict, "unverified");
+    assert.equal(v.code, "record_vanished");
+    assert.match(v.reason, /no longer in this device's vendor file/);
+    // The move to unverified is an escalation: it clears the acknowledgement (ARCHITECTURE 7.2).
+    assert.deepEqual([v.change, v.first_seen, v.acknowledged_at, v.ack_note], ["verdict_changed", T_RUN1.toISOString(), null, null]);
+    const dev = r.json.devices.find((d: Json) => d.line === 2);
+    assert.equal(dev.counts.unverified, 1);
+    const c = r.csvRows.find((x) => x.line === "2" && x.cve === CVE_A);
+    assert.ok(c);
+    assert.deepEqual([c.verdict, c.code, c.change, c.first_seen], ["unverified", "record_vanished", "verdict_changed", T_RUN1.toISOString()]);
+    assert.match(c.reason, /no longer in this device's vendor file/);
+    // Still listed on the next run, with no change mark.
+    const r3 = await h.check(T_RUN3);
+    const v3 = r3.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
+    assert.deepEqual([v3?.verdict, v3?.code, v3?.change], ["unverified", "record_vanished", null]);
+  } finally {
+    removeAll(h.dir);
+  }
 });
 
 Deno.test("U4.7 (+) whole-device verdict: an unverified device has a row with cve null and the reason", async () => {
@@ -686,7 +823,7 @@ Deno.test("U4.7 command exit 2: --strict with an unverified row; without --stric
 const cellsOf = (line: string): string[] => line.slice(1, -1).split('","').map((c) => c.replaceAll('""', '"'));
 const SPEC_COLUMNS = [
   "schema_version", "generated_at", "data_seq", "data_as_of", "line", "client", "device", "vendor", "product", "version", "model",
-  "cve", "verdict", "code", "reason", "note", "fix", "priority", "priority_reasons", "change", "first_seen", "acknowledged_at",
+  "cve", "verdict", "code", "reason", "note", "fix", "priority", "priority_reasons", "change", "first_seen", "acknowledged_at", "ack_note",
 ];
 
 Deno.test("U4.7 r1 C-S1 (+): a warning on a repeat row is filed with its client, not in _no-client", async () => {
@@ -1074,8 +1211,11 @@ Deno.test("U4.7 r5 K-S14 (+) CSV: each data column carries its own value, and da
   assert.ok(first);
   first.note = "a note";
   const history = {
-    lookup: (client: string, device: string, cve: string | null) =>
-      client === "Acme" && device === "fw-edge-01" && cve === first.cve ? { change: "new", first_seen: "2026-11-30", acknowledged_at: "2026-12-01T00:00:00Z" } : null,
+    rows: [],
+    get: (line: number, cve: string | null) =>
+      line === 2 && cve === first.cve
+        ? { line, cve, verdict: "affected", change: "new", first_seen: "2026-11-30", acknowledged_at: "2026-12-01T00:00:00Z", note: "ack text", withdrawn_at: null }
+        : undefined,
   };
   const files = await buildClientFiles(res, h, history);
   const f = files.find((x) => x.client === "Acme");
@@ -1091,7 +1231,7 @@ Deno.test("U4.7 r5 K-S14 (+) CSV: each data column carries its own value, and da
   assert.equal(c.generated_at, hdr.generated_at);
   assert.equal(c.data_as_of, "2020-02-02T02:02:02.000Z");
   assert.equal(c.data_seq, String(hdr.data.seq));
-  assert.deepEqual([c.change, c.first_seen, c.acknowledged_at], ["new", "2026-11-30", "2026-12-01T00:00:00Z"]);
+  assert.deepEqual([c.change, c.first_seen, c.acknowledged_at, c.ack_note], ["new", "2026-11-30", "2026-12-01T00:00:00Z", "ack text"]);
   const other = row(2);
   assert.equal(other.first_seen, hdr.generated_at.slice(0, 10));
   assert.equal(other.change, "");
@@ -1124,7 +1264,7 @@ Deno.test("U4.7 r7 K-S1 (+) CSV: an input row has blank note, fix, priority, pri
   assert.equal(lines.length, 2);
   const c = Object.fromEntries(SPEC_COLUMNS.map((col, k) => [col, cellsOf(lines[1])[k]]));
   assert.equal(c.verdict, "unverified");
-  for (const col of ["note", "fix", "priority", "priority_reasons", "change", "first_seen", "acknowledged_at"]) assert.equal(c[col], "", col);
+  for (const col of ["note", "fix", "priority", "priority_reasons", "change", "first_seen", "acknowledged_at", "ack_note"]) assert.equal(c[col], "", col);
 });
 
 Deno.test("U4.7 r7 K-S2 C-S2 exit: a device whose CVE items are all unverified has a verdict: 0, and 2 with --strict", async () => {
