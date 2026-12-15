@@ -170,7 +170,7 @@ Deno.test("K2 held publish jobs are released: the worker claims with every publi
   ok(w.claimKinds.length > 0, "claimJobs was called");
   for (const kinds of w.claimKinds) for (const k of SIX) ok(kinds.includes(k), `claim_jobs p_kinds lacks ${k}: ${kinds}`);
   for (const id of held) {
-    const j = w.jobs.find((x) => x.id === id)!;
+    const j = must(w.jobs.find((x) => x.id === id));
     eq([j.status, j.claims], ["done", 1], `held job ${j.kind} ${JSON.stringify(j.payload)}`);
   }
   for (const v of ["cisco", "fortinet", "sonicwall"]) {
@@ -207,9 +207,9 @@ Deno.test("I1 index.json names only files that exist, with their real sha256 and
   for (const f of idx.files) {
     const o = w.objects.get(f.path);
     ok(o, `${f.path} exists`);
-    const sha = await sha256Hex(o!.body);
+    const sha = await sha256Hex(must(o).body);
     eq(f.sha256, sha, `${f.path} sha256`);
-    eq(f.bytes, o!.body.length, `${f.path} bytes`);
+    eq(f.bytes, must(o).body.length, `${f.path} bytes`);
     ok(CLI_PATH.test(f.path), `${f.path} matches the CLI allowlist`);
     eq(f.path.split(".").slice(-2)[0], sha.slice(0, 16), `${f.path} is named by its own hash`);
     if (f.kind === "vendor") ok(f.path.startsWith(`v1/vendors/${f.name}.`), `${f.path} is under its vendor slug`);
@@ -231,7 +231,7 @@ Deno.test("I3 a failed data upload is never named by an index", async () => {
   const w = await world();
   w.failPut = (path) => path.startsWith("v1/vendors/fortinet.");
   await w.drain(makePublishHandlers(deps(w)));
-  const vj = w.jobs.find((j) => j.kind === "publish_vendor" && (j.payload as Obj).vendor === "fortinet")!;
+  const vj = must(w.jobs.find((j) => j.kind === "publish_vendor" && (j.payload as Obj).vendor === "fortinet"));
   eq(vj.status, "failed", "the fortinet job failed (the fake does not retry)");
   const idx = index(w);
   eq(idx.files.filter((f) => f.kind === "vendor" && f.name === "fortinet").length, 0, "no fortinet entry");
@@ -270,7 +270,7 @@ Deno.test("I6 a retry after the index queue failed still queues the index for th
   await h.publish_safe_versions(job("publish_safe_versions", { product: "fortios" }, 905));
   await h.publish_index(job("publish_index", {}, 902));
   for (const j of w.jobs) if (j.kind === "publish_index" && j.status === "pending") j.status = "done"; // that job ran
-  ok(index(w).files.some((f) => f.path === current!.path), "the index names the signals file");
+  ok(index(w).files.some((f) => f.path === must(current).path), "the index names the signals file");
   const p0 = w.puts.length;
   await h.publish_signals(job("publish_signals", {}, 903));
   eq(w.puts.length, p0, "an unchanged file is not uploaded again");
@@ -318,7 +318,7 @@ Deno.test("I4 index.json carries the 1.x header from ARCHITECTURE 4.1", async ()
   eq(idx.coverage, COVERAGE, "coverage");
   eq(idx.status, INGEST_STATUS, "status from ingestStatus()");
   ok(typeof idx.attribution === "string" && /CVE/.test(idx.attribution as string), "attribution names the CVE Program");
-  const live = (await w.db.liveIndex())!;
+  const live = must((await w.db.liveIndex()));
   eq(live.seq, idx.seq, "recordIndex got the index's seq");
   eq([...live.paths].sort(), idx.files.map((f) => f.path).sort(), "recordIndex got every named path");
 });
@@ -355,8 +355,8 @@ Deno.test("R1 an EPSS update changes only the signals file and the index; vendor
   for (const f of before.filter((x) => x.kind !== "signals")) {
     eq(after.find((x) => x.kind === f.kind && x.name === f.name), f, `${f.kind} ${f.name} unchanged`);
   }
-  const sig = after.find((x) => x.kind === "signals")!;
-  ok(sig.sha256 !== before.find((x) => x.kind === "signals")!.sha256, "signals hash changed");
+  const sig = must(after.find((x) => x.kind === "signals"));
+  ok(sig.sha256 !== must(before.find((x) => x.kind === "signals")).sha256, "signals hash changed");
 });
 
 Deno.test("R2 a vendor file is written only when its bytes change", async () => {
@@ -386,8 +386,8 @@ Deno.test("R3 a bad publish_vendor payload or an unknown vendor fails the job an
 
 Deno.test("V1 the vendor file carries each CVE as stored, with entries by product slug (ARCHITECTURE 4.1)", async () => {
   const { w } = await drained();
-  const src = (await w.db.loadVendor("fortinet"))!;
-  const stored = src.records.find((r) => r.cve_id === FORTI)!;
+  const src = must((await w.db.loadVendor("fortinet")));
+  const stored = must(src.records.find((r) => r.cve_id === FORTI));
   const vf = file(w, "vendor", "fortinet");
   ok(/^1\.\d+$/.test(String(vf.schema_version)), "schema_version 1.x");
   eq(vf.vendor, "fortinet", "vendor slug");
@@ -422,8 +422,8 @@ Deno.test("V1 the vendor file carries each CVE as stored, with entries by produc
 
 Deno.test("V2 an unmapped product string goes to unmapped_products, not entries, and makes the vendor's safe-version rows unmapped", async () => {
   const cat = structuredClone(CATALOG);
-  const forti = cat.find((f) => f.vendor.slug === "fortinet")!;
-  forti.products.find((p) => p.slug === "fortipam")!.aliases = [];
+  const forti = must(cat.find((f) => f.vendor.slug === "fortinet"));
+  must(forti.products.find((p) => p.slug === "fortipam")).aliases = [];
   const { w } = await drained({ catalog: cat });
   const vf = file(w, "vendor", "fortinet");
   eq((cveOf(vf, FORTI).entries as Obj[]).map((e) => e.product), ["fortios", "fortiproxy"], "entries name a product");
@@ -435,7 +435,7 @@ Deno.test("V2 an unmapped product string goes to unmapped_products, not entries,
 
 Deno.test("V6 an ADP entry naming the vendor of the record's CNA entry is published as an ADP note; one naming another vendor is not (review r2)", async () => {
   const rec = structuredClone(fortinetRec) as unknown as { containers: { adp: Obj[] } };
-  const cisa = rec.containers.adp.find((a) => (a.providerMetadata as Obj).shortName === "CISA-ADP")!;
+  const cisa = must(rec.containers.adp.find((a) => (a.providerMetadata as Obj).shortName === "CISA-ADP"));
   cisa.affected = [
     {
       vendor: "fortinet",
@@ -449,7 +449,7 @@ Deno.test("V6 an ADP entry naming the vendor of the record's CNA entry is publis
   queueVendor(w, "fortinet");
   await w.drain(makePublishHandlers(deps(w)));
   eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
-  const stored = (await w.db.loadVendor("fortinet"))!.entries.filter((e) => e.cve_id === FORTI && e.container === "CISA-ADP");
+  const stored = must((await w.db.loadVendor("fortinet"))).entries.filter((e) => e.cve_id === FORTI && e.container === "CISA-ADP");
   eq([stored.length, stored[0]?.vendor_id], [1, null], "ingest stores the ADP entry with no vendor id");
   const notes = cveOf(file(w, "vendor", "fortinet"), FORTI).adp_notes as Obj[];
   eq(
@@ -463,7 +463,7 @@ Deno.test("V6 an ADP entry naming the vendor of the record's CNA entry is publis
 
 Deno.test("V3 a withdrawn record stays in its vendor file as withdrawn and is never deleted", async () => {
   const { w, handlers } = await drained();
-  const firstPath = index(w).files.find((f) => f.kind === "vendor" && f.name === "cisco")!.path;
+  const firstPath = must(index(w).files.find((f) => f.kind === "vendor" && f.name === "cisco")).path;
   eq(cveOf(file(w, "vendor", "cisco"), CISCO).state, "published", "published first");
   await w.ingest(rejectedRec, "2026-12-01T09:00:00Z");
   queueVendor(w, "cisco");
@@ -486,7 +486,7 @@ Deno.test("V3b a withdrawn record keeps its stored entries (0007), yet publishes
   const rowsOf = () => (file(w, "safe-versions").rows as SafeVersionRow[]).filter((r) => r.product === "cisco-catalyst-center");
   ok(rowsOf().some((r) => r.cves > 0), "before: the cisco record counts in a cisco-catalyst-center row");
   await w.ingest(rejectedRec, "2026-12-01T09:00:00Z");
-  const src = (await w.db.loadVendor("cisco"))!;
+  const src = must((await w.db.loadVendor("cisco")));
   ok(src.entries.some((e) => e.cve_id === CISCO && e.container === "cna"), "the source still carries the withdrawn record's CNA entries");
   queueVendor(w, "cisco");
   await w.drain(handlers);
@@ -497,12 +497,12 @@ Deno.test("V3b a withdrawn record keeps its stored entries (0007), yet publishes
 
 Deno.test("V4 cvss_cna and cvss_adp come from the raw record with P1's pick; a container with no metric gives no key", async () => {
   const { w } = await drained();
-  const fm = (fortinetRec.containers.cna.metrics as Obj[]).find((m) => m.cvssV3_1)!.cvssV3_1 as Obj;
+  const fm = must((fortinetRec.containers.cna.metrics as Obj[]).find((m) => m.cvssV3_1)).cvssV3_1 as Obj;
   const f = cveOf(file(w, "vendor", "fortinet"), FORTI);
   eq(f.cvss_cna, { score: fm.baseScore, version: "3.1", vector: fm.vectorString }, "fortinet cvss_cna (CNA cvssV3_1)");
   ok(!("cvss_adp" in f), "fortinet: CISA-ADP has no CVSS metric, so no cvss_adp key (never {} or null)");
-  const adp = (sonicwallRec.containers.adp as Obj[]).find((a) => (a.providerMetadata as Obj).shortName === "CISA-ADP")!;
-  const sm = (adp.metrics as Obj[]).find((m) => m.cvssV3_1)!.cvssV3_1 as Obj;
+  const adp = must((sonicwallRec.containers.adp as Obj[]).find((a) => (a.providerMetadata as Obj).shortName === "CISA-ADP"));
+  const sm = must((adp.metrics as Obj[]).find((m) => m.cvssV3_1)).cvssV3_1 as Obj;
   const s = cveOf(file(w, "vendor", "sonicwall"), SONIC);
   eq(s.cvss_adp, { score: sm.baseScore, version: "3.1", vector: sm.vectorString }, "sonicwall cvss_adp (ADP-only record)");
   ok(!("cvss_cna" in s), "sonicwall: the CNA container has no metric, so no cvss_cna key");
@@ -535,7 +535,7 @@ Deno.test("V5 an entry with no stored platforms publishes platforms [] (schema 1
     vendor: "Fortinet", product: "FortiOS", defaultStatus: fe.default_status as NormalizedEntry["defaultStatus"],
     rules: fe.rules as NormalizedEntry["rules"], profile: "fortinet", ...(platforms ? { platforms } : {}),
   });
-  const pattern = fortinetCat.products.find((p) => p.slug === "fortios")!.version_pattern;
+  const pattern = must(fortinetCat.products.find((p) => p.slug === "fortios")).version_pattern;
   for (const version of ["7.4.3", "7.6.4", "7.2.14"]) {
     const a = evaluate([asEntry([])], { version, platform: "60F", versionPattern: pattern });
     const b = evaluate([asEntry()], { version, platform: "60F", versionPattern: pattern });
@@ -551,11 +551,11 @@ Deno.test("S1 the signals file maps cve_signals to kev, epss and ssvc (D-54)", a
   ok(/^1\.\d+$/.test(String(sf.schema_version)), "schema_version 1.x");
   eq(sf.coverage, COVERAGE, "coverage");
   const cves = sf.cves as Obj[];
-  const f = cves.find((c) => c.id === FORTI)!;
+  const f = must(cves.find((c) => c.id === FORTI));
   ok(!("kev" in f), "not in KEV: no kev key");
   eq(f.epss, { score: 0.00123, percentile: 0.4567, date: "2026-12-10" }, "fortinet epss");
   eq(f.ssvc, { exploitation: "none", automatable: "no", technical_impact: "partial" }, "fortinet ssvc");
-  const s = cves.find((c) => c.id === SONIC)!;
+  const s = must(cves.find((c) => c.id === SONIC));
   eq(s.kev, { date_added: "2026-11-20", due_date: "2026-12-11", ransomware: true }, "sonicwall kev");
   eq(s.epss, { score: 0.9, percentile: 0.99, date: "2026-12-10" }, "sonicwall epss");
 });
@@ -605,10 +605,10 @@ Deno.test("L1 publish_vendor stamps publish_log.published_at for the CVEs its up
   w.logChange("CVE-2026-0001", "2026-11-30T00:00:00Z");
   await w.drain(makePublishHandlers(deps(w)));
   for (const id of [FORTI, SONIC, CISCO]) {
-    const row = w.publishLog.find((r) => r.cve_id === id)!;
+    const row = must(w.publishLog.find((r) => r.cve_id === id));
     ok(row.published_at !== null && !Number.isNaN(Date.parse(row.published_at)), `${id} stamped`);
   }
-  eq(w.publishLog.find((r) => r.cve_id === "CVE-2026-0001")!.published_at, null, "a CVE in no published file stays unstamped");
+  eq(must(w.publishLog.find((r) => r.cve_id === "CVE-2026-0001")).published_at, null, "a CVE in no published file stays unstamped");
 });
 
 Deno.test("L2 a change ingested after publish_vendor read its source is not stamped by that job (review r1, D-11)", async () => {
@@ -625,7 +625,7 @@ Deno.test("L2 a change ingested after publish_vendor read its source is not stam
   const h = makePublishHandlers({ ...deps(w), storage });
   await h.publish_vendor(job("publish_vendor", { vendor: "fortinet" }));
   ok(late.row !== null, "the late change was logged during the upload");
-  const first = w.publishLog.find((r) => r.cve_id === FORTI && r.upstream_at === "2026-11-30T10:00:00Z")!;
+  const first = must(w.publishLog.find((r) => r.cve_id === FORTI && r.upstream_at === "2026-11-30T10:00:00Z"));
   ok(first.published_at !== null, "the change the file holds is stamped");
   eq(late.row?.published_at, null, "the later change stays unstamped until a file holding it is uploaded");
 });
@@ -633,7 +633,7 @@ Deno.test("L2 a change ingested after publish_vendor read its source is not stam
 // ------------------------------------------------------------------------------------------------ safe-versions
 
 function oracleRows(): SafeVersionRow[] {
-  const pattern = fortinetCat.products.find((p) => p.slug === "fortios")!.version_pattern;
+  const pattern = must(fortinetCat.products.find((p) => p.slug === "fortios")).version_pattern;
   const entries = (fortinetRec.containers.cna.affected as unknown as CnaAffected[])
     .filter((a) => a.product === "FortiOS")
     .map((a) => normalizeEntry(a));
@@ -653,12 +653,12 @@ const byTrain = (rows: SafeVersionRow[]) => [...rows].sort((a, b) => a.train.loc
 // it also fails when buildSafeVersionTable adds a field safeVersionsFileBody does not carry (review r4).
 Deno.test("SV1 safe-version rows use the catalog's real version_pattern and pass the source's knownTrains through (production: [] until U3.10; nits 668, 674)", async () => {
   const { w } = await drained();
-  const pattern = fortinetCat.products.find((p) => p.slug === "fortios")!.version_pattern;
+  const pattern = must(fortinetCat.products.find((p) => p.slug === "fortios")).version_pattern;
   ok(pattern !== "^\\d+\\.\\d+\\.\\d+$", "the test uses the real catalog pattern");
   const call = w.tableCalls.find((c) => c.product.id === "fortios");
   ok(call, "buildSafeVersionTable was called for fortios");
-  eq(call!.product.versionPattern, pattern, "versionPattern from the catalog");
-  eq(call!.knownTrains, ["5.6"], "knownTrains from the source");
+  eq(must(call).product.versionPattern, pattern, "versionPattern from the catalog");
+  eq(must(call).knownTrains, ["5.6"], "knownTrains from the source");
   const rows = (file(w, "safe-versions").rows as SafeVersionRow[]).filter((r) => r.product === "fortios");
   eq(byTrain(rows), byTrain(oracleRows()), "fortios rows equal the matcher's own table over the raw record");
   eq(rows.find((r) => r.train === "5.6")?.status, "no_data_in_window", "train 5.6 has a row");
@@ -909,6 +909,11 @@ import hostileRec from "../ingest-cves/fixtures/synthetic-hostile-CVE-2026-99999
 import vendorSchema from "../../../schemas/v1/vendor.1.0.schema.json" with { type: "json" };
 import { parseRecord } from "../ingest-cves/parse.ts";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v === undefined || v === null) throw new Error(`missing ${what}`);
+  return v;
+}
+
 const P7 = publish as unknown as Record<string, unknown>;
 const HOSTILE = "CVE-2026-99999";
 // The ingest catalog for a Fortinet FortiOS record (ids do not affect the stored text or references).
@@ -1148,25 +1153,25 @@ Deno.test("E1 catalog 1.1: vendor hosts and hardware_eol_url, product trains (fi
   const { w } = await drained({ catalog: eolCatalog({ fortios: [T74, t72] }, { hosts, hardware_eol_url: hw, upgrade: { fortios: "https://docs.fortinet.com/u" } }) });
   const cat = file(w, "catalog") as Obj & { vendors: (Obj & { products: Obj[] })[] };
   eq(cat.schema_version, "1.1", "catalog schema_version");
-  const forti = cat.vendors.find((v) => v.slug === "fortinet")!;
+  const forti = must(cat.vendors.find((v) => v.slug === "fortinet"));
   eq(forti.hosts, hosts, "hosts");
   eq(forti.hardware_eol_url, hw, "hardware_eol_url");
-  const fortios = forti.products.find((p) => p.slug === "fortios")!;
+  const fortios = must(forti.products.find((p) => p.slug === "fortios"));
   eq(fortios.trains, [T74, t72], "trains as the catalog lists them, keys train, eol_date, status, source_url, as_of");
   eq(fortios.upgrade_url, "https://docs.fortinet.com/u", "upgrade_url");
-  const pam = forti.products.find((p) => p.slug === "fortipam")!;
+  const pam = must(forti.products.find((p) => p.slug === "fortipam"));
   ok("trains" in pam && pam.trains === null, "a product with no rows publishes trains: null");
   ok("upgrade_url" in pam && pam.upgrade_url === null, "and upgrade_url: null");
-  const cisco = cat.vendors.find((v) => v.slug === "cisco")!;
+  const cisco = must(cat.vendors.find((v) => v.slug === "cisco"));
   ok("hosts" in cisco && cisco.hosts === null && cisco.hardware_eol_url === null, "a vendor with none publishes nulls");
 });
 
 Deno.test("E1b an empty trains or hosts array is published as null, one spelling of 'not recorded' (review r2)", async () => {
   const { w } = await drained({ catalog: eolCatalog({ fortios: [] }, { hosts: [] }) });
   const cat = file(w, "catalog") as Obj & { vendors: (Obj & { products: Obj[] })[] };
-  const forti = cat.vendors.find((v) => v.slug === "fortinet")!;
+  const forti = must(cat.vendors.find((v) => v.slug === "fortinet"));
   eq(forti.hosts, null, "hosts [] publishes null");
-  eq(forti.products.find((p) => p.slug === "fortios")!.trains, null, "trains [] publishes null");
+  eq(must(forti.products.find((p) => p.slug === "fortios")).trains, null, "trains [] publishes null");
 });
 
 Deno.test("E2 a malformed train row fails publish_catalog and nothing is uploaded for it (never a schema-invalid file)", async () => {
@@ -1256,7 +1261,7 @@ Deno.test("E6 property over generated inputs: withEol only adds an eol key, from
       }
     }
     const before = JSON.stringify(rows);
-    const out = withEol!(rows, trains);
+    const out = must(withEol)(rows, trains);
     eq(JSON.stringify(rows), before, "input rows are not mutated");
     eq(stripEol(out), stripEol(rows), "identical apart from eol");
     for (const r of out) {
@@ -1269,9 +1274,9 @@ Deno.test("E6 property over generated inputs: withEol only adds an eol key, from
 Deno.test("E7 every catalog train key other than '*' is passed as a known train, so a train with no CVE gets a row and its eol", async () => {
   const t78: Train = { ...T74, train: "7.8", status: "supported", eol_date: null };
   const { w } = await drained({ catalog: eolCatalog({ fortios: [t78, T74], fortiproxy: [STAR] }) });
-  const call = w.tableCalls.find((c) => c.product.id === "fortios")!;
+  const call = must(w.tableCalls.find((c) => c.product.id === "fortios"));
   eq([...(call.knownTrains ?? [])].sort(), ["5.6", "7.4", "7.8"], "source known_trains plus the catalog keys");
-  eq(w.tableCalls.find((c) => c.product.id === "fortiproxy")!.knownTrains, [], "'*' is never a known train");
+  eq(must(w.tableCalls.find((c) => c.product.id === "fortiproxy")).knownTrains, [], "'*' is never a known train");
   const r78 = rowsOf(w).find((r) => r.product === "fortios" && r.train === "7.8");
   eq(r78?.status, "no_data_in_window", "7.8 has a row");
   eq(r78?.eol, eolOf(t78), "with its eol");
@@ -1309,7 +1314,7 @@ Deno.test("W1 a data file over 70% of the 10 MiB bucket limit logs a warning nam
   const put = w.puts.find((p) => p.path.startsWith("v1/vendors/fortinet."));
   ok(put, "the large vendor file was still uploaded");
   eq(warns.length, 1, `one warning: ${JSON.stringify(warns)}`);
-  ok(warns[0].includes(put!.path) && /70%/.test(warns[0]), `the warning names the file and the threshold: ${warns[0]}`);
+  ok(warns[0].includes(must(put).path) && /70%/.test(warns[0]), `the warning names the file and the threshold: ${warns[0]}`);
   eq((publish as unknown as { SIZE_WARN_BYTES?: number }).SIZE_WARN_BYTES, Math.floor(0.7 * 10 * 1024 * 1024), "threshold is 70% of 10 MiB");
 
   const w2 = makeWorld(CATALOG);
@@ -1323,12 +1328,12 @@ Deno.test("W1 a data file over 70% of the 10 MiB bucket limit logs a warning nam
 Deno.test("E8 a reader on its own clock: the published end_of_life eol reads end_of_life; a row with no eol reads unknown, never supported", async () => {
   const { w } = await drained({ catalog: eolCatalog({ fortios: [T74], fortiproxy: [STAR] }) });
   const rows = rowsOf(w);
-  const r74 = rows.find((r) => r.product === "fortios" && r.train === "7.4")!;
+  const r74 = must(rows.find((r) => r.product === "fortios" && r.train === "7.4"));
   eq(eolDisplay(r74.eol as Train, "2026-12-13"), { status: "end_of_life", stale: false }, "7.4");
   // Review r2: an eol the publisher took from a "*" row reads unknown too.
-  const proxy = rows.find((r) => r.product === "fortiproxy")!;
+  const proxy = must(rows.find((r) => r.product === "fortiproxy"));
   eq(proxy.eol, eolOf(STAR), "fortiproxy carries the '*' eol");
   eq(eolDisplay(proxy.eol as Train, "2026-12-13").status, "unknown", "a '*' unknown row reads unknown");
-  const other = rows.find((r) => !("eol" in r))!;
+  const other = must(rows.find((r) => !("eol" in r)));
   eq(eolDisplay(other.eol as undefined, "2026-12-13").status, "unknown", "no eol reads unknown");
 });

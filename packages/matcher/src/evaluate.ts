@@ -52,7 +52,8 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
   if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
   if (rule.qualifier && qualifier && normalizeForEquality(rule.qualifier) !== normalizeForEquality(qualifier)) return false;
   if (rule.kind === "exact") {
-    const value = rule.value!;
+    const value = rule.value;
+    if (value === undefined) throw new Error("unreachable: an exact rule carries a value");
     if (isOrderable(v) && isOrderable(value)) {
       const c = compareBuilds(v, value, buildAware);
       // Another build of a listed release (a beta, a re-spin) is not named by the record: neither in nor out
@@ -95,7 +96,7 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
   }
   // Inside the bound, outside the statement's train: another stated train's version is not matched
   // here; a version in no stated train was not mentioned by the vendor.
-  if (scoped && !inTrain(rule.prefix!)) return trains.some(inTrain) ? false : "off-train";
+  if (scoped && rule.prefix !== undefined && !inTrain(rule.prefix)) return trains.some(inTrain) ? false : "off-train";
   if (rule.softPrefix && !inTrain(rule.softPrefix)) return "off-train";
   return true;
 }
@@ -298,7 +299,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
 
   // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train.
   const excluded = (r: Rule) => r.qualifier !== undefined && qualifier !== undefined && normalizeForEquality(r.qualifier) !== normalizeForEquality(qualifier);
-  const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).map((r) => r.prefix!);
+  const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).flatMap((r) => (r.prefix === undefined ? [] : [r.prefix]));
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
   // Not_affected and not_listed come only from statements read and placed (rule 2). A rule this

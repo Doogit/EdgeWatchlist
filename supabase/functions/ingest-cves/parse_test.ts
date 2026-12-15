@@ -44,6 +44,11 @@ import { normalizeEntry, type NormalizeOptions } from "../../../packages/matcher
 import type { CnaAffected, NormalizedEntry } from "../../../packages/matcher/src/types.ts";
 import { evaluate } from "../../../packages/matcher/src/evaluate.ts";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v === undefined || v === null) throw new Error(`missing ${what}`);
+  return v;
+}
+
 // ------------------------------------------------------------------ helpers
 
 function eq(got: unknown, want: unknown, what: string): void {
@@ -572,7 +577,7 @@ for (const changes of [[{ at: "1.5", status: "affected" }], { at: "1.5", status:
     const rec = clone(fortinetRec) as Json;
     rec.containers.cna.affected[0].versions = [{ version: "1.0", lessThan: "2.0", status: "unaffected", versionType: "semver", changes }];
     const row = asRecord(await parse(rec), "fortinet changes");
-    const e = row.entries.find((x) => x.container === "cna")!;
+    const e = must(row.entries.find((x) => x.container === "cna"));
     eq(e.rules.map((r) => [r.kind, r.status]), [["unparsed", "unknown"]], "one blocking unparsed rule");
     eq(e.has_unparsed, true, "has_unparsed");
   });
@@ -581,7 +586,7 @@ for (const changes of [[{ at: "1.5", status: "affected" }], { at: "1.5", status:
 Deno.test("U2.7b an empty changes array is no change", async () => {
   const rec = clone(fortinetRec) as Json;
   rec.containers.cna.affected[0].versions = [{ version: "1.0", lessThan: "2.0", status: "unaffected", versionType: "semver", changes: [] }];
-  const e = asRecord(await parse(rec), "fortinet empty changes").entries.find((x) => x.container === "cna")!;
+  const e = must(asRecord(await parse(rec), "fortinet empty changes").entries.find((x) => x.container === "cna"));
   eq(e.rules.map((r) => [r.kind, r.status, r.lo, r.hi]), [["range", "unaffected", "1.0", "2.0"]], "plain range");
 });
 

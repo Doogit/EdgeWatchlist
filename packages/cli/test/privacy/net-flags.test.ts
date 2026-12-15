@@ -350,7 +350,7 @@ const CI_OK_YML = (() => {
   const real = read("../../../../.github/workflows/ci.yml").replaceAll("\r\n", "\n");
   const start = real.indexOf("\n  ci-ok:\n") + 1;
   assert.ok(start > 0, "ci.yml has a ci-ok job");
-  const next = /\n  [\w-]+:\n/.exec(real.slice(start));
+  const next = /\n {2}[\w-]+:\n/.exec(real.slice(start));
   return real.slice(start, next ? start + next.index : undefined).replace(/\n+$/, "");
 })();
 const goodJson = '{"tasks":{"test":"deno test --cached-only --allow-read ."}}';

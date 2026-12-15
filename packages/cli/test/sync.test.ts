@@ -34,6 +34,11 @@ import {
   sha256Hex,
 } from "./sync-fixtures.ts";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v === undefined || v === null) throw new Error(`missing ${what}`);
+  return v;
+}
+
 const BASE = "https://data.example.test/storage/v1/object/public/published/";
 const INDEX = "v1/index.json";
 const isWindows = Deno.build.os === "windows";
@@ -230,7 +235,7 @@ Deno.test("requests: an unchanged index is fetched with If-None-Match and nothin
   await withDir(async (_dir, store) => {
     const host = await Host.fromFixtures();
     ok(await sync(store, deps(host)));
-    const etag = `"${await sha256Hex(host.files.get(INDEX)!)}"`;
+    const etag = `"${await sha256Hex(must(host.files.get(INDEX)))}"`;
     host.reset();
     const r = await sync(store, deps(host));
     ok(r);
@@ -311,9 +316,9 @@ Deno.test("(-) vendor hash mismatch after one retry: that vendor is out of sync,
     assert.match(text(r), /out of sync/);
     assert.equal(host.gets(e.path), 2, "fetched once and retried once");
     assert.equal(store.read(e.path), null, "a file that failed its hash is not kept");
-    const oldSonic = baseFiles().find((f) => f.name === "sonicwall")!;
+    const oldSonic = must(baseFiles().find((f) => f.name === "sonicwall"));
     await assertHolds(store, baseFiles());
-    const local = readLocalIndex(store)!;
+    const local = must(readLocalIndex(store));
     assert.deepEqual(local.out_of_sync, ["sonicwall"]);
     assert.ok(local.files.some((f) => f.path === oldSonic.path), "the local index still names the old copy");
     assert.ok(!local.files.some((f) => f.path === e.path), "the local index never names an unverified file");
@@ -348,7 +353,7 @@ for (const kind of ["catalog", "signals", "safe-versions"]) {
       assert.equal(host.gets(e.path), 2, "fetched once and retried once");
       assert.equal(store.read(e.path), null);
       await assertHolds(store, baseFiles());
-      const local = readLocalIndex(store)!;
+      const local = must(readLocalIndex(store));
       assert.equal(local.seq, 1);
       assert.deepEqual(local.files, baseFiles());
     });
@@ -358,8 +363,8 @@ for (const kind of ["catalog", "signals", "safe-versions"]) {
 Deno.test("(-) a body longer than the index's bytes is refused like a mismatch (catalog: exit 2)", async () => {
   await withDir(async (_dir, store) => {
     const host = await Host.fromFixtures();
-    const cat = baseFiles().find((f) => f.kind === "catalog")!;
-    const body = host.files.get(cat.path)!;
+    const cat = must(baseFiles().find((f) => f.kind === "catalog"));
+    const body = must(host.files.get(cat.path));
     const longer = new Uint8Array(body.byteLength + 64);
     longer.set(body);
     longer.fill(0x20, body.byteLength);
@@ -405,7 +410,7 @@ Deno.test("(+) a 404 on a hashed file refetches index.json exactly once and uses
 Deno.test("(-) a 404 that persists after the index refetch is a mismatch: vendor out of sync, index fetched exactly twice", async () => {
   await withDir(async (_dir, store) => {
     const host = await Host.fromFixtures();
-    const forti = baseFiles().find((f) => f.name === "fortinet")!;
+    const forti = must(baseFiles().find((f) => f.name === "fortinet"));
     host.files.delete(forti.path);
     const r = await sync(store, deps(host));
     ok(r);
@@ -422,7 +427,7 @@ Deno.test("(-) a 404 that persists after the index refetch is a mismatch: vendor
 Deno.test("(-) a 404 on the catalog that persists after the index refetch: exit 2, index fetched exactly twice", async () => {
   await withDir(async (_dir, store) => {
     const host = await Host.fromFixtures();
-    const cat = baseFiles().find((f) => f.kind === "catalog")!;
+    const cat = must(baseFiles().find((f) => f.kind === "catalog"));
     host.files.delete(cat.path);
     const r = await sync(store, deps(host));
     fails(r);
@@ -472,7 +477,7 @@ Deno.test("(-) a seq lower than the local copy's is refused, the local copy kept
     assert.match(text(r), /seq|rollback|rolled back|older/i);
     assert.deepEqual(host.paths(), [INDEX], "no data file is fetched for a refused index");
     assert.equal(store.read(e.path), null);
-    const local = readLocalIndex(store)!;
+    const local = must(readLocalIndex(store));
     assert.equal(local.seq, 5);
     assert.deepEqual(local.files, baseFiles());
   });
@@ -973,7 +978,7 @@ Deno.test("(+/-) texts and model-text entries are accepted, never fetched, and t
     ok(r);
     assert.deepEqual(host.paths(), [INDEX, ...baseFiles().map((e) => e.path)]);
     await assertHolds(store, baseFiles());
-    const local = readLocalIndex(store)!;
+    const local = must(readLocalIndex(store));
     assert.ok(!local.files.some((f) => f.kind === "texts" || f.kind === "model-text"), "only held files are named");
   });
 });
@@ -1061,7 +1066,7 @@ Deno.test("(-) not modified (304) but a held file was deleted or changed: it is 
     await withDir(async (dir, store) => {
       const host = await Host.fromFixtures();
       ok(await sync(store, deps(host)));
-      const forti = baseFiles().find((f) => f.name === "fortinet")!;
+      const forti = must(baseFiles().find((f) => f.name === "fortinet"));
       if (damage === "delete") await Deno.remove(`${dir}/${forti.path}`);
       else await Deno.writeFile(`${dir}/${forti.path}`, new TextEncoder().encode("{}"));
       host.reset();
@@ -1152,7 +1157,7 @@ Deno.test("(-) an out-of-sync vendor whose held old copy was deleted or damaged:
     await withDir(async (dir, store) => {
       const host = await Host.fromFixtures();
       ok(await sync(store, deps(host)));
-      const oldSonic = baseFiles().find((f) => f.name === "sonicwall")!;
+      const oldSonic = must(baseFiles().find((f) => f.name === "sonicwall"));
       if (damage === "delete") await Deno.remove(`${dir}/${oldSonic.path}`);
       else await Deno.writeFile(`${dir}/${oldSonic.path}`, new TextEncoder().encode("{}"));
       const s = sample.sonicwall();
@@ -1167,7 +1172,7 @@ Deno.test("(-) an out-of-sync vendor whose held old copy was deleted or damaged:
       assert.deepEqual(r.outOfSync, ["sonicwall"], damage);
       assert.match(text(r), /sonicwall: data out of sync.*no copy is held/, damage);
       assert.ok(!text(r).includes("previous copy is kept"), damage);
-      const local = readLocalIndex(store)!;
+      const local = must(readLocalIndex(store));
       assert.ok(!local.files.some((f) => f.name === "sonicwall"), `${damage}: the local index names an unverified file`);
       assert.equal(store.read(oldSonic.path), null, `${damage}: a damaged old copy is left behind`);
     });
@@ -1330,7 +1335,7 @@ Deno.test("(-) after a 404 refetch, an entry with the same path but another sha2
     const r = await sync(store, deps(host));
     ok(r);
     assert.deepEqual(r.outOfSync, ["fortinet"]);
-    assert.ok(!readLocalIndex(store)!.files.some((f) => f.sha256 === other), "bytes checked against another sha256 are named");
+    assert.ok(!must(readLocalIndex(store)).files.some((f) => f.sha256 === other), "bytes checked against another sha256 are named");
   });
 });
 

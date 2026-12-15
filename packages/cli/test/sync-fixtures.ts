@@ -1,3 +1,4 @@
+// deno-lint-ignore-file no-explicit-any
 // The published sample set in schemas/v1/fixtures, as sync tests serve it. index.1.0.json lists the
 // real sha256 and bytes of the other samples, so it is a self-consistent published set made outside
 // the CLI. Static JSON imports need no read permission, so the 127.0.0.1-only net step can use them.
@@ -11,7 +12,8 @@ import fortinet from "../../../schemas/v1/fixtures/vendor.1.0.json" with { type:
 import sonicwall from "../../../schemas/v1/fixtures/vendor.1.0.sonicwall.json" with { type: "json" };
 
 export type Entry = { kind: string; name: string; path: string; sha256: string; bytes: number };
-// deno-lint-ignore no-explicit-any
+// The deno-lint-ignore-file line at the top covers this for Deno; both tools need their comment right above.
+// biome-ignore lint/suspicious/noExplicitAny: a loose JSON shape the fixtures mutate freely; a narrower type breaks every caller
 export type Json = any;
 
 // The CLI's own version, so a version bump cannot leave the tests on a stale string.

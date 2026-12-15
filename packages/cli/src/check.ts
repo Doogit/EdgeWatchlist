@@ -68,11 +68,13 @@ export type CheckResult = {
  * the output was written, so a failed output write leaves the changes to show again on the next run.
  */
 export type StateStep = { history?: unknown; commit?: () => void | Promise<void> };
+// biome-ignore lint/suspicious/noConfusingVoidType: writers may return nothing, sync or async (Promise<void>).
 export type StateWriter = { write(result: CheckResult): void | StateStep | Promise<void | StateStep> };
 export type OutputWriter = { write(result: CheckResult, history?: unknown): void | Promise<void> };
 
 export type CheckOutcome = { ok: true; result: CheckResult } | { ok: false; exitCode: 1 | 2; message: string };
 
+// biome-ignore lint/suspicious/noConfusingVoidType: matches StateWriter, whose writers may return nothing.
 const noop: { write(result: CheckResult, history?: unknown): void | StateStep } = { write: () => {} };
 const zero = (): VerdictCounts => ({ affected: 0, unverified: 0, not_affected: 0, not_listed: 0 });
 const countOf = (items: CheckItem[]): VerdictCounts => {
