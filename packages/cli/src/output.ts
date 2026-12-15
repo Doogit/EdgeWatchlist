@@ -15,7 +15,7 @@ import { CLI_VERSION } from "./version.ts";
 
 export const OUTPUT_SCHEMA_VERSION = "1.0";
 /** D-48: where to ask for a missing product. No query values: nothing from the inventory goes in it. */
-export const ISSUE_URL = "https://github.com/Doogit/EdgeWatchlist/issues/new";
+export const ISSUE_URL = "https://github.com/Doogit/EdgeWatchlist/issues/new?template=product-not-in-catalog.md";
 export const PUBLIC_ISSUE_NOTE = "This goes to a public issue. Use the vendor's product name, not your client's.";
 /** The file for rows whose client cell cannot be read. A slug name never starts with "_". */
 export const NO_CLIENT_FILE = "_no-client";
