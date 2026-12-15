@@ -1185,8 +1185,9 @@ test("(+/-) item 2: SYNTHETIC an installed version with a letter suffix the prof
     const r = run(e, "6.5.4.4-44v");
     assert.equal(r.status, "unverified", `${def}: ${r.reason}`);
   }
-  // The same for any profile: '16.12.4a' against a listed '16.12.4'.
-  assert.equal(status(acme(["16.12.4"]), "16.12.4a"), "unverified");
+  // SonicWall only: other vendors write such suffixes as their own releases (Cisco IOS XE '16.12.4a' beside
+  // '16.12.4'), and a vendor's exact list that leaves one out is not_listed (D-21), as before.
+  assert.equal(status(acme(["16.12.4"]), "16.12.4a"), "not_listed");
   // Negatives: the real suffix still matches, other releases are placed as before.
   const e = sonicos([{ version: "6.5.4.4-44n", status: "affected" }], "unaffected");
   assert.equal(status(e, "6.5.4.4-44n"), "affected");
