@@ -357,26 +357,38 @@ PATTERNS.push(
      "QTS 5.1.3.2578 build 20231110","QTS 4.5.4.2280 build 20230112","QTS 4.4.1.1260","QTS 4.3.6.2804","QTS 5.1.8.2823 build 20240712"],
     ["5.2","5.1","5.0","4.5","5.2.0"]),
   // FortiPortal, narrowed to the 7.0, 7.2 and 7.4 trains (2026-12-15). Every FortiPortal entry has defaultStatus
-  // unaffected, and Fortinet stopped listing older trains: 5.3 last appears in CVE-2024-26011 and 6.0 in no 2025 or later
-  // record, while CVE-2024-21761 ("7.0.6 and below") lists no 6.0 or 5.3 range. A 6.0, 5.3 or older version would read
-  // not_affected on records that never considered its train (pinned below), so those versions are rejected and stay
-  // unverified. A future 7.6 or 8.0 is rejected until the catalog adds it. pilot-cves.json has no FortiPortal entry
-  // (THIN); the pins below use fortiportal-cves.json.
-  X("fortiportal", String.raw`^[vV]?7\.[024]\.\d{1,2}$`, "Three-part release number on the 7.0, 7.2 or 7.4 line, for example 7.2.4 (a leading v is fine; leave off the build number). Older lines stay unverified.",
-    ["7.2.4","7.0.14","7.2.8","7.4.7","7.0.0","v7.2.4","V7.0.8"],
-    ["6.0.15","5.3.8","4.2.1","7.6.0","8.0.0","7.2.4 build 1234","7.2","07.2.4","7.2.4.1","FortiPortal 7.2.4","7.2.100","7.0.010","7.x"],
+  // unaffected, and Fortinet lists the older trains inconsistently: 5.3 last appears in CVE-2024-26011; in 2025,
+  // CVE-2025-24470 (February) and CVE-2025-46777 (May) list no 6.0 range while CVE-2024-40590 (March) and CVE-2024-40593
+  // (December), also published in 2025, list 6.0; and CVE-2024-21761 ("7.0.6 and below") lists no 6.0 or 5.3 range. A
+  // 6.0, 5.3 or older version would read not_affected on records that never considered its train (pinned below), so
+  // those versions are rejected and stay unverified. A future 7.6 or 8.0 is rejected until the catalog adds it.
+  // The 7.0 train is capped at 7.0.14, the highest 7.0 release any record names: CVE-2026-49938 says "FortiPortal 7.0 all
+  // versions" but its data stops at 7.0.14, so a later 7.0 build would read not_affected there; it stays unverified.
+  // A padded last part (7.0.01, 7.2.04) is rejected, like 07.2.4. pilot-cves.json has no FortiPortal entry (THIN); the
+  // pins below use fortiportal-cves.json.
+  X("fortiportal", String.raw`^[vV]?(?:7\.0\.(?:\d|1[0-4])|7\.[24]\.(?:\d|[1-9]\d))$`, "Three-part release number on the 7.0, 7.2 or 7.4 line, for example 7.2.4 (a leading v is fine; leave off the build number). Older lines, and 7.0 after 7.0.14, stay unverified.",
+    ["7.2.4","7.0.14","7.2.8","7.4.7","7.0.0","v7.2.4","V7.0.8","7.2.10"],
+    ["6.0.15","5.3.8","4.2.1","7.6.0","8.0.0","7.2.4 build 1234","7.2","07.2.4","7.2.4.1","FortiPortal 7.2.4","7.2.100","7.0.010","7.x",
+     "7.0.15","7.0.20","7.0.01","7.2.04","7.4.00"],
     ["7.0","7.2","7.4"]),
-  // SMA 100, narrowed to the trains the records' bounds name: 9.0.0, 10.2.0, 10.2.1 and 10.2.2 from 10.2.2.1 (2026-12-15).
-  // Records write "X-Nsv and earlier"; the build after the dash is an ordered part, so a version without it is less
-  // precise than every bound and is rejected. 10.2.2.0 sits between the bound "10.2.1.15-81sv and earlier" and the fix
-  // 10.2.2.1-90sv (CVE-2025-40596 to 40599) and would read not_listed with nothing showing it was fixed; 8.x, 10.0 and
-  // 10.1 are named by no bound. pilot-cves.json has no SMA 100 entry (THIN); the pins below use sma100-cves.json.
-  X("sma100", String.raw`^(?:9\.0\.0\.(?:0|[1-9]\d?)|10\.2\.[01]\.(?:0|[1-9]\d?)|10\.2\.2\.[1-9]\d?)-\d{1,3}(?:sv)?$`, "Firmware version with its build as the appliance shows it, for example 10.2.1.15-81sv (leave off \"SMA\"). 9.0 and 10.2 releases are accepted; 8.x, 10.0 and 10.1 show as unverified.",
-    ["10.2.1.15-81sv","10.2.1.15-81","9.0.0.10-28sv","10.2.0.7-34sv","10.2.2.1-90sv","10.2.2.2-92sv"],
-    ["10.2.1.15","9.0.0.10","10.2.2.0-88sv","10.2.3.0-1sv","8.6.0.1-1sv","10.0.0.1-1sv","10.1.0.1-1sv","SMA 10.2.1.15-81sv",
+  // SMA 100, narrowed to the trains the records' bounds name: 9.0.0, 10.2.0, 10.2.1 and 10.2.2 from 10.2.2.2 (2026-12-15).
+  // Most records write "X-Nsv and earlier"; the build after the dash is an ordered part, so a version without it is less
+  // precise than those bounds and is rejected. Some bounds have no build: CVE-2019-7481 and CVE-2019-7483 say "9.0.0.3 and
+  // earlier", and the matcher orders every 9.0.0.3-N above 9.0.0.3, so a 9.0.0.3 build would read not_listed although it
+  // is release 9.0.0.3; 9.0.0.3 is rejected (any build) and stays unverified. No other parseable bound lacks a build
+  // (CVE-2021-20016 "SMA100 build version 10.x" is unparsed). On 10.2.1 the bounds rise one release at a time (10.2.1.9-57sv
+  // in CVE-2023-44221, then 10.2.1.10-62sv, 10.2.1.13-72sv, 10.2.1.14-75sv, 10.2.1.15-81sv), each newer record naming the
+  // next release, so a later 10.2.1 build reading not_listed is the vendor's "and earlier" convention. 10.2.2 is a new
+  // train: no July 2025 record (CVE-2025-40596 to 40599, "10.2.1.15-81sv and earlier versions") names it, and the first
+  // 10.2.2 release any record names is 10.2.2.2-92sv (CVE-2025-40603). Nothing in the records says whether 10.2.2.0 or
+  // 10.2.2.1 carry the July fixes, so they are rejected and stay unverified; 10.2.2 is accepted from 10.2.2.2. 8.x, 10.0
+  // and 10.1 are named by no bound. pilot-cves.json has no SMA 100 entry (THIN); the pins below use sma100-cves.json.
+  X("sma100", String.raw`^(?:9\.0\.0\.(?:[0-24-9]|[1-9]\d)|10\.2\.[01]\.(?:0|[1-9]\d?)|10\.2\.2\.(?:[2-9]|[1-9]\d))-\d{1,3}(?:sv)?$`, "Firmware version and build as the appliance shows it, for example 10.2.1.15-81sv (leave off \"SMA\"). Most 9.0 and 10.2 releases work; 9.0.0.3, 10.2.2.0, 10.2.2.1, 8.x, 10.0 and 10.1 stay unverified.",
+    ["10.2.1.15-81sv","10.2.1.15-81","9.0.0.10-28sv","10.2.0.7-34sv","10.2.2.2-92sv","9.0.0.2-5sv","9.0.0.4-1sv","10.2.2.10-1sv"],
+    ["10.2.1.15","9.0.0.10","10.2.2.0-88sv","10.2.2.1-90sv","9.0.0.3-17sv","9.0.0.3-1","9.0.0.03-1sv","10.2.3.0-1sv","8.6.0.1-1sv","10.0.0.1-1sv","10.1.0.1-1sv","SMA 10.2.1.15-81sv",
      "v10.2.1.15-81sv","10.2.01.15-81sv","10.2.1.015-81sv","10.2.1.15-81SV","10.2.1.x","10.2.1.15-xxsv","10.2.1.15-81n",
      "10.2.1","10.2","10.2.1.15-81-sv","10.2.1.15_81sv","10.2.1.15 81sv"],
-    ["9.0","10.2","8.x","10.0","10.1"]),
+    ["9.0","10.2","8.x","10.0","10.1","9.0.0.3","10.2.2.0","10.2.2.1"]),
   X("notes-station-3", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part version from App Center, for example 3.9.12",
     ["3.9.12"],
     ["3.9.x","3.9","3.9.12.1","v3.9.12","3.9.12 ( 2024/02/26 )","3.912"]),
@@ -641,13 +653,14 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // - cisco-ios-software: records skip rebuilds inside a listed series (CVE-2017-6737 lists 15.0(2)EX2 and
 //   15.0(2)EX8 but not EX3 to EX5, which other records list) and skip whole trains and series between listed ones,
 //   so affected releases give not_listed.
-// - cisco-nexus-dashboard: records leave out releases their advisories call affected (CVE-2024-20281 lists 3.0(1f) but
-//   not 3.0(1i), which its same-day sibling records list, while its advisory covers all of 3.0; the 2026 hardening
-//   records start at 2.1 while their advisory says 4.2 and earlier), so 3.0(1i) and the 1.1 and 2.0 releases give
-//   not_listed.
+// - cisco-nexus-dashboard: the records list releases inconsistently. CVE-2024-20281 lists 3.0(1f) but not 3.0(1i),
+//   which the same-day CVE-2024-20282 and CVE-2024-20283 list; the September 2026 hardening records (CVE-2026-20322 and
+//   siblings) start at 2.1 while CVE-2026-20041 and CVE-2026-20042 (April 2026) list 1.1 and 2.0; and the hardening
+//   records mix the spellings 4.2.1 and 4.1(1g). So 3.0(1i) and the 1.1 and 2.0 releases give not_listed.
 // - cisco-prime-infrastructure: CVE-2022-20656 and CVE-2022-20657 list one or two releases per train (3.4.0 but not
-//   3.4.2, with 3.9.0 affected), so older maintenance releases give not_listed. A 3.10-only pattern waits on whether
-//   3.10 was affected by those two records.
+//   3.4.1 or 3.4.2, 3.9.0 but not 3.9.1), so older maintenance releases give not_listed. A 3.10-only pattern is
+//   blocked too: CVE-2026-20111 lists 3.10.6 Update 01 but not 3.10.6 Update 02 or 3.10.6 Security Update 03, which
+//   CVE-2026-20075 lists, and the 3.10 spellings mix 3.10, 3.10.0, 3.10_DP1, "Update NN" and "Security Update NN".
 // Fireware OS is held too (see N2b).
 // NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
 const HELD_NO_PATTERN = [
@@ -932,6 +945,15 @@ const FORTIPORTAL_NAMES = ["FortiPortal"];
 const SMA100_NAMES = ["SMA100", "SMA 100 Series", "SonicWall SMA100"];
 for (const [file, names, slug, id, version, accepted, want] of [
   ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2026-49938", "7.0.14", true, "affected"],
+  // "FortiPortal 7.0 all versions", data ends 7.0.14: a later 7.0 build is rejected, so unverified, not not_affected
+  ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2026-49938", "7.0.15", false, "unverified"],
+  // Pins an accepted contradiction between description and data. CVE-2024-35278's description says "7.2.4 through 7.2.0
+  // and 7.0.0 through 7.2.8"; its CNA data (default unaffected) says 7.2.0 to 7.2.4 and 7.0.0 to 7.0.8, so 7.0.9 to
+  // 7.0.14 and 7.2.5 to 7.2.8 read not_affected. The verdict follows the data, as "7.2.8" is most likely a typo for
+  // "7.0.8": (a) the first clause is already garbled (a reversed range); (b) the data's bounds 7.2.4 and 7.0.8 equal the
+  // "7.2.4 and below, 7.0.8 and below" bounds of CVE-2024-40590, from the same CNA two months later; (c) the data agrees
+  // with the readable half of the text. If the record's data changes, this pin fails and the reading is checked again.
+  ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2024-35278", "7.0.9", true, "not_affected"],
   // data ends 7.0.11
   ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2025-24470", "7.0.12", true, "not_affected"],
   // 7.2.0 listed alone
@@ -941,17 +963,23 @@ for (const [file, names, slug, id, version, accepted, want] of [
   ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2025-24470", "6.0.15", false, "unverified"],
   ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2023-48783", "5.3.8", false, "unverified"],
   ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40596", "10.2.1.15-81sv", true, "affected"],
-  // the named fix
-  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40596", "10.2.2.1-90sv", true, "not_listed"],
+  // above the record's only bound, on the 10.2.2 train from its first release a record names (10.2.2.2-92sv)
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40596", "10.2.2.2-92sv", true, "not_listed"],
   // several "and earlier" bounds on deep trains: soft train scope, "10.2.1.1-19sv and earlier" literally covers it
   ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2021-20038", "10.2.1.0-17sv", true, "unverified"],
-  // the 9.0 fix release, literally covered by "10.2.0.7-34sv and earlier"
+  // a later 9.0 build, literally covered by "10.2.0.7-34sv and earlier"
   ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2021-20035", "9.0.0.11-31sv", true, "unverified"],
-  // "9.0.0.3 and earlier": 10.x not affected
+  // "9.0.0.3 and earlier": 10.2 is above the bound
   ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2019-7481", "10.2.1.15-81sv", true, "not_listed"],
+  // "9.0.0.3 and earlier" has no build: a 9.0.0.3 build is release 9.0.0.3 but orders above the bound, so the pattern
+  // rejects 9.0.0.3 and it stays unverified; 9.0.0.2 is below the bound
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2019-7481", "9.0.0.3-17sv", false, "unverified"],
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2019-7481", "9.0.0.2-5sv", true, "affected"],
   ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40603", "10.2.2.2-92sv", true, "affected"],
-  // between the bound 10.2.1.15-81sv and the fix 10.2.2.1-90sv: rejected, so unverified
+  // 10.2.2 builds before 10.2.2.2: no record says whether they carry the fixes for "10.2.1.15-81sv and earlier
+  // versions", so they are rejected and stay unverified
   ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40596", "10.2.2.0-88sv", false, "unverified"],
+  ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2025-40596", "10.2.2.1-90sv", false, "unverified"],
 ] as const)
   test(`N5 evaluate: ${id} ${slug} ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
     const got = fixtureVerdict(file, [...names], slug, id, version);
