@@ -1467,6 +1467,58 @@ Deno.test("U4.7 r5 C-S1..S13 K-S1..S13 (+) schema: every field the output writes
   for (const f of files) assertSchema(f.json);
 });
 
+/** Walks a value against its schema node: every key of every nested object (counts, fix, coverage, data, rows) must be declared. */
+function assertDeclaredDeep(v: unknown, node: SchemaNode, where: string) {
+  const n: SchemaNode = node.$ref ? { ...(defs[node.$ref.replace("#/definitions/", "")] ?? {}), ...node } : node;
+  if (Array.isArray(v)) {
+    if (n.items) for (const [i, x] of v.entries()) assertDeclaredDeep(x, n.items, `${where}[${i}]`);
+    return;
+  }
+  if (v === null || typeof v !== "object") return;
+  const props = { ...(n.properties ?? {}) };
+  for (const a of n.allOf ?? []) Object.assign(props, defs[a.$ref.replace("#/definitions/", "")]?.properties ?? {});
+  if (Object.keys(props).length === 0) return;
+  for (const [k, x] of Object.entries(v as Json)) {
+    assert.ok(Object.hasOwn(props, k), `${where}: the output writes ${k} but the schema does not declare it`);
+    assertDeclaredDeep(x, props[k], `${where}.${k}`);
+  }
+}
+
+Deno.test("U4.7 r16 K-S1 C-N2 (-) schema: a run with history change rows writes only declared fields, at every nested level", async () => {
+  for (const mode of ["withdrawn", "moved"] as const) {
+    const h = await historyRuns();
+    try {
+      await h.check(T_RUN1);
+      if (mode === "withdrawn") {
+        await rewriteVendor(h.disk, "fortinet", (f) => {
+          const c = f.cves.find((x: Json) => x.id === CVE_A);
+          c.state = "withdrawn";
+          delete c.entries;
+        });
+      } else {
+        await Deno.writeFile(`${h.dir}/inventory.csv`, csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.6.1,60F,,", "Acme,fw-edge-02,Fortinet,FortiOS,7.2,,,"]));
+      }
+      const r = await h.check(T_RUN2);
+      const change = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
+      assert.ok(change && (change.change === "withdrawn" || change.change === "verdict_changed"), `${mode}: a change row was written`);
+      assertSchema(r.json);
+      assertDeclaredDeep(r.json, schema as unknown as SchemaNode, `file(${mode})`);
+    } finally {
+      removeAll(h.dir);
+    }
+  }
+});
+
+Deno.test("U4.7 r16 C-N1 (-) client spellings that differ only by case and have no valid row are merged to the first spelling in input_rows", async () => {
+  const res = await result([HEADER, "Zed,a,Fortinet,FortiOS,,,,", "ZED,b,Fortinet,FortiOS,,,,"]);
+  const files = await buildClientFiles(res, await header());
+  const zed = files.filter((f) => f.client !== null && f.client.toLowerCase() === "zed");
+  assert.equal(zed.length, 1, "one file for the client");
+  const rows = (zed[0].json as Json).input_rows as Json[];
+  assert.deepEqual(rows.map((x) => x.client), ["Zed", "Zed"]);
+  assert.equal(zed[0].client, "Zed");
+});
+
 Deno.test("U4.7 r5 K-S14 (+) CSV: each data column carries its own value, and data_as_of is the last ingest, not the index time", async () => {
   const res = await result(HAPPY_ROWS);
   const hdr = await header();
