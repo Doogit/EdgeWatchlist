@@ -53,6 +53,8 @@ export type Entry = {
   cve: string | null;
   /** Device-level rows only: the reason code that made the whole device unverified. */
   code?: string | null;
+  /** The vendor slugs of the vendor files the entry was last seen against; the vanished check reads these files. Optional (older files). */
+  vendors?: string[];
   verdict: string;
   priority: string | null;
   record_updated_at: string | null;
@@ -162,6 +164,7 @@ function validEntry(e: unknown): boolean {
   if (!isObj(e)) return false;
   if (!(e.cve === null || (isStr(e.cve) && CVE_ID.test(e.cve)))) return false;
   if (e.code !== undefined && !isStrOrNull(e.code)) return false;
+  if (e.vendors !== undefined && !(Array.isArray(e.vendors) && e.vendors.every(isStr))) return false;
   if (!isStr(e.verdict) || !isStr(e.first_seen) || !isStr(e.last_seen)) return false;
   for (const k of ["priority", "record_updated_at", "withdrawn_at", "acknowledged_at", "note"]) if (!isStrOrNull(e[k])) return false;
   return Array.isArray(e.events) && e.events.every((x) => isObj(x) && isStr(x.at) && isStr(x.change));
@@ -176,13 +179,16 @@ function parseState(bytes: Uint8Array): Parsed {
     return { ok: false, newer: null };
   }
   if (!isObj(v) || !isStr(v.schema_version)) return { ok: false, newer: null };
-  const major = /^([1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(v.schema_version)?.[1];
-  if (major === undefined) return { ok: false, newer: null };
-  if (major !== "1") return { ok: false, newer: v.schema_version };
-  if (!isStr(v.client) || !isStr(v.client_key) || !isStr(v.updated_at) || !isStrOrNull(v.last_run_at ?? null)) return { ok: false, newer: null };
-  if (!Array.isArray(v.devices)) return { ok: false, newer: null };
+  const m = /^([1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(v.schema_version);
+  if (m === null) return { ok: false, newer: null };
+  if (m[1] !== "1") return { ok: false, newer: v.schema_version };
+  // A later 1.x minor may hold a shape this CLI does not know: refuse it like a newer version rather than read it
+  // as corrupt (the run would fall back to the .bak and write older content over the newer file).
+  const bad: Parsed = { ok: false, newer: m[2] === "0" ? null : v.schema_version };
+  if (!isStr(v.client) || !isStr(v.client_key) || !isStr(v.updated_at) || !isStrOrNull(v.last_run_at ?? null)) return bad;
+  if (!Array.isArray(v.devices)) return bad;
   for (const d of v.devices) {
-    if (!isObj(d) || !isStr(d.device) || !isStr(d.key) || !Array.isArray(d.entries) || !d.entries.every(validEntry)) return { ok: false, newer: null };
+    if (!isObj(d) || !isStr(d.device) || !isStr(d.key) || !Array.isArray(d.entries) || !d.entries.every(validEntry)) return bad;
   }
   if (v.last_run_at === undefined) v.last_run_at = null;
   return { ok: true, file: v as unknown as StateFile };
@@ -440,26 +446,33 @@ async function readVendorIds(store: Store): Promise<{ withdrawn: string[]; byVen
 }
 
 /**
- * The CVE ids a device's own vendor file(s) hold, or null when the vanished check cannot run for it: the
- * vendor is not found in the catalog, or a vendor file it would be matched against was not read or is invalid
- * (ARCHITECTURE 4.1: a CVE vanishes from the device's vendor file, not from every file). Several vendors that
- * share the CSV vendor string: those that know the product, as `check` does; all of them if none does.
+ * The vendor slugs a device's row is matched against (ARCHITECTURE 4.1: a CVE vanishes from the vendor file it
+ * was seen in, not from every file): empty when the vendor is not in the catalog, null when the catalog cannot be
+ * read. Several vendors that share the CSV vendor string: those that know the product, as `check` does; all of
+ * them if none does. An entry stores these slugs, so a later vendor change of the device does not move it.
  */
-function presenceFor(row: ValidRow, byVendor: Map<string, Set<string>> | null, catalog: CatalogVendor[] | null, cache: Map<string, Set<string>>): Set<string> | null {
-  if (byVendor === null || catalog === null) return null;
+function vendorSlugsFor(row: ValidRow, catalog: CatalogVendor[] | null): string[] | null {
+  if (catalog === null) return null;
   const key = keyOf(row.vendor);
   const cands = catalog.filter((v) => v.names.has(key));
-  if (cands.length === 0) return null;
   const pkey = keyOf(row.product);
   const own = cands.filter((v) => v.products.has(pkey));
-  const use = own.length > 0 ? own : cands;
-  const id = use.map((v) => v.slug).sort().join("\u0000");
+  return (own.length > 0 ? own : cands).map((v) => v.slug).sort();
+}
+
+/** The CVE ids in the given vendors' files, or null when one of those files was not read or is invalid. */
+function presenceOf(slugs: readonly string[], byVendor: Map<string, Set<string>> | null, cache: Map<string, Set<string> | null>): Set<string> | null {
+  if (byVendor === null) return null;
+  const id = slugs.join("\u0000");
   const hit = cache.get(id);
-  if (hit) return hit;
-  const union = new Set<string>();
-  for (const v of use) {
-    const s = byVendor.get(v.slug);
-    if (!s) return null;
+  if (hit !== undefined) return hit;
+  let union: Set<string> | null = new Set<string>();
+  for (const slug of slugs) {
+    const s = byVendor.get(slug);
+    if (!s) {
+      union = null;
+      break;
+    }
     for (const c of s) union.add(c);
   }
   cache.set(id, union);
@@ -494,7 +507,7 @@ const rowOf = (line: number, e: Entry, change: Change | null): HistoryRow => ({
   withdrawn_at: e.withdrawn_at,
 });
 
-const VANISHED_REASON = "this CVE was reported for this device before and is in no vendor file of the local data any more; check the vendor's advisory";
+const VANISHED_REASON = "this CVE was reported for this device before and is no longer in this device's vendor file of the local data; check the vendor's advisory";
 
 const RANK = new Map([["act", 3], ["schedule", 2], ["track", 1]]);
 
@@ -518,7 +531,8 @@ function applyDevice(
   prevRun: string | null,
   rows: HistoryRow[],
   withdrawn: ReadonlySet<string>,
-  present: ReadonlySet<string> | null,
+  slugs: readonly string[] | null,
+  presenceOfSlugs: (slugs: readonly string[]) => ReadonlySet<string> | null,
   vanished: (cve: string, row: ValidRow) => CheckItem,
   skipped: { n: number },
 ): number {
@@ -564,6 +578,7 @@ function applyDevice(
     else if (e.priority !== level) change = "priority_changed";
     else if (it.updated_at !== null && e.record_updated_at !== null && it.updated_at !== e.record_updated_at) change = "record_updated";
     const prevLevel = e.priority;
+    if (slugs !== null && slugs.length > 0) e.vendors = [...slugs];
     e.verdict = it.verdict;
     e.priority = level;
     if (it.updated_at !== null) e.record_updated_at = it.updated_at;
@@ -583,10 +598,14 @@ function applyDevice(
   const inItems = new Set(d.items.map((i) => i.cve));
   const canLose = (e: Entry): boolean =>
     e.cve !== null && !inItems.has(e.cve) && !withdrawn.has(e.cve) && e.withdrawn_at === null && (e.verdict === "affected" || e.verdict === "unverified");
-  if (present === null || noVanishSweep(d)) {
+  // A vendor not in the catalog leaves the device unverified in the check itself; the sync cannot change that, so
+  // it is not a skipped check and gets no warning.
+  if (slugs !== null && slugs.length === 0) return added;
+  if (slugs === null || noVanishSweep(d)) {
     if (ds.entries.some(canLose)) skipped.n++;
     return added;
   }
+  let unchecked = false;
   // D-59: a CVE this device's history holds as affected or unverified that is in none of its vendor's files any
   // more (and not withdrawn) is unverified, never silently clean. The entry stays unverified, with a row each run,
   // until the CVE returns or is withdrawn. An ack is cleared like any other move to unverified.
@@ -594,8 +613,15 @@ function applyDevice(
   // item takes that place (check.ts add(), csv-spec section 10), so the count does not double.
   let ownMark = d.status === "unverified" && !d.items.some((i) => i.verdict === "unverified");
   for (const e of ds.entries) {
-    if (e.cve === null || inItems.has(e.cve) || present.has(e.cve) || withdrawn.has(e.cve) || e.withdrawn_at !== null) continue;
+    if (e.cve === null || inItems.has(e.cve) || withdrawn.has(e.cve) || e.withdrawn_at !== null) continue;
     if (e.verdict !== "affected" && e.verdict !== "unverified") continue;
+    // The files the entry was seen in (an older entry has none stored: the device's current vendor).
+    const present = presenceOfSlugs(e.vendors && e.vendors.length > 0 ? e.vendors : slugs);
+    if (present === null) {
+      unchecked = true;
+      continue;
+    }
+    if (present.has(e.cve)) continue;
     let change: Change | null = null;
     if (e.verdict !== "unverified") {
       change = "verdict_changed";
@@ -617,6 +643,7 @@ function applyDevice(
       added++;
     }
   }
+  if (unchecked) skipped.n++;
   return added;
 }
 
@@ -648,7 +675,8 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
         for (const id of ids.withdrawn) withdrawn.add(id);
         if (ids.byVendor !== null) signals = await loadSignals(opts.store, opts.now);
       }
-      const presenceCache = new Map<string, Set<string>>();
+      const presenceCache = new Map<string, Set<string> | null>();
+      const presenceOfSlugs = (slugs: readonly string[]) => presenceOf(slugs, ids.byVendor, presenceCache);
       const skipped = { n: 0 };
       const vanished = (cve: string, row: ValidRow): CheckItem => ({
         cve,
@@ -690,8 +718,9 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
         const lineOf = new Map<string, number>();
         for (const d of devices) {
           lineOf.set(keyOf(d.row.device), d.line);
-          const present = presenceFor(d.row, ids.byVendor, ids.catalog, presenceCache);
-          vanishedCount += applyDevice(file, d, at, prevRun, rows, withdrawn, present, vanished, skipped);
+          // Without a local data copy (no store) nothing can vanish: the slugs stay null, as before.
+          const slugs = ids.byVendor === null ? null : vendorSlugsFor(d.row, ids.catalog);
+          vanishedCount += applyDevice(file, d, at, prevRun, rows, withdrawn, slugs, presenceOfSlugs, vanished, skipped);
         }
         // D-47: a withdrawn CVE moves to withdrawn and is kept, on every device of the client.
         for (const ds of file.devices) {
