@@ -1,4 +1,6 @@
 // U2.10f: expected behaviour, written before the change (rule 2: never not_affected or not_listed by mistake).
+//   (Adversary rounds 1 and 2 widened this; see their sections below: any character outside letters, digits,
+//   space and `. _ ( ) + -`, a letter run outside the known exact words, two version runs, wildcard parts.)
 //   An exact rule whose value as stored is a list (`,` or `;`), a wildcard part beyond a single trailing `.x`
 //   (`7.x.x`, `7.4.x.x`, QNAP `c5.x.x`), a range word PROSE misses (`upto`, `until`, `till`, `onward(s)`, `from`,
 //   `since`, `to`, `lower`, `higher`, `less`, `greater`, `newer`, `except`, `latest`), a `v` prefix the clean does
@@ -316,8 +318,8 @@ const ADV_SHAPES: [string, string, string][] = [
   ["'..'", "7.0.0..7.0.6", "7.0.3"],
   ["'...'", "7.0.0...7.0.6", "7.0.3"],
   ["two runs with a space", "7.0.0 7.0.6", "7.0.3"],
-  ["two three-part runs with '-'", "7.0.0-7.0.6", "7.0.3"],
-  ["two three-part runs with ' - '", "7.0.0 - 7.0.6", "7.0.3"],
+  ["two runs with the same major and '-'", "7.0.0-7.0.6", "7.0.3"],
+  ["two runs with ' - '", "7.0.0 - 7.0.6", "7.0.3"],
   // S1: kill the mutants the adversary left alive (these already pass at the first build)
   ["'*' wildcard part in the middle", "7.*.*", "7.4.3"],
   ["'x' wildcard part at the end after '-'", "7.0-x", "7.0.3"],
@@ -345,7 +347,7 @@ test("(-) adversary clauses leave single releases alone: Cisco letter suffixes, 
     assert.equal(status(e, value), "affected", `${value} matches itself`);
     assert.equal(status(e, "99.9.9"), "not_listed", `99.9.9 against ${value}`);
   }
-  // A dash between a release and a build number, or between runs shorter than three parts, is no range.
+  // A dash between a release and a build number is no range.
   const sw = synth("SonicWall", "SonicOS", [affected("7.0.1-5035")], "unaffected");
   assert.equal(status(sw, "7.0.1-5035"), "affected");
   assert.equal(status(sw, "7.0.1-5036"), "not_affected");
@@ -367,4 +369,156 @@ test("(+/-) N3 safe-version table: an unaffected unread exact beside a fix range
   // The same entry with a readable unaffected exact is clear from the fix.
   const readable = forti([{ version: "7.4.0", lessThan: "7.4.3", status: "affected", versionType: "semver" }, { version: "7.4.4", status: "unaffected" }], "unaffected");
   assert.equal(table([[readable]]).find((x) => x.train === "7.4")?.status, "clear_from");
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Pre-push adversary round 2 (U2.10f). Each value is stored as an exact. At 418b9d4 each gave not_affected
+// under default unaffected for both versions below (not_listed under default none); now each is unverified.
+// A word list never closes the set of English, foreign and glued words, so every letter run in an exact must be
+// a known exact word (src/exact-words.ts); any other word makes the exact unread.
+// ---------------------------------------------------------------------------------------------------------
+
+const ADV2_SHAPES: [string, string, string][] = [
+  // [group, exact value, an installed version the value names]
+  // M-A: two version runs
+  ["M-A '-' between runs of different majors", "6.4.9-7.0.1", "6.4.10"],
+  ["M-A product names around ' - '", "FortiOS 7.0.1 - FortiOS 7.0.6", "7.0.3"],
+  ["M-A two products, no separator", "FortiOS 7.2.1 FortiProxy 7.2.0", "7.2.0"],
+  ["M-A foreign 'und'", "7.2.1 und 7.2.0", "7.2.0"],
+  ["M-A '_' between runs", "7.0.0_7.0.6", "7.0.3"],
+  ["M-A '+' between runs", "7.0.0+7.0.6", "7.0.3"],
+  ["M-A 'v' prefix on both runs", "v7.0.0-v7.0.6", "7.0.3"],
+  ["M-A 'R' prefix on both runs", "R7.0.0-R7.0.6", "7.0.3"],
+  ["M-A zero-padded first major", "07.0.0-7.0.6", "7.0.3"],
+  ["M-A bare major, '-', same major", "7-7.0.6", "7.0.3"],
+  ["M-A SonicWall release-build range", "7.0.1-5035-7.0.1-5050", "7.0.1-5040"],
+  // M-B: words outside the known exact words (glued, English, foreign, made up)
+  ["M-B 'to' glued to a run", "7.0.0 to7.0.6", "7.0.3"],
+  ["M-B 'pre' glued to a run", "pre7.0.6", "7.0.5"],
+  ["M-B words joined by '_'", "7.0.0_and_later", "7.0.3"],
+  ["M-B English 'at least'", "at least 7.0.6", "7.0.7"],
+  ["M-B English 'lt'", "lt 7.0.6", "7.0.5"],
+  ["M-B English 'gte'", "gte 7.0.6", "7.0.7"],
+  ["M-B English 'under'", "under 7.0.6", "7.0.5"],
+  ["M-B English 'after'", "after 7.0.6", "7.0.7"],
+  ["M-B English 'releases'", "7.0 releases", "7.0.3"],
+  ["M-B English 'builds'", "7.0 builds", "7.0.3"],
+  ["M-B English 'including'", "including 7.0.6", "7.0.6"],
+  ["M-B German 'bis'", "bis 7.0.6", "7.0.5"],
+  ["M-B Spanish 'hasta'", "hasta 7.0.6", "7.0.5"],
+  ["M-B German 'ab'", "ab 7.0.6", "7.0.7"],
+  ["M-B French 'depuis'", "depuis 7.0.6", "7.0.7"],
+  ["M-B a word in no list", "7.0.6 zzzq", "7.0.5"],
+  // M-C: wildcard parts
+  ["M-C '_x' part", "7.0_x", "7.0.3"],
+  ["M-C '+x' part", "7.0+x", "7.0.3"],
+  ["M-C '(x)' part", "7.0(x)", "7.0.3"],
+  ["M-C '(n)' part", "7.0(n)", "7.0.3"],
+  ["M-C 'nn' part", "7.0.nn", "7.0.3"],
+  ["M-C trailing '_'", "7.0_", "7.0"],
+  // S1: mutant killers (these already give unverified at 418b9d4)
+  ["S1 spaced 'x' part", "7.0 x", "7.0.3"],
+  ["S1 'x' part before '-'", "7.0.x-1", "7.0.3"],
+  ["S1 'n' part before a space", "7.0.n GA", "7.0.3"],
+  ["S1 'inclusive'", "7.0.6 inclusive", "7.0.6"],
+  ["S1 two spaces between runs", "7.0.0  7.0.6", "7.0.3"],
+];
+
+for (const [group, value, installed] of ADV2_SHAPES) {
+  test(`(+) adversary r2 ${group}: affected exact ${JSON.stringify(value)} gives unverified for ${installed} and 1.0.0, default none and default unaffected`, () => {
+    for (const d of [undefined, "unaffected"]) {
+      const e = forti([affected(value)], d);
+      assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `${JSON.stringify(value)} is stored as an exact`);
+      assertUnread(e, "1.0.0");
+      assertUnread(e, installed);
+    }
+  });
+}
+
+test("(+/-) adversary r2 S1: QNAP installed 'Build N.M' and 'BLD' in any case are unverified", () => {
+  const e = qnap([affected("5.1.0")]);
+  for (const v of ["5.2.0.2737 Build 20240101.1", "5.2.0.2737 BUILD 20240101.1", "5.2.0.2737 beta BLD 20240101"]) {
+    const verdict = run(e, v);
+    assert.equal(verdict.status, "unverified", `${v}: ${verdict.reason}`);
+    assert.equal(verdict.reason, "version format not recognised", v);
+  }
+  assert.equal(status(e, "5.2.0.2737 build 20240101"), "not_affected");
+});
+
+test("(+/-) adversary r2 S1 safe-version table: an unaffected unread exact alone in its CVE, and a QNAP-only unread spelling, make the train unparsed", () => {
+  // Alone in its CVE: no fix range in that entry, only an unaffected list.
+  const alone = table([[fix74], [forti([{ version: "7.4.3, 7.4.4", status: "unaffected" }], "unaffected")]]).find((x) => x.train === "7.4");
+  assert.equal(alone?.status, "unparsed", "unaffected unread exact alone");
+  assert.equal(alone?.lowest_clear, null);
+  // QNAP: '_' and 'bld' are unread only for QNAP's profile.
+  const QTS = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,4}$`;
+  const qtsTable = (extra: NormalizedEntry[][]) =>
+    buildSafeVersionTable({
+      product: { id: "qts", vendor: "QNAP Systems Inc.", versionPattern: QTS },
+      cves: [[qnap([{ version: "5.2.0.0", lessThan: "5.2.0.2737", status: "affected", versionType: "custom" }])], ...extra].map((entries, i) => ({ id: `CVE-2026-${2000 + i}`, entries })),
+      unmappedCount: 0,
+      asOf: "2026-12-15",
+      coverage: { since: "2026-01-01", plus_kev: true },
+    });
+  const base = qtsTable([]).find((x) => x.train === "5.2");
+  assert.equal(base?.status, "clear_from", "without the unread exact the train is clear");
+  for (const value of ["5.2.0.2737_20240101", "5.2.0.2737 beta bld 20240101"]) {
+    const r = qtsTable([[qnap([{ version: value, status: "unaffected" }])]]).find((x) => x.train === "5.2");
+    assert.equal(r?.status, "unparsed", `${value}: status`);
+    assert.equal(r?.lowest_clear, null, `${value}: lowest_clear`);
+  }
+});
+
+test("(-) adversary r2 S2/N3: real single releases with words, brackets or builds stay equality-matched", () => {
+  const phone = synth("Cisco", "Cisco IP Phone", [affected("10.4(1)SR2 3rd Party")], "unaffected");
+  assert.equal(status(phone, "10.4(1)SR2 3rd Party"), "affected");
+  assert.equal(status(phone, "10.4(1)SR3 3rd Party"), "not_affected");
+  for (const value of ["7.1.1-7058", "7.3.3-7015", "10.2.1.13-72"]) {
+    const sw = synth("SonicWall", "SonicOS", [affected(value)], "unaffected");
+    assert.equal(status(sw, value), "affected", `${value} matches itself`);
+    assert.equal(status(sw, "1.0.0"), "not_affected", `1.0.0 against ${value}`);
+  }
+});
+
+test("(-) adversary r2 S2: the shape rules alone do not read 'SMA 100 10.2.1.13-72' as two runs (a bare number before a dotted run)", async () => {
+  const { UNREAD_EXACT } = await import("../src/types.ts");
+  assert.equal(UNREAD_EXACT.test("SMA 100 10.2.1.13-72"), false);
+  assert.equal(UNREAD_EXACT.test("100 10.2.1.13-72"), false);
+});
+
+test("(+/-) known exact words: every letter run of every exact the real fixtures read as one release is a known word", async () => {
+  // A variable path, so this test fails by assertion (not a load error) before src/exact-words.ts exists.
+  const path = "../src/exact-words.ts";
+  const mod = await import(path).catch(() => undefined);
+  assert.ok(mod?.KNOWN_EXACT_WORDS instanceof Set, "src/exact-words.ts exports KNOWN_EXACT_WORDS");
+  const words: Set<string> = mod.KNOWN_EXACT_WORDS;
+  const { unreadExact } = await import("../src/evaluate.ts");
+  const { profileFor } = await import("../src/profiles.ts");
+  // The set is lower case and sorted as committed.
+  for (const w of words) assert.match(w, /^[a-z]+$/, `word ${JSON.stringify(w)}`);
+  assert.deepEqual([...words], [...words].sort(), "sorted");
+  for (const w of ["to", "from", "until", "and", "or", "versions", "below", "fortios", "fortiproxy", "pfsense", "suricata", "package"]) assert.equal(words.has(w), false, `${w} is not a known exact word`);
+  const dir = new URL("../fixtures/", import.meta.url);
+  const { readdirSync } = await import("node:fs");
+  let checked = 0;
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".json"))) {
+    const j = JSON.parse(readFileSync(new URL(f, dir), "utf8"));
+    const recs: { id?: string; filedByVendor?: boolean; affected?: CnaAffected[] }[] = Array.isArray(j) ? j : [{ id: f, affected: j.containers.cna.affected }];
+    for (const r of recs)
+      for (const a of r.affected ?? []) {
+        let e: NormalizedEntry;
+        try {
+          e = normalizeEntry(a, { filedByVendor: r.filedByVendor ?? true });
+        } catch {
+          continue;
+        }
+        for (const rule of e.rules) {
+          if (rule.kind !== "exact" || typeof rule.value !== "string") continue;
+          if (unreadExact(rule.value, profileFor(a.vendor))) continue;
+          for (const w of rule.value.match(/[A-Za-z]+/g) ?? []) assert.ok(words.has(w.toLowerCase()), `${f} ${r.id}: ${JSON.stringify(rule.value)} word ${w}`);
+          checked++;
+        }
+      }
+  }
+  assert.ok(checked > 100, `checked ${checked} exacts`);
 });
