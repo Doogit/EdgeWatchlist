@@ -31,8 +31,10 @@ const orderableWith = (s: fc.Arbitrary<string>) =>
   fc.tuple(comp, fc.array(fc.tuple(s, comp), { maxLength: 5 })).map(([head, rest]) => head + rest.map(([x, c]) => x + c).join(""));
 const orderable = orderableWith(sep);
 // QNAP writes no "+": since U2.10e its clean turns " build N" into "+N" and compares that as the build,
-// so a "+" in a QNAP core would be read as a build. QNAP cores use the other separators.
-const qnapOrderable = orderableWith(fc.constantFrom(".", ".", ".", "-", "_"));
+// so a "+" in a QNAP core would be read as a build. Nor "_": QNAP writes it only before an app build date
+// ("4.4.0.16_20240819"), which would read as a later version, so since U2.10e review r10 a QNAP value or installed
+// version with "_" is unverified. QNAP cores use the other separators.
+const qnapOrderable = orderableWith(fc.constantFrom(".", ".", ".", "-"));
 const coreFor = (id: string) => (id === "qnap" ? qnapOrderable : orderable);
 
 /** The same, optionally followed by a pre-release tag ("2.8.0-rc1", "1.2beta", "7.0.PREVIEW.2"). */
