@@ -1452,3 +1452,168 @@ Deno.test("U4.6 r7 K-N2 (-): ack refuses a note with a bidi control character", 
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// 12. r8: an entry is checked against the vendor file it was seen in; the skip paths of the vanished check
+
+type Store8 = Awaited<ReturnType<typeof checkStore>>;
+const FORTI = "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,";
+const SONIC = "Acme,fw-edge-01,SonicWall,SonicOS,7.3.4-7100,,,";
+
+async function runRow(dir: string, store: Store8, line: string, at: Date, warn: string[] = []): Promise<{ history: HistoryView | undefined; items: CheckItem[] }> {
+  let history: HistoryView | undefined;
+  const r = await runCheck({
+    csv: csv([HEADER, line]),
+    store,
+    now: fresh,
+    stateWriter: fileStateWriter({ dir, now: () => at, store, warn: (m) => warn.push(m) }),
+    outputWriter: { write: (_r, h) => { history = h as HistoryView; } },
+  });
+  assert.ok(r.ok);
+  return { history, items: r.result.devices[0].items };
+}
+const vanishedItems = (items: CheckItem[]) => items.filter((i) => i.code === "record_vanished");
+const day8 = (i: number) => new Date(Date.UTC(2026, 11, 10 + i, 10));
+
+Deno.test("U4.6 r8 C-S1/K-S1 (-) rule 2, ARCH 7.2: a device that moves to another vendor's product keeps the old vendor's CVE untouched, with no row, on every run", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    for (let i = 1; i <= 3; i++) {
+      const { history, items } = await runRow(dir, store, SONIC, day8(i));
+      assert.equal(vanishedItems(items).length, 0, `run ${i + 1}`);
+      assert.equal(history?.get(2, CVE_X), undefined, `run ${i + 1}`);
+      assert.equal(entryX(dir).verdict, "affected");
+    }
+  });
+});
+
+Deno.test("U4.6 r8 C-S1/K-S1 (+): after the move, a CVE that leaves the old vendor's own file still vanishes, and the reason names the device's vendor file", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    await runRow(dir, store, SONIC, day8(1));
+    await dropCve(store);
+    const { history, items } = await runRow(dir, store, SONIC, day8(2));
+    assert.equal(vanishedItems(items).length, 1);
+    assert.equal(entryX(dir).verdict, "unverified");
+    assert.equal(history?.get(2, CVE_X)?.change, "verdict_changed");
+    const reason = vanishedItems(items)[0].reason;
+    assert.doesNotMatch(reason, /in no vendor file/);
+    assert.match(reason, /no longer in this device's vendor file/);
+  });
+});
+
+Deno.test("U4.6 r8 C-S2/K-S2 (-) rule 2: own vendor out of sync with the CVE dropped does not make it vanish; a warning says so", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    await dropCve(store);
+    const index = decode(store.read(LOCAL_INDEX) as Uint8Array);
+    index.out_of_sync = ["fortinet"];
+    store.write(LOCAL_INDEX, encode(index));
+    const warn: string[] = [];
+    const { items } = await runRow(dir, store, FORTI, day8(1), warn);
+    assert.equal(vanishedItems(items).length, 0);
+    assert.equal(entryX(dir).verdict, "affected");
+    assert.ok(warn.some((w) => /vanish/.test(w)), warn.join("\n"));
+  });
+});
+
+Deno.test("U4.6 r8 C-S2/K-S2 (-) rule 2: a vendor file that does not match the index (vendor_file_mismatch) does not make a CVE vanish; a warning says so", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    await putVendorBytes(store, "fortinet", (b) => {
+      const f = decode(b);
+      f.cves = f.cves.filter((x: Json) => x.id !== CVE_X);
+      return encode(f);
+    }, false);
+    const warn: string[] = [];
+    const { items } = await runRow(dir, store, FORTI, day8(1), warn);
+    assert.equal(vanishedItems(items).length, 0);
+    assert.equal(entryX(dir).verdict, "affected");
+    assert.ok(warn.some((w) => /vanish/.test(w)), warn.join("\n"));
+  });
+});
+
+Deno.test("U4.6 r8 C-S2/K-S2 (-) rule 2: a vendor file that is missing from the local copy (vendor_file_missing) does not make a CVE vanish", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    const index = decode(store.read(LOCAL_INDEX) as Uint8Array);
+    store.files.delete(index.files.find((f: Json) => f.kind === "vendor" && f.name === "fortinet").path);
+    const warn: string[] = [];
+    const { items } = await runRow(dir, store, FORTI, day8(1), warn);
+    assert.equal(vanishedItems(items).length, 0);
+    assert.equal(entryX(dir).verdict, "affected");
+    assert.ok(warn.some((w) => /vanish/.test(w)), warn.join("\n"));
+  });
+});
+
+Deno.test("U4.6 r8 C-S2/K-S2 (+) rule 2: a device the resolve made unverified (version_pattern_failed) with a usable vendor file still loses a vanished CVE", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    await dropCve(store);
+    const { items } = await runRow(dir, store, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.x,,,", day8(1));
+    assert.equal(vanishedItems(items).length, 1);
+    assert.equal(entryX(dir).verdict, "unverified");
+  });
+});
+
+Deno.test("U4.6 r8 C-S2/K-S2: a product change inside the same vendor leaves a CVE still in the file untouched, and a dropped one vanishes", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    const same = await runRow(dir, store, "Acme,fw-edge-01,Fortinet,FortiMail,7.4.2,,,", day8(1));
+    assert.equal(vanishedItems(same.items).length, 0);
+    assert.equal(same.history?.get(2, CVE_X), undefined);
+    assert.equal(entryX(dir).verdict, "affected");
+    await dropCve(store);
+    const gone = await runRow(dir, store, "Acme,fw-edge-01,Fortinet,FortiMail,7.4.2,,,", day8(2));
+    assert.equal(vanishedItems(gone.items).length, 1);
+    assert.equal(entryX(dir).verdict, "unverified");
+  });
+});
+
+Deno.test("U4.6 r8 C-S2/K-S2/C-N2 (-): a vendor string not in the catalog leaves the entry untouched and gives no 'run sync' warning", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    await dropCve(store);
+    const warn: string[] = [];
+    const { items } = await runRow(dir, store, "Acme,fw-edge-01,Fortinett,FortiOS,7.2.5,,,", day8(1), warn);
+    assert.equal(vanishedItems(items).length, 0);
+    assert.equal(entryX(dir).verdict, "affected");
+    assert.ok(!warn.some((w) => /sync/.test(w)), warn.join("\n"));
+  });
+});
+
+Deno.test("U4.6 r8 K-N2 (-): a state file of a newer 1.x minor with an entry this CLI cannot read is refused like a newer version, and left as it is", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    const path = `${dir}/acme.json`;
+    const f = readJson(path);
+    f.schema_version = "1.1";
+    f.devices[0].entries[0].cve = "not-a-cve";
+    Deno.writeTextFileSync(path, JSON.stringify(f));
+    const before = Deno.readFileSync(path);
+    assert.throws(() => loadClient(dir, "Acme", "the client on line 2", () => {}), (e: unknown) => e instanceof StateError && /newer version/.test(e.message));
+    assert.deepEqual(Deno.readFileSync(path), before);
+  });
+});
+
+Deno.test("U4.6 r8 K-N2 (+): the same unreadable entry in a 1.0 file is still corrupt (read through the .bak)", async () => {
+  await withDir(async (dir) => {
+    await runOnce(dir, ACME_1(), T1);
+    await runOnce(dir, ACME_1(), T2);
+    const path = `${dir}/acme.json`;
+    const f = readJson(path);
+    f.devices[0].entries[0].cve = "not-a-cve";
+    Deno.writeTextFileSync(path, JSON.stringify(f));
+    const warn: string[] = [];
+    loadClient(dir, "Acme", "the client on line 2", (m) => warn.push(m));
+    assert.ok(warn.some((w) => /\.bak/.test(w)), warn.join("\n"));
+  });
+});
