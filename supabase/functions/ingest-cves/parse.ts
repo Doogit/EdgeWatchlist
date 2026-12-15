@@ -535,11 +535,14 @@ async function entryRow(
   // A single point ("X .. <= X": its unknown "< X" and the rule it was split from, which share one raw object)
   // counts as an exact, as in normalizeEntry. Under default affected the "< X" is dropped, and a QNAP point
   // with a build is a range, so the points are found in the entry normalised without its default, and matched
-  // by their statement's text.
+  // by their statement's text. The text does not say "<" or "<=", so only the rules a point gives (an exact, or a
+  // QNAP range that includes its upper bound) count: an empty "X .. < X" (unparsed) or "X .. < X build N" (the
+  // earlier builds) with the same text is no point (review r10 S1).
   const statement = (r: Rule) => JSON.stringify([r.raw?.version, r.raw?.upper]);
   const pointRules = n.defaultStatus === "affected" ? normalize({ ...cnaAffected(a), defaultStatus: undefined }, { filedByVendor, partialList }).rules : n.rules;
   const points = new Set(pointRules.filter((r) => r.parser === SINGLE_POINT_PARSER).map(statement));
-  const point = (r: Rule) => r.parser === SINGLE_POINT_PARSER || points.has(statement(r));
+  const point = (r: Rule) =>
+    r.parser === SINGLE_POINT_PARSER || (points.has(statement(r)) && (r.kind === "exact" || (r.kind === "range" && r.hiInclusive === true)));
   return {
     container,
     vendor_raw: clip(a.vendor ?? "", LIMITS.maxIssueText),
