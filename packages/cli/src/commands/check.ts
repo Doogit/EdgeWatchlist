@@ -129,8 +129,8 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     if (e instanceof OutputWriteError || e instanceof OutputCollisionError || seen.outputFailed) console.error("check: the history was not saved");
     // The history step failed after the output was written: a re-run is safe, and the message names no path.
     // Clients are saved one after another, so an earlier one may be saved already (ARCHITECTURE 7.2, known limits).
-    else if (seen.saveFailed && !(e instanceof StateError)) {
-      console.error("check: the history was not saved");
+    else if (seen.saveFailed) {
+      if (!(e instanceof StateError)) console.error("check: the history was not saved");
       console.error("Clients are saved one after another, so the history of an earlier client may be saved.");
     }
     // A failure at the state step (any kind) stops before the output is written; one at the save comes after it.
