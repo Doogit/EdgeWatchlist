@@ -391,7 +391,7 @@ Deno.test("U4.7 D-48 (+): a product not in the catalog carries the issue link, w
   const [x] = (f.json as Json).input_rows;
   assert.equal(x.issue_url, ISSUE_URL);
   for (const v of ["Zebra", "secret", "Nope", "Nothing", "1.0.0"]) assert.ok(!ISSUE_URL.includes(v));
-  assert.match(ISSUE_URL, /^https:\/\/github\.com\/Doogit\/EdgeWatchlist\/issues\/new/);
+  assert.equal(ISSUE_URL, "https://github.com/Doogit/EdgeWatchlist/issues/new?template=product-not-in-catalog.md");
 });
 
 Deno.test("U4.7 (+) ARCHITECTURE 5.1: a later_than hint says the fix is in this release line", () => {

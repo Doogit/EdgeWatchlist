@@ -411,7 +411,7 @@
       "verdict": "unverified",
       "code": "vendor_product_unknown",
       "reason": "vendor/product not in catalog",
-      "issue_url": "https://github.com/Doogit/EdgeWatchlist/issues/new"
+      "issue_url": "https://github.com/Doogit/EdgeWatchlist/issues/new?template=product-not-in-catalog.md"
     }
   ],
   "warnings": []

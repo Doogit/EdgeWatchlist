@@ -375,7 +375,7 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     rows,
     // Input rows that map to no device (csv-spec): never dropped. An example of a product not in the catalog (csv-spec).
     input_rows: [
-      { line: 5, client: DEVICE.client, device: "fw-branch-02", vendor: "Fortinet", product: "FortiExample", version: "1.0", model: null, verdict: "unverified", code: "vendor_product_unknown", reason: "vendor/product not in catalog", issue_url: "https://github.com/Doogit/EdgeWatchlist/issues/new" },
+      { line: 5, client: DEVICE.client, device: "fw-branch-02", vendor: "Fortinet", product: "FortiExample", version: "1.0", model: null, verdict: "unverified", code: "vendor_product_unknown", reason: "vendor/product not in catalog", issue_url: "https://github.com/Doogit/EdgeWatchlist/issues/new?template=product-not-in-catalog.md" },
     ],
     warnings: [],
   };
