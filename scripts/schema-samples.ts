@@ -26,7 +26,7 @@ import { buildSafeVersionTable } from "../packages/matcher/src/safe-versions.ts"
 import type { SafeVersionRow } from "../packages/matcher/src/safe-versions.ts";
 import type { CnaAffected, Rule } from "../packages/matcher/src/types.ts";
 import { RULES_FORMAT } from "../packages/matcher/src/version.ts";
-import { type Catalog, parseRecord } from "../supabase/functions/ingest-cves/parse.ts";
+import { type Catalog, type EntryRow, parseRecord } from "../supabase/functions/ingest-cves/parse.ts";
 
 export const SAMPLE_KINDS = ["index", "catalog", "vendor", "signals", "safe-versions", "cli-output"] as const;
 export type SampleKind = (typeof SAMPLE_KINDS)[number];
@@ -173,6 +173,19 @@ function epssMap(): Map<string, { score: number; percentile: number; date: strin
   return out;
 }
 
+/**
+ * A vendor file's ADP notes, picked as worker/publish.ts picks them: ingest stores ADP entries with no vendor id
+ * (notes only, never matched), so an ADP entry belongs to this vendor's file when its vendor string, trimmed and
+ * without case, is one this record's CNA entries for the vendor use.
+ */
+export function adpNotesFor(entries: EntryRow[], vendorId: number): Obj[] {
+  const key = (s: string) => s.trim().toLowerCase();
+  const vendorRaws = new Set(entries.filter((e) => e.container === "cna" && e.vendor_id === vendorId).map((e) => key(e.vendor_raw)));
+  return entries
+    .filter((e) => e.container !== "cna" && vendorRaws.has(key(e.vendor_raw)))
+    .map((e) => ({ container: e.container, vendor_raw: e.vendor_raw, product_raw: e.product_raw, default_status: e.default_status, rules: e.rules }));
+}
+
 async function vendorSample(files: CatalogFile[], vendor: string, ids: string[]): Promise<Obj> {
   const { catalog, productSlug } = ingestCatalog(files);
   const vendorId = catalog.vendors.find((v) => v.slug === vendor)?.id;
@@ -226,10 +239,7 @@ async function vendorSample(files: CatalogFile[], vendor: string, ids: string[])
         has_unparsed: e.has_unparsed,
         exact_only: e.exact_only,
       })),
-      // ADP notes are per vendor too: only this vendor's entries.
-      adp_notes: row.entries
-        .filter((e) => e.container !== "cna" && e.vendor_id === vendorId)
-        .map((e) => ({ container: e.container, vendor_raw: e.vendor_raw, product_raw: e.product_raw, default_status: e.default_status, rules: e.rules })),
+      adp_notes: adpNotesFor(row.entries, vendorId),
     });
   }
   return {

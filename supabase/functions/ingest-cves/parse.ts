@@ -3,8 +3,9 @@
 // that fails becomes an invalid_record issue, never a silent drop. Only CNA
 // `affected` data decides anything (rule 6).
 
-import { NA, normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
-import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER } from "../../../packages/matcher/src/types.ts";
+import { NA, namesOneVersion, normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
+import { profileFor } from "../../../packages/matcher/src/profiles.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, SINGLE_POINT_PARSER, XR_MAINTENANCE_PARSER } from "../../../packages/matcher/src/types.ts";
 import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 
@@ -618,6 +619,18 @@ async function entryRow(
   partialList?: boolean,
 ): Promise<EntryRow> {
   const n = normalize(cnaAffected(a), { filedByVendor, partialList });
+  // A single point ("X .. <= X": its unknown "< X" and the rule it was split from, which share one raw object)
+  // counts as an exact, as in normalizeEntry. Under default affected the "< X" is dropped, and a QNAP point
+  // with a build is a range, so the points are found in the entry normalised without its default, and matched
+  // by their statement's text. The text does not say "<" or "<=", so only the rules a point gives (an exact, or a
+  // QNAP range that includes its upper bound) count: an empty "X .. < X" (unparsed) or "X .. < X build N" (the
+  // earlier builds) with the same text is no point.
+  const statement = (r: Rule) => JSON.stringify([r.raw?.version, r.raw?.upper]);
+  const pointRules = n.defaultStatus === "affected" ? normalize({ ...cnaAffected(a), defaultStatus: undefined }, { filedByVendor, partialList }).rules : n.rules;
+  const points = new Set(pointRules.filter((r) => r.parser === SINGLE_POINT_PARSER).map(statement));
+  const point = (r: Rule) =>
+    r.parser === SINGLE_POINT_PARSER || (points.has(statement(r)) && (r.kind === "exact" || (r.kind === "range" && r.hiInclusive === true)));
+  const profile = profileFor(a.vendor ?? "");
   return {
     container,
     vendor_raw: clip(a.vendor ?? "", LIMITS.maxIssueText),
@@ -628,16 +641,21 @@ async function entryRow(
     platforms: n.platforms ?? [],
     rules: n.rules,
     has_unparsed: n.rules.some((r) => r.kind === "unparsed"),
-    // At least one exact rule; the rest are exact, the D-26 rule, or inert (unaffected unparsed/unspecified,
-    // ignored by evaluate), as in normalizeEntry.
+    // At least one exact rule, single point, or statement naming one version or release (namesOneVersion: an
+    // unreadable unaffected exact, a QNAP range of builds of one release); the rest are those, the D-26 rule, the IOS
+    // XR maintenance band (a profile rule, not a CNA statement), or inert (unaffected unparsed/unspecified, ignored by
+    // evaluate), as in normalizeEntry.
     exact_only:
-      n.rules.some((r) => r.kind === "exact") &&
+      n.rules.some((r) => r.kind === "exact" || point(r) || namesOneVersion(r, profile)) &&
       n.rules.every(
         (r) =>
           r.kind === "exact" ||
+          point(r) ||
+          namesOneVersion(r, profile) ||
           r.parser === EXACT_ONLY_PARSER ||
           r.parser === PARTIAL_LIST_PARSER ||
           r.parser === OPEN_HEAD_PARSER ||
+          r.parser === XR_MAINTENANCE_PARSER ||
           ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected"),
       ),
     normalizer_version: NORMALIZER_VERSION,

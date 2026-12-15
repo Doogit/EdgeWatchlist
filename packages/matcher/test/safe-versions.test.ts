@@ -290,6 +290,15 @@ test("unparsed: data we could not read, an empty entries list, a status-unknown 
   expectRow(rowOf(four, "7.0"), "unparsed", null, null, 1, 0);
 });
 
+test("unparsed: a QNAP fix with a build ('< 5.5.6.5000 build 20240101') gives no version, since earlier builds of that release are affected", () => {
+  const product = { id: "file-station-5", vendor: "QNAP", versionPattern: String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,4}$` };
+  const fs = (upper: string) =>
+    normalizeEntry({ vendor: "QNAP", product: "File Station 5", defaultStatus: "unaffected", versions: [{ version: "5.5.0", lessThan: upper, status: "affected" }] });
+  // Positive control first: the same bound with no build is a first fix.
+  expectRow(rowOf(build([[fs("5.5.6.5000")]], { product }), "5.5"), "clear_from", "5.5.6.5000", "first_fixed", 1, 0);
+  expectRow(rowOf(build([[fs("5.5.6.5000 build 20240101")]], { product }), "5.5"), "unparsed", null, null, 1, 0);
+});
+
 test("unmapped: a vendor with unmapped product strings gives no version, ahead of every other cause", () => {
   const a = fortiOS([lt("7.0.0", "7.0.5")]);
   // Positive first: zero unmapped strings.

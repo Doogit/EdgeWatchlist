@@ -27,9 +27,15 @@ const comp = fc.tuple(num, fc.constantFrom("", "", "", "0", "00")).map(([n, z]) 
 const sep = fc.constantFrom(".", ".", ".", "-", "_", "+");
 
 /** A version isOrderable accepts: numeric components joined by . - _ or + ("7.3.3-7015", "2.0.2_1"). */
-const orderable = fc
-  .tuple(comp, fc.array(fc.tuple(sep, comp), { maxLength: 5 }))
-  .map(([head, rest]) => head + rest.map(([s, c]) => s + c).join(""));
+const orderableWith = (s: fc.Arbitrary<string>) =>
+  fc.tuple(comp, fc.array(fc.tuple(s, comp), { maxLength: 5 })).map(([head, rest]) => head + rest.map(([x, c]) => x + c).join(""));
+const orderable = orderableWith(sep);
+// QNAP writes no "+": since U2.10e its clean turns " build N" into "+N" and compares that as the build,
+// so a "+" in a QNAP core would be read as a build. Nor "_": QNAP writes it only before an app build date
+// ("4.4.0.16_20240819"), which would read as a later version, so since U2.10e review r10 a QNAP value or installed
+// version with "_" is unverified. QNAP cores use the other separators.
+const qnapOrderable = orderableWith(fc.constantFrom(".", ".", ".", "-"));
+const coreFor = (id: string) => (id === "qnap" ? qnapOrderable : orderable);
 
 /** The same, optionally followed by a pre-release tag ("2.8.0-rc1", "1.2beta", "7.0.PREVIEW.2"). */
 const preTag = fc
@@ -64,7 +70,7 @@ const DECOR: Record<string, fc.Arbitrary<Decor>> = {
   sonicwall: fc.tuple(vPrefix, fc.constantFrom("", "", "n", "sv", "N")).map(([d, s]): Decor => (c) => d(c + s)),
   // "QTS 5.1.8.2823 build 20240712", "QuTS hero h5.2.4", "QuTS cloud c5.2.4.3041".
   qnap: fc
-    .tuple(fc.constantFrom("", "QTS ", "QuTS hero h", "QuTS cloud c", "h"), fc.constantFrom("", " build 20240712"))
+    .tuple(fc.constantFrom("", "QTS ", "QuTS hero h", "QuTS cloud c", "h"), fc.constantFrom("", " build 20240712", " build 20240601"))
     .map(([p, b]): Decor => (c) => p + c + b),
   // "2.7.2-RELEASE", "2.7.2-RELEASE-p3", "2.8.1 CE", "26.07.1 Plus". Not both at once: the profile
   // strips "-RELEASE" only at the end, so "2.7.2-RELEASE CE" stays unorderable (it matches as
@@ -146,7 +152,7 @@ const toEntry = (e: EntrySpec, pad: boolean | ((s: Spec) => boolean) = false, or
 });
 
 /** An installed version in the profile's own format, kept with its numeric core. */
-const installedFor = (id: string) => fc.tuple(orderable, decorFor(id)).map(([core, d]) => ({ core, d }));
+const installedFor = (id: string) => fc.tuple(coreFor(id), decorFor(id)).map(([core, d]) => ({ core, d }));
 
 /**
  * An entry and an installed version for one profile. Half the entry's bounds and values are the
@@ -156,7 +162,7 @@ const caseFor = (ids: string[] = PROFILE_IDS) =>
   fc.constantFrom(...ids).chain((id) =>
     installedFor(id).chain((inst) => {
       const near = fc.constantFrom(inst.core, `${inst.core}.0`, `${inst.core}.1`, `${inst.core.match(/^\d+/)?.[0]}`);
-      return fc.tuple(entrySpec([id], fc.oneof(orderable, near)), fc.constant(inst));
+      return fc.tuple(entrySpec([id], fc.oneof(coreFor(id), near)), fc.constant(inst));
     }),
   );
 
@@ -287,11 +293,13 @@ test("property: numeric versions order like integer tuples padded with zeros", (
 });
 
 // Found while writing U2.14 and kept as a record, not a pass: with a letter suffix that is not a
-// pre-release tag, the order is not transitive ("1" < "1.zzz" < "1.0", yet "1" == "1.0"). The verdict
-// path never compares such strings (isOrderable gates every range comparison), so the total-order
+// pre-release tag, the order is not transitive ("1" < "1.zzz" < "1.0", yet "1" == "1.0"). isOrderable gates
+// every range comparison, but withinTrainSkip (U2.10e item 1) orders exact values that are not orderable, so the
+// verdict can depend on how a record spells one release ("3.3" or "3.3.0" beside "3.3.2" for an installed
+// "3.3 Patch 4": unverified or not_listed; both safe directions). The total-order
 // property above is narrowed to numeric and pre-release versions. Reported as a possible matcher bug.
 // Marked todo, so it reports without failing the run; when it passes, drop the todo.
-test("regression record: compare is transitive across non pre-release letter suffixes", { todo: "possible matcher bug, unreachable from evaluate today" }, () => {
+test("regression record: compare is transitive across non pre-release letter suffixes", { todo: "possible matcher bug, reaches a verdict only through withinTrainSkip's spelling dependence" }, () => {
   const intransitive = compareVersions("1", "1.zzz") < 0 && compareVersions("1.zzz", "1.0") < 0 && compareVersions("1", "1.0") === 0;
   assert.equal(intransitive, false, `"1" < "1.zzz" < "1.0" but "1" == "1.0"`);
 });
@@ -443,7 +451,7 @@ test("property: the order of a CVE's version statements, and of its entries, nev
     fc.property(
       fc.constantFrom(...PROFILE_IDS).chain((id) =>
         installedFor(id).chain((inst) =>
-          fc.tuple(fc.array(entrySpec([id], fc.oneof(orderable, fc.constant(inst.core))), { minLength: 2, maxLength: 4 }), fc.constant(inst)),
+          fc.tuple(fc.array(entrySpec([id], fc.oneof(coreFor(id), fc.constant(inst.core))), { minLength: 2, maxLength: 4 }), fc.constant(inst)),
         ),
       ),
       ([es, { core, d }]) => {
@@ -647,7 +655,10 @@ test("generators: every decorated installed version cleans to its orderable core
       fc.constantFrom(...PROFILE_IDS).chain((id) => fc.tuple(fc.constant(id), installedFor(id))),
       ([id, { core, d }]) => {
         const c = (profileById(id).clean ?? genericClean)(d(core));
-        assert.equal(c.value, core, `${id}: ${d(core)}`);
+        // QNAP keeps the build as "+N" (U2.10e).
+        const b = / build (\d+)$/.exec(d(core));
+        const build = id === "qnap" && b ? `+${b[1]}` : "";
+        assert.equal(c.value, core + build, `${id}: ${d(core)}`);
         assert.ok(isOrderable(c.value));
       },
     ),

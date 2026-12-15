@@ -177,10 +177,14 @@ test("(+) property over the pilot records: exact-only + default not affected + n
       const flagged = norm(raw, { filedByVendor: false });
       // Same test as the source's D-26 rule: an unaffected unparsed or unspecified rule is inert beside the exacts.
       const inert = (r: Rule) => (r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected";
+      // The IOS XR maintenance band is a profile rule added after the D-26 rule, not a CNA statement (U2.10e): it is
+      // left out of the exact-only test and checked apart.
+      const band = (rules: Rule[]) => rules.filter((r) => r.parser === "cisco:xr-maintenance");
+      const stated = (rules: Rule[]) => rules.filter((r) => r.parser !== "cisco:xr-maintenance");
       const isExactOnly =
         (raw.versions?.length ?? 0) > 0 &&
-        plain.rules.some((r) => r.kind === "exact") &&
-        plain.rules.every((r) => r.kind === "exact" || inert(r)) &&
+        stated(plain.rules).some((r) => r.kind === "exact") &&
+        stated(plain.rules).every((r) => r.kind === "exact" || inert(r)) &&
         plain.defaultStatus !== "affected";
       if (!isExactOnly) {
         other++;
@@ -188,9 +192,11 @@ test("(+) property over the pilot records: exact-only + default not affected + n
         continue;
       }
       exactOnly++;
-      assert.equal(flagged.rules.length, plain.rules.length + 1, `${f.id} ${raw.product}: one rule appended`);
-      assert.deepEqual(flagged.rules.slice(0, -1), plain.rules, `${f.id} ${raw.product}`);
-      assert.deepEqual(flagged.rules.at(-1), D26, `${f.id} ${raw.product}`);
+      assert.deepEqual(band(flagged.rules), band(plain.rules), `${f.id} ${raw.product}: the same band`);
+      const s = stated(flagged.rules);
+      assert.equal(s.length, stated(plain.rules).length + 1, `${f.id} ${raw.product}: one rule appended`);
+      assert.deepEqual(s.slice(0, -1), stated(plain.rules), `${f.id} ${raw.product}`);
+      assert.deepEqual(s.at(-1), D26, `${f.id} ${raw.product}`);
       for (const v of probes) {
         const before = evaluate([plain], { version: v });
         const after = evaluate([flagged], { version: v });

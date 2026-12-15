@@ -1,0 +1,252 @@
+// CNA "affected" entry  ->  rules we can evaluate deterministically.
+import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
+import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, type Profile } from "./profiles.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, STATUSES } from "./types.ts";
+import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
+
+const NA = new Set(["", "n/a", "na", "unspecified", "unknown", "-", "none", "not applicable"]);
+
+const isNA = (s: string | undefined) => s === undefined || NA.has(s.trim().toLowerCase());
+
+function toStatus(s: string | undefined, fallback: Status): Status {
+  return (STATUSES as readonly (string | undefined)[]).includes(s) ? (s as Status) : fallback;
+}
+
+export function normalizeVersion(v: CnaVersion, profile: Profile): Rule {
+  const status = toStatus(v.status, "affected");
+  const rawVer = (v.version ?? "").trim();
+  const rawUpper = v.lessThan ?? v.lessThanOrEqual;
+  const hiInclusive = v.lessThan === undefined && v.lessThanOrEqual !== undefined;
+  const raw = { version: v.version, upper: rawUpper };
+  const clean = profile.clean ?? genericClean;
+  const fail = (parser: string): Rule => ({ kind: "unparsed", status, parser, raw });
+
+  // 0. Shapes we do not interpret.
+  // "changes" can flip the status partway through a range. Status "unknown" (not the stated one) makes the
+  // rule block even when it says "unaffected", for every reader that checks unknown hits (all since U2.7b;
+  // no older CLI has shipped). Fetched data is untrusted: a "changes" that is not an array (an object, null,
+  // a string) is not understood either, so it blocks too.
+  // Only an absent key or an empty array means "no changes". This check runs first, so a rule with both
+  // "changes" and a foreign versionType still blocks.
+  const changes: unknown = v.changes;
+  if (changes !== undefined && !(Array.isArray(changes) && changes.length === 0)) return { ...fail("generic:changes"), status: status === "unaffected" ? "unknown" : status };
+  // A version scheme other than semver/custom has its own ordering.
+  if (v.versionType !== undefined && v.versionType !== "semver" && v.versionType !== "custom") return fail("generic:versionType");
+  // "< 2.0" and "<= 2.5" on one statement disagree about where the range ends; reading either would hide the other.
+  if (v.lessThan !== undefined && v.lessThanOrEqual !== undefined) return fail("generic:range");
+
+  // 1. One string, no upper bound.
+  if (rawUpper === undefined) {
+    if (isNA(rawVer) || rawVer === "0") return { kind: "unspecified", status, parser: "generic", raw };
+    const p = profile.prose?.(rawVer);
+    if (p) {
+      if ((p.lo && !isOrderable(p.lo)) || (p.hi && !isOrderable(p.hi))) return fail(profile.id + ":prose");
+      return { ...p, status, parser: profile.id + ":prose", raw };
+    }
+    const c = clean(rawVer);
+    if (c.wildcard) {
+      // "5.8.x" on its own: the whole release train
+      if (!isOrderable(c.value)) return fail("generic:train");
+      // "unaffected 26.07.x-RELEASE-p2" read as the 26.07 train would clear the vulnerable p0.
+      if (status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":train");
+      return { kind: "range", status, lo: c.value, prefix: c.value, qualifier: c.qualifier, parser: "generic:train", raw };
+    }
+    // A value that does not start with a letter or digit ("-16-2", ".16.6", CVE-2024-20509) names no build (D-26, 2026-12-11).
+    if (PROSE.test(c.value) || !/\d/.test(c.value) || !/^[\p{L}\p{N}]/u.test(c.value)) return fail("generic:exact");
+    // "unaffected 26.07.1-RELEASE-p2" read as "unaffected 26.07.1" would clear the vulnerable p0. The
+    // shortened version is named but its status is not known, so it is unverified.
+    const lossy = status === "unaffected" && profile.lossyBound?.test(rawVer);
+    return { kind: "exact", status: lossy ? "unknown" : status, value: c.value, qualifier: c.qualifier, parser: lossy ? profile.id + ":exact" : "generic:exact", raw };
+  }
+
+  // 2. A range.
+  const upperTrim = rawUpper.trim();
+  const lo = isNA(rawVer) || rawVer === "0" ? undefined : clean(rawVer);
+  const hi = upperTrim === "*" || isNA(upperTrim) ? undefined : clean(upperTrim);
+  if (!lo && !hi) return { kind: "all", status, parser: "generic", raw };
+  if ((lo && !isOrderable(lo.value)) || (hi && !isOrderable(hi.value))) return fail("generic:range");
+  // "QTS 5.1.0 .. < QuTS hero h5.1.8" spans two platforms; neither qualifier alone describes it.
+  if (lo?.qualifier && hi?.qualifier && normalizeForEquality(lo.qualifier) !== normalizeForEquality(hi.qualifier)) return fail("generic:range");
+  // "4.1.13 .. < 4.1.13" (Ubiquiti's way of naming one version) is empty as written, and so is a reversed
+  // "4.1.13 .. <= 4.1.11"; reading either as empty would call every version not affected. A bound the profile
+  // cleans with loss ("-RELEASE-p2") cannot be compared exactly. An affected or unknown upper bound
+  // "< X-RELEASE-p2" reads as "<= X", which only over-reports (affected) or over-blocks (unknown) X; an
+  // unaffected lossy upper or lower bound is unparsed (an affected lower bound shortened only over-reports).
+  const lossyHi = hi !== undefined && profile.lossyBound?.test(upperTrim) === true;
+  const readLossyHi = lossyHi && status !== "unaffected";
+  const inclusive = hiInclusive || readLossyHi;
+  if (lo && hi && !hi.wildcard) {
+    const c = compareVersions(lo.value, hi.value);
+    if (inclusive ? c > 0 : c >= 0) return fail("generic:range");
+  }
+  // "0 .. < 0" (no lower bound) is empty in the same way: nothing is below 0.
+  if (!lo && hi && !hi.wildcard && !inclusive && compareVersions(hi.value, "0") <= 0) return fail("generic:range");
+  if (lossyHi && !readLossyHi) return fail(profile.id + ":range");
+  if (lo && status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":range");
+  if (hi?.wildcard) {
+    // "7.0.0 .. <= 7.0.*" is the 7.0 train from the lower bound up. Fortinet writes the same as "7.4.0 .. < 7.4.*"
+    // (CVE-2021-26091 lists "6.2.0 .. <= 6.2.9" beside "6.2.0 .. < 6.2.*"); for an affected or unknown statement
+    // the train reading only over-reports. An unaffected strict one, a lower bound outside the train, or no
+    // lower bound is ambiguous.
+    if ((!hiInclusive && status === "unaffected") || !lo || !startsWithTokens(lo.value, hi.value)) return fail("generic:range");
+    return {
+      kind: "range",
+      status,
+      lo: lo.value,
+      prefix: hi.value,
+      qualifier: lo.qualifier ?? hi.qualifier,
+      parser: "generic:range",
+      raw,
+    };
+  }
+  // "6.x .. < 7.0.5": the train prefix would cut off 7.0.0 to 7.0.4, which are inside the stated range.
+  // A wildcard lower bound is only understood when the upper bound is in its train and past its start
+  // ("7.0.x .. <= 7.0" names the train but bounds it at 7.0, which would clear 7.0.5). With no upper bound,
+  // "7.0.x .. *" could mean the 7.0 train or 7.0 onward.
+  if (lo?.wildcard && (!hi || !startsWithTokens(hi.value, lo.value) || compareVersions(hi.value, lo.value) <= 0)) return fail("generic:range");
+  return {
+    kind: "range",
+    status,
+    lo: lo?.value,
+    hi: hi?.value,
+    hiInclusive: hi ? inclusive : undefined,
+    prefix: lo?.wildcard ? lo.value : undefined,
+    qualifier: lo?.qualifier ?? hi?.qualifier,
+    parser: "generic:range",
+    raw,
+  };
+}
+
+// D-26: a record filed by someone other than the vendor that lists only exact versions does not say the
+// other versions are safe. The catch-all "unknown" rule makes every other version unverified.
+export { EXACT_ONLY_PARSER };
+
+export interface NormalizeOptions {
+  filedByVendor?: boolean;
+  /** The catalog product is flagged partial_exact_lists: its vendor-filed exact-only entries list only some releases. */
+  partialList?: boolean;
+}
+
+// "2025.1", "12.0": exactly two numeric parts.
+const twoPart = (value: string | undefined): value is string => {
+  if (value === undefined || !isOrderable(value)) return false;
+  const t = tokenize(value);
+  return t.length === 2 && t.every((x) => typeof x === "number");
+};
+
+// The overloads keep `.map(normalizeEntry)` type-valid: map's index argument is not an options object.
+// Only an explicit `filedByVendor === false` triggers the D-26 rule, so a stray number is harmless.
+export function normalizeEntry(entry: CnaAffected): NormalizedEntry;
+export function normalizeEntry(entry: CnaAffected, opts: NormalizeOptions | undefined): NormalizedEntry;
+export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): NormalizedEntry {
+  const profile = profileFor(entry.vendor);
+  const versions = entry.versions ?? [];
+  const rules = versions.map((v) => normalizeVersion(v, profile));
+  if (profile.scopeTrains) scopeTrains(rules, profile.scopeTrains);
+  const defaultStatus = toStatus(entry.defaultStatus, "unknown");
+  // Whatever the filer's default (D-26, 2026-12-09), except "affected", which a catch-all unknown would weaken.
+  // An unaffected unparsed or unspecified rule is ignored by evaluate, so it does not make the entry more than
+  // exact-only; at least one real exact rule is still needed. An unaffected rule covering every version is the
+  // default written as a row (N3, 2026-12-11): inert too, and turned into an ignored row below so it clears nothing.
+  // "0.0.0 .. < *" and "0.0 .. < *" cover every version too (review r2 S1). A row with a qualifier ("0.0.0 CE .. < *")
+  // is the default row only for rules that apply to the same platform: qualifiers equal, or either has none, as in
+  // evaluate (review r3 S1).
+  const samePlatform = (a: Rule, b: Rule) =>
+    a.qualifier === undefined || b.qualifier === undefined || normalizeForEquality(a.qualifier) === normalizeForEquality(b.qualifier);
+  const allRow = (r: Rule) => everyVersionUnaffected(r) && (r.qualifier === undefined || rules.some((x) => x.kind === "exact" && samePlatform(x, r)));
+  const inert = (r: Rule) => ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected") || allRow(r);
+  const exactOnly = defaultStatus !== "affected" && rules.some((r) => r.kind === "exact") && rules.every((r) => r.kind === "exact" || inert(r));
+  // Non-vendor filer (D-26), or the vendor on a product the catalog flags partial_exact_lists (D-26, 2026-12-11).
+  // filedByVendor undefined (a vendor with no own_filer_org_ids) gives neither; the normalizer-version tripwire
+  // refuses a vendor file without the array, so callers always pass true or false.
+  const catchAll = !exactOnly
+    ? undefined
+    : opts?.filedByVendor === false
+      ? EXACT_ONLY_PARSER
+      : opts?.filedByVendor === true && opts.partialList === true
+        ? PARTIAL_LIST_PARSER
+        : undefined;
+  if (catchAll) {
+    for (const [i, r] of rules.entries()) if (allRow(r)) rules[i] = ignoredRow(r);
+    rules.push({ kind: "all", status: "unknown", parser: catchAll, raw: {} });
+  }
+  // A two-part affected exact under default unaffected ("2025.1", CVE-2025-12196) does not say where it ends;
+  // WatchGuard writes the same value as a range start. Versions above it that no other rule decides are
+  // unverified (D-26, 2026-12-11). Exacts with three or more parts are read as written. An unaffected row covering
+  // every version is the default written as a row (N3): it opens heads like default unaffected and is made inert
+  // once a head is added, so it clears nothing above the head (review r1 S1). A qualified row does this only for
+  // heads on its platform (review r3 S1).
+  if (defaultStatus === "unaffected" || (defaultStatus === "unknown" && rules.some(allRow))) {
+    const heads = rules.filter(
+      (r) =>
+        r.kind === "exact" &&
+        r.status === "affected" &&
+        twoPart(r.value) &&
+        (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r))),
+    );
+    for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => samePlatform(h, r))) rules[i] = ignoredRow(r);
+    for (const h of heads) {
+      const sameQualifier = (r: Rule) =>
+        r.qualifier === h.qualifier || (r.qualifier !== undefined && h.qualifier !== undefined && normalizeForEquality(r.qualifier) === normalizeForEquality(h.qualifier));
+      if (rules.some((r) => r.parser === OPEN_HEAD_PARSER && r.lo === h.value && sameQualifier(r))) continue;
+      rules.push({ kind: "range", status: "unknown", lo: h.value, qualifier: h.qualifier, parser: OPEN_HEAD_PARSER, raw: h.raw });
+    }
+  }
+  // Profile hooks run last, so an every-version row has opened its heads before a hook (the IOS XR band) makes it
+  // inert (review r4 S1). A hook only rewrites ranges, which already make an entry not exact-only.
+  profile.entryRules?.(rules, (entry.product ?? "").trim());
+  return {
+    vendor: (entry.vendor ?? "").trim(),
+    product: (entry.product ?? "").trim(),
+    defaultStatus,
+    rules: rules.length ? rules : [{ kind: "unspecified", status: "affected", parser: "generic", raw: {} }],
+    profile: profile.id,
+    platforms: entry.platforms?.length ? entry.platforms : undefined,
+  };
+}
+
+// "7.3.3-7015 and older versions" + "8.2.2-8015 and older versions" in one entry almost
+// certainly means one statement per release train, but the text does not say so (D-24).
+// Bounds that compare equal are one bound, and a single bound is not scoped. With two or more, each
+// statement is tied to the shortest prefix that tells it apart from the others, worked out on bounds
+// padded with zeros to one length ("2" beside "2.3" gives the trains "2.0" and "2.3").
+// "hard" mode (advisories confirm the vendor's habit) sets `prefix`: evaluate does not match a version
+// that sits in another stated train, and reports one in no stated train as unverified.
+// "soft" mode sets `softPrefix`: every version inside the bound but outside its train is unverified.
+// Hard mode applies only to the confirmed shape (D-24, 2026-12-05): every bound, trailing zeros dropped, is a
+// full build of four components or more ("7.3.3-7015", "12.4.3-03526"). A shorter bound ("6", "6.5",
+// "12.4", "7.3.3") may mean the whole line, and hard mode would hide the rest of it. Any other shape is soft.
+// Full builds are still soft when a train needs more than two components ("7.3.2-7010" beside "7.3.3-7015",
+// or one build a prefix of another): advisories confirm only major and major.minor trains. And they are soft
+// when a bound is exclusive: "< 7.4.0" gives the train "7.4", which the bound itself leaves out.
+function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
+  const open = rules.filter((r) => r.kind === "range" && r.lo === undefined && r.hi !== undefined && r.status === "affected");
+  const bounds: string[] = [];
+  for (const r of open) if (!bounds.some((b) => compareVersions(b, r.hi!) === 0)) bounds.push(r.hi!);
+  if (bounds.length < 2) return;
+  const width = Math.max(...bounds.map((b) => tokenize(b).length));
+  const toks = bounds.map((b) => {
+    const t = tokenize(b);
+    return [...t, ...Array<number>(width - t.length).fill(0)];
+  });
+  const fullBuilds = toks.every((t) => {
+    let n = t.length;
+    while (n > 0 && t[n - 1] === 0) n--;
+    return n >= 4;
+  });
+  const trains = toks.map((mine, i) => {
+    for (let k = 1; k < width; k++) {
+      const p = mine.slice(0, k);
+      if (toks.every((t, j) => j === i || t.slice(0, k).join(".") !== p.join("."))) return p;
+    }
+    return mine;
+  });
+  const deep = trains.some((t) => t.length > 2);
+  const exclusive = open.some((r) => !r.hiInclusive);
+  const soft = mode === "soft" || !fullBuilds || deep || exclusive;
+  for (const r of open) {
+    const train = trains[bounds.findIndex((b) => compareVersions(b, r.hi!) === 0)].join(".");
+    if (soft) r.softPrefix = train;
+    else r.prefix = train;
+  }
+}

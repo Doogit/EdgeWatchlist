@@ -1,0 +1,400 @@
+// Decide whether one installed version is affected, given normalized rules.
+// No model is involved anywhere in this path.
+import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
+import { genericClean, PROFILES, GENERIC } from "./profiles.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, RULE_FIELDS, RULE_KINDS, STATUSES, XR_MAINTENANCE_PARSER } from "./types.ts";
+import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
+
+// "off-train": inside a train-scoped statement's bound, but in no train the entry states (hard mode)
+// or outside the statement's assumed train (soft mode) (D-24).
+type Hit = true | false | "incomparable" | "off-train";
+
+export interface Installed {
+  version: string;
+  qualifier?: string; // e.g. "QuTS hero"; only needed when the vendor's rules carry one
+  platform?: string; // hardware model or platform, e.g. "T35"; picks between model-specific entries
+  /** The catalog `version_pattern` for the device's product (D-22), supplied by the caller. Unset, null or empty: the verdict is unverified. */
+  versionPattern?: string | null;
+}
+
+// A prefix on a range with no lower bound comes only from scopeTrains (hard mode): the statement's train.
+const isTrainScoped = (rule: Rule): boolean => rule.kind === "range" && rule.lo === undefined && rule.prefix !== undefined;
+
+function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[]): Hit {
+  if (rule.kind === "all") return true;
+  if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
+  if (rule.qualifier && qualifier && normalizeForEquality(rule.qualifier) !== normalizeForEquality(qualifier)) return false;
+  if (rule.kind === "exact") {
+    const value = rule.value!;
+    if (isOrderable(v) && isOrderable(value)) return compareVersions(v, value) === 0;
+    return normalizeForEquality(v) === normalizeForEquality(value);
+  }
+  // range
+  if (!isOrderable(v)) return "incomparable";
+  const scoped = isTrainScoped(rule);
+  if (rule.prefix && !scoped && !startsWithTokens(v, rule.prefix)) return false;
+  if (rule.lo !== undefined && compareVersions(v, rule.lo) < 0) return false;
+  if (rule.hi !== undefined) {
+    const c = compareVersions(v, rule.hi);
+    if (rule.hiInclusive ? c > 0 : c >= 0) return false;
+  }
+  // Inside the bound, outside the statement's train: another stated train's version is not matched
+  // here; a version in no stated train was not mentioned by the vendor.
+  if (scoped && !startsWithTokens(v, rule.prefix!)) return trains.some((t) => startsWithTokens(v, t)) ? false : "off-train";
+  if (rule.softPrefix && !startsWithTokens(v, rule.softPrefix)) return "off-train";
+  return true;
+}
+
+const has = (list: readonly string[], value: unknown): boolean => typeof value === "string" && list.includes(value);
+const PROFILE_IDS = [...PROFILES.map((p) => p.id), GENERIC.id];
+const STRING_FIELDS = ["lo", "hi", "value", "prefix", "softPrefix", "qualifier"] as const;
+const BOUNDS = ["lo", "hi", "prefix"] as const;
+const show = (value: unknown): string => `"${safe(typeof value === "string" ? value : JSON.stringify(value) ?? String(value))}"`;
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const FORM = "is not in a form this version reads";
+
+// Published data is checked before use: a value this version does not know, or a field in a form it
+// does not read, makes the whole entry `unverified` for every device (D-47). The generic-profile
+// fallback is server-side only (normalizeEntry); here an unknown profile id is not guessed.
+function unknownIn(entry: unknown): string | undefined {
+  if (!isObject(entry)) return `a published entry ${FORM}`;
+  if (!has(PROFILE_IDS, entry.profile)) return `vendor profile ${show(entry.profile)} is not known to this version`;
+  if (!has(STATUSES, entry.defaultStatus)) return `default status ${show(entry.defaultStatus)} is not known to this version`;
+  if (entry.platforms !== undefined && !(Array.isArray(entry.platforms) && entry.platforms.every((p) => typeof p === "string"))) {
+    return `the published platforms list ${FORM}`;
+  }
+  if (!Array.isArray(entry.rules) || entry.rules.length === 0) return `the published rules list ${FORM}`;
+  for (const r of entry.rules as unknown[]) {
+    if (!isObject(r)) return `a published rule ${FORM}`;
+    if (!has(RULE_KINDS, r.kind)) return `rule kind ${show(r.kind)} is not known to this version`;
+    if (!has(STATUSES, r.status)) return `rule status ${show(r.status)} is not known to this version`;
+    // A rule key this version does not know may change how a bound compares (loExclusive, versionType).
+    const key = Object.keys(r).find((k) => !(RULE_FIELDS as readonly string[]).includes(k));
+    if (key !== undefined) return `rule field ${show(key)} is not known to this version`;
+    if (r.hiInclusive !== undefined && typeof r.hiInclusive !== "boolean") return `bound comparison ${show(r.hiInclusive)} is not known to this version`;
+    const bad = STRING_FIELDS.find((f) => r[f] !== undefined && typeof r[f] !== "string");
+    if (bad) return `rule field ${bad} ${FORM}`;
+    if (!isObject(r.raw) || [r.raw.version, r.raw.upper].some((x) => x !== undefined && typeof x !== "string")) {
+      return `a published rule's vendor text ${FORM}`;
+    }
+    // The normaliser never emits these; reading them would default towards "not affected".
+    if (r.kind === "exact" && !/\d/.test((r.value as string | undefined) ?? "")) return `an exact rule with no version number ${FORM}`;
+    // Prose ("before 5.0") compared by equality would read every version as outside the rule.
+    if (r.kind === "exact" && PROSE.test(r.value as string)) return `an exact rule whose value is a sentence ${FORM}`;
+    if (r.kind === "range") {
+      if (r.lo === undefined && r.hi === undefined) return `a range with no bound ${FORM}`;
+      const bound = BOUNDS.find((f) => r[f] !== undefined && !isOrderable(r[f] as string));
+      if (bound) return `range bound ${show(r[bound])} ${FORM}`;
+    }
+  }
+  return undefined;
+}
+
+const unverifiedData = (why: string): Verdict => ({ status: "unverified", reason: `${why}; update the CLI` });
+
+// D-22: the product's catalog pattern gates the verdict. No pattern, a pattern that does not compile,
+// or a version that does not match it is unverified; there is no way to skip the check.
+const BAD_FORMAT = "version format not recognised";
+export const MAX_VERSION = 64;
+
+// Above this many backtracking choices a pattern is refused (D-22). Worst case is about choices x 64 steps.
+const MAX_BACKTRACK_CHOICES = 10_000;
+const MAX_PATTERN_LENGTH = 200;
+
+// Bounds a pattern's backtracking: the number of ways it can match one string, as a product of quantifier and
+// alternation choices. ? gives 1 + the atom's choices, {n,m} gives m-n+1, and +, * and {n,} give 65 (a version
+// has at most 64 characters); a group gives the sum of its alternatives' products; lazy ? adds nothing. Infinity
+// for a group that holds a quantifier or a | and is itself quantified with +, * or { (as in ^(\d+)+$ or
+// ^(\d|\d)+$), and for lookarounds and backreferences. Escapes and character classes count as one atom.
+// Conservative: it also refuses harmless cases such as ^(\d+\.)+$. Twin: backtrackChoices in scripts/check-catalog.ts.
+export function backtrackChoices(src: string): number {
+  // Per open group: [sum of finished alternatives, product of the current one, holds a quantifier or |].
+  const stack: [number, number, boolean][] = [[0, 1, false]];
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    let atom = 1;
+    let inner = false;
+    if (c === "(") {
+      if (/^\(\?<?[=!]/.test(src.slice(i))) return Number.POSITIVE_INFINITY; // lookaround
+      stack.push([0, 1, false]);
+      if (src[i + 1] === "?") i++; // group prefix (?: or (?<n>: not a quantifier
+      continue;
+    }
+    if (c === "|") {
+      const top = stack[stack.length - 1];
+      top[0] += top[1];
+      top[1] = 1;
+      top[2] = true;
+      continue;
+    }
+    if (c === ")") {
+      if (stack.length === 1) return Number.POSITIVE_INFINITY; // unbalanced: does not compile anyway
+      const g = stack.pop() as [number, number, boolean];
+      atom = g[0] + g[1];
+      inner = g[2];
+    } else if (c === "\\") {
+      if (/[1-9k]/.test(src[i + 1] ?? "")) return Number.POSITIVE_INFINITY; // backreference
+      i++;
+    } else if (c === "[") {
+      for (i++; i < src.length && src[i] !== "]"; i++) if (src[i] === "\\") i++;
+    }
+    const top = stack[stack.length - 1];
+    const q = /^(?:[?*+]|\{(\d+)(,(\d*))?\})\??/.exec(src.slice(i + 1));
+    if (q) {
+      if (inner && q[0][0] !== "?") return Number.POSITIVE_INFINITY; // quantified group holding a quantifier or |
+      if (q[0][0] === "?") atom += 1;
+      else if (q[1] === undefined || q[3] === "") atom *= 65; // +, *, {n,}
+      else if (q[2] !== undefined) atom *= Number(q[3]) - Number(q[1]) + 1; // {n,m}
+      i += q[0].length;
+    }
+    if (q || inner) top[2] = true;
+    top[1] *= atom;
+  }
+  const root = stack[0];
+  return stack.length === 1 ? root[0] + root[1] : Number.POSITIVE_INFINITY;
+}
+
+// One compiled RegExp per pattern string; null means the pattern could not be read. One entry per catalog
+// pattern: callers must pass catalog patterns, never row data, or this grows without limit.
+const compiled = new Map<string, RegExp | null>();
+export function compile(pattern: string): RegExp | null {
+  let re = compiled.get(pattern);
+  if (re === undefined) {
+    try {
+      // !(x <= max), not x > max: a NaN score (from {huge,huge}) must be refused. Same length limit as the catalog lint.
+      re = pattern.length > MAX_PATTERN_LENGTH || !(backtrackChoices(pattern) <= MAX_BACKTRACK_CHOICES) ? null : new RegExp(pattern);
+    } catch {
+      re = null;
+    }
+    compiled.set(pattern, re);
+  }
+  return re;
+}
+
+function patternVerdict(installed: Installed): Verdict | undefined {
+  const pattern = installed.versionPattern;
+  if (typeof pattern !== "string" || pattern === "") return { status: "unverified", reason: "version pattern not set" };
+  const re = compile(pattern);
+  if (!re) return { status: "unverified", reason: "version pattern could not be read" };
+  if (typeof installed.version !== "string") return { status: "unverified", reason: "installed version has no version number" };
+  const version = installed.version.trim();
+  return version.length <= MAX_VERSION && re.test(version) ? undefined : { status: "unverified", reason: BAD_FORMAT };
+}
+
+// A version with fewer parts than a rule bound it is compared to (7.4 against 7.4.3) cannot be placed.
+function lessPreciseThanBound(entry: NormalizedEntry, v: string): boolean {
+  const tv = tokenize(v);
+  return entry.rules.some((r) =>
+    ([r.lo, r.hi, r.value] as (string | undefined)[]).some((b) => {
+      if (b === undefined) return false;
+      const tb = tokenize(b);
+      // Missing parts count as zero: the bound is more precise only if its extra tokens are not all numeric zero.
+      return tv.length < tb.length && tv.every((t, i) => t === tb[i]) && !tb.slice(tv.length).every((t) => t === 0);
+    }),
+  );
+}
+
+export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Verdict {
+  const unknown = unknownIn(entry);
+  if (unknown) return unverifiedData(unknown);
+  const bad = patternVerdict(installed);
+  if (bad) return bad;
+  const verdict = evaluateRules(entry, installed);
+  // A short version can only hide a miss when it lands outside; affected and unverified stand (owner, 2026-12-08, D-22).
+  if (verdict.status === "not_affected" || verdict.status === "not_listed") {
+    const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
+    if (lessPreciseThanBound(entry, (profile.clean ?? genericClean)(installed.version).value)) return { status: "unverified", reason: BAD_FORMAT };
+  }
+  return verdict;
+}
+
+// Why a rule the normaliser added blocks a verdict. A Map: the parser string is published data.
+const BLOCK_REASON = new Map<unknown, (rule: Rule) => string>([
+  [EXACT_ONLY_PARSER, () => "this record was filed by someone other than the vendor and lists only exact versions; check the vendor's advisory"],
+  [PARTIAL_LIST_PARSER, () => "the vendor's record lists only some releases for this product; check the vendor's advisory"],
+  [OPEN_HEAD_PARSER, (r) => `the vendor lists ${safe(r.lo ?? "")} alone; where it ends is not stated. Check the advisory.`],
+  [XR_MAINTENANCE_PARSER, (r) => `IOS XR maintenance releases in the ${safe(r.prefix ?? "")} train cannot be ordered against the record's bound; check the advisory`],
+]);
+
+function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
+  const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
+  const cleaned = (profile.clean ?? genericClean)(installed.version);
+  const v = cleaned.value;
+  const qualifier = installed.qualifier ?? cleaned.qualifier;
+  if (!/\d/.test(v)) return { status: "unverified", reason: "installed version has no version number" };
+
+  // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train.
+  const excluded = (r: Rule) => r.qualifier !== undefined && qualifier !== undefined && normalizeForEquality(r.qualifier) !== normalizeForEquality(qualifier);
+  const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).map((r) => r.prefix!);
+  let unaffectedHit: Rule | undefined;
+  let blocker: Verdict | undefined;
+  let offTrain: Rule | undefined;
+  // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
+  const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule)) || `could not evaluate: ${describe(rule)}`, rule });
+  for (const rule of entry.rules) {
+    const hit = contains(rule, v, qualifier, trains);
+    if (hit === true && rule.status === "affected") {
+      // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
+      if (rule.qualifier && !qualifier && profile.qualifierRestricts) {
+        blocker ??= block(rule);
+        continue;
+      }
+      return { status: "affected", reason: describe(rule), rule };
+    }
+    if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
+    // The vendor says nothing about this version's status: show it, do not guess.
+    if (hit === true && rule.status === "unknown") blocker ??= block(rule);
+    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule, false);
+    if (hit === "off-train") offTrain ??= rule;
+  }
+  if (unaffectedHit) return { status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit };
+  if (blocker) return blocker;
+  if (offTrain) {
+    // The statement literally covers this version and the vendor default covers a train it did not
+    // mention, so with default affected both readings agree (D-24).
+    if (entry.defaultStatus === "affected") return { status: "affected", reason: `${quoteBound(offTrain)} literally covers ${v}, and the vendor default is affected`, rule: offTrain };
+    const why = offTrain.softPrefix
+      ? "we cannot tell which release train each statement covers"
+      : "the vendor writes one statement per release train and did not state this version's train";
+    return {
+      status: "unverified",
+      reason: `${quoteBound(offTrain)} literally covers ${v}, but ${why}. Check the advisory.`,
+      rule: offTrain,
+    };
+  }
+  if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
+  if (entry.defaultStatus === "unaffected") return { status: "not_affected", reason: "outside every affected range; vendor default is unaffected" };
+  return { status: "not_listed", reason: "outside every stated version; vendor declared no default" };
+}
+
+const RANK: Record<VerdictStatus, number> = { affected: 3, unverified: 2, not_listed: 1, not_affected: 0 };
+
+/** A CVE can carry several entries for the same product; the most serious verdict wins. */
+export function evaluate(published: NormalizedEntry[], installed: Installed): Verdict {
+  // Any entry this version cannot read makes the answer at least unverified (D-47); an applicable entry
+  // that says affected still wins. If an entry or its platforms cannot be read, we cannot tell which
+  // entry applies to the device, so no other entry decides. Otherwise every entry takes part in
+  // platform selection, so an unreadable "Default" entry cannot hand a device to another model's entry.
+  if (!Array.isArray(published)) return unverifiedData(`the published entries list ${FORM}`);
+  const problem = published.map(unknownIn).find((p) => p !== undefined);
+  // A version the product's pattern rejects is unverified whatever the entries say; an unreadable
+  // entry keeps its "update the CLI" reason (D-47).
+  if (problem === undefined) {
+    const bad = patternVerdict(installed);
+    if (bad) return bad;
+  }
+  const readable = (e: unknown) =>
+    isObject(e) && (e.platforms === undefined || (Array.isArray(e.platforms) && e.platforms.every((p) => typeof p === "string")));
+  if (problem !== undefined && !published.every(readable)) {
+    // Only an entry that certainly applies may still say affected: any entry when no platform is
+    // given (as below), else one that names the device's platform or is product-wide.
+    const ok = (published as unknown[]).filter(readable) as NormalizedEntry[];
+    const want = platformKey(installed.platform);
+    const own = want === undefined ? [] : ok.filter((e) => platformNames(e).includes(want));
+    const applies = want === undefined ? ok : [...own, ...ok.filter(isWide)];
+    const verdicts = applies.map((e) => evaluateEntry(e, installed));
+    const hit = verdicts.find((v) => v.status === "affected");
+    // The unreadable entry may be another model's, so say so as below.
+    const models = `${ok.map(modelLabel).join(" vs ")} vs an entry this version cannot read`;
+    // With no readable entry there is no model to name, so no note.
+    const unnamed = want !== undefined && !own.length && ok.length > 0 ? `${noEntry(installed.platform)}; answer depends on the model: ${models}` : undefined;
+    if (!hit) return unnamed ? { ...unverifiedData(problem), note: unnamed } : unverifiedData(problem);
+    if (want === undefined) hit.note = `answer depends on the model: ${models}`;
+    else if (unnamed) hit.note = unnamed;
+    else if (new Set(verdicts.map((v) => v.status)).size > 1) hit.note = differ(installed.platform);
+    return hit;
+  }
+  const all = published;
+  const want = platformKey(installed.platform);
+  const specific = want === undefined ? [] : all.filter((e) => platformNames(e).includes(want));
+  // An entry with no platform names is product-wide: it applies to every model, named or not.
+  const wide = all.filter(isWide);
+  const entries = specific.length ? [...specific, ...wide] : all;
+  // A platform no entry names while model-specific entries exist: we cannot tell which entry is the
+  // device's, so every entry takes part and a differing answer is unverified (D-25, review C3).
+  const unnamed = want !== undefined && !specific.length && all.some((e) => !isWide(e) && !platformNames(e).includes("default"));
+  const split = want === undefined && new Set(all.map((e) => platformNames(e).filter(Boolean).sort().join("|"))).size > 1;
+  let best: Verdict | undefined = problem === undefined ? undefined : unverifiedData(problem);
+  const seen = new Set<string>();
+  for (const e of entries) {
+    const verdict = evaluateEntry(e, installed);
+    seen.add(verdict.status);
+    if (!best || RANK[verdict.status] > RANK[best.status]) best = verdict;
+  }
+  const models = all.map(modelLabel).join(" vs ");
+  if (specific.length) {
+    // The model's own entries and any product-wide entry all apply, so the most serious answer stands.
+    if (best && seen.size > 1) best.note = differ(installed.platform);
+  } else if (want !== undefined) {
+    const named = noEntry(installed.platform);
+    const note = `${named}; answer depends on the model: ${models}`;
+    if (unnamed && seen.size > 1) {
+      // A product-wide entry certainly applies to the device, so its affected answer stands.
+      const hit = wide.map((e) => evaluateEntry(e, installed)).find((v) => v.status === "affected");
+      if (hit) return { ...hit, note };
+      // An entry this version cannot read keeps its "update the CLI" reason (D-47).
+      if (problem !== undefined) return { ...unverifiedData(problem), note };
+      return { status: "unverified", reason: `${named} and the entries' answers differ. Check the advisory.`, note };
+    }
+    // With only product-wide entries, every entry applies to the device: no doubt about the model.
+    if (best && seen.size > 1 && !all.every(isWide)) best.note = note;
+    else if (best && unnamed) best.note = `${named}; every entry (${models}) gives this answer`;
+  } else if (best && split && seen.size > 1) {
+    best.note = `answer depends on the model: ${models}`;
+  }
+  return best ?? { status: "unverified", reason: "no affected data for this product" };
+}
+
+// Vendors sometimes publish one entry per hardware family ("Default" vs "T15/T35").
+// The device's platform is one name from the catalog's closed list (no "/" or ","); blank means none.
+const platformKey = (platform: string | undefined): string | undefined => platform?.trim().toLowerCase() || undefined;
+const platformNames = (e: NormalizedEntry) => (e.platforms ?? []).flatMap((p) => p.toLowerCase().split(/[/,]/).map((s) => s.trim()));
+// No platforms, an empty list, or only blank names: the entry is product-wide.
+const isWide = (e: NormalizedEntry): boolean => platformNames(e).every((n) => n === "");
+const modelLabel = (e: NormalizedEntry): string => (isWide(e) ? "any" : (e.platforms ?? []).filter((p) => p.trim()).map(safe).join("/"));
+const noEntry = (platform: string | undefined): string => `platform "${safe(platform ?? "")}" matches no entry`;
+const differ = (platform: string | undefined): string => `the entries that apply to platform "${safe(platform ?? "")}" give different answers`;
+
+// The vendor's own words for a bound: the prose it wrote, or the structured upper bound.
+function quoteBound(rule: Rule): string {
+  const text = rule.raw.upper !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${rule.raw.upper}` : (rule.raw.version ?? describe(rule));
+  return `The vendor says "${safe(text)}"; that`;
+}
+
+// Fetched text is data: one line with no control, format (bidi, zero-width), separator or lone
+// surrogate characters, no `"` that could end a quotation, at most 120 code points.
+function safe(text: string): string {
+  const clean = text
+    .replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/"/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  const points = Array.from(clean);
+  return points.length > 120 ? `${points.slice(0, 119).join("")}…` : clean;
+}
+
+// A range that reads well but was blocked on purpose says why; other unparsed text speaks for itself.
+// A Map, not an object: the parser string is published data ("constructor" must not hit a prototype key).
+const UNPARSED_WHY = new Map<unknown, string>([
+  ["generic:changes", " (status changes inside the range)"],
+  ["generic:versionType", " (version type not supported)"],
+]);
+
+export function describe(rule: Rule): string {
+  switch (rule.kind) {
+    case "all":
+      return "all versions";
+    case "exact":
+      return `version ${safe(rule.value ?? "")}`;
+    case "range": {
+      const lo = rule.lo !== undefined ? `>= ${safe(rule.lo)}` : "";
+      const hi = rule.hi !== undefined ? `${rule.hiInclusive ? "<=" : "<"} ${safe(rule.hi)}` : "";
+      const q = rule.qualifier ? ` (${safe(rule.qualifier)})` : "";
+      return [lo, hi].filter(Boolean).join(" and ") + q || `the ${safe(rule.prefix ?? "")} train`;
+    }
+    case "unspecified":
+      return "vendor gave no version";
+    default:
+      return `unparsed "${safe(rule.raw.version ?? "")}${rule.raw.upper ? ` .. ${safe(rule.raw.upper)}` : ""}"${UNPARSED_WHY.get(rule.parser) ?? ""}`;
+  }
+}
