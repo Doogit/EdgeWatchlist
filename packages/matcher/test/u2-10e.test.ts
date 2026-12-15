@@ -1133,3 +1133,81 @@ test("(-) item 1: SYNTHETIC the IOS XR exact-list band comes only from affected 
   assert.equal(status(twoPart, "7.3.16"), "not_listed");
   assert.equal(status(twoPart, "7.4.16"), "unverified");
 });
+
+test("(+/-) item 3: SYNTHETIC a QNAP range is reversed when its lower release is above its upper one, whatever the builds", () => {
+  // '5.1.7.2770 .. < 5.1 build N' runs backwards: the releases are compared first, and the build only between two
+  // spellings of one release. Read as a range it would place every version outside it.
+  for (const v of [
+    { version: "QTS 5.1.7.2770", lessThan: "QTS 5.1 build 20240101" },
+    { version: "QTS 5.1.7", lessThanOrEqual: "QTS 5.1 build 20240101" },
+    { version: "QTS 5.1.7.2770 build 20240520", lessThan: "QTS 5.1 build 20240101" },
+    { version: "QTS 5.1.8.2823 build 20240712", lessThanOrEqual: "QTS 5.1.8 build 20240712" },
+  ]) {
+    for (const def of ["unaffected", undefined]) {
+      const e = qnap([{ ...v, status: "affected" }], def);
+      const rules = rulesOf(e);
+      assert.equal(rules.length, 1, `${JSON.stringify(v)} ${def}`);
+      assert.equal(rules[0].kind, "unparsed", `${JSON.stringify(v)} ${def}`);
+      for (const installed of ["QTS 5.0.1.2425 build 20230609", "QTS 5.1.6.2722 build 20240402", "QTS 5.2.0.2737 build 20240417", "QTS 5.2.0.2860 build 20240817"]) {
+        const r = run(e, installed);
+        assert.equal(r.status, "unverified", `${JSON.stringify(v)} ${def} ${installed}: ${r.reason}`);
+      }
+    }
+  }
+  // The control without a build is unparsed too.
+  assert.equal(rulesOf(qnap([{ version: "QTS 5.1.7.2770", lessThan: "QTS 5.1", status: "affected" }], "unaffected"))[0].kind, "unparsed");
+  // The other way round is a real range from a build of 5.1 up to 5.1.7.2770.
+  const fwd = qnap([{ version: "QTS 5.1 build 20240101", lessThan: "QTS 5.1.7.2770", status: "affected" }], "unaffected");
+  const fr = rulesOf(fwd);
+  assert.equal(fr.length, 1);
+  assert.equal(fr[0].kind, "range");
+  assert.equal(fr[0].lo, "5.1+20240101");
+  assert.equal(fr[0].hi, "5.1.7.2770");
+  assert.equal(status(fwd, "QTS 5.0.1.2425 build 20230609"), "not_affected");
+  assert.equal(status(fwd, "QTS 5.2.0.2737 build 20240417"), "not_affected");
+  // A 5.1 release with more parts cannot be placed against the lower bound's build.
+  assert.equal(status(fwd, "QTS 5.1.6.2722 build 20240402"), "unverified");
+  // Negatives: the same release spelled with or without a trailing zero is one release; the builds decide.
+  const padded = qnap([{ version: "QTS 5.1.0 build 20240101", lessThanOrEqual: "QTS 5.1 build 20240101", status: "affected" }], "unaffected");
+  assert.ok(rulesOf(padded).some((r) => r.parser === "generic:single-point"), "a padded spelling of one build is a single point");
+  const reversedBuilds = qnap([{ version: "QTS 5.1.0 build 20240301", lessThan: "QTS 5.1 build 20240101", status: "affected" }], "unaffected");
+  assert.equal(rulesOf(reversedBuilds)[0].kind, "unparsed", "a later build below an earlier one is reversed");
+  const builds = qnap([{ version: "QTS 5.1.0 build 20240101", lessThan: "QTS 5.1 build 20240301", status: "affected" }], "unaffected");
+  assert.equal(rulesOf(builds)[0].kind, "range");
+  assert.equal(status(builds, "QTS 5.1 build 20240201"), "affected");
+});
+
+test("(+/-) item 2: SYNTHETIC an installed version with a letter suffix the profile does not read is not cleared by an exact of its release", () => {
+  // '6.5.4.4-44v' is no Gen6 suffix the clean drops, so the version cannot be ordered; against the exact
+  // '6.5.4.4-44n' (read as 6.5.4.4-44) it may be the same release, so it is unverified, as against a range.
+  for (const def of ["unaffected", undefined]) {
+    const e = sonicos([{ version: "6.5.4.4-44n", status: "affected" }], def);
+    const r = run(e, "6.5.4.4-44v");
+    assert.equal(r.status, "unverified", `${def}: ${r.reason}`);
+  }
+  // The same for any profile: '16.12.4a' against a listed '16.12.4'.
+  assert.equal(status(acme(["16.12.4"]), "16.12.4a"), "unverified");
+  // Negatives: the real suffix still matches, other releases are placed as before.
+  const e = sonicos([{ version: "6.5.4.4-44n", status: "affected" }], "unaffected");
+  assert.equal(status(e, "6.5.4.4-44n"), "affected");
+  assert.equal(status(e, "6.5.4.4-45n"), "not_affected");
+  assert.equal(status(e, "6.5.4.4-43v"), "not_affected");
+  assert.equal(status(acme(["16.12.4"]), "16.12.5a"), "not_listed");
+});
+
+test("(+) item 1: SYNTHETIC two spellings of one release tie, and the reason names the first in string order, whatever the record's order", () => {
+  for (const values of [["9.8.2", "9.8.2.0", "9.8.3"], ["9.8.2.0", "9.8.2", "9.8.3"]]) {
+    assert.equal(
+      run(acme(values), "9.8.2.45").reason,
+      "the record lists 9.8.2 and 9.8.3 as affected but not 9.8.2.45, which falls between them; check the advisory",
+      values.join(" "),
+    );
+  }
+  for (const values of [["9.8.1", "9.8.3", "9.8.3.0"], ["9.8.1", "9.8.3.0", "9.8.3"]]) {
+    assert.equal(
+      run(acme(values), "9.8.2").reason,
+      "the record lists 9.8.1 and 9.8.3 as affected but not 9.8.2, which falls between them; check the advisory",
+      values.join(" "),
+    );
+  }
+});

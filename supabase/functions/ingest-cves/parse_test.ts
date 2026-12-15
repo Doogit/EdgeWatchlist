@@ -1172,6 +1172,35 @@ Deno.test("U2.10e (+/-) a QNAP single point with a build and no exact rule count
   eq(ranged.exact_only, false, "a real range makes the entry more than exact-only");
 });
 
+Deno.test("U2.10e (+/-) under default affected a QNAP single point still counts for exact_only, as a generic one does", async () => {
+  const shaped = async (rec0: Json, entry: Json, slug: string) => {
+    const rec = clone(rec0) as Json;
+    rec.containers.cna.affected = [{ ...entry, defaultStatus: "affected" }];
+    const row = asRecord(await parseRecord(JSON.stringify(rec), itemFor(rec), CATALOG), slug);
+    return row.entries.filter((e) => e.container === "cna")[0];
+  };
+  for (const version of ["5.1.8.2823", "5.1.8.2823 build 20240712"]) {
+    const versions = [{ version, lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" }];
+    const e = await shaped(qnapRec, { vendor: "QNAP Systems Inc.", product: "Hybrid Backup Sync", versions }, "qnap");
+    ok(!e.rules.some((r) => r.parser === "generic:single-point"), `${version}: the '< X' is dropped under default affected`);
+    eq(e.exact_only, true, `${version}: a lone QNAP single point is exact-only under default affected`);
+  }
+  const generic = await shaped(watchguardRec, { vendor: "WatchGuard", product: "Fireware OS", versions: [{ version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" }] }, "watchguard");
+  eq(generic.exact_only, true, "a generic single point is exact-only under default affected");
+  // Negatives: a range between two builds, and a real range beside the point, are not exact-only.
+  const builds = await shaped(qnapRec, { vendor: "QNAP Systems Inc.", product: "Hybrid Backup Sync", versions: [{ version: "5.1.8.2823 build 20240601", lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" }] }, "qnap");
+  eq(builds.exact_only, false, "a range between two builds is not exact-only");
+  const ranged = await shaped(qnapRec, {
+    vendor: "QNAP Systems Inc.",
+    product: "Hybrid Backup Sync",
+    versions: [
+      { version: "5.1.8.2823", lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" },
+      { version: "5.0.0", lessThan: "5.0.1", status: "affected" },
+    ],
+  }, "qnap");
+  eq(ranged.exact_only, false, "a real range makes the entry more than exact-only");
+});
+
 Deno.test("U2.10e (+) an IOS XR exact list with no default keeps exact_only true: its maintenance band is not a CNA statement", async () => {
   const rec = clone(ciscoRec) as Json;
   rec.containers.cna.affected = [{ vendor: "Cisco", product: "Cisco IOS XR Software", versions: [{ version: "7.3.1", status: "affected" }, { version: "7.3.2", status: "affected" }] }];
