@@ -199,6 +199,7 @@ Deno.test("U4.7 (-): two clients that slug alike get different file names", asyn
 
 Deno.test("U4.7 (+): rows with no readable client go to one file of their own", async () => {
   assert.equal(await clientFileName(null), "_no-client");
+  assert.match(await clientFileName("日本語"), /^client-[0-9a-f]{8}$/);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -855,6 +856,8 @@ Deno.test("U4.7 (-) messages: row errors, input rows and warnings name the line,
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for control characters
     assert.ok(!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/.test(l), JSON.stringify(l));
   }
+  const nums = lines.map((l) => Number(/^Line (\d+): /.exec(l)?.[1]));
+  assert.deepEqual(nums, [...nums].sort((a, b) => a - b), `messages come in line order: ${lines.join("\n")}`);
   assert.ok(lines.some((l) => l.startsWith("Line 2: ")), lines.join("\n"));
   assert.ok(lines.some((l) => l.startsWith("Line 3: ") && l.includes("Nope / Nothing") && l.includes("not in the catalog")), lines.join("\n"));
   assert.ok(lines.some((l) => l.startsWith("Line 4: ") && l.includes("out of scope") && l.includes("endpoint app")), lines.join("\n"));
