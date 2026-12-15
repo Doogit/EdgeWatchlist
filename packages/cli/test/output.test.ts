@@ -177,7 +177,7 @@ Deno.test("U4.7 (-) hostile names: every client file name is a short slug plus a
   for (const c of HOSTILE_CLIENTS) {
     const n = await clientFileName(c);
     assert.match(n, SAFE_NAME, JSON.stringify(c));
-    assert.ok(n.length <= 60, `${JSON.stringify(c)} -> ${n}`);
+    assert.ok(n.length <= 49, `${JSON.stringify(c)} -> ${n}`); // slug of at most 40, "-" and 8 hex digits
     assert.ok(!reserved.test(n), n);
   }
 });
@@ -229,6 +229,7 @@ function assertValue(v: unknown, node: SchemaNode, where: string) {
   if (typeof v === "string" && n.pattern !== undefined) assert.ok(new RegExp(n.pattern).test(v), `${where}: ${JSON.stringify(v)} does not match ${n.pattern}`);
   if (typeof v === "number" && n.minimum !== undefined) assert.ok(v >= n.minimum, `${where}: ${v} is below ${n.minimum}`);
   if (Array.isArray(v) && n.items) for (const [i, x] of v.entries()) assertValue(x, n.items, `${where}[${i}]`);
+  if (v !== null && typeof v === "object" && !Array.isArray(v) && (n.properties || n.required)) assertRequired(v as Record<string, unknown>, n, where);
   if (v !== null && typeof v === "object" && !Array.isArray(v) && n.properties) assertTypes(v as Record<string, unknown>, n, where);
 }
 
@@ -1111,4 +1112,34 @@ Deno.test("U4.7 r5 K-N2 (-) command: stale synced data exits 1 for check", async
   } finally {
     removeAll(r.dir);
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// 10. Review r7 (#190)
+
+Deno.test("U4.7 r7 K-S1 (+) CSV: an input row has blank note, fix, priority, priority_reasons, change, first_seen and acknowledged_at", async () => {
+  const [f] = await filesOf([HEADER, "Acme,bad-02,Nope,Nothing,1.0.0,,,"]);
+  const lines = f.csv.slice(1).split("\r\n").filter((l) => l !== "");
+  assert.equal(lines.length, 2);
+  const c = Object.fromEntries(SPEC_COLUMNS.map((col, k) => [col, cellsOf(lines[1])[k]]));
+  assert.equal(c.verdict, "unverified");
+  for (const col of ["note", "fix", "priority", "priority_reasons", "change", "first_seen", "acknowledged_at"]) assert.equal(c[col], "", col);
+});
+
+Deno.test("U4.7 r7 K-S2 C-S2 exit: a device whose CVE items are all unverified has a verdict: 0, and 2 with --strict", async () => {
+  const r = await result([HEADER, "Acme,mail-02,Fortinet,FortiMail,7.4.abc,,yes,low"]);
+  const d = r.devices[0];
+  assert.equal(d.status, "checked");
+  assert.ok(d.items.length > 0 && d.items.every((i) => i.verdict === "unverified"), JSON.stringify(d.items.map((i) => i.verdict)));
+  assert.equal(exitCodeOf(r, false), 0);
+  assert.equal(exitCodeOf(r, true), 2);
+});
+
+Deno.test("U4.7 r7 C-N1 (+): a failed row's client takes the spelling of the merged client's devices", async () => {
+  const files = await filesOf([HEADER, "ACME, bad-01 ,Fortinet,FortiOS,,,,", "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]);
+  assert.equal(files.length, 1);
+  const j = files[0].json as Json;
+  assert.equal(j.client, "Acme");
+  assert.deepEqual((j.input_rows as Json[]).map((x) => x.client), ["Acme"]);
+  assert.deepEqual((j.devices as Json[]).map((x) => x.client), ["Acme"]);
 });
