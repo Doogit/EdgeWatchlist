@@ -34,22 +34,22 @@ function load(dataDir: string, cohorts: string[]): Cve[] {
     return out;
   }
   for (const f of readdirSync(dataDir).sort()) {
-    if (!cohorts.some((c) => f.startsWith(c + "_")) || !f.endsWith(".json")) continue;
+    if (!cohorts.some((c) => f.startsWith(`${c}_`)) || !f.endsWith(".json")) continue;
     const page = JSON.parse(readFileSync(join(dataDir, f), "utf8"));
     for (const item of page.vulnerabilities) {
       const c = item.cve;
       if (seen.has(c.id) || c.vulnStatus === "Rejected") continue;
       seen.add(c.id);
-      const raw: CnaAffected[] = (c.affected ?? []).flatMap((a: any) => a.affectedData ?? []);
+      const raw: CnaAffected[] = (c.affected ?? []).flatMap((a: { affectedData?: CnaAffected[] }) => a.affectedData ?? []);
       const entries = raw.filter((e) => PROFILES.some((p) => p.vendorPattern.test(e.vendor ?? ""))).map(normalizeEntry);
       if (!entries.length) continue;
       out.push({
         id: c.id,
         published: c.published,
-        description: (c.descriptions ?? []).find((d: any) => d.lang === "en")?.value ?? "",
+        description: (c.descriptions ?? []).find((d: { lang?: string }) => d.lang === "en")?.value ?? "",
         hasNvdCpe: (c.configurations ?? []).length > 0,
         kev: "cisaExploitAdd" in c,
-        refs: (c.references ?? []).map((r: any) => r.url),
+        refs: (c.references ?? []).map((r: { url: string }) => r.url),
         entries,
       });
     }
@@ -57,17 +57,18 @@ function load(dataDir: string, cohorts: string[]): Cve[] {
   return out;
 }
 
-const pct = (a: number, b: number) => (b ? ((100 * a) / b).toFixed(1) + "%" : "-");
+const pct = (a: number, b: number) => (b ? `${((100 * a) / b).toFixed(1)}%` : "-");
 const usable = (k: string) => k === "range" || k === "exact" || k === "all";
 
 function stats(cves: Cve[]) {
-  const rows = new Map<string, any>();
+  type Row = { cves: number; full: number; partial: number; none: number; entries: number; rules: number; ok: number; unspecified: number; unparsed: number; nvd: number; products: Set<string> };
+  const rows = new Map<string, Row>();
   const bad = new Map<string, Map<string, number>>();
   for (const c of cves) {
     const byProfile = new Map<string, NormalizedEntry[]>();
     for (const e of c.entries) byProfile.set(e.profile, [...(byProfile.get(e.profile) ?? []), e]);
     for (const [profile, entries] of byProfile) {
-      const r = rows.get(profile) ?? { cves: 0, full: 0, partial: 0, none: 0, entries: 0, rules: 0, ok: 0, unspecified: 0, unparsed: 0, nvd: 0, products: new Set() };
+      const r = rows.get(profile) ?? { cves: 0, full: 0, partial: 0, none: 0, entries: 0, rules: 0, ok: 0, unspecified: 0, unparsed: 0, nvd: 0, products: new Set<string>() };
       rows.set(profile, r);
       r.cves++;
       r.nvd += c.hasNvdCpe ? 1 : 0;
@@ -86,7 +87,7 @@ function stats(cves: Cve[]) {
               r.unparsed++;
               const m = bad.get(profile) ?? new Map();
               bad.set(profile, m);
-              const key = `${rule.raw.version ?? ""}${rule.raw.upper ? " .. " + rule.raw.upper : ""}`;
+              const key = `${rule.raw.version ?? ""}${rule.raw.upper ? ` .. ${rule.raw.upper}` : ""}`;
               m.set(key, (m.get(key) ?? 0) + 1);
             }
           }
@@ -99,14 +100,14 @@ function stats(cves: Cve[]) {
     }
   }
   console.log("vendor       CVEs  NVD-CPE  fully-evaluable  partly  not   products  rules  rules-usable");
-  let T = { cves: 0, full: 0, partial: 0, none: 0, rules: 0, ok: 0, nvd: 0 };
+  const T = { cves: 0, full: 0, partial: 0, none: 0, rules: 0, ok: 0, nvd: 0 };
   for (const [p, r] of [...rows].sort((a, b) => b[1].cves - a[1].cves)) {
     console.log(
-      `${p.padEnd(11)} ${String(r.cves).padStart(5)}  ${pct(r.nvd, r.cves).padStart(7)}  ${(r.full + " (" + pct(r.full, r.cves) + ")").padStart(15)}  ${String(r.partial).padStart(6)}  ${String(r.none).padStart(3)}  ${String(r.products.size).padStart(9)}  ${String(r.rules).padStart(5)}  ${pct(r.ok, r.rules).padStart(7)}`,
+      `${p.padEnd(11)} ${String(r.cves).padStart(5)}  ${pct(r.nvd, r.cves).padStart(7)}  ${(`${r.full} (${pct(r.full, r.cves)})`).padStart(15)}  ${String(r.partial).padStart(6)}  ${String(r.none).padStart(3)}  ${String(r.products.size).padStart(9)}  ${String(r.rules).padStart(5)}  ${pct(r.ok, r.rules).padStart(7)}`,
     );
     for (const k of Object.keys(T) as (keyof typeof T)[]) T[k] += r[k];
   }
-  console.log(`TOTAL       ${String(T.cves).padStart(5)}  ${pct(T.nvd, T.cves).padStart(7)}  ${(T.full + " (" + pct(T.full, T.cves) + ")").padStart(15)}  ${String(T.partial).padStart(6)}  ${String(T.none).padStart(3)}             ${String(T.rules).padStart(5)}  ${pct(T.ok, T.rules).padStart(7)}`);
+  console.log(`TOTAL       ${String(T.cves).padStart(5)}  ${pct(T.nvd, T.cves).padStart(7)}  ${(`${T.full} (${pct(T.full, T.cves)})`).padStart(15)}  ${String(T.partial).padStart(6)}  ${String(T.none).padStart(3)}             ${String(T.rules).padStart(5)}  ${pct(T.ok, T.rules).padStart(7)}`);
   for (const [p, m] of bad) {
     console.log(`\nunparsed strings for ${p}:`);
     for (const [k, n] of [...m].sort((a, b) => b[1] - a[1]).slice(0, 12)) console.log(`   ${n}  ${JSON.stringify(k)}`);
@@ -132,11 +133,11 @@ function bounds(cves: Cve[]) {
 
 function watch(cves: Cve[], file: string) {
   const list: { vendor: string; product: string; version: string; qualifier?: string }[] = JSON.parse(readFileSync(file, "utf8"));
-  const results: any[] = [];
+  const results: unknown[] = [];
   console.log("product | installed | CVEs naming product | affected | not affected | not listed | unverified");
   for (const w of list) {
     const tally: Record<string, string[]> = { affected: [], not_affected: [], not_listed: [], unverified: [] };
-    const detail: any[] = [];
+    const detail: unknown[] = [];
     for (const c of cves) {
       const entries = c.entries.filter((e) => e.product.toLowerCase() === w.product.toLowerCase());
       if (!entries.length) continue;
@@ -163,7 +164,7 @@ function mulberry32(a: number) {
 
 function sample(cves: Cve[], perVendor: number, out: string) {
   const rand = mulberry32(20261124);
-  const picked: any[] = [];
+  const picked: unknown[] = [];
   for (const p of PROFILES) {
     const pool = cves.filter((c) => c.entries.some((e) => e.profile === p.id));
     const shuffled = pool.map((c) => [rand(), c] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
@@ -171,7 +172,8 @@ function sample(cves: Cve[], perVendor: number, out: string) {
     const chosen: Cve[] = [];
     // first pass: one CVE per distinct product, second pass: fill up
     for (const c of shuffled) {
-      const prod = c.entries.find((e) => e.profile === p.id)!.product;
+      const prod = c.entries.find((e) => e.profile === p.id)?.product;
+      if (prod === undefined) throw new Error("unreachable: pool holds only CVEs with a matching entry");
       if (chosen.length < perVendor && !seenProducts.has(prod)) {
         seenProducts.add(prod);
         chosen.push(c);

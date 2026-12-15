@@ -59,7 +59,7 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
         seen.result = r;
         const step = await inner.write(r);
         seen.written = true;
-        if (!step || !step.commit) return step;
+        if (!step?.commit) return step;
         const commit = step.commit;
         return {
           ...step,

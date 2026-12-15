@@ -63,15 +63,15 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     if (isNA(rawVer) || rawVer === "0") return { kind: "unspecified", status, parser: "generic", raw };
     const p = profile.prose?.(rawVer);
     if (p) {
-      if ((p.lo && !isOrderable(p.lo)) || (p.hi && !isOrderable(p.hi))) return fail(profile.id + ":prose");
-      return { ...p, status, parser: profile.id + ":prose", raw };
+      if ((p.lo && !isOrderable(p.lo)) || (p.hi && !isOrderable(p.hi))) return fail(`${profile.id}:prose`);
+      return { ...p, status, parser: `${profile.id}:prose`, raw };
     }
     const c = clean(rawVer);
     if (c.wildcard) {
       // "5.8.x" on its own: the whole release train
       if (!isOrderable(c.value)) return fail("generic:train");
       // "unaffected 26.07.x-RELEASE-p2" read as the 26.07 train would clear the vulnerable p0.
-      if (status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":train");
+      if (status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(`${profile.id}:train`);
       return { kind: "range", status, lo: c.value, prefix: c.value, qualifier: c.qualifier, parser: "generic:train", raw };
     }
     // A value that does not start with a letter or digit ("-16-2", ".16.6", CVE-2024-20509) names no build (D-26, 2026-12-11).
@@ -80,7 +80,7 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     // "unaffected 26.07.1-RELEASE-p2" read as "unaffected 26.07.1" would clear the vulnerable p0. The
     // shortened version is named but its status is not known, so it is unverified.
     const lossy = status === "unaffected" && profile.lossyBound?.test(rawVer);
-    return { kind: "exact", status: lossy ? "unknown" : status, value: c.value, qualifier: c.qualifier, parser: lossy ? profile.id + ":exact" : "generic:exact", raw };
+    return { kind: "exact", status: lossy ? "unknown" : status, value: c.value, qualifier: c.qualifier, parser: lossy ? `${profile.id}:exact` : "generic:exact", raw };
   }
 
   // 2. A range.
@@ -131,7 +131,7 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     // when it is below, whichever side carries the -pN ("2.7.2-RELEASE-p2 .. <= 2.7.2-RELEASE" too). "0.0 .. <= 0.0" stays "<= 0", as "0 .. <= 0" does (a lone "0" lower bound is no bound), so
     // padding a bound never changes a verdict. A wildcard lower bound ("7.0.x .. <= 7.0") is no single point; it is
     // handled below.
-    if (hiInclusive && c === 0 && (lossyHi || profile.lossyBound?.test(rawVer)) && pLevel(rawVer) > pLevel(upperTrim)) return fail(profile.id + ":range");
+    if (hiInclusive && c === 0 && (lossyHi || profile.lossyBound?.test(rawVer)) && pLevel(rawVer) > pLevel(upperTrim)) return fail(`${profile.id}:range`);
     if (hiInclusive && !lo.wildcard && c === 0 && compareVersions(lo.value, "0") !== 0 && (!lossyHi || pLevel(rawVer) === pLevel(upperTrim))) {
       if (status === "unaffected") return fail("generic:range");
       const qualifier = lo.qualifier ?? hi.qualifier;
@@ -146,8 +146,8 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
   }
   // "0 .. < 0" (no lower bound) is empty in the same way: nothing is below 0.
   if (!lo && hi && !hi.wildcard && !inclusive && compareVersions(hi.value, "0") <= 0) return fail("generic:range");
-  if (lossyHi && !readLossyHi) return fail(profile.id + ":range");
-  if (lo && status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(profile.id + ":range");
+  if (lossyHi && !readLossyHi) return fail(`${profile.id}:range`);
+  if (lo && status === "unaffected" && profile.lossyBound?.test(rawVer)) return fail(`${profile.id}:range`);
   if (hi?.wildcard) {
     // "7.0.0 .. <= 7.0.*" is the 7.0 train from the lower bound up. Fortinet writes the same as "7.4.0 .. < 7.4.*"
     // (CVE-2021-26091 lists "6.2.0 .. <= 6.2.9" beside "6.2.0 .. < 6.2.*"); for an affected or unknown statement
@@ -347,7 +347,11 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
 function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
   const open = rules.filter((r) => r.kind === "range" && r.lo === undefined && r.hi !== undefined && r.status === "affected");
   const bounds: string[] = [];
-  for (const r of open) if (!bounds.some((b) => compareVersions(b, r.hi!) === 0)) bounds.push(r.hi!);
+  for (const r of open) {
+    const hi = r.hi;
+    if (hi === undefined) continue;
+    if (!bounds.some((b) => compareVersions(b, hi) === 0)) bounds.push(hi);
+  }
   if (bounds.length < 2) return;
   const width = Math.max(...bounds.map((b) => tokenize(b).length));
   const toks = bounds.map((b) => {
@@ -370,7 +374,9 @@ function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
   const exclusive = open.some((r) => !r.hiInclusive);
   const soft = mode === "soft" || !fullBuilds || deep || exclusive;
   for (const r of open) {
-    const train = trains[bounds.findIndex((b) => compareVersions(b, r.hi!) === 0)].join(".");
+    const hi = r.hi;
+    if (hi === undefined) continue;
+    const train = trains[bounds.findIndex((b) => compareVersions(b, hi) === 0)].join(".");
     if (soft) r.softPrefix = train;
     else r.prefix = train;
   }
