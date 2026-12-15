@@ -93,6 +93,8 @@ const NAMED = [
   "fortiweb",
   "cisco-small-business-rv-series-router-firmware",
   "cisco-ios-software",
+  "cisco-nexus-dashboard",
+  "cisco-prime-infrastructure",
   "fireware-os",
   "pfsense",
   "pfsense-pkg-frr",

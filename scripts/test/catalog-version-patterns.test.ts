@@ -618,6 +618,13 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // - cisco-ios-software: records skip rebuilds inside a listed series (CVE-2017-6737 lists 15.0(2)EX2 and
 //   15.0(2)EX8 but not EX3 to EX5, which other records list) and skip whole trains and series between listed ones,
 //   so affected releases give not_listed.
+// - cisco-nexus-dashboard: records leave out releases their advisories call affected (CVE-2024-20281 lists 3.0(1f) but
+//   not 3.0(1i), which its same-day sibling records list, while its advisory covers all of 3.0; the 2026 hardening
+//   records start at 2.1 while their advisory says 4.2 and earlier), so 3.0(1i) and the 1.1 and 2.0 releases give
+//   not_listed.
+// - cisco-prime-infrastructure: CVE-2022-20656 and CVE-2022-20657 list one or two releases per train (3.4.0 but not
+//   3.4.2, with 3.9.0 affected), so older maintenance releases give not_listed. A 3.10-only pattern waits on whether
+//   3.10 was affected by those two records.
 // Fireware OS is held too (see N2b).
 // NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
 const HELD_NO_PATTERN = [
@@ -645,6 +652,8 @@ const HELD_NO_PATTERN = [
   "fortiweb",
   "cisco-small-business-rv-series-router-firmware",
   "cisco-ios-software",
+  "cisco-nexus-dashboard",
+  "cisco-prime-infrastructure",
 ];
 const EMPTY_HINTS = [
   "fortiproxy",
@@ -680,10 +689,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (8: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, the 16 Ubiquiti ones and the 12 earlier ones carry a pattern; the 24 held products carry none; 8 hints stay empty", () => {
+test("P6: the 44 U2.4e products, QuMagie, QTS, the 16 Ubiquiti ones and the 12 earlier ones carry a pattern; the 26 held products carry none; 8 hints stay empty", () => {
   assert.equal(PATTERNS.length, 74);
   assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 74);
-  assert.equal(HELD_NO_PATTERN.length, 24);
+  assert.equal(HELD_NO_PATTERN.length, 26);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 8);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
