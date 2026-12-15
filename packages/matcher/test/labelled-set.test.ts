@@ -429,7 +429,7 @@ test("property check: an entry with unparsed data gives unverified under NV8, so
   const { propertyViolations } = api();
   const entry = (versions: CnaAffected["versions"]) => normalizeEntry({ vendor: "Acme", product: "Acme OS", versions });
   const installed = { version: "2.5.0", versionPattern: ACME_OS };
-  // A statement we cannot read, marked unaffected, does not block: the verdict is not_listed from an entry with unparsed data.
+  // A statement we cannot read, marked unaffected: under NV8 it blocks the clear verdict, so the entry gives unverified.
   const dirty = entry([
     { version: "1.0.0", lessThan: "2.0.0", status: "affected" },
     { version: "see advisory", status: "unaffected" },
@@ -446,6 +446,21 @@ test("property check: an entry with unparsed data gives unverified under NV8, so
   assert.equal(found.length, 0);
   assert.equal(evaluate([dirty], installed).status, "unverified");
   assert.equal(evaluate([clean], installed).status, "not_listed");
+});
+
+test("property check flags a negative verdict from a case that holds unparsed data", () => {
+  const { propertyViolations } = api();
+  const entry = (versions: CnaAffected["versions"]) => normalizeEntry({ vendor: "Acme", product: "Acme OS", versions });
+  // Hand-made: the unparsed statement sits in another model's entry, so the device's own entry decides (not_listed),
+  // while the case still holds unparsed data. The check must flag it.
+  const other = { ...entry([{ version: "see advisory", status: "affected" }]), platforms: ["Model B"] };
+  const own = { ...entry([{ version: "1.0.0", lessThan: "2.0.0", status: "affected" }]), platforms: ["Model A"] };
+  assert.ok(other.rules.some((r) => r.kind === "unparsed"), "hand-made entry has an unparsed rule");
+  const installed = { version: "2.5.0", versionPattern: ACME_OS, platform: "Model A" };
+  assert.equal(evaluate([own, other], installed).status, "not_listed");
+  assert.deepEqual(propertyViolations([{ id: "CVE-HAND", device: "acme|acme-os|2.5.0|Model A", entries: [own, other], installed }]), [
+    { id: "CVE-HAND", device: "acme|acme-os|2.5.0|Model A", status: "not_listed" },
+  ]);
 });
 
 test("property check passes the real corpus: every labelled pair and every pilot (record, sample device) pair", () => {
