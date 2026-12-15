@@ -535,6 +535,7 @@ function applyDevice(
   presenceOfSlugs: (slugs: readonly string[]) => ReadonlySet<string> | null,
   vanished: (cve: string, row: ValidRow) => CheckItem,
   skipped: { n: number },
+  known: ReadonlySet<string>,
 ): number {
   let added = 0;
   const key = keyOf(d.row.device);
@@ -616,13 +617,19 @@ function applyDevice(
     if (e.cve === null || inItems.has(e.cve) || withdrawn.has(e.cve) || e.withdrawn_at !== null) continue;
     if (e.verdict !== "affected" && e.verdict !== "unverified") continue;
     // The files the entry was seen in (an older entry has none stored: the device's current vendor).
-    const present = presenceOfSlugs(e.vendors && e.vendors.length > 0 ? e.vendors : slugs);
+    // A stored vendor that has left the catalog can never be read again (sync cannot bring it back): drop it, and
+    // when none is left use the device's current vendor.
+    const seenIn = (e.vendors ?? []).filter((s) => known.has(s));
+    const present = presenceOfSlugs(seenIn.length > 0 ? seenIn : slugs);
     if (present === null) {
       unchecked = true;
       continue;
     }
     if (present.has(e.cve)) continue;
     let change: Change | null = null;
+    // The entry takes the vanished item's own level, so a CVE that returns at that level is no priority change.
+    const item = vanished(e.cve, d.row);
+    e.priority = item.priority?.level ?? null;
     if (e.verdict !== "unverified") {
       change = "verdict_changed";
       e.verdict = "unverified";
@@ -636,7 +643,7 @@ function applyDevice(
     e.last_seen = at;
     rows.push(rowOf(d.line, e, change));
     // Rule 2: the vanished CVE is also an item of this run, so the counts, the summary and the output show it.
-    d.items.push(vanished(e.cve, d.row));
+    d.items.push(item);
     if (ownMark) ownMark = false;
     else {
       d.counts.unverified++;
@@ -677,6 +684,7 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
       }
       const presenceCache = new Map<string, Set<string> | null>();
       const presenceOfSlugs = (slugs: readonly string[]) => presenceOf(slugs, ids.byVendor, presenceCache);
+      const knownSlugs = new Set((ids.catalog ?? []).map((v) => v.slug));
       const skipped = { n: 0 };
       const vanished = (cve: string, row: ValidRow): CheckItem => ({
         cve,
@@ -720,7 +728,7 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
           lineOf.set(keyOf(d.row.device), d.line);
           // Without a local data copy (no store) nothing can vanish: the slugs stay null, as before.
           const slugs = ids.byVendor === null ? null : vendorSlugsFor(d.row, ids.catalog);
-          vanishedCount += applyDevice(file, d, at, prevRun, rows, withdrawn, slugs, presenceOfSlugs, vanished, skipped);
+          vanishedCount += applyDevice(file, d, at, prevRun, rows, withdrawn, slugs, presenceOfSlugs, vanished, skipped, knownSlugs);
         }
         // D-47: a withdrawn CVE moves to withdrawn and is kept, on every device of the client.
         for (const ds of file.devices) {

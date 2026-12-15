@@ -1,4 +1,4 @@
-import { type OutputWriter, runCheck, type StateWriter } from "../check.ts";
+import { type CheckResult, type OutputWriter, runCheck, type StateWriter } from "../check.ts";
 import { MAX_FILE_BYTES } from "../csv.ts";
 import type { Dirs } from "../main.ts";
 import { fileStateWriter, StateError } from "../state.ts";
@@ -13,6 +13,11 @@ export type CheckDeps = {
   stateWriter?: StateWriter;
   outputWriter?: OutputWriter;
 };
+
+function printSummary(result: CheckResult): void {
+  const c = result.counts;
+  console.log(`Devices: ${result.devices.length}. Affected: ${c.affected}, unverified: ${c.unverified}, not affected: ${c.not_affected}, not listed: ${c.not_listed}.`);
+}
 
 export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Promise<number> {
   if (args.length !== 2 || args[0] !== "--inventory") {
@@ -40,23 +45,32 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     console.error("check: the inventory file could not be read");
     return 1;
   }
+  // The result the state writer saw: a history save that fails after the output was written still prints the
+  // summary line (csv-spec section 10: printed on every run).
+  const seen: { result: CheckResult | null } = { result: null };
   try {
     const store = diskStore(dirs.data);
     const now = deps.now ?? (() => new Date());
-    const stateWriter = deps.stateWriter ?? fileStateWriter({ dir: dirs.state, now, store });
+    const inner = deps.stateWriter ?? fileStateWriter({ dir: dirs.state, now, store });
+    const stateWriter: StateWriter = {
+      write: (r) => {
+        seen.result = r;
+        return inner.write(r);
+      },
+    };
     const out = await runCheck({ csv, store, now, stateWriter, outputWriter: deps.outputWriter });
     if (!out.ok) {
       console.error(out.message);
       return out.exitCode;
     }
-    const c = out.result.counts;
-    console.log(`Devices: ${out.result.devices.length}. Affected: ${c.affected}, unverified: ${c.unverified}, not affected: ${c.not_affected}, not listed: ${c.not_listed}.`);
+    printSummary(out.result);
     return 0;
   } catch (e) {
     // A StateError names a CSV line, never a file name. Anything else gets a fixed message: an error from a
     // writer or the disk can name a path built from a client or device name (rule 3).
     // Either is a hard failure: exit 1 (csv-spec section 10; 2 is kept for `--strict`).
     console.error(e instanceof StateError ? `check: ${e.message}` : "check: the check could not be completed");
+    if (seen.result !== null) printSummary(seen.result);
     return 1;
   }
 }
