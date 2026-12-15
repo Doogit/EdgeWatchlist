@@ -469,6 +469,34 @@ Deno.test("U4.7 seam (-) rule 2, D-59: a CVE that vanished from the vendor file 
   }
 });
 
+Deno.test("U4.7 r9 C-S1 (-) rule 2: a CVE withdrawn since the last run still has a row with change withdrawn, in the JSON and CSV files", async () => {
+  const h = await historyRuns();
+  try {
+    await h.check(T_RUN1);
+    await rewriteVendor(h.disk, "fortinet", (f) => {
+      const c = f.cves.find((x: Json) => x.id === CVE_A);
+      c.state = "withdrawn";
+      delete c.entries;
+    });
+    const r = await h.check(T_RUN2);
+    const w = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
+    assert.ok(w, JSON.stringify(r.json.rows));
+    assert.deepEqual([w.verdict, w.code, w.change, w.first_seen], ["withdrawn", "withdrawn", "withdrawn", T_RUN1.toISOString()]);
+    assert.match(w.reason, /withdrawn/);
+    const c = r.csvRows.find((x) => x.line === "2" && x.cve === CVE_A);
+    assert.ok(c);
+    assert.deepEqual([c.verdict, c.change], ["withdrawn", "withdrawn"]);
+    // It is a change report, not a finding: the device's counts leave it out.
+    const dev = r.json.devices.find((d: Json) => d.line === 2);
+    assert.equal(dev.counts.affected, 0);
+    // The next run reports it no more.
+    const r3 = await h.check(T_RUN3);
+    assert.equal(r3.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A), undefined);
+  } finally {
+    removeAll(h.dir);
+  }
+});
+
 Deno.test("U4.7 (+) whole-device verdict: an unverified device has a row with cve null and the reason", async () => {
   const store = await checkStore({ index: (i) => (i.out_of_sync = ["fortinet"]) });
   const files = buildClientFiles(await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"], store), await header());
