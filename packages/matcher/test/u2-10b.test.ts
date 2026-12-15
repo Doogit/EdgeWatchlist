@@ -474,12 +474,20 @@ test("(+/-) D-26 keeps its catch-all beside inert unaffected rules (non-vendor e
   );
   assert.equal(ranged.rules.some(isD26), false);
   assert.equal(status(ranged, "2.7.2"), "not_affected");
-  // Negative: only inert unaffected rules and no real exact rule: no catch-all.
+  // Only an unaffected statement with no upper bound that could not be read: it still names one version, so it counts
+  // as an exact and the entry gets the catch-all (U2.10e review r10 adversary M1; was: no catch-all, every version
+  // not_affected). Negative: an entry with only an unreadable unaffected range gets none.
   const inert = normalizeEntry(
     { vendor: "Netgate", product: "pfSense CE", defaultStatus: "unaffected", versions: [{ version: "2.9.0 and later", status: "unaffected" }] },
     { filedByVendor: false },
   );
-  assert.equal(inert.rules.some(isD26), false);
+  assert.equal(inert.rules.some(isD26), true);
+  assert.equal(status(inert, "2.7.2"), "unverified");
+  const inertRange = normalizeEntry(
+    { vendor: "Netgate", product: "pfSense CE", defaultStatus: "unaffected", versions: [{ version: "2.9.0", lessThan: "2.8.0", status: "unaffected" }] },
+    { filedByVendor: false },
+  );
+  assert.equal(inertRange.rules.some(isD26), false);
 });
 
 // ---------------------------------------------------------------------------------------------------------
