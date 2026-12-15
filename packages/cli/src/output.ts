@@ -168,10 +168,19 @@ function typedClient(d: CheckDevice): string | null {
   return trimCell(raw);
 }
 
+/**
+ * The parser keys a client only when its client and device cells are both usable (csv.ts), and it warns about a
+ * merged spelling only then. A failed row without a usable device cell is never merged: it shows what was typed (r17 C-N1).
+ */
+function keyedFailed(d: CheckDevice): boolean {
+  const dev = d.failed?.raw?.device;
+  return dev !== undefined && trimCell(dev) !== "" && !/[\r\n]/.test(dev);
+}
+
 function clientOf(d: CheckDevice, canon: Map<string, string>): string | null {
   if (d.row) return d.row.client;
   const t = typedClient(d);
-  return t === null ? null : (canon.get(keyOf(t)) ?? t);
+  return t === null ? null : keyedFailed(d) ? (canon.get(keyOf(t)) ?? t) : t;
 }
 
 type Group = { client: string | null; devices: Record<string, unknown>[]; rows: Record<string, unknown>[]; input_rows: Record<string, unknown>[]; warnings: Record<string, unknown>[] };
@@ -211,7 +220,7 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
   for (const d of result.devices) if (d.row && !canon.has(keyOf(d.row.client))) canon.set(keyOf(d.row.client), d.row.client);
   // A client with no valid row merges its typed spellings to the first one, as the parser's warning says (r16 C-N1).
   for (const d of result.devices) {
-    const t = d.row ? null : typedClient(d);
+    const t = d.row || !keyedFailed(d) ? null : typedClient(d);
     if (t !== null && !canon.has(keyOf(t))) canon.set(keyOf(t), t);
   }
   for (const d of result.devices) {
