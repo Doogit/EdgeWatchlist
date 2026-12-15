@@ -116,7 +116,8 @@ const sonicwall: Profile = {
   // run straight after "-" ("7.0.1-xxxx", "7.0.1-x"), and after "." a run of two or more or a ? or # ("7.0.1.xxxx"),
   // since a single ".x" or ".*" is the train wildcard. A run may end in a Gen6 suffix ("10.2.0.8-xxsv"), and a
   // single ".x" or ".*" followed by another separator ("10.2.x.x", "7.x.x", "7.0.x-5035") is no train wildcard.
-  placeholder: /(?:\d|-)(?:x+|[*?#]+)(?:sv|n|o)?(?![a-z0-9])|\.(?:x{2,}|[*?#]{2,}|[?#])(?![a-z0-9])|\.[x*](?=[.-])/i,
+  // Nor is one on a build number ("7.0.1-5.x"): like "5xxx" it may name the 5xxx builds, not the train 7.0.1-5.
+  placeholder: /(?:\d|-)(?:x+|[*?#]+)(?:sv|n|o)?(?![a-z0-9])|\.(?:x{2,}|[*?#]{2,}|[?#])(?![a-z0-9])|\.[x*](?=[.-])|-\d+\.[x*](?![a-z0-9])/i,
   // Gen6 builds carry a letter suffix ("6.5.5.1-6n", "5.9.2.14-12o", "10.2.1.15-81sv"); it does not affect
   // ordering. Only these three, the ones the corpus holds, are dropped: other letters ("7.0.1-5zz") leave the
   // value unorderable, so a bound with them is unparsed.

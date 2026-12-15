@@ -382,15 +382,26 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
     const c = compareBuilds(a, b, buildAware);
     return c === "incomparable" ? 0 : c;
   };
+  // Two peers that tie (one release listed with and without a build): prefer the spelling with the build, then the
+  // first in string order, so the reason does not depend on the record's order.
+  const preferred = (a: string, b: string) => {
+    const ha = buildAware && splitBuild(a)[1] !== undefined;
+    const hb = buildAware && splitBuild(b)[1] !== undefined;
+    return ha !== hb ? ha : a < b;
+  };
   let pair: [(typeof peers)[number], (typeof peers)[number]] | undefined;
   // The nearest pair around v: the highest release below it with a release above it in a shared train, on the same
   // platform: equal qualifiers, or one with none (a release with no qualifier applies to every platform, as in
   // contains). Two different qualifiers (CE and Plus) never pair.
   const samePlatform = (a: string, b: string) => a === b || a === "" || b === "";
   for (const lo of peers) {
-    if (lo.side !== -1 || (pair && order(lo.value, pair[0].value) <= 0)) continue;
+    if (lo.side !== -1) continue;
+    if (pair) {
+      const c = order(lo.value, pair[0].value);
+      if (c < 0 || (c === 0 && !preferred(lo.value, pair[0].value))) continue;
+    }
     const above = peers.filter((h) => h.side === 1 && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
-    if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 ? b : a))];
+    if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 || (order(b.value, a.value) === 0 && preferred(b.value, a.value)) ? b : a))];
   }
   if (!pair) return undefined;
   const [lo, hi] = pair;
