@@ -177,31 +177,9 @@ Deno.test({
   },
 });
 
-Deno.test({
-  name: "writePrivateFile: a symlink target is replaced, never written through",
-  ignore: isWindows,
-  fn: async () => {
-    const root = await Deno.makeTempDir();
-    try {
-      const other = `${root}/other`;
-      const p = `${root}/link.json`;
-      await Deno.writeTextFile(other, "untouched");
-      await Deno.chmod(other, 0o644);
-      await Deno.symlink(other, p);
-      writePrivateFile(p, "secret");
-      assert.equal(await Deno.readTextFile(other), "untouched");
-      assert.equal(await mode(other), 0o644);
-      const st = await Deno.lstat(p);
-      assert.equal(st.isSymlink, false);
-      assert.equal(st.isFile, true);
-      assert.equal(await mode(p), 0o600);
-      assert.equal(await Deno.readTextFile(p), "secret");
-      assert.deepEqual(await tmpLeft(root), []);
-    } finally {
-      await Deno.remove(root, { recursive: true });
-    }
-  },
-});
+// "writePrivateFile: a symlink target is replaced, never written through" lives in
+// dirs-symlink.unscoped.test.ts: Deno.symlink needs unscoped --allow-read and --allow-write, so CI runs
+// that file on its own.
 
 Deno.test({
   name: "writePrivateFile: a forced failure throws and leaves no .tmp file",

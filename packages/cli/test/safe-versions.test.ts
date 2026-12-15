@@ -298,13 +298,17 @@ Deno.test("U4.8: run refuses an argument before any file access, and with no dat
   console.error = (...a: unknown[]) => {
     err += `${a.join(" ")}\n`;
   };
+  // A missing dir inside a readable temp dir, so a permission error cannot stand in for "no data".
+  const root = await Deno.makeTempDir();
+  const data = `${root}/missing/data`;
   try {
-    assert.equal(await run(["extra"], { data: "/nonexistent-ew-test/data", state: "x", config: "y" }), 2);
+    assert.equal(await run(["extra"], { data, state: "x", config: "y" }), 2);
     assert.ok(err.includes("safe-versions: takes no arguments"), err);
     err = "";
-    assert.equal(await run([], { data: "/nonexistent-ew-test/data", state: "x", config: "y" }), 2);
-    assert.ok(err.includes("edge-watchlist sync"), err);
+    assert.equal(await run([], { data, state: "x", config: "y" }), 2);
+    assert.ok(err.includes("there is no synced data; run `edge-watchlist sync`"), err);
   } finally {
     console.error = e;
+    await Deno.remove(root, { recursive: true });
   }
 });
