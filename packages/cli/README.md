@@ -3,8 +3,12 @@
 The command line tool MSPs run to match published rules against their own inventory. It is
 Deno-only (built with `deno compile`, D-51) and is not an npm workspace.
 
-Commands: `sync`, `check`, `ack`, `safe-versions` (`check`, `ack` and `safe-versions` are stubs
-until U4.x).
+Commands: `sync`, `check`, `ack`, `safe-versions` (`ack` and `safe-versions` are stubs until
+U4.x).
+
+`check` matches a CSV inventory against the synced data and writes the output files. Exit 0: done.
+Exit 1: a hard failure, such as no usable synced data (stale or missing), or an unreadable input.
+Exit 2: `--strict` was given and something is unverified. See `docs/csv-spec.md` section 10.
 
 `sync` fetches `v1/index.json` from the public data bucket, then every data file it lists, whole,
 one at a time, in index order, and keeps each one in the data dir only after its SHA-256 matches
