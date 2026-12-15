@@ -41,7 +41,8 @@ import {
 import * as parseModule from "./parse.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { normalizeEntry, type NormalizeOptions } from "../../../packages/matcher/src/normalize.ts";
-import type { CnaAffected } from "../../../packages/matcher/src/types.ts";
+import type { CnaAffected, NormalizedEntry } from "../../../packages/matcher/src/types.ts";
+import { evaluate } from "../../../packages/matcher/src/evaluate.ts";
 
 // ------------------------------------------------------------------ helpers
 
@@ -1182,10 +1183,22 @@ Deno.test("U2.10e (+/-) an unaffected statement naming one release ('X .. <= X',
   for (const [version, upper] of [
     ["5.1.8.2823", "5.1.8.2823"],
     ["5.1.8.2823 build 20240712", "5.1.8.2823 build 20240712"],
-    ["5.1.8.2823", "5.1.8.2823_20240712"],
   ]) {
     const e = await shaped([{ version, lessThanOrEqual: upper, status: "unaffected" }]);
     eq(e.exact_only, true, `${version} .. <= ${upper}: exact-only`);
+  }
+  // r11: the dated QNAP spelling "_YYYYMMDD" is unparsed under NV8, so the statement's upper bound cannot be read and
+  // it no longer names one release: exact_only is false (was true). Safe: an unparsed rule blocks every clear verdict
+  // (NV8 rule (a)), so the stored entry gives unverified for the named release and for an unlisted one, never
+  // not_affected or not_listed. Checked through the matcher below.
+  const dated = await shaped([{ version: "5.1.8.2823", lessThanOrEqual: "5.1.8.2823_20240712", status: "unaffected" }]);
+  eq(dated.exact_only, false, "5.1.8.2823 .. <= 5.1.8.2823_20240712: not exact-only (dated spelling unparsed)");
+  ok(dated.has_unparsed, "the dated statement is unparsed");
+  const stored = { vendor: dated.vendor_raw, product: dated.product_raw, defaultStatus: dated.default_status, rules: dated.rules, profile: "qnap", platforms: dated.platforms };
+  for (const version of ["5.1.8.2823", "5.1.8.2822", "5.2.0.2850", "4.0.0.1", "5.1.8.2823 build 20240712"]) {
+    const v = evaluate([stored as NormalizedEntry], { version, versionPattern: "^\\d\\.\\d\\.\\d\\.\\d{1,4}(?: build \\d{8})?$" });
+    eq(v.status, "unverified", `${version}: the unparsed dated statement blocks a clear verdict`);
+    ok(v.reason.startsWith("could not evaluate: unparsed"), `${version}: unverified from the unparsed rule, not the pattern (${v.reason})`);
   }
   // Negative: an unaffected statement over two releases (reversed, so unparsed) names no one version.
   const two = await shaped([{ version: "5.1.8.2823", lessThanOrEqual: "5.0.1", status: "unaffected" }]);
