@@ -543,7 +543,7 @@ Deno.test("U4.7 r10 C-N1 K-N1 (-) rule 2: a withdrawn CVE is still reported on a
   }
 });
 
-Deno.test("U4.7 r11 K-S1 (-) rule 2: a vanished CVE on a line that is an input row now gets no verdict_changed change row", async () => {
+Deno.test("U4.7 r11 K-S1 (-) rule 2: a vanished CVE on a line that is an input row keeps one record_vanished row with a verdict_changed change", async () => {
   const h = await historyRuns();
   try {
     await h.check(T_RUN1);
@@ -580,6 +580,8 @@ Deno.test("U4.7 r12 C-S1 (-) rule 2: after the product is fixed, the vanished CV
     const v = r.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);
     assert.ok(v, JSON.stringify(r.json.rows));
     assert.deepEqual([v.verdict, v.code], ["unverified", "record_vanished"]);
+    // r13 C-N1: one row, not one per run; the row is the one the earlier run produced (the fix itself is pinned by r11 K-S1).
+    assert.equal(r.json.rows.filter((x: Json) => x.line === 2 && x.cve === CVE_A).length, 1);
   } finally {
     removeAll(h.dir);
   }
@@ -942,6 +944,8 @@ Deno.test("U4.7 (-) rule 3: a writer failure prints a fixed message with no clie
     assert.ok(text.includes("Some output files may be missing or from an earlier run."), text);
     // r9 C-N1: the history is saved only after the output, so a failed output leaves it unsaved, and says so.
     assert.ok(text.includes("check: the history was not saved"), text);
+    // r13 K-S1: files may be partly written, so the output is not said to be unchanged.
+    assert.ok(!text.includes("The output files were not changed"), text);
     for (const n of ["Zebra", "secret-fw-77", "zebra-clinic", dir]) assert.ok(!text.includes(n), `prints ${n}: ${text}`);
   } finally {
     removeAll(dir);
@@ -1364,6 +1368,9 @@ Deno.test("U4.7 r3 C-N1 (-) an output file that cannot be written still prints t
     assert.match(r.out, /Rows read: 2/, "the summary is printed");
     assert.match(r.err, /Line 3/, "the row message is printed");
     assert.match(r.err, /could not be completed/);
+    // r13 K-S1: a write failure may leave some files written, so it must not claim the folder is unchanged.
+    assert.doesNotMatch(r.err, /The output files were not changed/);
+    assert.match(r.err, /Some output files may be missing or from an earlier run\./);
   } finally {
     removeAll(r.dir);
   }
