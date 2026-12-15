@@ -234,11 +234,13 @@ function patternVerdict(installed: Installed): Verdict | undefined {
 // A version with fewer parts than a rule bound it is compared to (7.4 against 7.4.3) cannot be placed. A QNAP
 // build is no version part: "5.1.8 build N" is less precise than 5.1.8.2823.
 // An unparsed statement still names its versions: they are cleaned as the profile does and counted, so a statement
-// this version ignores (an unaffected single point, an unaffected placeholder) does not take the check with it (r10 C).
+// this version ignores (an unaffected single point, an unaffected placeholder) does not take the check with it. Only
+// the text before a prose word counts ("2.0.0 and later" names 2.0.0, so installed 2.0.0 is as precise as it).
 // A profile with unread letter suffixes ("6.5.4.4-44v") counts both sides without them.
+const beforeProse = (s: string) => s.split(/\s+(?=(?:and|or|prior|before|earlier|older|later|through|thru|up|all|versions?|below|above)\b)/i)[0];
 function lessPreciseThanBound(entry: NormalizedEntry, v: string, profile: Profile): boolean {
   const buildAware = profile.buildAware === true;
-  const clean = (s: string) => (profile.clean ?? genericClean)(s).value;
+  const clean = (s: string) => (profile.clean ?? genericClean)(beforeProse(s.trim())).value;
   const base = (s: string) => {
     const b = buildAware ? splitBuild(s)[0] : s;
     return profile.unreadSuffix ? suffixHead(b) : b;
@@ -302,7 +304,8 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
   // An affected or unknown rule with a version this version cannot read or compare may cover the installed
-  // version, so even a listed unaffected version is not cleared (r10 A). A rule with no version (unspecified) is
+  // version, so even a listed unaffected version is not cleared (CVE-2024-32771: QTS "5.0.x" unaffected beside an
+  // affected "5.1.x .. < 5.2.0.2782 build N" that cannot be read). A rule with no version (unspecified) is
   // not one: the vendor named no version for it, and a listed unaffected version decides, as before.
   let unreadable: Verdict | undefined;
   let offTrain: Rule | undefined;

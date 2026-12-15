@@ -85,8 +85,8 @@ function xrMaintenance(rules: Rule[], product: string, defaultStatus: Rule["stat
   const trains = new Set<string>();
   for (const [i, r] of rules.entries()) {
     // An unaffected statement read as unparsed ("7.3.1 .. <= 7.3.1") still names its versions: with a three-part
-    // one it may clear a maintenance release too, so it becomes unknown and its train gets the band (r10 C).
-    // No band is needed for it: an unknown unparsed rule already blocks every version.
+    // one it may clear a maintenance release too, so it becomes unknown, as an unaffected XR range does. No band is
+    // added for it: an unknown unparsed rule already blocks every version.
     if (r.kind === "unparsed") {
       const named = [r.raw.version, r.raw.upper].some((s) => typeof s === "string" && threePart(genericClean(s).value));
       if (named && r.status === "unaffected") rules[i] = { ...r, status: "unknown" };
@@ -129,10 +129,11 @@ const sonicwall: Profile = {
   // or digit. Quotes and brackets are not placeholders ('7.3.3-7015 ("Gen7")'). The ".x" and ".*" train wildcards
   // follow a dot; Gen6 suffixes ("28n") are letters. A run with no digit before it is one too: any
   // run straight after "-" ("7.0.1-xxxx", "7.0.1-x"), and after "." a run of two or more or a ? or # ("7.0.1.xxxx"),
-  // since a single ".x" or ".*" is the train wildcard. A run may end in a Gen6 suffix ("10.2.0.8-xxsv"), and a
+  // since a single ".x" or ".*" is the train wildcard. A run may end in letters (a Gen6 suffix "10.2.0.8-xxsv", or
+  // any other: "7.0.1-5xxxv"), and a
   // single ".x" or ".*" followed by another separator ("10.2.x.x", "7.x.x", "7.0.x-5035") is no train wildcard.
   // Nor is one on a build number ("7.0.1-5.x"): like "5xxx" it may name the 5xxx builds, not the train 7.0.1-5.
-  placeholder: /(?:\d|-)(?:x+|[*?#]+)(?:sv|n|o)?(?![a-z0-9])|\.(?:x{2,}|[*?#]{2,}|[?#])(?![a-z0-9])|\.[x*](?=[.-])|-\d+\.[x*](?![a-z0-9])/i,
+  placeholder: /(?:\d|-)(?:x+|[*?#]+)[a-z]*(?![a-z0-9])|\.(?:x{2,}|[*?#]{2,}|[?#])(?![a-z0-9])|\.[x*](?=[.-])|-\d+\.[x*](?![a-z0-9])/i,
   // Gen6 builds carry a letter suffix ("6.5.5.1-6n", "5.9.2.14-12o", "10.2.1.15-81sv"); it does not affect
   // ordering. Only these three, the ones the corpus holds, are dropped: other letters ("7.0.1-5zz") leave the
   // value unorderable, so a bound with them is unparsed.
@@ -159,7 +160,7 @@ const qnap: Profile = {
   // The clean writes a build as "+N", so a "+" the vendor wrote would be read as a build: unparsed instead. QNAP
   // apps write a build date as "_YYYYMMDD" ("4.4.0.16_20240819", Qsync Central): read as a build, as " build N" is.
   // The real spelling adds the release date in brackets ("4.4.0.16_20240819 ( 2024/08/19 )", CVE-2024-50404),
-  // which the clean drops. Any other "_" would be read as a version part: unparsed (r10), and so is an installed
+  // which the clean drops. Any other "_" ("4.4.0_16", "5.1.8.2823_1") would be read as a version part: unparsed, and so is an installed
   // version with one (a "+" there is the clean's own build spelling). An installed version is read only in the bare
   // spelling: a device reports no bracketed date, and the catalog pattern rejects one.
   placeholder: /\+|_(?!\d{8}(?:\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\))?$)/,

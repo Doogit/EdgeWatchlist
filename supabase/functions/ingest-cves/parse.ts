@@ -538,7 +538,7 @@ async function entryRow(
   // with a build is a range, so the points are found in the entry normalised without its default, and matched
   // by their statement's text. The text does not say "<" or "<=", so only the rules a point gives (an exact, or a
   // QNAP range that includes its upper bound) count: an empty "X .. < X" (unparsed) or "X .. < X build N" (the
-  // earlier builds) with the same text is no point (review r10 S1).
+  // earlier builds) with the same text is no point.
   const statement = (r: Rule) => JSON.stringify([r.raw?.version, r.raw?.upper]);
   const pointRules = n.defaultStatus === "affected" ? normalize({ ...cnaAffected(a), defaultStatus: undefined }, { filedByVendor, partialList }).rules : n.rules;
   const points = new Set(pointRules.filter((r) => r.parser === SINGLE_POINT_PARSER).map(statement));

@@ -74,7 +74,8 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
       return { kind: "range", status, lo: c.value, prefix: c.value, qualifier: c.qualifier, parser: "generic:train", raw };
     }
     // A value that does not start with a letter or digit ("-16-2", ".16.6", CVE-2024-20509) names no build (D-26, 2026-12-11).
-    if (PROSE.test(c.value) || !/\d/.test(c.value) || !/^[\p{L}\p{N}]/u.test(c.value)) return fail("generic:exact");
+    // A train wildcard followed by a word ("8.x firmware", CVE-2021-20028) names a train, which equality would not match.
+    if (PROSE.test(c.value) || !/\d/.test(c.value) || !/^[\p{L}\p{N}]/u.test(c.value) || /\.[x*]\s/i.test(c.value)) return fail("generic:exact");
     // "unaffected 26.07.1-RELEASE-p2" read as "unaffected 26.07.1" would clear the vulnerable p0. The
     // shortened version is named but its status is not known, so it is unverified.
     const lossy = status === "unaffected" && profile.lossyBound?.test(rawVer);
@@ -201,14 +202,26 @@ const twoPart = (value: string | undefined): value is string => {
 
 // Statements that are no exact or single point but still name one version or one release, so they count as an exact
 // for D-26 exact-only and partial lists (ingest-cves' exact_only uses this too):
-// - a statement with no upper bound that could not be read (QNAP "5.1.8.2823_1", SonicWall "7.0.1-5xxx"; review r10
-//   adversary M1). Only an unaffected one needs to: an affected or unknown unparsed rule already makes every version
-//   it does not name unverified.
+// - an unaffected statement that could not be read and names one version: no upper bound (QNAP "5.1.8.2823_1",
+//   SonicWall "7.0.1-5xxx"), or two bounds of one release once cleaned (the unaffected single point
+//   "8.4.62 .. <= 8.4.62", the equal-bound "X .. < X", QNAP "X build N .. <= X build N", "X .. <= X_YYYYMMDD").
+//   Only an unaffected one needs to: an affected or unknown unparsed rule already makes every version it does not
+//   name unverified.
 // - a QNAP range whose two bounds are one release with a build on either ("4.2.6 .. < 4.2.6 build N", "4.2.6 build A
 //   .. < 4.2.6 build B", and the "<=" forms): it names builds of that release only, as the point "X .. <= X build N"
-//   does (review r10 adversary 2 S-A).
-export function namesOneVersion(r: Rule, profile: Pick<Profile, "buildAware">): boolean {
-  if (r.kind === "unparsed") return r.status === "unaffected" && r.raw.upper === undefined;
+//   does.
+export function namesOneVersion(r: Rule, profile: Pick<Profile, "buildAware" | "clean">): boolean {
+  if (r.kind === "unparsed") {
+    if (r.status !== "unaffected") return false;
+    if (r.raw.upper === undefined) return true;
+    const release = (s: string | undefined) => {
+      if (typeof s !== "string") return undefined;
+      const v = (profile.clean ?? genericClean)(s).value;
+      return profile.buildAware ? splitBuild(v)[0] : v;
+    };
+    const [lo, hi] = [release(r.raw.version), release(r.raw.upper)];
+    return isOrderable(lo) && isOrderable(hi) && compareVersions(lo, hi) === 0;
+  }
   if (r.kind !== "range" || !profile.buildAware || r.lo === undefined || r.hi === undefined || r.prefix !== undefined) return false;
   const [lo, loBuild] = splitBuild(r.lo);
   const [hi, hiBuild] = splitBuild(r.hi);
@@ -246,7 +259,7 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // A single point ("X .. <= X": X and the unknown "< X") names one version and nothing above it, so it counts as
   // an exact here: a non-vendor single point clears no other version (CVE-2024-42028).
   const point = (r: Rule) => r.parser === SINGLE_POINT_PARSER || fromPoint(r);
-  // So do the statements namesOneVersion picks out (review r10 adversary M1, r10 adversary 2 S-A).
+  // So do the statements namesOneVersion picks out (unreadable unaffected one-version statements, QNAP one-release ranges).
   const exactLike = (r: Rule) => r.kind === "exact" || point(r) || namesOneVersion(r, profile);
   const exactOnly = defaultStatus !== "affected" && rules.some(exactLike) && rules.every((r) => exactLike(r) || inert(r));
   // Non-vendor filer (D-26), or the vendor on a product the catalog flags partial_exact_lists (D-26, 2026-12-11).
@@ -272,8 +285,8 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   if (defaultStatus === "unaffected" || (defaultStatus === "unknown" && rules.some(allRow))) {
     // A QNAP build is no version part: "5.2 build N" is two-part, as "5.2" is. A QNAP single point with a build
     // is a range ("5.2 build N .. <= 5.2 build N"); its head starts at its upper bound. A letter the SonicWall clean
-    // keeps ("7.0a") is no version part either: "7.0a" is two-part and its head starts at 7.0, as version 7 read it
-    // (review r10 adversary S2); headLo has already dropped the letter.
+    // keeps ("7.0a") is no version part either: "7.0a" is two-part and its head starts at 7.0, as version 7 read it;
+    // headLo has already dropped the letter.
     const base = (s: string) => (profile.buildAware ? splitBuild(s)[0] : s);
     const headLo = (r: Rule): string | undefined => {
       const lo = r.kind === "exact" ? r.value : profile.buildAware && r.kind === "range" && fromPoint(r) && r.hiInclusive ? r.hi : undefined;
