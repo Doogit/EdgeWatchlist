@@ -15,7 +15,9 @@ import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
 import { evaluate as e8 } from "../src/evaluate.ts";
 import { normalizeEntry as n8 } from "../src/normalize.ts";
 
-const SEEDS = [20261214, 7, 88, ...Array.from({ length: 30 }, (_, i) => 1000 + i)];
+// The last eight are fresh seeds that found the dated-statement moves (QNAP "X_YYYYMMDD" against an installed build,
+// and dated affected or unknown statements), each checked by hand.
+const SEEDS = [20261214, 7, 88, ...Array.from({ length: 30 }, (_, i) => 1000 + i), 7000, 7014, 7035, 7042, 7057, 11013, 11018, 13004];
 const RECORDS_PER_SEED = 400;
 
 const report = (violations: Violation[]): string => {
@@ -181,6 +183,114 @@ const HAND: [string, DiffRecord][] = [
       true,
     ),
   ],
+  // Dated statements against an installed build, and dated affected or unknown statements (fresh seeds; each checked
+  // by hand). NV7 read "X_YYYYMMDD" as a fifth version part and an installed "X build B" as less precise than it.
+  // Seed 7014: the only statement is unaffected '5.1.8.2823 .. <= 5.1.8.2823_20240712', default unaffected: every
+  // version is unaffected, so not_affected for '5.1.8.2823 build 20240101' is right.
+  [
+    "seed 7014: unaffected range to a dated build, default unaffected, installed build",
+    rec([qts([{ version: "5.1.8.2823", status: "unaffected", lessThanOrEqual: "5.1.8.2823_20240712", versionType: "custom" }], "unaffected")]),
+  ],
+  // Seed 11013: non-vendor, default unaffected, affected '0 .. < 5.1.8.2823' and the unaffected dated point of build
+  // 20240712: '5.1.8.2823 build 20240101' is past the affected range and another build than the point: not_affected.
+  [
+    "seed 11013: affected range below X beside an unaffected dated point, non-vendor",
+    rec(
+      [
+        qts(
+          [
+            { version: "0", status: "affected", lessThan: "5.1.8.2823", versionType: "custom" },
+            { version: "5.1.8.2823_20240712", status: "unaffected", lessThanOrEqual: "5.1.8.2823_20240712", versionType: "custom" },
+          ],
+          "unaffected",
+        ),
+      ],
+      false,
+    ),
+  ],
+  // Seed 7000: as 11013 with an unknown '0 .. < 4.4.0.16' and the bracketed dated point of 4.4.0.16: not_affected.
+  [
+    "seed 7000: unknown range below X beside an unaffected bracketed dated point, non-vendor",
+    rec(
+      [
+        qts(
+          [
+            { version: "4.4.0.16_20240819 ( 2024/08/19 )", status: "unaffected", lessThanOrEqual: "4.4.0.16_20240819", versionType: "custom" },
+            { version: "0", status: "unknown", lessThan: "4.4.0.16", versionType: "custom" },
+          ],
+          "unaffected",
+        ),
+      ],
+      false,
+    ),
+  ],
+  // Seed 7042: non-vendor, no usable default; '5.1' unknown, the train 'h5.x' affected (so not exact-only, no D-26
+  // catch-all) and unaffected '4.4.0.16 .. <= 4.4.0.16_20240819': '4.4.0.16 build 20240101' is named by no affected or
+  // unknown statement: not_listed.
+  [
+    "seed 7042: unaffected range to a dated build beside a train, non-vendor",
+    rec(
+      [
+        qts(
+          [
+            { version: "5.1", status: "unknown" },
+            { version: "h5.x", status: "affected" },
+            { version: "4.4.0.16", status: "unaffected", lessThanOrEqual: "4.4.0.16_20240819", versionType: "custom" },
+          ],
+          "unknown",
+        ),
+      ],
+      false,
+    ),
+  ],
+  // Seed 7057: vendor, default unaffected; unknown '4.4.0.16 .. <= 5.1.8.2823 build 20240712', unaffected '0 .. <
+  // 5.1.8.2823' and the unaffected dated point of 4.4.0.16: NV7 and NV8 both give not_affected without the dated point
+  // (the listed unaffected range outranks the overlapping unknown one), and the point names another build.
+  [
+    "seed 7057: unaffected dated point beside an unaffected range over an unknown one",
+    rec([
+      qts(
+        [
+          { version: "4.4.0.16", status: "unknown", lessThanOrEqual: "5.1.8.2823 build 20240712", versionType: "custom" },
+          { version: "0", status: "unaffected", lessThan: "5.1.8.2823", versionType: "custom" },
+          { version: "4.4.0.16_20240819 ( 2024/08/19 )", status: "unaffected", lessThanOrEqual: "4.4.0.16_20240819 ( 2024/08/19 )", versionType: "custom" },
+        ],
+        "unaffected",
+      ),
+    ]),
+  ],
+  // Seed 7035: vendor, an unknown point of build 20240712 of 5.1.8.2823 (written once dated, once with ' build'), and
+  // an unaffected reversed range NV8 cannot read (ignored): a later release, '6.1.8.2823_20240712', is outside the only
+  // statement: not_listed, as after any vendor point.
+  [
+    "seed 7035: unknown dated point, later release installed",
+    rec([
+      qts(
+        [
+          { version: "5.1.8.2823_20240712", status: "unknown", lessThanOrEqual: "5.1.8.2823 build 20240712", versionType: "custom" },
+          { version: "h5.x", status: "unaffected", lessThanOrEqual: "4.2.6 build 20240618", versionType: "custom" },
+        ],
+        "unknown",
+      ),
+    ]),
+  ],
+  // Seed 13004: the same unknown dated point beside other statements of the second entry; '5.4.0.16' is above 5.1.8.2823
+  // and above every affected or unknown statement: not_listed.
+  [
+    "seed 13004: unknown dated point among other statements, later release installed",
+    rec([
+      qts([{ version: "5.1.x", status: "affected", lessThan: "5.1.x", versionType: "custom" }]),
+      qts(
+        [
+          { version: "0", status: "unknown", lessThan: "4.2.6 build 20240618", versionType: "custom" },
+          { version: "4.4.0.16", status: "affected", lessThanOrEqual: "5.2 build 20240808", versionType: "custom" },
+          { version: "4.2.6", status: "unaffected" },
+          { version: "5.1.8.2823_20240712", status: "unknown", lessThanOrEqual: "5.1.8.2823 build 20240712", versionType: "custom" },
+        ],
+        "unaffected",
+      ),
+    ]),
+  ],
 ];
 
 for (const [name, r] of HAND) {
@@ -300,5 +410,27 @@ test("(-) r10 adversary S1: an installed X against an unaffected 'X_YYYYMMDD' fo
     assert.equal(res.allowed, 1, d);
     // Not this class: the installed version names another release.
     assert.equal(checkedQtsMove(r, "4.4.0.17", nv7Of(r, "4.4.0.17")), false, d);
+  }
+});
+
+const hand = (prefix: string) => HAND.find(([name]) => name.startsWith(prefix))?.[1] as DiffRecord;
+
+test("(-) dated statements: the fresh-seed moves are real moves, and allowed", () => {
+  const cases: [string, string, string, string][] = [
+    ["seed 7014", "5.1.8.2823 build 20240101", "unverified", "not_affected"],
+    ["seed 11013", "5.1.8.2823 build 20240101", "unverified", "not_affected"],
+    ["seed 7000", "4.4.0.16 build 20240101", "unverified", "not_affected"],
+    ["seed 7042", "4.4.0.16 build 20240101", "unverified", "not_listed"],
+    ["seed 7057", "4.4.0.16 build 20240101", "unverified", "not_affected"],
+    ["seed 7035", "6.1.8.2823_20240712", "unverified", "not_listed"],
+    ["seed 13004", "5.4.0.16", "unverified", "not_listed"],
+  ];
+  for (const [prefix, v, s7, s8] of cases) {
+    const r = hand(prefix);
+    assert.equal(nv7Of(r, v).status, s7, prefix);
+    assert.equal(nv8Of(r, v).status, s8, prefix);
+    const res = compare(r, [v]);
+    assert.equal(res.violations.length, 0, prefix);
+    assert.equal(res.allowed, 1, prefix);
   }
 });
