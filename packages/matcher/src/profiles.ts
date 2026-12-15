@@ -86,11 +86,10 @@ function xrMaintenance(rules: Rule[], product: string, defaultStatus: Rule["stat
   for (const [i, r] of rules.entries()) {
     // An unaffected statement read as unparsed ("7.3.1 .. <= 7.3.1") still names its versions: with a three-part
     // one it may clear a maintenance release too, so it becomes unknown and its train gets the band (r10 C).
+    // No band is needed for it: an unknown unparsed rule already blocks every version.
     if (r.kind === "unparsed") {
-      const named = [r.raw.version, r.raw.upper].map((s) => (typeof s === "string" ? genericClean(s).value : undefined)).filter(threePart);
-      if (!named.length) continue;
-      if (r.status === "unaffected") rules[i] = { ...r, status: "unknown" };
-      for (const b of named) trains.add(trainOf(b));
+      const named = [r.raw.version, r.raw.upper].some((s) => typeof s === "string" && threePart(genericClean(s).value));
+      if (named && r.status === "unaffected") rules[i] = { ...r, status: "unknown" };
       continue;
     }
     if (r.kind !== "range" || everyVersionUnaffected(r)) continue;
@@ -159,9 +158,11 @@ const qnap: Profile = {
   buildAware: true,
   // The clean writes a build as "+N", so a "+" the vendor wrote would be read as a build: unparsed instead. QNAP
   // apps write a build date as "_YYYYMMDD" ("4.4.0.16_20240819", Qsync Central): read as a build, as " build N" is.
-  // Any other "_" would be read as a version part: unparsed (r10), and so is an installed version with one (a "+"
-  // there is the clean's own build spelling).
-  placeholder: /\+|_(?!\d{8}$)/,
+  // The real spelling adds the release date in brackets ("4.4.0.16_20240819 ( 2024/08/19 )", CVE-2024-50404),
+  // which the clean drops. Any other "_" would be read as a version part: unparsed (r10), and so is an installed
+  // version with one (a "+" there is the clean's own build spelling). An installed version is read only in the bare
+  // spelling: a device reports no bracketed date, and the catalog pattern rejects one.
+  placeholder: /\+|_(?!\d{8}(?:\s*\(\s*\d{4}\/\d{2}\/\d{2}\s*\))?$)/,
   unreadInstalled: /_(?!\d{8}$)/,
   // "QuTS hero h5.2.x", "QTS 5.1.8.2823 build 20240712", "QuTS cloud c5.2.4.3041 build 20250211"
   clean: (s) => {
