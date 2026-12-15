@@ -45,7 +45,7 @@ test("unknown fields are ignored", () => {
 
 test("malformed input fails the build with a message naming the field", () => {
   const good = () => ({ index: readFixture("index.json"), catalog: readFixture("catalog.json") });
-  const cases: [string, (d: { index: any; catalog: any }) => void, RegExp][] = [
+  const cases: [string, (d: ReturnType<typeof good>) => void, RegExp][] = [
     ["schema major 2", (d) => (d.index.schema_version = "2.0.0"), /schema_version/],
     ["no coverage.since", (d) => delete d.index.coverage.since, /coverage\.since/],
     ["since not a date", (d) => (d.index.coverage.since = "Jan 2024"), /coverage\.since/],

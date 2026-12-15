@@ -119,7 +119,7 @@ export interface KevApplyArgs {
 // Maps 1:1 to the RPCs in migration 0010 (service_role only).
 export interface Db {
   start(): Promise<{ runId: number; cursor: string | null } | null>; // ingest_kev_start
-  catalog(): Promise<Catalog>; // vendors + product_aliases (source cna), as ingest-cves
+  catalog(): Promise<Catalog>; // vendors + product_aliases (source cna) + kev_attributions, as ingest-cves
   // ingest_kev_held: stored ids with their in_scope, plus not-stored ids whose pull-in failed recently (in_scope null,
   // tried true) or whose record fetch failed transiently (flaky_at: when last seen)
   held(cveIds: string[]): Promise<{ cve_id: string; in_scope: string | null; tried?: boolean; flaky_at?: string }[]>;
@@ -261,7 +261,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     }
     stats.held = held.size;
     checkDeadline("before the catalog read");
-    const catalog = await deps.db.catalog();
+    // The database catalog's KEV set lists stored records only; a pull-in is on KEV by this feed (D-13, 2026-12-14).
+    const catalog: Catalog = { ...(await deps.db.catalog()), kevIds: new Set(ids) };
     const plan = timed(() => planPullIns(feed.entries, held, catalog));
     // Fresh candidates in feed order, then flaky ones, the oldest failure first,
     // so a block of ids that always fail cannot hold every slot.

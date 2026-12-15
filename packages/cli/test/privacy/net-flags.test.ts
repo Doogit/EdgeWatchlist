@@ -4,6 +4,7 @@ import { strict as assert } from "node:assert";
 import {
   ALLOWED_RUNS,
   ALLOWED_USES,
+  CLI_READ,
   CLI_RUN,
   checkSources,
   denoCommands,
@@ -13,6 +14,8 @@ import {
   RELEASE_BUILD_JOB,
   releaseBuildProblems,
   testImportProblems,
+  UNSCOPED_TEST,
+  words,
 } from "./net-flags.ts";
 import { parseYamlSubset } from "./yaml-subset.ts";
 
@@ -119,6 +122,50 @@ Deno.test("every allowlisted run passes the deno flag rules", () => {
   assert.match(CLI_RUN, /deno test --config packages\/cli\/deno\.json --cached-only /);
   assert.match(CLI_RUN, /deno check --config packages\/cli\/deno\.json --no-remote --no-npm /);
   assert.match(NET_RUN, /deno test --config packages\/cli\/deno\.json --cached-only --allow-net=127\.0\.0\.1 /);
+});
+
+// The CLI step reads only the repo paths the tests use plus the runner's temp dir, and writes only the temp
+// dir (ubuntu: Deno.makeTempDir uses /tmp), so a test cannot touch the rest of the checkout or the home dir.
+// Only *.unscoped.test.ts files run with bare read and write, in a second invocation with no env or net.
+Deno.test("the CLI step scopes --allow-read and --allow-write", () => {
+  const runs = CLI_RUN.split("\n").filter((l) => l.startsWith("out=$(deno test"));
+  assert.equal(runs.length, 2);
+  const [scoped, unscoped] = runs;
+  assert.doesNotMatch(scoped, / --allow-read /, "bare --allow-read");
+  assert.doesNotMatch(scoped, / --allow-write /, "bare --allow-write");
+  // One read and one write flag, so a second, wider flag on the line fails.
+  const flags = words(scoped).filter((w) => /^--allow-(read|write)/.test(w));
+  assert.deepEqual(flags, [`--allow-read=${CLI_READ}`, "--allow-write=/tmp"]);
+  // Each entry is the temp dir or a repo path below a top-level dir, never the checkout root or a parent.
+  for (const p of CLI_READ.split(",")) {
+    if (p === "/tmp") continue;
+    assert.match(p, /^[\w.-]+\/[\w./-]+$/, `read scope entry ${p}`);
+    assert.ok(!p.split("/").includes(".."), `read scope entry ${p}`);
+  }
+  assert.match(scoped, / --allow-write=\/tmp /);
+  assert.match(scoped, / --ignore='\*\*\/\*\.net\.test\.ts,\*\*\/\*\.unscoped\.test\.ts' packages\/cli\/ /);
+  assert.equal(
+    unscoped,
+    "out=$(deno test --config packages/cli/deno.json --cached-only --allow-read --allow-write 'packages/cli/**/*.unscoped.test.ts' 2>&1) || status=$?",
+  );
+});
+
+// The unscoped invocation holds only the symlink test; any other file needs a reviewed edit here.
+Deno.test("only dirs-symlink.unscoped.test.ts runs with bare read and write", () => {
+  const found: string[] = [];
+  const walk = (dir: URL, rel: string) => {
+    for (const e of Deno.readDirSync(dir)) {
+      if (e.isDirectory && e.name !== "node_modules") walk(new URL(`${e.name}/`, dir), `${rel}${e.name}/`);
+      else if (UNSCOPED_TEST.test(e.name)) found.push(`${rel}${e.name}`);
+    }
+  };
+  walk(new URL("../../", import.meta.url), "packages/cli/");
+  assert.deepEqual(found, ["packages/cli/test/dirs-symlink.unscoped.test.ts"]);
+  // And that file holds one test and imports only the assert module and the code under test.
+  const src = read("../dirs-symlink.unscoped.test.ts");
+  assert.equal(src.split("Deno.test(").length - 1, 1, "one Deno.test");
+  assert.deepEqual([...src.matchAll(/^import .* from "([^"]+)";\r?$/gm)].map((m) => m[1]), ["node:assert", "../src/dirs.ts"]);
+  assert.doesNotMatch(src, /\bimport\(/, "no dynamic import");
 });
 
 // Review r4 M1: the net step and the test:net task write Deno's permission audit log to the one file
@@ -303,7 +350,7 @@ const CI_OK_YML = (() => {
   const real = read("../../../../.github/workflows/ci.yml").replaceAll("\r\n", "\n");
   const start = real.indexOf("\n  ci-ok:\n") + 1;
   assert.ok(start > 0, "ci.yml has a ci-ok job");
-  const next = /\n  [\w-]+:\n/.exec(real.slice(start));
+  const next = /\n {2}[\w-]+:\n/.exec(real.slice(start));
   return real.slice(start, next ? start + next.index : undefined).replace(/\n+$/, "");
 })();
 const goodJson = '{"tasks":{"test":"deno test --cached-only --allow-read ."}}';
