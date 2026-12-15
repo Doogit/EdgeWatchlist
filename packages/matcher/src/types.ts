@@ -51,12 +51,34 @@ export const RULE_FIELDS = ["kind", "status", "lo", "hi", "hiInclusive", "value"
 export const PROSE = /(<|>|=|\b(and|or|prior|before|earlier|older|later|through|thru|up to|all|versions?|below|above)\b)/i;
 
 // An exact value (as stored) that is not one release, so equality would read every version as outside it (U2.10f,
-// D-21): a list ("7.2.1, 7.2.0"); a wildcard part other than a single trailing ".x" ("7.x.x", "x.2", "7.0-x"); a
-// range word PROSE misses ("upto 7.4.3"); a "v" prefix the clean keeps ("v 7.4.3", "v.7.4.3"); a trailing ".", "-" or
-// "+" ("X15.2.4."); a parenthesised note after a space ("5.1.0 (LD)"; Cisco "15.2(4)M2" has no space). Evaluation
-// only: not part of PROSE, which the normaliser also reads.
-export const UNREAD_EXACT =
-  /[,;]|(?:^|[.\s-])[x*](?=[.\s-])|(?:^|[\s-])[x*]$|\b(?:upto|until|till|onwards?|from|since|to|lower|higher|less|greater|newer|except|latest)\b|^v(?:\.\s*|\s+)\d|[.+-]$|\s\(/i;
+// D-21). Fail safe: one release is written with letters, digits, spaces and . _ ( ) + - only. Evaluation only: not
+// part of PROSE, which the normaliser also reads. Case-insensitive.
+const UNREAD_EXACT_PARTS = [
+  // Any other character: a list (", ; / & |", a full-width or ideographic comma), "~", an en dash, a tab or newline, a zero-width space, "?", "#".
+  String.raw`[^A-Za-z0-9 ._()+\-]`,
+  // A wildcard part: only "x" letters, "*" or a lone "n" between ".", "-" or spaces ("7.x.x", "7.0.xx", "x.2", "7.0-x", "7.0 *", "7.0.n").
+  // A letter glued to a digit or bracket is a release (Cisco "17.3.1x", "12.3(8)XX", "10.3(99x)").
+  String.raw`(?:^|[.\s-])(?:x+|\*|n)(?=[.\s-]|$)`,
+  // A range or scope word PROSE misses ("upto 7.4.3", "7.4 series", "ver 7.4.3").
+  String.raw`\b(?:upto|until|untill|till|til|unto|onwards?|from|since|to|lower|higher|less|greater|newer|except|latest|pre|min|max|starting|previous|inclusive|any|every|series|branch|train|line|family|up|forward|ver)\b`,
+  // "ver" or "version" glued to a digit ("version7.4.3").
+  String.raw`\bver(?:sion)?\d`,
+  // A "v" prefix the clean keeps ("v 7.4.3", "v.7.4.3").
+  String.raw`^v(?:\.\s*|\s+)\d`,
+  // A trailing ".", "-" or "+" ("X15.2.4.").
+  String.raw`[.+-]$`,
+  // A parenthesised note after a space ("5.1.0 (LD)"; Cisco "15.2(4)M2" has no space).
+  String.raw`\s\(`,
+  // A range or list of versions: ".." anywhere ("7.0.0..7.0.6").
+  String.raw`\.\.`,
+  // A dotted run, a space, then a number or a spaced dash ("7.0.0 7.0.6", "7.0.0 - 7.0.6"). Nothing here reads the
+  // last run's part count, so padding a value with ".0" never changes the answer.
+  String.raw`\d+(?:\.\d+)+\s+(?:-\s*)?\d`,
+  // A dotted run, "-", then a run that starts with the same major ("7.0.0-7.0.6"); SonicWall "7.0.1-5035" and
+  // Cisco "18.001.3-2.02" are one release and build.
+  String.raw`(?<![\d.])(\d+)(?:\.\d+)+-\1(?!\d)`,
+];
+export const UNREAD_EXACT = new RegExp(UNREAD_EXACT_PARTS.join("|"), "i");
 
 export interface Rule {
   kind: RuleKind;
