@@ -1,0 +1,252 @@
+// U2.10f: expected behaviour, written before the change (rule 2: never not_affected or not_listed by mistake).
+//   An exact rule whose value as stored is a list (`,` or `;`), a wildcard part beyond a single trailing `.x`
+//   (`7.x.x`, `7.4.x.x`, QNAP `c5.x.x`), a range word PROSE misses (`upto`, `until`, `till`, `onward(s)`, `from`,
+//   `since`, `to`, `lower`, `higher`, `less`, `greater`, `newer`, `except`, `latest`), a `v` prefix the clean does
+//   not strip (`v 7.4.3`, `v. 7.4.3`, `v.7.4.3`), a trailing `.`, `-` or `+`, or a parenthesised note after
+//   whitespace (`5.1.0 (LD)`) is never equality-matched: it cannot be compared, so under rule (a) its entry gives no
+//   clear verdict. An affected rule that covers the version still gives affected. Evaluation only: stored rules and
+//   NORMALIZER_VERSION do not change. Such a value is no peer in the within-train rule (the entry is blocked first),
+//   names no train in the safe-version table and makes every train its CVE touches unparsed.
+//   QNAP: an installed `5.2.0.2737 beta bld 20240101` or `5.2.0.2737 build 20240101.1` is unverified (version
+//   format not recognised); the same spellings in an exact cannot be compared.
+//   Cisco equality (D-21) is untouched: `16.12.4a`, `15.2(4)M2`, `3.3 Patch 2`, `RoomOS 10.11.2.2`, ... still match
+//   themselves, and a different release stays not_listed.
+// Each test puts its positive assertions first, so it fails by assertion on the unchanged source; the negative
+// cases (behaviour that must not change) follow in the same test.
+// Fixtures: fixtures/u2-10f-cves.json (provenance in fixtures/u2-10f-cves.md).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { normalizeEntry } from "../src/normalize.ts";
+import { buildSafeVersionTable } from "../src/safe-versions.ts";
+import { evaluate } from "./any-version.ts";
+import type { CnaAffected, CnaVersion, NormalizedEntry } from "../src/types.ts";
+
+interface Fixture { id: string; filedBy: string; filedByVendor: boolean; affected: CnaAffected[] }
+const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10f-cves.json", import.meta.url), "utf8"));
+const realEntry = (id: string, product: RegExp): NormalizedEntry => {
+  const r = fixtures.find((x) => x.id === id);
+  assert.ok(r, `${id} is in the fixtures`);
+  const a = r.affected.find((x) => product.test(x.product ?? ""));
+  assert.ok(a, `${id} has a product matching ${product}`);
+  return normalizeEntry(a, { filedByVendor: r.filedByVendor });
+};
+const run = (e: NormalizedEntry, version: string) => evaluate([e], { version });
+const status = (e: NormalizedEntry, version: string) => run(e, version).status;
+const UNREAD = /^could not evaluate: version /;
+const assertUnread = (e: NormalizedEntry, version: string, value?: string) => {
+  const v = run(e, version);
+  assert.equal(v.status, "unverified", `${version}: ${v.status} (${v.reason})`);
+  assert.match(v.reason, UNREAD, `${version}: reason "${v.reason}"`);
+  if (value !== undefined) assert.equal(v.rule?.value, value, `${version}: the blocking rule`);
+};
+
+const synth = (vendor: string, product: string, versions: CnaVersion[], defaultStatus?: string): NormalizedEntry =>
+  normalizeEntry({ vendor, product, ...(defaultStatus ? { defaultStatus } : {}), versions }, { filedByVendor: true });
+const forti = (versions: CnaVersion[], defaultStatus?: string) => synth("Fortinet", "FortiOS", versions, defaultStatus);
+const affected = (version: string): CnaVersion => ({ version, status: "affected" });
+
+// ---------------------------------------------------------------------------------------------------------
+// Real records.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+) CVE-2022-40684 list exact (Fortinet, one value naming FortiOS, FortiProxy and FortiSwitchManager): listed and unlisted FortiOS versions are unverified", () => {
+  const e = realEntry("CVE-2022-40684", /FortiOS/);
+  assert.equal(e.rules.length, 1);
+  assert.equal(e.rules[0].kind, "exact", "stored rules do not change: still one exact");
+  for (const v of ["7.0.5", "7.2.1", "7.2.2"]) assertUnread(e, v);
+});
+
+test("(+/-) CVE-2023-34974 QNAP QuTScloud 'c5.x.x' unaffected under default unaffected: c5.1.0 is not cleared", () => {
+  const cloud = realEntry("CVE-2023-34974", /QuTScloud/);
+  assertUnread(cloud, "c5.1.0");
+  assertUnread(cloud, "5.1.0");
+  // An unaffected exact that can be read still clears its version.
+  const qvr = realEntry("CVE-2023-34974", /^QVR$/);
+  assert.equal(status(qvr, "5.1.0"), "not_affected");
+});
+
+// Cisco values that must keep matching by equality (D-21).
+const CISCO_EQUAL = [
+  "16.12.4a",
+  "15.2(4)M2",
+  "9.3(7a)",
+  "12.0(10)S3b",
+  "11.6(1)_ES3",
+  "3.2.0-FIPS",
+  "3.3 Patch 2",
+  "3.2.0 p1",
+  "23.0 ap380391",
+  "21.sp1 ap379554",
+  "3.10 Update 01",
+  "RoomOS 10.11.2.2",
+  "MX 18.1.0",
+  "6.0(2)A3(1)",
+  "10.1(1.9)",
+  "X8.5.2",
+  "12.2(10a)",
+  "X15.2.4",
+];
+
+test("(+/-) CVE-2026-76435 Cisco VCS Expressway 'X15.2.4.' (trailing dot) beside 'X15.2.4': unlisted versions are unverified, listed ones stay affected; Cisco equality unchanged", () => {
+  const vcs = realEntry("CVE-2026-76435", /Video Communication Server/);
+  // The record also lists X15.2.4 itself, so X15.2.4 stays affected; the trailing-dot value blocks clear verdicts.
+  for (const v of ["X15.2.5", "X16.0.0", "X8.0"]) assertUnread(vcs, v, "X15.2.4.");
+  assert.equal(status(vcs, "X15.2.4"), "affected");
+  assert.equal(status(vcs, "X8.5.2"), "affected");
+  // Every Cisco spelling that is one release still matches itself, and a different release is not_listed.
+  for (const value of CISCO_EQUAL) {
+    const e = synth("Cisco", "Cisco IOS XE Software", [affected(value)], "unknown");
+    assert.equal(e.rules[0].kind, "exact", `${value} is stored as an exact`);
+    assert.equal(status(e, value), "affected", `${value} matches itself`);
+    assert.equal(status(e, "99.9.9"), "not_listed", `99.9.9 against ${value}`);
+  }
+});
+
+test("(+/-) CVE-2022-20939 Cisco Smart Software Manager On-Prem '5.1.0 (LD)' (spaced note): 5.1.0 is unverified", () => {
+  const ssm = realEntry("CVE-2022-20939", /Smart Software Manager/);
+  assertUnread(ssm, "5.1.0", "5.1.0 (LD)");
+  assertUnread(ssm, "9.9.9", "5.1.0 (LD)");
+  assert.equal(status(ssm, "1.2"), "affected");
+  assert.equal(status(ssm, "8-202004"), "affected");
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Synthetic shapes (no hosted value), each with default none and default unaffected.
+// ---------------------------------------------------------------------------------------------------------
+
+const SHAPES: [string, string, string][] = [
+  // [shape, exact value, an installed version the value names]
+  ["wildcard part not at the end", "7.x.x", "7.4.3"],
+  ["two wildcard parts", "7.4.x.x", "7.4.3"],
+  ["wildcard first", "x.2", "7.2"],
+  ["range word 'upto'", "upto 7.4.3", "7.4.3"],
+  ["range word 'until'", "until 7.4.3", "7.4.3"],
+  ["range word 'till'", "till 7.4.3", "7.4.3"],
+  ["range word 'onward'", "7.4.3 onward", "7.4.3"],
+  ["range word 'onwards'", "7.4.3 onwards", "7.4.3"],
+  ["range word 'from'", "from 7.4.3", "7.4.3"],
+  ["range word 'since'", "since 7.4.3", "7.4.3"],
+  ["range word 'to'", "7.2.0 to 7.4.3", "7.4.3"],
+  ["range word 'lower'", "7.4.3 lower", "7.4.3"],
+  ["range word 'higher'", "7.4.3 higher", "7.4.3"],
+  ["range word 'less'", "less than 7.4.3", "7.4.3"],
+  ["range word 'greater'", "greater than 7.4.3", "7.4.3"],
+  ["range word 'newer'", "7.4.3 newer", "7.4.3"],
+  ["range word 'except'", "7.4 except 7.4.3", "7.4.3"],
+  ["range word 'latest'", "latest 7.4.3", "7.4.3"],
+  ["spaced 'v' prefix", "v 7.4.3", "7.4.3"],
+  ["spaced 'v.' prefix", "v. 7.4.3", "7.4.3"],
+  ["'v.' prefix", "v.7.4.3", "7.4.3"],
+  ["trailing '.'", "6.2.0.", "6.2.0"],
+  ["trailing '-'", "7.0-", "7.0"],
+  ["trailing '+'", "7.0+", "7.0"],
+  ["spaced parenthesised note", "7.2.0 (GA)", "7.2.0"],
+  ["list with ';'", "7.2.1; 7.2.0", "7.2.1"],
+  ["list with ','", "7.2.1, 7.2.0", "7.2.0"],
+];
+
+for (const [shape, value, installed] of SHAPES) {
+  test(`(+/-) ${shape}: affected exact '${value}' gives unverified for ${installed}, default none and default unaffected`, () => {
+    for (const d of [undefined, "unaffected"]) {
+      const e = forti([affected(value)], d);
+      assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `'${value}' is stored as an exact`);
+      assertUnread(e, installed, value);
+      assertUnread(e, "1.0.0", value);
+    }
+    // Under default affected nothing changes.
+    assert.equal(status(forti([affected(value)], "affected"), "1.0.0"), "affected");
+  });
+}
+
+test("(+/-) a single trailing '.x' is still a train, and 'v7.4.3' is still read as 7.4.3", () => {
+  // Positive first: '7.4.x.x' beside the train blocks the train's outside.
+  assertUnread(forti([affected("7.4.x"), affected("7.4.x.x")], "unaffected"), "7.5.0", "7.4.x.x");
+  const train = forti([affected("7.4.x")]);
+  assert.equal(train.rules[0].kind, "range");
+  assert.equal(status(train, "7.4.9"), "affected");
+  assert.equal(status(train, "7.5.0"), "not_listed");
+  const v = forti([affected("v7.4.3")]);
+  assert.equal(v.rules[0].value, "7.4.3");
+  assert.equal(status(v, "7.4.3"), "affected");
+  assert.equal(status(v, "7.4.2"), "not_listed");
+});
+
+test("(+/-) an affected range in the same entry that covers the version still gives affected", () => {
+  const e = forti([{ version: "7.0.0", lessThan: "7.4.4", status: "affected", versionType: "semver" }, affected("upto 7.4.3")], "unaffected");
+  assertUnread(e, "7.4.5", "upto 7.4.3");
+  assert.equal(status(e, "7.4.1"), "affected");
+  assert.equal(status(e, "7.0.0"), "affected");
+});
+
+test("(+/-) within-train rule: an unreadable exact is no peer; the entry is blocked by it, not by a skip between peers", () => {
+  const e = forti([affected("7.4.1"), affected("7.4.3.")]);
+  assertUnread(e, "7.4.2", "7.4.3.");
+  assert.equal(status(e, "7.4.1"), "affected");
+  // Readable peers still give the within-train reason.
+  const peers = forti([affected("7.4.1"), affected("7.4.3")]);
+  assert.match(run(peers, "7.4.2").reason, /^the record lists 7\.4\.1 and 7\.4\.3 as affected but not 7\.4\.2/);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Safe-version table.
+// ---------------------------------------------------------------------------------------------------------
+
+const FORTI = String.raw`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`; // the catalog's FortiOS pattern
+const table = (cves: NormalizedEntry[][]) =>
+  buildSafeVersionTable({
+    product: { id: "fortios", vendor: "Fortinet", versionPattern: FORTI },
+    cves: cves.map((entries, i) => ({ id: `CVE-2026-${1000 + i}`, entries })),
+    unmappedCount: 0,
+    asOf: "2026-12-15",
+    coverage: { since: "2026-01-01", plus_kev: true },
+  });
+const fix74 = forti([{ version: "7.4.0", lessThan: "7.4.3", status: "affected", versionType: "semver" }], "unaffected");
+
+test("(+/-) safe-version table: a CVE with an unreadable exact gives no clear_from and makes the train unparsed", () => {
+  for (const value of ["upto 7.4.3", "7.4.x.x", "7.4.3.", "7.4.3, 7.4.4"]) {
+    const rows = table([[fix74], [forti([affected(value)], "unaffected")]]);
+    const r = rows.find((x) => x.train === "7.4");
+    assert.ok(r, `${value}: a 7.4 row`);
+    assert.equal(r.status, "unparsed", `${value}: status`);
+    assert.equal(r.lowest_clear, null, `${value}: lowest_clear`);
+  }
+  // The unreadable value names no train of its own.
+  const own = table([[fix74], [forti([affected("9.1.x.x")], "unaffected")]]);
+  assert.equal(own.find((x) => x.train === "9.1"), undefined, "no 9.1 row from '9.1.x.x'");
+  // Without it, the train is clear from the fix.
+  const clear = table([[fix74]]).find((x) => x.train === "7.4");
+  assert.equal(clear?.status, "clear_from");
+  assert.equal(clear?.lowest_clear, "7.4.3");
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// QNAP spellings (0 hosted values).
+// ---------------------------------------------------------------------------------------------------------
+
+const qnap = (versions: CnaVersion[], defaultStatus = "unaffected") => synth("QNAP Systems Inc.", "QTS", versions, defaultStatus);
+
+test("(+/-) QNAP installed '5.2.0.2737 beta bld 20240101' and '5.2.0.2737 build 20240101.1' are unverified (version format not recognised)", () => {
+  const e = qnap([affected("5.1.0")]);
+  for (const v of ["5.2.0.2737 beta bld 20240101", "5.2.0.2737 build 20240101.1", "QTS 5.2.0.2737 build 20240101.1"]) {
+    const verdict = run(e, v);
+    assert.equal(verdict.status, "unverified", `${v}: ${verdict.reason}`);
+    assert.equal(verdict.reason, "version format not recognised", v);
+  }
+  // A plain build is still read.
+  assert.equal(status(e, "5.2.0.2737 build 20240101"), "not_affected");
+  assert.equal(status(e, "5.1.0"), "affected");
+});
+
+test("(+/-) QNAP exact '5.2.0.2737 beta bld 20240101' and '5.2.0.2737 build 20240101.1' cannot be compared", () => {
+  for (const value of ["5.2.0.2737 beta bld 20240101", "5.2.0.2737 build 20240101.1"]) {
+    const e = qnap([affected(value)]);
+    assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `'${value}' is stored as an exact`);
+    assertUnread(e, "5.2.0.2737");
+    assertUnread(e, "5.2.0.2800");
+  }
+  // A plain build exact still matches its own build.
+  const plain = qnap([affected("5.2.0.2737 build 20240101")]);
+  assert.equal(status(plain, "5.2.0.2737 build 20240101"), "affected");
+  assert.equal(status(plain, "5.2.0.2800 build 20240101"), "not_affected");
+});
