@@ -68,7 +68,8 @@ export function ensureDir(path: string): void {
 
 // D-56: the content goes into a new 0600 temp file in the same dir, then replaces the target by rename.
 // A pre-existing loose file or symlink at `path` is never written through.
-// Not the full D-56 write yet: fsync, the .bak copy and Windows EPERM/EBUSY retries come in U4.6.
+// Not the full D-56 write: no fsync, no .bak copy and no Windows retries. The history uses
+// writeFileAtomic in state.ts (U4.6), which has all three.
 export function writePrivateFile(path: string, data: string | Uint8Array): void {
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
   const tmp = `${path}.${crypto.randomUUID()}.tmp`;
@@ -86,7 +87,7 @@ export function writePrivateFile(path: string, data: string | Uint8Array): void 
   }
 }
 
-// D-56 warning: returns the messages; U4.6 prints them (no caller surfaces them in this scaffold).
+// D-56 warning: returns the messages; the callers print them (state.ts, for the state folder).
 export function checkPerms(path: string): string[] {
   if (isWindows()) return [];
   const mode = (Deno.statSync(path).mode ?? 0) & 0o777;

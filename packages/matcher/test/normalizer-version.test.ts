@@ -17,13 +17,15 @@ const u210b: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10b-cve
 const u210c: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10c-cves.json", import.meta.url), "utf8"));
 // U2.10d's add partial exact lists, the junk exact, the two-part open head and the IOS XR maintenance shapes.
 const u210d: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10d-cves.json", import.meta.url), "utf8"));
+// U2.10e's add the QNAP ' build N' bounds, the SonicWall Gen6 suffixes and the single-point '<=' shape.
+const u210e: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10e-cves.json", import.meta.url), "utf8"));
 const checkedIn: unknown = JSON.parse(readFileSync(new URL("./normalizer-version.json", import.meta.url), "utf8"));
 
 // Hash the plain path, the D-26 path (filedByVendor false) and the partial-list path (U2.10d), so a change to
 // any of them is caught.
 const computeHash = (): string => {
   const all = [];
-  for (const f of [...fixtures, ...u210b, ...u210c, ...u210d]) {
+  for (const f of [...fixtures, ...u210b, ...u210c, ...u210d, ...u210e]) {
     for (const e of f.affected) {
       all.push([normalizeEntry(e), normalizeEntry(e, { filedByVendor: false }), normalizeEntry(e, { filedByVendor: true, partialList: true })]);
     }
@@ -97,9 +99,9 @@ const HASH_B = "b".repeat(64);
 
 const FILE_A = { normalizer_version: NORMALIZER_VERSION, rules_sha256: HASH_A, own_filer_org_ids_sha256: HASH_A };
 
-test("NORMALIZER_VERSION is the string 7 (U2.10d partial lists, junk exact, open head, IOS XR maintenance, N3); own_filer_org_ids hash guard", () => {
-  // Positive first: fails on origin/main source (version 6).
-  assert.equal(NORMALIZER_VERSION, "7");
+test("NORMALIZER_VERSION is the string 8 (U2.10e SonicWall x-run, QNAP build, single-point '<='); own_filer_org_ids hash guard", () => {
+  // Positive first: fails on origin/main source (version 7).
+  assert.equal(NORMALIZER_VERSION, "8");
 
   // Catalog own_filer_org_ids match the checked-in hash (D-26: a change needs a NORMALIZER_VERSION bump).
   assert.equal((checkedIn as { own_filer_org_ids_sha256?: unknown }).own_filer_org_ids_sha256, computeOwnFilerHash());

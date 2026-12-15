@@ -558,8 +558,9 @@ Deno.test("U4.7 (-) hostile-name fixture: the command writes nothing outside the
   try {
     assert.equal(r.code, 0, r.err);
     const added = r.after.filter((p) => !r.before.includes(p));
-    for (const p of added) assert.ok(p === "state/" || p.startsWith("state/output"), `written outside the output folder: ${p}`);
-    const files = added.filter((p) => !p.endsWith("/")).map((p) => p.slice("state/output/".length));
+    // U4.6's history files sit directly in the state folder, one per client, never in a subfolder.
+    for (const p of added) assert.ok(p === "state/" || p.startsWith("state/output") || /^state\/[a-z0-9-]+\.json$/.test(p), `written outside the CLI's folders: ${p}`);
+    const files = added.filter((p) => p.startsWith("state/output/") && !p.endsWith("/")).map((p) => p.slice("state/output/".length));
     for (const n of files) assert.match(n, /^([a-z0-9-]+-[0-9a-f]{8}|_no-client)\.(json|csv)$/, n);
     const jsons = files.filter((n) => n.endsWith(".json")).map((n) => JSON.parse(Deno.readTextFileSync(`${r.dir}/state/output/${n}`)));
     const clients = jsons.map((j) => j.client);
