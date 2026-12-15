@@ -1187,9 +1187,10 @@ Deno.test("U2.10e (+/-) under default affected a QNAP single point still counts 
   }
   const generic = await shaped(watchguardRec, { vendor: "WatchGuard", product: "Fireware OS", versions: [{ version: "12.5.1", lessThanOrEqual: "12.5.1", status: "affected" }] }, "watchguard");
   eq(generic.exact_only, true, "a generic single point is exact-only under default affected");
-  // Negatives: a range between two builds, and a real range beside the point, are not exact-only.
+  // A range between two builds of one release names that release only, so it counts as an exact (r10 adversary 2
+  // S-A); a real range beside the point is not exact-only.
   const builds = await shaped(qnapRec, { vendor: "QNAP Systems Inc.", product: "Hybrid Backup Sync", versions: [{ version: "5.1.8.2823 build 20240601", lessThanOrEqual: "5.1.8.2823 build 20240712", status: "affected" }] }, "qnap");
-  eq(builds.exact_only, false, "a range between two builds is not exact-only");
+  eq(builds.exact_only, true, "a range between two builds of one release is exact-only");
   const ranged = await shaped(qnapRec, {
     vendor: "QNAP Systems Inc.",
     product: "Hybrid Backup Sync",
