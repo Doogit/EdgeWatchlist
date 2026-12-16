@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.1",
+  "generated_at": "2026-12-02T12:00:00Z",
+  "seq": 1,
+  "rules_format": "1.0.0",
+  "latest_cli_version": "0.1.0",
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "status": {
+    "last_ingest_at": "2026-12-02T12:00:00Z",
+    "ingest_lag_minutes": 0
+  },
+  "attribution": "CVE data from the CVE Program (cve.org); KEV from CISA; EPSS from FIRST (first.org/epss); SSVC from CISA ADP Vulnrichment.",
+  "files": [
+    {
+      "kind": "catalog",
+      "name": "catalog",
+      "path": "v1/catalog.452d312c048a43d4.json",
+      "sha256": "452d312c048a43d47c0657d2cbf448bcd4d9e6a2ff0e700c5f52b71d5ccf02b2",
+      "bytes": 4050
+    },
+    {
+      "kind": "vendor",
+      "name": "sonicwall",
+      "path": "v1/vendors/sonicwall.3a9d7d8cfdcf05b8.json",
+      "sha256": "3a9d7d8cfdcf05b8fa1992161b52fb8da5308f958e6d26ed49d2a015e5993020",
+      "bytes": 3808
+    },
+    {
+      "kind": "vendor-part",
+      "name": "fortinet.p1",
+      "path": "v1/vendor-parts/fortinet.p1.13c217dd308b6fcd.json",
+      "sha256": "13c217dd308b6fcd6e1f81141b14430214886ed4118ffdb37ee3935e56b8db66",
+      "bytes": 5107,
+      "vendor": "fortinet",
+      "part": 1,
+      "parts": 2
+    },
+    {
+      "kind": "vendor-part",
+      "name": "fortinet.p2",
+      "path": "v1/vendor-parts/fortinet.p2.810cee2f3de29ecf.json",
+      "sha256": "810cee2f3de29ecf4930b137d50f9cd3ebbb3330c4eeb5bdedc2ba41741060b1",
+      "bytes": 205,
+      "vendor": "fortinet",
+      "part": 2,
+      "parts": 2
+    },
+    {
+      "kind": "signals",
+      "name": "signals",
+      "path": "v1/signals.6658630d6c837c94.json",
+      "sha256": "6658630d6c837c94fb30c9d7f412816667d42b814b4c8b530722d1068aa76532",
+      "bytes": 1592
+    },
+    {
+      "kind": "safe-versions",
+      "name": "safe-versions",
+      "path": "v1/safe-versions.4ad6a91e7c5e36fa.json",
+      "sha256": "4ad6a91e7c5e36fad9903e96ac51835a98fe848e6302080b4c4100ad30bd4bfc",
+      "bytes": 1421
+    }
+  ]
+}

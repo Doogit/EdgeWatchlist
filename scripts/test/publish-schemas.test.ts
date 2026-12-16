@@ -38,6 +38,7 @@ function schemasOf(kind: string): string[] {
 function kindOf(path: string): string {
   if (path === "v1/index.json") return "index";
   if (path.startsWith("v1/vendors/")) return "vendor";
+  if (path.startsWith("v1/vendor-parts/")) return "vendor-part";
   const m = /^v1\/(catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/.exec(path);
   if (!m) throw new Error(`unexpected upload path ${path}`);
   return m[1];
@@ -77,7 +78,7 @@ test("the publisher's real output validates against every 1.x schema of its kind
     const data = JSON.parse(textOf(p.body));
     for (const s of schemas) assert.deepEqual(validate(s, data), [], `${p.path} against ${s}`);
   }
-  assert.deepEqual([...seen].sort(), ["catalog", "index", "safe-versions", "signals", "vendor"], "every published kind was checked");
+  assert.deepEqual([...seen].sort(), ["catalog", "index", "safe-versions", "signals", "vendor", "vendor-part"], "every published kind was checked");
 });
 
 // U3.11 (D-67, D-47): with catalog lifecycle rows, the publisher writes catalog 1.1 (trains, upgrade_url, hosts,
