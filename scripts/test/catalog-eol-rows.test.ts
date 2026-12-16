@@ -25,7 +25,8 @@ test("U3.10 every vendor has a non-empty hosts[] with no forum or cross-check ho
   }
 });
 
-test("U3.10 every product has train rows or exactly one product-level unknown row", () => {
+// The "*" row's shape (the only row, unknown, null date and source) is check-catalog's (checkTrains).
+test("U3.10 every product has a non-empty trains[]", () => {
   for (const f of files)
     for (const p of f.products) {
       const id = `${f.vendor.slug}/${p.slug}`;
