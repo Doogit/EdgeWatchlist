@@ -656,6 +656,9 @@ test("(-) adversary r3: real single releases with brackets, builds and spaced wo
     "11.0(0.7) MPP",
     "RoomOS 10.19 StepUpg",
     "Cisco CCGM 1.0.0.0",
+    // A lone "v" glued to a digit (CVE-2026-20308, CVE-2026-76485).
+    "17.2.1v",
+    "9.2(2v)",
   ];
   for (const value of cisco) {
     const e = synth("Cisco", "Cisco IOS XE Software", [affected(value)], "unaffected");
@@ -667,4 +670,43 @@ test("(-) adversary r3: real single releases with brackets, builds and spaced wo
     assert.equal(status(sw, value), "affected", `${value} matches itself`);
     assert.equal(status(sw, "1.0.0"), "not_affected", `1.0.0 against ${value}`);
   }
+});
+
+test("(+/-) adversary r3 N7: a QNAP exact only its profile cannot read ('b' glued to a build) blocks its entry and its train", () => {
+  const value = "QTS 5.2.0.2737 b20240101";
+  const e = qnap([affected(value)]);
+  assert.equal(e.rules[0].kind, "exact", "stored as an exact");
+  assertUnread(e, "5.1.0");
+  assertUnread(e, "5.2.0.2737");
+  // The same value for another vendor is one release by the shared rules.
+  assert.equal(status(forti([affected("5.2.0.2737 b20240101")], "unaffected"), "5.1.0"), "not_affected");
+  const QTS = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,4}$`;
+  const qtsTable = (extra: NormalizedEntry[][]) =>
+    buildSafeVersionTable({
+      product: { id: "qts", vendor: "QNAP Systems Inc.", versionPattern: QTS },
+      cves: [[qnap([{ version: "5.2.0.0", lessThan: "5.2.0.2737", status: "affected", versionType: "custom" }])], ...extra].map((entries, i) => ({ id: `CVE-2026-${3000 + i}`, entries })),
+      unmappedCount: 0,
+      asOf: "2026-12-15",
+      coverage: { since: "2026-01-01", plus_kev: true },
+    });
+  assert.equal(qtsTable([]).find((x) => x.train === "5.2")?.status, "clear_from");
+  const r = qtsTable([[qnap([{ version: value, status: "unaffected" }])]]).find((x) => x.train === "5.2");
+  assert.equal(r?.status, "unparsed");
+  assert.equal(r?.lowest_clear, null);
+});
+
+test("(+/-) adversary r3 N7: in the safe-version table a Cisco exact with a Cisco spaced word ('3.3 Patch 2') is one release; a connector word is not", () => {
+  const cisco = (versions: CnaVersion[], d = "unknown") => synth("Cisco", "Cisco Identity Services Engine Software", versions, d);
+  const fix = cisco([{ version: "3.3.0", lessThan: "3.3.9", status: "affected", versionType: "custom" }], "unaffected");
+  const train = (value: string) =>
+    buildSafeVersionTable({
+      product: { id: "ise", vendor: "Cisco", versionPattern: String.raw`^\d+\.\d+\.\d+$` },
+      cves: [[fix], [cisco([affected(value)])]].map((entries, i) => ({ id: `CVE-2026-${4000 + i}`, entries })),
+      unmappedCount: 0,
+      asOf: "2026-12-15",
+      coverage: { since: "2026-01-01", plus_kev: true },
+    }).find((x) => x.train === "3.3")?.status;
+  assert.equal(train("da 3.3.4"), "unparsed");
+  assert.equal(train("3.3 Patch 2"), "enumerated_only");
+  assert.equal(train("3.3.4"), "enumerated_only");
 });
