@@ -7,7 +7,7 @@
 // imported from publish.ts, so this file loads before publish.ts exists. See the contract comment at the top of
 // worker/publish_test.ts for what each handler does.
 import { type Catalog, type EntryRow, type IssueRow, parseRecord, type Ref } from "../../ingest-cves/parse.ts";
-import { type Handler, type Job, type JobsDb, type RunSummary, runWorker } from "../loop.ts";
+import { type Handler, type Job, type JobsDb, LEASE_SECONDS, type RunSummary, runWorker } from "../loop.ts";
 import {
   buildSafeVersionTable,
   type SafeVersionInput,
@@ -724,7 +724,7 @@ export function makeWorld(
     }
     const summary = await runWorker(w.jobsDb, {
       batch: 1,
-      leaseSeconds: 160,
+      leaseSeconds: LEASE_SECONDS,
       retrySeconds: 300,
       purgeAfterDays: 7,
       handlers: wrapped,
