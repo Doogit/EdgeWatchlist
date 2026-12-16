@@ -265,7 +265,12 @@ export function resolveRows(
   };
 }
 
-/** Reads the synced copy through the shared loader (missing, stale and mismatched data are refused there). */
+export const MISSING_UNREADABLE = "the local list of missing records could not be read; run `edge-watchlist sync`";
+
+/**
+ * Reads the synced copy through the shared loader (missing, stale and mismatched data are refused there).
+ * `check` loads the catalog itself and calls resolveRows with it, so one run reads each file once.
+ */
 export async function resolveFromStore(
   store: Store,
   parsed: { rows: ValidRow[]; unverified: UnverifiedRow[] },
@@ -277,11 +282,7 @@ export async function resolveFromStore(
   try {
     missing = readMissingRecords(store);
   } catch {
-    return resolveRows(parsed, {
-      ok: false,
-      code: "data_unreadable",
-      reason: "the local list of missing records could not be read; run `edge-watchlist sync`",
-    });
+    return resolveRows(parsed, { ok: false, code: "data_unreadable", reason: MISSING_UNREADABLE });
   }
   return resolveRows(parsed, { ok: true, index: loaded.index, catalog: loaded.data, missing });
 }

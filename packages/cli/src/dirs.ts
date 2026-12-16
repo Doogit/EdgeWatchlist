@@ -66,20 +66,36 @@ export function ensureDir(path: string): void {
   if (!isWindows()) Deno.chmodSync(path, 0o700);
 }
 
+// D-56: on Windows a rename or a remove may be refused for a moment while another program (an indexer,
+// antivirus) holds the file: retried up to five times, 50 ms more each time (as writeFileAtomic in state.ts).
+function retryBusy(op: () => void): void {
+  for (let i = 0; ; i++) {
+    try {
+      op();
+      return;
+    } catch (e) {
+      const busy = isWindows() && (e instanceof Deno.errors.PermissionDenied || e instanceof Deno.errors.Busy);
+      if (!busy || i >= 5) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * (i + 1));
+    }
+  }
+}
+
 // D-56: the content goes into a new 0600 temp file in the same dir, then replaces the target by rename.
-// A pre-existing loose file or symlink at `path` is never written through.
-// Not the full D-56 write: no fsync, no .bak copy and no Windows retries. The history uses
-// writeFileAtomic in state.ts (U4.6), which has all three.
-export function writePrivateFile(path: string, data: string | Uint8Array): void {
+// A pre-existing loose file or symlink at `path` is never written through. A failed write removes its own
+// temp file (never any other file). Not the full D-56 write: no fsync and no .bak copy. The history uses
+// writeFileAtomic in state.ts (U4.6), which has both.
+export function writePrivateFile(path: string, data: string | Uint8Array, ops: { rename?: (from: string, to: string) => void } = {}): void {
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
   const tmp = `${path}.${crypto.randomUUID()}.tmp`;
+  const rename = ops.rename ?? Deno.renameSync;
   try {
     Deno.writeFileSync(tmp, bytes, { createNew: true, mode: 0o600 });
     if (!isWindows()) Deno.chmodSync(tmp, 0o600);
-    Deno.renameSync(tmp, path);
+    retryBusy(() => rename(tmp, path));
   } catch (e) {
     try {
-      Deno.removeSync(tmp);
+      retryBusy(() => Deno.removeSync(tmp));
     } catch {
       // temp file was never created or is already gone
     }

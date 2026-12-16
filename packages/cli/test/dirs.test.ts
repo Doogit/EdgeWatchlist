@@ -283,3 +283,64 @@ Deno.test("nit: a root-only XDG base keeps a single separator", () => {
   const l = resolveDirs({ os: "linux", env: { XDG_DATA_HOME: "/" }, home: "/home/a" });
   assert.equal(l.data, "/edge-watchlist");
 });
+
+// Nit (output writes): on Windows a rename refused for a moment (an indexer or antivirus holds the file) is
+// retried a bounded number of times, as the history's atomic write does; the temp file never stays behind.
+Deno.test({
+  name: "nit D-56: on Windows writePrivateFile retries a busy rename; after six refusals it throws and leaves no temp file",
+  ignore: !isWindows,
+  fn: async () => {
+    const root = await Deno.makeTempDir();
+    const p = `${root}/target`;
+    try {
+      let calls = 0;
+      writePrivateFile(p, "ok", {
+        rename: (from, to) => {
+          if (++calls <= 2) throw new Deno.errors.PermissionDenied("busy");
+          Deno.renameSync(from, to);
+        },
+      });
+      assert.equal(calls, 3);
+      assert.equal(Deno.readTextFileSync(p), "ok");
+      let n = 0;
+      assert.throws(
+        () =>
+          writePrivateFile(p, "no", {
+            rename: () => {
+              n++;
+              throw new Deno.errors.Busy("busy");
+            },
+          }),
+        Deno.errors.Busy,
+      );
+      assert.equal(n, 6);
+      assert.deepEqual(await tmpLeft(root), []);
+      assert.equal(Deno.readTextFileSync(p), "ok");
+    } finally {
+      for (const f of Deno.readDirSync(root)) Deno.removeSync(`${root}/${f.name}`);
+      Deno.removeSync(root);
+    }
+  },
+});
+
+Deno.test("nit D-56: a rename that fails for another reason is not retried and leaves no temp file", async () => {
+  const root = await Deno.makeTempDir();
+  try {
+    let n = 0;
+    assert.throws(
+      () =>
+        writePrivateFile(`${root}/target`, "x", {
+          rename: () => {
+            n++;
+            throw new Deno.errors.NotFound("gone");
+          },
+        }),
+      Deno.errors.NotFound,
+    );
+    assert.equal(n, 1);
+    assert.deepEqual(await tmpLeft(root), []);
+  } finally {
+    for (const f of Deno.readDirSync(root)) Deno.removeSync(`${root}/${f.name}`);
+    Deno.removeSync(root);
+  }
+});

@@ -8,7 +8,7 @@
 // names, and with each qualifier the rules name (see check() for the probes); affected makes the row no_fix, unverified makes it unparsed. Rows exist only
 // for trains a bound names and for knownTrains: a train with no row is unknown, never clear.
 import { compareVersions, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
-import { evaluate } from "./evaluate.ts";
+import { evaluate, unreadExact } from "./evaluate.ts";
 import { profileFor } from "./profiles.ts";
 import { trainKey, trainOf } from "./train.ts";
 import { EXACT_ONLY_PARSER, RULE_KINDS, STATUSES } from "./types.ts";
@@ -113,8 +113,13 @@ function rangeCause(rule: Rule, t: Train, scopedTrains: string[]): Cause | undef
   return { cause: "fix", fix: { version: rule.hi, kind: rule.hiInclusive ? "later_than" : "first_fixed" } };
 }
 
+const unread = (rule: Rule, vendor: string): boolean =>
+  rule?.kind === "exact" && typeof rule.value === "string" && unreadExact(rule.value, profileFor(vendor));
+
 function ruleCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[]): Cause | undefined {
   if (typeof rule !== "object" || rule === null || !has(RULE_KINDS, rule.kind) || !has(STATUSES, rule.status)) return { cause: "unparsed" };
+  // An exact that is not one release blocks every version of its entry in evaluate, whatever its status (U2.10f).
+  if (unread(rule, vendor)) return { cause: "unparsed" };
   if (rule.status === "unaffected") return undefined;
   switch (rule.kind) {
     case "unspecified":
@@ -282,7 +287,8 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
   for (const c of cves)
     for (const e of Array.isArray(c.entries) ? c.entries : [])
       for (const r of Array.isArray(e?.rules) ? e.rules : [])
-        for (const b of [r?.lo, r?.hi, r?.value]) {
+        // An exact that is not one release names no train of its own.
+        for (const b of unread(r, product.vendor) ? [] : [r?.lo, r?.hi, r?.value]) {
           const t = typeof b === "string" ? trainKey(product.vendor, b) : null;
           if (t !== null) names.add(t);
         }

@@ -2,8 +2,8 @@ import { type CheckResult, type OutputWriter, runCheck, type StateWriter } from 
 import { MAX_FILE_BYTES } from "../csv.ts";
 import type { Dirs } from "../main.ts";
 import { exitCodeOf, fileOutputWriter, messageLines, OutputCollisionError, OutputWriteError, summaryLines, termSafe } from "../output.ts";
-import { fileStateWriter, StateError } from "../state.ts";
-import { diskStore, readLocalIndex } from "../sync.ts";
+import { fileStateWriter, StateError, takeCheckLock } from "../state.ts";
+import { diskStore } from "../sync.ts";
 
 // `check --inventory <file.csv> [--strict]`. Exit codes (csv-spec section 10): 0 the run finished and
 // some row got a verdict; 1 a hard failure (bad usage, an unreadable inventory or a file error, no
@@ -11,7 +11,8 @@ import { diskStore, readLocalIndex } from "../sync.ts";
 // row got a verdict; 2 --strict and something is unverified. The history writer (U4.6, state.ts) reads
 // and updates each client's history; U4.7 writes one JSON and one CSV file per client under
 // <state>/output, prints the row messages (stderr) and the run summary (stdout). The writers are
-// injected so tests can reach them.
+// injected so tests can reach them. From the history step to the end of the run the command holds
+// <state>/check.lock, so a second check on the same state folder stops with exit 1 (ARCHITECTURE 7.2).
 export type CheckDeps = {
   now?: () => Date;
   stateWriter?: StateWriter;
@@ -62,23 +63,18 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
   const seen: { result: CheckResult | null; written: boolean; saveFailed: boolean; outputFailed: boolean } = { result: null, written: false, saveFailed: false, outputFailed: false };
   // The output folder as printed: the separator the state dir already uses, so the path is not mixed on Windows (r20 K-N1).
   const outShown = `${dirs.state}${dirs.state.includes("\\") ? "\\" : "/"}output`;
+  let lock: string | null = null;
   try {
     const now = deps.now ?? (() => new Date());
     const store = diskStore(dirs.data);
     const outDir = `${dirs.state}/output`;
-    // The file header comes from the index as it is before the run, so a state step that rewrites index.json
-    // cannot make the header describe other data than the verdicts used.
-    // A local index that cannot be read is left to runCheck, which refuses with "run sync" (exit 1).
-    let before: ReturnType<typeof readLocalIndex> | undefined;
-    try {
-      before = readLocalIndex(store);
-    } catch {
-      before = undefined;
-    }
     const innerState = deps.stateWriter ?? fileStateWriter({ dir: dirs.state, now, store });
     const stateWriter: StateWriter = {
       write: async (r) => {
         seen.result = r;
+        // The lock covers the history read, the output files and the history save, so two runs cannot mix them.
+        // An injected history writer (tests) keeps no files in the state folder, so it takes none.
+        if (!deps.stateWriter) lock = takeCheckLock(dirs.state);
         const step = await innerState.write(r);
         seen.written = true;
         if (!step?.commit) return step;
@@ -96,7 +92,9 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
         };
       },
     };
-    const files = deps.outputWriter ? null : fileOutputWriter({ dir: outDir, store, now, index: before ?? undefined });
+    // The file header comes from the index runCheck read (result.index), so neither a sync before the run nor a
+    // state step that rewrites index.json can make it describe other data than the verdicts used.
+    const files = deps.outputWriter ? null : fileOutputWriter({ dir: outDir, store, now });
     const innerOutput = deps.outputWriter ?? files ?? undefined;
     const outputWriter: OutputWriter | undefined = innerOutput && {
       async write(result, history) {
@@ -111,17 +109,16 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
       },
     };
     const out = await runCheck({ csv, store, now, stateWriter, outputWriter });
-    // `out.exitCode` (2 for no usable data) is not used: csv-spec section 10 makes that exit 1.
     if (!out.ok) {
       console.error(termSafe(out.message));
-      return 1;
+      return out.exitCode;
     }
     for (const m of messageLines(out.result)) console.error(m);
     if (files) console.log(termSafe(`Output: ${outShown} (${files.written.length} files).`));
     for (const s of summaryLines(out.result)) console.log(s);
     return exitCodeOf(out.result, strict);
   } catch (e) {
-    // A StateError names a CSV line, never a file name. Anything else gets a fixed message: an error from a
+    // A StateError names a CSV line, or the state folder's lock file, never a client's file. Anything else gets a fixed message: an error from a
     // writer or the disk can name a path built from a client or device name (rule 3).
     // Either is a hard failure: exit 1 (csv-spec section 10; 2 is kept for `--strict`).
     console.error(e instanceof StateError ? termSafe(`check: ${e.message}`) : "check: the check could not be completed");
@@ -152,5 +149,13 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
       if (!seen.written) console.error("check: the counts above are incomplete: the history step failed, so CVEs that vanished from the vendor files are not counted");
     }
     return 1;
+  } finally {
+    if (lock !== null) {
+      try {
+        Deno.removeSync(lock);
+      } catch {
+        // already gone; a lock left behind is taken over after an hour
+      }
+    }
   }
 }

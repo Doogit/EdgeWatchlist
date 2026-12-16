@@ -1,6 +1,7 @@
 // Decide whether one installed version is affected, given normalized rules.
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
+import { hasGluedLeadWord, hasUnknownSpacedWord, hasUnknownWord } from "./exact-words.ts";
 import { genericClean, PROFILES, GENERIC, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import {
   EXACT_ONLY_PARSER,
@@ -11,6 +12,7 @@ import {
   RULE_KINDS,
   SINGLE_POINT_PARSER,
   STATUSES,
+  UNREAD_EXACT,
   XR_MAINTENANCE_PARSER,
 } from "./types.ts";
 import type { NormalizedEntry, Rule, Verdict, VerdictStatus } from "./types.ts";
@@ -47,9 +49,29 @@ function compareBuilds(v: string, b: string, buildAware: boolean): number | "inc
   return compareVersions(vBuild, bBuild);
 }
 
-function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean, unreadSuffix = false): Hit {
+export const MAX_VERSION = 64;
+
+/**
+ * An exact value that is not one release (UNREAD_EXACT, a word outside KNOWN_EXACT_WORDS, or a word standing alone
+ * outside the profile's spaced words, or first outside its lead words), a word glued to the first run where the
+ * profile has no lead words, or a spelling the profile does not read (U2.10f). A value over 64 characters, the
+ * installed-version limit (D-22), is unread before any pattern runs, so a long value costs no backtracking.
+ */
+export const unreadExact = (value: string, profile: Profile): boolean =>
+  value.length > MAX_VERSION ||
+  UNREAD_EXACT.test(value) ||
+  hasUnknownWord(value) ||
+  hasUnknownSpacedWord(value, profile.spacedWords, profile.leadWords) ||
+  hasGluedLeadWord(value, profile.leadWords) ||
+  profile.unreadInstalled?.test(value) === true;
+
+function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean, unreadSuffix = false, profile = GENERIC): Hit {
   if (rule.kind === "all") return true;
   if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
+  // An exact that is not one release: equality would place every version outside it; it blocks the entry's clear
+  // verdicts under rule (a). Checked before the qualifier, which the clean takes from the value's first flavour only
+  // ("QuTS hero h5.1.x.x, QTS 5.1.x.x").
+  if (rule.kind === "exact" && rule.value !== undefined && unreadExact(rule.value, profile)) return "incomparable";
   if (rule.qualifier && qualifier && normalizeForEquality(rule.qualifier) !== normalizeForEquality(qualifier)) return false;
   if (rule.kind === "exact") {
     const value = rule.value;
@@ -151,7 +173,6 @@ const unverifiedData = (why: string): Verdict => ({ status: "unverified", reason
 // D-22: the product's catalog pattern gates the verdict. No pattern, a pattern that does not compile,
 // or a version that does not match it is unverified; there is no way to skip the check.
 const BAD_FORMAT = "version format not recognised";
-export const MAX_VERSION = 64;
 
 // Above this many backtracking choices a pattern is refused (D-22). Worst case is about choices x 64 steps.
 export const MAX_BACKTRACK_CHOICES = 10_000;
@@ -313,8 +334,8 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule, buildAware)) || `could not evaluate: ${describeRule(rule, buildAware)}`, rule });
   const clear = (verdict: Verdict): Verdict => unread ?? verdict;
   for (const rule of entry.rules) {
-    const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true);
-    const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, hit, qualifier, trains));
+    const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
+    const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, hit, qualifier, trains, profile));
     if (unplaced && !(hit === true && rule.status === "affected")) unread ??= block(rule, false);
     if (hit === true && rule.status === "affected") {
       // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
@@ -359,13 +380,14 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
 // A QNAP build decides a rule's answer for v when the answer differs with every build removed (the reading before
 // U2.10e, which dropped " build N"), or when the bounds name one release ("X .. < X build N", "X build A .. < X build B",
 // read as empty before). Such an answer may make v affected; it never clears v.
-function buildDecides(rule: Rule, v: string, hit: Hit, qualifier: string | undefined, trains: string[]): boolean {
+function buildDecides(rule: Rule, v: string, hit: Hit, qualifier: string | undefined, trains: string[], profile: Profile): boolean {
   if (rule.kind !== "range" && rule.kind !== "exact") return false;
   if (![rule.lo, rule.hi, rule.value].some((b) => b !== undefined && splitBuild(b)[1] !== undefined)) return false;
   const bare = (b: string | undefined) => (b === undefined ? undefined : splitBuild(b)[0]);
   const [lo, hi] = [bare(rule.lo), bare(rule.hi)];
   if (lo !== undefined && hi !== undefined && compareVersions(lo, hi) === 0) return true;
-  return contains({ ...rule, lo, hi, value: bare(rule.value) }, splitBuild(v)[0], qualifier, trains, false) !== hit;
+  // The same profile as the first comparison, so a word only the profile reads ("beta") is read here too.
+  return contains({ ...rule, lo, hi, value: bare(rule.value) }, splitBuild(v)[0], qualifier, trains, false, false, profile) !== hit;
 }
 
 // Release train for item 1 of U2.10e: every token before the last number ("X8.5.2" -> x 8 5, "2.7.0 p8" ->

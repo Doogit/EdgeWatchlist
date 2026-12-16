@@ -6,8 +6,9 @@
 //
 // Module API pinned here (src/check.ts):
 //   runCheck({ csv, store, now, stateWriter?, outputWriter? }) -> Promise<CheckOutcome>
-//   CheckOutcome = { ok: true; result: CheckResult } | { ok: false; exitCode: 1 | 2; message: string }
-//   CheckResult  = { devices: CheckDevice[]; counts: VerdictCounts; signalsAvailable: boolean; withdrawn: string[] }
+//   CheckOutcome = { ok: true; result: CheckResult } | { ok: false; exitCode: 1; message: string }
+//   CheckResult  = { devices: CheckDevice[]; counts: VerdictCounts; signalsAvailable: boolean; withdrawn: string[];
+//                    index: LocalIndex (the index the run used) }
 //   CheckDevice  = { line; row: ValidRow | null; status: "checked" | "unverified" | "out_of_scope";
 //                    code: string | null; reason: string | null; catalogReason: string | null (out of scope only);
 //                    items: CheckItem[]; counts: VerdictCounts }
@@ -19,7 +20,8 @@ import { type DeviceTags, loadSignals, type MatchVerdict, prioritise, type Signa
 import { run } from "../src/commands/check.ts";
 import { parseInventoryCsv } from "../src/csv.ts";
 import { type CheckDevice, type CheckItem, type CheckResult, type OutputWriter, runCheck, type StateWriter } from "../src/check.ts";
-import { MISSING_REASON, memoryStore, type Store } from "../src/sync.ts";
+import { MISSING_REASON, MISSING_RECORDS, memoryStore, readLocalIndex, type Store } from "../src/sync.ts";
+import { fileOutputWriter } from "../src/output.ts";
 import {
   checkStore,
   csv,
@@ -343,7 +345,9 @@ async function refusals(): Promise<Array<[string, Store, () => Date]>> {
   ];
 }
 
-Deno.test("U4.5 (-): stale, missing or hash-bad catalog or index refuses the run with exit 2 and a run-sync message", async () => {
+// D-53 (2026-12-14): stale or unusable synced data makes `check` exit 1 (a hard failure, csv-spec section 10);
+// runCheck's own outcome says 1 too, so the command can return it as it is (nit: it said 2 before).
+Deno.test("U4.5 (-): stale, missing or hash-bad catalog or index refuses the run with exit 1 and a run-sync message", async () => {
   for (const [name, store, now] of await refusals()) {
     const calls: string[] = [];
     const out = await runCheck({
@@ -355,7 +359,7 @@ Deno.test("U4.5 (-): stale, missing or hash-bad catalog or index refuses the run
     });
     assert.equal(out.ok, false, name);
     if (out.ok) continue;
-    assert.equal(out.exitCode, 2, name);
+    assert.equal(out.exitCode, 1, name);
     assert.ok(out.message.includes("edge-watchlist sync"), `${name}: ${out.message}`);
     for (const n of NAMES) assert.ok(!out.message.includes(n), `${name}: message names ${n}`);
     assert.deepEqual(calls, [], `${name}: no writer runs on a refusal`);
@@ -368,8 +372,7 @@ Deno.test("U4.5 (-): a CSV file error stops the run with exit 1 (csv-spec sectio
   if (!out.ok) assert.equal(out.exitCode, 1);
 });
 
-// U4.7 changed the command's code from 2 to 1: csv-spec section 10 keeps 2 for --strict, and no usable
-// data is a hard failure (1). runCheck's own outcome still says 2 (test above); the command maps it.
+// csv-spec section 10 keeps 2 for --strict, and no usable data is a hard failure (1), as runCheck says.
 Deno.test("U4.5 (-): the check command refuses with exit 1 and a run-sync message when there is no synced data", async () => {
   const dir = await Deno.makeTempDir();
   const csvPath = `${dir}/inventory.csv`;
@@ -1060,13 +1063,18 @@ Deno.test("U4.5 r3 (-): an unknown default_status gives an unverified item, neve
 // 10. U4.5 r6
 
 /** Run the check command on a disk copy of the store; returns its exit code and everything it printed. */
-async function commandRun(csvAt: (dir: string) => string, csvBytes: Uint8Array | null): Promise<{ code: number; text: string }> {
+async function commandRun(
+  csvAt: (dir: string) => string,
+  csvBytes: Uint8Array | null,
+  hooks: { before?: (dir: string) => void; after?: (dir: string) => void } = {},
+): Promise<{ code: number; text: string }> {
   const dir = await Deno.makeTempDir();
   const mem = await checkStore();
   const disk = diskStore(`${dir}/data`);
   for (const [name, bytes] of mem.files) disk.write(name, bytes);
   const csvPath = csvAt(dir);
   if (csvBytes) await Deno.writeFile(csvPath, csvBytes);
+  hooks.before?.(dir);
   const e = console.error;
   const l = console.log;
   let text = "";
@@ -1077,6 +1085,9 @@ async function commandRun(csvAt: (dir: string) => string, csvBytes: Uint8Array |
   console.log = capture;
   try {
     const code = await run(["--inventory", csvPath], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, { now: fresh });
+    console.error = e;
+    console.log = l;
+    hooks.after?.(dir);
     return { code, text };
   } finally {
     console.error = e;
@@ -1250,4 +1261,149 @@ Deno.test("U4.5 r7 (+): a range with no lower bound still gets a first_fixed hin
     r.hiInclusive = false;
   });
   assert.deepEqual(byLine(await ok(FORTIOS_725, store), 2).items[0].fix, { kind: "first_fixed", version: "7.2.14" });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 11. CLI nit sweep
+
+Deno.test("nit (a): one check run reads the catalog and missing-records.json once each", async () => {
+  const store = await checkStore({
+    missing: [{ vendor: "fortinet", cve: "CVE-2024-0001", reason: MISSING_REASON }],
+    index: (i) => (i.out_of_sync = ["sonicwall"]),
+  });
+  const catalogPath = readLocalIndex(store)?.files.find((f) => f.kind === "catalog")?.path;
+  assert.ok(catalogPath);
+  const reads = new Map<string, number>();
+  const counting: Store = {
+    read: (n) => {
+      reads.set(n, (reads.get(n) ?? 0) + 1);
+      return store.read(n);
+    },
+    write: (n, d) => store.write(n, d),
+    remove: (n) => store.remove(n),
+  };
+  const r = await ok(csv(HAPPY_ROWS), counting);
+  // The out-of-sync vendor's devices and the missing record still show (rule 2).
+  assert.equal(byLine(r, 6).code, "data_out_of_sync");
+  assert.ok(byLine(r, 2).items.some((i) => i.cve === "CVE-2024-0001" && i.code === "record_missing"));
+  assert.equal(reads.get(catalogPath), 1, "catalog reads");
+  assert.equal(reads.get(MISSING_RECORDS), 1, "missing-records.json reads");
+});
+
+Deno.test("nit (a) rule 2: an unreadable missing-records.json still makes every resolved device unverified", async () => {
+  const store = await checkStore();
+  store.write(MISSING_RECORDS, new TextEncoder().encode("{not json"));
+  const r = await ok(FORTIOS_725, store);
+  assert.equal(byLine(r, 2).status, "unverified");
+  assert.equal(byLine(r, 2).code, "data_unreadable");
+});
+
+Deno.test("nit (b): the result carries the index the run used, and the output header is taken from it", async () => {
+  const store = await checkStore();
+  const want = readLocalIndex(store);
+  const dir = await Deno.makeTempDir();
+  try {
+    // A writer given no index, over a store with no index.json: only the result can supply the header.
+    const files = fileOutputWriter({ dir, store: memoryStore(), now: fresh });
+    const out = await runCheck({ csv: FORTIOS_725, store, now: fresh, outputWriter: files });
+    assert.ok(out.ok, out.ok ? "" : out.message);
+    assert.deepEqual(out.result.index, want);
+    const json = files.written.find((p) => p.endsWith(".json"));
+    assert.ok(json);
+    assert.equal(JSON.parse(Deno.readTextFileSync(json)).data.seq, want?.seq);
+  } finally {
+    for (const f of Deno.readDirSync(dir)) Deno.removeSync(`${dir}/${f.name}`);
+    Deno.removeSync(dir);
+  }
+});
+
+const LOCK = (dir: string) => `${dir}/state/check.lock`;
+
+Deno.test("nit (f): a check run holds a lock in the state folder and removes it when it ends", async () => {
+  let during = false;
+  let left = true;
+  const { code } = await commandRun((d) => `${d}/inventory.csv`, FORTIOS_725, {
+    after: (dir) => {
+      try {
+        Deno.statSync(LOCK(dir));
+      } catch {
+        left = false;
+      }
+    },
+  });
+  assert.equal(code, 0);
+  assert.equal(left, false, "the lock is removed at the end of the run");
+  // The lock is there while the run writes: an injected output writer sees it.
+  const dir = await Deno.makeTempDir();
+  try {
+    const disk = diskStore(`${dir}/data`);
+    for (const [name, bytes] of (await checkStore()).files) disk.write(name, bytes);
+    await Deno.writeFile(`${dir}/inventory.csv`, FORTIOS_725);
+    const e = console.error;
+    const l = console.log;
+    console.error = () => {};
+    console.log = () => {};
+    try {
+      await run(["--inventory", `${dir}/inventory.csv`], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, {
+        now: fresh,
+        outputWriter: {
+          write: () => {
+            during = Deno.statSync(LOCK(dir)).isFile;
+          },
+        },
+      });
+    } finally {
+      console.error = e;
+      console.log = l;
+    }
+    assert.equal(during, true);
+  } finally {
+    for (const [name] of (await checkStore()).files) Deno.removeSync(`${dir}/data/${name}`);
+    for (const sub of ["data/v1/vendors", "data/v1", "data"]) Deno.removeSync(`${dir}/${sub}`);
+    for (const f of Deno.readDirSync(`${dir}/state`)) Deno.removeSync(`${dir}/state/${f.name}`);
+    Deno.removeSync(`${dir}/state`);
+    Deno.removeSync(`${dir}/inventory.csv`);
+    Deno.removeSync(dir);
+  }
+});
+
+Deno.test("nit (f): a lock held by another run stops the check with exit 1, names the lock file, and writes nothing", async () => {
+  let history: string[] = [];
+  let lockKept = false;
+  const { code, text } = await commandRun((d) => `${d}/inventory.csv`, FORTIOS_725, {
+    before: (dir) => {
+      Deno.mkdirSync(`${dir}/state`);
+      Deno.writeTextFileSync(LOCK(dir), "held");
+    },
+    after: (dir) => {
+      history = [...Deno.readDirSync(`${dir}/state`)].map((f) => f.name).filter((n) => n !== "check.lock");
+      lockKept = Deno.readTextFileSync(LOCK(dir)) === "held";
+    },
+  });
+  assert.equal(code, 1);
+  assert.ok(text.includes("check.lock"), text);
+  assert.ok(/another check/i.test(text), text);
+  assert.deepEqual(history, [], "no history or output written");
+  assert.equal(lockKept, true, "another run's lock is left as it is");
+});
+
+Deno.test("nit (f): a lock older than an hour is stale: it is replaced and the run goes ahead", async () => {
+  let left = true;
+  const { code } = await commandRun((d) => `${d}/inventory.csv`, FORTIOS_725, {
+    before: (dir) => {
+      Deno.mkdirSync(`${dir}/state`);
+      Deno.writeTextFileSync(LOCK(dir), "old");
+      const old = new Date(Date.now() - 2 * 3600 * 1000);
+      Deno.utimeSync(LOCK(dir), old, old);
+    },
+    after: (dir) => {
+      try {
+        Deno.statSync(LOCK(dir));
+      } catch {
+        left = false;
+      }
+    },
+  });
+  assert.equal(code, 0);
+  assert.equal(left, false);
 });

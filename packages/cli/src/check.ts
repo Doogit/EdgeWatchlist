@@ -1,4 +1,4 @@
-// U4.5 `check`: CSV in, resolve (U4.4b), match (packages/matcher, the only verdict source), rank
+// U4.5 `check`: CSV in, resolve (U4.4b, over the catalog loaded here), match (packages/matcher, the only verdict source), rank
 // only through U4.18's adapter, and a result model out. The state writer (U4.6) and the output writer
 // (U4.7) are empty interfaces, each called once with the result. Rule 2: every CSV data row is one
 // device in the result; anything not parsed, resolved or compared is `unverified` with a code. Rule 3:
@@ -9,7 +9,7 @@ import type { NormalizedEntry, Verdict, VerdictStatus } from "../../matcher/src/
 import { type CsvWarning, keyOf, type UnverifiedRow, type ValidRow, parseInventoryCsv } from "./csv.ts";
 import { loadLocalFile, loadVendorData } from "./local-data.ts";
 import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
-import { resolveFromStore } from "./resolve.ts";
+import { MISSING_UNREADABLE, resolveRows } from "./resolve.ts";
 import { type LocalIndex, MISSING_REASON, type MissingRecord, readMissingRecords, type Store } from "./sync.ts";
 
 export type VerdictCounts = Record<VerdictStatus, number>;
@@ -50,8 +50,11 @@ export type CheckDevice = {
 };
 
 /**
- * `withdrawn`: ids of the CVEs the read vendor files publish as withdrawn, for U4.6's history.
+ * `withdrawn`: ids of the CVEs published as withdrawn in the vendor files this run loaded, that is only the
+ * vendors of resolved devices; it is not the full list. U4.6's history reads every vendor file for that.
  * `warnings` and `criticalityNumbersUsed` come from the CSV (csv-spec sections 5, 9 and 10) for U4.7.
+ * `index`: the local index the run read its data through, for the output header. runCheck always sets it;
+ * a result built by hand (tests) may leave it out, and the output writer then reads the local index.
  */
 export type CheckResult = {
   devices: CheckDevice[];
@@ -60,6 +63,7 @@ export type CheckResult = {
   withdrawn: string[];
   warnings: CsvWarning[];
   criticalityNumbersUsed: boolean;
+  index?: LocalIndex;
 };
 
 /**
@@ -72,7 +76,8 @@ export type StateStep = { history?: unknown; commit?: () => void | Promise<void>
 export type StateWriter = { write(result: CheckResult): void | StateStep | Promise<void | StateStep> };
 export type OutputWriter = { write(result: CheckResult, history?: unknown): void | Promise<void> };
 
-export type CheckOutcome = { ok: true; result: CheckResult } | { ok: false; exitCode: 1 | 2; message: string };
+// D-53 (2026-12-14): a CSV file error and no usable synced data are both hard failures, exit 1.
+export type CheckOutcome = { ok: true; result: CheckResult } | { ok: false; exitCode: 1; message: string };
 
 // biome-ignore lint/suspicious/noConfusingVoidType: matches StateWriter, whose writers may return nothing.
 const noop: { write(result: CheckResult, history?: unknown): void | StateStep } = { write: () => {} };
@@ -209,10 +214,23 @@ export async function runCheck(
   if (!parsed.ok) return { ok: false, exitCode: 1, message: `check: ${parsed.error.message}` };
 
   const loaded = await loadLocalFile(store, "catalog", now);
-  if (!loaded.ok) return { ok: false, exitCode: 2, message: `check: ${loaded.reason}` };
+  if (!loaded.ok) return { ok: false, exitCode: 1, message: `check: ${loaded.reason}` };
   const index = loaded.index;
 
-  const resolved = await resolveFromStore(store, parsed, now);
+  // Resolve takes the catalog and index loaded above and missing-records.json read once here, so the run
+  // uses one copy of each. An unreadable list leaves missingRead null: resolve makes every row unverified.
+  let missingRead: MissingRecord[] | null;
+  try {
+    missingRead = readMissingRecords(store);
+  } catch {
+    missingRead = null;
+  }
+  const resolved = resolveRows(
+    parsed,
+    missingRead === null
+      ? { ok: false, code: "data_unreadable", reason: MISSING_UNREADABLE }
+      : { ok: true, index, catalog: loaded.data, missing: missingRead },
+  );
   const signals: SignalsTable = await loadSignals(store, now);
   const products = catalogIndex(loaded.data);
   const vendors = new Map<string, Promise<VendorData>>();
@@ -244,16 +262,8 @@ export async function runCheck(
     return out;
   };
 
-  let missingRead: MissingRecord[] | undefined;
   const outOfSyncItems = (row: ValidRow): CheckItem[] => {
-    if (missingRead === undefined) {
-      try {
-        missingRead = readMissingRecords(store);
-      } catch {
-        missingRead = [];
-      }
-    }
-    const missing = missingRead;
+    const missing = missingRead ?? [];
     const key = keyOf(row.vendor);
     const productKey = keyOf(row.product);
     const slugs = new Set<string>();
@@ -381,6 +391,7 @@ export async function runCheck(
     withdrawn: [...withdrawn].sort(),
     warnings: parsed.warnings,
     criticalityNumbersUsed: parsed.criticalityNumbersUsed,
+    index,
   };
   const step = (await (args.stateWriter ?? noop).write(result)) as StateStep | undefined;
   await (args.outputWriter ?? noop).write(result, step?.history);
