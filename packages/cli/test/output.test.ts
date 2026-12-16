@@ -1530,6 +1530,15 @@ Deno.test("U4.7 r17 C-N1 (-) a failed row the parser never keyed keeps its typed
   assert.deepEqual(rows.map((x) => x.client), ["Zed"]);
 });
 
+Deno.test("U4.7 r18 C-S1 (-) the file's client takes the canonical spelling when its first line is an unkeyed failed row", async () => {
+  const res = await result([HEADER, "ACME,,Fortinet,FortiOS,7.2.5,,,", "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,60F,yes,high"]);
+  const files = await buildClientFiles(res, await header());
+  const f = files.filter((x) => x.client !== null && x.client.toLowerCase() === "acme");
+  assert.equal(f.length, 1, "one file for the client");
+  assert.equal(f[0].client, "Acme");
+  assert.equal((f[0].json as Json).client, "Acme");
+});
+
 Deno.test("U4.7 r5 K-S14 (+) CSV: each data column carries its own value, and data_as_of is the last ingest, not the index time", async () => {
   const res = await result(HAPPY_ROWS);
   const hdr = await header();
