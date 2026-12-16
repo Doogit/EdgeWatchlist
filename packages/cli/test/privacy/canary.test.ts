@@ -5,10 +5,13 @@
 //     network, env, run, ffi or sys, so a write anywhere else throws;
 //   - leaves the canary only in the user's state folder (history, U4.6; per-client output, U4.7) and
 //     the inventory file itself, never in the data or config folder or anywhere else under the root;
-//   - never calls fetch, except sync, whose every request must be a whole-file GET with no query, a
-//     version-only User-Agent, no body, and no canary in its URL or headers.
+//   - never calls fetch, except sync, whose every request must be a whole-file GET of a file the
+//     served index lists, with no query, a version-only User-Agent, no body, and no canary in its URL
+//     or headers; sync makes the same requests whatever the inventory.
 // Runs in the no-network step (deno task test).
 import { strict as assert } from "node:assert";
+import { isAbsolute, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
 import { resolveDirs } from "../../src/dirs.ts";
 import { run } from "../../src/main.ts";
 import { DEFAULT_BASE_URL } from "../../src/sync.ts";
@@ -37,28 +40,42 @@ function machine(root: string): Machine {
   return { root, data: norm(d.data), state: norm(d.state), config: norm(d.config), inventory: `${root}/inbox/inventory.csv` };
 }
 
+const HEADER = "client,device,vendor,product,version,model,internet_facing,criticality";
+const ROWS = [
+  `Acme ${CANARY},fw-${CANARY},Fortinet,FortiOS,7.2.5,60F-${CANARY},yes,high`,
+  `Acme ${CANARY},mail-${CANARY},Fortinet,FortiMail,7.4.2,,,`,
+  `Beta ${CANARY},gw-${CANARY},SonicWall,SonicOS,7.3.0-7012,,,medium`,
+  `Beta ${CANARY},odd-${CANARY},Fortinet,FortiOS,7.2.${CANARY},,,`,
+];
+
 // Synced data on disk, fresh (an hour after the last ingest), and an inventory with the canary in it.
-async function seed(m: Machine): Promise<void> {
+async function seed(m: Machine, rows: readonly string[] = ROWS): Promise<void> {
   await seedSynced(m.data);
   Deno.mkdirSync(`${m.root}/inbox`, { recursive: true });
-  Deno.writeTextFileSync(
-    m.inventory,
-    [
-      "client,device,vendor,product,version,model,internet_facing,criticality",
-      `Acme ${CANARY},fw-${CANARY},Fortinet,FortiOS,7.2.5,60F-${CANARY},yes,high`,
-      `Acme ${CANARY},mail-${CANARY},Fortinet,FortiMail,7.4.2,,,`,
-      `Beta ${CANARY},gw-${CANARY},SonicWall,SonicOS,7.3.0-7012,,,medium`,
-      `Beta ${CANARY},odd-${CANARY},Fortinet,FortiOS,7.2.${CANARY},,,`,
-      "",
-    ].join("\n"),
-  );
+  Deno.writeTextFileSync(m.inventory, [HEADER, ...rows, ""].join("\n"));
 }
 
-type Captured = { out: string; err: string; fetches: { url: string; init: RequestInit | undefined }[]; paths: string[] };
+// One request as fetch would send it, read from the Request that fetch builds from its arguments, so
+// a Request object passed in is read the same as a URL with options. body is its text ("" for none).
+type Sent = { url: string; method: string; headers: [string, string][]; body: string };
+type Captured = { out: string; err: string; fetches: Sent[]; paths: string[] };
+
+// A path a Deno file call was given, as an absolute path with `.` and `..` resolved, or "" when it is
+// not one (a relative path resolves against the working folder, which is outside the machine).
+function absolutePath(p: unknown): string {
+  const s = p instanceof URL ? (p.protocol === "file:" ? fileURLToPath(p) : "") : String(p);
+  return s && isAbsolute(s) ? normalize(s).replaceAll("\\", "/") : "";
+}
+const fold = (p: string) => (Deno.build.os === "windows" ? p.toLowerCase() : p);
+const isUnder = (p: unknown, dir: string) => {
+  const abs = absolutePath(p);
+  return abs !== "" && fold(abs).startsWith(fold(`${dir}/`));
+};
 
 // Deno's file calls that create, change or open a path. Each call's path arguments are recorded, so a
 // write outside the machine that the CLI attempts and then swallows the permission error for is still
-// seen. A temp file or folder with no `dir` goes to the OS temp folder, outside the machine.
+// seen. A temp file or folder with no `dir` goes to the OS temp folder, outside the machine. Each path
+// is recorded resolved (absolutePath), as given when it is not absolute.
 const FILE_CALLS = [
   "writeFile", "writeTextFile", "open", "create", "mkdir", "rename", "copyFile", "remove", "makeTempFile", "makeTempDir",
   "symlink", "link", "truncate", "chmod", "chown", "utime",
@@ -69,8 +86,12 @@ function recordFileCalls(paths: string[]): () => void {
   const saved = new Map(FILE_CALLS.map((n) => [n, deno[n]]));
   for (const [n, real] of saved) {
     deno[n] = (...a: unknown[]) => {
-      if (n.startsWith("makeTemp")) paths.push(String((a[0] as { dir?: string } | undefined)?.dir ?? "<OS temp folder>"));
-      else for (const p of n.startsWith("rename") || n.startsWith("copyFile") || n.startsWith("symlink") || n.startsWith("link") ? a.slice(0, 2) : a.slice(0, 1)) paths.push(String(p));
+      const given = n.startsWith("makeTemp")
+        ? [(a[0] as { dir?: string } | undefined)?.dir ?? "<OS temp folder>"]
+        : n.startsWith("rename") || n.startsWith("copyFile") || n.startsWith("symlink") || n.startsWith("link")
+        ? a.slice(0, 2)
+        : a.slice(0, 1);
+      for (const p of given) paths.push(absolutePath(p) || String(p));
       return real.apply(Deno, a);
     };
   }
@@ -79,37 +100,71 @@ function recordFileCalls(paths: string[]): () => void {
   };
 }
 
-// Runs the CLI with console output captured and fetch replaced. serve maps a published path
-// ("v1/...") to its bytes; anything else (or no map) is refused.
+// Runs the CLI with its output captured (console, and Deno.stdout and Deno.stderr writes) and fetch
+// replaced. serve maps a published path ("v1/...") to its bytes; anything else (or no map) is refused.
 async function cli(m: Machine, args: string[], serve?: Map<string, Uint8Array>): Promise<{ code: number } & Captured> {
   const cap: Captured = { out: "", err: "", fetches: [], paths: [] };
   const restoreFileCalls = recordFileCalls(cap.paths);
-  const saved = { log: console.log, error: console.error, warn: console.warn, info: console.info, debug: console.debug, fetch: globalThis.fetch };
-  const fmt = (a: unknown[]) => `${a.map(String).join(" ")}\n`;
+  const CONSOLE = ["log", "info", "debug", "dir", "dirxml", "table", "error", "warn", "trace", "assert"] as const;
+  const con = console as unknown as Record<string, unknown>;
+  const savedConsole = new Map(CONSOLE.map((n) => [n, con[n]]));
+  const savedFetch = globalThis.fetch;
+  const streams = [Deno.stdout, Deno.stderr] as unknown as Record<string, unknown>[];
+  const savedStreams = streams.map((s) => ({ write: s.write, writeSync: s.writeSync }));
+  const fmt = (a: unknown[]) => `${a.map((v) => (typeof v === "string" ? v : Deno.inspect(v))).join(" ")}\n`;
   const toOut = (...a: unknown[]) => {
     cap.out += fmt(a);
   };
   const toErr = (...a: unknown[]) => {
     cap.err += fmt(a);
   };
-  Object.assign(console, { log: toOut, info: toOut, debug: toOut, error: toErr, warn: toErr });
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    const url = input instanceof Request ? input.url : String(input);
-    cap.fetches.push({ url, init });
-    const path = url.startsWith(DEFAULT_BASE_URL) ? url.slice(DEFAULT_BASE_URL.length) : null;
+  Object.assign(console, {
+    log: toOut,
+    info: toOut,
+    debug: toOut,
+    dir: toOut,
+    dirxml: toOut,
+    table: toOut,
+    error: toErr,
+    warn: toErr,
+    trace: toErr,
+    assert: (ok: unknown, ...a: unknown[]) => void (ok || toErr("Assertion failed", ...a)),
+  });
+  streams.forEach((s, i) => {
+    const add = (b: Uint8Array) => {
+      const text = new TextDecoder().decode(b);
+      if (i === 0) cap.out += text;
+      else cap.err += text;
+      return b.byteLength;
+    };
+    s.writeSync = add;
+    s.write = (b: Uint8Array) => Promise.resolve(add(b));
+  });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    let req: Request;
+    try {
+      req = new Request(input, init);
+    } catch {
+      // fetch would refuse it too (a GET with a body, say); recorded so the test sees the attempt.
+      cap.fetches.push({ url: input instanceof Request ? input.url : String(input), method: String(init?.method ?? "GET"), headers: [], body: "<a request fetch refuses>" });
+      throw new Error("network refused in test");
+    }
+    cap.fetches.push({ url: req.url, method: req.method, headers: [...req.headers], body: req.body ? await req.text() : "" });
+    const path = req.url.startsWith(DEFAULT_BASE_URL) ? req.url.slice(DEFAULT_BASE_URL.length) : null;
     const body = path === null ? undefined : serve?.get(path);
-    if (!body) return Promise.reject(new Error("network refused in test"));
-    return Promise.resolve(new Response(body.slice(), { status: 200, headers: { "content-type": "application/json" } }));
+    if (!body) throw new Error("network refused in test");
+    return new Response(body.slice(), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
   try {
     const code = await run(["--state-dir", m.state, ...args], { env: envOf(m.root), home: m.root });
-    const outside = cap.paths.filter((p) => !p.replaceAll("\\", "/").startsWith(`${m.root}/`));
+    const outside = cap.paths.filter((p) => !isUnder(p, m.root));
     assert.deepEqual(outside, [], `${args[0]} touched a path outside the machine`);
     return { code, ...cap };
   } finally {
     restoreFileCalls();
-    Object.assign(console, { log: saved.log, error: saved.error, warn: saved.warn, info: saved.info, debug: saved.debug });
-    globalThis.fetch = saved.fetch;
+    for (const [n, f] of savedConsole) con[n] = f;
+    for (const [i, s] of streams.entries()) Object.assign(s, savedStreams[i]);
+    globalThis.fetch = savedFetch;
   }
 }
 
@@ -138,24 +193,41 @@ function assertCanaryOnlyInUserFolder(m: Machine): string[] {
   return hits;
 }
 
-// The test may read and write only its own machine, with no network or other access. The root is made
-// first (at module load), since the test's own permissions cannot write outside it. It is left in the
-// OS temp folder; it holds only test data.
-async function onMachine(name: string, fn: (m: Machine) => Promise<void>): Promise<void> {
-  const root = (await Deno.makeTempDir({ prefix: "u411b-" })).replaceAll("\\", "/");
+// Removes a folder the test made: each file, then each folder, deepest first.
+function removeMachine(dir: string): void {
+  for (const e of Deno.readDirSync(dir)) {
+    if (e.isDirectory) removeMachine(`${dir}/${e.name}`);
+    else Deno.removeSync(`${dir}/${e.name}`);
+  }
+  Deno.removeSync(dir);
+}
+
+// The test may read and write only its own machines, with no network or other access. The roots are
+// made first (at module load), since the test's own permissions cannot write outside them, and are
+// removed when the test ends (a test that --filter skips leaves its empty root in the OS temp folder).
+async function onMachines(name: string, count: number, fn: (ms: Machine[]) => Promise<void>): Promise<void> {
+  const roots: string[] = [];
+  for (let i = 0; i < count; i++) roots.push((await Deno.makeTempDir({ prefix: "u411b-" })).replaceAll("\\", "/"));
   Deno.test({
     name,
-    permissions: { read: [root], write: [root], net: false, env: false, run: false, ffi: false, sys: false },
-    fn: () => fn(machine(root)),
+    permissions: { read: roots, write: roots, net: false, env: false, run: false, ffi: false, sys: false },
+    fn: async () => {
+      try {
+        await fn(roots.map(machine));
+      } finally {
+        for (const r of roots) removeMachine(r);
+      }
+    },
   });
 }
+const onMachine = (name: string, fn: (m: Machine) => Promise<void>) => onMachines(name, 1, ([m]) => fn(m));
 
 await onMachine("canary: check", async (m) => {
   await seed(m);
   const r = await cli(m, ["check", "--inventory", m.inventory]);
   assert.equal(r.code, 0, r.err);
   assert.equal(r.fetches.length, 0, "check called fetch");
-  assert.ok(r.paths.some((p) => p.replaceAll("\\", "/").startsWith(`${m.state}/output`)), "the file-call record saw no output write");
+  assert.ok(r.paths.some((p) => isUnder(p, `${m.state}/output`)), "the file-call record saw no output write");
   const hits = assertCanaryOnlyInUserFolder(m);
   // The canary did reach the user's folder: the history (U4.6) and the per-client output files (U4.7).
   assert.ok(hits.some((f) => f.startsWith(`${m.state}/output/`) && f.endsWith(".json")), `no per-client JSON output holds the canary: ${hits.join(", ")}`);
@@ -205,33 +277,54 @@ await onMachine("canary: safe-versions", async (m) => {
   assertCanaryOnlyInUserFolder(m);
 });
 
-await onMachine("canary: sync", async (m) => {
-  await seed(m);
-  assert.equal((await cli(m, ["check", "--inventory", m.inventory])).code, 0);
+// Two machines whose inventories differ (vendors, clients, devices), so a sync whose requests depend
+// on what the user runs makes different requests on each.
+await onMachines("canary: sync", 2, async ([a, b]) => {
+  await seed(a);
+  await seed(b, [`Gamma ${CANARY},sma-${CANARY},SonicWall,SMA1000,12.4.3-03300,SMA-${CANARY},yes,`]);
   // The published files, as the host would serve them, with a fresh index so the sync completes.
   const serve = new Map<string, Uint8Array>();
-  for (const [p, b] of await fixtureFiles()) serve.set(p, b);
+  for (const [p, bytes] of await fixtureFiles()) serve.set(p, bytes);
   const index = baseIndex();
   index.status.last_ingest_at = new Date(Date.now() - HOUR).toISOString();
   serve.set("v1/index.json", encode(index));
-  const r = await cli(m, ["sync"], serve);
-  assert.equal(r.code, 0, r.err);
-  assert.ok(r.fetches.length >= 1, "sync made no request");
-  const problems: string[] = [];
-  for (const { url, init } of r.fetches) {
-    // Paths are checked from /v1/, as the recorder does (ALLOWED_PATHS).
-    const path = `/${url.slice(DEFAULT_BASE_URL.length)}`;
-    if (!url.startsWith(DEFAULT_BASE_URL)) problems.push(`${url}: not the published data base URL`);
-    if (/[?#]/.test(url)) problems.push(`${url}: query or fragment`);
-    if (!ALLOWED_PATHS.some((p) => p.test(path))) problems.push(`${url}: not a published file path`);
-    if ((init?.method ?? "GET") !== "GET") problems.push(`${url}: method ${init?.method}`);
-    if (init?.body !== undefined && init.body !== null) problems.push(`${url}: has a body`);
-    const headers = new Headers(init?.headers);
-    if (headers.get("user-agent") !== `edge-watchlist-cli/${CLI_VERSION}`) problems.push(`${url}: user-agent ${headers.get("user-agent")}`);
-    const sent = `${url}\n${[...headers].map(([k, v]) => `${k}: ${v}`).join("\n")}`;
-    if (hasCanary(decodeURIComponent(sent))) problems.push(`${url}: the request carries the canary`);
+  // Every file sync must fetch: the index, then each data file it lists, in its order (ARCHITECTURE
+  // 4.1: every vendor file, every time). The sample index lists only kinds the CLI fetches.
+  const want = ["v1/index.json", ...index.files.map((e: { path: string }) => e.path)];
+  const sent: Sent[][] = [];
+  for (const m of [a, b]) {
+    assert.equal((await cli(m, ["check", "--inventory", m.inventory])).code, 0);
+    // The local copy's data files are gone, so sync fetches each data file, not only the index.
+    for (const f of filesUnder(`${m.data}/v1`)) Deno.removeSync(f);
+    const r = await cli(m, ["sync"], serve);
+    assert.equal(r.code, 0, r.err);
+    const problems: string[] = [];
+    for (const { url, method, headers, body } of r.fetches) {
+      // Paths are checked from /v1/, as the recorder does (ALLOWED_PATHS).
+      const path = url.startsWith(DEFAULT_BASE_URL) ? url.slice(DEFAULT_BASE_URL.length) : "";
+      if (!url.startsWith(DEFAULT_BASE_URL)) problems.push(`${url}: not the published data base URL`);
+      if (/[?#]/.test(url)) problems.push(`${url}: query or fragment`);
+      if (!ALLOWED_PATHS.some((p) => p.test(`/${path}`))) problems.push(`${url}: not a published file path`);
+      // A name the pattern accepts can still carry data (a made-up hash, a product in the vendor slug).
+      else if (!serve.has(path)) problems.push(`${url}: not a file the index lists`);
+      if (method !== "GET") problems.push(`${url}: method ${method}`);
+      if (body !== "") problems.push(`${url}: has a body`);
+      const ua = headers.filter(([k]) => k === "user-agent").map(([, v]) => v);
+      if (ua.join() !== `edge-watchlist-cli/${CLI_VERSION}`) problems.push(`${url}: user-agent ${ua.join()}`);
+      const text = `${url}\n${headers.map(([k, v]) => `${k}: ${v}`).join("\n")}\n${body}`;
+      let decoded = text;
+      try {
+        decoded = decodeURIComponent(text);
+      } catch {
+        // Not valid percent-encoding: the raw text is checked.
+      }
+      if (hasCanary(text) || hasCanary(decoded)) problems.push(`${url}: the request carries the canary`);
+    }
+    assert.deepEqual(problems, []);
+    assert.deepEqual(r.fetches.map((f) => f.url.slice(DEFAULT_BASE_URL.length)), want, "sync did not fetch exactly the index and every file it lists");
+    assert.ok(!hasCanary(r.out + r.err), "sync printed the canary");
+    assertCanaryOnlyInUserFolder(m);
+    sent.push(r.fetches);
   }
-  assert.deepEqual(problems, []);
-  assert.ok(!hasCanary(r.out + r.err), "sync printed the canary");
-  assertCanaryOnlyInUserFolder(m);
+  assert.deepEqual(sent[1], sent[0], "sync's requests depend on the inventory");
 });
