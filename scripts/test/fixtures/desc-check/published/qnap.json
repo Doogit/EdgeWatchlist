@@ -1,0 +1,172 @@
+{
+  "schema_version": "1.1",
+  "vendor": "qnap",
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "cves": [
+    {
+      "id": "CVE-2023-39300",
+      "state": "published",
+      "title": "QTS",
+      "published_at": "2024-09-06T16:27:04.275Z",
+      "updated_at": "2024-09-06T17:44:00.200Z",
+      "filed_by": "qnap",
+      "filed_by_vendor": true,
+      "cvss_version": "3.1",
+      "cvss_score": 7.2,
+      "cvss_severity": "HIGH",
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+      "cvss_source": "cna",
+      "cvss_cna": {
+        "score": 7.2,
+        "version": "3.1",
+        "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H"
+      },
+      "references": [
+        {
+          "url": "https://www.qnap.com/en/security-advisory/qsa-24-26"
+        }
+      ],
+      "entries": [
+        {
+          "product": "qts",
+          "default_status": "unaffected",
+          "platforms": [],
+          "rules": [
+            {
+              "hi": "4.3.6.2805+20240619",
+              "lo": "4.3.6",
+              "raw": {
+                "upper": "4.3.6.2805 build 20240619",
+                "version": "4.3.6"
+              },
+              "kind": "range",
+              "parser": "generic:range",
+              "status": "affected",
+              "hiInclusive": false
+            },
+            {
+              "hi": "4.3.4.2814+20240618",
+              "lo": "4.3.4",
+              "raw": {
+                "upper": "4.3.4.2814 build 20240618",
+                "version": "4.3.4"
+              },
+              "kind": "range",
+              "parser": "generic:range",
+              "status": "affected",
+              "hiInclusive": false
+            },
+            {
+              "hi": "4.3.3.2784+20240619",
+              "lo": "4.3.3",
+              "raw": {
+                "upper": "4.3.3.2784 build 20240619",
+                "version": "4.3.3"
+              },
+              "kind": "range",
+              "parser": "generic:range",
+              "status": "affected",
+              "hiInclusive": false
+            },
+            {
+              "hi": "4.2.6+20240618",
+              "lo": "4.2.6",
+              "raw": {
+                "upper": "4.2.6 build 20240618",
+                "version": "4.2.6"
+              },
+              "kind": "range",
+              "parser": "generic:range",
+              "status": "affected",
+              "hiInclusive": false
+            }
+          ],
+          "has_unparsed": false,
+          "exact_only": false
+        },
+        {
+          "product": "qts",
+          "default_status": "unaffected",
+          "platforms": [],
+          "rules": [
+            {
+              "lo": "5",
+              "raw": {
+                "version": "5.x"
+              },
+              "kind": "range",
+              "parser": "generic:train",
+              "prefix": "5",
+              "status": "unaffected"
+            },
+            {
+              "lo": "4.5",
+              "raw": {
+                "version": "4.5.x"
+              },
+              "kind": "range",
+              "parser": "generic:train",
+              "prefix": "4.5",
+              "status": "unaffected"
+            }
+          ],
+          "has_unparsed": false,
+          "exact_only": false
+        },
+        {
+          "product": "quts-hero",
+          "default_status": "unaffected",
+          "platforms": [],
+          "rules": [
+            {
+              "lo": "5",
+              "raw": {
+                "version": "h5.x"
+              },
+              "kind": "range",
+              "parser": "generic:train",
+              "prefix": "5",
+              "status": "unaffected"
+            },
+            {
+              "lo": "4.5",
+              "raw": {
+                "version": "h4.5.x"
+              },
+              "kind": "range",
+              "parser": "generic:train",
+              "prefix": "4.5",
+              "status": "unaffected"
+            }
+          ],
+          "has_unparsed": false,
+          "exact_only": false
+        },
+        {
+          "product": "qutscloud",
+          "default_status": "unaffected",
+          "platforms": [],
+          "rules": [
+            {
+              "lo": "5",
+              "raw": {
+                "version": "c5.x"
+              },
+              "kind": "range",
+              "parser": "generic:train",
+              "prefix": "5",
+              "status": "unaffected"
+            }
+          ],
+          "has_unparsed": false,
+          "exact_only": false
+        }
+      ],
+      "adp_notes": []
+    }
+  ],
+  "unmapped_products": []
+}

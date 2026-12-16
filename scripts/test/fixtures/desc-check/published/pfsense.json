@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.1",
+  "vendor": "pfsense",
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "cves": [
+    {
+      "id": "CVE-2025-34172",
+      "state": "published",
+      "title": "Netgate pfSense CE HAProxy Package 0.63_10 Reflected Cross-Site Scripting",
+      "published_at": "2025-09-09T19:43:30.508Z",
+      "updated_at": "2026-07-14T22:25:48.912Z",
+      "filed_by": "VulnCheck",
+      "filed_by_vendor": false,
+      "cvss_version": "4.0",
+      "cvss_score": 4.8,
+      "cvss_severity": "MEDIUM",
+      "cvss_vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:A/VC:L/VI:N/VA:N/SC:L/SI:N/SA:N",
+      "cvss_source": "cna",
+      "cvss_cna": {
+        "score": 4.8,
+        "version": "4.0",
+        "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:A/VC:L/VI:N/VA:N/SC:L/SI:N/SA:N"
+      },
+      "references": [
+        {
+          "url": "https://github.com/pfsense/FreeBSD-ports/commit/04d1328ab077830eb57a24bb7018c812b6358c64",
+          "tags": [
+            "patch"
+          ]
+        },
+        {
+          "url": "https://redmine.pfsense.org/issues/16411",
+          "tags": [
+            "issue-tracking"
+          ]
+        },
+        {
+          "url": "https://www.vulncheck.com/advisories/netgate-pf-sense-ce-ha-proxy-reflected-xss",
+          "tags": [
+            "third-party-advisory"
+          ]
+        }
+      ],
+      "entries": [
+        {
+          "product": "pfsense-ce",
+          "default_status": "unaffected",
+          "platforms": [],
+          "rules": [
+            {
+              "raw": {
+                "version": "0.63_10"
+              },
+              "kind": "exact",
+              "value": "0.63_10",
+              "parser": "generic:exact",
+              "status": "affected"
+            },
+            {
+              "raw": {},
+              "kind": "all",
+              "parser": "d26:exact-only",
+              "status": "unknown"
+            }
+          ],
+          "has_unparsed": false,
+          "exact_only": true
+        }
+      ],
+      "adp_notes": []
+    }
+  ],
+  "unmapped_products": []
+}

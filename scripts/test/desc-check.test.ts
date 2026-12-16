@@ -1,0 +1,853 @@
+// U2.16 step 2 expected behaviour (red first): the weekly check of CNA descriptions against CNA `affected` data.
+// Build spec: the U2.16 step 2 plan, "Build spec" and "Decided by panel 2" (Tests section).
+//
+// Oracle: the 2026-12-15 description-mismatch scan's NVD-checked per-CVE table (a gitignored review record). Its
+// "Points not covered by data" values are copied below as literals, each with the NVD range quoted. They are not
+// computed by the code under test. Records are real cvelistV5 JSON (fixtures/desc-check/README.md); published files
+// are hand-trimmed copies of the live vendor files (real entry shape, schema-checked below).
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { validate } from "../check-schemas.ts";
+import {
+  type CatalogVendor,
+  checkOverrides,
+  cvelistUrl,
+  DESC_ACKS,
+  DESC_MAX_CHARS,
+  type DescAck,
+  evaluateRecord,
+  FETCH_CAP,
+  FETCH_CONCURRENCY,
+  findNames,
+  gitLogArgs,
+  INDEX_URL,
+  MAX_FETCH_FAILURES,
+  type PairResult,
+  PUBLISHED_BASE,
+  type PublishedCve,
+  type PublishedVendorFile,
+  parseDescription,
+  type RunDeps,
+  runDescCheck,
+  validateDescAcks,
+} from "../desc-check.ts";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const FIX = join(ROOT, "scripts/test/fixtures/desc-check");
+const text = (p: string): string => readFileSync(p, "utf8");
+
+interface CnaAffected {
+  vendor: string;
+  product: string;
+  defaultStatus?: string;
+  versions?: Array<Record<string, unknown>>;
+}
+interface Rec {
+  cveMetadata: { cveId: string; state: string; dateUpdated?: string };
+  containers: {
+    cna?: {
+      providerMetadata: { dateUpdated: string };
+      descriptions: Array<{ lang: string; value: string }>;
+      affected: CnaAffected[];
+    };
+  };
+}
+const RECORD_IDS = readdirSync(FIX)
+  .filter((f) => /^CVE-\d{4}-\d+\.json$/.test(f))
+  .map((f) => f.slice(0, -5));
+const recordText = (id: string): string => text(join(FIX, `${id}.json`));
+const record = (id: string): Rec => JSON.parse(recordText(id)) as Rec;
+const cna = (r: Rec) => {
+  const c = r.containers.cna;
+  if (!c) throw new Error("fixture has no CNA container");
+  return c;
+};
+const enDesc = (r: Rec): string => cna(r).descriptions.find((d) => /^en/i.test(d.lang))?.value ?? "";
+
+const CATALOG_DIR = join(ROOT, "catalog/vendors");
+const catalogs = (): CatalogVendor[] =>
+  readdirSync(CATALOG_DIR)
+    .filter((f) => f.endsWith(".json"))
+    .sort()
+    .map((f) => JSON.parse(text(join(CATALOG_DIR, f))) as CatalogVendor);
+const fortinetCatalog = (): CatalogVendor => JSON.parse(text(join(CATALOG_DIR, "fortinet.json"))) as CatalogVendor;
+const qnapCatalog = (): CatalogVendor => JSON.parse(text(join(CATALOG_DIR, "qnap.json"))) as CatalogVendor;
+const withoutOverrides = (c: CatalogVendor): CatalogVendor => ({ ...c, unverified_overrides: [] });
+
+const PUB_VENDORS = ["fortinet", "qnap", "pfsense"] as const;
+const publishedText = (v: string): string => text(join(FIX, "published", `${v}.json`));
+const published = (v: string): PublishedVendorFile => JSON.parse(publishedText(v)) as PublishedVendorFile;
+const pubCve = (v: string, id: string): PublishedCve => {
+  const c = published(v).cves.find((x) => x.id === id);
+  if (!c) throw new Error(`${id} not in the ${v} fixture`);
+  return c;
+};
+
+const pairOf = (rs: PairResult[], product: string): PairResult => {
+  const hits = rs.filter((r) => r.product === product);
+  assert.equal(hits.length, 1, `exactly one result for ${product}: ${JSON.stringify(rs.map((r) => r.product))}`);
+  return hits[0];
+};
+const sorted = (a: readonly string[]): string[] => [...a].sort();
+
+// ---------------------------------------------------------------------------------------------------------------
+// Oracle: the 18 NVD-checked override CVEs (the 20 `unverified_overrides` rows minus CVE-2025-46773 and
+// CVE-2026-23707, which NVD has not analysed). One row per (CVE, patterned product listed in the override row),
+// "Points not covered by data" from the scan table.
+interface OracleRow {
+  cve: string;
+  product: string;
+  points: string[];
+}
+const ORACLE: OracleRow[] = [
+  // NVD [6.0.0,<6.0.7] [6.2.0,<6.2.2]
+  { cve: "CVE-2019-6697", product: "fortios", points: ["6.0.0", "6.0.6"] },
+  // NVD [7.0.0,<7.0.14] [7.2.0,<7.2.8] [7.4.0,<7.4.4]
+  { cve: "CVE-2024-23111", product: "fortios", points: ["7.4.3"] },
+  // NVD [6.4.0,<7.0.16] [7.2.0,<7.2.9] [7.4.0,<7.4.5]
+  { cve: "CVE-2024-26013", product: "fortios", points: ["7.4.4", "7.2.8", "7.0.15"] },
+  // NVD [6.4.0,<7.2.6] [7.4.0,<7.4.4]
+  { cve: "CVE-2024-45331", product: "fortimanager", points: ["7.4.3"] },
+  // NVD [7.2.2,<7.2.8] [7.4.0,<7.4.5] [7.6.0,<7.6.2]
+  { cve: "CVE-2024-50566", product: "fortimanager-cloud", points: ["7.6.0", "7.6.1", "7.4.0"] },
+  // NVD [7.0.0,<7.0.6] [7.2.0,<7.2.7]
+  { cve: "CVE-2025-25249", product: "fortiswitchmanager", points: ["7.2.0", "7.2.6", "7.0.0", "7.0.5"] },
+  // NVD [6.4.0,<7.0.18] [7.2.0,<7.2.12] [7.4.0,<7.4.9] [7.6.0,<7.6.4]
+  { cve: "CVE-2025-25249", product: "fortios", points: ["7.6.3", "7.4.8", "7.2.0", "7.0.0", "7.0.17", "6.4.0"] },
+  // NVD [6.4.0,<7.4.9] [7.6.0,<7.6.4]
+  { cve: "CVE-2025-31366", product: "fortios", points: ["7.6.3", "7.4.8"] },
+  // NVD [6.4.0,<7.6.4]
+  { cve: "CVE-2025-31514", product: "fortios", points: ["7.6.3"] },
+  // NVD [6.4.0,<7.4.9] [7.6.0,<7.6.4]
+  { cve: "CVE-2025-47890", product: "fortios", points: ["7.6.3"] },
+  // NVD [6.2.1,<7.4.5] 7.6.0
+  { cve: "CVE-2025-49784", product: "fortianalyzer-bigdata", points: ["7.4.4"] },
+  // NVD [6.4.0,<7.4.8] [7.6.0,<7.6.5]
+  { cve: "CVE-2025-49784", product: "fortianalyzer", points: ["7.6.4", "7.4.0", "7.4.7", "7.2.0", "7.0.0", "6.4.0"] },
+  // NVD [4.0.0,<=4.0.6] [4.2.0,<=4.2.8] [4.4.0,<=4.4.7] [5.0.0,<=5.0.2]
+  { cve: "CVE-2025-53949", product: "fortisandbox", points: ["4.0.0"] },
+  // NVD [6.3.0,<=6.6.4]
+  { cve: "CVE-2025-59923", product: "fortiauthenticator", points: ["6.3.0"] },
+  // NVD [7.0.0,<7.4.9] [7.6.0,<7.6.5]
+  { cve: "CVE-2025-61848", product: "fortimanager", points: ["7.6.4", "7.4.0", "7.4.8", "7.2.0", "7.0.0"] },
+  // NVD [7.0.0,<7.4.9] [7.6.0,<7.6.5]
+  { cve: "CVE-2025-61848", product: "fortianalyzer", points: ["7.6.4", "7.4.0", "7.4.8", "7.2.0", "7.0.0"] },
+  // NVD not analysed for this product (scan row "unclear"); the CVE is NVD-checked on its other two products.
+  { cve: "CVE-2025-61848", product: "fortianalyzer-bigdata", points: ["7.4.0", "7.4.5"] },
+  // NVD [7.2.0,<7.6.5]
+  { cve: "CVE-2025-62826", product: "fortios", points: ["7.6.4"] },
+  // NVD [6.7.0,<7.1.9] [7.2.0,<7.2.7] [7.3.0,<7.3.5] 7.4.0
+  { cve: "CVE-2025-64155", product: "fortisiem", points: ["7.1.0", "7.0.0", "6.7.0"] },
+  // NVD [6.4.0,<=6.4.16] [7.0.0,<=7.0.16] [7.2.0,<7.2.11] [7.4.0,<7.4.8] [7.6.0,<7.6.3]
+  { cve: "CVE-2025-67862", product: "fortios", points: ["7.6.2", "7.4.7"] },
+  // NVD [7.0.0,<7.4.8] [7.6.0,<7.6.5]
+  { cve: "CVE-2025-68649", product: "fortimanager-cloud", points: ["7.6.0", "7.4.0"] },
+  // NVD [7.0.0,<7.4.8] [7.6.0,<7.6.5]
+  { cve: "CVE-2025-68649", product: "fortianalyzer-cloud", points: ["7.6.0", "7.6.4", "7.4.0"] },
+  // NVD [4.2.0,<=4.2.8] [4.4.0,<4.4.9] [5.0.0,<5.0.6]
+  { cve: "CVE-2026-39812", product: "fortisandbox", points: ["5.0.5"] },
+];
+const NO_NVD_ORACLE = ["CVE-2025-46773", "CVE-2026-23707"];
+
+// Non-override flags from the same table (each later acked or used for ack tests):
+const OTHER_FLAGS: Array<OracleRow & { vendor: string }> = [
+  // FortiPortal "7.2.4 through 7.2.0" (reversed); NVD [7.0.0,<7.0.9] [7.2.0,<7.2.5] -> description typo
+  { vendor: "fortinet", cve: "CVE-2024-35278", product: "fortiportal", points: ["7.2.8"] },
+  // QTS implied train starts; NVD lists 4.3.6.x builds only -> parser noise
+  { vendor: "qnap", cve: "CVE-2023-39300", product: "qts", points: ["4.3.0", "4.2.0"] },
+  // FortiOS "7.0 all versions"; NVD [7.0.4,<=7.0.17] [7.2.0,<7.2.8] [7.4.0,<7.4.4] -> wider wording
+  { vendor: "fortinet", cve: "CVE-2024-47570", product: "fortios", points: ["7.0.0"] },
+  // "before 7.2.5"; NVD [6.2.0,<=6.2.12] [6.4.0,<=6.4.14] [7.0.0,<=7.0.11] [7.2.0,<=7.2.3] 7.4.0 7.4.1 -> wider wording
+  { vendor: "fortinet", cve: "CVE-2023-44253", product: "fortimanager", points: ["7.2.4"] },
+  { vendor: "fortinet", cve: "CVE-2023-44253", product: "fortianalyzer", points: ["7.2.4"] },
+];
+
+const GREEN_ACKS: DescAck[] = [
+  { cve: "CVE-2024-35278", product: "fortiportal", reason: "description typo", cna_date: "2025-01-14T14:09:45.115Z", note: "NVD agrees with the data" },
+  { cve: "CVE-2023-39300", product: "qts", reason: "parser noise", cna_date: "2024-09-06T16:27:04.275Z", note: "implied train starts; NVD lists sub-train builds only" },
+  { cve: "CVE-2024-47570", product: "fortios", reason: "wider wording", cna_date: "2026-01-14T09:18:59.532Z", note: "NVD agrees with the data" },
+  { cve: "CVE-2023-44253", product: "fortimanager", reason: "wider wording", cna_date: "2024-03-11T21:46:18.584Z", note: "NVD agrees with the data" },
+  { cve: "CVE-2023-44253", product: "fortianalyzer", reason: "wider wording", cna_date: "2024-03-11T21:46:18.584Z", note: "NVD agrees with the data" },
+];
+
+const overrideRows = () => fortinetCatalog().unverified_overrides ?? [];
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fixtures
+
+test("fixtures: every override row's CVE, the typo, parser-noise, QNAP and no-version records are present", () => {
+  for (const row of overrideRows()) assert.ok(RECORD_IDS.includes(row.cve_id), `${row.cve_id} record fixture`);
+  assert.equal(overrideRows().length, 20);
+  for (const id of ["CVE-2024-35278", "CVE-2023-39300", "CVE-2024-47570", "CVE-2023-44253", "CVE-2019-5591"]) {
+    assert.ok(RECORD_IDS.includes(id), `${id} record fixture`);
+  }
+  assert.doesNotMatch(enDesc(record("CVE-2019-5591")), /\d+\.\d+/, "CVE-2019-5591's description names no version");
+  const readme = text(join(FIX, "README.md"));
+  for (const id of RECORD_IDS) assert.ok(readme.includes(id), `README lists ${id}`);
+});
+
+test("fixtures: the published vendor files validate against every vendor 1.x schema", () => {
+  const schemas = readdirSync(join(ROOT, "schemas/v1")).filter((f) => /^vendor\.1\.\d+\.schema\.json$/.test(f));
+  assert.ok(schemas.includes("vendor.1.1.schema.json"));
+  for (const v of PUB_VENDORS) {
+    for (const s of schemas) assert.deepEqual(validate(join(ROOT, "schemas/v1", s), published(v)), [], `${v} vs ${s}`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Small pure helpers
+
+test("cvelistUrl: the raw cvelistV5 path on main", () => {
+  assert.equal(
+    cvelistUrl("CVE-2019-6697"),
+    "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2019/6xxx/CVE-2019-6697.json",
+  );
+  assert.equal(
+    cvelistUrl("CVE-2024-35278"),
+    "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2024/35xxx/CVE-2024-35278.json",
+  );
+  assert.equal(
+    cvelistUrl("CVE-2026-107154"),
+    "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2026/107xxx/CVE-2026-107154.json",
+  );
+  for (const bad of ["CVE-24-1", "../CVE-2024-1234", "CVE-2024-1234/../x"]) {
+    assert.throws(() => cvelistUrl(bad), (e: unknown) => e instanceof Error && !/not implemented/.test(e.message), bad);
+  }
+});
+
+test("gitLogArgs: first-parent pickaxe on the CVE id, committer date, one catalog file", () => {
+  assert.deepEqual(gitLogArgs("fortinet", "CVE-2019-6697"), [
+    "log",
+    "-1",
+    "--first-parent",
+    "-SCVE-2019-6697",
+    "--format=%cI",
+    "--",
+    "catalog/vendors/fortinet.json",
+  ]);
+  for (const [v, id] of [
+    ["../fortinet", "CVE-2019-6697"],
+    ["fortinet", "CVE-2019-6697'; rm"],
+    ["Forti net", "CVE-2019-6697"],
+  ]) {
+    assert.throws(() => gitLogArgs(v, id), (e: unknown) => e instanceof Error && !/not implemented/.test(e.message), `${v} ${id}`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// (+) The 18 NVD-checked override CVEs flag on their listed products with the override row removed.
+
+for (const cve of [...new Set(ORACLE.map((o) => o.cve))]) {
+  test(`(+) ${cve}: with its override row removed, each listed product flags the scan's NVD-checked points`, () => {
+    const rs = evaluateRecord({
+      vendor: "fortinet",
+      record: record(cve),
+      catalog: withoutOverrides(fortinetCatalog()),
+      published: pubCve("fortinet", cve),
+      acks: [],
+    });
+    for (const o of ORACLE.filter((x) => x.cve === cve)) {
+      const r = pairOf(rs, o.product);
+      assert.equal(r.result, "flag", `${cve} ${o.product}`);
+      assert.deepEqual(sorted(r.points), sorted(o.points), `${cve} ${o.product} points`);
+      assert.equal(r.cnaDate, cna(record(cve)).providerMetadata.dateUpdated);
+      assert.equal(r.publishedUpdatedAt, pubCve("fortinet", cve).updated_at);
+    }
+  });
+}
+
+test("(+) with the row present, every one of the 20 override rows gives `override` on each listed product", () => {
+  for (const row of overrideRows()) {
+    const rs = evaluateRecord({
+      vendor: "fortinet",
+      record: record(row.cve_id),
+      catalog: fortinetCatalog(),
+      published: pubCve("fortinet", row.cve_id),
+      acks: [],
+    });
+    for (const p of row.products) assert.equal(pairOf(rs, p).result, "override", `${row.cve_id} ${p}`);
+  }
+  for (const id of NO_NVD_ORACLE) assert.ok(overrideRows().some((r) => r.cve_id === id), `${id} keeps its row`);
+});
+
+test("(+) non-override scan flags: typo, parser noise (QNAP) and wider wording flag the scan's points", () => {
+  for (const o of OTHER_FLAGS) {
+    const cat = o.vendor === "qnap" ? qnapCatalog() : fortinetCatalog();
+    const rs = evaluateRecord({ vendor: o.vendor, record: record(o.cve), catalog: cat, published: pubCve(o.vendor, o.cve), acks: [] });
+    const r = pairOf(rs, o.product); // CVE-2023-39300 has two published qts entries: still one result
+    assert.equal(r.result, "flag", `${o.cve} ${o.product}`);
+    assert.deepEqual(sorted(r.points), sorted(o.points), `${o.cve} ${o.product} points`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// C2: override rows against the published files
+
+const GENERATED_AT = "2026-12-16T23:07:01.954Z";
+const NOW = new Date("2026-12-17T01:00:00Z");
+const pubMap = (fortinet: PublishedCve[] = published("fortinet").cves) =>
+  new Map<string, readonly PublishedCve[]>([
+    ["fortinet", fortinet],
+    ["qnap", published("qnap").cves],
+    ["pfsense", published("pfsense").cves],
+  ]);
+const withoutOverrideRule = (cves: PublishedCve[], id: string, product: string): PublishedCve[] =>
+  cves.map((c) =>
+    c.id !== id
+      ? c
+      : { ...c, entries: c.entries.map((e) => (e.product !== product ? e : { ...e, rules: e.rules.filter((r) => r.parser !== "u2-16:override") })) },
+  );
+
+test("(+) C2 over all 20 override rows: every listed product carries a u2-16:override rule", () => {
+  const out = checkOverrides({ catalogs: catalogs(), published: pubMap(), indexGeneratedAt: GENERATED_AT, gitLastChange: () => null, now: NOW });
+  const expected = overrideRows().flatMap((r) => r.products.map((p) => `${r.cve_id} ${p}`));
+  assert.equal(expected.length, 29);
+  assert.deepEqual(sorted(out.map((o) => `${o.cve} ${o.product}`)), sorted(expected));
+  for (const o of out) assert.equal(o.status, "ok", `${o.cve} ${o.product}`);
+});
+
+test("(-) C2: an override row with no published u2-16:override rule fails, naming the CVE and product", () => {
+  const calls: string[] = [];
+  const out = checkOverrides({
+    catalogs: catalogs(),
+    published: pubMap(withoutOverrideRule(published("fortinet").cves, "CVE-2019-6697", "fortios")),
+    indexGeneratedAt: GENERATED_AT,
+    gitLastChange: (v, id) => {
+      calls.push(`${v} ${id}`);
+      return null;
+    },
+    now: NOW,
+  });
+  const bad = out.filter((o) => o.status !== "ok");
+  assert.deepEqual(
+    bad.map((o) => [o.vendor, o.cve, o.product, o.status]),
+    [["fortinet", "CVE-2019-6697", "fortios", "fail"]],
+  );
+  assert.deepEqual(calls, ["fortinet CVE-2019-6697"]);
+});
+
+test("(-) C2: a catalog commit newer than the index (as instants) and within 7 days is `pending publish`", () => {
+  const run = (commit: string, generatedAt = GENERATED_AT, now = NOW) =>
+    checkOverrides({
+      catalogs: catalogs(),
+      published: pubMap(withoutOverrideRule(published("fortinet").cves, "CVE-2019-6697", "fortios")),
+      indexGeneratedAt: generatedAt,
+      gitLastChange: () => commit,
+      now,
+    }).find((o) => o.cve === "CVE-2019-6697" && o.product === "fortios")?.status;
+  assert.equal(run("2026-12-17T00:10:00+01:00"), "pending"); // 23:10Z, after 23:07:01.954Z
+  assert.equal(run("2026-12-17T00:05:00+01:00"), "fail"); // 23:05Z, before; a string compare would say later
+  assert.equal(run("2026-12-02T00:00:00Z", "2026-12-01T00:00:00Z", new Date("2026-12-08T00:00:00Z")), "pending");
+  assert.equal(run("2026-12-02T00:00:00Z", "2026-12-01T00:00:00Z", new Date("2026-12-10T00:00:01Z")), "fail"); // > 7 days old
+});
+
+test("(-) C2: a row on a CVE missing from the published files, or withdrawn with no entry, fails", () => {
+  const missing = published("fortinet").cves.filter((c) => c.id !== "CVE-2019-6697");
+  const out1 = checkOverrides({ catalogs: catalogs(), published: pubMap(missing), indexGeneratedAt: GENERATED_AT, gitLastChange: () => "2026-11-01T00:00:00Z", now: NOW });
+  const m = out1.find((o) => o.cve === "CVE-2019-6697");
+  assert.equal(m?.status, "fail");
+  assert.equal(typeof m?.reason, "string");
+
+  const withdrawn = published("fortinet").cves.map((c) => (c.id === "CVE-2019-6697" ? { ...c, state: "withdrawn", entries: [] } : c));
+  const out2 = checkOverrides({ catalogs: catalogs(), published: pubMap(withdrawn), indexGeneratedAt: GENERATED_AT, gitLastChange: () => null, now: NOW });
+  assert.equal(out2.find((o) => o.cve === "CVE-2019-6697")?.status, "fail");
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// (-) Never `clean`
+
+test("(-) a description that names no version is not_covered: no_version_in_description", () => {
+  const rs = evaluateRecord({ vendor: "fortinet", record: record("CVE-2019-5591"), catalog: fortinetCatalog(), published: pubCve("fortinet", "CVE-2019-5591"), acks: [] });
+  const r = pairOf(rs, "fortios");
+  assert.equal(r.result, "not_covered");
+  assert.equal(r.reason, "no_version_in_description");
+});
+
+test("(-) all-unparsed CNA data is not_covered: data_unparsed", () => {
+  const rec = record("CVE-2019-6697");
+  cna(rec).affected[0].versions = [{ version: "see advisory", status: "affected", versionType: "custom" }];
+  const rs = evaluateRecord({ vendor: "fortinet", record: rec, catalog: withoutOverrides(fortinetCatalog()), published: pubCve("fortinet", "CVE-2019-6697"), acks: [] });
+  const r = pairOf(rs, "fortios");
+  assert.equal(r.result, "not_covered");
+  assert.equal(r.reason, "data_unparsed");
+});
+
+test("(-) a published product that no CNA item maps to is not_covered: mapping", () => {
+  const rec = record("CVE-2024-23111");
+  const os = cna(rec).affected.find((a) => a.product === "FortiOS");
+  assert.ok(os);
+  os.product = "FortiOS Next";
+  const rs = evaluateRecord({ vendor: "fortinet", record: rec, catalog: withoutOverrides(fortinetCatalog()), published: pubCve("fortinet", "CVE-2024-23111"), acks: [] });
+  const r = pairOf(rs, "fortios");
+  assert.equal(r.result, "not_covered");
+  assert.equal(r.reason, "mapping");
+});
+
+test("(+) mapping trims and lower-cases the CNA product string, as hosted alias resolution does", () => {
+  const rec = record("CVE-2024-23111");
+  const os = cna(rec).affected.find((a) => a.product === "FortiOS");
+  assert.ok(os);
+  os.product = "  FORTIOS ";
+  const rs = evaluateRecord({ vendor: "fortinet", record: rec, catalog: withoutOverrides(fortinetCatalog()), published: pubCve("fortinet", "CVE-2024-23111"), acks: [] });
+  const r = pairOf(rs, "fortios");
+  assert.equal(r.result, "flag");
+  assert.deepEqual(r.points, ["7.4.3"]); // the oracle row for CVE-2024-23111
+});
+
+// Truncation (panel 2, item 1): the cut is on the raw CNA value, at DESC_MAX_CHARS.
+const PAD = "The quick brown fox jumps over the lazy dog. ".repeat(120); // 5,400 characters, no version
+const setDesc = (rec: Rec, value: string): Rec => {
+  cna(rec).descriptions = cna(rec).descriptions.map((d) => (/^en/i.test(d.lang) ? { ...d, value } : d));
+  return rec;
+};
+const portalCovered = (): Rec => {
+  // FortiPortal data widened to 7.2.0 <= 7.2.8: the description's points (7.2.0, 7.2.4, 7.0.0, 7.2.8) are all covered.
+  const rec = record("CVE-2024-35278");
+  cna(rec).affected[0].versions?.push({ version: "7.2.0", lessThanOrEqual: "7.2.8", status: "affected", versionType: "semver" });
+  return rec;
+};
+const evalPortal = (rec: Rec): PairResult =>
+  pairOf(evaluateRecord({ vendor: "fortinet", record: rec, catalog: fortinetCatalog(), published: pubCve("fortinet", "CVE-2024-35278"), acks: [] }), "fortiportal");
+
+test("(-) truncation: a cut description that flags still flags, marked truncated", () => {
+  assert.ok(PAD.length > DESC_MAX_CHARS);
+  const rec = record("CVE-2024-35278");
+  setDesc(rec, `${enDesc(rec)} ${PAD}`);
+  const r = evalPortal(rec);
+  assert.equal(r.result, "flag");
+  assert.deepEqual(r.points, ["7.2.8"]);
+  assert.equal(r.truncated, true);
+});
+
+test("(-) truncation: a cut description with no type-A point is not_covered: truncated, never clean", () => {
+  const short = evalPortal(portalCovered());
+  assert.equal(short.result, "clean");
+  assert.equal(short.truncated, false);
+
+  const rec = portalCovered();
+  setDesc(rec, `${enDesc(rec)} ${PAD}`);
+  const cut = evalPortal(rec);
+  assert.equal(cut.result, "not_covered");
+  assert.equal(cut.reason, "truncated");
+});
+
+test("(-) truncation: versions only after the cut give not_covered: truncated", () => {
+  const rec = record("CVE-2024-35278");
+  setDesc(rec, `${PAD}${enDesc(rec)}`);
+  const r = evalPortal(rec);
+  assert.equal(r.result, "not_covered");
+  assert.equal(r.reason, "truncated");
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// (-) Regex safety
+
+test("parseDescription: reads a plain range and reports no cut on a short text", () => {
+  const p = parseDescription("An issue in Fortinet FortiOS version 7.4.0 through 7.4.2 allows a crash.", "fortinet");
+  assert.equal(p.truncated, false);
+  assert.ok(
+    p.items.some((i) => i.kind === "range" && JSON.stringify(i.lo) === "[7,4,0]" && JSON.stringify(i.hi) === "[7,4,2]" && i.hiInclusive),
+    JSON.stringify(p.items),
+  );
+  assert.equal(parseDescription("x".repeat(DESC_MAX_CHARS + 1), "fortinet").truncated, true);
+  assert.equal(parseDescription("x".repeat(DESC_MAX_CHARS), "fortinet").truncated, false);
+});
+
+test("(-) regex safety: the whole parse of each worst shape finishes under 1 s at and beyond the cut length", () => {
+  const n = DESC_MAX_CHARS;
+  const shapes: Record<string, string> = {
+    "long dotted run": `${"1.".repeat(n / 2 - 1)}1(`.slice(0, n),
+    "long digit run": "1".repeat(n),
+    "1. repeated": "1. ".repeat(Math.floor(n / 3)),
+    "1.1-a-a...": `1.1${"-a".repeat(n / 2 - 2)}`,
+  };
+  for (const [name, s] of Object.entries(shapes)) {
+    for (const input of [s, s.repeat(25)]) {
+      const t0 = performance.now();
+      parseDescription(input, "fortinet");
+      parseDescription(input, "qnap");
+      const ms = performance.now() - t0;
+      assert.ok(ms < 1000, `${name} (${input.length} chars) took ${ms.toFixed(0)} ms`);
+    }
+  }
+});
+
+test("(-) regex safety: a product name full of regex metacharacters is matched literally", () => {
+  const name = "Forti(OS)+ [beta]*?|$^\\";
+  const desc = `A flaw in Fortinet ${name} version 1.2.3 and in FortiOS 7.0.0 allows access.`;
+  const hits = findNames(desc, [name]);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].start, desc.indexOf(name));
+  assert.equal(hits[0].end, desc.indexOf(name) + name.length);
+  assert.deepEqual(findNames("FortiOS 7.2.0 is affected.", ["F.rtiOS"]), []);
+  assert.deepEqual(findNames("FortiOS 7.2.0 is affected.", ["Forti(OS"]), []);
+  assert.equal(findNames("fortios 7.2.0 and FORTI OS 7.4.0", ["FortiOS", "Forti OS"]).length >= 2, true);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Acks
+
+test("acks: DESC_ACKS and a well-formed list are valid", () => {
+  assert.deepEqual(validateDescAcks(DESC_ACKS), []);
+  assert.deepEqual(validateDescAcks(GREEN_ACKS), []);
+});
+
+test("(-) acks: a malformed ack list is rejected, one case at a time", () => {
+  const good = GREEN_ACKS[0];
+  const cases: Record<string, unknown[]> = {
+    "not an object": [null],
+    array: [[good.cve]],
+    "bad cve": [{ ...good, cve: "CVE-24-1" }],
+    "bad product": [{ ...good, product: "Forti Portal" }],
+    "dropped reason": [{ ...good, reason: "override row" }],
+    "unknown reason": [{ ...good, reason: "looks fine" }],
+    "date only": [{ ...good, cna_date: "2025-01-14" }],
+    "not a date": [{ ...good, cna_date: "yesterday" }],
+    "empty note": [{ ...good, note: "" }],
+    "two-line note": [{ ...good, note: "NVD agrees\nwith the data" }],
+    "long note": [{ ...good, note: "x".repeat(201) }],
+    "missing field": [{ cve: good.cve, product: good.product, reason: good.reason, note: good.note }],
+    duplicate: [good, { ...good, note: "again" }],
+  };
+  for (const [name, list] of Object.entries(cases)) assert.ok(validateDescAcks(list).length > 0, name);
+});
+
+test("(+) acks: a valid ack with the record's CNA date makes the pair `acked`", () => {
+  const rs = evaluateRecord({ vendor: "fortinet", record: record("CVE-2024-35278"), catalog: fortinetCatalog(), published: pubCve("fortinet", "CVE-2024-35278"), acks: GREEN_ACKS });
+  const r = pairOf(rs, "fortiportal");
+  assert.equal(r.result, "acked");
+  assert.equal(r.ack, "used");
+  assert.deepEqual(r.points, ["7.2.8"]);
+});
+
+test("(-) acks: an ack with a different cna_date (C12: CNA providerMetadata) is void and the pair flags", () => {
+  const rec = record("CVE-2024-35278");
+  const cveMetaDate = "2025-01-14T14:09:45.115Z";
+  const acks = [{ ...GREEN_ACKS[0], cna_date: "2025-01-01T00:00:00.000Z" }];
+  const r = pairOf(evaluateRecord({ vendor: "fortinet", record: rec, catalog: fortinetCatalog(), published: pubCve("fortinet", "CVE-2024-35278"), acks }), "fortiportal");
+  assert.equal(r.result, "flag");
+  assert.equal(r.ack, "void");
+  // An ADP update moves cveMetadata.dateUpdated, not the CNA date: the ack still holds.
+  rec.cveMetadata.dateUpdated ="2026-12-01T00:00:00.000Z";
+  const held = pairOf(
+    evaluateRecord({ vendor: "fortinet", record: rec, catalog: fortinetCatalog(), published: pubCve("fortinet", "CVE-2024-35278"), acks: [{ ...GREEN_ACKS[0], cna_date: cveMetaDate }] }),
+    "fortiportal",
+  );
+  assert.equal(held.result, "acked");
+});
+
+test("(-) acks: an ack for another product does not cover the pair", () => {
+  const acks = [{ ...GREEN_ACKS[0], product: "fortios" }];
+  const r = pairOf(evaluateRecord({ vendor: "fortinet", record: record("CVE-2024-35278"), catalog: fortinetCatalog(), published: pubCve("fortinet", "CVE-2024-35278"), acks }), "fortiportal");
+  assert.equal(r.result, "flag");
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Whole run, offline: fake fetch over the fixtures
+
+type Serve = number | string | ((attempt: number) => Response);
+interface WorldOpts {
+  files?: Partial<Record<string, string>>; // vendor -> body served (defaults to the fixture text)
+  indexed?: Partial<Record<string, string>>; // vendor -> body hashed into the index (defaults to the served body)
+  extraVendors?: Record<string, string>;
+  indexStatus?: number;
+  vendorStatus?: Partial<Record<string, number>>;
+  records?: Record<string, Serve>;
+  defaultRecord?: Serve;
+  acks?: readonly unknown[];
+  catalogs?: CatalogVendor[];
+  gitLastChange?: RunDeps["gitLastChange"];
+}
+interface World {
+  deps: RunDeps;
+  calls: string[];
+  cvelistIds: () => string[];
+}
+const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
+const CVELIST_RE = /\/cvelistV5\/.*\/(CVE-\d{4}-\d+)\.json$/;
+
+function buildIndex(bodies: Record<string, string>): string {
+  const files = Object.entries(bodies).map(([v, b]) => ({
+    kind: "vendor",
+    name: v,
+    path: `v1/vendors/${v}.${sha(b).slice(0, 16)}.json`,
+    sha256: sha(b),
+    bytes: Buffer.byteLength(b),
+  }));
+  return JSON.stringify({
+    schema_version: "1.1",
+    generated_at: GENERATED_AT,
+    seq: 319,
+    rules_format: "1.0.0",
+    latest_cli_version: "0.1.0",
+    coverage: { since: "2024-01-01", plus_kev: true },
+    status: { last_ingest_at: "2026-12-16T23:00:04.473Z", ingest_lag_minutes: 0 },
+    attribution: "CVE data from the CVE Program (cve.org).",
+    files,
+  });
+}
+
+function makeWorld(o: WorldOpts = {}): World {
+  const served: Record<string, string> = {};
+  for (const v of PUB_VENDORS) served[v] = o.files?.[v] ?? publishedText(v);
+  Object.assign(served, o.extraVendors ?? {});
+  const hashed: Record<string, string> = {};
+  for (const v of Object.keys(served)) hashed[v] = o.indexed?.[v] ?? served[v];
+  const index = buildIndex(hashed);
+  const byPath = new Map<string, string>();
+  for (const f of (JSON.parse(index) as { files: Array<{ name: string; path: string }> }).files) byPath.set(f.path, f.name);
+  const calls: string[] = [];
+  const attempts = new Map<string, number>();
+  const respond = (s: Serve, attempt: number): Response =>
+    typeof s === "number" ? new Response("not found", { status: s }) : typeof s === "string" ? new Response(s, { status: 200 }) : s(attempt);
+  const fetch = async (url: string): Promise<Response> => {
+    calls.push(url);
+    if (url === INDEX_URL) return o.indexStatus ? new Response("err", { status: o.indexStatus }) : new Response(index, { status: 200 });
+    const m = CVELIST_RE.exec(url);
+    if (m) {
+      const id = m[1];
+      const n = (attempts.get(id) ?? 0) + 1;
+      attempts.set(id, n);
+      const s = o.records?.[id] ?? (RECORD_IDS.includes(id) ? recordText(id) : (o.defaultRecord ?? 404));
+      return respond(s, n);
+    }
+    if (url.startsWith(PUBLISHED_BASE)) {
+      const v = byPath.get(url.slice(PUBLISHED_BASE.length));
+      if (v === undefined) return new Response("not found", { status: 404 });
+      const st = o.vendorStatus?.[v];
+      return st ? new Response("err", { status: st }) : new Response(served[v], { status: 200 });
+    }
+    return new Response("unexpected url", { status: 599 });
+  };
+  return {
+    deps: {
+      fetch,
+      gitLastChange: o.gitLastChange ?? (() => null),
+      now: () => NOW,
+      catalogs: o.catalogs ?? catalogs(),
+      acks: o.acks ?? GREEN_ACKS,
+    },
+    calls,
+    cvelistIds: () => [...new Set(calls.flatMap((u) => CVELIST_RE.exec(u)?.[1] ?? []))],
+  };
+}
+const outputText = (r: { lines: string[]; summary: string }): string => `${r.lines.join("\n")}\n${r.summary}`;
+const results = (r: { results: PairResult[] }, cve: string) => r.results.filter((x) => x.cve === cve);
+
+test("fixtures: the fake index validates against every index 1.x schema", () => {
+  const index = JSON.parse(buildIndex(Object.fromEntries(PUB_VENDORS.map((v) => [v, publishedText(v)]))));
+  for (const s of readdirSync(join(ROOT, "schemas/v1")).filter((f) => /^index\.1\.\d+\.schema\.json$/.test(f))) {
+    assert.deepEqual(validate(join(ROOT, "schemas/v1", s), index), [], s);
+  }
+});
+
+test("(+) run: all overrides published and every scan flag acked -> exit 0 with every pair accounted for", async () => {
+  const w = makeWorld();
+  const r = await runDescCheck(w.deps);
+  assert.equal(r.exitCode, 0, outputText(r));
+  assert.deepEqual(r.failures, []);
+  const count = (res: string, reason?: string) => r.results.filter((x) => x.result === res && (reason === undefined || x.reason === reason)).length;
+  assert.equal(count("override"), 29);
+  assert.equal(count("acked"), 5);
+  assert.equal(count("not_covered", "no_version_in_description"), 1);
+  assert.equal(count("not_covered", "no_parser"), 1);
+  assert.equal(count("flag"), 0);
+  assert.equal(r.results.length, 36);
+  assert.equal(r.overrides.length, 29);
+  for (const v of ["fortinet", "qnap", "pfsense"]) assert.ok(r.summary.includes(v), `summary names ${v}`);
+});
+
+test("(-) run: a patterned product of a vendor with no parser is not_covered: no_parser, fetches nothing, and passes", async () => {
+  const w = makeWorld();
+  const r = await runDescCheck(w.deps);
+  const pf = results(r, "CVE-2025-34172");
+  assert.equal(pf.length, 1);
+  assert.equal(pf[0].vendor, "pfsense");
+  assert.equal(pf[0].product, "pfsense-ce");
+  assert.equal(pf[0].result, "not_covered");
+  assert.equal(pf[0].reason, "no_parser");
+  assert.ok(!w.cvelistIds().includes("CVE-2025-34172"));
+  assert.equal(r.exitCode, 0);
+});
+
+test("(-) run: with no acks the scan flags fail the run, and each flag line has the fixed format", async () => {
+  const r = await runDescCheck(makeWorld({ acks: [] }).deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("flag"));
+  assert.ok(r.summary.includes("flag"), "the step summary names the failing class");
+  assert.ok(
+    r.lines.includes("flag CVE-2024-35278 fortinet/fortiportal 7.2.8 src=cvelistV5@2025-01-14T14:09:45.115Z published@2025-01-14T16:51:29.678Z"),
+    r.lines.join("\n"),
+  );
+  assert.ok(r.lines.some((l) => /^not_covered:no_version_in_description CVE-2019-5591 fortinet\/fortios - src=cvelistV5@2021-04-07T20:38:12\.000Z published@/.test(l)));
+  assert.equal(r.results.filter((x) => x.result === "flag").length, 5);
+});
+
+test("(-) run: a void ack is printed and the pair fails; an unused ack only warns", async () => {
+  const voided = await runDescCheck(makeWorld({ acks: [{ ...GREEN_ACKS[0], cna_date: "2025-01-01T00:00:00.000Z" }, ...GREEN_ACKS.slice(1)] }).deps);
+  assert.equal(voided.exitCode, 1);
+  assert.ok(voided.lines.some((l) => l.includes("ack void (record changed)") && l.includes("CVE-2024-35278")), voided.lines.join("\n"));
+
+  const unusedAck: DescAck = { cve: "CVE-2019-6697", product: "fortios", reason: "wider wording", cna_date: "2025-03-17T13:40:57.520Z", note: "not flagged: override row" };
+  const unused = await runDescCheck(makeWorld({ acks: [...GREEN_ACKS, unusedAck] }).deps);
+  assert.equal(unused.exitCode, 0, outputText(unused));
+  assert.ok(unused.lines.some((l) => l.includes("ack unused") && l.includes("CVE-2019-6697")), unused.lines.join("\n"));
+});
+
+test("(-) run: a malformed ack list fails the run", async () => {
+  const r = await runDescCheck(makeWorld({ acks: [...GREEN_ACKS, { cve: "CVE-2024-35278", product: "fortiportal", reason: "override row" }] }).deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("ack-list"));
+});
+
+test("(-) run: C2 failure fails the run; a recent catalog commit is `pending publish` and passes", async () => {
+  const stripped = JSON.stringify({ ...published("fortinet"), cves: withoutOverrideRule(published("fortinet").cves, "CVE-2019-6697", "fortios") });
+  const fail = await runDescCheck(makeWorld({ files: { fortinet: stripped } }).deps);
+  assert.equal(fail.exitCode, 1);
+  assert.ok(fail.failures.includes("override"));
+  assert.ok(fail.lines.some((l) => l.includes("override fail") && l.includes("CVE-2019-6697") && l.includes("fortios")), fail.lines.join("\n"));
+
+  const pending = await runDescCheck(makeWorld({ files: { fortinet: stripped }, gitLastChange: () => "2026-12-16T23:30:00Z" }).deps);
+  assert.equal(pending.exitCode, 0, outputText(pending));
+  assert.ok(pending.lines.some((l) => l.includes("pending publish") && l.includes("CVE-2019-6697")), pending.lines.join("\n"));
+});
+
+// (-) Fetch failures
+test("(-) run: one cvelistV5 404 is not_covered: fetch, listed by name, and the run passes", async () => {
+  const r = await runDescCheck(makeWorld({ records: { "CVE-2019-5591": 404 } }).deps);
+  assert.equal(r.exitCode, 0, outputText(r));
+  const p = results(r, "CVE-2019-5591");
+  assert.equal(p.length, 1);
+  assert.equal(p[0].result, "not_covered");
+  assert.equal(p[0].reason, "fetch");
+  assert.ok(r.lines.some((l) => l.startsWith("not_covered:fetch CVE-2019-5591 fortinet/fortios")), r.lines.join("\n"));
+});
+
+test("(-) run: a failed fetch is retried once", async () => {
+  const r = await runDescCheck(
+    makeWorld({ records: { "CVE-2024-35278": (n) => (n === 1 ? new Response("busy", { status: 503 }) : new Response(recordText("CVE-2024-35278"), { status: 200 })) } }).deps,
+  );
+  assert.equal(r.exitCode, 0, outputText(r));
+  assert.equal(results(r, "CVE-2024-35278")[0].result, "acked");
+});
+
+const rejected = (): string => {
+  const rec = record("CVE-2024-47570");
+  rec.cveMetadata.state = "REJECTED";
+  return JSON.stringify(rec);
+};
+const noCna = (): string => {
+  const rec = record("CVE-2023-39300");
+  delete rec.containers.cna;
+  return JSON.stringify(rec);
+};
+const oversized = (): string => JSON.stringify({ ...record("CVE-2024-35278"), pad: "a".repeat(4 * 1024 * 1024) });
+const FIVE_BAD: Record<string, Serve> = {
+  "CVE-2019-5591": 404,
+  "CVE-2024-35278": oversized(),
+  "CVE-2023-44253": "{ not json",
+  "CVE-2024-47570": rejected(),
+  "CVE-2023-39300": noCna(),
+};
+
+test("(-) run: oversized, unparseable, REJECTED and CNA-less records are not_covered: fetch; five failures still pass", async () => {
+  const r = await runDescCheck(makeWorld({ records: FIVE_BAD }).deps);
+  assert.equal(r.exitCode, 0, outputText(r));
+  for (const id of Object.keys(FIVE_BAD)) {
+    const ps = results(r, id);
+    assert.ok(ps.length > 0, id);
+    for (const p of ps) assert.deepEqual([p.result, p.reason], ["not_covered", "fetch"], `${id} ${p.product}`);
+  }
+});
+
+test("(-) run: six cvelistV5 failures fail the run", async () => {
+  const r = await runDescCheck(makeWorld({ records: { ...FIVE_BAD, "CVE-2019-6697": 404 } }).deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("cvelist-fetch"));
+  assert.ok(r.summary.includes("cvelist-fetch"));
+});
+
+test("(-) run: fetching stops on the sixth failure", async () => {
+  const w = makeWorld({ records: Object.fromEntries(RECORD_IDS.map((id) => [id, 404])) });
+  const r = await runDescCheck(w.deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("cvelist-fetch"));
+  const asked = w.cvelistIds().length;
+  assert.ok(asked <= MAX_FETCH_FAILURES + FETCH_CONCURRENCY, `asked for ${asked} records`);
+  assert.ok(asked < RECORD_IDS.length - 1, `asked for ${asked} of ${RECORD_IDS.length - 1} records`);
+});
+
+test("(-) run: an index.json fetch failure fails the run", async () => {
+  const w = makeWorld({ indexStatus: 500 });
+  const r = await runDescCheck(w.deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("published"));
+  assert.deepEqual(w.cvelistIds(), []);
+});
+
+test("(-) run: a vendor file fetch failure fails the run", async () => {
+  const r = await runDescCheck(makeWorld({ vendorStatus: { qnap: 404 } }).deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("published"));
+});
+
+test("(-) run: a sha256 mismatch fails the run", async () => {
+  const body = publishedText("fortinet");
+  const r = await runDescCheck(makeWorld({ files: { fortinet: `${body} ` }, indexed: { fortinet: body } }).deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("published"));
+});
+
+const syntheticQnap = (n: number): string => {
+  const base = published("qnap");
+  const proto = base.cves[0];
+  const cves = Array.from({ length: n }, (_, i) => ({ ...proto, id: `CVE-2099-${String(10000 + i)}` }));
+  return JSON.stringify({ ...base, cves });
+};
+
+test("(-) run: more than FETCH_CAP records to fetch fails closed before any fetch", async () => {
+  assert.equal(FETCH_CAP, 3000);
+  const w = makeWorld({ files: { qnap: syntheticQnap(FETCH_CAP) } }); // + 24 Fortinet CVEs
+  const r = await runDescCheck(w.deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("fetch-cap"));
+  assert.deepEqual(w.cvelistIds(), []);
+});
+
+test("(+) run: exactly FETCH_CAP records to fetch is not over the cap", async () => {
+  const w = makeWorld({ files: { qnap: syntheticQnap(FETCH_CAP - 24) } });
+  const r = await runDescCheck(w.deps);
+  assert.ok(!r.failures.includes("fetch-cap"), r.failures.join(","));
+});
+
+// (-) Output
+test("(-) output: no line or summary contains any fixture's description text", async () => {
+  const outs = [await runDescCheck(makeWorld().deps), await runDescCheck(makeWorld({ acks: [] }).deps)];
+  for (const id of RECORD_IDS) {
+    const d = enDesc(record(id));
+    const mid = Math.floor(d.length / 2);
+    for (const o of outs) {
+      const all = outputText(o);
+      assert.ok(!all.includes(d), `${id}: whole description`);
+      assert.ok(!all.includes(d.slice(0, 40)), `${id}: description start`);
+      assert.ok(!all.includes(d.slice(mid, mid + 40)), `${id}: description middle`);
+    }
+  }
+});
+
+test("(-) output: control characters in fetched fields are stripped", async () => {
+  const rec = record("CVE-2024-35278");
+  cna(rec).providerMetadata.dateUpdated = "2025-01-14T14:09:45.115Z\u001b[31m\u0007\u009b";
+  const pub = published("fortinet");
+  const cves = pub.cves.map((c) => (c.id === "CVE-2024-35278" ? { ...c, updated_at: "2025-01-14T16:51:29.678Z\r\n::error::x" } : c));
+  const r = await runDescCheck(makeWorld({ acks: [], records: { "CVE-2024-35278": JSON.stringify(rec) }, files: { fortinet: JSON.stringify({ ...pub, cves }) } }).deps);
+  assert.ok(r.lines.some((l) => l.startsWith("flag CVE-2024-35278 fortinet/fortiportal 7.2.8 src=cvelistV5@2025-01-14T14:09:45.115Z")), r.lines.join("\n"));
+  for (const l of [...r.lines, ...r.summary.split("\n")]) {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for control characters
+    assert.doesNotMatch(l, /[\u0000-\u001f\u007f-\u009f]/, JSON.stringify(l));
+  }
+});
