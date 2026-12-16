@@ -123,14 +123,18 @@ jobs:
       #   read and write: unscoped, because the inventory CSV and the state dir option are any path
       #   the user gives, and the per-user data and state dirs differ per machine, so no path can be
       #   baked at compile time.
-      # No run, ffi, sys, import or all. Rule 3: inventory never leaves the machine.
+      # No run, ffi, sys or all, and no --allow-import flag: Deno's default import allow-list is still
+      # baked, but a compiled binary loads only its embedded modules, so it cannot use it.
+      # Rule 3: inventory never leaves the machine.
       # Each target is compiled twice (dist, then a rebuild dir) and the hashes are compared; the
       # result goes to the job summary. Only dist is published.
       - name: Compile four targets, twice
         env:
           DENO_DL: ${{ runner.temp }}/deno-dl
-          # deno compile bakes OTEL_DENO into the binary (it would then send console output over OTLP).
+          # deno compile bakes the OTEL_DENO* vars into the binary (it would then send console output,
+          # traces or metrics over OTLP). OTEL_SDK_DISABLED turns all of them off, whatever the runner holds.
           OTEL_DENO: ""
+          OTEL_SDK_DISABLED: "true"
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/compile.log"

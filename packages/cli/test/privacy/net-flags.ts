@@ -200,6 +200,7 @@ export const RELEASE_BUILD_JOB: Yaml = {
       env: {
         DENO_DL: `${expr("runner.temp")}/deno-dl`,
         OTEL_DENO: "",
+        OTEL_SDK_DISABLED: "true",
       },
       run: [
         "set -euo pipefail",
@@ -371,7 +372,9 @@ export const RELEASE_BUILD_JOB: Yaml = {
 // permission throws, it is never asked for); env: only the six vars the CLI reads (main.ts); net:
 // only the published-data host, on 443, taken from the CLI's own DEFAULT_BASE_URL; read and write
 // unscoped, because the inventory CSV and --state-dir are any path the user gives and the per-user
-// data and state dirs differ per machine, so no path can be baked. No run, ffi, sys or import.
+// data and state dirs differ per machine, so no path can be baked. No run, ffi or sys, and no
+// --allow-import: Deno's default import allow-list is still baked, but a compiled binary loads only
+// its embedded modules, so it cannot use it.
 const DATA_HOST = new URL(DEFAULT_BASE_URL).hostname;
 export const RELEASE_PERMS: readonly string[] = ["--no-prompt", ENV, `--allow-net=${DATA_HOST}:443`, "--allow-read", "--allow-write"];
 // U4.9b: release.yml's smoke job runs each built binary on its own OS. It names packages/cli (the
@@ -475,7 +478,7 @@ const SMOKE_USES = new Set(["actions/checkout@3d3c42e5aac5ba805825da76410c181273
 const RELEASE_JOB_KEYS = new Set(["name", "needs", "runs-on", "timeout-minutes", "permissions", "env", "steps"]);
 const RELEASE_STEP_KEYS = new Set(["name", "uses", "with", "run", "env", "working-directory"]);
 const RELEASE_JOB_ENV = new Set(["NO_COLOR", "DENO_NO_UPDATE_CHECK"]);
-const RELEASE_STEP_ENV = new Set(["DENO_DL", "CONTROL_DIR", "OTEL_DENO"]);
+const RELEASE_STEP_ENV = new Set(["DENO_DL", "CONTROL_DIR", "OTEL_DENO", "OTEL_SDK_DISABLED"]);
 const RELEASE_USES = new Set([
   "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
   "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",

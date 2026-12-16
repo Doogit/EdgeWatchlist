@@ -775,10 +775,13 @@ Deno.test("release.yml: the build job compiles twice and records the comparison"
 
 // R1 privacy-3: deno compile bakes OTEL_DENO into the binary, which would then send console output
 // over OTLP without --allow-net, so the compile step sets it empty whatever the runner holds.
-Deno.test("release.yml: the compile step sets OTEL_DENO empty", () => {
+// R2 supplychain-1: OTEL_DENO_TRACING/_METRICS/_CONSOLE are baked too, so the step also sets
+// OTEL_SDK_DISABLED, which turns all of them off.
+Deno.test("release.yml: the compile step sets OTEL_DENO empty and OTEL_SDK_DISABLED", () => {
   const doc = parseYamlSubset(read("../../../../.github/workflows/release.yml")) as { jobs: { build: { steps: { name?: string; env?: Record<string, string> }[] } } };
   const step = doc.jobs.build.steps.find((s) => s.name === "Compile four targets, twice");
   assert.equal(step?.env?.OTEL_DENO, "");
+  assert.equal(step?.env?.OTEL_SDK_DISABLED, "true");
 });
 
 // U4.9b: the smoke job runs each binary on its own OS runner, is pinned whole, and gates publish.
