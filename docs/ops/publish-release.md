@@ -81,7 +81,7 @@ Record each step's time (UTC) and output in the release log.
 
 ## 3. While the first publish drains
 
-The worker handles one vendor file or one safe-versions file per run, then stops, and claims such a job only as a run's first. Every safe-versions upload queues `publish_index`, which the next run takes first, so that run cannot claim the next safe-versions job. The first publish therefore takes about one minute per vendor and about two per product: about 3 hours for 95 products.
+The worker handles one vendor file, one vendor part or one safe-versions file per run, then stops, and claims such a job only as a run's first. A vendor published as parts (Cisco, 8 parts; `VENDOR_PARTS` in `supabase/functions/worker/publish.ts`, U3.12) takes one run for its `publish_vendor` job, which only queues the `publish_vendor_part` jobs, then one run per part. Every safe-versions upload queues `publish_index`, which the next run takes first, so that run cannot claim the next safe-versions job. The first publish therefore takes about one minute per vendor and about two per product: about 3 hours for 95 products.
 
 If a run is killed inside a publish job just before a re-normalisation drain starts (a deploy with a new `NORMALIZER_VERSION`, or a 546), the killed job stays `running` with an expired lease for the whole drain: `claim_jobs` reclaims only the kinds a claim names, and every claim during the drain names only `renormalize_cve`. After an hour the ops check reports `FAIL stuck-running`. No action is needed: it clears when the drain ends and the next publish claim takes the job back.
 
@@ -113,7 +113,7 @@ Every other rule still prints its own line, so read each line, not only the exit
    npx supabase db query --remote --read-only "select count(*) filter (where status_code = 546) as killed, count(*) as calls from net._http_response where created > now() - interval '2 hours'"
    ```
 
-   This counts every scheduled function's calls, not only the worker's (`net._http_response` does not name the function; `ingest-cves` was killed this way under a backlog). For each killed call, check whether it was the worker: a publish job left `running` with an expired lease from that minute (step 3.1) points to the worker; an `ingest_runs` row started then with no `finished_at` points to ingest. Expect no worker kill while the `publish_vendor` and `publish_safe_versions` jobs drain. The largest of each is the CPU test: the Cisco vendor file and Cisco's safe-version tables. If any invocation is killed, pause the worker schedule and record which job was running (`status = 'running'`):
+   This counts every scheduled function's calls, not only the worker's (`net._http_response` does not name the function; `ingest-cves` was killed this way under a backlog). For each killed call, check whether it was the worker: a publish job left `running` with an expired lease from that minute (step 3.1) points to the worker; an `ingest_runs` row started then with no `finished_at` points to ingest. Expect no worker kill while the `publish_vendor` and `publish_safe_versions` jobs drain. The largest of each is the CPU test: the largest Cisco part file and Cisco's safe-version tables. If any invocation is killed, pause the worker schedule and record which job was running (`status = 'running'`):
 
    ```bash
    npx supabase db query --remote "select cron.alter_job((select jobid from cron.job where jobname = 'worker'), active := false)"
@@ -125,10 +125,10 @@ Every other rule still prints its own line, so read each line, not only the exit
 4. File sizes. The bucket's per-file limit is 10 MiB (`0018`):
 
    ```bash
-   npx supabase db query --remote --read-only "select kind, name, bytes, round(bytes / 10485760.0 * 100, 1) as pct_of_limit from ops.publish_files order by bytes desc limit 5"
+   npx supabase db query --remote --read-only "select kind, name, parts, bytes, round(bytes / 10485760.0 * 100, 1) as pct_of_limit from ops.publish_files order by bytes desc limit 12"
    ```
 
-   Record the Cisco vendor file's bytes. Above 70% of the limit, open an issue to split vendor files before it grows past it.
+   The limit applies to each file, so a part set is checked part by part. Record the bytes of each Cisco part (`vendor-part`, `cisco.p1` to `cisco.p8`) and of the largest vendor file. When a vendor file passes 70% of the limit, publish that vendor as parts; when any one part passes 70%, raise that vendor's N ("Raising N" below). The worker also warns in its log when a file passes 70%.
 
 ## 4. The first index
 
@@ -140,7 +140,7 @@ Every other rule still prints its own line, so read each line, not only the exit
    curl -s "<base>/storage/v1/object/public/published/v1/index.json" | jq -r '.files[] | "\(.kind) \(.name) \(.bytes)"'
    ```
 
-   Compare the vendor names with the `publish_vendor` jobs queued in step 2.2.
+   Compare the vendor names with the `publish_vendor` jobs queued in step 2.2. A vendor published as parts appears as `vendor-part` entries `<slug>.p1` to `<slug>.p<N>` and has no `vendor` entry; until all N parts are current it has no entry at all, and its devices are `unverified`.
 
 2. Every path it names returns 200:
 
@@ -193,14 +193,26 @@ Record both on release day and again after 7 days.
 
 ```bash
 npx supabase db query --remote --read-only "select count(*) as objects, sum((metadata->>'size')::bigint) as bytes from storage.objects where bucket_id = 'published'"
-npx supabase db query --remote --read-only "select split_part(name, '.', 1) as file, count(*) as versions, max(created_at) as newest from storage.objects where bucket_id = 'published' and name like 'v1/vendors/%' group by 1 order by 2 desc"
+npx supabase db query --remote --read-only "select regexp_replace(name, '\.[0-9a-f]{16}\.json$', '') as file, count(*) as versions, max(created_at) as newest from storage.objects where bucket_id = 'published' and (name like 'v1/vendors/%' or name like 'v1/vendor-parts/%') group by 1 order by 2 desc"
 ```
 
-The second gives each vendor file's versions in the bucket (one per change, kept 7 days after it was replaced), so its change rate.
+The second gives each vendor file's and each vendor part's versions in the bucket (one per change, kept 7 days after it was replaced), so its change rate. Parts are counted one by one: a change to one CVE rewrites only the part that holds it. For the bytes of each part, use section 3 step 4.
+
+## Raising N
+
+N is the number of parts a vendor is published as (`VENDOR_PARTS` in `supabase/functions/worker/publish.ts`, 2 to 64; D-53). Raise it when one part passes 70% of the 10 MiB limit (section 3 step 4), or when one part's `publish_vendor_source` call takes more than about 3 seconds. A part's call still builds the vendor's whole list of open unmapped-product issues (`ops.publish_unmapped`) before it keeps the part's CVEs, so that share of the time does not shrink as N grows: if a part's call stays slow after N is raised, time that list first. The same steps put a vendor into parts for the first time (N from none to 2 or more).
+
+1. Change N in a PR and merge it. Nothing changes on hosted until the worker is deployed.
+2. Deploy `worker` from the merge commit and read back its version.
+3. Queue the vendor's publish: `npx supabase db query --remote "select public.publish_queue('publish_vendor', '{\"vendor\":\"<slug>\"}'::jsonb, 'vendor:<slug>')"`. It queues one `publish_vendor_part` job per part.
+4. While the new parts are written (about N worker minutes, one part per run), the vendor has no complete set, so the index lists nothing for it from the deploy until the last new part is current, and its devices are `unverified` in the CLI: the index lists only parts recorded with the new N, and each new part replaces the old row of the same name. This holds also when it was one vendor file before: the index never lists the `vendor` file of a vendor in `VENDOR_PARTS`, since that file is no longer rewritten and would hold old rules. Plan the change for a quiet time.
+5. Read back: `npx supabase db query --remote --read-only "select name, parts, bytes from ops.publish_files where kind = 'vendor-part' and name like '<slug>.p%' order by name"` shows parts 1 to N, each with `parts` = N; then section 4 steps 1 and 2 (the served index lists `<slug>.p1` to `<slug>.p<N>` and every path returns 200).
+
+Lowering N leaves the rows of the parts above the new N in `ops.publish_files`; they are never listed, and part jobs for them complete with a warning and write nothing. Their files stay in the bucket too, since `collect_old_files` keeps the file of every row (unlisted, so no CLI reads them). To remove them, once the lower N's set is listed, delete those rows (a destructive write on hosted: only with the owner's go-ahead, D-70): `npx supabase db query --remote "delete from ops.publish_files where kind = 'vendor-part' and name ~ '^<slug>\.p[0-9]+$' and split_part(name, '.p', 2)::int > <N>"`; `collect_old_files` then removes their files 7 days after the last index that named them. The same applies to the `vendor` row of a vendor once it is published as parts: it is never listed again, and its file stays until that row is deleted.
 
 ## Recovery: the bucket was wiped
 
-A handler uploads a data file only when its bytes differ from the current file in `ops.publish_files`, so after a wipe it would skip every file the bucket no longer holds. The delete below is a destructive write on hosted: run it only with the owner's go-ahead (D-70). If the bucket `published` itself is gone, not just its objects, re-create it first as `0018_published_bucket.sql` does (same id, `public`, `file_size_limit` and `allowed_mime_types`); uploads fail until it exists. Clear the record, then queue one publish per kind (`publish_vendor` per vendor, `publish_signals`, `publish_catalog`; each vendor publish queues its products' `publish_safe_versions`, and each written file queues `publish_index`): `npx supabase db query --remote "delete from ops.publish_files; select ops.publish_bootstrap();"`. No index goes up until catalog, signals and safe-versions are all current again; read back `select kind, count(*) from ops.publish_files group by kind`. Then read the served index: `curl -s "<base>/storage/v1/object/public/published/v1/index.json" | jq -r '.files[] | "\(.kind) \(.name)"'` must name catalog, signals, safe-versions and one vendor file per vendor with a product not retired, and section 4 step 2's per-file GET loop must print 200 for every path.
+A handler uploads a data file only when its bytes differ from the current file in `ops.publish_files`, so after a wipe it would skip every file the bucket no longer holds. The delete below is a destructive write on hosted: run it only with the owner's go-ahead (D-70). If the bucket `published` itself is gone, not just its objects, re-create it first as `0018_published_bucket.sql` does (same id, `public`, `file_size_limit` and `allowed_mime_types`); uploads fail until it exists. Clear the record, then queue one publish per kind (`publish_vendor` per vendor, `publish_signals`, `publish_catalog`; each vendor publish queues its products' `publish_safe_versions`, and each written file queues `publish_index`): `npx supabase db query --remote "delete from ops.publish_files; select ops.publish_bootstrap();"`. No index goes up until catalog, signals and safe-versions are all current again; read back `select kind, count(*) from ops.publish_files group by kind`. Then read the served index: `curl -s "<base>/storage/v1/object/public/published/v1/index.json" | jq -r '.files[] | "\(.kind) \(.name)"'` must name catalog, signals, safe-versions and one vendor file or one complete part set per vendor with a product not retired, and section 4 step 2's per-file GET loop must print 200 for every path.
 
 ## Rollback
 
@@ -209,6 +221,8 @@ Publishing cannot be unpublished by a deploy: files already in the bucket stay p
 1. Disable the schedules (writes): `npx supabase db query --remote "select cron.alter_job((select jobid from cron.job where jobname = 'publish-index'), active := false), cron.alter_job((select jobid from cron.job where jobname = 'collect-old-files'), active := false)"`, and read back `select jobname, active from cron.job where jobname in ('publish-index', 'collect-old-files')`.
 2. Deploy the `worker` from a commit that has the deployed `NORMALIZER_VERSION` (step 1.3's commands) and `PUBLISH_RELEASED` false: a revert PR on top of `main`, deployed from its merge commit. The flip alone fails CI: test K4 in `supabase/functions/worker/publish_test.ts` asserts `PUBLISH_RELEASED` is true and every publish kind is registered, so the PR also changes K4 to match, in a `test: fix` commit. Never deploy a worker with an older `NORMALIZER_VERSION` than hosted runs: it fails every `renormalize_cve` job of the newer version. Read back `npx supabase functions list`.
 3. Leave `0022` applied; its objects are harmless to that worker.
+
+Once `ops.publish_files` holds a `vendor-part` row, never redeploy a worker from before U3.12 (migration `0025`) with `PUBLISH_RELEASED` true. Its index (schema 1.0) would list the part rows without `vendor`, `part` and `parts`, which a CLI from U3.12 on refuses (its whole sync fails), and its `publish_vendor` for a split vendor would go back to the whole-vendor source that cannot be published (Cisco: over the size limit and the statement timeout). To go back to an earlier behaviour, stop publishing as above (steps 1 and 2, from a commit that has U3.12), or fix forward in a new PR.
 
 After the rollback the publish jobs are held again, but `held-jobs` does not count them (it treats every publish kind as handled). Only `queue-stale` reports it, after 6 hours; that is expected while publishing is held. A publish job that was `running` when the rollback worker was deployed (a killed run, or the deploy itself) keeps its expired lease for good, since no claim names a publish kind any more; an hour later `stuck-running` FAILs and stays failing while publishing is held. List such rows with:
 

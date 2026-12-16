@@ -6,7 +6,7 @@
 //   schemas/v1/fixtures/<kind>.1.<minor>[.<label>].json
 //                                                   samples written by scripts/schema-samples.ts from real data run
 //                                                   through the real builders; frozen like the schemas
-// Kinds: index, catalog, vendor, signals, safe-versions, cli-output.
+// Kinds: index, catalog, vendor, vendor-part, signals, safe-versions, cli-output.
 //
 // The check script, scripts/check-schemas.ts (Ajv lives in the scripts workspace only), exports:
 //   validate(schemaPath: string, data: unknown): string[]   error messages; [] means valid
@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SAFE_VERSION_STATUSES } from "../../packages/matcher/src/safe-versions.ts";
-import { buildSamples, FIXTURES_DIR, SAMPLE_KINDS, SAMPLE_VERSION, sampleFileName, sampleText } from "../schema-samples.ts";
+import { buildSamples, FIXTURES_DIR, SAMPLE_KINDS, sampleFileName, sampleText, sampleVersion } from "../schema-samples.ts";
 
 type Obj = Record<string, unknown>;
 interface Api {
@@ -448,7 +448,7 @@ test("two-way (new to frozen): freshly built output validates against every froz
       assert.equal(errors.length, 0, `new ${s.kind} output against ${f.path}: ${errors.join("; ")}`);
     }
     // Not compared with the committed file: that is frozen, and live catalog data must not turn this red (review r1 M1).
-    assert.ok(existsSync(join(FIXTURES_DIR, sampleFileName(s, SAMPLE_VERSION))), `no committed sample for ${s.kind}`);
+    assert.ok(existsSync(join(FIXTURES_DIR, sampleFileName(s, sampleVersion(s)))), `no committed sample for ${s.kind} ${sampleVersion(s)}`);
   }
 });
 
@@ -488,7 +488,7 @@ test("signals SSVC fields may be null; vendor entries need a product string; unm
 });
 
 test("data-file samples carry no generated_at, so their hash tracks content only", () => {
-  for (const f of ["catalog", "vendor", "vendor.1.0.sonicwall", "signals", "safe-versions"]) {
+  for (const f of ["catalog", "vendor", "vendor.1.0.sonicwall", "vendor-part", "signals", "safe-versions"]) {
     const name = f.includes(".") ? `${f}.json` : `${f}.1.0.json`;
     assert.ok(!("generated_at" in readSample(name)), `${name} has generated_at`);
   }
@@ -585,7 +585,7 @@ test("references accept only http and https URLs; an ADP note needs its fields; 
   const note = { container: "CISA-ADP", vendor_raw: "V", product_raw: "P", default_status: "unknown", rules: [] };
   assert.equal(validate(schema10("vendor"), withSet(vendor, "cves.adp_notes", [note])).length, 0);
   assert.notEqual(validate(schema10("vendor"), withSet(vendor, "cves.adp_notes", [{}])).length, 0, "{} adp note validates");
-  for (const kind of ["catalog", "vendor", "signals", "safe-versions"]) {
+  for (const kind of ["catalog", "vendor", "vendor-part", "signals", "safe-versions"]) {
     const schema = JSON.parse(readFileSync(schema10(kind), "utf8")) as { properties: Obj };
     assert.ok(!("generated_at" in schema.properties), `${kind} schema declares generated_at`);
   }

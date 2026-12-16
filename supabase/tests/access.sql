@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(79);
+select plan(85);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -541,6 +541,31 @@ select is_empty($$
      and (p.prosrc ~* '"?\m(net|cron)\M"?\s*\.'
           or (p.prosqlbody is not null and pg_get_function_sqlbody(p.oid) ~* '"?\m(net|cron)\M"?\s*\.'))
 $$, 'no function in an exposed schema calls into net or cron (dynamic SQL is not seen)');
+
+-- ------------------------------------------------------------ U3.12 vendor parts (0025, spec test 19)
+
+create temp table t_u312_rpc (sig text);
+insert into t_u312_rpc values
+  ('public.publish_vendor_source(text,integer,integer)'),
+  ('public.publish_file_set(text,text,text,text,integer,text,integer)');
+select is((select count(*)::int from t_u312_rpc where to_regprocedure(sig) is not null), 2,
+  'U3.12 the part forms of publish_vendor_source and publish_file_set exist');
+select is_empty($$
+  select r.r || ' ' || t.sig from t_u312_rpc t cross join (values ('anon'), ('authenticated')) r (r)
+   where to_regprocedure(t.sig) is not null and has_function_privilege(r.r, to_regprocedure(t.sig), 'execute')
+$$, 'U3.12 anon and authenticated cannot execute the part forms');
+select is((select count(*)::int from t_u312_rpc
+            where to_regprocedure(sig) is not null and has_function_privilege('service_role', to_regprocedure(sig), 'execute')), 2,
+  'U3.12 service_role can execute the part forms');
+select is(to_regprocedure('public.publish_vendor_source(text)')::text, null,
+  'U3.12 the one-argument publish_vendor_source(text) no longer exists');
+select isnt(to_regprocedure('ops.vendor_part(text,integer)')::text, null, 'U3.12 ops.vendor_part(text, integer) exists');
+-- has_function_privilege follows PUBLIC too, so a grant to PUBLIC shows here as well.
+select is_empty($$
+  select r.r from (values ('anon'), ('authenticated'), ('service_role')) r (r)
+   where to_regprocedure('ops.vendor_part(text,integer)') is not null
+     and has_function_privilege(r.r, to_regprocedure('ops.vendor_part(text,integer)'), 'execute')
+$$, 'U3.12 no role can execute ops.vendor_part');
 
 select * from finish();
 rollback;
