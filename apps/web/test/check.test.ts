@@ -9,8 +9,10 @@ import {
   type DeviceRow,
   editDevice,
   MAX_DEVICE_FILE_BYTES,
+  MAX_DEVICES,
   openDeviceFile,
   saveDeviceFile,
+  staleWarning,
 } from "../src/check.ts";
 import { type SyncResult, syncWithDeadline } from "../src/sync.ts";
 
@@ -86,6 +88,11 @@ test("a vendor in unverifiedVendors gives unverified with a reason, never not_af
   assert.ok(r.devices[0]?.reason, "a reason is shown");
 });
 
+test("a vendor's one file is read as its whole body, even with a part field", () => {
+  const r = checkDevices(syncOf({ vendors: new Map([["fortinet", [{ ...fortinetFile(), part: { n: 1, of: 2 } }]]]) }), [ROW], NOW);
+  assert.equal(r.devices[0]?.status, "checked");
+});
+
 test("a vendor in neither map gives unverified with a reason", () => {
   const r = checkDevices(syncOf({ vendors: new Map() }), [ROW], NOW);
   assert.equal(r.devices.length, 1);
@@ -122,6 +129,27 @@ test("a row with a blank or overlong field is unverified with a reason, not drop
   }
 });
 
+test("length is counted after the trim and in code points, as in the CLI", () => {
+  const r = checkDevices(syncOf(), [{ ...ROW, version: ` ${"7".repeat(100)} ` }, { ...ROW, name: "😀".repeat(200) }, { ...ROW, name: "😀".repeat(201) }], NOW);
+  assert.equal(r.devices[0]?.code, "version_pattern_failed", "100 characters inside blanks are not too long");
+  assert.equal(r.devices[1]?.status, "checked", "200 emoji are 200 characters, not 400");
+  assert.equal(r.devices[2]?.code, "row_invalid");
+  assert.match(r.devices[2]?.reason ?? "", /^the name is longer than 200 characters$/);
+});
+
+test("staleness: an unreadable time and a time far in the future each give their own warning", () => {
+  const at = (last: string) => staleWarning({ status: { last_ingest_at: last, ingest_lag_minutes: 0 } }, NOW);
+  assert.match(at("not a time") ?? "", /^the data's last ingest time cannot be read/);
+  assert.match(at("2026-12-18T18:00:01Z") ?? "", /more than 24 hours in the future/);
+  assert.equal(at("2026-12-17T17:00:00Z"), null, "under 24 hours ahead is no warning");
+  assert.match(at("2026-12-15T17:59:59Z") ?? "", /^data is stale: /);
+  const s = syncOf();
+  s.index.status.last_ingest_at = "not a time";
+  const r = checkDevices(s, [ROW], NOW);
+  assert.equal(r.stale, at("not a time"));
+  assert.ok(r.warnings.includes(r.stale as string), "the stale line is also among the warnings");
+});
+
 test("data older than 24 hours at render time gives a warning, even if it was fresh at sync time; fresh data gives none", () => {
   const s = syncOf();
   s.index.status.last_ingest_at = "2026-12-14T00:00:00Z";
@@ -153,7 +181,38 @@ test("a malformed device file is refused with a reason", () => {
 test("an oversized device file is refused with a reason", () => {
   const r = openDeviceFile(" ".repeat(MAX_DEVICE_FILE_BYTES + 1));
   assert.equal(r.ok, false);
-  if (!r.ok) assert.match(r.reason, /too large|bytes/);
+  if (!r.ok) assert.match(r.reason, /^the file is too large: \d+ bytes/);
+});
+
+test("the size limit counts UTF-8 bytes, not characters", () => {
+  const text = "é".repeat(MAX_DEVICE_FILE_BYTES / 2 + 1); // under the limit in characters, over it in bytes
+  const r = openDeviceFile(text);
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.match(r.reason, new RegExp(`^the file is too large: ${MAX_DEVICE_FILE_BYTES + 2} bytes`));
+});
+
+test("a device file with more than MAX_DEVICES devices is refused with a reason", () => {
+  const r = openDeviceFile(JSON.stringify({ schema_version: "1.0", devices: new Array(MAX_DEVICES + 1).fill(0) }));
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.match(r.reason, new RegExp(`lists ${MAX_DEVICES + 1} devices, over the limit of ${MAX_DEVICES}`));
+  assert.equal(openDeviceFile(JSON.stringify({ schema_version: "1.0", devices: new Array(MAX_DEVICES).fill(0) })).ok, true);
+});
+
+test("an overlong product or name in a device file is flagged with its position", () => {
+  const devices = [{ ...ROW, product: "p".repeat(201) }, { ...ROW, name: "n".repeat(201) }, { ...ROW, name: 5 }];
+  const r = openDeviceFile(JSON.stringify({ schema_version: "1.0", devices }));
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal(r.devices.length, 0);
+    assert.deepEqual(
+      r.rejected.map((x) => [x.position, /^the (\w+) /.exec(x.reason)?.[1]]),
+      [
+        [1, "product"],
+        [2, "name"],
+        [3, "name"],
+      ],
+    );
+  }
 });
 
 test("a device file row that fails validation is kept and flagged, not dropped", () => {
@@ -211,16 +270,39 @@ test("typing a canary version changes no location or history and makes no reques
   assert.deepEqual(touched, []);
 });
 
-test("no page source under src/ reads or writes the URL or history from the device check", () => {
+// Comments are stripped first, so a word in a comment neither fails the scan nor hides code. sync.ts is the
+// one file that fetches; it takes no input from the page (D-53) and has its own tests.
+const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+const DENY = [
+  /\blocation\b/,
+  /\bhistory\b/,
+  /useNavigate|useSearchParams|navigate\(/,
+  /\bfetch\s*[(,);]|[=:]\s*fetch\b|\.fetch\b/, // a call or a reference, not the word in a message
+  /sendBeacon|XMLHttpRequest|WebSocket|EventSource|new Image\b/,
+  /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b/,
+  /\bhref=\{|\bsrc=\{|\baction=/,
+  /dangerouslySetInnerHTML|innerHTML/,
+];
+
+test("no page source under src/ but the sync can send a request, change the URL or keep state", () => {
   const dir = new URL("../src/", import.meta.url);
-  const files = readdirSync(dir).filter((f) => /^check.*\.tsx?$/.test(f));
-  assert.ok(files.length >= 2, "the check module and its page exist");
+  const files = (readdirSync(dir, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")).filter((f) => /\.tsx?$/.test(f) && f !== "sync.ts" && f !== "vite-env.d.ts");
+  assert.ok(files.includes("check.ts") && files.includes("check-page.tsx"), "the check module and its page are scanned");
   for (const f of files) {
-    const text = readFileSync(new URL(f, dir), "utf8");
-    for (const bad of [/\blocation\b/, /\bhistory\b/, /useNavigate|useSearchParams|navigate\(/, /\bfetch\(/, /dangerouslySetInnerHTML|innerHTML/]) {
-      assert.ok(!bad.test(text), `${f} matches ${bad}`);
-    }
+    const text = stripComments(readFileSync(new URL(f, dir), "utf8"));
+    for (const bad of DENY) assert.ok(!bad.test(text), `${f} matches ${bad}`);
   }
+});
+
+test("the source scan catches a request hidden after a comment, and ignores a word inside a comment", () => {
+  const hit = (s: string) => DENY.some((d) => d.test(stripComments(s)));
+  assert.equal(hit("// fetch is not used here\nconst a = 1;"), false);
+  assert.equal(hit("/* history */ const a = 1;"), false);
+  assert.equal(hit("const a = 1; /* x */ navigator.sendBeacon(u);"), true);
+  assert.equal(hit('const u = "https://x"; fetch(u);'), true);
+  assert.equal(hit("<a href={url}>x</a>"), true);
+  assert.equal(hit("const deps = { fetch: globalThis.fetch };"), true);
+  assert.equal(hit('const m = "reload the page to fetch the data again";'), false);
 });
 
 // ---------------------------------------------------------------- the sync's deadline and cancel (P-4)

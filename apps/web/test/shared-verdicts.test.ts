@@ -187,3 +187,58 @@ test("unmapped product strings (D-13) give the same unverified items and devices
   cisco.unmapped_products = [{ product_raw: "Cisco Something" }];
   await assertSame(data, SAMPLE);
 });
+
+test("a withdrawn CVE, also named in an unmapped list, gives the same items as the CLI", async () => {
+  const data = buildData();
+  const [forti] = data.vendors.get("fortinet") ?? [];
+  assert.ok(forti);
+  const gone = forti.cves.find((c: Json) => c.entries.some((e: Json) => e.product === "fortios"));
+  assert.ok(gone, "a FortiOS CVE to withdraw");
+  gone.state = "withdrawn";
+  gone.withdrawn_at = INGEST_AT;
+  gone.entries = [];
+  forti.unmapped_products = [{ product_raw: "FortiSomething", cves: [gone.id] }];
+  const cli = await assertSame(data, SAMPLE);
+  assert.ok(!cli.some((d: Json) => d.items.some((i: Json) => i.cve === gone.id)), "the withdrawn CVE is in no device's items");
+});
+
+test("an out-of-scope row gives the same result as the CLI", async () => {
+  const data = buildData();
+  const forti = data.catalog.vendors.find((v: Json) => v.slug === "fortinet");
+  assert.ok(forti.out_of_scope.length > 0, "the real catalog has an out-of-scope product");
+  const o = forti.out_of_scope[0];
+  const cli = await assertSame(data, [...SAMPLE, { vendor: o.vendor, product: o.product, version: "7.0.1" }]);
+  assert.equal(cli.at(-1).status, "out_of_scope");
+});
+
+test("a vendor file that is not in the expected form gives the same unverified devices as the CLI", async () => {
+  const data = buildData();
+  const [forti] = data.vendors.get("fortinet") ?? [];
+  forti.cves.push({ id: "not-a-cve-id", state: "published", entries: [] });
+  const cli = await assertSame(data, SAMPLE);
+  assert.ok(cli.some((d: Json) => d.code === "vendor_file_invalid"));
+});
+
+test("unmapped lists across parts merge as in the CLI (D-13), a part with no list included", async () => {
+  const data = buildData();
+  splitVendor(data, "cisco", 3);
+  const parts = data.vendors.get("cisco") ?? [];
+  const id = parts[0].cves[0].id;
+  parts[0].unmapped_products = [{ product_raw: "Cisco Thing", cves: [id] }];
+  parts[1].unmapped_products = [{ product_raw: "Cisco Thing" }];
+  parts[2].unmapped_products = [{ product_raw: "Cisco Other", cves: ["CVE-2099-0002"] }];
+  const cli = await assertSame(data, SAMPLE);
+  assert.ok(cli.some((d: Json) => d.code === "unmapped_product"), "the no-list string reaches the devices");
+});
+
+test("rows with blanks around or inside their fields give the same results as the CLI", async () => {
+  const rows: DeviceRow[] = [
+    { vendor: "Fortinet ", product: "\tFortiOS", version: " 7.4.8 " },
+    { vendor: "Fortinet", product: "FortiOS", version: "7.4.8　" },
+    { vendor: "Fortinet", product: "FortiOS", version: "﻿7.4.8" },
+    { vendor: "Fortinet", product: "FortiOS", version: "7.4.8 " },
+  ];
+  const cli = await assertSame(buildData(), rows);
+  assert.equal(cli[0].status, "checked", "space, tab and NBSP are trimmed");
+  for (const d of cli.slice(1)) assert.equal(d.code, "version_pattern_failed", "other blanks are not trimmed");
+});
