@@ -15,8 +15,8 @@ export const MAX_INDEX_BYTES = 1024 * 1024;
 export const MAX_DATA_BYTES = 10 * 1024 * 1024;
 export const MAX_INDEX_FILES = 1000;
 // The CLI allows 256 MiB in all, kept on disk. The page holds every parsed file in a tab's memory,
-// and parsed JSON can be about 20 times its text, so its total is far lower: the published data is
-// about 3 MB plus Cisco's parts (about 16 MB) in December 2026.
+// and parsed JSON can be about 20 times its text, so its total is far lower. The fetched files must
+// stay under it with room to grow; a bigger index fails the sync, so every result shows unverified.
 export const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 export const SUPPORTED_RULES_FORMAT_MAJOR = 1;
 export const FETCH_TIMEOUT_MS = 120_000;
