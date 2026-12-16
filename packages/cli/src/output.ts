@@ -395,10 +395,10 @@ export function fileOutputWriter(opts: { dir: string; store: Store; now: () => D
   return {
     written,
     async write(result: CheckResult, history?: unknown) {
-      // `opts.index` is the index read before the run: a state step may rewrite index.json in between, and
-      // the header must describe the data the verdicts came from (r1 C-S2).
-      const index = opts.index ?? readLocalIndex(opts.store);
-      if (index === null) throw new Error("no local index");
+      // The header describes the data the verdicts came from: the index the run itself read (r1 C-S2), not
+      // index.json as it is now (a sync or a state step may have rewritten it since).
+      const index = opts.index ?? result.index ?? readLocalIndex(opts.store);
+      if (!index) throw new Error("no local index");
       const files = await buildClientFiles(result, headerFrom(index, opts.now()), history);
       try {
         ensureDir(opts.dir);

@@ -30,6 +30,12 @@ Deno.test("--help prints usage listing the four commands and returns 0", async (
   for (const c of commands) assert.ok(r.out.includes(c), c);
 });
 
+Deno.test("nit: --help shows check's --inventory and --strict options", async () => {
+  const r = await capture(["--help"]);
+  assert.ok(r.out.includes("check --inventory <file.csv> [--strict]"), r.out);
+  assert.ok(/--strict\s+\S/.test(r.out), "--strict is explained");
+});
+
 Deno.test("no args prints usage and returns 1", async () => {
   const r = await capture([]);
   assert.equal(r.code, 1);
