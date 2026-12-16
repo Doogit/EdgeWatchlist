@@ -146,18 +146,20 @@ async function sentFiles(dir: string): Promise<Json[]> {
   return JSON.parse(body).p_catalog as Json[];
 }
 
-test("U3.9 seed payload: the 7 real vendor files send trains and upgrade_url null on every product, hosts and hardware_eol_url null on every vendor", async () => {
+test("U3.9 seed payload: the 7 real vendor files send trains and upgrade_url on every product, hosts and hardware_eol_url on every vendor, as the file gives them or null", async () => {
   const files = await sentFiles(realDir);
   assert.equal(files.length, 7);
   for (const f of files) {
+    const src = JSON.parse(readFileSync(join(realDir, `${f.vendor.slug}.json`), "utf8"));
     for (const k of ["hosts", "hardware_eol_url"]) {
       assert.ok(k in f.vendor, `${f.vendor.slug}: vendor.${k} must be sent so a removal clears the column`);
-      assert.equal(f.vendor[k], null, `${f.vendor.slug}: vendor.${k}`);
+      assert.deepEqual(f.vendor[k], src.vendor[k] ?? null, `${f.vendor.slug}: vendor.${k}`);
     }
     for (const p of f.products) {
+      const sp = src.products.find((x: Json) => x.slug === p.slug);
       for (const k of ["trains", "upgrade_url"]) {
         assert.ok(k in p, `${f.vendor.slug}/${p.slug}: ${k} must be sent so a removal clears the column`);
-        assert.equal(p[k], null, `${f.vendor.slug}/${p.slug}: ${k}`);
+        assert.deepEqual(p[k], sp[k] ?? null, `${f.vendor.slug}/${p.slug}: ${k}`);
       }
     }
   }
@@ -172,6 +174,11 @@ test("U3.9 seed payload: trains, upgrade_url, hosts and hardware_eol_url are sen
     ];
     let slugs: string[] = [];
     edit(dir, "pfsense.json", (j) => {
+      // Start from no rows (the real file has rows since U3.10), so products[2..] are sent without them.
+      for (const p of j.products) {
+        delete p.trains;
+        delete p.upgrade_url;
+      }
       j.vendor.hosts = ["docs.example.com", "www.example.com"];
       j.vendor.hardware_eol_url = "https://www.example.com/lifecycle";
       j.products[0].trains = trains;

@@ -94,6 +94,8 @@ test("U3.11 with lifecycle rows, catalog 1.1 and safe-versions 1.1 with eol vali
   const eol74 = { train: "7.4", eol_date: "2026-01-01", status: "end_of_life", source_url: "https://support.fortinet.com/x", as_of: "2026-12-01" };
   const star = { train: "*", eol_date: null, status: "unknown", source_url: null, as_of: "2026-12-01" };
   for (const p of forti.products) {
+    // Start from no rows (the real file has rows since U3.10), so only the two set below carry one.
+    delete p.trains;
     if (p.slug === "fortios") {
       p.trains = [eol74];
       p.upgrade_url = "https://docs.fortinet.com/upgrade-tool";
