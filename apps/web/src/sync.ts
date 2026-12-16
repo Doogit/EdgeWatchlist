@@ -406,7 +406,7 @@ export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
 // The page's own dependencies: the browser's fetch, the public bucket and the clock.
 export const pageSyncDeps = (): SyncDeps => ({ fetch: globalThis.fetch.bind(globalThis), baseUrl: DEFAULT_BASE_URL, now: () => new Date() });
 
-// P-4 (U6.3): the page's sync as a whole has a deadline, and the user can cancel it. Either one aborts the
+// U6.3: the page's sync as a whole has a deadline, and the user can cancel it. Either one aborts the
 // request in flight and ends in ok: false with the reason, so every result is unverified.
 export async function syncWithDeadline(deps: SyncDeps, opts: { deadlineMs: number; signal?: AbortSignal }): Promise<SyncResult> {
   const ac = new AbortController();

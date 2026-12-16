@@ -1,13 +1,14 @@
 // U6.3: the device check page. The data download takes no input from this page (D-53); the device list
 // lives in component state and in a file the user saves and opens themselves. Nothing typed here is sent,
 // put in the address bar or kept by the browser (rule 3, D-68). Every fetched string renders as text (rule 5).
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, MAX_DEVICE_FILE_BYTES, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
 import { pageSyncDeps, type SyncResult, syncWithDeadline } from "./sync.ts";
 
 // About 19 MB today; at the per-request limit's assumed 100 KB/s that is a little over 3 minutes.
 const SYNC_DEADLINE_MS = 5 * 60_000;
-const RECHECK_MS = 60_000; // P-6: re-render so staleness is checked again while the tab stays open
+const RECHECK_MS = 60_000; // staleness is checked again each minute while the tab stays open
+const OPEN_UP_TO = 100; // a list this short shows each device's CVEs at once; a longer one on opening a device
 
 type Load = { state: "loading" } | { state: "done"; result: SyncResult };
 
@@ -46,7 +47,9 @@ export function CheckPage() {
   }, []);
 
   const result = load.state === "done" ? load.result : null;
-  const checked = useMemo(() => (result ? checkDevices(result, rows, () => new Date()) : null), [result, rows]);
+  // Deferred, so typing in a long list stays responsive while the check and results catch up.
+  const checkRows = useDeferredValue(rows);
+  const checked = useMemo(() => (result ? checkDevices(result, checkRows, () => new Date()) : null), [result, checkRows]);
   // Each tick rechecks staleness only and swaps that line in; the device check does not run again.
   const warnings = useMemo(() => {
     void tick;
@@ -146,7 +149,7 @@ export function CheckPage() {
                 <td>{r.vendor}</td>
                 <td>{r.product}</td>
                 <td>
-                  <input aria-label={`Version of device ${i + 1}`} value={r.version} onChange={(e) => setRows(editDevice(rows, i, { version: e.target.value }))} />
+                  <input aria-label={`Version of device ${i + 1}`} autoComplete="off" value={r.version} onChange={(e) => setRows(editDevice(rows, i, { version: e.target.value }))} />
                 </td>
                 <td>
                   <button type="button" onClick={() => setRows(rows.filter((_, n) => n !== i))}>
@@ -211,6 +214,7 @@ function AddDevice({ catalog, onAdd }: { catalog: unknown; onAdd: (r: DeviceRow)
   };
   return (
     <form
+      autoComplete="off"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -246,10 +250,10 @@ function AddDevice({ catalog, onAdd }: { catalog: unknown; onAdd: (r: DeviceRow)
         </select>
       </label>{" "}
       <label>
-        Version <input value={version} onChange={(e) => setVersion(e.target.value)} />
+        Version <input autoComplete="off" value={version} onChange={(e) => setVersion(e.target.value)} />
       </label>{" "}
       <label>
-        Name (optional) <input value={name} onChange={(e) => setName(e.target.value)} />
+        Name (optional) <input autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
       </label>{" "}
       <button type="submit" disabled={!v || !p || version.trim() === ""}>
         Add
@@ -258,7 +262,8 @@ function AddDevice({ catalog, onAdd }: { catalog: unknown; onAdd: (r: DeviceRow)
   );
 }
 
-function Results({ devices, counts }: { devices: CheckDevice[]; counts: Record<CheckItem["verdict"], number> }) {
+// Memoised: the minute tick re-renders the page but not the results, which change only with the check.
+export const Results = memo(function Results({ devices, counts }: { devices: CheckDevice[]; counts: Record<CheckItem["verdict"], number> }) {
   return (
     <>
       <h2>Results</h2>
@@ -266,50 +271,71 @@ function Results({ devices, counts }: { devices: CheckDevice[]; counts: Record<C
         {counts.affected} affected, {counts.unverified} unverified, {counts.not_listed} not listed, {counts.not_affected} not affected. Unverified means the page
         could not decide: check the vendor's advisory.
       </p>
+      {devices.length > OPEN_UP_TO && <p>Open a device to see its CVEs.</p>}
       {devices.map((d, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: one result per row, in list order
-        <section key={i}>
-          <h3>
-            {d.row.name ? `${d.row.name}: ` : ""}
-            {d.row.vendor} {d.row.product} {d.row.version}
-          </h3>
-          {d.status === "unverified" && <p>Unverified: {d.reason}.</p>}
-          {d.status === "out_of_scope" && (
-            <p>
-              Out of scope: {d.reason}
-              {d.catalogReason ? ` (${d.catalogReason})` : ""}.
-            </p>
-          )}
-          {d.items.length > 0 && (
-            <table>
-              <thead>
-                <tr>
-                  <th>CVE</th>
-                  <th>Verdict</th>
-                  <th>Why</th>
-                  <th>Fixed in</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...d.items]
-                  .sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || (a.cve < b.cve ? -1 : 1))
-                  .map((it) => (
-                    <tr key={it.cve}>
-                      <td>{it.cve}</td>
-                      <td>{LABEL[it.verdict]}</td>
-                      <td>
-                        {it.reason}
-                        {it.note ? ` (${it.note})` : ""}
-                      </td>
-                      <td>{it.fix ? (it.fix.kind === "first_fixed" ? it.fix.version : `later than ${it.fix.version}`) : ""}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          )}
-          {d.status === "checked" && d.items.length === 0 && <p>No published CVE in the data names this product.</p>}
-        </section>
+        <DeviceResult key={i} d={d} startOpen={devices.length <= OPEN_UP_TO} />
       ))}
+    </>
+  );
+});
+
+/** One device: its counts always; its CVE table drawn only while it is open, so a full list stays light. */
+function DeviceResult({ d, startOpen }: { d: CheckDevice; startOpen: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  const c = d.counts;
+  return (
+    <section>
+      <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary>
+          {d.row.name ? `${d.row.name}: ` : ""}
+          {d.row.vendor} {d.row.product} {d.row.version}: {c.affected} affected, {c.unverified} unverified, {c.not_listed} not listed, {c.not_affected} not
+          affected
+        </summary>
+        {open && <DeviceDetail d={d} />}
+      </details>
+      {d.status === "unverified" && <p>Unverified: {d.reason}.</p>}
+      {d.status === "out_of_scope" && (
+        <p>
+          Out of scope: {d.reason}
+          {d.catalogReason ? ` (${d.catalogReason})` : ""}.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function DeviceDetail({ d }: { d: CheckDevice }) {
+  return (
+    <>
+      {d.items.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>CVE</th>
+              <th>Verdict</th>
+              <th>Why</th>
+              <th>Fixed in</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...d.items]
+              .sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || (a.cve < b.cve ? -1 : 1))
+              .map((it) => (
+                <tr key={it.cve}>
+                  <td>{it.cve}</td>
+                  <td>{LABEL[it.verdict]}</td>
+                  <td>
+                    {it.reason}
+                    {it.note ? ` (${it.note})` : ""}
+                  </td>
+                  <td>{it.fix ? (it.fix.kind === "first_fixed" ? it.fix.version : `later than ${it.fix.version}`) : ""}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      )}
+      {d.status === "checked" && d.items.length === 0 && <p>No published CVE in the data names this product.</p>}
     </>
   );
 }

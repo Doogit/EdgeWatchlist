@@ -1,5 +1,5 @@
 // U6.3: the page's device check and device file. A port of the CLI's check steps (packages/cli/src/
-// resolve.ts, local-data.ts loadVendorData, check.ts runCheck; sharing that code is open question F-13):
+// resolve.ts, local-data.ts loadVendorData, check.ts runCheck; whether to share that code is still open):
 // resolve each row against the catalog, read the vendor's rules, and ask packages/matcher, the only
 // verdict source (rule 1). Every row gives one device; anything not loaded, resolved or compared is
 // `unverified` with a code and a reason (rule 2). It reads only what the sync already holds in memory and
@@ -299,7 +299,7 @@ const STALE_MS = 24 * 3600_000;
 const RULES_FORMAT = /^(\d{1,9})\.\d{1,9}\.\d{1,9}$/;
 const SUPPORTED_RULES_FORMAT_MAJOR = 1;
 
-/** P-6: the sync checks staleness once; this runs again each time results render. */
+/** The sync checks staleness once; this runs again while the page stays open. */
 export function staleWarning(index: Pick<PublishedIndex, "status">, now: () => Date): string | null {
   const last = index.status.last_ingest_at;
   const age = now().getTime() - Date.parse(last);
@@ -412,33 +412,33 @@ export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Dat
     const pattern = m.product.pattern;
     const profile = profileOf.get(slug) ?? "";
     if (!cached) {
-    for (const cve of vendor.cves) {
-      const entries = (cve.entries as Obj[]).filter((e) => e.product === m.product.slug);
-      if (entries.length === 0) continue;
-      const published = entries.map((e) => ({ ...e, vendor: slug, defaultStatus: e.default_status, profile })) as unknown as NormalizedEntry[];
-      let v: Verdict;
-      try {
-        v = evaluate(published, { version: row.version, versionPattern: pattern });
-      } catch {
-        v = { status: "unverified", reason: "the published rules could not be compared" };
+      for (const cve of vendor.cves) {
+        const entries = (cve.entries as Obj[]).filter((e) => e.product === m.product.slug);
+        if (entries.length === 0) continue;
+        const published = entries.map((e) => ({ ...e, vendor: slug, defaultStatus: e.default_status, profile })) as unknown as NormalizedEntry[];
+        let v: Verdict;
+        try {
+          v = evaluate(published, { version: row.version, versionPattern: pattern });
+        } catch {
+          v = { status: "unverified", reason: "the published rules could not be compared" };
+        }
+        items.push({ cve: cve.id as string, verdict: v.status, reason: v.reason, note: v.note ?? null, code: null, fix: fixOf(v, published, pattern) });
       }
-      items.push({ cve: cve.id as string, verdict: v.status, reason: v.reason, note: v.note ?? null, code: null, fix: fixOf(v, published, pattern) });
-    }
-    // D-13: an unmapped product string may be this product. An affected or unverified item stays; a clear one is replaced.
-    const at = new Map(items.map((i, n) => [i.cve, n] as const));
-    const withdrawn = new Set(vendor.withdrawn);
-    for (const id of vendor.unmapped) {
-      if (withdrawn.has(id)) continue;
-      const n = at.get(id) ?? -1;
-      if (n >= 0 && (items[n].verdict === "affected" || items[n].verdict === "unverified")) continue;
-      const item: CheckItem = { cve: id, verdict: "unverified", reason: UNMAPPED_REASON, note: null, code: "unmapped_product", fix: null };
-      if (n >= 0) items[n] = item;
-      else {
-        at.set(id, items.length);
-        items.push(item);
+      // D-13: an unmapped product string may be this product. An affected or unverified item stays; a clear one is replaced.
+      const at = new Map(items.map((i, n) => [i.cve, n] as const));
+      const withdrawn = new Set(vendor.withdrawn);
+      for (const id of vendor.unmapped) {
+        if (withdrawn.has(id)) continue;
+        const n = at.get(id) ?? -1;
+        if (n >= 0 && (items[n].verdict === "affected" || items[n].verdict === "unverified")) continue;
+        const item: CheckItem = { cve: id, verdict: "unverified", reason: UNMAPPED_REASON, note: null, code: "unmapped_product", fix: null };
+        if (n >= 0) items[n] = item;
+        else {
+          at.set(id, items.length);
+          items.push(item);
+        }
       }
-    }
-    itemCache.set(cacheKey, [...items]);
+      itemCache.set(cacheKey, [...items]);
     }
     if (vendor.unmappedUnlisted) add({ row: raw, status: "unverified", code: "unmapped_product", reason: UNMAPPED_DEVICE_REASON, items, ...where });
     else add({ row: raw, status: "checked", code: null, reason: null, items, ...where });
@@ -497,12 +497,13 @@ export function openDeviceFile(text: string): DeviceFileResult {
       rejected.push({ position, reason: "the entry is not a device" });
       return;
     }
-    const bad = (["vendor", "product", "version"] as const).find((f) => typeof d[f] !== "string" || (d[f] as string).length > MAX_LENGTH[f]);
+    // Lengths as the check counts them (after the trim, in code points), so a row the check accepts reopens.
+    const bad = (["vendor", "product", "version"] as const).find((f) => typeof d[f] !== "string" || overLimit(trim(d[f] as string), MAX_LENGTH[f]));
     if (bad) {
       rejected.push({ position, reason: `the ${bad} is missing, not text, or longer than ${MAX_LENGTH[bad]} characters` });
       return;
     }
-    if (d.name !== undefined && (typeof d.name !== "string" || d.name.length > MAX_LENGTH.name)) {
+    if (d.name !== undefined && (typeof d.name !== "string" || overLimit(trim(d.name), MAX_LENGTH.name))) {
       rejected.push({ position, reason: `the name is not text, or longer than ${MAX_LENGTH.name} characters` });
       return;
     }
