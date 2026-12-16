@@ -35,6 +35,8 @@ const cna = (product: string): CnaAffected => {
   return a;
 };
 
+const reason = (base: string, v: string) => `the record lists ${base} but not build ${v}; Cisco leaves ASA and FTD hot-fix builds out of these lists. Check the advisory.`;
+
 const run = (entries: CnaAffected[], version: string, versionPattern = PATTERN): { now: Verdict; before: Verdict } => {
   const now = evaluate(
     entries.map((e) => normalizeEntry(e, { filedByVendor: true })),
@@ -47,6 +49,15 @@ const run = (entries: CnaAffected[], version: string, versionPattern = PATTERN):
   return { now, before };
 };
 
+const hotFix = (entries: CnaAffected[], version: string, base: string) => {
+  const { now, before } = run(entries, version);
+  assert.equal(now.status, "unverified", `${version}: ${now.reason}`);
+  assert.equal(now.reason, reason(base, version));
+  assert.equal(now.rule?.kind, "exact");
+  assert.equal(now.rule?.status, "affected");
+  assert.equal(now.rule?.value, base);
+  return before;
+};
 
 // Negative: same verdict as origin/main, never the new reason.
 const unchanged = (entries: CnaAffected[], version: string, status?: Verdict["status"], versionPattern = PATTERN) => {
@@ -55,6 +66,65 @@ const unchanged = (entries: CnaAffected[], version: string, status?: Verdict["st
   assert.ok(!now.reason.includes("hot-fix"), `${version}: ${now.reason}`);
   if (status) assert.equal(now.status, status, `${version}: ${now.reason}`);
 };
+
+// ---- Positive ----
+
+test("(+) P1 CVE-2026-20154 ASA exact list (default unknown, 3-part 9.20.4 and its interim builds listed): hot fix 9.20.4.235 is unverified", () => {
+  const before = hotFix([cna(ASA)], "9.20.4.235", "9.20.4");
+  assert.equal(before.status, "not_listed");
+  // The whole record (ASA and FTD entries) gives the same answer.
+  const { now } = run(record.affected, "9.20.4.235");
+  assert.equal(now.status, "unverified");
+  assert.equal(now.reason, reason("9.20.4", "9.20.4.235"));
+});
+
+test("(+) P2 CVE-2026-20154 ASA exact list: unlisted first-fixed build 9.20.4.49 is unverified (was not_listed)", () => {
+  const before = hotFix([cna(ASA)], "9.20.4.49", "9.20.4");
+  assert.equal(before.status, "not_listed");
+});
+
+test("(+) P3 CVE-2026-20154 FTD exact list: an unlisted build of a listed base at its train's end (7.4.4.1, 7.7.11.2) is unverified", () => {
+  // 7.4.4 and 7.7.11 are the highest listed releases of the 7.4 and 7.7 trains, so no skipped-release pair covers them.
+  assert.equal(hotFix([cna(FTD)], "7.4.4.1", "7.4.4").status, "not_listed");
+  assert.equal(hotFix([cna(FTD)], "7.7.11.2", "7.7.11").status, "not_listed");
+  // 7.4.2.5 lies between listed 7.4.2 and 7.4.3: already unverified as a skipped release, and stays so.
+  unchanged([cna(FTD)], "7.4.2.5", "unverified");
+});
+
+test("(+) P4 other catalog spellings of ASA and FTD with the real record's values: unlisted 4-part build is unverified", () => {
+  for (const product of [
+    "Cisco Adaptive Security Appliance (ASA) Software",
+    "Cisco Adaptive Security Appliance unknown",
+    "Cisco Firepower Threat Defense Software",
+  ]) {
+    const asa = { ...cna(ASA), product };
+    hotFix([asa], "9.20.4.235", "9.20.4");
+    const ftd = { ...cna(FTD), product };
+    hotFix([ftd], "7.4.4.1", "7.4.4");
+  }
+});
+
+test("(+) P5 published entries name the catalog slug as product (the CLI evaluates them so): unlisted 4-part build is unverified", () => {
+  // The vendor file's entry `product` is the catalog slug, not the CNA string (worker publish.ts; CLI check.ts).
+  for (const [product, slug, version, base] of [
+    [ASA, "cisco-secure-firewall-adaptive-security-appliance-asa-software", "9.20.4.235", "9.20.4"],
+    [FTD, "cisco-secure-firewall-threat-defense-ftd-software", "7.4.4.1", "7.4.4"],
+  ]) {
+    const entries = [{ ...normalizeEntry(cna(product), { filedByVendor: true }), product: slug }];
+    const now = evaluate(entries, { version, versionPattern: PATTERN });
+    assert.equal(now.status, "unverified", `${slug} ${version}: ${now.reason}`);
+    assert.equal(now.reason, reason(base, version));
+  }
+  // The FMC slug has the same profile and is not ASA or FTD.
+  const fmc = [{ ...normalizeEntry(cna(ASA), { filedByVendor: true }), product: "cisco-secure-firewall-management-center-fmc" }];
+  assert.equal(evaluate(fmc, { version: "9.20.4.235", versionPattern: PATTERN }).status, "not_listed");
+});
+
+test("(+) default unaffected: an unlisted 4-part build of a listed affected 3-part base is unverified, not not_affected", () => {
+  const entry: CnaAffected = { ...cna(ASA), defaultStatus: "unaffected" };
+  const before = hotFix([entry], "9.20.4.235", "9.20.4");
+  assert.equal(before.status, "not_affected");
+});
 
 // ---- Negative ----
 
@@ -104,7 +174,7 @@ test("(-) N8 a 4-part build listed as unaffected stays not_affected beside its a
 
 // The Cisco clean sets no qualifier, so this shape is built as a published entry: a base rule for another platform
 // says nothing about the installed one, as in withinTrainSkip.
-test("(-) a 3-part base on another platform (qualifier) does not count", () => {
+test("(-) a 3-part base on another platform (qualifier) does not count; on the same platform it does", () => {
   const entry = (qualifier: string) => ({
     vendor: "Cisco",
     product: "cisco-secure-firewall-adaptive-security-appliance-asa-software",
@@ -115,6 +185,9 @@ test("(-) a 3-part base on another platform (qualifier) does not count", () => {
   const installed = { version: "9.20.4.235", qualifier: "Firepower 2100", versionPattern: PATTERN };
   assert.equal(evaluate([entry("Firepower 1000")], installed).status, "not_listed");
   assert.equal(evaluateBefore([entry("Firepower 1000")], installed).status, "not_listed");
+  const same = evaluate([entry("Firepower 2100")], installed);
+  assert.equal(same.status, "unverified");
+  assert.equal(same.reason, reason("9.20.4", "9.20.4.235"));
 });
 
 test("(-) N9 5-part and 2-part installed versions are unchanged (catalog pattern and any pattern)", () => {
