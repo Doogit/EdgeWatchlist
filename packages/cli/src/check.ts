@@ -7,6 +7,7 @@
 import { evaluate } from "../../matcher/src/evaluate.ts";
 import type { NormalizedEntry, Verdict, VerdictStatus } from "../../matcher/src/types.ts";
 import { type CsvWarning, keyOf, type UnverifiedRow, type ValidRow, parseInventoryCsv } from "./csv.ts";
+import { type DeviceEol, deviceEol } from "./eol.ts";
 import { loadLocalFile } from "./local-data.ts";
 import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
 import { resolveFromStore } from "./resolve.ts";
@@ -47,6 +48,11 @@ export type CheckDevice = {
   catalogReason: string | null;
   items: CheckItem[];
   counts: VerdictCounts;
+  /** The catalog slugs resolve matched; null when the row did not match one product. */
+  catalogVendor: string | null;
+  catalogProduct: string | null;
+  /** U4.13 (D-67): display only, never an input to a verdict, a count or an exit code. */
+  eol: DeviceEol;
 };
 
 /**
@@ -233,10 +239,21 @@ export async function runCheck(
   const devices: CheckDevice[] = [];
   // A device that is unverified as a whole counts once as unverified (csv-spec sections 5 and 10).
   // Its own unverified count is added only when no item already counts one, so the totals do not double.
-  const add = (d: Omit<CheckDevice, "counts" | "catalogReason" | "failed"> & { catalogReason?: string; failed?: UnverifiedRow }) => {
+  const today = now().toISOString().slice(0, 10);
+  const add = (
+    d: Omit<CheckDevice, "counts" | "catalogReason" | "failed" | "catalogVendor" | "catalogProduct" | "eol"> & {
+      catalogReason?: string;
+      failed?: UnverifiedRow;
+      catalogVendor?: string;
+      catalogProduct?: string;
+    },
+  ) => {
     const counts = countOf(d.items);
     if (d.status === "unverified" && counts.unverified === 0) counts.unverified++;
-    devices.push({ ...d, catalogReason: d.catalogReason ?? null, failed: d.failed ?? null, counts });
+    const catalogVendor = d.catalogVendor ?? null;
+    const catalogProduct = d.catalogProduct ?? null;
+    const eol = deviceEol(loaded.data, catalogVendor, catalogProduct, d.row?.version ?? null, today, counts.not_listed);
+    devices.push({ ...d, catalogReason: d.catalogReason ?? null, failed: d.failed ?? null, catalogVendor, catalogProduct, eol, counts });
   };
   // A CVE named in missing-records.json is unverified for every device of its vendor (sync wrote it).
   const missingItems = (d: { row: ValidRow; missingRecords: readonly string[] }, seen: Set<string>, withdrawn: Set<string>): CheckItem[] => {
@@ -314,6 +331,8 @@ export async function runCheck(
           status: "unverified",
           code: vendor.code,
           reason: vendor.reason,
+          catalogVendor: d.vendor,
+          catalogProduct: d.product,
           items: missingItems(d, new Set(), new Set()),
         });
         continue;
@@ -375,9 +394,9 @@ export async function runCheck(
       }
       items.push(...missingItems(d, seen, withdrawn));
       if (vendor.unmappedUnlisted) {
-        add({ line: d.line, row: d.row, status: "unverified", code: "unmapped_product", reason: UNMAPPED_DEVICE_REASON, items });
+        add({ line: d.line, row: d.row, status: "unverified", code: "unmapped_product", reason: UNMAPPED_DEVICE_REASON, catalogVendor: d.vendor, catalogProduct: d.product, items });
       } else {
-        add({ line: d.line, row: d.row, status: "checked", code: null, reason: null, items });
+        add({ line: d.line, row: d.row, status: "checked", code: null, reason: null, catalogVendor: d.vendor, catalogProduct: d.product, items });
       }
     }
   }
