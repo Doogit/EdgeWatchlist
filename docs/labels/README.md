@@ -55,7 +55,7 @@
 | `retrieved_on` | `YYYY-MM-DD`: the day the advisory was read. |
 | `conditions` | Optional, non-empty text. Settings, platform or feature conditions the advisory attaches to the range (for example "Windows only"). |
 
-Each `(cve_id, product, version)` appears once. The file covers 30 to 40 distinct `cve_id` values and has at least one label.
+Each `(cve_id, product, version)` appears once. The file covers at least 30 distinct `cve_id` values. D-45's "30 to 40" was the starting size; the top-up toward 20 `affected` labels per vendor grows it past 40 (D-45, 2026-12-16).
 
 ## What the set holds
 

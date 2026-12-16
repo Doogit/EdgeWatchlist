@@ -82,11 +82,11 @@ export function revisionGaps(data: unknown): number {
   return data.labels.filter((l: unknown) => isObj(l) && l.advisory_revision === "unknown").length;
 }
 
-/** The real labelled set must cover 30 to 40 distinct cve_ids (not applied to small fixtures). */
+/** The real labelled set must cover at least 30 distinct cve_ids (not applied to small fixtures). No upper limit (D-45, 2026-12-16). */
 export function distinctCveIdErrors(data: unknown): string[] {
   if (!isObj(data) || !Array.isArray(data.labels)) return [];
   const ids = new Set(data.labels.map((l: unknown) => (isObj(l) ? l.cve_id : undefined)));
-  return ids.size >= 30 && ids.size <= 40 ? [] : [`labelled set must cover 30 to 40 distinct cve_ids, found ${ids.size}`];
+  return ids.size >= 30 ? [] : [`labelled set must cover at least 30 distinct cve_ids, found ${ids.size}`];
 }
 
 export function validateLabelsText(text: string, catalog: LabelCatalog): string[] {
