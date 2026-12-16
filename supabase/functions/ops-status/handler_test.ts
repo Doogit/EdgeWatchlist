@@ -39,6 +39,8 @@ const ROW = {
   invalid_signal_over_24h: 0,
   record_fetch_failed_over_24h: 0,
   other_issues_over_24h: 0,
+  database_bytes: 1_234_567_890,
+  wal_bytes: 33_554_432,
 } satisfies Snapshot;
 const URL_BASE = "http://localhost/functions/v1/ops-status";
 
@@ -105,8 +107,8 @@ Deno.test("R4-5 the served snapshot fields include alias_reconcile_last_ok_at (a
   eq((await nul.json()).alias_reconcile_last_ok_at, null, "a null last_ok_at is served as null");
 });
 
-Deno.test("D2 the body is schema_version 1.4 (1.1 added cvelist_data_lag_seconds, 1.2 the queue fields, 1.3 kev_not_pulled_in_over_24h, 1.4 the U7.4 fields) and serves cvelist_data_lag_seconds (add only)", async () => {
-  eq(SCHEMA_VERSION, "1.4", "schema_version after the additive fields");
+Deno.test("D2 the body is schema_version 1.5 (1.1 added cvelist_data_lag_seconds, 1.2 the queue fields, 1.3 kev_not_pulled_in_over_24h, 1.4 the U7.4 fields, 1.5 the U7.10 disk fields) and serves cvelist_data_lag_seconds (add only)", async () => {
+  eq(SCHEMA_VERSION, "1.5", "schema_version after the additive fields");
   const fields: readonly string[] = SNAPSHOT_FIELDS;
   ok(fields.includes("cvelist_data_lag_seconds"), "cvelist_data_lag_seconds is served");
   for (const f of ["cvelist_last_ok_at", "alias_reconcile_last_ok_at", "unmapped_over_24h", "failed_jobs"]) {
@@ -114,7 +116,7 @@ Deno.test("D2 the body is schema_version 1.4 (1.1 added cvelist_data_lag_seconds
   }
   const res = await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })));
   const body = await res.json();
-  eq(body.schema_version, "1.4", "schema_version in the body");
+  eq(body.schema_version, "1.5", "schema_version in the body");
   eq(body.cvelist_data_lag_seconds, 4321, "cvelist_data_lag_seconds in the body");
 });
 
@@ -177,16 +179,14 @@ const U74 = [
   "record_fetch_failed_over_24h",
   "other_issues_over_24h",
 ];
-Deno.test("1.4 the body is schema_version 1.4 and SNAPSHOT_FIELDS adds the eight U7.4 fields (add only), served as stored", async () => {
-  eq(SCHEMA_VERSION, "1.4", "schema_version after the U7.4 fields");
+Deno.test("1.4 SNAPSHOT_FIELDS adds the eight U7.4 fields (add only), served as stored", async () => {
   const fields: readonly string[] = SNAPSHOT_FIELDS;
   for (const f of U74) ok(fields.includes(f), `${f} is served`);
   for (const f of [...U37, "kev_not_pulled_in_over_24h", "kev_not_pulled_in_bad_ids", "kev_last_ok_at", "epss_last_ok_at"]) {
     ok(fields.includes(f), `${f} is still served`);
   }
-  eq(fields.slice(-U74.length), U74, "the new fields are appended, the old order kept");
+  eq(fields.slice(-U74.length - 2, -2), U74, "the new fields are appended, the old order kept");
   const body = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })))).json();
-  eq(body.schema_version, "1.4", "schema_version in the body");
   eq(U74.map((f) => body[f]), [null, "2026-12-03T05:50:00+00:00", 354, 206, 8, 0, 0, 0], "the new fields in the body");
   const late = await (
     await handle(
@@ -195,6 +195,20 @@ Deno.test("1.4 the body is schema_version 1.4 and SNAPSHOT_FIELDS adds the eight
     )
   ).json();
   eq([late.oldest_unpublished_at, late.index_last_at, late.other_issues_over_24h], ["2026-12-03T03:00:00+00:00", null, 2], "set values and a null index served as they are");
+});
+
+// ops-status 1.5 (U7.10, 0028, additive): database_bytes (all databases) and wal_bytes (pg_wal), integers or null.
+Deno.test("1.5 SNAPSHOT_FIELDS ends with database_bytes and wal_bytes; values and null are served as stored; the key set is exact", async () => {
+  eq(SCHEMA_VERSION, "1.5", "schema_version after the U7.10 fields");
+  const fields: readonly string[] = SNAPSHOT_FIELDS;
+  eq(fields.slice(-2), ["database_bytes", "wal_bytes"], "appended last, the old order kept");
+  const body = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })))).json();
+  eq([body.database_bytes, body.wal_bytes], [1_234_567_890, 33_554_432], "the new fields in the body");
+  eq(Object.keys(body).sort(), ["schema_version", ...fields].sort(), "the 1.5 key set is schema_version plus SNAPSHOT_FIELDS");
+  const nul = await (
+    await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW, database_bytes: null, wal_bytes: null })))
+  ).json();
+  eq([nul.database_bytes, nul.wal_bytes], [null, null], "null (not measured) is served as null, not dropped");
 });
 
 Deno.test("GET serves only the known snapshot fields, never an extra column", async () => {
