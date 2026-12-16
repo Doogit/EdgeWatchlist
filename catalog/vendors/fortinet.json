@@ -1298,7 +1298,7 @@
    "cve_id": "CVE-2024-23111",
    "products": ["fortios"],
    "reason": "CNA data leaves out versions the advisory calls affected",
-   "evidence": "description 7.4.3 and below; NVD [7.4.0,<7.4.4]; data 7.4.0-<=7.4.2",
+   "evidence": "description 7.4.3 and below, 7.2 all, 7.0 all; NVD [7.4.0,<7.4.4] [7.2.0,<7.2.8] [7.0.0,<7.0.14]; data 7.4.0-<=7.4.2, 7.2.0-<=7.2.6, 7.0.0-<=7.0.13",
    "reviewed": "2026-12-16"
   },
   {
