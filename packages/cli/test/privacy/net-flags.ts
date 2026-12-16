@@ -4,6 +4,7 @@
 // every run step runs in bash, and only the job and step keys below may appear. Anything else fails,
 // naming the step. Adding a command means editing this file in a reviewed PR. The deno commands in
 // packages/cli/deno.json tasks, and inside each allowlisted run, must also pass the flag rules.
+import { DEFAULT_BASE_URL } from "../../src/sync.ts";
 import { parseYamlSubset, type Yaml } from "./yaml-subset.ts";
 
 export const ALLOWED_NET = "--allow-net=127.0.0.1";
@@ -195,24 +196,45 @@ export const RELEASE_BUILD_JOB: Yaml = {
       ].join("\n"),
     },
     {
-      name: "Compile four targets",
+      name: "Compile four targets, twice",
       env: {
         DENO_DL: `${expr("runner.temp")}/deno-dl`,
+        OTEL_DENO: "",
+        OTEL_SDK_DISABLED: "true",
       },
       run: [
         "set -euo pipefail",
-        "mkdir dist",
         'log="$RUNNER_TEMP/compile.log"',
         ': > "$log"',
-        "for target in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu; do",
-        '  out="dist/edge-watchlist-$target"',
-        '  runtime="$DENO_DL/denort-$target/denort"',
-        '  if [ "$target" = x86_64-pc-windows-msvc ]; then out="$out.exe"; runtime="$runtime.exe"; fi',
-        '  test -f "$runtime"',
-        '  DENORT_BIN="$runtime" deno compile --config packages/cli/deno.json --lock=packages/cli/deno.lock --frozen --no-remote --no-npm \\',
-        "    --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME \\",
-        '    --target "$target" --output "$out" packages/cli/src/main.ts 2>&1 | tee -a "$log"',
+        'for dir in dist "$RUNNER_TEMP/rebuild"; do',
+        '  mkdir "$dir"',
+        "  for target in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu; do",
+        '    out="$dir/edge-watchlist-$target"',
+        '    runtime="$DENO_DL/denort-$target/denort"',
+        '    if [ "$target" = x86_64-pc-windows-msvc ]; then out="$out.exe"; runtime="$runtime.exe"; fi',
+        '    test -f "$runtime"',
+        '    DENORT_BIN="$runtime" deno compile --config packages/cli/deno.json --lock=packages/cli/deno.lock --frozen --no-remote --no-npm \\',
+        "      --no-prompt \\",
+        "      --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME \\",
+        "      --allow-net=ujrvslhtxmigiztsiwdo.supabase.co:443 \\",
+        "      --allow-read --allow-write \\",
+        '      --target "$target" --output "$out" packages/cli/src/main.ts 2>&1 | tee -a "$log"',
+        "  done",
         "done",
+        "same=yes",
+        "{",
+        '  echo "## Build comparison (each target compiled twice on this runner; hashes compared and recorded, a difference does not fail the build)"',
+        "  echo",
+        '  echo "| Binary | First sha256 | Second sha256 | Result |"',
+        '  echo "|---|---|---|---|"',
+        "  for f in dist/edge-watchlist-*; do",
+        `    b="$RUNNER_TEMP/rebuild/\${f#dist/}"`,
+        '    if cmp -s "$f" "$b"; then r=identical; else r=DIFFERENT; same=no; fi',
+        `    echo "| \${f#dist/} | $(sha256sum < "$f" | cut -d' ' -f1) | $(sha256sum < "$b" | cut -d' ' -f1) | $r |"`,
+        "  done",
+        "  echo",
+        '  echo "All identical: $same"',
+        '} | tee -a "$GITHUB_STEP_SUMMARY"',
         "if grep -qE 'Download |dl\\.deno\\.land' \"$log\"; then",
         '  echo "compile downloaded a runtime instead of using the verified DENORT_BIN" >&2',
         "  exit 1",
@@ -345,11 +367,118 @@ export const RELEASE_BUILD_JOB: Yaml = {
     },
   ],
 };
+// U4.9b: the permissions baked into every release binary, exactly; `deno compile` must pass all of
+// them and nothing else, so a wider or narrower set is a reviewed change here. No prompt (a missing
+// permission throws, it is never asked for); env: only the six vars the CLI reads (main.ts); net:
+// only the published-data host, on 443, taken from the CLI's own DEFAULT_BASE_URL; read and write
+// unscoped, because the inventory CSV and --state-dir are any path the user gives and the per-user
+// data and state dirs differ per machine, so no path can be baked. No run, ffi or sys, and no
+// --allow-import: Deno's default import allow-list is still baked, but a compiled binary loads only
+// its embedded modules, so it cannot use it.
+const DATA_HOST = new URL(DEFAULT_BASE_URL).hostname;
+export const RELEASE_PERMS: readonly string[] = ["--no-prompt", ENV, `--allow-net=${DATA_HOST}:443`, "--allow-read", "--allow-write"];
+// U4.9b: release.yml's smoke job runs each built binary on its own OS. It names packages/cli (the
+// sample CSV), so it is pinned whole like the build job; releaseSmokeProblems holds its shape.
+export const RELEASE_SMOKE = { path: ".github/workflows/release.yml", job: "smoke" };
+const MATRIX = [
+  { os: "ubuntu-latest", target: "x86_64-unknown-linux-gnu" },
+  { os: "windows-latest", target: "x86_64-pc-windows-msvc" },
+  { os: "macos-latest", target: "aarch64-apple-darwin" },
+  { os: "macos-15-intel", target: "x86_64-apple-darwin" },
+];
+export const RELEASE_SMOKE_JOB: Yaml = {
+  name: `Smoke test (${expr("matrix.target")})`,
+  needs: "build",
+  "runs-on": expr("matrix.os"),
+  "timeout-minutes": "10",
+  permissions: {
+    contents: "read",
+  },
+  strategy: {
+    "fail-fast": "false",
+    matrix: {
+      include: MATRIX,
+    },
+  },
+  steps: [
+    {
+      uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      with: {
+        "persist-credentials": "false",
+      },
+    },
+    {
+      uses: "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      with: {
+        name: "cli-binaries",
+        path: "dist",
+      },
+    },
+    {
+      name: "Verify the checksum, then run the binary on a clean profile",
+      shell: "bash",
+      env: {
+        TARGET: expr("matrix.target"),
+      },
+      run: [
+        "set -euo pipefail",
+        'name="edge-watchlist-$TARGET"',
+        'if [ "$RUNNER_OS" = Windows ]; then name="$name.exe"; fi',
+        "# macOS runners have shasum; Linux and Git Bash on Windows have sha256sum.",
+        'sum="shasum -a 256"',
+        "if command -v sha256sum >/dev/null; then sum=sha256sum; fi",
+        "line=$(awk -v n=\"$name\" '$2 == n' dist/SHA256SUMS)",
+        '[ -n "$line" ]',
+        '(cd dist && $sum -c - <<<"$line")',
+        'chmod +x "dist/$name"',
+        "# A clean profile (no XDG dirs from the runner) holding only the release smoke data folder.",
+        'home="$RUNNER_TEMP/ew-home"',
+        'case "$RUNNER_OS" in',
+        '  Linux) data="$home/.local/share/edge-watchlist"; state="$home/.local/state/edge-watchlist" ;;',
+        '  macOS) data="$home/Library/Application Support/EdgeWatchlist/data"; state="$home/Library/Application Support/EdgeWatchlist/state" ;;',
+        '  Windows) data="$home/EdgeWatchlist/data"; state="$home/EdgeWatchlist/state" ;;',
+        '  *) echo "unknown runner OS $RUNNER_OS" >&2; exit 1 ;;',
+        "esac",
+        'mkdir -p "$data"',
+        'cp -R packages/cli/test/fixtures/release-smoke/data/. "$data/"',
+        "# Data older than 24 hours is refused, so last_ingest_at is set to now (as release-smoke.test.ts does).",
+        "now=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)",
+        'sed -i.orig -E "s/\\"last_ingest_at\\": \\"[^\\"]*\\"/\\"last_ingest_at\\": \\"$now\\"/" "$data/index.json"',
+        'rm "$data/index.json.orig"',
+        'grep -q "\\"last_ingest_at\\": \\"$now\\"" "$data/index.json"',
+        'cli() { env -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CONFIG_HOME HOME="$home" LOCALAPPDATA="$home" "dist/$name" "$@"; }',
+        "version=$(cli --version)",
+        'echo "$version"',
+        "want=$(sed -nE 's/^export const CLI_VERSION = \"([^\"]+)\";$/\\1/p' packages/cli/src/version.ts)",
+        '[ -n "$want" ]',
+        '[ "$version" = "edge-watchlist $want" ]',
+        "# On a tag push the tag must name the version the binary reports, so a release never ships another one.",
+        'if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$want" ]; then',
+        '  echo "tag $GITHUB_REF_NAME does not match CLI_VERSION $want in packages/cli/src/version.ts" >&2',
+        "  exit 1",
+        "fi",
+        "status=0",
+        'cli check --inventory packages/cli/test/fixtures/release-smoke/example.csv >"$RUNNER_TEMP/check.stdout" 2>"$RUNNER_TEMP/check.stderr" || status=$?',
+        'cat "$RUNNER_TEMP/check.stdout" "$RUNNER_TEMP/check.stderr"',
+        '[ "$status" = 0 ]',
+        "# Only the printed output folder is normalised (its path differs per machine), as in release-smoke.test.ts.",
+        "sed -E 's/^Output: .+ \\(([0-9]+) files\\)\\.$/Output: <state>\\/output (\\1 files)./' \"$RUNNER_TEMP/check.stdout\" | diff -u packages/cli/test/fixtures/release-smoke/example.stdout -",
+        'diff -u packages/cli/test/fixtures/release-smoke/example.stderr "$RUNNER_TEMP/check.stderr"',
+        "# The output folder holds exactly the golden file names (one JSON and one CSV per client).",
+        "(cd \"$state/output\" && printf '%s\\n' *) | diff -u packages/cli/test/fixtures/release-smoke/example.files -",
+        "",
+      ].join("\n"),
+    },
+  ],
+};
+const SMOKE_JOB_KEYS = new Set(["name", "needs", "runs-on", "timeout-minutes", "permissions", "strategy", "steps"]);
+const SMOKE_STEP_KEYS = new Set(["name", "uses", "with", "run", "env", "shell"]);
+const SMOKE_USES = new Set(["actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"]);
 // The shape the build job must keep behind the pin, so a pin update that breaks it still fails.
 const RELEASE_JOB_KEYS = new Set(["name", "needs", "runs-on", "timeout-minutes", "permissions", "env", "steps"]);
 const RELEASE_STEP_KEYS = new Set(["name", "uses", "with", "run", "env", "working-directory"]);
 const RELEASE_JOB_ENV = new Set(["NO_COLOR", "DENO_NO_UPDATE_CHECK"]);
-const RELEASE_STEP_ENV = new Set(["DENO_DL", "CONTROL_DIR"]);
+const RELEASE_STEP_ENV = new Set(["DENO_DL", "CONTROL_DIR", "OTEL_DENO", "OTEL_SDK_DISABLED"]);
 const RELEASE_USES = new Set([
   "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
   "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
@@ -545,6 +674,7 @@ function releaseCallProblems(args: string[]): string[] {
   if (sub !== "check" && sub !== "compile") return [`deno ${sub}: only \`deno --version\`, \`deno check\` and \`deno compile\` are allowed`];
   const problems: string[] = [];
   const targets: string[] = [];
+  const perms: string[] = [];
   for (let i = 1; i < args.length; i++) {
     const t = args[i];
     const name = t.split("=")[0];
@@ -556,13 +686,41 @@ function releaseCallProblems(args: string[]): string[] {
       if (v !== "packages/cli/deno.json") problems.push(`--config ${v ?? ""} (only packages/cli/deno.json)`);
     } else if (name === "--target" || name === "--output") {
       if (!t.includes("=")) i++;
-    } else if (t.startsWith("--allow-env=") || RELEASE_FLAGS.has(name)) continue;
-    else if (t.startsWith("-")) problems.push(`${t} is not an allowed flag on deno ${sub} (no permission but --allow-env)`);
+    } else if (sub === "compile" && RELEASE_PERMS.includes(t)) perms.push(t);
+    else if (RELEASE_FLAGS.has(name)) continue;
+    else if (t.startsWith("-")) problems.push(`${t} is not an allowed flag on deno ${sub} (${sub === "compile" ? "only the baked RELEASE_PERMS" : "no permission"})`);
     else targets.push(t);
+  }
+  if (sub === "compile") {
+    for (const p of RELEASE_PERMS) if (!perms.includes(p)) problems.push(`deno compile needs ${p} (the baked permissions are exactly RELEASE_PERMS)`);
   }
   if (targets.join(" ") !== RELEASE_MAIN) problems.push(`deno ${sub} targets ${targets.join(" ") || "nothing"} (only ${RELEASE_MAIN})`);
   for (const f of ["--no-remote", "--no-npm"]) if (!args.includes(f)) problems.push(`deno ${sub} needs ${f} (the module loader can fetch otherwise)`);
   return problems;
+}
+
+// Problems in the pinned smoke job's shape: only the keys and actions it has now, one run step per
+// binary in bash, and no deno at all (it runs the built binary, never deno).
+export function releaseSmokeProblems(job: Yaml): string[] {
+  if (!isObj(job)) return ["not a mapping"];
+  const out: string[] = [];
+  for (const k of Object.keys(job)) if (!SMOKE_JOB_KEYS.has(k)) out.push(`key ${k} is not allowed`);
+  if (!Array.isArray(job.steps)) return [...out, "steps is not a list"];
+  job.steps.forEach((step, n) => {
+    const at = `step ${n + 1}: `;
+    if (!isObj(step)) {
+      out.push(`${at}not a mapping`);
+      return;
+    }
+    for (const k of Object.keys(step)) if (!SMOKE_STEP_KEYS.has(k)) out.push(`${at}key ${k} is not allowed`);
+    if (step.uses !== undefined && !(typeof step.uses === "string" && SMOKE_USES.has(step.uses))) out.push(`${at}uses ${String(step.uses)} is not allowed`);
+    if (step.run !== undefined) {
+      if (typeof step.run !== "string") out.push(`${at}run is not text`);
+      else if (words(step.run).some((w) => isDeno(w) || /(^|[^\w.-])deno(\.exe)?([^\w.-]|$)/.test(w))) out.push(`${at}names deno (the smoke job runs only the built binary)`);
+      if (step.shell !== "bash") out.push(`${at}run needs shell: bash`);
+    }
+  });
+  return out;
 }
 
 // ---- test-file imports ----
@@ -652,6 +810,14 @@ function fileProblems(yml: string, runs: string[], ci = false, path = ""): strin
         out.push(`job ${name}: not the pinned release build job; review the change against README.md "Workflow allowlist" and copy it into RELEASE_BUILD_JOB`);
       }
       for (const p of releaseBuildProblems(job)) out.push(`job ${name}: ${p}`);
+      continue;
+    }
+    if (path === RELEASE_SMOKE.path && name === RELEASE_SMOKE.job) {
+      checked = true;
+      if (!same(job, RELEASE_SMOKE_JOB)) {
+        out.push(`job ${name}: not the pinned release smoke job; review the change against README.md "Workflow allowlist" and copy it into RELEASE_SMOKE_JOB`);
+      }
+      for (const p of releaseSmokeProblems(job)) out.push(`job ${name}: ${p}`);
       continue;
     }
     // needs names other jobs, not what this job runs.

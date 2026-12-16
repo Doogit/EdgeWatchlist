@@ -32,7 +32,7 @@ step, because Deno denies the listen.
 | Net step limited to 127.0.0.1 | `net-scope.net.test.ts` | the net step is granted any host but 127.0.0.1 |
 | Workflow allowlist | `net-flags.ts`, `yaml-subset.ts`, `net-flags.test.ts` | see "Workflow allowlist" below |
 | No test-file imports | `net-flags.ts`, `net-flags.test.ts` | any `.ts` file under `packages/cli` imports a test file by Deno's pattern (`*.test.ts`, `*_test.ts`, `test.ts`, and the `js`, `mjs`, `jsx`, `tsx`, `mts` forms), or a directory is named `*.test.ts`, so a `*.net.test.ts` cannot pull plain tests into the net step. Any file but a plain `*.test.ts` (which runs with no network) also fails on an `import(...)` of a specifier built at run time, or on `createRequire` |
-| Network namespace | `no-network-run.sh` (CI, Linux) | the namespace has a link other than `lo` or any route (or an `ip` call fails); strace does not record a test IPv4 connect or a test Unix-socket connect; the CLI makes any IPv4, IPv6 or Unix-socket (`AF_UNIX`) `connect`, `sendto`, `sendmsg` or `sendmmsg` (strace), even one it catches; or the CLI's exit codes or output differ from the scaffold's (`--help` 0, no command 1, `--version` 1 until a unit adds it, each stub 2). `sync` is built (U4.3) and is not run here, since it fetches the published data; its network behaviour is covered by the recorder test (`sync.net.test.ts`) and U4.11b. `sync extra` and `safe-versions extra` refuse before any file or network access, so both dispatches stay covered (`safe-versions` is built in U4.8 and reads only the local copy). A plain `safe-versions` run is also in the script: it reads the local data folder (empty in CI) and exits 2 with a run-sync message. Unix sockets count because a namespace does not isolate filesystem sockets, and a host daemon (systemd-resolved, D-Bus) can send a DNS query for a name it is given. The one allowed shape is a connect to a path that fails with `ENOENT` (no socket there, nothing sent), which glibc does for `/var/run/nscd/socket` |
+| Network namespace | `no-network-run.sh` (CI, Linux) | the namespace has a link other than `lo` or any route (or an `ip` call fails); strace does not record a test IPv4 connect or a test Unix-socket connect; the CLI makes any IPv4, IPv6 or Unix-socket (`AF_UNIX`) `connect`, `sendto`, `sendmsg` or `sendmmsg` (strace), even one it catches; or the CLI's exit codes or output differ from the scaffold's (`--help` 0, no command 1, `--version` 0, each stub 2). `sync` is built (U4.3) and is not run here, since it fetches the published data; its network behaviour is covered by the recorder test (`sync.net.test.ts`) and U4.11b. `sync extra` and `safe-versions extra` refuse before any file or network access, so both dispatches stay covered (`safe-versions` is built in U4.8 and reads only the local copy). A plain `safe-versions` run is also in the script: it reads the local data folder (empty in CI) and exits 2 with a run-sync message. Unix sockets count because a namespace does not isolate filesystem sockets, and a host daemon (systemd-resolved, D-Bus) can send a DNS query for a name it is given. The one allowed shape is a connect to a path that fails with `ENOENT` (no socket there, nothing sent), which glibc does for `/var/run/nscd/socket` |
 | Whole-file GET recorder | `recorder.ts`, `recorder.net.test.ts` | a request that is not a plain whole-file GET (below) |
 | Whole audit log | `audit-scan.ts` (net step, last) | any attempt in the log that no recorder assert judged (below) |
 
@@ -99,12 +99,20 @@ update shows the reviewer the whole job; only that job in that file is pinned, a
 not have workflow-level `env` or `defaults`. Both pins compare the parsed JSON, so reordering keys
 also fails (a nuisance, not a hole). Behind the pin, `releaseBuildProblems` fails the job on any job
 or step key, `env` key or `uses:` it does not have now, and on any deno call but `deno --version` and
-`deno check` or `deno compile` of `packages/cli/src/main.ts` with `--no-remote --no-npm`, the
-`--config`, `--lock`, `--frozen`, `--target` and `--output` flags and no permission but
-`--allow-env`. deno must be the command (after only a `DENORT_BIN=` prefix) or a file argument of
+`deno check` or `deno compile` of `packages/cli/src/main.ts` with `--no-remote --no-npm` and the
+`--config`, `--lock`, `--frozen`, `--target` and `--output` flags. `deno check` takes no permission
+flag; `deno compile` must pass exactly `RELEASE_PERMS` (U4.9b), the permissions baked into the
+binary: `--no-prompt`, `--allow-env` with the six variables `main.ts` reads, `--allow-net` to the
+host of `DEFAULT_BASE_URL` (`src/sync.ts`) on port 443, and bare `--allow-read` and `--allow-write`
+(the inventory CSV and `--state-dir` are any path the user gives, and the per-user dirs differ per
+machine, so no path can be baked). Any flag missing or added fails. release.yml's `smoke` job
+(U4.9b) runs each built binary on its own OS runner; it names `packages/cli` (the sample CSV), so it
+is pinned whole the same way (`RELEASE_SMOKE_JOB`), and behind the pin `releaseSmokeProblems` fails
+it on any job or step key or `uses:` it does not have now, a run step not in bash, or any run that
+names deno. deno must be the command (after only a `DENORT_BIN=` prefix) or a file argument of
 `chmod` or `sha256sum`; `deno run`, `deno ./x.ts`, a second path, a `$` variable, `sudo deno` or
 `bash -c "deno ..."` fail. The check reads only the job's own text: a script or binary the job runs
-(today only the built CLI, in the smoke test) is covered by review of the pin, not by the check.
+(today only the built CLI, in the smoke steps) is covered by review of the pin, not by the check.
 Each allowlisted run, and each `packages/cli/deno.json` task, must also pass the deno flag
 rules: only `deno test` or `deno check`; only `--config`, `--no-config`, `--allow-read`,
 `--allow-write`, `--allow-env`, `--cached-only`, `--no-remote`, `--no-npm`,
