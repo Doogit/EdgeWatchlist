@@ -5,8 +5,8 @@
 # attempts a write outside its own folders (Deno's permission audit log, U4.11c), or if a
 # command's exit code or output is not what the commands document.
 # Usage, from the repo root: bash packages/cli/test/privacy/no-network-run.sh
-# Inside the namespace the CLI gets --allow-net, as the shipped binary will: here the namespace is
-# the guard, not Deno's permissions. Its --allow-write is scoped to the folders each run needs. It runs as the calling user, not root.
+# Inside the namespace the CLI gets --allow-net, as the shipped binary will, but in the plain sync
+# case: here the namespace is the guard, not Deno's permissions. Its --allow-write is scoped to the folders each run needs. It runs as the calling user, not root.
 set -euo pipefail
 
 if [ "${1:-}" != --inside ]; then
@@ -52,6 +52,9 @@ echo "namespace routes: none"
 NETWORK='AF_INET|AF_UNIX'
 NO_SOCKET='^[0-9]+ +connect\([0-9]+, \{sa_family=AF_UNIX, sun_path="([^"\\]|\\.)*"\}, [0-9]+\) = -1 ENOENT \('
 trace=$(mktemp)
+audit=
+stamp=
+trap 'rm -f "$trace" ${audit:+"$audit"} ${stamp:+"$stamp"}' EXIT
 strace -f -qq -e trace=connect,sendto,sendmsg,sendmmsg -o "$trace" bash -c 'exec 3<>/dev/tcp/192.0.2.1/80' 2>/dev/null || true
 if ! grep -q AF_INET "$trace"; then
   echo "no-network run: strace did not record a test connect, so it cannot catch the CLI's" >&2
@@ -70,10 +73,13 @@ echo "connect canaries (AF_INET, AF_UNIX): recorded"
 # U4.11c: each run may write only the CLI's own data, state and config folders under cli_home, plus
 # cli_extra (a --state-dir a case passes). Deno's permission audit log records every write the CLI
 # attempts, granted or denied and whatever API made it (a member bound at load time, node:fs), and
-# audit-writes.ts fails the run on any write outside those folders, and on any run or ffi check.
+# audit-writes.ts fails the run on any write outside those folders, and on any ffi check (a run is
+# denied, since no case grants it, and Deno writes no audit line for a denied run).
+# cli_net is the network flag: --allow-net, as the shipped binary has, but for the plain sync case.
 fail=0
 cli_home=$home
 cli_extra=
+cli_net=--allow-net
 audit=$(mktemp)
 chown "$uid:$gid" "$audit"
 run_cli() { # expected-exit expected-output-fragment args...
@@ -85,7 +91,7 @@ run_cli() { # expected-exit expected-output-fragment args...
     setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
     env -i HOME="$cli_home" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 DENO_AUDIT_PERMISSIONS="$audit" \
     timeout 60 "$deno_bin" run --config "$root/packages/cli/deno.json" \
-    --allow-net --allow-read --allow-write="$dirs" \
+    "$cli_net" --allow-read --allow-write="$dirs" \
     --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME \
     "$root/packages/cli/src/main.ts" "$@" 2>&1) || status=$?
   local verdict=ok
@@ -106,7 +112,7 @@ run_cli() { # expected-exit expected-output-fragment args...
   if ! writes=$(setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
     env -i HOME="$home" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 \
     timeout 60 "$deno_bin" run --config "$root/packages/cli/deno.json" --cached-only --allow-read="$audit" \
-    "$root/packages/cli/test/privacy/audit-writes.ts" "$audit" "$root" "$dirs" 2>&1); then
+    "$root/packages/cli/test/privacy/audit-writes.ts" "$audit" "$dirs" 2>&1); then
     verdict=FAIL
     fail=1
     echo "the CLI's permission audit log:"
@@ -117,13 +123,21 @@ run_cli() { # expected-exit expected-output-fragment args...
 
 # Exit codes the commands document: --help 0, no command 1 (usage), unknown option 1, and each
 # command's own refusals. --version (U4.9b) prints the version and exits 0.
-# sync is built (U4.3) and fetches the published data, so a plain sync is not run here: any connect
-# would fail this step. Its network behaviour is covered by the recorder test (sync.net.test.ts) and
-# U4.11b. `sync extra` refuses before any file or network access, so sync's dispatch stays covered.
+# sync is built (U4.3) and fetches the published data. `sync extra` refuses before any file or network
+# access. A plain sync runs with no --allow-net (review r1 S3): Deno denies its fetch of the index at
+# the permission check, before any connect, and it exits 2 (could not sync); so its module load and
+# its writes before the fetch run under the audit. Its network behaviour is covered by the recorder
+# test (sync.net.test.ts) and U4.11b.
 run_cli 0 "Usage: edge-watchlist" --help
 run_cli 1 "Usage: edge-watchlist"
 run_cli 0 "edge-watchlist " --version
 run_cli 2 "sync: takes no arguments" sync extra
+cli_net=--no-prompt
+run_cli 2 "sync: index.json: could not fetch" sync
+cli_net=--allow-net
+# The audit log was on and sync reached its fetch: the log holds the denied net check.
+grep -qF '"permission":"net"' "$audit" \
+  || { echo "no-network run: the permission audit log holds no net check for sync; was it on?" >&2; fail=1; }
 # safe-versions is built (U4.8) and reads only the local copy: the argument refusal, and the real
 # path (no synced data here, so it refuses and says to run sync).
 run_cli 2 "safe-versions: takes no arguments" safe-versions extra
