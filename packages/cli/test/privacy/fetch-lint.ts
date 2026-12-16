@@ -36,11 +36,23 @@ export type Source = { path: string; text: string };
 
 // The text with every comment and the contents of every string, template or regular expression
 // literal replaced by spaces, line breaks kept, so line numbers still match. The code inside a
-// template's `${...}` is kept. A `/` after an operator, an opening bracket, a comma or `return` opens
-// a regular expression; elsewhere it divides.
+// template's `${...}` is kept. A `/` opens a regular expression after an operator, an opening
+// bracket, a comma, a semicolon or a keyword such as `return`; after `++`, `--`, `)`, `]`, `}`, a
+// name, a number or a literal it divides. (`}` is ambiguous: a regular expression right after a block
+// is read as division, which leaves its text as code, so the lint may flag it, never skip code.)
 export function codeOnly(text: string): string {
   const blank = (s: string) => s.replace(/[^\n]/g, " ");
   let out = "";
+  const regexCanStart = (): boolean => {
+    let k = out.length - 1;
+    while (k >= 0 && /\s/.test(out[k])) k--;
+    if (k < 0) return true;
+    const p = out[k];
+    if ((p === "+" || p === "-") && out[k - 1] === p) return false;
+    if ("=(,:[!&|?{;+-*%<>~^".includes(p)) return true;
+    const word = /[\w$]+$/.exec(out.slice(Math.max(0, k - 11), k + 1))?.[0] ?? "";
+    return /^(return|typeof|case|do|else|in|of|void|delete|throw|new|yield|await|instanceof)$/.test(word);
+  };
   // Copies code from i; inside a `${...}` it stops at the closing brace and returns its index.
   const code = (start: number, inTemplate: boolean): number => {
     let i = start;
@@ -58,7 +70,7 @@ export function codeOnly(text: string): string {
       } else if (c === "`") {
         out += c;
         i = template(i + 1);
-      } else if (c === '"' || c === "'" || (c === "/" && /(^|[=(,:[!&|?{};+\-*%<>~^]|\breturn)\s*$/.test(out))) {
+      } else if (c === '"' || c === "'" || (c === "/" && regexCanStart())) {
         let j = i + 1;
         let inClass = false;
         for (; j < text.length && text[j] !== "\n"; j++) {
@@ -104,6 +116,13 @@ export function codeOnly(text: string): string {
   return out;
 }
 
+// True when the pattern matches the line at a place that is code: the match's first character is not
+// blanked in the code-only line. So a pattern that must see a string (`["fetch"]`, a module name, an
+// `import("...")`) matches from the code before it or the literal's opening quote, which are kept, and
+// nothing inside a comment or inside another literal counts.
+const inCode = (p: RegExp, line: string, code: string) =>
+  [...line.matchAll(new RegExp(p.source, `${p.flags}g`))].some((m) => code[m.index] !== undefined && code[m.index] !== " ");
+
 // Every line that breaks the rule, as "path:line: text".
 export function fetchLintProblems(files: readonly Source[]): string[] {
   const out: string[] = [];
@@ -111,8 +130,8 @@ export function fetchLintProblems(files: readonly Source[]): string[] {
     const lines = f.text.split("\n");
     const code = codeOnly(f.text).split("\n");
     lines.forEach((line, i) => {
-      const fetchUse = FETCH.some((p) => p.test(line)) || FETCH_NAME.test(code[i]);
-      const bad = OTHER_NETWORK.some((p) => p.test(line)) || (!SYNC_MODULE.has(f.path) && fetchUse);
+      const fetchUse = FETCH.some((p) => inCode(p, line, code[i])) || FETCH_NAME.test(code[i]);
+      const bad = OTHER_NETWORK.some((p) => inCode(p, line, code[i])) || (!SYNC_MODULE.has(f.path) && fetchUse);
       if (bad) out.push(`${f.path}:${i + 1}: ${line.trim()}`);
     });
   }

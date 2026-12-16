@@ -50,6 +50,12 @@ Deno.test("fetch lint: flags each fetch shape outside the sync module, and other
     "export const send: typeof fetch = (u) => go(u);",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: source text for the lint, a template inside it
     "const t = `fetch ${`${a}`} ${fetch} b`;",
+    // Review r2: a `/` after `++`, `--`, `)`, `]` or `}` divides, so the rest of the line is code.
+    "const h = i++ / 2; const f = fetch;",
+    "const h = i-- / 2; const f = fetch;",
+    "const h = (a + b) / 2; const f = fetch;",
+    "const h = xs[0] / 2; const f = fetch;",
+    "const h = {}.n / 2 + ({ a: 1 }) / 2; const f = fetch;",
   ]) {
     assert.equal(fetchLintProblems([src(outside, text)]).length, 1, `not flagged in check.ts: ${text}`);
     assert.equal(fetchLintProblems([src("packages/matcher/src/evaluate.ts", text)]).length, 1, `not flagged in the matcher: ${text}`);
@@ -97,6 +103,13 @@ Deno.test("fetch lint: flags each fetch shape outside the sync module, and other
           "const re = /fetch \\/ [/\"]/;",
           "const half = a / b; // fetch",
           'await import("./local.ts");',
+          // Review r2: no pattern counts inside a comment or a string.
+          "// sync checks the index, then fetch each file next.",
+          "// calls fetch (the index); see globalThis.fetch and globalThis[\"fetch\"]",
+          "// never new Worker(u), Deno.connect(x), navigator.sendBeacon or import(\"https://x\")",
+          "// not from \"node:net\" or 'node:fs', and no { a } = Deno",
+          "const note = \"uses 'node:net' or fetch(x) nowhere; import(name) neither\";",
+          "const re2 = /Deno\\.connect\\(|new Worker\\(/;",
         ].join("\n"),
       ),
     ]),
