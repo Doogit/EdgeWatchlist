@@ -105,12 +105,17 @@ function recordFileCalls(paths: string[]): () => void {
 async function cli(m: Machine, args: string[], serve?: Map<string, Uint8Array>): Promise<{ code: number } & Captured> {
   const cap: Captured = { out: "", err: "", fetches: [], paths: [] };
   const restoreFileCalls = recordFileCalls(cap.paths);
-  const CONSOLE = ["log", "info", "debug", "dir", "dirxml", "table", "error", "warn", "trace", "assert"] as const;
+  const CONSOLE = [
+    "log", "info", "debug", "dir", "dirxml", "table", "error", "warn", "trace", "assert",
+    "count", "countReset", "time", "timeLog", "timeEnd", "group", "groupCollapsed", "groupEnd",
+  ] as const;
   const con = console as unknown as Record<string, unknown>;
   const savedConsole = new Map(CONSOLE.map((n) => [n, con[n]]));
   const savedFetch = globalThis.fetch;
+  const bodyReads: Promise<unknown>[] = [];
   const streams = [Deno.stdout, Deno.stderr] as unknown as Record<string, unknown>[];
-  const savedStreams = streams.map((s) => ({ write: s.write, writeSync: s.writeSync }));
+  // writable: the stream's own property, if it had one (Deno's is a getter on the prototype).
+  const savedStreams = streams.map((s) => ({ write: s.write, writeSync: s.writeSync, writable: Object.getOwnPropertyDescriptor(s, "writable") }));
   const fmt = (a: unknown[]) => `${a.map((v) => (typeof v === "string" ? v : Deno.inspect(v))).join(" ")}\n`;
   const toOut = (...a: unknown[]) => {
     cap.out += fmt(a);
@@ -129,6 +134,15 @@ async function cli(m: Machine, args: string[], serve?: Map<string, Uint8Array>):
     warn: toErr,
     trace: toErr,
     assert: (ok: unknown, ...a: unknown[]) => void (ok || toErr("Assertion failed", ...a)),
+    // Each prints its label (and any data) to stdout; captured whatever it would print.
+    count: toOut,
+    countReset: toOut,
+    time: toOut,
+    timeLog: toOut,
+    timeEnd: toOut,
+    group: toOut,
+    groupCollapsed: toOut,
+    groupEnd: toOut,
   });
   streams.forEach((s, i) => {
     const add = (b: Uint8Array) => {
@@ -139,6 +153,8 @@ async function cli(m: Machine, args: string[], serve?: Map<string, Uint8Array>):
     };
     s.writeSync = add;
     s.write = (b: Uint8Array) => Promise.resolve(add(b));
+    // The stream form (Deno.stdout.writable), an own property over the prototype's getter until restored.
+    Object.defineProperty(s, "writable", { configurable: true, value: new WritableStream<Uint8Array>({ write: (b) => void add(b) }) });
   });
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     let req: Request;
@@ -149,7 +165,15 @@ async function cli(m: Machine, args: string[], serve?: Map<string, Uint8Array>):
       cap.fetches.push({ url: input instanceof Request ? input.url : String(input), method: String(init?.method ?? "GET"), headers: [], body: "<a request fetch refuses>" });
       throw new Error("network refused in test");
     }
-    cap.fetches.push({ url: req.url, method: req.method, headers: [...req.headers], body: req.body ? await req.text() : "" });
+    // Recorded at once, before any await, so a request the command does not await is still seen; its
+    // body is filled in by a read that cli() awaits before it returns.
+    const sent: Sent = { url: req.url, method: req.method, headers: [...req.headers], body: req.body ? "<body not read yet>" : "" };
+    cap.fetches.push(sent);
+    if (req.body) {
+      const read = req.text().then((t) => (sent.body = t === "" ? "<empty body>" : t), () => (sent.body = "<unreadable body>"));
+      bodyReads.push(read);
+      await read;
+    }
     const path = req.url.startsWith(DEFAULT_BASE_URL) ? req.url.slice(DEFAULT_BASE_URL.length) : null;
     const body = path === null ? undefined : serve?.get(path);
     if (!body) throw new Error("network refused in test");
@@ -157,13 +181,19 @@ async function cli(m: Machine, args: string[], serve?: Map<string, Uint8Array>):
   }) as typeof fetch;
   try {
     const code = await run(["--state-dir", m.state, ...args], { env: envOf(m.root), home: m.root });
+    await Promise.all(bodyReads);
     const outside = cap.paths.filter((p) => !isUnder(p, m.root));
     assert.deepEqual(outside, [], `${args[0]} touched a path outside the machine`);
     return { code, ...cap };
   } finally {
     restoreFileCalls();
     for (const [n, f] of savedConsole) con[n] = f;
-    for (const [i, s] of streams.entries()) Object.assign(s, savedStreams[i]);
+    for (const [i, s] of streams.entries()) {
+      s.write = savedStreams[i].write;
+      s.writeSync = savedStreams[i].writeSync;
+      if (savedStreams[i].writable) Object.defineProperty(s, "writable", savedStreams[i].writable);
+      else delete s.writable;
+    }
     globalThis.fetch = savedFetch;
   }
 }
