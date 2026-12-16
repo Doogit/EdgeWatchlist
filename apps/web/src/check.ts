@@ -321,6 +321,7 @@ export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Dat
 
   const compiled = new Map<Product, Compiled>();
   const vendorData = new Map<string, VendorData>();
+  const itemCache = new Map<string, CheckItem[]>();
   for (const raw of rows) {
     const problem = rowProblem(raw);
     if (problem) {
@@ -381,9 +382,13 @@ export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Dat
       fail(raw, vendor.code, vendor.reason, where);
       continue;
     }
+    // Devices of one product and version get the same items: computed once per check (a long list stays fast).
+    const cacheKey = `${slug}\0${m.product.slug}\0${row.version}`;
+    const cached = itemCache.get(cacheKey);
+    const items: CheckItem[] = cached ? [...cached] : [];
     const pattern = m.product.pattern;
     const profile = profileOf.get(slug) ?? "";
-    const items: CheckItem[] = [];
+    if (!cached) {
     for (const cve of vendor.cves) {
       const entries = (cve.entries as Obj[]).filter((e) => e.product === m.product.slug);
       if (entries.length === 0) continue;
@@ -409,6 +414,8 @@ export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Dat
         at.set(id, items.length);
         items.push(item);
       }
+    }
+    itemCache.set(cacheKey, [...items]);
     }
     if (vendor.unmappedUnlisted) add({ row: raw, status: "unverified", code: "unmapped_product", reason: UNMAPPED_DEVICE_REASON, items, ...where });
     else add({ row: raw, status: "checked", code: null, reason: null, items, ...where });

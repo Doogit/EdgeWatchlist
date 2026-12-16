@@ -3,7 +3,7 @@
 // put in the address bar or kept by the browser (rule 3, D-68). Every fetched string renders as text (rule 5).
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, MAX_DEVICE_FILE_BYTES, openDeviceFile, readCatalog, saveDeviceFile } from "./check.ts";
-import { DEFAULT_BASE_URL, type SyncResult, syncWithDeadline } from "./sync.ts";
+import { pageSyncDeps, type SyncResult, syncWithDeadline } from "./sync.ts";
 
 // About 19 MB today; at the per-request limit's assumed 100 KB/s that is a little over 3 minutes.
 const SYNC_DEADLINE_MS = 5 * 60_000;
@@ -30,7 +30,7 @@ export function CheckPage() {
     cancel.current = ac;
     setLoad({ state: "loading" });
     const done = (result: SyncResult) => live && setLoad({ state: "done", result });
-    syncWithDeadline({ fetch: globalThis.fetch.bind(globalThis), baseUrl: DEFAULT_BASE_URL, now: () => new Date() }, { deadlineMs: SYNC_DEADLINE_MS, signal: ac.signal }).then(
+    syncWithDeadline(pageSyncDeps(), { deadlineMs: SYNC_DEADLINE_MS, signal: ac.signal }).then(
       done,
       (e: unknown) => done({ ok: false, reason: `the data download failed: ${e instanceof Error ? e.message : String(e)}` }),
     );
@@ -53,22 +53,35 @@ export function CheckPage() {
 
   const save = () => {
     const blob = new Blob([saveDeviceFile(rows)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = "edge-watchlist-devices.json";
+    document.body.append(a); // some browsers start a download only from an attached link
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 0);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const opening = useRef(0);
   const open = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    const mine = ++opening.current; // a later open wins over a slower earlier one
     if (file.size > MAX_DEVICE_FILE_BYTES) {
       setFileNotes([`The file was not opened: it is ${file.size} bytes, over the limit of ${MAX_DEVICE_FILE_BYTES} bytes.`]);
       return;
     }
-    const opened = openDeviceFile(await file.text());
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      if (mine === opening.current) setFileNotes(["The file was not opened: it could not be read."]);
+      return;
+    }
+    if (mine !== opening.current) return;
+    const opened = openDeviceFile(text);
     if (!opened.ok) {
       setFileNotes([`The file was not opened: ${opened.reason}.`]);
       return;

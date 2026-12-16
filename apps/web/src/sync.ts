@@ -403,6 +403,9 @@ export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
   }
 }
 
+// The page's own dependencies: the browser's fetch, the public bucket and the clock.
+export const pageSyncDeps = (): SyncDeps => ({ fetch: globalThis.fetch.bind(globalThis), baseUrl: DEFAULT_BASE_URL, now: () => new Date() });
+
 // P-4 (U6.3): the page's sync as a whole has a deadline, and the user can cancel it. Either one aborts the
 // request in flight and ends in ok: false with the reason, so every result is unverified.
 export async function syncWithDeadline(deps: SyncDeps, opts: { deadlineMs: number; signal?: AbortSignal }): Promise<SyncResult> {
@@ -418,7 +421,19 @@ export async function syncWithDeadline(deps: SyncDeps, opts: { deadlineMs: numbe
   const onCancel = () => stop("the data download was cancelled");
   if (opts.signal?.aborted) onCancel();
   else opts.signal?.addEventListener("abort", onCancel, { once: true });
-  const fetchUntil: typeof fetch = (input, init) => deps.fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, ac.signal]) : ac.signal });
+  // Each request ends when its own signal or this run's fires. Joined by hand: AbortSignal.any is too new
+  // for the browsers Vite's default build targets.
+  const fetchUntil: typeof fetch = (input, init) => {
+    const own = init?.signal;
+    if (!own) return deps.fetch(input, { ...init, signal: ac.signal });
+    const both = new AbortController();
+    const end = () => both.abort();
+    if (own.aborted || ac.signal.aborted) end();
+    // Kept until the run ends, not until fetch resolves: the body is still read after that. A run makes a few dozen requests.
+    own.addEventListener("abort", end, { once: true });
+    ac.signal.addEventListener("abort", end, { once: true });
+    return deps.fetch(input, { ...init, signal: both.signal });
+  };
   try {
     return await Promise.race([syncPublishedData({ ...deps, fetch: fetchUntil }), ended]);
   } finally {
