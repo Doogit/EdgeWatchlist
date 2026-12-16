@@ -6,6 +6,7 @@ import { genericClean, PROFILES, GENERIC, splitBuild, suffixHead, type Profile }
 import {
   EXACT_ONLY_PARSER,
   OPEN_HEAD_PARSER,
+  OVERRIDE_PARSER,
   PARTIAL_LIST_PARSER,
   PROSE,
   RULE_FIELDS,
@@ -306,6 +307,7 @@ const BLOCK_REASON = new Map<unknown, (rule: Rule, buildAware: boolean) => strin
     },
   ],
   [XR_MAINTENANCE_PARSER, (r) => `IOS XR maintenance releases in the ${safe(r.prefix ?? "")} train cannot be ordered against the versions the record names; check the advisory`],
+  [OVERRIDE_PARSER, () => "the vendor's advisory names affected versions that this record leaves out; check the advisory"],
 ]);
 
 function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
@@ -330,8 +332,13 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   // the vendor named no version for it. A comparison a QNAP build decides (buildDecides) may say affected, never clear.
   let unread: Verdict | undefined;
   let offTrain: Rule | undefined;
-  // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
-  const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule, buildAware)) || `could not evaluate: ${describeRule(rule, buildAware)}`, rule });
+  // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered;
+  // the override rule (U2.16) covers no version and marks the whole record, so its reason holds for every version.
+  const block = (rule: Rule, covers = true): Verdict => ({
+    status: "unverified",
+    reason: ((covers || rule.parser === OVERRIDE_PARSER) && BLOCK_REASON.get(rule.parser)?.(rule, buildAware)) || `could not evaluate: ${describeRule(rule, buildAware)}`,
+    rule,
+  });
   const clear = (verdict: Verdict): Verdict => unread ?? verdict;
   for (const rule of entry.rules) {
     const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
@@ -348,7 +355,8 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
     // The vendor says nothing about this version's status: show it, do not guess.
     if (hit === true && rule.status === "unknown") blocker ??= block(rule);
-    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule, false);
+    // The override rule (U2.16) only blocks a clear verdict (through `unread`): default affected still stands.
+    if (hit === "incomparable" && rule.status !== "unaffected" && rule.parser !== OVERRIDE_PARSER) blocker ??= block(rule, false);
     if (hit === "off-train") offTrain ??= rule;
   }
   if (unaffectedHit) return clear({ status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit });

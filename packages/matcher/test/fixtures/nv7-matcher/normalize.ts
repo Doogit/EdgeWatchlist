@@ -1,7 +1,7 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, splitBuild, suffixHead, type Profile } from "./profiles.ts";
-import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, OVERRIDE_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
 // The "no value" strings. Exported for ingest's own-filer gate and the catalog lint's pin (D-48, 2026-12-14).
@@ -192,6 +192,8 @@ export interface NormalizeOptions {
   filedByVendor?: boolean;
   /** The catalog product is flagged partial_exact_lists: its vendor-filed exact-only entries list only some releases. */
   partialList?: boolean;
+  /** A catalog `unverified_overrides` row lists this entry's CVE and product (U2.16): append the override rule. */
+  override?: boolean;
 }
 
 // "2025.1", "12.0": exactly two numeric parts.
@@ -320,11 +322,15 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // Profile hooks run last, so an every-version row has opened its heads before a hook (the IOS XR band) makes it
   // inert. A hook's rules are not CNA statements, so exact-only is decided before it runs.
   profile.entryRules?.(rules, (entry.product ?? "").trim(), defaultStatus);
+  if (!rules.length) rules.push({ kind: "unspecified", status: "affected", parser: "generic", raw: {} });
+  // U2.16: an unreadable rule last, so the entry gives no clear verdict; an affected hit and default affected stand.
+  // `unparsed`, not `all`/`unknown`: an unaffected statement's hit would clear before an unknown `all` blocks.
+  if (opts?.override === true) rules.push({ kind: "unparsed", status: "unknown", parser: OVERRIDE_PARSER, raw: {} });
   return {
     vendor: (entry.vendor ?? "").trim(),
     product: (entry.product ?? "").trim(),
     defaultStatus,
-    rules: rules.length ? rules : [{ kind: "unspecified", status: "affected", parser: "generic", raw: {} }],
+    rules,
     profile: profile.id,
     platforms: entry.platforms?.length ? entry.platforms : undefined,
   };

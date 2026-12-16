@@ -351,6 +351,57 @@ test("(+) U2.16 override on every entry: no verdict is clearer than the snapshot
   assert.ok(reached > 1000, `only ${reached} pairs reach the override rule`);
 });
 
+// U2.17: the real CVE-2026-20154 ASA and FTD entries (and the other catalog spellings of the two products, and every
+// default), with their listed values' neighbours and hand-picked 4-part builds. No pair may move to a clearer verdict,
+// and pairs must reach the unlisted hot-fix build rule; so must the generated records (the ASA family holds 9.20.4.235).
+const ASA_FTD_PRODUCTS = [
+  "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software",
+  "Cisco Adaptive Security Appliance (ASA) Software",
+  "Cisco Adaptive Security Appliance unknown",
+  "Cisco Secure Firewall Threat Defense (FTD) Software",
+  "Cisco Firepower Threat Defense Software",
+];
+const HOT_FIX_BUILDS = ["9.20.4.235", "9.20.4.49", "9.20.4.15", "9.20.4.0", "9.20.5.10", "9.21.1.3", "9.23.1.99", "7.4.2.5", "7.4.4.1", "7.7.11.2", "7.7.10.9", "7.0.8.2", "9.20.4.235.1"];
+// Each real entry under every default is tried with its values' neighbours and the builds; the other spellings (the
+// products only differ in name) with the builds alone, which keeps the run short.
+const asaFtd: [DiffRecord, string[]][] = (() => {
+  const real = (JSON.parse(readFileSync(new URL("../fixtures/labelled-cves.json", import.meta.url), "utf8")) as { id: string; affected: CnaAffected[] }[]).find(
+    (r) => r.id === "CVE-2026-20154",
+  );
+  assert.ok(real, "CVE-2026-20154 is in fixtures/labelled-cves.json");
+  const out: [DiffRecord, string[]][] = [];
+  for (const e of real.affected) {
+    for (const product of ASA_FTD_PRODUCTS) {
+      for (const defaultStatus of [e.defaultStatus, "unaffected", "affected", undefined]) {
+        const r = rec([{ vendor: e.vendor, product, ...(defaultStatus ? { defaultStatus } : {}), versions: e.versions }]);
+        out.push([r, product === e.product ? [...new Set([...installedFor(r), ...HOT_FIX_BUILDS])] : HOT_FIX_BUILDS]);
+      }
+    }
+  }
+  return out;
+})();
+
+test("(+) U2.17 hand-picked: real ASA/FTD entries with 4-part builds: no verdict is clearer than the snapshot's, and pairs reach the hot-fix rule", () => {
+  let hotFix = 0;
+  const violations: Violation[] = [];
+  for (const [r, versions] of asaFtd) {
+    const c = compare(r, versions);
+    violations.push(...c.violations);
+    hotFix += c.hotFix;
+  }
+  assert.equal(violations.length, 0, `U2.17: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+  assert.ok(hotFix > 0, "no pair of the real ASA/FTD entries reaches the hot-fix rule");
+});
+
+test("(+) U2.17: generated records of the first eight seeds reach the hot-fix rule", () => {
+  let hotFix = 0;
+  for (const seed of OVERRIDE_SEEDS) {
+    const r = prng(seed);
+    for (let i = 0; i < RECORDS_PER_SEED; i++) hotFix += compare(randomRecord(r)).hotFix;
+  }
+  assert.ok(hotFix > 0, "no generated pair reaches the hot-fix rule");
+});
+
 // U2.16 review r1: the same records, src/ without the option against src/ with it. The rule keeps every affected
 // verdict (it never clears an affected version) and never makes a verdict clearer.
 test("(+) U2.16 override on every entry: src/ keeps every affected verdict it gives without the option, and is never clearer", () => {
