@@ -151,7 +151,11 @@ Deno.test("U3.12-22 metamorphic: fortinet split into 3 parts gives the same chec
   assert.equal(result.exitCode, 0, text(result));
   assert.deepEqual(result.outOfSync, [], "no vendor out of sync");
   const got = await check(store);
-  assert.deepEqual(got, want);
+  // `index` is the local index the run read through, so it names the parts here and the single file there.
+  const { index: gotIndex, ...gotRest } = got;
+  const { index: wantIndex, ...wantRest } = want;
+  assert.ok(gotIndex && wantIndex, "both runs report their index");
+  assert.deepEqual(gotRest, wantRest);
 });
 
 // ------------------------------------------------------------------ 23
