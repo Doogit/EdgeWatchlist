@@ -14,7 +14,7 @@ The database refuses an entry whose integer version is below the highest stored 
 
 Never roll the version back. To undo a normalizer change, revert the code and bump to a new, higher number.
 
-From U3.7 the worker claims `renormalize_cve` ahead of every other kind, so publishing waits for the drain. If a run was killed inside a publish job just before the drain (the deploy itself, or a 546), that job stays `running` with an expired lease until the drain ends, and after an hour the ops check reports `FAIL stuck-running`. It clears when the drain ends; no action is needed.
+From U3.7 the worker claims `renormalize_cve` ahead of every other kind, so publishing waits for the drain. If a run was killed inside a publish job just before the drain (the deploy itself, or a 546), that job stays `running` with an expired lease until the drain ends, and after an hour the ops check reports `FAIL stuck-running`. It clears when the drain ends; no action is needed. For the same reason, from `ops-status` 1.4, a drain longer than 2 hours makes the ops check report `FAIL publish-lag` (the oldest unpublished change) and `FAIL index-stale` (the newest index); they clear once publishing catches up after the drain.
 
 Read back after the worker has drained (no pending `renormalize_cve` jobs):
 

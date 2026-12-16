@@ -3,6 +3,7 @@ import { run as check } from "./commands/check.ts";
 import { run as safeVersions } from "./commands/safe-versions.ts";
 import { run as sync } from "./commands/sync.ts";
 import { isAbsolute, resolveDirs } from "./dirs.ts";
+import { CLI_VERSION } from "./version.ts";
 
 export type Dirs = { data: string; state: string; config: string };
 export type Command = (args: string[], dirs: Dirs) => Promise<number>;
@@ -24,6 +25,7 @@ const usage = `Usage: edge-watchlist [--state-dir <absolute path>] <command>
 Options (before the command only):
   --state-dir <path>   use this absolute path for the state dir
   -h, --help           show this help
+  --version            print the CLI version
 
 Commands:
   sync            fetch the public data
@@ -55,6 +57,10 @@ export async function run(args: string[], deps: Deps = {}): Promise<number> {
     const a = args[i];
     if (a === "--help" || a === "-h") {
       console.log(usage);
+      return 0;
+    }
+    if (a === "--version") {
+      console.log(`edge-watchlist ${CLI_VERSION}`);
       return 0;
     }
     if (a === "--state-dir" || a.startsWith("--state-dir=")) {
