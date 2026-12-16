@@ -133,7 +133,8 @@ function checkShape(j: unknown, todayUtc: string): string[] {
     else if (!hosts.includes(url.hostname)) out.push(`${path}: host "${url.hostname}" is not in vendor.hosts`);
   };
   const isDate = (s: unknown): s is string => {
-    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    // Year 0000 parses in JS but is no Postgres date, so the seed would refuse it.
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s) || s.startsWith("0000")) return false;
     const d = new Date(s);
     return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
   };
@@ -172,7 +173,27 @@ function checkShape(j: unknown, todayUtc: string): string[] {
   };
 
   if (!isObj(j)) return ["top level must be an object"];
-  unknownKeys(j, ["vendor", "products", "out_of_scope", "kev_attributions"], "");
+  unknownKeys(j, ["vendor", "products", "out_of_scope", "kev_attributions", "unverified_overrides"], "");
+
+  // Optional (U2.16, D-47 2026-12-16): CVEs whose CNA data leaves out versions the vendor's advisory calls affected.
+  // Every clear verdict of the listed products' CNA entries for the CVE becomes unverified. Absent is the same as empty.
+  if (j.unverified_overrides !== undefined) {
+    if (!Array.isArray(j.unverified_overrides)) out.push("unverified_overrides: must be an array");
+    else
+      j.unverified_overrides.forEach((r, i) => {
+        const rp = `unverified_overrides[${i}]`;
+        if (!isObj(r)) {
+          out.push(`${rp}: must be an object`);
+          return;
+        }
+        unknownKeys(r, ["cve_id", "products", "reason", "evidence", "reviewed"], rp);
+        if (typeof r.cve_id !== "string" || !CVE_ID.test(r.cve_id)) out.push(`${rp}.cve_id: must be a CVE id such as CVE-2025-25249`);
+        strArray(r, "products", rp, "nonempty");
+        str(r, "reason", rp);
+        str(r, "evidence", rp);
+        if (!isDate(r.reviewed)) out.push(`${rp}.reviewed: must be a YYYY-MM-DD date`);
+      });
+  }
 
   // Optional (D-13, 2026-12-14): KEV records whose CNA vendor names no catalog vendor, put on this file's products
   // by hand. Pinned to the record's assigner org id and its exact CNA strings; absent is the same as empty.
@@ -343,6 +364,7 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
   const products = new Map<string, string>();
   const aliases = new Map<string, string>();
   const attributed = new Map<string, string>(); // kev_attributions cve_id -> path
+  const overridden = new Map<string, string>(); // unverified_overrides cve_id -> path
 
   if (files.length === 0) return [{ file: "(none)", message: "no vendor files found" }];
 
@@ -437,6 +459,19 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
       else add(`${rp}: ${r.cve_id} is already attributed ${prevC === f.path ? "earlier in this file" : `in ${basename(prevC)}`}`);
       if (aliasProducts.has(norm(r.cna_product)))
         add(`${rp}.cna_product: "${r.cna_product}" is an alias product string of this vendor; the alias already maps it`);
+    });
+
+    // unverified_overrides: products of this file only, each once, each CVE in one row of one file (U2.16).
+    const overrides = ((json as Obj).unverified_overrides ?? []) as { cve_id: string; products: string[] }[];
+    overrides.forEach((r, k) => {
+      const rp = `unverified_overrides[${k}]`;
+      r.products.forEach((s, m) => {
+        if (!slugs.has(s)) add(`${rp}.products[${m}]: no active product "${s}" in this vendor file`);
+        if (r.products.indexOf(s) < m) add(`${rp}.products[${m}]: "${s}" is listed twice`);
+      });
+      const prevO = overridden.get(r.cve_id);
+      if (prevO === undefined) overridden.set(r.cve_id, f.path);
+      else add(`${rp}: ${r.cve_id} already has an override row ${prevO === f.path ? "earlier in this file" : `in ${basename(prevO)}`}`);
     });
   }
   return issues;

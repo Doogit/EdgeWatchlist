@@ -12,7 +12,7 @@
 //     "conditions": "<optional non-empty text: settings, platform or feature conditions>"
 //   } ]
 // }
-// Unique on (cve_id, product, version). 30 to 40 distinct cve_ids in the real file.
+// Unique on (cve_id, product, version). At least 30 distinct cve_ids in the real file.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -81,7 +81,7 @@ test("real labelled-set.json exists, parses and passes with zero errors", () => 
   assert.deepEqual(errors, []);
 });
 
-test("real labelled-set.json covers 30 to 40 distinct cve_ids", () => {
+test("real labelled-set.json covers at least 30 distinct cve_ids", () => {
   assert.ok(existsSync(realPath), "docs/labels/labelled-set.json is missing");
   const j = JSON.parse(readFileSync(realPath, "utf8"));
   assert.deepEqual(distinctCveIdErrors(j), []);
@@ -186,12 +186,14 @@ test("requires advisory_revision <= retrieved_on <= labelled_on", () => {
   assert.deepEqual(validateLabels(doc({ labels: [label({ advisory_revision: "unknown" })] }), catalog), []);
 });
 
-test("distinctCveIdErrors enforces 30 to 40 distinct cve_ids", () => {
+test("distinctCveIdErrors enforces at least 30 distinct cve_ids, with no upper limit", () => {
   const mk = (n: number) => doc({ labels: Array.from({ length: n }, (_, i) => label({ cve_id: `CVE-2024-${1000 + i}` })) });
   assert.equal(distinctCveIdErrors(mk(29)).length, 1);
-  assert.equal(distinctCveIdErrors(mk(41)).length, 1);
   assert.deepEqual(distinctCveIdErrors(mk(30)), []);
   assert.deepEqual(distinctCveIdErrors(mk(40)), []);
+  // D-45 2026-12-16: the top-up to 20 affected labels per vendor grows the set past 40.
+  assert.deepEqual(distinctCveIdErrors(mk(41)), []);
+  assert.deepEqual(distinctCveIdErrors(mk(150)), []);
   const sameCve = doc({ labels: Array.from({ length: 35 }, (_, i) => label({ version: `7.4.${i}` })) });
   assert.equal(distinctCveIdErrors(sameCve).length, 1);
 });

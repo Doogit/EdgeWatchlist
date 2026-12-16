@@ -1,3 +1,3 @@
-# NV7 matcher snapshot
+# Matcher snapshot for the differential check
 
-Byte-identical copy of `packages/matcher/src/*.ts` at `origin/main` 0d005b0 (NORMALIZER_VERSION "7"), with no edits: its imports are all relative, so it loads as is. Used only by `test/nv7-diff.test.ts`, which checks that no NV8 verdict is clearer than NV7's (rule 2). Do not edit; replace it whole when the baseline moves.
+Byte-identical copy of `packages/matcher/src/*.ts` at `origin/main` 494939c (NORMALIZER_VERSION "8", before U2.16's per-CVE overrides), with no edits: its imports are all relative, so it loads as is. Used only by `test/nv7-diff.test.ts` (the directory keeps its first name), which checks that no verdict of `src/` is clearer than this snapshot's (rule 2). Do not edit; replace it whole when the baseline moves.

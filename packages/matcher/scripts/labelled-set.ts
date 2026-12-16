@@ -219,7 +219,7 @@ export function clopperPearson(k: number, n: number): [number, number] {
 
 // parseSkips depends on the wording and layout of docs/labels/SKIPS.md: the Vendor column is the 2nd cell and
 // a Reason (3rd cell) that starts with "Not reached" or "Not labelled" is not counted as a skip. A change to
-// that wording or column order moves the published skip count (README: 13) without any test of the
+// that wording or column order moves the published skip count (README: 28) without any test of the
 // matcher failing; the skips test pins the real file's counts.
 export function parseSkips(markdown: string): Record<string, number> {
   const out: Record<string, number> = {};

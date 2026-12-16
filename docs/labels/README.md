@@ -40,7 +40,7 @@
 | Field | Meaning |
 |---|---|
 | `schema_version` | Must be `"1.0"`. |
-| `seed` | Integer used for the sample draw. |
+| `seed` | Integer used for the first (U2.13a) sample draw. The U2.13c top-up used seed 20261216 with an exclude list; `SAMPLING.md` gives both draws. |
 | `sampling` | One line pointing to `docs/labels/SAMPLING.md`. |
 | `cve_id` | `CVE-YYYY-NNNN` with four or more digits at the end. |
 | `vendor` | A vendor slug from `catalog/vendors/*.json`. |
@@ -55,11 +55,23 @@
 | `retrieved_on` | `YYYY-MM-DD`: the day the advisory was read. |
 | `conditions` | Optional, non-empty text. Settings, platform or feature conditions the advisory attaches to the range (for example "Windows only"). |
 
-Each `(cve_id, product, version)` appears once. The file covers 30 to 40 distinct `cve_id` values and has at least one label.
+Each `(cve_id, product, version)` appears once. The file covers at least 30 distinct `cve_id` values. D-45's "30 to 40" was the starting size; the top-up toward 20 `affected` labels per vendor grows it past 40 (D-45, 2026-12-16).
 
 ## What the set holds
 
-33 CVEs and 45 labels: 34 `affected` and 11 `not_affected`, across 7 vendors. D-45 counts records, so its "30 to 40" refers to the 33 CVEs, not the 45 labels.
+93 CVEs and 222 labels across 7 vendors, after the U2.13c top-up (2026-12-16):
+
+| Vendor | `affected` | `not_affected` | CVEs |
+|---|---|---|---|
+| cisco | 22 | 13 | 14 |
+| fortinet | 23 | 12 | 15 |
+| pfsense | 22 | 4 | 11 |
+| qnap | 21 | 14 | 14 |
+| sonicwall | 20 | 10 | 14 |
+| ubiquiti | 20 | 9 | 13 |
+| watchguard | 20 | 12 | 12 |
+
+Every vendor has at least D-45's minimum of 20 `affected` labels. U2.13a (2026-12-04) gave the first 33 CVEs and 45 labels; U2.13c added the rest.
 
 Removed 2026-12-08: the 2 WatchGuard Endpoint Security labels (CVE-2026-138722 and CVE-2026-142041, both `affected`). The K-CATALOG scope ruling (scope:endpoint-apps, D-13) moved `watchguard/endpoint-security` out of the catalog to an out-of-scope alias, so these labels no longer name a catalog product. They are not skips and are not counted in the skip count below.
 
@@ -72,12 +84,13 @@ Removed 2026-12-08: the 2 WatchGuard Endpoint Security labels (CVE-2026-138722 a
 ## Limits
 
 - The set covers only advisories that state a version range. Candidates without one are left out. There is no third label value for them.
-- The published skip count is **13**. It is published next to any rate computed from this set (D-45, dated line 2026-12-05). `SKIPS.md` has 15 rows: 13 skipped plus 2 not reached. The 13 are:
-  - 10 with no advisory range or no usable advisory: 2 Cisco advisories that defer to the Software Checker; 4 pfSense CVEs with no Netgate advisory or no version statement; 4 QNAP CVEs with no advisory text reachable or no listing of the CVE.
-  - 3 for other reasons: one range cannot be tied to its CVE (CVE-2026-97730), one range contradicts itself (CVE-2025-30263), and one advisory is for a different product (CVE-2024-45319).
-- The 2 rows not reached are not counted in the 13. The vendor quota was full: CVE-2024-42025 was read and is usable, and CVE-2026-77556 was not examined.
-- Cisco and WatchGuard have no `not_affected` labels.
-- About 5 CVEs per vendor. pfSense's 12 labels come from 5 CVEs, and 4 of those share the same range line.
-- The set leans toward advisories with simple ranges. It barely covers FortiGate, Meraki, SonicOS, UniFi gateways and Firebox, which is gear MSPs run. It has few versions on trains the advisory does not list.
-- It is a seed. It is fit for the CI regression check (D-63). It is not big enough to publish a miss rate. A vendor counts as validated only at 20 `affected` labels (D-45, dated line 2026-12-05); until then all 7 show "unvalidated". Before any rate is published, the set needs a top-up: edge products, a fixed-version label for each Cisco and WatchGuard CVE, and versions on trains the advisory does not list.
-- `advisory_revision` is filled for all 45 labels, from each page's last-updated or revision-history date (or its publish date where the page shows no later revision). The last 10 (SonicWall and Ubiquiti pages, rendered by script) were read in a browser on 2026-12-05. The validator prints a warning if any label is `"unknown"`.
+- The published skip count is **28**. It is published next to any rate computed from this set (D-45, dated line 2026-12-05). `SKIPS.md` lists them:
+  - U2.13a, 13 (its table also has 2 rows not reached, not counted): 10 with no advisory range or no usable advisory (2 Cisco advisories that defer to the Software Checker; 4 pfSense CVEs with no Netgate advisory or no version statement; 4 QNAP CVEs with no advisory text reachable or no listing of the CVE), and 3 for other reasons (one range cannot be tied to its CVE, CVE-2026-97730; one range contradicts itself, CVE-2025-30263; one advisory is for a different product, CVE-2024-45319).
+  - U2.13c, 15: 10 Cisco advisories with no usable range (most defer to the Software Checker), 2 pfSense Suricata package CVEs that name no catalog product, and 3 QNAP CVEs with no stated range or no advisory.
+- U2.13c drew candidates in a seeded order and took edge products first, until each vendor had at least 20 `affected` labels; `SAMPLING.md` says where and why some vendors went past 20. Candidates that were never read, or were read and usable but not labelled, are not skips and are not counted.
+- Every Cisco and WatchGuard CVE has a `not_affected` label at its fixed version, except CVE-2025-20146 (Cisco IOS XR): its only listed fix, 24.2.21, is marked "(future release)" on an advisory that was never revised. For the other vendors, U2.13c added at most one `not_affected` label per new CVE where the advisory states a fix. 20 CVEs in the whole set have no `not_affected` label (19 outside Cisco and WatchGuard).
+- pfSense's labels come from few distinct ranges: several pfSense CVEs share one Netgate advisory range line.
+- The set still leans toward advisories with simple ranges. It has few versions on trains the advisory does not list, and Cisco ASA and FTD are thin because most of their advisories defer to the Software Checker.
+- It is fit for the CI regression check (D-63). Each vendor has reached D-45's minimum of 20 `affected` labels, so none shows "unvalidated" for lack of labels; any published rate still carries its interval and the skip count.
+- Where the advisory and the CVE record disagree, the label follows the advisory. Example: CVE-2023-51366, where QNAP's advisory lists QuTS hero h5.1.x as affected and the CNA record marks it unaffected.
+- `advisory_revision` is filled for every label, from each page's last-updated or revision-history date (or its publish date where the page shows no later revision). Pages rendered by script (SonicWall, Ubiquiti) were read in a browser or from the vendor's machine-readable copy. The validator prints a warning if any label is `"unknown"`.

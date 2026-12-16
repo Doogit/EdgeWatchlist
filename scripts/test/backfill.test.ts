@@ -299,8 +299,8 @@ function fakeApi(over: Record<string, Route> = {}) {
         ? { status: 200, body: rows.partial }
         : { status: 400, body: { message: "products query without partial_exact_lists=is.true" } },
     cve_records: () => ({ status: 200, body: [] }),
-    // catalog_kev() always returns a rev (0024); a reader refuses a result without one (r4 N2).
-    "rpc/catalog_kev": () => ({ status: 200, body: { kev_ids: [], attributions: [], rev: "rev-0" } }),
+    // catalog_kev() always returns a rev (0024) and the overrides (0026); a reader refuses a result without either.
+    "rpc/catalog_kev": () => ({ status: 200, body: { kev_ids: [], attributions: [], overrides: [], rev: "rev-0" } }),
     "rpc/ingest_cvelist_start": () => ({ status: 200, body: { run_id: ++runId, cursor: CURSOR } }),
     "rpc/ingest_cvelist_apply": (b) => ({
       status: 200,
@@ -588,6 +588,7 @@ test("restDb catalog reads catalog_kev: a stored KEV record with an attribution 
         product_ids: [productId],
       },
     ],
+    overrides: [],
   };
   const api = fakeApi({
     "rpc/catalog_kev": () => ({ status: 200, body: kev }),

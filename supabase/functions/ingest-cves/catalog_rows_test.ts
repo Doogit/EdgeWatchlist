@@ -34,6 +34,7 @@ const KEV = {
       product_ids: [101, 102],
     },
   ],
+  overrides: [], // 0026
 };
 const ROW = { vendorId: 1, cveId: "CVE-2018-0151", assignerOrgId: "d1c1063e-7a18-46af-9102-31f8928bc633", cnaVendor: "n/a", cnaProduct: "n/a", productIds: [101, 102] };
 
@@ -42,7 +43,7 @@ Deno.test("Q2-R1 kevCatalogFrom maps catalog_kev()'s shape to a Set of KEV ids a
   eq([...(k.kevIds ?? [])], KEV.kev_ids, "kevIds");
   eq(k.kevIds instanceof Set, true, "kevIds is a Set");
   eq(k.kevAttributions, [ROW], "rows");
-  const empty = kevCatalogFrom({ kev_ids: [], attributions: [], rev: "r0" });
+  const empty = kevCatalogFrom({ kev_ids: [], attributions: [], overrides: [], rev: "r0" });
   eq([[...(empty.kevIds ?? [])], empty.kevAttributions], [[], []], "empty lists");
 });
 
