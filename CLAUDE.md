@@ -48,7 +48,7 @@ Read these before changing anything substantial:
 ## Stack
 
 - Web: React 18, Vite 6, React Router 7 (D-40, 2026-12-07 and 2026-12-08), static files on Netlify. No Netlify Functions in v1 (D-52).
-- Database: Supabase Postgres, Free plan with a keepalive every 4 hours (D-44). Public data only. Migrations in `supabase/migrations/`.
+- Database: Supabase Postgres, Pro plan on Micro compute since 2026-12-16 (D-44); the `ops-status` read every 4 hours is the health check. Public data only. Migrations in `supabase/migrations/`.
 - Jobs: Supabase Edge Functions (Deno), scheduled with pg_cron, draining the `jobs` table in small batches. They ingest and publish static files.
 - Published data: content-addressed static JSON in a public Supabase Storage bucket, plus `index.json` (D-50, D-53).
 - CLI: `packages/cli`, one binary per OS from `deno compile`, nothing to install (D-51).

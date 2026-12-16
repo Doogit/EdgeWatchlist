@@ -6,7 +6,7 @@ Prices and limits were looked up on 24 Nov 2026. Hosting plans change often; ite
 
 | Item | Pilot | When it stops being free |
 |---|---|---|
-| Supabase | $0 on Free | Database over 500 MB; or you want backups and no pausing ($25/month for Pro) |
+| Supabase | About $10/month: Micro compute in an existing Pro organisation, since 2026-12-16 (D-44) | Disk growth past the included 8 GB is billed per GB-hour |
 | Netlify | $0 on Free | More than 300 credits a month; Personal is $9/month for 1,000 credits |
 | Model usage | Under $1/month | It will not, at this design |
 | Domain | About $12/year (estimate) | n/a |
@@ -28,7 +28,7 @@ How the design fits:
 
 - **Storage.** Seven pilot vendors produced 330 CVE records in eight weeks, roughly 2,100 a year. At an estimated 15 KB per stored record that is about 30 MB a year. Thirty vendors at the rate measured for the wider appliance set (1,206 records in eight weeks) would be roughly 120 MB a year. Storing every CVE (about 30,000 in eight weeks) would not fit, which is why D-13 keeps catalog vendors only.
 - **Invocations.** Ingestion and the worker use about 50,000 a month (one worker run a minute, three ingest functions). Feeds are served by Netlify, not Supabase, so polling does not count here.
-- **Pausing and backups** are the real reasons to move to Pro before public launch (Q-03).
+- **Pausing and backups** were the expected reasons to move to Pro (Q-03). In the event, disk size forced the move: on 2026-12-16 the project moved to Pro on Micro compute after its disk filled with WAL (D-44). Pro does not pause, includes an 8 GB disk that grows by itself at 90% use, and is billed for growth beyond that.
 
 ## Netlify
 
