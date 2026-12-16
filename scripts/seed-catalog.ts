@@ -20,7 +20,8 @@
 // vendor file's "out_of_scope" entries, product_id null with a reason; 0016). A vendor file that disappears is refused
 // unless the vendor is retired on purpose: list its slug in SEED_RETIRE_VENDORS
 // (comma-separated); it is then set to 'paused' and its products are retired.
-// catalog/ also owns the kev_attributions rows (0024): the table holds exactly the rows of the files sent.
+// catalog/ also owns the kev_attributions rows (0024): the table holds exactly the rows of the files sent. The
+// unverified_overrides rows (U2.16) are sent the same way; a database before their migration refuses the key.
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { GENERIC, PROFILES } from "../packages/matcher/src/profiles.ts";
@@ -39,6 +40,13 @@ export interface CatalogFile {
     cna_product: string;
     products: string[];
     basis: string;
+    reviewed: string;
+  }[];
+  unverified_overrides?: {
+    cve_id: string;
+    products: string[];
+    reason: string;
+    evidence: string;
     reviewed: string;
   }[];
 }
