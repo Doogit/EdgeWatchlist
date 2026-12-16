@@ -378,6 +378,18 @@ test("an index whose data files add up to more than the page's MAX_TOTAL_BYTES f
   assert.equal(calls.length, 1);
 });
 
+test("outside a secure context (no crypto.subtle) the sync fails with a reason and fetches nothing", async () => {
+  const real = globalThis.crypto;
+  Object.defineProperty(globalThis, "crypto", { value: {}, configurable: true, writable: true });
+  try {
+    const { r, calls } = await run(published());
+    failed(r, /HTTPS/);
+    assert.equal(calls.length, 0);
+  } finally {
+    Object.defineProperty(globalThis, "crypto", { value: real, configurable: true, writable: true });
+  }
+});
+
 test("the default base URL is the public bucket on the one CSP origin", () => {
   assert.equal(DEFAULT_BASE_URL, `${DATA_HOST}/storage/v1/object/public/published/`);
   assert.equal(new URL(DEFAULT_BASE_URL).origin, DATA_HOST);
