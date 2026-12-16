@@ -189,16 +189,8 @@ test("D2b the shipped ACKS constant is structurally valid and does not ack cveli
     "cvelist-data-lag is the owner's call, not acked in code",
   );
   assert.equal(ops.ACK_MAX_DAYS, 14);
-  // U7.4 adds the five issue-backlog rules; the lag rules and other-issues are never ackable.
-  assert.deepEqual(Object.keys(ops.ACKABLE).sort(), [
-    "cvelist-data-lag",
-    "invalid-records",
-    "invalid-signals",
-    "record-fetch-failures",
-    "unmapped-products",
-    "unparsed-versions",
-    "vendor-near-misses",
-  ]);
+  // U7.4 adds record-fetch-failures; the lag rules, other-issues and the warn-only issue rules are never ackable.
+  assert.deepEqual(Object.keys(ops.ACKABLE).sort(), ["cvelist-data-lag", "record-fetch-failures", "unmapped-products"]);
 });
 
 test("D2b cvelist-data-lag is ackable: WARN under the ceiling, FAIL when null, not reported, or above it", async () => {

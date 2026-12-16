@@ -1,7 +1,8 @@
 -- U7.4 monitoring columns of the ops-status snapshot (pgTAP, run by `supabase test db`). D-44, D-11 dated lines
 -- 2026-12-16. Spec for 0027_ops_monitoring.sql, which adds to public.ops_status (ops-status 1.4):
 --   oldest_unpublished_at         min(publish_log.ingested_at) of unstamped rows whose record is in scope and has a
---                                 CNA entry of a catalog vendor with no publish_vendor job held over 24 hours out
+--                                 CNA entry of a catalog vendor with no publish_vendor job held over 24 hours out,
+--                                 and that has changed since its newest stamped row was logged (review r1)
 --   index_last_at                 max(ops.publish_indexes.at)
 --   <kind>_over_24h               open issues of that kind first seen over 24 hours ago (unparsed_version,
 --                                 vendor_near_miss, invalid_record without the KEV not-pulled-in text,
@@ -14,7 +15,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(23);
+select plan(27);
 
 -- Runs a scalar query and returns it as text, or 'ERR <sqlstate> <message>'.
 create function pg_temp.val(q text) returns text
@@ -68,14 +69,14 @@ exception when others then
 end;
 $$;
 
--- True when oldest_unpublished_at (after a refresh) equals the ingested_at of the unstamped row for p_cve.
+-- True when oldest_unpublished_at (after a refresh) equals the oldest ingested_at of p_cve's unstamped rows.
 create function pg_temp.oldest_is(p_cve text) returns text
 language plpgsql as $$
 begin
   perform ops.refresh_status();
-  return pg_temp.val(format($q$select (s.oldest_unpublished_at = l.ingested_at)::text
-                                 from public.ops_status s, public.publish_log l
-                                where l.cve_id = %L and l.published_at is null$q$, p_cve));
+  return pg_temp.val(format($q$select (s.oldest_unpublished_at = (select min(l.ingested_at) from public.publish_log l
+                                                                   where l.cve_id = %L and l.published_at is null))::text
+                                 from public.ops_status s$q$, p_cve));
 exception when others then
   return 'ERR ' || sqlstate || ' ' || sqlerrm;
 end;
@@ -170,6 +171,44 @@ values ('publish_vendor', '{"vendor": "u74b"}', 'vendor:u74b', now() + interval 
 select is(pg_temp.oldest_is('CVE-2026-97403'), 'true',
   'M-P7 a change with a CNA entry of a held vendor and of a vendor that is not held is counted');
 
+-- Review r1 (DB-S2): ingest logs a change whose fetched record is unchanged (0007 v_same) and queues no publish
+-- job, so that row stays unstamped. The record has not changed since a row of it that a vendor publish stamped was
+-- logged, so the vendor file already holds its content: not lag. Ingest logs the change of a written record in the
+-- same transaction as last_changed_at, so that row's ingested_at equals it.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256, last_changed_at) values
+  ('CVE-2026-97406', 'since_2024', '{}'::jsonb, repeat('a', 64), now() - interval '10 hours');
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
+select 'CVE-2026-97406', 'cna', 'u74a', 'u74p', v.id, '[]'::jsonb, 'u74', repeat('b', 64) from public.vendors v where v.slug = 'u74a';
+insert into public.publish_log (cve_id, upstream_at, ingested_at, published_at) values
+  ('CVE-2026-97406', now() - interval '10 hours', now() - interval '10 hours', now() - interval '9 hours 50 minutes'),
+  ('CVE-2026-97406', now() - interval '6 hours', now() - interval '6 hours', null);
+
+select is(pg_temp.oldest_is('CVE-2026-97403'), 'true',
+  'M-P8 an unstamped row of a record unchanged since a stamped row of it was logged is not counted');
+
+-- The record changed 7 hours ago, after that stamped row was logged (its stamp, 5 hours ago, is later still: a
+-- publish that read the record before the change and uploaded after it). The file may not hold the change: counted.
+update public.cve_records set last_changed_at = now() - interval '7 hours' where cve_id = 'CVE-2026-97406';
+update public.publish_log set published_at = now() - interval '5 hours'
+ where cve_id = 'CVE-2026-97406' and published_at is not null;
+
+select is(pg_temp.oldest_is('CVE-2026-97406'), 'true',
+  'M-P9 an unstamped row of a record that changed after its stamped row was logged is counted, even when the stamp is later than the change');
+
+-- Review r1 (DB-N4): only a publish_vendor job for the record's own vendor holds it.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values
+  ('CVE-2026-97407', 'since_2024', '{}'::jsonb, repeat('a', 64));
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
+select 'CVE-2026-97407', 'cna', 'u74a', 'u74p', v.id, '[]'::jsonb, 'u74', repeat('b', 64) from public.vendors v where v.slug = 'u74a';
+insert into public.publish_log (cve_id, upstream_at, ingested_at) values
+  ('CVE-2026-97407', now() - interval '8 hours', now() - interval '8 hours');
+insert into public.jobs (kind, payload, dedup_key, run_after) values
+  ('publish_safe_versions', '{"vendor": "u74a"}', 'u74-safe-versions-held', now() + interval '30 days'),
+  ('publish_vendor', '{"vendor": "u74z"}', 'vendor:u74z', now() + interval '30 days');
+
+select is(pg_temp.oldest_is('CVE-2026-97407'), 'true',
+  'M-P10 a held job of another kind naming the vendor, and a held publish_vendor job for another slug, leave the change counted');
+
 -- --------------------------------------------------------------- index_last_at
 
 delete from ops.publish_indexes;
@@ -256,6 +295,19 @@ select is(
                    from pg_proc where oid = 'ops.refresh_status()'::regprocedure$q$),
   'true',
   'M-U3 ops.refresh_status() stays security definer with an empty search_path');
+
+-- Review r1 (DB-S1): a refresh_status() rebuilt from an older text loses a kind that a later migration allowed and
+-- handled. Every kind jobs_kind_check allows is named in refresh_status() (its handled-kind lists).
+select is(
+  pg_temp.val($q$select (count(*) > 0)::text || ' missing:' || coalesce(string_agg(' ' || k.kind, '' order by k.kind)
+                          filter (where pg_catalog.position(quote_literal(k.kind) in
+                                    pg_get_functiondef('ops.refresh_status()'::regprocedure)) = 0), '')
+                   from (select distinct m[1] as kind
+                           from pg_constraint c,
+                                regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') m
+                          where c.conrelid = 'public.jobs'::regclass and c.conname = 'jobs_kind_check') k$q$),
+  'true missing:',
+  'M-U4 every job kind jobs_kind_check allows is named in ops.refresh_status()');
 
 select * from finish();
 rollback;

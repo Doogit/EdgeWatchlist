@@ -3,9 +3,11 @@
 // ingest issues first seen over 24 hours ago for unparsed_version, vendor_near_miss, invalid_record (without the KEV
 // not-pulled-in text), invalid_signal, record_fetch_failed, and any other kind. The check adds ten rules:
 //   kev-lag (2 h), epss-lag (28 h), publish-lag (2 h), index-stale (2 h): liveness, never ackable;
-//   unparsed-versions, vendor-near-misses, invalid-records, invalid-signals, record-fetch-failures: any count fails,
-//   ackable with a ceiling; other-issues: any count fails, never ackable (an unknown kind means refresh_status is
-//   behind).
+//   unparsed-versions, vendor-near-misses, invalid-records, invalid-signals: any count prints a WARN line and never
+//   fails (review r1: nothing resolves these kinds automatically, and the record is already shown as unverified), not
+//   ackable; record-fetch-failures: any count fails, ackable with a ceiling (resolved automatically on pull-in);
+//   other-issues: any count fails, never ackable (an unknown kind means refresh_status is behind). A 1.4 body that
+//   omits a count fails its rule as "not reported", warn-only or not.
 // Ages are measured at the snapshot's generated_at, as cvelist-lag and queue-stale are. A server older than 1.4
 // prints a NOTE skip line for each new rule; a 1.4 server that omits a new field fails its rule as "not reported".
 // Offline: fetch and the clock are injected. Written before the build: red until ops-check.ts has the rules.
@@ -43,8 +45,16 @@ const ISSUE_FIELDS: [string, string][] = [
   ["other_issues_over_24h", "other-issues"],
 ];
 const NEW_FIELDS = ["oldest_unpublished_at", "index_last_at", ...ISSUE_FIELDS.map(([f]) => f)];
-const ACKABLE_NEW = ["unparsed-versions", "vendor-near-misses", "invalid-records", "invalid-signals", "record-fetch-failures"];
-const NEVER_ACKABLE = ["other-issues", "publish-lag", "index-stale", "kev-lag", "epss-lag"];
+// The ackable new rules, each with the one field its ceiling reads.
+const ACKABLE_NEW: [string, string][] = [["record-fetch-failures", "record_fetch_failed_over_24h"]];
+// Warn-only: a count prints WARN, never FAIL, and no ack applies.
+const WARN_ONLY: [string, string, string][] = [
+  ["unparsed-versions", "unparsed_version_over_24h", "unparsed_version"],
+  ["vendor-near-misses", "vendor_near_miss_over_24h", "vendor_near_miss"],
+  ["invalid-records", "invalid_record_over_24h", "invalid_record"],
+  ["invalid-signals", "invalid_signal_over_24h", "invalid_signal"],
+];
+const NEVER_ACKABLE = ["other-issues", "publish-lag", "index-stale", "kev-lag", "epss-lag", ...WARN_ONLY.map(([id]) => id)];
 
 // A healthy 1.4 status generated at GEN, with `over` applied (a key set to undefined is left out).
 function body(over: Record<string, unknown> = {}): string {
@@ -86,14 +96,18 @@ function parsed(over: Record<string, unknown> = {}): ops.OpsStatus {
 
 async function run(text: string, acks: unknown[] = []) {
   const lines: string[] = [];
+  let summary = "";
   const code = await ops.runOpsCheck({
     supabaseUrl: BASE,
     fetch: async () => new Response(text, { status: 200 }),
     now: () => NOW,
     log: (l: string) => lines.push(l),
     acks,
+    summary: (md: string) => {
+      summary += md;
+    },
   });
-  return { code, lines, log: lines.join("\n") };
+  return { code, lines, log: lines.join("\n"), summary };
 }
 
 function ack(rule: string, ceiling: number, over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -126,13 +140,10 @@ const FIRES: [string, Record<string, unknown>, RegExp][] = [
   ["epss-lag", { epss_last_ok_at: iso(GEN - 28 * HOUR - 1000) }, /behind|hours|min/],
   ["epss-lag", { epss_last_ok_at: iso(GEN + ops.FUTURE_SKEW_MS + 1000) }, /future/],
   ["publish-lag", { oldest_unpublished_at: iso(GEN - 2 * HOUR - 1000) }, /unpublished|publish/],
+  ["publish-lag", { oldest_unpublished_at: iso(GEN + ops.FUTURE_SKEW_MS + 1000) }, /future/],
   ["index-stale", { index_last_at: null }, /no index published/],
   ["index-stale", { index_last_at: iso(GEN - 2 * HOUR - 1000) }, /index/],
   ["index-stale", { index_last_at: iso(GEN + ops.FUTURE_SKEW_MS + 1000) }, /future/],
-  ["unparsed-versions", { unparsed_version_over_24h: 3 }, /3 open unparsed_version issues/],
-  ["vendor-near-misses", { vendor_near_miss_over_24h: 1 }, /1 open vendor_near_miss issue/],
-  ["invalid-records", { invalid_record_over_24h: 8 }, /8 open invalid_record issues/],
-  ["invalid-signals", { invalid_signal_over_24h: 2 }, /2 open invalid_signal issues/],
   ["record-fetch-failures", { record_fetch_failed_over_24h: 4 }, /4 open record_fetch_failed issues/],
   ["other-issues", { other_issues_over_24h: 1 }, /1 open issue of another kind/],
 ];
@@ -169,6 +180,7 @@ test("M3 at the threshold each rule passes: kev 2 h, epss 28 h, publish 2 h, ind
       parsed({
         kev_last_ok_at: iso(GEN + ops.FUTURE_SKEW_MS),
         epss_last_ok_at: iso(GEN + ops.FUTURE_SKEW_MS),
+        oldest_unpublished_at: iso(GEN + ops.FUTURE_SKEW_MS),
         index_last_at: iso(GEN + ops.FUTURE_SKEW_MS),
       }),
       NOW,
@@ -239,25 +251,34 @@ test("M6 parseStatus keeps the well-formed new fields on the status", () => {
   assert.equal(s.other_issues_over_24h, 0);
 });
 
-test("M7 an ack at the ceiling turns an issue rule into a WARN (exit 0); one over the ceiling fails", async () => {
-  const at = await run(body({ unparsed_version_over_24h: 354 }), [ack("unparsed-versions", 354)]);
-  assert.equal(at.code, 0, at.log);
-  assert.equal(lineFor(at.lines, "FAIL ").length, 0, at.log);
-  const w = lineFor(at.lines, "WARN unparsed-versions: ");
-  assert.equal(w.length, 1, at.log);
-  assert.ok(w[0].includes(`ACK until ${UNTIL}`), w[0]);
-  const over = await run(body({ unparsed_version_over_24h: 355 }), [ack("unparsed-versions", 354)]);
-  assert.equal(over.code, 1, over.log);
-  const f = lineFor(over.lines, "FAIL unparsed-versions: ");
-  assert.equal(f.length, 1, over.log);
-  assert.match(f[0], /above acknowledged ceiling 354/);
+// Each ackable new rule, moving only its own field: at the ceiling WARN (exit 0), ceiling + 1 FAIL.
+for (const [id, field] of ACKABLE_NEW) {
+  test(`M7 ${id}: an ack at the ceiling turns it into a WARN (exit 0); one over the ceiling fails`, async () => {
+    const at = await run(body({ [field]: 12 }), [ack(id, 12)]);
+    assert.equal(at.code, 0, at.log);
+    assert.equal(lineFor(at.lines, "FAIL ").length, 0, at.log);
+    const w = lineFor(at.lines, `WARN ${id}: `);
+    assert.equal(w.length, 1, at.log);
+    assert.ok(w[0].includes(`ACK until ${UNTIL}`), w[0]);
+    const over = await run(body({ [field]: 13 }), [ack(id, 12)]);
+    assert.equal(over.code, 1, over.log);
+    const f = lineFor(over.lines, `FAIL ${id}: `);
+    assert.equal(f.length, 1, over.log);
+    assert.match(f[0], /above acknowledged ceiling 12/);
+  });
+}
+
+test("M7 the ackable new rules are exactly record-fetch-failures", () => {
+  const ackable = Object.keys(ops.ACKABLE);
+  for (const [id] of ACKABLE_NEW) assert.ok(ackable.includes(id), id);
+  for (const id of NEVER_ACKABLE) assert.ok(!ackable.includes(id), id);
 });
 
 test("M8 validateAcks accepts an ack for each ackable issue rule", () => {
-  assert.deepEqual(ops.validateAcks(ACKABLE_NEW.map((id) => ack(id, 10))), []);
+  assert.deepEqual(ops.validateAcks(ACKABLE_NEW.map(([id]) => ack(id, 10))), []);
 });
 
-test("M8 validateAcks refuses an ack for other-issues and for each lag rule", () => {
+test("M8 validateAcks refuses an ack for other-issues, each lag rule and each warn-only issue rule", () => {
   for (const id of NEVER_ACKABLE) {
     const p = ops.validateAcks([ack(id, 10)]);
     assert.ok(
@@ -269,4 +290,39 @@ test("M8 validateAcks refuses an ack for other-issues and for each lag rule", ()
 
 test("M9 the shipped ACKS still validate", () => {
   assert.deepEqual(ops.validateAcks(ops.ACKS), []);
+});
+
+// Review r1: nothing resolves these kinds automatically, so a standing count is a to-do list, not a fault.
+for (const [id, field, kind] of WARN_ONLY) {
+  test(`M10 ${id} is warn-only: a count prints one WARN line naming it (log, annotation, summary) and the run exits 0`, async () => {
+    assert.match(ops.evaluate(parsed({ [field]: 3 }), NOW).join("\n"), new RegExp(`^${id}: 3 open ${kind} issues`));
+    const r = await run(body({ [field]: 3 }));
+    assert.equal(r.code, 0, r.log);
+    assert.equal(lineFor(r.lines, "FAIL ").length, 0, r.log);
+    const w = lineFor(r.lines, `WARN ${id}: `);
+    assert.equal(w.length, 1, r.log);
+    assert.match(w[0], new RegExp(`3 open ${kind} issues older than 24 hours`));
+    assert.equal(lineFor(r.lines, `::warning::WARN ${id}: `).length, 1, r.log);
+    assert.ok(r.summary.includes(`| WARN | ${id}: 3 open ${kind} issues`), r.summary);
+    // A large count is still only a warning.
+    const big = await run(body({ [field]: 100000 }));
+    assert.equal(big.code, 0, big.log);
+  });
+
+  test(`M10 ${id} with a count of 0 prints nothing`, async () => {
+    const r = await run(body({ [field]: 0 }));
+    assert.equal(r.code, 0, r.log);
+    assert.ok(!r.lines.some((l) => l.includes(`${id}:`)), r.log);
+  });
+}
+
+test("M10 a warn-only rule does not hide another rule's FAIL", async () => {
+  const r = await run(body({ unparsed_version_over_24h: 5, record_fetch_failed_over_24h: 1 }));
+  assert.equal(r.code, 1, r.log);
+  assert.deepEqual(
+    lineFor(r.lines, "FAIL ").map((l) => l.split(":")[0]),
+    ["FAIL record-fetch-failures"],
+    r.log,
+  );
+  assert.equal(lineFor(r.lines, "WARN unparsed-versions: ").length, 1, r.log);
 });
