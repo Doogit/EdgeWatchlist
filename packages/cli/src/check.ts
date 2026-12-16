@@ -7,10 +7,10 @@
 import { evaluate } from "../../matcher/src/evaluate.ts";
 import type { NormalizedEntry, Verdict, VerdictStatus } from "../../matcher/src/types.ts";
 import { type CsvWarning, keyOf, type UnverifiedRow, type ValidRow, parseInventoryCsv } from "./csv.ts";
-import { loadLocalFile } from "./local-data.ts";
+import { loadLocalFile, loadVendorData } from "./local-data.ts";
 import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
 import { MISSING_UNREADABLE, resolveRows } from "./resolve.ts";
-import { type IndexFileEntry, type LocalIndex, MISSING_REASON, type MissingRecord, readMissingRecords, sha256Hex, type Store } from "./sync.ts";
+import { type LocalIndex, MISSING_REASON, type MissingRecord, readMissingRecords, type Store } from "./sync.ts";
 
 export type VerdictCounts = Record<VerdictStatus, number>;
 
@@ -160,25 +160,12 @@ function catalogIndex(catalog: Record<string, unknown>): Map<string, Product> {
 }
 
 async function loadVendor(store: Store, index: LocalIndex, slug: string): Promise<VendorData> {
-  const entry: IndexFileEntry | undefined = index.files.find((f) => f.kind === "vendor" && f.name === slug);
-  if (!entry) {
-    return {
-      code: "vendor_file_missing",
-      reason: `the vendor's rules file is not held locally (it may no longer be published); ${RUN_SYNC}`,
-    };
-  }
-  const bytes = store.read(entry.path);
-  if (bytes === null || bytes.byteLength !== entry.bytes || (await sha256Hex(bytes)) !== entry.sha256) {
-    return { code: "vendor_file_mismatch", reason: `the vendor's rules file is missing or does not match the local index; ${RUN_SYNC}` };
-  }
+  // One vendor file, or a whole part set merged into one body (U3.12); the checks below run on that body.
+  const loaded = await loadVendorData(store, index, slug);
+  if (!loaded.ok) return { code: loaded.code, reason: loaded.reason };
   const invalid = { code: "vendor_file_invalid", reason: `the vendor's rules file is not in the expected form; ${RUN_SYNC}` };
-  let data: unknown;
-  try {
-    data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
-    return invalid;
-  }
-  if (!isObj(data) || typeof data.schema_version !== "string") return invalid;
+  const data = loaded.data;
+  if (typeof data.schema_version !== "string") return invalid;
   const major = /^([1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(data.schema_version)?.[1];
   if (major !== undefined && major !== "1") {
     return { code: "vendor_file_invalid", reason: "the vendor's rules file is from a newer data version; update the CLI" };

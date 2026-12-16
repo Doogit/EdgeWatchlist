@@ -41,6 +41,7 @@ export interface FileRef {
   path: string; // v1/vendors/<slug>.<sha16>.json or v1/<kind>.<sha16>.json
   sha256: string; // 64 hex, of the exact bytes uploaded
   bytes: number; // byte length of the exact bytes uploaded
+  parts?: number | null; // a vendor-part file's part count (0025); absent for every other kind
 }
 
 export interface IndexRecord {
@@ -150,7 +151,7 @@ export interface SafeVersionSource {
 }
 
 export interface PublishDb {
-  loadVendor(slug: string): Promise<VendorSource | null>;
+  loadVendor(slug: string, part?: number, parts?: number): Promise<VendorSource | null>;
   loadSignals(): Promise<SignalRow[]>;
   loadCatalog(): Promise<CatalogSource>;
   loadSafeVersionSource(product: string): Promise<SafeVersionSource | null>;
@@ -485,17 +486,23 @@ export function makeWorld(
   };
 
   const db: PublishDb = {
-    loadVendor(slug) {
+    // 0025: part `part` of `parts` (ops.vendor_part: 1 + CVE number mod parts); the vendor's CNA entries (rules []
+    // when unmapped) and every non-CNA entry; no other vendor's CNA entry.
+    loadVendor(slug, part = 1, parts = 1) {
       const v = catalog.vendors.find((x) => x.slug === slug);
       if (!v) return Promise.resolve(null);
-      const mine = [...records.values()].filter((s) => hasCnaOf(s, v.id));
+      const keyOf = (id: string) => 1 + Number(BigInt(id.split("-")[2]) % BigInt(parts));
+      const mine = [...records.values()].filter((s) => hasCnaOf(s, v.id) && keyOf(s.cve.cve_id) === part);
       const ids = new Set(mine.map((s) => s.cve.cve_id));
+      const entries = mine.flatMap((s) => structuredClone(s.entries))
+        .filter((e) => e.container !== "cna" || e.vendor_id === v.id)
+        .map((e) => (e.container === "cna" && e.product_id === null ? { ...e, rules: [] } : e));
       return Promise.resolve({
         vendor: { id: v.id, slug: v.slug, own_filer_org_ids: v.ownFilerOrgIds },
         products: rev(products.filter((p) => p.vendorId === v.id).map((p) => ({ id: p.id, slug: p.slug, retired: p.retired }))),
         records: rev(mine.map((s) => structuredClone(s.cve))),
-        entries: rev(mine.flatMap((s) => structuredClone(s.entries))),
-        unmapped: rev(vendorUnmapped(v.id)),
+        entries: rev(entries),
+        unmapped: rev(vendorUnmapped(v.id).filter((u) => keyOf(u.cve_id) === part)),
         log_ids: rev(w.publishLog.filter((l) => l.published_at === null && ids.has(l.cve_id)).map((l) => l.id)),
       });
     },

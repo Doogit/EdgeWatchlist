@@ -9,6 +9,7 @@ import type { CheckDevice, CheckItem, CheckResult, StateStep, StateWriter } from
 import { keyOf, type ValidRow } from "./csv.ts";
 import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
 import { checkPerms } from "./dirs.ts";
+import { loadVendorData } from "./local-data.ts";
 import { readLocalIndex, sha256Hex, type Store } from "./sync.ts";
 
 export const STATE_SCHEMA_VERSION = "1.0";
@@ -471,19 +472,23 @@ async function readVendorIds(
     return { withdrawn, byVendor: null, catalog: null, published };
   }
   if (!index) return { withdrawn, byVendor: null, catalog: null, published };
-  for (const f of index.files ?? []) if (f.kind === "vendor") published.add(f.name);
+  // A vendor is published as one vendor file or as a part set (U3.12).
+  for (const f of index.files ?? []) {
+    if (f.kind === "vendor") published.add(f.name);
+    else if (f.kind === "vendor-part" && isStr(f.vendor)) published.add(f.vendor);
+  }
   const catalog = await readCatalogVendors(store, index);
   // A vendor out of sync is not read (D-59); the devices of a vendor whose file cannot be used are unverified in
   // the check itself and are skipped by the vanished sweep (`noVanishSweep`), so it does not blind other vendors.
   const outOfSync = new Set(Array.isArray(index.out_of_sync) ? index.out_of_sync : []);
-  for (const f of index.files ?? []) {
-    if (f.kind !== "vendor" || outOfSync.has(f.name)) continue;
+  for (const slug of published) {
+    if (outOfSync.has(slug)) continue;
     try {
-      const bytes = store.read(f.path);
-      if (bytes === null || bytes.byteLength !== f.bytes || (await sha256Hex(bytes)) !== f.sha256) continue;
-      const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      const loaded = await loadVendorData(store, index, slug);
+      if (!loaded.ok) continue;
+      const data = loaded.data;
       // A file the check rejects (vendor_file_invalid) is trusted for nothing here: no withdrawn mark, no presence.
-      if (!vendorFileValid(data, f.name)) continue;
+      if (!vendorFileValid(data, slug)) continue;
       // Per CVE, the products its entries name; null (any product) for a withdrawn CVE and for a CVE listed under
       // an unmapped product string, which `check` applies to every device of the vendor (D-13).
       const present = new Map<string, Set<string> | null>();
@@ -497,7 +502,7 @@ async function readVendorIds(
       for (const u of data.unmapped_products as Record<string, unknown>[]) {
         for (const id of Array.isArray(u.cves) ? (u.cves as string[]) : []) if (present.has(id)) present.set(id, null);
       }
-      byVendor.set(f.name, present);
+      byVendor.set(slug, present);
     } catch {
       // An unreadable file makes its devices unverified in the check itself; the mark waits for a good copy.
     }

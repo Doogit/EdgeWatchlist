@@ -78,8 +78,10 @@ type Obj = Record<string, unknown>;
 const CATALOG = [ciscoCat, fortinetCat, sonicwallCat] as unknown as CatalogFile[];
 const COVERAGE = { since: "2024-01-01", plus_kev: true };
 const SIX = ["publish_vendor", "publish_signals", "publish_catalog", "publish_safe_versions", "publish_index", "collect_old_files"];
-// ARCHITECTURE 4.1: the CLI's path allowlist for fetched kinds.
-const CLI_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+// ARCHITECTURE 4.1: the CLI's path allowlist for fetched kinds (U3.12 adds vendor-parts/<slug>.p<n>).
+const CLI_PATH = /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+// U3.12: cisco is published as 8 parts (VENDOR_PARTS); CVE-2026-20191 is in part 1 + 20191 % 8 = 8.
+const CISCO_PART = "cisco.p8";
 const FORTI = "CVE-2025-62675";
 const SONIC = "CVE-2026-107154";
 const CISCO = "CVE-2026-20191";
@@ -173,9 +175,11 @@ Deno.test("K2 held publish jobs are released: the worker claims with every publi
     const j = must(w.jobs.find((x) => x.id === id));
     eq([j.status, j.claims], ["done", 1], `held job ${j.kind} ${JSON.stringify(j.payload)}`);
   }
-  for (const v of ["cisco", "fortinet", "sonicwall"]) {
+  for (const v of ["fortinet", "sonicwall"]) {
     eq(w.puts.filter((p) => p.path.startsWith(`v1/vendors/${v}.`)).length, 1, `${v} published once`);
   }
+  eq(w.puts.filter((p) => p.path.startsWith("v1/vendor-parts/cisco.p")).length, 8, "cisco published once, as its 8 parts");
+  eq(w.puts.filter((p) => p.path.startsWith("v1/vendors/cisco.")).length, 0, "no whole cisco file");
   eq(w.jobs.filter((j) => j.status !== "done").map((j) => j.kind), [], "every job drained");
 });
 
@@ -201,7 +205,8 @@ Deno.test("K3 the anon-check selftest row (a publish_index job) is never handled
 Deno.test("I1 index.json names only files that exist, with their real sha256 and size, at allowlisted paths", async () => {
   const { w } = await drained();
   const idx = index(w);
-  eq(idx.files.filter((f) => f.kind === "vendor").map((f) => f.name).sort(), ["cisco", "fortinet", "sonicwall"], "vendor files");
+  eq(idx.files.filter((f) => f.kind === "vendor").map((f) => f.name).sort(), ["fortinet", "sonicwall"], "vendor files");
+  eq(idx.files.filter((f) => f.kind === "vendor-part").map((f) => f.name), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `cisco.p${n}`), "cisco's part files");
   for (const k of ["catalog", "signals", "safe-versions"]) eq(idx.files.filter((f) => f.kind === k).length, 1, `one ${k} file`);
   eq(new Set(idx.files.map((f) => `${f.kind}/${f.name}`)).size, idx.files.length, "(kind, name) unique");
   for (const f of idx.files) {
@@ -213,6 +218,7 @@ Deno.test("I1 index.json names only files that exist, with their real sha256 and
     ok(CLI_PATH.test(f.path), `${f.path} matches the CLI allowlist`);
     eq(f.path.split(".").slice(-2)[0], sha.slice(0, 16), `${f.path} is named by its own hash`);
     if (f.kind === "vendor") ok(f.path.startsWith(`v1/vendors/${f.name}.`), `${f.path} is under its vendor slug`);
+    else if (f.kind === "vendor-part") ok(f.path.startsWith(`v1/vendor-parts/${f.name}.`), `${f.path} is under its part name`);
     else ok(f.path.startsWith(`v1/${f.kind}.`), `${f.path} is under its kind`);
   }
 });
@@ -295,7 +301,8 @@ Deno.test("I8 publish_index puts and records nothing while catalog, signals or s
   const h = makePublishHandlers(deps(w));
   const ref = (kind: string, c: string) => ({ kind, name: kind, path: `v1/${kind}.${c.repeat(16)}.json`, sha256: c.repeat(64), bytes: 2 });
   await w.db.setCurrentFile(ref("signals", "a"));
-  await w.db.setCurrentFile({ kind: "vendor", name: "cisco", path: `v1/vendors/cisco.${"b".repeat(16)}.json`, sha256: "b".repeat(64), bytes: 2 });
+  // A vendor not split (VENDOR_PARTS): a split vendor's vendor row is never listed (U3.12 review r1).
+  await w.db.setCurrentFile({ kind: "vendor", name: "fortinet", path: `v1/vendors/fortinet.${"b".repeat(16)}.json`, sha256: "b".repeat(64), bytes: 2 });
   await h.publish_index(job("publish_index", {}));
   await w.db.setCurrentFile(ref("catalog", "c"));
   await h.publish_index(job("publish_index", {}, 901));
@@ -463,12 +470,12 @@ Deno.test("V6 an ADP entry naming the vendor of the record's CNA entry is publis
 
 Deno.test("V3 a withdrawn record stays in its vendor file as withdrawn and is never deleted", async () => {
   const { w, handlers } = await drained();
-  const firstPath = must(index(w).files.find((f) => f.kind === "vendor" && f.name === "cisco")).path;
-  eq(cveOf(file(w, "vendor", "cisco"), CISCO).state, "published", "published first");
+  const firstPath = must(index(w).files.find((f) => f.kind === "vendor-part" && f.name === CISCO_PART)).path;
+  eq(cveOf(file(w, "vendor-part", CISCO_PART), CISCO).state, "published", "published first");
   await w.ingest(rejectedRec, "2026-12-01T09:00:00Z");
   queueVendor(w, "cisco");
   await w.drain(handlers);
-  const c = cveOf(file(w, "vendor", "cisco"), CISCO);
+  const c = cveOf(file(w, "vendor-part", CISCO_PART), CISCO);
   eq([c.state, c.withdrawn_at, c.entries], ["withdrawn", "2026-11-25T10:00:00.000Z", []], "withdrawn, with its date, no entries");
   // 0007 keeps the stored CVSS columns but replaces raw with the REJECTED record, so the per-container views are
   // gone; the stored single set must not survive alone either (review r2).
@@ -491,7 +498,7 @@ Deno.test("V3b a withdrawn record keeps its stored entries (0007), yet publishes
   queueVendor(w, "cisco");
   await w.drain(handlers);
   eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
-  eq(cveOf(file(w, "vendor", "cisco"), CISCO).entries, [], "no entries published for the withdrawn record");
+  eq(cveOf(file(w, "vendor-part", CISCO_PART), CISCO).entries, [], "no entries published for the withdrawn record");
   for (const r of rowsOf()) eq(r.cves, 0, `cisco-catalyst-center ${r.train} counts no withdrawn CVE`);
 });
 
@@ -841,7 +848,7 @@ Deno.test("C6 the fake keeps the first object on a write-once repeat put, as Sto
 
 Deno.test("X1 a safe-versions backlog does not hold back the index or another vendor's publish (review r2, D-11)", async () => {
   const P = publish as unknown as Record<string, unknown>;
-  eq(P.HEAVY_KINDS, ["publish_vendor", "publish_safe_versions"], "the kinds after which a run stops (index.ts stopAfter)");
+  eq(P.HEAVY_KINDS, ["publish_vendor", "publish_vendor_part", "publish_safe_versions"], "the kinds after which a run stops (index.ts stopAfter)");
   eq(P.CLAIM_LAST_KINDS, ["publish_safe_versions"], "the kinds a run claims only when nothing else is pending (index.ts claimLast)");
   const w = makeWorld(CATALOG);
   await w.ingest(ciscoRec, "2026-11-30T12:00:00Z");
@@ -865,7 +872,10 @@ Deno.test("X1 a safe-versions backlog does not hold back the index or another ve
   for (let i = 0; i < 200 && w.jobs.some((j) => j.status === "pending"); i++) await invoke();
   eq(w.jobs.filter((j) => j.status === "pending").length, 0, "the first publish drained");
   queueVendor(w, "cisco");
-  await invoke();
+  // U3.12: cisco is split, so its publish_vendor queues 8 part jobs, each a heavy run of its own, ahead of the backlog.
+  const partsPending = () => w.jobs.some((j) => (j.kind === "publish_vendor" || j.kind === "publish_vendor_part") && j.status === "pending");
+  for (let i = 0; i < 20 && partsPending(); i++) await invoke();
+  ok(!partsPending(), "cisco's part jobs ran");
   ok(pendingSv() > 20, `cisco's per-product jobs are queued (${pendingSv()})`);
   await w.ingest(fortinetRec, "2026-11-30T12:05:00Z");
   queueVendor(w, "fortinet"); // ingest queues the next vendor a minute later
@@ -1103,7 +1113,9 @@ Deno.test("V10 a container whose picked-version metrics cannot be held gives cvs
   await cw.ingest(rej, "2026-12-01T09:00:00Z");
   queueVendor(cw, "cisco");
   await cw.drain(handlers);
-  const c = cveOf(file(cw, "vendor", "cisco"), CISCO);
+  // Cisco is published as parts (U3.12); the part body is the vendor 1.1 body.
+  const c = cveOf(file(cw, "vendor-part", CISCO_PART), CISCO);
+  eq(c.state, "withdrawn", "withdrawn: the part holds the withdrawn record");
   ok(!("cvss_cna_invalid" in c) && !("cvss_adp_invalid" in c), "withdrawn: no flag");
 });
 

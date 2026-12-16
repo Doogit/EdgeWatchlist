@@ -100,7 +100,7 @@ they run with no network and `--cached-only`.
 
 - a method other than GET;
 - a path not in `ALLOWED_PATHS`: `/v1/index.json` and the content-addressed data files from
-  ARCHITECTURE 4.1 (`/v1/(vendors/<vendor>|catalog|signals|safe-versions).<16 hex>.json`);
+  ARCHITECTURE 4.1 (`/v1/(vendors/<vendor>|vendor-parts/<vendor>.p<n>|catalog|signals|safe-versions).<16 hex>.json`);
 - a path the pattern accepts but the recorder does not serve (a made-up hash, or a product and
   version in the vendor slug);
 - a query string (even an empty `?`) or a fragment;
