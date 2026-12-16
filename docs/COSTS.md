@@ -16,6 +16,8 @@ A realistic pilot budget is $0 to $10 a month. The cost that grows with success 
 
 ## Supabase
 
+The project ran on Free until 2026-12-16 and is now on Pro (D-44); this table is kept for reference.
+
 | Limit on Free | Value | Source |
 |---|---|---|
 | Database size | 500 MB per project | supabase.com pricing page |
