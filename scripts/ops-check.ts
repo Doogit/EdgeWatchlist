@@ -4,7 +4,7 @@
 // verify_jwt = false) and exits 1 when any rule fails, so GitHub emails the
 // owner. A rule with a valid acknowledgement (ACKS, below) prints WARN and does
 // not fail while it is within its ceiling and window, so a run whose only
-// problems are acknowledged exits 0. The request is the D-44 keepalive.
+// problems are acknowledged exits 0. The request was the D-44 keepalive on Free; on Pro it is only the health read.
 //
 //   SUPABASE_URL=https://<ref>.supabase.co npx tsx ops-check.ts   (ops-check.yml)
 //
