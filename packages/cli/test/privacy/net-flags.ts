@@ -22,7 +22,7 @@ const grepRan = (what: string) =>
 // in a second invocation with bare read and write, no env and no net. The local `deno task test` stays
 // unscoped on purpose: the temp dir differs per OS, and CI is where the scope is enforced.
 export const CLI_READ =
-  "packages/cli,packages/matcher/fixtures,catalog/vendors,docs/csv-spec.md,docs/research/data,apps/web/src/config.ts,.github/workflows,.github/actions,/tmp";
+  "packages/cli,packages/matcher/fixtures,packages/matcher/src,packages/display/src,catalog/vendors,docs/csv-spec.md,docs/research/data,apps/web/src/config.ts,.github/workflows,.github/actions,/tmp";
 export const UNSCOPED_TEST = /\.unscoped\.test\.ts$/;
 export const CLI_RUN = [
   "set -euo pipefail",

@@ -64,14 +64,16 @@ if ! grep -q AF_UNIX "$trace"; then
 fi
 echo "connect canaries (AF_INET, AF_UNIX): recorded"
 
-# 2. The CLI, as the calling user, with a clean environment.
+# 2. The CLI, as the calling user, with a clean environment. HOME is cli_home (the caller's, unless a
+# case below gives the CLI a machine of its own).
 fail=0
+cli_home=$home
 run_cli() { # expected-exit expected-output-fragment args...
   local want=$1 expect=$2 status=0 out
   shift 2
   out=$(strace -f -qq -e trace=connect,sendto,sendmsg,sendmmsg -o "$trace" \
     setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
-    env -i HOME="$home" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 \
+    env -i HOME="$cli_home" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 \
     timeout 60 "$deno_bin" run --config "$root/packages/cli/deno.json" \
     --allow-net --allow-read --allow-write \
     --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME \
@@ -129,4 +131,45 @@ run_cli 0 "Acknowledged CVE-2025-0001" --state-dir "$state_dir" ack Acme fw-01 C
 [ -f "$state_dir/acme.json.bak" ] || { echo "no-network run: ack wrote no .bak" >&2; fail=1; }
 rm -f "$state_dir"/acme.json "$state_dir"/acme.json.bak
 rmdir "$state_dir"
+
+# 3. CSV in, results out (U4.11b): check on synced data, with an inventory whose client, device and
+# model cells carry a canary, in a machine of its own (a temp HOME). It must exit 0 and write the
+# per-client output files with no network, and afterwards the canary (any case: file names are
+# lowercased) may be only in the state folder and the inventory: not in the data folder, nowhere else
+# in the machine, and in no file under /tmp, /var/tmp or the repo root (the CLI's working folder)
+# written during the run, in its content or its name.
+canary=Qz7canaryX41
+machine=$(mktemp -d)
+chown "$uid:$gid" "$machine"
+chmod 700 "$machine"
+data_dir="$machine/.local/share/edge-watchlist"
+check_state="$machine/.local/state/edge-watchlist"
+setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
+  env -i HOME="$machine" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 \
+  timeout 60 "$deno_bin" run --config "$root/packages/cli/deno.json" --cached-only \
+  --allow-read="$machine" --allow-write="$machine" \
+  "$root/packages/cli/test/privacy/seed-synced.ts" "$data_dir"
+inventory="$machine/inventory.csv"
+printf '%s\n' "client,device,vendor,product,version,model,internet_facing,criticality" \
+  "Acme $canary,fw-$canary,Fortinet,FortiOS,7.2.5,60F-$canary,yes,high" \
+  "Beta $canary,gw-$canary,SonicWall,SonicOS,7.3.0-7012,,,medium" > "$inventory"
+chown "$uid:$gid" "$inventory"
+stamp=$(mktemp)
+cli_home=$machine
+run_cli 0 "Output: $check_state/output (4 files)." check --inventory "$inventory"
+cli_home=$home
+ls "$check_state"/output/*.json "$check_state"/output/*.csv >/dev/null \
+  || { echo "no-network run: check wrote no per-client output" >&2; fail=1; }
+leaks=$({ grep -rlis -- "$canary" "$machine" || true
+  find /tmp /var/tmp "$root" -xdev -type f -newer "$stamp" ! -path "$machine/*" ! -path "$trace" -exec grep -lis -- "$canary" {} + 2>/dev/null || true
+  find /tmp /var/tmp "$root" -xdev -newer "$stamp" ! -path "$machine/*" -iname "*$canary*" -print 2>/dev/null || true
+  find "$machine" -iname "*$canary*" -print; } | grep -v -e "^$check_state/" -e "^$inventory\$" || true)
+if [ -n "$leaks" ]; then
+  echo "no-network run: the canary is outside the user's state folder:" >&2
+  printf '%s\n' "$leaks" >&2
+  fail=1
+fi
+grep -rqis -- "$canary" "$check_state" || { echo "no-network run: the canary is not in the state folder; the check did not run on it" >&2; fail=1; }
+rm -f "$stamp"
+echo "check CSV in, results out: canary only in the state folder -> $([ -z "$leaks" ] && echo ok || echo FAIL)"
 exit "$fail"
