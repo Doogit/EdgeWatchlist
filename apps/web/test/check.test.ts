@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   checkDevices,
   type DeviceRow,
@@ -198,6 +200,36 @@ test("a device file with more than MAX_DEVICES devices is refused with a reason"
   assert.equal(openDeviceFile(JSON.stringify({ schema_version: "1.0", devices: new Array(MAX_DEVICES).fill(0) })).ok, true);
 });
 
+test("a row the check accepts survives a save and open: lengths are counted after the trim, in code points", () => {
+  const list: DeviceRow[] = [
+    { ...ROW, version: `7.4.8${" ".repeat(100)}` },
+    { ...ROW, product: "😀".repeat(200) },
+    { ...ROW, name: "😀".repeat(200) },
+  ];
+  for (const d of checkDevices(syncOf(), list, NOW).devices) assert.notEqual(d.code, "row_invalid");
+  const r = openDeviceFile(saveDeviceFile(list));
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.deepEqual(r.rejected, []);
+    assert.deepEqual(r.devices, list);
+  }
+});
+
+// A full device file must not freeze the page: with many devices the per-CVE tables are drawn only when a
+// device is opened; a short list shows them at once.
+test("results for a full device file draw no per-CVE rows until a device is opened; a short list draws them", async () => {
+  const { Results } = await import("../src/check-page.tsx");
+  const draw = (n: number) => {
+    const r = checkDevices(syncOf(), Array.from({ length: n }, () => ROW), NOW);
+    return renderToStaticMarkup(createElement(Results, { devices: r.devices, counts: r.counts }));
+  };
+  const rowsOf = (html: string) => (html.match(/<td>CVE-/g) ?? []).length;
+  assert.equal(rowsOf(draw(3)), 3, "a short list shows each device's CVEs");
+  const big = draw(20_000);
+  assert.equal(rowsOf(big), 0, "a full list draws no CVE rows up front");
+  assert.equal((big.match(/<summary>/g) ?? []).length, 20_000, "every device is still listed, with its counts");
+});
+
 test("an overlong product or name in a device file is flagged with its position", () => {
   const devices = [{ ...ROW, product: "p".repeat(201) }, { ...ROW, name: "n".repeat(201) }, { ...ROW, name: 5 }];
   const r = openDeviceFile(JSON.stringify({ schema_version: "1.0", devices }));
@@ -270,17 +302,40 @@ test("typing a canary version changes no location or history and makes no reques
   assert.deepEqual(touched, []);
 });
 
-// Comments are stripped first, so a word in a comment neither fails the scan nor hides code. sync.ts is the
-// one file that fetches; it takes no input from the page (D-53) and has its own tests.
-const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+// Comments are stripped first, skipping string and template text (so `//` or `/*` inside a string is not
+// taken for a comment), so a word in a comment neither fails the scan nor hides code. Regex literals are not
+// tracked; none in the scanned files holds a quote or `//`. sync.ts is the one file that fetches; it takes
+// no input from the page (D-53) and has its own tests.
+function stripComments(s: string): string {
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "/" && s[i + 1] === "/") {
+      while (i < s.length && s[i] !== "\n") i++;
+    } else if (c === "/" && s[i + 1] === "*") {
+      const end = s.indexOf("*/", i + 2);
+      i = end < 0 ? s.length : end + 2;
+    } else if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < s.length && s[j] !== c && !(c !== "`" && s[j] === "\n")) j += s[j] === "\\" ? 2 : 1;
+      out += s.slice(i, j + 1);
+      i = j + 1;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
 const DENY = [
   /\blocation\b/,
   /\bhistory\b/,
   /useNavigate|useSearchParams|navigate\(/,
-  /\bfetch\s*[(,);]|[=:]\s*fetch\b|\.fetch\b/, // a call or a reference, not the word in a message
-  /sendBeacon|XMLHttpRequest|WebSocket|EventSource|new Image\b/,
+  /\bfetch\s*[(,);]|[=:]\s*fetch\b|\.fetch\b|\[\s*["'`]fetch["'`]\s*\]/, // a call or a reference, not the word in a message
+  /sendBeacon|XMLHttpRequest|WebSocket|EventSource|new Image\b|new Worker\b|\bnavigator\.|window\.open|\bimport\(/,
   /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b/,
-  /\bhref=\{|\bsrc=\{|\baction=/,
+  /\bhref=\{|\bsrc=|\baction=|<iframe|<img\b/,
   /dangerouslySetInnerHTML|innerHTML/,
 ];
 
@@ -303,9 +358,23 @@ test("the source scan catches a request hidden after a comment, and ignores a wo
   assert.equal(hit("<a href={url}>x</a>"), true);
   assert.equal(hit("const deps = { fetch: globalThis.fetch };"), true);
   assert.equal(hit('const m = "reload the page to fetch the data again";'), false);
+  assert.equal(hit('const a = "a//b"; fetch(u);'), true, "// inside a string is not a comment");
+  assert.equal(hit('const a = "/*"; fetch(u); const b = "*/";'), true, "/* inside a string is not a comment");
+  for (const s of ['globalThis["fetch"](u)', '<img src="https://x/a.png" />', "<iframe />", "window.open(u)", "await import(u)", "new Worker(u)", "navigator.clipboard"]) {
+    assert.equal(hit(s), true, s);
+  }
 });
 
-// ---------------------------------------------------------------- the sync's deadline and cancel (P-4)
+test("every text input on the check page asks the browser not to keep what is typed", () => {
+  const text = stripComments(readFileSync(new URL("../src/check-page.tsx", import.meta.url), "utf8"));
+  const inputs = text.match(/<input\b[^>]*>/g) ?? [];
+  const typed = inputs.filter((i) => !/type="file"/.test(i));
+  assert.ok(typed.length >= 3, "the version, name and row version inputs are found");
+  for (const i of typed) assert.match(i, /autoComplete="off"/, i);
+  for (const f of text.match(/<form\b[^>]*>/g) ?? []) assert.match(f, /autoComplete="off"/, f);
+});
+
+// ---------------------------------------------------------------- the sync's deadline and cancel
 
 const hangingFetch = (seen: AbortSignal[]): typeof fetch =>
   ((_url: unknown, init?: RequestInit) => {

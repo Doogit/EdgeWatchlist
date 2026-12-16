@@ -231,6 +231,23 @@ test("unmapped lists across parts merge as in the CLI (D-13), a part with no lis
   assert.ok(cli.some((d: Json) => d.code === "unmapped_product"), "the no-list string reaches the devices");
 });
 
+test("repeated devices (same product and version, other spellings) give the same results as the CLI", async () => {
+  const data = buildData();
+  const [cisco] = data.vendors.get("cisco") ?? [];
+  cisco.unmapped_products = [{ product_raw: "Cisco Something" }];
+  const forti = SAMPLE[0];
+  const nx = SAMPLE.find((r) => /NX-OS/.test(r.product)) as DeviceRow;
+  const rows: DeviceRow[] = [
+    forti,
+    { ...forti, vendor: forti.vendor.toUpperCase(), product: ` ${forti.product.toLowerCase()} ` },
+    forti,
+    nx,
+    { ...nx, vendor: `${nx.vendor} ` },
+  ];
+  const cli = await assertSame(data, rows);
+  assert.equal(cli[3].code, "unmapped_product", "a vendor whose unmapped string has no CVE list is reached");
+});
+
 test("rows with blanks around or inside their fields give the same results as the CLI", async () => {
   const rows: DeviceRow[] = [
     { vendor: "Fortinet ", product: "\tFortiOS", version: " 7.4.8 " },
