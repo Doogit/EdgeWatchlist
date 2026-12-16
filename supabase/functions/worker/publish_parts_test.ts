@@ -18,8 +18,9 @@ type Obj = Record<string, unknown>;
 type Handler = (job: Job) => Promise<void>;
 const P = publish as unknown as Record<string, unknown>;
 const CATALOG = [ciscoCat, fortinetCat, sonicwallCat] as unknown as CatalogFile[];
-// Today's publish_vendor output for fortinet in the three-record world below (computed 2026-12-16 from c714198).
-const FORTI_GOLDEN = { path: "v1/vendors/fortinet.e7d93be7e8b1be22.json", bytes: 3551, sha256: "e7d93be7e8b1be222384c9875def13f86c2e0213f9b33e6f49b9ca1a239359a2" };
+// Today's publish_vendor output for fortinet in the three-record world below (computed 2026-12-16 from c714198, sha
+// e7d93be7e8b1be22...; re-pinned after merging vendor 1.1 from 901cd87: the same bytes with schema_version "1.1").
+const FORTI_GOLDEN = { path: "v1/vendors/fortinet.1481688fa73c4c8e.json", bytes: 3551, sha256: "1481688fa73c4c8eb105269c85ab4c1bf3b750d0dda800d9c23ee8b1001f824b" };
 
 function eq(got: unknown, want: unknown, what: string): void {
   const g = JSON.stringify(got);

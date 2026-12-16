@@ -182,22 +182,31 @@ test("vendor 1.1: cvss_cna_invalid output validates against every vendor 1.x sch
 
   const rec = readJson("supabase/functions/ingest-cves/fixtures/fortinet-CVE-2025-62675.json") as { containers: { cna: { metrics: unknown[] } } };
   rec.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: "" } }];
+  // U3.12: Cisco is published as parts, whose body is the vendor 1.1 body; its record gets CVSS that cannot be
+  // published in both containers, so the part carries both flags.
+  const cisco = readJson("supabase/functions/ingest-cves/fixtures/cisco-CVE-2026-20191.json") as {
+    containers: { cna: { metrics: unknown[] }; adp: { metrics: unknown[] }[] };
+  };
+  cisco.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseScore: 11, vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" } }];
+  cisco.containers.adp[0].metrics.push({ cvssV3_1: { version: "3.1", baseScore: 7.5, vectorString: "" } });
   const w = makeWorld(["cisco", "fortinet", "sonicwall"].map((v) => readJson(`catalog/vendors/${v}.json`)) as CatalogFile[]);
   await w.ingest(rec, "2026-11-30T10:00:00Z");
-  for (const f of ["sonicwall-CVE-2026-107154", "cisco-CVE-2026-20191"]) {
-    await w.ingest(readJson(`supabase/functions/ingest-cves/fixtures/${f}.json`), "2026-11-30T10:00:00Z");
-  }
+  await w.ingest(readJson("supabase/functions/ingest-cves/fixtures/sonicwall-CVE-2026-107154.json"), "2026-11-30T10:00:00Z");
+  await w.ingest(cisco, "2026-11-30T10:00:00Z");
   for (const v of ["cisco", "fortinet", "sonicwall"]) queueVendor(w, v);
   const handlers = makePublishHandlers?.({ storage: w.storage, db: w.db, now: w.now, latestCliVersion: "0.1.0", buildSafeVersionTable: w.table });
   await w.drain(handlers as Record<string, Handler>);
   assert.deepEqual(w.jobs.filter((j) => j.status === "failed").map((j) => `${j.kind}: ${j.last_error}`), [], "no job failed");
 
   const vendors = w.puts.filter((p) => p.path.startsWith("v1/vendors/"));
-  assert.equal(vendors.length, 3, "three vendor files");
-  for (const p of vendors) {
+  assert.equal(vendors.length, 2, "two vendor files (fortinet, sonicwall; cisco is published as parts)");
+  const parts = w.puts.filter((p) => p.path.startsWith("v1/vendor-parts/"));
+  assert.equal(parts.length, 8, "cisco is published as 8 parts");
+  let ciscoFlagged = 0;
+  for (const [kind, p] of [...vendors.map((p) => ["vendor", p] as const), ...parts.map((p) => ["vendor-part", p] as const)]) {
     const data = JSON.parse(textOf(p.body)) as { schema_version: string; cves: Record<string, unknown>[] };
-    for (const s of schemasOf("vendor")) assert.deepEqual(validate(s, data), [], `${p.path} against ${s}`);
-    const declared = join(SCHEMA_DIR, `vendor.${data.schema_version}.schema.json`);
+    for (const s of schemasOf(kind)) assert.deepEqual(validate(s, data), [], `${p.path} against ${s}`);
+    const declared = join(SCHEMA_DIR, `${kind}.${data.schema_version}.schema.json`);
     const root = JSON.parse(readFileSync(declared, "utf8")) as Schema;
     assert.deepEqual(unnamedKeys(data, root, root, "$"), [], `${p.path}: every key is named in ${declared}`);
     if (p.path.startsWith("v1/vendors/fortinet.")) {
@@ -205,5 +214,13 @@ test("vendor 1.1: cvss_cna_invalid output validates against every vendor 1.x sch
       assert.equal(c?.cvss_cna_invalid, true, "the fortinet CVE carries cvss_cna_invalid");
       assert.equal(c && "cvss_cna" in c, false, "and no cvss_cna object");
     }
+    const c = data.cves.find((x) => x.id === "CVE-2026-20191");
+    if (kind === "vendor-part" && c) {
+      ciscoFlagged++;
+      assert.equal(c.cvss_cna_invalid, true, "the cisco part's CVE carries cvss_cna_invalid");
+      assert.equal(c.cvss_adp_invalid, true, "and cvss_adp_invalid");
+      assert.equal("cvss_cna" in c || "cvss_adp" in c, false, "and no cvss_cna or cvss_adp object");
+    }
   }
+  assert.equal(ciscoFlagged, 1, "the cisco CVE is in exactly one part");
 });

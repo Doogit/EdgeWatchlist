@@ -1112,7 +1112,9 @@ Deno.test("V10 a container whose picked-version metrics cannot be held gives cvs
   await cw.ingest(rej, "2026-12-01T09:00:00Z");
   queueVendor(cw, "cisco");
   await cw.drain(handlers);
-  const c = cveOf(file(cw, "vendor", "cisco"), CISCO);
+  // Cisco is published as parts (U3.12); the part body is the vendor 1.1 body.
+  const c = cveOf(file(cw, "vendor-part", CISCO_PART), CISCO);
+  eq(c.state, "withdrawn", "withdrawn: the part holds the withdrawn record");
   ok(!("cvss_cna_invalid" in c) && !("cvss_adp_invalid" in c), "withdrawn: no flag");
 });
 

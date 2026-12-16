@@ -253,7 +253,7 @@ export const SCHEMA_VERSION = "1.0";
 /** catalog 1.1 and safe-versions 1.1 add the end-of-life fields (U3.11, D-67); index and signals stay 1.0. */
 export const CATALOG_SCHEMA_VERSION = "1.1";
 export const SAFE_VERSIONS_SCHEMA_VERSION = "1.1";
-/** vendor-part 1.0 (U3.12): the vendor body plus `part {n, of}`. index 1.1 adds `vendor`, `part`, `parts` to part entries. */
+/** vendor-part 1.0 (U3.12): the vendor 1.1 body (vendorFileBody) plus `part {n, of}`. index 1.1 adds `vendor`, `part`, `parts` to part entries. */
 export const VENDOR_PART_SCHEMA_VERSION = "1.0";
 export const INDEX_SCHEMA_VERSION = "1.1";
 /**

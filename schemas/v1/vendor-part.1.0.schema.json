@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/Doogit/EdgeWatchlist/schemas/v1/vendor-part.1.0.schema.json",
-  "title": "v1/vendor-parts/<vendor>.p<n>.<sha>.json, schema_version 1.x: the vendor 1.0 body plus part (ARCHITECTURE 4.1, D-53, D-54)",
+  "title": "v1/vendor-parts/<vendor>.p<n>.<sha>.json, schema_version 1.x: the vendor 1.1 body plus part (ARCHITECTURE 4.1, D-53, D-54)",
   "type": "object",
   "required": ["schema_version", "coverage", "vendor", "part", "cves", "unmapped_products"],
   "properties": {
@@ -79,6 +79,14 @@
         "cvss_source": { "type": ["string", "null"] },
         "cvss_cna": { "$ref": "#/definitions/cvss" },
         "cvss_adp": { "$ref": "#/definitions/cvss" },
+        "cvss_cna_invalid": {
+          "description": "true when the CNA container has CVSS of the picked version that no cvss object can hold (no 0 to 10 score or an empty vector); cvss_cna is then absent. A consumer treats that CVSS as invalid, not as absent.",
+          "type": "boolean"
+        },
+        "cvss_adp_invalid": {
+          "description": "As cvss_cna_invalid, for the CISA-ADP container and cvss_adp.",
+          "type": "boolean"
+        },
         "references": {
           "type": "array",
           "items": {

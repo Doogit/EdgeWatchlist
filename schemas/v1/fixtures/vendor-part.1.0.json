@@ -121,11 +121,7 @@
       "cvss_severity": "LOW",
       "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N/E:P/RL:O/RC:C",
       "cvss_source": "cna",
-      "cvss_cna": {
-        "score": 3.9,
-        "version": "3.1",
-        "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N/E:P/RL:O/RC:C"
-      },
+      "cvss_cna_invalid": true,
       "references": [
         {
           "url": "https://fortiguard.fortinet.com/psirt/#5944",

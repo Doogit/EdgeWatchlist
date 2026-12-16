@@ -256,6 +256,7 @@ async function vendorSample(files: CatalogFile[], vendor: string, ids: string[])
 // Vendor-part sample (U3.12): the vendor sample's CVEs and unmapped items whose part key, 1 + (CVE number % of),
 // is n. The server computes the key in ops.vendor_part (migration 0025); here it only splits a sample.
 const VENDOR_PART_OF = 2;
+const VENDOR_11_FLAGGED_CVE = "CVE-2025-43892";
 function vendorPartSample(vendor: Obj, n: number, of: number): Obj {
   const inPart = (id: string) => 1 + Number(BigInt(id.split("-")[2]) % BigInt(of)) === n;
   const unmapped = (vendor.unmapped_products as { product_raw: string; cves: string[] }[])
@@ -470,7 +471,17 @@ export async function buildSamples(): Promise<Sample[]> {
   const cli = cliSample(files, prioritySignals(fortiosIds));
   const fortinet = vendors.find((v) => v.vendor === "fortinet");
   if (!fortinet) throw new Error("no fortinet vendor sample");
-  const parts = Array.from({ length: VENDOR_PART_OF }, (_, i) => vendorPartSample(fortinet.data, i + 1, VENDOR_PART_OF));
+  // The part body is the vendor 1.1 body: as in fixtures/vendor.1.1.json (written by hand), one real CVE's cvss_cna is
+  // shown as cvss_cna_invalid, in the same key position, to show the shape only.
+  const fortinet11 = {
+    ...fortinet.data,
+    cves: (fortinet.data.cves as Obj[]).map((c) =>
+      c.id === VENDOR_11_FLAGGED_CVE && "cvss_cna" in c
+        ? Object.fromEntries(Object.entries(c).map(([k, v]) => (k === "cvss_cna" ? ["cvss_cna_invalid", true] : [k, v])))
+        : c,
+    ),
+  };
+  const parts = Array.from({ length: VENDOR_PART_OF }, (_, i) => vendorPartSample(fortinet11, i + 1, VENDOR_PART_OF));
   const fileOf = (kind: string, name: string, prefix: string, d: Obj, extra: Obj = {}): Obj => {
     const text = sampleText(d);
     const sha256 = createHash("sha256").update(text).digest("hex");

@@ -31,9 +31,9 @@
     {
       "kind": "vendor-part",
       "name": "fortinet.p1",
-      "path": "v1/vendor-parts/fortinet.p1.13c217dd308b6fcd.json",
-      "sha256": "13c217dd308b6fcd6e1f81141b14430214886ed4118ffdb37ee3935e56b8db66",
-      "bytes": 5107,
+      "path": "v1/vendor-parts/fortinet.p1.01be47f1a0b08cad.json",
+      "sha256": "01be47f1a0b08cade506717bd41f799df6037513d3c55341f71506b0a3ca39bd",
+      "bytes": 4983,
       "vendor": "fortinet",
       "part": 1,
       "parts": 2
