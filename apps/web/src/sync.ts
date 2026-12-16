@@ -14,7 +14,10 @@ export const DEFAULT_BASE_URL = `${DATA_HOST}/storage/v1/object/public/published
 export const MAX_INDEX_BYTES = 1024 * 1024;
 export const MAX_DATA_BYTES = 10 * 1024 * 1024;
 export const MAX_INDEX_FILES = 1000;
-export const MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+// The CLI allows 256 MiB in all, kept on disk. The page holds every parsed file in a tab's memory,
+// and parsed JSON can be about 20 times its text, so its total is far lower: the published data is
+// about 3 MB plus Cisco's parts (about 16 MB) in December 2026.
+export const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 export const SUPPORTED_RULES_FORMAT_MAJOR = 1;
 export const FETCH_TIMEOUT_MS = 120_000;
 
@@ -38,6 +41,9 @@ export type PublishedIndex = {
 };
 
 // What U6.3 reads. ok: false means nothing loaded and every result is unverified, with the reason.
+// Every string in a parsed file and in the index (attribution, names, notes) is fetched free text:
+// render it as text only, never as markup. A file in `vendors` has passed only this sync's shape
+// check; the matcher's own checks before matching still apply. A vendor in neither map is unverified.
 export type SyncResult =
   | {
       ok: true;
@@ -46,7 +52,8 @@ export type SyncResult =
       signals: unknown;
       safeVersions: unknown;
       vendors: Map<string, unknown>; // vendor slug -> parsed vendor file
-      unverifiedVendors: Map<string, string>; // vendor slug -> why its file failed; its devices are unverified
+      // vendor slug -> why it is unverified: its file failed, or the catalog names it and no file is published
+      unverifiedVendors: Map<string, string>;
       allUnverified: string | null; // set when the data cannot be read by this page (rules_format)
       warnings: string[];
     }
@@ -83,7 +90,7 @@ type Got = { status: "ok"; bytes: Uint8Array } | { status: "not-found" } | { sta
 // One whole-file GET with no query, no credentials and no referrer. A redirect is an error, never
 // followed. index.json is revalidated (it is not content-addressed); data files are immutable, so the
 // browser cache may serve them. The whole request, body included, has a time limit.
-async function get(deps: SyncDeps, path: string, max: number): Promise<Got> {
+async function get(deps: SyncDeps, path: string, max: number, retry = false): Promise<Got> {
   const ms = deps.timeoutMs ?? FETCH_TIMEOUT_MS;
   const ac = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -107,7 +114,8 @@ async function get(deps: SyncDeps, path: string, max: number): Promise<Got> {
           credentials: "omit",
           referrerPolicy: "no-referrer",
           redirect: "error",
-          cache: path === INDEX_PATH ? "no-cache" : "default",
+          // A retry bypasses the cache, so a bad cached copy cannot come back.
+          cache: path === INDEX_PATH ? "no-cache" : retry ? "reload" : "default",
           signal: ac.signal,
         }),
       );
@@ -116,7 +124,8 @@ async function get(deps: SyncDeps, path: string, max: number): Promise<Got> {
     }
     if (res.status !== 200) {
       await within(res.body?.cancel() ?? Promise.resolve()).catch(() => {});
-      if (res.status === 404) return { status: "not-found" };
+      // Supabase Storage answers a missing object with 400 (NoSuchKey), not 404.
+      if (res.status === 404 || res.status === 400) return { status: "not-found" };
       return { status: "error", why: `HTTP ${res.status}` };
     }
     const chunks: Uint8Array[] = [];
@@ -256,13 +265,15 @@ function finish(idx: PublishedIndex, deps: SyncDeps, warnings: string[]): string
 
 // One argument only: the inventory never reaches the sync (D-53).
 export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
+  // crypto.subtle exists only in a secure context (HTTPS or localhost).
+  if (!globalThis.crypto?.subtle) return { ok: false, reason: "this page cannot check file hashes here (it needs HTTPS)" };
   const warnings: string[] = [];
   const warn = (line: string) => void (warnings.includes(line) || warnings.push(line));
   let refetched = false;
   let firstSeq = -1;
   for (;;) {
     const got = await get(deps, INDEX_PATH, MAX_INDEX_BYTES);
-    if (got.status !== "ok") return { ok: false, reason: `index.json: ${got.status === "error" ? got.why : "not found (404)"}` };
+    if (got.status !== "ok") return { ok: false, reason: `index.json: ${got.status === "error" ? got.why : "not found"}` };
     const idx = checkIndex(got.bytes, warn);
     if (typeof idx === "string") return { ok: false, reason: idx };
     if (idx.seq < firstSeq) return { ok: false, reason: `index.json seq ${idx.seq} is older than the seq ${firstSeq} fetched just before` };
@@ -277,10 +288,10 @@ export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
       let shape: Obj | string | null = null;
       let why = "";
       for (let attempt = 0; shape === null && attempt < 2; attempt++) {
-        const g = await get(deps, e.path, e.bytes);
+        const g = await get(deps, e.path, e.bytes, attempt > 0);
         if (g.status === "not-found") {
           if (!refetched) refetch = true;
-          why = "not found (404)";
+          why = "not found";
           break;
         }
         if (g.status === "error") why = g.why;
@@ -301,6 +312,15 @@ export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
       // A 404 on a hashed file: the index may have moved on. Refetch it once (ARCHITECTURE 4.1).
       refetched = true;
       continue;
+    }
+    // A vendor the catalog names with no published file (not yet published, or only in a kind this
+    // page does not read) is unverified, never "no CVEs".
+    const cat = singles.get("catalog");
+    for (const v of Array.isArray(cat?.vendors) ? cat.vendors : []) {
+      const slug = isObj(v) ? v.slug : undefined;
+      if (typeof slug === "string" && VENDOR_SLUG.test(slug) && !vendors.has(slug) && !unverifiedVendors.has(slug)) {
+        unverifiedVendors.set(slug, `vendor ${slug}: no rules file is published for it`);
+      }
     }
     const allUnverified = finish(idx, deps, warnings);
     return {
