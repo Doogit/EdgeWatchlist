@@ -570,7 +570,7 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
   for (const [slug, n] of Object.entries(vendorParts)) {
     if (!SLUG.test(slug) || !Number.isInteger(n) || n < 2 || n > 64) throw new Error(`vendorParts ${slug}: ${n} is not 2 to 64`);
   }
-  const partsOf = (slug: string): number | undefined => (Object.prototype.hasOwnProperty.call(vendorParts, slug) ? vendorParts[slug] : undefined);
+  const partsOf = (slug: string): number | undefined => (Object.hasOwn(vendorParts, slug) ? vendorParts[slug] : undefined);
 
   // The files the index names (U3.12): a split vendor's parts only when every part 1..N has a row with parts N, and
   // then not its vendor row; otherwise its vendor row if one exists, else nothing for it. Part rows of a vendor not
