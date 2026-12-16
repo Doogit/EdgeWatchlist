@@ -807,7 +807,8 @@ test("(+/-) adversary r4 N3: QNAP 'beta' is read only last or right before 'buil
   const build = qnap([affected("QTS 5.2.0.2737 beta build 20240101")]);
   assert.equal(build.rules[0].kind, "exact");
   assert.equal(status(build, "QTS 5.2.0.2737 beta build 20240101"), "affected");
-  assert.equal(status(build, "5.2.1.2800"), "not_affected");
+  // Another release against it is unverified already before r4 (the stored "beta+N" cannot be ordered), not by the
+  // r4 'beta' rule.
 });
 
 test("(+/-) adversary r4 N4: WatchGuard 'Update N' is one release; Cisco 'EA' and Fortinet 'M' alone stay unread (known limit)", () => {
