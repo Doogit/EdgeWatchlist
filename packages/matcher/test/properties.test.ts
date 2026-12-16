@@ -8,9 +8,10 @@ import { compareVersions, isOrderable, normalizeForEquality } from "../src/compa
 import { evaluate } from "./any-version.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import { GENERIC, genericClean, PROFILES, profileFor, type Profile } from "../src/profiles.ts";
+import { OPEN_HEAD_PARSER } from "../src/types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, VerdictStatus } from "../src/types.ts";
 
-const SEED = 20261203;
+const SEED = Number(process.env.PROPERTY_SEED ?? 20261203); // PROPERTY_SEED: explore other seeds locally
 const RUN = { seed: SEED, numRuns: 300 };
 
 // ---------------------------------------------------------------------------------------------
@@ -349,12 +350,49 @@ test("property: padding a rule's bounds with .0 never changes a verdict, in ever
       caseFor(),
       ([e, { core, d }]) => {
         const v = d(core);
-        const pad = (s: Spec) => !placeholder(s);
-        assert.equal(verdictOf([toEntry(e, pad)], v), verdictOf([toEntry(e)], v), `${e.id}: ${v}`);
+        assertPaddedBoundsAgree(e, v);
       },
     ),
     RUN,
   );
+});
+
+// Bounds padding keeps the verdict, except two decided exceptions. Each asserts its own direction (never a skip):
+//  (a) D-26 2026-12-11 (two-part head): one side's entry has a generic:open-head rule the other lacks ("0.0" gives
+//      one, "0.0.0" does not); the side with the head is unverified.
+//  (b) D-26 2026-12-14 r7 (evaluate.ts compareBuilds): build-aware profile, short bound ("8 build N") against
+//      padded ("8.0 build N"), installed with more parts: the short side is unverified.
+const hasHead = (en: CnaAffected) => normalizeEntry(en).rules.some((r) => r.parser === OPEN_HEAD_PARSER);
+function assertPaddedBoundsAgree(e: EntrySpec, v: string) {
+  const padded = toEntry(e, (s) => !placeholder(s));
+  const short = toEntry(e);
+  const pv = verdictOf([padded], v);
+  const sv = verdictOf([short], v);
+  const label = `${e.id}: ${v}`;
+  if (pv === sv) return;
+  const [headP, headS] = [hasHead(padded), hasHead(short)];
+  if (headP !== headS) {
+    assert.equal(headP ? pv : sv, "unverified", `(a) the side with the open head is unverified; ${label}`);
+    return;
+  }
+  if (e.id === "qnap") {
+    assert.equal(sv, "unverified", `(b) the short bound is unverified; ${label}`);
+    return;
+  }
+  assert.equal(pv, sv, label);
+}
+const caseOf = (id: string, specs: Spec[], defaultStatus: string | undefined, core: string): [EntrySpec, string] => [{ id, specs, defaultStatus }, core];
+const id0: Decor = (c) => c;
+
+// Counterexamples found at other seeds, kept as named cases.
+test("regression record: padding exact 0.0 under default unaffected (fortinet, open head, exception a)", () => {
+  assertPaddedBoundsAgree(...caseOf("fortinet", [{ k: "exact", v: "0.0", status: "affected", d: id0 }], "unaffected", "0"));
+});
+test("regression record: padding exact 3 under default unaffected (generic, open head, exception a)", () => {
+  assertPaddedBoundsAgree(...caseOf("generic", [{ k: "exact", v: "3", status: "affected", d: id0 }], "unaffected", "3"));
+});
+test("regression record: padding a qnap upper bound 8 (exception b, short side unverified)", () => {
+  assertPaddedBoundsAgree(...caseOf("qnap", [{ k: "range", hi: "8", incl: false, loNA: "0", status: "affected", d: id0 }], undefined, "8.0.1"));
 });
 
 // Found by the property above (seed 20261203). "2 and earlier" is a prefix of "2.3 and earlier", so
