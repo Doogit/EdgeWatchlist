@@ -5,7 +5,7 @@
 
 import { NA, namesOneVersion, normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
 import { profileFor } from "../../../packages/matcher/src/profiles.ts";
-import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, SINGLE_POINT_PARSER, XR_MAINTENANCE_PARSER } from "../../../packages/matcher/src/types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, OVERRIDE_PARSER, PARTIAL_LIST_PARSER, SINGLE_POINT_PARSER, XR_MAINTENANCE_PARSER } from "../../../packages/matcher/src/types.ts";
 import type { CnaAffected, CnaVersion, Rule } from "../../../packages/matcher/src/types.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 
@@ -84,6 +84,10 @@ export interface Catalog {
   // the database refuses it with 40001 if a seed changed the rows since (0024), so the write is retried. Always
   // set by catalogFromRows (a catalog_kev result without one throws); absent only in a hand-built test Catalog.
   kevRev?: string;
+  // The unverified_overrides rows (U2.16, 0026): CVE id -> the product ids whose CNA entries of that CVE are
+  // normalised with the matcher's override option. Absent means none (a hand-built test Catalog); catalogFromRows
+  // always sets it (a catalog_kev result without "overrides" throws). catalog_kev()'s rev covers these rows too.
+  overrides?: ReadonlyMap<string, ReadonlySet<number>>;
 }
 
 // A CNA vendor that is one of the matcher's "no value" strings (NA) names no vendor; only the own-filer gate can
@@ -91,10 +95,11 @@ export interface Catalog {
 export const STALE_ATTRIBUTION = "attribution no longer matches CNA data";
 
 /**
- * The KEV part of a Catalog from the catalog_kev() RPC (0024): the ids of stored records on KEV and every
- * attribution row. Throws on any other shape, so a bad read fails the run rather than drop records from scope.
+ * The KEV part of a Catalog from the catalog_kev() RPC (0024, 0026): the ids of stored records on KEV, every
+ * attribution row and every override row. Throws on any other shape, so a bad read fails the run rather than drop
+ * records from scope or an override from a record.
  */
-export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttributions" | "kevRev"> {
+export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttributions" | "kevRev" | "overrides"> {
   const bad = (what: string): never => {
     throw new Error(`catalog_kev returned ${what}`);
   };
@@ -115,10 +120,19 @@ export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttribu
     }
     return { vendorId: r.vendor_id, cveId: r.cve_id, assignerOrgId: r.assigner_org_id, cnaVendor: r.cna_vendor, cnaProduct: r.cna_product, productIds: r.product_ids };
   });
+  // Required: a result without it would drop every override with no error (U2.16).
+  if (!Array.isArray(v.overrides)) return bad("no overrides list");
+  const overrides = new Map<string, ReadonlySet<number>>();
+  for (const r of v.overrides as unknown[]) {
+    if (!isObject(r) || typeof r.cve_id !== "string" || !Array.isArray(r.product_ids) || !r.product_ids.every((p: unknown) => typeof p === "number")) {
+      return bad("a malformed override row");
+    }
+    overrides.set(r.cve_id, new Set(r.product_ids as number[]));
+  }
   // Required (review r4 N2): ingest sends kev_rev only when it has one, and the database checks only a batch
   // that carries it, so a result without a rev would turn the ingest check off with no error.
   if (typeof v.rev !== "string") return bad("no rev, or a rev that is not text");
-  return { kevIds: new Set(v.kev_ids as string[]), kevAttributions, kevRev: v.rev };
+  return { kevIds: new Set(v.kev_ids as string[]), kevAttributions, kevRev: v.rev, overrides };
 }
 
 /** The rows ingest-cves, ingest-kev and the worker read for the catalog, as fetched. */
@@ -617,8 +631,12 @@ async function entryRow(
   productId: number | null,
   filedByVendor?: boolean,
   partialList?: boolean,
+  override?: boolean,
 ): Promise<EntryRow> {
-  const n = normalize(cnaAffected(a), { filedByVendor, partialList });
+  // A catalog unverified_overrides row lists this entry's CVE and product (U2.16): the matcher appends its override
+  // rule. It is no CNA statement, so has_unparsed and exact_only below are read from the other rules.
+  const n = normalize(cnaAffected(a), { filedByVendor, partialList, override });
+  const cnaRules = n.rules.filter((r) => r.parser !== OVERRIDE_PARSER);
   // A single point ("X .. <= X": its unknown "< X" and the rule it was split from, which share one raw object)
   // counts as an exact, as in normalizeEntry. Under default affected the "< X" is dropped, and a QNAP point
   // with a build is a range, so the points are found in the entry normalised without its default, and matched
@@ -626,7 +644,7 @@ async function entryRow(
   // QNAP range that includes its upper bound) count: an empty "X .. < X" (unparsed) or "X .. < X build N" (the
   // earlier builds) with the same text is no point.
   const statement = (r: Rule) => JSON.stringify([r.raw?.version, r.raw?.upper]);
-  const pointRules = n.defaultStatus === "affected" ? normalize({ ...cnaAffected(a), defaultStatus: undefined }, { filedByVendor, partialList }).rules : n.rules;
+  const pointRules = n.defaultStatus === "affected" ? normalize({ ...cnaAffected(a), defaultStatus: undefined }, { filedByVendor, partialList }).rules : cnaRules;
   const points = new Set(pointRules.filter((r) => r.parser === SINGLE_POINT_PARSER).map(statement));
   const point = (r: Rule) =>
     r.parser === SINGLE_POINT_PARSER || (points.has(statement(r)) && (r.kind === "exact" || (r.kind === "range" && r.hiInclusive === true)));
@@ -640,14 +658,14 @@ async function entryRow(
     default_status: n.defaultStatus,
     platforms: n.platforms ?? [],
     rules: n.rules,
-    has_unparsed: n.rules.some((r) => r.kind === "unparsed"),
+    has_unparsed: cnaRules.some((r) => r.kind === "unparsed"),
     // At least one exact rule, single point, or statement naming one version or release (namesOneVersion: an
     // unreadable unaffected exact, a QNAP range of builds of one release); the rest are those, the D-26 rule, the IOS
     // XR maintenance band (a profile rule, not a CNA statement), or inert (unaffected unparsed/unspecified, ignored by
     // evaluate), as in normalizeEntry.
     exact_only:
-      n.rules.some((r) => r.kind === "exact" || point(r) || namesOneVersion(r, profile)) &&
-      n.rules.every(
+      cnaRules.some((r) => r.kind === "exact" || point(r) || namesOneVersion(r, profile)) &&
+      cnaRules.every(
         (r) =>
           r.kind === "exact" ||
           point(r) ||
@@ -948,6 +966,9 @@ async function parseChecked(
   const owners = onKev && orgId !== null ? catalog.vendors.filter((cv) => cv.ownFilerOrgIds.some(orgIs)) : [];
   const gateVendorId = owners.length === 1 ? owners[0].id : null;
   const gated = (a: Json): boolean => gateVendorId !== null && NA.has(String(a.vendor ?? "").trim().toLowerCase());
+  // A catalog unverified_overrides row lists this CVE and product (U2.16, 0026).
+  const overriddenIds = catalog.overrides?.get(item.cveId);
+  const overridden = (productId: number | null): boolean => productId !== null && overriddenIds?.has(productId) === true;
   const stale: IssueRow[] = [];
   const staleIssue = (r: CatalogAttribution, why: string): void => {
     const row = issue("unmapped_product", item.cveId, r.cnaVendor, r.cnaProduct, `${STALE_ATTRIBUTION}: ${why}`);
@@ -974,7 +995,11 @@ async function parseChecked(
           e.rules.some((x) => x.status !== "unaffected");
         if (!blocks || r.productIds.length === 0) staleIssue(r, "rules parse");
         else {
-          attributed[i] = r.productIds.map((p) => ({ ...e, product_id: p }));
+          // The gate above reads the entry without the override rule; a copy on a listed product carries it (U2.16).
+          const eo = r.productIds.some(overridden)
+            ? await entryRow(normalize, a, "cna", r.vendorId, r.productIds[0] ?? null, filedByVendorOf(r.vendorId), partial, true)
+            : e;
+          attributed[i] = r.productIds.map((p) => ({ ...(overridden(p) ? eo : e), product_id: p }));
           if (!applied.includes(r)) applied.push(r);
         }
       }
@@ -1014,7 +1039,7 @@ async function parseChecked(
       // One entry per attributed product; its unparsed rules are reported once.
       entries.push(...copies);
       for (const r of copies[0].rules) {
-        if (r.kind !== "unparsed") continue;
+        if (r.kind !== "unparsed" || r.parser === OVERRIDE_PARSER) continue;
         issues.push(issue("unparsed_version", item.cveId, vendorRaw, productRaw, [r.raw.version, r.raw.upper].filter((x) => x !== undefined).join(" .. ")));
       }
       continue;
@@ -1034,10 +1059,10 @@ async function parseChecked(
     const own = vendorId === null ? undefined : catalog.vendors.find((cv) => cv.id === vendorId)?.ownFilerOrgIds;
     const filedByVendor = own === undefined ? undefined : orgId !== null && own.some((o) => o.toLowerCase() === orgId.toLowerCase());
     const partialList = productId !== null && catalog.partialListProductIds.includes(productId);
-    const row = await entryRow(normalize, a, "cna", vendorId, productId, filedByVendor, partialList);
+    const row = await entryRow(normalize, a, "cna", vendorId, productId, filedByVendor, partialList, overridden(productId));
     if (vendorId !== null) {
       for (const r of row.rules) {
-        if (r.kind !== "unparsed") continue;
+        if (r.kind !== "unparsed" || r.parser === OVERRIDE_PARSER) continue;
         const value = [r.raw.version, r.raw.upper].filter((x) => x !== undefined).join(" .. ");
         issues.push(issue("unparsed_version", item.cveId, vendorRaw, productRaw, value));
       }

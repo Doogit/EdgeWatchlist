@@ -741,6 +741,19 @@ Deno.test("U4.5 r5 (-): no fix hint when the matcher cannot compare the hinted v
   assert.equal(item.fix, null);
 });
 
+Deno.test("U2.16 (-): an affected item on an entry with the per-CVE override rule gives no fix hint", async () => {
+  // Without the override the same row gives later_than 7.2.14 (U4.5 r1 fix-hint test). The override rule
+  // (D-47 2026-12-16) makes the probe 7.2.15 unverified: the record leaves out affected versions, so no fix is known.
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    const rules = f.cves.find((c: Json) => c.id === "CVE-2025-43892").entries[0].rules;
+    rules.push({ kind: "unparsed", status: "unknown", parser: "u2-16:override", raw: {} });
+  });
+  const item = byLine(await ok(FORTIOS_725, store), 2).items[0];
+  assert.equal(item.verdict, "affected");
+  assert.equal(item.fix, null);
+});
+
 Deno.test("U4.5 r1 (-): a newer major schema_version says to update the CLI, not to run sync", async () => {
   const store = await checkStore();
   await rewriteVendor(store, "fortinet", (f) => (f.schema_version = "2.0"));

@@ -70,7 +70,7 @@ The run exits 1 and prints `backfill: failed: stopped in batch N (the last appli
 
 - A network error, HTTP 429, 5xx or SQLSTATE 40001 is retried up to 3 times per batch, 2 s and 4 s apart, from a new start.
 - Any other error (a 4xx, a refused record) fails at once.
-- A seed that changes a `kev_attributions` row while the backfill runs makes every later batch fail with 40001 ("the attribution rows changed"): the backfill reads the catalog once, so its retries carry the same old rows and the run stops. Run it again; the new run reads the new rows.
+- A seed that changes a `kev_attributions` or `unverified_overrides` row while the backfill runs makes every later batch fail with 40001 ("the attribution rows changed"): the backfill reads the catalog once, so its retries carry the same old rows and the run stops. Run it again; the new run reads the new rows.
 
 To resume, run the same workflow with the same `from` and `to`. Batches already applied are unchanged rows and write nothing again; only in-scope records and stored out-of-scope ones are sent again, so a re-run costs about as many batches as there are in-scope records, not the whole window.
 

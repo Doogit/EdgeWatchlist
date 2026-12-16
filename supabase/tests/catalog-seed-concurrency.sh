@@ -28,7 +28,8 @@ now_ms() { echo $(($(date +%s%N) / 1000000)); }
 
 cleanup() {
   psql_ -c "delete from ops.alias_publish_queue where vendor_id in (select id from public.vendors where slug = 'c3conc')" >/dev/null
-  psql_ -c "delete from public.jobs where dedup_key = 'vendor:c3conc'" >/dev/null
+  psql_ -c "delete from public.jobs where dedup_key in ('vendor:c3conc', 'renormalize_cve:$CVE')" >/dev/null
+  psql_ -c "delete from public.unverified_overrides where cve_id = '$CVE'" >/dev/null
   psql_ -c "delete from public.affected_entries where cve_id = '$CVE'" >/dev/null
   psql_ -c "delete from public.ingest_issues where cve_id = '$CVE'" >/dev/null
   psql_ -c "delete from public.cve_records where cve_id = '$CVE'" >/dev/null
@@ -142,6 +143,40 @@ n=$(pending)
 [ "$n" = "1" ] && pass "S4 the marks from the race reach one pending job (no lost mark)" || fail "S4 pending jobs after the race and a sweep: $n"
 n=$(queued)
 [ "$n" = "0" ] && pass "S4 and the queue is empty for the vendor" || fail "S4 queue rows left for the vendor: $n"
+
+# ------------- S5 (0026): the sweep's drift check under a held attribution lock
+# A drifted entry: an override row lists c3conc-p1 for the CVE, and the CNA entry on
+# c3conc-p1 (mapped by S2) is at an integer normalizer version without the
+# u2-16:override rule. Session A holds the shared attribution lock (24001); the
+# sweep's exclusive take of it times out (100 ms) and is undone, so the sweep must
+# still succeed, leave the entry alone and queue nothing. Once A ends, the next
+# sweep marks the entry and queues its renormalize_cve.
+reset_marks
+psql_ -c "set session_replication_role = replica;
+          insert into public.unverified_overrides (cve_id, vendor_id, product_ids, reason, evidence, reviewed)
+          select '$CVE', $VID, array[p.id], 'c3conc test', 'c3conc test', '2026-12-16' from public.products p where p.slug = 'c3conc-p1'" >/dev/null
+psql_ -c "update public.affected_entries set normalizer_version = '3', rules = '[]', product_raw = 'c3conc-p1x', product_id = (select id from public.products where slug = 'c3conc-p1') where cve_id = '$CVE'" >/dev/null
+ENTRY_NV="select normalizer_version from public.affected_entries where cve_id = '$CVE'"
+RENORM="select count(*) from public.jobs where dedup_key = 'renormalize_cve:$CVE' and status = 'pending'"
+OKAT="select last_ok_at::text from ops.alias_reconcile_state where id = 1"
+ok0=$(psql_ -c "$OKAT")
+hold "select pg_advisory_xact_lock_shared(24001)"
+t0=$(now_ms)
+out=$(psql_ -c "select ops.alias_reconcile()")
+ms=$(($(now_ms) - t0))
+nv=$(psql_ -c "$ENTRY_NV")
+nr=$(psql_ -c "$RENORM")
+ok1=$(psql_ -c "$OKAT")
+wait "$HOLDER"
+if [ "$ms" -lt 2500 ] && ! echo "$out" | grep -qE "ERROR|deadlock"; then pass "S5 the sweep returns without waiting on the held attribution lock (${ms} ms)"; else fail "S5 sweep under the attribution lock: ${ms} ms, $out"; fi
+[ -n "$ok1" ] && [ "$ok1" != "$ok0" ] && pass "S5 the sweep recorded a success" || fail "S5 last_ok_at did not move: '$ok0' -> '$ok1'"
+[ "$nv" = "3" ] && pass "S5 the drifted entry is left unmarked while the lock is held" || fail "S5 entry normalizer_version while held: $nv"
+[ "$nr" = "0" ] && pass "S5 no renormalize_cve is queued while the lock is held" || fail "S5 renormalize_cve jobs while held: $nr"
+psql_ -c "select ops.alias_reconcile()" >/dev/null
+nv=$(psql_ -c "$ENTRY_NV")
+nr=$(psql_ -c "$RENORM")
+[ "$nv" = "unverified_override" ] && pass "S5 the next sweep marks the entry unverified_override" || fail "S5 entry normalizer_version after the next sweep: $nv"
+[ "$nr" = "1" ] && pass "S5 and queues its renormalize_cve" || fail "S5 renormalize_cve jobs after the next sweep: $nr"
 
 echo "failures: $FAILS"
 [ "$FAILS" = 0 ]
