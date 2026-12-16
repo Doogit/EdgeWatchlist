@@ -1,8 +1,8 @@
 # Edge Watchlist
 
-Working name. Tells MSPs and small organisations which vulnerabilities apply to the exact versions of the firewalls, VPN appliances, switches, access points and NAS devices they run.
+A web-based and CLI tool that tells MSPs and small organisations which vulnerabilities apply to the exact versions of the firewalls, VPN appliances, switches, access points and NAS devices they run.
 
-**Status (December 2026):** in development, not ready for use. The matcher works and is tested against real CVE records. Ingestion of CVE, KEV and EPSS data runs on a schedule. Rules are not published yet, the hosted database is not publicly readable, and the CLI is in progress (its commands are stubs).
+**Status (December 15, 2026):** in development, not ready for use. The matcher works and is tested against real CVE records. Ingestion of CVE, KEV and EPSS data runs on hourly scheduled chron jobs. Rules are not published yet, the hosted database is not publicly readable, and the CLI is in progress (its commands are stubs).
 
 ## Why
 
