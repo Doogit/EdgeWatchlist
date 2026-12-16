@@ -43,7 +43,7 @@ Vendor 1.1 adds an optional boolean `cvss_cna_invalid` and `cvss_adp_invalid` pe
 
 Vendor-part 1.0 (U3.12, D-53) is a separate kind, so `vendor.1.0` and `vendor.1.1` are unchanged. Its body is the vendor 1.1 body (including the optional `cvss_cna_invalid` / `cvss_adp_invalid`) plus a required `part: { n, of }` (`n` an integer from 1, `of` an integer from 2), in the key order `schema_version`, `vendor`, `coverage`, `part`, `cves`, `unmapped_products`. A vendor is published as one vendor file or as one complete set of parts, never both; each CVE is in exactly one part. A consumer uses a vendor's parts only when every part of the set is listed, fetched and hash-checked; otherwise that vendor's devices are `unverified`.
 
-Index 1.1 (U3.12) adds three optional fields to a `files` entry, written only on a `vendor-part` entry: `vendor` (the slug), `part` (this part's number) and `parts` (the size of the set). Index 1.0 already accepts a 1.1 index, because the kind is an open enum and unknown keys are allowed. `vendor-part` is not in `released.txt` yet: it is added in the PR after the first real part publish. `index` is released, so `index.1.1` is frozen from its merge.
+Index 1.1 (U3.12) adds three optional fields to a `files` entry, written only on a `vendor-part` entry: `vendor` (the slug), `part` (this part's number) and `parts` (the size of the set). Index 1.0 already accepts a 1.1 index, because the kind is an open enum and unknown keys are allowed. `vendor-part` was added to `released.txt` after its first real part publish (Cisco, 2026-12-16), so `vendor-part.1.0` is frozen. `index` is released, so `index.1.1` is frozen from its merge.
 
 Not here yet, and left room for (unknown fields are allowed): the site-only `texts` file (U6.11).
 
