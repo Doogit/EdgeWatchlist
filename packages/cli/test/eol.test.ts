@@ -21,7 +21,8 @@ const row = (train: string, status: string, as_of: string, eol_date: string | nu
   as_of,
 });
 
-// fmail: FortiMail, line 4 (7.4.2, train 7.4) and line 5 (7.4.abc, no train).
+// fmail: FortiMail, line 4 (7.4.2, train 7.4); NO_TRAIN adds line 11, a FortiMail version with no train.
+const NO_TRAIN = [...HAPPY_ROWS, "Acme,mail-03,Fortinet,FortiMail,abc,,,"];
 type Edit = { sma?: unknown; forti?: unknown; fmail?: unknown; sonicHardwareUrl?: unknown };
 const withEol = (e: Edit) => (c: Json) => {
   const sw = c.vendors.find((v: Json) => v.slug === "sonicwall");
@@ -32,8 +33,8 @@ const withEol = (e: Edit) => (c: Json) => {
   if ("fmail" in e) ft.products.find((p: Json) => p.slug === "fortimail").trains = e.fmail;
 };
 
-async function run(e: Edit): Promise<CheckResult> {
-  const out = await runCheck({ csv: csv(HAPPY_ROWS), store: await checkStore({ catalog: withEol(e) }), now: fresh });
+async function run(e: Edit, rows = HAPPY_ROWS): Promise<CheckResult> {
+  const out = await runCheck({ csv: csv(rows), store: await checkStore({ catalog: withEol(e) }), now: fresh });
   assert.ok(out.ok, out.ok ? "" : out.message);
   return out.result;
 }
@@ -157,8 +158,8 @@ Deno.test("U4.13 (-): malformed eol_date or a train with more than one row gives
 // has no train), and it is read as unknown whatever its status or date; it adds only as_of and source_url.
 Deno.test("U4.13 (+): the product-level \"*\" row applies to a train with no row and to a version with no train, always as unknown", async () => {
   for (const star of [row("*", "unknown", TODAY), row("*", "supported", TODAY), row("*", "end_of_life", TODAY, "2024-05-01")]) {
-    const r = await run({ fmail: [star] });
-    for (const line of [4, 5]) {
+    const r = await run({ fmail: [star] }, NO_TRAIN);
+    for (const line of [4, 11]) {
       const e = eolOf(r, line);
       assert.equal(e.status, "unknown", `${star.status} line ${line}`);
       assert.equal(e.label, "unknown");
@@ -168,7 +169,7 @@ Deno.test("U4.13 (+): the product-level \"*\" row applies to a train with no row
       assert.equal(e.banner, null);
     }
     assert.equal(eolOf(r, 4).train, "7.4");
-    assert.equal(eolOf(r, 5).train, null);
+    assert.equal(eolOf(r, 11).train, null);
   }
   // A row for the train wins over "*".
   const r = await run({ fmail: [row("*", "unknown", TODAY), row("7.4", "supported", TODAY)] });
