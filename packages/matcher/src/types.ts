@@ -87,7 +87,9 @@ const UNREAD_EXACT_PARTS = [
   // "7.0.0_7.0.6", "7.0.0+7.0.6", "R7.0.0-R7.0.6", "7.0.1-5035-7.0.1-5050"). Padding a value with ".0" adds no
   // non-zero part, so it never changes the answer. Brackets are left out for Cisco "10.1(1.9)", "4.3(2.230207)".
   // Not caught: runs whose second run has only zero parts after its major ("7.0-8.0") or no dot ("6.4-7", "7-8").
-  String.raw`\d+(?:\.\d+)+[^()]*?[^\d.()]\d+(?:\.\d+)*\.0*[1-9]`,
+  // The first run is written as its first "d.d"; the rest of it falls in the gap, which matches the same values
+  // without the cubic backtracking of "\d+(?:\.\d+)+" before a lazy gap on a long dotted run.
+  String.raw`\d\.\d[^()]*?[^\d.()]\d+(?:\.\d+)*\.0*[1-9]`,
   // Two bracketed runs: a closing bracket, an optional letter or digit suffix, then a space, " - ", "-", "_" or "+"
   // and a new run ("15.2(4)M1-15.2(4)M5", "9.3(5) 9.3(7)"). Cisco "9.3(4) 3rd Party" and "11.0.0(Ritz)-128" have no
   // dot or bracket after the number.
@@ -113,7 +115,8 @@ const UNREAD_EXACT_PARTS = [
   // "Connector 3 Jan 2023", "Connector 3-May 2023" and "21.sp1 ap375355" are one release each. It also matches
   // SonicWall "SMA 100 10.2.1.13-72", which the word rule leaves unread already. Not caught: another word on the
   // right ("3.3 Patch 1 - Update 3"); "Connector 3-May 2023" is one release.
-  String.raw`(?<sw>[A-Za-z]+)\s+\d+[\d.]*[A-Za-z]?(?:\s*[-_+]+\s*|\s+)(?:(?:[A-Za-z]+\s+)*\k<sw>\s*)?\d`,
+  // The run is "\d[\d.]*", not "\d+[\d.]*", so a long digit run backtracks in linear time.
+  String.raw`(?<sw>[A-Za-z]+)\s+\d[\d.]*[A-Za-z]?(?:\s*[-_+]+\s*|\s+)(?:(?:[A-Za-z]+\s+)*\k<sw>\s*)?\d`,
   // A range or a three-part run inside brackets ("7.0.(1-6)", "7.0.1(7.0.6)"). Cisco "10.1(1.9)" has two parts.
   String.raw`\([^()]*\d\s*-\s*\d[^()]*\)`,
   String.raw`\([^()]*\d\.\d+\.\d[^()]*\)`,
