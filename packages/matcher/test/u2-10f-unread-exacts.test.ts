@@ -480,10 +480,13 @@ test("(-) adversary r2 S2/N3: real single releases with words, brackets or build
   }
 });
 
-test("(-) adversary r2 S2: the shape rules alone do not read 'SMA 100 10.2.1.13-72' as two runs (a bare number before a dotted run)", async () => {
+test("(-) adversary r2 S2: the shape rules alone do not read '100 10.2.1.13-72' as two runs (a bare number before a dotted run); 'SMA 100 10.2.1.13-72' is unread by its word", async () => {
   const { UNREAD_EXACT } = await import("../src/types.ts");
-  assert.equal(UNREAD_EXACT.test("SMA 100 10.2.1.13-72"), false);
   assert.equal(UNREAD_EXACT.test("100 10.2.1.13-72"), false);
+  // Adversary r6 widened the spaced-word shape ("Patch 1 - 3.0 Patch 3"), so the regex alone now also reads
+  // "SMA 100 10.2.1.13-72" as two releases; the value was already unread through the word rule, so its verdict
+  // stays unverified.
+  assertUnread(synth("SonicWall", "SonicOS", [affected("SMA 100 10.2.1.13-72")], "unaffected"), "10.2.1.13-72");
 });
 
 test("(+/-) known exact words: every letter run of every exact the real fixtures read as one release is a known word", async () => {
@@ -936,6 +939,83 @@ test("(-) adversary r5: one release with a spaced word and a number stays equali
     ["Cisco", "9.3(4)SR3 3rd Party", "99.9.9"],
     ["WatchGuard", "12.5.9 Update 2", "12.1.4"],
     ["WatchGuard", "v12.5.9 Update 2", "12.1.4"],
+  ];
+  for (const [vendor, value, other] of pins) {
+    const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [affected(value)], "unaffected");
+    assert.equal(status(e, value), "affected", `${value} matches itself`);
+    assert.equal(status(e, other), "not_affected", `${other} against ${value}`);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Adversary r6 (pre-push): a full second release after a spaced word and a number, mixed glue and joiners, and
+// mutant killers.
+// ---------------------------------------------------------------------------------------------------------
+
+const ADV6_SHAPES: [string, Vendor4, string, string][] = [
+  // [group, vendor, exact value, an installed version the value names]
+  // S1: a bracket release, a spaced word and a number, then a full second release
+  ["S1 bracket release repeated after ' - '", "Cisco", "12.5(1) SU 1 - 12.5(1) SU 3", "12.5(1) SU 2"],
+  ["S1 bracket release repeated after a space", "Cisco", "12.5(1) SU 1 12.5(1) SU 3", "12.5(1) SU 3"],
+  ["S1 bracket release repeated after '-'", "Cisco", "12.5(1) SU 1-12.5(1) SU 3", "12.5(1) SU 2"],
+  ["S1 bracket release repeated after ' - '", "Cisco", "12.0(1) SU 1 - 12.0(1) SU 3", "12.0(1) SU 2"],
+  ["S1 bare bracket release after ' - '", "Cisco", "12.5(1) SU 1 - 12.5(1)", "12.5(1)"],
+  ["S1 suffixed bracket release repeated", "Cisco", "15.2(4)M1 Patch 1 - 15.2(4)M1 Patch 3", "15.2(4)M1 Patch 2"],
+  ["S1 MPP release repeated", "Cisco", "11.0(0.7) MPP 1 - 11.0(0.7) MPP 2", "11.0(0.7) MPP 2"],
+  // N1: mixed glue and joiners
+  ["N1 second word glued", "Cisco", "3.3 Patch 1 - Patch3", "3.3 Patch 2"],
+  ["N1 first word glued", "Cisco", "3.3 Patch1 - Patch 3", "3.3 Patch 2"],
+  ["N1 bracket suffix glued, then spaced", "Cisco", "12.5(1)SU1 - SU 3", "12.5(1)SU2"],
+  ["N1 lead word, second glued", "Cisco", "MX 18 - MX19", "19"],
+  ["N1 spaced '_'", "Cisco", "3.3 Patch 1 _ 3", "3.3 Patch 2"],
+  ["N1 spaced '+'", "Cisco", "3.3 Patch 1 + 3", "3.3 Patch 2"],
+  ["N1 spaced '+' and word", "Cisco", "3.3 Patch 1 + Patch 3", "3.3 Patch 2"],
+  ["N1 double dash", "Cisco", "3.3 Patch 1 -- Patch 3", "3.3 Patch 2"],
+  ["N1 second word glued", "WatchGuard", "12.5.9 Update 1 - Update3", "12.5.9 Update 2"],
+  ["N1 first word glued", "WatchGuard", "12.5.9 Update1 - Update 3", "12.5.9 Update 2"],
+  ["N1 spaced '+'", "WatchGuard", "12.5.9 Update 1 + 3", "12.5.9 Update 2"],
+  // N2: letter tails
+  ["N2 letter tails", "Cisco", "3.3 Patch 1a - Patch 3a", "3.3 Patch 2"],
+  // N3: a second release with only zero parts after its major, behind a word
+  ["N3 run and word repeated after ' - '", "Cisco", "3.0 Patch 1 - 3.0 Patch 3", "3.0 Patch 2"],
+  ["N3 run and word repeated after a space", "Cisco", "3.0 Patch 1 3.0 Patch 3", "3.0 Patch 3"],
+  ["N3 run and word repeated after '-'", "Cisco", "3.0 Patch 1-3.0 Patch 3", "3.0 Patch 2"],
+  ["N3 next major after ' - '", "Cisco", "3.3 Patch 1 - 4.0", "3.3 Patch 2"],
+  ["N3 lead word and zero run repeated", "Cisco", "RoomOS 10.0 - RoomOS 11.0", "RoomOS 11.0"],
+  ["N3 run and word repeated after ' - '", "WatchGuard", "12.0 Update 1 - 12.0 Update 3", "12.0 Update 2"],
+  ["N3 next major after ' - '", "WatchGuard", "12.0 Update 1 - 13.0", "12.0 Update 2"],
+  // N4: mutant killers
+  ["N4 two spaces after the word", "Cisco", "3.3 Patch  1 - Patch 3", "3.3 Patch 2"],
+  ["N4 two spaces round the dash", "Cisco", "3.3 Patch 1  -  Patch 3", "3.3 Patch 2"],
+  ["N4 bracket after the second number", "Cisco", "3.3 Patch 1 - 3(1)", "3.3 Patch 2"],
+  ["N4 letter after the second number", "Cisco", "3.3 Patch 1 - 3a", "3.3 Patch 2"],
+  ["N4 word glued after a suffix", "Cisco", "15.2(4)M1SU 1 - SU 3", "15.2(4)M1SU 2"],
+  ["N4 letter range after a spaced dash", "Cisco", "17.3.1a - c", "17.3.1b"],
+];
+
+for (const [group, vendor, value, installed] of ADV6_SHAPES) {
+  test(`(+) adversary r6 ${group} (${vendor}): affected exact ${JSON.stringify(value)} gives unverified for ${installed} and 1.0.0, default none and default unaffected`, () => {
+    for (const d of [undefined, "unaffected"]) {
+      const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [affected(value)], d);
+      assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `${JSON.stringify(value)} is stored as an exact`);
+      assertUnread(e, "1.0.0");
+      assertUnread(e, installed);
+    }
+  });
+}
+
+test("(-) adversary r6: one release with a spaced word, a bracket or a build stays equality-matched", () => {
+  const pins: [Vendor4, string, string][] = [
+    // [vendor, exact value, another release]
+    ["Cisco", "12.5(1) SU 2", "99.9.9"],
+    ["Cisco", "11.0(0.7) MPP", "99.9.9"],
+    ["Cisco", "12.5.9 Update 2", "99.9.9"],
+    ["Cisco", "v12.5.9 Update 2", "99.9.9"],
+    ["Cisco", "3.10.6 Security Update 03", "99.9.9"],
+    ["Cisco", "RoomOS 10.19 StepUpg", "99.9.9"],
+    ["SonicWall", "7.0.1-5035", "1.0.0"],
+    ["SonicWall", "10.2.1.13-72sv", "1.0.0"],
+    ["QNAP", "QTS 5.2.0.2737 build 20240101", "5.2.1.2800"],
   ];
   for (const [vendor, value, other] of pins) {
     const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [affected(value)], "unaffected");
