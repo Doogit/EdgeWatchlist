@@ -158,3 +158,52 @@ test("U3.7 the hostile record's vendor file validates against every vendor 1.x s
   assert.ok(schemas.length > 0, "a vendor schema exists");
   for (const s of schemas) assert.deepEqual(validate(s, data), [], `${put.path} against ${s}`);
 });
+
+// Field walk (CLAUDE.md, writer-against-schema): every key the publisher writes in a vendor file is named in the
+// `properties` of the schema for the minor its `schema_version` declares, following $ref, items and nested objects.
+// Validation alone cannot show it, because 1.x schemas allow unknown fields (D-47).
+type Schema = { $ref?: string; properties?: Record<string, Schema>; items?: Schema; definitions?: Record<string, Schema> };
+function unnamedKeys(value: unknown, schema: Schema, root: Schema, at: string): string[] {
+  const s = schema.$ref ? (root.definitions?.[schema.$ref.replace("#/definitions/", "")] ?? {}) : schema;
+  if (Array.isArray(value)) return s.items ? value.flatMap((v, i) => unnamedKeys(v, s.items as Schema, root, `${at}[${i}]`)) : [];
+  if (value === null || typeof value !== "object" || !s.properties) return [];
+  return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) => {
+    const p = s.properties?.[k];
+    return p ? unnamedKeys(v, p, root, `${at}.${k}`) : [`${at}.${k}`];
+  });
+}
+
+// Nit (#169 U4.18 r1 mapping-L3): a container whose picked-version CVSS metrics schema 1.x cannot hold is published as
+// `cvss_<container>_invalid: true` in vendor 1.1, which names it; the file still validates against every vendor 1.x.
+test("vendor 1.1: cvss_cna_invalid output validates against every vendor 1.x schema, and every key it writes is named in the declared minor's schema", async () => {
+  const { makePublishHandlers } = await api();
+  assert.equal(typeof makePublishHandlers, "function", "publish.ts exports makePublishHandlers");
+  assert.ok(schemasOf("vendor").some((s) => s.endsWith("vendor.1.1.schema.json")), "vendor.1.1.schema.json exists");
+
+  const rec = readJson("supabase/functions/ingest-cves/fixtures/fortinet-CVE-2025-62675.json") as { containers: { cna: { metrics: unknown[] } } };
+  rec.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: "" } }];
+  const w = makeWorld(["cisco", "fortinet", "sonicwall"].map((v) => readJson(`catalog/vendors/${v}.json`)) as CatalogFile[]);
+  await w.ingest(rec, "2026-11-30T10:00:00Z");
+  for (const f of ["sonicwall-CVE-2026-107154", "cisco-CVE-2026-20191"]) {
+    await w.ingest(readJson(`supabase/functions/ingest-cves/fixtures/${f}.json`), "2026-11-30T10:00:00Z");
+  }
+  for (const v of ["cisco", "fortinet", "sonicwall"]) queueVendor(w, v);
+  const handlers = makePublishHandlers?.({ storage: w.storage, db: w.db, now: w.now, latestCliVersion: "0.1.0", buildSafeVersionTable: w.table });
+  await w.drain(handlers as Record<string, Handler>);
+  assert.deepEqual(w.jobs.filter((j) => j.status === "failed").map((j) => `${j.kind}: ${j.last_error}`), [], "no job failed");
+
+  const vendors = w.puts.filter((p) => p.path.startsWith("v1/vendors/"));
+  assert.equal(vendors.length, 3, "three vendor files");
+  for (const p of vendors) {
+    const data = JSON.parse(textOf(p.body)) as { schema_version: string; cves: Record<string, unknown>[] };
+    for (const s of schemasOf("vendor")) assert.deepEqual(validate(s, data), [], `${p.path} against ${s}`);
+    const declared = join(SCHEMA_DIR, `vendor.${data.schema_version}.schema.json`);
+    const root = JSON.parse(readFileSync(declared, "utf8")) as Schema;
+    assert.deepEqual(unnamedKeys(data, root, root, "$"), [], `${p.path}: every key is named in ${declared}`);
+    if (p.path.startsWith("v1/vendors/fortinet.")) {
+      const c = data.cves.find((x) => x.id === "CVE-2025-62675");
+      assert.equal(c?.cvss_cna_invalid, true, "the fortinet CVE carries cvss_cna_invalid");
+      assert.equal(c && "cvss_cna" in c, false, "and no cvss_cna object");
+    }
+  }
+});

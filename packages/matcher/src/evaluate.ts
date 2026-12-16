@@ -154,7 +154,7 @@ const BAD_FORMAT = "version format not recognised";
 export const MAX_VERSION = 64;
 
 // Above this many backtracking choices a pattern is refused (D-22). Worst case is about choices x 64 steps.
-const MAX_BACKTRACK_CHOICES = 10_000;
+export const MAX_BACKTRACK_CHOICES = 10_000;
 const MAX_PATTERN_LENGTH = 200;
 
 // Bounds a pattern's backtracking: the number of ways it can match one string, as a product of quantifier and
