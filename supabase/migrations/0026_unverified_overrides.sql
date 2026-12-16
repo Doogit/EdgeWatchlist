@@ -29,10 +29,11 @@
 --    that file. The result shape is unchanged. A row inserted, changed or removed re-parses its stored
 --    record as 0024 does for an attribution row: its entries get the stale marker version
 --    'unverified_override' and a renormalize_cve job is queued, under the same advisory lock (24001), taken
---    after the row writes and before the markers (now on every seed). At the end, after the alias writes,
---    a drift check marks and queues the same way each in-scope record with a listed CVE whose current CNA
---    entry on a listed product lacks the override rule, or on another product carries it: an alias edit
---    re-maps stored entries without a re-parse, and a worker older than 0026 re-parses without the rule.
+--    after the row writes and before the markers. At the end, after the alias writes, a drift check marks
+--    and queues the same way (taking the same lock only when it finds something) each in-scope record with
+--    a listed CVE whose current CNA entry on a listed product lacks the override rule, or on another
+--    product carries it: an alias edit re-maps stored entries without a re-parse, and a worker older than
+--    0026 re-parses without the rule.
 -- Everything else in seed_catalog is 0024's text unchanged; the changed lines are marked "0026".
 
 -- ============================================================ table
@@ -528,14 +529,12 @@ begin
   -- (the ops check's failed-jobs rule shows it until it is cleared).
   -- 0026: an override row change does the same with the marker 'unverified_override', under
   -- the same lock (catalog_kev()'s rev covers both kinds of row).
-  -- The attribution lock (see "attribution rev check" in 0024), taken after the row writes and
-  -- before the marker: a worker apply or descope in flight holds it shared, so the seed waits
-  -- for it to commit and the marker update below then sees its entries; one that starts after
-  -- this waits for the seed to commit and then fails its rev check (40001, retried).
-  -- 0026: taken on every seed, not only when a row changed, because the drift check at the end
-  -- marks records too, after the alias writes.
-  perform pg_catalog.pg_advisory_xact_lock(24001);
   if cardinality(kev_changed) > 0 or cardinality(ov_changed) > 0 then  -- 0026
+    -- The attribution lock (see "attribution rev check" in 0024), taken after the row writes and
+    -- before the marker: a worker apply or descope in flight holds it shared, so the seed waits
+    -- for it to commit and the marker update below then sees its entries; one that starts after
+    -- this waits for the seed to commit and then fails its rev check (40001, retried).
+    perform pg_catalog.pg_advisory_xact_lock(24001);
     select max(case when e.normalizer_version ~ '^[0-9]{1,9}$' then e.normalizer_version::bigint end)
       into kev_version from public.affected_entries e;
     with m as (
@@ -652,6 +651,9 @@ begin
   -- listed product without the rule (a clear verdict that should be unverified), or an entry
   -- on another product with it. Each such record is marked and queued as for a row change, so
   -- any later seed heals it. Entries already marked stale are left to their queued re-parse.
+  -- The attribution lock is taken only when there is drift (a seed with none takes no advisory
+  -- lock, as before); a worker apply that waits on an entry an alias write above locked gives
+  -- up after its 100 ms lock_timeout and is retried, so the two cannot deadlock.
   select coalesce(array_agg(distinct e.cve_id), '{}') into ov_drift
     from public.unverified_overrides o
     join public.affected_entries e on e.cve_id = o.cve_id
@@ -660,6 +662,7 @@ begin
      and coalesce(e.product_id = any (o.product_ids), false)
          is distinct from (e.rules @> '[{"parser": "u2-16:override"}]'::jsonb);
   if cardinality(ov_drift) > 0 then
+    perform pg_catalog.pg_advisory_xact_lock(24001);
     if kev_version is null then
       select max(case when e.normalizer_version ~ '^[0-9]{1,9}$' then e.normalizer_version::bigint end)
         into kev_version from public.affected_entries e;
