@@ -8,7 +8,7 @@
 --   <kind>_over_24h               open issues of that kind first seen over 24 hours ago (unparsed_version,
 --                                 vendor_near_miss, invalid_record without the KEV not-pulled-in text,
 --                                 invalid_signal, record_fetch_failed); record_fetch_failed leaves out a CVE whose
---                                 later fetch succeeded (an invalid_record issue last seen after it) or that is
+--                                 later fetch outcome (an invalid_record issue last seen after it) or that is
 --                                 stored in scope (review r2)
 --   other_issues_over_24h         the same for any other kind (a kind added later is seen, not dropped)
 -- Rolled back. Each section clears the rows it counts first, so data already in the database does not move a result.
@@ -309,7 +309,7 @@ values ('record_fetch_failed', 'CVE-2026-97541', '', '', 'f', now() - interval '
        ('invalid_record',      'CVE-2026-97541', '', '', 'record fetch returned HTTP 404', now() - interval '20 hours', now() - interval '20 hours');
 
 select is(pg_temp.col('record_fetch_failed_over_24h'), '1',
-  'M-Q10 a record_fetch_failed issue whose CVE has an invalid_record issue last seen after it (a later fetch succeeded) is not counted');
+  'M-Q10 a record_fetch_failed issue whose CVE has an invalid_record issue last seen after it (a later fetch outcome) is not counted');
 
 insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values
   ('CVE-2026-97542', 'kev', '{}'::jsonb, repeat('a', 64)),

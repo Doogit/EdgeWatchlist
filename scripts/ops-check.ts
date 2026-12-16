@@ -373,7 +373,7 @@ export const RULES: Rule[] = [
   issueRule("vendor-near-misses", "vendor_near_miss_over_24h", "vendor_near_miss"),
   issueRule("invalid-records", "invalid_record_over_24h", "invalid_record"),
   issueRule("invalid-signals", "invalid_signal_over_24h", "invalid_signal", true),
-  // Resolved by a pull-in; 0027 leaves out a CVE whose later fetch succeeded or that is stored in scope. FAIL, ackable.
+  // Resolved by a pull-in; 0027 leaves out a CVE with a later fetch outcome (stored or invalid) or that is stored in scope. FAIL, ackable.
   issueRule("record-fetch-failures", "record_fetch_failed_over_24h", "record_fetch_failed"),
   // A kind ops.refresh_status() does not name: it is behind the schema, so this is never ackable.
   {
@@ -575,9 +575,9 @@ export const ACKS: Ack[] = [
     ceiling: 206,
     since: "2026-12-16",
     until: "2026-12-30",
-    reason: "issue backlog at U7.4; no automatic resolve",
+    reason: "issue backlog at U7.4; resolved by hand",
   },
-  { rule: "invalid-records", ceiling: 8, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4; no automatic resolve" },
+  { rule: "invalid-records", ceiling: 8, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4; by hand or a KEV pull-in" },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;

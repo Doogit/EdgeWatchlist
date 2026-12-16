@@ -22,7 +22,7 @@
 --    record_fetch_failed_over_24h: open ingest issues of that kind first seen over 24 hours ago. The invalid_record
 --    count leaves out ingest-kev's no-catalog-vendor not-pulled-in text, which kev_not_pulled_in_over_24h already
 --    reports. Only a stored pull-in resolves record_fetch_failed (0010), so the record_fetch_failed count leaves out
---    (review r2) an issue whose CVE has an invalid_record issue last seen after it (a later fetch succeeded and
+--    (review r2) an issue whose CVE has an invalid_record issue last seen after it (a later fetch outcome, stored or invalid, that
 --    reported the record's state) or whose CVE is stored in scope.
 -- 4. other_issues_over_24h: the same for any kind not named above or unmapped_product, so a kind added later is
 --    seen, not dropped (rule 2).
