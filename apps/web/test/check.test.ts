@@ -11,9 +11,8 @@ import {
   MAX_DEVICE_FILE_BYTES,
   openDeviceFile,
   saveDeviceFile,
-  syncWithDeadline,
 } from "../src/check.ts";
-import type { SyncResult } from "../src/sync.ts";
+import { type SyncResult, syncWithDeadline } from "../src/sync.ts";
 
 const NOW = () => new Date("2026-12-16T18:00:00Z");
 type Ok = Extract<SyncResult, { ok: true }>;
