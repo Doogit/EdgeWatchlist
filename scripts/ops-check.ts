@@ -12,6 +12,8 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
+// ops-status 1.4 (U7.4, 0027) added kev-lag, epss-lag, publish-lag, index-stale and the issue backlog rules (five
+// ackable, other-issues never), with eight optional fields; a server older than 1.4 skips all ten.
 // ops-status 1.3 (0024) added the kev-not-pulled-in rule, acked per CVE, with the optional kev_not_pulled_in_over_24h.
 // U3.7 added the held-jobs, queue-stale and stuck-running rules with the optional ops-status 1.2 queue fields.
 // D2 added the cvelist-data-lag rule with the optional cvelist_data_lag_seconds.
@@ -38,6 +40,15 @@ export const ALIAS_RECONCILE_MAX_AGE_MS = 60 * 60 * 1000; // the sweep runs ever
 // (about 2 minutes per safe-versions product), so queue-stale and stuck-running can FAIL during a drain and the
 // first release drain; the runbook says what to expect. The other rules still print their own lines.
 export const QUEUE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+// U7.4 (D-44 dated line 2026-12-16). Each is measured at generated_at, as cvelist-lag; snapshot-fresh covers its age.
+export const KEV_MAX_LAG_MS = 2 * 60 * 60 * 1000; // ingest-kev runs hourly
+// ingest-epss runs daily between 14:00 and 17:00 UTC, so a normal gap is at most about 24 hours; a whole missed day
+// fails by 21:00 UTC.
+export const EPSS_MAX_LAG_MS = 28 * 60 * 60 * 1000;
+// D-11's target is 60 minutes at p95; this alerts on the oldest unpublished change, not the p95. Publishing waits for a
+// re-normalisation drain, so publish-lag and index-stale can FAIL during one, as queue-stale does.
+export const PUBLISH_MAX_LAG_MS = 2 * 60 * 60 * 1000;
+export const INDEX_MAX_AGE_MS = 2 * 60 * 60 * 1000; // publish-index runs hourly
 export const MAX_EXCERPT = 200;
 
 export interface OpsStatus {
@@ -62,6 +73,16 @@ export interface OpsStatus {
   kev_not_pulled_in_over_24h?: string[];
   // Optional on the same terms: how many such issues carry a cve_id that is not a CVE id (the list leaves them out).
   kev_not_pulled_in_bad_ids?: number;
+  // Optional: a 1.3 server omits them (ops-status 1.4, U7.4, 0027).
+  oldest_unpublished_at?: string | null; // oldest unstamped publish_log change that a vendor file will carry; null = none
+  index_last_at?: string | null; // newest recorded index.json; null = none
+  // Open ingest issues of each kind first seen over 24 hours ago (invalid_record without the KEV not-pulled-in text).
+  unparsed_version_over_24h?: number;
+  vendor_near_miss_over_24h?: number;
+  invalid_record_over_24h?: number;
+  invalid_signal_over_24h?: number;
+  record_fetch_failed_over_24h?: number;
+  other_issues_over_24h?: number; // any kind refresh_status does not name
 }
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
 export interface Rule {
@@ -162,6 +183,35 @@ const fieldSkip = (k: keyof OpsStatus, minor: number) => (s: OpsStatus) =>
     ? `skipped: ops-status ${s.schema_version} does not serve ${k} (1.${minor} does)`
     : null;
 const queueSkip = (k: keyof OpsStatus) => fieldSkip(k, 2);
+// kev-lag and epss-lag read fields every server serves, but they arrive with ops-status 1.4 (U7.4): an older server
+// skips them as it skips the other 1.4 rules, so a check deployed before ops-status 1.4 changes no outcome.
+const versionSkip = (minor: number) => (s: OpsStatus) =>
+  Number(s.schema_version.split(".")[1]) < minor ? `skipped: ops-status ${s.schema_version} predates this rule (1.${minor} adds it)` : null;
+
+// U7.4: how old `at` was at the snapshot's generated_at; a time more than FUTURE_SKEW_MS ahead of it fails.
+function tooOld(what: string, s: OpsStatus, at: string, max: number, unit: "min" | "hours"): string | null {
+  const age = ms(s.generated_at) - ms(at);
+  if (-age > FUTURE_SKEW_MS) return `${what} is in the future`;
+  if (age <= max) return null;
+  return unit === "min" ? `${what} is ${Math.round(age / 60000)} min old` : `${what} is ${Math.round(age / 3600000)} hours old`;
+}
+
+type IssueField =
+  | "unparsed_version_over_24h"
+  | "vendor_near_miss_over_24h"
+  | "invalid_record_over_24h"
+  | "invalid_signal_over_24h"
+  | "record_fetch_failed_over_24h";
+// U7.4: open issues of one kind first seen over 24 hours ago. Any fails; ACKABLE takes a ceiling.
+const issueRule = (id: string, field: IssueField, kind: string): Rule => ({
+  id,
+  skip: fieldSkip(field, 4),
+  check: (s) => {
+    const n = s[field];
+    if (n === undefined) return `${kind} issue count not reported`;
+    return n > 0 ? `${n} open ${kind} issue${n === 1 ? "" : "s"} older than 24 hours` : null;
+  },
+});
 
 // ops-status 1.3 lists at most this many CVE ids (0024); a list this long may be cut, so the rule fails on it.
 export const KEV_NOT_PULLED_IN_MAX = 400;
@@ -275,6 +325,52 @@ export const RULES: Rule[] = [
       return parts.length ? parts.join("; ") : null;
     },
   },
+  // U7.4 (D-44, D-11 dated lines 2026-12-16). The lag rules are liveness rules: never ackable.
+  {
+    id: "kev-lag",
+    skip: versionSkip(4),
+    check: (s) => (s.kev_last_ok_at === null ? "KEV never ingested" : tooOld("KEV last ingest", s, s.kev_last_ok_at, KEV_MAX_LAG_MS, "min")),
+  },
+  {
+    id: "epss-lag",
+    skip: versionSkip(4),
+    check: (s) =>
+      s.epss_last_ok_at === null ? "EPSS never ingested" : tooOld("EPSS last ingest", s, s.epss_last_ok_at, EPSS_MAX_LAG_MS, "hours"),
+  },
+  {
+    id: "publish-lag",
+    skip: fieldSkip("oldest_unpublished_at", 4),
+    check: (s) => {
+      if (s.oldest_unpublished_at === undefined) return "oldest unpublished change not reported";
+      if (s.oldest_unpublished_at === null) return null;
+      return tooOld("oldest unpublished change", s, s.oldest_unpublished_at, PUBLISH_MAX_LAG_MS, "min");
+    },
+  },
+  {
+    id: "index-stale",
+    skip: fieldSkip("index_last_at", 4),
+    check: (s) => {
+      if (s.index_last_at === undefined) return "newest index not reported";
+      if (s.index_last_at === null) return "no index published";
+      return tooOld("newest index", s, s.index_last_at, INDEX_MAX_AGE_MS, "min");
+    },
+  },
+  issueRule("unparsed-versions", "unparsed_version_over_24h", "unparsed_version"),
+  issueRule("vendor-near-misses", "vendor_near_miss_over_24h", "vendor_near_miss"),
+  issueRule("invalid-records", "invalid_record_over_24h", "invalid_record"),
+  issueRule("invalid-signals", "invalid_signal_over_24h", "invalid_signal"),
+  issueRule("record-fetch-failures", "record_fetch_failed_over_24h", "record_fetch_failed"),
+  // A kind ops.refresh_status() does not name: it is behind the schema, so this is never ackable.
+  {
+    id: "other-issues",
+    skip: fieldSkip("other_issues_over_24h", 4),
+    check: (s) => {
+      const n = s.other_issues_over_24h;
+      if (n === undefined) return "count of issues of other kinds not reported";
+      if (n === 0) return null;
+      return `${n} open issue${n === 1 ? "" : "s"} of another kind older than 24 hours; ops.refresh_status() does not name the kind`;
+    },
+  },
 ];
 
 export function statusUrl(u: string | undefined): string {
@@ -358,6 +454,26 @@ export function parseStatus(body: string): ParseResult {
     if (typeof bad !== "number" || !Number.isSafeInteger(bad) || bad < 0) p.push("kev_not_pulled_in_bad_ids");
     else queue.kev_not_pulled_in_bad_ids = bad;
   }
+  // ops-status 1.4 (U7.4): optional (a 1.3 server omits them); present ones must be well formed.
+  for (const k of [
+    "unparsed_version_over_24h",
+    "vendor_near_miss_over_24h",
+    "invalid_record_over_24h",
+    "invalid_signal_over_24h",
+    "record_fetch_failed_over_24h",
+    "other_issues_over_24h",
+  ]) {
+    const v = o[k];
+    if (v === undefined) continue;
+    if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) p.push(k);
+    else queue[k] = v;
+  }
+  for (const k of ["oldest_unpublished_at", "index_last_at"]) {
+    const v = o[k];
+    if (v === undefined) continue;
+    if (v !== null && (typeof v !== "string" || !TS.test(v) || Number.isNaN(Date.parse(v)))) p.push(k);
+    else queue[k] = v;
+  }
   if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
   const {
     schema_version,
@@ -427,11 +543,22 @@ export const ACK_MAX_REASON = 200;
 export const ACKABLE: Record<string, (s: OpsStatus) => number | null | undefined> = {
   "unmapped-products": (s) => s.unmapped_over_24h,
   "cvelist-data-lag": (s) => s.cvelist_data_lag_seconds,
+  // U7.4: issue backlogs. The lag rules and other-issues are never ackable.
+  "unparsed-versions": (s) => s.unparsed_version_over_24h,
+  "vendor-near-misses": (s) => s.vendor_near_miss_over_24h,
+  "invalid-records": (s) => s.invalid_record_over_24h,
+  "invalid-signals": (s) => s.invalid_signal_over_24h,
+  "record-fetch-failures": (s) => s.record_fetch_failed_over_24h,
 };
 // unmapped_over_24h read from the public ops-status body on 2026-12-09 at 08:03Z: 1939.
 // The ceiling is that count, not rounded up (alert-masking panel): growth is a new failure.
+// U7.4: the issue backlogs read from the hosted database on 2026-12-16 at 05:00Z (open issues first seen over 24 hours
+// ago, by kind; invalid_record without the KEV not-pulled-in text). Ceilings are re-read at merge.
 export const ACKS: Ack[] = [
   { rule: "unmapped-products", ceiling: 1939, since: "2026-12-09", until: "2026-12-23", reason: "alias backlog" },
+  { rule: "unparsed-versions", ceiling: 354, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4 (hosted read 2026-12-16)" },
+  { rule: "vendor-near-misses", ceiling: 206, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4 (hosted read 2026-12-16)" },
+  { rule: "invalid-records", ceiling: 8, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4 (hosted read 2026-12-16)" },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;

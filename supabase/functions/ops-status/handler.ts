@@ -5,7 +5,9 @@
 // 1.1 (D2, additive): cvelist_data_lag_seconds. 1.2 (U3.7, 0022, additive): held_jobs, oldest_held_at,
 // queue_depth, oldest_pending_at, stuck_running_jobs. 1.3 (0024, additive): kev_not_pulled_in_over_24h, a sorted
 // list of at most 400 CVE ids, and kev_not_pulled_in_bad_ids, the count of such issues whose cve_id is not a CVE id.
-export const SCHEMA_VERSION = "1.3";
+// 1.4 (U7.4, 0027, additive): oldest_unpublished_at, index_last_at, and the open issue counts over 24 hours by kind
+// (unparsed_version, vendor_near_miss, invalid_record, invalid_signal, record_fetch_failed, other).
+export const SCHEMA_VERSION = "1.4";
 export const SNAPSHOT_TABLE = "ops_status";
 export const SNAPSHOT_FIELDS = [
   "generated_at",
@@ -24,6 +26,14 @@ export const SNAPSHOT_FIELDS = [
   "stuck_running_jobs",
   "kev_not_pulled_in_over_24h",
   "kev_not_pulled_in_bad_ids",
+  "oldest_unpublished_at",
+  "index_last_at",
+  "unparsed_version_over_24h",
+  "vendor_near_miss_over_24h",
+  "invalid_record_over_24h",
+  "invalid_signal_over_24h",
+  "record_fetch_failed_over_24h",
+  "other_issues_over_24h",
 ] as const;
 export const FAILED_BODY = '{"error":"status unavailable"}';
 export type SnapshotField = (typeof SNAPSHOT_FIELDS)[number];
