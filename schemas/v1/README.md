@@ -7,6 +7,7 @@ JSON Schemas for every published file under `v1/` and for the CLI's JSON output 
 | `index` | `v1/index.json` |
 | `catalog` | `v1/catalog.<sha>.json` |
 | `vendor` | `v1/vendors/<vendor>.<sha>.json` |
+| `vendor-part` | `v1/vendor-parts/<vendor>.p<n>.<sha>.json`: one part of a vendor published as a part set (D-53) |
 | `signals` | `v1/signals.<sha>.json` |
 | `safe-versions` | `v1/safe-versions.<sha>.json` (rows as `buildSafeVersionTable` returns them) |
 | `cli-output` | the CLI's per-client JSON output |
@@ -38,6 +39,10 @@ Catalog 1.1 (U3.9) adds optional end-of-life fields (D-67, D-69): a product's `t
 
 Safe-versions 1.1 (U3.11) adds an optional `eol` per row: `{ status, eol_date, source_url, as_of }`, all four keys required when present, `eol_date` and `source_url` may be null, `status` is an open enum. It is copied from the product's catalog lifecycle row for that train, or from the product's `"*"` row, which applies to every train; with neither the key is absent, and a reader shows a missing `eol` as unknown, never supported. `eol` is display only: it never changes a row's `status`, `lowest_clear` or counts (D-67). The `eol` objects in `fixtures/safe-versions.1.1.json` are written by hand and show the shape only.
 
+Vendor-part 1.0 (U3.12, D-53) is a separate kind, so `vendor.1.0` is unchanged. Its body is the vendor 1.0 body plus a required `part: { n, of }` (`n` an integer from 1, `of` an integer from 2), in the key order `schema_version`, `vendor`, `coverage`, `part`, `cves`, `unmapped_products`. A vendor is published as one vendor file or as one complete set of parts, never both; each CVE is in exactly one part. A consumer uses a vendor's parts only when every part of the set is listed, fetched and hash-checked; otherwise that vendor's devices are `unverified`.
+
+Index 1.1 (U3.12) adds three optional fields to a `files` entry, written only on a `vendor-part` entry: `vendor` (the slug), `part` (this part's number) and `parts` (the size of the set). Index 1.0 already accepts a 1.1 index, because the kind is an open enum and unknown keys are allowed. `vendor-part` is not in `released.txt` yet: it is added in the PR after the first real part publish. `index` is released, so `index.1.1` is frozen from its merge.
+
 Not here yet, and left room for (unknown fields are allowed): the site-only `texts` file (U6.11).
 
 ## Samples
@@ -45,6 +50,7 @@ Not here yet, and left room for (unknown fields are allowed): the site-only `tex
 `npx tsx scripts/schema-samples.ts --write` writes the ones that do not exist yet; it is deterministic. It never overwrites a released sample (they are frozen); `--force` is for a sample not yet released. CI runs `check-schemas --base <sha>`, which fails if a schema or sample of a kind listed in `released.txt` was modified or deleted, or if a released kind was removed from `released.txt` (a kind stays released once listed). Where a builder exists the samples are its real output over real data:
 
 - `vendor`: ingest's `parseRecord` over real CVE records, with `cvss_cna`/`cvss_adp` from the display package. Two samples, because no record in the corpus has CVSS in both the CNA and the ADP container: Fortinet carries it in the CNA, SonicWall only in CISA-ADP.
+- `vendor-part`: the Fortinet vendor sample split into 2 parts by `1 + (CVE number % 2)`, part 1 (both of its CVEs have that key, so part 2 is empty). `index.1.1.json` lists both parts in place of the Fortinet vendor file.
 - `safe-versions`: the matcher's `buildSafeVersionTable` over the pilot fixtures and catalog patterns.
 - `catalog`: cut down from `catalog/vendors/*.json`.
 - `cli-output`: the matcher's `evaluate()` and the display package's priority over one device of the CLI's example CSV.
