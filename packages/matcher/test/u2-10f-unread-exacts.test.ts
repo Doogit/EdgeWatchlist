@@ -1026,3 +1026,36 @@ test("(-) adversary r6: one release with a spaced word, a bracket or a build sta
     assert.equal(status(e, other), "not_affected", `${other} against ${value}`);
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Adversary r7 (pre-push): pins for the spaced-word clause (a trailing dot, double spaces, letter tails and case),
+// and single releases with a lead word and a build or model number, which are unread by design (fail safe).
+// ---------------------------------------------------------------------------------------------------------
+
+const ADV7_SHAPES: [string, Vendor4, string, string][] = [
+  // [group, vendor, exact value, an installed version the value names]
+  ["N1 trailing dot on the first number", "Cisco", "3.3 Patch 1. - Patch 3", "3.3 Patch 2"],
+  ["N1 two spaces between a lead word and number pair", "Cisco", "MX 18  MX 19", "19"],
+  ["N1 two spaces inside two repeated words", "Cisco", "3.1.0 Security  Update 1 - Security  Update 3", "3.1.0 Security Update 2"],
+  ["N1 upper-case letter tails", "Cisco", "3.3 Patch 1A - Patch 3A", "3.3 Patch 2"],
+  ["N1 lower-case spaced word", "Cisco", "3.3 patch 1 - patch 3", "3.3 Patch 2"],
+];
+
+for (const [group, vendor, value, installed] of ADV7_SHAPES) {
+  test(`(+) adversary r7 ${group} (${vendor}): affected exact ${JSON.stringify(value)} gives unverified for ${installed} and 1.0.0, default none and default unaffected`, () => {
+    for (const d of [undefined, "unaffected"]) {
+      const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [affected(value)], d);
+      assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `${JSON.stringify(value)} is stored as an exact`);
+      assertUnread(e, "1.0.0");
+      assertUnread(e, installed);
+    }
+  });
+}
+
+test("(-) adversary r7 N3: one release with a lead word and a build or model number is unread by design (known limit, fails safe)", () => {
+  for (const value of ["Agent 5.1.2-1", "Cisco 20.3.2_925", "MX 64 18.107.2", "Cisco 8000 7.3.2"]) {
+    const e = synth("Cisco", "Cisco IOS XE Software", [affected(value)], "unaffected");
+    assertUnread(e, value);
+    assertUnread(e, "99.9.9");
+  }
+});
