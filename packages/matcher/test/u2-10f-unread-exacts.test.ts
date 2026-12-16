@@ -991,6 +991,9 @@ const ADV6_SHAPES: [string, Vendor4, string, string][] = [
   ["N4 letter after the second number", "Cisco", "3.3 Patch 1 - 3a", "3.3 Patch 2"],
   ["N4 word glued after a suffix", "Cisco", "15.2(4)M1SU 1 - SU 3", "15.2(4)M1SU 2"],
   ["N4 letter range after a spaced dash", "Cisco", "17.3.1a - c", "17.3.1b"],
+  ["N4 two words before the repeated word", "Cisco", "3.1.0 Security Update 1 - Cisco Security Update 3", "3.1.0 Security Update 2"],
+  ["N4 one-letter suffix, then a spaced number", "Cisco", "17.3.1a 1 - 3", "17.3.1a"],
+  ["N4 two spaces after the repeated glued word", "Cisco", "3.3 Patch1 - Patch  3", "3.3 Patch 2"],
 ];
 
 for (const [group, vendor, value, installed] of ADV6_SHAPES) {
