@@ -269,6 +269,16 @@ test("RULES is a table with one row per rule, in order", () => {
       "queue-stale",
       "stuck-running",
       "kev-not-pulled-in",
+      "kev-lag",
+      "epss-lag",
+      "publish-lag",
+      "index-stale",
+      "unparsed-versions",
+      "vendor-near-misses",
+      "invalid-records",
+      "invalid-signals",
+      "record-fetch-failures",
+      "other-issues",
     ],
   );
 });
@@ -357,8 +367,8 @@ test("evaluate: a row added to the rules table is run (later units extend RULES)
   assert.deepEqual(evaluate(HEALTHY, NOW, [...RULES, extra]), ["u2-1-example: always fails"]);
   assert.equal(
     RULES.length,
-    11,
-    "RULES holds the four U1.8 rules, U2.1's unmapped-products and alias-reconcile-stale, D2's cvelist-data-lag, U3.7's held-jobs, queue-stale and stuck-running, and ops-status 1.3's kev-not-pulled-in",
+    21,
+    "RULES holds the four U1.8 rules, U2.1's unmapped-products and alias-reconcile-stale, D2's cvelist-data-lag, U3.7's held-jobs, queue-stale and stuck-running, ops-status 1.3's kev-not-pulled-in, and U7.4's ten rules",
   );
 });
 
