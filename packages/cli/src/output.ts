@@ -200,7 +200,7 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
     keyByName.set(name, key);
     let g = groups.get(name);
     if (!g) {
-      g = { client, devices: [], rows: [], input_rows: [], warnings: [] };
+      g = { client: client === null ? null : (canon.get(keyOf(client)) ?? client), devices: [], rows: [], input_rows: [], warnings: [] };
       groups.set(name, g);
     }
     return g;
