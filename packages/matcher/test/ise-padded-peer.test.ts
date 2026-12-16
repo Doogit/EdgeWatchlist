@@ -128,6 +128,6 @@ test("(-) padded releases of two trains make no wider train (6.4.0 and 6.6.0 do 
 });
 
 test("(-) the real CVE-2026-20180 ISE entry: every listed release affected, the next patch not_listed", () => {
-  for (const s of real.versions ?? []) if (new RegExp(PATTERN).test(s.version)) unchanged(real, s.version, "affected");
+  for (const { version } of real.versions ?? []) if (version !== undefined && new RegExp(PATTERN).test(version)) unchanged(real, version, "affected");
   unchanged(real, "3.3 Patch 8", "not_listed");
 });

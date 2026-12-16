@@ -72,7 +72,7 @@ const iseReal = (JSON.parse(readFileSync(new URL("../fixtures/labelled-cves.json
   .find((r) => r.id === "CVE-2026-20180")
   ?.affected.find((e) => e.product === "Cisco Identity Services Engine Software");
 assert.ok(iseReal, "CVE-2026-20180 has the ISE entry");
-const iseRealValues = (iseReal.versions ?? []).map((s) => s.version);
+const iseRealValues = (iseReal.versions ?? []).flatMap((s) => (s.version === undefined ? [] : [s.version]));
 const ISE_LISTS: [string, string[]][] = [
   ["3.3.0 and 3.3 Patch 2", ["3.3.0", "3.3 Patch 2"]],
   ["3.3.0 and 3.3.2", ["3.3.0", "3.3.2"]],
