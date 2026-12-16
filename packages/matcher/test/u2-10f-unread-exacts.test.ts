@@ -13,16 +13,20 @@
 //   format not recognised); the same spellings in an exact cannot be compared.
 //   Cisco equality (D-21) is untouched: `16.12.4a`, `15.2(4)M2`, `3.3 Patch 2`, `RoomOS 10.11.2.2`, ... still match
 //   themselves, and a different release stays not_listed.
-// Each test puts its positive assertions first, so it fails by assertion on the unchanged source; the negative
-// cases (behaviour that must not change) follow in the same test.
+// Labels: (+) asserts new behaviour and fails by assertion on the source before its round; (+/-) puts the new
+// behaviour first, then the negative cases (behaviour that must not change); (-) asserts behaviour that must not
+// change; (pin) pins behaviour an earlier round already had, so it passes on the source before its round too;
+// (known limit) pins today's answer for a shape the rules do not catch, so a change to it shows up.
 // Fixtures: fixtures/u2-10f-cves.json (provenance in fixtures/u2-10f-cves.md).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { unreadExact } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
+import { profileFor } from "../src/profiles.ts";
 import { buildSafeVersionTable } from "../src/safe-versions.ts";
 import { evaluate } from "./any-version.ts";
-import type { CnaAffected, CnaVersion, NormalizedEntry } from "../src/types.ts";
+import { type CnaAffected, type CnaVersion, type NormalizedEntry, UNREAD_EXACT } from "../src/types.ts";
 
 interface Fixture { id: string; filedBy: string; filedByVendor: boolean; affected: CnaAffected[] }
 const fixtures: Fixture[] = JSON.parse(readFileSync(new URL("../fixtures/u2-10f-cves.json", import.meta.url), "utf8"));
@@ -217,6 +221,12 @@ test("(+/-) safe-version table: a CVE with an unreadable exact gives no clear_fr
   // The unreadable value names no train of its own.
   const own = table([[fix74], [forti([affected("9.1.x.x")], "unaffected")]]);
   assert.equal(own.find((x) => x.train === "9.1"), undefined, "no 9.1 row from '9.1.x.x'");
+  // An unread exact that names no train makes every train of the product unparsed, not only the one it mentions.
+  const fix72 = forti([{ version: "7.2.0", lessThan: "7.2.9", status: "affected", versionType: "semver" }], "unaffected");
+  const both = table([[fix74, fix72], [forti([affected("upto 7.4.3")], "unaffected")]]);
+  assert.equal(both.find((x) => x.train === "7.2")?.status, "unparsed", "7.2 row beside 'upto 7.4.3'");
+  assert.equal(both.find((x) => x.train === "7.4")?.status, "unparsed", "7.4 row beside 'upto 7.4.3'");
+  assert.equal(table([[fix74, fix72]]).find((x) => x.train === "7.2")?.status, "clear_from", "7.2 without the unread exact");
   // Without it, the train is clear from the fix.
   const clear = table([[fix74]]).find((x) => x.train === "7.4");
   assert.equal(clear?.status, "clear_from");
@@ -360,7 +370,7 @@ test("(-) adversary clauses leave single releases alone: Cisco letter suffixes, 
   assert.equal(status(e, "7.2.0"), "not_affected");
 });
 
-test("(+/-) N3 safe-version table: an unaffected unread exact beside a fix range in the same entry makes the train unparsed", () => {
+test("(pin) N3 safe-version table: an unaffected unread exact beside a fix range in the same entry makes the train unparsed", () => {
   const e = forti([{ version: "7.4.0", lessThan: "7.4.3", status: "affected", versionType: "semver" }, { version: "7.4.3, 7.4.4", status: "unaffected" }], "unaffected");
   const r = table([[e]]).find((x) => x.train === "7.4");
   assert.ok(r, "a 7.4 row");
@@ -391,7 +401,7 @@ const ADV2_SHAPES: [string, string, string][] = [
   ["M-A 'R' prefix on both runs", "R7.0.0-R7.0.6", "7.0.3"],
   ["M-A zero-padded first major", "07.0.0-7.0.6", "7.0.3"],
   ["M-A bare major, '-', same major", "7-7.0.6", "7.0.3"],
-  ["M-A SonicWall release-build range", "7.0.1-5035-7.0.1-5050", "7.0.1-5040"],
+  ["M-A release-build range in SonicWall spelling, Fortinet profile", "7.0.1-5035-7.0.1-5050", "7.0.1-5040"],
   // M-B: words outside the known exact words (glued, English, foreign, made up)
   ["M-B 'to' glued to a run", "7.0.0 to7.0.6", "7.0.3"],
   ["M-B 'pre' glued to a run", "pre7.0.6", "7.0.5"],
@@ -445,7 +455,7 @@ test("(+/-) adversary r2 S1: QNAP installed 'Build N.M' and 'BLD' in any case ar
   assert.equal(status(e, "5.2.0.2737 build 20240101"), "not_affected");
 });
 
-test("(+/-) adversary r2 S1 safe-version table: an unaffected unread exact alone in its CVE, and a QNAP-only unread spelling, make the train unparsed", () => {
+test("(pin) adversary r2 S1 safe-version table: an unaffected unread exact alone in its CVE, and a QNAP-only unread spelling, make the train unparsed", () => {
   // Alone in its CVE: no fix range in that entry, only an unaffected list.
   const alone = table([[fix74], [forti([{ version: "7.4.3, 7.4.4", status: "unaffected" }], "unaffected")]]).find((x) => x.train === "7.4");
   assert.equal(alone?.status, "unparsed", "unaffected unread exact alone");
@@ -480,9 +490,11 @@ test("(-) adversary r2 S2/N3: real single releases with words, brackets or build
   }
 });
 
-test("(-) adversary r2 S2: the shape rules alone do not read '100 10.2.1.13-72' as two runs (a bare number before a dotted run); 'SMA 100 10.2.1.13-72' is unread by its word", async () => {
+test("(+/-) adversary r2 S2: 'SMA 100 10.2.1.13-72' is unread; since PR review r1 S2 the shape rules alone read '100 10.2.1.13-72' (a bare number before a dotted run) as two runs", async () => {
   const { UNREAD_EXACT } = await import("../src/types.ts");
-  assert.equal(UNREAD_EXACT.test("100 10.2.1.13-72"), false);
+  // Until PR review r1 a bare number before a dotted run was left to the word rules; the bare-major clause now reads
+  // it as two runs (no hosted exact has this shape).
+  assert.equal(UNREAD_EXACT.test("100 10.2.1.13-72"), true);
   // Adversary r6 widened the spaced-word shape ("Patch 1 - 3.0 Patch 3"), so the regex alone now also reads
   // "SMA 100 10.2.1.13-72" as two releases; the value was already unread through the word rule, so its verdict
   // stays unverified.
@@ -697,7 +709,7 @@ test("(+/-) adversary r3 N7: a QNAP exact only its profile cannot read ('b' glue
   assert.equal(r?.lowest_clear, null);
 });
 
-test("(+/-) adversary r3 N7: in the safe-version table a Cisco exact with a Cisco spaced word ('3.3 Patch 2') is one release; a connector word is not", () => {
+test("(pin) adversary r3 N7: in the safe-version table a Cisco exact with a Cisco spaced word ('3.3 Patch 2') is one release; a connector word is not", () => {
   const cisco = (versions: CnaVersion[], d = "unknown") => synth("Cisco", "Cisco Identity Services Engine Software", versions, d);
   const fix = cisco([{ version: "3.3.0", lessThan: "3.3.9", status: "affected", versionType: "custom" }], "unaffected");
   const train = (value: string) =>
@@ -810,18 +822,16 @@ test("(+/-) adversary r4 N3: QNAP 'beta' is read only last or right before 'buil
   const build = qnap([affected("QTS 5.2.0.2737 beta build 20240101")]);
   assert.equal(build.rules[0].kind, "exact");
   assert.equal(status(build, "QTS 5.2.0.2737 beta build 20240101"), "affected");
-  // Another release against it is unverified already before r4 (the stored "beta+N" cannot be ordered), not by the
-  // r4 'beta' rule.
+  // Another release against it: see "PR review r1 S1" below (not_affected under default unaffected, as before U2.10f).
 });
 
-test("(+/-) adversary r4 N4: WatchGuard 'Update N' is one release; Cisco 'EA' and Fortinet 'M' alone stay unread (known limit)", () => {
+test("(+) PR review r1 tests S1: WatchGuard 'Update N' alone has no real record, so it fails safe like 'Patch N'; Cisco 'EA' and Fortinet 'M' alone stay unread (known limit, fails safe)", () => {
   for (const value of ["12.1.3 Update 1", "12.6.2 Update 2", "12.5.9 Update 2"]) {
     const e = synth("WatchGuard", "Fireware OS", [affected(value)], "unaffected");
-    assert.equal(status(e, value), "affected", `${value} matches itself`);
-    assert.equal(status(e, "12.1.4"), "not_affected", `12.1.4 against ${value}`);
+    assertUnread(e, value);
+    assertUnread(e, "12.1.4");
   }
-  const wg = synth("WatchGuard", "Fireware OS", [affected("12.1.3 Update 1")]);
-  assert.equal(status(wg, "12.1.3 Update 2"), "not_listed");
+  assertUnread(synth("WatchGuard", "Fireware OS", [affected("12.1.3 Update 1")]), "12.1.3 Update 2");
   assertUnread(synth("WatchGuard", "Fireware OS", [affected("12.1.3 patch 1")]), "12.1.3");
   assertUnread(synth("Cisco", "Cisco IOS XE Software", [affected("1.2.3 EA")]), "1.2.3");
   assertUnread(forti([affected("7.0.15 M")]), "7.0.15");
@@ -1052,10 +1062,167 @@ for (const [group, vendor, value, installed] of ADV7_SHAPES) {
   });
 }
 
-test("(-) adversary r7 N3: one release with a lead word and a build or model number is unread by design (known limit, fails safe)", () => {
+test("(+) adversary r7 N3: one release with a lead word and a build or model number is unread by design (known limit, fails safe)", () => {
   for (const value of ["Agent 5.1.2-1", "Cisco 20.3.2_925", "MX 64 18.107.2", "Cisco 8000 7.3.2"]) {
     const e = synth("Cisco", "Cisco IOS XE Software", [affected(value)], "unaffected");
     assertUnread(e, value);
     assertUnread(e, "99.9.9");
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// PR review r1: QNAP 'beta build' exacts and the build comparison, a bare major before a dotted run, an exact
+// value over 64 characters, no lookbehind in UNREAD_EXACT, SonicWall release-build ranges, and the known limits.
+// ---------------------------------------------------------------------------------------------------------
+
+test("(+/-) PR review r1 S1: a QNAP 'beta build' exact is read with the QNAP profile in the build comparison too", () => {
+  const e = qnap([affected("QTS 5.2.0.2737 beta build 20240101")]);
+  assert.equal(e.rules[0].kind, "exact");
+  // Another release under default unaffected: not_affected, as before U2.10f.
+  assert.equal(status(e, "5.1.0.1000"), "not_affected");
+  assert.equal(status(e, "5.2.1.2800"), "not_affected");
+  assert.equal(status(e, "QTS 5.2.0.2737 beta build 20240101"), "affected");
+  // The same release without the build is still decided by the build alone, so it is not cleared.
+  assert.equal(status(e, "5.2.0.2737"), "unverified");
+});
+
+const BARE_MAJOR: [string, string][] = [
+  ["'-'", "6-7.0.6"],
+  ["' - '", "6 - 7.0.6"],
+  ["a space", "6 7.0.6"],
+  ["'_'", "6_7.0.6"],
+  ["'+'", "6+7.0.6"],
+  ["two spaces", "6  7.0.6"],
+  ["'-' (two-digit majors)", "10-11.0.1"],
+];
+
+for (const [joiner, value] of BARE_MAJOR) {
+  test(`(+) PR review r1 S2: a bare major, ${joiner}, then a dotted run with a non-zero part (${JSON.stringify(value)}) is two runs`, () => {
+    for (const d of [undefined, "unaffected"]) {
+      const e = forti([affected(value)], d);
+      assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `${JSON.stringify(value)} is stored as an exact`);
+      assertUnread(e, "7.0.5");
+      assertUnread(e, "1.0.0");
+    }
+  });
+}
+
+test("(-) PR review r1 S2: single releases near the bare-major shape stay equality-matched", () => {
+  // A build after a dotted run, a SonicWall build, a Cisco suffix with a number, a run with only zero parts after it.
+  for (const [vendor, value, other] of [
+    ["SonicWall", "7.0.1-5035", "7.0.1-5036"],
+    ["Cisco", "2.3.5.5-70026-HF51", "2.3.5.5-70027-HF51"],
+    ["Cisco", "11-0-1MSR1-1", "11-0-1MSR1-2"],
+    ["Cisco", "3.3 Patch 2", "3.3 Patch 3"],
+    ["Cisco", "Connector 3 Jan 2023", "Connector 3 Jan 2024"],
+  ] as [Vendor4, string, string][]) {
+    const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [affected(value)], "unaffected");
+    assert.equal(status(e, value), "affected", `${value} matches itself`);
+    assert.equal(status(e, other), "not_affected", `${other} against ${value}`);
+  }
+});
+
+test("(pin) PR review r1 N1: an unread unaffected exact under default affected leaves the default in place (affected), as an unparsed one does", () => {
+  for (const [vendor, value] of [
+    ["Fortinet", "7.0.15 M"],
+    ["Cisco", "Agent 5.1.2-1"],
+    ["WatchGuard", "12.1.3 Patch 1"],
+  ] as [Vendor4, string][]) {
+    const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [{ version: value, status: "unaffected" }], "affected");
+    assert.equal(status(e, value), "affected", `${value} against itself`);
+    assert.equal(status(e, "1.0.0"), "affected", `1.0.0 against ${value}`);
+  }
+});
+
+test("(+/-) PR review r1 N2: an exact value over 64 characters is not compared; 64 characters is still read", () => {
+  const long = `1${".0".repeat(32)}`; // 65 characters
+  assert.equal(long.length, 65);
+  const e = forti([affected(long)], "unaffected");
+  assert.equal(e.rules[0].kind, "exact");
+  assertUnread(e, "2.0");
+  assertUnread(e, "1.0");
+  const at64 = `10${".0".repeat(31)}`;
+  assert.equal(at64.length, 64);
+  const ok = forti([affected(at64)], "unaffected");
+  assert.equal(status(ok, "10.0"), "affected", "64 characters: one release");
+  assert.equal(status(ok, "2.0"), "not_affected");
+});
+
+test("(+) PR review r1 N2: unreadExact on a 40,000-character value returns at once, for every profile", () => {
+  for (const value of ["1".repeat(40_000), "1.".repeat(20_000), "a1 ".repeat(13_333), "1 ".repeat(20_000)]) {
+    for (const vendor of ["Fortinet", "Cisco", "SonicWall", "QNAP Systems Inc.", "WatchGuard", "unknown"]) {
+      const t = performance.now();
+      const read = unreadExact(value, profileFor(vendor));
+      const ms = performance.now() - t;
+      assert.equal(read, true, `${vendor}: a ${value.length}-character value is unread`);
+      assert.ok(ms < 50, `${vendor}: ${ms.toFixed(1)} ms for ${JSON.stringify(value.slice(0, 6))}...`);
+    }
+  }
+});
+
+test("(+) PR review r1 N3: UNREAD_EXACT has no lookbehind (older browsers cannot compile one)", () => {
+  assert.doesNotMatch(UNREAD_EXACT.source, /\(\?<[!=]/);
+});
+
+test("(pin) PR review r1 tests N1/N6: a SonicWall release-build range is unread under the SonicWall profile", () => {
+  for (const value of ["7.0.0-5035-7.0.0-5050", "7.0.1-5035-7.0.1-5050"]) {
+    for (const d of [undefined, "unaffected"]) {
+      const e = synth("SonicWall", "SonicOS", [affected(value)], d);
+      assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `${value} is stored as an exact`);
+      assertUnread(e, "7.0.0-5040");
+      assertUnread(e, "1.0.0");
+    }
+  }
+});
+
+// Known limits (docs/ops/renormalize.md, U2.10f): shapes the rules do not catch. Each is still compared by equality,
+// so under default unaffected another version gives not_affected. These pin today's answer; they are not the
+// behaviour we want, and a rule that catches one moves it to unverified (update the docs with the test).
+const KNOWN_LIMITS: [Vendor4, string, string][] = [
+  ["Fortinet", "7.0-8.0", "7.5"],
+  ["Fortinet", "6.4-7", "6.5"],
+  ["Fortinet", "7-8", "7.5"],
+  ["Fortinet", "7 8", "7.5"],
+  ["Fortinet", "7.0.a", "7.0.3"],
+  ["Fortinet", "7.0.y", "7.0.3"],
+  ["Fortinet", "7.0x", "7.0.3"],
+  ["Fortinet", "by7.0.6", "7.0.5"],
+  ["Fortinet", "see7.0.6", "7.0.5"],
+  ["Fortinet", "7.0.6be", "7.0.5"],
+  ["Cisco", "7.0 et 8.0", "7.5"],
+  ["Cisco", "7.0 on 8.0", "7.5"],
+  ["Cisco", "15.2(4)M1 on 15.2(4)M5", "15.2(4)M3"],
+  ["Cisco", "3.3 Patch 1 et 3", "3.3 Patch 2"],
+  ["Fortinet", "7.0.1-e-8", "7.0.5"],
+  ["Fortinet", "7.0.1.e.8", "7.0.5"],
+  ["Fortinet", "7.0.1_e_8", "7.0.5"],
+  ["Fortinet", "7.0.1(e)7.0.6", "7.0.5"],
+  ["Fortinet", "7.0.1 e. 8", "7.0.5"],
+  ["Fortinet", "7.0.1e 8", "7.0.5"],
+  ["Fortinet", "on. 7.0.6", "7.0.5"],
+  ["Fortinet", "on_ 7.0.6", "7.0.5"],
+  ["Cisco", "12.2(33)SXI1-SXJ1", "12.2(33)SXI5"],
+  ["Cisco", "3.3 Patch 1 - Update 3", "3.3 Patch 2"],
+  ["Cisco", "3.1.0 Update 1 - Security Patch 3", "3.1.0 Update 2"],
+  ["Cisco", "3.3 Patch 1 - SU 3", "3.3 Patch 2"],
+  ["Cisco", "3.3 Patch 1 - Patch-3", "3.3 Patch 2"],
+  ["Cisco", "3.3 Patch 1 - Patch_3", "3.3 Patch 2"],
+  ["Cisco", "3.3 Patch 1 - Patch.3", "3.3 Patch 2"],
+  ["Cisco", "3.3 Patch 1 - P3", "3.3 Patch 2"],
+  ["Cisco", "3.3 Patch 1 . 3", "3.3 Patch 2"],
+  ["Cisco", "3.3 Patch 1 -.3", "3.3 Patch 2"],
+  ["Cisco", "3.3 Patch 1-.3", "3.3 Patch 2"],
+  ["Cisco", "3.3 Patch 1(a) - Patch 3", "3.3 Patch 2"],
+  ["Cisco", "3.3 Patch 1(2) - Patch 3", "3.3 Patch 2"],
+  ["Cisco", "Connector 3-May 2023 - Connector 3-Jun 2024", "Connector 3-Jan 2024"],
+  ["Cisco", "MX on 18.211.2", "18.211.1"],
+];
+
+for (const [vendor, value, other] of KNOWN_LIMITS) {
+  test(`(known limit) PR review r1 tests N2 (${vendor}): ${JSON.stringify(value)} is still compared by equality; ${other} gives not_affected under default unaffected`, () => {
+    const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [affected(value)], "unaffected");
+    assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `${JSON.stringify(value)} is stored as an exact`);
+    assert.equal(status(e, value), "affected", "it matches itself");
+    assert.equal(status(e, other), "not_affected", "known limit: not caught");
+  });
+}

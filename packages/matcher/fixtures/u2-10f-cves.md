@@ -7,4 +7,4 @@
   - CVE-2022-20939 (Cisco Smart Software Manager On-Prem, default `unknown`): `5.1.0 (LD)` (a spaced parenthesised note).
 - Source: the hosted database's stored CNA `affected` data, exported read-only 2026-12-13. The ingest stores `containers.cna.affected` verbatim.
 - Fields kept: `id` (CVE id), `filedBy` (the filer's short name), `filedByVendor` (the filer is in the vendor's `own_filer_org_ids`, as the worker passes it) and `affected` (CNA `affected`, verbatim, in record order). No ADP data: only CNA `affected` decides a verdict.
-- The synthetic cases in `test/u2-10f-unread-exacts.test.ts` say so in their names.
+- Only the tests that call `realEntry` in `test/u2-10f-unread-exacts.test.ts` read these records; every other case there is synthetic, built with `synth`, `forti` or `qnap`.
