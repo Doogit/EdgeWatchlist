@@ -13,7 +13,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
 import type { CnaAffected } from "../../../packages/matcher/src/types.ts";
-import { checkDevices, type DeviceRow } from "../src/check.ts";
+import { checkDevices, type DeviceRow, newItemCache } from "../src/check.ts";
 import type { SyncResult } from "../src/sync.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: loose JSON built and mutated by the test
@@ -254,7 +254,7 @@ test("repeated devices (same product and version, other spellings) give the same
 test("an item cache kept between checks of one sync result gives the same results as a fresh check", () => {
   const data = buildData();
   const sync = syncOf(data);
-  const cache = new Map();
+  const cache = newItemCache();
   const edited = SAMPLE.map((r, i) => (i % 3 === 0 ? { ...r, version: `${r.version}1` } : r));
   for (const rows of [SAMPLE, edited, SAMPLE, [...edited].reverse()]) {
     const warm = checkDevices(sync, rows, NOW, cache);
@@ -262,7 +262,7 @@ test("an item cache kept between checks of one sync result gives the same result
     assert.deepEqual(warm.devices, cold.devices);
     assert.deepEqual(warm.counts, cold.counts);
   }
-  assert.ok(cache.size > 0, "the cache was used");
+  assert.ok(cache.items.size > 0, "the cache was used");
 });
 
 test("rows with blanks around or inside their fields give the same results as the CLI", async () => {

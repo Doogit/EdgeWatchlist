@@ -12,6 +12,7 @@ import {
   editDevice,
   MAX_DEVICE_FILE_BYTES,
   MAX_DEVICES,
+  newItemCache,
   openDeviceFile,
   saveDeviceFile,
   staleWarning,
@@ -93,6 +94,26 @@ test("a vendor in unverifiedVendors gives unverified with a reason, never not_af
 test("a vendor's one file is read as its whole body, even with a part field", () => {
   const r = checkDevices(syncOf({ vendors: new Map([["fortinet", [{ ...fortinetFile(), part: { n: 1, of: 2 } }]]]) }), [ROW], NOW);
   assert.equal(r.devices[0]?.status, "checked");
+});
+
+test("an item cache filled from one sync result is not used with another", () => {
+  const cache = newItemCache();
+  const a = syncOf();
+  assert.equal(checkDevices(a, [ROW], NOW, cache).devices[0]?.items[0]?.verdict, "affected");
+  const file = fortinetFile();
+  file.cves[0].entries[0].rules[0].hi = "7.4.5"; // 7.4.8 is now past the fix
+  const b = syncOf({ vendors: new Map([["fortinet", [file]]]) });
+  assert.equal(checkDevices(b, [ROW], NOW, cache).devices[0]?.items[0]?.verdict, checkDevices(b, [ROW], NOW).devices[0]?.items[0]?.verdict);
+  assert.notEqual(checkDevices(b, [ROW], NOW, cache).devices[0]?.items[0]?.verdict, "affected");
+});
+
+test("the page window: 100 a page, clamped when the list shrinks, absolute positions", async () => {
+  const { pageWindow } = await import("../src/check-page.tsx");
+  assert.deepEqual(pageWindow(0, 0), { at: 0, start: 0, end: 0, pages: 1 });
+  assert.deepEqual(pageWindow(100, 0), { at: 0, start: 0, end: 100, pages: 1 });
+  assert.deepEqual(pageWindow(101, 1), { at: 1, start: 100, end: 101, pages: 2 });
+  assert.deepEqual(pageWindow(150, 5), { at: 1, start: 100, end: 150, pages: 2 }, "a page past the end shows the last page");
+  assert.deepEqual(pageWindow(20_000, 199), { at: 199, start: 19_900, end: 20_000, pages: 200 });
 });
 
 test("a vendor in neither map gives unverified with a reason", () => {
