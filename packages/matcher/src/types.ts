@@ -104,12 +104,12 @@ const UNREAD_EXACT_PARTS = [
   String.raw`(?<suffix>[A-Za-z]+)\d.*?(?:\s*-\s*|[\s_+])\k<suffix>\d`,
   String.raw`\d[A-Za-z](?:\s*-\s*|[_+])\d?[A-Za-z](?![A-Za-z])`,
   String.raw`\)[A-Za-z\d]*(?:\s*-\s*|[\s_+])\(`,
-  // A second release as a spaced word and a number: a word, a space, a number with no dot or bracket after it, a
-  // joiner, then another such number, optionally after words ending in the same word ("3.3 Patch 1 - Patch 3",
+  // A second release as a spaced word and a number: a word, a space, a number, a joiner, then a number with no dot
+  // after it, optionally after words ending in the same word ("3.3 Patch 1 - Patch 3",
   // "12.1.3 Update 1-3", "3.1.0 Security Update 1 - Security Update 3", "RoomOS 10 - 11", "MX 18 MX 19"). Cisco
   // "3.3 Patch 2", "12.5.9 Update 2", "Connector 3 Jan 2023", "Connector 3-May 2023" and "21.sp1 ap375355", and
   // SonicWall "SMA 100 10.2.1.13-72" (a dotted run second), are one release each.
-  String.raw`(?<sw>[A-Za-z]+)\s+\d+(?![\d.(])(?:\s*-\s*|[\s_+])(?:(?:[A-Za-z]+\s+)*\k<sw>\s+)?\d+(?![\d.(])`,
+  String.raw`(?<sw>[A-Za-z]+)\s+\d+(?:\s*-\s*|[\s_+])(?:(?:[A-Za-z]+\s+)*\k<sw>\s+)?\d+(?![\d.])`,
   // A range or a three-part run inside brackets ("7.0.(1-6)", "7.0.1(7.0.6)"). Cisco "10.1(1.9)" has two parts.
   String.raw`\([^()]*\d\s*-\s*\d[^()]*\)`,
   String.raw`\([^()]*\d\.\d+\.\d[^()]*\)`,
