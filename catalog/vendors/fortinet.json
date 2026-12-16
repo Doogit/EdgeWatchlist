@@ -537,7 +537,9 @@
      "7.4.0",
      "7.2.0"
     ]
-   }
+   },
+   "version_pattern": "^[vV]?(?:7\\.0\\.(?:\\d|1[0-4])|7\\.[24]\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release number on the 7.0, 7.2 or 7.4 line, for example 7.2.4 (a leading v is fine; leave off the build number). Older lines, and 7.0 after 7.0.14, stay unverified."
   },
   {
    "slug": "fortiadc",

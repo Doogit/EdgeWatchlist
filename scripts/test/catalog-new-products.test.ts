@@ -207,7 +207,7 @@ test("NP0: the 62 new slugs are unique and each appears in exactly one vendor fi
 });
 
 // New products that later got a pattern; catalog-version-patterns.test.ts pins their pattern and hint.
-const PATTERNED_LATER = new Set(["qts"]);
+const PATTERNED_LATER = new Set(["qts", "fortiportal", "sma100"]);
 for (const n of NEW)
   test(`NP1: ${n.slug} is in ${n.vendor}.json with its name, kind and aliases${PATTERNED_LATER.has(n.slug) ? "" : ", and no pattern or hint"}`, () => {
     const p = files[n.vendor].products.find((x) => x.slug === n.slug);
