@@ -1087,9 +1087,20 @@ Deno.test("V10 a container whose picked-version metrics cannot be held gives cvs
   const s = cveOf(file(w, "vendor", "sonicwall"), SONIC);
   eq([("cvss_adp" in s), s.cvss_adp_invalid, ("cvss_cna_invalid" in s)], [false, true, false], "sonicwall: cvss_adp_invalid only");
 
-  // A withdrawn record carries no CVSS view and no flag (its raw is the REJECTED record).
+  // An unholdable and a valid metric of the picked version in one container: the valid object is written, no flag.
+  const mixed = await forti([
+    { cvssV3_1: { version: "3.1", baseScore: "9.8", vectorString: v } },
+    { cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: v } },
+  ]);
+  eq(mixed.cvss_cna, { score: 9.8, version: "3.1", vector: v }, "mixed: the valid metric is written");
+  ok(!("cvss_cna_invalid" in mixed), "mixed: no flag");
+
+  // A withdrawn record carries no CVSS view and no flag. The fixture's raw is given an unholdable CNA metric, so
+  // dropping the withdrawn guard in publish.ts would set the flag and fail this case.
+  const rej = structuredClone(rejectedRec) as unknown as { containers: { cna: { metrics?: unknown[] } } };
+  rej.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseScore: "9.8", vectorString: v } }];
   const { w: cw, handlers } = await drained();
-  await cw.ingest(rejectedRec, "2026-12-01T09:00:00Z");
+  await cw.ingest(rej, "2026-12-01T09:00:00Z");
   queueVendor(cw, "cisco");
   await cw.drain(handlers);
   const c = cveOf(file(cw, "vendor", "cisco"), CISCO);
