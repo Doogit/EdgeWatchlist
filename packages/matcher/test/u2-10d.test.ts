@@ -103,8 +103,12 @@ test("(+/-) Q1 junk guard: CVE-2024-20509 MX values that start with '-' or '.' a
 });
 
 test("(-) Q1: the catch-all does not reach unflagged products, default affected, ranges or non-vendor entries", () => {
-  // ASA exact-only, filed by Cisco, unflagged: an unlisted version stays not_listed.
-  assert.equal(status(entry("CVE-2024-20293", /Adaptive Security Appliance/), "9.19.1.30"), "not_listed");
+  // ASA exact-only, filed by Cisco, unflagged: no catch-all. An unlisted 3-part version stays not_listed; an unlisted
+  // build of a listed base is unverified by U2.17's hot-fix rule (not the catch-all), as it was not_listed before.
+  const asa = entry("CVE-2024-20293", /Adaptive Security Appliance/);
+  assert.ok(!parsers(asa, VENDOR).includes("d26:partial-list"));
+  assert.equal(status(asa, "9.19.2"), "not_listed");
+  assert.match(verdict([normalizeEntry(asa, VENDOR)], "9.19.1.30").reason, /^the record lists 9\.19\.1 but not build 9\.19\.1\.30; Cisco leaves ASA and FTD hot-fix builds out/);
   // Fortinet exact-only with default unaffected, filed by Fortinet: an unlisted version stays not_affected.
   assert.equal(status(entry("CVE-2019-16149", /FortiClientEMS/), "6.2.1"), "not_affected");
   const pic = entry("CVE-2026-20147", /Passive Identity Connector/);

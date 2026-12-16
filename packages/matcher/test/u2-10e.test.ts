@@ -245,7 +245,9 @@ test("(+/-) item 1: CVE-2026-20023 ASA '9.23.1', '9.23.1.7': 9.23.1.1 to 9.23.1.
   assertGap(acme(["9.23.1.7", "9.23.1.7.4"]), "9.23.1.7.2");
   // Negatives: the train's top and a release below the short one stay not_listed; the own-tokens train is
   // narrower than the release's train, so it pairs nothing across trains.
-  assert.equal(status(asa, "9.23.1.23"), "not_listed");
+  // U2.17: on the real ASA entry the train's top build is unverified as an unlisted hot fix of listed 9.23.1 (was
+  // not_listed); the pair rule still does not reach it.
+  assert.match(run(asa, "9.23.1.23").reason, /^the record lists 9\.23\.1 but not build 9\.23\.1\.23; Cisco leaves ASA and FTD hot-fix builds out/);
   assert.equal(status(acme(["9.23.1", "9.23.1.7"]), "9.23.1.8"), "not_listed");
   assert.equal(status(acme(["9.23.1", "9.23.1.7"]), "9.23.0.5"), "not_listed");
   assert.equal(status(acme(["9.23.1", "9.23.2.7"]), "9.23.2.3"), "not_listed");
