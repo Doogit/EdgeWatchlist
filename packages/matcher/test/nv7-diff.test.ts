@@ -1,6 +1,7 @@
-// U2.10e differential check, NV7 vs NV8 (rule 2: never not_affected or not_listed by mistake).
-// For every generated (record, installed version): where NV7 (fixtures/nv7-matcher, origin/main at NORMALIZER_VERSION
-// "7") says unverified or affected, NV8 (src/) must not say not_affected or not_listed. Records combine the real
+// U2.10e differential check, "NV7" vs "NV8" (rule 2: never not_affected or not_listed by mistake).
+// For every generated (record, installed version): where "NV7" (fixtures/nv7-matcher, a snapshot of origin/main named
+// in its README) says unverified or affected, "NV8" (src/) must not say not_affected or not_listed. U2.16 adds a run
+// where src/ normalises every entry with a per-CVE override row (the snapshot has no such option). Records combine the real
 // spellings of each vendor profile (QNAP builds, SonicWall placeholders and suffixes, pfSense -pN, IOS XR
 // maintenance releases, single points, wildcards, reversed ranges), with every default, filer and partial-list
 // flag; installed versions are each value the record names and its neighbours (see nv7-diff.ts). No move is
@@ -8,6 +9,7 @@
 // names its seed. 33 seeds of 400 records (13,200 records, about 900,000 pairs) take about 50 s on one core.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import type { CnaAffected } from "../src/types.ts";
 import { compare, type DiffRecord, prng, randomRecord, type Violation } from "./nv7-diff.ts";
 import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
@@ -318,4 +320,33 @@ test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is
   assert.equal(nv7Of(r, fix).status, "unverified");
   assert.equal(nv8Of(r, fix).status, "unverified");
   assert.deepEqual(compare(r, [fix]).violations, []);
+});
+
+// U2.16: the same check with a per-CVE override row on every entry. src/ adds the override rule; the snapshot reads the
+// record as before. The rule may only make a verdict less certain, so no pair may move to not_affected or not_listed;
+// and pairs must reach the rule (a check that never reaches the change is not evidence). Generated records from the
+// first eight seeds, plus the three real Fortinet records the override list names in its tests.
+const OVERRIDE_SEEDS = SEEDS.slice(0, 8);
+const realOverridden: DiffRecord[] = (
+  JSON.parse(readFileSync(new URL("../fixtures/u2-16-cves.json", import.meta.url), "utf8")) as { filedByVendor: boolean; affected: CnaAffected[] }[]
+).map((r) => ({ entries: r.affected, filedByVendor: r.filedByVendor, partialList: false, override: true }));
+
+test("(+) U2.16 override on every entry: no verdict is clearer than the snapshot's, and pairs reach the override rule", () => {
+  const records: DiffRecord[] = [...realOverridden];
+  for (const seed of OVERRIDE_SEEDS) {
+    const r = prng(seed);
+    for (let i = 0; i < RECORDS_PER_SEED; i++) records.push({ ...randomRecord(r), override: true });
+  }
+  let reached = 0;
+  let realReached = 0;
+  const violations: Violation[] = [];
+  for (const [i, rec] of records.entries()) {
+    const c = compare(rec);
+    violations.push(...c.violations);
+    reached += c.reached;
+    if (i < realOverridden.length) realReached += c.reached;
+  }
+  assert.equal(violations.length, 0, `override: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+  assert.ok(realReached > 0, "no pair of the real overridden records reaches the override rule");
+  assert.ok(reached > 1000, `only ${reached} pairs reach the override rule`);
 });

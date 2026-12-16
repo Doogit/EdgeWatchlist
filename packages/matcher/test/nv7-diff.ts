@@ -1,5 +1,5 @@
 // Test-only: the NV7-vs-NV8 differential check's generator and comparison (used by nv7-diff.test.ts).
-// NV7 is the vendored snapshot in fixtures/nv7-matcher (origin/main at NORMALIZER_VERSION "7"); NV8 is src/.
+// "NV7" is the vendored snapshot in fixtures/nv7-matcher (origin/main; its README names the commit); "NV8" is src/.
 // The promise (rule 2): where NV7 says unverified or affected, NV8 never says not_affected or not_listed. No move is
 // allowed, not even a checked one (U2.10e review r11).
 import { evaluate as e8 } from "../src/evaluate.ts";
@@ -12,7 +12,12 @@ export interface DiffRecord {
   entries: CnaAffected[];
   filedByVendor: boolean;
   partialList: boolean;
+  /** U2.16: src/ normalises every entry with a per-CVE override row; the snapshot has no such option. */
+  override?: boolean;
 }
+
+// U2.16: the parser id of the rule an override row adds (OVERRIDE_PARSER in src/types.ts).
+export const OVERRIDE_PARSER_ID = "u2-16:override";
 
 export interface Violation {
   record: DiffRecord;
@@ -147,6 +152,14 @@ export const FAMILIES: Family[] = [
       "7.4.3",
       "7.2.0",
       "7.0",
+      // U2.16: the bounds of the overridden records (CVE-2025-25249, CVE-2025-49784, CVE-2025-64155).
+      "7.6.0",
+      "7.6.2",
+      "7.6.3",
+      "7.2.4",
+      "7.2.11",
+      "7.1.8",
+      "6.4.0",
     ],
   },
   {
@@ -245,8 +258,9 @@ const attempt = <T>(f: () => T): T | Error => {
 // Both normalisations once per record, then both evaluates per installed version.
 const verdictsFor = (rec: DiffRecord): ((version: string) => [Verdict, Verdict]) => {
   const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
+  const opts8 = { ...opts, override: rec.override === true };
   const p7 = attempt(() => rec.entries.map((e) => n7(e, opts)));
-  const p8 = attempt(() => rec.entries.map((e) => n8(e, opts)));
+  const p8 = attempt(() => rec.entries.map((e) => n8(e, opts8)));
   const run = (f: () => Verdict): Verdict => {
     const v = attempt(f);
     return v instanceof Error ? { status: "unverified", reason: `threw: ${v.message}` } : v;
@@ -263,7 +277,7 @@ const verdictsFor = (rec: DiffRecord): ((version: string) => [Verdict, Verdict])
 
 // The likely cause of a move, to group failures for the fixer (a guess from the rules; the assertion does not use it).
 const causeOf = (rec: DiffRecord, version: string): string => {
-  const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
+  const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList, override: rec.override === true };
   const installed = { version, versionPattern: ANY };
   const sonicwall = /sonicwall/i.test(rec.entries[0].vendor ?? "");
   const outranked = rec.entries.some((e) => {
@@ -294,13 +308,16 @@ const shapeOf = (rec: DiffRecord, version: string, nv7: Verdict, nv8: Verdict): 
   `${causeOf(rec, version)} | ${rec.entries[0].vendor}/${rec.entries[0].product}: ${nv7.status} -> ${nv8.status}`;
 
 // No allowed moves (U2.10e review r11): every pair where NV7 is weaker and NV8 clearer is a violation.
-export function compare(rec: DiffRecord, versions = installedFor(rec)): { pairs: number; violations: Violation[] } {
+// `reached`: pairs whose NV8 verdict comes from the U2.16 override rule (so the check reaches the changed code).
+export function compare(rec: DiffRecord, versions = installedFor(rec)): { pairs: number; violations: Violation[]; reached: number } {
   const violations: Violation[] = [];
   const verdicts = verdictsFor(rec);
+  let reached = 0;
   for (const version of versions) {
     const [nv7, nv8] = verdicts(version);
+    if (nv8.rule?.parser === OVERRIDE_PARSER_ID) reached++;
     if (!WEAKER.includes(nv7.status) || !CLEARER.includes(nv8.status)) continue;
     violations.push({ record: rec, version, nv7, nv8, shape: shapeOf(rec, version, nv7, nv8) });
   }
-  return { pairs: versions.length, violations };
+  return { pairs: versions.length, violations, reached };
 }

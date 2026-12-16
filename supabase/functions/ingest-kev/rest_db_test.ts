@@ -15,7 +15,7 @@ function fakeCall(revs: string[]) {
   const call = (path: string, init: RequestInit = {}): Promise<unknown> => {
     const body = init.body === undefined ? {} : JSON.parse(init.body as string);
     sent.push({ path, body });
-    if (path === "/rpc/catalog_kev") return Promise.resolve({ kev_ids: [], attributions: [], rev: revs[reads++] });
+    if (path === "/rpc/catalog_kev") return Promise.resolve({ kev_ids: [], attributions: [], overrides: [], rev: revs[reads++] });
     if (path.startsWith("/rpc/")) return Promise.resolve({});
     return Promise.resolve([]);
   };

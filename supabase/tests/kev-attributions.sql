@@ -177,8 +177,9 @@ select ok(public.catalog_kev()->'attributions' @> jsonb_build_array(jsonb_build_
     'product_ids', jsonb_build_array(pg_temp.pid('q2kp1'), pg_temp.pid('q2kp2')))),
   'catalog_kev returns the attribution row with its pins and product ids in order');
 
-select is(public.catalog_kev()->>'rev', md5((public.catalog_kev()->'attributions')::text),
-  'R1 catalog_kev returns rev, the md5 of its attribution rows');
+-- 0026 folds the override rows into rev (supabase/tests/unverified-overrides.sql).
+select is(public.catalog_kev()->>'rev', md5((public.catalog_kev()->'attributions')::text || (public.catalog_kev()->'overrides')::text),
+  'R1 catalog_kev returns rev, the md5 of its attribution rows and its override rows');
 
 select results_eq($$
   select distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
