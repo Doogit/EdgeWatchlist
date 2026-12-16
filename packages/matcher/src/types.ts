@@ -80,7 +80,8 @@ const UNREAD_EXACT_PARTS = [
   String.raw`\d+(?:\.\d+)+\s+(?:-\s*)?\d`,
   // A run, "-", then a run that starts with the same major: after a dotted run ("7.0.0-7.0.6"), or after a bare
   // major when the second run has a non-zero part after its major ("7-7.0.6"). SonicWall "7.0.1-5035" and Cisco
-  // "18.001.3-2.02" are one release and build. The only capture group in UNREAD_EXACT, so "\1" is this one.
+  // "18.001.3-2.02" are one release and build. The first capture group in UNREAD_EXACT, so "\1" is this one; any
+  // later group is named.
   String.raw`(?<![\d.])(\d+)(?:(?:\.\d+)+-\1(?!\d)|-\1(?:\.\d+)*\.0*[1-9])`,
   // Two dotted runs, the second with a non-zero part after its major, joined by anything but brackets ("6.4.9-7.0.1",
   // "7.0.0_7.0.6", "7.0.0+7.0.6", "R7.0.0-R7.0.6", "7.0.1-5035-7.0.1-5050"). Padding a value with ".0" adds no
@@ -91,8 +92,17 @@ const UNREAD_EXACT_PARTS = [
   // and a new run ("15.2(4)M1-15.2(4)M5", "9.3(5) 9.3(7)"). Cisco "9.3(4) 3rd Party" and "11.0.0(Ritz)-128" have no
   // dot or bracket after the number.
   String.raw`\)[A-Za-z\d]*(?:\s+(?:-\s*)?|[_+-])\d+[.(]\d`,
-  // A SonicWall release, a build, "-" and another build ("7.0.1-5035-5050").
-  String.raw`\.\d+-\d+-\d`,
+  // A SonicWall release, a build, then another build after "-", " - ", a space, "_" or "+" ("7.0.1-5035-5050",
+  // "7.0.1-5035 5050", "10.2.1.13-72sv-80sv", "7.0.1-R5035-R5050"). At most one letter before each build: Cisco
+  // "2.3.5.5-70026-HF51" is one release.
+  String.raw`\.\d+-[A-Za-z]?\d+[A-Za-z]*(?:\s*-\s*|[\s_+])[A-Za-z]?\d`,
+  // A second release written as its suffix only: a letter suffix and number, a joiner, and the same suffix and a
+  // number ("15.2(4)M1-M5", "12.2(33)SXI1 SXI5", "12.0.1 SR1-SR3", "2.7.0 p1 p2", "7.0(3)I7(1)-I7(9)"); a letter
+  // range ("17.3.1a-c"); a bracket joined to a bracket ("9.8(4.10)-(4.40)"). Cisco "12.5(1)SU ES1",
+  // "11.2.3 MSR1-1" and "11-0-1MSR1-1" are one release each.
+  String.raw`(?<suffix>[A-Za-z]+)\d.*?(?:\s*-\s*|[\s_+])\k<suffix>\d`,
+  String.raw`\d[A-Za-z](?:\s*-\s*|_)[A-Za-z](?![A-Za-z])`,
+  String.raw`\)(?:\s*-\s*|[\s_+])\(`,
   // A range or a three-part run inside brackets ("7.0.(1-6)", "7.0.1(7.0.6)"). Cisco "10.1(1.9)" has two parts.
   String.raw`\([^()]*\d\s*-\s*\d[^()]*\)`,
   String.raw`\([^()]*\d\.\d+\.\d[^()]*\)`,

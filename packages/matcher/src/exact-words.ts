@@ -47,9 +47,31 @@ export const CISCO_SPACED_WORDS: ReadonlySet<string> = new Set([
   "mx", "on", "party", "patch", "roomos", "security", "stepupg", "su", "uccx", "update", "va",
 ]);
 
+// The Cisco spaced words that may come first: product names only ("RoomOS 10.11.2.2", "MX 18.211.2", "Agent 5.0").
+// Derived from the same hosted export; no other spaced word comes first there, and no other vendor's word does.
+// Any other word first names the release after it in prose ("on 7.0.6", "update 7.0.6"), so the exact is unread.
+// A profile with lead words may also glue a word to the first run (Cisco "Fuji-16.9.5", "RI.2021.02").
+export const CISCO_LEAD_WORDS: ReadonlySet<string> = new Set([
+  "agent", "cg", "cisco", "connector", "mr", "mv", "mx", "roomos", "uccx", "va",
+]);
+
 // QNAP: no hosted exact writes a word alone, but a pre-release "5.2.0.2737 beta" is one release (U2.10e adversary r11).
 export const QNAP_SPACED_WORDS: ReadonlySet<string> = new Set(["beta"]);
 
-/** An exact value with a letter run standing alone that is not in `spaced` (no word may stand alone without a set). */
-export const hasUnknownSpacedWord = (value: string, spaced: ReadonlySet<string> = new Set()): boolean =>
-  value.split(/\s+/).some((t) => /^[A-Za-z]+$/.test(t) && !spaced.has(t.toLowerCase()));
+// WatchGuard: "12.5.9 Update 2" is one release (adversary r4 N4). No hosted exact writes it so far.
+export const WATCHGUARD_SPACED_WORDS: ReadonlySet<string> = new Set(["update"]);
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * An exact value with a letter run standing alone that is not in `spaced`, or a first token of letters that is not in
+ * `lead` (no word may stand alone without a set, and none may come first without lead words).
+ */
+export const hasUnknownSpacedWord = (value: string, spaced: ReadonlySet<string> = NONE, lead: ReadonlySet<string> = NONE): boolean =>
+  value
+    .trim()
+    .split(/\s+/)
+    .some((t, i) => /^[A-Za-z]+$/.test(t) && !(i === 0 ? lead : spaced).has(t.toLowerCase()));
+
+/** A word glued to the first run with punctuation ("da-7.0.6", "da.7.0.6"), unread for a profile without lead words. */
+export const hasGluedLeadWord = (value: string, lead?: ReadonlySet<string>): boolean => lead === undefined && /^[A-Za-z]+[-_.+]\d/.test(value.trim());

@@ -1,7 +1,7 @@
 // Decide whether one installed version is affected, given normalized rules.
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
-import { hasUnknownSpacedWord, hasUnknownWord } from "./exact-words.ts";
+import { hasGluedLeadWord, hasUnknownSpacedWord, hasUnknownWord } from "./exact-words.ts";
 import { genericClean, PROFILES, GENERIC, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import {
   EXACT_ONLY_PARSER,
@@ -51,10 +51,15 @@ function compareBuilds(v: string, b: string, buildAware: boolean): number | "inc
 
 /**
  * An exact value that is not one release (UNREAD_EXACT, a word outside KNOWN_EXACT_WORDS, or a word standing alone
- * outside the profile's spaced words), or a spelling the profile does not read (U2.10f).
+ * outside the profile's spaced words, or first outside its lead words), a word glued to the first run where the
+ * profile has no lead words, or a spelling the profile does not read (U2.10f).
  */
 export const unreadExact = (value: string, profile: Profile): boolean =>
-  UNREAD_EXACT.test(value) || hasUnknownWord(value) || hasUnknownSpacedWord(value, profile.spacedWords) || profile.unreadInstalled?.test(value) === true;
+  UNREAD_EXACT.test(value) ||
+  hasUnknownWord(value) ||
+  hasUnknownSpacedWord(value, profile.spacedWords, profile.leadWords) ||
+  hasGluedLeadWord(value, profile.leadWords) ||
+  profile.unreadInstalled?.test(value) === true;
 
 function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean, unreadSuffix = false, profile = GENERIC): Hit {
   if (rule.kind === "all") return true;
