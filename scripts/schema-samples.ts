@@ -402,7 +402,7 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     data: { seq: 1, generated_at: GENERATED_AT, last_ingest_at: GENERATED_AT, age_minutes: 0 },
     coverage: COVERAGE,
     attribution: ATTRIBUTION,
-    devices: [{ line: DEVICE_LINE, client: DEVICE.client, device: DEVICE.device, vendor: DEVICE.vendor, product: DEVICE.product, version: DEVICE.version, model: DEVICE.model, status: "checked", code: null, reason: null, counts }],
+    devices: [{ line: DEVICE_LINE, client: DEVICE.client, device: DEVICE.device, vendor: DEVICE.vendor, product: DEVICE.product, version: DEVICE.version, model: DEVICE.model, status: "checked", code: null, reason: null, counts, eol: { status: "unknown", label: "unknown", train: "7.2", eol_date: null, source_url: null, as_of: null, stale: false, banner: null, hardware: { tracked: false, note: "Hardware end of life is not tracked.", url: null } } }],
     rows,
     // Input rows that map to no device (csv-spec): never dropped. An example of a product not in the catalog (csv-spec).
     input_rows: [
