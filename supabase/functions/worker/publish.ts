@@ -575,9 +575,9 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
   }
   const partsOf = (slug: string): number | undefined => (Object.hasOwn(vendorParts, slug) ? vendorParts[slug] : undefined);
 
-  // The files the index names (U3.12): a split vendor's parts only when every part 1..N has a row with parts N, and
-  // then not its vendor row; otherwise its vendor row if one exists, else nothing for it. Part rows of a vendor not
-  // split, or with a part over N or another parts value, are never named.
+  // The files the index names (U3.12): a split vendor's parts only when every part 1..N has a row with parts N;
+  // otherwise nothing for it. Its vendor row is never named: publish_vendor no longer writes it, so it holds old
+  // rules (review r1). Part rows of a vendor not split, or with a part over N or another parts value, are never named.
   function listedFiles(files: FileRef[]): FileRef[] {
     const complete = new Map<string, FileRef[]>();
     for (const [slug, n] of Object.entries(vendorParts)) {
@@ -589,7 +589,7 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
       if (set.length === n) complete.set(slug, set);
     }
     return [
-      ...files.filter((f) => f.kind !== "vendor-part" && !(f.kind === "vendor" && complete.has(f.name))),
+      ...files.filter((f) => f.kind !== "vendor-part" && !(f.kind === "vendor" && Object.hasOwn(vendorParts, f.name))),
       ...[...complete.values()].flat(),
     ].sort(cmpFile);
   }
