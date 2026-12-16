@@ -1349,6 +1349,46 @@ Deno.test("U4.6 r4 K-M1 (+): a CVE still in the file is not treated as vanished"
   });
 });
 
+// Nit (vanished check, ARCHITECTURE 7.2): presence is per product. A CVE still in the vendor file whose entries
+// no longer name the device's product has left the device's items, so it is treated as vanished: unverified,
+// with a row and an event, never silently left as it was.
+Deno.test("nit (g) rule 2, D-59: a CVE whose entries no longer name the device's product becomes unverified, with a row and an event", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const h = await twoRuns(dir, store, () =>
+      rewriteVendor(store, "fortinet", (f) => {
+        for (const e of f.cves.find((x: Json) => x.id === "CVE-2025-43892").entries) e.product = "fortimail";
+      }));
+    const r = h?.get(2, "CVE-2025-43892");
+    assert.equal(r?.verdict, "unverified");
+    assert.equal(r?.change, "verdict_changed");
+    const e = readJson(`${dir}/acme.json`).devices[0].entries.find((x: Json) => x.cve === "CVE-2025-43892");
+    assert.equal(e.verdict, "unverified");
+    assert.equal(e.events.at(-1).change, "verdict_changed");
+  });
+});
+
+Deno.test("nit (g): a device that moves to another product of the same vendor keeps its old entries untouched while the file still lists them for the old product", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    const run1 = csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,,,"]);
+    const run2 = csv([HEADER, "Acme,fw-edge-01,Fortinet,FortiMail,7.4.2,,,"]);
+    assert.ok((await runCheck({ csv: run1, store, now: fresh, stateWriter: fileStateWriter({ dir, now: () => T1, store }) })).ok);
+    let history: HistoryView | undefined;
+    const r2 = await runCheck({
+      csv: run2,
+      store,
+      now: fresh,
+      stateWriter: fileStateWriter({ dir, now: () => T2, store }),
+      outputWriter: { write: (_r, h) => { history = h as HistoryView; } },
+    });
+    assert.ok(r2.ok);
+    assert.equal(history?.get(2, "CVE-2025-43892"), undefined, "no row for the old product's CVE");
+    const e = readJson(`${dir}/acme.json`).devices[0].entries.find((x: Json) => x.cve === "CVE-2025-43892");
+    assert.equal(e.verdict, "affected");
+  });
+});
+
 Deno.test("U4.6 r4 K-M1 (-) rule 2: an unreadable vendor file does not make anything vanish (those devices are unverified in the check itself)", async () => {
   await withDir(async (dir) => {
     const store = await checkStore();
