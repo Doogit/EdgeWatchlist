@@ -15,9 +15,11 @@ export const DEFAULT_BASE_URL = `${DATA_HOST}/storage/v1/object/public/published
 export const MAX_INDEX_BYTES = 1024 * 1024;
 export const MAX_DATA_BYTES = 10 * 1024 * 1024;
 export const MAX_INDEX_FILES = 1000;
-// The CLI allows 256 MiB in all, kept on disk. The page holds every parsed file in a tab's memory,
-// and parsed JSON can be about 20 times its text, so its total is far lower. The fetched files must
-// stay under it with room to grow; a bigger index fails the sync, so every result shows unverified.
+// The CLI allows 256 MiB in all, kept on disk. The page holds every parsed file in a tab's memory, so
+// its total is far lower. Measured on 2026-12-16 (index seq 277 and 285, about 18.8 MB of text): the
+// parsed files took about 1.3 times their text in Node's heap and about 0.9 times in Chromium's. The
+// fetched files must stay under the cap with room to grow; a bigger index fails the sync, so every
+// result shows unverified.
 export const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 export const SUPPORTED_RULES_FORMAT_MAJOR = 1;
 export const FETCH_TIMEOUT_MS = 120_000;
