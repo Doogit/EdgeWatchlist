@@ -783,6 +783,11 @@ Deno.test("release.yml: the smoke job is pinned, covers the four targets on thei
   // Not on the tag-only path: the smoke job has no `if`, so a pull request dry run runs it too.
   assert.equal(doc.jobs.smoke.if, undefined);
   assert.deepEqual(doc.jobs.publish.needs, ["build", "smoke"]);
+  // It runs --version, then check on the sample CSV against the golden files (release-smoke.test.ts).
+  const smokeRun = String((doc.jobs.smoke.steps as { run?: string }[])[2].run);
+  assert.match(smokeRun, /version=\$\(cli --version\)/);
+  assert.match(smokeRun, /diff -u packages\/cli\/test\/fixtures\/release-smoke\/example\.stdout -/);
+  assert.match(smokeRun, /diff -u packages\/cli\/test\/fixtures\/release-smoke\/example\.stderr /);
   const path = ".github/workflows/release.yml";
   assert.deepEqual(checkSources(goodJson, ciWith(), { [path]: real }), []);
   const pinned = /release\.yml: job smoke: not the pinned release smoke job/;

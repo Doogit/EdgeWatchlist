@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { run } from "../src/main.ts";
+import { CLI_VERSION } from "../src/version.ts";
 
 // Capture console output. No args prints usage and returns 1 (a missing command is a usage error).
 async function capture(args: string[]): Promise<{ code: number; out: string; err: string }> {
@@ -28,6 +29,13 @@ Deno.test("--help prints usage listing the four commands and returns 0", async (
   const r = await capture(["--help"]);
   assert.equal(r.code, 0);
   for (const c of commands) assert.ok(r.out.includes(c), c);
+});
+
+Deno.test("--version prints the CLI version and returns 0 (U4.9b)", async () => {
+  const r = await capture(["--version"]);
+  assert.equal(r.code, 0);
+  assert.equal(r.out, `edge-watchlist ${CLI_VERSION}\n`);
+  assert.equal(r.err, "");
 });
 
 Deno.test("no args prints usage and returns 1", async () => {

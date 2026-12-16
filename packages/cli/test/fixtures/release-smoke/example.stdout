@@ -1,0 +1,8 @@
+Output: <state>/output (4 files).
+Rows read: 5; with a verdict: 2; unverified rows: 3; warnings: 0; out of scope: 0.
+Devices assumed internet-facing: 1. Merged client spellings: 0.
+Devices: 2. Affected: 2, unverified: 3, not affected: 0, not listed: 0.
+Unmatched vendor/product pairs: 3; top: "Fortinet / FortiClientEMS" (1), "Cisco / Cisco NX-OS Software" (1), "Acme Gizmos / Widget OS" (1).
+A product missing from the catalog? Ask for it at https://github.com/Doogit/EdgeWatchlist/issues/new?template=product-not-in-catalog.md
+This goes to a public issue. Use the vendor's product name, not your client's.
+criticality 1 read as low, 3 as high; use low/medium/high to avoid doubt.

@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "rows": [
+    {
+      "product": "fortios",
+      "train": "5.6",
+      "lowest_clear": null,
+      "lowest_clear_kind": null,
+      "status": "no_data_in_window",
+      "cves": 0,
+      "not_listed": 17,
+      "as_of": "2026-12-02T12:00:00Z",
+      "coverage": {
+        "since": "2024-01-01",
+        "plus_kev": true
+      }
+    },
+    {
+      "product": "fortios",
+      "train": "6.4",
+      "lowest_clear": "6.4.16",
+      "lowest_clear_kind": "later_than",
+      "status": "clear_from",
+      "cves": 7,
+      "not_listed": 10,
+      "as_of": "2026-12-02T12:00:00Z",
+      "coverage": {
+        "since": "2024-01-01",
+        "plus_kev": true
+      }
+    },
+    {
+      "product": "fortios",
+      "train": "7.6",
+      "lowest_clear": null,
+      "lowest_clear_kind": null,
+      "status": "enumerated_only",
+      "cves": 15,
+      "not_listed": 2,
+      "as_of": "2026-12-02T12:00:00Z",
+      "coverage": {
+        "since": "2024-01-01",
+        "plus_kev": true
+      }
+    },
+    {
+      "product": "fireware-os",
+      "train": "11.0",
+      "lowest_clear": null,
+      "lowest_clear_kind": null,
+      "status": "pattern_not_set",
+      "cves": 4,
+      "not_listed": 29,
+      "as_of": "2026-12-02T12:00:00Z",
+      "coverage": {
+        "since": "2024-01-01",
+        "plus_kev": true
+      }
+    }
+  ]
+}
