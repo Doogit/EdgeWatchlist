@@ -57,7 +57,7 @@ function fakeFetch(files: Files, opts: { fail?: (url: string) => "throw" | "hang
     if (f === "hang") return new Promise<Response>(() => {});
     if (typeof f === "number") return new Response(null, { status: f });
     const body = url.startsWith(BASE) ? files.get(url.slice(BASE.length)) : undefined;
-    return body ? new Response(body, { status: 200 }) : new Response(null, { status: 404 });
+    return body ? new Response(new Uint8Array(body), { status: 200 }) : new Response(null, { status: 404 });
   }) as typeof fetch;
   return { fn, calls };
 }
