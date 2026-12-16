@@ -709,3 +709,167 @@ test("(+/-) adversary r3 N7: in the safe-version table a Cisco exact with a Cisc
   assert.equal(train("3.3 Patch 2"), "enumerated_only");
   assert.equal(train("3.3.4"), "enumerated_only");
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Adversary r4 (pre-push): a second release written as a suffix only, a word first, SonicWall build lists, a word
+// glued to the first run, QNAP 'beta' before a number, and mutant killers.
+// ---------------------------------------------------------------------------------------------------------
+
+type Vendor4 = "Fortinet" | "Cisco" | "SonicWall" | "QNAP" | "WatchGuard";
+const PRODUCT4: Record<Vendor4, [string, string]> = {
+  Fortinet: ["Fortinet", "FortiOS"],
+  Cisco: ["Cisco", "Cisco IOS XE Software"],
+  SonicWall: ["SonicWall", "SonicOS"],
+  QNAP: ["QNAP Systems Inc.", "QTS"],
+  WatchGuard: ["WatchGuard", "Fireware OS"],
+};
+const ADV4_SHAPES: [string, Vendor4, string, string][] = [
+  // [group, vendor, exact value, an installed version the value names]
+  // S1: the second release written as its suffix only
+  ["S1 letter suffix repeated after '-'", "Cisco", "15.2(4)M1-M5", "15.2(4)M3"],
+  ["S1 letter suffix repeated after a space", "Cisco", "15.2(4)M1 M5", "15.2(4)M5"],
+  ["S1 letter suffix repeated after '_'", "Cisco", "15.2(4)M1_M5", "15.2(4)M5"],
+  ["S1 letter suffix repeated after '+'", "Cisco", "15.2(4)M1+M5", "15.2(4)M5"],
+  ["S1 letter suffix repeated after '-'", "Cisco", "12.2(33)SXI1-SXI5", "12.2(33)SXI3"],
+  ["S1 letter suffix repeated after a space", "Cisco", "12.2(33)SXI1 SXI5", "12.2(33)SXI5"],
+  ["S1 letter suffix repeated after ' - '", "Cisco", "12.2(33)SXI1 - SXI5", "12.2(33)SXI3"],
+  ["S1 spaced suffix repeated after a space", "Cisco", "12.0.1 SR1 SR2", "12.0.1 SR2"],
+  ["S1 spaced suffix repeated after '-'", "Cisco", "12.0.1 SR1-SR3", "12.0.1 SR2"],
+  ["S1 letter suffix repeated in another case", "Cisco", "11.5(1)SU3 su4", "11.5(1)SU4"],
+  ["S1 letter suffix repeated after a space", "Cisco", "11.5(1)SU3 SU4", "11.5(1)SU4"],
+  ["S1 letter suffix repeated after '-'", "Cisco", "11.5(1)SU3-SU7", "11.5(1)SU5"],
+  ["S1 patch suffix repeated after a space", "Cisco", "2.7.0 p1 p2", "2.7.0 p2"],
+  ["S1 patch suffix repeated after '-'", "Cisco", "2.7.0 p1-p5", "2.7.0 p3"],
+  ["S1 bracketed suffix repeated after '-'", "Cisco", "7.0(3)I7(1)-I7(9)", "7.0(3)I7(5)"],
+  ["S1 letter suffix repeated after '-'", "Fortinet", "7.0.1a-7.0.1b", "7.0.1a"],
+  ["S1 letter range", "Cisco", "17.3.1a-c", "17.3.1b"],
+  ["S1 letter range with spaces", "Cisco", "17.3.1a - c", "17.3.1b"],
+  ["S1 letter range after '_'", "Cisco", "17.3.1a_c", "17.3.1b"],
+  ["S1 brackets joined by '-'", "Cisco", "9.8(4.10)-(4.40)", "9.8(4.20)"],
+  ["S1 brackets joined by a space", "Cisco", "9.8(4.10) (4.40)", "9.8(4.20)"],
+  ["S1 brackets joined by '_'", "Cisco", "9.8(4.10)_(4.40)", "9.8(4.20)"],
+  // S2: a spaced word first (only a product name may come first)
+  ["S2 'on' first", "Cisco", "on 7.0.6", "7.0.6"],
+  ["S2 'et' first", "Cisco", "et 7.0.6", "7.0.6"],
+  ["S2 'me' first", "Cisco", "me 7.0.6", "7.0.6"],
+  ["S2 'su' first", "Cisco", "su 7.0.6", "7.0.6"],
+  ["S2 'update' first", "Cisco", "update 7.0.6", "7.0.6"],
+  ["S2 'Patch' first", "Cisco", "Patch 7.0.6", "7.0.6"],
+  ["S2 'update' first before two runs", "Cisco", "update 7.0.1 8.0", "8.0"],
+  ["S2 'beta' first", "QNAP", "beta 5.2.0.2737", "5.2.0.2737"],
+  ["S2 'Update' first", "WatchGuard", "Update 12.1.3", "12.1.3"],
+  // N1: SonicWall release, build, then another build
+  ["N1 SonicWall build list ' - '", "SonicWall", "7.0.1-5035 - 5050", "7.0.1-5040"],
+  ["N1 SonicWall build list space", "SonicWall", "7.0.1-5035 5050", "7.0.1-5040"],
+  ["N1 SonicWall build list ' -'", "SonicWall", "7.0.1-5035 -5050", "7.0.1-5040"],
+  ["N1 SonicWall build list '- '", "SonicWall", "7.0.1-5035- 5050", "7.0.1-5040"],
+  ["N1 SonicWall build list '_'", "SonicWall", "7.0.1-5035_5050", "7.0.1-5040"],
+  ["N1 SonicWall build list '+'", "SonicWall", "7.0.1-5035+5050", "7.0.1-5040"],
+  ["N1 SonicWall build list with letter suffixes", "SonicWall", "10.2.1.13-72sv-80sv", "10.2.1.13-75sv"],
+  ["N1 SonicWall build list with 'R' prefixes", "SonicWall", "7.0.1-R5035-R5050", "7.0.1-5040"],
+  ["N1 build list", "Fortinet", "7.0.1-5035 5050", "7.0.1-5040"],
+  // N2: a known word glued to the first run with punctuation (not Cisco)
+  ["N2 word glued with '-'", "Fortinet", "da-7.0.6", "7.0.6"],
+  ["N2 word glued with '_'", "Fortinet", "da_7.0.6", "7.0.6"],
+  ["N2 word glued with '.'", "Fortinet", "da.7.0.6", "7.0.6"],
+  ["N2 word glued with '+'", "Fortinet", "da+7.0.6", "7.0.6"],
+  ["N2 word glued with '-'", "WatchGuard", "on-12.1.3", "12.1.3"],
+  // N5: mutant killers
+  ["N5 Cisco spaced 'e' before a bare major", "Cisco", "7.0.1 e 8", "8"],
+  ["N5 Cisco 'da' first", "Cisco", "da 7.0.6", "7.0.6"],
+  ["N5 spaced range in brackets", "Fortinet", "7.0.(1 - 6)", "7.0.3"],
+];
+
+for (const [group, vendor, value, installed] of ADV4_SHAPES) {
+  test(`(+) adversary r4 ${group} (${vendor}): affected exact ${JSON.stringify(value)} gives unverified for ${installed} and 1.0.0, default none and default unaffected`, () => {
+    for (const d of [undefined, "unaffected"]) {
+      const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [affected(value)], d);
+      assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `${JSON.stringify(value)} is stored as an exact`);
+      assertUnread(e, "1.0.0");
+      assertUnread(e, installed);
+    }
+  });
+}
+
+test("(+/-) adversary r4 N3: QNAP 'beta' is read only last or right before 'build'", () => {
+  const e = qnap([affected("QTS 5.2.0.2737 beta 20240101")], "unknown");
+  assert.equal(e.rules[0].kind, "exact", "stored as an exact");
+  assert.equal(status(e, "QTS 5.2.0.2737 beta 20240102"), "unverified");
+  assert.equal(status(e, "QTS 5.2.0.2737 beta 20240101"), "unverified");
+  assertUnread(e, "5.2.0.2737");
+  const installed = run(qnap([affected("QTS 5.2.0.2737")]), "QTS 5.2.0.2737 beta 20240101");
+  assert.equal(installed.status, "unverified");
+  assert.equal(installed.reason, "version format not recognised");
+  // A "beta" last, or right before "build", stays read (adversary r11).
+  const beta = qnap([affected("QTS 5.2.0.2737 beta")]);
+  assert.equal(status(beta, "QTS 5.2.0.2737 beta"), "affected");
+  assert.equal(status(beta, "5.2.1.2800"), "not_affected");
+  const build = qnap([affected("QTS 5.2.0.2737 beta build 20240101")]);
+  assert.equal(build.rules[0].kind, "exact");
+  assert.equal(status(build, "QTS 5.2.0.2737 beta build 20240101"), "affected");
+  assert.equal(status(build, "5.2.1.2800"), "not_affected");
+});
+
+test("(+/-) adversary r4 N4: WatchGuard 'Update N' is one release; Cisco 'EA' and Fortinet 'M' alone stay unread (known limit)", () => {
+  for (const value of ["12.1.3 Update 1", "12.6.2 Update 2", "12.5.9 Update 2"]) {
+    const e = synth("WatchGuard", "Fireware OS", [affected(value)], "unaffected");
+    assert.equal(status(e, value), "affected", `${value} matches itself`);
+    assert.equal(status(e, "12.1.4"), "not_affected", `12.1.4 against ${value}`);
+  }
+  const wg = synth("WatchGuard", "Fireware OS", [affected("12.1.3 Update 1")]);
+  assert.equal(status(wg, "12.1.3 Update 2"), "not_listed");
+  assertUnread(synth("WatchGuard", "Fireware OS", [affected("12.1.3 patch 1")]), "12.1.3");
+  assertUnread(synth("Cisco", "Cisco IOS XE Software", [affected("1.2.3 EA")]), "1.2.3");
+  assertUnread(forti([affected("7.0.15 M")]), "7.0.15");
+});
+
+test("(-) adversary r4: hosted values with each Cisco spaced word and hosted near-misses stay equality-matched", () => {
+  const cisco = [
+    "Agent 5.0", // agent
+    "3.1.5-VA on AWS", // aws, on
+    "Cisco CCGM 1.0.0.0", // cisco, ccgm
+    "CG 33.1.3", // cg
+    "Connector 3 Jan 2023", // connector, jan
+    "12.5(1) SU ET", // su, et
+    "20.15.3_ LI _Images", // li, images
+    "20.9.3_LI_ Images", // images
+    "VA Launchpad 1.2.1", // va, launchpad
+    "8.5.182.11 ME", // me
+    "11.0(0.7) MPP", // mpp
+    "MR 33.1.2", // mr
+    "MV 7.3", // mv
+    "MX 18.211.2", // mx
+    "10.4(1)SR2 3rd Party", // party
+    "3.3 Patch 2", // patch
+    "RoomOS 10.11.2.2", // roomos
+    "3.10.6 Security Update 03", // security, update
+    "RoomOS 10.19 StepUpg", // stepupg
+    "UCCX 15.0.1", // uccx
+    "2.2.1 Update 01", // update
+    // Hosted near-misses of the r4 clauses.
+    "12.5(1)SU ES1",
+    "11.2.3 MSR1-1",
+    "11-0-1MSR1-1",
+    "2.3.5.5-70026-HF51",
+    "2.3.3.6-70045-HF1",
+    "Fuji-16.9.5",
+    "RI.2021.02",
+    "15.2(4)M1",
+    "17.3.1a",
+  ];
+  for (const value of cisco) {
+    const e = synth("Cisco", "Cisco IOS XE Software", [affected(value)], "unaffected");
+    assert.equal(status(e, value), "affected", `${value} matches itself`);
+    assert.equal(status(e, "99.9.9"), "not_affected", `99.9.9 against ${value}`);
+  }
+  for (const value of ["10.2.1.13-72sv", "7.0.1-R5035", "6.5.4.4-44n"]) {
+    const sw = synth("SonicWall", "SonicOS", [affected(value)], "unaffected");
+    assert.equal(status(sw, value), "affected", `${value} matches itself`);
+    assert.equal(status(sw, "1.0.0"), "not_affected", `1.0.0 against ${value}`);
+  }
+  for (const value of ["QTS 5.2.0.2737 build 20240101", "QTS 5.2.0.2737 beta"]) {
+    const e = qnap([affected(value)]);
+    assert.equal(status(e, value), "affected", `${value} matches itself`);
+    assert.equal(status(e, "5.2.1.2800"), "not_affected", `5.2.1.2800 against ${value}`);
+  }
+});
