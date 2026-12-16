@@ -17,6 +17,7 @@ import { runCheck } from "../src/check.ts";
 import { run as ackCommand } from "../src/commands/ack.ts";
 import { run as checkCommand } from "../src/commands/check.ts";
 import type { ValidRow } from "../src/csv.ts";
+import { deviceEol } from "../src/eol.ts";
 import { fileStateWriter, type HistoryView, loadClient, STATE_SCHEMA_VERSION, StateError, slugOf, writeFileAtomic } from "../src/state.ts";
 import { diskStore, LOCAL_INDEX } from "../src/sync.ts";
 import { checkStore, csv, fresh, HEADER, putVendorBytes, rewriteVendor, vendorItem } from "./check-fixtures.ts";
@@ -57,6 +58,9 @@ function dev(line: number, client: string, device: string, items: CheckItem[], s
     reason: code,
     failed: null,
     catalogReason: null,
+    catalogVendor: null,
+    catalogProduct: null,
+    eol: deviceEol(null, null, null, null, "2026-01-01", 0),
     items,
     counts: { affected: 0, unverified: 0, not_affected: 0, not_listed: 0 },
   };

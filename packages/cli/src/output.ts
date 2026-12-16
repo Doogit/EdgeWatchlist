@@ -10,6 +10,7 @@
 import type { CheckDevice, CheckFix, CheckItem, CheckResult, OutputWriter } from "./check.ts";
 import { esc, keyOf } from "./csv.ts";
 import { ensureDir, writePrivateFile } from "./dirs.ts";
+import { EOL_BANNER } from "./eol.ts";
 import type { HistoryRow, HistoryView } from "./state.ts";
 import { type LocalIndex, readLocalIndex, sha256Hex, type Store } from "./sync.ts";
 import { CLI_VERSION } from "./version.ts";
@@ -309,7 +310,7 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
       g.input_rows.push(x);
       continue;
     }
-    g.devices.push({ line: d.line, ...who, status: d.status, code: d.code, reason: d.reason, counts: { ...d.counts } });
+    g.devices.push({ line: d.line, ...who, status: d.status, code: d.code, reason: d.reason, counts: { ...d.counts }, eol: d.eol });
     if (d.status === "unverified") {
       g.rows.push({ line: d.line, ...who, cve: null, verdict: "unverified", code: d.code, reason: d.reason ?? "", note: null, fix: null, fix_text: "", priority: "check", priority_label: "check", priority_reasons: [], ...past(null) });
     }
@@ -454,6 +455,8 @@ export function summaryLines(result: CheckResult): string[] {
     lines.push(`A product missing from the catalog? Ask for it at ${ISSUE_URL}`);
     lines.push(PUBLIC_ISSUE_NOTE);
   }
+  const eolCount = n((d) => d.eol.banner !== null);
+  if (eolCount > 0) lines.push(`End-of-life releases: ${eolCount} device(s). ${EOL_BANNER}`);
   if (!result.signalsAvailable) lines.push('Signals were missing, stale or failed their hash check: every priority is "unknown (signals unavailable)". Verdicts are not changed.');
   if (result.criticalityNumbersUsed) lines.push("criticality 1 read as low, 3 as high; use low/medium/high to avoid doubt.");
   return lines.map(termSafe);

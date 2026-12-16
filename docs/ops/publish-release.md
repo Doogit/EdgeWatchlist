@@ -90,6 +90,7 @@ Expect these FAIL lines while a drain runs, and for the first publish:
 
 - `queue-stale`: the held `publish_*` jobs were queued before the release and stay pending through the drain (about 3.5 hours for 10,000 jobs), then wait their own turn (about 2 minutes per safe-versions product). The oldest can pass 6 hours. It clears when the queue drains.
 - `stuck-running`: as above.
+- `publish-lag` and `index-stale` (from `ops-status` 1.4): publishing waits for the drain, so the oldest unpublished change and the newest index can pass 2 hours. They clear once the vendor files and the index go up after the drain.
 - Do not dispatch `anon-check.yml` until the first publish has drained (`queue_depth` near 0): each upload queues `publish_index`, so its self-test precheck keeps failing meanwhile.
 
 Every other rule still prints its own line, so read each line, not only the exit code.
@@ -114,7 +115,7 @@ Every other rule still prints its own line, so read each line, not only the exit
    npx supabase db query --remote --read-only "select count(*) filter (where status_code = 546) as killed, count(*) as calls from net._http_response where created > now() - interval '2 hours'"
    ```
 
-   This counts every scheduled function's calls, not only the worker's (`net._http_response` does not name the function; `ingest-cves` was killed this way under a backlog). For each killed call, check whether it was the worker: a publish job left `running` with an expired lease from that minute (step 3.1) points to the worker; an `ingest_runs` row started then with no `finished_at` points to ingest. Expect no worker kill while the `publish_vendor` and `publish_safe_versions` jobs drain. The largest of each is the CPU test: the largest Cisco part file and Cisco's safe-version tables. If any invocation is killed, pause the worker schedule and record which job was running (`status = 'running'`):
+   This counts every scheduled function's calls, not only the worker's (`net._http_response` does not name the function; `ingest-cves` was killed this way under a backlog). For each killed call, check whether it was the worker: a publish job left `running` whose `started_at` is in that minute (step 3.1; its lease stays live for 420 s after the claim) points to the worker; an `ingest_runs` row started then with no `finished_at` points to ingest. Expect no worker kill while the `publish_vendor` and `publish_safe_versions` jobs drain. The largest of each is the CPU test: the largest Cisco part file and Cisco's safe-version tables. If any invocation is killed, pause the worker schedule and record which job was running (`status = 'running'`):
 
    ```bash
    npx supabase db query --remote "select cron.alter_job((select jobid from cron.job where jobname = 'worker'), active := false)"
@@ -225,7 +226,7 @@ Publishing cannot be unpublished by a deploy: files already in the bucket stay p
 
 Once `ops.publish_files` holds a `vendor-part` row, never redeploy a worker from before U3.12 (migration `0025`) with `PUBLISH_RELEASED` true. Its index (schema 1.0) would list the part rows without `vendor`, `part` and `parts`, which a CLI from U3.12 on refuses (its whole sync fails), and its `publish_vendor` for a split vendor would go back to the whole-vendor source that cannot be published (Cisco: over the size limit and the statement timeout). To go back to an earlier behaviour, stop publishing as above (steps 1 and 2, from a commit that has U3.12), or fix forward in a new PR.
 
-After the rollback the publish jobs are held again, but `held-jobs` does not count them (it treats every publish kind as handled). Only `queue-stale` reports it, after 6 hours; that is expected while publishing is held. A publish job that was `running` when the rollback worker was deployed (a killed run, or the deploy itself) keeps its expired lease for good, since no claim names a publish kind any more; an hour later `stuck-running` FAILs and stays failing while publishing is held. List such rows with:
+After the rollback the publish jobs are held again, but `held-jobs` does not count them (it treats every publish kind as handled). `queue-stale` reports it after 6 hours, and from `ops-status` 1.4 `publish-lag` (once the oldest unpublished change is over 2 hours old) and `index-stale` (2 hours after the last recorded index) FAIL too; no ack covers them, and that is expected while publishing is held. A publish job that was `running` when the rollback worker was deployed (a killed run, or the deploy itself) keeps its expired lease for good, since no claim names a publish kind any more; an hour later `stuck-running` FAILs and stays failing while publishing is held. List such rows with:
 
 ```bash
 npx supabase db query --remote --read-only "select id, kind, dedup_key, attempts, locked_until from public.jobs where status = 'running' and (kind like 'publish_%' or kind = 'collect_old_files') and coalesce(dedup_key, '') not like 'anon-check-selftest-%' order by id"

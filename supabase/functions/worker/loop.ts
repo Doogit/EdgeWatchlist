@@ -26,9 +26,11 @@ export type Handler = (job: Job) => Promise<void>;
 // Shipped settings (index.ts passes them; loop_test.ts pins them).
 // One job per claim: a budget cutoff mid-batch would otherwise leave claimed jobs to expire.
 export const BATCH = 1;
-// Longer than the 150 s Edge Function wall clock, so a lease cannot expire
-// while the invocation that holds it is still alive (review round 2, S1).
-export const LEASE_SECONDS = 160;
+// Longer than the 400 s Edge Function wall clock of the Pro plan, so a lease cannot expire
+// while the invocation that holds it is still alive (review round 2, S1). Invariant:
+// lease > wall clock, and the publish lock TTL >= lease. A crashed run's job is taken
+// over once the lease passes, 420 s after the claim.
+export const LEASE_SECONDS = 420;
 // At most this many jobs are claimed per run, so a backlog cannot pass the
 // 2 s CPU limit (review r3 A1). The wall budget alone allows hundreds of jobs.
 // Measured (2026-12-05, local Deno) for one renormalize_cve job's synchronous
@@ -49,7 +51,8 @@ export interface RunOptions {
   purgeAfterDays: number;
   // Job kind -> handler. No handlers exist yet in U1.5; later units register theirs.
   handlers: Record<string, Handler>;
-  // Stop claiming new batches after this many ms (the 150 s wall clock). Default 100000.
+  // Stop claiming new batches after this many ms. Default 100000.
+  // It stops claiming only: a handler in progress is bounded by the 400 s Pro wall clock, which the lease outlasts.
   budgetMs?: number;
   // Stop claiming once this many jobs were claimed in the run. Default MAX_JOBS_PER_RUN.
   maxJobs?: number;

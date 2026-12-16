@@ -63,6 +63,7 @@ Each story has acceptance criteria the build must meet. The phase is the roadmap
 - Per device, the count of CVEs the vendor did not mention for this version (`not_listed`), with a drill-down. It is never called noise (D-21).
 - Per device, the count the vendor says do not apply (`not_affected`). Only this is "noise removed".
 - `unverified` items say what could not be determined.
+- Per device, the end-of-life state of its release train (supported, end of life or unknown, with the date checked). A device on an end-of-life train with any `not_listed` count gets a banner: the vendor may no longer assess this release, so no listing is not evidence of safety. It never changes a verdict, a count or the exit code. Hardware end of life is not tracked (D-67).
 - Every output states the coverage window: catalog-vendor CVEs since 1 January 2024 plus older KEV CVEs (D-13).
 
 ### S4. Track changes and acknowledge (Phase 4)
