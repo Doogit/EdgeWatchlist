@@ -1,5 +1,5 @@
 // Safe-version table (U3.6, D-39 (1), ARCHITECTURE 4.2): per product and release train, the lowest version with no
-// listed CVE, or null with the reason. Pure: no DB, no IO, no clock. U3.5's publish_safe_versions calls it with
+// listed CVE, or null with the reason. Pure: no DB, no IO, no clock (one test-only call counter aside). U3.5's publish_safe_versions calls it with
 // data from the database.
 //
 // A wrong version here is a silent miss (CLAUDE.md rule 2), so any doubt gives null. Status precedence (first wins):
@@ -116,7 +116,7 @@ function rangeCause(rule: Rule, t: Train, scopedTrains: string[]): Cause | undef
 const unread = (rule: Rule, vendor: string): boolean =>
   rule?.kind === "exact" && typeof rule.value === "string" && unreadExact(rule.value, profileFor(vendor));
 
-// Test hook: ruleCause calls since the module loaded, so a test bounds a build's work by a count, not a timer.
+// TEST-ONLY export (no production reader): ruleCause calls since the module loaded, so a test bounds a build's work by a count, not a timer.
 // Nothing outside tests reads it; it changes no row.
 let ruleCauseCalls = 0;
 export const ruleCauseCallCount = (): number => ruleCauseCalls;
