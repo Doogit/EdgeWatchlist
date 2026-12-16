@@ -41,6 +41,15 @@ Deno.test("fetch lint: flags each fetch shape outside the sync module, and other
     "const f = globalThis . fetch;",
     'const f = globalThis["fetch"];',
     "self.fetch(u)",
+    // Aliases (review r1 standards-1): a bare reference, a default parameter, a key, and a call split
+    // over two lines.
+    "const f = fetch;",
+    "function get(u: string, send = fetch) {",
+    "const deps = { fetch, now };",
+    "const r = await fetch\n  (u);",
+    "export const send: typeof fetch = (u) => go(u);",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: source text for the lint, a template inside it
+    "const t = `fetch ${`${a}`} ${fetch} b`;",
   ]) {
     assert.equal(fetchLintProblems([src(outside, text)]).length, 1, `not flagged in check.ts: ${text}`);
     assert.equal(fetchLintProblems([src("packages/matcher/src/evaluate.ts", text)]).length, 1, `not flagged in the matcher: ${text}`);
@@ -53,10 +62,44 @@ Deno.test("fetch lint: flags each fetch shape outside the sync module, and other
     "navigator.sendBeacon(u, body)",
     'import { request } from "node:https";',
     'import net from "net";',
+    // Review r1 standards-2 and adversary-7: a subprocess, a worker, a remote import at run time.
+    'new Deno.Command("curl", { args: [u] }).outputSync();',
+    'import { spawn } from "node:child_process";',
+    'import { Worker as W } from "node:worker_threads";',
+    "const w = new Worker(u, { type: 'module' });",
+    'await import("https://example.invalid/x.ts");',
+    'await import("npm:left-pad");',
+    "await import(name);",
+    // Review r1 adversary-1 and tests-spy-bypass: past the canary test's spies.
+    'import { writeFileSync } from "node:fs";',
+    'import { writeFile } from "node:fs/promises";',
+    "const { writeTextFileSync: keep } = Deno;",
+    "const { connect } = Deno;",
   ]) {
     assert.equal(fetchLintProblems([src("packages/cli/src/sync.ts", text)]).length, 1, `not flagged in sync: ${text}`);
     assert.equal(fetchLintProblems([src(outside, text)]).length, 1, `not flagged in check.ts: ${text}`);
   }
-  // Prose that names fetching is not a call.
-  assert.deepEqual(fetchLintProblems([src(outside, '// sync fetches the public data\nconst usage = "sync  fetch the public data";')]), []);
+  // Destructuring fetch off the global object fails everywhere, sync included.
+  assert.equal(fetchLintProblems([src("packages/cli/src/sync.ts", "const { fetch: send } = globalThis;")]).length, 1);
+  // Prose that names fetching is not a call: comments, strings, templates and regular expressions.
+  assert.deepEqual(
+    fetchLintProblems([
+      src(
+        outside,
+        [
+          "// sync fetches the public data; fetch it",
+          'const usage = "sync  fetch the public data";',
+          "const help = `Commands:",
+          "  sync    fetch the public data",
+          "`;",
+          "/* a block comment that says fetch",
+          "   over two lines: fetch */",
+          "const re = /fetch \\/ [/\"]/;",
+          "const half = a / b; // fetch",
+          'await import("./local.ts");',
+        ].join("\n"),
+      ),
+    ]),
+    [],
+  );
 });

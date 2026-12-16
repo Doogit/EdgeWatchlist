@@ -13,22 +13,106 @@ const FETCH: readonly RegExp[] = [
   /\[\s*["'`]fetch["'`]\s*\]/, // globalThis["fetch"]
 ];
 
+// Matched on the code with comments and string contents blanked: any use of the name fetch, so an
+// alias (`const f = fetch`, `{ fetch: send } = globalThis`, a default parameter `= fetch`, or `fetch`
+// and `(` on two lines) fails too, while prose such as "fetch the public data" does not.
+const FETCH_NAME = /(?<![\w$])fetch(?![\w$])/;
+
 const OTHER_NETWORK: readonly RegExp[] = [
-  /\bDeno\s*\.\s*(connect|connectTls|connectQuic|startTls|listen|listenTls|listenDatagram|resolveDns|serve|serveHttp|createHttpClient|upgradeWebSocket)\b/,
-  /\bnew\s+(WebSocket|WebSocketStream|EventSource|XMLHttpRequest|WebTransport)\b/,
+  /\bDeno\s*\.\s*(connect|connectTls|connectQuic|startTls|listen|listenTls|listenDatagram|resolveDns|serve|serveHttp|createHttpClient|upgradeWebSocket|Command|run)\b/,
+  /\bnew\s+(WebSocket|WebSocketStream|EventSource|XMLHttpRequest|WebTransport|Worker|SharedWorker)\b/,
   /\bsendBeacon\b/,
-  /["'](node:)?(http|https|http2|net|tls|dgram|dns|dns\/promises|undici)["']/,
+  /["'](node:)?(http|https|http2|net|tls|dgram|dns|dns\/promises|undici|child_process|worker_threads|cluster)["']/,
+  // An import of anything but a relative file at run time (a remote URL, npm:, jsr:, a built name).
+  /\bimport\s*\(\s*(?!["'`]\.{1,2}\/)/,
+  // Ways past the canary test's spies, which swap Deno's file calls and fetch only while a command
+  // runs: node:fs, and a member taken off Deno or the global object by destructuring (at load time,
+  // say), such as `const { writeTextFileSync: keep } = Deno` or `const { fetch: send } = globalThis`.
+  /["'](node:)?fs(\/promises)?["']/,
+  /\}\s*=\s*(Deno|globalThis|self|window)\b/,
 ];
 
 export type Source = { path: string; text: string };
+
+// The text with every comment and the contents of every string, template or regular expression
+// literal replaced by spaces, line breaks kept, so line numbers still match. The code inside a
+// template's `${...}` is kept. A `/` after an operator, an opening bracket, a comma or `return` opens
+// a regular expression; elsewhere it divides.
+export function codeOnly(text: string): string {
+  const blank = (s: string) => s.replace(/[^\n]/g, " ");
+  let out = "";
+  // Copies code from i; inside a `${...}` it stops at the closing brace and returns its index.
+  const code = (start: number, inTemplate: boolean): number => {
+    let i = start;
+    let depth = 0;
+    while (i < text.length) {
+      const c = text[i];
+      if (c === "}" && inTemplate && depth === 0) return i;
+      if (c === "{") depth++;
+      if (c === "}") depth--;
+      if (c === "/" && (text[i + 1] === "/" || text[i + 1] === "*")) {
+        let end = text[i + 1] === "/" ? text.indexOf("\n", i) : text.indexOf("*/", i + 2);
+        end = end < 0 ? text.length : text[i + 1] === "/" ? end : end + 2;
+        out += blank(text.slice(i, end));
+        i = end;
+      } else if (c === "`") {
+        out += c;
+        i = template(i + 1);
+      } else if (c === '"' || c === "'" || (c === "/" && /(^|[=(,:[!&|?{};+\-*%<>~^]|\breturn)\s*$/.test(out))) {
+        let j = i + 1;
+        let inClass = false;
+        for (; j < text.length && text[j] !== "\n"; j++) {
+          const d = text[j];
+          if (d === "\\") j++;
+          else if (c === "/" && d === "[") inClass = true;
+          else if (c === "/" && d === "]") inClass = false;
+          else if (d === c && !inClass) break;
+        }
+        out += c + blank(text.slice(i + 1, j)) + (text[j] === c ? c : "");
+        i = text[j] === c ? j + 1 : j;
+      } else {
+        out += c;
+        i++;
+      }
+    }
+    return i;
+  };
+  // Blanks a template's text from i; returns the index after its closing backtick.
+  const template = (start: number): number => {
+    let i = start;
+    while (i < text.length) {
+      const c = text[i];
+      if (c === "\\") {
+        out += blank(text.slice(i, i + 2));
+        i += 2;
+      } else if (c === "`") {
+        out += c;
+        return i + 1;
+      } else if (c === "$" && text[i + 1] === "{") {
+        out += "${";
+        i = code(i + 2, true);
+        if (i < text.length) out += "}";
+        i++;
+      } else {
+        out += blank(c);
+        i++;
+      }
+    }
+    return i;
+  };
+  code(0, false);
+  return out;
+}
 
 // Every line that breaks the rule, as "path:line: text".
 export function fetchLintProblems(files: readonly Source[]): string[] {
   const out: string[] = [];
   for (const f of files) {
     const lines = f.text.split("\n");
+    const code = codeOnly(f.text).split("\n");
     lines.forEach((line, i) => {
-      const bad = OTHER_NETWORK.some((p) => p.test(line)) || (!SYNC_MODULE.has(f.path) && FETCH.some((p) => p.test(line)));
+      const fetchUse = FETCH.some((p) => p.test(line)) || FETCH_NAME.test(code[i]);
+      const bad = OTHER_NETWORK.some((p) => p.test(line)) || (!SYNC_MODULE.has(f.path) && fetchUse);
       if (bad) out.push(`${f.path}:${i + 1}: ${line.trim()}`);
     });
   }
