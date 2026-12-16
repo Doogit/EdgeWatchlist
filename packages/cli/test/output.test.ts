@@ -73,6 +73,11 @@ function walk(dir: string, prefix = ""): string[] {
 }
 
 /** Removes what walk() listed, deepest first, one entry at a time (no recursive delete). */
+/** The output folder as the run prints it: joined with the separator the state dir already uses (r20 K-N1). */
+function outputFolderShown(state: string): string {
+  return `${state}${state.includes("\\") ? "\\" : "/"}output`;
+}
+
 function removeAll(dir: string): void {
   for (const rel of walk(dir).reverse()) Deno.removeSync(`${dir}/${rel.replace(/\/$/, "")}`);
   Deno.removeSync(dir);
@@ -965,7 +970,12 @@ Deno.test("U4.7 (-) rule 3: a writer failure prints a fixed message with no clie
     assert.ok(text.includes("check: the history was not saved"), text);
     // r13 K-S1: files may be partly written, so the output is not said to be unchanged.
     assert.ok(!text.includes("The output files were not changed"), text);
-    for (const n of ["Zebra", "secret-fw-77", "zebra-clinic", dir]) assert.ok(!text.includes(n), `prints ${n}: ${text}`);
+    // r20 C-N2: it says where the files may be: the output folder, a fixed place under the state dir, not built from
+    // any client name. That one line is the only place the temp dir may appear.
+    const shown = outputFolderShown(`${dir}/state`);
+    assert.ok(text.includes(`Output: ${shown}`), text);
+    const rest = text.split(`Output: ${shown}`).join("");
+    for (const n of ["Zebra", "secret-fw-77", "zebra-clinic", dir]) assert.ok(!rest.includes(n), `prints ${n}: ${text}`);
   } finally {
     removeAll(dir);
   }
@@ -999,7 +1009,8 @@ Deno.test("U4.7 r9 C-N3 (-) a history failure says where the output files stand:
     const late = await attempt({ write: () => ({ history: { rows: [], get: () => undefined }, commit: () => Promise.reject(new StateError("the history file of the client on line 2 changed during the run")) }) });
     assert.ok(late.includes("The output files were written before the history failed"), late);
     // r19 K-N1: it also says where the written files are.
-    assert.ok(late.includes(`Output: ${dir}/state/output`), late);
+    // r20 K-N1: with one separator style, the one the state dir uses.
+    assert.ok(late.includes(`Output: ${outputFolderShown(`${dir}/state`)}`), late);
     // A non-StateError failure while saving: earlier clients may be saved.
     const other = await attempt({ write: () => ({ history: { rows: [], get: () => undefined }, commit: () => Promise.reject(new Error("disk")) }) });
     assert.ok(other.includes("check: the history was not saved") && other.includes("earlier client may be saved"), other);
@@ -1391,6 +1402,8 @@ Deno.test("U4.7 r3 C-N1 (-) an output file that cannot be written still prints t
     // r13 K-S1: a write failure may leave some files written, so it must not claim the folder is unchanged.
     assert.doesNotMatch(r.err, /The output files were not changed/);
     assert.match(r.err, /Some output files may be missing or from an earlier run\./);
+    // r20 C-N2: and where the output folder is.
+    assert.ok(r.err.includes("Output: "), r.err);
   } finally {
     removeAll(r.dir);
   }
