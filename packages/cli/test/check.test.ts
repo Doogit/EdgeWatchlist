@@ -1333,7 +1333,7 @@ Deno.test("nit (f): a check run holds a lock in the state folder and removes it 
   });
   assert.equal(code, 0);
   assert.equal(left, false, "the lock is removed at the end of the run");
-  // The lock is there while the run writes: an injected state writer sees it.
+  // The lock is there while the run writes: an injected output writer sees it.
   const dir = await Deno.makeTempDir();
   try {
     const disk = diskStore(`${dir}/data`);
@@ -1346,8 +1346,11 @@ Deno.test("nit (f): a check run holds a lock in the state folder and removes it 
     try {
       await run(["--inventory", `${dir}/inventory.csv`], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, {
         now: fresh,
-        stateWriter: { write: () => void (during = Deno.statSync(LOCK(dir)).isFile) },
-        outputWriter: { write: () => {} },
+        outputWriter: {
+          write: () => {
+            during = Deno.statSync(LOCK(dir)).isFile;
+          },
+        },
       });
     } finally {
       console.error = e;
