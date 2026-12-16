@@ -5,7 +5,7 @@
 // data, so it is checked at the boundary, and no reason below quotes it.
 // Not checked here: that the vendor's rules file is held locally. U4.5 loads it and must give
 // `unverified` for a resolved device whose vendor file is missing.
-import { backtrackChoices } from "../../matcher/src/evaluate.ts";
+import { backtrackChoices, MAX_BACKTRACK_CHOICES } from "../../matcher/src/evaluate.ts";
 import type { UnverifiedRow, ValidRow } from "./csv.ts";
 import { keyOf } from "./csv.ts";
 import { loadLocalFile } from "./local-data.ts";
@@ -66,7 +66,6 @@ const MAX_ALIASES = 1000;
 const MAX_OUT_OF_SCOPE = 5000;
 const MAX_STRING = 500;
 const MAX_PATTERN = 200;
-const MAX_BACKTRACK_CHOICES = 10_000; // twin of the matcher's limit
 const MAX_VERSION = 64; // twin of the matcher's limit (evaluate.ts, train.ts): longer is always refused there
 const SLUG =/^[a-z0-9-]{1,100}$/;
 
