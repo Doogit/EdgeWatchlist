@@ -434,12 +434,18 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
     const c = compareVersions(base(v), base(value));
     return c === 0 ? 0 : c > 0 ? -1 : 1;
   };
+  // A release padded with zeros past two parts ("3.3.0") is also read as its short spelling ("3.3"), with the same
+  // rule, qualifier and trains, so "3.3 Patch N" falls between "3.3.0" and a later "3.3" patch or "3.3.x" as it does
+  // for a record that writes "3.3" (Cisco ISE). The reason keeps the record's spelling (`shown`).
   const peers = rules.flatMap((rule) => {
     if (rule.kind !== "exact" || rule.status !== "affected" || rule.value === undefined) return [];
     const held = trainsOf(base(rule.value)).filter(holds);
+    if (!held.length) return [];
     const trains = held.map((t) => t.join(" "));
-    const own = tokenize(base(rule.value));
-    return held.length ? [{ rule, value: rule.value, q: normalizeForEquality(rule.qualifier ?? ""), trains, held, own, side: side(rule.value) }] : [];
+    const q = normalizeForEquality(rule.qualifier ?? "");
+    const shown = rule.value;
+    const short = /^(\d+(?:\.\d+)*?\.\d+)(?:\.0+)+$/.exec(shown)?.[1];
+    return [shown, ...(short ? [short] : [])].map((value) => ({ rule, value, shown, q, trains, held, own: tokenize(base(value)), side: side(value) }));
   });
   // A base release starts its suffix series ("11.5(4)" before "11.5(4)SU2", CVE-2024-20352; "15.2(4)M" before
   // "15.2(4)M2"; "3.3" before "3.3 Patch 3"): its tokens are the series' train, or that train less its final words.
@@ -463,22 +469,22 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
   let pair: [(typeof peers)[number], (typeof peers)[number]] | undefined;
   // The nearest pair around v: the highest release below it with a release above it in a shared train, on the same
   // platform: equal qualifiers, or one with none (a release with no qualifier applies to every platform, as in
-  // contains). Two different qualifiers (CE and Plus) never pair.
+  // contains). Two different qualifiers (CE and Plus) never pair, nor two spellings of one rule.
   const samePlatform = (a: string, b: string) => a === b || a === "" || b === "";
   for (const lo of peers) {
     if (lo.side !== -1) continue;
     if (pair) {
       const c = order(lo.value, pair[0].value);
-      if (c < 0 || (c === 0 && !preferred(lo.value, pair[0].value))) continue;
+      if (c < 0 || (c === 0 && !preferred(lo.shown, pair[0].shown))) continue;
     }
-    const above = peers.filter((h) => h.side === 1 && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
-    if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 || (order(b.value, a.value) === 0 && preferred(b.value, a.value)) ? b : a))];
+    const above = peers.filter((h) => h.side === 1 && h.rule !== lo.rule && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
+    if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 || (order(b.value, a.value) === 0 && preferred(b.shown, a.shown)) ? b : a))];
   }
   if (!pair) return undefined;
   const [lo, hi] = pair;
   return {
     status: "unverified",
-    reason: `the record lists ${safe(showBuild(lo.value, buildAware))} and ${safe(showBuild(hi.value, buildAware))} as affected but not ${safe(showBuild(v, buildAware))}, which falls between them; check the advisory`,
+    reason: `the record lists ${safe(showBuild(lo.shown, buildAware))} and ${safe(showBuild(hi.shown, buildAware))} as affected but not ${safe(showBuild(v, buildAware))}, which falls between them; check the advisory`,
     rule: lo.rule,
   };
 }
