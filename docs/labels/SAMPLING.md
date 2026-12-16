@@ -59,7 +59,8 @@ Labelling went down each vendor's sampled order until the vendor had at least 20
 - one CVE can add two labels at once;
 - cisco (22): CVE-2026-20057 was first passed over, then added back in its place after the review, when CVE-2026-20154 was already labelled. The cisco labeller also read every remaining edge candidate, so cisco skips include candidates after its last label;
 - fortinet (23): the review round added two labels to fill a shortfall it found;
-- pfsense (22): one more CVE was labelled after the 20th label.
+- pfsense (22): one more CVE was labelled after the 20th label;
+- qnap (21): its last CVE added two labels, as in the first point.
 
 A skip is only a candidate with no usable range or no catalog product. A candidate that was read and usable but not labelled, or never read, is not a skip.
 
