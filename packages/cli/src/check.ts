@@ -360,9 +360,7 @@ export async function runCheck(
         }
         seen.add(id);
       }
-      // A record for a CVE the vendor data in use still holds is stale (sync drops such records too; one can
-      // remain when the local-index write failed after missing-records.json was written, U3.12).
-      items.push(...missingItems(d, new Set([...seen, ...recById.keys()]), withdrawn));
+      items.push(...missingItems(d, seen, withdrawn));
       if (vendor.unmappedUnlisted) {
         add({ line: d.line, row: d.row, status: "unverified", code: "unmapped_product", reason: UNMAPPED_DEVICE_REASON, items });
       } else {

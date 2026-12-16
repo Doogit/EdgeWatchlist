@@ -79,7 +79,7 @@ const VENDOR_INVALID: VendorDataResult = { ok: false, code: "vendor_file_invalid
  * The parsed rules of one vendor from the local copy: its one `vendor` file, or its `vendor-part` set merged
  * into one vendor body. A set is used only whole: every part 1..parts named once with one `parts` value, never
  * beside a `vendor` file, each file held with its sha256, each body naming this vendor and its own part. Then
- * `cves` are joined in part order and `unmapped_products` by `product_raw` with their CVE lists unioned; an item
+ * `cves` are joined in part order and `unmapped_products` by `product_raw` with their CVE lists unioned (in the publisher's order); an item
  * with no list (or an empty one) in any part gives the merged item no list (D-13: it narrows nothing). The caller
  * runs its usual checks on the returned body (a CVE in two parts is a repeated id there). A part whose
  * schema_version is not 1.x lends it to the merged body, so the caller's check rejects it.
@@ -121,7 +121,7 @@ export async function loadVendorData(store: Store, index: LocalIndex, slug: stri
 
   const odd = bodies.find((b) => typeof b.schema_version !== "string" || !SCHEMA_1.test(b.schema_version));
   const cves: unknown[] = [];
-  // Merged items in first-seen order; an item of the wrong shape is kept as it is, so the caller rejects it.
+  // An item of the wrong shape is kept as it is, so the caller rejects it.
   const unmapped: ({ raw: unknown } | { merged: string })[] = [];
   const byRaw = new Map<string, Set<unknown> | null>(); // product_raw -> its CVE ids, or null for no list
   for (const b of bodies) {
@@ -140,10 +140,22 @@ export async function loadVendorData(store: Store, index: LocalIndex, slug: stri
       else if (list) for (const c of u.cves) list.add(c);
     }
   }
-  const unmappedProducts = unmapped.map((u) => {
-    if ("raw" in u) return u.raw;
-    const list = byRaw.get(u.merged);
-    return list ? { product_raw: u.merged, cves: [...list] } : { product_raw: u.merged };
-  });
+  // The publisher's order for one file (worker publish.ts): product_raw, then each list by CVE year and number.
+  // An item of the wrong shape makes the body invalid anyway, so it goes last.
+  const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const cmpCve = (a: unknown, b: unknown): number => {
+    if (typeof a !== "string" || typeof b !== "string") return 0;
+    const pa = a.split("-");
+    const pb = b.split("-");
+    return Number(pa[1]) - Number(pb[1]) || Number(pa[2]) - Number(pb[2]) || cmpStr(a, b);
+  };
+  const merged = unmapped.flatMap((u) => ("merged" in u ? [u.merged] : [])).sort(cmpStr);
+  const unmappedProducts = [
+    ...merged.map((p) => {
+      const list = byRaw.get(p);
+      return list ? { product_raw: p, cves: [...list].sort(cmpCve) } : { product_raw: p };
+    }),
+    ...unmapped.flatMap((u) => ("raw" in u ? [u.raw] : [])),
+  ];
   return { ok: true, data: { schema_version: (odd ?? bodies[0]).schema_version, vendor: slug, cves, unmapped_products: unmappedProducts } };
 }
