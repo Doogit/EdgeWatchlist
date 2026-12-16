@@ -970,7 +970,7 @@ async function parseChecked(
   const overriddenIds = catalog.overrides?.get(item.cveId);
   const overridden = (productId: number | null): boolean => productId !== null && overriddenIds?.has(productId) === true;
   const stale: IssueRow[] = [];
-  const staleIssue = (r:CatalogAttribution, why: string): void => {
+  const staleIssue = (r: CatalogAttribution, why: string): void => {
     const row = issue("unmapped_product", item.cveId, r.cnaVendor, r.cnaProduct, `${STALE_ATTRIBUTION}: ${why}`);
     if (!stale.some((s) => s.raw_value === row.raw_value && s.product_raw === row.product_raw)) stale.push(row);
   };

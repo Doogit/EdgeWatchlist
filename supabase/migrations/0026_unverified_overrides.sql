@@ -4,8 +4,9 @@
 -- Deploy order: this migration first, then ingest-cves, ingest-kev and the worker (they read the overrides
 -- from catalog_kev()), then the seed (seed.yml), which queues a re-parse of each listed CVE. Merging a
 -- catalog change starts seed.yml at once; hold that run until the functions are deployed. A seed before
--- them lets an old worker re-parse the listed records without the override rule; the drift check at the
--- end of seed_catalog finds those entries, so running seed.yml again after the deploy re-queues them.
+-- them lets an old worker re-parse the listed records without the override rule; the drift check (run
+-- by seed_catalog and by the 15-minute alias sweep) finds those entries and re-queues them once the old
+-- worker's write is stored; running seed.yml again after the deploy does the same at once.
 --
 -- Some vendor-filed records leave out versions that the vendor's advisory calls affected, so those versions
 -- read a clear not_affected. A hand-reviewed row in a vendor file (catalog/vendors/*.json
@@ -29,12 +30,18 @@
 --    that file. The result shape is unchanged. A row inserted, changed or removed re-parses its stored
 --    record as 0024 does for an attribution row: its entries get the stale marker version
 --    'unverified_override' and a renormalize_cve job is queued, under the same advisory lock (24001), taken
---    after the row writes and before the markers. At the end, after the alias writes, a drift check marks
---    and queues the same way (taking the same lock only when it finds something) each in-scope record with
---    a listed CVE whose current CNA entry on a listed product lacks the override rule, or on another
---    product carries it: an alias edit re-maps stored entries without a re-parse, and a worker older than
---    0026 re-parses without the rule.
--- Everything else in seed_catalog is 0024's text unchanged; the changed lines are marked "0026".
+--    after the row writes and before the markers. At the end, after the alias writes, it runs the drift
+--    check (4).
+-- 4. ops.override_drift_requeue(): marks and queues the same way (taking the same lock only when it finds
+--    something) each published, in-scope record with a listed CVE whose current CNA entry on a listed
+--    product lacks the override rule, or on another product carries it: an alias edit re-maps stored
+--    entries without a re-parse, a write parsed before a seed's alias change can be stored after it, and a
+--    worker older than 0026 re-parses without the rule. seed_catalog runs it, and so does the 15-minute
+--    alias sweep (ops.alias_reconcile, 0024's function with one marked block added after its entry and
+--    issue steps), so such drift is healed within one sweep without waiting for a seed. Internal: no API
+--    role can call it.
+-- Everything else in seed_catalog and alias_reconcile is 0024's text unchanged; the changed lines are
+-- marked "0026".
 
 -- ============================================================ table
 create table public.unverified_overrides (
@@ -78,6 +85,59 @@ $$;
 revoke all on function public.catalog_kev() from public, anon, authenticated;
 grant execute on function public.catalog_kev() to service_role;
 
+-- ============================================================ override drift check
+-- The override rule is written into an entry's rules at parse time, by product. An alias change
+-- (the alias trigger, or the sweep's step 1, re-maps stored entries in SQL with no re-parse), a
+-- write parsed before a seed's alias change and stored after it, or a re-parse by a worker older
+-- than 0026 can leave a listed CVE's current CNA entry on a listed product without the rule (a
+-- clear verdict that should be unverified), or an entry on another product with it. Each such
+-- record that is published and in scope is marked 'unverified_override' and queued for
+-- renormalize_cve, as for a row change. Entries already marked stale are left to their queued
+-- re-parse. The attribution lock (24001) is taken only when there is something to mark, so a run
+-- with none takes no advisory lock. p_version is the job's version; null reads the highest stored
+-- integer version. Called by seed_catalog and by ops.alias_reconcile (every 15 minutes).
+create function ops.override_drift_requeue(p_version bigint default null)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_drift text[];
+begin
+  select coalesce(pg_catalog.array_agg(distinct e.cve_id), '{}') into v_drift
+    from public.unverified_overrides o
+    join public.affected_entries e on e.cve_id = o.cve_id
+    join public.cve_records r on r.cve_id = e.cve_id and r.state = 'published' and r.in_scope <> 'none'
+   where e.container = 'cna'
+     and e.normalizer_version ~ '^[0-9]{1,9}$'
+     and coalesce(e.product_id = any (o.product_ids), false)
+         is distinct from (e.rules @> '[{"parser": "u2-16:override"}]'::jsonb);
+  if pg_catalog.cardinality(v_drift) = 0 then
+    return;
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(24001);
+  if p_version is null then
+    select pg_catalog.max(case when e.normalizer_version ~ '^[0-9]{1,9}$' then e.normalizer_version::bigint end)
+      into p_version from public.affected_entries e;
+  end if;
+  with m as (
+    update public.affected_entries e
+       set normalizer_version = 'unverified_override'
+      from public.cve_records r
+     where r.cve_id = e.cve_id and e.cve_id = any (v_drift)
+       and r.state = 'published' and r.in_scope <> 'none'
+    returning e.cve_id)
+  insert into public.jobs (kind, payload, dedup_key)
+  select 'renormalize_cve', pg_catalog.jsonb_build_object('cve_id', c, 'normalizer_version', p_version::text), 'renormalize_cve:' || c
+    from (select distinct cve_id as c from m) x
+   where p_version is not null
+   order by c
+  on conflict (dedup_key) where status = 'pending' do nothing;
+end;
+$$;
+revoke all on function ops.override_drift_requeue(bigint) from public, anon, authenticated, service_role;
+
 -- ============================================================ seed_catalog
 create or replace function public.seed_catalog(p_catalog jsonb, p_retire_vendors text[] default '{}')
 returns jsonb
@@ -111,7 +171,6 @@ declare
   kev_version      bigint;
   ov_changed       text[];  -- 0026
   ov_more          text[];  -- 0026
-  ov_drift         text[];  -- 0026
 begin
   if p_catalog is null or jsonb_typeof(p_catalog) <> 'array' or jsonb_array_length(p_catalog) = 0 then
     raise exception 'seed_catalog: p_catalog must be a non-empty array';
@@ -645,42 +704,11 @@ begin
   select coalesce(array_agg(vendor_id), '{}'), count(*) into ids, n_out_of_scope from w;
   touched := touched || ids;
 
-  -- 0026: drift check. The override rule is written into an entry's rules at parse time, by
-  -- product. An alias write above (its trigger re-maps stored entries in SQL, with no re-parse),
-  -- or a re-parse by a worker older than 0026, can leave a listed CVE's current CNA entry on a
-  -- listed product without the rule (a clear verdict that should be unverified), or an entry
-  -- on another product with it. Each such record is marked and queued as for a row change, so
-  -- any later seed heals it. Entries already marked stale are left to their queued re-parse.
-  -- The attribution lock is taken only when there is drift (a seed with none takes no advisory
-  -- lock, as before); a worker apply that waits on an entry an alias write above locked gives
-  -- up after its 100 ms lock_timeout and is retried, so the two cannot deadlock.
-  select coalesce(array_agg(distinct e.cve_id), '{}') into ov_drift
-    from public.unverified_overrides o
-    join public.affected_entries e on e.cve_id = o.cve_id
-   where e.container = 'cna'
-     and e.normalizer_version ~ '^[0-9]{1,9}$'
-     and coalesce(e.product_id = any (o.product_ids), false)
-         is distinct from (e.rules @> '[{"parser": "u2-16:override"}]'::jsonb);
-  if cardinality(ov_drift) > 0 then
-    perform pg_catalog.pg_advisory_xact_lock(24001);
-    if kev_version is null then
-      select max(case when e.normalizer_version ~ '^[0-9]{1,9}$' then e.normalizer_version::bigint end)
-        into kev_version from public.affected_entries e;
-    end if;
-    with m as (
-      update public.affected_entries e
-         set normalizer_version = 'unverified_override'
-        from public.cve_records r
-       where r.cve_id = e.cve_id and e.cve_id = any (ov_drift)
-         and r.state = 'published' and r.in_scope <> 'none'
-      returning e.cve_id)
-    insert into public.jobs (kind, payload, dedup_key)
-    select 'renormalize_cve', jsonb_build_object('cve_id', c, 'normalizer_version', kev_version::text), 'renormalize_cve:' || c
-      from (select distinct cve_id as c from m) x
-     where kev_version is not null
-     order by c
-    on conflict (dedup_key) where status = 'pending' do nothing;
-  end if;
+  -- 0026: the drift check (ops.override_drift_requeue, above), after the alias writes, with the
+  -- version read before this seed's markers. A worker apply that waits on an entry an alias
+  -- write above locked gives up after its 100 ms lock_timeout and is retried, so the two cannot
+  -- deadlock.
+  perform ops.override_drift_requeue(kev_version);
 
   -- Mark each touched vendor once. The queue has no unique index, so this
   -- insert never waits on another transaction.
@@ -707,3 +735,299 @@ $$;
 
 revoke all on function public.seed_catalog(jsonb, text[]) from public, anon, authenticated;
 grant execute on function public.seed_catalog(jsonb, text[]) to service_role;
+
+-- ============================================================ alias_reconcile
+-- The sweep: 0011's function and comment; steps 1 and 3 skip attributed entries,
+-- step 2 never resolves a stale-attribution issue and does not count an attributed
+-- entry as unaliased.
+-- 0026: 0024's text unchanged except the marked lines, which run the override drift check
+-- after the entry and issue steps and before the publish job inserts.
+create or replace function ops.alias_reconcile()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_mapped   integer;
+  v_unmapped integer;
+  v_vendors  integer;
+  v_resolved integer;
+  v_orphans  integer;
+  v_opened   integer := 0;
+  v_ids      bigint[];
+  v_queue    bigint[];
+  v_vendor   record;
+  v_lock     text := pg_catalog.current_setting('lock_timeout');
+  v_pub      integer := 0;
+  v_deferred integer := 0;
+  v_stopped  boolean := false;
+  v_issues_deferred integer := 0;
+  v_cves     text[];
+  v_vraws    text[];
+  v_praws    text[];
+  v_n        integer;
+  v_i        integer := 1;
+  v_done     integer := 0;
+  v_e        integer;
+  v_slow     boolean;
+  v_chunk    integer;
+  v_rows     integer;
+  v_t0       timestamptz;
+  v_t        timestamptz;
+  v_ms       double precision;
+  v_waited   double precision := 0;
+  v_late     bigint;
+begin
+  -- No lock wait below lasts longer than this (see the function comment).
+  perform pg_catalog.set_config('lock_timeout', '100ms', true);
+
+  -- 1. Lock the drifted entries nobody else holds, in id order; update only those.
+  with first_alias as (
+    select distinct on (a.vendor_id, ops.alias_key(a.product_string))
+           a.vendor_id, ops.alias_key(a.product_string) as k, a.product_id
+      from public.product_aliases a
+     where a.source = 'cna'
+     order by a.vendor_id, ops.alias_key(a.product_string), a.id
+  )
+  select pg_catalog.array_agg(l.id order by l.id) into v_ids
+    from (select e.id from public.affected_entries e
+           where e.id in (select x.id
+                            from public.affected_entries x
+                            left join first_alias f
+                              on f.vendor_id = x.vendor_id and f.k = ops.alias_key(x.product_raw)
+                           where x.container = 'cna' and x.vendor_id is not null
+                             and x.product_id is distinct from f.product_id
+                             and not ops.entry_attributed(x.cve_id, x.vendor_id, x.vendor_raw, x.product_raw, x.product_id)) -- 0024
+           order by e.id
+             for update of e skip locked) l;
+
+  with first_alias as (
+    select distinct on (a.vendor_id, ops.alias_key(a.product_string))
+           a.vendor_id, ops.alias_key(a.product_string) as k, a.product_id
+      from public.product_aliases a
+     where a.source = 'cna'
+     order by a.vendor_id, ops.alias_key(a.product_string), a.id
+  ), changed as (
+    update public.affected_entries e
+       set product_id = t.want
+      from (select x.id, f.product_id as want
+              from public.affected_entries x
+              left join first_alias f
+                on f.vendor_id = x.vendor_id and f.k = ops.alias_key(x.product_raw)
+             where x.id = any (v_ids)
+               and x.container = 'cna' and x.vendor_id is not null) t
+     where e.id = t.id and e.product_id is distinct from t.want
+    returning e.vendor_id, e.product_id
+  ), queued as (
+    insert into ops.alias_publish_queue (vendor_id)
+    select distinct c.vendor_id from changed c
+  )
+  select pg_catalog.count(*) filter (where c.product_id is not null),
+         pg_catalog.count(*) filter (where c.product_id is null),
+         pg_catalog.count(distinct c.vendor_id)
+    into v_mapped, v_unmapped, v_vendors
+    from changed c;
+
+  -- 2. Lock the issues to resolve that nobody else holds, in id order; resolve only those.
+  select pg_catalog.array_agg(l.id order by l.id) into v_ids
+    from (select i.id from public.ingest_issues i
+           where i.kind = 'unmapped_product' and i.resolved_at is null
+             and i.raw_value not like 'attribution no longer matches CNA data%' -- 0024
+             and not exists (
+                   select 1 from public.affected_entries e
+                    where e.cve_id = i.cve_id and e.container = 'cna' and e.vendor_id is not null
+                      and pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)) = pg_catalog.lower(i.vendor_raw)
+                      and ops.alias_key(pg_catalog.left(e.product_raw, 1000)) = ops.alias_key(i.product_raw)
+                      and not ops.entry_attributed(e.cve_id, e.vendor_id, e.vendor_raw, e.product_raw, e.product_id) -- 0024
+                      and not exists (
+                            select 1 from public.product_aliases a
+                             where a.source = 'cna' and a.vendor_id = e.vendor_id
+                               and ops.alias_key(a.product_string) = ops.alias_key(e.product_raw)))
+           order by i.id
+             for update of i skip locked) l;
+
+  with r as (
+    update public.ingest_issues i
+       set resolved_at = pg_catalog.now()
+     where i.id = any (v_ids) and i.resolved_at is null
+    returning i.cve_id, i.vendor_raw, i.product_raw
+  )
+  select pg_catalog.count(*),
+         pg_catalog.count(*) filter (where not exists (
+           select 1 from public.affected_entries e
+            where e.cve_id = r.cve_id and e.container = 'cna' and e.vendor_id is not null
+              and pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)) = pg_catalog.lower(r.vendor_raw)
+              and ops.alias_key(pg_catalog.left(e.product_raw, 1000)) = ops.alias_key(r.product_raw)))
+    into v_resolved, v_orphans
+    from r;
+
+  -- 3. Lock the unaliased entries with no open issue that nobody else holds
+  -- (an entry step 1 skipped is still held, so it is skipped here too), then
+  -- open their issues in batches of up to 500 keys (see 0011).
+  select pg_catalog.array_agg(l.id order by l.id) into v_ids
+    from (select e.id from public.affected_entries e
+           where e.container = 'cna' and e.vendor_id is not null
+             and not ops.entry_attributed(e.cve_id, e.vendor_id, e.vendor_raw, e.product_raw, e.product_id) -- 0024
+             and not exists (
+                   select 1 from public.product_aliases a
+                    where a.source = 'cna' and a.vendor_id = e.vendor_id
+                      and ops.alias_key(a.product_string) = ops.alias_key(e.product_raw))
+             and not exists (
+                   select 1 from public.ingest_issues o
+                    where o.kind = 'unmapped_product' and o.cve_id = e.cve_id and o.resolved_at is null
+                      and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000))
+                      and ops.alias_key(o.product_raw) = ops.alias_key(pg_catalog.left(e.product_raw, 1000)))
+           order by e.id
+             for update of e skip locked) l;
+
+  if v_ids is not null then
+    -- One row per issue key (open duplicates excluded, unaliased entries only).
+    select pg_catalog.array_agg(k.cve_id order by k.cve_id, pg_catalog.lower(k.vr), pg_catalog.lower(k.pr)),
+           pg_catalog.array_agg(k.vr order by k.cve_id, pg_catalog.lower(k.vr), pg_catalog.lower(k.pr)),
+           pg_catalog.array_agg(k.pr order by k.cve_id, pg_catalog.lower(k.vr), pg_catalog.lower(k.pr))
+      into v_cves, v_vraws, v_praws
+      from (select distinct on (e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)))
+                   e.cve_id, pg_catalog.left(e.vendor_raw, 1000) as vr, pg_catalog.left(e.product_raw, 1000) as pr
+              from public.affected_entries e
+             where e.id = any (v_ids)
+               and not exists (
+                     select 1 from public.ingest_issues o
+                      where o.kind = 'unmapped_product' and o.cve_id = e.cve_id and o.resolved_at is null
+                        and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000))
+                        and ops.alias_key(o.product_raw) = ops.alias_key(pg_catalog.left(e.product_raw, 1000)))
+             order by e.cve_id, pg_catalog.lower(pg_catalog.left(e.vendor_raw, 1000)), pg_catalog.lower(pg_catalog.left(e.product_raw, 1000)), e.id) k;
+    v_n := coalesce(pg_catalog.cardinality(v_cves), 0);
+    -- Checked above, so ingest_issues_resolve stands aside (see its comment).
+    perform pg_catalog.set_config('ewl.issue_checked', 'on', true);
+    <<keys>>
+    while v_i <= v_n loop
+      exit keys when v_waited >= 100;
+      v_e := least(v_i + 499, v_n);
+      -- Fast path: the batch in one insert that may not wait 1 ms on any lock.
+      v_slow := false;
+      begin
+        perform pg_catalog.set_config('lock_timeout', '1ms', true);
+        insert into public.ingest_issues as t (kind, cve_id, vendor_raw, product_raw, raw_value)
+        select 'unmapped_product', u.c, u.v, u.p, ''
+          from unnest(v_cves[v_i:v_e], v_vraws[v_i:v_e], v_praws[v_i:v_e]) as u(c, v, p)
+        on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
+        do update set resolved_at = null, alerted_at = null,
+                      first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
+         where t.resolved_at is not null;
+        get diagnostics v_rows = row_count;
+        v_opened := v_opened + v_rows;
+        v_done := v_e;
+      exception when lock_not_available then
+        v_waited := v_waited + 1;
+        v_slow := true;
+      end;
+      -- Slow path, only for a batch that would wait: one key at a time, each
+      -- try's lock_timeout what is left of the budget.
+      v_chunk := 0;
+      if v_slow then begin
+        for v_j in v_i .. v_e loop
+          exit keys when v_waited >= 100;
+          perform pg_catalog.set_config('lock_timeout',
+            greatest(1, pg_catalog.ceil(100 - v_waited))::integer || 'ms', true);
+          v_t := pg_catalog.clock_timestamp();
+          insert into public.ingest_issues as t (kind, cve_id, vendor_raw, product_raw, raw_value)
+          values ('unmapped_product', v_cves[v_j], v_vraws[v_j], v_praws[v_j], '')
+          on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
+          do update set resolved_at = null, alerted_at = null,
+                        first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
+           where t.resolved_at is not null;
+          get diagnostics v_rows = row_count;
+          v_chunk := v_chunk + v_rows;
+          v_opened := v_opened + v_rows;
+          v_done := v_j;
+          v_ms := extract(epoch from pg_catalog.clock_timestamp() - v_t) * 1000;
+          if v_ms > 1 then
+            v_waited := v_waited + v_ms;
+          end if;
+        end loop;
+      exception when lock_not_available then
+        -- The batch's inserts are undone; it and the rest wait for the next sweep.
+        v_opened := v_opened - v_chunk;
+        v_done := v_i - 1;
+        exit keys;
+      end; end if;
+      v_i := v_e + 1;
+    end loop;
+    perform pg_catalog.set_config('ewl.issue_checked', '', true);
+    v_issues_deferred := v_n - v_done;
+  end if;
+
+  -- 0026: the override drift check, after every entry and issue statement and before the
+  -- publish job inserts. Step 1 can move an entry onto a listed product with no re-parse, and
+  -- a write parsed before a seed's alias change can land after it; this marks and queues such
+  -- records within one sweep. Its waits (the attribution lock, the entries it marks, a pending
+  -- job row) get 100 ms; on a timeout it is undone and the next sweep runs it again.
+  perform pg_catalog.set_config('lock_timeout', '100ms', true);  -- 0026
+  begin  -- 0026
+    perform ops.override_drift_requeue();  -- 0026
+  exception when lock_not_available then  -- 0026
+    null;  -- 0026
+  end;  -- 0026
+
+  -- 4. Drain the publish queue into jobs, last (see 0011).
+  with q as (
+    delete from ops.alias_publish_queue d
+     where d.id in (select x.id from ops.alias_publish_queue x for update skip locked)
+    returning d.id, d.vendor_id
+  )
+  select pg_catalog.array_agg(f.vendor_id order by f.first_id) into v_queue
+    from (select q.vendor_id, pg_catalog.min(q.id) as first_id from q group by q.vendor_id) f;
+
+  v_t0 := pg_catalog.clock_timestamp();
+  for v_vendor in
+    select v.id, v.slug
+      from pg_catalog.unnest(v_queue) with ordinality as u(vendor_id, n)
+      join public.vendors v on v.id = u.vendor_id
+     order by u.n
+  loop
+    v_ms := extract(epoch from pg_catalog.clock_timestamp() - v_t0) * 1000;
+    if not v_stopped and v_ms >= 100 then
+      v_stopped := true;
+    end if;
+    if v_stopped then
+      insert into ops.alias_publish_queue (vendor_id) values (v_vendor.id);
+      v_deferred := v_deferred + 1;
+      continue;
+    end if;
+    perform pg_catalog.set_config('lock_timeout',
+      greatest(1, pg_catalog.ceil(100 - v_ms))::integer || 'ms', true);
+    begin
+      insert into public.jobs (kind, payload, dedup_key)
+      values ('publish_vendor', pg_catalog.jsonb_build_object('vendor', v_vendor.slug), 'vendor:' || v_vendor.slug)
+      on conflict (dedup_key) where status = 'pending' do nothing;
+      v_pub := v_pub + 1;
+    exception when lock_not_available then
+      v_late := v_vendor.id;
+      v_deferred := v_deferred + 1;
+      v_stopped := true;
+    end;
+  end loop;
+  if v_late is not null then
+    insert into ops.alias_publish_queue (vendor_id) values (v_late);
+  end if;
+  perform pg_catalog.set_config('lock_timeout', v_lock, true);
+
+  insert into ops.alias_reconcile_state as s (id, last_ok_at)
+  values (1, pg_catalog.clock_timestamp())
+  on conflict (id) do update set last_ok_at = excluded.last_ok_at;
+
+  return pg_catalog.jsonb_build_object(
+    'publish_queued', v_pub,
+    'publish_deferred', v_deferred,
+    'entries_mapped', v_mapped,
+    'entries_unmapped', v_unmapped,
+    'vendors_queued', v_vendors,
+    'issues_resolved', v_resolved - v_orphans,
+    'orphan_issues_resolved', v_orphans,
+    'issues_opened', v_opened,
+    'issues_deferred', v_issues_deferred);
+end;
+$$;
+
+revoke all on function ops.alias_reconcile() from public, anon, authenticated, service_role;
