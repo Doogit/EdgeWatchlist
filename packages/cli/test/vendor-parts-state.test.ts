@@ -51,6 +51,15 @@ async function toParts(store: Store, change: (f: Json) => void) {
   store.write(LOCAL_INDEX, encode(index));
 }
 
+// As state.test.ts: remove the temp state dir file by file.
+function cleanup(dir: string): void {
+  for (const e of Deno.readDirSync(dir)) {
+    if (e.isDirectory) cleanup(`${dir}/${e.name}`);
+    else Deno.removeSync(`${dir}/${e.name}`);
+  }
+  Deno.removeSync(dir);
+}
+
 const vanished = (items: CheckItem[]) => items.filter((i) => i.code === "record_vanished").map((i) => i.cve);
 const day = (n: number) => new Date(Date.UTC(2026, 11, 10 + n, 10));
 
@@ -73,15 +82,19 @@ for (const [name, change, want] of [
 ] as const) {
   Deno.test(`U3.12 r2 record_vanished over a part set: ${name}`, async () => {
     const root = await Deno.makeTempDir();
-    const dir = `${root}/state`;
-    const store = await checkStore();
-    const first = await runRow(dir, store, day(0));
-    assert.ok(
-      first.some((i) => i.cve === CVE_X && (i.verdict === "affected" || i.verdict === "unverified")),
-      JSON.stringify(first.map((i) => [i.cve, i.verdict])),
-    );
-    await toParts(store, change as (f: Json) => void);
-    const items = await runRow(dir, store, day(1));
-    assert.deepEqual(vanished(items), want, JSON.stringify(items.map((i) => [i.cve, i.verdict, i.code])));
+    try {
+      const dir = `${root}/state`;
+      const store = await checkStore();
+      const first = await runRow(dir, store, day(0));
+      assert.ok(
+        first.some((i) => i.cve === CVE_X && (i.verdict === "affected" || i.verdict === "unverified")),
+        JSON.stringify(first.map((i) => [i.cve, i.verdict])),
+      );
+      await toParts(store, change as (f: Json) => void);
+      const items = await runRow(dir, store, day(1));
+      assert.deepEqual(vanished(items), want, JSON.stringify(items.map((i) => [i.cve, i.verdict, i.code])));
+    } finally {
+      cleanup(root);
+    }
   });
 }
