@@ -662,10 +662,13 @@ function applyDevice(
     else if (it.updated_at !== null && e.record_updated_at !== null && it.updated_at !== e.record_updated_at) change = "record_updated";
     const prevLevel = e.priority;
     if (slugs !== null && slugs.length > 0) e.vendors = [...slugs];
-    // An unmapped_product item (D-13) is not tied to the device's product: an empty list means any product, so a
-    // later mapping of the string to another product does not make it vanish while the CVE is in the file.
-    if (it.code === "unmapped_product") e.products = [];
-    else if (products.length > 0) e.products = [...products];
+    // An unmapped_product item (D-13) is not tied to the device's product: an entry first seen as one stores an empty
+    // list (any product), so a later mapping of the string to another product does not make it vanish while the CVE
+    // is in the file. An entry that already has products (or an older one with none stored: the device's current
+    // product) keeps them, so it still vanishes once they no longer list it.
+    if (it.code === "unmapped_product") {
+      if (change === "new") e.products = [];
+    } else if (products.length > 0) e.products = [...products];
     e.verdict = it.verdict;
     e.priority = level;
     if (it.updated_at !== null) e.record_updated_at = it.updated_at;
