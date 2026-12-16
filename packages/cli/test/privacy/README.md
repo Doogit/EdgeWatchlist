@@ -1,7 +1,7 @@
 # CLI privacy harness (U4.11a)
 
-Checks that the CLI cannot send what a user runs anywhere (CLAUDE.md rule 3). Per-command cases
-come in U4.11b.
+Checks that the CLI cannot send what a user runs anywhere (CLAUDE.md rule 3). The per-command cases
+(U4.11b) are in "Per-command cases" below.
 
 ## Two test steps
 
@@ -38,6 +38,25 @@ step, because Deno denies the listen.
 
 Inside the namespace the CLI gets `--allow-net`, as the shipped binary will; there the namespace is
 the guard.
+
+## Per-command cases (U4.11b)
+
+An inventory canary (`Qz7canaryX41`, in the client, device, model and version cells) must stay on the
+user's machine and, there, only in the user's state folder (the history, U4.6, and the per-client
+output files, U4.7) and the inventory file itself. File names are lowercased, so every match ignores
+case.
+
+| Check | File | Fails when |
+|---|---|---|
+| `fetch(` lint | `fetch-lint.ts`, `fetch-lint.test.ts` (no-network step) | a file the CLI imports (every file reached from `src/main.ts` by relative imports, so the matcher and display files too) uses `fetch(`, `.fetch` or `["fetch"]` outside `src/sync.ts` and `src/commands/sync.ts`; any file, sync included, uses another network API (`Deno.connect`, `Deno.resolveDns`, `Deno.serve`, `WebSocket`, `EventSource`, `XMLHttpRequest`, `sendBeacon`, `node:http`, `node:net`, `node:dns` and the like); or a file under `src/` is not reached from `main.ts`, so it would not be linted. It reads the source text, so a name built at run time gets past it |
+| Per command | `canary.test.ts` (no-network step) | `check`, `check` with output writes that fail, `ack`, `safe-versions` or `sync`, each run through `main.ts` on a temp machine (data, state and config folders under one temp root): the test's own permissions narrow read and write to that root with no net, env, run, ffi or sys; the CLI calls a Deno file API (`writeFile`, `open`, `mkdir`, `rename`, `remove`, `makeTempFile` and the rest) on a path outside the root, even one whose error it swallows; the canary is in a file outside the state folder (data or config folder, anywhere else under the root); a command but `sync` calls fetch; `safe-versions` or `sync` prints the canary; a failed output write prints a path named from a client; or a `sync` request (fetch replaced, serving the samples) is not a whole-file GET of a published path with no query, no body and exactly the version-only User-Agent, or carries the canary in its URL or headers |
+| CSV in, results out | `no-network-run.sh`, `seed-synced.ts` (CI, Linux) | inside the namespace, `check` on synced sample data (written by `seed-synced.ts`) and a canary inventory, in a temp HOME, does not exit 0 with 4 output files, makes any connect or send, or leaves the canary in a file outside the state folder: in the temp HOME (the data folder included) or in any file under `/tmp` written during the run |
+
+Each check was shown to fail once on a deliberately leaking change that was not committed (a fetch in
+`src/output.ts`; output files in the data folder; a swallowed write to a log file in the working
+folder; a header that names the state files on each sync request; `safe-versions` printing the
+state file names; a disk error message in the output-write failure). `sync` is still run only in
+process, not under `deno run` (see "Limits").
 
 ## Workflow allowlist
 
