@@ -961,8 +961,9 @@ begin
   -- 0026: the override drift check, after every entry and issue statement and before the
   -- publish job inserts. Step 1 can move an entry onto a listed product with no re-parse, and
   -- a write parsed before a seed's alias change can land after it; this marks and queues such
-  -- records within one sweep. Its waits (the attribution lock, the entries it marks, a pending
-  -- job row) get 100 ms; on a timeout it is undone and the next sweep runs it again.
+  -- records within one sweep. Each of its lock waits (the attribution lock, the entries it marks,
+  -- a pending job row) gets 100 ms (a per-attempt lock_timeout, not a total budget); on a
+  -- timeout it is undone and the next sweep runs it again.
   perform pg_catalog.set_config('lock_timeout', '100ms', true);  -- 0026
   begin  -- 0026
     perform ops.override_drift_requeue();  -- 0026
