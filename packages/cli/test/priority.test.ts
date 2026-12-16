@@ -454,6 +454,40 @@ Deno.test("U4.18 (-): a bad cvss_cna or cvss_adp (score as a string, -1, 10.5, b
   }
 });
 
+// Vendor 1.1 (nit #169 U4.18 r1 mapping-L3): the publisher marks a container whose CVSS it could not publish with
+// cvss_cna_invalid / cvss_adp_invalid. That CVE's CVSS is invalid (unknown), never "no CVSS" and never a silent
+// fallback to the other container. Only an absent flag (or false) means nothing is wrong.
+Deno.test("U4.18 (-): cvss_cna_invalid or cvss_adp_invalid gives unknown (signals invalid), even with the other container's valid CVSS", async () => {
+  const entry = { id: "CVE-2025-43892", ssvc: { exploitation: "none", automatable: "no", technical_impact: "partial" } };
+  const signals = await loadSignals(await storeWithSignals(signalsFile([entry])), fresh);
+  const v = { score: 9.8, version: "3.1", vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" };
+  const cases: [string, (item: Json) => void][] = [
+    ["cvss_cna_invalid, no metric at all", (i) => { delete i.cvss_cna; delete i.cvss_adp; i.cvss_cna_invalid = true; }],
+    ["cvss_cna_invalid with a valid cvss_adp", (i) => { delete i.cvss_cna; i.cvss_adp = v; i.cvss_cna_invalid = true; }],
+    ["cvss_adp_invalid with a valid cvss_cna", (i) => { i.cvss_cna = v; delete i.cvss_adp; i.cvss_adp_invalid = true; }],
+    ["cvss_cna_invalid beside a valid cvss_cna", (i) => { i.cvss_cna = v; i.cvss_cna_invalid = true; }],
+    ["cvss_adp_invalid of a wrong type", (i) => { i.cvss_cna = v; i.cvss_adp_invalid = "yes"; }],
+  ];
+  for (const [name, change] of cases) {
+    const item = vendorItem("CVE-2025-43892");
+    change(item);
+    for (const device of [INTERNET, INTERNAL]) {
+      const got = prioritise({ verdict: "affected", cve: item }, device, signals) as PriorityResult;
+      assert.equal(got.level, "unknown", name);
+      assert.equal(got.label, "unknown (signals invalid)", name);
+      assert.ok(got.priority_reasons.includes("signals_invalid"), name);
+    }
+  }
+  // false or absent: no change from the metrics alone.
+  const item = vendorItem("CVE-2025-43892");
+  delete item.cvss_adp;
+  item.cvss_cna = v;
+  item.cvss_cna_invalid = false;
+  const got = prioritise({ verdict: "affected", cve: item }, INTERNAL, signals) as PriorityResult;
+  assert.notEqual(got.level, "unknown");
+  assert.equal(got.cvss?.score, 9.8);
+});
+
 Deno.test("U4.18 (-): two signals entries for the same CVE that disagree give unknown for that CVE, never the lower one", async () => {
   const kev = { id: "CVE-2025-43892", kev: { date_added: "2026-10-01", due_date: "2026-10-04", ransomware: false } };
   const plain = { id: "CVE-2025-43892", ssvc: { exploitation: "none", automatable: "no", technical_impact: "partial" } };

@@ -903,7 +903,8 @@ type FileRefLike = { kind: string; name: string };
 // cvssOf (V8): among the metrics of the version P1 picks, the first that P1's isValidCvssMetric accepts (a 0..10
 //   number score and a vector that parses for that version: prefix and every base metric) is published; when none
 //   of that version is valid, the first the 1.0 schema can hold (finite 0..10 score, non-empty vector) is published
-//   as filed so the CLI marks the signals invalid (V9); no key only when none can be held (V7) or there is no metric.
+//   as filed so the CLI marks the signals invalid (V9); no cvss_cna/cvss_adp key when none can be held (V7; vendor 1.1
+//   then writes cvss_<container>_invalid: true, V10) or there is no metric.
 // =====================================================================================================
 import hostileRec from "../ingest-cves/fixtures/synthetic-hostile-CVE-2026-99999.json" with { type: "json" };
 import vendorSchema from "../../../schemas/v1/vendor.1.0.schema.json" with { type: "json" };
@@ -1024,6 +1025,86 @@ Deno.test("V9 when no metric of the picked version is valid, the first one the s
   eq(lower.cvss_cna, { score: 9.8, version: "3.1", vector: truncated }, "P1's pick stays on 3.1");
   const none = await publishOne([{ other: { type: "x", content: {} } }]);
   ok(!("cvss_cna" in none), "a container with no CVSS metric gives no key");
+});
+
+// Nit (#169 U4.18 r1 mapping-L3): when a container has a CVSS metric of the picked version but none that schema 1.x's
+// cvss object can hold (no finite 0..10 score, or an empty vector), vendor 1.1 marks it with `cvss_cna_invalid: true`
+// / `cvss_adp_invalid: true` instead of publishing nothing, so the CLI can tell "CVSS present but invalid" from "no
+// CVSS". The flag is absent in every other case (valid metric, holdable malformed metric, no metric, withdrawn).
+Deno.test("V10 a container whose picked-version metrics cannot be held gives cvss_<container>_invalid: true and no metric; otherwise no flag (vendor 1.1)", async () => {
+  const forti = async (metrics: unknown[]) => {
+    const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
+    rec.containers.cna.metrics = metrics;
+    const w = makeWorld(CATALOG);
+    await w.ingest(rec, "2026-11-30T10:00:00Z");
+    queueVendor(w, "fortinet");
+    await w.drain(makePublishHandlers(deps(w)));
+    eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.last_error), [], "no job failed");
+    const vf = file(w, "vendor", "fortinet");
+    eq(vf.schema_version, "1.1", "vendor schema_version");
+    return cveOf(vf, FORTI);
+  };
+  const v = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+  for (const metric of [
+    { baseScore: 9.8, vectorString: "" },
+    { baseScore: 11, vectorString: v },
+    { baseScore: -1, vectorString: v },
+    { baseScore: "9.8", vectorString: v },
+    { vectorString: v },
+  ]) {
+    const f = await forti([{ cvssV3_1: { version: "3.1", ...metric } }]);
+    ok(!("cvss_cna" in f), `${JSON.stringify(metric)}: no cvss_cna object`);
+    eq(f.cvss_cna_invalid, true, `${JSON.stringify(metric)}: cvss_cna_invalid`);
+    ok(!("cvss_adp_invalid" in f), `${JSON.stringify(metric)}: the ADP container is not flagged`);
+  }
+  const notObj = await forti([{ cvssV3_1: "9.8" }]);
+  eq([("cvss_cna" in notObj), notObj.cvss_cna_invalid], [false, true], "a picked metric that is not an object is flagged");
+  // A lower version's valid metric does not clear the picked version's flag (P1's pick stays on 3.1).
+  const lower = await forti([
+    { cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: "" } },
+    { cvssV3_0: { version: "3.0", baseScore: 7.5, vectorString: "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" } },
+  ]);
+  eq([("cvss_cna" in lower), lower.cvss_cna_invalid], [false, true], "lower version does not replace the flagged pick");
+  // No flag: a valid metric, a holdable malformed one (published as filed, V9), or no CVSS metric at all.
+  for (const [label, metrics] of [
+    ["valid", [{ cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: v } }]],
+    ["holdable malformed", [{ cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: "CVSS:3.1/AV:N" } }]],
+    ["no metric", [{ other: { type: "x", content: {} } }]],
+    ["no metrics", []],
+  ] as [string, unknown[]][]) {
+    const f = await forti(metrics);
+    ok(!("cvss_cna_invalid" in f) && !("cvss_adp_invalid" in f), `${label}: no flag`);
+  }
+
+  // The CISA-ADP container: SonicWall carries CVSS only there.
+  const rec = structuredClone(sonicwallRec) as unknown as { containers: { adp: { providerMetadata: Obj; metrics?: unknown[] }[] } };
+  const cisa = must(rec.containers.adp.find((a) => a.providerMetadata.shortName === "CISA-ADP"));
+  cisa.metrics = [...(cisa.metrics ?? []).filter((m) => !(m as Obj).cvssV3_1), { cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: "" } }];
+  const w = makeWorld(CATALOG);
+  await w.ingest(rec, "2026-11-30T11:00:00Z");
+  queueVendor(w, "sonicwall");
+  await w.drain(makePublishHandlers(deps(w)));
+  const s = cveOf(file(w, "vendor", "sonicwall"), SONIC);
+  eq([("cvss_adp" in s), s.cvss_adp_invalid, ("cvss_cna_invalid" in s)], [false, true, false], "sonicwall: cvss_adp_invalid only");
+
+  // An unholdable and a valid metric of the picked version in one container: the valid object is written, no flag.
+  const mixed = await forti([
+    { cvssV3_1: { version: "3.1", baseScore: "9.8", vectorString: v } },
+    { cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: v } },
+  ]);
+  eq(mixed.cvss_cna, { score: 9.8, version: "3.1", vector: v }, "mixed: the valid metric is written");
+  ok(!("cvss_cna_invalid" in mixed), "mixed: no flag");
+
+  // A withdrawn record carries no CVSS view and no flag. The fixture's raw is given an unholdable CNA metric, so
+  // dropping the withdrawn guard in publish.ts would set the flag and fail this case.
+  const rej = structuredClone(rejectedRec) as unknown as { containers: { cna: { metrics?: unknown[] } } };
+  rej.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseScore: "9.8", vectorString: v } }];
+  const { w: cw, handlers } = await drained();
+  await cw.ingest(rej, "2026-12-01T09:00:00Z");
+  queueVendor(cw, "cisco");
+  await cw.drain(handlers);
+  const c = cveOf(file(cw, "vendor", "cisco"), CISCO);
+  ok(!("cvss_cna_invalid" in c) && !("cvss_adp_invalid" in c), "withdrawn: no flag");
 });
 
 Deno.test("DR1 during a re-normalisation drain, renormalize_cve is claimed ahead of publish_vendor (nit 1012)", async () => {
