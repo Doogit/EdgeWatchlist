@@ -100,6 +100,8 @@ export interface Rule {
   // True when this failing check is only a warning: classify() prints it as WARN, never FAIL, and no ack applies.
   warnOnly?: (s: OpsStatus) => boolean;
 }
+// Ends every warn-only line, so the counts line tells a to-do warning from an acknowledged failure.
+export const TODO_SUFFIX = " (to-do; does not fail the run)";
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export type FetchResult = { ok: true; body: string } | { ok: false; reason: string };
 export interface RunDeps {
@@ -638,7 +640,7 @@ export function classify(s: OpsStatus, now: Date, acks: readonly (Ack | CveAck)[
       continue;
     }
     const line = `${r.id}: ${m}`;
-    if (r.warnOnly?.(s)) out.warns.push(line);
+    if (r.warnOnly?.(s)) out.warns.push(`${line}${TODO_SUFFIX}`);
     else if (!a || !metric || today < a.since) out.fails.push(line);
     else if (today > a.until) out.fails.push(`${line} (ack expired ${a.until})`);
     else if (!isWithin(metric(s), a.ceiling)) out.fails.push(`${line} (${describeMetric(metric(s))} above acknowledged ceiling ${a.ceiling})`);
@@ -697,9 +699,14 @@ const cell = (t: string) => t.replace(/\|/g, "\\|");
 const annotation = (l: string) => l.replace(/%/g, "%25");
 
 // One report for every outcome, so an early failure also gets the counts line, an annotation and a summary row.
-// `warns` are acknowledged failures and warn-only rules; `train` are catalog train warnings (not failures, not acks).
+// `warns` are acknowledged failures and warn-only rules (those end with TODO_SUFFIX and are counted apart);
+// `train` are catalog train warnings (not failures, not acks).
 function report(d: RunDeps, fails: string[], warns: string[], notes: string[], train: string[]): number {
-  d.log(`ops-check: ${fails.length} failing, ${warns.length} acknowledged${train.length ? `, ${train.length} train warning${train.length === 1 ? "" : "s"}` : ""}`);
+  const todo = warns.filter((l) => l.endsWith(TODO_SUFFIX)).length;
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  d.log(
+    `ops-check: ${fails.length} failing, ${warns.length - todo} acknowledged${todo ? `, ${plural(todo, "to-do warning")}` : ""}${train.length ? `, ${plural(train.length, "train warning")}` : ""}`,
+  );
   for (const l of [...fails, ...warns, ...train, ...notes]) d.log(l);
   for (const l of fails) d.log(`::error::${annotation(l)}`);
   for (const l of [...warns, ...train]) d.log(`::warning::${annotation(l)}`);
