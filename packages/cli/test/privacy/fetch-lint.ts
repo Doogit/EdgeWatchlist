@@ -24,12 +24,16 @@ const OTHER_NETWORK: readonly RegExp[] = [
   /\bsendBeacon\b/,
   /["'](node:)?(http|https|http2|net|tls|dgram|dns|dns\/promises|undici|child_process|worker_threads|cluster)["']/,
   // An import of anything but a relative file at run time (a remote URL, npm:, jsr:, a built name).
-  /\bimport\s*\(\s*(?!["'`]\.{1,2}\/)/,
+  // A template specifier fails even when relative: the import walk does not follow it.
+  /\bimport\s*\(\s*(?!["']\.{1,2}\/)/,
   // Ways past the canary test's spies, which swap Deno's file calls and fetch only while a command
   // runs: node:fs, and a member taken off Deno or the global object by destructuring (at load time,
   // say), such as `const { writeTextFileSync: keep } = Deno` or `const { fetch: send } = globalThis`.
   /["'](node:)?fs(\/promises)?["']/,
   /\}\s*=\s*(Deno|globalThis|self|window)\b/,
+  // Web storage and Deno KV write to Deno's own data folder, where the file-call spy does not look.
+  /\b(localStorage|sessionStorage|indexedDB|caches)\b/,
+  /\bDeno\s*\.\s*openKv\b/,
 ];
 
 export type Source = { path: string; text: string };

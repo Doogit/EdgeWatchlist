@@ -81,6 +81,13 @@ Deno.test("fetch lint: flags each fetch shape outside the sync module, and other
     'import { writeFile } from "node:fs/promises";',
     "const { writeTextFileSync: keep } = Deno;",
     "const { connect } = Deno;",
+    // Review r3 adversary-2 and adversary-4: storage outside the machine folders, a template import.
+    'localStorage.setItem("k", v);',
+    "sessionStorage.setItem(k, v);",
+    "const db = indexedDB.open(n);",
+    'const c = await caches.open("x");',
+    "const kv = await Deno.openKv();",
+    "await import(`./leak.ts`);",
   ]) {
     assert.equal(fetchLintProblems([src("packages/cli/src/sync.ts", text)]).length, 1, `not flagged in sync: ${text}`);
     assert.equal(fetchLintProblems([src(outside, text)]).length, 1, `not flagged in check.ts: ${text}`);
