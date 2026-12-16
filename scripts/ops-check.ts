@@ -414,7 +414,9 @@ export const RULES: Rule[] = [
       const used = db + wal;
       if (used < DISK_WARN_RATIO * DISK_BYTES) return null;
       const gb = (n: number) => (n / 1e9).toFixed(2);
-      return `disk use ${((used / DISK_BYTES) * 100).toFixed(1)}% of the ${DISK_BYTES / 1e9} GB provisioned disk (database ${gb(db)} GB, WAL ${gb(wal)} GB; other system files not counted)`;
+      // Floored, so a WARN never prints the 85.0% that fails (review r1).
+      const pct = (Math.floor((used / DISK_BYTES) * 1000) / 10).toFixed(1);
+      return `disk use ${pct}% of the ${DISK_BYTES / 1e9} GB provisioned disk (database ${gb(db)} GB, WAL ${gb(wal)} GB; other system files not counted)`;
     },
   },
 ];

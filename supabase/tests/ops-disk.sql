@@ -10,7 +10,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(9);
+select plan(11);
 
 -- Runs a scalar query and returns it as text, or 'ERR <sqlstate> <message>'.
 create function pg_temp.val(q text) returns text
@@ -84,6 +84,12 @@ select is(
                    from (values ('anon'), ('authenticated'), ('service_role')) r (r)$q$),
   'anon false, authenticated false, service_role false',
   'D9 the refresh function stays unexecutable by anon, authenticated and service_role');
+
+-- The WAL read needs pg_monitor (or superuser) of the role the security definer function runs as (review r1).
+select is((select p.proowner::regrole::text from pg_catalog.pg_proc p where p.oid = 'ops.refresh_status()'::regprocedure),
+  'postgres', 'D10 ops.refresh_status() is owned by postgres, so it runs as postgres');
+select ok(pg_catalog.pg_has_role('postgres', 'pg_monitor', 'member'),
+  'D11 postgres is a member of pg_monitor, which pg_ls_waldir() needs; nothing is granted here');
 
 select * from finish();
 rollback;

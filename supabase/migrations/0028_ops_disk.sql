@@ -7,12 +7,15 @@
 -- 1. database_bytes: the sum of pg_database_size over every database. pg_database_size works on every row as
 --    postgres (checked on the local stack).
 -- 2. wal_bytes: the sum of pg_ls_waldir() sizes (pg_wal). A full pg_wal filled the disk on 2026-12-15.
--- null = not measured; the ops check fails on null.
+-- This function never writes null today (a sum over a non-empty pg_database, and coalesce for WAL); the ops check
+-- still fails on null ("not measured"). If either read raises (say postgres lost pg_monitor), the whole refresh fails,
+-- the snapshot goes stale and the ops check's snapshot-fresh rule fails.
 --
 -- Supabase docs (https://supabase.com/docs/guides/platform/database-size, read 2026-12-16): disk size = database size
 -- + WAL + other system files; the primary database is provisioned with an 8 GB disk.
 --
--- Cost: refreshed every 5 minutes. One directory listing of pg_wal and a read of pg_database; no table is read.
+-- Cost: refreshed every 5 minutes. One listing of pg_wal and one directory walk per database (pg_database_size); no
+-- user table is read.
 -- pg_ls_waldir() relies on postgres's pg_monitor membership (the Supabase default), as this security definer
 -- function runs as its owner postgres. This grants nothing to any role.
 

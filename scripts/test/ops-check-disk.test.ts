@@ -132,7 +132,9 @@ test("DK6 exactly 70% is a WARN with the to-do suffix; exit 0", async () => {
 test("DK7 just under 85% is still a WARN; exit 0", async () => {
   const r = await run(usedBody(FAIL_AT - 1));
   assert.equal(r.code, 0, r.log);
-  assert.equal(lineFor(r.lines, "WARN disk-usage: ").length, 1, r.log);
+  const w = lineFor(r.lines, "WARN disk-usage: ");
+  assert.equal(w.length, 1, r.log);
+  assert.match(w[0], /disk use 84\.9% /, "a WARN never prints the failing 85.0%");
   assert.equal(lineFor(r.lines, "FAIL ").length, 0, r.log);
 });
 
