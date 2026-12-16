@@ -902,7 +902,7 @@ type FileRefLike = { kind: string; name: string };
 //   export function registeredPublishHandlers(deps: PublishDeps): Record<string, Handler>
 //       makePublishHandlers(deps) when PUBLISH_RELEASED, else {}; index.ts makeHandlers spreads it (K4)
 //   export const CLAIM_FIRST_KINDS = ["renormalize_cve"]   index.ts passes it as RunOptions.claimFirst (DR1)
-//   export const PUBLISH_LOCK_TTL_SECONDS: number          >= LEASE_SECONDS (160: wall clock plus margin), <= 600
+//   export const PUBLISH_LOCK_TTL_SECONDS: number          >= LEASE_SECONDS (>= 410: 400 s Pro wall clock plus margin), <= 600
 //   export function makePublishLock(db: PublishLockDb, holder: string, ttlSeconds?: number): RunLock
 //       kinds = PUBLISH_KINDS; acquire() = db.tryLock(holder, ttl); release() = db.releaseLock(holder).
 //       index.ts: holder = crypto.randomUUID() per run; db = rpc publish_lock_try / publish_lock_release (0022);
@@ -1151,8 +1151,9 @@ function lockRun(w: World, handlers: Record<string, (j: Job) => Promise<void>>, 
   } as RunOptions);
 }
 
-Deno.test("LK1 the lock TTL outlasts the worker's wall budget (lease 160 s) and is at most 10 minutes", () => {
+Deno.test("LK1 the lock TTL outlasts the worker's wall budget (400 s Pro wall clock, lease at least 410 s) and is at most 10 minutes", () => {
   ok(typeof P7.makePublishLock === "function", "publish.ts exports makePublishLock");
+  ok(LEASE_SECONDS >= 410, `LEASE_SECONDS ${LEASE_SECONDS} must be at least 410 (400 s Pro wall clock plus a margin)`);
   ok(typeof ttl() === "number" && ttl() >= LEASE_SECONDS && ttl() <= 600, `PUBLISH_LOCK_TTL_SECONDS ${ttl()}`);
 });
 
