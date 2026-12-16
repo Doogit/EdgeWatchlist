@@ -573,7 +573,7 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
   const fetched = new Set<string>(); // paths fetched this run, to write
   let refetched = false;
   let firstSeq = -1; // the seq of the index fetched before a refetch
-  // An index refetched after a 404 repeats its warnings; each is given once.
+  // An index refetched after a 404 or 400 repeats its warnings; each is given once.
   const warn = (line: string) => void (messages.includes(line) || messages.push(line));
   for (;;) {
     if (got.status !== "ok") return fail(`index.json: ${got.status === "error" ? got.why : got.status}`);
@@ -626,7 +626,7 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
       if (isVendorKind(e.kind)) idsOf.set(e, shape);
     }
     if (refetch) {
-      // A 404 on a hashed file: the index may have moved on. Refetch it once (ARCHITECTURE 4.1).
+      // A 404 or 400 on a hashed file: the index may have moved on. Refetch it once (ARCHITECTURE 4.1).
       refetched = true;
       got = await get(deps, INDEX_PATH, MAX_INDEX_BYTES);
       continue;

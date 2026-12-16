@@ -461,17 +461,19 @@ Deno.test("(-) a 400 that persists after the index refetch is a mismatch: vendor
   });
 });
 
-Deno.test("(-) a 404 on the catalog that persists after the index refetch: exit 2, index fetched exactly twice", async () => {
-  await withDir(async (_dir, store) => {
-    const host = await Host.fromFixtures();
-    const cat = must(baseFiles().find((f) => f.kind === "catalog"));
-    host.files.delete(cat.path);
-    const r = await sync(store, deps(host));
-    fails(r);
-    assert.equal(host.gets(INDEX), 2);
-    assert.equal(host.gets(cat.path), 2, "once per index, no more");
-    assert.equal(readLocalIndex(store), null);
-  });
+Deno.test("(-) a 404 or 400 on the catalog that persists after the index refetch: exit 2, index fetched exactly twice", async () => {
+  for (const status of [404, 400]) {
+    await withDir(async (_dir, store) => {
+      const host = await Host.fromFixtures();
+      const cat = must(baseFiles().find((f) => f.kind === "catalog"));
+      host.overrides.set(cat.path, () => new Response("no", { status }));
+      const r = await sync(store, deps(host));
+      fails(r);
+      assert.equal(host.gets(INDEX), 2, `${status}`);
+      assert.equal(host.gets(cat.path), 2, `${status}: once per index, no more`);
+      assert.equal(readLocalIndex(store), null, `${status}`);
+    });
+  }
 });
 
 Deno.test("(-) index.json that cannot be fetched (404, 400, 500, network error): exit 2, nothing written", async () => {
