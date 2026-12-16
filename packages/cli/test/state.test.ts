@@ -1722,7 +1722,7 @@ Deno.test("U4.6 r8 C-S1/K-S1 (-) rule 2, ARCH 7.2: a device that moves to anothe
   });
 });
 
-Deno.test("U4.6 r8 C-S1/K-S1 (+): after the move, a CVE that leaves the old vendor's own file still vanishes, and the reason names the device's vendor file", async () => {
+Deno.test("U4.6 r8 C-S1/K-S1 (+): after the move, a CVE that leaves the old vendor's own file still vanishes, with the fixed reason", async () => {
   await withDir(async (dir) => {
     const store = await checkStore();
     await runRow(dir, store, FORTI, day8(0));
@@ -1734,7 +1734,7 @@ Deno.test("U4.6 r8 C-S1/K-S1 (+): after the move, a CVE that leaves the old vend
     assert.equal(history?.get(2, CVE_X)?.change, "verdict_changed");
     const reason = vanishedItems(items)[0].reason;
     assert.doesNotMatch(reason, /in no vendor file/);
-    assert.match(reason, /no longer in this device's vendor file/);
+    assert.match(reason, /no longer listed for this device's product in the local data/);
   });
 });
 
@@ -1916,5 +1916,95 @@ Deno.test("U4.6 r8 K-N2 (+): the same unreadable entry in a 1.0 file is still co
     const warn: string[] = [];
     loadClient(dir, "Acme", "the client on line 2", (m) => warn.push(m));
     assert.ok(warn.some((w) => /\.bak/.test(w)), warn.join("\n"));
+  });
+});
+
+const toFortiMail = (store: Store8) =>
+  rewriteVendor(store, "fortinet", (f) => {
+    for (const e of f.cves.find((x: Json) => x.id === CVE_X).entries) e.product = "fortimail";
+  });
+
+Deno.test("PR #202 r1 S1 (-) rule 2: an unmapped_product item whose string is later mapped to another product does not vanish while the CVE is still in the vendor file", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    // D-13: the CVE is listed under an unmapped string, so the FortiOS device gets an unverified item for it.
+    await toFortiMail(store);
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.unmapped_products.push({ product_raw: "FortiThing", cves: [CVE_X] });
+    });
+    const r1 = await runRow(dir, store, FORTI, day8(0));
+    assert.deepEqual(r1.items.filter((i) => i.cve === CVE_X).map((i) => [i.verdict, i.code]), [["unverified", "unmapped_product"]]);
+    // The maintainer maps the string to FortiMail (an alias): the CVE leaves unmapped_products, its entries name fortimail.
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.unmapped_products = f.unmapped_products.filter((u: Json) => u.product_raw !== "FortiThing");
+    });
+    for (let i = 1; i <= 2; i++) {
+      const { history, items } = await runRow(dir, store, FORTI, day8(i));
+      assert.equal(vanishedItems(items).length, 0, `run ${i + 1}`);
+      assert.equal(history?.get(2, CVE_X), undefined, `run ${i + 1}`);
+    }
+  });
+});
+
+Deno.test("PR #202 r1 S1 (+) rule 2: that entry still vanishes once the CVE leaves the vendor file", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await toFortiMail(store);
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.unmapped_products.push({ product_raw: "FortiThing", cves: [CVE_X] });
+    });
+    await runRow(dir, store, FORTI, day8(0));
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.unmapped_products = f.unmapped_products.filter((u: Json) => u.product_raw !== "FortiThing");
+    });
+    await dropCve(store);
+    const { items } = await runRow(dir, store, FORTI, day8(1));
+    assert.equal(vanishedItems(items).length, 1);
+  });
+});
+
+Deno.test("PR #202 r1 S2: the vanished reason for a CVE still in the vendor file but not listed for the device's product is true for that case", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    await toFortiMail(store);
+    const v = vanishedItems((await runRow(dir, store, FORTI, day8(1))).items);
+    assert.equal(v.length, 1);
+    assert.equal(
+      v[0].reason,
+      "this CVE was reported for this device before and is no longer listed for this device's product in the local data; check the vendor's advisory",
+    );
+  });
+});
+
+// PR #202 r1 N3: presence of a CVE listed under an unmapped string, or withdrawn, is any product (D-13). The device
+// moves to SonicWall so the CVE is not one of its items and the entry is checked against the Fortinet file alone.
+Deno.test("PR #202 r1 N3 (-) rule 2: a CVE listed under an unmapped product string counts as present for every product", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    await toFortiMail(store);
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.unmapped_products.push({ product_raw: "FortiThing", cves: [CVE_X] });
+    });
+    const { history, items } = await runRow(dir, store, SONIC, day8(1));
+    assert.equal(vanishedItems(items).length, 0);
+    assert.equal(history?.get(2, CVE_X), undefined);
+    assert.equal(entryX(dir).verdict, "affected");
+  });
+});
+
+Deno.test("PR #202 r1 N3 (-) rule 2: a withdrawn CVE counts as present for every product (it is withdrawn, not vanished)", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    await runRow(dir, store, FORTI, day8(0));
+    await rewriteVendor(store, "fortinet", (f) => {
+      const c = f.cves.find((x: Json) => x.id === CVE_X);
+      for (const e of c.entries) e.product = "fortimail";
+      c.state = "withdrawn";
+    });
+    const { items } = await runRow(dir, store, SONIC, day8(1));
+    assert.equal(vanishedItems(items).length, 0);
+    assert.notEqual(entryX(dir).withdrawn_at, null);
   });
 });
