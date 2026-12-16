@@ -10,7 +10,7 @@
 //     or headers; sync makes the same requests whatever the inventory.
 // Runs in the no-network step (deno task test).
 import { strict as assert } from "node:assert";
-import { isAbsolute, normalize } from "node:path";
+import { dirname, isAbsolute, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveDirs } from "../../src/dirs.ts";
 import { run } from "../../src/main.ts";
@@ -238,20 +238,30 @@ function removeMachine(dir: string): void {
   Deno.removeSync(dir);
 }
 
+// The OS temp folder, found at module load by making one empty folder and removing it at once (the
+// test step may not read the TMPDIR or TEMP variable).
+const probe = Deno.makeTempDirSync({ prefix: "u411b-" });
+Deno.removeSync(probe);
+const TEMP = dirname(probe).replaceAll("\\", "/");
+
 // The test may read and write only its own machines, with no network or other access. The roots are
-// made first (at module load), since the test's own permissions cannot write outside them, and are
-// removed when the test ends (a test that --filter skips leaves its empty root in the OS temp folder).
+// named at module load, since the test's own permissions are fixed then, and made when the test runs
+// (U4.11c), so a test that --filter skips leaves nothing; they are removed when the test ends.
 async function onMachines(name: string, count: number, fn: (ms: Machine[]) => Promise<void>): Promise<void> {
-  const roots: string[] = [];
-  for (let i = 0; i < count; i++) roots.push((await Deno.makeTempDir({ prefix: "u411b-" })).replaceAll("\\", "/"));
+  const roots = Array.from({ length: count }, () => `${TEMP}/u411b-${crypto.randomUUID()}`);
   Deno.test({
     name,
     permissions: { read: roots, write: roots, net: false, env: false, run: false, ffi: false, sys: false },
     fn: async () => {
+      const made: string[] = [];
       try {
+        for (const r of roots) {
+          Deno.mkdirSync(r, { mode: 0o700 });
+          made.push(r);
+        }
         await fn(roots.map(machine));
       } finally {
-        for (const r of roots) removeMachine(r);
+        for (const r of made) removeMachine(r);
       }
     },
   });
