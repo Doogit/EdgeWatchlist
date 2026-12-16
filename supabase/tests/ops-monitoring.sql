@@ -300,8 +300,8 @@ select is(
 -- handled. Every kind jobs_kind_check allows is named in refresh_status() (its handled-kind lists).
 select is(
   pg_temp.val($q$select (count(*) > 0)::text || ' missing:' || coalesce(string_agg(' ' || k.kind, '' order by k.kind)
-                          filter (where pg_catalog.position(quote_literal(k.kind) in
-                                    pg_get_functiondef('ops.refresh_status()'::regprocedure)) = 0), '')
+                          filter (where pg_catalog.strpos(pg_get_functiondef('ops.refresh_status()'::regprocedure),
+                                                          quote_literal(k.kind)) = 0), '')
                    from (select distinct m[1] as kind
                            from pg_constraint c,
                                 regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''', 'g') m
