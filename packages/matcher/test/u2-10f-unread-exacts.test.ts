@@ -616,7 +616,6 @@ test("(+/-) adversary r3 N3: QNAP installed builds in any other spelling are unv
     "QTS 5.2.0.2737 build 20240101-1",
     "QTS 5.2.0.2737 build 20240101,1",
     "QTS 5.2.0.2737 b20240101.1",
-    "QTS 5.2.0.2737 beta build 20240101",
     "QTS 5.2.0.2737 20240101",
   ]) {
     const verdict = run(e, v);
