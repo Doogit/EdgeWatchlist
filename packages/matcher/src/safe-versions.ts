@@ -163,7 +163,10 @@ function cachedCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[
     return ruleCause(rule, t, vendor, scopedTrains);
   }
   let byValue = exact.get(rule.status);
-  if (!byValue) exact.set(rule.status, (byValue = new Map()));
+  if (!byValue) {
+    byValue = new Map();
+    exact.set(rule.status, byValue);
+  }
   if (byValue.has(rule.value)) return byValue.get(rule.value);
   const c = ruleCause(rule, t, vendor, scopedTrains);
   byValue.set(rule.value, c);
