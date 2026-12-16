@@ -339,18 +339,18 @@ select ok(pg_temp.before('public.seed_catalog(jsonb, text[])', 'insert into publ
 -- CVE's entry without it. Every seed marks and queues such a record, even with no row change.
 -- 96040: an entry whose product string has no alias yet (product null). 96041: an entry on an
 -- unlisted product that carries the rule. 96042: an entry on a listed product with the rule (the
--- control). 96043: an entry on a listed product without the rule, at version 8 (an old worker's
--- re-parse after an early seed). 96044: in both lists (see D6).
+-- control). 96043: an entry on a listed product without the rule (a re-parse by a
+-- worker older than 0026 after an early seed). 96044: in both lists (see D7). All at version 8.
 insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
 select c, 'since_2024', '{}'::jsonb, repeat('a', 64)
   from (values ('CVE-2026-96040'), ('CVE-2026-96041'), ('CVE-2026-96042'), ('CVE-2026-96043'), ('CVE-2026-96044')) x (c);
 insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
                                      rules, normalizer_version, entry_sha256)
-values ('CVE-2026-96040', 'cna', 'U216', 'U216 Moved', pg_temp.vid('u216v'), null, '[]'::jsonb, '7', repeat('b', 64)),
-       ('CVE-2026-96041', 'cna', 'U216', 'U216 P3', pg_temp.vid('u216v'), pg_temp.pid('u216p3'), '[]'::jsonb, '7', repeat('b', 64)),
-       ('CVE-2026-96042', 'cna', 'U216', 'U216 P1', pg_temp.vid('u216v'), pg_temp.pid('u216p1'), '[]'::jsonb, '7', repeat('b', 64)),
+values ('CVE-2026-96040', 'cna', 'U216', 'U216 Moved', pg_temp.vid('u216v'), null, '[]'::jsonb, '8', repeat('b', 64)),
+       ('CVE-2026-96041', 'cna', 'U216', 'U216 P3', pg_temp.vid('u216v'), pg_temp.pid('u216p3'), '[]'::jsonb, '8', repeat('b', 64)),
+       ('CVE-2026-96042', 'cna', 'U216', 'U216 P1', pg_temp.vid('u216v'), pg_temp.pid('u216p1'), '[]'::jsonb, '8', repeat('b', 64)),
        ('CVE-2026-96043', 'cna', 'U216', 'U216 P1', pg_temp.vid('u216v'), pg_temp.pid('u216p1'), '[]'::jsonb, '8', repeat('b', 64)),
-       ('CVE-2026-96044', 'cna', 'U216', 'U216 P1', pg_temp.vid('u216v'), pg_temp.pid('u216p1'), '[]'::jsonb, '7', repeat('b', 64));
+       ('CVE-2026-96044', 'cna', 'U216', 'U216 P1', pg_temp.vid('u216v'), pg_temp.pid('u216p1'), '[]'::jsonb, '8', repeat('b', 64));
 
 create function pg_temp.drows() returns jsonb
 language sql as $$
@@ -361,7 +361,7 @@ $$;
 create function pg_temp.reset_drift() returns void
 language sql as $$
   update public.affected_entries
-     set normalizer_version = case cve_id when 'CVE-2026-96043' then '8' else '7' end,
+     set normalizer_version = '8',
          rules = case when cve_id in ('CVE-2026-96041', 'CVE-2026-96042')
                       then '[{"kind": "unspecified"}, {"kind": "unparsed", "status": "unknown", "parser": "u2-16:override", "raw": {}}]'::jsonb
                       else '[{"kind": "unspecified"}]'::jsonb end
@@ -394,7 +394,7 @@ select is(pg_temp.mq('CVE-2026-96041'), 'unverified_override job',
   'D4 an entry on a product the row does not list that carries the rule is marked and queued');
 select is(pg_temp.mq('CVE-2026-96043'), 'unverified_override job',
   'D5 an entry on a listed product re-parsed without the rule (an old worker) is marked and queued by a later seed');
-select is(pg_temp.mq('CVE-2026-96042'), '7 -', 'D6 an entry that agrees with its row is not marked or queued');
+select is(pg_temp.mq('CVE-2026-96042'), '8 -', 'D6 an entry that agrees with its row is not marked or queued');
 
 -- 96044 changes in both lists in one seed: the attribution marker wins and one job is queued.
 select is(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
