@@ -54,3 +54,96 @@ export async function loadLocalFile(store: Store, kind: string, now: () => Date)
   }
   return { ok: true, index, data: data as Record<string, unknown> };
 }
+
+// ---------------------------------------------------------------- a vendor's rules (U3.12)
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const SCHEMA_1 = /^1\.(0|[1-9][0-9]*)$/;
+
+export type VendorDataResult = { ok: true; data: Obj } | { ok: false; code: string; reason: string };
+
+const VENDOR_MISSING: VendorDataResult = {
+  ok: false,
+  code: "vendor_file_missing",
+  reason: `the vendor's rules file is not held locally (it may no longer be published); ${RUN_SYNC}`,
+};
+const VENDOR_MISMATCH: VendorDataResult = {
+  ok: false,
+  code: "vendor_file_mismatch",
+  reason: `the vendor's rules file is missing or does not match the local index; ${RUN_SYNC}`,
+};
+const VENDOR_INVALID: VendorDataResult = { ok: false, code: "vendor_file_invalid", reason: `the vendor's rules file is not in the expected form; ${RUN_SYNC}` };
+
+/**
+ * The parsed rules of one vendor from the local copy: its one `vendor` file, or its `vendor-part` set merged
+ * into one vendor body. A set is used only whole: every part 1..parts named once with one `parts` value, never
+ * beside a `vendor` file, each file held with its sha256, each body naming this vendor and its own part. Then
+ * `cves` are joined in part order and `unmapped_products` by `product_raw` with their CVE lists unioned; an item
+ * with no list (or an empty one) in any part gives the merged item no list (D-13: it narrows nothing). The caller
+ * runs its usual checks on the returned body (a CVE in two parts is a repeated id there). A part whose
+ * schema_version is not 1.x lends it to the merged body, so the caller's check rejects it.
+ */
+export async function loadVendorData(store: Store, index: LocalIndex, slug: string): Promise<VendorDataResult> {
+  const files = index.files.filter((f) => (f.kind === "vendor" && f.name === slug) || (f.kind === "vendor-part" && f.vendor === slug));
+  if (files.length === 0) return VENDOR_MISSING;
+  const single = files.length === 1 && files[0].kind === "vendor";
+  if (!single) {
+    const of = files[0].parts;
+    const nums = new Set(files.map((f) => f.part));
+    if (
+      typeof of !== "number" ||
+      files.some((f) => f.kind !== "vendor-part" || f.parts !== of) ||
+      files.length !== of ||
+      nums.size !== of ||
+      ![...nums].every((n) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= of)
+    ) {
+      return VENDOR_INVALID;
+    }
+    files.sort((a, b) => (a.part as number) - (b.part as number));
+  }
+  const bodies: Obj[] = [];
+  for (const f of files) {
+    const bytes = store.read(f.path);
+    if (bytes === null || bytes.byteLength !== f.bytes || (await sha256Hex(bytes)) !== f.sha256) return VENDOR_MISMATCH;
+    let data: unknown;
+    try {
+      data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    } catch {
+      return VENDOR_INVALID;
+    }
+    if (!isObj(data)) return VENDOR_INVALID;
+    if (!single && !(data.vendor === slug && isObj(data.part) && data.part.n === f.part && data.part.of === f.parts)) return VENDOR_INVALID;
+    if (!single && !(Array.isArray(data.cves) && Array.isArray(data.unmapped_products))) return VENDOR_INVALID;
+    bodies.push(data);
+  }
+  if (single) return { ok: true, data: bodies[0] };
+
+  const odd = bodies.find((b) => typeof b.schema_version !== "string" || !SCHEMA_1.test(b.schema_version));
+  const cves: unknown[] = [];
+  // Merged items in first-seen order; an item of the wrong shape is kept as it is, so the caller rejects it.
+  const unmapped: ({ raw: unknown } | { merged: string })[] = [];
+  const byRaw = new Map<string, Set<unknown> | null>(); // product_raw -> its CVE ids, or null for no list
+  for (const b of bodies) {
+    cves.push(...(b.cves as unknown[]));
+    for (const u of b.unmapped_products as unknown[]) {
+      if (!isObj(u) || typeof u.product_raw !== "string" || (u.cves !== undefined && !Array.isArray(u.cves))) {
+        unmapped.push({ raw: u });
+        continue;
+      }
+      if (!byRaw.has(u.product_raw)) {
+        byRaw.set(u.product_raw, new Set());
+        unmapped.push({ merged: u.product_raw });
+      }
+      const list = byRaw.get(u.product_raw);
+      if (!Array.isArray(u.cves) || u.cves.length === 0) byRaw.set(u.product_raw, null);
+      else if (list) for (const c of u.cves) list.add(c);
+    }
+  }
+  const unmappedProducts = unmapped.map((u) => {
+    if ("raw" in u) return u.raw;
+    const list = byRaw.get(u.merged);
+    return list ? { product_raw: u.merged, cves: [...list] } : { product_raw: u.merged };
+  });
+  return { ok: true, data: { schema_version: (odd ?? bodies[0]).schema_version, vendor: slug, cves, unmapped_products: unmappedProducts } };
+}
