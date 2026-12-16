@@ -64,10 +64,11 @@ begin
 end;
 $$;
 
--- The snapshot row as text, without generated_at, for before/after comparisons.
+-- The snapshot row as text, without generated_at and the two live-measured sizes (U7.10: they move between two
+-- refreshes of the same transaction; supabase/tests/ops-disk.sql tests them), for before/after comparisons.
 create function pg_temp.snap() returns text
 language sql as $$
-  select pg_temp.val($q$select (to_jsonb(s) - 'generated_at')::text from public.ops_status s$q$);
+  select pg_temp.val($q$select (to_jsonb(s) - 'generated_at' - 'database_bytes' - 'wal_bytes')::text from public.ops_status s$q$);
 $$;
 
 -- --------------------------------------------------------------- the table

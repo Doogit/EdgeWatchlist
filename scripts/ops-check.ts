@@ -12,6 +12,8 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
+// ops-status 1.5 (U7.10, 0028) added the disk-usage rule (warn at 70%, fail at 85% of the provisioned disk, never
+// ackable) with the optional database_bytes and wal_bytes; a server older than 1.5 skips it.
 // ops-status 1.4 (U7.4, 0027) added kev-lag, epss-lag, publish-lag, index-stale and the issue backlog rules (four
 // two warn-only, three ackable with a ceiling, other-issues never), with eight optional fields; a server older than 1.4
 // skips all ten.
@@ -50,6 +52,13 @@ export const EPSS_MAX_LAG_MS = 28 * 60 * 60 * 1000;
 // re-normalisation drain, so publish-lag and index-stale can FAIL during one, as queue-stale does.
 export const PUBLISH_MAX_LAG_MS = 2 * 60 * 60 * 1000;
 export const INDEX_MAX_AGE_MS = 2 * 60 * 60 * 1000; // publish-index runs hourly
+// U7.10 (P6 panel 2026-12-16). The primary database is provisioned with an 8 GB disk
+// (https://supabase.com/docs/guides/platform/database-size, read 2026-12-16). Decimal GB is under 8 GiB, so the
+// percentage reads high: the rule fails early, not late. Supabase grows the disk automatically at 90% (+50%); after
+// that this constant must be raised, and until then the rule over-reports.
+export const DISK_BYTES = 8_000_000_000;
+export const DISK_WARN_RATIO = 0.7;
+export const DISK_FAIL_RATIO = 0.85;
 export const MAX_EXCERPT = 200;
 
 export interface OpsStatus {
@@ -85,6 +94,9 @@ export interface OpsStatus {
   invalid_signal_over_24h?: number;
   record_fetch_failed_over_24h?: number;
   other_issues_over_24h?: number; // any kind refresh_status does not name
+  // Optional: a 1.4 server omits them (ops-status 1.5, U7.10, 0028). null = not measured.
+  database_bytes?: number | null; // the sum of pg_database_size over every database
+  wal_bytes?: number | null; // the sum of pg_ls_waldir() sizes
 }
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
 export interface Rule {
@@ -386,6 +398,25 @@ export const RULES: Rule[] = [
       return `${n} open issue${n === 1 ? "" : "s"} of another kind older than 24 hours; ops.refresh_status() does not name the kind`;
     },
   },
+  // U7.10: database plus WAL against the provisioned disk. Other system files are not counted. Warns from 70%, fails
+  // from 85%. Never ackable: a disk that fills stops the project (2026-12-15).
+  {
+    id: "disk-usage",
+    skip: fieldSkip("database_bytes", 5),
+    warnOnly: (s) =>
+      typeof s.database_bytes === "number" &&
+      typeof s.wal_bytes === "number" &&
+      s.database_bytes + s.wal_bytes < DISK_FAIL_RATIO * DISK_BYTES,
+    check: (s) => {
+      const { database_bytes: db, wal_bytes: wal } = s;
+      if (db === undefined || wal === undefined) return "disk use not reported";
+      if (db === null || wal === null) return "disk use not measured";
+      const used = db + wal;
+      if (used < DISK_WARN_RATIO * DISK_BYTES) return null;
+      const gb = (n: number) => (n / 1e9).toFixed(2);
+      return `disk use ${((used / DISK_BYTES) * 100).toFixed(1)}% of the ${DISK_BYTES / 1e9} GB provisioned disk (database ${gb(db)} GB, WAL ${gb(wal)} GB; other system files not counted)`;
+    },
+  },
 ];
 
 export function statusUrl(u: string | undefined): string {
@@ -487,6 +518,13 @@ export function parseStatus(body: string): ParseResult {
     const v = o[k];
     if (v === undefined) continue;
     if (v !== null && (typeof v !== "string" || !TS.test(v) || Number.isNaN(Date.parse(v)))) p.push(k);
+    else queue[k] = v;
+  }
+  // ops-status 1.5 (U7.10): optional (a 1.4 server omits them); present, an integer or null.
+  for (const k of ["database_bytes", "wal_bytes"]) {
+    const v = o[k];
+    if (v === undefined) continue;
+    if (v !== null && (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0)) p.push(k);
     else queue[k] = v;
   }
   if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
