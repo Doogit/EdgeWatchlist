@@ -1,0 +1,272 @@
+// U7.4 monitoring rules (D-44, D-11 dated lines 2026-12-16): expected behaviour.
+// ops-status 1.4 (0027) serves eight new fields: oldest_unpublished_at, index_last_at, and the counts of open
+// ingest issues first seen over 24 hours ago for unparsed_version, vendor_near_miss, invalid_record (without the KEV
+// not-pulled-in text), invalid_signal, record_fetch_failed, and any other kind. The check adds ten rules:
+//   kev-lag (2 h), epss-lag (28 h), publish-lag (2 h), index-stale (2 h): liveness, never ackable;
+//   unparsed-versions, vendor-near-misses, invalid-records, invalid-signals, record-fetch-failures: any count fails,
+//   ackable with a ceiling; other-issues: any count fails, never ackable (an unknown kind means refresh_status is
+//   behind).
+// Ages are measured at the snapshot's generated_at, as cvelist-lag and queue-stale are. A server older than 1.4
+// prints a NOTE skip line for each new rule; a 1.4 server that omits a new field fails its rule as "not reported".
+// Offline: fetch and the clock are injected. Written before the build: red until ops-check.ts has the rules.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as ops from "../ops-check.ts";
+
+const BASE = "https://example-ref.supabase.co";
+const NOW = new Date("2026-12-16T06:00:00.000Z");
+const GEN = NOW.getTime() - 3 * 60_000;
+const HOUR = 3600_000;
+const SINCE = "2026-12-16";
+const UNTIL = "2026-12-30"; // since + 14 days, the cap
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const NEW_RULES = [
+  "kev-lag",
+  "epss-lag",
+  "publish-lag",
+  "index-stale",
+  "unparsed-versions",
+  "vendor-near-misses",
+  "invalid-records",
+  "invalid-signals",
+  "record-fetch-failures",
+  "other-issues",
+] as const;
+const ISSUE_FIELDS: [string, string][] = [
+  ["unparsed_version_over_24h", "unparsed-versions"],
+  ["vendor_near_miss_over_24h", "vendor-near-misses"],
+  ["invalid_record_over_24h", "invalid-records"],
+  ["invalid_signal_over_24h", "invalid-signals"],
+  ["record_fetch_failed_over_24h", "record-fetch-failures"],
+  ["other_issues_over_24h", "other-issues"],
+];
+const NEW_FIELDS = ["oldest_unpublished_at", "index_last_at", ...ISSUE_FIELDS.map(([f]) => f)];
+const ACKABLE_NEW = ["unparsed-versions", "vendor-near-misses", "invalid-records", "invalid-signals", "record-fetch-failures"];
+const NEVER_ACKABLE = ["other-issues", "publish-lag", "index-stale", "kev-lag", "epss-lag"];
+
+// A healthy 1.4 status generated at GEN, with `over` applied (a key set to undefined is left out).
+function body(over: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    schema_version: "1.4",
+    generated_at: iso(GEN),
+    cvelist_last_ok_at: iso(GEN - 15 * 60_000),
+    kev_last_ok_at: iso(GEN - HOUR),
+    epss_last_ok_at: iso(GEN - 13 * HOUR),
+    alias_reconcile_last_ok_at: iso(GEN - 10 * 60_000),
+    failed_jobs: 0,
+    function_failures: 0,
+    unmapped_over_24h: 0,
+    cvelist_data_lag_seconds: 0,
+    held_jobs: 0,
+    oldest_held_at: null,
+    queue_depth: 0,
+    oldest_pending_at: null,
+    stuck_running_jobs: 0,
+    kev_not_pulled_in_over_24h: [],
+    kev_not_pulled_in_bad_ids: 0,
+    oldest_unpublished_at: null,
+    index_last_at: iso(GEN - 10 * 60_000),
+    unparsed_version_over_24h: 0,
+    vendor_near_miss_over_24h: 0,
+    invalid_record_over_24h: 0,
+    invalid_signal_over_24h: 0,
+    record_fetch_failed_over_24h: 0,
+    other_issues_over_24h: 0,
+    ...over,
+  });
+}
+
+function parsed(over: Record<string, unknown> = {}): ops.OpsStatus {
+  const p = ops.parseStatus(body(over));
+  assert.ok(p.ok, `parse failed: ${JSON.stringify(p)}`);
+  return (p as { ok: true; status: ops.OpsStatus }).status;
+}
+
+async function run(text: string, acks: unknown[] = []) {
+  const lines: string[] = [];
+  const code = await ops.runOpsCheck({
+    supabaseUrl: BASE,
+    fetch: async () => new Response(text, { status: 200 }),
+    now: () => NOW,
+    log: (l: string) => lines.push(l),
+    acks,
+  });
+  return { code, lines, log: lines.join("\n") };
+}
+
+function ack(rule: string, ceiling: number, over: Record<string, unknown> = {}): Record<string, unknown> {
+  return { rule, ceiling, since: SINCE, until: UNTIL, reason: "issue backlog at U7.4", ...over };
+}
+
+const lineFor = (lines: string[], prefix: string) => lines.filter((l) => l.startsWith(prefix));
+
+test("M0 RULES has a row for each of the ten U7.4 rules", () => {
+  const ids = ops.RULES.map((r) => r.id);
+  for (const id of NEW_RULES) assert.ok(ids.includes(id), `missing ${id}; rule ids: ${ids.join(", ")}`);
+});
+
+test("M1 a healthy 1.4 body passes every rule: exit 0, no skip line", async () => {
+  assert.ok(
+    NEW_RULES.every((id) => ops.RULES.some((r) => r.id === id)),
+    "guard: on a tree without the rules this case would pass for the wrong reason",
+  );
+  const r = await run(body());
+  assert.equal(r.code, 0, r.log);
+  assert.ok(r.lines.includes("ok ops-check: every rule passed"), r.log);
+});
+
+// Each case breaks one rule; evaluate gives exactly one line, with that rule's id, and the run fails with it.
+const FIRES: [string, Record<string, unknown>, RegExp][] = [
+  ["kev-lag", { kev_last_ok_at: null }, /KEV never ingested/],
+  ["kev-lag", { kev_last_ok_at: iso(GEN - 2 * HOUR - 1000) }, /behind|min/],
+  ["kev-lag", { kev_last_ok_at: iso(GEN + ops.FUTURE_SKEW_MS + 1000) }, /future/],
+  ["epss-lag", { epss_last_ok_at: null }, /EPSS never ingested/],
+  ["epss-lag", { epss_last_ok_at: iso(GEN - 28 * HOUR - 1000) }, /behind|hours|min/],
+  ["epss-lag", { epss_last_ok_at: iso(GEN + ops.FUTURE_SKEW_MS + 1000) }, /future/],
+  ["publish-lag", { oldest_unpublished_at: iso(GEN - 2 * HOUR - 1000) }, /unpublished|publish/],
+  ["index-stale", { index_last_at: null }, /no index published/],
+  ["index-stale", { index_last_at: iso(GEN - 2 * HOUR - 1000) }, /index/],
+  ["index-stale", { index_last_at: iso(GEN + ops.FUTURE_SKEW_MS + 1000) }, /future/],
+  ["unparsed-versions", { unparsed_version_over_24h: 3 }, /3 open unparsed_version issues/],
+  ["vendor-near-misses", { vendor_near_miss_over_24h: 1 }, /1 open vendor_near_miss issue/],
+  ["invalid-records", { invalid_record_over_24h: 8 }, /8 open invalid_record issues/],
+  ["invalid-signals", { invalid_signal_over_24h: 2 }, /2 open invalid_signal issues/],
+  ["record-fetch-failures", { record_fetch_failed_over_24h: 4 }, /4 open record_fetch_failed issues/],
+  ["other-issues", { other_issues_over_24h: 1 }, /1 open issue of another kind/],
+];
+
+for (const [id, over, msg] of FIRES) {
+  test(`M2 ${id} fires once on ${JSON.stringify(over)}`, async () => {
+    const out = ops.evaluate(parsed(over), NOW);
+    assert.equal(out.length, 1, JSON.stringify(out));
+    assert.ok(out[0].startsWith(`${id}: `), out[0]);
+    assert.match(out[0], msg);
+    const r = await run(body(over));
+    assert.equal(r.code, 1, r.log);
+    assert.deepEqual(
+      lineFor(r.lines, "FAIL ").map((l) => l.split(":")[0]),
+      [`FAIL ${id}`],
+      r.log,
+    );
+  });
+}
+
+test("M3 at the threshold each rule passes: kev 2 h, epss 28 h, publish 2 h, index 2 h, counts 0, no unpublished change", () => {
+  assert.ok(NEW_RULES.every((id) => ops.RULES.some((r) => r.id === id)), "guard: the rules exist");
+  const s = parsed({
+    kev_last_ok_at: iso(GEN - 2 * HOUR),
+    epss_last_ok_at: iso(GEN - 28 * HOUR),
+    oldest_unpublished_at: iso(GEN - 2 * HOUR),
+    index_last_at: iso(GEN - 2 * HOUR),
+  });
+  assert.deepEqual(ops.evaluate(s, NOW), []);
+  assert.deepEqual(ops.evaluate(parsed({ oldest_unpublished_at: null }), NOW), []);
+  // A timestamp up to FUTURE_SKEW_MS ahead of generated_at is clock skew, not a failure.
+  assert.deepEqual(
+    ops.evaluate(
+      parsed({
+        kev_last_ok_at: iso(GEN + ops.FUTURE_SKEW_MS),
+        epss_last_ok_at: iso(GEN + ops.FUTURE_SKEW_MS),
+        index_last_at: iso(GEN + ops.FUTURE_SKEW_MS),
+      }),
+      NOW,
+    ),
+    [],
+  );
+});
+
+test("M3 the lag rules measure at generated_at, not at the check's clock", () => {
+  assert.ok(NEW_RULES.every((id) => ops.RULES.some((r) => r.id === id)), "guard: the rules exist");
+  // 2 h before generated_at is at the threshold even though the clock is 3 minutes later.
+  const s = parsed({ kev_last_ok_at: iso(GEN - 2 * HOUR), index_last_at: iso(GEN - 2 * HOUR), oldest_unpublished_at: iso(GEN - 2 * HOUR) });
+  assert.deepEqual(ops.evaluate(s, NOW), []);
+});
+
+test("M4 a 1.3 body (no new fields) parses, prints a skip line for each new rule and fails none of them", async () => {
+  const drop = Object.fromEntries(NEW_FIELDS.map((f) => [f, undefined]));
+  // A 1.3 server serves kev_last_ok_at and epss_last_ok_at; kev-lag and epss-lag still wait for 1.4 (the spec's
+  // "a 1.3 body fails none of them"), so a stale value here does not fail them.
+  const text = body({ schema_version: "1.3", ...drop, epss_last_ok_at: null, kev_last_ok_at: iso(GEN - 5 * HOUR) });
+  const p = ops.parseStatus(text);
+  assert.ok(p.ok, JSON.stringify(p));
+  const r = await run(text);
+  assert.equal(r.code, 0, r.log);
+  for (const id of NEW_RULES) {
+    assert.ok(
+      r.lines.some((l) => l.startsWith(`NOTE ${id}: skipped`) && l.includes("1.3")),
+      `${id}: ${r.log}`,
+    );
+    assert.ok(!r.lines.some((l) => l.startsWith(`FAIL ${id}`)), `${id}: ${r.log}`);
+  }
+});
+
+test("M5 a 1.4 body that omits a new field fails its rule as not reported", async () => {
+  for (const [field, id] of [
+    ["oldest_unpublished_at", "publish-lag"],
+    ["index_last_at", "index-stale"],
+    ...ISSUE_FIELDS,
+  ]) {
+    const r = await run(body({ [field]: undefined }));
+    assert.equal(r.code, 1, `${field}: ${r.log}`);
+    const f = lineFor(r.lines, `FAIL ${id}: `);
+    assert.equal(f.length, 1, `${field}: ${r.log}`);
+    assert.match(f[0], /not reported/);
+  }
+});
+
+test("M6 a malformed new field makes the status unparseable, naming the field (fail closed)", async () => {
+  const cases: [string, unknown][] = [];
+  for (const [f] of ISSUE_FIELDS) for (const bad of ["1", -1, 1.5, null, true]) cases.push([f, bad]);
+  for (const f of ["oldest_unpublished_at", "index_last_at"]) {
+    for (const bad of ["soon", 5, "2026-12-16", "2026-13-40T00:00:00Z", {}]) cases.push([f, bad]);
+  }
+  for (const [field, bad] of cases) {
+    const r = await run(body({ [field]: bad }));
+    assert.equal(r.code, 1, `${field}=${JSON.stringify(bad)}: ${r.log}`);
+    const f = lineFor(r.lines, "FAIL status-unparseable: ");
+    assert.equal(f.length, 1, `${field}=${JSON.stringify(bad)}: ${r.log}`);
+    assert.ok(f[0].includes(field), f[0]);
+  }
+});
+
+test("M6 parseStatus keeps the well-formed new fields on the status", () => {
+  const s = parsed({ oldest_unpublished_at: iso(GEN - HOUR), unparsed_version_over_24h: 7 }) as unknown as Record<string, unknown>;
+  assert.equal(s.oldest_unpublished_at, iso(GEN - HOUR));
+  assert.equal(s.unparsed_version_over_24h, 7);
+  assert.equal(s.index_last_at, iso(GEN - 10 * 60_000));
+  assert.equal(s.other_issues_over_24h, 0);
+});
+
+test("M7 an ack at the ceiling turns an issue rule into a WARN (exit 0); one over the ceiling fails", async () => {
+  const at = await run(body({ unparsed_version_over_24h: 354 }), [ack("unparsed-versions", 354)]);
+  assert.equal(at.code, 0, at.log);
+  assert.equal(lineFor(at.lines, "FAIL ").length, 0, at.log);
+  const w = lineFor(at.lines, "WARN unparsed-versions: ");
+  assert.equal(w.length, 1, at.log);
+  assert.ok(w[0].includes(`ACK until ${UNTIL}`), w[0]);
+  const over = await run(body({ unparsed_version_over_24h: 355 }), [ack("unparsed-versions", 354)]);
+  assert.equal(over.code, 1, over.log);
+  const f = lineFor(over.lines, "FAIL unparsed-versions: ");
+  assert.equal(f.length, 1, over.log);
+  assert.match(f[0], /above acknowledged ceiling 354/);
+});
+
+test("M8 validateAcks accepts an ack for each ackable issue rule", () => {
+  assert.deepEqual(ops.validateAcks(ACKABLE_NEW.map((id) => ack(id, 10))), []);
+});
+
+test("M8 validateAcks refuses an ack for other-issues and for each lag rule", () => {
+  for (const id of NEVER_ACKABLE) {
+    const p = ops.validateAcks([ack(id, 10)]);
+    assert.ok(
+      p.some((m) => m.includes("rule is not ackable")),
+      `${id}: ${JSON.stringify(p)}`,
+    );
+  }
+});
+
+test("M9 the shipped ACKS still validate", () => {
+  assert.deepEqual(ops.validateAcks(ops.ACKS), []);
+});

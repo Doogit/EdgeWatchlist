@@ -585,8 +585,8 @@ test("U3.7 Q6 a 1.1 body without the queue fields parses, and held-jobs, queue-s
     assert.ok(!r.lines.some((l) => l.startsWith(`FAIL ${id}: `)), r.log);
   }
   // The closing line says rules were skipped (r2 N4), not that every rule passed. The fourth skip is
-  // kev-not-pulled-in: a 1.1 server also lacks the 1.3 field.
-  assert.ok(r.lines.includes("ok ops-check: every rule passed (4 skipped)"), r.log);
+  // kev-not-pulled-in: a 1.1 server also lacks the 1.3 field; the other ten are the U7.4 (1.4) rules.
+  assert.ok(r.lines.includes("ok ops-check: every rule passed (14 skipped)"), r.log);
 });
 
 test("U3.7 Q6b a 1.2 or later body missing a queue field still fails that rule as not reported", async () => {
