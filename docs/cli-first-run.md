@@ -52,9 +52,11 @@ File Explorer. This is the usual warning for an unsigned program that few people
 - The CLI is a command line program, so you will normally run it from PowerShell or Command Prompt
   instead. Windows marks downloaded files as coming from the internet; after verifying, you can
   clear that mark with `Unblock-File .\edge-watchlist-x86_64-pc-windows-msvc.exe`.
-- If **Smart App Control** is on (Windows 11), it blocks unsigned programs and offers no "Run anyway".
-  The CLI cannot run on that machine unless Smart App Control is turned off, which Windows only lets
-  you turn back on by resetting Windows. Use another machine instead.
+- If **Smart App Control** is on (Windows 11), it blocks unsigned programs. It offers no "Run anyway"
+  and no exception for one program, so the CLI runs there only with Smart App Control turned off
+  (Windows Security > App & browser control), which affects every program. Microsoft says recent
+  Windows updates let you turn it back on there; older builds needed a reset or reinstall of Windows.
+  You can also use another machine.
 
 ## 4. First run on macOS: Gatekeeper
 
@@ -94,9 +96,10 @@ The permissions are fixed when the binary is built, and it cannot ask for more:
 
 - **Network:** only the project's published-data host, on HTTPS (port 443). Nothing else, and it never
   sends your inventory, versions, client or device names anywhere.
-- **Files:** it reads the CSV you name and its own data and state folders, and writes only to those
-  folders (or the folder you give with `--state-dir`). Because these paths differ on every machine,
-  file access is not limited to fixed paths at build time.
+- **Files:** the permission covers any file your user account can read or write, because the CSV,
+  the data and state folders and `--state-dir` differ on every machine, so no path can be fixed at
+  build time. The CLI itself reads only the CSV you name and its own data and state folders, and
+  writes only to those folders (or the folder you give with `--state-dir`).
 - **Environment:** only the variables it uses to find your home and app-data folders (`HOME`,
   `USERPROFILE`, `LOCALAPPDATA`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`).
 - It cannot start other programs or load native libraries.
