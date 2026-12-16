@@ -3,9 +3,10 @@
 // ingest issues first seen over 24 hours ago for unparsed_version, vendor_near_miss, invalid_record (without the KEV
 // not-pulled-in text), invalid_signal, record_fetch_failed, and any other kind. The check adds ten rules:
 //   kev-lag (2 h), epss-lag (28 h), publish-lag (2 h), index-stale (2 h): liveness, never ackable;
-//   unparsed-versions, vendor-near-misses, invalid-records, invalid-signals: any count prints a WARN line and never
-//   fails (review r1: nothing resolves these kinds automatically, and the record is already shown as unverified), not
-//   ackable; record-fetch-failures: any count fails, ackable with a ceiling (resolved automatically on pull-in);
+//   unparsed-versions, invalid-signals: any count prints a WARN line and never fails, not ackable (an unparsed entry
+//   is already unverified; an invalid signal leaves the CVE shown without that signal);
+//   vendor-near-misses, invalid-records, record-fetch-failures: any count fails, ackable with a ceiling (review r2:
+//   each is a record the user does not see, so growth is a new failure);
 //   other-issues: any count fails, never ackable (an unknown kind means refresh_status is behind). A 1.4 body that
 //   omits a count fails its rule as "not reported", warn-only or not.
 // Ages are measured at the snapshot's generated_at, as cvelist-lag and queue-stale are. A server older than 1.4
@@ -46,12 +47,14 @@ const ISSUE_FIELDS: [string, string][] = [
 ];
 const NEW_FIELDS = ["oldest_unpublished_at", "index_last_at", ...ISSUE_FIELDS.map(([f]) => f)];
 // The ackable new rules, each with the one field its ceiling reads.
-const ACKABLE_NEW: [string, string][] = [["record-fetch-failures", "record_fetch_failed_over_24h"]];
+const ACKABLE_NEW: [string, string][] = [
+  ["vendor-near-misses", "vendor_near_miss_over_24h"],
+  ["invalid-records", "invalid_record_over_24h"],
+  ["record-fetch-failures", "record_fetch_failed_over_24h"],
+];
 // Warn-only: a count prints WARN, never FAIL, and no ack applies.
 const WARN_ONLY: [string, string, string][] = [
   ["unparsed-versions", "unparsed_version_over_24h", "unparsed_version"],
-  ["vendor-near-misses", "vendor_near_miss_over_24h", "vendor_near_miss"],
-  ["invalid-records", "invalid_record_over_24h", "invalid_record"],
   ["invalid-signals", "invalid_signal_over_24h", "invalid_signal"],
 ];
 const NEVER_ACKABLE = ["other-issues", "publish-lag", "index-stale", "kev-lag", "epss-lag", ...WARN_ONLY.map(([id]) => id)];
@@ -144,6 +147,8 @@ const FIRES: [string, Record<string, unknown>, RegExp][] = [
   ["index-stale", { index_last_at: null }, /no index published/],
   ["index-stale", { index_last_at: iso(GEN - 2 * HOUR - 1000) }, /index/],
   ["index-stale", { index_last_at: iso(GEN + ops.FUTURE_SKEW_MS + 1000) }, /future/],
+  ["vendor-near-misses", { vendor_near_miss_over_24h: 2 }, /2 open vendor_near_miss issues/],
+  ["invalid-records", { invalid_record_over_24h: 1 }, /1 open invalid_record issue older/],
   ["record-fetch-failures", { record_fetch_failed_over_24h: 4 }, /4 open record_fetch_failed issues/],
   ["other-issues", { other_issues_over_24h: 1 }, /1 open issue of another kind/],
 ];
@@ -251,9 +256,16 @@ test("M6 parseStatus keeps the well-formed new fields on the status", () => {
   assert.equal(s.other_issues_over_24h, 0);
 });
 
-// Each ackable new rule, moving only its own field: at the ceiling WARN (exit 0), ceiling + 1 FAIL.
+// Each ackable new rule, moving only its own field: no ack FAIL, at the ceiling WARN (exit 0), ceiling + 1 FAIL.
 for (const [id, field] of ACKABLE_NEW) {
-  test(`M7 ${id}: an ack at the ceiling turns it into a WARN (exit 0); one over the ceiling fails`, async () => {
+  test(`M7 ${id}: fires as FAIL; an ack at the ceiling turns it into a WARN (exit 0); one over the ceiling fails`, async () => {
+    const fire = await run(body({ [field]: 12 }));
+    assert.equal(fire.code, 1, fire.log);
+    assert.deepEqual(
+      lineFor(fire.lines, "FAIL ").map((l) => l.split(":")[0]),
+      [`FAIL ${id}`],
+      fire.log,
+    );
     const at = await run(body({ [field]: 12 }), [ack(id, 12)]);
     assert.equal(at.code, 0, at.log);
     assert.equal(lineFor(at.lines, "FAIL ").length, 0, at.log);
@@ -268,7 +280,7 @@ for (const [id, field] of ACKABLE_NEW) {
   });
 }
 
-test("M7 the ackable new rules are exactly record-fetch-failures", () => {
+test("M7 the ackable new rules are exactly vendor-near-misses, invalid-records and record-fetch-failures", () => {
   const ackable = Object.keys(ops.ACKABLE);
   for (const [id] of ACKABLE_NEW) assert.ok(ackable.includes(id), id);
   for (const id of NEVER_ACKABLE) assert.ok(!ackable.includes(id), id);
@@ -292,7 +304,8 @@ test("M9 the shipped ACKS still validate", () => {
   assert.deepEqual(ops.validateAcks(ops.ACKS), []);
 });
 
-// Review r1: nothing resolves these kinds automatically, so a standing count is a to-do list, not a fault.
+// Review r1, r2: an unparsed entry is already unverified and an invalid signal leaves the CVE shown, so a standing
+// count is a to-do list, not a fault.
 for (const [id, field, kind] of WARN_ONLY) {
   test(`M10 ${id} is warn-only: a count prints one WARN line naming it (log, annotation, summary) and the run exits 0`, async () => {
     assert.match(ops.evaluate(parsed({ [field]: 3 }), NOW).join("\n"), new RegExp(`^${id}: 3 open ${kind} issues`));
@@ -329,8 +342,18 @@ test("M10 a warn-only rule does not hide another rule's FAIL", async () => {
 
 // Review r1 (fix check nit): the counts line does not call a to-do warning "acknowledged".
 test("M10 the counts line counts warn-only lines as to-do warnings, not as acknowledged", async () => {
-  const r = await run(body({ unparsed_version_over_24h: 5, vendor_near_miss_over_24h: 2 }));
+  const r = await run(body({ unparsed_version_over_24h: 5, invalid_signal_over_24h: 2 }));
   assert.equal(r.code, 0, r.log);
   assert.equal(r.lines[0], "ops-check: 0 failing, 0 acknowledged, 2 to-do warnings", r.log);
   assert.ok(lineFor(r.lines, "WARN unparsed-versions: ")[0].endsWith(ops.TODO_SUFFIX), r.log);
+});
+
+// Review r2 (R2-N3): the count is exact, not read from the line text. An ack line ends with ": <reason>)", so a
+// reason ending in the to-do suffix text must still count as acknowledged.
+test("M10 an ack whose reason ends like a to-do line is still counted as acknowledged", async () => {
+  const reason = "backlog (to-do; does not fail the run";
+  const r = await run(body({ unparsed_version_over_24h: 5, unmapped_over_24h: 3 }), [ack("unmapped-products", 3, { reason })]);
+  assert.equal(r.code, 0, r.log);
+  assert.ok(lineFor(r.lines, "WARN unmapped-products: ")[0].endsWith(ops.TODO_SUFFIX), "guard: the ack line ends like a to-do line");
+  assert.equal(r.lines[0], "ops-check: 0 failing, 1 acknowledged, 1 to-do warning", r.log);
 });

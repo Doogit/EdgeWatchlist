@@ -1,12 +1,15 @@
 -- U7.4 monitoring columns of the ops-status snapshot (pgTAP, run by `supabase test db`). D-44, D-11 dated lines
 -- 2026-12-16. Spec for 0027_ops_monitoring.sql, which adds to public.ops_status (ops-status 1.4):
---   oldest_unpublished_at         min(publish_log.ingested_at) of unstamped rows whose record is in scope and has a
---                                 CNA entry of a catalog vendor with no publish_vendor job held over 24 hours out,
---                                 and that has changed since its newest stamped row was logged (review r1)
+--   oldest_unpublished_at         min(cve_records.last_changed_at) of records with an unstamped publish_log row logged
+--                                 at or before that last write (review r2; a row logged after it is an unchanged
+--                                 re-fetch), that are in scope and have a CNA entry of a catalog vendor with no
+--                                 publish_vendor or publish_vendor_part job held over 24 hours out
 --   index_last_at                 max(ops.publish_indexes.at)
 --   <kind>_over_24h               open issues of that kind first seen over 24 hours ago (unparsed_version,
 --                                 vendor_near_miss, invalid_record without the KEV not-pulled-in text,
---                                 invalid_signal, record_fetch_failed)
+--                                 invalid_signal, record_fetch_failed); record_fetch_failed leaves out a CVE whose
+--                                 later fetch succeeded (an invalid_record issue last seen after it) or that is
+--                                 stored in scope (review r2)
 --   other_issues_over_24h         the same for any other kind (a kind added later is seen, not dropped)
 -- Rolled back. Each section clears the rows it counts first, so data already in the database does not move a result.
 
@@ -15,7 +18,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(27);
+select plan(32);
 
 -- Runs a scalar query and returns it as text, or 'ERR <sqlstate> <message>'.
 create function pg_temp.val(q text) returns text
@@ -69,13 +72,13 @@ exception when others then
 end;
 $$;
 
--- True when oldest_unpublished_at (after a refresh) equals the oldest ingested_at of p_cve's unstamped rows.
+-- True when oldest_unpublished_at (after a refresh) equals p_cve's last write (cve_records.last_changed_at).
 create function pg_temp.oldest_is(p_cve text) returns text
 language plpgsql as $$
 begin
   perform ops.refresh_status();
-  return pg_temp.val(format($q$select (s.oldest_unpublished_at = (select min(l.ingested_at) from public.publish_log l
-                                                                   where l.cve_id = %L and l.published_at is null))::text
+  return pg_temp.val(format($q$select (s.oldest_unpublished_at = (select r.last_changed_at from public.cve_records r
+                                                                   where r.cve_id = %L))::text
                                  from public.ops_status s$q$, p_cve));
 exception when others then
   return 'ERR ' || sqlstate || ' ' || sqlerrm;
@@ -114,12 +117,14 @@ delete from public.publish_log where published_at is null;
 select is(pg_temp.col('oldest_unpublished_at'), '(null)', 'M-P1 with no unstamped change oldest_unpublished_at is null');
 
 insert into public.vendors (slug, name) values ('u74a', 'U74 A'), ('u74b', 'U74 B');
-insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values
-  ('CVE-2026-97401', 'since_2024', '{}'::jsonb, repeat('a', 64)),  -- CNA entry of u74a
-  ('CVE-2026-97402', 'none',       '{}'::jsonb, repeat('a', 64)),  -- descoped, CNA entry of u74a
-  ('CVE-2026-97403', 'kev',        '{}'::jsonb, repeat('a', 64)),  -- CNA entry of u74b only
-  ('CVE-2026-97404', 'since_2024', '{}'::jsonb, repeat('a', 64)),  -- CNA entry of no catalog vendor
-  ('CVE-2026-97405', 'since_2024', '{}'::jsonb, repeat('a', 64));  -- only an ADP entry of u74a
+-- Ingest writes a record and logs its change in one transaction, so a change row's ingested_at equals the
+-- record's last_changed_at; each record here is last written when its newest change row below is logged.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256, last_changed_at) values
+  ('CVE-2026-97401', 'since_2024', '{}'::jsonb, repeat('a', 64), now() - interval '3 hours'),  -- CNA entry of u74a
+  ('CVE-2026-97402', 'none',       '{}'::jsonb, repeat('a', 64), now() - interval '5 hours'),  -- descoped, CNA entry of u74a
+  ('CVE-2026-97403', 'kev',        '{}'::jsonb, repeat('a', 64), now() - interval '4 hours'),  -- CNA entry of u74b only
+  ('CVE-2026-97404', 'since_2024', '{}'::jsonb, repeat('a', 64), now() - interval '6 hours'),  -- CNA entry of no catalog vendor
+  ('CVE-2026-97405', 'since_2024', '{}'::jsonb, repeat('a', 64), now() - interval '6 hours 30 minutes');  -- only an ADP entry of u74a
 insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
 select x.cve_id, x.container, coalesce(x.slug, 'nobody'), 'u74p', v.id, '[]'::jsonb, 'u74', repeat('b', 64)
   from (values ('CVE-2026-97401', 'cna', 'u74a'), ('CVE-2026-97402', 'cna', 'u74a'), ('CVE-2026-97403', 'cna', 'u74b'),
@@ -162,6 +167,17 @@ update public.jobs set run_after = now() + interval '30 days', status = 'done' w
 select is(pg_temp.oldest_is('CVE-2026-97403'), 'true',
   'M-P6 a held job that is not pending (done) does not exclude the change');
 
+-- U3.12: a split vendor is published by publish_vendor_part jobs ({vendor, part}); one held a month out is a hold too.
+create temp table u74_held as select pg_temp.col('held_jobs') as v;
+insert into public.jobs (kind, payload, dedup_key, run_after)
+values ('publish_vendor_part', '{"vendor": "u74b", "part": 1}', 'vendor:u74b:p1', now() + interval '30 days');
+
+select is(pg_temp.oldest_is('CVE-2026-97401'), 'true',
+  'M-P11 a change whose only catalog vendor has a pending publish_vendor_part job held 30 days out is not counted');
+
+select is(pg_temp.col('held_jobs'), (select v from u74_held),
+  'M-P12 a pending publish_vendor_part job is not counted in held_jobs (the worker handles it)');
+
 -- A record with entries of two vendors, one held: still in u74a's file, so it counts.
 insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
 select 'CVE-2026-97403', 'cna', 'u74a', 'u74p', v.id, '[]'::jsonb, 'u74', repeat('b', 64) from public.vendors v where v.slug = 'u74a';
@@ -171,43 +187,49 @@ values ('publish_vendor', '{"vendor": "u74b"}', 'vendor:u74b', now() + interval 
 select is(pg_temp.oldest_is('CVE-2026-97403'), 'true',
   'M-P7 a change with a CNA entry of a held vendor and of a vendor that is not held is counted');
 
--- Review r1 (DB-S2): ingest logs a change whose fetched record is unchanged (0007 v_same) and queues no publish
--- job, so that row stays unstamped. The record has not changed since a row of it that a vendor publish stamped was
--- logged, so the vendor file already holds its content: not lag. Ingest logs the change of a written record in the
--- same transaction as last_changed_at, so that row's ingested_at equals it.
+-- Review r2 (R2-S1): a record written with no publish_log row (the backfill, the KEV pull-in) and then re-fetched
+-- unchanged: ingest logs the re-fetch (0007 v_same) after the last write and queues no publish for it. A row logged
+-- after the record's last write is an unchanged re-fetch, so the record is not lag.
 insert into public.cve_records (cve_id, in_scope, raw, raw_sha256, last_changed_at) values
   ('CVE-2026-97406', 'since_2024', '{}'::jsonb, repeat('a', 64), now() - interval '10 hours');
 insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
 select 'CVE-2026-97406', 'cna', 'u74a', 'u74p', v.id, '[]'::jsonb, 'u74', repeat('b', 64) from public.vendors v where v.slug = 'u74a';
-insert into public.publish_log (cve_id, upstream_at, ingested_at, published_at) values
-  ('CVE-2026-97406', now() - interval '10 hours', now() - interval '10 hours', now() - interval '9 hours 50 minutes'),
-  ('CVE-2026-97406', now() - interval '6 hours', now() - interval '6 hours', null);
+insert into public.publish_log (cve_id, upstream_at, ingested_at) values
+  ('CVE-2026-97406', now() - interval '9 hours', now() - interval '9 hours');
 
 select is(pg_temp.oldest_is('CVE-2026-97403'), 'true',
-  'M-P8 an unstamped row of a record unchanged since a stamped row of it was logged is not counted');
+  'M-P8 a record with no change row at its last write and an unstamped row logged an hour after it is not counted');
 
--- The record changed 7 hours ago, after that stamped row was logged (its stamp, 5 hours ago, is later still: a
--- publish that read the record before the change and uploaded after it). The file may not hold the change: counted.
-update public.cve_records set last_changed_at = now() - interval '7 hours' where cve_id = 'CVE-2026-97406';
-update public.publish_log set published_at = now() - interval '5 hours'
- where cve_id = 'CVE-2026-97406' and published_at is not null;
+-- Review r2 (R2-S2): change row A (stamped), unchanged re-fetch B (unstamped), then change C at last_changed_at
+-- (unstamped). The value is C's time, not B's. A's stamp is later than C (a publish that read the record before
+-- the change and uploaded after it): the stamp does not hide C.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256, last_changed_at) values
+  ('CVE-2026-97408', 'since_2024', '{}'::jsonb, repeat('a', 64), now() - interval '5 hours');
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
+select 'CVE-2026-97408', 'cna', 'u74a', 'u74p', v.id, '[]'::jsonb, 'u74', repeat('b', 64) from public.vendors v where v.slug = 'u74a';
+insert into public.publish_log (cve_id, upstream_at, ingested_at, published_at) values
+  ('CVE-2026-97408', now() - interval '10 hours', now() - interval '10 hours', now() - interval '4 hours'),  -- A
+  ('CVE-2026-97408', now() - interval '8 hours', now() - interval '8 hours', null),                         -- B
+  ('CVE-2026-97408', now() - interval '5 hours', now() - interval '5 hours', null);                         -- C
 
-select is(pg_temp.oldest_is('CVE-2026-97406'), 'true',
-  'M-P9 an unstamped row of a record that changed after its stamped row was logged is counted, even when the stamp is later than the change');
+select is(pg_temp.oldest_is('CVE-2026-97408') || ' ' || pg_temp.val($q$select (oldest_unpublished_at = now() - interval '8 hours')::text from public.ops_status$q$),
+  'true false',
+  'M-P9 a record changed after an unchanged re-fetch reports its last write (C), not the older re-fetch row (B)');
 
--- Review r1 (DB-N4): only a publish_vendor job for the record's own vendor holds it.
-insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values
-  ('CVE-2026-97407', 'since_2024', '{}'::jsonb, repeat('a', 64));
+-- Review r1 (DB-N4): only a publish_vendor or publish_vendor_part job for the record's own vendor holds it.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256, last_changed_at) values
+  ('CVE-2026-97407', 'since_2024', '{}'::jsonb, repeat('a', 64), now() - interval '6 hours');
 insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, rules, normalizer_version, entry_sha256)
 select 'CVE-2026-97407', 'cna', 'u74a', 'u74p', v.id, '[]'::jsonb, 'u74', repeat('b', 64) from public.vendors v where v.slug = 'u74a';
 insert into public.publish_log (cve_id, upstream_at, ingested_at) values
-  ('CVE-2026-97407', now() - interval '8 hours', now() - interval '8 hours');
+  ('CVE-2026-97407', now() - interval '6 hours', now() - interval '6 hours');
 insert into public.jobs (kind, payload, dedup_key, run_after) values
   ('publish_safe_versions', '{"vendor": "u74a"}', 'u74-safe-versions-held', now() + interval '30 days'),
-  ('publish_vendor', '{"vendor": "u74z"}', 'vendor:u74z', now() + interval '30 days');
+  ('publish_vendor', '{"vendor": "u74z"}', 'vendor:u74z', now() + interval '30 days'),
+  ('publish_vendor_part', '{"vendor": "u74z", "part": 1}', 'vendor:u74z:p1', now() + interval '30 days');
 
 select is(pg_temp.oldest_is('CVE-2026-97407'), 'true',
-  'M-P10 a held job of another kind naming the vendor, and a held publish_vendor job for another slug, leave the change counted');
+  'M-P10 a held job of another kind naming the vendor, and held publish_vendor and publish_vendor_part jobs for another slug, leave the change counted');
 
 -- --------------------------------------------------------------- index_last_at
 
@@ -278,6 +300,35 @@ update public.ingest_issues set resolved_at = now() where cve_id in ('CVE-2026-9
 
 select is(pg_temp.col('unparsed_version_over_24h') || ' ' || pg_temp.col('other_issues_over_24h'), '0 0',
   'M-Q9 a refresh after the issues are resolved counts 0, not null');
+
+-- Review r2 (R2-S3): only a stored pull-in resolves record_fetch_failed, so a later fetch that succeeded but did
+-- not pull the record in leaves it open. Each open record_fetch_failed below is first and last seen 26 hours ago;
+-- CVE-2026-97505 (above) still counts, so the count starts at 1.
+insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value, first_seen_at, last_seen_at)
+values ('record_fetch_failed', 'CVE-2026-97541', '', '', 'f', now() - interval '26 hours', now() - interval '26 hours'),
+       ('invalid_record',      'CVE-2026-97541', '', '', 'record fetch returned HTTP 404', now() - interval '20 hours', now() - interval '20 hours');
+
+select is(pg_temp.col('record_fetch_failed_over_24h'), '1',
+  'M-Q10 a record_fetch_failed issue whose CVE has an invalid_record issue last seen after it (a later fetch succeeded) is not counted');
+
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values
+  ('CVE-2026-97542', 'kev', '{}'::jsonb, repeat('a', 64)),
+  ('CVE-2026-97544', 'none', '{}'::jsonb, repeat('a', 64));
+insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value, first_seen_at, last_seen_at)
+values ('record_fetch_failed', 'CVE-2026-97542', '', '', 'f', now() - interval '26 hours', now() - interval '26 hours');
+
+select is(pg_temp.col('record_fetch_failed_over_24h'), '1',
+  'M-Q11 a record_fetch_failed issue whose CVE is stored in scope is not counted');
+
+-- Still counted: an invalid_record issue last seen before the record_fetch_failed one, and a stored record that is
+-- out of scope.
+insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value, first_seen_at, last_seen_at)
+values ('record_fetch_failed', 'CVE-2026-97543', '', '', 'f', now() - interval '26 hours', now() - interval '26 hours'),
+       ('invalid_record',      'CVE-2026-97543', '', '', 'record fetch returned HTTP 404', now() - interval '30 hours', now() - interval '28 hours'),
+       ('record_fetch_failed', 'CVE-2026-97544', '', '', 'f', now() - interval '26 hours', now() - interval '26 hours');
+
+select is(pg_temp.col('record_fetch_failed_over_24h'), '3',
+  'M-Q12 a record_fetch_failed issue with only an earlier invalid_record issue, or whose stored record is out of scope, is counted');
 
 -- -------------------------------------------------------------- unchanged
 
