@@ -112,8 +112,9 @@ function withUnknownEverywhere(x: unknown): unknown {
 
 // Required fields: what ARCHITECTURE section 4 lists for each file, plus the Rule fields types.ts requires.
 // Optional on purpose: fields marked "absent when ..." (cvss_cna, cvss_adp, the single CVSS set, kev, epss, ssvc and
-// each SSVC field, which may be "not assessed"), version_hint, generated_at outside index and CLI output, client and
-// device names in CLI output (agent mode hides them, D-66).
+// each SSVC field, which may be "not assessed"), version_hint, generated_at outside index and CLI output, and in CLI
+// output catalog_reason and issue_url (written only where they apply). Client and device are required there: agent
+// mode (D-66) swaps names for aliases, the keys stay.
 const REQUIRED: Record<string, { sample: string; paths: string[] }> = {
   index: {
     sample: "index.1.0.json",
@@ -267,6 +268,33 @@ const REQUIRED: Record<string, { sample: string; paths: string[] }> = {
       "rows.change",
       "rows.first_seen",
       "rows.acknowledged_at",
+      "rows.ack_note",
+      // r6: every field the writer always writes is required (the optional ones are catalog_reason and issue_url).
+      "client",
+      "warnings",
+      "data.generated_at",
+      "data.last_ingest_at",
+      "devices.line",
+      "devices.client",
+      "devices.device",
+      "devices.model",
+      "devices.status",
+      "devices.code",
+      "devices.reason",
+      "rows.line",
+      "rows.client",
+      "rows.device",
+      "rows.model",
+      "rows.code",
+      "rows.fix_text",
+      "rows.priority_label",
+      "input_rows.code",
+      "input_rows.client",
+      "input_rows.device",
+      "input_rows.vendor",
+      "input_rows.product",
+      "input_rows.version",
+      "input_rows.model",
     ],
   },
 };
@@ -534,11 +562,12 @@ test("CLI output carries device-level and input-row unverified items (review r2 
   const deviceRow = withSet(sample, "rows.cve", null);
   assert.equal(validate(schema10("cli-output"), withSet(deviceRow, "rows.reason", "product name not yet mapped: X")).length, 0);
   assert.notEqual(validate(schema10("cli-output"), withSet(sample, "rows.cve", "not-a-cve")).length, 0, "bad cve validates");
-  // An input row whose cells could not be mapped has only line, verdict and reason.
-  const bare = withSet(sample, "input_rows", [{ line: 3, verdict: "unverified", reason: "wrong number of cells" }]);
+  // An input row whose cells could not be mapped still writes every field (null where unmapped), r6.
+  const full = { line: 3, code: null, client: null, device: null, vendor: null, product: null, version: null, model: null, verdict: "unverified", reason: "wrong number of cells" };
+  const bare = withSet(sample, "input_rows", [full]);
   assert.equal(validate(schema10("cli-output"), bare).length, 0);
-  for (const f of ["line", "verdict", "reason"]) {
-    const broken = withSet(sample, "input_rows", [Object.fromEntries(Object.entries({ line: 3, verdict: "unverified", reason: "r" }).filter(([k]) => k !== f))]);
+  for (const f of Object.keys(full)) {
+    const broken = withSet(sample, "input_rows", [Object.fromEntries(Object.entries(full).filter(([k]) => k !== f))]);
     assert.notEqual(validate(schema10("cli-output"), broken).length, 0, `input row without ${f} validates`);
   }
 });

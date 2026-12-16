@@ -455,7 +455,8 @@ Deno.test("U4.6 (+): the check command writes the client's state file under dirs
       console.log = l;
     }
     const files = names(`${root}/state`);
-    assert.deepEqual(files, ["zebra-clinic.json", "zebra-clinic.json.bak"]);
+    // `output` is U4.7's output folder (ARCHITECTURE 4.3); the history files sit beside it.
+    assert.deepEqual(files, ["output", "zebra-clinic.json", "zebra-clinic.json.bak"]);
     const f = readJson(`${root}/state/zebra-clinic.json`);
     assert.equal(f.client, NAMES[0]);
     assert.ok(JSON.stringify(f).includes("CVE-2025-43892"));

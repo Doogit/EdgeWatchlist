@@ -33,6 +33,7 @@ import {
   vendorItem,
   withNoFetch,
 } from "./check-fixtures.ts";
+import { StateError } from "../src/state.ts";
 import { diskStore } from "../src/sync.ts";
 import { encode, type Json, sample } from "./sync-fixtures.ts";
 
@@ -367,7 +368,9 @@ Deno.test("U4.5 (-): a CSV file error stops the run with exit 1 (csv-spec sectio
   if (!out.ok) assert.equal(out.exitCode, 1);
 });
 
-Deno.test("U4.5 (-): the check command refuses with exit 2 and a run-sync message when there is no synced data", async () => {
+// U4.7 changed the command's code from 2 to 1: csv-spec section 10 keeps 2 for --strict, and no usable
+// data is a hard failure (1). runCheck's own outcome still says 2 (test above); the command maps it.
+Deno.test("U4.5 (-): the check command refuses with exit 1 and a run-sync message when there is no synced data", async () => {
   const dir = await Deno.makeTempDir();
   const csvPath = `${dir}/inventory.csv`;
   await Deno.writeFile(csvPath, PRIVATE_CSV);
@@ -381,7 +384,7 @@ Deno.test("U4.5 (-): the check command refuses with exit 2 and a run-sync messag
   console.log = capture;
   try {
     const code = await run(["--inventory", csvPath], { data: `${dir}/no-data`, state: `${dir}/state`, config: `${dir}/config` });
-    assert.equal(code, 2);
+    assert.equal(code, 1);
     assert.ok(text.includes("edge-watchlist sync"), text);
     for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}`);
   } finally {
@@ -901,6 +904,45 @@ Deno.test("U4.5 r1 (-): a writer error never reaches the command's output (rule 
   }
 });
 
+Deno.test("U4.7 r15 C-S1 (-): a StateError at the save of a two-client inventory still says an earlier client may be saved", async () => {
+  const dir = await Deno.makeTempDir();
+  const csvPath = `${dir}/inventory.csv`;
+  await Deno.writeFile(csvPath, csv([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,", "Beta,fw-2,Fortinet,FortiOS,7.2.5,,,"]));
+  const mem = await checkStore();
+  const disk = diskStore(`${dir}/data`);
+  for (const [name, bytes] of mem.files) disk.write(name, bytes);
+  const e = console.error;
+  const l = console.log;
+  let text = "";
+  const capture = (...a: unknown[]) => {
+    text += `${a.join(" ")}\n`;
+  };
+  console.error = capture;
+  console.log = capture;
+  try {
+    const code = await run(["--inventory", csvPath], { data: `${dir}/data`, state: `${dir}/state`, config: `${dir}/config` }, {
+      now: fresh,
+      stateWriter: {
+        write: () => ({
+          history: { rows: [], get: () => undefined },
+          commit: () => Promise.reject(new StateError("history: the file for the client on line 3 changed during this run; it was not saved; run again")),
+        }),
+      },
+    });
+    assert.equal(code, 1, text);
+    assert.match(text, /changed during this run/);
+    assert.match(text, /Clients are saved one after another/);
+  } finally {
+    console.error = e;
+    console.log = l;
+    await Deno.remove(csvPath);
+    for (const name of mem.files.keys()) await Deno.remove(`${dir}/data/${name}`);
+    for (const f of Deno.readDirSync(`${dir}/state/output`)) await Deno.remove(`${dir}/state/output/${f.name}`);
+    for (const sub of ["data/v1/vendors", "data/v1", "data", "state/output", "state", "config"]) await Deno.remove(`${dir}/${sub}`).catch(() => {});
+    await Deno.remove(dir);
+  }
+});
+
 // ---------------------------------------------------------------------------------------------
 // 9. U4.5 r3
 
@@ -1042,25 +1084,25 @@ async function commandRun(csvAt: (dir: string) => string, csvBytes: Uint8Array |
     if (csvBytes) await Deno.remove(csvPath);
     for (const name of mem.files.keys()) await Deno.remove(`${dir}/data/${name}`);
     for (const sub of ["data/v1/vendors", "data/v1", "data"]) await Deno.remove(`${dir}/${sub}`);
-    // U4.6: a finished check writes the client's history under dirs.state.
-    let hasState = false;
-    try {
-      hasState = Deno.statSync(`${dir}/state`).isDirectory;
-    } catch {
-      // no state folder: the check stopped before it wrote history
-    }
-    if (hasState) {
-      for (const f of Deno.readDirSync(`${dir}/state`)) await Deno.remove(`${dir}/state/${f.name}`);
-      await Deno.remove(`${dir}/state`);
+    // U4.6 writes the client's history under dirs.state and U4.7 the output files under state/output.
+    for (const sub of ["state/output", "state"]) {
+      try {
+        for (const f of Deno.readDirSync(`${dir}/${sub}`)) if (f.isFile) Deno.removeSync(`${dir}/${sub}/${f.name}`);
+        Deno.removeSync(`${dir}/${sub}`);
+      } catch (e) {
+        // biome-ignore lint/correctness/noUnsafeFinally: cleanup; only a missing folder is expected here
+        if (!(e instanceof Deno.errors.NotFound)) throw e;
+      }
     }
     await Deno.remove(dir);
   }
 }
 
-Deno.test("U4.5 r6 (+) rule 3: a successful check prints only the totals line, with no client or device names", async () => {
+// U4.7 replaced the totals-only line with the run summary (csv-spec section 5); the rule 3 check stays.
+Deno.test("U4.5 r6 (+) rule 3: a successful check prints the summary, with no client or device names", async () => {
   const { code, text } = await commandRun((d) => `${d}/inventory.csv`, PRIVATE_CSV);
   assert.equal(code, 0);
-  assert.equal(text, "Devices: 1. Affected: 1, unverified: 0, not affected: 0, not listed: 0.\n");
+  assert.match(text, /Affected: 1, unverified: 0, not affected: 0, not listed: 0\./);
   for (const n of NAMES) assert.ok(!text.includes(n), `output names ${n}`);
 });
 
