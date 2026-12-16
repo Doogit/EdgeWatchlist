@@ -409,14 +409,15 @@ test("vendor report: FN rate with its interval, unverified and agreement counts;
   assert.equal(report.find((v) => v.vendor === "gamma")?.unvalidated, false);
 });
 
-test("skips: counted per vendor from SKIPS.md; not-reached rows are not skips; the total is the README's published 13", () => {
+test("skips: counted per vendor from SKIPS.md; not-reached rows are not skips; the total is the README's published 28", () => {
   const { parseSkips } = api();
   const skips = parseSkips(read("../../../docs/labels/SKIPS.md"));
   const total = Object.values(skips).reduce((a, b) => a + b, 0);
-  assert.equal(total, 13);
-  assert.equal(skips.cisco, 2);
-  assert.equal(skips.pfsense, 5);
-  assert.equal(skips.qnap, 5);
+  // U2.13a 13 + U2.13c 15 (cisco 10, pfsense 2, qnap 3), 2026-12-16.
+  assert.equal(total, 28);
+  assert.equal(skips.cisco, 12);
+  assert.equal(skips.pfsense, 7);
+  assert.equal(skips.qnap, 8);
   assert.equal(skips.sonicwall, 1);
   assert.equal(skips.ubiquiti ?? 0, 0);
   const synth = parseSkips("| CVE | Vendor | Reason |\n|---|---|---|\n| CVE-1 | cisco | no range |\n| CVE-2 | cisco | no advisory |\n| CVE-3 | qnap | Not reached: quota full |\n");
@@ -581,8 +582,14 @@ test("whole corpus: the gate passes on the current tree and prints the report", 
   assert.ok(res.lines.some((l) => l.includes("version pattern not set")), "prints the 'version pattern not set' count");
   for (const g of aliasGaps()) assert.ok(res.lines.some((l) => l.includes(g.cve_id)), `lists alias-gap row ${g.cve_id}`);
   for (const g of labels.filter((l) => unmapped(l).length)) assert.ok(res.lines.some((l) => l.includes(g.cve_id)), `lists D-13 row ${g.cve_id}`);
-  assert.ok(res.lines.some((l) => /unvalidated/i.test(l)), "marks vendors under 20 affected labels");
-  assert.ok(res.lines.some((l) => /skip/i.test(l) && l.includes("13")), "prints the skip count 13");
+  // U2.13c (2026-12-16): every vendor reaches D-45's 20 affected labels, so none is unvalidated.
+  // Marking a vendor under the minimum stays covered by the synthetic report test ("beta").
+  assert.ok(!res.lines.some((l) => /unvalidated/i.test(l)), "no vendor is under 20 affected labels");
+  for (const v of new Set(labels.map((l) => l.vendor))) {
+    const n = labels.filter((l) => l.vendor === v && l.expected === "affected").length;
+    assert.ok(n >= 20, `${v} has ${n} affected labels, under D-45's 20`);
+  }
+  assert.ok(res.lines.some((l) => /skip/i.test(l) && l.includes("28")), "prints the skip count 28");
   assert.ok(res.lines.some((l) => /exception/i.test(l) && /none/i.test(l)), "prints that no exception is active");
 });
 
