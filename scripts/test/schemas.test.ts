@@ -502,7 +502,8 @@ test("checkSchemas reports a misnamed schema or sample instead of skipping it", 
     assert.notEqual(check(dir).length, 0, "misnamed sample passes");
   });
   withCopy((dir) => {
-    copyFileSync(join(dir, "vendor.1.0.schema.json"), join(dir, "vendor.1.1.schema.JSON"));
+    // A minor no real schema has: on a case-insensitive file system vendor.1.1.schema.JSON would overwrite vendor 1.1.
+    copyFileSync(join(dir, "vendor.1.0.schema.json"), join(dir, "vendor.1.99.schema.JSON"));
     assert.notEqual(check(dir).length, 0, "misnamed schema passes");
   });
 });
@@ -732,6 +733,40 @@ test("catalog 1.1 two-way (U3.9): the frozen 1.0 sample validates against 1.1, a
   assert.ok(existsSync(join(FIXTURES_DIR, CATALOG_11_SAMPLE)), `schemas/v1/fixtures/${CATALOG_11_SAMPLE} is missing`);
   assert.deepEqual(validate(schema10("catalog"), readSample(CATALOG_11_SAMPLE)), [], "catalog.1.1.json against 1.0");
   assert.deepEqual(validate(s11, readSample(CATALOG_11_SAMPLE)), [], "catalog.1.1.json against 1.1");
+});
+
+// Vendor 1.1 (nit #169 U4.18 r1 mapping-L3): a CVE may carry `cvss_cna_invalid` / `cvss_adp_invalid` (boolean),
+// true when that container has CVSS the publisher could not publish. Optional, so 1.0 output validates against 1.1;
+// 1.0 is frozen and allows unknown fields, so the 1.1 sample validates against it.
+const VENDOR_11 = join(SCHEMA_DIR, "vendor.1.1.schema.json");
+const VENDOR_11_SAMPLE = "vendor.1.1.json";
+
+function vendorWith(cve: Obj): Obj {
+  const v = clone(readSample("vendor.1.0.json")) as { schema_version: string; cves: Obj[] };
+  v.schema_version = "1.1";
+  v.cves[0] = { ...v.cves[0], ...cve };
+  return v as unknown as Obj;
+}
+
+test("vendor 1.1: the schema exists, its sample is at 1.1 with a flagged CVE, and the flags are booleans", async () => {
+  assert.ok(existsSync(VENDOR_11), "schemas/v1/vendor.1.1.schema.json is missing");
+  const validate = await validator();
+  assert.ok(existsSync(join(FIXTURES_DIR, VENDOR_11_SAMPLE)), `schemas/v1/fixtures/${VENDOR_11_SAMPLE} is missing`);
+  const s = readSample(VENDOR_11_SAMPLE) as { schema_version: string; cves: Obj[] };
+  assert.equal(s.schema_version, "1.1");
+  assert.ok(s.cves.some((c) => c.cvss_cna_invalid === true && !("cvss_cna" in c)), "no CVE with cvss_cna_invalid and no cvss_cna");
+  for (const k of ["cvss_cna_invalid", "cvss_adp_invalid"]) {
+    assert.deepEqual(validate(VENDOR_11, vendorWith({ [k]: true })), [], `${k} true`);
+    for (const bad of ["true", 1, null]) assert.notEqual(validate(VENDOR_11, vendorWith({ [k]: bad })).length, 0, `${k} ${JSON.stringify(bad)} validates`);
+  }
+});
+
+test("vendor 1.1 two-way: the frozen 1.0 samples validate against 1.1, and the 1.1 sample against the frozen 1.0", async () => {
+  assert.ok(existsSync(VENDOR_11), "schemas/v1/vendor.1.1.schema.json is missing");
+  const validate = await validator();
+  for (const f of ["vendor.1.0.json", "vendor.1.0.sonicwall.json"]) assert.deepEqual(validate(VENDOR_11, readSample(f)), [], `${f} against 1.1`);
+  assert.deepEqual(validate(schema10("vendor"), readSample(VENDOR_11_SAMPLE)), [], "vendor.1.1.json against 1.0");
+  assert.deepEqual(validate(VENDOR_11, readSample(VENDOR_11_SAMPLE)), [], "vendor.1.1.json against 1.1");
 });
 
 test("Ajv is a dependency of the scripts workspace only, and CI runs the schema check", async () => {
