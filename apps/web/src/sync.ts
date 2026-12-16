@@ -2,7 +2,8 @@
 // file it lists, whole, one at a time, in index order, whatever the user runs: the sync takes no
 // inventory, so nothing the user types can shape a request. Each file is checked as the CLI checks it
 // (packages/cli/src/sync.ts; sharing that code is open question F-13) and kept in memory only.
-// A vendor file that fails a check makes that vendor's results unverified; an index, catalog, signals
+// A vendor file, or any file of a vendor's part set (U3.12), that fails a check makes that vendor's
+// results unverified; an index, catalog, signals
 // or safe-versions file that fails makes every result unverified (rule 2). Fetched data is parsed as
 // JSON only and never inserted as markup (rule 5).
 import { DATA_HOST } from "./config.ts";
@@ -28,7 +29,8 @@ export type SyncDeps = {
   timeoutMs?: number;
 };
 
-export type IndexFileEntry = { kind: string; name: string; path: string; sha256: string; bytes: number };
+// A `vendor-part` entry (U3.12, D-53) also carries its vendor slug, its part number and the set's part count.
+export type IndexFileEntry = { kind: string; name: string; path: string; sha256: string; bytes: number; vendor?: string; part?: number; parts?: number };
 
 export type PublishedIndex = {
   schema_version: string;
@@ -51,7 +53,8 @@ export type SyncResult =
       catalog: unknown;
       signals: unknown;
       safeVersions: unknown;
-      vendors: Map<string, unknown>; // vendor slug -> parsed vendor file
+      // vendor slug -> its parsed files in part order: one vendor file, or every file of its part set (U3.12)
+      vendors: Map<string, unknown[]>;
       // vendor slug -> why it is unverified: its file failed, or the catalog names it and no file is published
       unverifiedVendors: Map<string, string>;
       allUnverified: string | null; // set when the data cannot be read by this page (rules_format)
@@ -61,8 +64,27 @@ export type SyncResult =
 
 const INDEX_PATH = "v1/index.json";
 const STALE_MS = 24 * 3600_000;
-const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
-const LIST_OF: Record<string, string> = { catalog: "vendors", vendor: "cves", signals: "cves", "safe-versions": "rows" };
+const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+const LIST_OF: Record<string, string> = { catalog: "vendors", vendor: "cves", "vendor-part": "cves", signals: "cves", "safe-versions": "rows" };
+// U3.12: a vendor is published as one `vendor` file or as one complete set of `vendor-part` files.
+const PART_NAME = /^([a-z0-9-]+)\.p([1-9][0-9]?)$/;
+const MAX_PARTS = 64;
+const isVendorKind = (kind: string) => kind === "vendor" || kind === "vendor-part";
+// The vendor slug of a vendor or vendor-part entry (checked by checkIndex before use).
+const slugOf = (e: IndexFileEntry) => (e.kind === "vendor-part" ? (e.vendor as string) : e.name);
+// A vendor-part entry's name is `<slug>.p<n>`, its vendor that slug, its part n, and parts 2 to 64 with n <= parts.
+const isPartEntry = (e: Obj): boolean => {
+  const m = typeof e.name === "string" ? PART_NAME.exec(e.name) : null;
+  return (
+    m !== null &&
+    e.vendor === m[1] &&
+    e.part === Number(m[2]) &&
+    Number.isInteger(e.parts) &&
+    (e.parts as number) >= 2 &&
+    (e.parts as number) <= MAX_PARTS &&
+    (e.part as number) <= (e.parts as number)
+  );
+};
 const SINGLE_KINDS = ["catalog", "signals", "safe-versions"];
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const VENDOR_SLUG = /^[a-z0-9-]+$/;
@@ -210,7 +232,8 @@ function checkIndex(bytes: Uint8Array, warn: (line: string) => void): PublishedI
       if (total > MAX_TOTAL_BYTES) return `index.json data files add up to more than ${MAX_TOTAL_BYTES} bytes`;
     }
     if (e.kind === "vendor" && !VENDOR_SLUG.test(e.name)) return `${at} has an invalid vendor name`;
-    const stem = e.kind === "vendor" ? `vendors/${e.name}` : e.kind;
+    if (e.kind === "vendor-part" && !isPartEntry(e)) return `${at} is not a valid vendor part entry (name, vendor, part or parts)`;
+    const stem = e.kind === "vendor" ? `vendors/${e.name}` : e.kind === "vendor-part" ? `vendor-parts/${e.name}` : e.kind;
     const want = `v1/${stem}.${e.sha256.slice(0, 16)}.json`;
     if (e.path !== want || (data && !DATA_PATH.test(e.path))) return `${at} path is not an allowed published path for its kind and hash`;
     if (seen.has(stem)) return `${at} repeats an earlier entry's kind and name`;
@@ -222,7 +245,8 @@ function checkIndex(bytes: Uint8Array, warn: (line: string) => void): PublishedI
 }
 
 // How a data file is named in messages: only a vendor name is checked (a slug), so only it is shown.
-const labelOf = (e: IndexFileEntry) => (e.kind === "vendor" ? `vendor ${e.name}` : e.kind);
+// A vendor-part's slug and part number are checked too.
+const labelOf = (e: IndexFileEntry) => (e.kind === "vendor" ? `vendor ${e.name}` : e.kind === "vendor-part" ? `vendor ${e.vendor} part ${e.part}` : e.kind);
 
 // A data file's shape: a JSON object, schema_version 1.x and its top-level list. Returns the parsed
 // file or an error line.
@@ -242,13 +266,27 @@ function checkData(e: IndexFileEntry, bytes: Uint8Array): Obj | string {
   if (typeof sv !== "string" || !SCHEMA_1.test(sv)) return `${at}: schema_version is not 1.x`;
   const list = v[LIST_OF[e.kind] as string];
   if (!Array.isArray(list)) return `${at}: no ${LIST_OF[e.kind]} list`;
-  if (e.kind === "vendor") {
-    if (v.vendor !== e.name) return `${at}: its vendor field does not match the index entry`;
+  if (isVendorKind(e.kind)) {
+    if (v.vendor !== slugOf(e)) return `${at}: its vendor field does not match the index entry`;
+    if (e.kind === "vendor-part" && !(isObj(v.part) && v.part.n === e.part && v.part.of === e.parts)) {
+      return `${at}: its part field does not match the index entry`;
+    }
     for (const cve of list) {
       if (!isObj(cve) || typeof cve.id !== "string" || !CVE_ID.test(cve.id)) return `${at}: a CVE id is missing or invalid`;
     }
   }
   return v;
+}
+
+// What makes a vendor's listed files not one usable set, or null: one vendor file, or every part 1..parts
+// listed once with one parts value (names are unique, so the count settles it), never both kinds.
+function setProblem(es: IndexFileEntry[]): string | null {
+  if (es.some((e) => e.kind === "vendor") && es.some((e) => e.kind === "vendor-part")) return "listed both as one file and as a part set";
+  if (es[0]?.kind === "vendor") return null;
+  const of = es[0]?.parts;
+  if (es.some((e) => e.parts !== of)) return "its part files disagree on the number of parts";
+  if (es.length !== of) return `${es.length} of its ${of} part files are listed`;
+  return null;
 }
 
 // The rules_format and staleness checks the CLI runs after a sync.
@@ -280,7 +318,8 @@ export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
     firstSeq = idx.seq;
 
     const singles = new Map<string, Obj>();
-    const vendors = new Map<string, unknown>();
+    const parsed = new Map<IndexFileEntry, Obj>(); // each vendor or vendor-part entry that passed its checks
+    const vendors = new Map<string, unknown[]>();
     const unverifiedVendors = new Map<string, string>();
     let refetch = false;
     for (const e of idx.files) {
@@ -301,17 +340,42 @@ export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
       if (refetch) break;
       if (shape === null) shape = `${labelOf(e)}: ${why}`;
       if (typeof shape === "string") {
-        if (e.kind !== "vendor") return { ok: false, reason: shape };
-        unverifiedVendors.set(e.name, shape);
+        if (!isVendorKind(e.kind)) return { ok: false, reason: shape };
+        if (!unverifiedVendors.has(slugOf(e))) unverifiedVendors.set(slugOf(e), shape);
         continue;
       }
-      if (e.kind === "vendor") vendors.set(e.name, shape);
+      if (isVendorKind(e.kind)) parsed.set(e, shape);
       else singles.set(e.kind, shape);
     }
     if (refetch) {
       // A 404 on a hashed file: the index may have moved on. Refetch it once (ARCHITECTURE 4.1).
       refetched = true;
       continue;
+    }
+    // U3.12: a vendor's files are used only as one whole set: its one vendor file, or every part,
+    // each verified, with no CVE in two parts. Anything else makes the vendor unverified.
+    const bySlug = new Map<string, IndexFileEntry[]>();
+    for (const e of idx.files) if (isVendorKind(e.kind)) bySlug.set(slugOf(e), [...(bySlug.get(slugOf(e)) ?? []), e]);
+    for (const [slug, es] of bySlug) {
+      if (unverifiedVendors.has(slug)) continue;
+      const problem = setProblem(es);
+      if (problem) {
+        unverifiedVendors.set(slug, `vendor ${slug}: ${problem}`);
+        continue;
+      }
+      const ordered = [...es].sort((a, b) => (a.part ?? 0) - (b.part ?? 0)).map((e) => parsed.get(e) as Obj);
+      const ids = new Set<string>();
+      let twice = false;
+      for (const f of ordered) {
+        // As the CLI: only a CVE in two files of the set counts, not a repeat within one file.
+        const own = new Set((f.cves as Obj[]).map((c) => c.id as string));
+        for (const id of own) {
+          if (ids.has(id)) twice = true;
+          ids.add(id);
+        }
+      }
+      if (twice) unverifiedVendors.set(slug, `vendor ${slug}: a CVE is in more than one of its part files`);
+      else vendors.set(slug, ordered);
     }
     // A vendor the catalog names with no published file (not yet published, or only in a kind this
     // page does not read) is unverified, never "no CVEs".
