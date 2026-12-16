@@ -5,16 +5,33 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SEED = 20261204;
 const WINDOW_START = "2024-01-01";
-const PER_VENDOR = 15;
 const MIN_PRODUCT_LEN = 3;
 
-const [cvesDir, outPath, release = "", asset = ""] = process.argv.slice(2);
-if (!cvesDir || !outPath) {
-	console.error("usage: node sample-candidates.mjs <cves-dir> <output.json> [release] [asset]");
+// U2.13a: defaults (15 per vendor, seed 20261204, catalog at that commit).
+// U2.13c: 45 per vendor, seed 20261216, ids in <exclude.json> (an earlier output) left out.
+const [cvesDir, outPath, release = "", asset = "", perVendorArg = "15", seedArg = "20261204", excludePath] =
+	process.argv.slice(2);
+function usage(why) {
+	console.error(`${why}\nusage: node sample-candidates.mjs <cves-dir> <output.json> [release] [asset] [per-vendor] [seed] [exclude.json]`);
 	process.exit(2);
 }
+if (!cvesDir || !outPath) usage("missing argument");
+if (!/^\d+$/.test(perVendorArg) || Number(perVendorArg) < 1) usage("per-vendor must be a positive integer");
+if (!/^\d+$/.test(seedArg)) usage("seed must be a non-negative integer");
+const PER_VENDOR = Number(perVendorArg);
+const SEED = Number(seedArg);
+let excludedIds = [];
+if (excludePath) {
+	try {
+		const pv = JSON.parse(readFileSync(excludePath, "utf8")).per_vendor;
+		excludedIds = Object.values(pv).flatMap((v) => v.candidates);
+		if (!excludedIds.every((id) => typeof id === "string")) throw new Error("non-string id");
+	} catch (e) {
+		usage(`exclude file ${excludePath} is not an earlier sampler output: ${e.message}`);
+	}
+}
+const excluded = new Set(excludedIds);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const catalogDir = resolve(here, "../../catalog/vendors");
@@ -96,7 +113,7 @@ function mulberry32(seed) {
 const rand = mulberry32(SEED);
 const perVendor = {};
 for (const v of vendors) {
-	const ids = [...pools[v.id]].sort();
+	const ids = [...pools[v.id]].filter((id) => !excluded.has(id)).sort();
 	for (let i = ids.length - 1; i > 0; i--) {
 		const j = Math.floor(rand() * (i + 1));
 		[ids[i], ids[j]] = [ids[j], ids[i]];
@@ -108,6 +125,7 @@ const out = {
 	seed: SEED,
 	source: { repo: "CVEProject/cvelistV5", release, asset },
 	window_start: WINDOW_START,
+	...(excludePath ? { excluded_ids: excluded.size } : {}),
 	rule: "state PUBLISHED, datePublished >= window_start, and a cna.affected[] entry whose vendor equals a catalog vendor name/vendor_string/alias vendor and whose product is a case-insensitive substring match (either way, length >= 3) of a catalog product name or alias product",
 	per_vendor: perVendor,
 };
