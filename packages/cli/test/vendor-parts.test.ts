@@ -290,9 +290,10 @@ Deno.test("U3.12-25 an interrupted sync (the local-index write throws after new 
   await sync(failing, deps(host)).catch(() => undefined);
   assert.ok(wrote > 0, "new part files were written before the index");
   const got = await check(mem);
-  // The old set's verdicts are used: every device equals the old run once record_missing items are set aside.
-  const noMissing = (d: CheckDevice) => ({ ...d, items: d.items.filter((i) => i.code !== "record_missing") });
-  assert.deepEqual(got.devices.map(noMissing), want.devices);
+  // The old set's verdicts are used: every device equals the old run once record_missing items (and the
+  // per-device counts, which count them) are set aside.
+  const noMissing = (d: CheckDevice) => ({ ...d, counts: null, items: d.items.filter((i) => i.code !== "record_missing") });
+  assert.deepEqual(got.devices.map(noMissing), want.devices.map(noMissing));
   // D-59: the CVE the new set dropped stays unverified on every fortinet device with no item of its own for it.
   let missing = 0;
   for (const l of FORTI_LINES) {
@@ -300,6 +301,8 @@ Deno.test("U3.12-25 an interrupted sync (the local-index write throws after new 
     const held = byLine(want, l).items.some((i) => i.cve === A);
     const rm = d.items.filter((i) => i.code === "record_missing");
     assert.deepEqual(rm.map((i) => [i.cve, i.verdict]), held ? [] : [[A, "unverified"]], `line ${l}`);
+    const w = byLine(want, l).counts;
+    assert.deepEqual(d.counts, { ...w, unverified: w.unverified + rm.length }, `line ${l} counts`);
     missing += rm.length;
   }
   assert.ok(missing > 0, "at least one fortinet device has a record_missing item for the dropped CVE");

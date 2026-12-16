@@ -301,7 +301,8 @@ Deno.test("I8 publish_index puts and records nothing while catalog, signals or s
   const h = makePublishHandlers(deps(w));
   const ref = (kind: string, c: string) => ({ kind, name: kind, path: `v1/${kind}.${c.repeat(16)}.json`, sha256: c.repeat(64), bytes: 2 });
   await w.db.setCurrentFile(ref("signals", "a"));
-  await w.db.setCurrentFile({ kind: "vendor", name: "cisco", path: `v1/vendors/cisco.${"b".repeat(16)}.json`, sha256: "b".repeat(64), bytes: 2 });
+  // A vendor not split (VENDOR_PARTS): a split vendor's vendor row is never listed (U3.12 review r1).
+  await w.db.setCurrentFile({ kind: "vendor", name: "fortinet", path: `v1/vendors/fortinet.${"b".repeat(16)}.json`, sha256: "b".repeat(64), bytes: 2 });
   await h.publish_index(job("publish_index", {}));
   await w.db.setCurrentFile(ref("catalog", "c"));
   await h.publish_index(job("publish_index", {}, 901));
