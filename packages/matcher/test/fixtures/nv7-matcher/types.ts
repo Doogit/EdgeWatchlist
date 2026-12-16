@@ -31,6 +31,9 @@ export const OPEN_HEAD_PARSER = "generic:open-head";
 export const SINGLE_POINT_PARSER = "generic:single-point";
 // IOS XR (2026-12-11): an unknown band for maintenance releases (third part 10 or more) in a bounded train.
 export const XR_MAINTENANCE_PARSER = "cisco:xr-maintenance";
+// U2.16 (D-47, 2026-12-16): the unreadable rule a hand-reviewed catalog `unverified_overrides` row adds to the CNA
+// entries of its products: the record leaves out versions the vendor's advisory calls affected.
+export const OVERRIDE_PARSER = "u2-16:override";
 export type Status = (typeof STATUSES)[number];
 
 export const RULE_KINDS = [
