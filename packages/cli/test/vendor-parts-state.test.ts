@@ -21,13 +21,18 @@ async function runRow(dir: string, store: Store, at: Date): Promise<CheckItem[]>
   return r.result.devices[0].items;
 }
 
-// Replace the fortinet vendor file with a 2-part set built from it, after `change`.
-async function toParts(store: Store, change: (f: Json) => void) {
+// Replace the fortinet vendor file with a 2-part set built from it, after `change`. `xFirst` puts CVE_X alone in
+// part 1, so the sweep must read more than the last part.
+async function toParts(store: Store, change: (f: Json) => void, xFirst = false) {
   const index = decode(store.read(LOCAL_INDEX) as Uint8Array);
   const i = index.files.findIndex((f: Json) => f.kind === "vendor" && f.name === "fortinet");
   const file = decode(store.read(index.files[i].path) as Uint8Array);
   change(file);
-  const halves = [file.cves.slice(0, 1), file.cves.slice(1)];
+  const isX = (c: Json) => c.id === CVE_X;
+  const halves = xFirst
+    ? [file.cves.filter(isX), file.cves.filter((c: Json) => !isX(c))]
+    : [file.cves.slice(0, 1), file.cves.slice(1)];
+  if (xFirst) assert.ok(halves[0].length === 1 && halves[1].length > 0, "CVE_X alone in part 1, others in part 2");
   const entries: Json[] = [];
   for (const [k, cves] of halves.entries()) {
     const n = k + 1;
@@ -63,8 +68,9 @@ function cleanup(dir: string): void {
 const vanished = (items: CheckItem[]) => items.filter((i) => i.code === "record_vanished").map((i) => i.cve);
 const day = (n: number) => new Date(Date.UTC(2026, 11, 10 + n, 10));
 
-for (const [name, change, want] of [
+for (const [name, change, want, xFirst] of [
   ["(+) kept in a part: not vanished", (_f: Json) => {}, []],
+  ["(+) kept alone in part 1 of 2: not vanished", (_f: Json) => {}, [], true],
   [
     "(-) dropped from every part: vanished",
     (f: Json) => {
@@ -90,7 +96,7 @@ for (const [name, change, want] of [
         first.some((i) => i.cve === CVE_X && (i.verdict === "affected" || i.verdict === "unverified")),
         JSON.stringify(first.map((i) => [i.cve, i.verdict])),
       );
-      await toParts(store, change as (f: Json) => void);
+      await toParts(store, change as (f: Json) => void, xFirst === true);
       const items = await runRow(dir, store, day(1));
       assert.deepEqual(vanished(items), want, JSON.stringify(items.map((i) => [i.cve, i.verdict, i.code])));
     } finally {
