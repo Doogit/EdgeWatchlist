@@ -998,6 +998,8 @@ Deno.test("U4.7 r9 C-N3 (-) a history failure says where the output files stand:
     assert.ok(early.includes("The output files were not changed"), early);
     const late = await attempt({ write: () => ({ history: { rows: [], get: () => undefined }, commit: () => Promise.reject(new StateError("the history file of the client on line 2 changed during the run")) }) });
     assert.ok(late.includes("The output files were written before the history failed"), late);
+    // r19 K-N1: it also says where the written files are.
+    assert.ok(late.includes(`Output: ${dir}/state/output`), late);
     // A non-StateError failure while saving: earlier clients may be saved.
     const other = await attempt({ write: () => ({ history: { rows: [], get: () => undefined }, commit: () => Promise.reject(new Error("disk")) }) });
     assert.ok(other.includes("check: the history was not saved") && other.includes("earlier client may be saved"), other);
@@ -1537,6 +1539,26 @@ Deno.test("U4.7 r18 C-S1 (-) the file's client takes the canonical spelling when
   assert.equal(f.length, 1, "one file for the client");
   assert.equal(f[0].client, "Acme");
   assert.equal((f[0].json as Json).client, "Acme");
+});
+
+Deno.test("U4.7 r19 C-S1/C-N1 (-) output keys a failed row like the parser: the client spelling a merge warning names is the one in the file", async () => {
+  const long = "d".repeat(500);
+  const cases: { name: string; row: string; keyed: boolean }[] = [
+    { name: "blank device", row: 'ACME,,Fortinet,FortiOS,7.2.5,,,', keyed: false },
+    { name: "device with a line break", row: 'ACME,"fw\nx",Fortinet,FortiOS,7.2.5,,,', keyed: true },
+    { name: "over-long device", row: `ACME,${long},Fortinet,FortiOS,7.2.5,,,`, keyed: false },
+  ];
+  for (const c of cases) {
+    const res = await result([HEADER, "Acme,fw-edge-01,Fortinet,FortiOS,7.2.5,60F,yes,high", c.row]);
+    const merged = res.warnings.filter((w) => w.code === "client_spelling_merged").length;
+    assert.equal(merged > 0, c.keyed, `${c.name}: the parser warns only when it keyed the row`);
+    const files = await buildClientFiles(res, await header());
+    const f = files.filter((x) => x.client !== null && x.client.toLowerCase() === "acme");
+    assert.equal(f.length, 1, `${c.name}: one file`);
+    const rows = (f[0].json as Json).input_rows as Json[];
+    const shown = rows.filter((x) => x.line === 3).map((x) => x.client);
+    assert.deepEqual(shown, [c.keyed ? "Acme" : "ACME"], `${c.name}: spelling matches the warning`);
+  }
 });
 
 Deno.test("U4.7 r5 K-S14 (+) CSV: each data column carries its own value, and data_as_of is the last ingest, not the index time", async () => {
