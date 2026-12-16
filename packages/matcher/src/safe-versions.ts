@@ -152,8 +152,26 @@ const worse = (a: Cause | undefined, b: Cause | undefined): Cause | undefined =>
   return CVE_RANK[a.cause] <= CVE_RANK[b.cause] ? a : b;
 };
 
+// One train's exact-rule causes in one build: status -> value -> cause. An exact rule's cause depends only on its
+// status, its value, the train and the vendor (ruleCause never reads scopedTrains for it), and a vendor that lists
+// every affected release repeats the same values across its CVEs, so each is worked out once per train, not once
+// per rule (2 s CPU limit, Cisco IOS XE). Nested maps: a lookup builds no key string.
+type ExactCauses = Map<string, Map<string, Cause | undefined>>;
+
+function cachedCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[], exact: ExactCauses): Cause | undefined {
+  if (typeof rule !== "object" || rule === null || rule.kind !== "exact" || typeof rule.value !== "string" || typeof rule.status !== "string") {
+    return ruleCause(rule, t, vendor, scopedTrains);
+  }
+  let byValue = exact.get(rule.status);
+  if (!byValue) exact.set(rule.status, (byValue = new Map()));
+  if (byValue.has(rule.value)) return byValue.get(rule.value);
+  const c = ruleCause(rule, t, vendor, scopedTrains);
+  byValue.set(rule.value, c);
+  return c;
+}
+
 // What one CVE says about train t; undefined when it does not mention t (D-21: never read as clear).
-function cveCause(entries: NormalizedEntry[], t: Train | undefined, vendor: string): Cause | undefined {
+function cveCause(entries: NormalizedEntry[], t: Train | undefined, vendor: string, exact: ExactCauses): Cause | undefined {
   if (!Array.isArray(entries) || entries.length === 0 || !t) return { cause: "unparsed" };
   let out: Cause | undefined;
   for (const e of entries) {
@@ -162,7 +180,7 @@ function cveCause(entries: NormalizedEntry[], t: Train | undefined, vendor: stri
     }
     if (e.defaultStatus === "affected") out = worse(out, { cause: "no_fix" });
     const scoped = e.rules.filter((r) => r?.kind === "range" && r.lo === undefined && typeof r.prefix === "string").map((r) => r.prefix as string);
-    for (const r of e.rules) out = worse(out, ruleCause(r, t, vendor, scoped));
+    for (const r of e.rules) out = worse(out, cachedCause(r, t, vendor, scoped, exact));
   }
   // A CVE's own cause is its worst: an exact listing only counts when it has no fix in the train.
   return out;
@@ -303,7 +321,8 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
 
   return [...names].sort(cmpTrain).map((train): SafeVersionRow => {
     const range = trainRange(train);
-    const causes = cves.map((c) => cveCause(c.entries, range, product.vendor)).filter((c): c is Cause => c !== undefined);
+    const exact: ExactCauses = new Map(); // this train only, so nothing outlives the build
+    const causes = cves.map((c) => cveCause(c.entries, range, product.vendor, exact)).filter((c): c is Cause => c !== undefined);
     let status: SafeVersionStatus;
     let fix: Fix | undefined;
     if (input.unmappedCount !== 0) status = "unmapped";
