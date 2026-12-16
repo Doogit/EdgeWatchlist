@@ -18,6 +18,8 @@ export interface DiffRecord {
 
 // U2.16: the parser id of the rule an override row adds (OVERRIDE_PARSER in src/types.ts).
 export const OVERRIDE_PARSER_ID = "u2-16:override";
+// U2.17: the fixed text of the unlisted ASA/FTD build reason.
+export const HOT_FIX_REASON = /; Cisco leaves ASA and FTD hot-fix builds out of these lists\. Check the advisory\.$/;
 
 export interface Violation {
   record: DiffRecord;
@@ -129,7 +131,8 @@ export const FAMILIES: Family[] = [
     vendor: "Cisco",
     product: "Cisco Adaptive Security Appliance (ASA) Software",
     // U2.10f: "X15.2.4." (trailing dot, CVE-2026-76435) and "5.1.0 (LD)" (spaced note, CVE-2022-20939).
-    values: ["9.23.1", "9.23.1.7", "9.16.2.7", "9.16.2", "9.16.3", "11.5(4)", "11.5(4)SU2", "14SU2a", "14", "X8.5.2", "9.23", "X15.2.4.", "X15.2.4", "5.1.0 (LD)", "5.1.0"],
+    // U2.17: a listed base with interim builds and an unlisted hot fix (CVE-2026-20154: 9.20.4, 9.20.4.14, 9.20.4.235).
+    values: ["9.23.1", "9.23.1.7", "9.16.2.7", "9.16.2", "9.16.3", "11.5(4)", "11.5(4)SU2", "14SU2a", "14", "X8.5.2", "9.23", "X15.2.4.", "X15.2.4", "5.1.0 (LD)", "5.1.0", "9.20.4", "9.20.4.14", "9.20.4.235"],
   },
   {
     // U2.10f: exacts that are lists, wildcards, range words, spaced "v" prefixes, trailing punctuation or spaced notes.
@@ -309,15 +312,18 @@ const shapeOf = (rec: DiffRecord, version: string, nv7: Verdict, nv8: Verdict): 
 
 // No allowed moves (U2.10e review r11): every pair where NV7 is weaker and NV8 clearer is a violation.
 // `reached`: pairs whose NV8 verdict comes from the U2.16 override rule (so the check reaches the changed code).
-export function compare(rec: DiffRecord, versions = installedFor(rec)): { pairs: number; violations: Violation[]; reached: number } {
+// `hotFix`: pairs whose NV8 verdict is U2.17's unlisted ASA/FTD build (the same purpose).
+export function compare(rec: DiffRecord, versions = installedFor(rec)): { pairs: number; violations: Violation[]; reached: number; hotFix: number } {
   const violations: Violation[] = [];
   const verdicts = verdictsFor(rec);
   let reached = 0;
+  let hotFix = 0;
   for (const version of versions) {
     const [nv7, nv8] = verdicts(version);
     if (nv8.rule?.parser === OVERRIDE_PARSER_ID) reached++;
+    if (HOT_FIX_REASON.test(nv8.reason)) hotFix++;
     if (!WEAKER.includes(nv7.status) || !CLEARER.includes(nv8.status)) continue;
     violations.push({ record: rec, version, nv7, nv8, shape: shapeOf(rec, version, nv7, nv8) });
   }
-  return { pairs: versions.length, violations, reached };
+  return { pairs: versions.length, violations, reached, hotFix };
 }
