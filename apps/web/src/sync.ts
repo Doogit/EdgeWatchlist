@@ -400,3 +400,27 @@ export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
     };
   }
 }
+
+// P-4 (U6.3): the page's sync as a whole has a deadline, and the user can cancel it. Either one aborts the
+// request in flight and ends in ok: false with the reason, so every result is unverified.
+export async function syncWithDeadline(deps: SyncDeps, opts: { deadlineMs: number; signal?: AbortSignal }): Promise<SyncResult> {
+  const ac = new AbortController();
+  let why = "";
+  const stop = (reason: string) => {
+    if (ac.signal.aborted) return;
+    why = reason;
+    ac.abort();
+  };
+  const ended = new Promise<SyncResult>((resolve) => ac.signal.addEventListener("abort", () => resolve({ ok: false, reason: why }), { once: true }));
+  const timer = setTimeout(() => stop(`the data download passed its deadline of ${Math.round(opts.deadlineMs / 1000)} s and was stopped`), opts.deadlineMs);
+  const onCancel = () => stop("the data download was cancelled");
+  if (opts.signal?.aborted) onCancel();
+  else opts.signal?.addEventListener("abort", onCancel, { once: true });
+  const fetchUntil: typeof fetch = (input, init) => deps.fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, ac.signal]) : ac.signal });
+  try {
+    return await Promise.race([syncPublishedData({ ...deps, fetch: fetchUntil }), ended]);
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", onCancel);
+  }
+}
