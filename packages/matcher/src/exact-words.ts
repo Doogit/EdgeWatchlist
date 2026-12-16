@@ -47,6 +47,9 @@ export const CISCO_SPACED_WORDS: ReadonlySet<string> = new Set([
   "mx", "on", "party", "patch", "roomos", "security", "stepupg", "su", "uccx", "update", "va",
 ]);
 
+// QNAP: no hosted exact writes a word alone, but a pre-release "5.2.0.2737 beta" is one release (U2.10e adversary r11).
+export const QNAP_SPACED_WORDS: ReadonlySet<string> = new Set(["beta"]);
+
 /** An exact value with a letter run standing alone that is not in `spaced` (no word may stand alone without a set). */
 export const hasUnknownSpacedWord = (value: string, spaced: ReadonlySet<string> = new Set()): boolean =>
   value.split(/\s+/).some((t) => /^[A-Za-z]+$/.test(t) && !spaced.has(t.toLowerCase()));
