@@ -97,19 +97,23 @@ const UNREAD_EXACT_PARTS = [
   // "2.3.5.5-70026-HF51" is one release.
   String.raw`\.\d+-[A-Za-z]?\d+[A-Za-z]*(?:\s*-\s*|[\s_+])[A-Za-z]?\d`,
   // A second release written as its suffix only: a letter suffix and number, a joiner, and the same suffix and a
-  // number ("15.2(4)M1-M5", "12.2(33)SXI1 SXI5", "12.0.1 SR1-SR3", "2.7.0 p1 p2", "7.0(3)I7(1)-I7(9)"); a letter
-  // range ("17.3.1a-c", "17.3.1a+c", "17.3.1a-1c"); a bracket, an optional suffix, then a bracket
-  // ("9.8(4.10)-(4.40)", "15.2(4)M1-(4)M5"). Cisco "12.5(1)SU ES1", "11.2.3 MSR1-1" and "11-0-1MSR1-1" are one
-  // release each. Not caught: a second release with another suffix ("12.2(33)SXI1-SXJ1").
-  String.raw`(?<suffix>[A-Za-z]+)\d.*?(?:\s*-\s*|[\s_+])\k<suffix>\d`,
+  // number, spaced or not ("15.2(4)M1-M5", "12.2(33)SXI1 SXI5", "12.0.1 SR1-SR3", "2.7.0 p1 p2",
+  // "7.0(3)I7(1)-I7(9)", "3.3 Patch1 - Patch 3"); a letter range ("17.3.1a-c", "17.3.1a+c", "17.3.1a-1c"); a
+  // bracket, an optional suffix, then a bracket ("9.8(4.10)-(4.40)", "15.2(4)M1-(4)M5"). Cisco "12.5(1)SU ES1",
+  // "11.2.3 MSR1-1" and "11-0-1MSR1-1" are one release each. Not caught: a second release with another suffix
+  // ("12.2(33)SXI1-SXJ1").
+  String.raw`(?<suffix>[A-Za-z]+)\d.*?(?:\s*-\s*|[\s_+])\k<suffix>\s*\d`,
   String.raw`\d[A-Za-z](?:\s*-\s*|[_+])\d?[A-Za-z](?![A-Za-z])`,
   String.raw`\)[A-Za-z\d]*(?:\s*-\s*|[\s_+])\(`,
-  // A second release as a spaced word and a number: a word, a space, a number, a joiner, then a number with no dot
-  // after it, optionally after words ending in the same word ("3.3 Patch 1 - Patch 3",
-  // "12.1.3 Update 1-3", "3.1.0 Security Update 1 - Security Update 3", "RoomOS 10 - 11", "MX 18 MX 19"). Cisco
-  // "3.3 Patch 2", "12.5.9 Update 2", "Connector 3 Jan 2023", "Connector 3-May 2023" and "21.sp1 ap375355", and
-  // SonicWall "SMA 100 10.2.1.13-72" (a dotted run second), are one release each.
-  String.raw`(?<sw>[A-Za-z]+)\s+\d+(?:\s*-\s*|[\s_+])(?:(?:[A-Za-z]+\s+)*\k<sw>\s+)?\d+(?![\d.])`,
+  // A second release after a spaced word and a number: a word, a space, a run (one letter may follow), a joiner (a
+  // space, or spaces round "-", "_" or "+", one or more), then a digit, optionally after words ending in the same
+  // word, spaced or glued ("3.3 Patch 1 - Patch 3", "12.1.3 Update 1-3", "3.3 Patch 1 + 3", "3.3 Patch 1 - Patch3",
+  // "3.1.0 Security Update 1 - Security Update 3", "RoomOS 10 - 11", "MX 18 MX 19", "12.5(1) SU 1 - 12.5(1) SU 3",
+  // "3.0 Patch 1 - 3.0 Patch 3", "RoomOS 10.0 - RoomOS 11.0"). Cisco "3.3 Patch 2", "12.5.9 Update 2",
+  // "Connector 3 Jan 2023", "Connector 3-May 2023" and "21.sp1 ap375355" are one release each. It also matches
+  // SonicWall "SMA 100 10.2.1.13-72", which the word rule leaves unread already. Not caught: another word on the
+  // right ("3.3 Patch 1 - Update 3"); "Connector 3-May 2023" is one release.
+  String.raw`(?<sw>[A-Za-z]+)\s+\d+[\d.]*[A-Za-z]?(?:\s*[-_+]+\s*|\s+)(?:(?:[A-Za-z]+\s+)*\k<sw>\s*)?\d`,
   // A range or a three-part run inside brackets ("7.0.(1-6)", "7.0.1(7.0.6)"). Cisco "10.1(1.9)" has two parts.
   String.raw`\([^()]*\d\s*-\s*\d[^()]*\)`,
   String.raw`\([^()]*\d\.\d+\.\d[^()]*\)`,
