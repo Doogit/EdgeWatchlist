@@ -831,6 +831,8 @@ test("(+) PR review r1 tests S1: WatchGuard 'Update N' alone has no real record,
     assertUnread(e, value);
     assertUnread(e, "12.1.4");
   }
+  // PR review r1 tests S1: WatchGuard 'Update' alone has no real record, so it fails safe.
+  for (const value of ["12.5.9 Update 2", "v12.5.9 Update 2"]) assertUnread(synth("WatchGuard", "Fireware OS", [affected(value)], "unaffected"), "12.1.4");
   assertUnread(synth("WatchGuard", "Fireware OS", [affected("12.1.3 Update 1")]), "12.1.3 Update 2");
   assertUnread(synth("WatchGuard", "Fireware OS", [affected("12.1.3 patch 1")]), "12.1.3");
   assertUnread(synth("Cisco", "Cisco IOS XE Software", [affected("1.2.3 EA")]), "1.2.3");
@@ -953,8 +955,6 @@ test("(-) adversary r5: one release with a spaced word and a number stays equali
     assert.equal(status(e, value), "affected", `${value} matches itself`);
     assert.equal(status(e, other), "not_affected", `${other} against ${value}`);
   }
-  // PR review r1 tests S1: WatchGuard 'Update' alone has no real record, so it fails safe.
-  for (const value of ["12.5.9 Update 2", "v12.5.9 Update 2"]) assertUnread(synth("WatchGuard", "Fireware OS", [affected(value)], "unaffected"), "12.1.4");
 });
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1062,7 +1062,7 @@ for (const [group, vendor, value, installed] of ADV7_SHAPES) {
   });
 }
 
-test("(+) adversary r7 N3: one release with a lead word and a build or model number is unread by design (known limit, fails safe)", () => {
+test("(pin) adversary r7 N3: one release with a lead word and a build or model number is unread by design (known limit, fails safe)", () => {
   for (const value of ["Agent 5.1.2-1", "Cisco 20.3.2_925", "MX 64 18.107.2", "Cisco 8000 7.3.2"]) {
     const e = synth("Cisco", "Cisco IOS XE Software", [affected(value)], "unaffected");
     assertUnread(e, value);
@@ -1188,6 +1188,8 @@ const KNOWN_LIMITS: [Vendor4, string, string][] = [
   ["Fortinet", "7.0x", "7.0.3"],
   ["Fortinet", "by7.0.6", "7.0.5"],
   ["Fortinet", "see7.0.6", "7.0.5"],
+  ["Fortinet", "as7.0.6", "7.0.5"],
+  ["Fortinet", "de7.0.6", "7.0.5"],
   ["Fortinet", "7.0.6be", "7.0.5"],
   ["Cisco", "7.0 et 8.0", "7.5"],
   ["Cisco", "7.0 on 8.0", "7.5"],
