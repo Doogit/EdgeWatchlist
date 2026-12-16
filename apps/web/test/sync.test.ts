@@ -389,6 +389,17 @@ test("an index whose data files add up to more than the page's MAX_TOTAL_BYTES f
   const { r, calls } = await run(files);
   failed(r, /add up to more than/);
   assert.equal(calls.length, 1);
+  // U3.12: part bytes count toward the total too.
+  const parts = published((_i, _f, e) => {
+    for (let n = 1; n <= 4; n++) {
+      const h = n.toString(16).repeat(64);
+      const name = `big.p${n}`;
+      e.push({ kind: "vendor-part", name, path: `v1/vendor-parts/${name}.${h.slice(0, 16)}.json`, sha256: h, bytes: MAX_DATA_BYTES, vendor: "big", part: n, parts: 4 });
+    }
+  });
+  const p = await run(parts);
+  failed(p.r, /add up to more than/);
+  assert.equal(p.calls.length, 1);
 });
 
 test("outside a secure context (no crypto.subtle) the sync fails with a reason and fetches nothing", async () => {
