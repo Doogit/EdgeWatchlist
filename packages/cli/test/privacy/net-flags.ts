@@ -199,6 +199,7 @@ export const RELEASE_BUILD_JOB: Yaml = {
       name: "Compile four targets, twice",
       env: {
         DENO_DL: `${expr("runner.temp")}/deno-dl`,
+        OTEL_DENO: "",
       },
       run: [
         "set -euo pipefail",
@@ -221,7 +222,7 @@ export const RELEASE_BUILD_JOB: Yaml = {
         "done",
         "same=yes",
         "{",
-        '  echo "## Reproducible build (each target compiled twice)"',
+        '  echo "## Build comparison (each target compiled twice on this runner; hashes compared and recorded, a difference does not fail the build)"',
         "  echo",
         '  echo "| Binary | First sha256 | Second sha256 | Result |"',
         '  echo "|---|---|---|---|"',
@@ -430,9 +431,9 @@ export const RELEASE_SMOKE_JOB: Yaml = {
         "# A clean profile (no XDG dirs from the runner) holding only the release smoke data folder.",
         'home="$RUNNER_TEMP/ew-home"',
         'case "$RUNNER_OS" in',
-        '  Linux) data="$home/.local/share/edge-watchlist" ;;',
-        '  macOS) data="$home/Library/Application Support/EdgeWatchlist/data" ;;',
-        '  Windows) data="$home/EdgeWatchlist/data" ;;',
+        '  Linux) data="$home/.local/share/edge-watchlist"; state="$home/.local/state/edge-watchlist" ;;',
+        '  macOS) data="$home/Library/Application Support/EdgeWatchlist/data"; state="$home/Library/Application Support/EdgeWatchlist/state" ;;',
+        '  Windows) data="$home/EdgeWatchlist/data"; state="$home/EdgeWatchlist/state" ;;',
         '  *) echo "unknown runner OS $RUNNER_OS" >&2; exit 1 ;;',
         "esac",
         'mkdir -p "$data"',
@@ -448,13 +449,20 @@ export const RELEASE_SMOKE_JOB: Yaml = {
         "want=$(sed -nE 's/^export const CLI_VERSION = \"([^\"]+)\";$/\\1/p' packages/cli/src/version.ts)",
         '[ -n "$want" ]',
         '[ "$version" = "edge-watchlist $want" ]',
+        "# On a tag push the tag must name the version the binary reports, so a release never ships another one.",
+        'if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$want" ]; then',
+        '  echo "tag $GITHUB_REF_NAME does not match CLI_VERSION $want in packages/cli/src/version.ts" >&2',
+        "  exit 1",
+        "fi",
         "status=0",
-        'cli check --inventory packages/cli/test/fixtures/csv/example.csv >"$RUNNER_TEMP/check.stdout" 2>"$RUNNER_TEMP/check.stderr" || status=$?',
+        'cli check --inventory packages/cli/test/fixtures/release-smoke/example.csv >"$RUNNER_TEMP/check.stdout" 2>"$RUNNER_TEMP/check.stderr" || status=$?',
         'cat "$RUNNER_TEMP/check.stdout" "$RUNNER_TEMP/check.stderr"',
         '[ "$status" = 0 ]',
         "# Only the printed output folder is normalised (its path differs per machine), as in release-smoke.test.ts.",
         "sed -E 's/^Output: .+ \\(([0-9]+) files\\)\\.$/Output: <state>\\/output (\\1 files)./' \"$RUNNER_TEMP/check.stdout\" | diff -u packages/cli/test/fixtures/release-smoke/example.stdout -",
         'diff -u packages/cli/test/fixtures/release-smoke/example.stderr "$RUNNER_TEMP/check.stderr"',
+        "# The output folder holds exactly the golden file names (one JSON and one CSV per client).",
+        "(cd \"$state/output\" && printf '%s\\n' *) | diff -u packages/cli/test/fixtures/release-smoke/example.files -",
         "",
       ].join("\n"),
     },
@@ -467,7 +475,7 @@ const SMOKE_USES = new Set(["actions/checkout@3d3c42e5aac5ba805825da76410c181273
 const RELEASE_JOB_KEYS = new Set(["name", "needs", "runs-on", "timeout-minutes", "permissions", "env", "steps"]);
 const RELEASE_STEP_KEYS = new Set(["name", "uses", "with", "run", "env", "working-directory"]);
 const RELEASE_JOB_ENV = new Set(["NO_COLOR", "DENO_NO_UPDATE_CHECK"]);
-const RELEASE_STEP_ENV = new Set(["DENO_DL", "CONTROL_DIR"]);
+const RELEASE_STEP_ENV = new Set(["DENO_DL", "CONTROL_DIR", "OTEL_DENO"]);
 const RELEASE_USES = new Set([
   "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
   "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",

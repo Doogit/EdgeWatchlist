@@ -1,18 +1,28 @@
 // U4.9b: the golden output for release.yml's smoke job. fixtures/release-smoke/data is a synced data
 // folder (the check test store: published sample files from schemas/v1/fixtures plus the check
-// catalog); example.stdout and example.stderr are what `check --inventory fixtures/csv/example.csv`
-// prints over it. The smoke job runs each built binary on the same folder and compares its output
-// with these files; here the same run goes through the source, so the binary, the source and the
-// golden cannot drift apart. Both reset `last_ingest_at` to the run time (the data is refused when
-// older than 24 hours) and normalise only the printed output folder path (it differs per machine).
+// catalog); example.stdout and example.stderr are what `check --inventory
+// fixtures/release-smoke/example.csv` prints over it, and example.files lists the output folder's
+// file names. The CSV gives every verdict kind: affected, unverified, not affected and not listed.
+// The smoke job runs each built binary on the same folder and compares its output with these files;
+// here the same run goes through the source, so the binary, the source and the golden cannot drift
+// apart. Both reset `last_ingest_at` to the run time (the data is refused when older than 24 hours)
+// and normalise only the printed output folder path (it differs per machine).
+//
+// Regenerating the golden: the files were written by hand from a run of the source (`deno run
+// src/main.ts --state-dir <empty dir> check --inventory test/fixtures/release-smoke/example.csv`
+// over a copy of data/ with last_ingest_at set to now), and each count was checked by hand against
+// the CSV rows and the vendor files in data/. Regenerate them the same way only when check's
+// printed output, the output file naming, the CSV or the check test store changes on purpose, and
+// check the new counts by hand again; a diff from any other change is a regression.
 import { strict as assert } from "node:assert";
+import { fileURLToPath } from "node:url";
 import { run } from "../src/commands/check.ts";
 import { LOCAL_INDEX } from "../src/sync.ts";
 import { checkStore } from "./check-fixtures.ts";
 
 const FIXTURE = new URL("./fixtures/release-smoke/", import.meta.url);
 const DATA = new URL("data/", FIXTURE);
-const CSV = new URL("./fixtures/csv/example.csv", import.meta.url);
+const CSV = new URL("example.csv", FIXTURE);
 
 // The same two rewrites as the smoke step in release.yml.
 export const freshen = (index: string, now: Date): string =>
@@ -66,7 +76,7 @@ Deno.test("release smoke fixture: check on the example CSV prints the golden out
     };
     let code: number;
     try {
-      code = await run(["--inventory", CSV.pathname.replace(/^\/([A-Za-z]:)/, "$1")], { data, state: `${tmp}/state`, config: `${tmp}/config` });
+      code = await run(["--inventory", fileURLToPath(CSV)], { data, state: `${tmp}/state`, config: `${tmp}/config` });
     } finally {
       console.log = o;
       console.error = e;
@@ -74,6 +84,9 @@ Deno.test("release smoke fixture: check on the example CSV prints the golden out
     assert.equal(code, 0);
     assert.equal(normalise(out), Deno.readTextFileSync(new URL("example.stdout", FIXTURE)));
     assert.equal(err, Deno.readTextFileSync(new URL("example.stderr", FIXTURE)));
+    // The output folder holds exactly the golden file names (one JSON and one CSV per client).
+    const names = [...Deno.readDirSync(`${tmp}/state/output`)].map((e) => e.name).sort();
+    assert.equal(`${names.join("\n")}\n`, Deno.readTextFileSync(new URL("example.files", FIXTURE)));
   } finally {
     await Deno.remove(tmp, { recursive: true });
   }

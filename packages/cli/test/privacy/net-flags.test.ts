@@ -767,8 +767,18 @@ Deno.test("release.yml: the build job compiles twice and records the comparison"
   assert.ok(step?.run, "the compile step");
   assert.match(step.run, /for dir in dist "\$RUNNER_TEMP\/rebuild"; do/);
   assert.match(step.run, /cmp -s/);
-  assert.match(step.run, /Reproducible build/);
+  // Compared and recorded only (the unit spec): the summary must not claim a reproducible build.
+  assert.match(step.run, /## Build comparison .*hashes compared and recorded, a difference does not fail the build/);
+  assert.doesNotMatch(step.run, /Reproducible/i);
   assert.match(step.run, /GITHUB_STEP_SUMMARY/);
+});
+
+// R1 privacy-3: deno compile bakes OTEL_DENO into the binary, which would then send console output
+// over OTLP without --allow-net, so the compile step sets it empty whatever the runner holds.
+Deno.test("release.yml: the compile step sets OTEL_DENO empty", () => {
+  const doc = parseYamlSubset(read("../../../../.github/workflows/release.yml")) as { jobs: { build: { steps: { name?: string; env?: Record<string, string> }[] } } };
+  const step = doc.jobs.build.steps.find((s) => s.name === "Compile four targets, twice");
+  assert.equal(step?.env?.OTEL_DENO, "");
 });
 
 // U4.9b: the smoke job runs each binary on its own OS runner, is pinned whole, and gates publish.
@@ -788,6 +798,12 @@ Deno.test("release.yml: the smoke job is pinned, covers the four targets on thei
   assert.match(smokeRun, /version=\$\(cli --version\)/);
   assert.match(smokeRun, /diff -u packages\/cli\/test\/fixtures\/release-smoke\/example\.stdout -/);
   assert.match(smokeRun, /diff -u packages\/cli\/test\/fixtures\/release-smoke\/example\.stderr /);
+  assert.match(smokeRun, /cli check --inventory packages\/cli\/test\/fixtures\/release-smoke\/example\.csv /);
+  assert.match(smokeRun, /\| diff -u packages\/cli\/test\/fixtures\/release-smoke\/example\.files -/);
+  // R1 supplychain-1: on a tag push the tag must be v<CLI_VERSION>, checked before publish (which needs smoke).
+  const tagCheck = 'if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$want" ]; then';
+  assert.ok(smokeRun.includes(`${tagCheck}\n  echo "tag $GITHUB_REF_NAME does not match`), "tag check");
+  assert.ok(smokeRun.indexOf("want=$(sed") < smokeRun.indexOf(tagCheck), "the tag check reads CLI_VERSION first");
   const path = ".github/workflows/release.yml";
   assert.deepEqual(checkSources(goodJson, ciWith(), { [path]: real }), []);
   const pinned = /release\.yml: job smoke: not the pinned release smoke job/;
