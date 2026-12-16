@@ -38,6 +38,12 @@ Deno.test("--version prints the CLI version and returns 0 (U4.9b)", async () => 
   assert.equal(r.err, "");
 });
 
+Deno.test("nit: --help shows check's --inventory and --strict options", async () => {
+  const r = await capture(["--help"]);
+  assert.ok(r.out.includes("check --inventory <file.csv> [--strict]"), r.out);
+  assert.ok(/--strict\s+\S/.test(r.out), "--strict is explained");
+});
+
 Deno.test("no args prints usage and returns 1", async () => {
   const r = await capture([]);
   assert.equal(r.code, 1);

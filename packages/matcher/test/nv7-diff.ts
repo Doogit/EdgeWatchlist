@@ -73,6 +73,12 @@ export const FAMILIES: Family[] = [
       "4.4.0.17",
       "5.1.8.2823_1",
       "5.1.8.2823_20240712",
+      // U2.10f: a wildcard part beyond a trailing ".x" (CVE-2023-34974), and spellings the profile does not read.
+      "c5.x.x",
+      "c5.1.0",
+      "5.2.0.2737 beta bld 20240101",
+      "5.2.0.2737 build 20240101.1",
+      "5.2.0.2737",
     ],
   },
   {
@@ -117,7 +123,31 @@ export const FAMILIES: Family[] = [
   {
     vendor: "Cisco",
     product: "Cisco Adaptive Security Appliance (ASA) Software",
-    values: ["9.23.1", "9.23.1.7", "9.16.2.7", "9.16.2", "9.16.3", "11.5(4)", "11.5(4)SU2", "14SU2a", "14", "X8.5.2", "9.23"],
+    // U2.10f: "X15.2.4." (trailing dot, CVE-2026-76435) and "5.1.0 (LD)" (spaced note, CVE-2022-20939).
+    values: ["9.23.1", "9.23.1.7", "9.16.2.7", "9.16.2", "9.16.3", "11.5(4)", "11.5(4)SU2", "14SU2a", "14", "X8.5.2", "9.23", "X15.2.4.", "X15.2.4", "5.1.0 (LD)", "5.1.0"],
+  },
+  {
+    // U2.10f: exacts that are lists, wildcards, range words, spaced "v" prefixes, trailing punctuation or spaced notes.
+    vendor: "Fortinet",
+    product: "FortiOS",
+    values: [
+      "7.2.1, 7.2.0, 7.0.6",
+      "7.2.1; 7.2.0",
+      "7.x.x",
+      "7.4.x.x",
+      "7.4.x",
+      "upto 7.4.3",
+      "7.4.3 onwards",
+      "v 7.4.3",
+      "v7.4.3",
+      "7.0-",
+      "7.0+",
+      "6.2.0.",
+      "7.2.0 (GA)",
+      "7.4.3",
+      "7.2.0",
+      "7.0",
+    ],
   },
   {
     vendor: "Ubiquiti Inc",

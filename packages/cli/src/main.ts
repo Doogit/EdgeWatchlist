@@ -32,6 +32,10 @@ Commands:
   check           match an inventory against the data
   ack             acknowledge a finding
   safe-versions   list the lowest version with no listed CVE per product and train (refuses stale data)
+
+check --inventory <file.csv> [--strict]
+  --inventory <file.csv>   the inventory to check (required)
+  --strict                 exit 2 when anything is unverified (exit 1 still wins)
 `;
 
 const os = Deno.build.os === "windows" ? "windows" : Deno.build.os === "darwin" ? "darwin" : "linux";
