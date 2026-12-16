@@ -33,3 +33,38 @@ test("U3.10 every product has a non-empty trains[]", () => {
       assert.ok(Array.isArray(p.trains) && p.trains.length > 0, `${id}: trains[] missing or empty`);
     }
 });
+
+// Pins which products carry checked rows and which trains they name (review r2 nit), so a row silently dropped
+// back to "*" or a train lost in an edit fails here, not only in a source re-check.
+const DATED: Record<string, string[]> = {
+  "cisco/cisco-secure-firewall-threat-defense-ftd-software": ["7.7", "7.3", "7.2", "7.1", "7.0", "6.7", "6.6", "6.5", "6.4", "6.3", "6.2", "6.1", "6.0"],
+  "cisco/cisco-secure-firewall-management-center-fmc": ["7.7", "7.3", "7.2", "7.1", "7.0", "6.7", "6.6", "6.5", "6.4", "6.3", "6.2", "6.1", "6.0", "5.4", "5.3"],
+  "fortinet/fortios": ["3.3", "3.4", "3.5", "3.6", "3.7", "4.0", "4.1", "4.2", "4.3", "5.0", "5.2", "5.4", "5.6", "6.0", "6.2", "6.4", "7.0", "7.2", "7.4", "7.6", "8.0"],
+  "pfsense/pfsense-ce": ["2.9", "2.8", "2.7", "2.6", "2.5", "2.4"],
+  "pfsense/pfsense-plus": ["26.07", "26.03", "25.11", "25.07", "24.11", "24.03", "23.09", "23.05", "23.01", "22.05", "22.01", "21.05", "21.02"],
+};
+
+test("U3.10 the checked products carry exactly their trains, and every other product only the '*' row", () => {
+  const seen: string[] = [];
+  for (const f of files)
+    for (const p of f.products) {
+      const id = `${f.vendor.slug}/${p.slug}`;
+      const trains = (p.trains ?? []).map((r) => r.train);
+      if (DATED[id]) {
+        seen.push(id);
+        assert.deepEqual([...trains].sort(), [...DATED[id]].sort(), `${id}: trains`);
+      } else assert.deepEqual(trains, ["*"], `${id}: only the '*' row`);
+    }
+  assert.deepEqual(seen.sort(), Object.keys(DATED).sort(), "every checked product is in the catalog");
+  // Spot pins from the sources (Fortinet EOS; Cisco 6.2 sub-releases differ, so no date; Netgate status only).
+  const row = (id: string, train: string) => {
+    const [v, s] = id.split("/");
+    return files.find((f) => f.vendor.slug === v)?.products.find((p) => p.slug === s)?.trains?.find((r) => r.train === train);
+  };
+  assert.deepEqual([row("fortinet/fortios", "7.4")?.status, row("fortinet/fortios", "7.4")?.eol_date], ["supported", "2028-11-11"]);
+  assert.deepEqual(
+    [row("cisco/cisco-secure-firewall-threat-defense-ftd-software", "6.2")?.status, row("cisco/cisco-secure-firewall-threat-defense-ftd-software", "6.2")?.eol_date],
+    ["end_of_life", null],
+  );
+  assert.deepEqual([row("pfsense/pfsense-ce", "2.9")?.status, row("pfsense/pfsense-ce", "2.9")?.eol_date], ["supported", null]);
+});

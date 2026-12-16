@@ -78,6 +78,19 @@ test("the publisher's real output validates against every 1.x schema of its kind
     for (const s of schemas) assert.deepEqual(validate(s, data), [], `${p.path} against ${s}`);
   }
   assert.deepEqual([...seen].sort(), ["catalog", "index", "safe-versions", "signals", "vendor"], "every published kind was checked");
+  // With the real catalog rows (U3.10), the output is 1.1 and a real train's row reaches safe-versions (review r2 nit).
+  const lastOf = (kind: string) => {
+    const p = [...w.puts].reverse().find((x) => kindOf(x.path) === kind);
+    assert.ok(p, `a ${kind} file was uploaded`);
+    return JSON.parse(textOf(p.body));
+  };
+  assert.equal(lastOf("catalog").schema_version, "1.1");
+  const sv = lastOf("safe-versions") as { schema_version: string; rows: { product: string; train: string; eol?: Record<string, unknown> }[] };
+  assert.equal(sv.schema_version, "1.1");
+  const real56 = (catalog[1].products.find((p) => p.slug === "fortios")?.trains ?? []).find((r) => r.train === "5.6");
+  assert.ok(real56, "the real fortinet file has a 5.6 row");
+  const { train: _t, ...eol56 } = real56;
+  assert.deepEqual(sv.rows.find((r) => r.product === "fortios" && r.train === "5.6")?.eol, eol56, "fortios 5.6 carries its real row");
 });
 
 // U3.11 (D-67, D-47): with catalog lifecycle rows, the publisher writes catalog 1.1 (trains, upgrade_url, hosts,
