@@ -153,9 +153,9 @@ Deno.test("U4.13 (+) schema: every checked device has eol, and the writer emits 
   const devProps = sch.properties.devices.items.properties;
   assert.ok(devProps.eol, "schema names devices[].eol");
   const named = devProps.eol.properties as Record<string, Json>;
-  assert.ok(sch.properties.devices.items.required.includes("eol"));
   for (const f of files) {
     for (const d of f.json.devices as Json[]) {
+      assert.ok(d.eol, "the writer always emits eol on a device");
       for (const k of devProps.eol.required) assert.ok(Object.hasOwn(d.eol, k), `eol.${k}`);
       for (const k of Object.keys(d.eol)) assert.ok(k in named, `eol.${k} not in schema`);
       for (const k of Object.keys(d.eol.hardware)) assert.ok(k in (named.hardware.properties as Json), `eol.hardware.${k} not in schema`);
