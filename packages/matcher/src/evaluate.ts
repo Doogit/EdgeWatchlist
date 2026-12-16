@@ -49,6 +49,8 @@ function compareBuilds(v: string, b: string, buildAware: boolean): number | "inc
   return compareVersions(vBuild, bBuild);
 }
 
+export const MAX_VERSION = 64;
+
 /**
  * An exact value that is not one release (UNREAD_EXACT, a word outside KNOWN_EXACT_WORDS, or a word standing alone
  * outside the profile's spaced words, or first outside its lead words), a word glued to the first run where the
@@ -56,7 +58,7 @@ function compareBuilds(v: string, b: string, buildAware: boolean): number | "inc
  * installed-version limit (D-22), is unread before any pattern runs, so a long value costs no backtracking.
  */
 export const unreadExact = (value: string, profile: Profile): boolean =>
-  value.length > 64 ||
+  value.length > MAX_VERSION ||
   UNREAD_EXACT.test(value) ||
   hasUnknownWord(value) ||
   hasUnknownSpacedWord(value, profile.spacedWords, profile.leadWords) ||
@@ -171,7 +173,6 @@ const unverifiedData = (why: string): Verdict => ({ status: "unverified", reason
 // D-22: the product's catalog pattern gates the verdict. No pattern, a pattern that does not compile,
 // or a version that does not match it is unverified; there is no way to skip the check.
 const BAD_FORMAT = "version format not recognised";
-export const MAX_VERSION = 64;
 
 // Above this many backtracking choices a pattern is refused (D-22). Worst case is about choices x 64 steps.
 const MAX_BACKTRACK_CHOICES = 10_000;
