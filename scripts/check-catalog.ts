@@ -133,7 +133,8 @@ function checkShape(j: unknown, todayUtc: string): string[] {
     else if (!hosts.includes(url.hostname)) out.push(`${path}: host "${url.hostname}" is not in vendor.hosts`);
   };
   const isDate = (s: unknown): s is string => {
-    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    // Year 0000 parses in JS but is no Postgres date, so the seed would refuse it.
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s) || s.startsWith("0000")) return false;
     const d = new Date(s);
     return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
   };

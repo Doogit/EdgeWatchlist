@@ -2,8 +2,10 @@
 -- supabase/tests/unverified-overrides.sql is the spec.
 --
 -- Deploy order: this migration first, then ingest-cves, ingest-kev and the worker (they read the overrides
--- from catalog_kev()), then the seed (seed.yml), which queues a re-parse of each listed CVE. A seed before
--- the functions are deployed would let an old worker re-parse the listed records without the override rule.
+-- from catalog_kev()), then the seed (seed.yml), which queues a re-parse of each listed CVE. Merging a
+-- catalog change starts seed.yml at once; hold that run until the functions are deployed. A seed before
+-- them lets an old worker re-parse the listed records without the override rule; the drift check at the
+-- end of seed_catalog finds those entries, so running seed.yml again after the deploy re-queues them.
 --
 -- Some vendor-filed records leave out versions that the vendor's advisory calls affected, so those versions
 -- read a clear not_affected. A hand-reviewed row in a vendor file (catalog/vendors/*.json
@@ -27,7 +29,10 @@
 --    that file. The result shape is unchanged. A row inserted, changed or removed re-parses its stored
 --    record as 0024 does for an attribution row: its entries get the stale marker version
 --    'unverified_override' and a renormalize_cve job is queued, under the same advisory lock (24001), taken
---    after the row writes and before the markers.
+--    after the row writes and before the markers (now on every seed). At the end, after the alias writes,
+--    a drift check marks and queues the same way each in-scope record with a listed CVE whose current CNA
+--    entry on a listed product lacks the override rule, or on another product carries it: an alias edit
+--    re-maps stored entries without a re-parse, and a worker older than 0026 re-parses without the rule.
 -- Everything else in seed_catalog is 0024's text unchanged; the changed lines are marked "0026".
 
 -- ============================================================ table
@@ -35,8 +40,8 @@ create table public.unverified_overrides (
   cve_id      text primary key check (cve_id ~ '^CVE-[0-9]{4}-[0-9]{4,}$'),
   vendor_id   bigint not null references public.vendors (id) on delete cascade,
   product_ids bigint[] not null check (pg_catalog.cardinality(product_ids) > 0),
-  reason      text not null check (pg_catalog.btrim(reason) <> ''),
-  evidence    text not null check (pg_catalog.btrim(evidence) <> ''),
+  reason      text not null check (pg_catalog.btrim(reason, E' \t\r\n') <> ''),
+  evidence    text not null check (pg_catalog.btrim(evidence, E' \t\r\n') <> ''),
   reviewed    date not null
 );
 alter table public.unverified_overrides enable row level security;
@@ -105,6 +110,7 @@ declare
   kev_version      bigint;
   ov_changed       text[];  -- 0026
   ov_more          text[];  -- 0026
+  ov_drift         text[];  -- 0026
 begin
   if p_catalog is null or jsonb_typeof(p_catalog) <> 'array' or jsonb_array_length(p_catalog) = 0 then
     raise exception 'seed_catalog: p_catalog must be a non-empty array';
@@ -137,8 +143,8 @@ begin
           raise exception 'seed_catalog: %.unverified_overrides[%]: needs string cve_id, reason, evidence and reviewed and an array products, and no other key', loc, aidx;
         end if;
         if ja->>'cve_id' !~ '^CVE-[0-9]{4}-[0-9]{4,}$'
-           or btrim(ja->>'reason') = ''
-           or btrim(ja->>'evidence') = ''
+           or btrim(ja->>'reason', E' \t\r\n') = ''
+           or btrim(ja->>'evidence', E' \t\r\n') = ''
            or ja->>'reviewed' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
            or not pg_input_is_valid(ja->>'reviewed', 'date')
            or jsonb_array_length(ja->'products') = 0
@@ -522,12 +528,14 @@ begin
   -- (the ops check's failed-jobs rule shows it until it is cleared).
   -- 0026: an override row change does the same with the marker 'unverified_override', under
   -- the same lock (catalog_kev()'s rev covers both kinds of row).
+  -- The attribution lock (see "attribution rev check" in 0024), taken after the row writes and
+  -- before the marker: a worker apply or descope in flight holds it shared, so the seed waits
+  -- for it to commit and the marker update below then sees its entries; one that starts after
+  -- this waits for the seed to commit and then fails its rev check (40001, retried).
+  -- 0026: taken on every seed, not only when a row changed, because the drift check at the end
+  -- marks records too, after the alias writes.
+  perform pg_catalog.pg_advisory_xact_lock(24001);
   if cardinality(kev_changed) > 0 or cardinality(ov_changed) > 0 then  -- 0026
-    -- The attribution lock (see "attribution rev check" in 0024), taken after the row writes and
-    -- before the marker: a worker apply or descope in flight holds it shared, so the seed waits
-    -- for it to commit and the marker update below then sees its entries; one that starts after
-    -- this waits for the seed to commit and then fails its rev check (40001, retried).
-    perform pg_catalog.pg_advisory_xact_lock(24001);
     select max(case when e.normalizer_version ~ '^[0-9]{1,9}$' then e.normalizer_version::bigint end)
       into kev_version from public.affected_entries e;
     with m as (
@@ -637,6 +645,39 @@ begin
     returning vendor_id)
   select coalesce(array_agg(vendor_id), '{}'), count(*) into ids, n_out_of_scope from w;
   touched := touched || ids;
+
+  -- 0026: drift check. The override rule is written into an entry's rules at parse time, by
+  -- product. An alias write above (its trigger re-maps stored entries in SQL, with no re-parse),
+  -- or a re-parse by a worker older than 0026, can leave a listed CVE's current CNA entry on a
+  -- listed product without the rule (a clear verdict that should be unverified), or an entry
+  -- on another product with it. Each such record is marked and queued as for a row change, so
+  -- any later seed heals it. Entries already marked stale are left to their queued re-parse.
+  select coalesce(array_agg(distinct e.cve_id), '{}') into ov_drift
+    from public.unverified_overrides o
+    join public.affected_entries e on e.cve_id = o.cve_id
+   where e.container = 'cna'
+     and e.normalizer_version ~ '^[0-9]{1,9}$'
+     and coalesce(e.product_id = any (o.product_ids), false)
+         is distinct from (e.rules @> '[{"parser": "u2-16:override"}]'::jsonb);
+  if cardinality(ov_drift) > 0 then
+    if kev_version is null then
+      select max(case when e.normalizer_version ~ '^[0-9]{1,9}$' then e.normalizer_version::bigint end)
+        into kev_version from public.affected_entries e;
+    end if;
+    with m as (
+      update public.affected_entries e
+         set normalizer_version = 'unverified_override'
+        from public.cve_records r
+       where r.cve_id = e.cve_id and e.cve_id = any (ov_drift)
+         and r.state = 'published' and r.in_scope <> 'none'
+      returning e.cve_id)
+    insert into public.jobs (kind, payload, dedup_key)
+    select 'renormalize_cve', jsonb_build_object('cve_id', c, 'normalizer_version', kev_version::text), 'renormalize_cve:' || c
+      from (select distinct cve_id as c from m) x
+     where kev_version is not null
+     order by c
+    on conflict (dedup_key) where status = 'pending' do nothing;
+  end if;
 
   -- Mark each touched vendor once. The queue has no unique index, so this
   -- insert never waits on another transaction.
