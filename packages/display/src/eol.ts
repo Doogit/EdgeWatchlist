@@ -45,7 +45,7 @@ export function eolDisplay(row: EolRow | null | undefined, today: string): EolDi
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** True for a real calendar date written `YYYY-MM-DD`. */
-function isDate(s: unknown): s is string {
+export function isDate(s: unknown): s is string {
   if (typeof s !== "string" || !DATE.test(s)) return false;
   const y = Number(s.slice(0, 4));
   const m = Number(s.slice(5, 7));

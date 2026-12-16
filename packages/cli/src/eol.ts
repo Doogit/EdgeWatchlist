@@ -1,7 +1,7 @@
 // U4.13 (D-67): the end-of-life field of a device. Display only: it takes no part in a verdict, a count or an
 // exit code. The catalog rows are fetched data (rule 5): read as data, anything malformed is unknown, and a
 // link is carried only when it is a plain https URL.
-import { eolDisplay, type EolRow } from "../../display/src/eol.ts";
+import { eolDisplay, type EolRow, isDate } from "../../display/src/eol.ts";
 import { trainOf } from "../../matcher/src/train.ts";
 
 export const EOL_BANNER = "Vendor may no longer assess this release for new CVEs. No listing is not evidence of safety.";
@@ -21,14 +21,20 @@ export type DeviceEol = {
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const date = (v: unknown): string | null => (typeof v === "string" && DATE.test(v) ? v : null);
+// A real calendar date, or null.
+const date = (v: unknown): string | null => (isDate(v) ? v : null);
 // ASCII printable, no space: no control, no line break, no bidi or other invisible character.
 const link = (v: unknown): string | null => (typeof v === "string" && v.length <= 300 && /^https:\/\/[\x21-\x7e]+$/.test(v) ? v : null);
 
-function rowOf(v: unknown, train: string): EolRow | null {
-  if (!isObj(v) || v.train !== train || typeof v.status !== "string" || typeof v.as_of !== "string") return null;
-  return { status: v.status, eol_date: typeof v.eol_date === "string" ? v.eol_date : null, source_url: link(v.source_url), as_of: v.as_of };
+// The one row for `train`: undefined when no row names it; null (unknown) when more than one does, or when the
+// one row is malformed (status or as_of not a string, eol_date missing or neither null nor a string).
+function rowOf(rows: unknown[], train: string): EolRow | null | undefined {
+  const named = rows.filter((v) => isObj(v) && v.train === train) as Record<string, unknown>[];
+  if (named.length === 0) return undefined;
+  const v = named[0];
+  if (named.length > 1 || !v || typeof v.status !== "string" || typeof v.as_of !== "string") return null;
+  if (!Object.hasOwn(v, "eol_date") || (v.eol_date !== null && typeof v.eol_date !== "string")) return null;
+  return { status: v.status, eol_date: v.eol_date, source_url: link(v.source_url), as_of: v.as_of };
 }
 
 /** Catalog row for the device's train; the catalog slugs come from resolve (never looked up again here). */
@@ -49,11 +55,13 @@ export function deviceEol(
     const pattern = typeof product.version_pattern === "string" ? product.version_pattern : null;
     train = trainOf({ vendor: vendorSlug, versionPattern: pattern }, version);
     const rows: unknown[] = Array.isArray(product.trains) ? product.trains : [];
-    // No train from the version: only the product-level row ("*") can apply.
-    const key = train ?? "*";
-    for (const r of rows) {
-      row = rowOf(r, key);
-      if (row) break;
+    const own = train === null ? undefined : rowOf(rows, train);
+    if (own !== undefined) row = own;
+    else {
+      // No row names the train (or the version has no train): the product-level "*" row applies, read as
+      // unknown whatever its status or date, so it adds only as_of and source_url (U3.11).
+      const star = rowOf(rows, "*");
+      row = star ? { ...star, status: "unknown", eol_date: null } : null;
     }
   }
   const shown = eolDisplay(row, today);
