@@ -55,7 +55,7 @@ export type Entry = {
   code?: string | null;
   /** The vendor slugs of the vendor files the entry was last seen against; the vanished check reads these files. Optional (older files). */
   vendors?: string[];
-  /** The catalog products (`vendor/product`) the entry was last seen for; the vanished check looks for these. Optional (older files). */
+  /** The catalog products (`vendor/product`) the entry was last seen for; the vanished check looks for these; empty for an unmapped_product item (any product). Optional (older files). */
   products?: string[];
   verdict: string;
   priority: string | null;
@@ -583,7 +583,7 @@ const rowOf = (line: number, e: Entry, change: Change | null): HistoryRow => ({
   withdrawn_at: e.withdrawn_at,
 });
 
-const VANISHED_REASON = "this CVE was reported for this device before and is no longer in this device's vendor file of the local data; check the vendor's advisory";
+const VANISHED_REASON = "this CVE was reported for this device before and is no longer listed for this device's product in the local data; check the vendor's advisory";
 
 const RANK = new Map([["act", 3], ["schedule", 2], ["track", 1]]);
 
@@ -662,7 +662,10 @@ function applyDevice(
     else if (it.updated_at !== null && e.record_updated_at !== null && it.updated_at !== e.record_updated_at) change = "record_updated";
     const prevLevel = e.priority;
     if (slugs !== null && slugs.length > 0) e.vendors = [...slugs];
-    if (products.length > 0) e.products = [...products];
+    // An unmapped_product item (D-13) is not tied to the device's product: an empty list means any product, so a
+    // later mapping of the string to another product does not make it vanish while the CVE is in the file.
+    if (it.code === "unmapped_product") e.products = [];
+    else if (products.length > 0) e.products = [...products];
     e.verdict = it.verdict;
     e.priority = level;
     if (it.updated_at !== null) e.record_updated_at = it.updated_at;
@@ -706,9 +709,10 @@ function applyDevice(
     const seenIn = (e.vendors ?? []).filter((s) => known.has(s));
     const vendorsOf = seenIn.length > 0 ? seenIn : slugs;
     // The products the entry was seen for in those files (an older entry has none stored: the device's current
-    // product). A CVE whose entries no longer name them has left the device's items: it counts as vanished.
+    // product; an empty list, stored for an unmapped_product item, is any product). A CVE whose entries no longer
+    // name them has left the device's items: it counts as vanished.
     const seenFor = (e.products ?? []).filter((p) => vendorsOf.some((v) => p.startsWith(`${v}/`)));
-    const present = presenceOfSlugs(vendorsOf, seenFor.length > 0 ? seenFor : products);
+    const present = presenceOfSlugs(vendorsOf, e.products?.length === 0 ? [] : seenFor.length > 0 ? seenFor : products);
     if (present === null) {
       unchecked = true;
       continue;
