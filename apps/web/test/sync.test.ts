@@ -454,7 +454,10 @@ test("an invalid vendor-part index entry fails the index before any data fetch",
     ["part not the name's number", (p) => (p.part = 2)],
     ["parts below 2", (p) => (p.parts = 1)],
     ["parts above 64", (p) => (p.parts = 65)],
-    ["part above parts", (p) => ((p.name = "cisco.p3"), (p.part = 3))],
+    ["part above parts", (p) => {
+        p.name = "cisco.p3";
+        p.part = 3;
+      }],
     ["no parts", (p) => delete p.parts],
     ["path under vendors/", (p) => (p.path = p.path.replace("vendor-parts/", "vendors/"))],
   ];
