@@ -104,6 +104,22 @@ test("(+) P4 other catalog spellings of ASA and FTD with the real record's value
   }
 });
 
+test("(+) P5 published entries name the catalog slug as product (the CLI evaluates them so): unlisted 4-part build is unverified", () => {
+  // The vendor file's entry `product` is the catalog slug, not the CNA string (worker publish.ts; CLI check.ts).
+  for (const [product, slug, version, base] of [
+    [ASA, "cisco-secure-firewall-adaptive-security-appliance-asa-software", "9.20.4.235", "9.20.4"],
+    [FTD, "cisco-secure-firewall-threat-defense-ftd-software", "7.4.4.1", "7.4.4"],
+  ]) {
+    const entries = [{ ...normalizeEntry(cna(product), { filedByVendor: true }), product: slug }];
+    const now = evaluate(entries, { version, versionPattern: PATTERN });
+    assert.equal(now.status, "unverified", `${slug} ${version}: ${now.reason}`);
+    assert.equal(now.reason, reason(base, version));
+  }
+  // The FMC slug has the same profile and is not ASA or FTD.
+  const fmc = [{ ...normalizeEntry(cna(ASA), { filedByVendor: true }), product: "cisco-secure-firewall-management-center-fmc" }];
+  assert.equal(evaluate(fmc, { version: "9.20.4.235", versionPattern: PATTERN }).status, "not_listed");
+});
+
 test("(+) default unaffected: an unlisted 4-part build of a listed affected 3-part base is unverified, not not_affected", () => {
   const entry: CnaAffected = { ...cna(ASA), defaultStatus: "unaffected" };
   const before = hotFix([entry], "9.20.4.235", "9.20.4");

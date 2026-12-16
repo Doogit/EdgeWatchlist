@@ -360,6 +360,9 @@ const ASA_FTD_PRODUCTS = [
   "Cisco Adaptive Security Appliance unknown",
   "Cisco Secure Firewall Threat Defense (FTD) Software",
   "Cisco Firepower Threat Defense Software",
+  // The catalog slugs, which published entries carry as product (the CLI evaluates those).
+  "cisco-secure-firewall-adaptive-security-appliance-asa-software",
+  "cisco-secure-firewall-threat-defense-ftd-software",
 ];
 const HOT_FIX_BUILDS = ["9.20.4.235", "9.20.4.49", "9.20.4.15", "9.20.4.0", "9.20.5.10", "9.21.1.3", "9.23.1.99", "7.4.2.5", "7.4.4.1", "7.7.11.2", "7.7.10.9", "7.0.8.2", "9.20.4.235.1"];
 // Each real entry under every default is tried with its values' neighbours and the builds; the other spellings (the
