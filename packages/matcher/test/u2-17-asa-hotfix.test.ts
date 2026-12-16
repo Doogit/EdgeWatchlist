@@ -172,6 +172,24 @@ test("(-) N8 a 4-part build listed as unaffected stays not_affected beside its a
   unchanged([{ vendor: "Cisco", product: ASA, defaultStatus: "unknown", versions }], "9.20.4.235", "not_affected");
 });
 
+// The Cisco clean sets no qualifier, so this shape is built as a published entry: a base rule for another platform
+// says nothing about the installed one, as in withinTrainSkip.
+test("(-) a 3-part base on another platform (qualifier) does not count; on the same platform it does", () => {
+  const entry = (qualifier: string) => ({
+    vendor: "Cisco",
+    product: "cisco-secure-firewall-adaptive-security-appliance-asa-software",
+    defaultStatus: "unknown" as const,
+    profile: "cisco",
+    rules: [{ kind: "exact" as const, status: "affected" as const, value: "9.20.4", qualifier, parser: "exact", raw: { version: "9.20.4" } }],
+  });
+  const installed = { version: "9.20.4.235", qualifier: "Firepower 2100", versionPattern: PATTERN };
+  assert.equal(evaluate([entry("Firepower 1000")], installed).status, "not_listed");
+  assert.equal(evaluateBefore([entry("Firepower 1000")], installed).status, "not_listed");
+  const same = evaluate([entry("Firepower 2100")], installed);
+  assert.equal(same.status, "unverified");
+  assert.equal(same.reason, reason("9.20.4", "9.20.4.235"));
+});
+
 test("(-) N9 5-part and 2-part installed versions are unchanged (catalog pattern and any pattern)", () => {
   for (const pattern of [PATTERN, "^.+$"]) {
     unchanged([cna(ASA)], "9.20.4.235.1", undefined, pattern);
