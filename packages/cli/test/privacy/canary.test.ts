@@ -14,7 +14,10 @@ import { dirname, isAbsolute, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveDirs } from "../../src/dirs.ts";
 import { run } from "../../src/main.ts";
-import { DEFAULT_BASE_URL } from "../../src/sync.ts";
+import { DEFAULT_BASE_URL, diskStore } from "../../src/sync.ts";
+import { catalogFiles, storeFrom } from "../inventory/inventory-fixtures.ts";
+import { aRows } from "../inventory/set-a.ts";
+import { baseRows, csvLine } from "../inventory/set-g.ts";
 import { baseIndex, CLI_VERSION, type Entry, encode, entryFor, fixtureFiles, HOUR, sample } from "../sync-fixtures.ts";
 import { ALLOWED_PATHS } from "./recorder.ts";
 import { seedSynced } from "./seed-synced.ts";
@@ -219,8 +222,8 @@ function filesUnder(dir: string): string[] {
 // lowercased) must be in the state folder or be the inventory itself.
 const hasCanary = (s: string) => s.toLowerCase().includes(CANARY.toLowerCase());
 
-function assertCanaryOnlyInUserFolder(m: Machine): string[] {
-  const hits = filesUnder(m.root).filter((f) => hasCanary(f.slice(m.root.length)) || hasCanary(new TextDecoder().decode(Deno.readFileSync(f))));
+function assertCanaryOnlyInUserFolder(m: Machine, has: (s: string) => boolean = hasCanary): string[] {
+  const hits = filesUnder(m.root).filter((f) => has(f.slice(m.root.length)) || has(new TextDecoder().decode(Deno.readFileSync(f))));
   const outside = hits.filter((f) => f !== m.inventory && !f.startsWith(`${m.state}/`));
   assert.deepEqual(outside, [], "the canary is in a file outside the user's state folder");
   for (const dir of [m.data, m.config]) {
@@ -328,7 +331,7 @@ await onMachine("canary: safe-versions", async (m) => {
 // Every way one sync request breaks the whole-file-GET rule (as the recorder judges, U4.11a): it must
 // be a GET of a file the host serves, with no query, no body, exactly the version-only User-Agent, an
 // If-None-Match only on the index and only with an ETag the host issued, and no canary anywhere.
-function syncProblems(fetches: Sent[], host: Host, issued: ReadonlySet<string>): string[] {
+function syncProblems(fetches: Sent[], host: Host, issued: ReadonlySet<string>, has: (s: string) => boolean = hasCanary): string[] {
   const problems: string[] = [];
   for (const { url, method, headers, body } of fetches) {
     // Paths are checked from /v1/, as the recorder does (ALLOWED_PATHS).
@@ -352,7 +355,7 @@ function syncProblems(fetches: Sent[], host: Host, issued: ReadonlySet<string>):
     } catch {
       // Not valid percent-encoding: the raw text is checked.
     }
-    if (hasCanary(text) || hasCanary(decoded)) problems.push(`${url}: the request carries the canary`);
+    if (has(text) || has(decoded)) problems.push(`${url}: the request carries the canary`);
   }
   return problems;
 }
@@ -417,4 +420,50 @@ await onMachines("canary: sync", 2, async ([a, b]) => {
     }
     assert.deepEqual(sent[1], sent[0], `${phase.name}: sync's requests depend on the inventory`);
   }
+});
+
+// U4.20 E: every client and device cell of sets A and G (the labelled rows and the catalog-generated base
+// rows) carries its own sentinel, on data built from the real catalog so the rows reach matching, row errors
+// and output. check, sync and safe-versions run in turn: no sentinel may reach a request, a printed line of
+// sync or safe-versions, or any file but the inventory and the state folder. Built at module load, before
+// the test's permissions narrow.
+const SENTINEL = /snt\d+q/i;
+const hasSentinel = (s: string) => SENTINEL.test(s);
+const sentinelRows = await (async () => {
+  const a = await aRows();
+  const g = baseRows(await catalogFiles()).rows;
+  const rows = [
+    ...a.rows.map((r) => ({ vendor: r.vendor, product: r.product, version: r.label.version })),
+    ...g.map((r) => ({ vendor: r.vendor, product: r.product, version: r.version })),
+  ];
+  const store = await storeFrom(a.fixtures, { index: (i) => (i.status.last_ingest_at = new Date(Date.now() - HOUR).toISOString()) });
+  return { lines: rows.map((r, i) => csvLine({ ...r, client: `Org Snt${2 * i}q`, device: `dev-Snt${2 * i + 1}q` })), store };
+})();
+
+await onMachine("U4.20 E: per-cell sentinels over sets A and G reach no request, printed line or file outside the state folder", async (m) => {
+  const disk = diskStore(m.data);
+  for (const [name, bytes] of sentinelRows.store.files) disk.write(name, bytes);
+  Deno.mkdirSync(`${m.root}/inbox`, { recursive: true });
+  Deno.writeTextFileSync(m.inventory, [HEADER, ...sentinelRows.lines, ""].join("\n"));
+
+  const checked = await cli(m, ["check", "--inventory", m.inventory]);
+  assert.equal(checked.code, 0, checked.err.slice(0, 2000));
+  assert.equal(checked.fetches.length, 0, "check called fetch");
+  const hits = assertCanaryOnlyInUserFolder(m, hasSentinel);
+  assert.ok(hits.some((f) => f.startsWith(`${m.state}/output/`)), "no output file holds a sentinel, so the run did not reach output");
+
+  // sync, as the host serves the same files: every request is a clean whole-file GET with no sentinel.
+  const files = new Map<string, Uint8Array>();
+  for (const [name, bytes] of sentinelRows.store.files) files.set(name === "index.json" ? INDEX : name, bytes);
+  const host: Host = { files, etag: '"index-s"' };
+  const synced = await cli(m, ["sync"], host);
+  assert.equal(synced.code, 0, synced.err);
+  assert.ok(synced.fetches.length > 0, "sync made no request");
+  assert.deepEqual(syncProblems(synced.fetches, host, new Set(['"index-s"']), hasSentinel), []);
+  assert.ok(!hasSentinel(synced.out + synced.err), "sync printed a sentinel");
+
+  const safe = await cli(m, ["safe-versions"]);
+  assert.equal(safe.code, 0, safe.err);
+  assert.ok(!hasSentinel(safe.out + safe.err), "safe-versions printed a sentinel");
+  assertCanaryOnlyInUserFolder(m, hasSentinel);
 });
