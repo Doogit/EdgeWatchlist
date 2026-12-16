@@ -124,7 +124,11 @@ async function cliCheck(data: Data, rows: DeviceRow[]): Promise<Json[]> {
 }
 
 function webCheck(data: Data, rows: DeviceRow[]) {
-  const sync: SyncResult = {
+  return checkDevices(syncOf(data), rows, NOW).devices;
+}
+
+function syncOf(data: Data): SyncResult {
+  return {
     ok: true,
     index: {
       schema_version: "1.0",
@@ -142,7 +146,6 @@ function webCheck(data: Data, rows: DeviceRow[]) {
     allUnverified: null,
     warnings: [],
   };
-  return checkDevices(sync, rows, NOW).devices;
 }
 
 type Device = { status: string; code: string | null; items: Array<{ cve: string; verdict: string; code: string | null; fix: unknown }> };
@@ -246,6 +249,20 @@ test("repeated devices (same product and version, other spellings) give the same
   ];
   const cli = await assertSame(data, rows);
   assert.equal(cli[3].code, "unmapped_product", "a vendor whose unmapped string has no CVE list is reached");
+});
+
+test("an item cache kept between checks of one sync result gives the same results as a fresh check", () => {
+  const data = buildData();
+  const sync = syncOf(data);
+  const cache = new Map();
+  const edited = SAMPLE.map((r, i) => (i % 3 === 0 ? { ...r, version: `${r.version}1` } : r));
+  for (const rows of [SAMPLE, edited, SAMPLE, [...edited].reverse()]) {
+    const warm = checkDevices(sync, rows, NOW, cache);
+    const cold = checkDevices(sync, rows, NOW);
+    assert.deepEqual(warm.devices, cold.devices);
+    assert.deepEqual(warm.counts, cold.counts);
+  }
+  assert.ok(cache.size > 0, "the cache was used");
 });
 
 test("rows with blanks around or inside their fields give the same results as the CLI", async () => {
