@@ -40,7 +40,7 @@ The loose product match let in a wrong vendor product once (CVE-2024-45319, SMA 
 
 Drawn 2026-12-16, before any U2.13c label was written, without reading or running the matcher, its fixtures or any matcher output.
 
-- Same source release, window and attribution rule as above, applied to the catalog in this branch. The catalog has gained products and aliases since 2026-12-04, so the pools are larger and the U2.13a draw cannot be replayed with it (it reproduces only with the catalog of that date).
+- Same source release, window and attribution rule as above, applied to `catalog/vendors/*.json` at commit `c9836ab`. The catalog has gained products and aliases since 2026-12-04, so the pools are larger and the U2.13a draw cannot be replayed with it (it reproduces only with the catalog of that date).
 - New seed 20261216. The CVE ids drawn for U2.13a (`candidates.json`) are taken out of each pool before the shuffle. Keep the first 45 per vendor (all if fewer).
 - Reproduce: `node docs/labels/sample-candidates.mjs <extracted cves/ dir> <out.json> cve_2026-12-04_1800Z 2026-12-04_all_CVEs_at_midnight.zip.zip 45 20261216 docs/labels/candidates.json`. The output is `candidates-u2-13c.json`.
 - Labelling order (D-45 top-up): within each vendor's sampled order, edge products first; then, for cisco and watchguard, records that give a fixed version, so the set gains `not_affected` labels. Target 20 `affected` labels per vendor. A vendor that runs out of usable candidates is noted, not padded.
@@ -49,15 +49,21 @@ Drawn 2026-12-16, before any U2.13c label was written, without reading or runnin
 
 Each labeller recorded its reading of "edge products" before labelling. Candidates for other products were deferred, not skipped.
 
-- cisco: IOS XE, IOS, IOS XR, Secure Firewall ASA, Secure Firewall Threat Defense, Meraki MX.
+- cisco: IOS XE (including the UTD Snort IPS Engine that runs on IOS XE routers, catalog `cisco-utd-snort-ips-engine-software`), IOS, IOS XR, Secure Firewall ASA, Secure Firewall Threat Defense, Meraki MX.
 - fortinet: FortiOS (FortiGate), FortiProxy, FortiWeb, FortiMail, FortiADC. Not edge: FortiSwitch, FortiAP, management, analysis and identity products.
 - ubiquiti: UniFi OS console firmware on gateways, firewalls, NAS, NVR and Express. Deferred: UniFi applications, airMAX, LTU, EdgeSwitch and UBB bridges.
 - sonicwall: SonicOS and SMA. Deferred: Email Security.
 - pfsense, qnap, watchguard: the whole pool is firewall or NAS firmware, so the sampled order applied directly.
 
-Each vendor stopped once it reached 20 `affected` labels, counting the U2.13a labels. One Cisco edge candidate (CVE-2026-20057) was first passed over; the review found the gap and it was labelled in its place. Read-and-usable candidates left after the stop stay unlabelled and are not skips.
+Labelling went down each vendor's sampled order until the vendor had at least 20 `affected` labels, counting the U2.13a labels. Some vendors ended above 20:
+- one CVE can add two labels at once;
+- cisco (22): CVE-2026-20057 was first passed over, then added back in its place after the review, when CVE-2026-20154 was already labelled. The cisco labeller also read every remaining edge candidate, so cisco skips include candidates after its last label;
+- fortinet (23): the review round added two labels to fill a shortfall it found;
+- pfsense (22): one more CVE was labelled after the 20th label.
 
-## Labelling rule for the next stage
+A skip is only a candidate with no usable range or no catalog product. A candidate that was read and usable but not labelled, or never read, is not a skip.
+
+## U2.13a labelling rule (2026-12-04)
 
 - Labellers walk each vendor's candidates in the order above.
 - Label a record only if its vendor advisory is reachable and states an affected version range.

@@ -12,19 +12,26 @@ const MIN_PRODUCT_LEN = 3;
 // U2.13c: 45 per vendor, seed 20261216, ids in <exclude.json> (an earlier output) left out.
 const [cvesDir, outPath, release = "", asset = "", perVendorArg = "15", seedArg = "20261204", excludePath] =
 	process.argv.slice(2);
-const PER_VENDOR = Number(perVendorArg);
-const SEED = Number(seedArg);
-if (!cvesDir || !outPath || !Number.isInteger(PER_VENDOR) || PER_VENDOR < 1 || !Number.isInteger(SEED)) {
-	console.error(
-		"usage: node sample-candidates.mjs <cves-dir> <output.json> [release] [asset] [per-vendor] [seed] [exclude.json]",
-	);
+function usage(why) {
+	console.error(`${why}\nusage: node sample-candidates.mjs <cves-dir> <output.json> [release] [asset] [per-vendor] [seed] [exclude.json]`);
 	process.exit(2);
 }
-const excluded = new Set(
-	excludePath
-		? Object.values(JSON.parse(readFileSync(excludePath, "utf8")).per_vendor).flatMap((v) => v.candidates)
-		: [],
-);
+if (!cvesDir || !outPath) usage("missing argument");
+if (!/^\d+$/.test(perVendorArg) || Number(perVendorArg) < 1) usage("per-vendor must be a positive integer");
+if (!/^\d+$/.test(seedArg)) usage("seed must be a non-negative integer");
+const PER_VENDOR = Number(perVendorArg);
+const SEED = Number(seedArg);
+let excludedIds = [];
+if (excludePath) {
+	try {
+		const pv = JSON.parse(readFileSync(excludePath, "utf8")).per_vendor;
+		excludedIds = Object.values(pv).flatMap((v) => v.candidates);
+		if (!excludedIds.every((id) => typeof id === "string")) throw new Error("non-string id");
+	} catch (e) {
+		usage(`exclude file ${excludePath} is not an earlier sampler output: ${e.message}`);
+	}
+}
+const excluded = new Set(excludedIds);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const catalogDir = resolve(here, "../../catalog/vendors");

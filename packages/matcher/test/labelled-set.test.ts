@@ -2,7 +2,7 @@
 // Tests written before scripts/labelled-set.ts exists. The module is loaded with a guarded dynamic import,
 // so before the build every test fails on its first assertion (ERR_ASSERTION), not on a load error.
 // Oracles not taken from the runner: D-45's own interval ("29 of 33 gives a 72% to 97% interval"), the
-// closed-form Clopper-Pearson edges, docs/labels/README.md's published skip count (13), the catalog files,
+// closed-form Clopper-Pearson edges, docs/labels/README.md's published skip count (28), the catalog files,
 // and the golden file's row count.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -574,6 +574,16 @@ test("stale baseline: a baseline that differs from current verdicts fails the ga
   assert.ok(res.errors.some((e) => /stale|differ/i.test(e)), res.errors.join("\n"));
 });
 
+test("report line: a vendor under 20 affected labels is printed UNVALIDATED; one at 20 or more is not", () => {
+  const { runGate, formatBaseline, evaluateLabels } = api();
+  const wg = labels.filter((l) => l.vendor === "watchguard");
+  const under = [...wg.filter((l) => l.expected === "affected").slice(0, 19), ...labels.filter((l) => l.vendor === "pfsense")];
+  const res = runGate({ today: TODAY, labels: under, baselineText: formatBaseline(evaluateLabels(under, records, catalog)) });
+  const line = (v: string) => res.lines.find((l) => l.trimStart().startsWith(`${v}:`)) ?? "";
+  assert.match(line("watchguard"), /UNVALIDATED/);
+  assert.doesNotMatch(line("pfsense"), /UNVALIDATED/);
+});
+
 test("whole corpus: the gate passes on the current tree and prints the report", () => {
   const res = api().runGate({ today: TODAY });
   assert.equal(res.ok, true, res.errors.join("\n"));
@@ -589,7 +599,7 @@ test("whole corpus: the gate passes on the current tree and prints the report", 
     const n = labels.filter((l) => l.vendor === v && l.expected === "affected").length;
     assert.ok(n >= 20, `${v} has ${n} affected labels, under D-45's 20`);
   }
-  assert.ok(res.lines.some((l) => /skip/i.test(l) && l.includes("28")), "prints the skip count 28");
+  assert.ok(res.lines.some((l) => /published skips[^0-9]*28 total/i.test(l)), "prints the skip count 28");
   assert.ok(res.lines.some((l) => /exception/i.test(l) && /none/i.test(l)), "prints that no exception is active");
 });
 
