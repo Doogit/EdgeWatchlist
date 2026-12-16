@@ -240,7 +240,7 @@ export const CLAIM_FIRST_KINDS: readonly string[] = ["renormalize_cve"];
 /**
  * The publish lock's time to live (0022 ops.publish_lock): longer than the 400 s Pro wall clock of the run that
  * holds it and at least the job lease (loop.ts LEASE_SECONDS, 420), so a live run never loses it. A crashed run's
- * lock is taken over after the TTL passes (about 7.5 minutes). The lock is never renewed, so this holds only while
+ * lock is taken over once the TTL passes, 450 s after it was taken. The lock is never renewed, so this holds only while
  * the platform stops a run before the TTL, which the Pro wall clock does. Invariant: lease > wall clock, lock TTL >=
  * lease; the 0022 RPC accepts 1 to 3600 s.
  */
