@@ -9,8 +9,9 @@
 --     files' rows (product ids in row order), and marks the stored in-scope record of
 --     each inserted, changed or removed row stale (normalizer_version
 --     'unverified_override') with a renormalize_cve job, under the attribution lock.
---   * every seed also marks and queues a record whose current entries disagree with its
---     unchanged row (an alias move, or a re-parse without the rule): the drift check.
+--   * every seed and every alias sweep (ops.alias_reconcile) also marks and queues an
+--     in-scope record whose current entries disagree with its unchanged row (an alias move,
+--     or a re-parse without the rule): the drift check, ops.override_drift_requeue().
 -- Own vendors u216v and u216w, products u216p1 to u216p3 and u216q1, CVE ids
 -- CVE-2026-960xx. One transaction, rolled back.
 
@@ -19,7 +20,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(68);
+select plan(75);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -208,6 +209,35 @@ select ok(pg_temp.seed_err(jsonb_build_array(jsonb_build_object('cve_id', 'CVE-2
 select ok(pg_temp.seed_err(jsonb_build_array(pg_temp.orow('CVE-2026-96001', array['u216p1'], E'\t\r\n '))) like '%unverified_overrides[0]%',
   'B16 seed_catalog refuses an override whose evidence is only tabs, line breaks and spaces (as the lint does)');
 select is(pg_temp.orows(), '(none)', 'B15 the refused seeds wrote no row');
+
+-- ------------------------------- drift check scope (no lock for a record it will not mark)
+
+-- 96060: withdrawn; 96061: out of scope. Each has an override row and an entry on the listed
+-- product without the rule. Neither may be marked, so the drift check takes no advisory lock for
+-- them. Every seed above was refused, so this transaction holds no advisory lock yet.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256, state, withdrawn_at)
+values ('CVE-2026-96060', 'since_2024', '{}'::jsonb, repeat('a', 64), 'withdrawn', now());
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+values ('CVE-2026-96061', 'none', '{}'::jsonb, repeat('a', 64));
+insert into public.unverified_overrides (cve_id, vendor_id, product_ids, reason, evidence, reviewed)
+select c, pg_temp.vid('u216v'), array[pg_temp.pid('u216p1')], 'r', 'e', '2026-12-16'
+  from (values ('CVE-2026-96060'), ('CVE-2026-96061')) x (c);
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     rules, normalizer_version, entry_sha256)
+select c, 'cna', 'U216', 'U216 P1', pg_temp.vid('u216v'), null, '[{"kind": "unspecified"}]'::jsonb, '7', repeat('b', 64)
+  from (values ('CVE-2026-96060'), ('CVE-2026-96061')) x (c);
+-- No alias exists yet, so the insert trigger left the product null; put the entries on the listed product.
+update public.affected_entries set product_id = pg_temp.pid('u216p1') where cve_id in ('CVE-2026-96060', 'CVE-2026-96061');
+
+select is(pg_temp.state('select ops.override_drift_requeue()'), 'ok',
+  'L1 the drift check runs over a withdrawn and an out-of-scope record whose entries lack the rule');
+select is((select count(*)::int from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()), 0,
+  'L2 the drift check takes no advisory lock when the only drift is on records it does not mark');
+select is((select string_agg(distinct normalizer_version, ',') from public.affected_entries
+            where cve_id in ('CVE-2026-96060', 'CVE-2026-96061'))
+          || ' ' || (select count(*)::text from public.jobs where dedup_key in ('renormalize_cve:CVE-2026-96060', 'renormalize_cve:CVE-2026-96061')),
+  '7 0', 'L3 a withdrawn or out-of-scope record is not marked or queued by the drift check');
+delete from public.unverified_overrides where cve_id in ('CVE-2026-96060', 'CVE-2026-96061');
 
 -- ------------------------------------------------------- seed_catalog writes
 
@@ -406,6 +436,33 @@ select is(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
 select is(pg_temp.mq('CVE-2026-96044'), 'kev_attribution job', 'D8 a CVE in both lists keeps the attribution marker');
 select is((select count(*)::int from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-96044' and status = 'pending'), 1,
   'D9 a CVE in both lists gets one renormalize_cve job');
+
+-- ------------------------------------------- the alias sweep runs the drift check too
+
+-- 96050: a listed CVE whose entry has no alias yet. Its alias lands without re-mapping the entry,
+-- as when the seed's alias write skipped an entry a writer held (FOR UPDATE SKIP LOCKED). The
+-- 15-minute sweep (ops.alias_reconcile) then moves it onto the listed product with no re-parse,
+-- and must mark and queue it, with no seed after it.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+values ('CVE-2026-96050', 'since_2024', '{}'::jsonb, repeat('a', 64));
+insert into public.unverified_overrides (cve_id, vendor_id, product_ids, reason, evidence, reviewed)
+values ('CVE-2026-96050', pg_temp.vid('u216v'), array[pg_temp.pid('u216p1')], 'r', 'e', '2026-12-16');
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     rules, normalizer_version, entry_sha256)
+values ('CVE-2026-96050', 'cna', 'U216', 'U216 Swept', pg_temp.vid('u216v'), null, '[{"kind": "unspecified"}]'::jsonb, '8', repeat('b', 64));
+set local session_replication_role = replica;
+insert into public.product_aliases (vendor_id, product_id, source, vendor_string, product_string)
+values (pg_temp.vid('u216v'), pg_temp.pid('u216p1'), 'cna', 'U216', 'U216 Swept');
+set local session_replication_role = origin;
+
+select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'S1 the alias sweep runs');
+select is((select product_id from public.affected_entries where cve_id = 'CVE-2026-96050'), pg_temp.pid('u216p1'),
+  'S2 the sweep moved 96050''s entry onto the listed product (no re-parse)');
+select is(pg_temp.mq('CVE-2026-96050'), 'unverified_override job',
+  'S3 the sweep marks and queues an entry it moved onto a listed product without the rule');
+select ok(pg_temp.before('ops.alias_reconcile()', '-- 3. Lock the unaliased', 'ops.override_drift_requeue()')
+      and pg_temp.before('ops.alias_reconcile()', 'ops.override_drift_requeue()', 'insert into public.jobs'),
+  'S4 the sweep runs the drift check after its entry steps and before its publish job inserts');
 
 select * from finish();
 rollback;
