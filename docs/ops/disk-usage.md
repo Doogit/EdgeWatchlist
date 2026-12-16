@@ -9,7 +9,7 @@ Apply `0028` before deploying `ops-status` from a commit that has it. A function
 ## On a WARN or FAIL
 
 1. Read the line: it gives the database and WAL shares.
-2. Check the disk size on the Supabase dashboard (Database settings). Supabase grows the disk by 50% when use reaches 90%. If the disk is now larger than `DISK_BYTES`, raise the constant in a PR, citing the dashboard and the date; until then the rule over-reports.
+2. Check the disk size on the Supabase dashboard (Database settings). Supabase grows the disk by 50% when use reaches 90% ([Understanding Database and Disk Size](https://supabase.com/docs/guides/platform/database-size), read 2026-12-16). If the disk is now larger than `DISK_BYTES`, raise the constant in a PR, citing the dashboard and the date; until then the rule over-reports.
 3. If WAL is the large share, WAL is not being recycled. Look for a replication slot that holds it back:
 
    ```sql
