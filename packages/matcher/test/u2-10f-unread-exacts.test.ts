@@ -947,14 +947,14 @@ test("(-) adversary r5: one release with a spaced word and a number stays equali
     ["Cisco", "Connector 3-May 2023", "99.9.9"],
     ["Cisco", "21.sp1 ap375355", "99.9.9"],
     ["Cisco", "9.3(4)SR3 3rd Party", "99.9.9"],
-    ["WatchGuard", "12.5.9 Update 2", "12.1.4"],
-    ["WatchGuard", "v12.5.9 Update 2", "12.1.4"],
   ];
   for (const [vendor, value, other] of pins) {
     const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [affected(value)], "unaffected");
     assert.equal(status(e, value), "affected", `${value} matches itself`);
     assert.equal(status(e, other), "not_affected", `${other} against ${value}`);
   }
+  // PR review r1 tests S1: WatchGuard 'Update' alone has no real record, so it fails safe.
+  for (const value of ["12.5.9 Update 2", "v12.5.9 Update 2"]) assertUnread(synth("WatchGuard", "Fireware OS", [affected(value)], "unaffected"), "12.1.4");
 });
 
 // ---------------------------------------------------------------------------------------------------------
