@@ -874,3 +874,72 @@ test("(-) adversary r4: hosted values with each Cisco spaced word and hosted nea
     assert.equal(status(e, "5.2.1.2800"), "not_affected", `5.2.1.2800 against ${value}`);
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Adversary r5 (pre-push): a second release written as a spaced word and a number, suffix and bracket gaps, and
+// mutant killers.
+// ---------------------------------------------------------------------------------------------------------
+
+const ADV5_SHAPES: [string, Vendor4, string, string][] = [
+  // [group, vendor, exact value, an installed version the value names]
+  // S1: the second release as a spaced word and a number, or a bare number, after "Patch N" / "Update N"
+  ["S1 spaced word repeated after ' - '", "Cisco", "3.3 Patch 1 - Patch 3", "3.3 Patch 2"],
+  ["S1 spaced word repeated after a space", "Cisco", "3.3 Patch 1 Patch 3", "3.3 Patch 3"],
+  ["S1 bare number after ' - '", "Cisco", "3.3 Patch 1 - 3", "3.3 Patch 2"],
+  ["S1 bare number after '-'", "Cisco", "3.3 Patch 1-3", "3.3 Patch 2"],
+  ["S1 bare number after a space", "Cisco", "3.3 Patch 1 3", "3.3 Patch 3"],
+  ["S1 bare number after '_'", "Cisco", "3.3 Patch 1_3", "3.3 Patch 3"],
+  ["S1 bare number after '+'", "Cisco", "3.3 Patch 1+3", "3.3 Patch 3"],
+  ["S1 spaced word repeated after ' - '", "Cisco", "3.1.0 Update 1 - Update 3", "3.1.0 Update 2"],
+  ["S1 spaced word repeated after a space", "Cisco", "3.1.0 Update 1 Update 3", "3.1.0 Update 3"],
+  ["S1 bare number after '-'", "Cisco", "3.1.0 Update 1-3", "3.1.0 Update 2"],
+  ["S1 bare number after a space", "Cisco", "3.1.0 Update 1 3", "3.1.0 Update 3"],
+  ["S1 two spaced words repeated after ' - '", "Cisco", "3.1.0 Security Update 1 - Security Update 3", "3.1.0 Security Update 2"],
+  ["S1 lead word and bare major after ' - '", "Cisco", "RoomOS 10 - 11", "11"],
+  ["S1 lead word and bare major repeated", "Cisco", "MX 18 MX 19", "19"],
+  ["S1 spaced word repeated after ' - '", "WatchGuard", "12.1.3 Update 1 - Update 3", "12.1.3 Update 2"],
+  ["S1 spaced word repeated after a space", "WatchGuard", "12.1.3 Update 1 Update 3", "12.1.3 Update 3"],
+  ["S1 bare number after '-'", "WatchGuard", "12.1.3 Update 1-3", "12.1.3 Update 2"],
+  ["S1 bare number after ' - '", "WatchGuard", "12.1.3 Update 1 - 3", "12.1.3 Update 2"],
+  ["S1 bare number after a space", "WatchGuard", "12.1.3 Update 1 3", "12.1.3 Update 3"],
+  // N2: a bracket after a suffix, a letter range after '+', a letter range with the digit repeated
+  ["N2 suffix, then brackets after '-'", "Cisco", "15.2(4)M1-(4)M5", "15.2(4)M5"],
+  ["N2 letter range after '+'", "Cisco", "17.3.1a+c", "17.3.1b"],
+  ["N2 letter range with the digit repeated", "Cisco", "17.3.1a-1c", "17.3.1b"],
+  // N5: mutant killers
+  ["N5 suffix repeated after a spaced word", "Cisco", "15.2(4)M1 et M5", "15.2(4)M5"],
+  ["N5 suffix repeated after 'Patch'", "Cisco", "15.2(4)M1 Patch M5", "15.2(4)M5"],
+  ["N5 one letter glued with '-'", "Fortinet", "v-7.0.6", "7.0.6"],
+  ["N5 SonicWall one-digit build list", "SonicWall", "7.0.1-5 6", "7.0.1-6"],
+];
+
+for (const [group, vendor, value, installed] of ADV5_SHAPES) {
+  test(`(+) adversary r5 ${group} (${vendor}): affected exact ${JSON.stringify(value)} gives unverified for ${installed} and 1.0.0, default none and default unaffected`, () => {
+    for (const d of [undefined, "unaffected"]) {
+      const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [affected(value)], d);
+      assert.equal(e.rules.find((r) => r.raw.version === value)?.kind, "exact", `${JSON.stringify(value)} is stored as an exact`);
+      assertUnread(e, "1.0.0");
+      assertUnread(e, installed);
+    }
+  });
+}
+
+test("(-) adversary r5: one release with a spaced word and a number stays equality-matched", () => {
+  const pins: [Vendor4, string, string][] = [
+    // [vendor, exact value, another release]
+    ["Cisco", "3.3 Patch 2", "99.9.9"],
+    ["Cisco", "3.1.5 Security Update 2", "99.9.9"],
+    ["Cisco", "2.2.2 Update 03", "99.9.9"],
+    ["Cisco", "Connector 3 Jan 2023", "99.9.9"],
+    ["Cisco", "Connector 3-May 2023", "99.9.9"],
+    ["Cisco", "21.sp1 ap375355", "99.9.9"],
+    ["Cisco", "9.3(4)SR3 3rd Party", "99.9.9"],
+    ["WatchGuard", "12.5.9 Update 2", "12.1.4"],
+    ["WatchGuard", "v12.5.9 Update 2", "12.1.4"],
+  ];
+  for (const [vendor, value, other] of pins) {
+    const e = synth(PRODUCT4[vendor][0], PRODUCT4[vendor][1], [affected(value)], "unaffected");
+    assert.equal(status(e, value), "affected", `${value} matches itself`);
+    assert.equal(status(e, other), "not_affected", `${other} against ${value}`);
+  }
+});
