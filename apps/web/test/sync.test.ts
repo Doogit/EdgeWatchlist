@@ -20,7 +20,17 @@ const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 type Files = Map<string, Uint8Array>; // path -> body
-type Entry = { kind: string; name: string; path: string; sha256: string; bytes: number };
+type Entry = { kind: string; name: string; path: string; sha256: string; bytes: number; vendor?: string; part?: number; parts?: number };
+
+// U3.12: add part n of a set of `of` parts for a vendor, as the publisher writes it.
+function addPart(files: Files, entries: Entry[], slug: string, n: number, of: number, cves: unknown[], body?: Record<string, unknown>) {
+  const b = enc(body ?? { schema_version: "1.0", vendor: slug, coverage: {}, part: { n, of }, cves, unmapped_products: [] });
+  const h = sha(b);
+  const name = `${slug}.p${n}`;
+  const path = `v1/vendor-parts/${name}.${h.slice(0, 16)}.json`;
+  files.set(path, b);
+  entries.push({ kind: "vendor-part", name, path, sha256: h, bytes: b.byteLength, vendor: slug, part: n, parts: of });
+}
 
 // A published set: index plus catalog, signals, safe-versions and two vendors, all hashes real.
 function published(edit?: (idx: Record<string, unknown>, files: Files, entries: Entry[]) => void) {
@@ -129,7 +139,10 @@ test("an index and files that match their sha256 load into memory", async () => 
   const d = ok(r);
   assert.equal(d.index.seq, 7);
   assert.deepEqual([...d.vendors.keys()], ["fortinet", "sonicwall"]);
-  assert.deepEqual((d.vendors.get("fortinet") as { cves: unknown[] }).cves, [{ id: "CVE-2024-0001" }]);
+  // A vendor's files, in part order: one entry for a single vendor file.
+  const fortinet = d.vendors.get("fortinet") as { cves: unknown[] }[];
+  assert.equal(fortinet.length, 1);
+  assert.deepEqual(fortinet[0]?.cves, [{ id: "CVE-2024-0001" }]);
   assert.ok(d.catalog && d.signals && d.safeVersions);
   assert.equal(d.unverifiedVendors.size, 0);
   assert.equal(d.allUnverified, null);
@@ -226,7 +239,7 @@ test("texts and model-text entries are never fetched; an unknown kind is ignored
     const h = "a".repeat(64);
     e.push({ kind: "texts", name: "texts", path: `v1/texts.${h.slice(0, 16)}.json`, sha256: h, bytes: 10 });
     e.push({ kind: "model-text", name: "model-text", path: `v1/model-text.${h.slice(0, 16)}.json`, sha256: h, bytes: 10 });
-    e.push({ kind: "vendor-part", name: "cisco", path: "v1/vendors/cisco.part-1.x.json", sha256: h, bytes: 10 });
+    e.push({ kind: "future-kind", name: "cisco", path: "v1/vendors/cisco.part-1.x.json", sha256: h, bytes: 10 });
   });
   const { r, calls } = await run(files);
   const d = ok(r);
@@ -333,9 +346,9 @@ test("a catalog vendor with no published file is unverified, never missing from 
     c.bytes = b.byteLength;
     c.path = `v1/catalog.${c.sha256.slice(0, 16)}.json`;
     f.set(c.path, b);
-    // Cisco published only in a kind this page does not read yet.
+    // Cisco published only in a kind this page does not read.
     const h = "b".repeat(64);
-    e.push({ kind: "vendor-part", name: "cisco", path: `v1/vendors/cisco.part-1.${h.slice(0, 16)}.json`, sha256: h, bytes: 10 });
+    e.push({ kind: "future-kind", name: "cisco", path: `v1/vendors/cisco.part-1.${h.slice(0, 16)}.json`, sha256: h, bytes: 10 });
   });
   const d = ok((await run(files)).r);
   assert.match(d.unverifiedVendors.get("cisco") ?? "", /no rules file is published/);
@@ -399,6 +412,139 @@ test("a last ingest time more than 24 hours ahead loads with a warning", async (
   const files = published((i) => (i.status = { last_ingest_at: "2026-12-20T00:00:00Z", ingest_lag_minutes: 5 }));
   const d = ok((await run(files)).r);
   assert.match(d.warnings.join("\n"), /in the future/);
+});
+
+// U3.12: Cisco published as a set of parts. The index lists part 2 before part 1, as an index may.
+const withParts = (edit?: (idx: Record<string, unknown>, files: Files, entries: Entry[]) => void) =>
+  published((i, f, e) => {
+    addPart(f, e, "cisco", 2, 2, [{ id: "CVE-2025-0002" }]);
+    addPart(f, e, "cisco", 1, 2, [{ id: "CVE-2025-0001" }]);
+    i.schema_version = "1.1";
+    edit?.(i, f, e);
+  });
+
+test("a vendor published as a complete part set loads as its files in part order", async () => {
+  const { r, calls } = await run(withParts());
+  const d = ok(r);
+  const cisco = d.vendors.get("cisco") as { part: { n: number }; cves: unknown[] }[];
+  assert.deepEqual(
+    cisco.map((p) => p.part.n),
+    [1, 2],
+  );
+  assert.deepEqual(cisco[0]?.cves, [{ id: "CVE-2025-0001" }]);
+  assert.ok(!d.unverifiedVendors.has("cisco"));
+  // Every part is fetched whole, in index order, with no query.
+  const parts = calls.map((c) => c.url).filter((u) => u.includes("vendor-parts/"));
+  assert.equal(parts.length, 2);
+  assert.match(parts[0] ?? "", /\/v1\/vendor-parts\/cisco\.p2\.[0-9a-f]{16}\.json$/);
+  assert.match(parts[1] ?? "", /\/v1\/vendor-parts\/cisco\.p1\.[0-9a-f]{16}\.json$/);
+});
+
+test("with a part set the request list is still the same for any device list", async () => {
+  const a = (await run(withParts())).calls.map((c) => c.url);
+  const b = (await run(withParts())).calls.map((c) => c.url);
+  assert.deepEqual(a, b);
+  assert.equal(a.length, 8, "index plus five data files plus two parts");
+  for (const u of a) assert.ok(!u.includes("?") && !u.includes("#"), u);
+});
+
+test("an invalid vendor-part index entry fails the index before any data fetch", async () => {
+  const bad: [string, (p: Entry) => void][] = [
+    ["vendor not the name's slug", (p) => (p.vendor = "fortinet")],
+    ["part not the name's number", (p) => (p.part = 2)],
+    ["parts below 2", (p) => (p.parts = 1)],
+    ["parts above 64", (p) => (p.parts = 65)],
+    ["part above parts", (p) => ((p.name = "cisco.p3"), (p.part = 3))],
+    ["no parts", (p) => delete p.parts],
+    ["path under vendors/", (p) => (p.path = p.path.replace("vendor-parts/", "vendors/"))],
+  ];
+  for (const [name, edit] of bad) {
+    const files = withParts((_i, _f, e) => edit(e.find((x) => x.name === "cisco.p1") as Entry));
+    const { r, calls } = await run(files);
+    failed(r, /vendor part entry|path is not an allowed/);
+    assert.equal(calls.length, 1, `${name}: no data file fetched`);
+  }
+});
+
+test("a part set that is not one whole set makes the vendor unverified, with no partial set loaded", async () => {
+  const cases: [string, (e: Entry[], f: Files) => void, RegExp][] = [
+    ["one of two parts listed", (e) => e.splice(e.findIndex((x) => x.name === "cisco.p2"), 1), /1 of its 2 part files are listed/],
+    [
+      "parts disagree on the count",
+      (e, f) => {
+        e.splice(e.findIndex((x) => x.name === "cisco.p2"), 1);
+        addPart(f, e, "cisco", 2, 3, [{ id: "CVE-2025-0002" }]);
+        addPart(f, e, "cisco", 3, 3, [{ id: "CVE-2025-0003" }]);
+      },
+      /disagree on the number of parts/,
+    ],
+    [
+      "listed both as one file and as parts",
+      (e, f) => {
+        const b = enc({ schema_version: "1.1", vendor: "cisco", cves: [] });
+        const h = sha(b);
+        const path = `v1/vendors/cisco.${h.slice(0, 16)}.json`;
+        f.set(path, b);
+        e.push({ kind: "vendor", name: "cisco", path, sha256: h, bytes: b.byteLength });
+      },
+      /both as one file and as a part set/,
+    ],
+  ];
+  for (const [name, edit, re] of cases) {
+    const d = ok((await run(withParts((_i, f, e) => edit(e, f)))).r);
+    assert.match(d.unverifiedVendors.get("cisco") ?? "", re, name);
+    assert.ok(!d.vendors.has("cisco"), name);
+    assert.ok(d.vendors.has("fortinet"), name);
+  }
+});
+
+test("one part that fails its check makes the whole vendor unverified", async () => {
+  const hash = withParts((_i, f, e) => {
+    const p = e.find((x) => x.name === "cisco.p2") as Entry;
+    f.set(p.path, new Uint8Array(p.bytes));
+  });
+  let d = ok((await run(hash)).r);
+  assert.match(d.unverifiedVendors.get("cisco") ?? "", /vendor cisco part 2: sha256/);
+  assert.ok(!d.vendors.has("cisco"));
+
+  const swapPart = (body: Record<string, unknown>) =>
+    withParts((_i, f, e) => {
+      const p = e.find((x) => x.name === "cisco.p2") as Entry;
+      f.delete(p.path);
+      e.splice(e.indexOf(p), 1);
+      addPart(f, e, "cisco", 2, 2, [], body);
+    });
+  const cases: [Record<string, unknown>, RegExp][] = [
+    [{ schema_version: "1.0", vendor: "cisco", part: { n: 1, of: 2 }, cves: [] }, /part field does not match/],
+    [{ schema_version: "1.0", vendor: "cisco", cves: [] }, /part field does not match/],
+    [{ schema_version: "1.0", vendor: "fortinet", part: { n: 2, of: 2 }, cves: [] }, /vendor field does not match/],
+    [{ schema_version: "1.0", vendor: "cisco", part: { n: 2, of: 2 }, cves: [{ id: "x" }] }, /CVE id is missing or invalid/],
+    [{ schema_version: "2.0", vendor: "cisco", part: { n: 2, of: 2 }, cves: [] }, /schema_version 2\.0/],
+  ];
+  for (const [body, re] of cases) {
+    d = ok((await run(swapPart(body))).r);
+    assert.match(d.unverifiedVendors.get("cisco") ?? "", re);
+    assert.ok(!d.vendors.has("cisco"));
+  }
+});
+
+test("a CVE in two parts makes the vendor unverified", async () => {
+  const files = withParts((_i, f, e) => {
+    const p = e.find((x) => x.name === "cisco.p2") as Entry;
+    f.delete(p.path);
+    e.splice(e.indexOf(p), 1);
+    addPart(f, e, "cisco", 2, 2, [{ id: "CVE-2025-0001" }]);
+  });
+  const d = ok((await run(files)).r);
+  assert.match(d.unverifiedVendors.get("cisco") ?? "", /more than one of its part files/);
+  assert.ok(!d.vendors.has("cisco"));
+});
+
+test("a missing part refetches the index once, like any data file", async () => {
+  const { r, calls } = await run(withParts(), { fail: (u) => (u.includes("cisco.p1") ? 400 : undefined) });
+  const d = ok(r);
+  assert.match(d.unverifiedVendors.get("cisco") ?? "", /not found/);
+  assert.equal(calls.filter((c) => c.url.endsWith("index.json")).length, 2);
 });
 
 test("stale data loads with a warning", async () => {
