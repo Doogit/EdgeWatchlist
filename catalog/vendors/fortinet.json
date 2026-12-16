@@ -255,6 +255,21 @@
      "source": "cna",
      "vendor": "Fortinet",
      "product": "Fortinet FortiOS"
+    },
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "Fortinet FortiOS, FortiProxy"
+    },
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "Fortinet FortiOS, FortiProxy, FortiSwitchManager"
+    },
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "Fortinet FortiOS, fortiADC"
     }
    ],
    "cpe": [
