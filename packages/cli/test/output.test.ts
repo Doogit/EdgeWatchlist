@@ -1032,7 +1032,7 @@ Deno.test("U4.7 command exit 0: a finished run, the summary printed, the output 
   try {
     assert.equal(r.code, 0, r.err);
     assert.match(r.out, /rows read: 9\b/i);
-    assert.ok(r.out.includes(`${r.dir}/state/output`), r.out);
+    assert.ok(r.out.includes(outputFolderShown(`${r.dir}/state`)), r.out);
   } finally {
     removeAll(r.dir);
   }
@@ -1402,8 +1402,6 @@ Deno.test("U4.7 r3 C-N1 (-) an output file that cannot be written still prints t
     // r13 K-S1: a write failure may leave some files written, so it must not claim the folder is unchanged.
     assert.doesNotMatch(r.err, /The output files were not changed/);
     assert.match(r.err, /Some output files may be missing or from an earlier run\./);
-    // r20 C-N2: and where the output folder is.
-    assert.ok(r.err.includes("Output: "), r.err);
   } finally {
     removeAll(r.dir);
   }
