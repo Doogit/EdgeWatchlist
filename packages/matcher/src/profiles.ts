@@ -1,6 +1,7 @@
 // Per-vendor knowledge. A profile only has to describe what is unusual about a
 // vendor's version strings; everything else falls through to the generic rules.
 import { compareVersions, isOrderable } from "./compare.ts";
+import { CISCO_LEAD_WORDS, CISCO_SPACED_WORDS, QNAP_SPACED_WORDS } from "./exact-words.ts";
 import { XR_MAINTENANCE_PARSER } from "./types.ts";
 import type { Rule } from "./types.ts";
 
@@ -40,8 +41,15 @@ export interface Profile {
   buildAware?: boolean;
   /** An installed version ending in letters the clean keeps ("6.5.4.4-44v") is unverified against an exact of its release. */
   unreadSuffix?: boolean;
-  /** An installed version this profile cannot read ("4.4.0.16_20240819" for QNAP) is unverified. */
+  /** An installed version this profile cannot read ("4.4.0.16_20240819" for QNAP) is unverified; an exact with one cannot be compared. */
   unreadInstalled?: RegExp;
+  /** Words an exact may write alone, between spaces ("3.3 Patch 2"); with none, a word alone makes the exact unread (U2.10f). */
+  spacedWords?: ReadonlySet<string>;
+  /**
+   * Words an exact may start with ("RoomOS 10.11.2.2"); with none, a word first, or a word glued to the first run
+   * with punctuation ("da-7.0.6"), makes the exact unread (U2.10f adversary r4).
+   */
+  leadWords?: ReadonlySet<string>;
 }
 
 /**
@@ -160,9 +168,15 @@ const qnap: Profile = {
   // The clean writes a build as "+N", so a "+" the vendor wrote would be read as a build: unparsed instead. A "_"
   // ("4.4.0.16_20240819", Qsync Central's build date; "5.1.8.2823_1") and a bracketed release date ("5.7.2 ( 2023/11/23 )")
   // are not read either: unparsed in a statement, and an installed version with one is unverified
-  // (a "+" there is the clean's own build spelling).
+  // (a "+" there is the clean's own build spelling). A "bld" ("5.2.0.2737 beta bld 20240101") and a dotted build
+  // ("5.2.0.2737 build 20240101.1") are not read either: an installed version with one is unverified, and an exact
+  // with one cannot be compared (U2.10f). The same holds for any "build" not written "build N" at the end
+  // ("build20240101", "Build: N", "build N-1"), "bld" glued to digits, "bN" and a bare second number. A "beta" is
+  // read last or right before "build": "5.2.0.2737 beta" matches an exact spelled so (adversary r11); a "beta" before
+  // anything else ("5.2.0.2737 beta 20240101") is not read (adversary r4). The clean's "+N" stands for "build N".
   placeholder: /\+|_|\(\s*\d{4}\/\d{2}\/\d{2}\s*\)/,
-  unreadInstalled: /_|\(/,
+  unreadInstalled: /_|\(|bld|build(?!\s+\d+\s*$)|\bb\d|\d\s+\d|\bbeta\b(?!\s*$|\s+build\b|\+)/i,
+  spacedWords: QNAP_SPACED_WORDS,
   // "QuTS hero h5.2.x", "QTS 5.1.8.2823 build 20240712", "QuTS cloud c5.2.4.3041 build 20250211"
   clean: (s) => {
     let value = s.trim();
@@ -205,7 +219,7 @@ export const PROFILES: Profile[] = [
   plain("fortinet", /\bfortinet\b/i),
   sonicwall,
   // Enumerates exact versions; equality matching does the work.
-  { id: "cisco", vendorPattern: /\bcisco\b/i, entryRules: xrMaintenance },
+  { id: "cisco", vendorPattern: /\bcisco\b/i, entryRules: xrMaintenance, spacedWords: CISCO_SPACED_WORDS, leadWords: CISCO_LEAD_WORDS },
   plain("ubiquiti", /\b(ubiquiti|unifi)\b/i),
   plain("watchguard", /\bwatchguard\b/i),
   qnap,
