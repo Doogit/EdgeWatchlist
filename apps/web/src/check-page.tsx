@@ -2,7 +2,7 @@
 // lives in component state and in a file the user saves and opens themselves. Nothing typed here is sent,
 // put in the address bar or kept by the browser (rule 3, D-68). Every fetched string renders as text (rule 5).
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
-import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, MAX_DEVICE_FILE_BYTES, openDeviceFile, readCatalog, saveDeviceFile } from "./check.ts";
+import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, MAX_DEVICE_FILE_BYTES, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
 import { pageSyncDeps, type SyncResult, syncWithDeadline } from "./sync.ts";
 
 // About 19 MB today; at the per-request limit's assumed 100 KB/s that is a little over 3 minutes.
@@ -46,10 +46,14 @@ export function CheckPage() {
   }, []);
 
   const result = load.state === "done" ? load.result : null;
-  const checked = useMemo(() => {
+  const checked = useMemo(() => (result ? checkDevices(result, rows, () => new Date()) : null), [result, rows]);
+  // Each tick rechecks staleness only and swaps that line in; the device check does not run again.
+  const warnings = useMemo(() => {
     void tick;
-    return result ? checkDevices(result, rows, () => new Date()) : null;
-  }, [result, rows, tick]);
+    if (!checked || !result?.ok) return checked?.warnings ?? [];
+    const live = staleWarning(result.index, () => new Date());
+    return [...checked.warnings.filter((w) => w !== checked.stale), ...(live ? [live] : [])];
+  }, [checked, result, tick]);
 
   const save = () => {
     const blob = new Blob([saveDeviceFile(rows)], { type: "application/json" });
@@ -98,9 +102,9 @@ export function CheckPage() {
         anywhere; save it to a file to keep it.
       </p>
       <DataStatus load={load} onCancel={() => cancel.current?.abort()} onRetry={() => setRun((n) => n + 1)} />
-      {checked && checked.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <div className="notice" role="status">
-          {checked.warnings.map((w) => (
+          {warnings.map((w) => (
             <p key={w}>{w}</p>
           ))}
         </div>

@@ -29,7 +29,8 @@ export type CheckDevice = {
   items: CheckItem[];
   counts: VerdictCounts;
 };
-export type CheckResult = { devices: CheckDevice[]; counts: VerdictCounts; warnings: string[] };
+/** `stale` is also in `warnings`; it is given apart so the page can recheck it with `staleWarning` alone. */
+export type CheckResult = { devices: CheckDevice[]; counts: VerdictCounts; warnings: string[]; stale: string | null };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -44,18 +45,38 @@ export const keyOf = (s: string): string => s.normalize("NFC").toLowerCase().toU
 // The CLI's CSV limits (csv.ts MAX_LENGTH); a device name is the CSV's `device` column.
 export const MAX_LENGTH = { vendor: 200, product: 200, version: 100, name: 200 } as const;
 
+/** The CLI's trim (csv.ts trim): spaces, tabs and NBSP only, so a row reads here as it reads there. */
+function trim(s: string): string {
+  const ws = (c: number): boolean => c === 32 || c === 9 || c === 0xa0;
+  let a = 0;
+  let b = s.length;
+  while (a < b && ws(s.charCodeAt(a))) a++;
+  while (b > a && ws(s.charCodeAt(b - 1))) b--;
+  return a === 0 && b === s.length ? s : s.slice(a, b);
+}
+
+/** The CLI's length rule (csv.ts overLimit): more than `max` Unicode code points. */
+function overLimit(s: string, max: number): boolean {
+  if (s.length <= max) return false;
+  if (s.length > 2 * max) return true;
+  let n = 0;
+  for (const _ of s) if (++n > max) return true;
+  return false;
+}
+
+/** Checked after the trim, as the CLI checks a trimmed cell. */
 function rowProblem(r: DeviceRow): string | null {
   for (const f of ["vendor", "product", "version"] as const) {
     const v = r[f];
-    if (typeof v !== "string" || v.trim() === "") return `the ${f} is blank`;
-    if (v.length > MAX_LENGTH[f]) return `the ${f} is longer than ${MAX_LENGTH[f]} characters`;
+    if (typeof v !== "string" || trim(v) === "") return `the ${f} is blank`;
+    if (overLimit(trim(v), MAX_LENGTH[f])) return `the ${f} is longer than ${MAX_LENGTH[f]} characters`;
   }
-  if (r.name !== undefined && (typeof r.name !== "string" || r.name.length > MAX_LENGTH.name)) return `the name is longer than ${MAX_LENGTH.name} characters`;
+  if (r.name !== undefined && (typeof r.name !== "string" || overLimit(trim(r.name), MAX_LENGTH.name))) return `the name is longer than ${MAX_LENGTH.name} characters`;
   return null;
 }
 
 /** The row the check reads: fields trimmed, as the CLI's CSV reader trims them. */
-const trimmed = (r: DeviceRow): DeviceRow => ({ ...r, vendor: r.vendor.trim(), product: r.product.trim(), version: r.version.trim() });
+const trimmed = (r: DeviceRow): DeviceRow => ({ ...r, vendor: trim(r.vendor), product: trim(r.product), version: trim(r.version) });
 
 // ---------------------------------------------------------------- catalog (resolve.ts)
 
@@ -172,7 +193,8 @@ const VENDOR_INVALID = { code: "vendor_file_invalid", reason: `the vendor's rule
 
 /** One vendor body from its single file or its part set, merged as the CLI merges it (U3.12). */
 function mergeParts(slug: string, files: unknown[]): Obj | null {
-  if (files.length === 1 && isObj(files[0]) && files[0].part === undefined) return files[0];
+  // The sync builds a list of more than one only from an index `parts` entry; one file is the whole body.
+  if (files.length === 1) return isObj(files[0]) ? files[0] : null;
   if (files.length === 0) return null;
   const cves: unknown[] = [];
   const unmapped: ({ raw: unknown } | { merged: string })[] = [];
@@ -302,10 +324,11 @@ export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Dat
   let whole: { code: string; reason: string } | null = null;
   let index = new Map<string, VendorIndex[]>();
   const profileOf = new Map<string, string>();
+  let stale: string | null = null;
   if (!sync.ok) whole = { code: "data_unavailable", reason: sync.reason };
   else {
     warnings.push(...sync.warnings.filter((w) => !/stale|in the future/.test(w)));
-    const stale = staleWarning(sync.index, now);
+    stale = staleWarning(sync.index, now);
     if (stale) warnings.push(stale);
     const m = RULES_FORMAT.exec(sync.index.rules_format);
     const cat = readCatalog(sync.catalog);
@@ -423,7 +446,7 @@ export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Dat
 
   const counts = zero();
   for (const d of devices) for (const k of Object.keys(counts) as VerdictStatus[]) counts[k] += d.counts[k];
-  return { devices, counts, warnings };
+  return { devices, counts, warnings, stale };
 }
 
 // ---------------------------------------------------------------- the device list and its file
