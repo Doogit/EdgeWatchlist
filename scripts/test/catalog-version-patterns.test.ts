@@ -997,7 +997,7 @@ test("N5-why: CVE-2025-24470 fortiportal 6.0.15 is not_affected under the generi
 });
 
 // Why the other rejections: each version would read a clear verdict on a record that says or may mean it is affected.
-const ANY = String.raw`^.*$`;
+const ANY = "^.*$";
 for (const [file, names, slug, id, version, want] of [
   ["fortiportal-cves.json", FORTIPORTAL_NAMES, "fortiportal", "CVE-2026-49938", "7.0.15", "not_affected"],
   ["sma100-cves.json", SMA100_NAMES, "sma100", "CVE-2019-7481", "9.0.0.3-17sv", "not_listed"],
