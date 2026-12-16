@@ -4,7 +4,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { MAX_DATA_BYTES, MAX_INDEX_BYTES, MAX_INDEX_FILES, type SyncResult, syncPublishedData } from "../src/sync.ts";
+import { DATA_HOST } from "../src/config.ts";
+import {
+  DEFAULT_BASE_URL,
+  MAX_DATA_BYTES,
+  MAX_INDEX_BYTES,
+  MAX_INDEX_FILES,
+  MAX_TOTAL_BYTES,
+  type SyncResult,
+  syncPublishedData,
+} from "../src/sync.ts";
 
 const BASE = "https://data.example/storage/v1/object/public/published/";
 const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
@@ -78,8 +87,10 @@ const failed = (r: SyncResult, re: RegExp) => {
   assert.match((r as Extract<SyncResult, { ok: false }>).reason, re);
 };
 
-test("the sync takes no inventory: one argument, and two device lists give the identical request list", async () => {
-  // D-53: the inventory never reaches the sync, so it cannot shape a request.
+test("the sync takes no inventory (one argument), so the request list is the same whatever the devices", async () => {
+  // D-53: the inventory never reaches the sync, so it cannot shape a request. The device lists below
+  // are not passed in (there is no way to); the test checks that two runs, one per list, match and
+  // name none of their text.
   assert.equal(syncPublishedData.length, 1);
   const lists = [
     ["FortiGate 100F,7.2.5", "SonicWall TZ470,7.0.1"],
@@ -245,11 +256,137 @@ test("a vendor file that errors is retried once, then unverified", async () => {
   assert.equal(calls.filter((c) => c.url.includes("sonicwall")).length, 2);
 });
 
-test("a 404 on a data file refetches the index once", async () => {
-  const { r, calls } = await run(published(), { fail: (u) => (u.includes("sonicwall") ? 404 : undefined) });
-  const d = ok(r);
-  assert.match(d.unverifiedVendors.get("sonicwall") ?? "", /404/);
-  assert.equal(calls.filter((c) => c.url.endsWith("index.json")).length, 2);
+test("a missing data file (404, or Supabase Storage's 400) refetches the index once", async () => {
+  for (const status of [404, 400]) {
+    const { r, calls } = await run(published(), { fail: (u) => (u.includes("sonicwall") ? status : undefined) });
+    const d = ok(r);
+    assert.match(d.unverifiedVendors.get("sonicwall") ?? "", /not found/);
+    assert.equal(calls.filter((c) => c.url.endsWith("index.json")).length, 2, `HTTP ${status}`);
+  }
+});
+
+test("a refetched index that lists the moved file loads the vendor", async () => {
+  const first = published();
+  const second = published((i) => (i.seq = 8));
+  let n = 0;
+  const calls: string[] = [];
+  const f = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    const path = url.slice(BASE.length);
+    if (path === "v1/index.json") n++;
+    const files = n === 1 ? first : second;
+    // The first index's sonicwall file is gone by the time it is fetched.
+    if (n === 1 && path.includes("sonicwall")) return new Response(null, { status: 400 });
+    const b = files.get(path);
+    return b ? new Response(new Uint8Array(b)) : new Response(null, { status: 404 });
+  }) as typeof fetch;
+  const d = ok(await syncPublishedData({ fetch: f, baseUrl: BASE, now: () => new Date("2026-12-16T01:00:00Z") }));
+  assert.equal(d.index.seq, 8);
+  assert.ok(d.vendors.has("sonicwall"));
+  assert.equal(d.unverifiedVendors.size, 0);
+});
+
+test("a refetched index with an older seq fails the sync", async () => {
+  let n = 0;
+  const first = published();
+  const older = published((i) => (i.seq = 6));
+  const f = (async (input: RequestInfo | URL) => {
+    const path = String(input).slice(BASE.length);
+    if (path === "v1/index.json") n++;
+    if (path.includes("sonicwall")) return new Response(null, { status: 404 });
+    const b = (n === 1 ? first : older).get(path);
+    return b ? new Response(new Uint8Array(b)) : new Response(null, { status: 404 });
+  }) as typeof fetch;
+  failed(await syncPublishedData({ fetch: f, baseUrl: BASE, now: () => new Date("2026-12-16T01:00:00Z") }), /seq 6 is older/);
+});
+
+test("a retry bypasses the browser cache, and a good second copy loads", async () => {
+  const files = published();
+  const bad = new Map(files);
+  const s = [...files.keys()].find((p) => p.includes("sonicwall")) as string;
+  bad.set(s, new Uint8Array((files.get(s) as Uint8Array).byteLength));
+  const calls: Call[] = [];
+  const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, init });
+    const path = url.slice(BASE.length);
+    const first = calls.filter((c) => c.url === url).length === 1;
+    const b = (first ? bad : files).get(path);
+    return b ? new Response(new Uint8Array(b)) : new Response(null, { status: 404 });
+  }) as typeof fetch;
+  const d = ok(await syncPublishedData({ fetch: f, baseUrl: BASE, now: () => new Date("2026-12-16T01:00:00Z") }));
+  assert.ok(d.vendors.has("sonicwall"));
+  const tries = calls.filter((c) => c.url.includes("sonicwall"));
+  assert.deepEqual(
+    tries.map((c) => c.init?.cache),
+    ["default", "reload"],
+  );
+});
+
+test("a catalog vendor with no published file is unverified, never missing from the result", async () => {
+  const files = published((_i, f, e) => {
+    const c = e.find((x) => x.kind === "catalog") as Entry;
+    const b = enc({ schema_version: "1.1", vendors: [{ slug: "cisco" }, { slug: "fortinet" }, { slug: "sonicwall" }] });
+    f.delete(c.path);
+    c.sha256 = sha(b);
+    c.bytes = b.byteLength;
+    c.path = `v1/catalog.${c.sha256.slice(0, 16)}.json`;
+    f.set(c.path, b);
+    // Cisco published only in a kind this page does not read yet.
+    const h = "b".repeat(64);
+    e.push({ kind: "vendor-part", name: "cisco", path: `v1/vendors/cisco.part-1.${h.slice(0, 16)}.json`, sha256: h, bytes: 10 });
+  });
+  const d = ok((await run(files)).r);
+  assert.match(d.unverifiedVendors.get("cisco") ?? "", /no rules file is published/);
+  assert.ok(!d.vendors.has("cisco"));
+  assert.ok(d.vendors.has("fortinet") && d.vendors.has("sonicwall"));
+});
+
+test("data-contract shape checks: vendor name, CVE ids, and a single file's shape", async () => {
+  const swap = (kind: string, name: string, body: unknown) =>
+    published((_i, f, e) => {
+      const s = e.find((x) => x.kind === kind && x.name === name) as Entry;
+      const b = enc(body);
+      f.delete(s.path);
+      s.sha256 = sha(b);
+      s.bytes = b.byteLength;
+      s.path = `v1/${kind === "vendor" ? `vendors/${name}` : kind}.${s.sha256.slice(0, 16)}.json`;
+      f.set(s.path, b);
+    });
+  let d = ok((await run(swap("vendor", "sonicwall", { schema_version: "1.0", vendor: "fortinet", cves: [] }))).r);
+  assert.match(d.unverifiedVendors.get("sonicwall") ?? "", /vendor field does not match/);
+  for (const cves of [[{ id: "CVE-24-1" }], [{}], ["CVE-2024-0002"]]) {
+    d = ok((await run(swap("vendor", "sonicwall", { schema_version: "1.0", vendor: "sonicwall", cves }))).r);
+    assert.match(d.unverifiedVendors.get("sonicwall") ?? "", /CVE id is missing or invalid/);
+  }
+  failed((await run(swap("catalog", "catalog", { schema_version: "1.0" }))).r, /catalog: no vendors list/);
+  failed((await run(swap("signals", "signals", { schema_version: "1.0", rows: [] }))).r, /signals: no cves list/);
+  failed((await run(swap("safe-versions", "safe-versions", { schema_version: "3.0", rows: [] }))).r, /safe-versions: schema_version 3\.0/);
+});
+
+test("an index whose data files add up to more than the page's MAX_TOTAL_BYTES fails before any data fetch", async () => {
+  assert.ok(MAX_TOTAL_BYTES <= 32 * 1024 * 1024, "a tab holds every parsed file in memory");
+  const files = published((_i, _f, e) => {
+    for (let i = 0; i < 4; i++) {
+      const h = (i + 1).toString(16).repeat(64);
+      e.push({ kind: "vendor", name: `big${i}`, path: `v1/vendors/big${i}.${h.slice(0, 16)}.json`, sha256: h, bytes: MAX_DATA_BYTES });
+    }
+  });
+  const { r, calls } = await run(files);
+  failed(r, /add up to more than/);
+  assert.equal(calls.length, 1);
+});
+
+test("the default base URL is the public bucket on the one CSP origin", () => {
+  assert.equal(DEFAULT_BASE_URL, `${DATA_HOST}/storage/v1/object/public/published/`);
+  assert.equal(new URL(DEFAULT_BASE_URL).origin, DATA_HOST);
+});
+
+test("a last ingest time more than 24 hours ahead loads with a warning", async () => {
+  const files = published((i) => (i.status = { last_ingest_at: "2026-12-20T00:00:00Z", ingest_lag_minutes: 5 }));
+  const d = ok((await run(files)).r);
+  assert.match(d.warnings.join("\n"), /in the future/);
 });
 
 test("stale data loads with a warning", async () => {
