@@ -18,7 +18,10 @@
    "fe490ce8-0395-4072-90d8-2707e1bdf984"
   ],
   "own_filers_reviewed": false,
-  "notes": "Records are filed through HackerOne (shared with other vendors) and one organisation ID; only that organisation ID is in own_filer_org_ids, HackerOne is not."
+  "notes": "Records are filed through HackerOne (shared with other vendors) and one organisation ID; only that organisation ID is in own_filer_org_ids, HackerOne is not.",
+  "hosts": [
+   "help.ui.com"
+  ]
  },
  "products": [
   {
@@ -41,7 +44,16 @@
      "4.2.29",
      "4.3.24"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "dream-machines",
@@ -89,7 +101,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "dream-wall",
@@ -117,7 +138,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "dream-routers",
@@ -155,7 +185,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "cloud-gateways",
@@ -198,7 +237,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "enterprise-fortress-gateway",
@@ -226,7 +274,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "express-7",
@@ -249,7 +306,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "cloud-keys",
@@ -287,7 +353,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "network-video-recorders",
@@ -340,7 +415,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "enterprise-video-recorders",
@@ -378,7 +462,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "enterprise-firewall-core",
@@ -401,7 +494,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-protect-ai-key",
@@ -424,7 +526,16 @@
     "version_examples": [
      "2.2.8"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-os-server",
@@ -447,7 +558,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "network-attached-storage",
@@ -495,7 +615,16 @@
     "version_examples": [
      "5.1.19"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-network-application",
@@ -526,7 +655,16 @@
     "version_examples": [
      "10.4.57"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-protect-application",
@@ -547,7 +685,16 @@
     "version_examples": [
      "7.1.83"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "airmax-m",
@@ -570,7 +717,16 @@
     "version_examples": [
      "6.3.26"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-talk-application",
@@ -593,7 +749,16 @@
     "version_examples": [
      "5.2.2"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-connect-application",
@@ -616,7 +781,16 @@
     "version_examples": [
      "3.4.20"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-protect-floodlight",
@@ -639,7 +813,16 @@
     "version_examples": [
      "1.13.6"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "ltu-ptmp",
@@ -662,7 +845,16 @@
     "version_examples": [
      "2.4.2"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "ltu-ptp",
@@ -683,7 +875,16 @@
     "version_examples": [
      "1.5.7"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "solarpoint-solarswitch",
@@ -706,7 +907,16 @@
     "version_examples": [
      "2.0.3"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-express",
@@ -733,7 +943,16 @@
      "4.0.21",
      "4.0.17"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "uisp-application",
@@ -755,7 +974,16 @@
      "2.4.220",
      "2.4.211"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "edgemax-edgeswitch",
@@ -777,7 +1005,16 @@
      "1.12.2",
      "1.11.1"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-building-bridge",
@@ -798,7 +1035,16 @@
     "version_examples": [
      "3.1.7"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-building-bridge-xg",
@@ -819,7 +1065,16 @@
     "version_examples": [
      "1.2.3"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-device-bridge",
@@ -840,7 +1095,16 @@
     "version_examples": [
      "1.4.2"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-access-points",
@@ -872,7 +1136,16 @@
      "6.6.55",
      "6.6.74"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-switches",
@@ -899,7 +1172,16 @@
      "6.6.61",
      "4.0.6"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "airfiber-af60",
@@ -920,7 +1202,16 @@
     "version_examples": [
      "2.6.8"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "airfiber-af60-xg",
@@ -941,7 +1232,16 @@
     "version_examples": [
      "1.2.3"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-usg-firmware",
@@ -962,7 +1262,16 @@
     "version_examples": [
      "4.4.34"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "airmax-ac",
@@ -983,7 +1292,16 @@
     "version_examples": [
      "8.7.21"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "unifi-lte-backup",
@@ -1004,7 +1322,16 @@
     "version_examples": [
      "6.6.57"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "aircontrol",
@@ -1025,7 +1352,16 @@
     "version_examples": [
      "1.4.2"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   }
  ],
  "out_of_scope": [

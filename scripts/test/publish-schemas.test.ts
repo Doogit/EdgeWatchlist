@@ -38,6 +38,7 @@ function schemasOf(kind: string): string[] {
 function kindOf(path: string): string {
   if (path === "v1/index.json") return "index";
   if (path.startsWith("v1/vendors/")) return "vendor";
+  if (path.startsWith("v1/vendor-parts/")) return "vendor-part";
   const m = /^v1\/(catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/.exec(path);
   if (!m) throw new Error(`unexpected upload path ${path}`);
   return m[1];
@@ -77,7 +78,20 @@ test("the publisher's real output validates against every 1.x schema of its kind
     const data = JSON.parse(textOf(p.body));
     for (const s of schemas) assert.deepEqual(validate(s, data), [], `${p.path} against ${s}`);
   }
-  assert.deepEqual([...seen].sort(), ["catalog", "index", "safe-versions", "signals", "vendor"], "every published kind was checked");
+  assert.deepEqual([...seen].sort(), ["catalog", "index", "safe-versions", "signals", "vendor", "vendor-part"], "every published kind was checked");
+  // With the real catalog rows (U3.10), the output is 1.1 and a real train's row reaches safe-versions (review r2 nit).
+  const lastOf = (kind: string) => {
+    const p = [...w.puts].reverse().find((x) => kindOf(x.path) === kind);
+    assert.ok(p, `a ${kind} file was uploaded`);
+    return JSON.parse(textOf(p.body));
+  };
+  assert.equal(lastOf("catalog").schema_version, "1.1");
+  const sv = lastOf("safe-versions") as { schema_version: string; rows: { product: string; train: string; eol?: Record<string, unknown> }[] };
+  assert.equal(sv.schema_version, "1.1");
+  const real56 = (catalog[1].products.find((p) => p.slug === "fortios")?.trains ?? []).find((r) => r.train === "5.6");
+  assert.ok(real56, "the real fortinet file has a 5.6 row");
+  const { train: _t, ...eol56 } = real56;
+  assert.deepEqual(sv.rows.find((r) => r.product === "fortios" && r.train === "5.6")?.eol, eol56, "fortios 5.6 carries its real row");
 });
 
 // U3.11 (D-67, D-47): with catalog lifecycle rows, the publisher writes catalog 1.1 (trains, upgrade_url, hosts,
@@ -94,6 +108,8 @@ test("U3.11 with lifecycle rows, catalog 1.1 and safe-versions 1.1 with eol vali
   const eol74 = { train: "7.4", eol_date: "2026-01-01", status: "end_of_life", source_url: "https://support.fortinet.com/x", as_of: "2026-12-01" };
   const star = { train: "*", eol_date: null, status: "unknown", source_url: null, as_of: "2026-12-01" };
   for (const p of forti.products) {
+    // Start from no rows (the real file has rows since U3.10), so only the two set below carry one.
+    delete p.trains;
     if (p.slug === "fortios") {
       p.trains = [eol74];
       p.upgrade_url = "https://docs.fortinet.com/upgrade-tool";
@@ -156,4 +172,70 @@ test("U3.7 the hostile record's vendor file validates against every vendor 1.x s
   const schemas = schemasOf("vendor");
   assert.ok(schemas.length > 0, "a vendor schema exists");
   for (const s of schemas) assert.deepEqual(validate(s, data), [], `${put.path} against ${s}`);
+});
+
+// Field walk (CLAUDE.md, writer-against-schema): every key the publisher writes in a vendor file is named in the
+// `properties` of the schema for the minor its `schema_version` declares, following $ref, items and nested objects.
+// Validation alone cannot show it, because 1.x schemas allow unknown fields (D-47).
+type Schema = { $ref?: string; properties?: Record<string, Schema>; items?: Schema; definitions?: Record<string, Schema> };
+function unnamedKeys(value: unknown, schema: Schema, root: Schema, at: string): string[] {
+  const s = schema.$ref ? (root.definitions?.[schema.$ref.replace("#/definitions/", "")] ?? {}) : schema;
+  if (Array.isArray(value)) return s.items ? value.flatMap((v, i) => unnamedKeys(v, s.items as Schema, root, `${at}[${i}]`)) : [];
+  if (value === null || typeof value !== "object" || !s.properties) return [];
+  return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) => {
+    const p = s.properties?.[k];
+    return p ? unnamedKeys(v, p, root, `${at}.${k}`) : [`${at}.${k}`];
+  });
+}
+
+// Nit (#169 U4.18 r1 mapping-L3): a container whose picked-version CVSS metrics schema 1.x cannot hold is published as
+// `cvss_<container>_invalid: true` in vendor 1.1, which names it; the file still validates against every vendor 1.x.
+test("vendor 1.1: cvss_cna_invalid output validates against every vendor 1.x schema, and every key it writes is named in the declared minor's schema", async () => {
+  const { makePublishHandlers } = await api();
+  assert.equal(typeof makePublishHandlers, "function", "publish.ts exports makePublishHandlers");
+  assert.ok(schemasOf("vendor").some((s) => s.endsWith("vendor.1.1.schema.json")), "vendor.1.1.schema.json exists");
+
+  const rec = readJson("supabase/functions/ingest-cves/fixtures/fortinet-CVE-2025-62675.json") as { containers: { cna: { metrics: unknown[] } } };
+  rec.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: "" } }];
+  // U3.12: Cisco is published as parts, whose body is the vendor 1.1 body; its record gets CVSS that cannot be
+  // published in both containers, so the part carries both flags.
+  const cisco = readJson("supabase/functions/ingest-cves/fixtures/cisco-CVE-2026-20191.json") as {
+    containers: { cna: { metrics: unknown[] }; adp: { metrics: unknown[] }[] };
+  };
+  cisco.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseScore: 11, vectorString: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" } }];
+  cisco.containers.adp[0].metrics.push({ cvssV3_1: { version: "3.1", baseScore: 7.5, vectorString: "" } });
+  const w = makeWorld(["cisco", "fortinet", "sonicwall"].map((v) => readJson(`catalog/vendors/${v}.json`)) as CatalogFile[]);
+  await w.ingest(rec, "2026-11-30T10:00:00Z");
+  await w.ingest(readJson("supabase/functions/ingest-cves/fixtures/sonicwall-CVE-2026-107154.json"), "2026-11-30T10:00:00Z");
+  await w.ingest(cisco, "2026-11-30T10:00:00Z");
+  for (const v of ["cisco", "fortinet", "sonicwall"]) queueVendor(w, v);
+  const handlers = makePublishHandlers?.({ storage: w.storage, db: w.db, now: w.now, latestCliVersion: "0.1.0", buildSafeVersionTable: w.table });
+  await w.drain(handlers as Record<string, Handler>);
+  assert.deepEqual(w.jobs.filter((j) => j.status === "failed").map((j) => `${j.kind}: ${j.last_error}`), [], "no job failed");
+
+  const vendors = w.puts.filter((p) => p.path.startsWith("v1/vendors/"));
+  assert.equal(vendors.length, 2, "two vendor files (fortinet, sonicwall; cisco is published as parts)");
+  const parts = w.puts.filter((p) => p.path.startsWith("v1/vendor-parts/"));
+  assert.equal(parts.length, 8, "cisco is published as 8 parts");
+  let ciscoFlagged = 0;
+  for (const [kind, p] of [...vendors.map((p) => ["vendor", p] as const), ...parts.map((p) => ["vendor-part", p] as const)]) {
+    const data = JSON.parse(textOf(p.body)) as { schema_version: string; cves: Record<string, unknown>[] };
+    for (const s of schemasOf(kind)) assert.deepEqual(validate(s, data), [], `${p.path} against ${s}`);
+    const declared = join(SCHEMA_DIR, `${kind}.${data.schema_version}.schema.json`);
+    const root = JSON.parse(readFileSync(declared, "utf8")) as Schema;
+    assert.deepEqual(unnamedKeys(data, root, root, "$"), [], `${p.path}: every key is named in ${declared}`);
+    if (p.path.startsWith("v1/vendors/fortinet.")) {
+      const c = data.cves.find((x) => x.id === "CVE-2025-62675");
+      assert.equal(c?.cvss_cna_invalid, true, "the fortinet CVE carries cvss_cna_invalid");
+      assert.equal(c && "cvss_cna" in c, false, "and no cvss_cna object");
+    }
+    const c = data.cves.find((x) => x.id === "CVE-2026-20191");
+    if (kind === "vendor-part" && c) {
+      ciscoFlagged++;
+      assert.equal(c.cvss_cna_invalid, true, "the cisco part's CVE carries cvss_cna_invalid");
+      assert.equal(c.cvss_adp_invalid, true, "and cvss_adp_invalid");
+      assert.equal("cvss_cna" in c || "cvss_adp" in c, false, "and no cvss_cna or cvss_adp object");
+    }
+  }
+  assert.equal(ciscoFlagged, 1, "the cisco CVE is in exactly one part");
 });

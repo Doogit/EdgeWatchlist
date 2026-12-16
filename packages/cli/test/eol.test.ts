@@ -129,7 +129,8 @@ Deno.test("U4.13 (-): missing or malformed eol data gives unknown and the run do
 Deno.test("U4.13 (-): the banner never changes a verdict, a count, the totals or the exit code", async () => {
   const without = await run({});
   const withEolData = await run({ sma: [row("12.4", "end_of_life", TODAY, "2024-05-01")], forti: [row("7.2", "end_of_life", TODAY, "2024-05-01")] });
-  const strip = (r: CheckResult) => ({ ...r, devices: r.devices.map(({ eol: _e, ...d }: CheckDevice & { eol?: unknown }) => d) });
+  // `index` names the catalog file the run read; the eol rows change that file's hash, not a result.
+  const strip = ({ index: _i, ...r }: CheckResult) => ({ ...r, devices: r.devices.map(({ eol: _e, ...d }: CheckDevice & { eol?: unknown }) => d) });
   assert.deepEqual(strip(withEolData), strip(without));
   assert.equal(exitCodeOf(withEolData, true), exitCodeOf(without, true));
   assert.equal(exitCodeOf(withEolData, false), exitCodeOf(without, false));

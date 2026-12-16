@@ -1,4 +1,4 @@
-// U4.5 `check`: CSV in, resolve (U4.4b), match (packages/matcher, the only verdict source), rank
+// U4.5 `check`: CSV in, resolve (U4.4b, over the catalog loaded here), match (packages/matcher, the only verdict source), rank
 // only through U4.18's adapter, and a result model out. The state writer (U4.6) and the output writer
 // (U4.7) are empty interfaces, each called once with the result. Rule 2: every CSV data row is one
 // device in the result; anything not parsed, resolved or compared is `unverified` with a code. Rule 3:
@@ -8,10 +8,10 @@ import { evaluate } from "../../matcher/src/evaluate.ts";
 import type { NormalizedEntry, Verdict, VerdictStatus } from "../../matcher/src/types.ts";
 import { type CsvWarning, keyOf, type UnverifiedRow, type ValidRow, parseInventoryCsv } from "./csv.ts";
 import { type DeviceEol, deviceEol } from "./eol.ts";
-import { loadLocalFile } from "./local-data.ts";
+import { loadLocalFile, loadVendorData } from "./local-data.ts";
 import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
-import { resolveFromStore } from "./resolve.ts";
-import { type IndexFileEntry, type LocalIndex, MISSING_REASON, type MissingRecord, readMissingRecords, sha256Hex, type Store } from "./sync.ts";
+import { MISSING_UNREADABLE, resolveRows } from "./resolve.ts";
+import { type LocalIndex, MISSING_REASON, type MissingRecord, readMissingRecords, type Store } from "./sync.ts";
 
 export type VerdictCounts = Record<VerdictStatus, number>;
 
@@ -56,8 +56,11 @@ export type CheckDevice = {
 };
 
 /**
- * `withdrawn`: ids of the CVEs the read vendor files publish as withdrawn, for U4.6's history.
+ * `withdrawn`: ids of the CVEs published as withdrawn in the vendor files this run loaded, that is only the
+ * vendors of resolved devices; it is not the full list. U4.6's history reads every vendor file for that.
  * `warnings` and `criticalityNumbersUsed` come from the CSV (csv-spec sections 5, 9 and 10) for U4.7.
+ * `index`: the local index the run read its data through, for the output header. runCheck always sets it;
+ * a result built by hand (tests) may leave it out, and the output writer then reads the local index.
  */
 export type CheckResult = {
   devices: CheckDevice[];
@@ -66,6 +69,7 @@ export type CheckResult = {
   withdrawn: string[];
   warnings: CsvWarning[];
   criticalityNumbersUsed: boolean;
+  index?: LocalIndex;
 };
 
 /**
@@ -78,7 +82,8 @@ export type StateStep = { history?: unknown; commit?: () => void | Promise<void>
 export type StateWriter = { write(result: CheckResult): void | StateStep | Promise<void | StateStep> };
 export type OutputWriter = { write(result: CheckResult, history?: unknown): void | Promise<void> };
 
-export type CheckOutcome = { ok: true; result: CheckResult } | { ok: false; exitCode: 1 | 2; message: string };
+// D-53 (2026-12-14): a CSV file error and no usable synced data are both hard failures, exit 1.
+export type CheckOutcome = { ok: true; result: CheckResult } | { ok: false; exitCode: 1; message: string };
 
 // biome-ignore lint/suspicious/noConfusingVoidType: matches StateWriter, whose writers may return nothing.
 const noop: { write(result: CheckResult, history?: unknown): void | StateStep } = { write: () => {} };
@@ -161,25 +166,12 @@ function catalogIndex(catalog: Record<string, unknown>): Map<string, Product> {
 }
 
 async function loadVendor(store: Store, index: LocalIndex, slug: string): Promise<VendorData> {
-  const entry: IndexFileEntry | undefined = index.files.find((f) => f.kind === "vendor" && f.name === slug);
-  if (!entry) {
-    return {
-      code: "vendor_file_missing",
-      reason: `the vendor's rules file is not held locally (it may no longer be published); ${RUN_SYNC}`,
-    };
-  }
-  const bytes = store.read(entry.path);
-  if (bytes === null || bytes.byteLength !== entry.bytes || (await sha256Hex(bytes)) !== entry.sha256) {
-    return { code: "vendor_file_mismatch", reason: `the vendor's rules file is missing or does not match the local index; ${RUN_SYNC}` };
-  }
+  // One vendor file, or a whole part set merged into one body (U3.12); the checks below run on that body.
+  const loaded = await loadVendorData(store, index, slug);
+  if (!loaded.ok) return { code: loaded.code, reason: loaded.reason };
   const invalid = { code: "vendor_file_invalid", reason: `the vendor's rules file is not in the expected form; ${RUN_SYNC}` };
-  let data: unknown;
-  try {
-    data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
-    return invalid;
-  }
-  if (!isObj(data) || typeof data.schema_version !== "string") return invalid;
+  const data = loaded.data;
+  if (typeof data.schema_version !== "string") return invalid;
   const major = /^([1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(data.schema_version)?.[1];
   if (major !== undefined && major !== "1") {
     return { code: "vendor_file_invalid", reason: "the vendor's rules file is from a newer data version; update the CLI" };
@@ -228,10 +220,23 @@ export async function runCheck(
   if (!parsed.ok) return { ok: false, exitCode: 1, message: `check: ${parsed.error.message}` };
 
   const loaded = await loadLocalFile(store, "catalog", now);
-  if (!loaded.ok) return { ok: false, exitCode: 2, message: `check: ${loaded.reason}` };
+  if (!loaded.ok) return { ok: false, exitCode: 1, message: `check: ${loaded.reason}` };
   const index = loaded.index;
 
-  const resolved = await resolveFromStore(store, parsed, now);
+  // Resolve takes the catalog and index loaded above and missing-records.json read once here, so the run
+  // uses one copy of each. An unreadable list leaves missingRead null: resolve makes every row unverified.
+  let missingRead: MissingRecord[] | null;
+  try {
+    missingRead = readMissingRecords(store);
+  } catch {
+    missingRead = null;
+  }
+  const resolved = resolveRows(
+    parsed,
+    missingRead === null
+      ? { ok: false, code: "data_unreadable", reason: MISSING_UNREADABLE }
+      : { ok: true, index, catalog: loaded.data, missing: missingRead },
+  );
   const signals: SignalsTable = await loadSignals(store, now);
   const products = catalogIndex(loaded.data);
   const vendors = new Map<string, Promise<VendorData>>();
@@ -274,16 +279,8 @@ export async function runCheck(
     return out;
   };
 
-  let missingRead: MissingRecord[] | undefined;
   const outOfSyncItems = (row: ValidRow): CheckItem[] => {
-    if (missingRead === undefined) {
-      try {
-        missingRead = readMissingRecords(store);
-      } catch {
-        missingRead = [];
-      }
-    }
-    const missing = missingRead;
+    const missing = missingRead ?? [];
     const key = keyOf(row.vendor);
     const productKey = keyOf(row.product);
     const slugs = new Set<string>();
@@ -413,6 +410,7 @@ export async function runCheck(
     withdrawn: [...withdrawn].sort(),
     warnings: parsed.warnings,
     criticalityNumbersUsed: parsed.criticalityNumbersUsed,
+    index,
   };
   const step = (await (args.stateWriter ?? noop).write(result)) as StateStep | undefined;
   await (args.outputWriter ?? noop).write(result, step?.history);

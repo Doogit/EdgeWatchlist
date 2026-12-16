@@ -1,6 +1,6 @@
 # Backfill and recovery (U1.7, D-44)
 
-The database holds only public data that can be rebuilt from cvelistV5 (D-38). Supabase Free has no backups, so recovery is a re-run of the backfill (D-44). The backfill is `scripts/backfill.ts`, run by hand through `.github/workflows/backfill.yml`.
+The database holds only public data that can be rebuilt from cvelistV5 (D-38). Supabase Free had no backups, so recovery was planned as a re-run of the backfill (D-44). Since 2026-12-16 the project is on Pro, where Supabase also keeps daily backups; the backfill stays the documented recovery. The backfill is `scripts/backfill.ts`, run by hand through `.github/workflows/backfill.yml`.
 
 ## When to run it
 

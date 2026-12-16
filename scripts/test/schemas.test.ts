@@ -6,7 +6,7 @@
 //   schemas/v1/fixtures/<kind>.1.<minor>[.<label>].json
 //                                                   samples written by scripts/schema-samples.ts from real data run
 //                                                   through the real builders; frozen like the schemas
-// Kinds: index, catalog, vendor, signals, safe-versions, cli-output.
+// Kinds: index, catalog, vendor, vendor-part, signals, safe-versions, cli-output.
 //
 // The check script, scripts/check-schemas.ts (Ajv lives in the scripts workspace only), exports:
 //   validate(schemaPath: string, data: unknown): string[]   error messages; [] means valid
@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SAFE_VERSION_STATUSES } from "../../packages/matcher/src/safe-versions.ts";
-import { buildSamples, FIXTURES_DIR, SAMPLE_KINDS, SAMPLE_VERSION, sampleFileName, sampleText } from "../schema-samples.ts";
+import { buildSamples, FIXTURES_DIR, SAMPLE_KINDS, sampleFileName, sampleText, sampleVersion } from "../schema-samples.ts";
 
 type Obj = Record<string, unknown>;
 interface Api {
@@ -448,7 +448,7 @@ test("two-way (new to frozen): freshly built output validates against every froz
       assert.equal(errors.length, 0, `new ${s.kind} output against ${f.path}: ${errors.join("; ")}`);
     }
     // Not compared with the committed file: that is frozen, and live catalog data must not turn this red (review r1 M1).
-    assert.ok(existsSync(join(FIXTURES_DIR, sampleFileName(s, SAMPLE_VERSION))), `no committed sample for ${s.kind}`);
+    assert.ok(existsSync(join(FIXTURES_DIR, sampleFileName(s, sampleVersion(s)))), `no committed sample for ${s.kind} ${sampleVersion(s)}`);
   }
 });
 
@@ -488,7 +488,7 @@ test("signals SSVC fields may be null; vendor entries need a product string; unm
 });
 
 test("data-file samples carry no generated_at, so their hash tracks content only", () => {
-  for (const f of ["catalog", "vendor", "vendor.1.0.sonicwall", "signals", "safe-versions"]) {
+  for (const f of ["catalog", "vendor", "vendor.1.0.sonicwall", "vendor-part", "signals", "safe-versions"]) {
     const name = f.includes(".") ? `${f}.json` : `${f}.1.0.json`;
     assert.ok(!("generated_at" in readSample(name)), `${name} has generated_at`);
   }
@@ -502,7 +502,8 @@ test("checkSchemas reports a misnamed schema or sample instead of skipping it", 
     assert.notEqual(check(dir).length, 0, "misnamed sample passes");
   });
   withCopy((dir) => {
-    copyFileSync(join(dir, "vendor.1.0.schema.json"), join(dir, "vendor.1.1.schema.JSON"));
+    // A minor no real schema has: on a case-insensitive file system vendor.1.1.schema.JSON would overwrite vendor 1.1.
+    copyFileSync(join(dir, "vendor.1.0.schema.json"), join(dir, "vendor.1.99.schema.JSON"));
     assert.notEqual(check(dir).length, 0, "misnamed schema passes");
   });
 });
@@ -584,7 +585,7 @@ test("references accept only http and https URLs; an ADP note needs its fields; 
   const note = { container: "CISA-ADP", vendor_raw: "V", product_raw: "P", default_status: "unknown", rules: [] };
   assert.equal(validate(schema10("vendor"), withSet(vendor, "cves.adp_notes", [note])).length, 0);
   assert.notEqual(validate(schema10("vendor"), withSet(vendor, "cves.adp_notes", [{}])).length, 0, "{} adp note validates");
-  for (const kind of ["catalog", "vendor", "signals", "safe-versions"]) {
+  for (const kind of ["catalog", "vendor", "vendor-part", "signals", "safe-versions"]) {
     const schema = JSON.parse(readFileSync(schema10(kind), "utf8")) as { properties: Obj };
     assert.ok(!("generated_at" in schema.properties), `${kind} schema declares generated_at`);
   }
@@ -732,6 +733,40 @@ test("catalog 1.1 two-way (U3.9): the frozen 1.0 sample validates against 1.1, a
   assert.ok(existsSync(join(FIXTURES_DIR, CATALOG_11_SAMPLE)), `schemas/v1/fixtures/${CATALOG_11_SAMPLE} is missing`);
   assert.deepEqual(validate(schema10("catalog"), readSample(CATALOG_11_SAMPLE)), [], "catalog.1.1.json against 1.0");
   assert.deepEqual(validate(s11, readSample(CATALOG_11_SAMPLE)), [], "catalog.1.1.json against 1.1");
+});
+
+// Vendor 1.1 (nit #169 U4.18 r1 mapping-L3): a CVE may carry `cvss_cna_invalid` / `cvss_adp_invalid` (boolean),
+// true when that container has CVSS the publisher could not publish. Optional, so 1.0 output validates against 1.1;
+// 1.0 is frozen and allows unknown fields, so the 1.1 sample validates against it.
+const VENDOR_11 = join(SCHEMA_DIR, "vendor.1.1.schema.json");
+const VENDOR_11_SAMPLE = "vendor.1.1.json";
+
+function vendorWith(cve: Obj): Obj {
+  const v = clone(readSample("vendor.1.0.json")) as { schema_version: string; cves: Obj[] };
+  v.schema_version = "1.1";
+  v.cves[0] = { ...v.cves[0], ...cve };
+  return v as unknown as Obj;
+}
+
+test("vendor 1.1: the schema exists, its sample is at 1.1 with a flagged CVE, and the flags are booleans", async () => {
+  assert.ok(existsSync(VENDOR_11), "schemas/v1/vendor.1.1.schema.json is missing");
+  const validate = await validator();
+  assert.ok(existsSync(join(FIXTURES_DIR, VENDOR_11_SAMPLE)), `schemas/v1/fixtures/${VENDOR_11_SAMPLE} is missing`);
+  const s = readSample(VENDOR_11_SAMPLE) as { schema_version: string; cves: Obj[] };
+  assert.equal(s.schema_version, "1.1");
+  assert.ok(s.cves.some((c) => c.cvss_cna_invalid === true && !("cvss_cna" in c)), "no CVE with cvss_cna_invalid and no cvss_cna");
+  for (const k of ["cvss_cna_invalid", "cvss_adp_invalid"]) {
+    assert.deepEqual(validate(VENDOR_11, vendorWith({ [k]: true })), [], `${k} true`);
+    for (const bad of ["true", 1, null]) assert.notEqual(validate(VENDOR_11, vendorWith({ [k]: bad })).length, 0, `${k} ${JSON.stringify(bad)} validates`);
+  }
+});
+
+test("vendor 1.1 two-way: the frozen 1.0 samples validate against 1.1, and the 1.1 sample against the frozen 1.0", async () => {
+  assert.ok(existsSync(VENDOR_11), "schemas/v1/vendor.1.1.schema.json is missing");
+  const validate = await validator();
+  for (const f of ["vendor.1.0.json", "vendor.1.0.sonicwall.json"]) assert.deepEqual(validate(VENDOR_11, readSample(f)), [], `${f} against 1.1`);
+  assert.deepEqual(validate(schema10("vendor"), readSample(VENDOR_11_SAMPLE)), [], "vendor.1.1.json against 1.0");
+  assert.deepEqual(validate(VENDOR_11, readSample(VENDOR_11_SAMPLE)), [], "vendor.1.1.json against 1.1");
 });
 
 test("Ajv is a dependency of the scripts workspace only, and CI runs the schema check", async () => {

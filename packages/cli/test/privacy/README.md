@@ -1,7 +1,7 @@
 # CLI privacy harness (U4.11a)
 
-Checks that the CLI cannot send what a user runs anywhere (CLAUDE.md rule 3). Per-command cases
-come in U4.11b.
+Checks that the CLI cannot send what a user runs anywhere (CLAUDE.md rule 3). The per-command cases
+(U4.11b) are in "Per-command cases" below.
 
 ## Two test steps
 
@@ -32,12 +32,37 @@ step, because Deno denies the listen.
 | Net step limited to 127.0.0.1 | `net-scope.net.test.ts` | the net step is granted any host but 127.0.0.1 |
 | Workflow allowlist | `net-flags.ts`, `yaml-subset.ts`, `net-flags.test.ts` | see "Workflow allowlist" below |
 | No test-file imports | `net-flags.ts`, `net-flags.test.ts` | any `.ts` file under `packages/cli` imports a test file by Deno's pattern (`*.test.ts`, `*_test.ts`, `test.ts`, and the `js`, `mjs`, `jsx`, `tsx`, `mts` forms), or a directory is named `*.test.ts`, so a `*.net.test.ts` cannot pull plain tests into the net step. Any file but a plain `*.test.ts` (which runs with no network) also fails on an `import(...)` of a specifier built at run time, or on `createRequire` |
-| Network namespace | `no-network-run.sh` (CI, Linux) | the namespace has a link other than `lo` or any route (or an `ip` call fails); strace does not record a test IPv4 connect or a test Unix-socket connect; the CLI makes any IPv4, IPv6 or Unix-socket (`AF_UNIX`) `connect`, `sendto`, `sendmsg` or `sendmmsg` (strace), even one it catches; or the CLI's exit codes or output differ from the scaffold's (`--help` 0, no command 1, `--version` 1 until a unit adds it, each stub 2). `sync` is built (U4.3) and is not run here, since it fetches the published data; its network behaviour is covered by the recorder test (`sync.net.test.ts`) and U4.11b. `sync extra` and `safe-versions extra` refuse before any file or network access, so both dispatches stay covered (`safe-versions` is built in U4.8 and reads only the local copy). A plain `safe-versions` run is also in the script: it reads the local data folder (empty in CI) and exits 2 with a run-sync message. Unix sockets count because a namespace does not isolate filesystem sockets, and a host daemon (systemd-resolved, D-Bus) can send a DNS query for a name it is given. The one allowed shape is a connect to a path that fails with `ENOENT` (no socket there, nothing sent), which glibc does for `/var/run/nscd/socket` |
+| Network namespace | `no-network-run.sh` (CI, Linux) | the namespace has a link other than `lo` or any route (or an `ip` call fails); strace does not record a test IPv4 connect or a test Unix-socket connect; the CLI makes any IPv4, IPv6 or Unix-socket (`AF_UNIX`) `connect`, `sendto`, `sendmsg` or `sendmmsg` (strace), even one it catches; or the CLI's exit codes or output differ from the scaffold's (`--help` 0, no command 1, `--version` 0, each stub 2). `sync` is built (U4.3) and is not run here, since it fetches the published data; its network behaviour is covered by the recorder test (`sync.net.test.ts`) and U4.11b. `sync extra` and `safe-versions extra` refuse before any file or network access, so both dispatches stay covered (`safe-versions` is built in U4.8 and reads only the local copy). A plain `safe-versions` run is also in the script: it reads the local data folder (empty in CI) and exits 2 with a run-sync message. Unix sockets count because a namespace does not isolate filesystem sockets, and a host daemon (systemd-resolved, D-Bus) can send a DNS query for a name it is given. The one allowed shape is a connect to a path that fails with `ENOENT` (no socket there, nothing sent), which glibc does for `/var/run/nscd/socket` |
 | Whole-file GET recorder | `recorder.ts`, `recorder.net.test.ts` | a request that is not a plain whole-file GET (below) |
 | Whole audit log | `audit-scan.ts` (net step, last) | any attempt in the log that no recorder assert judged (below) |
 
 Inside the namespace the CLI gets `--allow-net`, as the shipped binary will; there the namespace is
 the guard.
+
+## Per-command cases (U4.11b)
+
+An inventory canary (`Qz7canaryX41`, in the client, device, model and version cells) must stay on the
+user's machine and, there, only in the user's state folder (the history, U4.6, and the per-client
+output files, U4.7) and the inventory file itself. File names are lowercased, so every match ignores
+case.
+
+| Check | File | Fails when |
+|---|---|---|
+| `fetch(` lint | `fetch-lint.ts`, `fetch-lint.test.ts` (no-network step) | a file the CLI imports (every file reached from `src/main.ts` by relative imports, so the matcher and display files too) names `fetch` in code (a call, `.fetch`, `["fetch"]`, or an alias such as `const f = fetch`, a default parameter `= fetch` or `{ fetch }`; comments, strings, templates and regular expressions are skipped) outside `src/sync.ts` and `src/commands/sync.ts`; any file, sync included, uses another network API or a way to run code elsewhere (`Deno.connect`, `Deno.resolveDns`, `Deno.serve`, `Deno.Command`, `WebSocket`, `EventSource`, `XMLHttpRequest`, `Worker`, `sendBeacon`, `node:http`, `node:net`, `node:dns`, `node:child_process`, `node:worker_threads` and the like, or an `import(...)` of anything but a quoted relative file, a template one included), or storage outside the machine folders (`localStorage`, `sessionStorage`, `indexedDB`, `caches`, `Deno.openKv`), each also in the bracket form (`globalThis["localStorage"]`); imports `node:fs`, or destructures a member off `Deno`, `globalThis`, `self` or `window` (`const { fetch: send } = globalThis`), which would get past the per-command spies; or a file under `src/` is not reached from `main.ts`, so it would not be linted. No pattern counts inside a comment or inside a string, template or regular expression (a module name or an `import("...")` counts from the code or opening quote it starts at). It reads the source text, so a name built at run time, or a member taken at load time as `const w = Deno.writeTextFileSync`, gets past it |
+| Per command | `canary.test.ts` (no-network step) | `check`, `check` with output writes that fail, `ack`, `safe-versions` or `sync`, each run through `main.ts` on a temp machine (data, state and config folders under one temp root, removed when the test ends): the test's own permissions narrow read and write to that root with no net, env, run, ffi or sys; the CLI calls a Deno file API (`writeFile`, `open`, `mkdir`, `rename`, `remove`, `makeTempFile` and the rest) on a path that, resolved (`.` and `..` collapsed, case ignored on Windows), is outside the root or is relative, even one whose error it swallows; the canary is in a file outside the state folder (data or config folder, anywhere else under the root); a command but `sync` calls fetch (each call is recorded when it is made, and its body read before the checks, so a request the command does not await is seen); `safe-versions` or `sync` prints the canary (every console method that prints, and `Deno.stdout` and `Deno.stderr` through `write`, `writeSync` and `writable`, are captured); a failed output write prints a path named from a client; or `sync` (fetch replaced, serving the samples; each request read as the `Request` fetch would build, so a `Request` object passed in is read too), run on two machines whose inventories differ, three times on each (cold: local data files deleted, so it fetches every data file; warm: data held and the index's ETag known, so one conditional GET answered 304; changed: a newer index with one changed file, so the index and that file): makes a request that is not a whole-file GET of a file the served index lists, with no query, no body and exactly the version-only User-Agent, or that carries the canary in its URL, headers or body; sends `If-None-Match` on anything but the index or with an ETag the host did not issue; fetches other files or sends other conditional GETs than that sync's expected list; or makes different requests on the two machines |
+| CSV in, results out | `no-network-run.sh`, `seed-synced.ts` (CI, Linux) | inside the namespace, `check` on synced sample data (written by `seed-synced.ts`) and a canary inventory, in a temp HOME, does not exit 0 with 4 output files, makes any connect or send, or leaves the canary in a file outside the state folder: in the temp HOME (the data folder included), or in the content or name of any file under `/tmp`, `/var/tmp` or the repo root (the CLI's working folder) written during the run |
+
+Each check was shown to fail once on a deliberately leaking change that was not committed (a fetch in
+`src/output.ts`; output files in the data folder; a swallowed write to a log file in the working
+folder; a header that names the state files on each sync request; `safe-versions` printing the
+state file names; a disk error message in the output-write failure). After review r1, again: a
+swallowed write to `<state>/../../../../ew-leak.log`; a sync header that varies with the inventory;
+a GET of a made-up hash; a POST of the state file names through a `Request` object; a header naming
+the state files on data-file requests only; and `{ fetch: send } = globalThis` and a `= fetch`
+default parameter in `src/commands/check.ts`. After review r2: a POST of the state file names
+that the command does not await, in `safe-versions` and in `sync`. After review r3: a header naming
+the state files on a sync that holds data (the warm sync fails). `sync` is still run only in process, not under
+`deno run` (see "Limits").
 
 ## Workflow allowlist
 
@@ -74,12 +99,20 @@ update shows the reviewer the whole job; only that job in that file is pinned, a
 not have workflow-level `env` or `defaults`. Both pins compare the parsed JSON, so reordering keys
 also fails (a nuisance, not a hole). Behind the pin, `releaseBuildProblems` fails the job on any job
 or step key, `env` key or `uses:` it does not have now, and on any deno call but `deno --version` and
-`deno check` or `deno compile` of `packages/cli/src/main.ts` with `--no-remote --no-npm`, the
-`--config`, `--lock`, `--frozen`, `--target` and `--output` flags and no permission but
-`--allow-env`. deno must be the command (after only a `DENORT_BIN=` prefix) or a file argument of
+`deno check` or `deno compile` of `packages/cli/src/main.ts` with `--no-remote --no-npm` and the
+`--config`, `--lock`, `--frozen`, `--target` and `--output` flags. `deno check` takes no permission
+flag; `deno compile` must pass exactly `RELEASE_PERMS` (U4.9b), the permissions baked into the
+binary: `--no-prompt`, `--allow-env` with the six variables `main.ts` reads, `--allow-net` to the
+host of `DEFAULT_BASE_URL` (`src/sync.ts`) on port 443, and bare `--allow-read` and `--allow-write`
+(the inventory CSV and `--state-dir` are any path the user gives, and the per-user dirs differ per
+machine, so no path can be baked). Any flag missing or added fails. release.yml's `smoke` job
+(U4.9b) runs each built binary on its own OS runner; it names `packages/cli` (the sample CSV), so it
+is pinned whole the same way (`RELEASE_SMOKE_JOB`), and behind the pin `releaseSmokeProblems` fails
+it on any job or step key or `uses:` it does not have now, a run step not in bash, or any run that
+names deno. deno must be the command (after only a `DENORT_BIN=` prefix) or a file argument of
 `chmod` or `sha256sum`; `deno run`, `deno ./x.ts`, a second path, a `$` variable, `sudo deno` or
 `bash -c "deno ..."` fail. The check reads only the job's own text: a script or binary the job runs
-(today only the built CLI, in the smoke test) is covered by review of the pin, not by the check.
+(today only the built CLI, in the smoke steps) is covered by review of the pin, not by the check.
 Each allowlisted run, and each `packages/cli/deno.json` task, must also pass the deno flag
 rules: only `deno test` or `deno check`; only `--config`, `--no-config`, `--allow-read`,
 `--allow-write`, `--allow-env`, `--cached-only`, `--no-remote`, `--no-npm`,
@@ -100,7 +133,7 @@ they run with no network and `--cached-only`.
 
 - a method other than GET;
 - a path not in `ALLOWED_PATHS`: `/v1/index.json` and the content-addressed data files from
-  ARCHITECTURE 4.1 (`/v1/(vendors/<vendor>|catalog|signals|safe-versions).<16 hex>.json`);
+  ARCHITECTURE 4.1 (`/v1/(vendors/<vendor>|vendor-parts/<vendor>.p<n>|catalog|signals|safe-versions).<16 hex>.json`);
 - a path the pattern accepts but the recorder does not serve (a made-up hash, or a product and
   version in the vendor slug);
 - a query string (even an empty `?`) or a fragment;
@@ -160,8 +193,9 @@ in-process `deno test` run.
 - **Delayed work registered at module load.** A `setTimeout` (or similar) set at module level that
   fires after the last test never runs under `deno test`: the run ends first, and the sanitizers
   track only ops started inside a test. The shipped CLI (`deno run` or a compiled binary) would wait
-  for it and send (review r6 N3). U4.11b should run `sync` once under `deno run` with the recorder,
-  or in the namespace run, so the process lives as long as the shipped one.
+  for it and send (review r6 N3). U4.11b runs `sync` only in process; U4.11c is to run it once
+  under `deno run` with the recorder, or in the namespace run, so the process lives as long as the
+  shipped one.
 
 `assertFetchedExactly(paths)` runs every check above and throws unless the GETs fetched exactly
 those paths, each once, in that order. `paths` must start with `/v1/index.json`, then list the data

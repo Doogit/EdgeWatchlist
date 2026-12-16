@@ -36,7 +36,7 @@ jobs:
           "$dir/$file" scan source "${args[@]}"
 
   # F-15: GitHub disables scheduled workflows in a public repo after 60 days with no repository
-  # activity, which would stop the ops check and its keepalive (D-44) without a sign.
+  # activity, which would stop the ops check (D-44) without a sign.
   # Warn from day 45: one issue, then a comment on it each later Monday (days 52 and 59 at most),
   # and the run fails too (D-44 line 2026-12-09), so GitHub emails the failed run.
   # The last commit date is the older, stricter clock, so it warns early rather than late.
@@ -81,7 +81,7 @@ jobs:
             exit 0
           fi
           export TITLE="Scheduled workflows stop at 60 days without activity"
-          body="The last commit on $BRANCH was $days days ago ($last). At 60 days GitHub disables scheduled workflows, including the ops check and its database keepalive (D-44). Push any commit to $BRANCH to reset the clock, then close this issue. If they were already disabled, re-enable them on the Actions tab."
+          body="The last commit on $BRANCH was $days days ago ($last). At 60 days GitHub disables scheduled workflows, including the ops check (D-44). Push any commit to $BRANCH to reset the clock, then close this issue. If they were already disabled, re-enable them on the Actions tab."
           open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
             --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
           if [ -n "$open" ]; then

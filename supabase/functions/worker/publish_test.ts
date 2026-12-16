@@ -76,10 +76,22 @@ import { DATA_CACHE_CONTROL, INDEX_CACHE_CONTROL, makePublishHandlers, PUBLISH_K
 
 type Obj = Record<string, unknown>;
 const CATALOG = [ciscoCat, fortinetCat, sonicwallCat] as unknown as CatalogFile[];
+// These tests start from a catalog with no lifecycle fields (the real files have them since U3.10); the E tests
+// below add the rows they need.
+for (const f of CATALOG) {
+  delete f.vendor.hosts;
+  delete f.vendor.hardware_eol_url;
+  for (const p of f.products) {
+    delete p.trains;
+    delete p.upgrade_url;
+  }
+}
 const COVERAGE = { since: "2024-01-01", plus_kev: true };
 const SIX = ["publish_vendor", "publish_signals", "publish_catalog", "publish_safe_versions", "publish_index", "collect_old_files"];
-// ARCHITECTURE 4.1: the CLI's path allowlist for fetched kinds.
-const CLI_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+// ARCHITECTURE 4.1: the CLI's path allowlist for fetched kinds (U3.12 adds vendor-parts/<slug>.p<n>).
+const CLI_PATH = /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+// U3.12: cisco is published as 8 parts (VENDOR_PARTS); CVE-2026-20191 is in part 1 + 20191 % 8 = 8.
+const CISCO_PART = "cisco.p8";
 const FORTI = "CVE-2025-62675";
 const SONIC = "CVE-2026-107154";
 const CISCO = "CVE-2026-20191";
@@ -173,9 +185,11 @@ Deno.test("K2 held publish jobs are released: the worker claims with every publi
     const j = must(w.jobs.find((x) => x.id === id));
     eq([j.status, j.claims], ["done", 1], `held job ${j.kind} ${JSON.stringify(j.payload)}`);
   }
-  for (const v of ["cisco", "fortinet", "sonicwall"]) {
+  for (const v of ["fortinet", "sonicwall"]) {
     eq(w.puts.filter((p) => p.path.startsWith(`v1/vendors/${v}.`)).length, 1, `${v} published once`);
   }
+  eq(w.puts.filter((p) => p.path.startsWith("v1/vendor-parts/cisco.p")).length, 8, "cisco published once, as its 8 parts");
+  eq(w.puts.filter((p) => p.path.startsWith("v1/vendors/cisco.")).length, 0, "no whole cisco file");
   eq(w.jobs.filter((j) => j.status !== "done").map((j) => j.kind), [], "every job drained");
 });
 
@@ -201,7 +215,8 @@ Deno.test("K3 the anon-check selftest row (a publish_index job) is never handled
 Deno.test("I1 index.json names only files that exist, with their real sha256 and size, at allowlisted paths", async () => {
   const { w } = await drained();
   const idx = index(w);
-  eq(idx.files.filter((f) => f.kind === "vendor").map((f) => f.name).sort(), ["cisco", "fortinet", "sonicwall"], "vendor files");
+  eq(idx.files.filter((f) => f.kind === "vendor").map((f) => f.name).sort(), ["fortinet", "sonicwall"], "vendor files");
+  eq(idx.files.filter((f) => f.kind === "vendor-part").map((f) => f.name), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `cisco.p${n}`), "cisco's part files");
   for (const k of ["catalog", "signals", "safe-versions"]) eq(idx.files.filter((f) => f.kind === k).length, 1, `one ${k} file`);
   eq(new Set(idx.files.map((f) => `${f.kind}/${f.name}`)).size, idx.files.length, "(kind, name) unique");
   for (const f of idx.files) {
@@ -213,6 +228,7 @@ Deno.test("I1 index.json names only files that exist, with their real sha256 and
     ok(CLI_PATH.test(f.path), `${f.path} matches the CLI allowlist`);
     eq(f.path.split(".").slice(-2)[0], sha.slice(0, 16), `${f.path} is named by its own hash`);
     if (f.kind === "vendor") ok(f.path.startsWith(`v1/vendors/${f.name}.`), `${f.path} is under its vendor slug`);
+    else if (f.kind === "vendor-part") ok(f.path.startsWith(`v1/vendor-parts/${f.name}.`), `${f.path} is under its part name`);
     else ok(f.path.startsWith(`v1/${f.kind}.`), `${f.path} is under its kind`);
   }
 });
@@ -295,7 +311,8 @@ Deno.test("I8 publish_index puts and records nothing while catalog, signals or s
   const h = makePublishHandlers(deps(w));
   const ref = (kind: string, c: string) => ({ kind, name: kind, path: `v1/${kind}.${c.repeat(16)}.json`, sha256: c.repeat(64), bytes: 2 });
   await w.db.setCurrentFile(ref("signals", "a"));
-  await w.db.setCurrentFile({ kind: "vendor", name: "cisco", path: `v1/vendors/cisco.${"b".repeat(16)}.json`, sha256: "b".repeat(64), bytes: 2 });
+  // A vendor not split (VENDOR_PARTS): a split vendor's vendor row is never listed (U3.12 review r1).
+  await w.db.setCurrentFile({ kind: "vendor", name: "fortinet", path: `v1/vendors/fortinet.${"b".repeat(16)}.json`, sha256: "b".repeat(64), bytes: 2 });
   await h.publish_index(job("publish_index", {}));
   await w.db.setCurrentFile(ref("catalog", "c"));
   await h.publish_index(job("publish_index", {}, 901));
@@ -463,12 +480,12 @@ Deno.test("V6 an ADP entry naming the vendor of the record's CNA entry is publis
 
 Deno.test("V3 a withdrawn record stays in its vendor file as withdrawn and is never deleted", async () => {
   const { w, handlers } = await drained();
-  const firstPath = must(index(w).files.find((f) => f.kind === "vendor" && f.name === "cisco")).path;
-  eq(cveOf(file(w, "vendor", "cisco"), CISCO).state, "published", "published first");
+  const firstPath = must(index(w).files.find((f) => f.kind === "vendor-part" && f.name === CISCO_PART)).path;
+  eq(cveOf(file(w, "vendor-part", CISCO_PART), CISCO).state, "published", "published first");
   await w.ingest(rejectedRec, "2026-12-01T09:00:00Z");
   queueVendor(w, "cisco");
   await w.drain(handlers);
-  const c = cveOf(file(w, "vendor", "cisco"), CISCO);
+  const c = cveOf(file(w, "vendor-part", CISCO_PART), CISCO);
   eq([c.state, c.withdrawn_at, c.entries], ["withdrawn", "2026-11-25T10:00:00.000Z", []], "withdrawn, with its date, no entries");
   // 0007 keeps the stored CVSS columns but replaces raw with the REJECTED record, so the per-container views are
   // gone; the stored single set must not survive alone either (review r2).
@@ -491,7 +508,7 @@ Deno.test("V3b a withdrawn record keeps its stored entries (0007), yet publishes
   queueVendor(w, "cisco");
   await w.drain(handlers);
   eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
-  eq(cveOf(file(w, "vendor", "cisco"), CISCO).entries, [], "no entries published for the withdrawn record");
+  eq(cveOf(file(w, "vendor-part", CISCO_PART), CISCO).entries, [], "no entries published for the withdrawn record");
   for (const r of rowsOf()) eq(r.cves, 0, `cisco-catalyst-center ${r.train} counts no withdrawn CVE`);
 });
 
@@ -841,7 +858,7 @@ Deno.test("C6 the fake keeps the first object on a write-once repeat put, as Sto
 
 Deno.test("X1 a safe-versions backlog does not hold back the index or another vendor's publish (review r2, D-11)", async () => {
   const P = publish as unknown as Record<string, unknown>;
-  eq(P.HEAVY_KINDS, ["publish_vendor", "publish_safe_versions"], "the kinds after which a run stops (index.ts stopAfter)");
+  eq(P.HEAVY_KINDS, ["publish_vendor", "publish_vendor_part", "publish_safe_versions"], "the kinds after which a run stops (index.ts stopAfter)");
   eq(P.CLAIM_LAST_KINDS, ["publish_safe_versions"], "the kinds a run claims only when nothing else is pending (index.ts claimLast)");
   const w = makeWorld(CATALOG);
   await w.ingest(ciscoRec, "2026-11-30T12:00:00Z");
@@ -865,7 +882,10 @@ Deno.test("X1 a safe-versions backlog does not hold back the index or another ve
   for (let i = 0; i < 200 && w.jobs.some((j) => j.status === "pending"); i++) await invoke();
   eq(w.jobs.filter((j) => j.status === "pending").length, 0, "the first publish drained");
   queueVendor(w, "cisco");
-  await invoke();
+  // U3.12: cisco is split, so its publish_vendor queues 8 part jobs, each a heavy run of its own, ahead of the backlog.
+  const partsPending = () => w.jobs.some((j) => (j.kind === "publish_vendor" || j.kind === "publish_vendor_part") && j.status === "pending");
+  for (let i = 0; i < 20 && partsPending(); i++) await invoke();
+  ok(!partsPending(), "cisco's part jobs ran");
   ok(pendingSv() > 20, `cisco's per-product jobs are queued (${pendingSv()})`);
   await w.ingest(fortinetRec, "2026-11-30T12:05:00Z");
   queueVendor(w, "fortinet"); // ingest queues the next vendor a minute later
@@ -903,7 +923,8 @@ type FileRefLike = { kind: string; name: string };
 // cvssOf (V8): among the metrics of the version P1 picks, the first that P1's isValidCvssMetric accepts (a 0..10
 //   number score and a vector that parses for that version: prefix and every base metric) is published; when none
 //   of that version is valid, the first the 1.0 schema can hold (finite 0..10 score, non-empty vector) is published
-//   as filed so the CLI marks the signals invalid (V9); no key only when none can be held (V7) or there is no metric.
+//   as filed so the CLI marks the signals invalid (V9); no cvss_cna/cvss_adp key when none can be held (V7; vendor 1.1
+//   then writes cvss_<container>_invalid: true, V10) or there is no metric.
 // =====================================================================================================
 import hostileRec from "../ingest-cves/fixtures/synthetic-hostile-CVE-2026-99999.json" with { type: "json" };
 import vendorSchema from "../../../schemas/v1/vendor.1.0.schema.json" with { type: "json" };
@@ -1024,6 +1045,88 @@ Deno.test("V9 when no metric of the picked version is valid, the first one the s
   eq(lower.cvss_cna, { score: 9.8, version: "3.1", vector: truncated }, "P1's pick stays on 3.1");
   const none = await publishOne([{ other: { type: "x", content: {} } }]);
   ok(!("cvss_cna" in none), "a container with no CVSS metric gives no key");
+});
+
+// Nit (#169 U4.18 r1 mapping-L3): when a container has a CVSS metric of the picked version but none that schema 1.x's
+// cvss object can hold (no finite 0..10 score, or an empty vector), vendor 1.1 marks it with `cvss_cna_invalid: true`
+// / `cvss_adp_invalid: true` instead of publishing nothing, so the CLI can tell "CVSS present but invalid" from "no
+// CVSS". The flag is absent in every other case (valid metric, holdable malformed metric, no metric, withdrawn).
+Deno.test("V10 a container whose picked-version metrics cannot be held gives cvss_<container>_invalid: true and no metric; otherwise no flag (vendor 1.1)", async () => {
+  const forti = async (metrics: unknown[]) => {
+    const rec = structuredClone(fortinetRec) as unknown as { containers: { cna: { metrics: unknown[] } } };
+    rec.containers.cna.metrics = metrics;
+    const w = makeWorld(CATALOG);
+    await w.ingest(rec, "2026-11-30T10:00:00Z");
+    queueVendor(w, "fortinet");
+    await w.drain(makePublishHandlers(deps(w)));
+    eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.last_error), [], "no job failed");
+    const vf = file(w, "vendor", "fortinet");
+    eq(vf.schema_version, "1.1", "vendor schema_version");
+    return cveOf(vf, FORTI);
+  };
+  const v = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+  for (const metric of [
+    { baseScore: 9.8, vectorString: "" },
+    { baseScore: 11, vectorString: v },
+    { baseScore: -1, vectorString: v },
+    { baseScore: "9.8", vectorString: v },
+    { vectorString: v },
+  ]) {
+    const f = await forti([{ cvssV3_1: { version: "3.1", ...metric } }]);
+    ok(!("cvss_cna" in f), `${JSON.stringify(metric)}: no cvss_cna object`);
+    eq(f.cvss_cna_invalid, true, `${JSON.stringify(metric)}: cvss_cna_invalid`);
+    ok(!("cvss_adp_invalid" in f), `${JSON.stringify(metric)}: the ADP container is not flagged`);
+  }
+  const notObj = await forti([{ cvssV3_1: "9.8" }]);
+  eq([("cvss_cna" in notObj), notObj.cvss_cna_invalid], [false, true], "a picked metric that is not an object is flagged");
+  // A lower version's valid metric does not clear the picked version's flag (P1's pick stays on 3.1).
+  const lower = await forti([
+    { cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: "" } },
+    { cvssV3_0: { version: "3.0", baseScore: 7.5, vectorString: "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" } },
+  ]);
+  eq([("cvss_cna" in lower), lower.cvss_cna_invalid], [false, true], "lower version does not replace the flagged pick");
+  // No flag: a valid metric, a holdable malformed one (published as filed, V9), or no CVSS metric at all.
+  for (const [label, metrics] of [
+    ["valid", [{ cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: v } }]],
+    ["holdable malformed", [{ cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: "CVSS:3.1/AV:N" } }]],
+    ["no metric", [{ other: { type: "x", content: {} } }]],
+    ["no metrics", []],
+  ] as [string, unknown[]][]) {
+    const f = await forti(metrics);
+    ok(!("cvss_cna_invalid" in f) && !("cvss_adp_invalid" in f), `${label}: no flag`);
+  }
+
+  // The CISA-ADP container: SonicWall carries CVSS only there.
+  const rec = structuredClone(sonicwallRec) as unknown as { containers: { adp: { providerMetadata: Obj; metrics?: unknown[] }[] } };
+  const cisa = must(rec.containers.adp.find((a) => a.providerMetadata.shortName === "CISA-ADP"));
+  cisa.metrics = [...(cisa.metrics ?? []).filter((m) => !(m as Obj).cvssV3_1), { cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: "" } }];
+  const w = makeWorld(CATALOG);
+  await w.ingest(rec, "2026-11-30T11:00:00Z");
+  queueVendor(w, "sonicwall");
+  await w.drain(makePublishHandlers(deps(w)));
+  const s = cveOf(file(w, "vendor", "sonicwall"), SONIC);
+  eq([("cvss_adp" in s), s.cvss_adp_invalid, ("cvss_cna_invalid" in s)], [false, true, false], "sonicwall: cvss_adp_invalid only");
+
+  // An unholdable and a valid metric of the picked version in one container: the valid object is written, no flag.
+  const mixed = await forti([
+    { cvssV3_1: { version: "3.1", baseScore: "9.8", vectorString: v } },
+    { cvssV3_1: { version: "3.1", baseScore: 9.8, vectorString: v } },
+  ]);
+  eq(mixed.cvss_cna, { score: 9.8, version: "3.1", vector: v }, "mixed: the valid metric is written");
+  ok(!("cvss_cna_invalid" in mixed), "mixed: no flag");
+
+  // A withdrawn record carries no CVSS view and no flag. The fixture's raw is given an unholdable CNA metric, so
+  // dropping the withdrawn guard in publish.ts would set the flag and fail this case.
+  const rej = structuredClone(rejectedRec) as unknown as { containers: { cna: { metrics?: unknown[] } } };
+  rej.containers.cna.metrics = [{ cvssV3_1: { version: "3.1", baseScore: "9.8", vectorString: v } }];
+  const { w: cw, handlers } = await drained();
+  await cw.ingest(rej, "2026-12-01T09:00:00Z");
+  queueVendor(cw, "cisco");
+  await cw.drain(handlers);
+  // Cisco is published as parts (U3.12); the part body is the vendor 1.1 body.
+  const c = cveOf(file(cw, "vendor-part", CISCO_PART), CISCO);
+  eq(c.state, "withdrawn", "withdrawn: the part holds the withdrawn record");
+  ok(!("cvss_cna_invalid" in c) && !("cvss_adp_invalid" in c), "withdrawn: no flag");
 });
 
 Deno.test("DR1 during a re-normalisation drain, renormalize_cve is claimed ahead of publish_vendor (nit 1012)", async () => {
@@ -1207,7 +1310,7 @@ Deno.test("E3 safe-versions 1.1: a train's row gives its eol; a '*' row gives ev
   }
 });
 
-Deno.test("E4 with no catalog rows (today) no safe-versions row carries eol, and the rows equal the matcher's own table", async () => {
+Deno.test("E4 with no catalog rows no safe-versions row carries eol, and the rows equal the matcher's own table", async () => {
   const { w } = await drained();
   const rows = rowsOf(w);
   ok(rows.length > 0, "rows published");

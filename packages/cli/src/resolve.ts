@@ -5,7 +5,7 @@
 // data, so it is checked at the boundary, and no reason below quotes it.
 // Not checked here: that the vendor's rules file is held locally. U4.5 loads it and must give
 // `unverified` for a resolved device whose vendor file is missing.
-import { backtrackChoices } from "../../matcher/src/evaluate.ts";
+import { backtrackChoices, MAX_BACKTRACK_CHOICES } from "../../matcher/src/evaluate.ts";
 import type { UnverifiedRow, ValidRow } from "./csv.ts";
 import { keyOf } from "./csv.ts";
 import { loadLocalFile } from "./local-data.ts";
@@ -66,7 +66,6 @@ const MAX_ALIASES = 1000;
 const MAX_OUT_OF_SCOPE = 5000;
 const MAX_STRING = 500;
 const MAX_PATTERN = 200;
-const MAX_BACKTRACK_CHOICES = 10_000; // twin of the matcher's limit
 const MAX_VERSION = 64; // twin of the matcher's limit (evaluate.ts, train.ts): longer is always refused there
 const SLUG =/^[a-z0-9-]{1,100}$/;
 
@@ -266,7 +265,12 @@ export function resolveRows(
   };
 }
 
-/** Reads the synced copy through the shared loader (missing, stale and mismatched data are refused there). */
+export const MISSING_UNREADABLE = "the local list of missing records could not be read; run `edge-watchlist sync`";
+
+/**
+ * Reads the synced copy through the shared loader (missing, stale and mismatched data are refused there).
+ * `check` loads the catalog itself and calls resolveRows with it, so one run reads each file once.
+ */
 export async function resolveFromStore(
   store: Store,
   parsed: { rows: ValidRow[]; unverified: UnverifiedRow[] },
@@ -278,11 +282,7 @@ export async function resolveFromStore(
   try {
     missing = readMissingRecords(store);
   } catch {
-    return resolveRows(parsed, {
-      ok: false,
-      code: "data_unreadable",
-      reason: "the local list of missing records could not be read; run `edge-watchlist sync`",
-    });
+    return resolveRows(parsed, { ok: false, code: "data_unreadable", reason: MISSING_UNREADABLE });
   }
   return resolveRows(parsed, { ok: true, index: loaded.index, catalog: loaded.data, missing });
 }

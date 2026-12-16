@@ -460,7 +460,7 @@ Deno.test("U4.7 seam (-) rule 2, D-59: a CVE that vanished from the vendor file 
     assert.ok(v, JSON.stringify(r.json.rows));
     assert.equal(v.verdict, "unverified");
     assert.equal(v.code, "record_vanished");
-    assert.match(v.reason, /no longer in this device's vendor file/);
+    assert.match(v.reason, /no longer listed for this device's product in the local data/);
     // The move to unverified is an escalation: it clears the acknowledgement (ARCHITECTURE 7.2).
     assert.deepEqual([v.change, v.first_seen, v.acknowledged_at, v.ack_note], ["verdict_changed", T_RUN1.toISOString(), null, null]);
     const dev = r.json.devices.find((d: Json) => d.line === 2);
@@ -468,7 +468,7 @@ Deno.test("U4.7 seam (-) rule 2, D-59: a CVE that vanished from the vendor file 
     const c = r.csvRows.find((x) => x.line === "2" && x.cve === CVE_A);
     assert.ok(c);
     assert.deepEqual([c.verdict, c.code, c.change, c.first_seen], ["unverified", "record_vanished", "verdict_changed", T_RUN1.toISOString()]);
-    assert.match(c.reason, /no longer in this device's vendor file/);
+    assert.match(c.reason, /no longer listed for this device's product in the local data/);
     // Still listed on the next run, with no change mark.
     const r3 = await h.check(T_RUN3);
     const v3 = r3.json.rows.find((x: Json) => x.line === 2 && x.cve === CVE_A);

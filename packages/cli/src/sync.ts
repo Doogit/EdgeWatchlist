@@ -62,7 +62,8 @@ export type SyncResult = {
   missing: MissingRecord[];
 };
 
-export type IndexFileEntry = { kind: string; name: string; path: string; sha256: string; bytes: number };
+// A `vendor-part` entry (U3.12, D-53) also carries its vendor slug, its part number and the set's part count.
+export type IndexFileEntry = { kind: string; name: string; path: string; sha256: string; bytes: number; vendor?: string; part?: number; parts?: number };
 
 // The local index: the remote index as verified, with files[] naming only files held and verified,
 // and out_of_sync naming the vendors whose newer file could not be verified.
@@ -81,9 +82,28 @@ const INDEX_PATH = "v1/index.json";
 const STALE_MS = 24 * 3600_000;
 // ARCHITECTURE 4.1: every data file path must match this, so a hostile index cannot write outside
 // the data folder or make the CLI fetch anything but a published file.
-const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
 // The top-level list each data kind must carry (schemas/v1).
-const LIST_OF: Record<string, string> = { catalog: "vendors", vendor: "cves", signals: "cves", "safe-versions": "rows" };
+const LIST_OF: Record<string, string> = { catalog: "vendors", vendor: "cves", "vendor-part": "cves", signals: "cves", "safe-versions": "rows" };
+// U3.12: a vendor is published as one `vendor` file or as one complete set of `vendor-part` files.
+const PART_NAME = /^([a-z0-9-]+)\.p([1-9][0-9]?)$/;
+const MAX_PARTS = 64;
+const isVendorKind = (kind: string) => kind === "vendor" || kind === "vendor-part";
+// The vendor slug of a vendor or vendor-part entry (checked by checkIndex or isLocalEntry before use).
+const slugOf = (e: IndexFileEntry) => (e.kind === "vendor-part" ? (e.vendor as string) : e.name);
+// A vendor-part entry's name is `<slug>.p<n>`, its vendor that slug, its part n, and parts 2 to 64 with n <= parts.
+const isPartEntry = (e: Obj): boolean => {
+  const m = typeof e.name === "string" ? PART_NAME.exec(e.name) : null;
+  return (
+    m !== null &&
+    e.vendor === m[1] &&
+    e.part === Number(m[2]) &&
+    Number.isInteger(e.parts) &&
+    (e.parts as number) >= 2 &&
+    (e.parts as number) <= MAX_PARTS &&
+    (e.part as number) <= (e.parts as number)
+  );
+};
 // The kinds every index lists exactly once.
 const SINGLE_KINDS = ["catalog", "signals", "safe-versions"];
 // RFC 3339 date-time with a zone; Date.parse alone accepts much more.
@@ -185,6 +205,7 @@ const isLocalEntry = (f: unknown): boolean =>
   typeof f.name === "string" &&
   // A vendor name is printed, so it must be a slug; other names are never printed.
   (f.kind !== "vendor" || VENDOR_SLUG.test(f.name)) &&
+  (f.kind !== "vendor-part" || isPartEntry(f)) &&
   typeof f.path === "string" &&
   DATA_PATH.test(f.path) &&
   typeof f.sha256 === "string" &&
@@ -370,8 +391,9 @@ function checkIndex(bytes: Uint8Array, warn: (line: string) => void): RemoteInde
       if (total > MAX_TOTAL_BYTES) return `index.json data files add up to more than ${MAX_TOTAL_BYTES} bytes`;
     }
     if (e.kind === "vendor" && !VENDOR_SLUG.test(e.name)) return `${at} has an invalid vendor name`;
+    if (e.kind === "vendor-part" && !isPartEntry(e)) return `${at} is not a valid vendor part entry (name, vendor, part or parts)`;
     // The one path a publisher writes for this entry: kind, name and the sha256 prefix all agree.
-    const stem = e.kind === "vendor" ? `vendors/${e.name}` : e.kind;
+    const stem = e.kind === "vendor" ? `vendors/${e.name}` : e.kind === "vendor-part" ? `vendor-parts/${e.name}` : e.kind;
     const want = `v1/${stem}.${e.sha256.slice(0, 16)}.json`;
     if (e.path !== want || (data && !DATA_PATH.test(e.path))) {
       return `${at} path is not an allowed published path for its kind and hash`;
@@ -392,7 +414,8 @@ function checkIndex(bytes: Uint8Array, warn: (line: string) => void): RemoteInde
 
 // How a data file is named in messages. Only a vendor name is checked (a slug); any other entry's
 // name is free text from the index, so it is never printed.
-const labelOf = (e: IndexFileEntry) => (e.kind === "vendor" ? `vendor ${e.name}` : e.kind);
+// A vendor-part's slug and part number are checked too.
+const labelOf = (e: IndexFileEntry) => (e.kind === "vendor" ? `vendor ${e.name}` : e.kind === "vendor-part" ? `vendor ${e.vendor} part ${e.part}` : e.kind);
 
 // A data file's shape: a JSON object, schema_version 1.x and its top-level list. For a vendor file
 // it returns the CVE ids, so a CVE that vanished can be recorded (D-59).
@@ -413,8 +436,11 @@ function checkData(e: IndexFileEntry, bytes: Uint8Array): Set<string> | string {
   const list = v[LIST_OF[e.kind]];
   if (!Array.isArray(list)) return `${at}: no ${LIST_OF[e.kind]} list`;
   const ids = new Set<string>();
-  if (e.kind === "vendor") {
-    if (v.vendor !== e.name) return `${at}: its vendor field does not match the index entry`;
+  if (isVendorKind(e.kind)) {
+    if (v.vendor !== slugOf(e)) return `${at}: its vendor field does not match the index entry`;
+    if (e.kind === "vendor-part" && !(isObj(v.part) && v.part.n === e.part && v.part.of === e.parts)) {
+      return `${at}: its part field does not match the index entry`;
+    }
     for (const cve of list) {
       // The id is stored and printed, so only the schema's shape is accepted, never echoed back.
       if (!isObj(cve) || typeof cve.id !== "string" || !CVE_ID.test(cve.id)) return `${at}: a CVE id is missing or invalid`;
@@ -424,11 +450,15 @@ function checkData(e: IndexFileEntry, bytes: Uint8Array): Set<string> | string {
   return ids;
 }
 
-function vendorIds(store: Store, e: IndexFileEntry): Set<string> | null {
-  const b = store.read(e.path);
-  if (b === null) return null;
-  const r = checkData(e, b);
-  return typeof r === "string" ? null : r;
+// What makes a vendor's listed files not one usable set, or null: one vendor file, or every part 1..parts
+// listed once with one parts value (names are unique, so the count settles it), never both kinds.
+function setProblem(es: IndexFileEntry[]): string | null {
+  if (es.some((e) => e.kind === "vendor") && es.some((e) => e.kind === "vendor-part")) return "listed both as one file and as a part set";
+  if (es[0].kind === "vendor") return null;
+  const of = es[0].parts;
+  if (es.some((e) => e.parts !== of)) return "its part files disagree on the number of parts";
+  if (es.length !== of) return `${es.length} of its ${of} part files are listed`;
+  return null;
 }
 
 // Every file the local index names is still held with its sha256.
@@ -491,6 +521,7 @@ const entryOf = (e: IndexFileEntry): IndexFileEntry => ({
   path: e.path,
   sha256: e.sha256,
   bytes: e.bytes,
+  ...(e.kind === "vendor-part" ? { vendor: e.vendor, part: e.part, parts: e.parts } : {}),
 });
 
 export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
@@ -558,7 +589,8 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
     firstSeq = idx.seq;
 
     const failed = new Map<string, string>(); // vendor name -> why
-    const newIds = new Map<string, Set<string>>(); // vendor name -> CVE ids in its verified file
+    const newIds = new Map<string, Set<string>>(); // vendor name -> CVE ids in its verified file or part set
+    const idsOf = new Map<IndexFileEntry, Set<string>>(); // each verified vendor or vendor-part entry -> its CVE ids
     let refetch = false;
     for (const e of idx.files as IndexFileEntry[]) {
       if (!isData(e.kind)) continue;
@@ -585,12 +617,12 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
       const shape = bytes ? checkData(e, bytes) : `${labelOf(e)}: ${why}`;
       if (typeof shape === "string" || !bytes) {
         fetched.delete(e.path);
-        if (e.kind !== "vendor") return fail(`${shape}; exit without changing the local data`);
-        failed.set(e.name, shape as string);
+        if (!isVendorKind(e.kind)) return fail(`${shape}; exit without changing the local data`);
+        if (!failed.has(slugOf(e))) failed.set(slugOf(e), shape as string);
         continue;
       }
       verified.set(e.path, { sha256: e.sha256, bytes });
-      if (e.kind === "vendor") newIds.set(e.name, shape);
+      if (isVendorKind(e.kind)) idsOf.set(e, shape);
     }
     if (refetch) {
       // A 404 on a hashed file: the index may have moved on. Refetch it once (ARCHITECTURE 4.1).
@@ -599,9 +631,50 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
       continue;
     }
 
-    // D-59: a CVE in the previous vendor file that the newer one lacks stays, as unverified, until it
-    // reappears. Withdrawn CVEs stay in their file, so they are never missing.
-    const prev = new Map((local?.files ?? []).filter((f) => f.kind === "vendor").map((f) => [f.name, f]));
+    // U3.12: a vendor's files are used only as one whole set: its one vendor file, or every part,
+    // each verified, with no CVE in two parts. Anything else puts the vendor out of sync.
+    const bySlug = new Map<string, IndexFileEntry[]>();
+    for (const e of idx.files as IndexFileEntry[]) {
+      if (isVendorKind(e.kind)) bySlug.set(slugOf(e), [...(bySlug.get(slugOf(e)) ?? []), e]);
+    }
+    for (const [vendor, es] of bySlug) {
+      if (failed.has(vendor)) continue;
+      const why = setProblem(es);
+      if (why) {
+        failed.set(vendor, why);
+        continue;
+      }
+      const ids = new Set<string>();
+      let twice = false;
+      for (const e of [...es].sort((a, b) => (a.part ?? 0) - (b.part ?? 0))) {
+        for (const id of idsOf.get(e) ?? []) {
+          if (ids.has(id)) twice = true;
+          ids.add(id);
+        }
+      }
+      if (twice) failed.set(vendor, "a CVE is in more than one of its part files");
+      else newIds.set(vendor, ids);
+    }
+
+    // The CVE ids of a held set (a vendor file or a part set), or null when one of its files cannot be read.
+    const setIds = (es: IndexFileEntry[]): Set<string> | null => {
+      const out = new Set<string>();
+      for (const e of es) {
+        const b = verifiedAs(e) ?? store.read(e.path);
+        const r = b === null ? null : checkData(e, b);
+        if (r === null || typeof r === "string") return null;
+        for (const id of r) out.add(id);
+      }
+      return out;
+    };
+
+    // D-59: a CVE in the previous vendor file or part set that the newer set lacks stays, as unverified,
+    // until it reappears. Compared over the union of each set's CVE ids, whatever kind each side is.
+    // Withdrawn CVEs stay in their file, so they are never missing.
+    const prev = new Map<string, IndexFileEntry[]>();
+    for (const f of local?.files ?? []) {
+      if (isVendorKind(f.kind)) prev.set(slugOf(f), [...(prev.get(slugOf(f)) ?? []), f]);
+    }
     for (const [vendor, ids] of newIds) {
       const old = prev.get(vendor);
       if (!old) {
@@ -613,8 +686,7 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
         }
         continue;
       }
-      if (verifiedAs(old) !== undefined) continue;
-      const oldIds = vendorIds(store, old);
+      const oldIds = setIds(old);
       if (!oldIds) {
         messages.push(`${vendor}: its previous copy could not be read, so CVEs that vanished from it cannot be listed`);
         continue;
@@ -626,10 +698,10 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
       }
     }
     // A vendor the newer index no longer lists: every CVE its held copy named is missing too.
-    const listed = new Set((idx.files as IndexFileEntry[]).filter((e) => e.kind === "vendor").map((e) => e.name));
+    const listed = new Set(bySlug.keys());
     for (const [vendor, old] of prev) {
       if (listed.has(vendor)) continue;
-      const oldIds = vendorIds(store, old);
+      const oldIds = setIds(old);
       const held = oldIds ? "its CVEs are recorded missing" : "its previous copy could not be read, so its CVEs cannot be listed";
       messages.push(`${vendor}: no longer in the published index; ${held} and its devices are unverified`);
       for (const cve of oldIds ?? []) {
@@ -645,18 +717,26 @@ export async function sync(store: Store, deps: SyncDeps): Promise<SyncResult> {
     }
     records = records.filter((r) => !newIds.get(r.vendor)?.has(r.cve));
 
-    // The local index names only files held and verified: a vendor that failed keeps its old copy.
-    // The old copy is named only while it is still held with its sha256.
+    // The local index names only files held and verified: a vendor that failed keeps its old copy (a
+    // vendor file or a whole part set). The old copy is named only while every file of it is still held
+    // with its sha256.
     const files: IndexFileEntry[] = [];
     const keptOld = new Set<string>();
+    const done = new Set<string>(); // failed vendors already handled
     for (const e of idx.files as IndexFileEntry[]) {
       if (!isData(e.kind)) continue;
-      if (verifiedAs(e) !== undefined) files.push(entryOf(e));
-      else {
-        const old = prev.get(e.name);
-        if (old && (await allHeld(store, [old]))) {
-          files.push(entryOf(old));
-          keptOld.add(e.name);
+      if (!isVendorKind(e.kind)) {
+        if (verifiedAs(e) !== undefined) files.push(entryOf(e));
+        continue;
+      }
+      const vendor = slugOf(e);
+      if (!failed.has(vendor)) files.push(entryOf(e));
+      else if (!done.has(vendor)) {
+        done.add(vendor);
+        const old = prev.get(vendor);
+        if (old && (await allHeld(store, old))) {
+          files.push(...old.map(entryOf));
+          keptOld.add(vendor);
         }
       }
     }

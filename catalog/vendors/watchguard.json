@@ -17,7 +17,10 @@
    "5d1c2695-1a31-4499-88ae-e847036fd7e3"
   ],
   "own_filers_reviewed": false,
-  "notes": "own_filer_org_ids holds the only filer organisation ID seen in the records."
+  "notes": "own_filer_org_ids holds the only filer organisation ID seen in the records.",
+  "hosts": [
+   "www.watchguard.com"
+  ]
  },
  "products": [
   {
@@ -48,7 +51,16 @@
      "12.12.1",
      "12.11.9"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "dimension",
@@ -71,7 +83,16 @@
     ]
    },
    "version_pattern": "^\\d\\.\\d{1,2}(\\.\\d{1,2})?$",
-   "version_hint": "For example 2.3.2; leave off an update such as Update 3"
+   "version_hint": "For example 2.3.2; leave off an update such as Update 3",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "authpoint-authentication-gateway",
@@ -94,7 +115,16 @@
     ]
    },
    "version_pattern": "^\\d\\.\\d{1,2}(\\.\\d{1,2})?$",
-   "version_hint": "For example 7.6.0"
+   "version_hint": "For example 7.6.0",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "watchguard-ap",
@@ -115,7 +145,16 @@
     "version_examples": [
      "1.0"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   }
  ],
  "out_of_scope": [

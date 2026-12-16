@@ -16,7 +16,11 @@
   "own_filer_org_ids": [
    "44b2ff79-1416-4492-88bb-ed0da00c7315"
   ],
-  "own_filers_reviewed": false
+  "own_filers_reviewed": false,
+  "hosts": [
+   "www.sonicwall.com"
+  ],
+  "hardware_eol_url": "https://www.sonicwall.com/support/product-lifecycle-tables"
  },
  "products": [
   {
@@ -44,7 +48,16 @@
      "7.3.3-7015 and older versions",
      "8.2.2-8015 and older versions"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "sma1000",
@@ -71,7 +84,16 @@
     ]
    },
    "version_pattern": "^\\d{2}\\.\\d\\.\\d-\\d{5}$",
-   "version_hint": "Version and build, for example 12.4.3-03453; leave off \"(platform-hotfix)\""
+   "version_hint": "Version and build, for example 12.4.3-03453; leave off \"(platform-hotfix)\"",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "global-management-system-gms",
@@ -102,7 +124,16 @@
     ]
    },
    "version_pattern": "^\\d\\.\\d\\.\\d$",
-   "version_hint": "Three-part version, for example 9.5.2; leave off a suffix such as -SP1"
+   "version_hint": "Three-part version, for example 9.5.2; leave off a suffix such as -SP1",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "network-security-manager-nsm",
@@ -128,7 +159,16 @@
     ]
    },
    "version_pattern": "^\\d\\.\\d\\.\\d$",
-   "version_hint": "Three-part version, for example 4.3.1; leave off a suffix such as -R11"
+   "version_hint": "Three-part version, for example 4.3.1; leave off a suffix such as -R11",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "sma100",
@@ -162,7 +202,16 @@
     ]
    },
    "version_pattern": "^(?:9\\.0\\.0\\.(?:[0-24-9]|[1-9]\\d)|10\\.2\\.[01]\\.(?:0|[1-9]\\d?)|10\\.2\\.2\\.(?:[2-9]|[1-9]\\d))-\\d{1,3}(?:sv)?$",
-   "version_hint": "Firmware version and build as the appliance shows it, for example 10.2.1.15-81sv (leave off \"SMA\"). Most 9.0 and 10.2 releases work; 9.0.0.3, 10.2.2.0, 10.2.2.1, 8.x, 10.0 and 10.1 stay unverified."
+   "version_hint": "Firmware version and build as the appliance shows it, for example 10.2.1.15-81sv (leave off \"SMA\"). Most 9.0 and 10.2 releases work; 9.0.0.3, 10.2.2.0, 10.2.2.1, 8.x, 10.0 and 10.1 stay unverified.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   },
   {
    "slug": "sonicwall-email-security",
@@ -184,7 +233,16 @@
      "10.0.35.8405",
      "10.0.34.8215"
     ]
-   }
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
   }
  ],
  "out_of_scope": [

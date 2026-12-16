@@ -3,6 +3,7 @@ import { run as check } from "./commands/check.ts";
 import { run as safeVersions } from "./commands/safe-versions.ts";
 import { run as sync } from "./commands/sync.ts";
 import { isAbsolute, resolveDirs } from "./dirs.ts";
+import { CLI_VERSION } from "./version.ts";
 
 export type Dirs = { data: string; state: string; config: string };
 export type Command = (args: string[], dirs: Dirs) => Promise<number>;
@@ -24,12 +25,17 @@ const usage = `Usage: edge-watchlist [--state-dir <absolute path>] <command>
 Options (before the command only):
   --state-dir <path>   use this absolute path for the state dir
   -h, --help           show this help
+  --version            print the CLI version
 
 Commands:
   sync            fetch the public data
   check           match an inventory against the data
   ack             acknowledge a finding
   safe-versions   list the lowest version with no listed CVE per product and train (refuses stale data)
+
+check --inventory <file.csv> [--strict]
+  --inventory <file.csv>   the inventory to check (required)
+  --strict                 exit 2 when anything is unverified (exit 1 still wins)
 `;
 
 const os = Deno.build.os === "windows" ? "windows" : Deno.build.os === "darwin" ? "darwin" : "linux";
@@ -51,6 +57,10 @@ export async function run(args: string[], deps: Deps = {}): Promise<number> {
     const a = args[i];
     if (a === "--help" || a === "-h") {
       console.log(usage);
+      return 0;
+    }
+    if (a === "--version") {
+      console.log(`edge-watchlist ${CLI_VERSION}`);
       return 0;
     }
     if (a === "--state-dir" || a.startsWith("--state-dir=")) {

@@ -31,7 +31,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(58);
+select plan(93);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -91,10 +91,11 @@ select is((select count(*)::int from public.jobs where status = 'running' and at
 
 create temp table t_rpc (sig text);
 insert into t_rpc values
-  ('public.publish_vendor_source(text)'), ('public.publish_signals_source()'), ('public.publish_catalog_source()'),
+  -- U3.12 (0025): publish_vendor_source and publish_file_set take the part arguments; the old forms are dropped.
+  ('public.publish_vendor_source(text,integer,integer)'), ('public.publish_signals_source()'), ('public.publish_catalog_source()'),
   ('public.publish_safe_versions_source(text)'), ('public.publish_safe_versions_save(text,jsonb)'),
   ('public.publish_safe_versions_rows()'), ('public.publish_files()'),
-  ('public.publish_file_set(text,text,text,text,integer,text)'), ('public.publish_next_seq()'),
+  ('public.publish_file_set(text,text,text,text,integer,text,integer)'), ('public.publish_next_seq()'),
   ('public.publish_index_record(bigint,timestamp with time zone,text[])'), ('public.publish_indexes(timestamp with time zone)'),
   ('public.publish_ingest_status()'), ('public.publish_stamp(bigint[],timestamp with time zone)'),
   ('public.publish_queue(text,jsonb,text)');
@@ -382,6 +383,169 @@ select is(pg_temp.val($q$select public.publish_file_set('catalog', 'catalog', 'v
   '', 'B18 the write over the sha the job read succeeds');
 select is((select sha256 from ops.publish_files where kind = 'catalog' and name = 'catalog'),
   repeat('d', 64), 'B18 the sha the job read is replaced');
+
+-- ============================================================ U3.12 vendor parts (0025)
+-- Spec tests 14-18, 20, 21 (docs/plans/2026-12-16-u3-12-spec.md section 3). Written before 0025 (tests first).
+--   P14 ops.vendor_part pinned values, including a CVE number past bigint.
+--   P15 publish_vendor_source(p_vendor, p_part, p_parts) refuses a bad part or part count (22023).
+--   P16 the parts' id sets are disjoint, their union is the default source's, each holds only its key.
+--   P17 a part's entries: own mapped CNA full, own unmapped CNA with rules [], every non-CNA entry, no other
+--       vendor's CNA entry, none from other parts; withdrawn kept, descoped not.
+--   P18 unmapped and log_ids of a part hold only its CVEs; stamped rows left out.
+--   P20 jobs and publish_queue take publish_vendor_part; refresh_status does not count it as held.
+--   P21 ops.publish_files holds a vendor-part row only with a well-formed name, path and parts.
+
+-- --------------------------------------------------------------- P14 ops.vendor_part
+-- 1 + (number mod parts): 20399 % 8 = 7, 20188 % 8 = 4, 20198 % 8 = 6, 1 % 8 = 1, 10000 % 8 = 0, (10^20 - 1) % 8 = 7.
+select is(pg_temp.val($q$select ops.vendor_part('CVE-2024-20399', 8)::text$q$), '8', 'P14 CVE-2024-20399 of 8 is part 8');
+select is(pg_temp.val($q$select ops.vendor_part('CVE-2025-20188', 8)::text$q$), '5', 'P14 CVE-2025-20188 of 8 is part 5');
+select is(pg_temp.val($q$select ops.vendor_part('CVE-2023-20198', 8)::text$q$), '7', 'P14 CVE-2023-20198 of 8 is part 7');
+select is(pg_temp.val($q$select ops.vendor_part('CVE-2024-0001', 8)::text$q$), '2', 'P14 CVE-2024-0001 of 8 is part 2');
+select is(pg_temp.val($q$select ops.vendor_part('CVE-2024-10000', 8)::text$q$), '1', 'P14 CVE-2024-10000 of 8 is part 1');
+select is(pg_temp.val($q$select ops.vendor_part('CVE-2024-' || repeat('9', 20), 8)::text$q$), '8',
+  'P14 a CVE number of 20 nines (past bigint) is part 8, with no error');
+select is(pg_temp.val($q$select string_agg(distinct ops.vendor_part(x, 1)::text, ',')
+                         from unnest(array['CVE-2024-20399', 'CVE-2024-0001', 'CVE-2024-' || repeat('9', 20)]) x$q$), '1',
+  'P14 with parts 1 every id is part 1');
+
+-- ------------------------------------------------------- fixtures for P15 to P18
+-- Vendor u312 (alias "U312 V"/"P1") and another vendor u312o ("U312 O"/"Q1"). Parts of 4 (key = 1 + number % 4):
+--   3001 key 2, in scope: CNA own P1, CNA own "Unknown U" (unmapped, rules not empty), CNA u312o Q1,
+--        ADP naming "U312 V", ADP naming "U312 O"
+--   3002 key 3, in scope: CNA own P1, CNA own "Other U" (unmapped)
+--   3003 key 4, withdrawn: CNA own P1
+--   3004 key 1, descoped (in_scope none): CNA own P1
+--   3005 key 2, in scope: CNA own P1
+--   3006 key 3, in scope: CNA u312o Q1 only
+insert into public.vendors (slug, name) values ('u312', 'U312 V'), ('u312o', 'U312 O');
+insert into public.products (vendor_id, slug, name)
+select v.id, x.slug, x.name from public.vendors v join (values ('u312', 'u312-p1', 'P1'), ('u312o', 'u312o-q1', 'Q1')) x (v, slug, name) on x.v = v.slug;
+insert into public.product_aliases (vendor_id, product_id, out_of_scope_reason, source, vendor_string, product_string)
+select v.id, p.id, null, 'cna', v.name, p.name from public.vendors v join public.products p on p.vendor_id = v.id
+ where v.slug in ('u312', 'u312o');
+insert into public.cve_records (cve_id, in_scope, state, withdrawn_at, raw, raw_sha256, last_changed_at) values
+  ('CVE-2099-3001', 'since_2024', 'published', null, '{}', repeat('1', 64), '2026-11-01T00:00:00Z'),
+  ('CVE-2099-3002', 'since_2024', 'published', null, '{}', repeat('2', 64), '2026-11-01T00:00:00Z'),
+  ('CVE-2099-3003', 'since_2024', 'withdrawn', '2026-11-07T00:00:00Z', '{}', repeat('3', 64), '2026-11-07T00:00:00Z'),
+  ('CVE-2099-3004', 'none', 'published', null, '{}', repeat('4', 64), '2026-11-01T00:00:00Z'),
+  ('CVE-2099-3005', 'since_2024', 'published', null, '{}', repeat('5', 64), '2026-11-01T00:00:00Z'),
+  ('CVE-2099-3006', 'since_2024', 'published', null, '{}', repeat('6', 64), '2026-11-01T00:00:00Z');
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id, rules, normalizer_version, entry_sha256)
+select x.cve, x.container, x.vraw, x.product,
+       case when x.container = 'cna' then (select id from public.vendors where slug = x.vslug) end,
+       null, x.rules::jsonb, '6', repeat('c', 64)
+  from (values ('CVE-2099-3001', 'cna', 'u312', 'U312 V', 'P1', '[{"k": 1}]'),
+               ('CVE-2099-3001', 'cna', 'u312', 'U312 V', 'Unknown U', '[{"k": 2}]'),
+               ('CVE-2099-3001', 'cna', 'u312o', 'U312 O', 'Q1', '[{"k": 3}]'),
+               ('CVE-2099-3001', 'CISA-ADP', null, 'U312 V', 'P1', '[{"k": 4}]'),
+               ('CVE-2099-3001', 'CISA-ADP', null, 'U312 O', 'Q1', '[{"k": 5}]'),
+               ('CVE-2099-3002', 'cna', 'u312', 'U312 V', 'P1', '[]'),
+               ('CVE-2099-3002', 'cna', 'u312', 'U312 V', 'Other U', '[]'),
+               ('CVE-2099-3003', 'cna', 'u312', 'U312 V', 'P1', '[]'),
+               ('CVE-2099-3004', 'cna', 'u312', 'U312 V', 'P1', '[]'),
+               ('CVE-2099-3005', 'cna', 'u312', 'U312 V', 'P1', '[]'),
+               ('CVE-2099-3006', 'cna', 'u312o', 'U312 O', 'Q1', '[]')) x (cve, container, vslug, vraw, product, rules)
+ order by x.cve, x.container desc, x.product;
+insert into public.publish_log (cve_id, upstream_at, ingested_at, published_at) values
+  ('CVE-2099-3001', '2026-11-01T00:00:00Z', now(), '2026-11-01T00:30:00Z'),
+  ('CVE-2099-3001', '2026-11-02T00:00:00Z', now(), null),
+  ('CVE-2099-3002', '2026-11-03T00:00:00Z', now(), null),
+  ('CVE-2099-3005', '2026-11-04T00:00:00Z', now(), null);
+
+-- The ids of part n of 4 (or the default source when n is null), sorted, or '-'.
+create function pg_temp.part_ids(n int) returns text
+language plpgsql as $$
+declare
+  s jsonb;
+  r text;
+begin
+  s := case when n is null then public.publish_vendor_source('u312') else public.publish_vendor_source('u312', n, 4) end;
+  select coalesce(string_agg(x ->> 'cve_id', ',' order by x ->> 'cve_id'), '-') into r from jsonb_array_elements(s -> 'records') x;
+  return r;
+exception when others then
+  return 'ERR ' || sqlstate || ' ' || sqlerrm;
+end;
+$$;
+
+-- --------------------------------------------------------------- P15 refusals
+select is(left(pg_temp.val($q$select public.publish_vendor_source('u312', 0, 4)::text$q$), 9), 'ERR 22023', 'P15 p_part 0 is refused');
+select is(left(pg_temp.val($q$select public.publish_vendor_source('u312', 5, 4)::text$q$), 9), 'ERR 22023', 'P15 p_part over p_parts is refused');
+select is(left(pg_temp.val($q$select public.publish_vendor_source('u312', 1, 0)::text$q$), 9), 'ERR 22023', 'P15 p_parts 0 is refused');
+select is(left(pg_temp.val($q$select public.publish_vendor_source('u312', 1, 65)::text$q$), 9), 'ERR 22023', 'P15 p_parts 65 is refused');
+select is(left(pg_temp.val($q$select public.publish_vendor_source('u312', 1, null)::text$q$), 9), 'ERR 22023', 'P15 p_parts null is refused');
+select is(pg_temp.val($q$select public.publish_vendor_source('u312-no-such', 1, 4)::text$q$), '(null)', 'P15 an unknown vendor gives null');
+
+-- --------------------------------------------------------------- P16 id sets
+select is(pg_temp.part_ids(1) || '|' || pg_temp.part_ids(2) || '|' || pg_temp.part_ids(3) || '|' || pg_temp.part_ids(4),
+  '-|CVE-2099-3001,CVE-2099-3005|CVE-2099-3002|CVE-2099-3003',
+  'P16 each part holds the in-scope ids with its key (3004 descoped is in none; 3006 has no u312 CNA entry)');
+select is((select string_agg(x, ',' order by x) from unnest(string_to_array(
+             pg_temp.part_ids(2) || ',' || pg_temp.part_ids(3) || ',' || pg_temp.part_ids(4), ',')) x),
+  pg_temp.part_ids(null), 'P16 the parts are disjoint and their union is the default source''s ids');
+select is(pg_temp.val($q$select count(*)::text
+                         from generate_series(1, 4) n, jsonb_array_elements(public.publish_vendor_source('u312', n, 4) -> 'records') r
+                        where ops.vendor_part(r ->> 'cve_id', 4) <> n$q$), '0',
+  'P16 no part holds an id whose key is another part''s');
+
+-- --------------------------------------------------------------- P17 entries
+select is(pg_temp.val($q$select string_agg(concat_ws(':', e ->> 'cve_id', e ->> 'container', e ->> 'vendor_raw', e ->> 'product_raw',
+                                                     (e ->> 'product_id' is not null)::text, e ->> 'rules'), ' ; ' order by (e ->> 'id')::bigint)
+                         from jsonb_array_elements(public.publish_vendor_source('u312', 2, 4) -> 'entries') e$q$),
+  'CVE-2099-3001:cna:U312 V:P1:true:[{"k": 1}] ; CVE-2099-3001:cna:U312 V:Unknown U:false:[] ; '
+  'CVE-2099-3001:CISA-ADP:U312 V:P1:false:[{"k": 4}] ; CVE-2099-3001:CISA-ADP:U312 O:Q1:false:[{"k": 5}] ; '
+  'CVE-2099-3005:cna:U312 V:P1:true:[]',
+  'P17 part 2: own mapped CNA entries full, own unmapped with rules [], every ADP entry; no u312o CNA entry, no 3002 entry');
+select is(pg_temp.val($q$select string_agg(r ->> 'cve_id' || ':' || (r ->> 'state'), ',')
+                         from jsonb_array_elements(public.publish_vendor_source('u312', 4, 4) -> 'records') r$q$),
+  'CVE-2099-3003:withdrawn', 'P17 a withdrawn record stays in its part (D-47)');
+select is(pg_temp.val($q$select count(*)::text from generate_series(1, 4) n,
+                         jsonb_array_elements(public.publish_vendor_source('u312', n, 4) -> 'entries') e where e ->> 'cve_id' = 'CVE-2099-3004'$q$),
+  '0', 'P17 a descoped record''s entries are in no part');
+
+-- --------------------------------------------------------------- P18 unmapped and log_ids
+select is(pg_temp.val($q$select string_agg((u ->> 'product_raw') || '@' || (u ->> 'cve_id'), ',' order by u ->> 'cve_id', u ->> 'product_raw')
+                         from jsonb_array_elements(public.publish_vendor_source('u312', 2, 4) -> 'unmapped') u$q$),
+  'Unknown U@CVE-2099-3001', 'P18 part 2''s unmapped holds only its CVEs'' issues');
+select is(pg_temp.val($q$select string_agg((u ->> 'product_raw') || '@' || (u ->> 'cve_id'), ',' order by u ->> 'cve_id', u ->> 'product_raw')
+                         from jsonb_array_elements(public.publish_vendor_source('u312', 3, 4) -> 'unmapped') u$q$),
+  'Other U@CVE-2099-3002', 'P18 part 3''s unmapped holds only its CVEs'' issues');
+select is(pg_temp.val($q$select string_agg(l.cve_id || '@' || to_char(l.upstream_at at time zone 'UTC', 'MM-DD'), ',' order by l.cve_id, l.upstream_at)
+                         from public.publish_log l
+                        where l.id in (select x::bigint from jsonb_array_elements_text(public.publish_vendor_source('u312', 2, 4) -> 'log_ids') x)$q$),
+  'CVE-2099-3001@11-02,CVE-2099-3005@11-04', 'P18 part 2''s log_ids: its CVEs'' unstamped rows only');
+
+-- --------------------------------------------------------------- P20 jobs, queue, status
+delete from public.jobs;
+select is(pg_temp.val($q$insert into public.jobs (kind, payload, dedup_key) values ('publish_vendor_part', '{"vendor": "u312", "part": 1}', 'p20-a') returning 'ok'$q$),
+  'ok', 'P20 jobs accepts a publish_vendor_part job');
+delete from public.jobs;
+select pg_temp.val($q$select public.publish_queue('publish_vendor_part', '{"vendor": "u312", "part": 2}', 'vendor:u312:p2')::text$q$);
+select is((select count(*)::int from public.jobs where kind = 'publish_vendor_part' and dedup_key = 'vendor:u312:p2' and status = 'pending'), 1,
+  'P20 publish_queue queues a publish_vendor_part job');
+-- The refresh must run (an error would leave the row the migrations wrote, with held_jobs 0).
+select is(pg_temp.val($q$select 'ran' from (select ops.refresh_status()) s$q$), 'ran', 'P20 refresh_status runs without an error');
+select is(pg_temp.val('select held_jobs::text from public.ops_status'), '0',
+  'P20 refresh_status does not count a pending publish_vendor_part job as held');
+
+-- --------------------------------------------------------------- P21 ops.publish_files part rows
+select is(pg_temp.val($q$select public.publish_file_set('vendor-part', 'u312.p2', 'v1/vendor-parts/u312.p2.eeeeeeeeeeeeeeee.json', repeat('e', 64), 10, null, 4)::text$q$),
+  '', 'P21 a well-formed vendor-part row is stored');
+select is(pg_temp.val($q$select f ->> 'parts' from jsonb_array_elements(public.publish_files()) f where f ->> 'kind' = 'vendor-part' and f ->> 'name' = 'u312.p2'$q$),
+  '4', 'P21 publish_files() returns parts');
+select is(left(pg_temp.val($q$select public.publish_file_set('vendor-part', 'u312.p1', 'v1/vendor-parts/u312.p1.eeeeeeeeeeeeeeee.json', repeat('e', 64), 10, null, null)::text$q$), 9),
+  'ERR 23514', 'P21 parts null on a vendor-part row is refused');
+select is(left(pg_temp.val($q$select public.publish_file_set('signals', 'signals', 'v1/signals.eeeeeeeeeeeeeeee.json', repeat('e', 64), 10, null, 4)::text$q$), 9),
+  'ERR 23514', 'P21 parts on another kind is refused');
+select is(left(pg_temp.val($q$select public.publish_file_set('vendor-part', 'u312.p5', 'v1/vendor-parts/u312.p5.eeeeeeeeeeeeeeee.json', repeat('e', 64), 10, null, 4)::text$q$), 9),
+  'ERR 23514', 'P21 a part number over parts is refused');
+select is(left(pg_temp.val($q$select public.publish_file_set('vendor-part', 'u312.p1', 'v1/vendor-parts/u312.p1.eeeeeeeeeeeeeeee.json', repeat('e', 64), 10, null, 1)::text$q$), 9),
+  'ERR 23514', 'P21 parts 1 is refused');
+select is(left(pg_temp.val($q$select public.publish_file_set('vendor-part', 'u312.p1', 'v1/vendor-parts/u312.p1.eeeeeeeeeeeeeeee.json', repeat('e', 64), 10, null, 65)::text$q$), 9),
+  'ERR 23514', 'P21 parts 65 is refused');
+select is(left(pg_temp.val($q$select public.publish_file_set('vendor-part', 'u312', 'v1/vendor-parts/u312.eeeeeeeeeeeeeeee.json', repeat('e', 64), 10, null, 4)::text$q$), 9),
+  'ERR 23514', 'P21 a name without .p<n> is refused');
+select is(left(pg_temp.val($q$select public.publish_file_set('vendor-part', 'u312.p3', 'v1/vendor-parts/u312.p4.eeeeeeeeeeeeeeee.json', repeat('e', 64), 10, null, 4)::text$q$), 9),
+  'ERR 23514', 'P21 a path that disagrees with the name is refused');
 
 select * from finish();
 rollback;

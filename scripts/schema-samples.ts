@@ -1,4 +1,4 @@
-// Sample files for the published data contract (U3.4, D-47): one per file kind, at schema_version 1.0.
+// Sample files for the published data contract (U3.4, D-47): one per file kind, at schema_version 1.0 (and index 1.1).
 // Real data, run through the real code where it exists, so the samples are not only what the schema author wrote:
 //   vendor         ingest's parseRecord (supabase/functions/ingest-cves/parse.ts) over real CVE JSON 5 records from
 //                  the frozen priority corpus, with cvss_cna / cvss_adp from packages/display's per-container pick (D-54)
@@ -6,11 +6,12 @@
 //   catalog        catalog/vendors/*.json, cut down to the published fields (ARCHITECTURE 4.1)
 //   signals        the corpus's KEV, EPSS and CISA-ADP SSVC data for the vendor sample's CVEs
 //   cli-output     the matcher's evaluate() and packages/display's priority() for one device of the CLI's example CSV
-//   index          the other samples' real SHA-256 and byte counts
+//   vendor-part    the fortinet vendor sample split into 2 parts by the part key 1 + (CVE number % 2) (U3.12, D-53)
+//   index          the other samples' real SHA-256 and byte counts; index 1.1 lists the fortinet parts
 // The file layout around the data (wrapper keys, the published CVE object, the CLI row) has no builder yet: it is
 // taken from ARCHITECTURE section 4 and is the 1.0 contract until U3.5 and Phase 4 build it.
 //
-// Usage (repo root):  npx tsx scripts/schema-samples.ts --write    writes schemas/v1/fixtures/<kind>.1.0.json
+// Usage (repo root):  npx tsx scripts/schema-samples.ts --write    writes schemas/v1/fixtures/<kind>.<version>.json
 // Importing this file has no side effects.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -28,7 +29,7 @@ import type { CnaAffected, Rule } from "../packages/matcher/src/types.ts";
 import { RULES_FORMAT } from "../packages/matcher/src/version.ts";
 import { type Catalog, type EntryRow, parseRecord } from "../supabase/functions/ingest-cves/parse.ts";
 
-export const SAMPLE_KINDS = ["index", "catalog", "vendor", "signals", "safe-versions", "cli-output"] as const;
+export const SAMPLE_KINDS = ["index", "catalog", "vendor", "vendor-part", "signals", "safe-versions", "cli-output"] as const;
 export type SampleKind = (typeof SAMPLE_KINDS)[number];
 export const SAMPLE_VERSION = "1.0";
 
@@ -252,6 +253,25 @@ async function vendorSample(files: CatalogFile[], vendor: string, ids: string[])
   };
 }
 
+// Vendor-part sample (U3.12): the vendor sample's CVEs and unmapped items whose part key, 1 + (CVE number % of),
+// is n. The server computes the key in ops.vendor_part (migration 0025); here it only splits a sample.
+const VENDOR_PART_OF = 2;
+const VENDOR_11_FLAGGED_CVE = "CVE-2025-43892";
+function vendorPartSample(vendor: Obj, n: number, of: number): Obj {
+  const inPart = (id: string) => 1 + Number(BigInt(id.split("-")[2]) % BigInt(of)) === n;
+  const unmapped = (vendor.unmapped_products as { product_raw: string; cves: string[] }[])
+    .map((u) => ({ product_raw: u.product_raw, cves: u.cves.filter(inPart) }))
+    .filter((u) => u.cves.length > 0);
+  return {
+    schema_version: SAMPLE_VERSION,
+    vendor: vendor.vendor,
+    coverage: vendor.coverage,
+    part: { n, of },
+    cves: (vendor.cves as Obj[]).filter((c) => inPart(c.id as string)),
+    unmapped_products: unmapped,
+  };
+}
+
 function signalsSample(vendors: Obj[]): Obj {
   const kev = kevMap();
   const epss = epssMap();
@@ -424,12 +444,16 @@ function prioritySignals(ids: string[]): Map<string, CveSignals> {
 
 export const sampleText = (data: unknown): string => `${JSON.stringify(data, null, 2)}\n`;
 
-/** One sample file: its kind, an optional label (a second sample of the same kind), and its data. */
+/** One sample file: its kind, an optional label (a second sample of the same kind), its data, and its version when not SAMPLE_VERSION. */
 export interface Sample {
   kind: SampleKind;
   label: string;
   data: Obj;
+  version?: string;
 }
+
+/** The version a sample's file is named with. */
+export const sampleVersion = (s: { version?: string }): string => s.version ?? SAMPLE_VERSION;
 
 /** File name of a sample at a version: `<kind>.<version>.json`, or `<kind>.<version>.<label>.json`. */
 export const sampleFileName = (s: { kind: string; label: string }, version: string): string =>
@@ -445,14 +469,26 @@ export async function buildSamples(): Promise<Sample[]> {
   const catalog = catalogSample(files);
   const fortiosIds = productCves(files, DEVICE_PRODUCT.vendor, DEVICE_PRODUCT.product).map((c) => c.id);
   const cli = cliSample(files, prioritySignals(fortiosIds));
-  const data: [string, string, Obj][] = [
-    ["catalog", "v1/catalog", catalog],
-    ...vendors.map((v): [string, string, Obj] => [`vendors/${v.vendor}`, `v1/vendors/${v.vendor}`, v.data]),
-    ["signals", "v1/signals", signals],
-    ["safe-versions", "v1/safe-versions", safe],
-  ];
-  const index = {
-    schema_version: SAMPLE_VERSION,
+  const fortinet = vendors.find((v) => v.vendor === "fortinet");
+  if (!fortinet) throw new Error("no fortinet vendor sample");
+  // The part body is the vendor 1.1 body: as in fixtures/vendor.1.1.json (written by hand), one real CVE's cvss_cna is
+  // shown as cvss_cna_invalid, in the same key position, to show the shape only.
+  const fortinet11 = {
+    ...fortinet.data,
+    cves: (fortinet.data.cves as Obj[]).map((c) =>
+      c.id === VENDOR_11_FLAGGED_CVE && "cvss_cna" in c
+        ? Object.fromEntries(Object.entries(c).map(([k, v]) => (k === "cvss_cna" ? ["cvss_cna_invalid", true] : [k, v])))
+        : c,
+    ),
+  };
+  const parts = Array.from({ length: VENDOR_PART_OF }, (_, i) => vendorPartSample(fortinet11, i + 1, VENDOR_PART_OF));
+  const fileOf = (kind: string, name: string, prefix: string, d: Obj, extra: Obj = {}): Obj => {
+    const text = sampleText(d);
+    const sha256 = createHash("sha256").update(text).digest("hex");
+    return { kind, name, path: `${prefix}.${sha256.slice(0, 16)}.json`, sha256, bytes: Buffer.byteLength(text), ...extra };
+  };
+  const indexOf = (version: string, files: Obj[]): Obj => ({
+    schema_version: version,
     generated_at: GENERATED_AT,
     seq: 1,
     rules_format: RULES_FORMAT,
@@ -460,22 +496,27 @@ export async function buildSamples(): Promise<Sample[]> {
     coverage: COVERAGE,
     status: { last_ingest_at: GENERATED_AT, ingest_lag_minutes: 0 },
     attribution: ATTRIBUTION,
-    files: data.map(([name, prefix, d]) => {
-      const text = sampleText(d);
-      const sha256 = createHash("sha256").update(text).digest("hex");
-      return {
-        kind: name.startsWith("vendors/") ? "vendor" : name,
-        name: name.startsWith("vendors/") ? name.slice("vendors/".length) : name,
-        path: `${prefix}.${sha256.slice(0, 16)}.json`,
-        sha256,
-        bytes: Buffer.byteLength(text),
-      };
-    }),
-  };
+    files,
+  });
+  const catalogFile = fileOf("catalog", "catalog", "v1/catalog", catalog);
+  const tail = [fileOf("signals", "signals", "v1/signals", signals), fileOf("safe-versions", "safe-versions", "v1/safe-versions", safe)];
+  // Index 1.0: one vendor file per vendor.
+  const index = indexOf(SAMPLE_VERSION, [catalogFile, ...vendors.map((v) => fileOf("vendor", v.vendor, `v1/vendors/${v.vendor}`, v.data)), ...tail]);
+  // Index 1.1 (U3.12): fortinet as a complete part set (and no fortinet vendor entry), sonicwall as one vendor file.
+  const index11 = indexOf("1.1", [
+    catalogFile,
+    ...vendors.filter((v) => v !== fortinet).map((v) => fileOf("vendor", v.vendor, `v1/vendors/${v.vendor}`, v.data)),
+    ...parts.map((p, i) =>
+      fileOf("vendor-part", `fortinet.p${i + 1}`, `v1/vendor-parts/fortinet.p${i + 1}`, p, { vendor: "fortinet", part: i + 1, parts: VENDOR_PART_OF }),
+    ),
+    ...tail,
+  ]);
   return [
     { kind: "index", label: "", data: index },
+    { kind: "index", label: "", data: index11, version: "1.1" },
     { kind: "catalog", label: "", data: catalog },
     ...vendors.map((v): Sample => ({ kind: "vendor", label: v.label, data: v.data })),
+    { kind: "vendor-part", label: "", data: parts[0] },
     { kind: "signals", label: "", data: signals },
     { kind: "safe-versions", label: "", data: safe },
     { kind: "cli-output", label: "", data: cli },
@@ -491,7 +532,7 @@ async function main(): Promise<void> {
   }
   const force = process.argv.includes("--force");
   for (const s of await buildSamples()) {
-    const path = join(FIXTURES_DIR, sampleFileName(s, SAMPLE_VERSION));
+    const path = join(FIXTURES_DIR, sampleFileName(s, sampleVersion(s)));
     // Released samples are frozen: never overwrite one unless asked (only for a sample not yet released).
     if (existsSync(path) && !force) {
       console.error(`skipped ${path}: exists and is frozen (--force to overwrite an unreleased sample)`);

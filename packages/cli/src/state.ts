@@ -9,6 +9,7 @@ import type { CheckDevice, CheckItem, CheckResult, StateStep, StateWriter } from
 import { keyOf, type ValidRow } from "./csv.ts";
 import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
 import { checkPerms } from "./dirs.ts";
+import { loadVendorData } from "./local-data.ts";
 import { readLocalIndex, sha256Hex, type Store } from "./sync.ts";
 
 export const STATE_SCHEMA_VERSION = "1.0";
@@ -55,6 +56,8 @@ export type Entry = {
   code?: string | null;
   /** The vendor slugs of the vendor files the entry was last seen against; the vanished check reads these files. Optional (older files). */
   vendors?: string[];
+  /** The catalog products (`vendor/product`) the entry was last seen for; the vanished check looks for these; empty for an unmapped_product item (any product). Optional (older files). */
+  products?: string[];
   verdict: string;
   priority: string | null;
   record_updated_at: string | null;
@@ -165,6 +168,7 @@ function validEntry(e: unknown): boolean {
   if (!(e.cve === null || (isStr(e.cve) && CVE_ID.test(e.cve)))) return false;
   if (e.code !== undefined && !isStrOrNull(e.code)) return false;
   if (e.vendors !== undefined && !(Array.isArray(e.vendors) && e.vendors.every(isStr))) return false;
+  if (e.products !== undefined && !(Array.isArray(e.products) && e.products.every(isStr))) return false;
   if (!isStr(e.verdict) || !isStr(e.first_seen) || !isStr(e.last_seen)) return false;
   for (const k of ["priority", "record_updated_at", "withdrawn_at", "acknowledged_at", "note"]) if (!isStrOrNull(e[k])) return false;
   return Array.isArray(e.events) && e.events.every((x) => isObj(x) && isStr(x.at) && isStr(x.change));
@@ -314,6 +318,39 @@ function ensureStateDir(dir: string): void {
   if (!isWindows()) Deno.chmodSync(dir, 0o700);
 }
 
+const STALE_LOCK_MS = 3600 * 1000;
+
+/**
+ * One `check` at a time per state folder (ARCHITECTURE 7.2): `check.lock` is made with an exclusive create and
+ * removed by the caller when the run ends. A lock older than an hour is left by a run that was killed, and is
+ * taken over. Returns the lock's path; throws a StateError naming it when another run holds it.
+ */
+export function takeCheckLock(dir: string): string {
+  ensureStateDir(dir);
+  const path = `${dir}/check.lock`;
+  for (let i = 0; i < 2; i++) {
+    try {
+      Deno.writeTextFileSync(path, `${new Date().toISOString()}\n`, { createNew: true, mode: 0o600 });
+      return path;
+    } catch (e) {
+      if (!(e instanceof Deno.errors.AlreadyExists)) throw e;
+    }
+    let age: number;
+    try {
+      age = Date.now() - (Deno.statSync(path).mtime?.getTime() ?? Date.now());
+    } catch {
+      continue; // removed in between: try once more
+    }
+    if (age <= STALE_LOCK_MS) break;
+    try {
+      Deno.removeSync(path);
+    } catch {
+      // another run took it over first: the next try reports it
+    }
+  }
+  throw new StateError(`another check is running: the lock file ${path} exists; if no check is running, delete it and run again`);
+}
+
 /** Warnings for a state folder readable by others (Unix; Windows relies on the profile's ACLs). */
 export function stateDirWarnings(dir: string): string[] {
   try {
@@ -379,8 +416,8 @@ function vendorFileValid(data: unknown, slug: unknown): boolean {
   return true;
 }
 
-/** A catalog vendor as the check reads it: the keys a CSV vendor string can match, and the product keys it knows. */
-type CatalogVendor = { slug: string; names: Set<string>; products: Set<string> };
+/** A catalog vendor as the check reads it: the keys a CSV vendor string can match, and the product slugs by product key. */
+type CatalogVendor = { slug: string; names: Set<string>; products: Map<string, string[]> };
 
 /** The catalog's vendors (same name keys as resolve), or null when the catalog cannot be read. */
 async function readCatalogVendors(store: Store, index: NonNullable<ReturnType<typeof readLocalIndex>>): Promise<CatalogVendor[] | null> {
@@ -397,12 +434,13 @@ async function readCatalogVendors(store: Store, index: NonNullable<ReturnType<ty
       const products = (Array.isArray(v.products) ? v.products : []).filter(isObj);
       const aliases = products.flatMap((p) => (Array.isArray(p.aliases) ? p.aliases : []).filter(isObj));
       const names = [v.slug, v.name, ...aliases.map((a) => a.vendor), ...(Array.isArray(v.out_of_scope) ? v.out_of_scope : []).map((o) => (isObj(o) ? o.vendor : null))];
-      const pnames = products.flatMap((p) => [p.slug, p.name]).concat(aliases.map((a) => a.product));
-      out.push({
-        slug: v.slug,
-        names: new Set(names.filter(isStr).map(keyOf)),
-        products: new Set(pnames.filter(isStr).map(keyOf)),
-      });
+      const byKey = new Map<string, string[]>();
+      for (const p of products) {
+        if (!isStr(p.slug)) continue;
+        const pnames = [p.slug, p.name, ...(Array.isArray(p.aliases) ? p.aliases : []).filter(isObj).map((a) => a.product)];
+        for (const k of new Set(pnames.filter(isStr).map(keyOf))) byKey.set(k, [...(byKey.get(k) ?? []), p.slug]);
+      }
+      out.push({ slug: v.slug, names: new Set(names.filter(isStr).map(keyOf)), products: byKey });
     }
     return out;
   } catch {
@@ -410,17 +448,20 @@ async function readCatalogVendors(store: Store, index: NonNullable<ReturnType<ty
   }
 }
 
+/** Per vendor file: CVE id to the product slugs its entries name, or null when it holds for any product. */
+type VendorPresence = Map<string, Map<string, Set<string> | null>>;
+
 /**
  * What the local copy's vendor files say (also vendors no device was matched against): `withdrawn` ids, and
- * `byVendor`, the CVE ids of each vendor file that was read and is valid. A vendor whose file is missing, out
+ * `byVendor`, the CVEs of each vendor file that was read and is valid. A vendor whose file is missing, out
  * of sync or rejected has no entry, so a CVE is never called vanished because its file could not be used
  * (D-59: only a valid file can lose a CVE). `byVendor` is null when the index or the catalog cannot be read.
  */
 async function readVendorIds(
   store: Store,
-): Promise<{ withdrawn: string[]; byVendor: Map<string, Set<string>> | null; catalog: CatalogVendor[] | null; published: Set<string> }> {
+): Promise<{ withdrawn: string[]; byVendor: VendorPresence | null; catalog: CatalogVendor[] | null; published: Set<string> }> {
   const withdrawn: string[] = [];
-  const byVendor = new Map<string, Set<string>>();
+  const byVendor: VendorPresence = new Map();
   // The vendor files the index lists: a vendor in the catalog with no file here will not be read until a sync
   // brings one, so an entry stored against it is checked against the device's current vendor instead.
   const published = new Set<string>();
@@ -431,26 +472,37 @@ async function readVendorIds(
     return { withdrawn, byVendor: null, catalog: null, published };
   }
   if (!index) return { withdrawn, byVendor: null, catalog: null, published };
-  for (const f of index.files ?? []) if (f.kind === "vendor") published.add(f.name);
+  // A vendor is published as one vendor file or as a part set (U3.12).
+  for (const f of index.files ?? []) {
+    if (f.kind === "vendor") published.add(f.name);
+    else if (f.kind === "vendor-part" && isStr(f.vendor)) published.add(f.vendor);
+  }
   const catalog = await readCatalogVendors(store, index);
   // A vendor out of sync is not read (D-59); the devices of a vendor whose file cannot be used are unverified in
   // the check itself and are skipped by the vanished sweep (`noVanishSweep`), so it does not blind other vendors.
   const outOfSync = new Set(Array.isArray(index.out_of_sync) ? index.out_of_sync : []);
-  for (const f of index.files ?? []) {
-    if (f.kind !== "vendor" || outOfSync.has(f.name)) continue;
+  for (const slug of published) {
+    if (outOfSync.has(slug)) continue;
     try {
-      const bytes = store.read(f.path);
-      if (bytes === null || bytes.byteLength !== f.bytes || (await sha256Hex(bytes)) !== f.sha256) continue;
-      const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      const loaded = await loadVendorData(store, index, slug);
+      if (!loaded.ok) continue;
+      const data = loaded.data;
       // A file the check rejects (vendor_file_invalid) is trusted for nothing here: no withdrawn mark, no presence.
-      if (!vendorFileValid(data, f.name)) continue;
-      const present = new Set<string>();
+      if (!vendorFileValid(data, slug)) continue;
+      // Per CVE, the products its entries name; null (any product) for a withdrawn CVE and for a CVE listed under
+      // an unmapped product string, which `check` applies to every device of the vendor (D-13).
+      const present = new Map<string, Set<string> | null>();
       for (const c of data.cves as unknown[]) {
         if (!isObj(c) || !isStr(c.id) || !CVE_ID.test(c.id)) continue;
-        present.add(c.id);
-        if (c.state === "withdrawn") withdrawn.push(c.id);
+        if (c.state === "withdrawn") {
+          withdrawn.push(c.id);
+          present.set(c.id, null);
+        } else present.set(c.id, new Set((c.entries as Record<string, unknown>[]).map((e) => e.product as string)));
       }
-      byVendor.set(f.name, present);
+      for (const u of data.unmapped_products as Record<string, unknown>[]) {
+        for (const id of Array.isArray(u.cves) ? (u.cves as string[]) : []) if (present.has(id)) present.set(id, null);
+      }
+      byVendor.set(slug, present);
     } catch {
       // An unreadable file makes its devices unverified in the check itself; the mark waits for a good copy.
     }
@@ -473,10 +525,25 @@ function vendorSlugsFor(row: ValidRow, catalog: CatalogVendor[] | null): string[
   return (own.length > 0 ? own : cands).map((v) => v.slug).sort();
 }
 
-/** The CVE ids in the given vendors' files, or null when one of those files was not read or is invalid. */
-function presenceOf(slugs: readonly string[], byVendor: Map<string, Set<string>> | null, cache: Map<string, Set<string> | null>): Set<string> | null {
+/** The catalog products (`vendor/product`) of the given vendors whose keys match the row's product string. */
+function productsFor(row: ValidRow, catalog: CatalogVendor[] | null, slugs: readonly string[] | null): string[] {
+  if (catalog === null || slugs === null) return [];
+  const pkey = keyOf(row.product);
+  return catalog.filter((v) => slugs.includes(v.slug)).flatMap((v) => (v.products.get(pkey) ?? []).map((p) => `${v.slug}/${p}`)).sort();
+}
+
+/**
+ * The CVE ids in the given vendors' files whose entries name one of `products` (`vendor/product`), or any product
+ * of a vendor none of `products` belongs to; null when one of those files was not read or is invalid.
+ */
+function presenceOf(
+  slugs: readonly string[],
+  products: readonly string[],
+  byVendor: VendorPresence | null,
+  cache: Map<string, Set<string> | null>,
+): Set<string> | null {
   if (byVendor === null) return null;
-  const id = slugs.join("\u0000");
+  const id = `${slugs.join("\u0000")}\u0001${products.join("\u0000")}`;
   const hit = cache.get(id);
   if (hit !== undefined) return hit;
   let union: Set<string> | null = new Set<string>();
@@ -486,7 +553,8 @@ function presenceOf(slugs: readonly string[], byVendor: Map<string, Set<string>>
       union = null;
       break;
     }
-    for (const c of s) union.add(c);
+    const own = new Set(products.filter((p) => p.startsWith(`${slug}/`)).map((p) => p.slice(slug.length + 1)));
+    for (const [c, named] of s) if (own.size === 0 || named === null || [...named].some((p) => own.has(p))) union.add(c);
   }
   cache.set(id, union);
   return union;
@@ -520,7 +588,7 @@ const rowOf = (line: number, e: Entry, change: Change | null): HistoryRow => ({
   withdrawn_at: e.withdrawn_at,
 });
 
-const VANISHED_REASON = "this CVE was reported for this device before and is no longer in this device's vendor file of the local data; check the vendor's advisory";
+const VANISHED_REASON = "this CVE was reported for this device before and is no longer listed for this device's product in the local data; check the vendor's advisory";
 
 const RANK = new Map([["act", 3], ["schedule", 2], ["track", 1]]);
 
@@ -550,7 +618,8 @@ function applyDevice(
   rows: HistoryRow[],
   withdrawn: ReadonlySet<string>,
   slugs: readonly string[] | null,
-  presenceOfSlugs: (slugs: readonly string[]) => ReadonlySet<string> | null,
+  products: readonly string[],
+  presenceOfSlugs: (slugs: readonly string[], products: readonly string[]) => ReadonlySet<string> | null,
   vanished: (cve: string, row: ValidRow) => CheckItem,
   skipped: { n: number },
   known: ReadonlySet<string>,
@@ -598,6 +667,13 @@ function applyDevice(
     else if (it.updated_at !== null && e.record_updated_at !== null && it.updated_at !== e.record_updated_at) change = "record_updated";
     const prevLevel = e.priority;
     if (slugs !== null && slugs.length > 0) e.vendors = [...slugs];
+    // An unmapped_product item (D-13) is not tied to the device's product: an entry first seen as one stores an empty
+    // list (any product), so a later mapping of the string to another product does not make it vanish while the CVE
+    // is in the file. An entry that already has products (or an older one with none stored: the device's current
+    // product) keeps them, so it still vanishes once they no longer list it.
+    if (it.code === "unmapped_product") {
+      if (change === "new") e.products = [];
+    } else if (products.length > 0) e.products = [...products];
     e.verdict = it.verdict;
     e.priority = level;
     if (it.updated_at !== null) e.record_updated_at = it.updated_at;
@@ -639,7 +715,12 @@ function applyDevice(
     // (sync cannot bring it back): drop it, and
     // when none is left use the device's current vendor.
     const seenIn = (e.vendors ?? []).filter((s) => known.has(s));
-    const present = presenceOfSlugs(seenIn.length > 0 ? seenIn : slugs);
+    const vendorsOf = seenIn.length > 0 ? seenIn : slugs;
+    // The products the entry was seen for in those files (an older entry has none stored: the device's current
+    // product; an empty list, stored for an unmapped_product item, is any product). A CVE whose entries no longer
+    // name them has left the device's items: it counts as vanished.
+    const seenFor = (e.products ?? []).filter((p) => vendorsOf.some((v) => p.startsWith(`${v}/`)));
+    const present = presenceOfSlugs(vendorsOf, e.products?.length === 0 ? [] : seenFor.length > 0 ? seenFor : products);
     if (present === null) {
       unchecked = true;
       continue;
@@ -702,7 +783,7 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
         if (ids.byVendor !== null) signals = await loadSignals(opts.store, opts.now);
       }
       const presenceCache = new Map<string, Set<string> | null>();
-      const presenceOfSlugs = (slugs: readonly string[]) => presenceOf(slugs, ids.byVendor, presenceCache);
+      const presenceOfSlugs = (slugs: readonly string[], products: readonly string[]) => presenceOf(slugs, products, ids.byVendor, presenceCache);
       const knownSlugs = new Set((ids.catalog ?? []).map((v) => v.slug).filter((s) => ids.published.has(s)));
       const skipped = { n: 0 };
       const vanished = (cve: string, row: ValidRow): CheckItem => ({
@@ -747,7 +828,8 @@ export function fileStateWriter(opts: StateWriterOptions): StateWriter {
           lineOf.set(keyOf(d.row.device), d.line);
           // Without a local data copy (no store) nothing can vanish: the slugs stay null, as before.
           const slugs = ids.byVendor === null ? null : vendorSlugsFor(d.row, ids.catalog);
-          vanishedCount += applyDevice(file, d, at, prevRun, rows, withdrawn, slugs, presenceOfSlugs, vanished, skipped, knownSlugs);
+          const products = productsFor(d.row, ids.catalog, slugs);
+          vanishedCount += applyDevice(file, d, at, prevRun, rows, withdrawn, slugs, products, presenceOfSlugs, vanished, skipped, knownSlugs);
         }
         // D-47: a withdrawn CVE moves to withdrawn and is kept, on every device of the client.
         for (const ds of file.devices) {

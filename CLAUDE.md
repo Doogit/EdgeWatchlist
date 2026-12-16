@@ -48,7 +48,7 @@ Read these before changing anything substantial:
 ## Stack
 
 - Web: React 18, Vite 6, React Router 7 (D-40, 2026-12-07 and 2026-12-08), static files on Netlify. No Netlify Functions in v1 (D-52).
-- Database: Supabase Postgres, Free plan with a keepalive every 4 hours (D-44). Public data only. Migrations in `supabase/migrations/`.
+- Database: Supabase Postgres, Pro plan on Micro compute since 2026-12-16 (D-44); the `ops-status` read every 4 hours is the health check. Public data only. Migrations in `supabase/migrations/`.
 - Jobs: Supabase Edge Functions (Deno), scheduled with pg_cron, draining the `jobs` table in small batches. They ingest and publish static files.
 - Published data: content-addressed static JSON in a public Supabase Storage bucket, plus `index.json` (D-50, D-53).
 - CLI: `packages/cli`, one binary per OS from `deno compile`, nothing to install (D-51).
@@ -117,12 +117,12 @@ npx supabase stop --no-backup
 
 ## Working on everything else
 
-- Functions must be idempotent and resumable. Supabase Edge Functions stop at 150 seconds wall clock on Free and allow 2 seconds of CPU per request; work in small batches from a stored cursor, sized by CPU.
+- Functions must be idempotent and resumable. Supabase Edge Functions stop at 150 seconds wall clock on Free (400 seconds on Pro, the hosted plan since 2026-12-16) and allow 2 seconds of CPU per request; work in small batches from a stored cursor, sized by CPU.
 - Hosted Supabase (D-70): agents may apply new migrations, deploy functions, enable schedules and dispatch the `supabase-prod` workflows without asking (the run waits for the owner's approval as required reviewer, D-58 2026-12-07), and log each action with a read-back. Anything destructive, anything that widens `anon`/`authenticated` access, and creating or rotating secrets still need the owner's go-ahead.
 - Write the migration, then the code that uses it. Do not edit a migration that has been applied; add a new one.
 - Items marked **verify** in the docs have not been checked against a primary source. Check them before code depends on them, and remove the marker when you have.
 - Validate all input at the boundary: CSV rows, console responses and fetched files (lengths, formats, item limits). A row that fails is `unverified`, not dropped.
-- Code that writes a file with a schema in `schemas/v1/` has a test that validates its real output against that schema, and also fails on a field the writer emits that the schema's `properties` do not name. Validation alone cannot do the second half, because 1.x schemas allow unknown fields (D-47), so the test walks the output against the schema for the minor version the output declares in `schema_version` (validation still runs against every 1.x schema of the kind); it runs where the schema validator loads (today the `scripts` workspace, where `scripts/test/publish-schemas.test.ts` validates the publisher's output; it does not yet walk it). A PR that adds or changes such a writer adds the test if it is missing.
+- Code that writes a file with a schema in `schemas/v1/` has a test that validates its real output against that schema, and also fails on a field the writer emits that the schema's `properties` do not name. Validation alone cannot do the second half, because 1.x schemas allow unknown fields (D-47), so the test walks the output against the schema for the minor version the output declares in `schema_version` (validation still runs against every 1.x schema of the kind); it runs where the schema validator loads (today the `scripts` workspace, where `scripts/test/publish-schemas.test.ts` validates the publisher's output; it walks vendor output and not yet the other published kinds). A PR that adds or changes such a writer adds the test if it is missing.
 - Prefer boring solutions. One maintainer runs this.
 
 ## Definition of done for any change
