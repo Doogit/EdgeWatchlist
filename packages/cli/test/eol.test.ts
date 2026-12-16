@@ -21,12 +21,15 @@ const row = (train: string, status: string, as_of: string, eol_date: string | nu
   as_of,
 });
 
-type Edit = { sma?: unknown; forti?: unknown; sonicHardwareUrl?: unknown };
+// fmail: FortiMail, line 4 (7.4.2, train 7.4) and line 5 (7.4.abc, no train).
+type Edit = { sma?: unknown; forti?: unknown; fmail?: unknown; sonicHardwareUrl?: unknown };
 const withEol = (e: Edit) => (c: Json) => {
   const sw = c.vendors.find((v: Json) => v.slug === "sonicwall");
+  const ft = c.vendors.find((v: Json) => v.slug === "fortinet");
   if ("sonicHardwareUrl" in e) sw.hardware_eol_url = e.sonicHardwareUrl;
   if ("sma" in e) sw.products.find((p: Json) => p.slug === "sma1000").trains = e.sma;
-  if ("forti" in e) c.vendors.find((v: Json) => v.slug === "fortinet").products.find((p: Json) => p.slug === "fortios").trains = e.forti;
+  if ("forti" in e) ft.products.find((p: Json) => p.slug === "fortios").trains = e.forti;
+  if ("fmail" in e) ft.products.find((p: Json) => p.slug === "fortimail").trains = e.fmail;
 };
 
 async function run(e: Edit): Promise<CheckResult> {
@@ -117,13 +120,77 @@ Deno.test("U4.13 (+): a version reaches its own train's row through trainOf, not
 });
 
 Deno.test("U4.13 (-): missing or malformed eol data gives unknown and the run does not fail", async () => {
-  for (const sma of ["nope", 5, [null, 3, "x", { train: 12 }, { train: "12.4", status: 7, as_of: 3 }], [{ train: "12.4", status: "end_of_life", eol_date: "soon", source_url: "javascript:alert(1)", as_of: "yesterday" }]]) {
-    const r = await run({ sma });
-    const e = eolOf(r, 7);
-    assert.ok(e && ["unknown", "end_of_life"].includes(e.status), JSON.stringify(sma));
-    assert.notEqual(e.status, "supported");
-    assert.ok(e.source_url === null || e.source_url.startsWith("https://"));
+  for (const sma of ["nope", 5, [null, 3, "x", { train: 12 }, { train: "12.4", status: 7, as_of: 3 }]]) {
+    const e = eolOf(await run({ sma }), 7);
+    assert.equal(e.status, "unknown", JSON.stringify(sma));
+    assert.equal(e.banner, null);
+    assert.equal(e.source_url, null);
+    assert.equal(e.as_of, null);
   }
+  // An end_of_life row with unreadable dates and a bad link: still end of life with the banner; the dates
+  // and link are null, and with no readable as_of the banner has no "as of" clause.
+  const e = eolOf(await run({ sma: [{ train: "12.4", status: "end_of_life", eol_date: "soon", source_url: "javascript:alert(1)", as_of: "yesterday" }] }), 7);
+  assert.deepEqual(
+    { status: e.status, stale: e.stale, eol_date: e.eol_date, as_of: e.as_of, source_url: e.source_url, banner: e.banner },
+    { status: "end_of_life", stale: true, eol_date: null, as_of: null, source_url: null, banner: EOL_BANNER },
+  );
+});
+
+// R1 correctness-1: a row whose eol_date is missing or not a string, or a train with more than one row, is
+// unknown; the first readable row is never trusted over a malformed or conflicting one.
+Deno.test("U4.13 (-): malformed eol_date or a train with more than one row gives unknown, never supported", async () => {
+  const good = row("7.2", "supported", TODAY);
+  const { eol_date: _d, ...noDate } = good;
+  for (const forti of [
+    [{ ...good, eol_date: 1700000000 }],
+    [noDate],
+    [good, row("7.2", "end_of_life", TODAY, "2024-05-01")],
+    [{ train: "7.2", status: "supported" }, good],
+  ]) {
+    const e = eolOf(await run({ forti }), 2);
+    assert.equal(e.status, "unknown", JSON.stringify(forti));
+    assert.equal(e.banner, null);
+  }
+});
+
+// R1 correctness-1 and -3: the product-level "*" row applies when no row names the train (or the version
+// has no train), and it is read as unknown whatever its status or date; it adds only as_of and source_url.
+Deno.test("U4.13 (+): the product-level \"*\" row applies to a train with no row and to a version with no train, always as unknown", async () => {
+  for (const star of [row("*", "unknown", TODAY), row("*", "supported", TODAY), row("*", "end_of_life", TODAY, "2024-05-01")]) {
+    const r = await run({ fmail: [star] });
+    for (const line of [4, 5]) {
+      const e = eolOf(r, line);
+      assert.equal(e.status, "unknown", `${star.status} line ${line}`);
+      assert.equal(e.label, "unknown");
+      assert.equal(e.as_of, TODAY);
+      assert.equal(e.source_url, "https://sonicwall.example/eol");
+      assert.equal(e.eol_date, null);
+      assert.equal(e.banner, null);
+    }
+    assert.equal(eolOf(r, 4).train, "7.4");
+    assert.equal(eolOf(r, 5).train, null);
+  }
+  // A row for the train wins over "*".
+  const r = await run({ fmail: [row("*", "unknown", TODAY), row("7.4", "supported", TODAY)] });
+  assert.equal(eolOf(r, 4).status, "supported");
+});
+
+// R1 tests-3: a supported row whose eol_date has passed reads as end of life, and gets the banner.
+Deno.test("U4.13 (+): a supported row with a past eol_date is end of life, with the banner on a not_listed device", async () => {
+  const e = eolOf(await run({ sma: [row("12.4", "supported", TODAY, "2024-05-01")] }), 7);
+  assert.equal(e.status, "end_of_life");
+  assert.equal(e.eol_date, "2024-05-01");
+  assert.equal(e.banner, EOL_BANNER);
+});
+
+// R1 correctness-2: an impossible calendar date is not written to the output or the banner.
+Deno.test("U4.13 (-): impossible as_of and eol_date are null in the output and not named in the banner", async () => {
+  const e = eolOf(await run({ sma: [row("12.4", "end_of_life", "2026-13-45", "2026-02-30")] }), 7);
+  assert.equal(e.status, "end_of_life");
+  assert.equal(e.stale, true);
+  assert.equal(e.as_of, null);
+  assert.equal(e.eol_date, null);
+  assert.equal(e.banner, EOL_BANNER);
 });
 
 Deno.test("U4.13 (-): the banner never changes a verdict, a count, the totals or the exit code", async () => {
