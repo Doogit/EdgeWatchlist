@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { resolveDirs } from "../../src/dirs.ts";
 import { run } from "../../src/main.ts";
 import { DEFAULT_BASE_URL } from "../../src/sync.ts";
-import { baseIndex, CLI_VERSION, encode, fixtureFiles, HOUR } from "../sync-fixtures.ts";
+import { baseIndex, CLI_VERSION, type Entry, encode, entryFor, fixtureFiles, HOUR, sample } from "../sync-fixtures.ts";
 import { ALLOWED_PATHS } from "./recorder.ts";
 import { seedSynced } from "./seed-synced.ts";
 
@@ -101,8 +101,11 @@ function recordFileCalls(paths: string[]): () => void {
 }
 
 // Runs the CLI with its output captured (console, and Deno.stdout and Deno.stderr writes) and fetch
-// replaced. serve maps a published path ("v1/...") to its bytes; anything else (or no map) is refused.
-async function cli(m: Machine, args: string[], serve?: Map<string, Uint8Array>): Promise<{ code: number } & Captured> {
+// replaced. host.files maps a published path ("v1/...") to its bytes; anything else (or no host) is
+// refused. host.etag, if set, is the index's ETag.
+const INDEX = "v1/index.json";
+type Host = { files: Map<string, Uint8Array>; etag?: string };
+async function cli(m: Machine, args: string[], host?: Host): Promise<{ code: number } & Captured> {
   const cap: Captured = { out: "", err: "", fetches: [], paths: [] };
   const restoreFileCalls = recordFileCalls(cap.paths);
   const CONSOLE = [
@@ -175,9 +178,12 @@ async function cli(m: Machine, args: string[], serve?: Map<string, Uint8Array>):
       await read;
     }
     const path = req.url.startsWith(DEFAULT_BASE_URL) ? req.url.slice(DEFAULT_BASE_URL.length) : null;
-    const body = path === null ? undefined : serve?.get(path);
+    const body = path === null ? undefined : host?.files.get(path);
     if (!body) throw new Error("network refused in test");
-    return new Response(body.slice(), { status: 200, headers: { "content-type": "application/json" } });
+    // The index carries the host's ETag, and a conditional GET that names it gets 304.
+    const etag = path === INDEX && host?.etag ? { etag: host.etag } : undefined;
+    if (etag && req.headers.get("if-none-match") === host?.etag) return new Response(null, { status: 304, headers: etag });
+    return new Response(body.slice(), { status: 200, headers: { "content-type": "application/json", ...etag } });
   }) as typeof fetch;
   try {
     const code = await run(["--state-dir", m.state, ...args], { env: envOf(m.root), home: m.root });
@@ -278,6 +284,8 @@ await onMachine("canary: check failure", async (m) => {
   }
   const r = await cli(m, ["check", "--inventory", m.inventory]);
   assert.equal(r.code, 1, r.err);
+  // It failed for the output writes, not for some other reason.
+  assert.ok(r.err.includes("Some output files may be missing or from an earlier run."), r.err);
   assert.equal(r.fetches.length, 0, "check called fetch");
   // The CLI prints fixed messages, never a disk error, which names a path built from a client name.
   const shown = `${r.out}\n${r.err}`.replaceAll("\\", "/").toLowerCase();
@@ -307,54 +315,96 @@ await onMachine("canary: safe-versions", async (m) => {
   assertCanaryOnlyInUserFolder(m);
 });
 
+// Every way one sync request breaks the whole-file-GET rule (as the recorder judges, U4.11a): it must
+// be a GET of a file the host serves, with no query, no body, exactly the version-only User-Agent, an
+// If-None-Match only on the index and only with an ETag the host issued, and no canary anywhere.
+function syncProblems(fetches: Sent[], host: Host, issued: ReadonlySet<string>): string[] {
+  const problems: string[] = [];
+  for (const { url, method, headers, body } of fetches) {
+    // Paths are checked from /v1/, as the recorder does (ALLOWED_PATHS).
+    const path = url.startsWith(DEFAULT_BASE_URL) ? url.slice(DEFAULT_BASE_URL.length) : "";
+    if (!url.startsWith(DEFAULT_BASE_URL)) problems.push(`${url}: not the published data base URL`);
+    if (/[?#]/.test(url)) problems.push(`${url}: query or fragment`);
+    if (!ALLOWED_PATHS.some((p) => p.test(`/${path}`))) problems.push(`${url}: not a published file path`);
+    // A name the pattern accepts can still carry data (a made-up hash, a product in the vendor slug).
+    else if (!host.files.has(path)) problems.push(`${url}: not a file the index lists`);
+    if (method !== "GET") problems.push(`${url}: method ${method}`);
+    if (body !== "") problems.push(`${url}: has a body`);
+    const ua = headers.filter(([k]) => k === "user-agent").map(([, v]) => v);
+    if (ua.join() !== `edge-watchlist-cli/${CLI_VERSION}`) problems.push(`${url}: user-agent ${ua.join()}`);
+    for (const [k, v] of headers) {
+      if (k === "if-none-match" && (path !== INDEX || !issued.has(v))) problems.push(`${url}: if-none-match ${v}`);
+    }
+    const text = `${url}\n${headers.map(([k, v]) => `${k}: ${v}`).join("\n")}\n${body}`;
+    let decoded = text;
+    try {
+      decoded = decodeURIComponent(text);
+    } catch {
+      // Not valid percent-encoding: the raw text is checked.
+    }
+    if (hasCanary(text) || hasCanary(decoded)) problems.push(`${url}: the request carries the canary`);
+  }
+  return problems;
+}
+
 // Two machines whose inventories differ (vendors, clients, devices), so a sync whose requests depend
-// on what the user runs makes different requests on each.
+// on what the user runs makes different requests on each. Each runs three syncs in turn, and each sync
+// must make the same requests on both machines:
+//   cold: the data files deleted, no ETag known: the index, then every file it lists, in its order;
+//   warm: nothing changed, the data held: one conditional GET of the index, answered 304;
+//   changed: a newer index with one changed file: the index (conditional, answered 200), then that file.
 await onMachines("canary: sync", 2, async ([a, b]) => {
   await seed(a);
   await seed(b, [`Gamma ${CANARY},sma-${CANARY},SonicWall,SMA1000,12.4.3-03300,SMA-${CANARY},yes,`]);
   // The published files, as the host would serve them, with a fresh index so the sync completes.
-  const serve = new Map<string, Uint8Array>();
-  for (const [p, bytes] of await fixtureFiles()) serve.set(p, bytes);
+  const files = new Map<string, Uint8Array>(await fixtureFiles());
   const index = baseIndex();
   index.status.last_ingest_at = new Date(Date.now() - HOUR).toISOString();
-  serve.set("v1/index.json", encode(index));
-  // Every file sync must fetch: the index, then each data file it lists, in its order (ARCHITECTURE
-  // 4.1: every vendor file, every time). The sample index lists only kinds the CLI fetches.
-  const want = ["v1/index.json", ...index.files.map((e: { path: string }) => e.path)];
-  const sent: Sent[][] = [];
-  for (const m of [a, b]) {
-    assert.equal((await cli(m, ["check", "--inventory", m.inventory])).code, 0);
-    // The local copy's data files are gone, so sync fetches each data file, not only the index.
-    for (const f of filesUnder(`${m.data}/v1`)) Deno.removeSync(f);
-    const r = await cli(m, ["sync"], serve);
-    assert.equal(r.code, 0, r.err);
-    const problems: string[] = [];
-    for (const { url, method, headers, body } of r.fetches) {
-      // Paths are checked from /v1/, as the recorder does (ALLOWED_PATHS).
-      const path = url.startsWith(DEFAULT_BASE_URL) ? url.slice(DEFAULT_BASE_URL.length) : "";
-      if (!url.startsWith(DEFAULT_BASE_URL)) problems.push(`${url}: not the published data base URL`);
-      if (/[?#]/.test(url)) problems.push(`${url}: query or fragment`);
-      if (!ALLOWED_PATHS.some((p) => p.test(`/${path}`))) problems.push(`${url}: not a published file path`);
-      // A name the pattern accepts can still carry data (a made-up hash, a product in the vendor slug).
-      else if (!serve.has(path)) problems.push(`${url}: not a file the index lists`);
-      if (method !== "GET") problems.push(`${url}: method ${method}`);
-      if (body !== "") problems.push(`${url}: has a body`);
-      const ua = headers.filter(([k]) => k === "user-agent").map(([, v]) => v);
-      if (ua.join() !== `edge-watchlist-cli/${CLI_VERSION}`) problems.push(`${url}: user-agent ${ua.join()}`);
-      const text = `${url}\n${headers.map(([k, v]) => `${k}: ${v}`).join("\n")}\n${body}`;
-      let decoded = text;
-      try {
-        decoded = decodeURIComponent(text);
-      } catch {
-        // Not valid percent-encoding: the raw text is checked.
-      }
-      if (hasCanary(text) || hasCanary(decoded)) problems.push(`${url}: the request carries the canary`);
+  files.set(INDEX, encode(index));
+  const first: Host = { files, etag: '"index-1"' };
+  // The newer index: seq 2, the signals file changed, a new ETag.
+  const signals = sample.signals();
+  signals.note = "changed";
+  const signalsBytes = encode(signals);
+  const signalsEntry = await entryFor("signals", "signals", signalsBytes);
+  const index2 = structuredClone(index);
+  index2.seq = 2;
+  index2.files = index2.files.map((e: Entry) => (e.kind === "signals" ? signalsEntry : e));
+  const second: Host = { files: new Map(files), etag: '"index-2"' };
+  second.files.set(INDEX, encode(index2));
+  second.files.set(signalsEntry.path, signalsBytes);
+  const issued = new Set([first.etag, second.etag] as string[]);
+  // want: the paths fetched, in order; conditional: the If-None-Match each request sends ("" for none).
+  const phases: { name: string; host: Host; want: string[]; conditional: string[]; before?: (m: Machine) => void }[] = [
+    {
+      name: "cold",
+      host: first,
+      // Every file sync must fetch: the index, then each data file it lists, in its order (ARCHITECTURE
+      // 4.1: every vendor file, every time). The sample index lists only kinds the CLI fetches.
+      want: [INDEX, ...index.files.map((e: Entry) => e.path)],
+      conditional: [INDEX, ...index.files].map(() => ""),
+      before: (m) => {
+        for (const f of filesUnder(`${m.data}/v1`)) Deno.removeSync(f);
+      },
+    },
+    { name: "warm", host: first, want: [INDEX], conditional: [first.etag as string] },
+    { name: "changed", host: second, want: [INDEX, signalsEntry.path], conditional: [first.etag as string, ""] },
+  ];
+  for (const m of [a, b]) assert.equal((await cli(m, ["check", "--inventory", m.inventory])).code, 0);
+  for (const phase of phases) {
+    const sent: Sent[][] = [];
+    for (const m of [a, b]) {
+      phase.before?.(m);
+      const r = await cli(m, ["sync"], phase.host);
+      assert.equal(r.code, 0, `${phase.name}: ${r.err}`);
+      assert.deepEqual(syncProblems(r.fetches, phase.host, issued), [], phase.name);
+      assert.deepEqual(r.fetches.map((f) => f.url.slice(DEFAULT_BASE_URL.length)), phase.want, `${phase.name}: sync did not fetch exactly what it should`);
+      const inm = r.fetches.map((f) => f.headers.find(([k]) => k === "if-none-match")?.[1] ?? "");
+      assert.deepEqual(inm, phase.conditional, `${phase.name}: not the conditional GETs expected`);
+      assert.ok(!hasCanary(r.out + r.err), `${phase.name}: sync printed the canary`);
+      assertCanaryOnlyInUserFolder(m);
+      sent.push(r.fetches);
     }
-    assert.deepEqual(problems, []);
-    assert.deepEqual(r.fetches.map((f) => f.url.slice(DEFAULT_BASE_URL.length)), want, "sync did not fetch exactly the index and every file it lists");
-    assert.ok(!hasCanary(r.out + r.err), "sync printed the canary");
-    assertCanaryOnlyInUserFolder(m);
-    sent.push(r.fetches);
+    assert.deepEqual(sent[1], sent[0], `${phase.name}: sync's requests depend on the inventory`);
   }
-  assert.deepEqual(sent[1], sent[0], "sync's requests depend on the inventory");
 });
