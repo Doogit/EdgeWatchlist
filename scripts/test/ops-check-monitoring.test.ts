@@ -326,3 +326,11 @@ test("M10 a warn-only rule does not hide another rule's FAIL", async () => {
   );
   assert.equal(lineFor(r.lines, "WARN unparsed-versions: ").length, 1, r.log);
 });
+
+// Review r1 (fix check nit): the counts line does not call a to-do warning "acknowledged".
+test("M10 the counts line counts warn-only lines as to-do warnings, not as acknowledged", async () => {
+  const r = await run(body({ unparsed_version_over_24h: 5, vendor_near_miss_over_24h: 2 }));
+  assert.equal(r.code, 0, r.log);
+  assert.equal(r.lines[0], "ops-check: 0 failing, 0 acknowledged, 2 to-do warnings", r.log);
+  assert.ok(lineFor(r.lines, "WARN unparsed-versions: ")[0].endsWith(ops.TODO_SUFFIX), r.log);
+});
