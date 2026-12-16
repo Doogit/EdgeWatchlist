@@ -31,6 +31,14 @@ const ROW = {
   stuck_running_jobs: 0,
   kev_not_pulled_in_over_24h: [],
   kev_not_pulled_in_bad_ids: 0,
+  oldest_unpublished_at: null,
+  index_last_at: "2026-12-03T05:50:00+00:00",
+  unparsed_version_over_24h: 354,
+  vendor_near_miss_over_24h: 206,
+  invalid_record_over_24h: 8,
+  invalid_signal_over_24h: 0,
+  record_fetch_failed_over_24h: 0,
+  other_issues_over_24h: 0,
 } satisfies Snapshot;
 const URL_BASE = "http://localhost/functions/v1/ops-status";
 
@@ -97,8 +105,8 @@ Deno.test("R4-5 the served snapshot fields include alias_reconcile_last_ok_at (a
   eq((await nul.json()).alias_reconcile_last_ok_at, null, "a null last_ok_at is served as null");
 });
 
-Deno.test("D2 the body is schema_version 1.3 (1.1 added cvelist_data_lag_seconds, 1.2 the queue fields, 1.3 kev_not_pulled_in_over_24h) and serves cvelist_data_lag_seconds (add only)", async () => {
-  eq(SCHEMA_VERSION, "1.3", "schema_version after the additive fields");
+Deno.test("D2 the body is schema_version 1.4 (1.1 added cvelist_data_lag_seconds, 1.2 the queue fields, 1.3 kev_not_pulled_in_over_24h, 1.4 the U7.4 fields) and serves cvelist_data_lag_seconds (add only)", async () => {
+  eq(SCHEMA_VERSION, "1.4", "schema_version after the additive fields");
   const fields: readonly string[] = SNAPSHOT_FIELDS;
   ok(fields.includes("cvelist_data_lag_seconds"), "cvelist_data_lag_seconds is served");
   for (const f of ["cvelist_last_ok_at", "alias_reconcile_last_ok_at", "unmapped_over_24h", "failed_jobs"]) {
@@ -106,7 +114,7 @@ Deno.test("D2 the body is schema_version 1.3 (1.1 added cvelist_data_lag_seconds
   }
   const res = await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })));
   const body = await res.json();
-  eq(body.schema_version, "1.3", "schema_version in the body");
+  eq(body.schema_version, "1.4", "schema_version in the body");
   eq(body.cvelist_data_lag_seconds, 4321, "cvelist_data_lag_seconds in the body");
 });
 
@@ -155,6 +163,38 @@ Deno.test("1.3 SNAPSHOT_FIELDS adds kev_not_pulled_in_bad_ids, served as stored 
   eq(body.kev_not_pulled_in_bad_ids, 3, "the count in the body");
   const zero = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })))).json();
   eq(zero.kev_not_pulled_in_bad_ids, 0, "0 is served as 0");
+});
+
+// ops-status 1.4 (U7.4, 0027, additive): the oldest unpublished change, the newest index, and the open issue counts
+// over 24 hours by kind. Served as stored; null and 0 included.
+const U74 = [
+  "oldest_unpublished_at",
+  "index_last_at",
+  "unparsed_version_over_24h",
+  "vendor_near_miss_over_24h",
+  "invalid_record_over_24h",
+  "invalid_signal_over_24h",
+  "record_fetch_failed_over_24h",
+  "other_issues_over_24h",
+];
+Deno.test("1.4 the body is schema_version 1.4 and SNAPSHOT_FIELDS adds the eight U7.4 fields (add only), served as stored", async () => {
+  eq(SCHEMA_VERSION, "1.4", "schema_version after the U7.4 fields");
+  const fields: readonly string[] = SNAPSHOT_FIELDS;
+  for (const f of U74) ok(fields.includes(f), `${f} is served`);
+  for (const f of [...U37, "kev_not_pulled_in_over_24h", "kev_not_pulled_in_bad_ids", "kev_last_ok_at", "epss_last_ok_at"]) {
+    ok(fields.includes(f), `${f} is still served`);
+  }
+  eq(fields.slice(-U74.length), U74, "the new fields are appended, the old order kept");
+  const body = await (await handle(new Request(URL_BASE), reader(() => Promise.resolve({ ...ROW })))).json();
+  eq(body.schema_version, "1.4", "schema_version in the body");
+  eq(U74.map((f) => body[f]), [null, "2026-12-03T05:50:00+00:00", 354, 206, 8, 0, 0, 0], "the new fields in the body");
+  const late = await (
+    await handle(
+      new Request(URL_BASE),
+      reader(() => Promise.resolve({ ...ROW, oldest_unpublished_at: "2026-12-03T03:00:00+00:00", index_last_at: null, other_issues_over_24h: 2 })),
+    )
+  ).json();
+  eq([late.oldest_unpublished_at, late.index_last_at, late.other_issues_over_24h], ["2026-12-03T03:00:00+00:00", null, 2], "set values and a null index served as they are");
 });
 
 Deno.test("GET serves only the known snapshot fields, never an extra column", async () => {

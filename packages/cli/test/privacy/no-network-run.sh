@@ -96,14 +96,13 @@ run_cli() { # expected-exit expected-output-fragment args...
 }
 
 # Exit codes the commands document: --help 0, no command 1 (usage), unknown option 1, and each
-# command's own refusals. The CLI has no --version yet, so it is an unknown option; when a unit
-# adds --version, this case changes to exit 0.
+# command's own refusals. --version (U4.9b) prints the version and exits 0.
 # sync is built (U4.3) and fetches the published data, so a plain sync is not run here: any connect
 # would fail this step. Its network behaviour is covered by the recorder test (sync.net.test.ts) and
 # U4.11b. `sync extra` refuses before any file or network access, so sync's dispatch stays covered.
 run_cli 0 "Usage: edge-watchlist" --help
 run_cli 1 "Usage: edge-watchlist"
-run_cli 1 "Unknown option: --version" --version
+run_cli 0 "edge-watchlist " --version
 run_cli 2 "sync: takes no arguments" sync extra
 # safe-versions is built (U4.8) and reads only the local copy: the argument refusal, and the real
 # path (no synced data here, so it refuses and says to run sync).

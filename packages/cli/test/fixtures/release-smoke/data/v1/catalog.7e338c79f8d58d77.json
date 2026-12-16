@@ -1,0 +1,235 @@
+{
+  "schema_version": "1.0",
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "vendors": [
+    {
+      "slug": "fortinet",
+      "name": "Fortinet",
+      "profile": "fortinet",
+      "products": [
+        {
+          "slug": "fortimanager",
+          "name": "FortiManager",
+          "kind": "os",
+          "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+          "platforms": [],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "Fortinet",
+              "product": "FortiManager"
+            }
+          ]
+        },
+        {
+          "slug": "fortianalyzer",
+          "name": "FortiAnalyzer",
+          "kind": "os",
+          "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+          "platforms": [],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "Fortinet",
+              "product": "FortiAnalyzer"
+            }
+          ]
+        },
+        {
+          "slug": "fortimanager-cloud",
+          "name": "FortiManager Cloud",
+          "kind": null,
+          "version_pattern": null,
+          "platforms": [],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "Fortinet",
+              "product": "FortiManager Cloud"
+            }
+          ]
+        },
+        {
+          "slug": "fortios",
+          "name": "FortiOS",
+          "kind": null,
+          "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+          "platforms": [],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "Fortinet",
+              "product": "FortiOS"
+            }
+          ]
+        },
+        {
+          "slug": "fortimail",
+          "name": "FortiMail",
+          "kind": null,
+          "version_pattern": "^[0-9a-z.]{1,20}$",
+          "platforms": [],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "Fortinet",
+              "product": "FortiMail"
+            }
+          ]
+        }
+      ],
+      "out_of_scope": [
+        {
+          "source": "cna",
+          "vendor": "Fortinet",
+          "product": "FortiClientMac",
+          "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+        },
+        {
+          "source": "cna",
+          "vendor": "Fortinet",
+          "product": "FortiClientWindows",
+          "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+        }
+      ]
+    },
+    {
+      "slug": "watchguard",
+      "name": "WatchGuard",
+      "profile": "watchguard",
+      "products": [
+        {
+          "slug": "fireware-os",
+          "name": "Fireware OS",
+          "kind": "os",
+          "version_pattern": null,
+          "version_hint": "For example 12.11.9 or 2026.2.1",
+          "platforms": [
+            "Default",
+            "EUCC",
+            "FIPS",
+            "T15",
+            "T35"
+          ],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "WatchGuard",
+              "product": "Fireware OS"
+            }
+          ]
+        },
+        {
+          "slug": "dimension",
+          "name": "Dimension",
+          "kind": null,
+          "version_pattern": null,
+          "platforms": [],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "WatchGuard",
+              "product": "Dimension"
+            }
+          ]
+        },
+        {
+          "slug": "authpoint-authentication-gateway",
+          "name": "AuthPoint Authentication Gateway",
+          "kind": null,
+          "version_pattern": null,
+          "platforms": [],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "WatchGuard",
+              "product": "AuthPoint Authentication Gateway"
+            }
+          ]
+        }
+      ],
+      "out_of_scope": [
+        {
+          "source": "cna",
+          "vendor": "WatchGuard",
+          "product": "WatchGuard Agent",
+          "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+        },
+        {
+          "source": "cna",
+          "vendor": "WatchGuard",
+          "product": "Mobile VPN with SSL Client",
+          "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+        }
+      ]
+    },
+    {
+      "slug": "sonicwall",
+      "name": "SonicWall",
+      "profile": "sonicwall",
+      "products": [
+        {
+          "slug": "sonicos",
+          "name": "SonicOS",
+          "kind": null,
+          "version_pattern": "^\\d\\.\\d\\.\\d-\\d{4}$",
+          "platforms": [
+            "Gen5",
+            "Gen6",
+            "Gen7",
+            "Gen8"
+          ],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "SonicWall",
+              "product": "SonicOS"
+            }
+          ]
+        },
+        {
+          "slug": "sma1000",
+          "name": "SMA1000",
+          "kind": null,
+          "version_pattern": "^\\d{2}\\.\\d\\.\\d-\\d{5}$",
+          "platforms": [
+            "Linux"
+          ],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "SonicWall",
+              "product": "SMA1000"
+            }
+          ]
+        }
+      ],
+      "out_of_scope": []
+    },
+    {
+      "slug": "qnap",
+      "name": "QNAP",
+      "profile": "qnap",
+      "products": [
+        {
+          "slug": "qts",
+          "name": "QTS",
+          "kind": null,
+          "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+          "platforms": [],
+          "aliases": [
+            {
+              "source": "cna",
+              "vendor": "QNAP",
+              "product": "QTS"
+            }
+          ]
+        }
+      ],
+      "out_of_scope": []
+    }
+  ]
+}

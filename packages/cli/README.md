@@ -5,6 +5,10 @@ Deno-only (built with `deno compile`, D-51) and is not an npm workspace.
 
 Commands: `sync`, `check`, `ack`, `safe-versions`.
 
+Downloading a release, verifying it (`SHA256SUMS` and `gh attestation verify`), and the Windows
+SmartScreen and macOS Gatekeeper prompts on first run: see `docs/cli-first-run.md`. Release binaries
+are built only by `.github/workflows/release.yml` on a version tag, with the permissions listed there.
+
 `check` matches a CSV inventory against the synced data and writes the output files to `<state>/output`
 (the run prints the folder). They list what each client runs and what is unpatched, so they are sensitive:
 the folder and files are owner-only (0700 and 0600) and stay on your machine. Exit 0: done, and at least one row got a verdict.

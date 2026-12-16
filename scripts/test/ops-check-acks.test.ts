@@ -18,6 +18,20 @@ const SINCE = "2026-12-09";
 const UNTIL = "2026-12-23"; // since + 14 days, the cap
 const REASON = "alias backlog";
 const COUNT = 1900;
+// The skip notes a 1.2 body prints, in RULES order: the 1.3 rule, then the ten U7.4 (1.4) rules.
+const SKIPS_1_2 = [
+  "kev-not-pulled-in: skipped: ops-status 1.2 does not serve kev_not_pulled_in_over_24h (1.3 does)",
+  "kev-lag: skipped: ops-status 1.2 predates this rule (1.4 adds it)",
+  "epss-lag: skipped: ops-status 1.2 predates this rule (1.4 adds it)",
+  "publish-lag: skipped: ops-status 1.2 does not serve oldest_unpublished_at (1.4 does)",
+  "index-stale: skipped: ops-status 1.2 does not serve index_last_at (1.4 does)",
+  "unparsed-versions: skipped: ops-status 1.2 does not serve unparsed_version_over_24h (1.4 does)",
+  "vendor-near-misses: skipped: ops-status 1.2 does not serve vendor_near_miss_over_24h (1.4 does)",
+  "invalid-records: skipped: ops-status 1.2 does not serve invalid_record_over_24h (1.4 does)",
+  "invalid-signals: skipped: ops-status 1.2 does not serve invalid_signal_over_24h (1.4 does)",
+  "record-fetch-failures: skipped: ops-status 1.2 does not serve record_fetch_failed_over_24h (1.4 does)",
+  "other-issues: skipped: ops-status 1.2 does not serve other_issues_over_24h (1.4 does)",
+];
 
 type AckIn = { rule: string; ceiling: number; since: string; until: string; reason: string };
 function ack(over: Partial<Record<keyof AckIn, unknown>> = {}): AckIn {
@@ -143,10 +157,11 @@ test("D2b with no acks the output is today's, plus a first line with the counts"
   const healthy = await run(body(NOW, { unmapped_over_24h: 0 }), []);
   assert.equal(healthy.lines[0], "ops-check: 0 failing, 0 acknowledged");
   assert.equal(healthy.code, 0, healthy.log);
-  // The body is ops-status 1.2, which predates kev_not_pulled_in_over_24h (1.3): that rule prints its skip line.
+  // The body is ops-status 1.2, which predates kev_not_pulled_in_over_24h (1.3) and the U7.4 rules (1.4): each of
+  // those rules prints its skip line.
   assert.deepEqual(healthy.lines.slice(1), [
-    "NOTE kev-not-pulled-in: skipped: ops-status 1.2 does not serve kev_not_pulled_in_over_24h (1.3 does)",
-    "ok ops-check: every rule passed (1 skipped)",
+    ...SKIPS_1_2.map((n) => `NOTE ${n}`),
+    `ok ops-check: every rule passed (${SKIPS_1_2.length} skipped)`,
   ]);
   const failing = await run(body(NOW), []);
   assert.equal(failing.lines[0], "ops-check: 1 failing, 0 acknowledged");
@@ -174,7 +189,15 @@ test("D2b the shipped ACKS constant is structurally valid and does not ack cveli
     "cvelist-data-lag is the owner's call, not acked in code",
   );
   assert.equal(ops.ACK_MAX_DAYS, 14);
-  assert.deepEqual(Object.keys(ops.ACKABLE).sort(), ["cvelist-data-lag", "unmapped-products"]);
+  // U7.4 adds record-fetch-failures, and (review r2) vendor-near-misses and invalid-records; the lag rules,
+  // other-issues and the warn-only issue rules are never ackable.
+  assert.deepEqual(Object.keys(ops.ACKABLE).sort(), [
+    "cvelist-data-lag",
+    "invalid-records",
+    "record-fetch-failures",
+    "unmapped-products",
+    "vendor-near-misses",
+  ]);
 });
 
 test("D2b cvelist-data-lag is ackable: WARN under the ceiling, FAIL when null, not reported, or above it", async () => {
@@ -247,8 +270,8 @@ test("D2b classify splits fails, warns and notes and leaves evaluate unchanged",
   assert.match(c.fails[0], /^failed-jobs: /);
   assert.equal(c.warns.length, 1, JSON.stringify(c));
   assert.match(c.warns[0], /^unmapped-products: /);
-  // No "remove the ack" note; the only note is the 1.3 rule's skip line (the body is ops-status 1.2).
-  assert.deepEqual(c.notes, ["kev-not-pulled-in: skipped: ops-status 1.2 does not serve kev_not_pulled_in_over_24h (1.3 does)"]);
+  // No "remove the ack" note; the only notes are the 1.3 and 1.4 rules' skip lines (the body is ops-status 1.2).
+  assert.deepEqual(c.notes, SKIPS_1_2);
   assert.equal(ops.evaluate(st, NOW).length, 2, "evaluate still reports both");
 });
 

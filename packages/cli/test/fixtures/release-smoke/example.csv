@@ -1,0 +1,8 @@
+client,device,vendor,product,version,model,internet_facing,criticality
+Acme Ltd,fw-edge-01,Fortinet,FortiOS,7.2.5,60F,yes,high
+Acme Ltd,fw-edge-01-vpn,Fortinet,FortiClientEMS,7.2.2,,yes,high
+Acme Ltd,vpn-gw,SonicWall,SonicOS,7.0.1-5035,NSa 2700,TRUE,3
+Beta Dental,sw-core,Cisco,Cisco NX-OS Software,10.3(4a),,no,
+Beta Dental,mystery-box,Acme Gizmos,Widget OS,1.0,,,
+Beta Dental,fw-branch,Fortinet,FortiOS,7.6.0,40F,yes,medium
+Beta Dental,sma-01,SonicWall,SMA1000,12.4.2-01000,,yes,medium
