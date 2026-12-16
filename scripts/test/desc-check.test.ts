@@ -136,8 +136,7 @@ const ORACLE: OracleRow[] = [
   { cve: "CVE-2025-61848", product: "fortimanager", points: ["7.6.4", "7.4.0", "7.4.8", "7.2.0", "7.0.0"] },
   // NVD [7.0.0,<7.4.9] [7.6.0,<7.6.5]
   { cve: "CVE-2025-61848", product: "fortianalyzer", points: ["7.6.4", "7.4.0", "7.4.8", "7.2.0", "7.0.0"] },
-  // NVD not analysed for this product (scan row "unclear"); the CVE is NVD-checked on its other two products.
-  { cve: "CVE-2025-61848", product: "fortianalyzer-bigdata", points: ["7.4.0", "7.4.5"] },
+  // fortianalyzer-bigdata is left out: NVD has not analysed it (scan row "unclear"), so it has no oracle.
   // NVD [7.2.0,<7.6.5]
   { cve: "CVE-2025-62826", product: "fortios", points: ["7.6.4"] },
   // NVD [6.7.0,<7.1.9] [7.2.0,<7.2.7] [7.3.0,<7.3.5] 7.4.0
