@@ -6,7 +6,7 @@
 //
 // Inputs: generated tables (fixed seeds) that repeat exact values across CVEs and reach every status, clear_from
 // through check() included; the 402 pilot records per product; and a trimmed real Cisco IOS XE source
-// (fixtures/cisco-ios-xe-trimmed.json), the shape that hit the 2 s CPU limit. Then hand-built cases for the cache
+// (test/fixtures/cisco-ios-xe-trimmed.json), the shape that hit the 2 s CPU limit. Then hand-built cases for the cache
 // key (status, train, vendor, malformed rules) and a call-count bound (no timer).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -222,7 +222,7 @@ interface Trimmed {
 }
 
 test("(+) SVD-2: a trimmed real Cisco IOS XE source gives rows identical to the baseline's: as published, with no unmapped strings, and with a pattern", () => {
-  const src: Trimmed = JSON.parse(readFileSync(new URL("../fixtures/cisco-ios-xe-trimmed.json", import.meta.url), "utf8"));
+  const src: Trimmed = JSON.parse(readFileSync(new URL("./fixtures/cisco-ios-xe-trimmed.json", import.meta.url), "utf8"));
   assert.equal(src.cves.length, 20);
   // As the worker's toNormalized builds them (vendor_raw "Cisco").
   const cves = src.cves.map((c) =>
