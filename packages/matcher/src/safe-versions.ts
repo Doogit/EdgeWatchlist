@@ -116,7 +116,13 @@ function rangeCause(rule: Rule, t: Train, scopedTrains: string[]): Cause | undef
 const unread = (rule: Rule, vendor: string): boolean =>
   rule?.kind === "exact" && typeof rule.value === "string" && unreadExact(rule.value, profileFor(vendor));
 
+// Test hook: ruleCause calls since the module loaded, so a test bounds a build's work by a count, not a timer.
+// Nothing outside tests reads it; it changes no row.
+let ruleCauseCalls = 0;
+export const ruleCauseCallCount = (): number => ruleCauseCalls;
+
 function ruleCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[]): Cause | undefined {
+  ruleCauseCalls++;
   if (typeof rule !== "object" || rule === null || !has(RULE_KINDS, rule.kind) || !has(STATUSES, rule.status)) return { cause: "unparsed" };
   // An exact that is not one release blocks every version of its entry in evaluate, whatever its status (U2.10f).
   if (unread(rule, vendor)) return { cause: "unparsed" };

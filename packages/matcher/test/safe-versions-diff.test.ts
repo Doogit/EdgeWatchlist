@@ -1,0 +1,345 @@
+// Safe-versions CPU fix: old-versus-new differential check of buildSafeVersionTable, and a bound on its work.
+// The baseline is the vendored snapshot in fixtures/sv-matcher (origin/main e6fb956). The change only caches an
+// exact rule's cause per build, so it must move nothing: every input gives rows identical to the baseline's
+// (whole-row identity, stricter than "no clearer verdict"), or the same thrown error. No allow-list.
+// nv7-diff.test.ts compares evaluate() only and never reaches this builder, hence this check.
+//
+// Inputs: generated tables (fixed seeds) that repeat exact values across CVEs and reach every status, clear_from
+// through check() included; the 402 pilot records per product; and a trimmed real Cisco IOS XE source
+// (fixtures/cisco-ios-xe-trimmed.json), the shape that hit the 2 s CPU limit. Then hand-built cases for the cache
+// key (status, train, vendor, malformed rules) and a call-count bound (no timer).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { normalizeEntry } from "../src/normalize.ts";
+import { profileFor } from "../src/profiles.ts";
+import { buildSafeVersionTable as buildNew, ruleCauseCallCount } from "../src/safe-versions.ts";
+import type { SafeVersionInput, SafeVersionRow } from "../src/safe-versions.ts";
+import type { CnaAffected, NormalizedEntry, Rule, Status } from "../src/types.ts";
+import { buildSafeVersionTable as buildOld } from "./fixtures/sv-matcher/safe-versions.ts";
+import { catalogPattern } from "../scripts/catalog-pattern.ts";
+import { prng } from "./nv7-diff.ts";
+
+const AS_OF = "2026-12-16";
+const COV = { since: "2024-01-01", plus_kev: true };
+const FORTI = String.raw`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`; // the catalog's FortiOS pattern
+const ASA = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`; // the catalog's Cisco ASA pattern
+const XE = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}[a-zA-Z]{0,2}$`; // IOS XE-like test pattern (the catalog has none)
+
+type Outcome = { rows: SafeVersionRow[] } | { error: string };
+const run = (build: (i: SafeVersionInput) => SafeVersionRow[], inp: SafeVersionInput): Outcome => {
+  try {
+    return { rows: build(inp) };
+  } catch (e) {
+    return { error: String(e) };
+  }
+};
+
+// Asserts src gives the baseline's outcome; returns the rows. Short messages first (a long deepEqual diff hides the row).
+function same(inp: SafeVersionInput, label: string): SafeVersionRow[] {
+  const old = run(buildOld, inp);
+  const now = run(buildNew, inp);
+  if ("error" in old || "error" in now) {
+    assert.deepEqual(now, old, `${label}: thrown error differs`);
+    return [];
+  }
+  assert.equal(now.rows.length, old.rows.length, `${label}: row count`);
+  for (let i = 0; i < old.rows.length; i++) {
+    assert.equal(JSON.stringify(now.rows[i]), JSON.stringify(old.rows[i]), `${label}: row ${i} (train ${old.rows[i].train})`);
+  }
+  assert.deepEqual(now.rows, old.rows, label);
+  return old.rows;
+}
+
+const input = (product: SafeVersionInput["product"], cves: NormalizedEntry[][], over: Partial<SafeVersionInput> = {}): SafeVersionInput => ({
+  product,
+  cves: cves.map((entries, i) => ({ id: `CVE-2026-${10000 + i}`, entries })),
+  unmappedCount: 0,
+  asOf: AS_OF,
+  coverage: COV,
+  ...over,
+});
+const entry = (vendor: string, rules: Rule[], defaultStatus: Status = "unaffected", platforms?: string[]): NormalizedEntry => ({
+  vendor,
+  product: "P",
+  defaultStatus,
+  rules,
+  profile: profileFor(vendor).id,
+  ...(platforms ? { platforms } : {}),
+});
+const ex = (value: string, status: Status = "affected"): Rule => ({ kind: "exact", status, value, parser: "generic:exact", raw: { version: value } });
+const lt = (lo: string | undefined, hi: string, status: Status = "affected", extra: Partial<Rule> = {}): Rule => ({
+  kind: "range",
+  status,
+  ...(lo !== undefined ? { lo } : {}),
+  hi,
+  hiInclusive: false,
+  parser: "generic:range",
+  raw: { version: lo ?? "0", upper: hi },
+  ...extra,
+});
+
+// ------------------------------------------------------------------ SVD-1 generated differential
+
+interface Gen {
+  vendor: string;
+  pattern: string;
+  majors: number[];
+  patch: (r: () => number, train: string) => string;
+}
+const int = (r: () => number, lo: number, hi: number): number => lo + Math.floor(r() * (hi - lo + 1));
+const pick = <T>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)];
+const GENS: Gen[] = [
+  // FortiOS, with the "7.04.6" spelling: train 7.4 by value, trainKey 7.04.
+  {
+    vendor: "Fortinet",
+    pattern: FORTI,
+    majors: [5, 6, 7],
+    patch: (r, t) => (r() < 0.05 && /\.\d$/.test(t) ? `${t.replace(".", ".0")}.${int(r, 0, 20)}` : `${t}.${int(r, 0, 20)}`),
+  },
+  // Cisco IOS XE spellings: "17.9.4a", "3.10.8S", "16.12.10".
+  { vendor: "Cisco", pattern: XE, majors: [3, 16, 17], patch: (r, t) => `${t}.${int(r, 1, 12)}${pick(r, ["", "", "", "a", "b", "s", "S", "aS"])}` },
+  // Cisco ASA: "9.18.4", "9.18.4.5".
+  { vendor: "Cisco", pattern: ASA, majors: [8, 9, 10], patch: (r, t) => `${t}.${int(r, 0, 9)}${r() < 0.4 ? `.${int(r, 1, 60)}` : ""}` },
+];
+// Real unread exact shapes (U2.10f): a list in one value, a trailing dot, a spaced note.
+const UNREAD = (t: string) => [`${t}.3, ${t}.4`, `${t}.4.`, `${t}.0 (LD)`];
+const STATUS_MIX: Status[] = ["affected", "affected", "affected", "affected", "unknown", "unaffected"];
+
+function genInput(r: () => number): SafeVersionInput {
+  const g = pick(r, GENS);
+  const nTrains = int(r, 5, 60);
+  const trains = new Set<string>();
+  while (trains.size < nTrains) trains.add(`${pick(r, g.majors)}.${int(r, 0, 25)}`);
+  const tl = [...trains];
+  const pool = Array.from({ length: int(r, 20, 200) }, () => g.patch(r, pick(r, tl)));
+  // A "clean" table has range-only CVEs with an unaffected default, so trains reach check() and clear_from.
+  const clean = r() < 0.35;
+  const cves: NormalizedEntry[][] = [];
+  for (let c = int(r, 2, 25); c > 0; c--) {
+    const entries: NormalizedEntry[] = [];
+    for (let k = r() < 0.2 ? 2 : 1; k > 0; k--) {
+      const rules: Rule[] = [];
+      const ranges = clean || r() < 0.4 ? int(r, 1, 3) : 0;
+      for (let i = 0; i < ranges; i++) {
+        const t = pick(r, tl);
+        const hi = g.patch(r, t);
+        const shape = r();
+        if (clean || shape < 0.6) rules.push(lt(`${t}.0`, hi, clean ? "affected" : pick(r, STATUS_MIX)));
+        else if (shape < 0.75) rules.push(lt(undefined, hi, "affected", { softPrefix: t }));
+        else if (shape < 0.85) rules.push(lt(undefined, hi, "affected", { prefix: t }));
+        else rules.push({ kind: "range", status: "affected", lo: t, prefix: t, parser: "generic:train", raw: { version: `${t}.x` } });
+      }
+      if (!clean) {
+        // Lists repeat the same pool values across CVEs, as Cisco's per-release lists do.
+        for (let i = ranges === 0 ? int(r, 1, 40) : int(r, 0, 10); i > 0; i--) rules.push(ex(pick(r, pool), pick(r, STATUS_MIX)));
+        if (r() < 0.08) rules.push(ex(pick(r, UNREAD(pick(r, tl))), pick(r, STATUS_MIX)));
+        if (r() < 0.03) rules.push({ kind: "all", status: "unknown", parser: "d26:exact-only", raw: {} });
+        if (r() < 0.04) rules.push(pick(r, MALFORMED)(pick(r, pool)));
+      }
+      if (rules.length === 0) rules.push(ex(pick(r, pool)));
+      const def: Status = clean ? "unaffected" : pick(r, ["unaffected", "unaffected", "unknown", "affected"] as const);
+      entries.push(entry(g.vendor, rules, def, r() < 0.1 ? ["ASR 1000"] : undefined));
+    }
+    cves.push(entries);
+  }
+  const known = r() < 0.2 ? [`${pick(r, g.majors)}.${int(r, 26, 30)}`] : undefined;
+  return input({ id: "gen", vendor: g.vendor, versionPattern: r() < 0.9 ? g.pattern : null }, cves, {
+    unmappedCount: r() < 0.9 ? 0 : 3,
+    ...(known ? { knownTrains: known } : {}),
+  });
+}
+
+// Malformed exact rules: each must give unparsed, never a cached cause of a well-formed rule with the same value.
+const MALFORMED: ((v: string) => Rule)[] = [
+  (v) => ({ kind: "exact", status: "affected", value: Number.parseFloat(v), parser: "generic:exact", raw: { version: v } }) as unknown as Rule,
+  (v) => ({ kind: "exact", status: ["affected"], value: v, parser: "generic:exact", raw: { version: v } }) as unknown as Rule,
+  (v) => ({ kind: "exact", status: "Affected", value: v, parser: "generic:exact", raw: { version: v } }) as unknown as Rule,
+  (v) => ({ kind: "exact", value: v, parser: "generic:exact", raw: { version: v } }) as unknown as Rule,
+  () => null as unknown as Rule,
+  (v) => v as unknown as Rule,
+];
+
+const SEEDS = Array.from({ length: 24 }, (_, i) => 20261216 + i);
+const INPUTS_PER_SEED = 25;
+
+test(`(+) SVD-1: generated tables (${SEEDS.length} seeds x ${INPUTS_PER_SEED}) give rows identical to the baseline's, and reach clear_from and enumerated_only`, () => {
+  const seen = new Map<string, number>();
+  for (const seed of SEEDS) {
+    const r = prng(seed);
+    for (let i = 0; i < INPUTS_PER_SEED; i++) {
+      for (const row of same(genInput(r), `seed ${seed} input ${i}`)) seen.set(row.status, (seen.get(row.status) ?? 0) + 1);
+    }
+  }
+  // The pairs must reach the cached path (enumerated_only, unparsed from exacts) and check() (clear_from, no_fix).
+  for (const s of ["clear_from", "enumerated_only", "unparsed", "no_fix", "unmapped", "pattern_not_set", "no_data_in_window"]) {
+    assert.ok((seen.get(s) ?? 0) > 0, `no generated row is ${s}: ${JSON.stringify([...seen])}`);
+  }
+});
+
+// ------------------------------------------------------------------ SVD-2 real data
+
+interface PilotCve {
+  id: string;
+  affected: CnaAffected[];
+}
+
+test("(+) SVD-2: the 402 pilot records, per product with its catalog pattern, give rows identical to the baseline's", () => {
+  const pilot: PilotCve[] = JSON.parse(readFileSync(new URL("../fixtures/pilot-cves.json", import.meta.url), "utf8"));
+  assert.equal(pilot.length, 402);
+  const byProduct = new Map<string, { vendor: string; product: string; cves: NormalizedEntry[][] }>();
+  for (const c of pilot) {
+    const mine = new Map<string, NormalizedEntry[]>();
+    for (const a of c.affected) {
+      const e = normalizeEntry(a);
+      const k = `${a.vendor}\0${a.product}`;
+      mine.set(k, [...(mine.get(k) ?? []), e]);
+    }
+    for (const [k, es] of mine) {
+      const [vendor, product] = k.split("\0");
+      const p = byProduct.get(k) ?? { vendor, product, cves: [] };
+      p.cves.push(es);
+      byProduct.set(k, p);
+    }
+  }
+  let rows = 0;
+  let clear = 0;
+  for (const p of byProduct.values()) {
+    const product = { id: p.product, vendor: p.vendor, versionPattern: catalogPattern(p.vendor, p.product) };
+    for (const r of same(input(product, p.cves), `${p.vendor} / ${p.product}`)) {
+      rows++;
+      if (r.status === "clear_from") clear++;
+    }
+  }
+  assert.ok(rows > 100, `only ${rows} rows`);
+  assert.ok(clear > 0, "no pilot row reaches clear_from");
+});
+
+interface Trimmed {
+  product: { slug: string; vendor: string; version_pattern: string | null };
+  trains: string[];
+  cves: { id: string; entries: { default_status: Status; platforms: string[] | null; rules: Rule[] }[] }[];
+}
+
+test("(+) SVD-2: a trimmed real Cisco IOS XE source gives rows identical to the baseline's: as published, with no unmapped strings, and with a pattern", () => {
+  const src: Trimmed = JSON.parse(readFileSync(new URL("../fixtures/cisco-ios-xe-trimmed.json", import.meta.url), "utf8"));
+  assert.equal(src.cves.length, 20);
+  // As the worker's toNormalized builds them (vendor_raw "Cisco").
+  const cves = src.cves.map((c) =>
+    c.entries.map((e): NormalizedEntry => ({
+      vendor: "Cisco",
+      product: "Cisco IOS XE Software",
+      defaultStatus: e.default_status,
+      rules: e.rules,
+      profile: profileFor("Cisco").id,
+      ...(e.platforms?.length ? { platforms: e.platforms } : {}),
+    })),
+  );
+  const exacts = cves.flat().flatMap((e) => e.rules).filter((r) => r.kind === "exact").length;
+  assert.ok(exacts > 3000, `only ${exacts} exact rules`);
+  const product = { id: src.product.slug, vendor: src.product.vendor, versionPattern: src.product.version_pattern };
+  const published = same(input(product, cves, { unmappedCount: 9, knownTrains: src.trains }), "as published");
+  assert.ok(published.length > 20, `only ${published.length} trains`);
+  same(input(product, cves, { knownTrains: src.trains }), "unmapped 0");
+  same(input({ ...product, versionPattern: XE }, cves, { knownTrains: src.trains }), "unmapped 0, pattern");
+  // The unspecified and unparsed rules of a few old CVEs make every train unparsed; without them the exact
+  // listings decide each train, so the cached causes show in the rows.
+  const listsOnly = cves.filter((es) => es.every((e) => e.rules.every((r) => r.kind === "exact")));
+  assert.ok(listsOnly.length >= 15, `${listsOnly.length} list-only CVEs`);
+  const lists = same(input({ ...product, versionPattern: XE }, listsOnly, { knownTrains: src.trains }), "list-only CVEs, unmapped 0, pattern");
+  assert.ok(lists.some((r) => r.status === "enumerated_only"), "the list-only build reaches enumerated_only");
+});
+
+// ------------------------------------------------------------------ cache key and reset
+
+const FORTIOS = { id: "fortios", vendor: "Fortinet", versionPattern: FORTI };
+
+test("(+) SV-memo-status: one value affected in one CVE and unknown in another makes the train unparsed, in either order", () => {
+  const XE_P = { id: "ios-xe", vendor: "Cisco", versionPattern: XE };
+  const a = [entry("Cisco", [ex("16.9.1", "affected"), ex("16.9.2", "affected")])];
+  const b = [entry("Cisco", [ex("16.9.1", "unknown")])];
+  for (const [label, cves] of [
+    ["affected first", [a, b]],
+    ["unknown first", [b, a]],
+  ] as const) {
+    const rows = same(input(XE_P, [...cves]), label);
+    const row = rows.find((x) => x.train === "16.9");
+    assert.equal(row?.status, "unparsed", `${label}: 16.9`);
+    assert.equal(row?.cves, 2, `${label}: cves`);
+  }
+  // Only the affected listing: enumerated_only (the key holds the status, not only the value).
+  assert.equal(same(input(XE_P, [a]), "affected only").find((x) => x.train === "16.9")?.status, "enumerated_only");
+});
+
+test("(+) SV-memo-reset: building one product, then another vendor's with the same values, then the first again gives each its own rows", () => {
+  // QNAP reads '_' as unread; Fortinet's profile does not. Same exact values, different causes per vendor.
+  const QTS = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,4}$`;
+  const fix = (vendor: string) => entry(vendor, [lt("5.2.0.0", "5.2.0.2737")]);
+  const listed = (vendor: string) => entry(vendor, [ex("5.2.0.2737_20240101", "unaffected"), ex("5.2.0.100", "affected")]);
+  const qnap = input({ id: "qts", vendor: "QNAP Systems Inc.", versionPattern: QTS }, [[fix("QNAP Systems Inc.")], [listed("QNAP Systems Inc.")]]);
+  const forti = input({ id: "other", vendor: "Fortinet", versionPattern: QTS }, [[fix("Fortinet")], [listed("Fortinet")]]);
+  const first = same(qnap, "qnap first");
+  const fresh = buildOld(forti);
+  assert.deepEqual(same(forti, "fortinet after qnap"), fresh);
+  assert.deepEqual(same(qnap, "qnap again"), first);
+  // The two vendors really differ here, so a cache kept across builds would show.
+  assert.notDeepEqual(
+    first.map((r) => r.status),
+    fresh.map((r) => r.status),
+    "the vendors give different rows",
+  );
+  // And within one vendor: a value seen in an earlier build does not carry its train's cause into the next.
+  const a = input(FORTIOS, [[entry("Fortinet", [ex("7.4.1")])]]);
+  const b = input(FORTIOS, [[entry("Fortinet", [lt("7.4.0", "7.4.5")])], [entry("Fortinet", [ex("7.4.1", "unaffected")])]]);
+  same(a, "a");
+  assert.equal(same(b, "b after a").find((x) => x.train === "7.4")?.status, "clear_from");
+});
+
+// ------------------------------------------------------------------ negative
+
+test("(-) malformed exact rules give unparsed, never the cached cause of a well-formed rule with the same value", () => {
+  const good = [entry("Fortinet", [lt("7.4.0", "7.4.5")])];
+  const sameValue = [entry("Fortinet", [ex("7.4.2", "unaffected")])];
+  const base = same(input(FORTIOS, [good, sameValue]), "well-formed");
+  assert.equal(base.find((x) => x.train === "7.4")?.status, "clear_from", "without a malformed rule the train is clear");
+  for (const [i, bad] of MALFORMED.entries()) {
+    // The malformed rule comes after a well-formed one with the same value, so a value-keyed cache would hit.
+    const rows = same(input(FORTIOS, [good, sameValue, [entry("Fortinet", [ex("7.4.3"), bad("7.4.2")])]]), `malformed ${i}`);
+    const row = rows.find((x) => x.train === "7.4");
+    assert.equal(row?.status, "unparsed", `malformed ${i}: 7.4 status`);
+    assert.equal(row?.lowest_clear, null, `malformed ${i}: lowest_clear`);
+  }
+});
+
+test("(-) a range and an exact with the same bound string in one CVE: the range is read as a range; rows equal the baseline's", () => {
+  for (const status of ["affected", "unknown", "unaffected"] as const) {
+    const rows = same(
+      input(FORTIOS, [[entry("Fortinet", [lt("7.4.0", "7.4.5"), ex("7.4.5", status), ex("7.4.0", status)])], [entry("Fortinet", [lt("7.2.0", "7.2.9")])]]),
+      `exact ${status}`,
+    );
+    assert.equal(rows.find((x) => x.train === "7.2")?.status, "clear_from", `${status}: 7.2`);
+    // An affected or unknown listing in the train never leaves it clear.
+    if (status !== "unaffected") assert.notEqual(rows.find((x) => x.train === "7.4")?.status, "clear_from", `${status}: 7.4`);
+  }
+});
+
+// ------------------------------------------------------------------ work bound (no timer)
+
+test("(+) SV-work: 60 trains x 25,000 exact rules over 600 values runs the per-rule check per distinct value and train, not per rule", () => {
+  const r = prng(4242);
+  const trains = Array.from({ length: 60 }, (_, i) => `${16 + Math.floor(i / 20)}.${i % 20}`);
+  const values = Array.from({ length: 600 }, (_, i) => `${trains[i % 60]}.${Math.floor(i / 60) + 1}${pick(r, ["", "a", "s"])}`);
+  const cves = Array.from({ length: 125 }, () => [entry("Cisco", Array.from({ length: 200 }, () => ex(pick(r, values), pick(r, STATUS_MIX))), "unknown")]);
+  const inp = input({ id: "ios-xe", vendor: "Cisco", versionPattern: null }, cves, { unmappedCount: 9 });
+  const distinct = new Set(cves.flat().flatMap((e) => e.rules.map((x) => `${x.status}\0${x.value}`))).size;
+  const before = ruleCauseCallCount();
+  const rows = buildNew(inp);
+  const calls = ruleCauseCallCount() - before;
+  assert.equal(rows.length, 60);
+  const bound = rows.length * distinct;
+  assert.ok(calls <= bound, `ruleCause ran ${calls} times; bound trains x distinct (status, value) = ${bound}; trains x rules = ${rows.length * 25_000}`);
+  // The cache lives for one build: a second build of the same input does the same work, and gives the same rows.
+  const again = ruleCauseCallCount();
+  assert.deepEqual(buildNew(inp), rows);
+  assert.equal(ruleCauseCallCount() - again, calls, "a second build does the same work (nothing kept across builds)");
+});
