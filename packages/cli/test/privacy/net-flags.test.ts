@@ -12,11 +12,15 @@ import {
   NET_RUN,
   netProblems,
   RELEASE_BUILD_JOB,
+  RELEASE_PERMS,
+  RELEASE_SMOKE_JOB,
   releaseBuildProblems,
+  releaseSmokeProblems,
   testImportProblems,
   UNSCOPED_TEST,
   words,
 } from "./net-flags.ts";
+import { DEFAULT_BASE_URL } from "../../src/sync.ts";
 import { parseYamlSubset } from "./yaml-subset.ts";
 
 const read = (rel: string) => Deno.readTextFileSync(new URL(rel, import.meta.url));
@@ -702,5 +706,97 @@ Deno.test("releaseBuildProblems: the pinned job passes and each bad shape fails"
     const changed = real.replace(from, to);
     assert.notEqual(changed, real, to);
     assert.match(releaseBuildProblems(build(changed)).join("\n"), want, to);
+  }
+});
+
+// U4.9b: the baked permissions. Every deno compile in the build job passes exactly RELEASE_PERMS: no
+// prompt, the six env vars main.ts reads, net to the published-data host on 443 only, read and write.
+Deno.test("release.yml: every deno compile bakes exactly RELEASE_PERMS", () => {
+  const real = read("../../../../.github/workflows/release.yml").replaceAll("\r\n", "\n");
+  const build = (yml: string) => (parseYamlSubset(yml) as { jobs: { build: Parameters<typeof releaseBuildProblems>[0] } }).jobs.build;
+  const host = new URL(DEFAULT_BASE_URL).hostname;
+  assert.deepEqual(RELEASE_PERMS, [
+    "--no-prompt",
+    "--allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME",
+    `--allow-net=${host}:443`,
+    "--allow-read",
+    "--allow-write",
+  ]);
+  // The env list is the one main.ts reads, so the binary cannot read any other variable.
+  const main = read("../../src/main.ts");
+  const vars = main.match(/for \(const k of \[([^\]]*)\]\)/)?.[1].replace(/[\s"]/g, "");
+  assert.equal(`--allow-env=${vars}`, RELEASE_PERMS[1]);
+  const compiles = denoCommands(read("../../../../.github/workflows/release.yml")).filter((l) => /\bdeno compile\b/.test(l));
+  assert.ok(compiles.length >= 1, "a deno compile line");
+  for (const line of compiles) for (const p of RELEASE_PERMS) assert.ok(line.split(/\s+/).includes(p), `${p} in ${line}`);
+  assert.deepEqual(releaseBuildProblems(build(real)), []);
+  const compile = "--no-prompt \\\n";
+  const probes: [string, RegExp][] = [
+    ["--no-prompt --allow-net \\\n", /--allow-net is not an allowed flag on deno compile/],
+    ["--no-prompt --allow-net=example.com:443 \\\n", /--allow-net=example\.com:443 is not an allowed flag/],
+    ["--no-prompt --allow-run \\\n", /--allow-run is not an allowed flag/],
+    ["--no-prompt --allow-ffi \\\n", /--allow-ffi is not an allowed flag/],
+    ["--no-prompt --allow-sys \\\n", /--allow-sys is not an allowed flag/],
+    ["--no-prompt -A \\\n", /-A is not an allowed flag/],
+    ["--no-prompt --allow-all \\\n", /--allow-all is not an allowed flag/],
+    ["--no-prompt --allow-env \\\n", /--allow-env is not an allowed flag/],
+    ["\\\n", /deno compile needs --no-prompt/],
+  ];
+  for (const [to, want] of probes) {
+    const changed = real.replace(compile, to);
+    assert.notEqual(changed, real, to);
+    assert.match(releaseBuildProblems(build(changed)).join("\n"), want, to);
+  }
+  // Each baked permission dropped from compile fails.
+  for (const p of RELEASE_PERMS.slice(1)) {
+    const changed = real.replace(` ${p}`, "");
+    assert.notEqual(changed, real, p);
+    assert.match(releaseBuildProblems(build(changed)).join("\n"), new RegExp(`deno compile needs ${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), p);
+  }
+  // deno check bakes nothing, so it takes no permission flag at all.
+  const check = "--frozen --no-remote --no-npm packages/cli/src/main.ts\n";
+  const withEnv = real.replace(check, `--frozen --no-remote --no-npm ${RELEASE_PERMS[1]} packages/cli/src/main.ts\n`);
+  assert.notEqual(withEnv, real);
+  assert.match(releaseBuildProblems(build(withEnv)).join("\n"), /--allow-env=.* is not an allowed flag on deno check/);
+});
+
+// U4.9b: the build job compiles each target twice and records whether the hashes match.
+Deno.test("release.yml: the build job compiles twice and records the comparison", () => {
+  const doc = parseYamlSubset(read("../../../../.github/workflows/release.yml")) as { jobs: { build: { steps: { name?: string; run?: string }[] } } };
+  const step = doc.jobs.build.steps.find((s) => s.name === "Compile four targets, twice");
+  assert.ok(step?.run, "the compile step");
+  assert.match(step.run, /for dir in dist "\$RUNNER_TEMP\/rebuild"; do/);
+  assert.match(step.run, /cmp -s/);
+  assert.match(step.run, /Reproducible build/);
+  assert.match(step.run, /GITHUB_STEP_SUMMARY/);
+});
+
+// U4.9b: the smoke job runs each binary on its own OS runner, is pinned whole, and gates publish.
+Deno.test("release.yml: the smoke job is pinned, covers the four targets on their own OS, and publish needs it", () => {
+  const real = read("../../../../.github/workflows/release.yml").replaceAll("\r\n", "\n");
+  const doc = parseYamlSubset(real) as { jobs: Record<string, Record<string, unknown>> };
+  assert.deepEqual(RELEASE_SMOKE_JOB, JSON.parse(JSON.stringify(doc.jobs.smoke)));
+  assert.deepEqual(releaseSmokeProblems(RELEASE_SMOKE_JOB), []);
+  const include = (doc.jobs.smoke.strategy as { matrix: { include: { os: string; target: string }[] } }).matrix.include;
+  assert.deepEqual(include.map((m) => m.target).sort(), ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]);
+  assert.deepEqual(include.map((m) => m.os.split("-")[0]).sort(), ["macos", "macos", "ubuntu", "windows"]);
+  // Not on the tag-only path: the smoke job has no `if`, so a pull request dry run runs it too.
+  assert.equal(doc.jobs.smoke.if, undefined);
+  assert.deepEqual(doc.jobs.publish.needs, ["build", "smoke"]);
+  const path = ".github/workflows/release.yml";
+  assert.deepEqual(checkSources(goodJson, ciWith(), { [path]: real }), []);
+  const pinned = /release\.yml: job smoke: not the pinned release smoke job/;
+  const probes: [string, string, RegExp][] = [
+    ['          chmod +x "dist', '          deno run -A x.ts\n          chmod +x "dist', /job smoke: step 3: names deno/],
+    ['          chmod +x "dist', '          bash -c "deno run x.ts"\n          chmod +x "dist', /job smoke: step 3: names deno/],
+    ["        shell: bash\n", "", /job smoke: step 3: run needs shell: bash/],
+    ["    timeout-minutes: 10\n", "    timeout-minutes: 10\n    container: node:22\n", /job smoke: key container is not allowed/],
+  ];
+  for (const [from, to, want] of probes) {
+    const changed = real.replace(from, to);
+    assert.notEqual(changed, real, to);
+    const got = checkSources(goodJson, ciWith(), { [path]: changed }).join("\n");
+    assert.match(got, pinned, to);
+    assert.match(got, want, to);
   }
 });
