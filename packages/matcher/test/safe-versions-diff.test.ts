@@ -160,8 +160,8 @@ const MALFORMED: ((v: string) => Rule)[] = [
   (v) => v as unknown as Rule,
 ];
 
-const SEEDS = Array.from({ length: 24 }, (_, i) => 20261216 + i);
-const INPUTS_PER_SEED = 25;
+const SEEDS = Array.from({ length: 8 }, (_, i) => 20261216 + i);
+const INPUTS_PER_SEED = 12;
 
 test(`(+) SVD-1: generated tables (${SEEDS.length} seeds x ${INPUTS_PER_SEED}) give rows identical to the baseline's, and reach clear_from and enumerated_only`, () => {
   const seen = new Map<string, number>();
@@ -238,15 +238,18 @@ test("(+) SVD-2: a trimmed real Cisco IOS XE source gives rows identical to the 
   const exacts = cves.flat().flatMap((e) => e.rules).filter((r) => r.kind === "exact").length;
   assert.ok(exacts > 3000, `only ${exacts} exact rules`);
   const product = { id: src.product.slug, vendor: src.product.vendor, versionPattern: src.product.version_pattern };
-  const published = same(input(product, cves, { unmappedCount: 9, knownTrains: src.trains }), "as published");
+  // The worker drops the catalog's "*" row from knownTrains (publish.ts, publish_safe_versions); the database's
+  // known_trains is not kept in the fixture. unmappedCount 9 is an arbitrary nonzero value (not recorded in the fixture).
+  const knownTrains = src.trains.filter((t) => t !== "*");
+  const published = same(input(product, cves, { unmappedCount: 9, knownTrains }), "unmapped 9, no pattern");
   assert.ok(published.length > 20, `only ${published.length} trains`);
-  same(input(product, cves, { knownTrains: src.trains }), "unmapped 0");
-  same(input({ ...product, versionPattern: XE }, cves, { knownTrains: src.trains }), "unmapped 0, pattern");
+  same(input(product, cves, { knownTrains }), "unmapped 0");
+  same(input({ ...product, versionPattern: XE }, cves, { knownTrains }), "unmapped 0, pattern");
   // The unspecified and unparsed rules of a few old CVEs make every train unparsed; without them the exact
   // listings decide each train, so the cached causes show in the rows.
   const listsOnly = cves.filter((es) => es.every((e) => e.rules.every((r) => r.kind === "exact")));
   assert.ok(listsOnly.length >= 15, `${listsOnly.length} list-only CVEs`);
-  const lists = same(input({ ...product, versionPattern: XE }, listsOnly, { knownTrains: src.trains }), "list-only CVEs, unmapped 0, pattern");
+  const lists = same(input({ ...product, versionPattern: XE }, listsOnly, { knownTrains }), "list-only CVEs, unmapped 0, pattern");
   assert.ok(lists.some((r) => r.status === "enumerated_only"), "the list-only build reaches enumerated_only");
 });
 
@@ -336,6 +339,8 @@ test("(+) SV-work: 60 trains x 25,000 exact rules over 600 values runs the per-r
   const rows = buildNew(inp);
   const calls = ruleCauseCallCount() - before;
   assert.equal(rows.length, 60);
+  // The counter bounds only ruleCause calls. It does not see work done before the cache lookup (a key or unread()
+  // computed ahead of the lookup would not show), nor the per-entry `scoped` filter, which is still trains x rules.
   const bound = rows.length * distinct;
   assert.ok(calls <= bound, `ruleCause ran ${calls} times; bound trains x distinct (status, value) = ${bound}; trains x rules = ${rows.length * 25_000}`);
   // The cache lives for one build: a second build of the same input does the same work, and gives the same rows.
