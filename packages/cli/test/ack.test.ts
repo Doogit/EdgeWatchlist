@@ -10,6 +10,7 @@
 import { strict as assert } from "node:assert";
 import type { CheckDevice, CheckItem, CheckResult } from "../src/check.ts";
 import { run as ack } from "../src/commands/ack.ts";
+import { deviceEol } from "../src/eol.ts";
 import { fileStateWriter, type HistoryView } from "../src/state.ts";
 
 const T1 = new Date("2026-12-01T10:00:00.000Z");
@@ -35,6 +36,9 @@ const dev = (line: number, client: string, device: string, cves: string[]): Chec
   reason: null,
   failed: null,
   catalogReason: null,
+  catalogVendor: null,
+  catalogProduct: null,
+  eol: deviceEol(null, null, null, null, "2026-01-01", 0),
   items: cves.map(item),
   counts: { affected: cves.length, unverified: 0, not_affected: 0, not_listed: 0 },
 });

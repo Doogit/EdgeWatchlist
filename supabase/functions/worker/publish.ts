@@ -238,14 +238,13 @@ export const CLAIM_LAST_KINDS: readonly string[] = ["publish_safe_versions"];
  */
 export const CLAIM_FIRST_KINDS: readonly string[] = ["renormalize_cve"];
 /**
- * The publish lock's time to live (0022 ops.publish_lock): longer than the 150 s wall clock of the run that holds
- * it and at least the job lease (loop.ts LEASE_SECONDS, 160), so a live run never loses it; a crashed run's lock is
- * taken over after it passes. The lock is never renewed, so this holds only while the platform stops a run before
- * 180 s: the Free plan's 150 s wall clock does. On a plan with a longer wall clock (paid: 400 s), a run stuck past
- * 180 s would let the next run take the lock and publish concurrently; raise this above that wall clock, or renew
- * the lock before each publish claim, before moving plans.
+ * The publish lock's time to live (0022 ops.publish_lock): longer than the 400 s Pro wall clock of the run that
+ * holds it and at least the job lease (loop.ts LEASE_SECONDS, 420), so a live run never loses it. A crashed run's
+ * lock is taken over once the TTL passes, 450 s after it was taken. The lock is never renewed, so this holds only while
+ * the platform stops a run before the TTL, which the Pro wall clock does. Invariant: lease > wall clock, lock TTL >=
+ * lease; the 0022 RPC accepts 1 to 3600 s.
  */
-export const PUBLISH_LOCK_TTL_SECONDS = 180;
+export const PUBLISH_LOCK_TTL_SECONDS = 450;
 
 export const DATA_CACHE_CONTROL = "public, max-age=31536000, immutable";
 export const INDEX_CACHE_CONTROL = "public, max-age=60";

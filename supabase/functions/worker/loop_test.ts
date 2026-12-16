@@ -7,11 +7,11 @@ import { isSelftest, type Job, type JobsDb, type RunOptions, runWorker, type Run
 
 // Review round 2, S1. Read through the namespace so a missing export fails the
 // test, not the type check of the whole file.
-Deno.test("S1 the shipped lease outlasts the 150 s wall clock, and one job is claimed at a time", () => {
+Deno.test("S1 the shipped lease outlasts the 400 s Pro wall clock, and one job is claimed at a time", () => {
   const c = LOOP as unknown as Record<string, unknown>;
   eq(c.BATCH, 1, "BATCH");
-  if (!(typeof c.LEASE_SECONDS === "number" && c.LEASE_SECONDS >= 160)) {
-    throw new Error(`LEASE_SECONDS ${c.LEASE_SECONDS} must be at least 160 (150 s wall clock plus a margin)`);
+  if (!(typeof c.LEASE_SECONDS === "number" && c.LEASE_SECONDS >= 410)) {
+    throw new Error(`LEASE_SECONDS ${c.LEASE_SECONDS} must be at least 410 (400 s Pro wall clock plus a margin)`);
   }
 });
 import { SECRET_HEADER } from "../_shared/auth.ts";

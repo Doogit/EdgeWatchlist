@@ -32,6 +32,21 @@
         "unverified": 0,
         "not_affected": 3,
         "not_listed": 0
+      },
+      "eol": {
+        "status": "unknown",
+        "label": "unknown",
+        "train": "7.2",
+        "eol_date": null,
+        "source_url": null,
+        "as_of": null,
+        "stale": false,
+        "banner": null,
+        "hardware": {
+          "tracked": false,
+          "note": "Hardware end of life is not tracked.",
+          "url": null
+        }
       }
     }
   ],
