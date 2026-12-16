@@ -56,10 +56,8 @@ export const CISCO_LEAD_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 // QNAP: no hosted exact writes a word alone, but a pre-release "5.2.0.2737 beta" is one release (U2.10e adversary r11).
+// Kept so U2.10f does not change what U2.10e already reads; no real record writes it yet.
 export const QNAP_SPACED_WORDS: ReadonlySet<string> = new Set(["beta"]);
-
-// WatchGuard: "12.5.9 Update 2" is one release (adversary r4 N4). No hosted exact writes it so far.
-export const WATCHGUARD_SPACED_WORDS: ReadonlySet<string> = new Set(["update"]);
 
 const NONE: ReadonlySet<string> = new Set();
 

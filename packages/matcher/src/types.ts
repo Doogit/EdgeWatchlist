@@ -80,9 +80,13 @@ const UNREAD_EXACT_PARTS = [
   String.raw`\d+(?:\.\d+)+\s+(?:-\s*)?\d`,
   // A run, "-", then a run that starts with the same major: after a dotted run ("7.0.0-7.0.6"), or after a bare
   // major when the second run has a non-zero part after its major ("7-7.0.6"). SonicWall "7.0.1-5035" and Cisco
-  // "18.001.3-2.02" are one release and build. The first capture group in UNREAD_EXACT, so "\1" is this one; any
-  // later group is named.
-  String.raw`(?<![\d.])(\d+)(?:(?:\.\d+)+-\1(?!\d)|-\1(?:\.\d+)*\.0*[1-9])`,
+  // "18.001.3-2" are one release and build. "(?:^|[^\d.])" stands in for a lookbehind, which older browsers cannot
+  // compile; UNREAD_EXACT is only tested, never used for its match, so the consumed character changes no answer.
+  String.raw`(?:^|[^\d.])(?<major>\d+)(?:(?:\.\d+)+-\k<major>(?!\d)|-\k<major>(?:\.\d+)*\.0*[1-9])`,
+  // A bare major, a joiner ("-", "_", "+" or spaces, spaces round one of those), then a dotted run with a non-zero
+  // part after its major ("6-7.0.6", "6 - 7.0.6", "6 7.0.6", "6_7.0.6", "6+7.0.6"; PR review r1). A number after a
+  // dot ("3" in "18.001.3-2.02") is not a bare major. Not caught: no dot on the right ("7 8", "7-8").
+  String.raw`(?:^|[^\d.])\d+(?:\s*[-_+]\s*|\s+)\d+(?:\.\d+)*\.0*[1-9]`,
   // Two dotted runs, the second with a non-zero part after its major, joined by anything but brackets ("6.4.9-7.0.1",
   // "7.0.0_7.0.6", "7.0.0+7.0.6", "R7.0.0-R7.0.6", "7.0.1-5035-7.0.1-5050"). Padding a value with ".0" adds no
   // non-zero part, so it never changes the answer. Brackets are left out for Cisco "10.1(1.9)", "4.3(2.230207)".

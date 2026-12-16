@@ -1,7 +1,7 @@
 // Per-vendor knowledge. A profile only has to describe what is unusual about a
 // vendor's version strings; everything else falls through to the generic rules.
 import { compareVersions, isOrderable } from "./compare.ts";
-import { CISCO_LEAD_WORDS, CISCO_SPACED_WORDS, QNAP_SPACED_WORDS, WATCHGUARD_SPACED_WORDS } from "./exact-words.ts";
+import { CISCO_LEAD_WORDS, CISCO_SPACED_WORDS, QNAP_SPACED_WORDS } from "./exact-words.ts";
 import { XR_MAINTENANCE_PARSER } from "./types.ts";
 import type { Rule } from "./types.ts";
 
@@ -221,7 +221,7 @@ export const PROFILES: Profile[] = [
   // Enumerates exact versions; equality matching does the work.
   { id: "cisco", vendorPattern: /\bcisco\b/i, entryRules: xrMaintenance, spacedWords: CISCO_SPACED_WORDS, leadWords: CISCO_LEAD_WORDS },
   plain("ubiquiti", /\b(ubiquiti|unifi)\b/i),
-  { ...plain("watchguard", /\bwatchguard\b/i), spacedWords: WATCHGUARD_SPACED_WORDS },
+  plain("watchguard", /\bwatchguard\b/i),
   qnap,
   pfsense,
 ];
