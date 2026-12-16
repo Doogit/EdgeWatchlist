@@ -424,6 +424,7 @@ test("U3.9: the 7 real vendor files seed with trains, upgrade_url, hosts and har
       assert.equal(p.upgrade_url, sp.upgrade_url ?? null, `${v.slug}/${p.slug}: upgrade_url`);
     }
   }
+  assert.ok(s.vendors.some((v) => v.hosts !== null) && s.products.some((p) => p.trains !== null), "the real files carry lifecycle fields");
   const again = await seedCatalog({ url, key, dir: realDir });
   assert.deepEqual(again.vendors_queued, [], "the same values on both sides is no change");
 });

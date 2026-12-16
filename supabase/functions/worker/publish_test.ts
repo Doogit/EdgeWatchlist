@@ -1298,7 +1298,7 @@ Deno.test("E3 safe-versions 1.1: a train's row gives its eol; a '*' row gives ev
   }
 });
 
-Deno.test("E4 with no catalog rows (today) no safe-versions row carries eol, and the rows equal the matcher's own table", async () => {
+Deno.test("E4 with no catalog rows no safe-versions row carries eol, and the rows equal the matcher's own table", async () => {
   const { w } = await drained();
   const rows = rowsOf(w);
   ok(rows.length > 0, "rows published");

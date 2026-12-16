@@ -163,6 +163,7 @@ test("U3.9 seed payload: the 7 real vendor files send trains and upgrade_url on 
       }
     }
   }
+  assert.ok(files.some((f) => f.vendor.hosts !== null) && files.some((f) => f.products.some((p: Json) => p.trains !== null)), "the real files carry lifecycle fields");
 });
 
 test("U3.9 seed payload: trains, upgrade_url, hosts and hardware_eol_url are sent as the catalog gives them, and a product without them is sent null", async () => {
