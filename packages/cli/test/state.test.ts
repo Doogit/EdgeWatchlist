@@ -1946,6 +1946,33 @@ Deno.test("PR #202 r1 S1 (-) rule 2: an unmapped_product item whose string is la
   });
 });
 
+Deno.test("PR #202 r2 M1 (-) rule 2: an entry that already has products keeps them when the CVE becomes an unmapped_product item, so it vanishes once the string is removed", async () => {
+  await withDir(async (dir) => {
+    const store = await checkStore();
+    // Run 1: affected for the device's own product.
+    await runRow(dir, store, FORTI, day8(0));
+    const stored = entryX(dir).products;
+    assert.ok(Array.isArray(stored) && stored.length > 0, JSON.stringify(stored));
+    // Run 2: the CVE's entries move to FortiMail and it is listed under an unmapped string: an unverified item.
+    await toFortiMail(store);
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.unmapped_products.push({ product_raw: "FortiThing", cves: [CVE_X] });
+    });
+    const r2 = await runRow(dir, store, FORTI, day8(1));
+    assert.deepEqual(r2.items.filter((i) => i.cve === CVE_X).map((i) => [i.verdict, i.code]), [["unverified", "unmapped_product"]]);
+    assert.deepEqual(entryX(dir).products, stored, "the stored products are kept");
+    // Runs 3 and 4: the string is removed. The CVE is no longer listed for the device's product: a row each run.
+    await rewriteVendor(store, "fortinet", (f) => {
+      f.unmapped_products = f.unmapped_products.filter((u: Json) => u.product_raw !== "FortiThing");
+    });
+    for (let i = 2; i <= 3; i++) {
+      const { items } = await runRow(dir, store, FORTI, day8(i));
+      assert.equal(vanishedItems(items).length, 1, `run ${i + 1}`);
+      assert.equal(entryX(dir).verdict, "unverified", `run ${i + 1}`);
+    }
+  });
+});
+
 Deno.test("PR #202 r1 S1 (+) rule 2: that entry still vanishes once the CVE leaves the vendor file", async () => {
   await withDir(async (dir) => {
     const store = await checkStore();
