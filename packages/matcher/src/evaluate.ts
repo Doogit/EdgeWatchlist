@@ -375,14 +375,11 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     };
   }
   if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
-  if (entry.defaultStatus === "unaffected") return clear({ status: "not_affected", reason: "outside every affected range; vendor default is unaffected" });
-  const skip = withinTrainSkip(
-    entry.rules.filter((r) => !excluded(r)),
-    v,
-    buildAware,
-  );
+  const read = entry.rules.filter((r) => !excluded(r));
+  if (entry.defaultStatus === "unaffected") return clear(unlistedHotFix(entry, read, v) ?? { status: "not_affected", reason: "outside every affected range; vendor default is unaffected" });
+  const skip = withinTrainSkip(read, v, buildAware);
   if (skip) return skip;
-  return clear({ status: "not_listed", reason: "outside every stated version; vendor declared no default" });
+  return clear(unlistedHotFix(entry, read, v) ?? { status: "not_listed", reason: "outside every stated version; vendor declared no default" });
 }
 
 // A QNAP build decides a rule's answer for v when the answer differs with every build removed (the reading before
@@ -483,6 +480,25 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
     status: "unverified",
     reason: `the record lists ${safe(showBuild(lo.value, buildAware))} and ${safe(showBuild(hi.value, buildAware))} as affected but not ${safe(showBuild(v, buildAware))}, which falls between them; check the advisory`,
     rule: lo.rule,
+  };
+}
+
+// Cisco's ASA and FTD records list releases (9.20.4) and interim builds (9.20.4.14) but leave hot-fix builds out
+// (CVE-2026-20154: the advisory names 9.20.4.235). A 4-part build that matched no rule, whose 3-part base is listed
+// affected, is unverified (U2.17). The product is the CNA string or, in a published entry, the catalog slug.
+const ASA_FTD = /\b(?:adaptive[\s-]security[\s-]appliance|threat[\s-]defense)\b/i;
+function unlistedHotFix(entry: NormalizedEntry, rules: Rule[], v: string): Verdict | undefined {
+  if (entry.profile !== "cisco" || typeof entry.product !== "string" || !ASA_FTD.test(entry.product)) return undefined;
+  const parts = /^(\d+)\.(\d+)\.(\d+)\.\d+$/.exec(v)?.slice(1).map(Number);
+  if (!parts) return undefined;
+  const base = rules.find(
+    (r) => r.kind === "exact" && r.status === "affected" && /^\d+\.\d+\.\d+$/.test(r.value ?? "") && (r.value ?? "").split(".").every((x, i) => Number(x) === parts[i]),
+  );
+  if (!base?.value) return undefined;
+  return {
+    status: "unverified",
+    reason: `the record lists ${safe(base.value)} but not build ${safe(v)}; Cisco leaves ASA and FTD hot-fix builds out of these lists. Check the advisory.`,
+    rule: base,
   };
 }
 

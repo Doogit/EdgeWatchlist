@@ -148,8 +148,8 @@ CVE-2026-19703	sonicwall	sonicos	8.2.3-8015	not_affected	unverified	version patt
 CVE-2026-20057	cisco	cisco-utd-snort-ips-engine-software	17.12.6	affected	unverified	version pattern not set
 CVE-2026-20057	cisco	cisco-utd-snort-ips-engine-software	17.12.7	not_affected	unverified	version pattern not set
 CVE-2026-20057	cisco	cisco-utd-snort-ips-engine-software	17.15.4	affected	unverified	version pattern not set
-CVE-2026-20154	cisco	cisco-secure-firewall-adaptive-security-appliance-asa-software	9.20.4.235	affected	not_listed	outside every stated version; vendor declared no default
-CVE-2026-20154	cisco	cisco-secure-firewall-adaptive-security-appliance-asa-software	9.20.4.49	not_affected	not_listed	outside every stated version; vendor declared no default
+CVE-2026-20154	cisco	cisco-secure-firewall-adaptive-security-appliance-asa-software	9.20.4.235	affected	unverified	the record lists 9.20.4 but not build 9.20.4.235; Cisco leaves ASA and FTD hot-fix builds out of these lists. Check the advisory.
+CVE-2026-20154	cisco	cisco-secure-firewall-adaptive-security-appliance-asa-software	9.20.4.49	not_affected	unverified	the record lists 9.20.4 but not build 9.20.4.49; Cisco leaves ASA and FTD hot-fix builds out of these lists. Check the advisory.
 CVE-2026-20180	cisco	cisco-identity-services-engine-software	3.4 Patch 3	affected	affected	version 3.4 Patch 3
 CVE-2026-20180	cisco	cisco-identity-services-engine-software	3.4 Patch 4	not_affected	not_listed	outside every stated version; vendor declared no default
 CVE-2026-20270	cisco	cisco-ios-xe-software	17.12.7	affected	unverified	version pattern not set
