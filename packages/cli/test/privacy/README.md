@@ -74,12 +74,20 @@ update shows the reviewer the whole job; only that job in that file is pinned, a
 not have workflow-level `env` or `defaults`. Both pins compare the parsed JSON, so reordering keys
 also fails (a nuisance, not a hole). Behind the pin, `releaseBuildProblems` fails the job on any job
 or step key, `env` key or `uses:` it does not have now, and on any deno call but `deno --version` and
-`deno check` or `deno compile` of `packages/cli/src/main.ts` with `--no-remote --no-npm`, the
-`--config`, `--lock`, `--frozen`, `--target` and `--output` flags and no permission but
-`--allow-env`. deno must be the command (after only a `DENORT_BIN=` prefix) or a file argument of
+`deno check` or `deno compile` of `packages/cli/src/main.ts` with `--no-remote --no-npm` and the
+`--config`, `--lock`, `--frozen`, `--target` and `--output` flags. `deno check` takes no permission
+flag; `deno compile` must pass exactly `RELEASE_PERMS` (U4.9b), the permissions baked into the
+binary: `--no-prompt`, `--allow-env` with the six variables `main.ts` reads, `--allow-net` to the
+host of `DEFAULT_BASE_URL` (`src/sync.ts`) on port 443, and bare `--allow-read` and `--allow-write`
+(the inventory CSV and `--state-dir` are any path the user gives, and the per-user dirs differ per
+machine, so no path can be baked). Any flag missing or added fails. release.yml's `smoke` job
+(U4.9b) runs each built binary on its own OS runner; it names `packages/cli` (the sample CSV), so it
+is pinned whole the same way (`RELEASE_SMOKE_JOB`), and behind the pin `releaseSmokeProblems` fails
+it on any job or step key or `uses:` it does not have now, a run step not in bash, or any run that
+names deno. deno must be the command (after only a `DENORT_BIN=` prefix) or a file argument of
 `chmod` or `sha256sum`; `deno run`, `deno ./x.ts`, a second path, a `$` variable, `sudo deno` or
 `bash -c "deno ..."` fail. The check reads only the job's own text: a script or binary the job runs
-(today only the built CLI, in the smoke test) is covered by review of the pin, not by the check.
+(today only the built CLI, in the smoke steps) is covered by review of the pin, not by the check.
 Each allowlisted run, and each `packages/cli/deno.json` task, must also pass the deno flag
 rules: only `deno test` or `deno check`; only `--config`, `--no-config`, `--allow-read`,
 `--allow-write`, `--allow-env`, `--cached-only`, `--no-remote`, `--no-npm`,

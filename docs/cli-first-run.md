@@ -1,0 +1,105 @@
+# Edge Watchlist CLI: download, verify and first run
+
+The CLI is one file per operating system. There is nothing to install. The files are not code
+signed (D-51), so Windows and macOS warn the first time you run one. This page explains the warning,
+and how to check that the file you downloaded is the one this project's release workflow built.
+
+## 1. Download
+
+From the project's GitHub release page, download the file for your system and `SHA256SUMS`:
+
+| System | File |
+|---|---|
+| Windows (x64) | `edge-watchlist-x86_64-pc-windows-msvc.exe` |
+| macOS, Apple silicon | `edge-watchlist-aarch64-apple-darwin` |
+| macOS, Intel | `edge-watchlist-x86_64-apple-darwin` |
+| Linux (x64) | `edge-watchlist-x86_64-unknown-linux-gnu` |
+
+With the GitHub CLI you can download both at once, for example:
+
+    gh release download vX.Y.Z --repo Doogit/EdgeWatchlist --pattern 'edge-watchlist-x86_64-unknown-linux-gnu' --pattern SHA256SUMS
+
+## 2. Verify the download
+
+Do both checks before you run the file.
+
+**Checksum.** The hash of your file must equal its line in `SHA256SUMS`.
+
+- Linux: `sha256sum --ignore-missing -c SHA256SUMS` (it prints `OK` for the file you have).
+- macOS: `shasum -a 256 edge-watchlist-aarch64-apple-darwin`, then compare with
+  `grep aarch64-apple-darwin SHA256SUMS` (use `x86_64-apple-darwin` on Intel).
+- Windows (PowerShell): `(Get-FileHash .\edge-watchlist-x86_64-pc-windows-msvc.exe -Algorithm SHA256).Hash`,
+  then compare with the `x86_64-pc-windows-msvc` line in `SHA256SUMS`. PowerShell prints the hash in
+  upper case; the comparison ignores case.
+
+A checksum only shows the file was not damaged or swapped after `SHA256SUMS` was written. The
+attestation shows where it was built.
+
+**Attestation.** Each binary has a GitHub artifact attestation made by the release workflow when the
+tag was pushed. With the GitHub CLI:
+
+    gh attestation verify <file> --repo Doogit/EdgeWatchlist --source-ref refs/tags/vX.Y.Z --signer-workflow Doogit/EdgeWatchlist/.github/workflows/release.yml --deny-self-hosted-runners
+
+Replace `vX.Y.Z` with the release you downloaded. Only an attestation from `release.yml` with the
+source ref `refs/tags/vX.Y.Z` is a release; if the command fails, do not run the file.
+
+## 3. First run on Windows: SmartScreen
+
+The file is not signed, so Windows may show **"Windows protected your PC"** when you start it from
+File Explorer. This is the usual warning for an unsigned program that few people have downloaded.
+
+- After you have verified the file (step 2), choose **More info**, then **Run anyway**.
+- The CLI is a command line program, so you will normally run it from PowerShell or Command Prompt
+  instead. Windows marks downloaded files as coming from the internet; after verifying, you can
+  clear that mark with `Unblock-File .\edge-watchlist-x86_64-pc-windows-msvc.exe`.
+- If **Smart App Control** is on (Windows 11), it blocks unsigned programs and offers no "Run anyway".
+  The CLI cannot run on that machine unless Smart App Control is turned off, which Windows only lets
+  you turn back on by resetting Windows. Use another machine instead.
+
+## 4. First run on macOS: Gatekeeper
+
+A file downloaded with a web browser is marked as quarantined, and the file is not notarized by
+Apple, so macOS refuses the first run with a message such as **"Apple could not verify
+'edge-watchlist-...' is free of malware"** or **"cannot be opened because the developer cannot be
+verified"**.
+
+After you have verified the file (step 2), do one of these:
+
+- In Terminal, remove the quarantine mark and make the file executable:
+
+      xattr -d com.apple.quarantine ./edge-watchlist-aarch64-apple-darwin
+      chmod +x ./edge-watchlist-aarch64-apple-darwin
+
+- Or try to run it once, then open **System Settings > Privacy & Security**, find the message about
+  the file near the bottom, and choose **Open Anyway**.
+
+Files downloaded with `gh release download` or `curl` are not quarantined; you only need `chmod +x`.
+
+## 5. Linux
+
+    chmod +x ./edge-watchlist-x86_64-unknown-linux-gnu
+
+## 6. Run it
+
+    edge-watchlist sync
+    edge-watchlist check --inventory clients.csv
+
+`sync` downloads the public data files, whole, from the project's data host. `check` matches your
+CSV (format: `docs/csv-spec.md`) against them on your machine and writes the results to the local
+state folder, which it prints. See `packages/cli/README.md` for every command and exit code.
+
+## What the binary is allowed to do
+
+The permissions are fixed when the binary is built, and it cannot ask for more:
+
+- **Network:** only the project's published-data host, on HTTPS (port 443). Nothing else, and it never
+  sends your inventory, versions, client or device names anywhere.
+- **Files:** it reads the CSV you name and its own data and state folders, and writes only to those
+  folders (or the folder you give with `--state-dir`). Because these paths differ on every machine,
+  file access is not limited to fixed paths at build time.
+- **Environment:** only the variables it uses to find your home and app-data folders (`HOME`,
+  `USERPROFILE`, `LOCALAPPDATA`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`).
+- It cannot start other programs or load native libraries.
+
+The CLI never downloads or installs an update. When a newer version is out it prints a notice; you
+download the new release yourself and verify it the same way.
