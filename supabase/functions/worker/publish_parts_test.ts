@@ -326,12 +326,20 @@ Deno.test("U3.12-10 an incomplete or mixed set lists no Cisco entry while other 
   eq(names(c).filter((n) => n.includes("cisco")), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `vendor-part:cisco.p${n}`), "stale p9 ignored");
 });
 
-Deno.test("U3.12-11 a Cisco vendor row: complete set lists parts only, incomplete lists the vendor row only; a vendor not split never lists parts", async () => {
+Deno.test("U3.12-11 a Cisco vendor row: complete set lists parts only, incomplete lists nothing for Cisco (never its vendor row); a vendor not split never lists parts", async () => {
   const vrow = row("vendor", "cisco");
   const a = await indexOf([vrow, ...parts("cisco", 8)]);
   eq(names(a).filter((n) => n.includes("cisco")), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `vendor-part:cisco.p${n}`), "complete: parts only");
+  // Review r1: the vendor row of a split vendor is frozen (publish_vendor only fans out), so listing it would
+  // publish old rules with no warning. An incomplete set lists nothing for the vendor (the CLI: unverified).
   const b = await indexOf([vrow, ...parts("cisco", 7, 8)]);
-  eq(names(b).filter((n) => n.includes("cisco")), ["vendor:cisco"], "incomplete: vendor row only");
+  eq(names(b).filter((n) => n.includes("cisco")), [], "incomplete: no Cisco entry, not the vendor row");
+  const mixed = parts("cisco", 8);
+  mixed[2] = { ...mixed[2], parts: 10 };
+  const b2 = await indexOf([vrow, ...mixed]);
+  eq(names(b2).filter((n) => n.includes("cisco")), [], "one part with another parts value: no Cisco entry, not the vendor row");
+  const b3 = await indexOf([vrow]);
+  eq(names(b3).filter((n) => n.includes("cisco")), [], "no part rows yet: no Cisco entry, not the vendor row");
   const c = await indexOf(parts("fortinet", 2));
   eq(names(c).filter((n) => n.includes("fortinet")), ["vendor:fortinet"], "fortinet: vendor row, never its part rows");
 });

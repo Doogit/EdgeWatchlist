@@ -31,7 +31,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(92);
+select plan(93);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -522,7 +522,8 @@ delete from public.jobs;
 select pg_temp.val($q$select public.publish_queue('publish_vendor_part', '{"vendor": "u312", "part": 2}', 'vendor:u312:p2')::text$q$);
 select is((select count(*)::int from public.jobs where kind = 'publish_vendor_part' and dedup_key = 'vendor:u312:p2' and status = 'pending'), 1,
   'P20 publish_queue queues a publish_vendor_part job');
-select pg_temp.val('select ops.refresh_status()');
+-- The refresh must run (an error would leave the row the migrations wrote, with held_jobs 0).
+select is(pg_temp.val('select ops.refresh_status()::text'), '', 'P20 refresh_status runs without an error');
 select is(pg_temp.val('select held_jobs::text from public.ops_status'), '0',
   'P20 refresh_status does not count a pending publish_vendor_part job as held');
 

@@ -289,7 +289,21 @@ Deno.test("U3.12-25 an interrupted sync (the local-index write throws after new 
   };
   await sync(failing, deps(host)).catch(() => undefined);
   assert.ok(wrote > 0, "new part files were written before the index");
-  assert.deepEqual(await check(mem), want);
+  const got = await check(mem);
+  // The old set's verdicts are used: every device equals the old run once record_missing items are set aside.
+  const noMissing = (d: CheckDevice) => ({ ...d, items: d.items.filter((i) => i.code !== "record_missing") });
+  assert.deepEqual(got.devices.map(noMissing), want.devices);
+  // D-59: the CVE the new set dropped stays unverified on every fortinet device with no item of its own for it.
+  let missing = 0;
+  for (const l of FORTI_LINES) {
+    const d = byLine(got, l);
+    const held = byLine(want, l).items.some((i) => i.cve === A);
+    const rm = d.items.filter((i) => i.code === "record_missing");
+    assert.deepEqual(rm.map((i) => [i.cve, i.verdict]), held ? [] : [[A, "unverified"]], `line ${l}`);
+    missing += rm.length;
+  }
+  assert.ok(missing > 0, "at least one fortinet device has a record_missing item for the dropped CVE");
+  for (const l of SONIC_LINES) assert.ok(!byLine(got, l).items.some((i) => i.code === "record_missing"), `line ${l}`);
 });
 
 // ------------------------------------------------------------------ 26
@@ -328,6 +342,23 @@ Deno.test("U3.12-26 from a single vendor file to a part set: kept CVEs are not m
     assert.equal(result.exitCode, 0, text(result));
     assert.deepEqual(result.missing.map((m) => [m.vendor, m.cve]), missing);
     assert.deepEqual(result.outOfSync, []);
+  }
+});
+
+Deno.test("U3.12-26 from a part set to a single vendor file: kept CVEs are not missing, a dropped one is record_missing", async () => {
+  const C = "CVE-2026-99990"; // in the part set only
+  const extra: PartSpec[] = [{ cves: [A] }, { cves: [B] }, { cves: [], body: (b) => b.cves.push({ ...fortiCve(A), id: C }) }];
+  for (const [specs, missing] of [[GOOD, []], [extra, [["fortinet", C]]]] as [PartSpec[], string[][]][]) {
+    const host = new Host();
+    await publish(host, 100, await parts(host, specs));
+    const { store, result: first } = await synced(host);
+    assert.equal(first.exitCode, 0, text(first));
+    await publish(host, 101, "single");
+    const { result } = await synced(host, store);
+    assert.equal(result.exitCode, 0, text(result));
+    assert.deepEqual(result.missing.map((m) => [m.vendor, m.cve]), missing);
+    assert.deepEqual(result.outOfSync, []);
+    assert.deepEqual(readLocalIndex(store)?.files.filter((f) => f.kind === "vendor-part"), [], "no part is listed locally any more");
   }
 });
 
@@ -380,6 +411,31 @@ Deno.test("U3.12-28 unmapped merge: an unmapped string's CVE lists are unioned a
   const unmapped = d.items.filter((i) => i.code === "unmapped_product").map((i) => [i.cve, i.verdict]).sort();
   assert.deepEqual(unmapped, [["CVE-2026-99998", "unverified"], ["CVE-2026-99999", "unverified"]]);
   assert.ok(d.items.some((i) => i.cve === B && i.verdict === "not_affected"), "the mapped item is kept");
+});
+
+Deno.test("U3.12-28 unmapped merge: merged items are in the publisher's order (product_raw, then CVE number)", async () => {
+  const host = new Host();
+  await publish(host, 100, await parts(host, [
+    { cves: [A], unmapped: [{ product_raw: "FortiOS-Z", cves: ["CVE-2026-100000"] }] },
+    { cves: [B], unmapped: [{ product_raw: "FortiOS-A", cves: ["CVE-2026-99997"] }, { product_raw: "FortiOS-Z", cves: ["CVE-2026-99998"] }] },
+    { cves: [] },
+  ]));
+  const { store, result } = await synced(host);
+  assert.equal(result.exitCode, 0, text(result));
+  const local = readLocalIndex(store);
+  assert.ok(local);
+  const { loadVendorData } = await import("../src/local-data.ts");
+  const loaded = await loadVendorData(store, local, "fortinet");
+  assert.ok(loaded.ok);
+  assert.deepEqual(loaded.data.unmapped_products, [
+    { product_raw: "FortiOS-A", cves: ["CVE-2026-99997"] },
+    { product_raw: "FortiOS-Z", cves: ["CVE-2026-99998", "CVE-2026-100000"] },
+  ]);
+  const d = byLine(await check(store), 3);
+  assert.deepEqual(
+    d.items.filter((i) => i.code === "unmapped_product").map((i) => i.cve),
+    ["CVE-2026-99997", "CVE-2026-99998", "CVE-2026-100000"],
+  );
 });
 
 Deno.test("U3.12-28 (-) unmapped merge: an item with no list in one part leaves the vendor's devices unverified (D-13)", async () => {

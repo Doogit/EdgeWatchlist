@@ -8,7 +8,7 @@
 // Site-only kinds (texts, model-text) are never fetched by the CLI, so they are not listed.
 export const ALLOWED_PATHS: readonly RegExp[] = [
   /^\/v1\/index\.json$/,
-  /^\/v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/,
+  /^\/v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/,
 ];
 
 // The User-Agent carries the CLI version and nothing else: a plain version, with at most an
