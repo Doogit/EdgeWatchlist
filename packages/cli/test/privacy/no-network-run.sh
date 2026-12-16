@@ -136,7 +136,8 @@ rmdir "$state_dir"
 # model cells carry a canary, in a machine of its own (a temp HOME). It must exit 0 and write the
 # per-client output files with no network, and afterwards the canary (any case: file names are
 # lowercased) may be only in the state folder and the inventory: not in the data folder, nowhere else
-# in the machine, and in no file under /tmp written during the run.
+# in the machine, and in no file under /tmp, /var/tmp or the repo root (the CLI's working folder)
+# written during the run, in its content or its name.
 canary=Qz7canaryX41
 machine=$(mktemp -d)
 chown "$uid:$gid" "$machine"
@@ -160,7 +161,8 @@ cli_home=$home
 ls "$check_state"/output/*.json "$check_state"/output/*.csv >/dev/null \
   || { echo "no-network run: check wrote no per-client output" >&2; fail=1; }
 leaks=$({ grep -rlis -- "$canary" "$machine" || true
-  find /tmp -xdev -type f -newer "$stamp" ! -path "$machine/*" ! -path "$trace" -exec grep -lis -- "$canary" {} + 2>/dev/null || true
+  find /tmp /var/tmp "$root" -xdev -type f -newer "$stamp" ! -path "$machine/*" ! -path "$trace" -exec grep -lis -- "$canary" {} + 2>/dev/null || true
+  find /tmp /var/tmp "$root" -xdev -newer "$stamp" ! -path "$machine/*" -iname "*$canary*" -print 2>/dev/null || true
   find "$machine" -iname "*$canary*" -print; } | grep -v -e "^$check_state/" -e "^$inventory\$" || true)
 if [ -n "$leaks" ]; then
   echo "no-network run: the canary is outside the user's state folder:" >&2
