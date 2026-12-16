@@ -88,6 +88,11 @@ Deno.test("fetch lint: flags each fetch shape outside the sync module, and other
     'const c = await caches.open("x");',
     "const kv = await Deno.openKv();",
     "await import(`./leak.ts`);",
+    // Review r4: the bracket form.
+    'globalThis["localStorage"].setItem("k", v);',
+    "const kv = await Deno['openKv']();",
+    'new (globalThis["WebSocket"])(u);',
+    'Deno["connect"]({ port: 80 });',
   ]) {
     assert.equal(fetchLintProblems([src("packages/cli/src/sync.ts", text)]).length, 1, `not flagged in sync: ${text}`);
     assert.equal(fetchLintProblems([src(outside, text)]).length, 1, `not flagged in check.ts: ${text}`);

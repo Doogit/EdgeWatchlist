@@ -34,6 +34,9 @@ const OTHER_NETWORK: readonly RegExp[] = [
   // Web storage and Deno KV write to Deno's own data folder, where the file-call spy does not look.
   /\b(localStorage|sessionStorage|indexedDB|caches)\b/,
   /\bDeno\s*\.\s*openKv\b/,
+  // The bracket form of each name above (`globalThis["localStorage"]`, `Deno['openKv']`), as for
+  // `["fetch"]`.
+  /\[\s*["'`](connect|connectTls|connectQuic|startTls|listen|listenTls|listenDatagram|resolveDns|serve|serveHttp|createHttpClient|upgradeWebSocket|Command|run|openKv|WebSocket|WebSocketStream|EventSource|XMLHttpRequest|WebTransport|Worker|SharedWorker|sendBeacon|localStorage|sessionStorage|indexedDB|caches)["'`]\s*\]/,
 ];
 
 export type Source = { path: string; text: string };
