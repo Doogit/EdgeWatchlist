@@ -309,7 +309,14 @@ export function staleWarning(index: Pick<PublishedIndex, "status">, now: () => D
   return null;
 }
 
-export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Date): CheckResult {
+/** Items by vendor, product and version. Valid only with the one SyncResult it was filled from. */
+export type ItemCache = Map<string, CheckItem[]>;
+
+/**
+ * `cache` lets the page keep items between checks of the same sync result, so editing one row evaluates only
+ * that row; the page makes a new one whenever the result changes.
+ */
+export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Date, cache: ItemCache = new Map()): CheckResult {
   const devices: CheckDevice[] = [];
   const warnings: string[] = [];
   const add = (d: Omit<CheckDevice, "counts" | "catalogReason" | "catalogVendor" | "catalogProduct"> & Partial<CheckDevice>) => {
@@ -344,7 +351,7 @@ export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Dat
 
   const compiled = new Map<Product, Compiled>();
   const vendorData = new Map<string, VendorData>();
-  const itemCache = new Map<string, CheckItem[]>();
+  const itemCache = cache;
   for (const raw of rows) {
     const problem = rowProblem(raw);
     if (problem) {
@@ -405,7 +412,7 @@ export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Dat
       fail(raw, vendor.code, vendor.reason, where);
       continue;
     }
-    // Devices of one product and version get the same items: computed once per check (a long list stays fast).
+    // Devices of one product and version get the same items: computed once per cache (a long list stays fast).
     const cacheKey = `${slug}\0${m.product.slug}\0${row.version}`;
     const cached = itemCache.get(cacheKey);
     const items: CheckItem[] = cached ? [...cached] : [];

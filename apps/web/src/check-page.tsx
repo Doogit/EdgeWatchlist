@@ -2,13 +2,14 @@
 // lives in component state and in a file the user saves and opens themselves. Nothing typed here is sent,
 // put in the address bar or kept by the browser (rule 3, D-68). Every fetched string renders as text (rule 5).
 import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, MAX_DEVICE_FILE_BYTES, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
+import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, MAX_DEVICE_FILE_BYTES, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
 import { pageSyncDeps, type SyncResult, syncWithDeadline } from "./sync.ts";
 
 // About 19 MB today; at the per-request limit's assumed 100 KB/s that is a little over 3 minutes.
 const SYNC_DEADLINE_MS = 5 * 60_000;
 const RECHECK_MS = 60_000; // staleness is checked again each minute while the tab stays open
-const OPEN_UP_TO = 100; // a list this short shows each device's CVEs at once; a longer one on opening a device
+const OPEN_UP_TO = 10; // a list this short shows each device's CVEs at once; a longer one on opening a device
+const PAGE = 100; // devices shown at once in the list and in the results
 
 type Load = { state: "loading" } | { state: "done"; result: SyncResult };
 
@@ -47,9 +48,20 @@ export function CheckPage() {
   }, []);
 
   const result = load.state === "done" ? load.result : null;
+  // A long list is shown a page at a time, so typing redraws at most PAGE rows; the check and counts cover every row.
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const at = Math.min(page, pages - 1);
+  const start = at * PAGE;
   // Deferred, so typing in a long list stays responsive while the check and results catch up.
   const checkRows = useDeferredValue(rows);
-  const checked = useMemo(() => (result ? checkDevices(result, checkRows, () => new Date()) : null), [result, checkRows]);
+  // One item cache per downloaded result, so an edit evaluates only a product and version not seen before.
+  const cache = useMemo<ItemCache>(() => {
+    void result;
+    return new Map();
+  }, [result]);
+  const checked = useMemo(() => (result ? checkDevices(result, checkRows, () => new Date(), cache) : null), [result, checkRows, cache]);
+  const shown = useMemo(() => checked?.devices.slice(start, start + PAGE), [checked, start]); // stable, so Results stays memoised
   // Each tick rechecks staleness only and swaps that line in; the device check does not run again.
   const warnings = useMemo(() => {
     void tick;
@@ -130,6 +142,17 @@ export function CheckPage() {
           ))}
         </div>
       )}
+      {rows.length > PAGE && (
+        <p>
+          Devices {start + 1} to {Math.min(start + PAGE, rows.length)} of {rows.length}.{" "}
+          <button type="button" onClick={() => setPage(at - 1)} disabled={at === 0}>
+            Previous
+          </button>{" "}
+          <button type="button" onClick={() => setPage(at + 1)} disabled={at >= pages - 1}>
+            Next
+          </button>
+        </p>
+      )}
       {rows.length > 0 && (
         <table>
           <thead>
@@ -142,27 +165,30 @@ export function CheckPage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity of their own; the list is edited by position
-              <tr key={i}>
-                <td>{r.name ?? ""}</td>
-                <td>{r.vendor}</td>
-                <td>{r.product}</td>
-                <td>
-                  <input aria-label={`Version of device ${i + 1}`} autoComplete="off" value={r.version} onChange={(e) => setRows(editDevice(rows, i, { version: e.target.value }))} />
-                </td>
-                <td>
-                  <button type="button" onClick={() => setRows(rows.filter((_, n) => n !== i))}>
-                    Remove
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {rows.slice(start, start + PAGE).map((r, n) => {
+              const i = start + n;
+              return (
+                // Keyed by position: rows have no identity of their own; the list is edited by position.
+                <tr key={i}>
+                  <td>{r.name ?? ""}</td>
+                  <td>{r.vendor}</td>
+                  <td>{r.product}</td>
+                  <td>
+                    <input aria-label={`Version of device ${i + 1}`} autoComplete="off" value={r.version} onChange={(e) => setRows(editDevice(rows, i, { version: e.target.value }))} />
+                  </td>
+                  <td>
+                    <button type="button" onClick={() => setRows(rows.filter((_, k) => k !== i))}>
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}
 
-      {checked && rows.length > 0 && <Results devices={checked.devices} counts={checked.counts} />}
+      {checked && shown && rows.length > 0 && <Results devices={shown} first={start} total={checked.devices.length} counts={checked.counts} />}
     </>
   );
 }
@@ -263,7 +289,12 @@ function AddDevice({ catalog, onAdd }: { catalog: unknown; onAdd: (r: DeviceRow)
 }
 
 // Memoised: the minute tick re-renders the page but not the results, which change only with the check.
-export const Results = memo(function Results({ devices, counts }: { devices: CheckDevice[]; counts: Record<CheckItem["verdict"], number> }) {
+export const Results = memo(function Results({
+  devices,
+  counts,
+  first = 0,
+  total = devices.length,
+}: { devices: CheckDevice[]; counts: Record<CheckItem["verdict"], number>; first?: number; total?: number }) {
   return (
     <>
       <h2>Results</h2>
@@ -271,10 +302,10 @@ export const Results = memo(function Results({ devices, counts }: { devices: Che
         {counts.affected} affected, {counts.unverified} unverified, {counts.not_listed} not listed, {counts.not_affected} not affected. Unverified means the page
         could not decide: check the vendor's advisory.
       </p>
-      {devices.length > OPEN_UP_TO && <p>Open a device to see its CVEs.</p>}
+      {total > OPEN_UP_TO && <p>Open a device to see its CVEs.</p>}
       {devices.map((d, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: one result per row, in list order
-        <DeviceResult key={i} d={d} startOpen={devices.length <= OPEN_UP_TO} />
+        <DeviceResult key={first + i} d={d} startOpen={total <= OPEN_UP_TO} />
       ))}
     </>
   );
