@@ -3,7 +3,9 @@
 // Runtime-neutral: no npm:/jsr: imports and no Deno globals.
 //
 // One file per job (D-53), so each invocation stays inside the CPU limit:
-//   publish_vendor {vendor}          the vendor file; stamps publish_log; queues safe-versions per product, catalog, signals
+//   publish_vendor {vendor}          the vendor file; stamps publish_log; queues safe-versions per product, catalog, signals.
+//                                    A vendor in VENDOR_PARTS instead queues one publish_vendor_part per part (U3.12)
+//   publish_vendor_part {vendor, part}  part n of the vendor's N part files (kind vendor-part); stamps and queues as above
 //   publish_signals {}               the signals file
 //   publish_catalog {}               the catalog file
 //   publish_safe_versions {product}  one buildSafeVersionTable call; stores the rows; writes the safe-versions file
@@ -51,6 +53,8 @@ export interface FileRef {
   path: string;
   sha256: string;
   bytes: number;
+  /** A vendor-part file's part count N (0025 ops.publish_files.parts); null or absent for every other kind. */
+  parts?: number | null;
 }
 
 export interface IndexRecord {
@@ -167,7 +171,8 @@ export interface SafeVersionSource {
 }
 
 export interface PublishDb {
-  loadVendor(slug: string): Promise<VendorSource | null>;
+  /** The records of part `part` of `parts` (0025 publish_vendor_source); the defaults give every record. */
+  loadVendor(slug: string, part?: number, parts?: number): Promise<VendorSource | null>;
   loadSignals(): Promise<SignalRow[]>;
   loadCatalog(): Promise<CatalogSource>;
   loadSafeVersionSource(product: string): Promise<SafeVersionSource | null>;
@@ -193,6 +198,8 @@ export interface PublishDeps {
   buildSafeVersionTable?: (input: SafeVersionInput) => SafeVersionRow[];
   /** Where a size warning goes; default console.warn (the function logs). */
   warn?: (message: string) => void;
+  /** The vendors published as part sets, and N for each; default VENDOR_PARTS (tests inject others). */
+  vendorParts?: Readonly<Record<string, number>>;
 }
 
 // ------------------------------------------------------------------ constants
@@ -205,6 +212,7 @@ export const PUBLISH_RELEASED = true;
 
 export const PUBLISH_KINDS: readonly string[] = [
   "publish_vendor",
+  "publish_vendor_part",
   "publish_signals",
   "publish_catalog",
   "publish_safe_versions",
@@ -214,9 +222,9 @@ export const PUBLISH_KINDS: readonly string[] = [
 
 /**
  * Kinds after which a worker run claims nothing more (index.ts stopAfter): one product's safe-version table or one
- * large vendor file can take most of the 2 s CPU limit on its own.
+ * large vendor file (or vendor part) can take most of the 2 s CPU limit on its own.
  */
-export const HEAVY_KINDS: readonly string[] = ["publish_vendor", "publish_safe_versions"];
+export const HEAVY_KINDS: readonly string[] = ["publish_vendor", "publish_vendor_part", "publish_safe_versions"];
 /**
  * Kinds a run claims only when no other handled kind is pending (index.ts claimLast). A vendor publish queues one
  * safe-versions job per product (cisco has 29) and a run handles one, so in queue order they would hold the index
@@ -245,6 +253,15 @@ export const SCHEMA_VERSION = "1.0";
 /** catalog 1.1 and safe-versions 1.1 add the end-of-life fields (U3.11, D-67); the other kinds stay 1.0. */
 export const CATALOG_SCHEMA_VERSION = "1.1";
 export const SAFE_VERSIONS_SCHEMA_VERSION = "1.1";
+/** vendor-part 1.0 (U3.12): the vendor body plus `part {n, of}`. index 1.1 adds `vendor`, `part`, `parts` to part entries. */
+export const VENDOR_PART_SCHEMA_VERSION = "1.0";
+export const INDEX_SCHEMA_VERSION = "1.1";
+/**
+ * Vendors published as N part files instead of one vendor file (D-53, 2026-12-16; U3.12), by CVE number:
+ * ops.vendor_part (0025) decides a CVE's part, nowhere else. N is 2 to 64. Raising N leaves the vendor unlisted
+ * until every new part is written (docs/ops/publish-release.md).
+ */
+export const VENDOR_PARTS: Readonly<Record<string, number>> = { cisco: 8 };
 export const COVERAGE = { since: "2024-01-01", plus_kev: true };
 export const ATTRIBUTION =
   "CVE data from the CVE Program (cve.org); KEV from CISA; EPSS from FIRST (first.org/epss); SSVC from CISA ADP Vulnrichment.";
@@ -252,7 +269,10 @@ export const INDEX_PATH = "v1/index.json";
 /** 70% of the bucket's 10 MiB file_size_limit (0018): a data file past it logs a warning, never a failure. */
 export const SIZE_WARN_BYTES = Math.floor(0.7 * 10 * 1024 * 1024);
 /** Data files the CLI fetches (ARCHITECTURE 4.1); collect_old_files deletes nothing else. */
-export const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+export const DATA_PATH =
+  /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+/** A vendor-part file's name, <slug>.p<n> (0025 ops.publish_files). */
+const PART_NAME = /^([a-z0-9-]+)\.p([1-9][0-9]?)$/;
 /** The kinds every index names exactly once (ARCHITECTURE 4.1); publish_index waits until each is current. */
 const SINGLE_KINDS = ["catalog", "signals", "safe-versions"];
 const KEEP_MS = 7 * 86_400_000;
@@ -297,11 +317,17 @@ function cmpDotted(a: string, b: string): number {
   return 0;
 }
 
-const KIND_ORDER = ["catalog", "vendor", "signals", "safe-versions"];
+const KIND_ORDER = ["catalog", "vendor", "vendor-part", "signals", "safe-versions"];
+// vendor-part files by vendor, then part number as a number (p2 before p10).
 function cmpFile(a: FileRef, b: FileRef): number {
   const ka = KIND_ORDER.indexOf(a.kind);
   const kb = KIND_ORDER.indexOf(b.kind);
-  return (ka === -1 ? 99 : ka) - (kb === -1 ? 99 : kb) || cmpStr(a.kind, b.kind) || cmpStr(a.name, b.name);
+  const c = (ka === -1 ? 99 : ka) - (kb === -1 ? 99 : kb) || cmpStr(a.kind, b.kind);
+  if (c !== 0) return c;
+  const pa = a.kind === "vendor-part" ? PART_NAME.exec(a.name) : null;
+  const pb = b.kind === "vendor-part" ? PART_NAME.exec(b.name) : null;
+  if (pa && pb) return cmpStr(pa[1], pb[1]) || Number(pa[2]) - Number(pb[2]);
+  return cmpStr(a.name, b.name);
 }
 
 const METRIC_KEY: Record<string, string> = { "3.1": "cvssV3_1", "3.0": "cvssV3_0", "4.0": "cvssV4_0", "2.0": "cvssV2_0" };
@@ -540,6 +566,30 @@ function toNormalized(e: StoredEntry): NormalizedEntry {
 export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> {
   const { db, storage } = deps;
   const build = deps.buildSafeVersionTable ?? buildSafeVersionTable;
+  const vendorParts = deps.vendorParts ?? VENDOR_PARTS;
+  for (const [slug, n] of Object.entries(vendorParts)) {
+    if (!SLUG.test(slug) || !Number.isInteger(n) || n < 2 || n > 64) throw new Error(`vendorParts ${slug}: ${n} is not 2 to 64`);
+  }
+  const partsOf = (slug: string): number | undefined => (Object.prototype.hasOwnProperty.call(vendorParts, slug) ? vendorParts[slug] : undefined);
+
+  // The files the index names (U3.12): a split vendor's parts only when every part 1..N has a row with parts N, and
+  // then not its vendor row; otherwise its vendor row if one exists, else nothing for it. Part rows of a vendor not
+  // split, or with a part over N or another parts value, are never named.
+  function listedFiles(files: FileRef[]): FileRef[] {
+    const complete = new Map<string, FileRef[]>();
+    for (const [slug, n] of Object.entries(vendorParts)) {
+      const set: FileRef[] = [];
+      for (let part = 1; part <= n; part++) {
+        const f = files.find((x) => x.kind === "vendor-part" && x.name === `${slug}.p${part}` && x.parts === n);
+        if (f) set.push(f);
+      }
+      if (set.length === n) complete.set(slug, set);
+    }
+    return [
+      ...files.filter((f) => f.kind !== "vendor-part" && !(f.kind === "vendor" && complete.has(f.name))),
+      ...[...complete.values()].flat(),
+    ].sort(cmpFile);
+  }
 
   // Uploads one data file unless the newest file of (kind, name) has these bytes. Records it only after the
   // upload succeeded, so an index never names a file that is not there, then queues the index. When the bytes
@@ -552,7 +602,7 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
     return (await db.currentFiles()).find((f) => f.kind === kind && f.name === name);
   }
 
-  async function writeData(kind: string, name: string, current: FileRef | undefined, body: Obj): Promise<boolean> {
+  async function writeData(kind: string, name: string, current: FileRef | undefined, body: Obj, parts?: number): Promise<boolean> {
     const bytes = enc.encode(JSON.stringify(body));
     const sha = await sha256Hex(bytes);
     if (current?.sha256 === sha) {
@@ -560,36 +610,80 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
       if (live === null || !live.paths.includes(current.path)) await db.queue("publish_index", {}, "index");
       return false;
     }
-    const path = kind === "vendor" ? `v1/vendors/${name}.${sha.slice(0, 16)}.json` : `v1/${kind}.${sha.slice(0, 16)}.json`;
+    const dir = kind === "vendor" ? "vendors/" : kind === "vendor-part" ? "vendor-parts/" : "";
+    const path = `v1/${dir}${dir === "" ? kind : name}.${sha.slice(0, 16)}.json`;
     if (!DATA_PATH.test(path)) throw new Error(`refusing to publish to ${path}`);
     await storage.put(path, bytes, { contentType: CONTENT_TYPE, cacheControl: DATA_CACHE_CONTROL, upsert: false });
     if (bytes.length > SIZE_WARN_BYTES) {
       (deps.warn ?? console.warn)(`${path} is ${bytes.length} bytes, past 70% of the 10 MiB bucket limit (${SIZE_WARN_BYTES})`);
     }
-    await db.setCurrentFile({ kind, name, path, sha256: sha, bytes: bytes.length }, current?.sha256 ?? null);
+    const f: FileRef = { kind, name, path, sha256: sha, bytes: bytes.length, ...(parts !== undefined ? { parts } : {}) };
+    await db.setCurrentFile(f, current?.sha256 ?? null);
     await db.queue("publish_index", {}, "index");
     return true;
+  }
+
+  // After a vendor file or part is uploaded (or already held these bytes); the index naming it follows.
+  // Only the publish_log rows read with the records: a change ingested since is not in this file.
+  // Rows and catalog entries can change without the vendor file changing (a pattern or alias edit), so
+  // these follow every vendor publish; each writes only when its bytes change. A retired product's rows
+  // are never published, so it gets no job. The signals file holds only CVEs some vendor file holds, so a
+  // CVE this file newly holds (a rescope) needs it too, with no cve_signals change to queue it (review r4).
+  // For a part set, the pending-key dedup and CLAIM_LAST_KINDS keep this to one safe-versions run per product.
+  async function afterVendor(src: VendorSource): Promise<void> {
+    await db.stampPublished([...src.log_ids].sort((a, b) => a - b), deps.now().toISOString());
+    for (const p of src.products.filter((x) => !x.retired).sort((a, b) => cmpStr(a.slug, b.slug))) {
+      await db.queue("publish_safe_versions", { product: p.slug }, `safe-versions:${p.slug}`);
+    }
+    await db.queue("publish_catalog", {}, "catalog");
+    await db.queue("publish_signals", {}, "signals");
   }
 
   return {
     async publish_vendor(job) {
       const slug = slugPayload(job, "vendor");
+      const n = partsOf(slug);
+      if (n !== undefined) {
+        // A split vendor (U3.12): one job per part, each loading and writing only its part.
+        for (let part = 1; part <= n; part++) {
+          await db.queue("publish_vendor_part", { vendor: slug, part }, `vendor:${slug}:p${part}`);
+        }
+        return;
+      }
       const current = await currentOf("vendor", slug);
       const src = await db.loadVendor(slug);
       if (src === null) throw new Error(`unknown vendor ${slug}`);
       await writeData("vendor", slug, current, vendorFileBody(src));
-      // The file holding these records is uploaded (or already held these bytes); the index naming it follows.
-      // Only the publish_log rows read with the records: a change ingested since is not in this file.
-      await db.stampPublished([...src.log_ids].sort((a, b) => a - b), deps.now().toISOString());
-      // Rows and catalog entries can change without the vendor file changing (a pattern or alias edit), so
-      // these follow every vendor publish; each writes only when its bytes change. A retired product's rows
-      // are never published, so it gets no job. The signals file holds only CVEs some vendor file holds, so a
-      // CVE this file newly holds (a rescope) needs it too, with no cve_signals change to queue it (review r4).
-      for (const p of src.products.filter((x) => !x.retired).sort((a, b) => cmpStr(a.slug, b.slug))) {
-        await db.queue("publish_safe_versions", { product: p.slug }, `safe-versions:${p.slug}`);
+      await afterVendor(src);
+    },
+
+    async publish_vendor_part(job) {
+      const slug = slugPayload(job, "vendor");
+      const part = isObj(job.payload) ? job.payload.part : undefined;
+      if (typeof part !== "number" || !Number.isInteger(part) || part < 1) {
+        throw new Error(`${job.kind} payload must be {vendor: <slug>, part: <integer from 1>}`);
       }
-      await db.queue("publish_catalog", {}, "catalog");
-      await db.queue("publish_signals", {}, "signals");
+      // N is read from VENDOR_PARTS, never from the payload. A job queued before N changed is superseded.
+      const n = partsOf(slug);
+      if (n === undefined || part > n) {
+        (deps.warn ?? console.warn)(`${job.kind} ${slug} part ${part}: ${slug} is ${n === undefined ? "not split" : `split in ${n}`}; superseded, nothing written`);
+        return;
+      }
+      const name = `${slug}.p${part}`;
+      const current = await currentOf("vendor-part", name);
+      const src = await db.loadVendor(slug, part, n);
+      if (src === null) throw new Error(`unknown vendor ${slug}`);
+      const v = vendorFileBody(src);
+      const body = {
+        schema_version: VENDOR_PART_SCHEMA_VERSION,
+        vendor: v.vendor,
+        coverage: v.coverage,
+        part: { n: part, of: n },
+        cves: v.cves,
+        unmapped_products: v.unmapped_products,
+      };
+      await writeData("vendor-part", name, current, body, n);
+      await afterVendor(src);
     },
 
     async publish_signals() {
@@ -628,7 +722,7 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
     },
 
     async publish_index() {
-      const files = (await db.currentFiles()).sort(cmpFile);
+      const files = listedFiles(await db.currentFiles());
       // The CLI refuses an index that does not name each single kind (packages/cli sync.ts SINGLE_KINDS), so until
       // all three are current (the first publish after the U3.7 release, or a rebuild of ops.publish_files) no
       // index goes up: the live one, if any, stays. Nothing is lost: the job that makes the missing file current
@@ -638,7 +732,7 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
       const seq = await db.nextSeq();
       const at = deps.now().toISOString();
       const body = {
-        schema_version: SCHEMA_VERSION,
+        schema_version: INDEX_SCHEMA_VERSION,
         generated_at: at,
         seq,
         rules_format: RULES_FORMAT,
@@ -646,7 +740,11 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
         coverage: COVERAGE,
         status: { last_ingest_at: status.last_ingest_at, ingest_lag_minutes: status.ingest_lag_minutes },
         attribution: ATTRIBUTION,
-        files: files.map((f) => ({ kind: f.kind, name: f.name, path: f.path, sha256: f.sha256, bytes: f.bytes })),
+        files: files.map((f) => {
+          const base = { kind: f.kind, name: f.name, path: f.path, sha256: f.sha256, bytes: f.bytes };
+          const m = f.kind === "vendor-part" ? PART_NAME.exec(f.name) : null;
+          return m ? { ...base, vendor: m[1], part: Number(m[2]), parts: f.parts } : base;
+        }),
       };
       // Recorded before the upload, so the index.json in the bucket is always recorded and its files are kept. If the
       // upload then fails, the live record names files the real index.json may not; the real one's files are still

@@ -119,7 +119,10 @@ async function readCatalog(sb: Sb): Promise<Catalog> {
 // The publisher's database: one RPC per method (0019), each returning one jsonb value.
 function makePublishDb(rpc: Rpc): PublishDb {
   return {
-    loadVendor: (slug) => rpc<VendorSource | null>("publish_vendor_source", { p_vendor: slug }),
+    // 0025: one part of a split vendor (U3.12); the part arguments are sent only for a part, so a whole vendor's
+    // call is the same as before.
+    loadVendor: (slug, part = 1, parts = 1) =>
+      rpc<VendorSource | null>("publish_vendor_source", { p_vendor: slug, ...(parts !== 1 ? { p_part: part, p_parts: parts } : {}) }),
     loadSignals: () => rpc<SignalRow[]>("publish_signals_source", {}),
     loadCatalog: () => rpc<CatalogSource>("publish_catalog_source", {}),
     loadSafeVersionSource: (product) => rpc<SafeVersionSource | null>("publish_safe_versions_source", { p_product: product }),
@@ -134,6 +137,7 @@ function makePublishDb(rpc: Rpc): PublishDb {
         p_sha256: f.sha256,
         p_bytes: f.bytes,
         p_expected_sha256: expectedSha256,
+        ...(typeof f.parts === "number" ? { p_parts: f.parts } : {}),
       }),
     nextSeq: async () => Number(await rpc<number | string>("publish_next_seq", {})),
     recordIndex: (r) => rpc<void>("publish_index_record", { p_seq: r.seq, p_at: r.at, p_paths: r.paths }),
