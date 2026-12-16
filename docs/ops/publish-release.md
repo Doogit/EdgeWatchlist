@@ -89,6 +89,7 @@ Expect these FAIL lines while a drain runs, and for the first publish:
 
 - `queue-stale`: the held `publish_*` jobs were queued before the release and stay pending through the drain (about 3.5 hours for 10,000 jobs), then wait their own turn (about 2 minutes per safe-versions product). The oldest can pass 6 hours. It clears when the queue drains.
 - `stuck-running`: as above.
+- `publish-lag` and `index-stale` (from `ops-status` 1.4): publishing waits for the drain, so the oldest unpublished change and the newest index can pass 2 hours. They clear once the vendor files and the index go up after the drain.
 - Do not dispatch `anon-check.yml` until the first publish has drained (`queue_depth` near 0): each upload queues `publish_index`, so its self-test precheck keeps failing meanwhile.
 
 Every other rule still prints its own line, so read each line, not only the exit code.
