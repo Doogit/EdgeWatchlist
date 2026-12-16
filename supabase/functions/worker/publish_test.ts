@@ -76,6 +76,16 @@ import { DATA_CACHE_CONTROL, INDEX_CACHE_CONTROL, makePublishHandlers, PUBLISH_K
 
 type Obj = Record<string, unknown>;
 const CATALOG = [ciscoCat, fortinetCat, sonicwallCat] as unknown as CatalogFile[];
+// These tests start from a catalog with no lifecycle fields (the real files have them since U3.10); the E tests
+// below add the rows they need.
+for (const f of CATALOG) {
+  delete f.vendor.hosts;
+  delete f.vendor.hardware_eol_url;
+  for (const p of f.products) {
+    delete p.trains;
+    delete p.upgrade_url;
+  }
+}
 const COVERAGE = { since: "2024-01-01", plus_kev: true };
 const SIX = ["publish_vendor", "publish_signals", "publish_catalog", "publish_safe_versions", "publish_index", "collect_old_files"];
 // ARCHITECTURE 4.1: the CLI's path allowlist for fetched kinds.

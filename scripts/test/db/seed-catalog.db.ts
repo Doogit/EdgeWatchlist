@@ -380,7 +380,21 @@ const U39_UPGRADE = "https://docs.example.com/upgrade";
 const U39_HOSTS = ["docs.example.com", "www.example.com"];
 const U39_HW = "https://www.example.com/lifecycle";
 
+// The real files carry lifecycle fields since U3.10: strip them from every file so only pfsense's below are set.
+function stripLifecycle(dir: string): void {
+  for (const f of readdirSync(dir).filter((n) => n.endsWith(".json")))
+    edit(dir, f, (j) => {
+      delete j.vendor.hosts;
+      delete j.vendor.hardware_eol_url;
+      for (const p of j.products) {
+        delete p.trains;
+        delete p.upgrade_url;
+      }
+    });
+}
+
 function withLifecycle(dir: string): string[] {
+  stripLifecycle(dir);
   let slugs: string[] = [];
   edit(dir, "pfsense.json", (j) => {
     j.vendor.hosts = U39_HOSTS;
@@ -393,28 +407,31 @@ function withLifecycle(dir: string): string[] {
   return slugs;
 }
 
-test("U3.9: the 7 real vendor files seed with trains, upgrade_url, hosts and hardware_eol_url null, and a repeat queues nothing", async () => {
+test("U3.9: the 7 real vendor files seed with trains, upgrade_url, hosts and hardware_eol_url as the files give them (or null), and a repeat queues nothing", async () => {
   await clearAll();
   await seedCatalog({ url, key, dir: realDir });
   const s = await snapshot();
   assert.equal(s.vendors.length, 7);
   for (const v of s.vendors) {
+    const src = JSON.parse(readFileSync(join(realDir, `${v.slug}.json`), "utf8"));
     assert.ok("hosts" in v && "hardware_eol_url" in v, "vendors has the 0020 columns");
-    assert.equal(v.hosts, null, `${v.slug}: hosts`);
-    assert.equal(v.hardware_eol_url, null, `${v.slug}: hardware_eol_url`);
-  }
-  for (const p of s.products) {
-    assert.ok("trains" in p && "upgrade_url" in p, "products has the 0020 columns");
-    assert.equal(p.trains, null, `${p.slug}: trains`);
-    assert.equal(p.upgrade_url, null, `${p.slug}: upgrade_url`);
+    assert.deepEqual(v.hosts, src.vendor.hosts ?? null, `${v.slug}: hosts`);
+    assert.equal(v.hardware_eol_url, src.vendor.hardware_eol_url ?? null, `${v.slug}: hardware_eol_url`);
+    for (const p of s.products.filter((x) => x.vendor_id === v.id)) {
+      const sp = src.products.find((x: { slug: string }) => x.slug === p.slug);
+      assert.ok("trains" in p && "upgrade_url" in p, "products has the 0020 columns");
+      assert.deepEqual(p.trains, sp.trains ?? null, `${v.slug}/${p.slug}: trains`);
+      assert.equal(p.upgrade_url, sp.upgrade_url ?? null, `${v.slug}/${p.slug}: upgrade_url`);
+    }
   }
   const again = await seedCatalog({ url, key, dir: realDir });
-  assert.deepEqual(again.vendors_queued, [], "null on both sides is no change");
+  assert.deepEqual(again.vendors_queued, [], "the same values on both sides is no change");
 });
 
 test("U3.9: lifecycle rows, upgrade_url, hosts and hardware_eol_url reach products and vendors; a change queues only that vendor; removal clears", async () => {
   await clearAll();
   await withTemp(async (dir) => {
+    stripLifecycle(dir);
     await seedCatalog({ url, key, dir });
     const slugs = withLifecycle(dir);
     const stats = await seedCatalog({ url, key, dir });
