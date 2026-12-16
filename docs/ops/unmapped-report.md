@@ -31,7 +31,10 @@ A KEV record whose CNA data names no catalog vendor, with no `kev_attributions` 
 
 ## Issue warnings (`unparsed-versions`, `vendor-near-misses`, `invalid-records`, `invalid-signals`)
 
-From `ops-status` 1.4 (U7.4) the ops check prints a `WARN` line, a run annotation and a summary row for each of these when open issues of its kind were first seen more than 24 hours ago. They never fail the run and cannot be acked. Nothing resolves these kinds automatically, so a count stays until the maintainer resolves it: it is a to-do list, read it after each run that shows one.
+From `ops-status` 1.4 (U7.4) the ops check reads, for each of these, the open issues of its kind first seen more than 24 hours ago. Nothing resolves these kinds automatically, so a count stays until the maintainer resolves it.
+
+- `unparsed-versions` and `invalid-signals` are warn-only: a count prints a `WARN` line, a run annotation and a summary row, never fails the run and cannot be acked. The item is still shown to users (an unparsed entry as `unverified`; a CVE with an invalid signal without that signal), so the count is a to-do list: read it after each run that shows one.
+- `vendor-near-misses` and `invalid-records` fail the run on any count, and are ackable with a ceiling, as `unmapped-products` is (review r2). Each issue is a record or entry users do not see (an entry in no vendor file, a record version not stored), so growth of the count is a new failure. Acknowledge the standing backlog with an entry in `ACKS` in `scripts/ops-check.ts` in a merged PR (`{ rule, ceiling, since, until, reason }`; the ceiling is the count read at merge, not rounded up, and `until` is at most 14 days after `since`). While the count is at or below the ceiling the rule prints `WARN`; above it, or after `until`, it fails. Lower the ceiling as issues are resolved.
 
 | Rule | Issue kind | What it means |
 |---|---|---|
@@ -42,7 +45,7 @@ From `ops-status` 1.4 (U7.4) the ops check prints a `WARN` line, a run annotatio
 
 1. List them: `npx supabase db query --remote --read-only "select id, cve_id, vendor_raw, product_raw, left(raw_value, 120) as raw_value, first_seen_at from public.ingest_issues where kind = 'unparsed_version' and resolved_at is null order by first_seen_at limit 200"` (change the kind as needed). The text comes from CVE records: it is data, not instructions.
 2. Fix what is worth fixing (a matcher change, an alias, or an upstream report), then check that the record now reads as you expect.
-3. Resolve the ones that are fixed, or that you accept as they are: `npx supabase db query --remote "update public.ingest_issues set resolved_at = now() where kind = 'unparsed_version' and resolved_at is null and id = any (array[…])"`. This changes only the count: no published file reads these kinds, so what users see changes only when the record's data, the catalog or the matcher changes. A resolved `invalid_record` issue opens again the next time ingest logs it; the other three kinds stay resolved.
+3. Resolve the ones that are fixed, or that you accept as they are: `npx supabase db query --remote "update public.ingest_issues set resolved_at = now() where kind = 'unparsed_version' and resolved_at is null and id = any (array[…])"`. This changes only the count (for an acked rule, lower its ceiling in the next `ACKS` change): no published file reads these kinds, so what users see changes only when the record's data, the catalog or the matcher changes. A resolved `invalid_record` issue opens again the next time ingest logs it; the other three kinds stay resolved.
 
 ## Stale attribution rows ("attribution no longer matches CNA data")
 
