@@ -56,6 +56,14 @@ Deno.test("fetch lint: flags each fetch shape outside the sync module, and other
     "const h = (a + b) / 2; const f = fetch;",
     "const h = xs[0] / 2; const f = fetch;",
     "const h = {}.n / 2 + ({ a: 1 }) / 2; const f = fetch;",
+    // Review r3 adversary-3 (U4.11c): a regular expression after the `)` of `if (...)`, `while (...)`
+    // or `for (...)`, or after the `}` that ends a block, holding a quote, must not open a fake string
+    // that hides a later call on that line.
+    "if (ok) /\"/.test(s); fetch(u);",
+    "while (ok) /'/.test(s) && fetch(u);",
+    "for (;;) /`/.test(s); fetch(u);",
+    "if (ok) { go(); } /\"/.test(s); fetch(u);",
+    "function g() {}\n/'/.test(s); fetch(u);",
   ]) {
     assert.equal(fetchLintProblems([src(outside, text)]).length, 1, `not flagged in check.ts: ${text}`);
     assert.equal(fetchLintProblems([src("packages/matcher/src/evaluate.ts", text)]).length, 1, `not flagged in the matcher: ${text}`);
