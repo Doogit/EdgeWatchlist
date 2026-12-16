@@ -160,7 +160,6 @@ function trimCell(s: string): string {
   return s.slice(a, b);
 }
 
-/** `canon` maps a client key to the spelling the devices carry (the first one, csv-spec section 5). */
 function typedClient(d: CheckDevice): string | null {
   const raw = d.failed?.raw?.client;
   // A cell with a line break is unreadable (a stray quote swallowed lines): _no-client (ARCHITECTURE 4.3).
@@ -217,6 +216,7 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
     }
   }
 
+  // `canon` maps a client key to the spelling the devices carry (the first one, csv-spec section 5).
   const canon = new Map<string, string>();
   for (const d of result.devices) if (d.row && !canon.has(keyOf(d.row.client))) canon.set(keyOf(d.row.client), d.row.client);
   // A client with no valid row merges its typed spellings to the first one, as the parser's warning says (r16 C-N1).

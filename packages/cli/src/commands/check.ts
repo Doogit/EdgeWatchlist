@@ -60,6 +60,8 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
   // `written` is true once the history was computed: before that the counts leave out the CVEs that vanished from
   // the vendor files, so a summary printed after a failed history is flagged as incomplete (rule 2).
   const seen: { result: CheckResult | null; written: boolean; saveFailed: boolean; outputFailed: boolean } = { result: null, written: false, saveFailed: false, outputFailed: false };
+  // The output folder as printed: the separator the state dir already uses, so the path is not mixed on Windows (r20 K-N1).
+  const outShown = `${dirs.state}${dirs.state.includes("\\") ? "\\" : "/"}output`;
   try {
     const now = deps.now ?? (() => new Date());
     const store = diskStore(dirs.data);
@@ -115,7 +117,7 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
       return 1;
     }
     for (const m of messageLines(out.result)) console.error(m);
-    if (files) console.log(termSafe(`Output: ${outDir} (${files.written.length} files).`));
+    if (files) console.log(termSafe(`Output: ${outShown} (${files.written.length} files).`));
     for (const s of summaryLines(out.result)) console.log(s);
     return exitCodeOf(out.result, strict);
   } catch (e) {
@@ -124,7 +126,10 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     // Either is a hard failure: exit 1 (csv-spec section 10; 2 is kept for `--strict`).
     console.error(e instanceof StateError ? termSafe(`check: ${e.message}`) : "check: the check could not be completed");
     if (e instanceof OutputCollisionError) console.error("Two clients would share one output file name. Rename one of them in the inventory and run again.");
-    else if (e instanceof OutputWriteError) console.error("Some output files may be missing or from an earlier run.");
+    else if (e instanceof OutputWriteError) {
+      console.error("Some output files may be missing or from an earlier run.");
+      if (!deps.outputWriter) console.error(termSafe(`Output: ${outShown}`));
+    }
     // The history is saved only after the output is written (U4.5): a failed output leaves it unsaved, a re-run is safe.
     if (e instanceof OutputWriteError || e instanceof OutputCollisionError || seen.outputFailed) console.error("check: the history was not saved");
     // The history step failed after the output was written: a re-run is safe, and the message names no path.
@@ -136,7 +141,7 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     // A failure at the state step (any kind) stops before the output is written; one at the save comes after it.
     if (seen.saveFailed) {
       console.error("The output files were written before the history failed, so they may not match the saved history.");
-      if (!deps.outputWriter) console.error(termSafe(`Output: ${dirs.state}/output`));
+      if (!deps.outputWriter) console.error(termSafe(`Output: ${outShown}`));
     } else if (e instanceof StateError || (seen.result !== null && !seen.written && !seen.outputFailed) || (seen.outputFailed && !(e instanceof OutputWriteError))) {
       // An output failure that is not a write error (a collision, a bad header) stops before any file is written (r12 C-N1).
       console.error("The output files were not changed: those in the output folder are from an earlier run.");
