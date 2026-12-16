@@ -12,8 +12,9 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
-// ops-status 1.4 (U7.4, 0027) added kev-lag, epss-lag, publish-lag, index-stale and the issue backlog rules (five
-// ackable, other-issues never), with eight optional fields; a server older than 1.4 skips all ten.
+// ops-status 1.4 (U7.4, 0027) added kev-lag, epss-lag, publish-lag, index-stale and the issue backlog rules (four
+// warn-only, record-fetch-failures ackable, other-issues never), with eight optional fields; a server older than 1.4
+// skips all ten.
 // ops-status 1.3 (0024) added the kev-not-pulled-in rule, acked per CVE, with the optional kev_not_pulled_in_over_24h.
 // U3.7 added the held-jobs, queue-stale and stuck-running rules with the optional ops-status 1.2 queue fields.
 // D2 added the cvelist-data-lag rule with the optional cvelist_data_lag_seconds.
@@ -76,7 +77,8 @@ export interface OpsStatus {
   // Optional: a 1.3 server omits them (ops-status 1.4, U7.4, 0027).
   oldest_unpublished_at?: string | null; // oldest unstamped publish_log change that a vendor file will carry; null = none
   index_last_at?: string | null; // newest recorded index.json; null = none
-  // Open ingest issues of each kind first seen over 24 hours ago (invalid_record without the KEV not-pulled-in text).
+  // Open ingest issues of each kind first seen over 24 hours ago (invalid_record without the no-catalog-vendor
+  // not-pulled-in text).
   unparsed_version_over_24h?: number;
   vendor_near_miss_over_24h?: number;
   invalid_record_over_24h?: number;
@@ -95,6 +97,8 @@ export interface Rule {
   cves?: (s: OpsStatus) => readonly string[] | undefined;
   // For a rule acked per CVE: a failure that names no CVE, so no ack covers it.
   unackable?: (s: OpsStatus) => string | null;
+  // True when this failing check is only a warning: classify() prints it as WARN, never FAIL, and no ack applies.
+  warnOnly?: (s: OpsStatus) => boolean;
 }
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export type FetchResult = { ok: true; body: string } | { ok: false; reason: string };
@@ -202,10 +206,14 @@ type IssueField =
   | "invalid_record_over_24h"
   | "invalid_signal_over_24h"
   | "record_fetch_failed_over_24h";
-// U7.4: open issues of one kind first seen over 24 hours ago. Any fails; ACKABLE takes a ceiling.
-const issueRule = (id: string, field: IssueField, kind: string): Rule => ({
+// U7.4: open issues of one kind first seen over 24 hours ago. Any fails; ACKABLE takes a ceiling. With `warn`, a count
+// prints WARN and never fails (review r1): nothing resolves that kind automatically, so a count never clears and a
+// FAIL would keep every run red; the standing count is the maintainer's to-do list (docs/ops/unmapped-report.md). A
+// count the server does not report still fails.
+const issueRule = (id: string, field: IssueField, kind: string, warn = false): Rule => ({
   id,
   skip: fieldSkip(field, 4),
+  ...(warn ? { warnOnly: (s: OpsStatus) => s[field] !== undefined } : {}),
   check: (s) => {
     const n = s[field];
     if (n === undefined) return `${kind} issue count not reported`;
@@ -355,10 +363,11 @@ export const RULES: Rule[] = [
       return tooOld("newest index", s, s.index_last_at, INDEX_MAX_AGE_MS, "min");
     },
   },
-  issueRule("unparsed-versions", "unparsed_version_over_24h", "unparsed_version"),
-  issueRule("vendor-near-misses", "vendor_near_miss_over_24h", "vendor_near_miss"),
-  issueRule("invalid-records", "invalid_record_over_24h", "invalid_record"),
-  issueRule("invalid-signals", "invalid_signal_over_24h", "invalid_signal"),
+  issueRule("unparsed-versions", "unparsed_version_over_24h", "unparsed_version", true),
+  issueRule("vendor-near-misses", "vendor_near_miss_over_24h", "vendor_near_miss", true),
+  issueRule("invalid-records", "invalid_record_over_24h", "invalid_record", true),
+  issueRule("invalid-signals", "invalid_signal_over_24h", "invalid_signal", true),
+  // Resolved automatically when the record is pulled in, so a standing count is a fault: FAIL, ackable.
   issueRule("record-fetch-failures", "record_fetch_failed_over_24h", "record_fetch_failed"),
   // A kind ops.refresh_status() does not name: it is behind the schema, so this is never ackable.
   {
@@ -543,22 +552,13 @@ export const ACK_MAX_REASON = 200;
 export const ACKABLE: Record<string, (s: OpsStatus) => number | null | undefined> = {
   "unmapped-products": (s) => s.unmapped_over_24h,
   "cvelist-data-lag": (s) => s.cvelist_data_lag_seconds,
-  // U7.4: issue backlogs. The lag rules and other-issues are never ackable.
-  "unparsed-versions": (s) => s.unparsed_version_over_24h,
-  "vendor-near-misses": (s) => s.vendor_near_miss_over_24h,
-  "invalid-records": (s) => s.invalid_record_over_24h,
-  "invalid-signals": (s) => s.invalid_signal_over_24h,
+  // U7.4. The lag rules and other-issues are never ackable; the warn-only issue rules never fail, so need no ack.
   "record-fetch-failures": (s) => s.record_fetch_failed_over_24h,
 };
 // unmapped_over_24h read from the public ops-status body on 2026-12-09 at 08:03Z: 1939.
 // The ceiling is that count, not rounded up (alert-masking panel): growth is a new failure.
-// U7.4: the issue backlogs read from the hosted database on 2026-12-16 at 05:00Z (open issues first seen over 24 hours
-// ago, by kind; invalid_record without the KEV not-pulled-in text). Ceilings are re-read at merge.
 export const ACKS: Ack[] = [
   { rule: "unmapped-products", ceiling: 1939, since: "2026-12-09", until: "2026-12-23", reason: "alias backlog" },
-  { rule: "unparsed-versions", ceiling: 354, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4 (hosted read 2026-12-16)" },
-  { rule: "vendor-near-misses", ceiling: 206, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4 (hosted read 2026-12-16)" },
-  { rule: "invalid-records", ceiling: 8, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4 (hosted read 2026-12-16)" },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -638,7 +638,8 @@ export function classify(s: OpsStatus, now: Date, acks: readonly (Ack | CveAck)[
       continue;
     }
     const line = `${r.id}: ${m}`;
-    if (!a || !metric || today < a.since) out.fails.push(line);
+    if (r.warnOnly?.(s)) out.warns.push(line);
+    else if (!a || !metric || today < a.since) out.fails.push(line);
     else if (today > a.until) out.fails.push(`${line} (ack expired ${a.until})`);
     else if (!isWithin(metric(s), a.ceiling)) out.fails.push(`${line} (${describeMetric(metric(s))} above acknowledged ceiling ${a.ceiling})`);
     else out.warns.push(`${line} (ACK until ${a.until}, ceiling ${a.ceiling}: ${sanitize(a.reason, ACK_MAX_REASON)})`);
@@ -696,7 +697,7 @@ const cell = (t: string) => t.replace(/\|/g, "\\|");
 const annotation = (l: string) => l.replace(/%/g, "%25");
 
 // One report for every outcome, so an early failure also gets the counts line, an annotation and a summary row.
-// `warns` are acknowledged failures; `train` are catalog train warnings (not failures, not acks).
+// `warns` are acknowledged failures and warn-only rules; `train` are catalog train warnings (not failures, not acks).
 function report(d: RunDeps, fails: string[], warns: string[], notes: string[], train: string[]): number {
   d.log(`ops-check: ${fails.length} failing, ${warns.length} acknowledged${train.length ? `, ${train.length} train warning${train.length === 1 ? "" : "s"}` : ""}`);
   for (const l of [...fails, ...warns, ...train, ...notes]) d.log(l);

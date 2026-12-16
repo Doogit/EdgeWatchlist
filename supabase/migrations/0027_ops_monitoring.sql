@@ -7,17 +7,30 @@
 --    change that some vendor file will carry: its record is in scope, and it has a CNA entry of a catalog vendor whose
 --    publish is not deliberately held. Held means a pending publish_vendor job for that vendor with run_after more
 --    than 24 hours out (a retry backoff is shorter, so it is not hidden; a hold such as U3.12's is reported by
---    queue-stale instead). A record in no vendor file is never stamped by design, so it is not lag. null = none.
---    For the publish-lag rule (D-11).
+--    queue-stale instead). A record in no vendor file is never stamped by design, so it is not lag. Also left out
+--    (review r1): a row whose record has not changed since a stamped row of it was logged. Ingest logs a change
+--    whose fetched record is unchanged (0007, v_same) and queues no publish job for it, but the vendor file already
+--    holds that content. Ingest writes a record and logs its change in one transaction, so that row's ingested_at
+--    equals last_changed_at, and a publish that stamps it read the record after the change. The stamp time is not
+--    used: a publish that read the record before a change can stamp after it. null = none. For publish-lag (D-11).
 -- 2. index_last_at: when the newest index.json was recorded (ops.publish_indexes). null = never. For index-stale.
+--    The worker records an index before its upload, so this is the newest recorded index; a failing upload is
+--    reported by failed-jobs once its retries run out.
 -- 3. unparsed_version_over_24h, vendor_near_miss_over_24h, invalid_record_over_24h, invalid_signal_over_24h,
 --    record_fetch_failed_over_24h: open ingest issues of that kind first seen over 24 hours ago. The invalid_record
---    count leaves out ingest-kev's not-pulled-in text, which kev_not_pulled_in_over_24h already reports.
+--    count leaves out ingest-kev's no-catalog-vendor not-pulled-in text, which kev_not_pulled_in_over_24h already
+--    reports.
 -- 4. other_issues_over_24h: the same for any kind not named above or unmapped_product, so a kind added later is
 --    seen, not dropped (rule 2).
 --
--- Cost: refreshed every 5 minutes. The unstamped rows use publish_log_unpublished and the issue counts
--- ingest_issues_open (both partial indexes); no whole-vendor read.
+-- Cost: refreshed every 5 minutes. The unstamped rows are read through the partial predicate published_at is null
+-- and the issue counts through resolved_at is null; each probe per row is by cve_id. No whole-vendor read.
+--
+-- U3.12's vendor-part migration also redefines ops.refresh_status() from 0024's text. Whichever of this file and
+-- U3.12's vendor-part migration is applied second must carry both changes to ops.refresh_status()
+-- (supabase/tests/ops-monitoring.sql M-U4 checks that every allowed job kind is named here). Not yet handled: a held
+-- publish_vendor_part job is not treated as a hold below, so its records also count as publish lag; that
+-- double-reports beside queue-stale, which fails safe.
 
 alter table public.ops_status add column oldest_unpublished_at timestamptz;
 alter table public.ops_status add column index_last_at timestamptz;
@@ -80,16 +93,22 @@ language sql security definer set search_path = '' as $$
         and i.first_seen_at < pg_catalog.now() - interval '24 hours'
         and pg_catalog.starts_with(i.raw_value, 'record names no catalog vendor in its CNA data; not pulled in')
         and i.cve_id !~ '^CVE-[0-9]{4}-[0-9]{4,}$'),
-    (select pg_catalog.min(l.ingested_at) from public.publish_log l
+    (select l.ingested_at from public.publish_log l
       where l.published_at is null
-        and exists (select 1 from public.cve_records r where r.cve_id = l.cve_id and r.in_scope <> 'none')
+        and exists (select 1 from public.cve_records r
+                     where r.cve_id = l.cve_id and r.in_scope <> 'none'
+                       and not exists (select 1 from public.publish_log p
+                                        where p.cve_id = l.cve_id and p.published_at is not null
+                                          and p.ingested_at >= r.last_changed_at))
         and exists (select 1 from public.affected_entries e
                       join public.vendors v on v.id = e.vendor_id
                      where e.cve_id = l.cve_id and e.container = 'cna'
                        and not exists (select 1 from public.jobs j
                                         where j.kind = 'publish_vendor' and j.status = 'pending'
                                           and j.payload->>'vendor' = v.slug
-                                          and j.run_after > pg_catalog.now() + interval '24 hours'))),
+                                          and j.run_after > pg_catalog.now() + interval '24 hours'))
+      order by l.ingested_at
+      limit 1),
     (select pg_catalog.max(x.at) from ops.publish_indexes x),
     (select count(*) from public.ingest_issues
       where kind = 'unparsed_version' and resolved_at is null
