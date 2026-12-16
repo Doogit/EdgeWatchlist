@@ -62,6 +62,26 @@ const unchanged = (entry: CnaAffected, version: string, status: Verdict["status"
   assert.equal(now.status, status, `${version}: ${now.reason}`);
 };
 
+// ---- Positive ----
+
+test("(+) 3.3.0 and 3.3 Patch 2 listed: 3.3 Patch 1 is unverified (was not_listed)", () => {
+  skipped(ise(["3.3.0", "3.3 Patch 2"], "unknown"), "3.3 Patch 1", "3.3.0", "3.3 Patch 2");
+  skipped(ise(["3.3.0", "3.3 Patch 2"]), "3.3 Patch 1", "3.3.0", "3.3 Patch 2");
+});
+
+test("(+) 3.3.0 and 3.3.2 listed: 3.3 Patch 4 is unverified (was not_listed)", () => {
+  skipped(ise(["3.3.0", "3.3.2"], "unknown"), "3.3 Patch 4", "3.3.0", "3.3.2");
+});
+
+test("(+) a release padded with two zeros reads as its short spelling too (3.3.0.0 and 3.3 Patch 2 bracket 3.3 Patch 1)", () => {
+  skipped(ise(["3.3.0.0", "3.3 Patch 2"], "unknown"), "3.3 Patch 1", "3.3.0.0", "3.3 Patch 2");
+});
+
+test("(+) the real CVE-2026-20180 ISE entry with 3.3 Patch 1 left out: 3.3 Patch 1 is unverified (was not_listed)", () => {
+  const e = { ...real, versions: (real.versions ?? []).filter((s) => s.version !== "3.3 Patch 1") };
+  skipped(e, "3.3 Patch 1", "3.3.0", "3.3 Patch 2");
+});
+
 // ---- Negative ----
 
 test("(-) versions outside the pair stay not_listed (3.3.0 and 3.3 Patch 2 listed)", () => {

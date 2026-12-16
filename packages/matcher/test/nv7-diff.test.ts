@@ -341,6 +341,21 @@ const nv8Of = (r: DiffRecord, version: string) =>
   );
 
 
+// The ISE hand-picked cases reach the within-train rule's short spelling of a padded release: some pair moves from the
+// snapshot's not_listed to src/'s unverified through it (and, by the hand-picked tests above, none moves the other way).
+test("(+) ISE hand-picked: pairs reach the padded release's short spelling (not_listed -> unverified)", () => {
+  const moved: string[] = [];
+  for (const [name, r] of HAND) {
+    if (!name.startsWith("ISE ")) continue;
+    for (const version of installedFor(r)) {
+      const [a, b] = [nv7Of(r, version), nv8Of(r, version)];
+      if (a.status === "not_listed" && b.status === "unverified" && /falls between them/.test(b.reason)) moved.push(`${name}: ${version}`);
+    }
+  }
+  assert.ok(moved.some((m) => m.startsWith("ISE 3.3.0 and 3.3 Patch 2, default unknown: 3.3 Patch 1")), `moved: ${moved.join("; ")}`);
+  assert.ok(moved.length > 30, `only ${moved.length} pairs reach the change: ${moved.join("; ")}`);
+});
+
 test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is a violation", () => {
   // CVE-2023-39300 #1: NV7 read '4.2.6 .. < 4.2.6 build 20240618' as empty (unverified for every version). Under NV8
   // the build never clears, so the fix build is unverified too: no violation, and no allow-list to pass it.
