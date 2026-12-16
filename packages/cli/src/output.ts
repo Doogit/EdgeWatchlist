@@ -169,12 +169,13 @@ function typedClient(d: CheckDevice): string | null {
 }
 
 /**
- * The parser keys a client only when its client and device cells are both usable (csv.ts), and it warns about a
- * merged spelling only then. A failed row without a usable device cell is never merged: it shows what was typed (r17 C-N1).
+ * The parser keys a client only when its client and device cells are both non-blank and not over-long (csv.ts); a
+ * line break does not stop it, and an over-long cell is absent from `raw`. It warns about a merged spelling only
+ * then. A failed row without a usable device cell is never merged: it shows what was typed (r17 C-N1, r19 C-S1).
  */
 function keyedFailed(d: CheckDevice): boolean {
   const dev = d.failed?.raw?.device;
-  return dev !== undefined && trimCell(dev) !== "" && !/[\r\n]/.test(dev);
+  return dev !== undefined && trimCell(dev) !== "";
 }
 
 function clientOf(d: CheckDevice, canon: Map<string, string>): string | null {

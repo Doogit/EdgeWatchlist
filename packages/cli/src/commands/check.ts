@@ -136,6 +136,7 @@ export async function run(args: string[], dirs: Dirs, deps: CheckDeps = {}): Pro
     // A failure at the state step (any kind) stops before the output is written; one at the save comes after it.
     if (seen.saveFailed) {
       console.error("The output files were written before the history failed, so they may not match the saved history.");
+      if (!deps.outputWriter) console.error(termSafe(`Output: ${dirs.state}/output`));
     } else if (e instanceof StateError || (seen.result !== null && !seen.written && !seen.outputFailed) || (seen.outputFailed && !(e instanceof OutputWriteError))) {
       // An output failure that is not a write error (a collision, a bad header) stops before any file is written (r12 C-N1).
       console.error("The output files were not changed: those in the output folder are from an earlier run.");
