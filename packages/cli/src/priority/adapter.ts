@@ -77,6 +77,13 @@ function toMetric(v: unknown): CvssMetric | null {
   return pickContainerCvss([{ [METRIC_KEY[v.version]]: { baseScore: v.score, vectorString: v.vector } }]) ?? INVALID_METRIC;
 }
 
+/**
+ * Vendor 1.1's cvss_cna_invalid / cvss_adp_invalid: the container has CVSS the publisher could not publish. Any
+ * value but absent or false counts (a wrong type is malformed data), so that container's metric is invalid and the
+ * CVE takes P1's signals_invalid path, never "no CVSS" or a fallback to the other container.
+ */
+const flagged = (v: unknown): boolean => v !== undefined && v !== false;
+
 function cveSignals(item: Record<string, unknown>, entry: Entry | undefined): CveSignals {
   const e = entry ?? {};
   // Bad values are passed through unchanged so P1's validSignals rejects them (never clamped).
@@ -113,8 +120,8 @@ function cveSignals(item: Record<string, unknown>, entry: Entry | undefined): Cv
     status: "ok",
     kev,
     epss,
-    cvss_cna: toMetric(item.cvss_cna),
-    cvss_adp: toMetric(item.cvss_adp),
+    cvss_cna: flagged(item.cvss_cna_invalid) ? INVALID_METRIC : toMetric(item.cvss_cna),
+    cvss_adp: flagged(item.cvss_adp_invalid) ? INVALID_METRIC : toMetric(item.cvss_adp),
     ssvc,
   };
 }

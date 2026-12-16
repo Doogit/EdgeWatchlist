@@ -242,9 +242,11 @@ export const PUBLISH_LOCK_TTL_SECONDS = 180;
 export const DATA_CACHE_CONTROL = "public, max-age=31536000, immutable";
 export const INDEX_CACHE_CONTROL = "public, max-age=60";
 export const SCHEMA_VERSION = "1.0";
-/** catalog 1.1 and safe-versions 1.1 add the end-of-life fields (U3.11, D-67); the other kinds stay 1.0. */
+/** catalog 1.1 and safe-versions 1.1 add the end-of-life fields (U3.11, D-67); index and signals stay 1.0. */
 export const CATALOG_SCHEMA_VERSION = "1.1";
 export const SAFE_VERSIONS_SCHEMA_VERSION = "1.1";
+/** vendor 1.1 adds cvss_cna_invalid / cvss_adp_invalid (nit #169 U4.18 r1). */
+export const VENDOR_SCHEMA_VERSION = "1.1";
 export const COVERAGE = { since: "2024-01-01", plus_kev: true };
 export const ATTRIBUTION =
   "CVE data from the CVE Program (cve.org); KEV from CISA; EPSS from FIRST (first.org/epss); SSVC from CISA ADP Vulnrichment.";
@@ -310,9 +312,10 @@ const METRIC_KEY: Record<string, string> = { "3.1": "cvssV3_1", "3.0": "cvssV3_0
 // first metric of that version that P1's isValidCvssMetric accepts (a 0..10 number score and a vector that parses
 // for that version), so a malformed first metric does not hide a valid later one (U3.7, nit 1061). When none of
 // that version is valid, the first one schema 1.0 can hold (finite 0..10 score, non-empty vector) is published as
-// filed, so the CLI marks the CVE's signals invalid rather than ranking it as having no CVSS. No key when the
-// container has no metric or none of that version can be held, rather than a schema-invalid object.
-function cvssOf(metrics: unknown): { score: number; version: string; vector: string } | undefined {
+// filed, so the CLI marks the CVE's signals invalid rather than ranking it as having no CVSS. "invalid" when none
+// of that version can be held (published as cvss_<container>_invalid: true, vendor 1.1, never a schema-invalid
+// object); undefined when the container has no metric.
+function cvssOf(metrics: unknown): { score: number; version: string; vector: string } | "invalid" | undefined {
   const picked = pickContainerCvss(metrics);
   if (!picked || !Array.isArray(metrics)) return undefined;
   const key = METRIC_KEY[picked.version];
@@ -326,7 +329,7 @@ function cvssOf(metrics: unknown): { score: number; version: string; vector: str
     if (isValidCvssMetric(one)) return out;
     if (!holdable && Number.isFinite(out.score) && out.score >= 0 && out.score <= 10 && out.vector !== "") holdable = out;
   }
-  return holdable;
+  return holdable ?? "invalid";
 }
 
 function containerMetrics(raw: unknown): { cna: unknown; adp: unknown } {
@@ -398,8 +401,8 @@ export function vendorFileBody(src: VendorSource): Obj {
         cvss_severity: withdrawn ? null : r.cvss_severity,
         cvss_vector: withdrawn ? null : r.cvss_vector,
         cvss_source: withdrawn ? null : r.cvss_source,
-        ...(cvssCna ? { cvss_cna: cvssCna } : {}),
-        ...(cvssAdp ? { cvss_adp: cvssAdp } : {}),
+        ...(cvssCna === "invalid" ? { cvss_cna_invalid: true } : cvssCna ? { cvss_cna: cvssCna } : {}),
+        ...(cvssAdp === "invalid" ? { cvss_adp_invalid: true } : cvssAdp ? { cvss_adp: cvssAdp } : {}),
         references: (r.refs ?? []).map((x) => ({
           url: x.url,
           ...(x.name !== undefined ? { name: x.name } : {}),
@@ -413,7 +416,7 @@ export function vendorFileBody(src: VendorSource): Obj {
   const unmapped = new Map<string, Set<string>>();
   for (const u of src.unmapped) unmapped.set(u.product_raw, (unmapped.get(u.product_raw) ?? new Set()).add(u.cve_id));
   return {
-    schema_version: SCHEMA_VERSION,
+    schema_version: VENDOR_SCHEMA_VERSION,
     vendor: src.vendor.slug,
     coverage: COVERAGE,
     cves,
