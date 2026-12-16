@@ -100,7 +100,7 @@ test("U2.16-L4 a CVE in rows of two vendor files is rejected", () => {
 });
 
 test("U2.16-L5 an empty reason is rejected", () => {
-  for (const reason of ["", undefined, 3]) expectIssue([fortinet([row({ reason })])], "fortinet.json", /unverified_overrides\[0\]\.reason/);
+  for (const reason of ["", "\t\r\n ", undefined, 3]) expectIssue([fortinet([row({ reason })])], "fortinet.json", /unverified_overrides\[0\]\.reason/);
 });
 
 test("U2.16-L5 an empty evidence is rejected", () => {
@@ -108,7 +108,8 @@ test("U2.16-L5 an empty evidence is rejected", () => {
 });
 
 test("U2.16-L6 a bad reviewed date is rejected", () => {
-  for (const reviewed of ["2026-13-01", "16/12/2026", "", undefined]) expectIssue([fortinet([row({ reviewed })])], "fortinet.json", /unverified_overrides\[0\]\.reviewed/);
+  // 0000-01-01 parses in JS but is no Postgres date, so the seed's backstop would refuse it.
+  for (const reviewed of ["2026-13-01", "16/12/2026", "0000-01-01", "", undefined]) expectIssue([fortinet([row({ reviewed })])], "fortinet.json", /unverified_overrides\[0\]\.reviewed/);
 });
 
 test("U2.16-L7 an unknown key in a row is rejected", () => {

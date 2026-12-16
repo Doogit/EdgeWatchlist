@@ -9,6 +9,8 @@
 --     files' rows (product ids in row order), and marks the stored in-scope record of
 --     each inserted, changed or removed row stale (normalizer_version
 --     'unverified_override') with a renormalize_cve job, under the attribution lock.
+--   * every seed also marks and queues a record whose current entries disagree with its
+--     unchanged row (an alias move, or a re-parse without the rule): the drift check.
 -- Own vendors u216v and u216w, products u216p1 to u216p3 and u216q1, CVE ids
 -- CVE-2026-960xx. One transaction, rolled back.
 
@@ -17,7 +19,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(57);
+select plan(68);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -203,6 +205,8 @@ select ok(pg_temp.seed_err('{"cve_id": "CVE-2026-96001"}'::jsonb) like '%unverif
 select ok(pg_temp.seed_err(jsonb_build_array(jsonb_build_object('cve_id', 'CVE-2026-96001', 'products', jsonb_build_array(1),
             'reason', 'r', 'evidence', 'e', 'reviewed', '2026-12-16'))) like '%unverified_overrides[0]%',
   'B14 seed_catalog refuses an override whose products are not slugs');
+select ok(pg_temp.seed_err(jsonb_build_array(pg_temp.orow('CVE-2026-96001', array['u216p1'], E'\t\r\n '))) like '%unverified_overrides[0]%',
+  'B16 seed_catalog refuses an override whose evidence is only tabs, line breaks and spaces (as the lint does)');
 select is(pg_temp.orows(), '(none)', 'B15 the refused seeds wrote no row');
 
 -- ------------------------------------------------------- seed_catalog writes
@@ -228,9 +232,17 @@ language sql as $$
       || ' ' || coalesce((select payload->>'normalizer_version' from public.jobs
                            where dedup_key = 'renormalize_cve:' || cve and status = 'pending'), '-')
 $$;
+-- As a worker re-parse would leave them: version 7, and the override rule on an entry whose
+-- product its CVE's row lists (else the seed's drift check would mark them again).
 create function pg_temp.reset_vers() returns void
 language sql as $$
-  update public.affected_entries set normalizer_version = '7' where cve_id like 'CVE-2026-9602_';
+  update public.affected_entries e
+     set normalizer_version = '7',
+         rules = case when exists (select 1 from public.unverified_overrides o
+                                    where o.cve_id = e.cve_id and e.product_id = any (o.product_ids))
+                      then '[{"kind": "unspecified"}, {"kind": "unparsed", "status": "unknown", "parser": "u2-16:override", "raw": {}}]'::jsonb
+                      else '[{"kind": "unspecified"}]'::jsonb end
+   where cve_id like 'CVE-2026-9602_';
   delete from public.jobs where dedup_key like 'renormalize_cve:CVE-2026-9602_';
 $$;
 
@@ -319,6 +331,81 @@ $$;
 select ok(pg_temp.before('public.seed_catalog(jsonb, text[])', 'insert into public.unverified_overrides', 'pg_advisory_xact_lock(24001)')
       and pg_temp.before('public.seed_catalog(jsonb, text[])', 'pg_advisory_xact_lock(24001)', 'set normalizer_version = ''unverified_override'''),
   'R5 seed_catalog takes the attribution lock after its override row writes and before it marks records');
+
+-- ----------------------------------------- drift check (an unchanged row, entries that disagree)
+
+-- The override rule is written at parse time by product, so an alias edit (its trigger re-maps
+-- stored entries with no re-parse) or a re-parse by a worker older than 0026 can leave a listed
+-- CVE's entry without it. Every seed marks and queues such a record, even with no row change.
+-- 96040: an entry whose product string has no alias yet (product null). 96041: an entry on an
+-- unlisted product that carries the rule. 96042: an entry on a listed product with the rule (the
+-- control). 96043: an entry on a listed product without the rule, at version 8 (an old worker's
+-- re-parse after an early seed). 96044: in both lists (see D6).
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+select c, 'since_2024', '{}'::jsonb, repeat('a', 64)
+  from (values ('CVE-2026-96040'), ('CVE-2026-96041'), ('CVE-2026-96042'), ('CVE-2026-96043'), ('CVE-2026-96044')) x (c);
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     rules, normalizer_version, entry_sha256)
+values ('CVE-2026-96040', 'cna', 'U216', 'U216 Moved', pg_temp.vid('u216v'), null, '[]'::jsonb, '7', repeat('b', 64)),
+       ('CVE-2026-96041', 'cna', 'U216', 'U216 P3', pg_temp.vid('u216v'), pg_temp.pid('u216p3'), '[]'::jsonb, '7', repeat('b', 64)),
+       ('CVE-2026-96042', 'cna', 'U216', 'U216 P1', pg_temp.vid('u216v'), pg_temp.pid('u216p1'), '[]'::jsonb, '7', repeat('b', 64)),
+       ('CVE-2026-96043', 'cna', 'U216', 'U216 P1', pg_temp.vid('u216v'), pg_temp.pid('u216p1'), '[]'::jsonb, '8', repeat('b', 64)),
+       ('CVE-2026-96044', 'cna', 'U216', 'U216 P1', pg_temp.vid('u216v'), pg_temp.pid('u216p1'), '[]'::jsonb, '7', repeat('b', 64));
+
+create function pg_temp.drows() returns jsonb
+language sql as $$
+  select jsonb_build_array(pg_temp.orow('CVE-2026-96040', array['u216p1']), pg_temp.orow('CVE-2026-96041', array['u216p1']),
+                           pg_temp.orow('CVE-2026-96042', array['u216p1']), pg_temp.orow('CVE-2026-96043', array['u216p1']))
+$$;
+-- The entries as a re-parse under the rows would leave them, but with the stated faults.
+create function pg_temp.reset_drift() returns void
+language sql as $$
+  update public.affected_entries
+     set normalizer_version = case cve_id when 'CVE-2026-96043' then '8' else '7' end,
+         rules = case when cve_id in ('CVE-2026-96041', 'CVE-2026-96042')
+                      then '[{"kind": "unspecified"}, {"kind": "unparsed", "status": "unknown", "parser": "u2-16:override", "raw": {}}]'::jsonb
+                      else '[{"kind": "unspecified"}]'::jsonb end
+   where cve_id like 'CVE-2026-9604_';
+  delete from public.jobs where dedup_key like 'renormalize_cve:CVE-2026-9604_';
+$$;
+-- Entry versions of a CVE, and 'job' if it has a pending renormalize_cve job ('-' if not).
+create function pg_temp.mq(cve text) returns text
+language sql as $$
+  select coalesce((select string_agg(distinct normalizer_version, ',') from public.affected_entries where cve_id = cve), '(none)')
+      || ' ' || case when exists (select 1 from public.jobs where dedup_key = 'renormalize_cve:' || cve and status = 'pending')
+                     then 'job' else '-' end
+$$;
+-- The test catalog with one more alias on u216p1.
+create function pg_temp.cat_alias(rows_v jsonb, product_string text) returns jsonb
+language sql as $$
+  select jsonb_insert(pg_temp.cat(rows_v), '{0,products,0,aliases,0}',
+                      jsonb_build_object('source', 'cna', 'vendor', 'U216', 'product', product_string), true)
+$$;
+
+select is(pg_temp.seed(pg_temp.drows()), 'ok', 'D0 a seed writes the drift rows');
+select pg_temp.reset_drift();
+select is(pg_temp.state(format('select public.seed_catalog(%L::jsonb)', pg_temp.cat_alias(pg_temp.drows(), 'U216 Moved'))), 'ok',
+  'D1 the same rows with a new alias that maps 96040''s entry to the listed product seed');
+select is((select product_id from public.affected_entries where cve_id = 'CVE-2026-96040'), pg_temp.pid('u216p1'),
+  'D2 the alias moved 96040''s stored entry onto the listed product (no re-parse)');
+select is(pg_temp.mq('CVE-2026-96040'), 'unverified_override job',
+  'D3 an entry moved onto a listed product without the rule is marked and queued, with no row change');
+select is(pg_temp.mq('CVE-2026-96041'), 'unverified_override job',
+  'D4 an entry on a product the row does not list that carries the rule is marked and queued');
+select is(pg_temp.mq('CVE-2026-96043'), 'unverified_override job',
+  'D5 an entry on a listed product re-parsed without the rule (an old worker) is marked and queued by a later seed');
+select is(pg_temp.mq('CVE-2026-96042'), '7 -', 'D6 an entry that agrees with its row is not marked or queued');
+
+-- 96044 changes in both lists in one seed: the attribution marker wins and one job is queued.
+select is(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
+          jsonb_set(pg_temp.cat(jsonb_build_array(pg_temp.orow('CVE-2026-96044', array['u216p1']))), '{0,kev_attributions}',
+                    jsonb_build_array(jsonb_build_object('cve_id', 'CVE-2026-96044', 'assigner_org_id', '11111111-1111-4111-8111-111111111111',
+                      'cna_vendor', 'n/a', 'cna_product', 'n/a', 'products', jsonb_build_array('u216p1'), 'basis', 'U216 Vendor',
+                      'reviewed', '2026-12-16'))))), 'ok',
+  'D7 a seed adds an attribution row and an override row for the same CVE');
+select is(pg_temp.mq('CVE-2026-96044'), 'kev_attribution job', 'D8 a CVE in both lists keeps the attribution marker');
+select is((select count(*)::int from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-96044' and status = 'pending'), 1,
+  'D9 a CVE in both lists gets one renormalize_cve job');
 
 select * from finish();
 rollback;

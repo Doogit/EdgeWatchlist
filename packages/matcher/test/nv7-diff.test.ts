@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { CnaAffected } from "../src/types.ts";
-import { compare, type DiffRecord, prng, randomRecord, type Violation } from "./nv7-diff.ts";
+import { compare, type DiffRecord, installedFor, prng, randomRecord, type Violation } from "./nv7-diff.ts";
 import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
 import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
 import { evaluate as e8 } from "../src/evaluate.ts";
@@ -349,4 +349,37 @@ test("(+) U2.16 override on every entry: no verdict is clearer than the snapshot
   assert.equal(violations.length, 0, `override: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
   assert.ok(realReached > 0, "no pair of the real overridden records reaches the override rule");
   assert.ok(reached > 1000, `only ${reached} pairs reach the override rule`);
+});
+
+// U2.16 review r1: the same records, src/ without the option against src/ with it. The rule keeps every affected
+// verdict (it never clears an affected version) and never makes a verdict clearer.
+test("(+) U2.16 override on every entry: src/ keeps every affected verdict it gives without the option, and is never clearer", () => {
+  const records: DiffRecord[] = [...realOverridden];
+  for (const seed of OVERRIDE_SEEDS) {
+    const r = prng(seed);
+    for (let i = 0; i < RECORDS_PER_SEED; i++) records.push({ ...randomRecord(r), override: true });
+  }
+  const bad: string[] = [];
+  let affected = 0;
+  for (const rec of records) {
+    const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
+    let off: ReturnType<typeof n8>[];
+    let on: ReturnType<typeof n8>[];
+    try {
+      off = rec.entries.map((e) => n8(e, opts));
+      on = rec.entries.map((e) => n8(e, { ...opts, override: true }));
+    } catch {
+      continue; // a record src/ cannot normalise is the snapshot run's concern, not this one's
+    }
+    for (const version of installedFor(rec)) {
+      const installed = { version, versionPattern: "^.+$" };
+      const a = e8(off, installed).status;
+      const b = e8(on, installed).status;
+      if (a === "affected") affected++;
+      const clearer = (b === "not_affected" || b === "not_listed") && a !== b;
+      if ((a === "affected" && b !== "affected") || clearer) bad.push(`${rec.entries[0].vendor}/${rec.entries[0].product} ${version}: ${a} -> ${b}`);
+    }
+  }
+  assert.deepEqual(bad.slice(0, 20), [], `${bad.length} pairs changed the wrong way`);
+  assert.ok(affected > 1000, `only ${affected} affected pairs compared`);
 });
