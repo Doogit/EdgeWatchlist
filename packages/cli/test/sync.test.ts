@@ -424,6 +424,43 @@ Deno.test("(-) a 404 that persists after the index refetch is a mismatch: vendor
   });
 });
 
+// Supabase Storage answers a missing object with HTTP 400 (NoSuchKey), not 404: the CLI treats both as not found.
+Deno.test("(+) a 400 (Storage's missing object) on a hashed file refetches index.json exactly once and uses the newer index", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const c = sample.catalog();
+    c.note = "published then replaced";
+    const gone = await entryFor("catalog", "catalog", encode(c));
+    const first = encode(indexWith(1, [gone]));
+    const second = encode(indexWith(2));
+    host.overrides.set(INDEX, (n) => new Response(n === 0 ? first : second));
+    host.overrides.set(gone.path, () => new Response('{"error":"not_found","message":"Object not found"}', { status: 400 }));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.equal(host.gets(INDEX), 2, "index.json fetched exactly twice");
+    assert.equal(host.gets(gone.path), 1);
+    await assertHolds(store, baseFiles());
+    assert.equal(readLocalIndex(store)?.seq, 2);
+  });
+});
+
+Deno.test("(-) a 400 that persists after the index refetch is a mismatch: vendor out of sync, index fetched exactly twice", async () => {
+  await withDir(async (_dir, store) => {
+    const host = await Host.fromFixtures();
+    const forti = must(baseFiles().find((f) => f.name === "fortinet"));
+    host.overrides.set(forti.path, () => new Response("no", { status: 400 }));
+    const r = await sync(store, deps(host));
+    ok(r);
+    assert.deepEqual(r.outOfSync, ["fortinet"]);
+    assert.equal(host.gets(INDEX), 2);
+    assert.equal(host.gets(forti.path), 2, "once per index, no more");
+    await assertHolds(
+      store,
+      baseFiles().filter((f) => f.name !== "fortinet"),
+    );
+  });
+});
+
 Deno.test("(-) a 404 on the catalog that persists after the index refetch: exit 2, index fetched exactly twice", async () => {
   await withDir(async (_dir, store) => {
     const host = await Host.fromFixtures();
@@ -437,9 +474,10 @@ Deno.test("(-) a 404 on the catalog that persists after the index refetch: exit 
   });
 });
 
-Deno.test("(-) index.json that cannot be fetched (404, 500, network error): exit 2, nothing written", async () => {
+Deno.test("(-) index.json that cannot be fetched (404, 400, 500, network error): exit 2, nothing written", async () => {
   const answers: [string, () => Response][] = [
     ["404", () => new Response("no", { status: 404 })],
+    ["400", () => new Response("no", { status: 400 })],
     ["500", () => new Response("no", { status: 500 })],
     [
       "network error",
