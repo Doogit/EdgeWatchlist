@@ -2,7 +2,7 @@
 // lives in component state and in a file the user saves and opens themselves. Nothing typed here is sent,
 // put in the address bar or kept by the browser (rule 3, D-68). Every fetched string renders as text (rule 5).
 import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, MAX_DEVICE_FILE_BYTES, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
+import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
 import { pageSyncDeps, type SyncResult, syncWithDeadline } from "./sync.ts";
 
 // About 19 MB today; at the per-request limit's assumed 100 KB/s that is a little over 3 minutes.
@@ -11,7 +11,14 @@ const RECHECK_MS = 60_000; // staleness is checked again each minute while the t
 const OPEN_UP_TO = 10; // a list this short shows each device's CVEs at once; a longer one on opening a device
 const PAGE = 100; // devices shown at once in the list and in the results
 
-type Load = { state: "loading" } | { state: "done"; result: SyncResult };
+/** The page of a list of `length` devices shown for page index `page` (clamped to the last page). */
+export function pageWindow(length: number, page: number): { at: number; start: number; end: number; pages: number } {
+  const pages = Math.max(1, Math.ceil(length / PAGE));
+  const at = Math.min(Math.max(0, page), pages - 1);
+  return { at, start: at * PAGE, end: Math.min(at * PAGE + PAGE, length), pages };
+}
+
+type Load ={ state: "loading" } | { state: "done"; result: SyncResult };
 
 const ORDER: Record<CheckItem["verdict"], number> = { affected: 0, unverified: 1, not_listed: 2, not_affected: 3 };
 const LABEL: Record<CheckItem["verdict"], string> = { affected: "Affected", unverified: "Unverified", not_listed: "Not listed", not_affected: "Not affected" };
@@ -50,16 +57,12 @@ export function CheckPage() {
   const result = load.state === "done" ? load.result : null;
   // A long list is shown a page at a time, so typing redraws at most PAGE rows; the check and counts cover every row.
   const [page, setPage] = useState(0);
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
-  const at = Math.min(page, pages - 1);
-  const start = at * PAGE;
+  const { at, start, pages } = pageWindow(rows.length, page);
   // Deferred, so typing in a long list stays responsive while the check and results catch up.
   const checkRows = useDeferredValue(rows);
-  // One item cache per downloaded result, so an edit evaluates only a product and version not seen before.
-  const cache = useMemo<ItemCache>(() => {
-    void result;
-    return new Map();
-  }, [result]);
+  // Items kept between checks, so an edit evaluates only a product and version not seen before; checkDevices
+  // empties it whenever the downloaded result changes.
+  const cache = useRef<ItemCache>(newItemCache()).current;
   const checked = useMemo(() => (result ? checkDevices(result, checkRows, () => new Date(), cache) : null), [result, checkRows, cache]);
   const shown = useMemo(() => checked?.devices.slice(start, start + PAGE), [checked, start]); // stable, so Results stays memoised
   // Each tick rechecks staleness only and swaps that line in; the device check does not run again.
@@ -106,6 +109,7 @@ export function CheckPage() {
       return;
     }
     setRows(opened.devices);
+    setPage(0);
     setFileNotes(opened.rejected.map((r) => `Entry ${r.position} of the file was not read: ${r.reason}.`));
   };
 
@@ -298,14 +302,19 @@ export const Results = memo(function Results({
   return (
     <>
       <h2>Results</h2>
+      {total > devices.length && (
+        <p>
+          Showing devices {first + 1} to {first + devices.length} of {total}; the counts cover every device.
+        </p>
+      )}
       <p>
         {counts.affected} affected, {counts.unverified} unverified, {counts.not_listed} not listed, {counts.not_affected} not affected. Unverified means the page
         could not decide: check the vendor's advisory.
       </p>
       {total > OPEN_UP_TO && <p>Open a device to see its CVEs.</p>}
       {devices.map((d, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: one result per row, in list order
-        <DeviceResult key={first + i} d={d} startOpen={total <= OPEN_UP_TO} />
+        // biome-ignore lint/suspicious/noArrayIndexKey: keyed by position and row, so a moved or changed device does not inherit another's open state
+        <DeviceResult key={`${first + i}\0${d.row.vendor}\0${d.row.product}\0${d.row.version}\0${d.row.name ?? ""}`} d={d} startOpen={total <= OPEN_UP_TO} />
       ))}
     </>
   );

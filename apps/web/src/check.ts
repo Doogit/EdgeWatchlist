@@ -309,14 +309,19 @@ export function staleWarning(index: Pick<PublishedIndex, "status">, now: () => D
   return null;
 }
 
-/** Items by vendor, product and version. Valid only with the one SyncResult it was filled from. */
-export type ItemCache = Map<string, CheckItem[]>;
+/** Items by vendor, product and version, with the one SyncResult they were computed from. */
+export type ItemCache = { from: SyncResult | null; items: Map<string, CheckItem[]> };
+export const newItemCache = (): ItemCache => ({ from: null, items: new Map() });
 
 /**
  * `cache` lets the page keep items between checks of the same sync result, so editing one row evaluates only
- * that row; the page makes a new one whenever the result changes.
+ * that row. Given another sync result, the cache is emptied first, so its items never outlive their data.
  */
-export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Date, cache: ItemCache = new Map()): CheckResult {
+export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Date, cache: ItemCache = newItemCache()): CheckResult {
+  if (cache.from !== sync) {
+    cache.items.clear();
+    cache.from = sync;
+  }
   const devices: CheckDevice[] = [];
   const warnings: string[] = [];
   const add = (d: Omit<CheckDevice, "counts" | "catalogReason" | "catalogVendor" | "catalogProduct"> & Partial<CheckDevice>) => {
@@ -351,7 +356,7 @@ export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Dat
 
   const compiled = new Map<Product, Compiled>();
   const vendorData = new Map<string, VendorData>();
-  const itemCache = cache;
+  const itemCache = cache.items;
   for (const raw of rows) {
     const problem = rowProblem(raw);
     if (problem) {
