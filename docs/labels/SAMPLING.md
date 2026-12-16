@@ -36,6 +36,15 @@ The loose product match let in a wrong vendor product once (CVE-2024-45319, SMA 
 - ubiquiti: CVE-2026-21633, CVE-2026-77537, CVE-2026-56842, CVE-2026-116838, CVE-2026-34911, CVE-2024-42025, CVE-2026-77556, CVE-2025-52665, CVE-2026-132802, CVE-2025-24292, CVE-2026-132805, CVE-2026-77533, CVE-2026-77543, CVE-2026-110457, CVE-2026-54404
 - watchguard: CVE-2026-78616, CVE-2025-13937, CVE-2026-138722, CVE-2026-142041, CVE-2026-4266, CVE-2025-1071, CVE-2026-126037, CVE-2026-78103, CVE-2025-13936, CVE-2026-13053, CVE-2026-78498, CVE-2026-138719, CVE-2026-142039, CVE-2026-86131, CVE-2026-78010
 
+## U2.13c top-up draw
+
+Drawn 2026-12-16, before any U2.13c label was written, without reading or running the matcher, its fixtures or any matcher output.
+
+- Same source release, window and attribution rule as above, applied to the catalog in this branch. The catalog has gained products and aliases since 2026-12-04, so the pools are larger and the U2.13a draw cannot be replayed with it (it reproduces only with the catalog of that date).
+- New seed 20261216. The CVE ids drawn for U2.13a (`candidates.json`) are taken out of each pool before the shuffle. Keep the first 45 per vendor (all if fewer).
+- Reproduce: `node docs/labels/sample-candidates.mjs <extracted cves/ dir> <out.json> cve_2026-12-04_1800Z 2026-12-04_all_CVEs_at_midnight.zip.zip 45 20261216 docs/labels/candidates.json`. The output is `candidates-u2-13c.json`.
+- Labelling order (D-45 top-up): within each vendor's sampled order, edge products first; then, for cisco and watchguard, records that give a fixed version, so the set gains `not_affected` labels. Target 20 `affected` labels per vendor. A vendor that runs out of usable candidates is noted, not padded.
+
 ## Labelling rule for the next stage
 
 - Labellers walk each vendor's candidates in the order above.
