@@ -44,21 +44,40 @@ export type Source = { path: string; text: string };
 // The text with every comment and the contents of every string, template or regular expression
 // literal replaced by spaces, line breaks kept, so line numbers still match. The code inside a
 // template's `${...}` is kept. A `/` opens a regular expression after an operator, an opening
-// bracket, a comma, a semicolon or a keyword such as `return`; after `++`, `--`, `)`, `]`, `}`, a
-// name, a number or a literal it divides. (`}` is ambiguous: a regular expression right after a block
-// is read as division, which leaves its text as code, so the lint may flag it, never skip code.)
+// bracket, a comma, a semicolon or a keyword such as `return`; after `++`, `--`, `]`, a name, a number
+// or a literal it divides. After `)` or `}` it depends on the bracket (review r3 adversary-3, U4.11c):
+// the `)` of `if (...)`, `while (...)`, `for (...)` or `with (...)` and the `}` that ends a block are
+// followed by a statement, so a regular expression; any other `)` or `}` (a call, a group, an object
+// literal) by division. A `{` is a block at the start, after `)`, `=>`, `;`, `{`, `}` or a name that is
+// not an operator keyword (`else`, `try`, a class name), and an object literal elsewhere.
 export function codeOnly(text: string): string {
   const blank = (s: string) => s.replace(/[^\n]/g, " ");
   let out = "";
-  const regexCanStart = (): boolean => {
+  // For each open bracket, whether a regular expression may follow its close; and the indexes in out
+  // of the closes after which one may.
+  const open: boolean[] = [];
+  const regexAfter = new Set<number>();
+  const EXPR_WORD = /^(return|typeof|case|do|else|in|of|void|delete|throw|new|yield|await|instanceof)$/;
+  // The last character of out that is not white space (its index, or -1), and the name ending there.
+  const before = (): { k: number; p: string; word: string } => {
     let k = out.length - 1;
     while (k >= 0 && /\s/.test(out[k])) k--;
+    const word = k < 0 ? "" : (/[\w$]+$/.exec(out.slice(Math.max(0, k - 11), k + 1))?.[0] ?? "");
+    return { k, p: k < 0 ? "" : out[k], word };
+  };
+  const regexCanStart = (): boolean => {
+    const { k, p, word } = before();
     if (k < 0) return true;
-    const p = out[k];
     if ((p === "+" || p === "-") && out[k - 1] === p) return false;
+    if (p === ")" || p === "}") return regexAfter.has(k);
     if ("=(,:[!&|?{;+-*%<>~^".includes(p)) return true;
-    const word = /[\w$]+$/.exec(out.slice(Math.max(0, k - 11), k + 1))?.[0] ?? "";
-    return /^(return|typeof|case|do|else|in|of|void|delete|throw|new|yield|await|instanceof)$/.test(word);
+    return EXPR_WORD.test(word);
+  };
+  const isBlock = (): boolean => {
+    const { k, p, word } = before();
+    if (k < 0 || ");{}".includes(p) || (p === ">" && out[k - 1] === "=")) return true;
+    if (/^(else|do|try|finally)$/.test(word)) return true;
+    return word !== "" && !/^\d/.test(word) && !EXPR_WORD.test(word);
   };
   // Copies code from i; inside a `${...}` it stops at the closing brace and returns its index.
   const code = (start: number, inTemplate: boolean): number => {
@@ -90,6 +109,10 @@ export function codeOnly(text: string): string {
         out += c + blank(text.slice(i + 1, j)) + (text[j] === c ? c : "");
         i = text[j] === c ? j + 1 : j;
       } else {
+        if (c === "(") open.push(/^(if|while|for|with)$/.test(before().word));
+        else if (c === "{") open.push(isBlock());
+        else if (c === "[") open.push(false);
+        else if ((c === ")" || c === "}" || c === "]") && open.pop()) regexAfter.add(out.length);
         out += c;
         i++;
       }

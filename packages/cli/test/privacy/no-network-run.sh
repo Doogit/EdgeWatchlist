@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # U4.11a: run the CLI inside a fresh network namespace that has no network (Linux; needs sudo,
 # unshare, setpriv, ip and strace; CI runs it, never on Windows). The step fails if the namespace has
-# any route or any link but lo, if the CLI makes any IPv4, IPv6 or Unix-socket connect or send (strace), or if a
+# any route or any link but lo, if the CLI makes any IPv4, IPv6 or Unix-socket connect or send (strace), if it
+# attempts a write outside its own folders (Deno's permission audit log, U4.11c), or if a
 # command's exit code or output is not what the commands document.
 # Usage, from the repo root: bash packages/cli/test/privacy/no-network-run.sh
 # Inside the namespace the CLI gets --allow-net, as the shipped binary will: here the namespace is
-# the guard, not Deno's permissions. It runs as the calling user, not root.
+# the guard, not Deno's permissions. Its --allow-write is scoped to the folders each run needs. It runs as the calling user, not root.
 set -euo pipefail
 
 if [ "${1:-}" != --inside ]; then
@@ -66,16 +67,25 @@ echo "connect canaries (AF_INET, AF_UNIX): recorded"
 
 # 2. The CLI, as the calling user, with a clean environment. HOME is cli_home (the caller's, unless a
 # case below gives the CLI a machine of its own).
+# U4.11c: each run may write only the CLI's own data, state and config folders under cli_home, plus
+# cli_extra (a --state-dir a case passes). Deno's permission audit log records every write the CLI
+# attempts, granted or denied and whatever API made it (a member bound at load time, node:fs), and
+# audit-writes.ts fails the run on any write outside those folders, and on any run or ffi check.
 fail=0
 cli_home=$home
+cli_extra=
+audit=$(mktemp)
+chown "$uid:$gid" "$audit"
 run_cli() { # expected-exit expected-output-fragment args...
   local want=$1 expect=$2 status=0 out
   shift 2
+  local dirs="$cli_home/.local/share/edge-watchlist,$cli_home/.local/state/edge-watchlist,$cli_home/.config/edge-watchlist${cli_extra:+,$cli_extra}"
+  : > "$audit"
   out=$(strace -f -qq -e trace=connect,sendto,sendmsg,sendmmsg -o "$trace" \
     setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
-    env -i HOME="$cli_home" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 \
+    env -i HOME="$cli_home" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 DENO_AUDIT_PERMISSIONS="$audit" \
     timeout 60 "$deno_bin" run --config "$root/packages/cli/deno.json" \
-    --allow-net --allow-read --allow-write \
+    --allow-net --allow-read --allow-write="$dirs" \
     --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME \
     "$root/packages/cli/src/main.ts" "$@" 2>&1) || status=$?
   local verdict=ok
@@ -91,6 +101,16 @@ run_cli() { # expected-exit expected-output-fragment args...
     fail=1
     echo "the CLI tried to reach the network or a local socket:"
     printf '%s\n' "$hits"
+  fi
+  local writes
+  if ! writes=$(setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
+    env -i HOME="$home" PATH=/usr/bin:/bin NO_COLOR=1 DENO_NO_UPDATE_CHECK=1 \
+    timeout 60 "$deno_bin" run --config "$root/packages/cli/deno.json" --cached-only --allow-read="$audit" \
+    "$root/packages/cli/test/privacy/audit-writes.ts" "$audit" "$root" "$dirs" 2>&1); then
+    verdict=FAIL
+    fail=1
+    echo "the CLI's permission audit log:"
+    printf '%s\n' "$writes"
   fi
   echo "cli $*: exit $status (want $want) -> $verdict"
 }
@@ -126,7 +146,9 @@ seed='{"schema_version":"1.0","client":"Acme","client_key":"acme","updated_at":"
 printf '%s\n' "$seed" > "$state_dir/acme.json"
 chown "$uid:$gid" "$state_dir/acme.json"
 chmod 600 "$state_dir/acme.json"
+cli_extra=$state_dir
 run_cli 0 "Acknowledged CVE-2025-0001" --state-dir "$state_dir" ack Acme fw-01 CVE-2025-0001
+cli_extra=
 [ -f "$state_dir/acme.json.bak" ] || { echo "no-network run: ack wrote no .bak" >&2; fail=1; }
 rm -f "$state_dir"/acme.json "$state_dir"/acme.json.bak
 rmdir "$state_dir"
@@ -157,10 +179,13 @@ stamp=$(mktemp)
 cli_home=$machine
 run_cli 0 "Output: $check_state/output (4 files)." check --inventory "$inventory"
 cli_home=$home
+# The audit log was on: it holds the output writes (so an empty log cannot pass for a clean one).
+grep -qF "\"permission\":\"write\",\"value\":\"$check_state/output/" "$audit" \
+  || { echo "no-network run: the permission audit log holds no output write; was it on?" >&2; fail=1; }
 ls "$check_state"/output/*.json "$check_state"/output/*.csv >/dev/null \
   || { echo "no-network run: check wrote no per-client output" >&2; fail=1; }
 leaks=$({ grep -rlis -- "$canary" "$machine" || true
-  find /tmp /var/tmp "$root" -xdev -type f -newer "$stamp" ! -path "$machine/*" ! -path "$trace" -exec grep -lis -- "$canary" {} + 2>/dev/null || true
+  find /tmp /var/tmp "$root" -xdev -type f -newer "$stamp" ! -path "$machine/*" ! -path "$trace" ! -path "$audit" -exec grep -lis -- "$canary" {} + 2>/dev/null || true
   find /tmp /var/tmp "$root" -xdev -newer "$stamp" ! -path "$machine/*" -iname "*$canary*" -print 2>/dev/null || true
   find "$machine" -iname "*$canary*" -print; } | grep -v -e "^$check_state/" -e "^$inventory\$" || true)
 if [ -n "$leaks" ]; then
@@ -169,6 +194,6 @@ if [ -n "$leaks" ]; then
   fail=1
 fi
 grep -rqis -- "$canary" "$check_state" || { echo "no-network run: the canary is not in the state folder; the check did not run on it" >&2; fail=1; }
-rm -f "$stamp"
+rm -f "$stamp" "$audit"
 echo "check CSV in, results out: canary only in the state folder -> $([ -z "$leaks" ] && echo ok || echo FAIL)"
 exit "$fail"
