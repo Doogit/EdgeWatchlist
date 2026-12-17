@@ -3,8 +3,9 @@
 //
 //   npx tsx scripts/desc-check.ts   (weekly.yml, job desc-check; contents: read, no secret)
 //
-// STUB (tests first). The tests in test/desc-check.test.ts define the behaviour; every function below throws until
-// the build pass implements it. Contracts:
+// The check is never in the verdict path: nothing in packages/ imports it, and it reads no NVD data. It reads only
+// public files (the published index and vendor files, cvelistV5 raw records, the catalog in the checkout) and writes
+// only stdout and $GITHUB_STEP_SUMMARY. Contracts:
 //
 // - cvelistUrl(id): the raw cvelistV5 URL on `main`, `<CVELIST_BASE>/<year>/<n>xxx/<id>.json` (n = the id's number
 //   without its last three digits). Throws on a malformed id.
@@ -48,7 +49,9 @@
 //   `ack unused ...`, `pending publish ...` and `override fail ...` lines. Every printed field goes through
 //   ops-check's sanitize. No description, `affected` text or ack note is ever printed. `summary` is markdown with
 //   per-vendor counts of each result and reason, and names each failing class.
-import { realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { sanitize } from "./ops-check.ts";
 
@@ -194,41 +197,823 @@ export interface RunResult {
   overrides: OverrideCheck[];
 }
 
-export function cvelistUrl(_cveId: string): string {
-  throw new Error("not implemented");
+const CVE_ID = /^CVE-(\d{4})-(\d{4,})$/;
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const DAY_MS = 86_400_000;
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+
+export function cvelistUrl(cveId: string): string {
+  const m = CVE_ID.exec(cveId);
+  if (!m) throw new Error("malformed CVE id");
+  return `${CVELIST_BASE}/${m[1]}/${m[2].slice(0, -3)}xxx/${cveId}.json`;
 }
 
-export function gitLogArgs(_vendor: string, _cveId: string): string[] {
-  throw new Error("not implemented");
+export function gitLogArgs(vendor: string, cveId: string): string[] {
+  if (!SLUG.test(vendor)) throw new Error("vendor is not a plain slug");
+  if (!CVE_ID.test(cveId)) throw new Error("malformed CVE id");
+  return ["log", "-1", "--first-parent", `-S${cveId}`, "--format=%cI", "--", `catalog/vendors/${vendor}.json`];
 }
 
-export function findNames(_desc: string, _names: readonly string[]): Array<{ name: string; start: number; end: number }> {
-  throw new Error("not implemented");
+// ---------- versions (analyze.js) ----------
+const BIG = 1e9;
+function toks(s: unknown): VersionTokens | null {
+  if (s == null) return null;
+  let t = String(s).trim();
+  t = t.replace(/^(?:SonicOSv?|SonicOS|QTS|QuTS hero|QuTScloud|version|v)\s*/i, "");
+  t = t.replace(/^[vhc](?=\d)/i, "");
+  t = t.replace(/\bbuild\b/gi, " ");
+  t = t.replace(/\(build[^)]*\)/gi, " ");
+  const out: VersionTokens = [];
+  for (const m of t.matchAll(/\d+|[A-Za-z]+/g)) {
+    const x = m[0];
+    if (/^\d+$/.test(x)) out.push(+x);
+    else if (/^x$/i.test(x)) out.push("x");
+    else out.push(x.toLowerCase());
+  }
+  if (!out.length || typeof out[0] !== "number") return null;
+  return out;
+}
+function cmp(a: VersionTokens, b: VersionTokens): number {
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    let x = a[i];
+    let y = b[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    if (x === "x") x = 0;
+    if (y === "x") y = 0;
+    if (x === y) continue;
+    const xn = typeof x === "number";
+    const yn = typeof y === "number";
+    if (xn && yn) return x < y ? -1 : 1;
+    if (xn !== yn) return xn ? 1 : -1; // letters sort before numbers
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+const vstr = (t: VersionTokens): string => t.join(".");
+// The SonicWall three-part train (analyze.js TRAIN3) is not needed: only PARSER_VENDORS are parsed.
+const trainOf = (t: VersionTokens): number[] =>
+  t.map((x) => (x === "x" ? 0 : x)).filter((x): x is number => typeof x === "number").slice(0, 2);
+function trainStart(t: VersionTokens): VersionTokens {
+  const tr = trainOf(t);
+  return tr.length === 2 ? [tr[0], tr[1], 0] : [tr[0], 0, 0];
+}
+function trainEnd(t: VersionTokens): VersionTokens {
+  const tr = trainOf(t);
+  return tr.length === 2 ? [tr[0], tr[1], BIG] : [tr[0], BIG];
+}
+function pred(t: VersionTokens): VersionTokens | null {
+  // predecessor only when the last numeric part is > 0 (e.g. 7.2.5 -> 7.2.4); else unknown
+  const c = t.slice();
+  let i = c.length - 1;
+  while (i >= 0 && typeof c[i] !== "number") i--;
+  if (i < 1 || c[i] === 0) return null;
+  c[i] = (c[i] as number) - 1;
+  return c.slice(0, i + 1);
+}
+interface Span {
+  lo: VersionTokens | null;
+  hi: VersionTokens | null;
+  hiInclusive: boolean;
+}
+const inR = (v: VersionTokens, r: Span): boolean =>
+  (r.lo == null || cmp(v, r.lo) >= 0) && (r.hi == null || (r.hiInclusive ? cmp(v, r.hi) <= 0 : cmp(v, r.hi) < 0));
+
+// ---------- CNA data (analyze.js) ----------
+interface DataRange extends Span {
+  status: "affected" | "unaffected" | "unknown";
+  exact?: boolean;
+}
+interface CnaItem {
+  vendor: string;
+  product: string;
+  defaultStatus: unknown;
+  versions: unknown[];
+}
+const EARLIER = /\s*(?:and|or)\s+(?:earlier|older|below|prior|lower)(?:\s+versions?)?\s*$/i;
+function dataItem(item: unknown): DataRange | null {
+  if (!isObj(item)) return null;
+  const st = item.status === "unaffected" ? "unaffected" : item.status === "affected" ? "affected" : "unknown";
+  const v = (typeof item.version === "string" ? item.version : item.version == null ? "" : String(item.version)).trim();
+  const lt = item.lessThan != null ? String(item.lessThan).trim() : null;
+  const le = item.lessThanOrEqual != null ? String(item.lessThanOrEqual).trim() : null;
+  if (/^<=\s*/.test(v) && !lt && !le) {
+    const t = toks(v.replace(/^<=\s*/, ""));
+    return t ? { lo: null, hi: t, hiInclusive: true, status: st } : null;
+  }
+  if (EARLIER.test(v) && !lt && !le) {
+    const t = toks(v.replace(EARLIER, ""));
+    return t ? { lo: trainStart(t), hi: t, hiInclusive: true, status: st } : null;
+  }
+  const lowAny = /^(?:0|\*|-|)$/.test(v);
+  let lo = lowAny ? null : toks(v);
+  if (!lowAny && !lo) return null;
+  if (lt != null || le != null) {
+    const ub = (lt != null ? lt : le) as string;
+    if (ub === "*") return { lo, hi: null, hiInclusive: false, status: st };
+    const hi = toks(ub);
+    if (!hi || hi.includes("x")) return null;
+    if (lo && lt != null && cmp(lo, hi) === 0) {
+      // Ubiquiti equal-bound: affected "X < X" = "before X"; unaffected "X < X" = "X and later"
+      if (st === "unaffected") return { lo, hi: null, hiInclusive: false, status: st };
+      lo = null;
+    }
+    if (lo?.includes("x")) lo = trainStart(lo);
+    return { lo, hi, hiInclusive: lt == null, status: st };
+  }
+  if (lowAny || !lo) return null;
+  if (lo.includes("x")) return { lo: trainStart(lo), hi: trainEnd(lo), hiInclusive: true, status: st };
+  return { lo, hi: lo, hiInclusive: true, status: st, exact: true };
+}
+interface Data {
+  ranges: DataRange[];
+  unparsed: number;
+  defAffected: boolean;
+  exactOnly: boolean;
+}
+function buildData(items: readonly CnaItem[]): Data {
+  const out: Data = { ranges: [], unparsed: 0, defAffected: false, exactOnly: true };
+  for (const a of items) {
+    if (a.defaultStatus === "affected") out.defAffected = true;
+    for (const it of a.versions) {
+      const r = dataItem(it);
+      if (!r) {
+        out.unparsed++;
+        continue;
+      }
+      if (!r.exact) out.exactOnly = false;
+      out.ranges.push(r);
+    }
+  }
+  return out;
+}
+function dataCovers(d: Data, v: VersionTokens): boolean {
+  if (d.ranges.some((r) => r.status === "unaffected" && inR(v, r))) return false;
+  if (d.ranges.some((r) => r.status !== "unaffected" && inR(v, r))) return true;
+  return d.defAffected;
 }
 
-export function parseDescription(_raw: string, _vendor: string): ParsedDescription {
-  throw new Error("not implemented");
+// ---------- description (analyze.js) ----------
+const V = String.raw`[vhc]?\d+(?:\.(?:\d+|x|X))+(?:\(\d+[a-z]?\)[A-Za-z0-9]*)?(?:[-_+][0-9A-Za-z]+)*(?:\s*build\s*\d+)?|[vhc]?\d+\(\d+[a-z]?\)[A-Za-z0-9]*`;
+const PATS: Array<[string, RegExp]> = [
+  ["range", new RegExp(String.raw`(?:from\s+)?(?:versions?\s+)?(${V})\s*(?:through|thru|to|up to and including|up to|until|-|–)\s*(?:versions?\s+)?(${V})`, "gi")],
+  ["allof", new RegExp(String.raw`all\s+versions?\s+of\s+(?:\w+\s+)?(${V}|\d+)`, "gi")],
+  ["all", new RegExp(String.raw`(${V}|\b\d+)(?:\.all|\s+all(?:\s+versions?)?|\s*\(all\s+versions?\))`, "gi")],
+  ["le", new RegExp(String.raw`(${V})(?:\s*\([^)]*\))?\s*(?:and|or|&)\s*(?:below|earlier|prior|older|lower)`, "gi")],
+  ["ge", new RegExp(String.raw`(${V})\s*(?:and|or)\s*(?:later|above|newer|higher|greater)`, "gi")],
+  ["lt", new RegExp(String.raw`(?:before|prior\s+to|earlier\s+than|lower\s+than|older\s+than|below|<)\s*(?:versions?\s+|release\s+)?(${V})`, "gi")],
+  ["lei", new RegExp(String.raw`(?:through|up\s+to\s+and\s+including|up\s+to|<=|until)\s*(?:versions?\s+|release\s+)?(${V})`, "gi")],
+  ["fixedin", new RegExp(String.raw`(?:fixed|patched|resolved|addressed)\s+(?:version\s+is|in(?:\s+version)?|versions?)\s*:?\s*(${V})`, "gi")],
+  ["exact", new RegExp(`(${V})`, "gi")],
+];
+const PAT_RANK = new Map(PATS.map(([k], i) => [k, i]));
+type FixedCtx = "qnap" | "fix" | null;
+
+function parseSeg(seg: string, fixedCtx: FixedCtx): DescItem[] {
+  // collect non-overlapping matches, earliest first, pattern priority on ties
+  const found: Array<{ kind: string; s: number; e: number; m: RegExpMatchArray }> = [];
+  for (const [kind, re] of PATS) {
+    for (const m of seg.matchAll(re)) {
+      const s = m.index ?? 0;
+      found.push({ kind, s, e: s + m[0].length, m });
+    }
+  }
+  found.sort(
+    (a, b) => a.s - b.s || (PAT_RANK.get(a.kind) ?? 0) - (PAT_RANK.get(b.kind) ?? 0) || b.e - b.s - (a.e - a.s),
+  );
+  const taken: Array<[number, number]> = [];
+  const items: DescItem[] = [];
+  for (const f of found) {
+    if (taken.some(([s, e]) => f.s < e && f.e > s)) continue;
+    taken.push([f.s, f.e]);
+    const m = f.m;
+    if (f.kind === "range") {
+      let a = toks(m[1]);
+      let b = toks(m[2]);
+      if (!a || !b) continue;
+      if (cmp(a, b) > 0) [a, b] = [b, a];
+      if (a.includes("x")) a = trainStart(a);
+      items.push({ kind: "range", lo: a, hi: b.includes("x") ? trainEnd(b) : b, hiInclusive: true });
+    } else if (f.kind === "all" || f.kind === "allof") {
+      const a = toks(m[1]) || (/^\d+$/.test(m[1]) ? [+m[1]] : null);
+      if (!a) continue;
+      if (a.length === 1) items.push({ kind: "all", lo: [a[0], 0, 0], hi: [a[0], BIG], hiInclusive: true });
+      else items.push({ kind: "all", lo: trainStart(a), hi: trainEnd(a), hiInclusive: true });
+    } else if (f.kind === "le" || f.kind === "lei") {
+      const a = toks(m[1]);
+      if (!a) continue;
+      items.push({ kind: "le", lo: trainStart(a), hi: a, hiInclusive: true });
+    } else if (f.kind === "lt") {
+      const a = toks(m[1]);
+      if (!a) continue;
+      items.push({ kind: "lt", lo: trainStart(a), hi: a, hiInclusive: false });
+    } else if (f.kind === "ge") {
+      const a = toks(m[1]);
+      if (!a) continue;
+      if (fixedCtx) items.push({ kind: "fixed", lo: trainStart(a), hi: a, hiInclusive: false });
+      else items.push({ kind: "ge", lo: a, hi: null, hiInclusive: false });
+    } else if (f.kind === "fixedin") {
+      const a = toks(m[1]);
+      if (!a) continue;
+      items.push({ kind: "fixed", lo: trainStart(a), hi: a, hiInclusive: false });
+    } else {
+      const a = toks(m[1]);
+      if (!a) continue;
+      if (a.includes("x")) items.push({ kind: "all", lo: trainStart(a), hi: trainEnd(a), hiInclusive: true });
+      else if (
+        fixedCtx !== "qnap" &&
+        a.filter((x) => typeof x === "number").length < 3 &&
+        !/version|release/i.test(seg.slice(Math.max(0, f.s - 12), f.s))
+      )
+        continue; // "TLS 1.0", "802.1", "7.2" with no version word
+      else if (fixedCtx === "qnap") items.push({ kind: "fixed", lo: trainStart(a), hi: a, hiInclusive: false });
+      else items.push({ kind: "exact", lo: a, hi: a, hiInclusive: true });
+    }
+  }
+  return items;
+}
+function testPoints(item: DescItem): VersionTokens[] {
+  const pts: Array<VersionTokens | null> = [];
+  if (item.kind === "exact") pts.push(item.lo);
+  else if (item.kind === "range") pts.push(item.lo, item.hi);
+  else if (item.kind === "all") pts.push(item.lo);
+  else if (item.kind === "le") pts.push(item.hi, item.lo);
+  else if ((item.kind === "lt" || item.kind === "fixed") && item.hi && item.lo) {
+    const p = pred(item.hi);
+    if (p) pts.push(p);
+    if (cmp(item.lo, item.hi) < 0) pts.push(item.lo);
+  } else if (item.kind === "ge") pts.push(item.lo);
+  return pts.filter((p): p is VersionTokens => !!p && (p[0] as number) < BIG && !p.some((x) => x === BIG));
 }
 
-export function evaluateRecord(_input: EvaluateInput): PairResult[] {
-  throw new Error("not implemented");
+// The analyze.js engDesc clean-up, on a description already cut to DESC_MAX_CHARS.
+function engDesc(raw: string): string {
+  const s = raw.replace(/<[^>]+>/g, "\n").replace(/&nbsp;/g, " ");
+  // drop lines/sentences that state what is NOT affected (e.g. QNAP "QTS 5.x, QuTS hero are not affected.")
+  return s
+    .split(/\n|(?<=\.)\s+(?=[A-Z])/)
+    .filter((l) => !/\bnot\s+(?:be\s+)?affected\b/i.test(l))
+    .join("\n")
+    .replace(/\s+/g, " ");
+}
+function cleanDescription(raw: string): { desc: string; truncated: boolean } {
+  const truncated = raw.length > DESC_MAX_CHARS;
+  const cut = truncated ? raw.slice(0, DESC_MAX_CHARS) : raw;
+  return { desc: engDesc(cut).replace(/CVE-\d{4}-\d+/g, " "), truncated };
+}
+function fixedContext(desc: string, vendor: string): FixedCtx {
+  if (vendor === "qnap" && /(?:fixed the vulnerability|following versions?:)/i.test(desc)) return "qnap";
+  return /\b(?:fixed|update|upgrade|mitigation|patched|resolved)\b/i.test(desc) ? "fix" : null;
 }
 
-export function checkOverrides(_input: OverrideInput): OverrideCheck[] {
-  throw new Error("not implemented");
+export function parseDescription(raw: string, vendor: string): ParsedDescription {
+  const { desc, truncated } = cleanDescription(raw);
+  return { items: parseSeg(desc, fixedContext(desc, vendor)), truncated };
 }
 
-export function validateDescAcks(_acks: readonly unknown[]): string[] {
-  throw new Error("not implemented");
+function nameVariants(name: string): string[] {
+  const out = new Set<string>();
+  const n = name.trim();
+  out.add(n);
+  out.add(n.replace(/^(?:SonicWall|Fortinet|Ubiquiti|QNAP|WatchGuard|Netgate|Cisco)\s+/i, ""));
+  out.add(n.replace(/\s+(?:Firmware|Software|Application)$/i, ""));
+  const pf = n.match(/^pfSense\s+(CE|Plus)$/i);
+  if (pf) out.add(pf[1]);
+  return [...out].filter((x) => x.length >= 3);
 }
 
-export async function runDescCheck(_deps: RunDeps): Promise<RunResult> {
-  throw new Error("not implemented");
+export function findNames(desc: string, names: readonly string[]): Array<{ name: string; start: number; end: number }> {
+  const occ: Array<{ name: string; start: number; end: number }> = [];
+  for (const name of names) {
+    const words = name
+      .trim()
+      .split(/[\s-]+/)
+      .filter((w) => w !== "");
+    if (!words.length) continue;
+    const pat = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]*");
+    const re = new RegExp(`(?<![A-Za-z0-9])${pat}(?![A-Za-z0-9-])`, "gi");
+    for (const m of desc.matchAll(re)) {
+      const start = m.index ?? 0;
+      occ.push({ name, start, end: start + m[0].length });
+    }
+  }
+  return occ;
+}
+const STOP =
+  /\b(?:may allow|allows?|could allow|might allow|permits?|enables?|which (?:could|may|allows?)|contains?|is vulnerable|are vulnerable|uses|via|when|if exploited)\b/i;
+
+// ---------- one record ----------
+interface ReadRecord {
+  id: string;
+  cnaDate: string | null;
+  description: string;
+  affected: CnaItem[];
+}
+// The record's CNA parts, or null when it is not a usable published record (fetch-class problem).
+function readRecord(record: unknown): ReadRecord | null {
+  if (!isObj(record) || !isObj(record.cveMetadata) || !isObj(record.containers)) return null;
+  const meta = record.cveMetadata;
+  if (meta.state !== "PUBLISHED" || typeof meta.cveId !== "string") return null;
+  const c = record.containers.cna;
+  if (!isObj(c)) return null;
+  const pm = isObj(c.providerMetadata) ? c.providerMetadata : {};
+  const cnaDate = typeof pm.dateUpdated === "string" ? pm.dateUpdated : null;
+  const ds = Array.isArray(c.descriptions) ? c.descriptions.filter(isObj) : [];
+  const en = ds.find((d) => /^en/i.test(typeof d.lang === "string" ? d.lang : "")) ?? ds[0];
+  const description = en && typeof en.value === "string" ? en.value : "";
+  const affected: CnaItem[] = (Array.isArray(c.affected) ? c.affected : []).filter(isObj).map((a) => ({
+    vendor: typeof a.vendor === "string" ? a.vendor : "",
+    product: typeof a.product === "string" ? a.product : "",
+    defaultStatus: a.defaultStatus,
+    versions: Array.isArray(a.versions) ? a.versions : [],
+  }));
+  return { id: meta.cveId, cnaDate, description, affected };
 }
 
-// Kept referenced so the stub imports what the build pass needs (sanitize is imported, never copied).
-export const _sanitize = sanitize;
+const aliasKey = (s: string): string => s.trim().toLowerCase();
+const isPatterned = (p: CatalogProduct): boolean => typeof p.version_pattern === "string" && p.version_pattern !== "";
+const sortPoints = (pts: VersionTokens[]): string[] => {
+  const seen = new Set<string>();
+  return [...pts].sort(cmp).flatMap((p) => {
+    const s = vstr(p);
+    if (seen.has(s)) return [];
+    seen.add(s);
+    return [s];
+  });
+};
+
+export function evaluateRecord(input: EvaluateInput): PairResult[] {
+  const { vendor, catalog, published, acks } = input;
+  const patterned = new Set(catalog.products.filter(isPatterned).map((p) => p.slug));
+  const entryProducts = new Set(published.entries.map((e) => e.product));
+  const pairs = [...entryProducts].filter((p) => patterned.has(p)).sort();
+  const rec = readRecord(input.record);
+  const base = (product: string) => ({
+    cve: published.id,
+    vendor,
+    product,
+    points: [] as string[],
+    truncated: false,
+    cnaDate: rec?.cnaDate ?? null,
+    publishedUpdatedAt: published.updated_at ?? null,
+  });
+  if (!rec) return pairs.map((p) => ({ ...base(p), result: "not_covered", reason: "fetch" }));
+
+  const overridden = new Set(
+    (catalog.unverified_overrides ?? []).filter((r) => r.cve_id === published.id).flatMap((r) => r.products),
+  );
+  // CNA product string -> slug, by the hosted alias key; only slugs among the published entry products.
+  const aliasToSlug = new Map<string, string>();
+  for (const p of catalog.products) {
+    for (const a of p.aliases ?? []) {
+      if (a.source === "cna" && typeof a.product === "string") aliasToSlug.set(aliasKey(a.product), p.slug);
+    }
+  }
+  const groups = new Map<string, { items: CnaItem[]; names: Set<string> }>();
+  for (const a of rec.affected) {
+    const slug = aliasToSlug.get(aliasKey(a.product));
+    if (slug === undefined || !entryProducts.has(slug)) continue;
+    const g = groups.get(slug) ?? { items: [], names: new Set<string>() };
+    g.items.push(a);
+    g.names.add(a.product);
+    groups.set(slug, g);
+  }
+
+  const { desc, truncated } = cleanDescription(rec.description);
+  // Every product name in the record (mapped or not) splits the description into segments.
+  const nameKey = new Map<string, string>();
+  for (const a of rec.affected) {
+    if (!a.product || /^n\/?a$/i.test(a.product)) continue;
+    for (const v of nameVariants(a.product)) if (!nameKey.has(v)) nameKey.set(v, a.product);
+  }
+  let occ = findNames(desc, [...nameKey.keys()]).map((o) => ({ key: nameKey.get(o.name) as string, s: o.start, e: o.end }));
+  if (vendor === "fortinet") {
+    for (const m of desc.matchAll(/(?<![A-Za-z0-9])Forti[A-Z][A-Za-z0-9]*(?:-[0-9A-Za-z]+)?(?:\s+Cloud)?/g)) {
+      const s = m.index ?? 0;
+      const e = s + m[0].length;
+      if (!occ.some((o) => o.s === s && o.e === e)) occ.push({ key: `__other:${m[0]}`, s, e });
+    }
+  }
+  occ.sort((a, b) => a.s - b.s || b.e - b.s - (a.e - a.s));
+  occ = occ.filter((o, i) => !occ.some((p, j) => j < i && o.s < p.e && o.e > p.s));
+  const fixedCtx = fixedContext(desc, vendor);
+
+  return pairs.map((product): PairResult => {
+    const g = groups.get(product);
+    const points = g ? typeAPoints(g, occ, desc, fixedCtx, groups.size) : null;
+    const pts = points && points !== "no_items" && points !== "data_unparsed" ? points : [];
+    const b = { ...base(product), points: pts, truncated };
+    if (overridden.has(product)) return { ...b, result: "override" };
+    if (!g) return { ...b, result: "not_covered", reason: "mapping" };
+    if (points === "no_items") return { ...b, result: "not_covered", reason: truncated ? "truncated" : "no_version_in_description" };
+    if (points === "data_unparsed") return { ...b, result: "not_covered", reason: "data_unparsed" };
+    if (pts.length) {
+      const ack = acks.find((a) => a.cve === published.id && a.product === product);
+      if (ack && rec.cnaDate !== null && ack.cna_date === rec.cnaDate) return { ...b, result: "acked", ack: "used" };
+      return ack ? { ...b, result: "flag", ack: "void" } : { ...b, result: "flag" };
+    }
+    return truncated ? { ...b, result: "not_covered", reason: "truncated" } : { ...b, result: "clean" };
+  });
+}
+
+// analyze.js type A: description test points the data does not cover, for one mapped product.
+function typeAPoints(
+  g: { items: CnaItem[]; names: Set<string> },
+  occ: Array<{ key: string; s: number; e: number }>,
+  desc: string,
+  fixedCtx: FixedCtx,
+  groupCount: number,
+): string[] | "no_items" | "data_unparsed" {
+  let segs: string[] = [];
+  const mine = occ.filter((o) => g.names.has(o.key));
+  for (const o of mine) {
+    const next = occ.find((q) => q.s >= o.e);
+    let seg = desc.slice(o.e, next ? next.s : desc.length);
+    const sm = seg.search(STOP);
+    if (sm >= 0) seg = seg.slice(0, sm);
+    segs.push(seg);
+  }
+  if (!mine.length && groupCount === 1 && new Set(occ.map((o) => o.key)).size <= 1) segs = [desc];
+  const items = segs.flatMap((s) => parseSeg(s, fixedCtx));
+  if (!items.length) return "no_items";
+  const data = buildData(g.items);
+  if (data.unparsed && !data.ranges.length) return "data_unparsed";
+  const out: VersionTokens[] = [];
+  const seen = new Set<string>();
+  const hasExplicit = items.some((i) => i.kind !== "fixed" && i.kind !== "ge");
+  for (const it of items) {
+    if (it.kind === "ge") continue; // open-ended upward statements: rare, skip
+    if (it.kind === "fixed" && hasExplicit && fixedCtx !== "qnap") continue; // "fixed in" adds no affected versions
+    const lo = it.lo;
+    if (
+      it.kind === "exact" &&
+      lo &&
+      data.ranges.some((d) => d.status !== "unaffected" && d.lo && d.lo.length > lo.length && cmp(d.lo.slice(0, lo.length), lo) === 0)
+    )
+      continue; // 7.0.0.0 vs 7.0.0.0-1
+    for (const pt of testPoints(it)) {
+      // exact-only data: a derived point (a predecessor) of a non-exact item is parser noise
+      if (data.exactOnly && it.kind !== "exact" && it.kind !== "range" && pt !== it.hi && pt !== it.lo) continue;
+      if (dataCovers(data, pt) || seen.has(vstr(pt))) continue;
+      seen.add(vstr(pt));
+      // Every type-A point flags (spec: "flag: one or more type-A points"; panel 2: train-start points are triaged,
+      // not filtered). The scan's candidates.js selection is not applied.
+      out.push(pt);
+    }
+  }
+  return sortPoints(out);
+}
+
+// ---------- overrides (C2) ----------
+export function checkOverrides(input: OverrideInput): OverrideCheck[] {
+  const out: OverrideCheck[] = [];
+  const generated = Date.parse(input.indexGeneratedAt);
+  for (const cat of input.catalogs) {
+    const vendor = cat.vendor.slug;
+    const cves = input.published.get(vendor) ?? [];
+    for (const row of cat.unverified_overrides ?? []) {
+      const pub = cves.find((c) => c.id === row.cve_id);
+      for (const product of row.products) {
+        const ok = pub?.entries.some((e) => e.product === product && e.rules.some((r) => r.parser === OVERRIDE_PARSER));
+        if (ok) {
+          out.push({ vendor, cve: row.cve_id, product, status: "ok" });
+          continue;
+        }
+        const reason = !pub ? "CVE not in the published files" : pub.state !== "published" ? `CVE is ${pub.state}` : "no u2-16:override rule on the product";
+        const commit = input.gitLastChange(vendor, row.cve_id);
+        const at = commit === null ? Number.NaN : Date.parse(commit);
+        const pending =
+          Number.isFinite(at) && Number.isFinite(generated) && at > generated && input.now.getTime() - at <= PENDING_MAX_DAYS * DAY_MS;
+        out.push({ vendor, cve: row.cve_id, product, status: pending ? "pending" : "fail", reason });
+      }
+    }
+  }
+  return out;
+}
+
+// ---------- acks ----------
+const ACK_KEYS = new Set(["cve", "product", "reason", "cna_date", "note"]);
+export function validateDescAcks(acks: readonly unknown[]): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  acks.forEach((a, i) => {
+    const name = `ack ${i}`;
+    if (!isObj(a)) {
+      problems.push(`${name} is not an object`);
+      return;
+    }
+    for (const k of Object.keys(a)) if (!ACK_KEYS.has(k)) problems.push(`${name}: unknown field`);
+    if (typeof a.cve !== "string" || !CVE_ID.test(a.cve)) problems.push(`${name}: bad cve`);
+    if (typeof a.product !== "string" || !SLUG.test(a.product)) problems.push(`${name}: bad product`);
+    if (typeof a.reason !== "string" || !(ACK_REASONS as readonly string[]).includes(a.reason)) problems.push(`${name}: bad reason`);
+    if (typeof a.cna_date !== "string" || !ISO_INSTANT.test(a.cna_date) || !Number.isFinite(Date.parse(a.cna_date))) {
+      problems.push(`${name}: bad cna_date`);
+    }
+    if (
+      typeof a.note !== "string" ||
+      a.note.trim() === "" ||
+      a.note.length > ACK_MAX_NOTE ||
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: a note is one line with no control characters
+      /[\u0000-\u001f\u007f-\u009f]/.test(a.note) ||
+      /\p{Zl}|\p{Zp}/u.test(a.note)
+    ) {
+      problems.push(`${name}: bad note`);
+    }
+    if (typeof a.cve === "string" && typeof a.product === "string") {
+      const key = `${a.cve} ${a.product}`;
+      if (seen.has(key)) problems.push(`${name}: duplicate (cve, product)`);
+      seen.add(key);
+    }
+  });
+  return problems;
+}
+
+// ---------- the run ----------
+type Got = { ok: true; bytes: Uint8Array } | { ok: false; why: string };
+async function fetchOnce(f: FetchLike, url: string, max: number): Promise<Got & { retry?: boolean }> {
+  try {
+    const res = await f(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: false, why: `http ${res.status}`, retry: true };
+    }
+    const len = Number(res.headers.get("content-length"));
+    if (Number.isFinite(len) && len > max) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: false, why: "too large" };
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > max) return { ok: false, why: "too large" };
+    return { ok: true, bytes };
+  } catch {
+    return { ok: false, why: "network error or timeout", retry: true };
+  }
+}
+async function fetchBytes(f: FetchLike, url: string, max: number): Promise<Got> {
+  const first = await fetchOnce(f, url, max);
+  if (first.ok || !first.retry) return first;
+  return fetchOnce(f, url, max);
+}
+const parseJson = (bytes: Uint8Array): unknown => {
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return undefined;
+  }
+};
+
+const DATA_PATH = /^v1\/(?:vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?)\.[0-9a-f]{16}\.json$/;
+
+interface Published {
+  generatedAt: string;
+  byVendor: Map<string, PublishedCve[]>;
+}
+async function readPublished(f: FetchLike, problems: string[]): Promise<Published | null> {
+  const got = await fetchBytes(f, INDEX_URL, MAX_PUBLISHED_BYTES);
+  if (!got.ok) {
+    problems.push(`index.json: ${got.why}`);
+    return null;
+  }
+  const index = parseJson(got.bytes);
+  if (!isObj(index) || typeof index.generated_at !== "string" || !Array.isArray(index.files)) {
+    problems.push("index.json: not a valid index");
+    return null;
+  }
+  const byVendor = new Map<string, PublishedCve[]>();
+  for (const e of index.files) {
+    if (!isObj(e) || (e.kind !== "vendor" && e.kind !== "vendor-part")) continue;
+    const vendor = e.kind === "vendor" ? e.name : e.vendor;
+    const label = `${typeof e.kind === "string" ? e.kind : "?"} ${typeof e.name === "string" ? e.name : "?"}`;
+    if (typeof vendor !== "string" || !SLUG.test(vendor) || typeof e.path !== "string" || !DATA_PATH.test(e.path)) {
+      problems.push(`index entry ${label}: bad vendor or path`);
+      continue;
+    }
+    if (typeof e.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(e.sha256)) {
+      problems.push(`index entry ${label}: bad sha256`);
+      continue;
+    }
+    const file = await fetchBytes(f, `${PUBLISHED_BASE}${e.path}`, MAX_PUBLISHED_BYTES);
+    if (!file.ok) {
+      problems.push(`${label}: ${file.why}`);
+      continue;
+    }
+    if (createHash("sha256").update(file.bytes).digest("hex") !== e.sha256) {
+      problems.push(`${label}: sha256 does not match the index`);
+      continue;
+    }
+    const body = parseJson(file.bytes);
+    if (!isObj(body) || body.vendor !== vendor || !Array.isArray(body.cves)) {
+      problems.push(`${label}: not a vendor file for its index entry`);
+      continue;
+    }
+    const list = byVendor.get(vendor) ?? [];
+    for (const c of body.cves) {
+      if (!isObj(c) || typeof c.id !== "string" || !CVE_ID.test(c.id) || typeof c.state !== "string" || !Array.isArray(c.entries)) {
+        problems.push(`${label}: a CVE is malformed`);
+        continue;
+      }
+      const entries = c.entries.filter(
+        (x): x is PublishedEntry => isObj(x) && typeof x.product === "string" && Array.isArray(x.rules),
+      );
+      if (entries.length !== c.entries.length) problems.push(`${label}: ${c.id} has a malformed entry`);
+      const cve: PublishedCve = {
+        ...c,
+        id: c.id,
+        state: c.state,
+        updated_at: typeof c.updated_at === "string" ? c.updated_at : null,
+        entries: entries.map((x) => ({ ...x, rules: x.rules.filter(isObj) as PublishedRule[] })),
+      };
+      const same = list.find((x) => x.id === cve.id);
+      if (same) same.entries.push(...cve.entries);
+      else list.push(cve);
+    }
+    byVendor.set(vendor, list);
+  }
+  return { generatedAt: index.generated_at, byVendor };
+}
+
+const S = (s: string | null | undefined): string => (s == null || s === "" ? "-" : sanitize(s).replace(/ /g, "_"));
+const resultLabel = (r: PairResult): string => (r.result === "not_covered" ? `not_covered:${r.reason}` : r.result);
+function pairLine(r: PairResult): string {
+  const pts = r.points.length ? r.points.map((p) => sanitize(p)).join(",") : "-";
+  return (
+    `${resultLabel(r)} ${S(r.cve)} ${S(r.vendor)}/${S(r.product)} ${pts} src=cvelistV5@${S(r.cnaDate)} published@${S(r.publishedUpdatedAt)}` +
+    (r.truncated ? " truncated" : "")
+  );
+}
+
+const FAILURE_TEXT: Record<FailureClass, string> = {
+  flag: "a description names an affected version the CNA data does not cover",
+  override: "an override row has no published u2-16:override rule",
+  "ack-list": "the ack list is invalid",
+  published: "a published file could not be read or its sha256 does not match the index",
+  "cvelist-fetch": `more than ${MAX_FETCH_FAILURES} cvelistV5 records could not be read`,
+  "fetch-cap": `more than ${FETCH_CAP} cvelistV5 records to fetch`,
+};
+
+function buildSummary(failures: FailureClass[], results: PairResult[], overrides: OverrideCheck[], warns: Record<string, number>): string {
+  const lines = ["## Description-data check (U2.16 step 2)", ""];
+  if (failures.length) {
+    lines.push("**Failed:**", "");
+    for (const f of failures) lines.push(`- \`${f}\`: ${FAILURE_TEXT[f]}`);
+  } else lines.push("**Passed.**");
+  lines.push("");
+  const cols = ["flag", "override", "acked", "clean", "not_covered:no_parser", "not_covered:no_version_in_description", "not_covered:mapping", "not_covered:data_unparsed", "not_covered:fetch", "not_covered:truncated"];
+  lines.push(`| vendor | ${cols.join(" | ")} |`, `|${" --- |".repeat(cols.length + 1)}`);
+  const vendors = [...new Set(results.map((r) => r.vendor))].sort();
+  for (const v of vendors) {
+    const counts = cols.map((c) => results.filter((r) => r.vendor === v && resultLabel(r) === c).length);
+    lines.push(`| ${S(v)} | ${counts.join(" | ")} |`);
+  }
+  const ov = (s: OverrideCheck["status"]) => overrides.filter((o) => o.status === s).length;
+  lines.push("", `Override rows: ${ov("ok")} ok, ${ov("pending")} pending publish, ${ov("fail")} fail.`);
+  lines.push(`Acks: ${warns.void} void (record changed), ${warns.unused} unused.`);
+  return lines.join("\n");
+}
+
+export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
+  const failures: FailureClass[] = [];
+  const fail = (c: FailureClass) => {
+    if (!failures.includes(c)) failures.push(c);
+  };
+  const lines: string[] = [];
+  const results: PairResult[] = [];
+  let overrides: OverrideCheck[] = [];
+  const warns = { void: 0, unused: 0 };
+  const finish = (): RunResult => ({
+    exitCode: failures.length ? 1 : 0,
+    lines,
+    summary: buildSummary(failures, results, overrides, warns),
+    failures,
+    results,
+    overrides,
+  });
+
+  const ackProblems = validateDescAcks(deps.acks);
+  for (const p of ackProblems) lines.push(`ack list invalid: ${sanitize(p)}`);
+  if (ackProblems.length) fail("ack-list");
+  // An invalid list is not used: every pair it would cover shows as a flag.
+  const acks = ackProblems.length ? [] : (deps.acks as readonly DescAck[]);
+
+  const problems: string[] = [];
+  const pub = await readPublished(deps.fetch, problems);
+  for (const p of problems) lines.push(`published file problem: ${sanitize(p)}`);
+  if (!pub || problems.length) {
+    fail("published");
+    return finish();
+  }
+
+  const catalogOf = new Map(deps.catalogs.map((c) => [c.vendor.slug, c]));
+  // Pairs: parser vendors queue their CVE for a fetch; others are no_parser.
+  const toFetch: Array<{ vendor: string; cve: PublishedCve }> = [];
+  for (const vendor of [...pub.byVendor.keys()].sort()) {
+    const cat = catalogOf.get(vendor);
+    if (!cat) continue; // a published vendor with no catalog file has no patterned product
+    const patterned = new Set(cat.products.filter(isPatterned).map((p) => p.slug));
+    for (const cve of pub.byVendor.get(vendor) ?? []) {
+      const products = [...new Set(cve.entries.map((e) => e.product))].filter((p) => patterned.has(p)).sort();
+      if (!products.length) continue;
+      if (!PARSER_VENDORS.has(vendor)) {
+        for (const product of products) {
+          results.push({ cve: cve.id, vendor, product, result: "not_covered", reason: "no_parser", points: [], truncated: false, cnaDate: null, publishedUpdatedAt: cve.updated_at });
+        }
+      } else toFetch.push({ vendor, cve });
+    }
+  }
+  const ids = [...new Set(toFetch.map((t) => t.cve.id))];
+  if (ids.length > FETCH_CAP) {
+    lines.push(`fetch cap: ${ids.length} cvelistV5 records to fetch, over ${FETCH_CAP}`);
+    fail("fetch-cap");
+  } else {
+    const records = new Map<string, unknown>(); // id -> record, or undefined when not read
+    let failed = 0;
+    let next = 0;
+    const worker = async () => {
+      while (next < ids.length && failed <= MAX_FETCH_FAILURES) {
+        const id = ids[next++];
+        const got = await fetchBytes(deps.fetch, cvelistUrl(id), MAX_RECORD_BYTES);
+        const rec = got.ok ? parseJson(got.bytes) : undefined;
+        const read = rec === undefined ? null : readRecord(rec);
+        if (read && read.id === id) records.set(id, rec);
+        else failed++;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, ids.length) }, worker));
+    if (failed > MAX_FETCH_FAILURES) fail("cvelist-fetch");
+    for (const { vendor, cve } of toFetch) {
+      const cat = catalogOf.get(vendor) as CatalogVendor;
+      results.push(...evaluateRecord({ vendor, record: records.get(cve.id) ?? null, catalog: cat, published: cve, acks }));
+    }
+  }
+
+  for (const r of results) {
+    lines.push(pairLine(r));
+    if (r.result === "flag") fail("flag");
+    if (r.ack === "void") {
+      warns.void++;
+      lines.push(`ack void (record changed) ${S(r.cve)} ${S(r.vendor)}/${S(r.product)} src=cvelistV5@${S(r.cnaDate)}`);
+    }
+  }
+  for (const a of acks) {
+    if (!results.some((r) => r.cve === a.cve && r.product === a.product && r.ack !== undefined)) {
+      warns.unused++;
+      lines.push(`ack unused ${S(a.cve)} ${S(a.product)} (${sanitize(a.reason)})`);
+    }
+  }
+
+  overrides = checkOverrides({
+    catalogs: deps.catalogs,
+    published: pub.byVendor,
+    indexGeneratedAt: pub.generatedAt,
+    gitLastChange: deps.gitLastChange,
+    now: deps.now(),
+  });
+  for (const o of overrides) {
+    if (o.status === "ok") continue;
+    const tail = `${S(o.cve)} ${S(o.vendor)}/${S(o.product)}: ${sanitize(o.reason ?? "")}`;
+    if (o.status === "pending") lines.push(`pending publish ${tail}`);
+    else {
+      lines.push(`override fail ${tail}`);
+      fail("override");
+    }
+  }
+  return finish();
+}
+
+// ---------- main ----------
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+function readCatalogs(): CatalogVendor[] {
+  const dir = fileURLToPath(new URL("../catalog/vendors/", import.meta.url));
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .sort()
+    .map((f) => JSON.parse(readFileSync(`${dir}${f}`, "utf8")) as CatalogVendor);
+}
+
+function gitLastChange(vendor: string, cveId: string): string | null {
+  try {
+    const out = execFileSync("git", gitLogArgs(vendor, cveId), { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return out === "" ? null : out;
+  } catch {
+    return null;
+  }
+}
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-  throw new Error("not implemented");
+  const r = await runDescCheck({
+    fetch: (url, init) => fetch(url, init),
+    gitLastChange,
+    now: () => new Date(),
+    catalogs: readCatalogs(),
+    acks: DESC_ACKS,
+  });
+  for (const l of r.lines) console.log(l);
+  console.log("");
+  console.log(r.summary);
+  const sink = process.env.GITHUB_STEP_SUMMARY;
+  if (sink) appendFileSync(sink, `${r.summary}\n`);
+  process.exitCode = r.exitCode;
 }
