@@ -289,6 +289,108 @@ test("(+) non-override scan flags: typo, parser noise (QNAP) and wider wording f
 });
 
 // ---------------------------------------------------------------------------------------------------------------
+// CNA bounds the matcher reads: a wildcard upper bound is the whole train (normalize.ts, "7.0.0 .. <= 7.0.*"), and a
+// "QuTS cloud" prefix is a QNAP product prefix. Expected values are read by hand from each record.
+
+// Each description's versions all fall inside the data's ranges and trains: no type-A point.
+const WILDCARD_CLEAN: Array<[string, string[]]> = [
+  ["CVE-2026-59839", ["fortios", "fortipam", "fortiproxy"]], // "7.2/7.0/6.4 all versions", "FortiPAM 1.6 .. 1.0 all versions"
+  ["CVE-2026-106175", ["fortios", "fortiproxy", "fortiswitch"]], // "7.4/7.2 all versions"
+  ["CVE-2026-126255", ["fortios", "fortipam"]], // "FortiPAM 1.6 .. 1.0 all versions"
+  ["CVE-2026-142391", ["fortios"]], // "7.4/7.2 all versions"
+  ["CVE-2026-142392", ["fortios"]], // "7.2 all versions"
+  ["CVE-2026-144390", ["fortios"]], // "7.4/7.2 all versions"
+];
+
+for (const [cve, products] of WILDCARD_CLEAN) {
+  test(`(+) ${cve}: a "x.y.0 .. < x.y.*" bound covers the whole train, so each product is clean`, () => {
+    const rs = evaluateRecord({ vendor: "fortinet", record: record(cve), catalog: fortinetCatalog(), published: pubCve("fortinet", cve), acks: [] });
+    assert.deepEqual(sorted(rs.map((r) => r.product)), sorted(products));
+    for (const p of products) {
+      const r = pairOf(rs, p);
+      assert.deepEqual([r.result, r.points], ["clean", []], `${cve} ${p}`);
+    }
+  });
+}
+
+// CVE-2026-142392 FortiOS ("7.2 all versions") with its CNA data replaced in memory.
+const fortios142392 = (versions: Array<Record<string, unknown>>): PairResult => {
+  const rec = record("CVE-2026-142392");
+  const os = cna(rec).affected.find((a) => a.product === "FortiOS");
+  assert.ok(os);
+  os.versions = versions;
+  return pairOf(
+    evaluateRecord({ vendor: "fortinet", record: rec, catalog: fortinetCatalog(), published: pubCve("fortinet", "CVE-2026-142392"), acks: [] }),
+    "fortios",
+  );
+};
+const ALL_OTHER_142392 = [
+  { version: "8.0.0", status: "affected" },
+  { versionType: "semver", version: "7.6.0", lessThanOrEqual: "7.6.7", status: "affected" },
+  { versionType: "semver", version: "7.4.0", lessThanOrEqual: "7.4.12", status: "affected" },
+];
+
+test("(+) a wildcard upper bound in either form (<, <=; * or x) is the train: CVE-2026-142392 stays clean", () => {
+  for (const bound of [{ lessThan: "7.2.*" }, { lessThanOrEqual: "7.2.*" }, { lessThan: "7.2.x" }, { lessThanOrEqual: "7.2.X" }]) {
+    const r = fortios142392([...ALL_OTHER_142392, { versionType: "semver", version: "7.2.0", ...bound, status: "affected" }]);
+    assert.deepEqual([r.result, r.points], ["clean", []], JSON.stringify(bound));
+  }
+});
+
+test("(-) an unreadable or ambiguous wildcard bound stays unparsed, never read as covering the train", () => {
+  const only = (item: Record<string, unknown>) => fortios142392([{ versionType: "semver", ...item }]);
+  for (const item of [
+    { version: "7.2.0", lessThan: "7.2.*foo", status: "affected" }, // a wildcard that is not the last part
+    { version: "7.2.0", lessThan: "7.*.5", status: "affected" },
+    { version: "7.0.0", lessThan: "7.2.*", status: "affected" }, // lower bound outside the train
+    { version: "0", lessThan: "7.2.*", status: "affected" }, // no lower bound
+    { version: "7.2.0", lessThan: "7.2.*", status: "unaffected" }, // unaffected strict: ambiguous (normalize.ts)
+  ]) {
+    const r = only(item);
+    assert.deepEqual([r.result, r.reason], ["not_covered", "data_unparsed"], JSON.stringify(item));
+  }
+  // Next to readable items, the unreadable one covers nothing: "7.2 all versions" flags its train start.
+  const r = fortios142392([...ALL_OTHER_142392, { versionType: "semver", version: "7.2.0", lessThan: "7.2.*foo", status: "affected" }]);
+  assert.deepEqual([r.result, r.points], ["flag", ["7.2.0"]]);
+});
+
+const nvs22896 = (rec: Rec): PairResult =>
+  pairOf(
+    evaluateRecord({ vendor: "qnap", record: rec, catalog: qnapCatalog(), published: pubCve("qnap", "CVE-2026-22896"), acks: [] }),
+    "network-virtual-switch",
+  );
+
+test("(+) CVE-2026-22896: the `QuTS cloud c5.2.x .. < QuTS cloud c5.2.4.3041 build 20250211` item is read, so the pair is clean", () => {
+  // Fixed builds: QTS 5.1.8.2823 / 5.2.1.2930, QuTS cloud c5.2.4.3041, QuTS hero h5.1.8.2823 / h5.2.1.2929. Each one's
+  // train start and the build before it lie inside the data's ranges; c5.2.4.3041 build 20250210 only in the cloud one.
+  const r = nvs22896(record("CVE-2026-22896"));
+  assert.deepEqual([r.result, r.points], ["clean", []]);
+});
+
+test("(+) CVE-2026-22896: with only the QuTS cloud item left, the data still parses (not data_unparsed)", () => {
+  const rec = record("CVE-2026-22896");
+  const a = cna(rec).affected[0];
+  a.versions = (a.versions ?? []).filter((v) => String(v.version).startsWith("QuTS cloud"));
+  assert.equal(a.versions.length, 1);
+  const r = nvs22896(rec);
+  // The cloud range [5.2.0, < 5.2.4.3041.20250211) covers the 5.2 points; the QTS / hero 5.1 fix leaves 5.1.0 and
+  // the build before 5.1.8.2823 build 20240712 uncovered.
+  assert.deepEqual([r.result, r.points], ["flag", ["5.1.0", "5.1.8.2823.20240711"]]);
+});
+
+test("(+) QuTS hero and QuTScloud prefixes keep parsing (QuTS\\s+hero, QuTS\\s*cloud)", () => {
+  for (const [lo, hi] of [
+    ["QuTScloud c5.2.x", "QuTScloud c5.2.4.3041 build 20250211"],
+    ["QuTS  cloud c5.2.x", "QuTS  cloud c5.2.4.3041 build 20250211"],
+    ["QuTS hero h5.2.x", "QuTS hero h5.2.4.3041 build 20250211"],
+  ]) {
+    const rec = record("CVE-2026-22896");
+    cna(rec).affected[0].versions = [{ status: "affected", version: lo, lessThan: hi, versionType: "custom" }];
+    assert.notEqual(nvs22896(rec).reason, "data_unparsed", lo);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------
 // C2: override rows against the published files
 
 const GENERATED_AT = "2026-12-16T23:07:01.954Z";
@@ -660,7 +762,8 @@ test("(+) run: all overrides published and every scan flag acked -> exit 0 with 
   assert.equal(count("not_covered", "no_version_in_description"), 1);
   assert.equal(count("not_covered", "no_parser"), 1);
   assert.equal(count("flag"), 0);
-  assert.equal(r.results.length, 35);
+  assert.equal(count("clean"), 12); // the 7 wildcard-bound and QuTS cloud records: 11 Fortinet pairs + 1 QNAP pair
+  assert.equal(r.results.length, 47);
   assert.equal(r.overrides.length, 28);
   for (const v of ["fortinet", "qnap", "pfsense"]) assert.ok(r.summary.includes(v), `summary names ${v}`);
 });
@@ -815,7 +918,7 @@ const syntheticQnap = (n: number): string => {
 
 test("(-) run: more than FETCH_CAP records to fetch fails closed before any fetch", async () => {
   assert.equal(FETCH_CAP, 3000);
-  const w = makeWorld({ files: { qnap: syntheticQnap(FETCH_CAP) } }); // + 24 Fortinet CVEs
+  const w = makeWorld({ files: { qnap: syntheticQnap(FETCH_CAP) } }); // + 30 Fortinet CVEs
   const r = await runDescCheck(w.deps);
   assert.equal(r.exitCode, 1);
   assert.ok(r.failures.includes("fetch-cap"));
@@ -823,7 +926,7 @@ test("(-) run: more than FETCH_CAP records to fetch fails closed before any fetc
 });
 
 test("(+) run: exactly FETCH_CAP records to fetch is not over the cap", async () => {
-  const w = makeWorld({ files: { qnap: syntheticQnap(FETCH_CAP - 24) } });
+  const w = makeWorld({ files: { qnap: syntheticQnap(FETCH_CAP - 30) } }); // + 30 Fortinet CVEs
   const r = await runDescCheck(w.deps);
   assert.ok(!r.failures.includes("fetch-cap"), r.failures.join(","));
 });

@@ -166,6 +166,139 @@
         }
       ],
       "adp_notes": []
+    },
+    {
+      "id": "CVE-2026-22896",
+      "state": "published",
+      "title": "Stored XSS via Interface Name in Network & Virtual Switch App",
+      "published_at": "2026-10-15T06:58:38.222Z",
+      "updated_at": "2026-10-15T18:25:22.923Z",
+      "filed_by": "qnap",
+      "filed_by_vendor": true,
+      "cvss_version": "4.0",
+      "cvss_score": 6.2,
+      "cvss_severity": "MEDIUM",
+      "cvss_vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:P/VC:N/VI:N/VA:N/SC:H/SI:H/SA:N",
+      "cvss_source": "cna",
+      "cvss_cna": {
+        "score": 6.2,
+        "version": "4.0",
+        "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:H/UI:P/VC:N/VI:N/VA:N/SC:H/SI:H/SA:N"
+      },
+      "references": [
+        {
+          "url": "https://www.qnap.com/en/release-notes/qts/5.1.8.2823/20240712",
+          "tags": [
+            "release-notes"
+          ]
+        },
+        {
+          "url": "https://www.qnap.com/en/release-notes/qts/5.2.1.2930/20241025",
+          "tags": [
+            "release-notes"
+          ]
+        },
+        {
+          "url": "https://www.qnap.com/en/release-notes/qutscloud/c5.2.4.3041/20250211",
+          "tags": [
+            "release-notes"
+          ]
+        },
+        {
+          "url": "https://www.qnap.com/en/release-notes/quts_hero/h5.1.8.2823/20240712",
+          "tags": [
+            "release-notes"
+          ]
+        },
+        {
+          "url": "https://www.qnap.com/en/release-notes/quts_hero/h5.2.1.2929/20241025",
+          "tags": [
+            "release-notes"
+          ]
+        }
+      ],
+      "entries": [
+        {
+          "product": "network-virtual-switch",
+          "default_status": "unaffected",
+          "platforms": [],
+          "rules": [
+            {
+              "hi": "5.1.8.2823+20240712",
+              "lo": "5.1",
+              "raw": {
+                "upper": "QTS 5.1.8.2823 build 20240712",
+                "version": "QTS 5.1.x"
+              },
+              "kind": "range",
+              "parser": "generic:range",
+              "prefix": "5.1",
+              "status": "affected",
+              "qualifier": "QTS",
+              "hiInclusive": false
+            },
+            {
+              "hi": "5.2.1.2930+20241025",
+              "lo": "5.2",
+              "raw": {
+                "upper": "QTS 5.2.1.2930 build 20241025",
+                "version": "QTS 5.2.x"
+              },
+              "kind": "range",
+              "parser": "generic:range",
+              "prefix": "5.2",
+              "status": "affected",
+              "qualifier": "QTS",
+              "hiInclusive": false
+            },
+            {
+              "hi": "5.2.4.3041+20250211",
+              "lo": "5.2",
+              "raw": {
+                "upper": "QuTS cloud c5.2.4.3041 build 20250211",
+                "version": "QuTS cloud c5.2.x"
+              },
+              "kind": "range",
+              "parser": "generic:range",
+              "prefix": "5.2",
+              "status": "affected",
+              "qualifier": "QuTS cloud",
+              "hiInclusive": false
+            },
+            {
+              "hi": "5.1.8.2823+20240712",
+              "lo": "5.1",
+              "raw": {
+                "upper": "QuTS hero h5.1.8.2823 build 20240712",
+                "version": "QuTS hero h5.1.x"
+              },
+              "kind": "range",
+              "parser": "generic:range",
+              "prefix": "5.1",
+              "status": "affected",
+              "qualifier": "QuTS hero",
+              "hiInclusive": false
+            },
+            {
+              "hi": "5.2.1.2929+20241025",
+              "lo": "5.2",
+              "raw": {
+                "upper": "QuTS hero h5.2.1.2929 build 20241025",
+                "version": "QuTS hero h5.2.x"
+              },
+              "kind": "range",
+              "parser": "generic:range",
+              "prefix": "5.2",
+              "status": "affected",
+              "qualifier": "QuTS hero",
+              "hiInclusive": false
+            }
+          ],
+          "has_unparsed": false,
+          "exact_only": false
+        }
+      ],
+      "adp_notes": []
     }
   ],
   "unmapped_products": []

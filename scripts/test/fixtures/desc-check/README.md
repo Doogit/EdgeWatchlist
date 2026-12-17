@@ -35,6 +35,13 @@ Real CVE JSON 5 records, copied unchanged from
 | CVE-2025-68649 | `cves/2025/68xxx/CVE-2025-68649.json` | override row (fortimanager-cloud, fortianalyzer-cloud) |
 | CVE-2026-23707 | `cves/2026/23xxx/CVE-2026-23707.json` | override row, no NVD analysis (C2 tests only) |
 | CVE-2026-39812 | `cves/2026/39xxx/CVE-2026-39812.json` | override row (fortisandbox) |
+| CVE-2026-22896 | `cves/2026/22xxx/CVE-2026-22896.json` | QNAP (network-virtual-switch); a `QuTS cloud c5.2.x` bound |
+| CVE-2026-59839 | `cves/2026/59xxx/CVE-2026-59839.json` | wildcard train bound `7.2.0 .. < 7.2.*` (fortios, fortipam, fortiproxy) |
+| CVE-2026-106175 | `cves/2026/106xxx/CVE-2026-106175.json` | wildcard train bound (fortios, fortiproxy, fortiswitch) |
+| CVE-2026-126255 | `cves/2026/126xxx/CVE-2026-126255.json` | wildcard train bound (fortipam; fortios) |
+| CVE-2026-142391 | `cves/2026/142xxx/CVE-2026-142391.json` | wildcard train bound (fortios) |
+| CVE-2026-142392 | `cves/2026/142xxx/CVE-2026-142392.json` | wildcard train bound (fortios) |
+| CVE-2026-144390 | `cves/2026/144xxx/CVE-2026-144390.json` | wildcard train bound (fortios) |
 
 ## Published files (`published/`)
 
@@ -42,8 +49,8 @@ Hand-trimmed copies of the live public vendor files, read on 2026-12-16 from ind
 (`generated_at` 2026-12-16T23:07:01.954Z): `fortinet.cbfdfcd1e4db392d.json`, `qnap.c92b6db67845ad0f.json` and
 `pfsense.f5dc2fcac397abfb.json` under `v1/vendors/`. Each keeps the real CVE and entry objects unchanged, limited to:
 
-- `fortinet.json`: the 24 Fortinet CVEs above, each with only the entries for the products named in the table;
-- `qnap.json`: CVE-2023-39300 (all four entries);
+- `fortinet.json`: the 30 Fortinet CVEs above, each with only the entries for the products named in the table;
+- `qnap.json`: CVE-2023-39300 (all four entries) and CVE-2026-22896;
 - `pfsense.json`: CVE-2025-34172 (pfsense-ce), a patterned product of a vendor the check has no parser for.
 
 `unmapped_products` is emptied. The files validate against `schemas/v1/vendor.1.1.schema.json` (tested). The test
