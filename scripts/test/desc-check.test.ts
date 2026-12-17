@@ -124,12 +124,14 @@ const ORACLE: OracleRow[] = [
   { cve: "CVE-2025-31514", product: "fortios", points: ["7.6.3"] },
   // NVD [6.4.0,<7.4.9] [7.6.0,<7.6.4]
   { cve: "CVE-2025-47890", product: "fortios", points: ["7.6.3"] },
-  // NVD [6.2.1,<7.4.5] 7.6.0
-  { cve: "CVE-2025-49784", product: "fortianalyzer-bigdata", points: ["7.4.4"] },
+  // NVD [6.2.1,<7.4.5] 7.6.0. The scan selected only 7.4.4; the train starts 7.4.0, 7.2.0, 7.0.0, 6.4.0 (NVD +)
+  // and 6.2.0 (NVD -, but the description says "6.2 all versions" and the data has only 7.6.0) are also type-A points.
+  { cve: "CVE-2025-49784", product: "fortianalyzer-bigdata", points: ["6.2.0", "6.4.0", "7.0.0", "7.2.0", "7.4.0", "7.4.4"] },
   // NVD [6.4.0,<7.4.8] [7.6.0,<7.6.5]
   { cve: "CVE-2025-49784", product: "fortianalyzer", points: ["7.6.4", "7.4.0", "7.4.7", "7.2.0", "7.0.0", "6.4.0"] },
   // NVD [4.0.0,<=4.0.6] [4.2.0,<=4.2.8] [4.4.0,<=4.4.7] [5.0.0,<=5.0.2]
-  { cve: "CVE-2025-53949", product: "fortisandbox", points: ["4.0.0"] },
+  // 4.2.0: description "4.2 all versions", data starts 4.2.1 (train start the scan left unchecked; NVD +).
+  { cve: "CVE-2025-53949", product: "fortisandbox", points: ["4.0.0", "4.2.0"] },
   // NVD [6.3.0,<=6.6.4]
   { cve: "CVE-2025-59923", product: "fortiauthenticator", points: ["6.3.0"] },
   // NVD [7.0.0,<7.4.9] [7.6.0,<7.6.5]
@@ -144,11 +146,14 @@ const ORACLE: OracleRow[] = [
   // NVD [6.4.0,<=6.4.16] [7.0.0,<=7.0.16] [7.2.0,<7.2.11] [7.4.0,<7.4.8] [7.6.0,<7.6.3]
   { cve: "CVE-2025-67862", product: "fortios", points: ["7.6.2", "7.4.7"] },
   // NVD [7.0.0,<7.4.8] [7.6.0,<7.6.5]
-  { cve: "CVE-2025-68649", product: "fortimanager-cloud", points: ["7.6.0", "7.4.0"] },
+  // 7.0.0 and 7.2.0: description "7.2/7.0 all versions", data starts 7.2.1 and 7.0.1 (train starts; NVD +).
+  { cve: "CVE-2025-68649", product: "fortimanager-cloud", points: ["7.0.0", "7.2.0", "7.4.0", "7.6.0"] },
   // NVD [7.0.0,<7.4.8] [7.6.0,<7.6.5]
-  { cve: "CVE-2025-68649", product: "fortianalyzer-cloud", points: ["7.6.0", "7.6.4", "7.4.0"] },
+  // 7.0.0 and 7.2.0: as fortimanager-cloud above (data starts 7.2.1 and 7.0.1; NVD +).
+  { cve: "CVE-2025-68649", product: "fortianalyzer-cloud", points: ["7.0.0", "7.2.0", "7.4.0", "7.6.0", "7.6.4"] },
   // NVD [4.2.0,<=4.2.8] [4.4.0,<4.4.9] [5.0.0,<5.0.6]
-  { cve: "CVE-2026-39812", product: "fortisandbox", points: ["5.0.5"] },
+  // 4.2.0: description "4.2 all versions", data starts 4.2.1 (train start; NVD +).
+  { cve: "CVE-2026-39812", product: "fortisandbox", points: ["4.2.0", "5.0.5"] },
 ];
 const NO_NVD_ORACLE = ["CVE-2025-46773", "CVE-2026-23707"];
 
@@ -304,7 +309,7 @@ const withoutOverrideRule = (cves: PublishedCve[], id: string, product: string):
 test("(+) C2 over all 20 override rows: every listed product carries a u2-16:override rule", () => {
   const out = checkOverrides({ catalogs: catalogs(), published: pubMap(), indexGeneratedAt: GENERATED_AT, gitLastChange: () => null, now: NOW });
   const expected = overrideRows().flatMap((r) => r.products.map((p) => `${r.cve_id} ${p}`));
-  assert.equal(expected.length, 29);
+  assert.equal(expected.length, 28); // 20 rows list 28 products (catalog/vendors/fortinet.json at origin/main)
   assert.deepEqual(sorted(out.map((o) => `${o.cve} ${o.product}`)), sorted(expected));
   for (const o of out) assert.equal(o.status, "ok", `${o.cve} ${o.product}`);
 });
@@ -650,13 +655,13 @@ test("(+) run: all overrides published and every scan flag acked -> exit 0 with 
   assert.equal(r.exitCode, 0, outputText(r));
   assert.deepEqual(r.failures, []);
   const count = (res: string, reason?: string) => r.results.filter((x) => x.result === res && (reason === undefined || x.reason === reason)).length;
-  assert.equal(count("override"), 29);
+  assert.equal(count("override"), 28);
   assert.equal(count("acked"), 5);
   assert.equal(count("not_covered", "no_version_in_description"), 1);
   assert.equal(count("not_covered", "no_parser"), 1);
   assert.equal(count("flag"), 0);
-  assert.equal(r.results.length, 36);
-  assert.equal(r.overrides.length, 29);
+  assert.equal(r.results.length, 35);
+  assert.equal(r.overrides.length, 28);
   for (const v of ["fortinet", "qnap", "pfsense"]) assert.ok(r.summary.includes(v), `summary names ${v}`);
 });
 
