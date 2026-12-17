@@ -283,10 +283,10 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // WatchGuard writes the same value as a range start. Versions above it that no other rule decides are
   // unverified (D-26, 2026-12-11). So does a one-part affected exact ("24"), and an unknown exact of one or two
   // parts the CNA wrote as unknown (D-26, 2026-12-16): the lossy pfSense unaffected rewrite carries the parser
-  // "pfsense:exact", not "generic:exact", so it opens none. Exacts with three or more parts are read as written. An unaffected row covering
-  // every version is the default written as a row (N3): it opens heads like default unaffected and is made inert
-  // once a head is added, so it clears nothing above the head (review r1 S1). A qualified row does this only for
-  // heads on its platform (review r3 S1).
+  // "pfsense:exact", not "generic:exact", so it opens none. Exacts with three or more parts are read as written.
+  // An unaffected row covering every version is the default written as a row (N3): it opens heads like default
+  // unaffected and is made inert once a head is added, so it clears nothing above the head (review r1 S1). A
+  // qualified row does this only for heads on its platform (review r3 S1).
   if (defaultStatus === "unaffected" || (defaultStatus === "unknown" && rules.some(allRow))) {
     // A QNAP build is no version part: "5.2 build N" is two-part, as "5.2" is. A QNAP single point with a build
     // is a range ("5.2 build N .. <= 5.2 build N"); its head starts at its upper bound. A letter the SonicWall clean
@@ -302,13 +302,20 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
       return (
         lo !== undefined &&
         (r.status === "affected" || (r.status === "unknown" && r.parser === "generic:exact")) &&
-        // A two-part single point ("8.4 .. <= 8.4") names the same two-part value, which may be the whole 8.4
-        // line, so it opens its head too; never safer than the plain exact.
+        // An affected single point ("8.4 .. <= 8.4") names the same value, which may be the whole 8.4 line, so it
+        // opens its head too; never safer than the plain exact. An unknown single point (parser "generic:range")
+        // opens none.
         shortValue(base(lo)) &&
         (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r)))
       );
     });
-    for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => samePlatform(h, r))) rules[i] = ignoredRow(r);
+    // A version 7 head (an affected exact of exactly two parts) makes every row on its platform inert, as before. A
+    // version 9 head on one platform ("QTS 5", "2.8 CE") leaves a row with no qualifier in place, so the row still
+    // clears, or cannot place, other platforms' versions (D-26 2026-12-16, review r1); on the head's platform the
+    // row then clears above the head, as before version 9.
+    const v7Head = (h: Rule) => h.status === "affected" && tokenize(base(headLo(h) ?? "")).length === 2;
+    const neutralises = (h: Rule, r: Rule) => samePlatform(h, r) && (h.qualifier === undefined || r.qualifier !== undefined || v7Head(h));
+    for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => neutralises(h, r))) rules[i] = ignoredRow(r);
     for (const h of heads) {
       const lo = headLo(h);
       const sameQualifier = (r: Rule) =>
