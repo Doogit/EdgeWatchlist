@@ -469,15 +469,19 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
   let pair: [(typeof peers)[number], (typeof peers)[number]] | undefined;
   // The nearest pair around v: the highest release below it with a release above it in a shared train, on the same
   // platform: equal qualifiers, or one with none (a release with no qualifier applies to every platform, as in
-  // contains). Two different qualifiers (CE and Plus) never pair, nor two spellings of one rule.
+  // contains). Two different qualifiers (CE and Plus) never pair, nor a short spelling with any spelling of its own
+  // release, from its own rule or another ("3.3.0" twice, or "3.3.0" and "3.3.0.0"). Two record spellings pair as they
+  // always did.
   const samePlatform = (a: string, b: string) => a === b || a === "" || b === "";
+  const sameRelease = (a: (typeof peers)[number], b: (typeof peers)[number]) =>
+    (a.value !== a.shown || b.value !== b.shown) && compareVersions(base(a.shown), base(b.shown)) === 0;
   for (const lo of peers) {
     if (lo.side !== -1) continue;
     if (pair) {
       const c = order(lo.value, pair[0].value);
       if (c < 0 || (c === 0 && !preferred(lo.shown, pair[0].shown))) continue;
     }
-    const above = peers.filter((h) => h.side === 1 && h.rule !== lo.rule && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
+    const above = peers.filter((h) => h.side === 1 && !sameRelease(lo, h) && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
     if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 || (order(b.value, a.value) === 0 && preferred(b.shown, a.shown)) ? b : a))];
   }
   if (!pair) return undefined;
