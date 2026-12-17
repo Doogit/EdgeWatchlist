@@ -452,7 +452,7 @@ test("regression record: known difference (exception c, nits.md): qnap exact 0.0
   assertDiffers([e, "QTS 2.3.1 build 20240712"], "not_affected", "unverified");
 });
 // Exception (a) keys on the statement that differs, not on whether an entry has any open head: both sides can
-// hold a head, on different statements ("0.0" on the short side, "0066821.0" on the padded side).
+// hold a head, on different statements ("QuTS cloud c3.002" on the short side, "h001.0" on the padded side).
 test("regression record: both sides hold an open head on different statements (qnap, exception a)", () => {
   const e: EntrySpec = {
     id: "qnap",
