@@ -407,13 +407,13 @@ Deno.test("G2 the scores are in held-id order whatever order the API answers in"
 
 // ----------------------------------------------------------- time budget
 
-Deno.test("T1 the deadline, a last retry wait, one fetch, the apply RPC and the fail RPC fit in the 150 s wall clock", () => {
+Deno.test("T1 the deadline, a last retry wait, one fetch, the apply RPC and the fail RPC fit in the 150 s gateway idle timeout and the 160 s lock", () => {
   const { DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS } = H;
   for (const [name, v] of Object.entries({ DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS })) {
     ok(Number.isInteger(v) && v > 0, `${name} is a positive integer`);
   }
   const worst = DEADLINE_MS + MAX_RETRY_WAIT_MS + FETCH_TIMEOUT_MS + 2 * RPC_TIMEOUT_MS;
-  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s wall clock)`);
+  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s gateway idle timeout, 160 s lock)`);
 });
 
 Deno.test("T2 MAX_IDS and the batch size keep a run's requests and CPU bounded", () => {

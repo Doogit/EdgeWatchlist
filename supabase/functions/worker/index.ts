@@ -30,7 +30,7 @@ import {
 } from "./publish.ts";
 import { makeRenormalizeHandler, renormalizeRpcs } from "./renormalize.ts";
 import { makeStorage } from "./storage.ts";
-import { CALL_TIMEOUT_MS, withTimeout } from "./timeout.ts";
+import { rpcClientOptions } from "./timeout.ts";
 
 // The anon-check self-test row is a publish_index job. The worker claims
 // publish_index once PUBLISH_RELEASED, but the loop leaves a job whose dedup_key starts with
@@ -58,10 +58,7 @@ function makeClient() {
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !key) throw new Error("Supabase env is not configured");
   // Each RPC is bounded (U7.11), so a hung call cannot hold the lease to the wall clock.
-  const sb = createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: withTimeout(fetch, CALL_TIMEOUT_MS) },
-  });
+  const sb = createClient(url, key, rpcClientOptions());
 
   // Error messages from PostgREST carry no key; only message text is rethrown.
   const rpc: Rpc = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {

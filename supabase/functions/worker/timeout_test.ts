@@ -2,20 +2,21 @@
 // job lease (and the publish lock) until the 400 s Pro wall clock stops the run. Offline: injected fetches only.
 //
 // CONTRACT: supabase/functions/worker/timeout.ts
-//   export const CALL_TIMEOUT_MS: number   // > 0, and a hung call plus the loop's wall budget stays under the lease
+//   export const CALL_TIMEOUT_MS: number   // > 0 and far under the lease
 //   export function withTimeout(f: typeof fetch, ms: number): typeof fetch
-//     The wrapped fetch passes a signal that aborts after ms (and still honours a caller's own signal); a fetch that
-//     never answers rejects within about ms.
+//     The wrapped fetch passes a signal that aborts after ms (and still honours a caller's own signal, in init or on
+//     a Request); a fetch that never answers rejects within about ms.
+//   export function rpcClientOptions(f?: typeof fetch, ms?: number)   // supabase-js options; requests use withTimeout
 // CONTRACT: supabase/functions/worker/storage.ts
 //   makeStorage(o: { ...; timeoutMs?: number }) bounds each put, list and remove request by timeoutMs
 //   (default CALL_TIMEOUT_MS); a hung request rejects, and the error never carries the key.
+import { createClient } from "npm:@supabase/supabase-js@2";
 import { LEASE_SECONDS } from "./loop.ts";
 import { makeStorage } from "./storage.ts";
-import { CALL_TIMEOUT_MS, withTimeout } from "./timeout.ts";
+import { CALL_TIMEOUT_MS, rpcClientOptions, withTimeout } from "./timeout.ts";
 
 const KEY = "sb_secret_test-key-never-logged";
 const URL_BASE = "https://example.supabase.co";
-const LOOP_BUDGET_MS = 100_000; // loop.ts default budgetMs
 
 // A fetch that never answers; it rejects only when its signal aborts. Records whether a signal was passed.
 function hangingFetch(seen: { signal: boolean }[]): typeof fetch {
@@ -69,12 +70,36 @@ Deno.test("TO3 withTimeout passes a normal answer through", async () => {
   if (res.status !== 200) throw new Error(`status ${res.status}`);
 });
 
-Deno.test("TO4 the default call timeout is bounded well under the lease", () => {
+Deno.test("TO4 the default call timeout is positive and far under the lease", () => {
+  // One hung call ends within CALL_TIMEOUT_MS, so its job fails (and is retried) and the lock is released long
+  // before the lease would expire. The 400 s wall clock, under the lease, still bounds a handler's whole run.
   if (!(CALL_TIMEOUT_MS > 0)) throw new Error(`CALL_TIMEOUT_MS ${CALL_TIMEOUT_MS} is not positive`);
-  // A run that starts one more call just as the wall budget ends, and that call hangs, still ends before the lease.
-  if (LOOP_BUDGET_MS + CALL_TIMEOUT_MS >= LEASE_SECONDS * 1000) {
-    throw new Error(`budget ${LOOP_BUDGET_MS} + call timeout ${CALL_TIMEOUT_MS} ms is not under the ${LEASE_SECONDS} s lease`);
+  if (CALL_TIMEOUT_MS * 10 > LEASE_SECONDS * 1000) {
+    throw new Error(`call timeout ${CALL_TIMEOUT_MS} ms is not far under the ${LEASE_SECONDS} s lease`);
   }
+});
+
+Deno.test("TO2b withTimeout honours the signal on a Request input", async () => {
+  const ac = new AbortController();
+  const p = withTimeout(hangingFetch([]), 60_000)(new Request("https://example.invalid/x", { signal: ac.signal }));
+  ac.abort(new Error("caller abort"));
+  const { err } = await settleWithin(p, 2000);
+  if (err === "resolved") throw new Error("an aborted fetch resolved");
+});
+
+Deno.test("TO6 a worker RPC through rpcClientOptions fails when the fetch hangs, and never echoes the key", async () => {
+  const seen: { signal: boolean }[] = [];
+  const sb = createClient(URL_BASE, KEY, rpcClientOptions(hangingFetch(seen), 50));
+  const { err } = await settleWithin(
+    (async () => {
+      const { error } = await sb.rpc("claim_jobs", {});
+      if (error) throw new Error(error.message);
+    })(),
+    2000,
+  );
+  if (err === "resolved") throw new Error("a hung RPC resolved with no error");
+  if (String(err instanceof Error ? err.message : err).includes(KEY)) throw new Error("the error carries the key");
+  if (!seen[0]?.signal) throw new Error("supabase-js did not pass the bounded signal to fetch");
 });
 
 for (const [name, call] of [

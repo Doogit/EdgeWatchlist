@@ -69,7 +69,7 @@ Three ideas carry the design:
 
 There are no Netlify Functions in v1 (D-52).
 
-Edge Functions limits. Free plan: 150 s wall clock, **2 s CPU time per request**, 256 MB memory. Pro: 400 s wall clock, same CPU and memory. Source: supabase.com/docs/guides/functions/limits, checked 24 Nov 2026. Every function therefore works in small batches and resumes from a stored cursor. Batches are sized by CPU, not wall clock, and each run records CPU and duration in `ingest_runs.stats`.
+Edge Functions limits. Free plan: 150 s wall clock, **2 s CPU time per request**, 256 MB memory. Pro: 400 s wall clock, same CPU and memory. On every plan the gateway answers 504 if a function has not responded within 150 s (request idle timeout), so a scheduled call that runs past 150 s shows in `ops.function_failures` even on Pro. Source: supabase.com/docs/guides/functions/limits, checked 24 Nov 2026; idle timeout checked 17 Dec 2026. Every function therefore works in small batches and resumes from a stored cursor. Batches are sized by CPU, not wall clock, and each run records CPU and duration in `ingest_runs.stats`.
 
 ## 3. Data model
 
