@@ -80,6 +80,12 @@ const ISE_LISTS: [string, string[]][] = [
   ["3.3 and 3.3 Patch 2", ["3.3", "3.3 Patch 2"]],
   ["3.3.0.0 and 3.3 Patch 2", ["3.3.0.0", "3.3 Patch 2"]],
   ["3.2.0, 3.2 Patch 8 and 3.3.0", ["3.2.0", "3.2 Patch 8", "3.3.0"]],
+  ["3.3.0 twice", ["3.3.0", "3.3.0"]],
+  ["3.3.0 and 3.3.0.0", ["3.3.0", "3.3.0.0"]],
+  ["3.3.0.0 and 3.3.00", ["3.3.0.0", "3.3.00"]],
+  ["3.3 and 3.3.0", ["3.3", "3.3.0"]],
+  ["3.3.0 twice and 3.3 Patch 2", ["3.3.0", "3.3.0", "3.3 Patch 2"]],
+  ["3.3.0 and 3.3.0 Patch 2", ["3.3.0", "3.3.0 Patch 2"]],
   ["CVE-2026-20180 values", iseRealValues],
   ["CVE-2026-20180 values without 3.3 Patch 1", iseRealValues.filter((v) => v !== "3.3 Patch 1")],
 ];

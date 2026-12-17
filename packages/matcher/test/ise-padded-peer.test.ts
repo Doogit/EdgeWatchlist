@@ -5,8 +5,8 @@
 //   and was never between two listed releases: not_listed. A record that wrote "3.3" instead gave unverified. The
 //   within-train rule (withinTrainSkip) also reads an affected exact release whose tokens end in numeric zeros past two
 //   parts as its short spelling ("3.3.0" as "3.3": same rule, same qualifier, same trains), so the verdict no longer
-//   depends on the spelling. The reason keeps the record's spelling. The short spelling never pairs with its own
-//   release. Evaluation only: rules do not change (no NORMALIZER_VERSION bump).
+//   depends on the spelling. The reason keeps the record's spelling. The short spelling never pairs with any
+//   spelling of its own release, from the same row or another. Evaluation only: rules do not change (no NORMALIZER_VERSION bump).
 // Labels: (+) asserts new behaviour and fails by assertion before the change; (-) behaviour that must not change,
 // checked against the snapshot of origin/main (fixtures/nv7-matcher) as well as by status.
 // Fixtures: the real CVE-2026-20180 ISE entry in fixtures/labelled-cves.json and short lists in its spellings, through
@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { evaluate } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
-import type { CnaAffected, Verdict } from "../src/types.ts";
+import type { CnaAffected, NormalizedEntry, Verdict } from "../src/types.ts";
 import { evaluate as evaluateBefore } from "./fixtures/nv7-matcher/evaluate.ts";
 import { normalizeEntry as normalizeBefore } from "./fixtures/nv7-matcher/normalize.ts";
 
@@ -130,4 +130,63 @@ test("(-) padded releases of two trains make no wider train (6.4.0 and 6.6.0 do 
 test("(-) the real CVE-2026-20180 ISE entry: every listed release affected, the next patch not_listed", () => {
   for (const { version } of real.versions ?? []) if (version !== undefined && new RegExp(PATTERN).test(version)) unchanged(real, version, "affected");
   unchanged(real, "3.3 Patch 8", "not_listed");
+});
+
+// ---- Review round 1 ----
+
+test("(-) two rows of one release, in one spelling or two, pair with nothing (a release does not fall between itself)", () => {
+  unchanged(ise(["3.3.0", "3.3.0"], "unknown"), "3.3 Patch 1", "not_listed");
+  unchanged(ise(["3.3.0", "3.3.0.0"], "unknown"), "3.3 Patch 1", "not_listed");
+  unchanged(ise(["3.3.0.0", "3.3.0"], "unknown"), "3.3 Patch 1", "not_listed");
+  unchanged(ise(["3.3.0.0", "3.3.00"], "unknown"), "3.3 Patch 4", "not_listed");
+  unchanged(ise(["3.3.0", "3.3.0"]), "3.3 Patch 1", "not_listed");
+});
+
+test("(+) a release listed twice still pairs with a later patch (3.3.0 twice and 3.3 Patch 2 bracket 3.3 Patch 1)", () => {
+  skipped(ise(["3.3.0", "3.3.0", "3.3 Patch 2"], "unknown"), "3.3 Patch 1", "3.3.0", "3.3 Patch 2");
+  skipped(ise(["3.3.0", "3.3.0.0", "3.3 Patch 2"], "unknown"), "3.3 Patch 1", "3.3.0", "3.3 Patch 2");
+});
+
+// Rules with qualifiers, as a published file holds them (the ISE records carry none).
+const published = (rules: [string, string | undefined][]): NormalizedEntry => ({
+  vendor: "Cisco",
+  product: PRODUCT,
+  defaultStatus: "unknown",
+  profile: "cisco",
+  rules: rules.map(([value, qualifier]) => ({ kind: "exact", status: "affected", value, ...(qualifier ? { qualifier } : {}), parser: "generic:exact", raw: { version: value } })),
+});
+const runPublished = (e: NormalizedEntry, version: string, qualifier?: string) => {
+  const installed = { version, versionPattern: ANY, ...(qualifier ? { qualifier } : {}) };
+  return { now: evaluate([e], installed), before: evaluateBefore([e], installed) };
+};
+
+test("(-) the short spelling keeps the release's qualifier: 3.3.0 on one platform and 3.3 Patch 2 on another do not pair", () => {
+  const e = published([
+    ["3.3.0", "CE"],
+    ["3.3 Patch 2", "Plus"],
+  ]);
+  for (const q of [undefined, "CE", "Plus"]) {
+    const { now, before } = runPublished(e, "3.3 Patch 1", q);
+    assert.deepEqual(now, before, `qualifier ${q ?? "none"}: unchanged from origin/main`);
+    assert.notEqual(now.status, "unverified", `qualifier ${q ?? "none"}: ${now.reason}`);
+  }
+});
+
+test("(+) the short spelling keeps the release's qualifier: 3.3.0 and 3.3 Patch 2 on one platform bracket 3.3 Patch 1", () => {
+  const e = published([
+    ["3.3.0", "CE"],
+    ["3.3 Patch 2", "CE"],
+  ]);
+  const { now, before } = runPublished(e, "3.3 Patch 1", "CE");
+  assert.equal(before.status, "not_listed", before.reason);
+  assert.equal(now.status, "unverified", now.reason);
+  assert.equal(now.reason, between("3.3.0", "3.3 Patch 2", "3.3 Patch 1"));
+});
+
+// Spellings the change does not read: a patch written on the padded spelling, and an installed padded spelling (which
+// the ISE pattern rejects). Pinned as they are on origin/main.
+test("(-) a padded patch spelling is not read as its short spelling (3.3.0 and 3.3.0 Patch 2 do not bracket 3.3 Patch 1)", () => {
+  unchanged(ise(["3.3.0", "3.3.0 Patch 2"], "unknown"), "3.3 Patch 1", "not_listed", ANY);
+  unchanged(ise(["3.3.0", "3.3 Patch 2"], "unknown"), "3.3.0 Patch 1", "not_listed", ANY);
+  unchanged(ise(["3.3.0", "3.3 Patch 2"], "unknown"), "3.3.0 Patch 1", "unverified");
 });

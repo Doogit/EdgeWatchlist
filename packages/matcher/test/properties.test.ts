@@ -294,10 +294,12 @@ test("property: numeric versions order like integer tuples padded with zeros", (
 
 // Found while writing U2.14 and kept as a record, not a pass: with a letter suffix that is not a
 // pre-release tag, the order is not transitive ("1" < "1.zzz" < "1.0", yet "1" == "1.0"). isOrderable gates
-// every range comparison, but withinTrainSkip (U2.10e item 1) orders exact values that are not orderable. Its one
-// known verdict effect, a record's spelling of one release ("3.3" or "3.3.0" beside "3.3.2" for an installed
-// "3.3 Patch 4"), is gone: a zero-padded release is also read as its short spelling, so both give unverified
-// (test/ise-padded-peer.test.ts). The total-order property above is narrowed to numeric and pre-release
+// every range comparison, but withinTrainSkip (U2.10e item 1) orders exact values that are not orderable, so the
+// verdict can depend on how a record spells a release. The "3.3" or "3.3.0" case (beside "3.3.2" for an installed
+// "3.3 Patch 4") is gone: a zero-padded release is also read as its short spelling, so both give unverified
+// (test/ise-padded-peer.test.ts). A patch on the padded spelling ("3.3.0 Patch 2") is not read so, and a one-part
+// train ("3.0.0" beside "3 Patch 2") gets no short spelling: those still depend on the spelling (both safe
+// directions). The total-order property above is narrowed to numeric and pre-release
 // versions. Reported as a possible matcher bug.
 // Marked todo, so it reports without failing the run; when it passes, drop the todo.
 test("regression record: compare is transitive across non pre-release letter suffixes", { todo: "possible matcher bug, reaches a verdict only through withinTrainSkip's spelling dependence" }, () => {
