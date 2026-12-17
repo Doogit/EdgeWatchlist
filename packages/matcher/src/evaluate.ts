@@ -426,7 +426,7 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
   const tv = tokenize(base(v));
   const holds = (t: Token[]) => tv.length > t.length && t.every((x, i) => tv[i] === x);
   // Below (-1) or above (1) v, or equal (0). A word where a peer has a number ("3.5 Patch 3" against "3.5.0")
-  // orders below every number, so such a version is never between two peers of one train.
+  // orders below every number, so such a version is never above that peer, and never between it and a later one.
   // Builds are not compared: an orderable version with the base of an affected exact peer never gets here, since
   // contains calls it affected (same build) or incomparable (another build, or a build on one side only). An
   // unorderable spelling of a peer ("9.3.5a" for "9.3(5a)") is equal to no peer here; the pattern gate rejects it.
