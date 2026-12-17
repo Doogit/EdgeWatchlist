@@ -150,8 +150,8 @@ test("(-) N5 Cisco products other than ASA and FTD with the same values (IOS XE,
 });
 
 test("(-) N6 a non-Cisco vendor with an ASA-like product string is unchanged", () => {
-  unchanged([{ ...cna(ASA), vendor: "Acme", product: "Acme Adaptive Security Appliance" }], "9.20.4.235");
-  unchanged([{ ...cna(FTD), vendor: "Acme", product: "Acme Threat Defense" }], "7.4.2.5");
+  unchanged([{ ...cna(ASA), vendor: "Acme", product: "Acme Adaptive Security Appliance" }], "9.20.4.235", "not_listed");
+  unchanged([{ ...cna(FTD), vendor: "Acme", product: "Acme Threat Defense" }], "7.4.2.5", "unverified");
 });
 
 test("(-) N7 a 3-part base listed only as unaffected is unchanged", () => {
@@ -160,8 +160,8 @@ test("(-) N7 a 3-part base listed only as unaffected is unchanged", () => {
     { version: "9.20.3", status: "affected" },
     { version: "9.20.3.7", status: "affected" },
   ];
-  unchanged([{ vendor: "Cisco", product: ASA, defaultStatus: "unknown", versions }], "9.20.4.235");
-  unchanged([{ vendor: "Cisco", product: ASA, defaultStatus: "unaffected", versions }], "9.20.4.235");
+  unchanged([{ vendor: "Cisco", product: ASA, defaultStatus: "unknown", versions }], "9.20.4.235", "not_listed");
+  unchanged([{ vendor: "Cisco", product: ASA, defaultStatus: "unaffected", versions }], "9.20.4.235", "not_affected");
 });
 
 test("(-) N8 a 4-part build listed as unaffected stays not_affected beside its affected base", () => {
@@ -192,7 +192,8 @@ test("(-) a 3-part base on another platform (qualifier) does not count; on the s
 
 test("(-) N9 5-part and 2-part installed versions are unchanged (catalog pattern and any pattern)", () => {
   for (const pattern of [PATTERN, "^.+$"]) {
-    unchanged([cna(ASA)], "9.20.4.235.1", undefined, pattern);
-    unchanged([cna(ASA)], "9.20", undefined, pattern);
+    // The catalog pattern rejects a 5-part build; any pattern lets it through, outside every listed value.
+    unchanged([cna(ASA)], "9.20.4.235.1", pattern === PATTERN ? "unverified" : "not_listed", pattern);
+    unchanged([cna(ASA)], "9.20", "unverified", pattern);
   }
 });

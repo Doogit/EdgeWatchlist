@@ -18,10 +18,10 @@ export interface DiffRecord {
 
 // U2.16: the parser id of the rule an override row adds (OVERRIDE_PARSER in src/types.ts).
 export const OVERRIDE_PARSER_ID = "u2-16:override";
-// U2.17: the fixed text of the unlisted ASA/FTD build reason.
 // The parser id of a D-26 open head (OPEN_HEAD_PARSER in src/types.ts).
 export const OPEN_HEAD_PARSER_ID = "generic:open-head";
-export const HOT_FIX_REASON =/; Cisco leaves ASA and FTD hot-fix builds out of these lists\. Check the advisory\.$/;
+// U2.17: the fixed text of the unlisted ASA/FTD build reason.
+export const HOT_FIX_REASON = /; Cisco leaves ASA and FTD hot-fix builds out of these lists\. Check the advisory\.$/;
 
 export interface Violation {
   record: DiffRecord;
@@ -315,7 +315,7 @@ const shapeOf = (rec: DiffRecord, version: string, nv7: Verdict, nv8: Verdict): 
 // No allowed moves (U2.10e review r11): every pair where NV7 is weaker and NV8 clearer is a violation.
 // `reached`: pairs whose NV8 verdict comes from the U2.16 override rule (so the check reaches the changed code).
 // `hotFix`: pairs whose NV8 verdict is U2.17's unlisted ASA/FTD build (the same purpose).
-// `newHead`: pairs whose NV8 verdict comes from an open head that NV7's verdict does not (NV9's heads filter).
+// `newHead`: pairs whose src/ verdict comes from an open head that the snapshot's verdict does not (NV9's heads filter).
 export function compare(
   rec: DiffRecord,
   versions = installedFor(rec),

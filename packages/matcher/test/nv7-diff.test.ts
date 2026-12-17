@@ -347,6 +347,32 @@ test("(+) NV9 hand-picked: open-head records reach the changed heads filter; los
   assert.equal(reach.get("NV9: three-part unknown exact, default unaffected"), 0);
 });
 
+// NV9 review r1 S1: a head on one platform ("QTS 5", "2.8 CE") beside an every-version row with no qualifier. The
+// installed versions add other platforms' versions (a QuTS hero build, pfSense Plus), some the row cannot order, so
+// the pairs reach the row the heads would make inert. installedFor alone names no other platform.
+const ROW = { version: "0.0.0", status: "unaffected", lessThan: "*", versionType: "custom" };
+const pfs = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "Netgate",
+  product: "pfSense",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+const OTHER_PLATFORM = ["QuTS hero h5.2.0.2800 build 20240101", "QuTS hero h9a", "QuTS hero h5.x.y", "2.8.1 Plus", "9a Plus", "2.8a Plus", "26.07-RELEASE-p1 Plus"];
+const QUALIFIED_HEAD_HAND: [string, DiffRecord][] = [
+  ["QNAP affected one-part 'QTS 5' beside an unqualified row", rec([qts([{ version: "QTS 5", status: "affected" }, ROW])])],
+  ["QNAP unknown two-part 'QTS 5.2' beside an unqualified row", rec([qts([{ version: "QTS 5.2", status: "unknown" }, ROW])])],
+  ["QNAP affected one-part 'QTS 5' beside an unqualified row, default unaffected", rec([qts([{ version: "QTS 5", status: "affected" }, ROW], "unaffected")])],
+  ["pfSense unknown '2.8 CE' beside an unqualified row", rec([pfs([{ version: "2.8 CE", status: "unknown" }, ROW])])],
+  ["pfSense unknown '2.8 CE' beside an unqualified row, default unaffected", rec([pfs([{ version: "2.8 CE", status: "unknown" }, ROW], "unaffected")])],
+];
+for (const [name, r] of QUALIFIED_HEAD_HAND) {
+  test(`(+) NV9 hand-picked: ${name}: no verdict on another platform is clearer than the snapshot's`, () => {
+    const c = compare(r, [...installedFor(r), ...OTHER_PLATFORM]);
+    assert.ok(c.newHead > 0, `${name}: no pair reaches the new head`);
+    assert.equal(c.violations.length, 0, `${name}: src/ is clearer than the snapshot in ${c.violations.length} pairs:\n${report(c.violations)}`);
+  });
+}
+
 const nv7Of = (r: DiffRecord, version: string) =>
   e7(
     r.entries.map((e) => n7(e, r)),

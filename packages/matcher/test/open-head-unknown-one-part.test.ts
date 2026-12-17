@@ -7,7 +7,13 @@
 //   3. Unchanged: three or more parts are read as written; an unaffected range still clears; an unaffected exact opens
 //      nothing; another default opens nothing; the lossy pfSense unaffected rewrite ("unaffected 26.07-RELEASE-p2",
 //      read as an unknown exact with parser "pfsense:exact") opens no head; versions below the head keep the default.
-// SYNTHETIC: no hosted entry had either shape on a patterned product (read-only count 2026-12-17 02:09:11Z: 0 and 0).
+//   4. Beside an every-version unaffected row with no stated default, the head makes the row inert as in version 7:
+//      versions below the head go from not_affected to not_listed, and an unknown value itself to unverified (with
+//      default unaffected it goes to unverified too; below the head keeps the default). An affected value stays affected.
+//   5. A head on one platform ("QTS 5", "2.8 CE") leaves an every-version row with no qualifier in place, so other
+//      platforms keep the row's verdict (not_affected, or unverified for a version the row cannot order).
+// SYNTHETIC: no hosted entry had either shape on a patterned product (read-only count 2026-12-17 02:09:11Z: 0 and 0;
+// the query is in the PR's test evidence).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeEntry } from "../src/normalize.ts";
@@ -104,4 +110,42 @@ test("(-) versions below a one-part or unknown two-part exact keep the default",
   assert.equal(status(wg([{ version: "3", status: "affected" }]), "3.0"), "affected");
   assert.equal(status(wg([{ version: "2025.1", status: "unknown" }]), "2024.9"), "not_affected");
   assert.equal(status(wg([{ version: "2025.1", status: "unknown" }]), "2025.1"), "unverified");
+});
+
+const ROW = { version: "0", status: "unaffected", lessThan: "*", versionType: "custom" };
+const QROW = { version: "0.0.0", status: "unaffected", lessThan: "*", versionType: "custom" };
+
+test("(+/-) beside an every-version row, no default: below an unknown head is not_listed, the value unverified", () => {
+  const e: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", versions: [{ version: "2025.1", status: "unknown" }, ROW] };
+  assert.equal(status(e, "2024.9"), "not_listed");
+  assert.equal(status(e, "2025.1"), "unverified");
+  assert.equal(status(e, "2025.2"), "unverified");
+});
+
+test("(+/-) beside an every-version row, no default: below a one-part affected head is not_listed, the value affected", () => {
+  const e: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", versions: [{ version: "3", status: "affected" }, ROW] };
+  assert.equal(status(e, "2.9"), "not_listed");
+  assert.equal(status(e, "3"), "affected");
+});
+
+test("(+/-) beside an every-version row, default unaffected: an unknown value is unverified, below it not_affected", () => {
+  const e = wg([{ version: "2025.1", status: "unknown" }, ROW]);
+  assert.equal(status(e, "2025.1"), "unverified");
+  assert.equal(status(e, "2024.9"), "not_affected");
+});
+
+test("(-) a QNAP 'QTS 5' head leaves an unqualified row in place: a QuTS hero build stays not_affected", () => {
+  for (const d of [undefined, "unaffected"]) {
+    const e: CnaAffected = { vendor: "QNAP Systems Inc.", product: "QTS", ...(d ? { defaultStatus: d } : {}), versions: [{ version: "QTS 5", status: "affected" }, QROW] };
+    assert.equal(status(e, "QuTS hero h5.2.0.2800 build 20240101"), "not_affected", String(d));
+    assert.equal(evaluate([normalizeEntry(e, VENDOR)], { version: "9a", qualifier: "CE" }).status, "unverified", String(d));
+  }
+});
+
+test("(-) a pfSense '2.8 CE' unknown head leaves an unqualified row in place: Plus versions keep the row's verdict", () => {
+  for (const d of [undefined, "unaffected"]) {
+    const e: CnaAffected = { vendor: "Netgate", product: "pfSense", ...(d ? { defaultStatus: d } : {}), versions: [{ version: "2.8 CE", status: "unknown" }, QROW] };
+    assert.equal(status(e, "2.8.1 Plus"), "not_affected", String(d));
+    assert.equal(status(e, "9a Plus"), "unverified", String(d));
+  }
 });
