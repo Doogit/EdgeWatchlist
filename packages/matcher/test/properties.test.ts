@@ -365,7 +365,7 @@ test("property: padding a rule's bounds with .0 never changes a verdict, in ever
 //  (b) D-26 2026-12-14 r7 (evaluate.ts compareBuilds): build-aware profile, short bound or exact ("8 build N")
 //      against padded ("8.0 build N"), installed with more parts: the short side is not a clear verdict
 //      (unverified, or affected where the default is affected).
-const hasHead = (en: CnaAffected) => normalizeEntry(en).rules.some((r) => r.parser === OPEN_HEAD_PARSER);
+const heads = (en: CnaAffected) => normalizeEntry(en).rules.filter((r) => r.parser === OPEN_HEAD_PARSER).map((r) => JSON.stringify(r));
 function assertPaddedBoundsAgree(e: EntrySpec, v: string) {
   const padded = toEntry(e, (s) => !placeholder(s));
   const short = toEntry(e);
@@ -373,12 +373,15 @@ function assertPaddedBoundsAgree(e: EntrySpec, v: string) {
   const sv = verdictOf([short], v);
   const label = `${e.id}: ${v}`;
   if (pv === sv) return;
-  const [headP, headS] = [hasHead(padded), hasHead(short)];
-  // (a) applies only when the side with the head is the unverified one; otherwise the difference may come from
-  // (b) or (c) (a case can carry an incidental head difference too), so fall through to them.
-  if (headP !== headS && (headP ? pv : sv) === "unverified") return;
+  const [headsP, headsS] = [heads(padded), heads(short)];
+  // (a) keys on the statement that differs: a side holds an open head the other side does not, and that side is
+  // the unverified one. Both sides may have heads, on different statements. Otherwise the difference may come
+  // from (b) or (c) (a case can carry an incidental head difference too), so fall through to them.
+  const extraP = headsP.some((h) => !headsS.includes(h));
+  const extraS = headsS.some((h) => !headsP.includes(h));
+  if ((extraP && pv === "unverified") || (extraS && sv === "unverified")) return;
   if (decidedBuildCase(e, v)) {
-    assert.ok(sv === "unverified" || sv === "affected", `(b) the short side is never clear (unverified, or affected by default); ${label}: ${sv}`);
+    assert.ok(sv === "unverified" || (sv === "affected" && e.defaultStatus === "affected"), `(b) the short side is never clear (unverified, or affected by default); ${label}: ${sv}`);
     return;
   }
   if (knownUnreadExactCase(e, padded, short)) {
@@ -447,6 +450,44 @@ test("regression record: known difference (exception c, nits.md): qnap exact 0.0
 test("regression record: known difference (exception c, nits.md): qnap exact 0.0-1 build N, default unaffected", () => {
   const e: EntrySpec = { id: "qnap", specs: [{ k: "exact", v: "0.0-1", status: "affected", d: (c) => `QTS ${c} build 20240712` }], defaultStatus: "unaffected" };
   assertDiffers([e, "QTS 2.3.1 build 20240712"], "not_affected", "unverified");
+});
+// Exception (a) keys on the statement that differs, not on whether an entry has any open head: both sides can
+// hold a head, on different statements ("0.0" on the short side, "0066821.0" on the padded side).
+test("regression record: both sides hold an open head on different statements (qnap, exception a)", () => {
+  const e: EntrySpec = {
+    id: "qnap",
+    specs: [
+      { k: "exact", v: "3.002", status: "affected", d: (c) => `QuTS cloud c${c}` },
+      { k: "range", hi: "000.006.0013-05615", incl: true, loNA: "0", status: "affected", d: (c) => `h${c} build 20240601` },
+      { k: "exact", v: "001", status: "affected", d: (c) => `h${c}` },
+    ],
+    defaultStatus: "unaffected",
+  };
+  assertDiffers([e, "QuTS hero h001.21193.2 build 20240601"], "unverified", "not_affected");
+});
+// (b) also excuses a short side of affected under default affected (r7: the unaffected bound is incomparable).
+test("regression record: qnap unaffected bound with a build, default affected, short side affected (exception b)", () => {
+  const e: EntrySpec = {
+    id: "qnap",
+    specs: [{ k: "range", lo: "0", incl: true, loNA: "0", status: "unaffected", d: (c) => `QuTS cloud c${c} build 20240601` }],
+    defaultStatus: "affected",
+  };
+  assertDiffers([e, "h0.002.15-51884.13-0102 build 20240712"], "not_affected", "affected");
+});
+// (c) with another unread exact on the padded side: the short side holds more unread exacts, not "the padded side has none".
+test("regression record: qnap exact 0.3-3 build N beside another unread exact (exception c)", () => {
+  const hb: Decor = (c) => `h${c} build 20240712`;
+  const e: EntrySpec = {
+    id: "qnap",
+    specs: [
+      { k: "exact", v: "1", status: "affected", d: (c) => `${c} build 20240712` },
+      { k: "train", v: "2.0", status: "unknown" },
+      { k: "exact", v: "1.3.19-2.3", status: "unaffected", d: (c) => `h${c}` },
+      { k: "exact", v: "0.3-3", status: "affected", d: hb },
+    ],
+    defaultStatus: "affected",
+  };
+  assertDiffers([e, "QTS 0-0011-16 build 20240712"], "affected", "unverified");
 });
 test("regression record: a qnap exact value is not excused by exception b", () => {
   const e: EntrySpec = { id: "qnap", specs: [{ k: "exact", v: "17.3-3", status: "affected", d: (c) => `QTS ${c} build 20240601` }], defaultStatus: "affected" };
