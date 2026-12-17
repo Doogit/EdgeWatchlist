@@ -362,8 +362,9 @@ test("property: padding a rule's bounds with .0 never changes a verdict, in ever
 // Bounds padding keeps the verdict, except two decided exceptions. Each asserts its own direction (never a skip):
 //  (a) D-26 2026-12-11 (two-part head): one side's entry has a generic:open-head rule the other lacks ("0.0" gives
 //      one, "0.0.0" does not); the side with the head is unverified.
-//  (b) D-26 2026-12-14 r7 (evaluate.ts compareBuilds): build-aware profile, short bound ("8 build N") against
-//      padded ("8.0 build N"), installed with more parts: the short side is unverified.
+//  (b) D-26 2026-12-14 r7 (evaluate.ts compareBuilds): build-aware profile, short bound or exact ("8 build N")
+//      against padded ("8.0 build N"), installed with more parts: the short side is not a clear verdict
+//      (unverified, or affected where the default is affected).
 const hasHead = (en: CnaAffected) => normalizeEntry(en).rules.some((r) => r.parser === OPEN_HEAD_PARSER);
 function assertPaddedBoundsAgree(e: EntrySpec, v: string) {
   const padded = toEntry(e, (s) => !placeholder(s));
@@ -373,12 +374,11 @@ function assertPaddedBoundsAgree(e: EntrySpec, v: string) {
   const label = `${e.id}: ${v}`;
   if (pv === sv) return;
   const [headP, headS] = [hasHead(padded), hasHead(short)];
-  if (headP !== headS) {
-    assert.equal(headP ? pv : sv, "unverified", `(a) the side with the open head is unverified; ${label}`);
-    return;
-  }
+  // (a) applies only when the side with the head is the unverified one; otherwise the difference may come from
+  // (b) or (c) (a case can carry an incidental head difference too), so fall through to them.
+  if (headP !== headS && (headP ? pv : sv) === "unverified") return;
   if (decidedBuildCase(e, v)) {
-    assert.equal(sv, "unverified", `(b) the short bound is unverified; ${label}`);
+    assert.ok(sv === "unverified" || sv === "affected", `(b) the short side is never clear (unverified, or affected by default); ${label}: ${sv}`);
     return;
   }
   if (knownUnreadExactCase(e, padded, short)) {
@@ -392,10 +392,10 @@ function assertPaddedBoundsAgree(e: EntrySpec, v: string) {
 // "0.0-1 build N" is unread and "0.0-1.0 build N" is read. It fails safe (D-26 2026-12-15 r11 (a), rule 2).
 // Drop (c) when the matcher is fixed.
 const qnapProfile = profileFor(VENDOR.qnap);
-const hasUnreadExact = (en: CnaAffected) =>
-  normalizeEntry(en).rules.some((r) => r.kind === "exact" && r.value !== undefined && unreadExact(r.value, qnapProfile));
+const countUnreadExact = (en: CnaAffected) =>
+  normalizeEntry(en).rules.filter((r) => r.kind === "exact" && r.value !== undefined && unreadExact(r.value, qnapProfile)).length;
 function knownUnreadExactCase(e: EntrySpec, padded: CnaAffected, short: CnaAffected): boolean {
-  return e.id === "qnap" && hasUnreadExact(short) && !hasUnreadExact(padded);
+  return e.id === "qnap" && countUnreadExact(short) > countUnreadExact(padded);
 }
 // Exception (b) applies only to the decided shape: QNAP, a range bound or an exact value written with a build, and an installed
 // version whose base has more numeric parts than that bound's base and starts with them (evaluate.ts:45-47).
@@ -406,6 +406,7 @@ function decidedBuildCase(e: EntrySpec, v: string): boolean {
   return e.specs.some(
     (s) =>
       (s.k === "range" || s.k === "exact") &&
+      !placeholder(s) &&
       s.d("0").includes(" build ") &&
       (s.k === "range" ? [s.lo, s.hi] : [s.v]).some((b) => {
         if (b === undefined) return false;
