@@ -311,8 +311,8 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
     });
     // A version 7 head (an affected exact of exactly two parts) makes every row on its platform inert, as before. A
     // version 9 head on one platform ("QTS 5", "2.8 CE") leaves a row with no qualifier in place, so the row still
-    // clears, or cannot place, other platforms' versions (D-26 2026-12-16, review r1); on the head's platform the
-    // row then clears above the head, as before version 9.
+    // clears, or cannot place, other platforms' versions (D-26 2026-12-16, review r1); evaluate does not let it clear
+    // a version the head covers (review r2 S1), so on the head's platform it still clears only below the head.
     const v7Head = (h: Rule) => h.status === "affected" && tokenize(base(headLo(h) ?? "")).length === 2;
     const neutralises = (h: Rule, r: Rule) => samePlatform(h, r) && (h.qualifier === undefined || r.qualifier !== undefined || v7Head(h));
     for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => neutralises(h, r))) rules[i] = ignoredRow(r);
