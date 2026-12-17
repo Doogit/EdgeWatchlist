@@ -11,9 +11,13 @@
 //      versions below the head go from not_affected to not_listed, and an unknown value itself to unverified (with
 //      default unaffected it goes to unverified too; below the head keeps the default). An affected value stays affected.
 //   5. A head on one platform ("QTS 5", "2.8 CE") leaves an every-version row with no qualifier in place, so other
-//      platforms keep the row's verdict (not_affected, or unverified for a version the row cannot order).
-// SYNTHETIC: no hosted entry had either shape on a patterned product (read-only count 2026-12-17 02:09:11Z: 0 and 0;
-// the query is in the PR's test evidence).
+//      platforms keep the row's verdict (not_affected, or unverified for a version the row cannot order). On the
+//      head's platform the row clears nothing the head covers: versions above the head are unverified, as under
+//      default unaffected with no row (review r2 S1); below the head the row still clears. A two-part affected head
+//      keeps the version 7 reading (the row is inert for every platform).
+// SYNTHETIC: no hosted entry had either shape under default unaffected on a patterned product (Supabase MCP
+// execute_sql, read-only, 2026-12-17 02:09:11Z: 0 and 0; the query is in the PR's test evidence). The every-version
+// row variant was not counted.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeEntry } from "../src/normalize.ts";
@@ -148,4 +152,52 @@ test("(-) a pfSense '2.8 CE' unknown head leaves an unqualified row in place: Pl
     assert.equal(status(e, "2.8.1 Plus"), "not_affected", String(d));
     assert.equal(status(e, "9a Plus"), "unverified", String(d));
   }
+});
+
+const qnap = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "QNAP Systems Inc.",
+  product: "QTS",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+
+test("(+) on its own platform a 'QTS 5' or 'QTS 5.2' unknown head stops an unqualified row clearing above it: QTS 5.3.1.2930 is unverified", () => {
+  for (const d of [undefined, "unaffected"]) {
+    for (const head of [
+      { version: "QTS 5", status: "affected" },
+      { version: "QTS 5.2", status: "unknown" },
+    ]) {
+      const e = qnap([head, QROW], d);
+      const r = evaluate([normalizeEntry(e, VENDOR)], { version: "QTS 5.3.1.2930" });
+      assert.equal(r.status, "unverified", `${head.version} ${d}`);
+      assert.equal(r.rule?.parser, OPEN_HEAD_PARSER, `${head.version} ${d}`);
+      // With no qualifier stated, the head may be the user's platform.
+      assert.equal(status(e, "5.3.1.2930"), "unverified", `${head.version} ${d}`);
+      // Below the head the row still clears.
+      assert.equal(status(e, "QTS 4.5.4.2790"), "not_affected", `${head.version} ${d}`);
+    }
+  }
+});
+
+test("(+) on its own platform a pfSense '2.8 CE' unknown head stops an unqualified row clearing above it: 2.8.1 CE is unverified", () => {
+  for (const d of [undefined, "unaffected"]) {
+    const e = pf([{ version: "2.8 CE", status: "unknown" }, QROW], d);
+    if (d === undefined) delete e.defaultStatus;
+    assert.equal(status(e, "2.8.1 CE"), "unverified", String(d));
+    assert.equal(status(e, "2.8.1 Plus"), "not_affected", String(d));
+  }
+});
+
+test("(+) a 'QTS 5' head beside a QTS every-version row makes the row inert: QTS 5.3.1.1000 is unverified", () => {
+  for (const d of [undefined, "unaffected"]) {
+    const e = qnap([{ version: "QTS 5", status: "affected" }, { version: "QTS 0.0.0", status: "unaffected", lessThan: "*", versionType: "custom" }], d);
+    assert.equal(status(e, "QTS 5.3.1.1000"), "unverified", String(d));
+  }
+});
+
+test("(-) a two-part affected 'QTS 5.2' head keeps the version 7 reading: the unqualified row is inert for every platform", () => {
+  const e = qnap([{ version: "QTS 5.2", status: "affected" }, QROW]);
+  assert.equal(status(e, "QTS 5.3.1.1000"), "unverified");
+  // The row no longer clears another platform's version, and no default is stated.
+  assert.equal(status(e, "QuTS hero h5.2.0.2800 build 20240101"), "not_listed");
 });

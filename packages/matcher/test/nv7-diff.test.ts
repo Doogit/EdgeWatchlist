@@ -320,7 +320,9 @@ const HAND: [string, DiffRecord][] = [
     ]),
   ],
   // NV9: open heads for an unknown exact of one or two parts and an affected exact of one part, under default
-  // unaffected or beside an every-version unaffected row (the hosted corpus had none of these on 2026-12-17).
+  // unaffected or beside an every-version unaffected row. Under default unaffected on a patterned product the hosted
+  // corpus had none of either shape (Supabase MCP execute_sql, read-only, 2026-12-17 02:09:11Z: 0 and 0); the
+  // every-version row variant was not counted.
   ...OPEN_HEAD_HAND,
 ];
 
@@ -372,6 +374,27 @@ for (const [name, r] of QUALIFIED_HEAD_HAND) {
     assert.equal(c.violations.length, 0, `${name}: src/ is clearer than the snapshot in ${c.violations.length} pairs:\n${report(c.violations)}`);
   });
 }
+
+// NV9 review r2 S1/S2: the same records with versions on the head's own platform, where the row must clear nothing the
+// head covers; and a two-part affected 'QTS 5.2' head (version 7) beside the unqualified row, which keeps the version
+// 7 reading on every platform.
+const OWN_PLATFORM = ["QTS 5.3.1.2930", "QTS 5.3.1.1000", "QTS 5.2.1.2930", "5.3.1.2930", "QTS 4.5.4.2790", "2.8.1 CE", "2.9 CE", "2.7.2 CE"];
+const V7_QUALIFIED_HAND: [string, DiffRecord][] = [
+  ["QNAP affected two-part 'QTS 5.2' beside an unqualified row", rec([qts([{ version: "QTS 5.2", status: "affected" }, ROW])])],
+  ["QNAP affected two-part 'QTS 5.2' beside an unqualified row, default unaffected", rec([qts([{ version: "QTS 5.2", status: "affected" }, ROW], "unaffected")])],
+];
+for (const [name, r] of [...QUALIFIED_HEAD_HAND, ...V7_QUALIFIED_HAND]) {
+  test(`(+) NV9 hand-picked: ${name}: no verdict on the head's own platform is clearer than the snapshot's`, () => {
+    const c = compare(r, [...installedFor(r), ...OWN_PLATFORM, ...OTHER_PLATFORM]);
+    assert.equal(c.violations.length, 0, `${name}: src/ is clearer than the snapshot in ${c.violations.length} pairs:\n${report(c.violations)}`);
+  });
+}
+test("(+) NV9 hand-picked: a version 9 qualified head reaches its own platform's versions above the head", () => {
+  for (const [name, r] of QUALIFIED_HEAD_HAND) {
+    const above = r.entries[0].versions?.[0].version?.startsWith("QTS") ? ["QTS 5.3.1.2930"] : ["2.8.1 CE"];
+    assert.ok(compare(r, above).newHead > 0, `${name}: no own-platform pair reaches the new head`);
+  }
+});
 
 const nv7Of = (r: DiffRecord, version: string) =>
   e7(
