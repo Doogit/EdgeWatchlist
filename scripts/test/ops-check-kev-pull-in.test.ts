@@ -77,8 +77,8 @@ test("Q2-O1 an empty list passes: no kev-not-pulled-in line, exit 0", async () =
   const r = await run(body());
   assert.equal(r.code, 0, r.log);
   assert.ok(!r.lines.some((l) => l.includes("kev-not-pulled-in")), r.log);
-  // The body is ops-status 1.3: the ten U7.4 (1.4) rules print skip lines.
-  assert.ok(r.lines.includes("ok ops-check: every rule passed (10 skipped)"), r.log);
+  // The body is ops-status 1.3: the ten U7.4 (1.4) rules and U7.10's disk-usage (1.5) print skip lines.
+  assert.ok(r.lines.includes("ok ops-check: every rule passed (11 skipped)"), r.log);
 });
 
 test("Q2-O2 a listed CVE with no ack fails the rule and the line names the CVE", async () => {
