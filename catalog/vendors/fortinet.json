@@ -1295,6 +1295,27 @@
    "reviewed": "2026-12-16"
   },
   {
+   "cve_id": "CVE-2020-29010",
+   "products": ["fortios"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 6.2.4 and below, 6.0.10 and below; NVD [6.0.0,<6.0.11] [6.2.0,<6.2.5]; data 6.2.1-<=6.2.4, 6.0.0-<=6.0.10, no 6.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2021-26105",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 3.2.2 and below, 3.1.4 and below; NVD [3.1.0,<=3.1.4] [3.2.0,<3.2.3]; data single points 3.2.2, 3.1.4",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2023-29181",
+   "products": ["fortios"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 4.1 all; NVD lists no range below 6.0.0; data 4.1.1-<=4.1.11, no 4.1.0",
+   "reviewed": "2026-12-17"
+  },
+  {
    "cve_id": "CVE-2024-23111",
    "products": ["fortios"],
    "reason": "CNA data leaves out versions the advisory calls affected",
@@ -1309,11 +1330,18 @@
    "reviewed": "2026-12-16"
   },
   {
-   "cve_id": "CVE-2024-45331",
-   "products": ["fortimanager"],
+   "cve_id": "CVE-2024-27779",
+   "products": ["fortisandbox"],
    "reason": "CNA data leaves out versions the advisory calls affected",
-   "evidence": "description 7.4.0-7.4.3; NVD [7.4.0,<7.4.4]; data 7.4.0-<=7.4.2",
-   "reviewed": "2026-12-16"
+   "evidence": "description 4.4.4 and below, 4.2.6 and below, 4.0 and 3.2 all; NVD [3.2.0,<4.2.7] [4.4.0,<4.4.5]; data 4.2.1-<=4.2.6, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2024-45331",
+   "products": ["fortimanager", "fortianalyzer-cloud"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "FortiManager: description 7.4.0-7.4.3; NVD [7.4.0,<7.4.4]; data 7.4.0-<=7.4.2. FortiAnalyzer Cloud (reviewed 2026-12-17): description 7.0 and 6.4 all; NVD [6.4.1,<7.2.7] [7.4.1,<7.4.3]; data 7.0.1-<=7.0.16, 6.4.1-<=6.4.7, no 7.0.0",
+   "reviewed": "2026-12-17"
   },
   {
    "cve_id": "CVE-2024-50566",
@@ -1323,11 +1351,39 @@
    "reviewed": "2026-12-16"
   },
   {
+   "cve_id": "CVE-2024-52960",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 5.0.0, 4.4.0-4.4.6, before 4.2.7; NVD [3.0.0,<4.2.8] [4.4.0,<4.4.7] 5.0.0; data 4.2.1-<=4.2.7, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2024-54026",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 4.4.0-4.4.6, 4.2 to 3.0 all; NVD [3.0.0,<4.4.7]; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2024-54027",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 4.4.6, 4.2.7, 4.0.5, 3.2.4 and 3.1.5 and below; NVD [3.0.5,<4.0.6] [4.2.0,<4.2.8] [4.4.0,<4.4.7] 5.0.0; data 4.2.1-<=4.2.7, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
    "cve_id": "CVE-2025-25249",
    "products": ["fortios", "fortiswitchmanager"],
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "FortiOS: description 7.6.0-7.6.3, 7.4.0-7.4.8, 7.2.0-7.2.11, 7.0.0-7.0.17, 6.4 all; NVD <7.6.4, <7.4.9, [7.2.0,<7.2.12], [6.4.0,<7.0.18]; data <=7.6.2, <=7.4.7, 7.2.4-<=7.2.11. FortiSwitchManager: description 7.2.0-7.2.6, 7.0.0-7.0.5; NVD [7.0.0,<7.0.6] [7.2.0,<7.2.7]; data 7.2.2-<=7.2.5",
    "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-25256",
+   "products": ["fortisiem"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 5.2 and 4.7 all; NVD lists no range below 5.4.0; data 5.2.1-<=5.2.8 and 4.7.2, no 5.2.0 or 4.7.0",
+   "reviewed": "2026-12-17"
   },
   {
    "cve_id": "CVE-2025-31366",
@@ -1342,6 +1398,13 @@
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "description 7.6.0-7.6.3; NVD [6.4.0,<7.6.4]; data 7.6.0-<=7.6.2",
    "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-46215",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 5.0.0-5.0.1, 4.4.0-4.4.7, 4.2 and 4.0 all; NVD [4.0.0,<4.4.8] [5.0.0,<5.0.2]; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
   },
   {
    "cve_id": "CVE-2025-46773",
@@ -1365,11 +1428,39 @@
    "reviewed": "2026-12-16"
   },
   {
+   "cve_id": "CVE-2025-52436",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 5.0.0-5.0.1, 4.4.0-4.4.7, 4.2 and 4.0 all; NVD [4.0.0,<4.4.8] [5.0.0,<5.0.2]; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2025-53608",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 5.0.0-5.0.2, 4.4.0-4.4.7, 4.2 and 4.0 all; NVD [4.0.0,<4.4.8] [5.0.0,<5.0.3]; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2025-53679",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 5.0.0-5.0.2, 4.4.0-4.4.7, 4.2 and 4.0 all; NVD [4.0.0,<4.4.8] [5.0.0,<5.0.3]; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
    "cve_id": "CVE-2025-53949",
    "products": ["fortisandbox"],
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "description 4.0 all; NVD [4.0.0,<=4.0.6]; data no 4.0 (4.2.1-<=4.2.8 and later trains)",
    "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-54353",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 5.0.0-5.0.2, 4.4.0-4.4.7, 4.2 and 4.0 all; NVD [4.0.0,<=4.0.6] [4.2.0,<=4.2.8] [4.4.0,<=4.4.7] [5.0.0,<=5.0.2]; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
   },
   {
    "cve_id": "CVE-2025-59923",
@@ -1400,11 +1491,25 @@
    "reviewed": "2026-12-16"
   },
   {
+   "cve_id": "CVE-2025-67685",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 5.0.0-5.0.4, 4.4, 4.2 and 4.0 all; NVD [4.0.0,<5.0.5]; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
    "cve_id": "CVE-2025-67862",
    "products": ["fortios"],
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "description 7.6.0-7.6.2, 7.4.0-7.4.7; NVD [7.6.0,<7.6.3] [7.4.0,<7.4.8]; data <=7.6.1, <=7.4.6",
    "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-68648",
+   "products": ["fortianalyzer-cloud"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.2, 7.4.1-7.4.7, 7.2 and 7.0 all; NVD [7.0.0,<7.4.8] [7.6.0,<7.6.5]; data 7.2.1-<=7.2.12, 7.0.1-<=7.0.16, no 7.2.0 or 7.0.0",
+   "reviewed": "2026-12-17"
   },
   {
    "cve_id": "CVE-2025-68649",
@@ -1414,6 +1519,20 @@
    "reviewed": "2026-12-16"
   },
   {
+   "cve_id": "CVE-2026-22575",
+   "products": ["fortimanager-cloud"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 7.2 all; NVD not analysed; data 7.2.1-<=7.2.12, no 7.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2026-22629",
+   "products": ["fortianalyzer-cloud", "fortimanager-cloud"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 6.4 all for both; NVD [6.4.0,<7.6.5] for both; data 6.4.1-<=6.4.7 for both, no 6.4.0",
+   "reviewed": "2026-12-17"
+  },
+  {
    "cve_id": "CVE-2026-23707",
    "products": ["fortimanager", "fortianalyzer", "fortianalyzer-cloud"],
    "reason": "CNA data leaves out versions the advisory text calls affected",
@@ -1421,11 +1540,74 @@
    "reviewed": "2026-12-16"
   },
   {
+   "cve_id": "CVE-2026-25089",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 5.0.0-5.0.5, 4.4.0-4.4.8, 4.2 all; NVD [4.2.0,<=4.2.8] [4.4.0,<4.4.9] [5.0.0,<5.0.6]; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2026-25691",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 5.0.0-5.0.5, 4.4.0-4.4.8, 4.2 all; NVD [4.2.0,<4.4.9] [5.0.0,<5.0.6]; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2026-26083",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 5.0.0-5.0.1, 4.4.0-4.4.8, 4.2 all; NVD [4.4.0,<4.4.9] [5.0.0,<5.0.2], no 4.2 range; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2026-26084",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 5.0.0-5.0.5, 4.4.0-4.4.8, 4.2 all; NVD not analysed; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2026-26248",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 5.0.0-5.0.5, 4.4.0-4.4.8, 4.2 all; NVD not analysed; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
    "cve_id": "CVE-2026-39812",
    "products": ["fortisandbox"],
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "description 5.0.0-5.0.5; NVD [5.0.0,<5.0.6]; data 5.0.0-<=5.0.4",
    "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2026-84387",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 5.2.0, 5.0.0-5.0.6, 4.4.0-4.4.9, 4.2 all; NVD not analysed; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2026-107656",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 5.0.0-5.0.6, 4.4.0-4.4.9, 4.2 all; NVD not analysed; data 4.2.1-<=4.2.8, no 4.2.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2026-126229",
+   "products": ["fortianalyzer-cloud", "fortimanager-cloud"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 7.0 all for both; NVD not analysed; data 7.0.1-<=7.0.16 for both, no 7.0.0",
+   "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2026-126231",
+   "products": ["fortianalyzer-cloud", "fortimanager-cloud"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 7.2 all for both; NVD not analysed; data 7.2.1-<=7.2.13 for both, no 7.2.0",
+   "reviewed": "2026-12-17"
   }
  ]
 }
