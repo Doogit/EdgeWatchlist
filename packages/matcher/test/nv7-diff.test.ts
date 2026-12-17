@@ -68,6 +68,31 @@ const xr = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffec
   versions,
 });
 
+const ubnt = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "Ubiquiti Inc",
+  product: "UniFi Network Application",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+const asa = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "Cisco",
+  product: "Cisco Adaptive Security Appliance (ASA) Software",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+const OPEN_HEAD_HAND: [string, DiffRecord][] = [
+  ["NV9: unknown two-part exact, default unaffected", rec([ubnt([{ version: "2025.1", status: "unknown" }], "unaffected")])],
+  ["NV9: unknown one-part exact, default unaffected", rec([ubnt([{ version: "8", status: "unknown" }], "unaffected")])],
+  ["NV9: affected one-part exact, default unaffected", rec([ubnt([{ version: "8", status: "affected" }], "unaffected")])],
+  ["NV9: affected one-part exact '14', default unaffected (ASA family)", rec([asa([{ version: "14", status: "affected" }], "unaffected")])],
+  ["NV9: affected one-part exact beside an unaffected range, default unaffected", rec([ubnt([{ version: "8", status: "affected" }, { version: "8.1", status: "unaffected", lessThan: "9", versionType: "custom" }], "unaffected")])],
+  ["NV9: unknown two-part exact beside an every-version unaffected row", rec([ubnt([{ version: "2025.1", status: "unknown" }, { version: "0", status: "unaffected", lessThan: "*", versionType: "custom" }])])],
+  ["NV9: unknown two-part exact, default unaffected, non-vendor", rec([ubnt([{ version: "2025.1", status: "unknown" }], "unaffected")], false)],
+  ["NV9: lossy pfSense unaffected exact, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07.1-RELEASE-p2", status: "unaffected" }] }])],
+  ["NV9: pfSense unknown exact with -pN, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07-RELEASE-p2", status: "unknown" }] }])],
+  ["NV9: three-part unknown exact, default unaffected", rec([ubnt([{ version: "8.4.62", status: "unknown" }], "unaffected")])],
+];
+
 // Hand-picked shapes: each U2.10e item, the shapes past review rounds found, and the three causes the seeds found
 // at 78c09f9 (A: an unaffected rule outranks an affected rule NV8 cannot read or compare; B: a SonicWall unread
 // suffix against an exact with its own suffix; C: an unaffected statement NV8 now ignores takes NV7's guard with it).
@@ -294,6 +319,9 @@ const HAND: [string, DiffRecord][] = [
       ),
     ]),
   ],
+  // NV9: open heads for an unknown exact of one or two parts and an affected exact of one part, under default
+  // unaffected or beside an every-version unaffected row (the hosted corpus had none of these on 2026-12-17).
+  ...OPEN_HEAD_HAND,
 ];
 
 for (const [name, r] of HAND) {
