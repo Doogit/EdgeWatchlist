@@ -175,11 +175,12 @@ select is(
       and q.method = 'POST'),
   1, 'the queued request is a POST to <base_url>/functions/v1/ingest-cves');
 
--- A function may use its full 150 s wall clock; a shorter pg_net timeout (the
--- 5000 ms default) would make function_failures report false timeouts.
+-- A function may use its full 400 s wall clock on Pro (D-44); a pg_net timeout
+-- at or under it would make function_failures report a 155-400 s run that
+-- succeeded as a timeout (U7.11).
 select cmp_ok(
   (select q.timeout_milliseconds from net.http_request_queue q where q.id::text = (select v from call_r)),
-  '>=', 150000, 'the queued request has timeout_milliseconds >= 150000');
+  '>', 400000, 'the queued request has timeout_milliseconds > 400000 (Pro wall clock)');
 
 -- D-58: the secret sits in the pg_net queue headers; only its presence is checked.
 select is(
