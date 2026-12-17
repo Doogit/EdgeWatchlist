@@ -183,6 +183,28 @@ test("(+) the short spelling keeps the release's qualifier: 3.3.0 and 3.3 Patch 
   assert.equal(now.reason, between("3.3.0", "3.3 Patch 2", "3.3 Patch 1"));
 });
 
+// A build-aware profile (QNAP) shows a pair's reason through showBuild; a plain padded value ("5.1.0") that is also
+// read as its short spelling ("5.1") keeps the record's spelling there, with a build on the other peer shown as such.
+test("(-) QNAP: a plain padded release in a pair keeps the record's spelling in the reason, as on origin/main", () => {
+  const qnap = (values: string[]): CnaAffected => ({
+    vendor: "QNAP",
+    product: "Widget",
+    defaultStatus: "unknown",
+    versions: values.map((version) => ({ version, status: "affected", versionType: "custom" })),
+  });
+  for (const [values, hi] of [
+    [["5.1.0", "5.1.3"], "5.1.3"],
+    [["5.1.0", "5.1.3 build 4"], "5.1.3 build 4"],
+  ] as const) {
+    const e = qnap([...values]);
+    const now = evaluate([normalizeEntry(e)], { version: "5.1.1", versionPattern: ANY });
+    const before = evaluateBefore([normalizeBefore(e)], { version: "5.1.1", versionPattern: ANY });
+    assert.deepEqual(now, before, `${hi}: unchanged from origin/main`);
+    assert.equal(now.status, "unverified", now.reason);
+    assert.equal(now.reason, between("5.1.0", hi, "5.1.1"));
+  }
+});
+
 // Spellings the change does not read: a patch written on the padded spelling, and an installed padded spelling (which
 // the ISE pattern rejects). Pinned as they are on origin/main.
 test("(-) a padded patch spelling is not read as its short spelling (3.3.0 and 3.3.0 Patch 2 do not bracket 3.3 Patch 1)", () => {
