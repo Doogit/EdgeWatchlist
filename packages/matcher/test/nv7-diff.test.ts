@@ -61,6 +61,34 @@ const sonic = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAf
   ...(defaultStatus ? { defaultStatus } : {}),
   versions,
 });
+// ISE: a release padded with a zero ("3.3.0") beside patches on the short spelling ("3.3 Patch 2"), as Cisco writes them.
+const ise = (values: string[], defaultStatus?: string): CnaAffected => ({
+  vendor: "Cisco",
+  product: "Cisco Identity Services Engine Software",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions: values.map((version) => ({ version, status: "affected", versionType: "custom" })),
+});
+const iseReal = (JSON.parse(readFileSync(new URL("../fixtures/labelled-cves.json", import.meta.url), "utf8")) as { id: string; affected: CnaAffected[] }[])
+  .find((r) => r.id === "CVE-2026-20180")
+  ?.affected.find((e) => e.product === "Cisco Identity Services Engine Software");
+assert.ok(iseReal, "CVE-2026-20180 has the ISE entry");
+const iseRealValues = (iseReal.versions ?? []).flatMap((s) => (s.version === undefined ? [] : [s.version]));
+const ISE_LISTS: [string, string[]][] = [
+  ["3.3.0 and 3.3 Patch 2", ["3.3.0", "3.3 Patch 2"]],
+  ["3.3.0 and 3.3.2", ["3.3.0", "3.3.2"]],
+  ["3.3.0, 3.3 Patch 2 and 3.3.2", ["3.3.0", "3.3 Patch 2", "3.3.2"]],
+  ["3.3 and 3.3 Patch 2", ["3.3", "3.3 Patch 2"]],
+  ["3.3.0.0 and 3.3 Patch 2", ["3.3.0.0", "3.3 Patch 2"]],
+  ["3.2.0, 3.2 Patch 8 and 3.3.0", ["3.2.0", "3.2 Patch 8", "3.3.0"]],
+  ["3.3.0 twice", ["3.3.0", "3.3.0"]],
+  ["3.3.0 and 3.3.0.0", ["3.3.0", "3.3.0.0"]],
+  ["3.3.0.0 and 3.3.00", ["3.3.0.0", "3.3.00"]],
+  ["3.3 and 3.3.0", ["3.3", "3.3.0"]],
+  ["3.3.0 twice and 3.3 Patch 2", ["3.3.0", "3.3.0", "3.3 Patch 2"]],
+  ["3.3.0 and 3.3.0 Patch 2", ["3.3.0", "3.3.0 Patch 2"]],
+  ["CVE-2026-20180 values", iseRealValues],
+  ["CVE-2026-20180 values without 3.3 Patch 1", iseRealValues.filter((v) => v !== "3.3 Patch 1")],
+];
 const xr = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
   vendor: "Cisco",
   product: "Cisco IOS XR Software",
@@ -294,6 +322,13 @@ const HAND: [string, DiffRecord][] = [
       ),
     ]),
   ],
+  // ISE spellings (CVE-2026-20180, CVE-2026-20146): a zero-padded release beside patches written on the short spelling,
+  // and beside a later numeric release, under every default and filer.
+  ...ISE_LISTS.flatMap(([name, values]) =>
+    [undefined, "unknown", "unaffected", "affected"].flatMap((d) =>
+      [true, false].map((byVendor): [string, DiffRecord] => [`ISE ${name}, default ${d ?? "none"}${byVendor ? "" : ", non-vendor"}`, rec([ise(values, d)], byVendor)]),
+    ),
+  ),
 ];
 
 for (const [name, r] of HAND) {
@@ -311,6 +346,21 @@ const nv8Of = (r: DiffRecord, version: string) =>
     { version, versionPattern: "^.+$" },
   );
 
+
+// The ISE hand-picked cases reach the within-train rule's short spelling of a padded release: some pair moves from the
+// snapshot's not_listed to src/'s unverified through it (and, by the hand-picked tests above, none moves the other way).
+test("(+) ISE hand-picked: pairs reach the padded release's short spelling (not_listed -> unverified)", () => {
+  const moved: string[] = [];
+  for (const [name, r] of HAND) {
+    if (!name.startsWith("ISE ")) continue;
+    for (const version of installedFor(r)) {
+      const [a, b] = [nv7Of(r, version), nv8Of(r, version)];
+      if (a.status === "not_listed" && b.status === "unverified" && /falls between them/.test(b.reason)) moved.push(`${name}: ${version}`);
+    }
+  }
+  assert.ok(moved.some((m) => m.startsWith("ISE 3.3.0 and 3.3 Patch 2, default unknown: 3.3 Patch 1")), `moved: ${moved.join("; ")}`);
+  assert.ok(moved.length > 30, `only ${moved.length} pairs reach the change: ${moved.join("; ")}`);
+});
 
 test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is a violation", () => {
   // CVE-2023-39300 #1: NV7 read '4.2.6 .. < 4.2.6 build 20240618' as empty (unverified for every version). Under NV8

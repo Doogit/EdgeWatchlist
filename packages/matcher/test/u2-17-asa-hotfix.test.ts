@@ -5,8 +5,9 @@
 //   base (a.b.c) is listed as an affected exact, gives unverified on the paths that would give a clear verdict from
 //   "outside every stated version" (default unaffected, and not_listed). An explicit unaffected listing stays
 //   not_affected; an affected hit stays affected. Evaluation only: rules do not change (no NORMALIZER_VERSION bump).
-// Labels: (+) asserts new behaviour and fails by assertion before the change; (-) behaviour that must not change,
-// checked against the snapshot of origin/main (fixtures/nv7-matcher) as well as by status.
+// Labels: (+) asserts new behaviour and failed by assertion before the change (the snapshot now includes it, so it is
+// checked against the snapshot as well); (-) behaviour that must not change, checked against the snapshot of
+// origin/main (fixtures/nv7-matcher) as well as by status.
 // Fixture: the real CVE-2026-20154 record in fixtures/labelled-cves.json, through the real normaliser, with the
 // catalog version_pattern of the ASA and FTD products.
 import { test } from "node:test";
@@ -56,7 +57,8 @@ const hotFix = (entries: CnaAffected[], version: string, base: string) => {
   assert.equal(now.rule?.kind, "exact");
   assert.equal(now.rule?.status, "affected");
   assert.equal(now.rule?.value, base);
-  return before;
+  // The snapshot holds U2.17 since its refresh: a later change leaves the hot-fix verdict as origin/main gives it.
+  assert.deepEqual(now, before, `${version}: unchanged from origin/main`);
 };
 
 // Negative: same verdict as origin/main, never the new reason.
@@ -69,9 +71,11 @@ const unchanged = (entries: CnaAffected[], version: string, status?: Verdict["st
 
 // ---- Positive ----
 
+// The snapshot in fixtures/nv7-matcher was origin/main before U2.17 when these tests were written (Red: not_listed, or
+// not_affected under default unaffected; the "(was ...)" in the names). A later refresh takes in U2.17, so hotFix now
+// checks that src/ gives the same verdict as the snapshot; the src/ assertions in hotFix are unchanged.
 test("(+) P1 CVE-2026-20154 ASA exact list (default unknown, 3-part 9.20.4 and its interim builds listed): hot fix 9.20.4.235 is unverified", () => {
-  const before = hotFix([cna(ASA)], "9.20.4.235", "9.20.4");
-  assert.equal(before.status, "not_listed");
+  hotFix([cna(ASA)], "9.20.4.235", "9.20.4");
   // The whole record (ASA and FTD entries) gives the same answer.
   const { now } = run(record.affected, "9.20.4.235");
   assert.equal(now.status, "unverified");
@@ -79,14 +83,13 @@ test("(+) P1 CVE-2026-20154 ASA exact list (default unknown, 3-part 9.20.4 and i
 });
 
 test("(+) P2 CVE-2026-20154 ASA exact list: unlisted first-fixed build 9.20.4.49 is unverified (was not_listed)", () => {
-  const before = hotFix([cna(ASA)], "9.20.4.49", "9.20.4");
-  assert.equal(before.status, "not_listed");
+  hotFix([cna(ASA)], "9.20.4.49", "9.20.4");
 });
 
 test("(+) P3 CVE-2026-20154 FTD exact list: an unlisted build of a listed base at its train's end (7.4.4.1, 7.7.11.2) is unverified", () => {
   // 7.4.4 and 7.7.11 are the highest listed releases of the 7.4 and 7.7 trains, so no skipped-release pair covers them.
-  assert.equal(hotFix([cna(FTD)], "7.4.4.1", "7.4.4").status, "not_listed");
-  assert.equal(hotFix([cna(FTD)], "7.7.11.2", "7.7.11").status, "not_listed");
+  hotFix([cna(FTD)], "7.4.4.1", "7.4.4");
+  hotFix([cna(FTD)], "7.7.11.2", "7.7.11");
   // 7.4.2.5 lies between listed 7.4.2 and 7.4.3: already unverified as a skipped release, and stays so.
   unchanged([cna(FTD)], "7.4.2.5", "unverified");
 });
@@ -122,8 +125,7 @@ test("(+) P5 published entries name the catalog slug as product (the CLI evaluat
 
 test("(+) default unaffected: an unlisted 4-part build of a listed affected 3-part base is unverified, not not_affected", () => {
   const entry: CnaAffected = { ...cna(ASA), defaultStatus: "unaffected" };
-  const before = hotFix([entry], "9.20.4.235", "9.20.4");
-  assert.equal(before.status, "not_affected");
+  hotFix([entry], "9.20.4.235", "9.20.4");
 });
 
 // ---- Negative ----
