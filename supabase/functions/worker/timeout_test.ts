@@ -30,7 +30,7 @@ function hangingFetch(seen: { signal: boolean }[]): typeof fetch {
 // Resolves with the rejection (or "resolved") and the elapsed ms; fails the test if the call outlives limitMs.
 async function settleWithin(p: Promise<unknown>, limitMs: number): Promise<{ err: unknown; ms: number }> {
   const t0 = Date.now();
-  let timer: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const guard = new Promise<never>((_r, reject) => {
     timer = setTimeout(() => reject(new Error(`call still pending after ${limitMs} ms: no timeout`)), limitMs);
   });
