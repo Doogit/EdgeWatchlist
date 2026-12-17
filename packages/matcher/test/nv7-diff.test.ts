@@ -328,6 +328,25 @@ for (const [name, r] of HAND) {
   test(`(+) hand-picked: ${name}: no NV8 verdict is clearer than NV7's`, () => check([r]));
 }
 
+// NV9: the open-head records must reach the changed heads filter (pairs whose src/ verdict comes from a head the
+// snapshot does not open), each of the unknown two-part, unknown one-part and affected one-part shapes; the lossy
+// pfSense unaffected rewrite and the three-part exact must not.
+test("(+) NV9 hand-picked: open-head records reach the changed heads filter; lossy pfSense and three-part do not", () => {
+  const reach = new Map(OPEN_HEAD_HAND.map(([name, r]) => [name, compare(r).newHead]));
+  for (const name of [
+    "NV9: unknown two-part exact, default unaffected",
+    "NV9: unknown one-part exact, default unaffected",
+    "NV9: affected one-part exact, default unaffected",
+    "NV9: affected one-part exact '14', default unaffected (ASA family)",
+    "NV9: unknown two-part exact beside an every-version unaffected row",
+    "NV9: pfSense unknown exact with -pN, default unaffected",
+  ]) {
+    assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the new head`);
+  }
+  assert.equal(reach.get("NV9: lossy pfSense unaffected exact, default unaffected"), 0);
+  assert.equal(reach.get("NV9: three-part unknown exact, default unaffected"), 0);
+});
+
 const nv7Of = (r: DiffRecord, version: string) =>
   e7(
     r.entries.map((e) => n7(e, r)),

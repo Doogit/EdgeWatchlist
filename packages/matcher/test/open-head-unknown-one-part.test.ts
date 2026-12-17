@@ -19,6 +19,47 @@ const wg = (versions: CnaAffected["versions"], defaultStatus = "unaffected"): Cn
 const pf = (versions: CnaAffected["versions"], defaultStatus = "unaffected"): CnaAffected => ({ vendor: "Netgate", product: "pfSense", defaultStatus, versions });
 const status = (e: CnaAffected, version: string) => evaluate([normalizeEntry(e, VENDOR)], { version }).status;
 const heads = (e: CnaAffected) => normalizeEntry(e, VENDOR).rules.filter((r) => r.parser === OPEN_HEAD_PARSER);
+const headLos = (e: CnaAffected) => heads(e).map((r) => (r.kind === "range" ? r.lo : undefined));
+
+test("(+) an unknown two-part exact under default unaffected opens its head: 2025.1.2 and 2026.1 are unverified", () => {
+  const e = wg([{ version: "2025.1", status: "unknown" }]);
+  for (const v of ["2025.1.2", "2026.1"]) {
+    const r = evaluate([normalizeEntry(e, VENDOR)], { version: v });
+    assert.equal(r.status, "unverified", v);
+    assert.equal(r.rule?.parser, OPEN_HEAD_PARSER, v);
+    assert.match(r.reason, /2025\.1 alone; where it ends is not stated/, v);
+  }
+  assert.deepEqual(headLos(e), ["2025.1"]);
+});
+
+test("(+) an unknown one-part exact under default unaffected opens its head: 8.1 is unverified", () => {
+  const e = wg([{ version: "8", status: "unknown" }]);
+  assert.equal(status(e, "8.1"), "unverified");
+  assert.equal(heads(e).length, 1);
+});
+
+test("(+) an affected one-part exact under default unaffected opens its head: 3.5 and 4.1 are unverified", () => {
+  const e = wg([{ version: "3", status: "affected" }]);
+  assert.equal(status(e, "3.5"), "unverified");
+  assert.equal(status(e, "4.1"), "unverified");
+  assert.deepEqual(headLos(e), ["3"]);
+});
+
+test("(+) a one-part affected exact beside an every-version unaffected row, no default: 3.5 is unverified, not not_affected", () => {
+  const e: CnaAffected = { vendor: "WatchGuard", product: "Fireware OS", versions: [{ version: "3", status: "affected" }, { version: "0", status: "unaffected", lessThan: "*", versionType: "custom" }] };
+  assert.equal(status(e, "3.5"), "unverified");
+});
+
+test("(+) above an unaffected range, a one-part affected exact's head still blocks: 4.1 is unverified", () => {
+  const e = wg([{ version: "3", status: "affected" }, { version: "3.1", status: "unaffected", lessThan: "4", versionType: "custom" }]);
+  assert.equal(status(e, "4.1"), "unverified");
+});
+
+test("(+) a pfSense unknown exact the CNA wrote with -RELEASE-pN opens its head: 26.08-RELEASE is unverified", () => {
+  const e = pf([{ version: "26.07-RELEASE-p2", status: "unknown" }]);
+  assert.equal(heads(e).length, 1);
+  assert.equal(status(e, "26.08-RELEASE"), "unverified");
+});
 
 test("(-) a three-part affected or unknown exact under default unaffected opens no head", () => {
   for (const s of ["affected", "unknown"]) {
