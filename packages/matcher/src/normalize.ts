@@ -196,11 +196,11 @@ export interface NormalizeOptions {
   override?: boolean;
 }
 
-// "2025.1", "12.0": exactly two numeric parts.
-const twoPart = (value: string | undefined): value is string => {
+// "2025.1", "12.0", "24": one or two numeric parts (D-26 2026-12-16; three or more are read as written).
+const shortValue = (value: string | undefined): value is string => {
   if (value === undefined || !isOrderable(value)) return false;
   const t = tokenize(value);
-  return t.length === 2 && t.every((x) => typeof x === "number");
+  return (t.length === 1 || t.length === 2) && t.every((x) => typeof x === "number");
 };
 
 // Statements that are no exact or single point but still name one version or one release, so they count as an exact
@@ -281,7 +281,9 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   }
   // A two-part affected exact under default unaffected ("2025.1", CVE-2025-12196) does not say where it ends;
   // WatchGuard writes the same value as a range start. Versions above it that no other rule decides are
-  // unverified (D-26, 2026-12-11). Exacts with three or more parts are read as written. An unaffected row covering
+  // unverified (D-26, 2026-12-11). So does a one-part affected exact ("24"), and an unknown exact of one or two
+  // parts the CNA wrote as unknown (D-26, 2026-12-16): the lossy pfSense unaffected rewrite carries the parser
+  // "pfsense:exact", not "generic:exact", so it opens none. Exacts with three or more parts are read as written. An unaffected row covering
   // every version is the default written as a row (N3): it opens heads like default unaffected and is made inert
   // once a head is added, so it clears nothing above the head (review r1 S1). A qualified row does this only for
   // heads on its platform (review r3 S1).
@@ -299,10 +301,10 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
       const lo = headLo(r);
       return (
         lo !== undefined &&
-        r.status === "affected" &&
+        (r.status === "affected" || (r.status === "unknown" && r.parser === "generic:exact")) &&
         // A two-part single point ("8.4 .. <= 8.4") names the same two-part value, which may be the whole 8.4
         // line, so it opens its head too; never safer than the plain exact.
-        twoPart(base(lo)) &&
+        shortValue(base(lo)) &&
         (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r)))
       );
     });
