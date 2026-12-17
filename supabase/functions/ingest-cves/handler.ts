@@ -55,7 +55,8 @@ export const MAX_ITEMS = 100;
 // starts just before it runs its start RPC, then fetches until DEADLINE_MS,
 // (The catalog read is two RPCs, made once, in the first batch; the 2 x 25
 // below is a bound, not a count of calls.) Then the apply and fail RPCs: max(55 + 2 + 30, 38 + 2 x 25) + 2 x
-// 25 = 138 s, inside the 150 s wall clock and the 160 s lease (test D1-H9a).
+// 25 = 138 s, inside the 160 s lock lease (test D1-H9a). This deadline, not the
+// platform's wall clock (400 s on Pro), is what keeps a run inside the lease.
 export const BATCH_START_DEADLINE_MS = 38_000;
 
 // No new batch starts once the batches of this invocation have used this much
@@ -106,8 +107,9 @@ export const BATCH_TEXT_CHARS = 8 * 1024 * 1024;
 // No new record fetch starts after this (from the start of the request).
 // Worst case after it: one retry wait, one fetch still in flight, the apply
 // RPC and, if that times out, the fail RPC: 55 + 2 + 30 + 25 + 25 = 137 s,
-// inside the 150 s Edge Function wall clock and the 160 s lock lease (test
-// R6b). A timed-out apply may still commit; the fail RPC is then a no-op.
+// inside the 160 s lock lease (test R6b). This deadline, not the platform's
+// wall clock (400 s on Pro), is what keeps a run inside the lease. A
+// timed-out apply may still commit; the fail RPC is then a no-op.
 export const DEADLINE_MS = 55_000;
 export const FETCH_TIMEOUT_MS = 30_000; // one deltaLog or record fetch
 export const RPC_TIMEOUT_MS = 25_000; // one database call

@@ -4,12 +4,14 @@
 // refuses). docs/research/phase-3-verify.md sections 4 and 7. Runtime-neutral: fetch is injected or global.
 // No error message carries the key: only the status and Storage's error code are reported.
 import type { PublishStorage, StoredObject } from "./publish.ts";
+import { CALL_TIMEOUT_MS, withTimeout } from "./timeout.ts";
 
 export interface StorageOptions {
   url: string;
   key: string;
   bucket: string;
   fetch?: typeof fetch;
+  timeoutMs?: number; // bound on each request (U7.11); default CALL_TIMEOUT_MS
 }
 
 const LIST_PAGE = 1000;
@@ -18,7 +20,7 @@ const REMOVE_BATCH = 100;
 
 export function makeStorage(o: StorageOptions): PublishStorage {
   const base = o.url.replace(/\/+$/, "");
-  const doFetch = o.fetch ?? fetch;
+  const doFetch = withTimeout(o.fetch ?? fetch, o.timeoutMs ?? CALL_TIMEOUT_MS);
   const auth: Record<string, string> = { apikey: o.key };
   // A legacy service_role JWT also goes in Authorization; a new sb_secret_ key must not (as backfill.ts).
   if (o.key.split(".").length === 3) auth.Authorization = `Bearer ${o.key}`;
