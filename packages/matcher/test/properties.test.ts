@@ -9,9 +9,11 @@ import { evaluate } from "./any-version.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import { GENERIC, genericClean, PROFILES, profileFor, type Profile } from "../src/profiles.ts";
 import { OPEN_HEAD_PARSER } from "../src/types.ts";
+import { unreadExact } from "../src/evaluate.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, VerdictStatus } from "../src/types.ts";
 
 const SEED = Number(process.env.PROPERTY_SEED ?? 20261203); // PROPERTY_SEED: explore other seeds locally
+if (!Number.isInteger(SEED)) throw new Error(`PROPERTY_SEED must be an integer, got ${process.env.PROPERTY_SEED}`);
 const RUN = { seed: SEED, numRuns: 300 };
 
 // ---------------------------------------------------------------------------------------------
@@ -375,24 +377,79 @@ function assertPaddedBoundsAgree(e: EntrySpec, v: string) {
     assert.equal(headP ? pv : sv, "unverified", `(a) the side with the open head is unverified; ${label}`);
     return;
   }
-  if (e.id === "qnap") {
+  if (decidedBuildCase(e, v)) {
     assert.equal(sv, "unverified", `(b) the short bound is unverified; ${label}`);
     return;
   }
+  if (knownUnreadExactCase(e, padded, short)) {
+    assert.equal(sv, "unverified", `(c) the short side with the misread exact is unverified; ${label}`);
+    return;
+  }
   assert.equal(pv, sv, label);
+}
+// (c) Known defect, not decided behaviour (nits.md row, #233): types.ts:107, the SonicWall two-build part of
+// UNREAD_EXACT, reads the "+N" that the QNAP clean writes for "build N" (profiles.ts:190) as a second build. So
+// "0.0-1 build N" is unread and "0.0-1.0 build N" is read. It fails safe (D-26 2026-12-15 r11 (a), rule 2).
+// Drop (c) when the matcher is fixed.
+const qnapProfile = profileFor(VENDOR.qnap);
+const hasUnreadExact = (en: CnaAffected) =>
+  normalizeEntry(en).rules.some((r) => r.kind === "exact" && r.value !== undefined && unreadExact(r.value, qnapProfile));
+function knownUnreadExactCase(e: EntrySpec, padded: CnaAffected, short: CnaAffected): boolean {
+  return e.id === "qnap" && hasUnreadExact(short) && !hasUnreadExact(padded);
+}
+// Exception (b) applies only to the decided shape: QNAP, a range bound or an exact value written with a build, and an installed
+// version whose base has more numeric parts than that bound's base and starts with them (evaluate.ts:45-47).
+function decidedBuildCase(e: EntrySpec, v: string): boolean {
+  if (e.id !== "qnap") return false;
+  const parts = (s: string) => (s.match(/\d+/g) ?? []).map(Number);
+  const inst = parts(v.split(/\s+build\s+/i)[0]);
+  return e.specs.some(
+    (s) =>
+      (s.k === "range" || s.k === "exact") &&
+      s.d("0").includes(" build ") &&
+      (s.k === "range" ? [s.lo, s.hi] : [s.v]).some((b) => {
+        if (b === undefined) return false;
+        const bp = parts(b);
+        return inst.length > bp.length && bp.every((n, i) => n === inst[i]);
+      }),
+  );
 }
 const caseOf = (id: string, specs: Spec[], defaultStatus: string | undefined, core: string): [EntrySpec, string] => [{ id, specs, defaultStatus }, core];
 const id0: Decor = (c) => c;
 
 // Counterexamples found at other seeds, kept as named cases.
+// Each case asserts both verdicts, so a removed or widened exception fails it.
+function assertDiffers(c: [EntrySpec, string], padded: VerdictStatus, short: VerdictStatus) {
+  const [e, v] = c;
+  assert.equal(verdictOf([toEntry(e, (s) => !placeholder(s))], v), padded, "padded side");
+  assert.equal(verdictOf([toEntry(e)], v), short, "short side");
+  assertPaddedBoundsAgree(e, v);
+}
 test("regression record: padding exact 0.0 under default unaffected (fortinet, open head, exception a)", () => {
-  assertPaddedBoundsAgree(...caseOf("fortinet", [{ k: "exact", v: "0.0", status: "affected", d: id0 }], "unaffected", "0"));
+  assertDiffers(caseOf("fortinet", [{ k: "exact", v: "0.0", status: "affected", d: id0 }], "unaffected", "0.1"), "not_affected", "unverified");
 });
 test("regression record: padding exact 3 under default unaffected (generic, open head, exception a)", () => {
-  assertPaddedBoundsAgree(...caseOf("generic", [{ k: "exact", v: "3", status: "affected", d: id0 }], "unaffected", "3"));
+  assertDiffers(caseOf("generic", [{ k: "exact", v: "3", status: "affected", d: id0 }], "unaffected", "3.1"), "unverified", "not_affected");
 });
-test("regression record: padding a qnap upper bound 8 (exception b, short side unverified)", () => {
-  assertPaddedBoundsAgree(...caseOf("qnap", [{ k: "range", hi: "8", incl: false, loNA: "0", status: "affected", d: id0 }], undefined, "8.0.1"));
+test("regression record: padding a qnap upper bound 8 build N (exception b, short side unverified)", () => {
+  const withBuild: Decor = (c) => `${c} build 20240601`;
+  assertDiffers(caseOf("qnap", [{ k: "range", hi: "8", incl: false, loNA: "0", status: "affected", d: withBuild }], undefined, "8.1"), "not_listed", "unverified");
+});
+test("regression record: padding a qnap exact 5.1.8 build N, installed with more parts (exception b, exact)", () => {
+  const e: EntrySpec = { id: "qnap", specs: [{ k: "exact", v: "5.1.8", status: "affected", d: (c) => `QTS ${c} build 20240712` }], defaultStatus: "affected" };
+  assertDiffers([e, "QTS 5.1.8.2823 build 20240712"], "affected", "unverified");
+});
+test("regression record: known difference (exception c, nits.md): qnap exact 0.0-1 build N, default affected", () => {
+  const e: EntrySpec = { id: "qnap", specs: [{ k: "exact", v: "0.0-1", status: "affected", d: (c) => `QTS ${c} build 20240712` }], defaultStatus: "affected" };
+  assertDiffers([e, "QTS 2.3.1 build 20240712"], "affected", "unverified");
+});
+test("regression record: known difference (exception c, nits.md): qnap exact 0.0-1 build N, default unaffected", () => {
+  const e: EntrySpec = { id: "qnap", specs: [{ k: "exact", v: "0.0-1", status: "affected", d: (c) => `QTS ${c} build 20240712` }], defaultStatus: "unaffected" };
+  assertDiffers([e, "QTS 2.3.1 build 20240712"], "not_affected", "unverified");
+});
+test("regression record: a qnap exact value is not excused by exception b", () => {
+  const e: EntrySpec = { id: "qnap", specs: [{ k: "exact", v: "17.3-3", status: "affected", d: (c) => `QTS ${c} build 20240601` }], defaultStatus: "affected" };
+  assert.equal(decidedBuildCase(e, "QTS 000.53363"), false);
 });
 
 // Found by the property above (seed 20261203). "2 and earlier" is a prefix of "2.3 and earlier", so
