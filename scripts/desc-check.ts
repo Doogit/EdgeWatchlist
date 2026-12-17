@@ -220,7 +220,7 @@ const BIG = 1e9;
 function toks(s: unknown): VersionTokens | null {
   if (s == null) return null;
   let t = String(s).trim();
-  t = t.replace(/^(?:SonicOSv?|SonicOS|QTS|QuTS hero|QuTScloud|version|v)\s*/i, "");
+  t = t.replace(/^(?:SonicOSv?|SonicOS|QTS|QuTS\s+hero|QuTS\s*cloud|version|v)\s*/i, "");
   t = t.replace(/^[vhc](?=\d)/i, "");
   t = t.replace(/\bbuild\b/gi, " ");
   t = t.replace(/\(build[^)]*\)/gi, " ");
@@ -313,6 +313,17 @@ function dataItem(item: unknown): DataRange | null {
   if (lt != null || le != null) {
     const ub = (lt != null ? lt : le) as string;
     if (ub === "*") return { lo, hi: null, hiInclusive: false, status: st };
+    // "7.2.0 .. < 7.2.*" (or <=, or ".x") is the 7.2 train from the lower bound up, as the matcher reads it
+    // (normalize.ts): unparsed for an unaffected strict bound, or a lower bound missing or outside the train.
+    const wild = /^(.*\d)\.[x*]$/i.exec(ub);
+    if (wild) {
+      const pre = toks(wild[1]);
+      if (!pre || pre.includes("x") || !lo || (lt != null && st === "unaffected")) return null;
+      const loT = lo.includes("x") ? trainStart(lo) : lo;
+      if (pre.some((x, i) => loT[i] !== x)) return null;
+      return { lo: loT, hi: [...pre, BIG], hiInclusive: true, status: st };
+    }
+    if (ub.includes("*")) return null;
     const hi = toks(ub);
     if (!hi || hi.includes("x")) return null;
     if (lo && lt != null && cmp(lo, hi) === 0) {
