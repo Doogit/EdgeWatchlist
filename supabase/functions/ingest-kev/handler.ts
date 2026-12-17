@@ -47,8 +47,8 @@ import {
 // flight, then the apply RPC and, if that times out, the fail RPC:
 // 55 + 2 + 30 + 25 + 25 = 137 s; a read that starts just before the deadline
 // (the catalog's two calls run in parallel) ends by 55 + 25, then apply and
-// fail: 130 s. Both are inside the 150 s Edge Function wall clock and the
-// 160 s lock lease (test T1).
+// fail: 130 s. Both are inside the 160 s lock lease (test T1). This deadline,
+// not the platform's wall clock (400 s on Pro), is what keeps a run inside it.
 export const DEADLINE_MS = 55_000;
 export const FETCH_TIMEOUT_MS = 30_000; // one feed or record fetch
 export const RPC_TIMEOUT_MS = 25_000; // one database call

@@ -580,7 +580,7 @@ Deno.test("R5 stats.cpu_ms is the summed injected-clock time of the parse sectio
 
 // ------------------------------------------------------- R6 deadline
 
-Deno.test("R6b the deadline, a last retry wait, one in-flight fetch, the apply RPC and the fail RPC after it fit in the 150 s wall clock", () => {
+Deno.test("R6b the deadline, a last retry wait, one in-flight fetch, the apply RPC and the fail RPC after it fit in the 150 s gateway idle timeout and the 160 s lock", () => {
   const { DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS } = H;
   for (const [name, v] of Object.entries({ DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS })) {
     ok(Number.isInteger(v) && v > 0, `${name} is a positive integer`);
@@ -588,7 +588,7 @@ Deno.test("R6b the deadline, a last retry wait, one in-flight fetch, the apply R
   // A timed-out apply is followed by the fail RPC, so the RPC timeout counts
   // twice. 5 s are left for the parse phase and the response.
   const worst = DEADLINE_MS + MAX_RETRY_WAIT_MS + FETCH_TIMEOUT_MS + 2 * RPC_TIMEOUT_MS;
-  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s wall clock, 160 s lock lease)`);
+  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s gateway idle timeout, 160 s lock lease)`);
 });
 
 Deno.test("R6c past the deadline no new fetch starts and the fetched prefix is applied with the matching cursor", async () => {
@@ -923,7 +923,7 @@ Deno.test("D1-H8 (-) a lost apply response in batch 2 fails that run and stops; 
   eq(store.cursor, BIG_F, "caught up");
 });
 
-Deno.test("D1-H9a worst case after the last batch start fits the 150 s wall clock and the 160 s lease", () => {
+Deno.test("D1-H9a worst case after the last batch start fits the 150 s gateway idle timeout and the 160 s lease", () => {
   const B = HX.BATCH_START_DEADLINE_MS as number;
   const cpu = HX.CPU_BUDGET_MS as number;
   const { DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS } = H;
@@ -933,7 +933,7 @@ Deno.test("D1-H9a worst case after the last batch start fits the 150 s wall cloc
   // A batch that starts at B: start and catalog RPCs, then either its fetches (none starts after
   // DEADLINE_MS: one retry wait and one fetch in flight) or none at all, then apply and fail RPCs.
   const worst = Math.max(DEADLINE_MS + MAX_RETRY_WAIT_MS + FETCH_TIMEOUT_MS, B + 2 * RPC_TIMEOUT_MS) + 2 * RPC_TIMEOUT_MS;
-  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s wall clock, 160 s lease from the batch's start)`);
+  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s gateway idle timeout, 160 s lease from the batch's start)`);
 });
 
 Deno.test("D1-H9b DEADLINE_MS stays measured from the request start: a late batch fetches nothing after it and is cut, not run on", async () => {
