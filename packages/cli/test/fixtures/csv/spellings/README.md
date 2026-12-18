@@ -1,6 +1,6 @@
 # Set D: version spellings (U7.9)
 
-`spellings.json` (`schema: u7.9-spellings/1`) pairs a version string written as a CNA `affected` entry in the frozen records under `packages/matcher/fixtures/` (`canonical`, with its `cna_record`) with the same version written another way (`variant`). Each row cites either a vendor doc page (`source_url`) or another CNA record that writes versions in that form (`variant_cna_record`). `vendor_prints` is true only when the vendor page shows that exact string.
+`spellings.jsonl` is JSON Lines: line 1 is the header `{"schema":"u7.9-spellings/1"}`, and each later line is one row. It was converted from a pretty-printed `spellings.json` (1,526 lines) to one row per line; no value, key or row changed (checked field by field against the old file). Each row pairs a version string written as a CNA `affected` entry in the frozen records under `packages/matcher/fixtures/` (`canonical`, with its `cna_record`) with the same version written another way (`variant`). Each row cites either a vendor doc page (`source_url`) or another CNA record that writes versions in that form (`variant_cna_record`). `vendor_prints` is true only when the vendor page shows that exact string.
 
 Source rules: CNA records in the frozen fixtures; vendor documentation pages fetched individually on 2026-12-18. No NVD, no `cpe:` strings, no blogs or forums, no crawling, and the catalog `version_pattern` was not read. Only catalog `slug`, `name`, `aliases` were used to map records to products.
 

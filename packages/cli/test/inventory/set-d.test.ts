@@ -5,15 +5,15 @@
 import { strict as assert } from "node:assert";
 import { HEADER } from "../check-fixtures.ts";
 import { aliasKey, aliasMap, type CatalogFile, cell, type Fixture, ROOT } from "./inventory-fixtures.ts";
-import { checkText, clearFor, lintSpelling, loaded, SPELLINGS, type Spelling, shareTable } from "./set-cd.ts";
+import { checkText, clearFor, lintSpelling, loaded, parseJsonl, SPELLINGS, type Spelling, shareTable } from "./set-cd.ts";
 
 async function spellings(): Promise<Spelling[]> {
-  return JSON.parse(await Deno.readTextFile(new URL(SPELLINGS, ROOT))).rows;
+  return parseJsonl<{ schema: string }, Spelling>(await Deno.readTextFile(new URL(SPELLINGS, ROOT)), SPELLINGS).rows;
 }
 
 Deno.test("U7.9 set D: every row follows the source rules (no CPE or NVD source, canonical and variant sourced)", async () => {
   const rows = await spellings();
-  assert.ok(rows.length > 0, "set D has no rows");
+  assert.equal(rows.length, 117, "set D row count changed (rows are cut or added only with a fresh author)");
   const bad = rows.flatMap((r, i) => lintSpelling(r).map((p) => `row ${i} (${r.product} ${r.variant}): ${p}`));
   assert.deepEqual(bad, []);
 });
@@ -35,6 +35,13 @@ Deno.test("U7.9 set D lint: a planted cpe: or nvd.nist.gov source is refused", (
   assert.notDeepEqual(lintSpelling({ ...ok, source_url: "https://nvd.nist.gov/vuln/detail/CVE-2024-0001" }), []);
   assert.notDeepEqual(lintSpelling({ ...ok, note: "cpe:2.3:o:fortinet:fortios:7.2.5" }), []);
   assert.notDeepEqual(lintSpelling({ ...ok, source_url: undefined }), []);
+});
+
+Deno.test("U7.9 sets C and D: the JSON Lines loader refuses a blank or broken line instead of skipping it", () => {
+  assert.deepEqual(parseJsonl('{"h":1}\n{"a":1}\n{"a":2}\n', "t"), { header: { h: 1 }, rows: [{ a: 1 }, { a: 2 }] });
+  assert.throws(() => parseJsonl('{"h":1}\n\n{"a":2}\n', "t"), /line 2 is blank/);
+  assert.throws(() => parseJsonl('{"h":1}\n{"a":1\n', "t"), /line 2 is not JSON/);
+  assert.throws(() => parseJsonl('{"h":1}\n{"a":1}', "t"), /newline/);
 });
 
 Deno.test("U7.9 set D: each canonical spelling is written by its CNA record for that product", async () => {

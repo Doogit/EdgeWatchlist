@@ -7,7 +7,28 @@ import { csv, fresh } from "../check-fixtures.ts";
 import { type CatalogFile, catalogFiles, type Fixture, ROOT, storeFrom } from "./inventory-fixtures.ts";
 
 export const EXPORTS = "packages/cli/test/fixtures/csv/exports/";
-export const SPELLINGS = "packages/cli/test/fixtures/csv/spellings/spellings.json";
+export const SPELLINGS = "packages/cli/test/fixtures/csv/spellings/spellings.jsonl";
+
+/**
+ * Parse JSON Lines text: line 1 is the file's header object, each later line is one row. Throws on a line that
+ * does not parse and on a blank line (only the final newline may end the text), so no row is skipped.
+ */
+export function parseJsonl<H, R>(text: string, name: string): { header: H; rows: R[] } {
+  if (!text.endsWith("\n")) throw new Error(`${name}: does not end with a newline`);
+  const objects = text
+    .slice(0, -1)
+    .split("\n")
+    .map((line, i) => {
+      if (line.trim() === "") throw new Error(`${name}: line ${i + 1} is blank`);
+      try {
+        return JSON.parse(line);
+      } catch {
+        throw new Error(`${name}: line ${i + 1} is not JSON`);
+      }
+    });
+  const [header, ...rows] = objects;
+  return { header: header as H, rows: rows as R[] };
+}
 
 /** Every frozen record (arrays of { id, cohort, affected }), first copy of an id wins. */
 export async function allFixtures(): Promise<Fixture[]> {
