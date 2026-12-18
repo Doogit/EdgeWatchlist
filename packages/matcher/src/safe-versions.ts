@@ -5,7 +5,8 @@
 // A wrong version here is a silent miss (CLAUDE.md rule 2), so any doubt gives null. Status precedence (first wins):
 // unmapped, pattern_not_set, no_data_in_window, unparsed, no_fix, enumerated_only, then clear_from. Before a version
 // is given, the matcher's own evaluate() checks it against every CVE, with no platform and with a platform no entry
-// names, and with each qualifier the rules name (see check() for the probes); affected makes the row no_fix, unverified makes it unparsed. Rows exist only
+// names, and with each qualifier the rules name (see check() for the probes); affected, or not_listed from a CVE that
+// mentions the train (D-21), makes the row no_fix, unverified makes it unparsed. Rows exist only
 // for trains a bound names and for knownTrains: a train with no row is unknown, never clear.
 import { compareVersions, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { evaluate, unreadExact } from "./evaluate.ts";
@@ -173,7 +174,8 @@ function cachedCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[
   return c;
 }
 
-// What one CVE says about train t; undefined when it does not mention t (D-21: never read as clear).
+// What one CVE says about train t; undefined when it gives no cause there (D-21: never read as clear). A CVE that
+// names t only in an unaffected rule gives no cause, but still mentions t (see `mentioning` in the builder).
 function cveCause(entries: NormalizedEntry[], t: Train | undefined, vendor: string, exact: ExactCauses): Cause | undefined {
   if (!Array.isArray(entries) || entries.length === 0 || !t) return { cause: "unparsed" };
   let out: Cause | undefined;
@@ -234,8 +236,10 @@ function justAbove(b: string): string[] {
 // With platform-split entries whose answers differ, such a device is unverified (D-25).
 const NO_ENTRY_PLATFORM = "/";
 
-// The safety net: undefined when the version may be given, else the status the row takes instead.
-function check(input: SafeVersionInput, train: string, fix: Fix): "no_fix" | "unparsed" | undefined {
+// The safety net: undefined when the version may be given, else the status the row takes instead. `mentioning`
+// holds the CVEs that mention the train (the row's cves); a probe one of them leaves not_listed is not stated
+// clear (D-21), so the row gets no version. A CVE that does not mention the train is the row's not_listed count.
+function check(input: SafeVersionInput, train: string, fix: Fix, mentioning: Set<SafeVersionInput["cves"][number]>): "no_fix" | "unparsed" | undefined {
   const { product, cves } = input;
   const range = trainRange(train);
   if (!range || trainOf(product, fix.version) !== train) return "unparsed";
@@ -288,7 +292,7 @@ function check(input: SafeVersionInput, train: string, fix: Fix): "no_fix" | "un
   let otherQualifier = "/";
   while ([...qualifiers].some((q) => normalizeForEquality(q) === otherQualifier)) otherQualifier += "/";
   const qualifierProbes = qualifiers.size ? [undefined, ...[...qualifiers].sort(), otherQualifier] : [undefined];
-  let affected = false;
+  let noFix = false;
   for (const p of probes) {
     for (const c of cves) {
       // No platform covers every entry; a platform no entry names catches entries whose answers differ.
@@ -296,11 +300,11 @@ function check(input: SafeVersionInput, train: string, fix: Fix): "no_fix" | "un
         for (const qualifier of qualifierProbes) {
           const s = evaluate(c.entries, { version: p, versionPattern: product.versionPattern, platform, qualifier }).status;
           if (s === "unverified") return "unparsed";
-          if (s === "affected") affected = true;
+          if (s === "affected" || (s === "not_listed" && mentioning.has(c))) noFix = true;
         }
     }
   }
-  if (affected) return "no_fix";
+  if (noFix) return "no_fix";
   // later_than: the inclusive bound must really cover the version itself.
   if (fix.kind === "later_than" && !cves.some((c) => evaluate(c.entries, { version: fix.version, versionPattern: product.versionPattern }).status === "affected")) {
     return "unparsed";
@@ -325,7 +329,17 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
   return [...names].sort(cmpTrain).map((train): SafeVersionRow => {
     const range = trainRange(train);
     const exact: ExactCauses = new Map(); // this train only, so nothing outlives the build
-    const causes = cves.map((c) => cveCause(c.entries, range, product.vendor, exact)).filter((c): c is Cause => c !== undefined);
+    const all = cves.map((c) => cveCause(c.entries, range, product.vendor, exact));
+    const causes = all.filter((c): c is Cause => c !== undefined);
+    // D-21: a CVE mentions the train when it gives a cause there, or when any rule of any status names a version in
+    // it (an unaffected "7.0.2" gives no cause, but the record speaks about 7.0). These are the row's cves.
+    const inThis = (b: unknown): boolean => typeof b === "string" && range !== undefined && (inTrain(b, range) || trainKey(product.vendor, b) === train);
+    const mentioning = new Set(
+      cves.filter(
+        (c, i) =>
+          all[i] !== undefined || (Array.isArray(c.entries) && c.entries.some((e) => Array.isArray(e?.rules) && e.rules.some((r) => [r?.lo, r?.hi, r?.value, r?.prefix].some(inThis)))),
+      ),
+    );
     let status: SafeVersionStatus;
     let fix: Fix | undefined;
     if (input.unmappedCount !== 0) status = "unmapped";
@@ -336,7 +350,7 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
     else if (causes.some((c) => c.cause === "enumerated" || c.cause === "exact_only")) status = "enumerated_only";
     else {
       for (const c of causes) if (c.cause === "fix" && (!fix || cmpFix(c.fix, fix) > 0)) fix = c.fix;
-      const blocked = fix ? check(input, train, fix) : "unparsed";
+      const blocked = fix ? check(input, train, fix, mentioning) : "unparsed";
       if (blocked) {
         status = blocked;
         fix = undefined;
@@ -348,8 +362,8 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
       lowest_clear: fix?.version ?? null,
       lowest_clear_kind: fix?.kind ?? null,
       status,
-      cves: causes.length,
-      not_listed: cves.length - causes.length,
+      cves: mentioning.size,
+      not_listed: cves.length - mentioning.size,
       as_of: input.asOf,
       coverage: { ...input.coverage },
     };
