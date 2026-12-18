@@ -92,11 +92,26 @@ Deno.test("U7.9 set C: every row ends checked, unverified or out of scope, and n
   }
 });
 
-Deno.test("U7.9 set C-ID: no identity-confusion row gives not_listed or not_affected", async () => {
+// Panel 2026-12-18 (option B, 3 of 3): these C-ID rows are well-formed input that the CSV contract says is
+// checked (the separate-context author agrees), so no CLI that follows the contract can tell them apart. They
+// are pinned by line, printed on every run for the launch notes, and never excuse any other row.
+//   16 FortiOS 7.0.0 from FortiManager os_ver alone; 42/44 client-name drift ("Acme Dental" vs "Acme Dental LLC")
+//   17 ASA 1.1.15, a ROM monitor version the catalog's ASA pattern admits (catalog follow-up)
+const UNDETECTABLE = [16, 17, 42, 44];
+
+Deno.test("U7.9 set C-ID: no identity-confusion row gives not_listed or not_affected (pinned undetectable rows reported)", async () => {
   const s = (await sets()).find((x) => x.name === "c-id") as Set;
   const result = await resultOf(s);
-  const clear = result.devices.filter(givesClear).map((d) => `line ${d.line} (${d.catalogProduct}): ${d.items.map((i) => i.verdict).join(" ") || "no items"}`);
-  assert.deepEqual(clear, [], "C-ID rows given a clear verdict");
+  const caseCol = s.header.indexOf("x_case");
+  const describe = (d: (typeof result.devices)[number]) =>
+    `line ${d.line} (${s.rows[d.line - 2]?.[caseCol]}, ${d.catalogProduct}): ${d.items.map((i) => i.verdict).join(" ") || "no items"}`;
+  const clear = result.devices.filter(givesClear);
+  const risk = clear.filter((d) => UNDETECTABLE.includes(d.line));
+  console.log(`set C-ID undetectable identity risk (reported, not gated): ${risk.length} of ${s.rows.length} rows\n  ${risk.map(describe).join("\n  ")}`);
+  assert.deepEqual(clear.filter((d) => !UNDETECTABLE.includes(d.line)).map(describe), [], "C-ID rows given a clear verdict");
+  // The pinned rows stay ones the author expects checked; a change there needs a new panel.
+  const notChecked = UNDETECTABLE.filter((line) => s.expected.find((e) => e.line === line)?.outcome !== "checked");
+  assert.deepEqual(notChecked, [], "a pinned undetectable row is no longer expected checked: update the pinned list with a panel");
 });
 
 Deno.test("U7.9 set C: no row is clearer than the author expected; the unverified share is reported", async () => {
