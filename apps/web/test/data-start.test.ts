@@ -187,6 +187,19 @@ async function mountApp(hash: string) {
   return { urls, nav, unmount, text: () => container.textContent, hash: () => location.hash, historyLength: history };
 }
 
+test("F2 (-) the home page and a not-found route start no sync and fetch nothing", async () => {
+  const app = await mountApp("#/");
+  try {
+    assert.match(app.text(), /Edge Watchlist/, "the home page rendered");
+    assert.deepEqual(app.urls, [], "opening the home page fetched nothing");
+    await app.nav("/no-such-page");
+    assert.match(app.text(), /Page not found/, "the not-found route rendered");
+    assert.deepEqual(app.urls, [], "a not-found route fetched nothing");
+  } finally {
+    await app.unmount();
+  }
+});
+
 test("PRI-3 (-) a route that is not a CVE ID starts no sync and fetches nothing", async () => {
   const app = await mountApp("#/cve/garbage");
   try {
