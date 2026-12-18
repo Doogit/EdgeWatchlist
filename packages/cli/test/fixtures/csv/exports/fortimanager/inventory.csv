@@ -1,0 +1,20 @@
+client,device,vendor,product,version,model,internet_facing,criticality,x_raw_id
+Acme Dental,acme-fg60f-01-a,Fortinet,FortiOS,7.4.9,FortiGate-60F,yes,,FAKE-FGT0001
+Acme Dental,acme-fg60f-01-b,Fortinet,FortiOS,7.4.9,FortiGate-60F,yes,,FAKE-FGT0002
+Acme Dental,acme-fg100f-01,Fortinet,FortiOS,7.2.12,FortiGate-100F,yes,,FAKE-FGT0003
+Acme Dental,acme-fsw-01,Fortinet,FortiSwitch,7.4.1,FortiSwitch-124F,no,,FAKE-FGT0004
+Acme Dental,acme-fsw-02,Fortinet,FortiSwitch,6.4.11,FortiSwitch-148F-POE,no,,FAKE-FGT0005
+Birch Veterinary,birch-fg40f,Fortinet,FortiOS,7.6.3,FortiGate-40F,yes,,FAKE-FGT0006
+Birch Veterinary,birch-fg61f-hq-a,Fortinet,FortiOS,7.2.5,FortiGate-61F,yes,,FAKE-FGT0007
+Birch Veterinary,birch-fg61f-hq-b,Fortinet,FortiOS,7.2.5,FortiGate-61F,yes,,FAKE-FGT0008
+Birch Veterinary,birch-fg60e,Fortinet,FortiOS,6.4.15,FortiGate-60E,yes,,FAKE-FGT0009
+Birch Veterinary,birch-fsw-core,Fortinet,FortiSwitch,7.6.2,FortiSwitch-424E,no,,FAKE-FGT0010
+Cedar Legal,cedar-fg200f-a-a,Fortinet,FortiOS,7.4.14,FortiGate-200F,yes,,FAKE-FGT0011
+Cedar Legal,cedar-fg200f-a-b,Fortinet,FortiOS,7.4.14,FortiGate-200F,yes,,FAKE-FGT0012
+Cedar Legal,cedar-fg70f,Fortinet,FortiOS,7.0.16,FortiGate-70F,yes,,FAKE-FGT0013
+Cedar Legal,cedar-fg80f,Fortinet,FortiOS,7.6.0,FortiGate-80F,yes,,FAKE-FGT0014
+Cedar Legal,cedar-fgvm,Fortinet,FortiOS,7.2.13,FortiGate-VM64-KVM,yes,,FAKE-FGT0015
+Dunmore Cafe,dunmore-fg30e,Fortinet,FortiOS,6.2.13,FortiGate-30E,yes,,FAKE-FGT0016
+Dunmore Cafe,dunmore-fg50e,Fortinet,FortiOS,6.4.5,FortiWiFi-50E,yes,,FAKE-FGT0017
+Dunmore Cafe,dunmore-fsw,Fortinet,FortiSwitch,7.2.3,FortiSwitch-108F,no,,FAKE-FGT0018
+Dunmore Cafe,dunmore-fg61e,Fortinet,FortiOS,7.4.13,FortiGate-61E,yes,,FAKE-FGT0019
