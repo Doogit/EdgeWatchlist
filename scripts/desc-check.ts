@@ -78,7 +78,7 @@ export const MAX_AFFECTED_ENTRIES = 1000;
 // longer than this, minified, is invalid_record"). Mirrored, not imported across workspaces. A record over it, measured
 // as JSON.stringify(containers.cna), is a fetch failure. With MAX_AFFECTED_ENTRIES it bounds the work per record.
 export const MAX_CNA_CHARS = 1_048_576;
-// Proposed; panel decides. Wall-clock limit on the whole run, inside weekly.yml's `timeout-minutes: 20`, so no total
+// 15 minutes (decided by review panel, 2026-12-18). Wall-clock limit on the whole run, inside weekly.yml's `timeout-minutes: 20`, so no total
 // amount of fetching or evaluation can let the platform stop the job with no summary. Past it no fetch or evaluation
 // starts, fetches in flight are aborted, unread records' pairs are not_covered: fetch, and the run fails (`deadline`).
 export const RUN_DEADLINE_MS = 15 * 60_000;
