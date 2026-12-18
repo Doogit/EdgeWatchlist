@@ -21,7 +21,7 @@
 //   with one product give one result). CNA `affected` items map to a slug by trimmed, lower-cased product string
 //   against the vendor's `source: "cna"` aliases, and only when that slug is a published entry product. Before any
 //   regex, an item whose product string is over AFFECTED_MAX_CHARS is skipped, and a version item with a version,
-//   lessThan or lessThanOrEqual string over it is unparsed. Order:
+//   lessThan or lessThanOrEqual string over it, or one that is neither a string nor a finite number, is unparsed. Order:
 //     1. the pair has a catalog `unverified_overrides` row          -> override
 //     2. no CNA item maps to the published product, or any item's
 //        product string is over AFFECTED_MAX_CHARS                 -> not_covered: mapping
@@ -45,8 +45,8 @@
 //   a vendor in PARSER_VENDORS are evaluated from cvelistV5 records (fetched once per CVE, at most FETCH_CONCURRENCY in
 //   flight, one retry each); pairs of other vendors are not_covered: no_parser and fetch nothing. More than FETCH_CAP
 //   records to fetch fails the run before any fetch. A fetch failure, a body over MAX_RECORD_BYTES, a JSON parse
-//   failure, a state other than PUBLISHED, no CNA container or more than MAX_AFFECTED_ENTRIES CNA `affected` items
-//   makes that CVE's pairs not_covered: fetch; on failure
+//   failure, a state other than PUBLISHED, no CNA container, more than MAX_AFFECTED_ENTRIES CNA `affected` items, or
+//   any throw while the record is read or evaluated makes that CVE's pairs not_covered: fetch; on failure
 //   number MAX_FETCH_FAILURES + 1 fetching stops and the run fails. Exit 1 on any flag, override `fail`, invalid ack
 //   list, published-file problem, fetch cap or too many fetch failures; else 0.
 //   Lines: `<result> <CVE> <vendor>/<product> <points comma-joined or -> src=cvelistV5@<cna_date> published@<updated_at>`
@@ -254,9 +254,8 @@ export function gitLogArgs(vendor: string, cveId: string): string[] {
 
 // ---------- versions (analyze.js) ----------
 const BIG = 1e9;
-function toks(s: unknown): VersionTokens | null {
-  if (s == null) return null;
-  let t = String(s).trim();
+function toks(s: string): VersionTokens | null {
+  let t = s.trim();
   t = t.replace(/^(?:SonicOSv?|SonicOS|QTS|QuTS\s+hero|QuTS\s*cloud|version|v)\s*/i, "");
   t = t.replace(/^[vhc](?=\d)/i, "");
   t = t.replace(/\bbuild\b/gi, " ");
@@ -330,13 +329,20 @@ interface CnaItem {
   defAffected: boolean;
   ranges: Array<DataRange | null>;
 }
+// A fetched version, lessThan or lessThanOrEqual is read only when it is a string or a finite number (null when
+// absent). Any other value gives undefined, so its version item is unparsed: String() on a fetched object can throw
+// ({"toString":1}) or invent a version (["7.0.0"] -> "7.0.0").
+const versionField = (x: unknown): string | null | undefined =>
+  x == null ? null : typeof x === "string" ? x : typeof x === "number" && Number.isFinite(x) ? String(x) : undefined;
 const EARLIER = /\s*(?:and|or)\s+(?:earlier|older|below|prior|lower)(?:\s+versions?)?\s*$/i;
 function dataItem(item: unknown): DataRange | null {
   if (!isObj(item)) return null;
   const st = item.status === "unaffected" ? "unaffected" : item.status === "affected" ? "affected" : "unknown";
-  const rawV = typeof item.version === "string" ? item.version : item.version == null ? "" : String(item.version);
-  const rawLt = item.lessThan != null ? String(item.lessThan) : null;
-  const rawLe = item.lessThanOrEqual != null ? String(item.lessThanOrEqual) : null;
+  const v0 = versionField(item.version);
+  const rawLt = versionField(item.lessThan);
+  const rawLe = versionField(item.lessThanOrEqual);
+  if (v0 === undefined || rawLt === undefined || rawLe === undefined) return null;
+  const rawV = v0 ?? "";
   if ([rawV, rawLt, rawLe].some((s) => s !== null && s.length > AFFECTED_MAX_CHARS)) return null;
   const v = rawV.trim();
   const lt = rawLt?.trim() ?? null;
@@ -1054,17 +1060,31 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
         const id = ids[next++];
         const got = await fetchBytes(deps.fetch, cvelistUrl(id), MAX_RECORD_BYTES, deps.fetchTimeoutMs);
         const rec = got.ok ? parseJson(got.bytes) : undefined;
-        const read = rec === undefined ? null : readRecord(rec);
+        let read: ReadRecord | null = null;
+        try {
+          read = rec === undefined ? null : readRecord(rec);
+        } catch {
+          read = null; // any throw on a fetched shape is a fetch failure, never a crash
+        }
         if (read && read.id === id) records.set(id, read); // never the parsed record
         else failed++;
       }
     };
     await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, ids.length) }, worker));
-    if (failed > MAX_FETCH_FAILURES) fail("cvelist-fetch");
     for (const { vendor, cve } of toFetch) {
       const cat = catalogOf.get(vendor) as CatalogVendor;
-      results.push(...evaluateRead({ vendor, catalog: cat, published: cve, acks }, records.get(cve.id) ?? null));
+      const input = { vendor, catalog: cat, published: cve, acks };
+      const read = records.get(cve.id) ?? null;
+      let rs: PairResult[];
+      try {
+        rs = evaluateRead(input, read);
+      } catch {
+        if (read) failed++;
+        rs = evaluateRead(input, null); // reads only the published CVE: every pair not_covered: fetch
+      }
+      for (const r of rs) results.push(r);
     }
+    if (failed > MAX_FETCH_FAILURES) fail("cvelist-fetch");
   }
 
   for (const r of results) {
