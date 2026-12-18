@@ -9,6 +9,8 @@
 // Data: built here, in the shapes measured before the change (2,000 statements or rules, one train each).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluate } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry } from "../src/types.ts";
@@ -52,18 +54,33 @@ for (const shape of Object.keys(SHAPES)) {
 
 // One long bound beside short ones: trains are worked out on bounds padded with zeros to the longest bound's length,
 // and that padding must not be built for every bound. 100 statements and one 20,000-component bound (about 40 KB)
-// took 478 MB of heap before the fix; the bounds below leave 10x headroom over the fixed code.
-test("(+) 100 SonicWall statements and one 20,000-component bound: normalizeEntry takes under 200 ms and 40 MB of heap", () => {
+// took 478 MB of heap before the fix and 400-1,100 ms; the fixed code takes 10-40 ms and about 15 MB in all.
+// The same entry as source text, for the child process below.
+const LONG_ENTRY = `({ vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions: [
+  ...Array.from({ length: 100 }, (_, i) => ({ version: (i + 1) + ".0.0-1 and older versions", status: "affected" })),
+  { version: "1." + Array(19998).fill("0").join(".") + ".1 and older versions", status: "affected" },
+] })`;
+
+test("(+) 100 SonicWall statements and one 20,000-component bound: normalizeEntry takes under 200 ms", () => {
   const long = `1.${Array(19_998).fill("0").join(".")}.1`;
   const versions: CnaVersion[] = Array.from({ length: 100 }, (_, i) => ({ version: `${i + 1}.0.0-1 and older versions`, status: "affected" }));
   versions.push({ version: `${long} and older versions`, status: "affected" });
-  const before = process.memoryUsage().heapUsed;
   const [e, ms] = timed(() => normalizeEntry({ vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions }, { filedByVendor: true }));
-  const mb = (process.memoryUsage().heapUsed - before) / 1e6;
   assert.equal(e.rules.find((r) => r.hi === "17.0.0-1")?.softPrefix, "17");
   assert.equal(e.rules.find((r) => r.hi === "1.0.0-1")?.softPrefix, "1.0.0.1");
   assert.ok(ms < 200, `normalizeEntry took ${Math.round(ms)} ms`);
-  assert.ok(mb < 40, `normalizeEntry grew the heap by ${Math.round(mb)} MB`);
+});
+
+// Memory is checked in a child process with a 64 MB heap limit, not by heap growth in this process: a garbage
+// collection during the call can hide growth, so the old code passed a growth bound in about half the runs. Under the
+// limit the code before the fix runs out of heap every time (exit 134); the fixed code needs about 15 MB.
+test("(+) 100 SonicWall statements and one 20,000-component bound: normalizeEntry runs in a 64 MB heap", () => {
+  const src = pathToFileURL(fileURLToPath(new URL("../src/normalize.ts", import.meta.url))).href;
+  const code = `import { normalizeEntry } from ${JSON.stringify(src)};
+    console.log(normalizeEntry(${LONG_ENTRY}, { filedByVendor: true }).rules.length);`;
+  const run = spawnSync(process.execPath, ["--max-old-space-size=64", "--import", "tsx", "--input-type=module", "-e", code], { encoding: "utf8" });
+  assert.equal(run.status, 0, `child exited ${run.status}: ${run.stderr.slice(-300)}`);
+  assert.equal(run.stdout.trim(), "101");
 });
 
 test("(+) a published entry of 2,000 train-scoped rules: evaluating a version below every train takes under 1 s", () => {
