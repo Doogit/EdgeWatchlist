@@ -13,4 +13,6 @@ and `versions[]` (`version`, `lessThan`, `lessThanOrEqual`, `status`). Values ar
 | CVE-2023-39300 | `cves/2023/39xxx/CVE-2023-39300.json` | QNAP QTS; parser noise (implied train starts) |
 | CVE-2024-35278 | `cves/2024/35xxx/CVE-2024-35278.json` | FortiPortal; description typo (reversed range) |
 
+The QNAP record runs through a builder catalog (not QNAP's real catalog), so it is a shape check only.
+
 Expected points come from the 2026-12-15 description-mismatch scan's NVD-checked table, not from a run of the check.

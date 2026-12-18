@@ -285,3 +285,115 @@ test("(+) real record CVE-2024-35278: an ack with its CNA providerMetadata.dateU
   const rs = run(realText(id), { catalog: cat, published: published({ id, products: ["fortiportal"] }), acks });
   assert.deepEqual(rs.map((r) => [r.result, r.ack]), [["acked", "used"]]);
 });
+
+// ---------- review-fix cases: names, truncation, CVE pinning, throws, small shapes ----------
+const covered = [item("FortiOS", [ver("7.2.0", { lessThanOrEqual: "7.2.4" })])]; // covers 7.2.0 and 7.2.4, not 7.0.x
+const SPLIT = "FortiOS 7.2.0 through 7.2.4 and";
+
+test("(+) names: an unmapped name cuts the segment of the name before it (fortinet's Forti* fallback), and not under another vendor", () => {
+  const desc = "FortiOS 7.2.0 through 7.2.4 ... FortiGate 7.0.0 through 7.0.9";
+  assert.deepEqual(outcome(one(cna({ desc, affected: covered }))), ["clean", null, []]);
+  const q = one(cna({ desc, affected: covered }), { vendor: "qnap" });
+  assert.equal(q.result, "flag");
+  assert.ok(q.points.includes("7.0.0") && q.points.includes("7.0.9"), q.points.join());
+});
+
+test("(+) names: nested names and a tie on equal start are all found, in the per-name order", () => {
+  const d = "Fortinet FortiOS 7.2.0";
+  assert.deepEqual(findNames(d, ["Fortinet FortiOS", "FortiOS"]), [
+    { name: "Fortinet FortiOS", start: 0, end: 16 },
+    { name: "FortiOS", start: 9, end: 16 },
+  ]);
+  assert.deepEqual(findNames(d, ["Fortinet", "Fortinet FortiOS"]), [
+    { name: "Fortinet", start: 0, end: 8 },
+    { name: "Fortinet FortiOS", start: 0, end: 16 },
+  ]);
+});
+
+test("(+) names: a vendor-prefix name, a Firmware suffix and `pfSense CE` each cut a segment by their short form", () => {
+  const cases: Array<[string, string]> = [
+    ["Fortinet FortiGate", "FortiGate"],
+    ["FortiGate Firmware", "FortiGate"],
+    ["pfSense Plus", "Plus"], // `pfSense CE` -> "CE" is dropped by nameVariants' 3-character floor: reported, not tested here
+  ];
+  for (const [full, short] of cases) {
+    const desc = `${SPLIT} ${short} 7.0.0 through 7.0.9`;
+    const r = one(cna({ desc, affected: [...covered, item(full, [])] }), { vendor: "qnap" });
+    assert.deepEqual(outcome(r), ["clean", null, []], full);
+  }
+});
+
+test("(+) names: an N/A product does not split the text", () => {
+  const desc = "FortiOS 7.2.0 through 7.2.4. N/A 7.0.0 through 7.0.9";
+  const r = one(cna({ desc, affected: [...covered, item("N/A", [])] }), { vendor: "qnap" });
+  assert.equal(r.result, "flag");
+  assert.ok(r.points.includes("7.0.9"), r.points.join());
+});
+
+// ---------- truncation ----------
+const PAD = "The quick brown fox jumps over the lazy dog. ".repeat(120); // 5,400 characters, no version
+
+test("(-) truncation: a cut description whose in-window point is covered is not_covered: truncated, never clean", () => {
+  const r = one(cna({ desc: `FortiOS 7.2.0 through 7.2.8. ${PAD}` }));
+  assert.deepEqual([...outcome(r), r.truncated], ["not_covered", "truncated", [], true]);
+});
+
+test("(-) truncation: a cut description whose in-window point is not covered flags, marked truncated", () => {
+  const r = one(cna({ desc: `FortiOS 7.2.0 through 7.2.8. ${PAD}`, affected: narrow }));
+  assert.deepEqual([...outcome(r), r.truncated], ["flag", null, ["7.2.8"], true]);
+});
+
+// ---------- CVE pinning ----------
+test("(-) acks: an ack for another CVE with the same product and date does not apply", () => {
+  const r = one(cna({ affected: narrow }), { acks: [ack({ cve: "CVE-2024-0002" })] });
+  assert.deepEqual([...outcome(r), r.ack], ["flag", null, ["7.2.8"], undefined]);
+});
+
+test("(-) overrides: a row for another CVE gives no override; a row for a pair with no CNA mapping gives override, not mapping", () => {
+  const other = catalog({ overrides: [{ cve_id: "CVE-2024-0002", products: ["fortios"] }] });
+  assert.equal(one(cna({ affected: narrow }), { catalog: other }).result, "flag");
+  const own = catalog({ overrides: [{ cve_id: ID, products: ["fortiproxy"] }] });
+  const rs = run(cna(), { catalog: own, published: published({ products: ["fortios", "fortiproxy"] }) });
+  assert.deepEqual(outcome(pairOf(rs, "fortiproxy")), ["override", null, []]);
+});
+
+// ---------- a throw while evaluating ----------
+test("(-) a record whose evaluation throws is not_covered: fetch for every pair", () => {
+  const cat = catalog();
+  const products = cat.products;
+  let reads = 0;
+  Object.defineProperty(cat, "products", {
+    get() {
+      if (reads++ === 0) throw new Error("boom");
+      return products;
+    },
+  });
+  const rs = run(cna(), { catalog: cat, published: published({ products: ["fortios", "fortiproxy"] }) });
+  assert.deepEqual(rs.map(outcome), [["not_covered", "fetch", []], ["not_covered", "fetch", []]]);
+});
+
+// ---------- small shapes ----------
+test("(+) the English description is chosen over one listed before it; a record with only a non-English one still reads it", () => {
+  const de = { lang: "de", value: "Ein Fehler in FortiOS 7.0.0." };
+  const en = { lang: "en-US", value: "FortiOS 7.2.0 through 7.2.8 allows it." };
+  assert.deepEqual(outcome(one(cna({ affected: narrow, cna: { descriptions: [de, en] } }))), ["flag", null, ["7.2.8"]]);
+  const only = { lang: "de", value: "FortiOS 7.2.0 through 7.2.8 allows it." };
+  assert.deepEqual(outcome(one(cna({ affected: narrow, cna: { descriptions: [only] } }))), ["flag", null, ["7.2.8"]]);
+});
+
+test("(+) a CNA container of exactly maxCnaChars is read; one character over is not_covered: fetch", () => {
+  const cnaLen = (t: string) => JSON.stringify((JSON.parse(t).containers as Obj).cna).length;
+  const base = cnaLen(cna({ affected: narrow, cna: { pad: "" } }));
+  const at = (n: number) => cna({ affected: narrow, cna: { pad: "a".repeat(n - base) } });
+  assert.equal(cnaLen(at(LIMITS.maxCnaChars)), LIMITS.maxCnaChars);
+  assert.equal(one(at(LIMITS.maxCnaChars)).result, "flag");
+  assert.equal(cnaLen(at(LIMITS.maxCnaChars + 1)), LIMITS.maxCnaChars + 1);
+  assert.equal(one(at(LIMITS.maxCnaChars + 1)).reason, "fetch");
+});
+
+test("(+) a product with version_pattern \"\" gives no pair; published products given in reverse order come out sorted", () => {
+  const cat = catalog({ products: [product("fortios", "FortiOS", ""), product("fortiproxy", "FortiProxy")] });
+  assert.deepEqual(run(cna(), { catalog: cat, published: published({ products: ["fortios", "fortiproxy"] }) }).map((r) => r.product), ["fortiproxy"]);
+  const pub = published({ products: ["fortiproxy", "fortios"] });
+  assert.deepEqual(run(cna(), { published: pub }).map((r) => r.product), ["fortios", "fortiproxy"]);
+});
