@@ -96,10 +96,13 @@ function checkRows(inp: SafeVersionInput, rows: SafeVersionRow[], label: string)
         for (const rule of e.rules)
           for (const b of [rule.lo, rule.hi, rule.value])
             if (b !== undefined && trainOf(inp.product, b) === r.train && compareVersions(b, v) > 0) probes.push(b);
+    // D-21: when every CVE mentions the train (not_listed 0), none may leave a version at or above V not listed.
+    const mentionedByAll = r.not_listed === 0;
     for (const p of probes)
       for (const c of inp.cves) {
         const verdict = evaluate(c.entries, { version: p, versionPattern: vp }).status;
         assert.ok(verdict !== "affected" && verdict !== "unverified", `${at}: ${p} is ${verdict} for ${c.id}, but ${v} was given`);
+        assert.ok(!mentionedByAll || verdict !== "not_listed", `${at}: ${p} is not_listed for ${c.id}, which mentions the train, but ${v} was given`);
       }
     if (r.lowest_clear_kind === "later_than") {
       const covered = inp.cves.some((c) => evaluate(c.entries, { version: v, versionPattern: vp }).status === "affected");
@@ -120,6 +123,10 @@ function checkRows(inp: SafeVersionInput, rows: SafeVersionRow[], label: string)
             assert.ok(
               verdict !== "affected" && verdict !== "unverified",
               `${at}: scan: ${p} on ${platform ?? "no platform"}, qualifier ${qualifier ?? "none"}, is ${verdict} for ${cve.id}, but ${v} was given`,
+            );
+            assert.ok(
+              !mentionedByAll || verdict !== "not_listed",
+              `${at}: scan: ${p} on ${platform ?? "no platform"}, qualifier ${qualifier ?? "none"}, is not_listed for ${cve.id}, which mentions the train, but ${v} was given`,
             );
           }
     }
@@ -585,6 +592,70 @@ test("safety net: an entry read with another vendor profile than the product's g
   expectRow(rowOf(build([[other]], { product: plus }), "26.07"), "unparsed", null, null, 1, 0);
 });
 
+test("D-21: a version above the fix that a CVE mentioning the train leaves not_listed gives no version (no_fix)", () => {
+  // Default unknown: the record states 7.0.0 to 7.0.4 affected and nothing about 7.0.5 or later. Not listed is
+  // "not mentioned", not safe (D-21), so the row gives no version.
+  const unknownFix = fortiOS([lt("7.0.0", "7.0.5")], "unknown");
+  assert.equal(evaluate([unknownFix], { version: "7.0.5", versionPattern: FORTI }).status, "not_listed");
+  expectRow(rowOf(build([[unknownFix]]), "7.0"), "no_fix", null, null, 1, 0);
+  // An inclusive bound: 7.0.6, the version after "<= 7.0.5", is not listed either.
+  const unknownIncl = fortiOS([lte("7.0.0", "7.0.5")], "unknown");
+  assert.equal(evaluate([unknownIncl], { version: "7.0.6", versionPattern: FORTI }).status, "not_listed");
+  expectRow(rowOf(build([[unknownIncl]]), "7.0"), "no_fix", null, null, 1, 0);
+  // No default at all reads as unknown.
+  const noDefault = normalizeEntry({ vendor: "Fortinet", product: "FortiOS", versions: [lt("7.0.0", "7.0.5")] });
+  expectRow(rowOf(build([[noDefault]]), "7.0"), "no_fix", null, null, 1, 0);
+  // A default-unaffected fix beside it does not hide it, whichever fix is higher.
+  expectRow(rowOf(build([[fortiOS([lt("7.0.0", "7.0.3")])], [unknownFix]]), "7.0"), "no_fix", null, null, 2, 0);
+  expectRow(rowOf(build([[fortiOS([lt("7.0.0", "7.0.8")])], [unknownFix]]), "7.0"), "no_fix", null, null, 2, 0);
+  // Two entries of one CVE, one per platform, one of them default unknown: a device on that platform is not listed.
+  const t15 = normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unaffected", platforms: ["T15"], versions: [lt("7.0.0", "7.0.5")] });
+  const t35 = normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unknown", platforms: ["T35"], versions: [lt("7.0.0", "7.0.5")] });
+  assert.equal(evaluate([t15, t35], { version: "7.0.5", versionPattern: FORTI, platform: "T35" }).status, "not_listed");
+  expectRow(rowOf(build([[t15, t35]]), "7.0"), "no_fix", null, null, 1, 0);
+});
+
+test("D-21: a CVE that does not mention the train does not block it, and a record that states the versions above the fix unaffected gives a version", () => {
+  // Positive control: a Fortinet-style default-unaffected "< 7.0.5" gives 7.0.5.
+  const fix = fortiOS([lt("7.0.0", "7.0.5")]);
+  expectRow(rowOf(build([[fix]]), "7.0"), "clear_from", "7.0.5", "first_fixed", 1, 0);
+  expectRow(rowOf(build([[fortiOS([lte("7.0.0", "7.0.5")])]]), "7.0"), "clear_from", "7.0.5", "later_than", 1, 0);
+  // A default-unknown CVE about train 7.2 only: 7.0 is counted not_listed for it and keeps its version.
+  const other = fortiOS([lt("7.2.0", "7.2.3")], "unknown");
+  assert.equal(evaluate([other], { version: "7.0.5", versionPattern: FORTI }).status, "not_listed");
+  const rows = build([[fix], [other]]);
+  expectRow(rowOf(rows, "7.0"), "clear_from", "7.0.5", "first_fixed", 1, 1);
+  expectRow(rowOf(rows, "7.2"), "no_fix", null, null, 1, 1);
+  // Default unknown, but the record lists the rest of the train as unaffected: every probe is not_affected.
+  const stated = fortiOS([lt("7.0.0", "7.0.5"), { version: "7.0.5", lessThan: "7.1.0", status: "unaffected", versionType: "semver" }], "unknown");
+  assert.equal(evaluate([stated], { version: "7.0.9", versionPattern: FORTI }).status, "not_affected");
+  expectRow(rowOf(build([[stated]]), "7.0"), "clear_from", "7.0.5", "first_fixed", 1, 0);
+  checkRows(input([[fix], [other], [stated]]), build([[fix], [other], [stated]]), "not mentioned");
+});
+
+test("D-21: the platform and qualifier probes do not turn a default-unaffected train into no_fix", () => {
+  // Default unaffected: a platform no entry names and a qualifier no rule names are not_affected, never not_listed.
+  const split = (platforms: string[]): NormalizedEntry =>
+    normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unaffected", platforms, versions: [lt("7.0.0", "7.0.5")] });
+  const entries = [split(["T15"]), split(["T35"])];
+  for (const platform of [undefined, "T15", "T35", "/", "T55"]) {
+    assert.equal(evaluate(entries, { version: "7.0.5", versionPattern: FORTI, platform }).status, "not_affected", `platform ${platform}`);
+  }
+  expectRow(rowOf(build([entries]), "7.0"), "clear_from", "7.0.5", "first_fixed", 1, 0);
+  const QTS = String.raw`^(QTS |QuTS hero h)?\d\.\d\.\d\.\d{4}$`;
+  const qts = { id: "qts", vendor: "QNAP Systems Inc.", versionPattern: QTS };
+  const qnap = normalizeEntry({
+    vendor: "QNAP Systems Inc.",
+    product: "QTS",
+    defaultStatus: "unaffected",
+    versions: [{ version: "5.1.0.0000", lessThan: "5.1.5.2000", status: "affected", versionType: "custom" }, { version: "QuTS hero h5.1.7.3000", status: "unaffected" }],
+  });
+  for (const qualifier of [undefined, "QuTS hero", "/"]) {
+    assert.equal(evaluate([qnap], { version: "5.1.6.0000", versionPattern: QTS, qualifier }).status, "not_affected", `qualifier ${qualifier}`);
+  }
+  expectRow(rowOf(build([[qnap]], { product: qts }), "5.1"), "clear_from", "5.1.5.2000", "first_fixed", 1, 0);
+});
+
 test("a train no bound names gets no row; the caller's known trains give it one, and it is not clear", () => {
   // pfSense Plus shape "0 .. < 26.07.1" also covers 25.07, which no bound names.
   const plus = { id: "pfsense-plus", vendor: "Netgate", versionPattern: PLUS };
@@ -740,6 +811,8 @@ test("property: generated inputs give the expected row for every train and pass 
       else if (worst === "unparsed") status = "unparsed";
       else if (worst === "no_fix") status = "no_fix";
       else if (worst === "enumerated") status = "enumerated_only";
+      // D-21: a default-unknown CVE with a fix in this train leaves every version above its fix not listed.
+      else if (gen.some((g) => causeOf(g, r.train) === "fix" && g.defaultStatus === "unknown")) status = "no_fix";
       else {
         status = "clear_from";
         // Max of the fixes; at an equal version later_than wins.
@@ -906,4 +979,27 @@ test("real records: every row of every product passes the row checks", () => {
   // Not vacuous: real data gives both a version and a refusal (no counts pinned).
   assert.ok((seen.get("clear_from") ?? 0) > 0, `no clear_from row: ${JSON.stringify([...seen])}`);
   assert.ok((seen.get("pattern_not_set") ?? 0) > 0, `no pattern_not_set row: ${JSON.stringify([...seen])}`);
+});
+
+test("real record CVE-2026-15409 (SonicWall SMA1000, default unknown, two inclusive bounds): no version in either train", () => {
+  const f = fixtures.find((x) => x.id === "CVE-2026-15409");
+  assert.ok(f, "CVE-2026-15409 is in the fixtures");
+  const versionPattern = catalogPattern("SonicWall", "SMA1000");
+  assert.equal(versionPattern, String.raw`^\d{2}\.\d\.\d-\d{5}$`);
+  const entries = f.affected.map(normalizeEntry);
+  assert.equal(entries[0].defaultStatus, "unknown");
+  // Above each inclusive bound the record says nothing: not listed, not safe (D-21).
+  assert.equal(evaluate(entries, { version: "12.4.3-03435", versionPattern }).status, "not_listed");
+  assert.equal(evaluate(entries, { version: "12.5.0-02801", versionPattern }).status, "not_listed");
+  const inp: SafeVersionInput = {
+    product: { id: "sonicwall-sma1000", vendor: "SonicWall", versionPattern },
+    cves: [{ id: f.id, entries }],
+    unmappedCount: 0,
+    asOf: AS_OF,
+    coverage: COV,
+  };
+  const rows = buildSafeVersionTable(inp);
+  expectRow(rowOf(rows, "12.4"), "no_fix", null, null, 1, 0);
+  expectRow(rowOf(rows, "12.5"), "no_fix", null, null, 1, 0);
+  checkRows(inp, rows, "CVE-2026-15409");
 });
