@@ -1,0 +1,255 @@
+// U2.16 step 2 desc-check, comparison layer (red first): a CNA description against the same record's CNA version items.
+// Build spec: the U2.16 step 2 plan, "Comparison", "Bounds" and "Decided by panel 2"; rebuild panel 2026-12-18 (builders).
+//
+// Oracle: the 2026-12-15 description-mismatch scan's NVD-checked per-CVE table (a gitignored review record). Each ORACLE
+// row's description versions, CNA data and "Points not covered by data" are copied from it as literals, with the NVD
+// ranges quoted; none comes from a run of the code under test. Each description is a sentence built around the table's
+// quoted versions. Volume inputs are generated here, never stored.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  AFFECTED_MAX_CHARS,
+  type CnaItem,
+  cleanDescription,
+  DESC_MAX_CHARS,
+  fixedContext,
+  type Occurrence,
+  parseDescription,
+  readVersionItem,
+  typeAPoints,
+} from "../desc-check-compare.ts";
+
+// ---------- builders: valid defaults, each test sets only the fields it uses ----------
+type Item = Record<string, unknown>;
+const ver = (o: Item = {}): Item => ({ version: "7.0.0", status: "affected", versionType: "semver", ...o });
+const upTo = (version: string, lessThanOrEqual: string, o: Item = {}): Item => ver({ version, lessThanOrEqual, ...o });
+const below = (version: string, lessThan: unknown, o: Item = {}): Item => ver({ version, lessThan, ...o });
+const cnaItem = (versions: unknown[], o: Partial<CnaItem> = {}): CnaItem => ({
+  product: "P",
+  defAffected: false,
+  ranges: versions.map(readVersionItem),
+  ...o,
+});
+// One product whose name is not in the description: the whole description is compared with its data.
+function compare(description: string, versions: unknown[], vendor = "fortinet", o: Partial<CnaItem> = {}) {
+  const { desc } = cleanDescription(description);
+  return typeAPoints({ items: [cnaItem(versions, o)], names: new Set(["P"]) }, [], desc, fixedContext(desc, vendor), 1);
+}
+function timed<T>(f: () => T): [T, number] {
+  const t0 = performance.now();
+  const r = f();
+  return [r, performance.now() - t0];
+}
+
+// ---------- (+) the scan's NVD-checked type-A rows ----------
+const ORACLE: Array<{ cve: string; product: string; vendor: string; desc: string; data: Item[]; nvd: string; points: string[] }> = [
+  {
+    cve: "CVE-2019-6697",
+    product: "fortios",
+    vendor: "fortinet",
+    desc: "An improper neutralization of input in Fortinet FortiOS version 6.2.0 through 6.2.1, 6.0.0 through 6.0.6 lets an admin store script.",
+    data: [upTo("6.2.0", "6.2.1")],
+    nvd: "[6.0.0,<6.0.7] [6.2.0,<6.2.2]",
+    points: ["6.0.0", "6.0.6"],
+  },
+  {
+    cve: "CVE-2024-23111",
+    product: "fortios",
+    vendor: "fortinet",
+    desc: "A cross-site scripting flaw in Fortinet FortiOS 7.4.3 and below, 7.2 all versions, 7.0 all versions lets an attacker run script.",
+    data: [upTo("7.4.0", "7.4.2"), upTo("7.2.0", "7.2.6"), upTo("7.0.0", "7.0.13")],
+    nvd: "[7.0.0,<7.0.14] [7.2.0,<7.2.8] [7.4.0,<7.4.4]",
+    points: ["7.4.3"],
+  },
+  {
+    cve: "CVE-2023-44253",
+    product: "fortimanager",
+    vendor: "fortinet",
+    desc: "An improper access control flaw in FortiManager 7.4.0 through 7.4.1 and before 7.2.5 lets an admin read data.",
+    data: [upTo("7.4.0", "7.4.1"), upTo("7.2.0", "7.2.3"), upTo("7.0.0", "7.0.11"), upTo("6.4.0", "6.4.14"), upTo("6.2.0", "6.2.12")],
+    nvd: "[6.2.0,<=6.2.12] [6.4.0,<=6.4.14] [7.0.0,<=7.0.11] [7.2.0,<=7.2.3] 7.4.0 7.4.1",
+    points: ["7.2.4"],
+  },
+  {
+    cve: "CVE-2024-35278",
+    product: "fortiportal",
+    vendor: "fortinet",
+    desc: "A cross-site scripting flaw in Fortinet FortiPortal versions 7.2.4 through 7.2.0 and 7.0.0 through 7.2.8 lets an attacker run script.",
+    data: [upTo("7.2.0", "7.2.4"), upTo("7.0.0", "7.0.8")],
+    nvd: "[7.0.0,<7.0.9] [7.2.0,<7.2.5]",
+    points: ["7.2.8"],
+  },
+  {
+    cve: "CVE-2025-31366",
+    product: "fortios",
+    vendor: "fortinet",
+    desc: "A flaw in Fortinet FortiOS 7.6.0 through 7.6.3, 7.4.0 through 7.4.8, 7.2 all versions, 7.0 all versions, 6.4 all versions lets an admin run script.",
+    data: [upTo("7.6.0", "7.6.2"), upTo("7.4.0", "7.4.7"), upTo("7.2.0", "7.2.13"), upTo("7.0.0", "7.0.19"), upTo("6.4.0", "6.4.16")],
+    nvd: "[6.4.0,<7.4.9] [7.6.0,<7.6.4]",
+    points: ["7.4.8", "7.6.3"],
+  },
+  {
+    cve: "CVE-2024-47570",
+    product: "fortios",
+    vendor: "fortinet",
+    desc: "A flaw in Fortinet FortiOS 7.4.0 through 7.4.3, 7.2.0 through 7.2.7, 7.0 all versions lets an attacker read a hash.",
+    data: [upTo("7.4.0", "7.4.3"), upTo("7.2.0", "7.2.7"), upTo("7.0.4", "7.0.18")],
+    nvd: "[7.0.4,<=7.0.17] [7.2.0,<7.2.8] [7.4.0,<7.4.4]",
+    points: ["7.0.0"],
+  },
+  {
+    cve: "CVE-2023-39300",
+    product: "qts",
+    vendor: "qnap",
+    desc:
+      "A path traversal flaw has been reported to affect several QNAP operating system versions. We have already fixed the " +
+      "vulnerability in the following versions: QTS 4.3.6.2805 build 20240619 and later, QTS 4.3.4.2814 build 20240618 and " +
+      "later, QTS 4.3.3.2784 build 20240619 and later, QTS 4.2.6 build 20240618 and later",
+    data: [
+      below("4.3.6", "4.3.6.2805 build 20240619"),
+      below("4.3.4", "4.3.4.2814 build 20240618"),
+      below("4.3.3", "4.3.3.2784 build 20240619"),
+      below("4.2.6", "4.2.6 build 20240618"),
+      ver({ version: "5.x", status: "unaffected" }),
+      ver({ version: "4.5.x", status: "unaffected" }),
+    ],
+    nvd: "builds of 4.3.3/4.3.4/4.3.6/4.2.6 only (implied train starts; triaged as parser noise)",
+    points: ["4.2.0", "4.3.0"],
+  },
+];
+for (const row of ORACLE) {
+  test(`(+) ${row.cve} ${row.product}: the type-A points are the scan's (NVD ${row.nvd})`, () => {
+    assert.deepEqual(compare(row.desc, row.data, row.vendor), row.points);
+  });
+}
+
+test("(+) data that covers every description point gives no point (clean); default-affected covers what no range excludes", () => {
+  const desc = "A flaw in Fortinet FortiOS version 7.2.0 through 7.2.3 lets an attacker crash the device.";
+  assert.deepEqual(compare(desc, [upTo("7.2.0", "7.2.5")]), []);
+  const unaffected = [ver({ version: "7.4.0", lessThan: "*", status: "unaffected" })];
+  assert.deepEqual(compare(desc, unaffected, "fortinet", { defAffected: true }), []);
+  assert.deepEqual(compare(desc, unaffected), ["7.2.0", "7.2.3"]);
+});
+
+test("(+) a wildcard upper bound (< or <=, * or x) is the whole train; an unreadable one stays unparsed", () => {
+  const desc = "A flaw in Fortinet FortiOS version 7.2.0 through 7.2.9 lets an attacker crash the device.";
+  for (const ub of [{ lessThan: "7.2.*" }, { lessThanOrEqual: "7.2.x" }]) assert.deepEqual(compare(desc, [ver({ version: "7.2.0", ...ub })]), []);
+  assert.equal(readVersionItem(below("7.0.0", "7.2.*")), null, "lower bound outside the train");
+  assert.equal(readVersionItem(below("7.2.0", "7.2.*", { status: "unaffected" })), null, "unaffected strict wildcard");
+});
+
+test("(-) a description that compares no point is no_items, never clean", () => {
+  const data = [upTo("7.2.0", "7.2.3")];
+  assert.equal(compare("A flaw in Fortinet FortiOS lets an attacker crash the device.", data), "no_items");
+  assert.equal(compare("FortiOS 7.2.0 and later is affected.", data), "no_items", "`and later` is skipped");
+  assert.equal(compare("A flaw in Fortinet FortiOS is fixed in version 7.2.0.", data), "no_items", "lone `fixed in` x.y.0");
+  assert.equal(compare("TLS 1.0 and 802.1 in Fortinet FortiOS are weak.", data), "no_items", "numbers with no version word");
+  // An exact version skipped because the data has a longer version with that prefix (6.0.0 vs 6.0.0.5).
+  assert.equal(compare("A flaw in Fortinet FortiOS version 6.0.0 lets a user store script.", [below("6.0.0.5", "6.0.7")]), "no_items");
+});
+
+test("(-) every version item unparsed is data_unparsed, never clean", () => {
+  const data = [ver({ version: "not a version" }), below("7.0.0", "7.2.*", { status: "unaffected" })];
+  assert.equal(compare("FortiOS 7.2.8 and below.", data), "data_unparsed");
+});
+
+test("(+) exact-only data: a derived point (predecessor) is parser noise; with ranges it flags", () => {
+  const desc = "A flaw in Fortinet FortiOS before 7.2.5 lets an attacker crash the device.";
+  assert.deepEqual(compare(desc, [ver({ version: "7.2.0" })]), []);
+  assert.deepEqual(compare(desc, [upTo("7.2.0", "7.2.3")]), ["7.2.4"]);
+});
+
+test("(+) `fixed in` next to explicit versions adds no point", () => {
+  const desc = "A flaw in Fortinet FortiOS 7.2.0 through 7.2.3 lets an attacker crash it. It is fixed in 7.2.9.";
+  assert.deepEqual(compare(desc, [upTo("7.2.0", "7.2.3")]), []);
+});
+
+test("(+) segments: only the text after the product's own name is compared, cut at the first stop word", () => {
+  const desc = "FortiOS 7.2.0 through 7.2.3 and FortiProxy 7.4.0 through 7.4.5 allows a crash in 7.6.1.";
+  const occ: Occurrence[] = [
+    { key: "FortiOS", s: 0, e: 7 },
+    { key: "FortiProxy", s: desc.indexOf("FortiProxy"), e: desc.indexOf("FortiProxy") + 10 },
+  ];
+  const g = { items: [cnaItem([upTo("7.2.0", "7.2.3")])], names: new Set(["FortiOS"]) };
+  assert.deepEqual(typeAPoints(g, occ, desc, null, 2), []);
+  const proxy = { items: [cnaItem([upTo("7.4.0", "7.4.4")])], names: new Set(["FortiProxy"]) };
+  assert.deepEqual(typeAPoints(proxy, occ, desc, null, 2), ["7.4.5"], "7.6.1 after `allows` is not compared");
+});
+
+test("parseDescription: a plain range, and the cut at DESC_MAX_CHARS", () => {
+  const p = parseDescription("An issue in Fortinet FortiOS version 7.4.0 through 7.4.2 allows a crash.", "fortinet");
+  assert.equal(p.truncated, false);
+  assert.ok(p.items.some((i) => i.kind === "range" && JSON.stringify([i.lo, i.hi]) === "[[7,4,0],[7,4,2]]" && i.hiInclusive));
+  assert.equal(parseDescription("x".repeat(DESC_MAX_CHARS + 1), "fortinet").truncated, true);
+  assert.equal(parseDescription("x".repeat(DESC_MAX_CHARS), "fortinet").truncated, false);
+  // Versions only after the cut are not read.
+  assert.deepEqual(parseDescription(`${"x ".repeat(DESC_MAX_CHARS)} version 7.4.0 through 7.4.2`, "fortinet").items, []);
+});
+
+test("(-) regex safety: the whole parse of each worst shape finishes under 1 s at and beyond the cut length", () => {
+  const n = DESC_MAX_CHARS;
+  const shapes: Record<string, string> = {
+    "long dotted run": `${"1.".repeat(n / 2 - 1)}1(`.slice(0, n),
+    "long digit run": "1".repeat(n),
+    "1. repeated": "1. ".repeat(Math.floor(n / 3)),
+    "1.1-a-a...": `1.1${"-a".repeat(n / 2 - 2)}`,
+  };
+  for (const [name, s] of Object.entries(shapes)) {
+    for (const input of [s, s.repeat(25)]) {
+      const [, ms] = timed(() => [parseDescription(input, "fortinet"), parseDescription(input, "qnap")]);
+      assert.ok(ms < 1000, `${name} (${input.length} chars) took ${ms.toFixed(0)} ms`);
+    }
+  }
+});
+
+test("(-) review r1: a version, lessThan or lessThanOrEqual over AFFECTED_MAX_CHARS is unparsed before any regex, under 1 s", () => {
+  const run = " ".repeat(80_000);
+  for (const item of [ver({ version: `6.0.0${run}x` }), ver({ version: `6.0.0${run}and` }), below("6.0.0", `6.0.7${run}x`), upTo("6.0.0", `6.0.6${run}x`)]) {
+    const [r, ms] = timed(() => readVersionItem(item));
+    assert.equal(r, null);
+    assert.ok(ms < 1000, `took ${ms.toFixed(0)} ms`);
+  }
+  // The cap is on the raw string: an over-cap bound that trims to a version is still unparsed; one at the cap is read.
+  assert.equal(readVersionItem(below("6.0.0", `6.0.7${" ".repeat(AFFECTED_MAX_CHARS)}`)), null);
+  assert.notEqual(readVersionItem(below("6.0.0", `6.0.7${" ".repeat(AFFECTED_MAX_CHARS - 5)}`)), null);
+});
+
+test("(-) review r3: a version field that is not a string or finite number is unparsed, never a throw", () => {
+  for (const bad of [{ toString: 1 }, ["7.0.0"], {}, true, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const k of ["version", "lessThan", "lessThanOrEqual"]) {
+      assert.equal(readVersionItem(ver({ [k]: bad })), null, `${k}: ${JSON.stringify(bad)}`);
+    }
+  }
+  for (const notItem of [null, "7.0.0", 7, []]) assert.equal(readVersionItem(notItem), null);
+  // Control: a finite number is read (7 < 7.0.5 is covered; 7.2.8 and 7.2.0 are not).
+  assert.deepEqual(compare("FortiOS 7.2.8 and below.", [below("7", "7.0.5", { version: 7 })]), ["7.2.0", "7.2.8"]);
+});
+
+test("(-) review r3: many description points against a CNA cap's worth of version items compare in under 1 s", () => {
+  const pts = new Set<string>();
+  let desc = "FortiOS versions";
+  for (let i = 1; ; i++) {
+    const v = `7.${Math.floor(i / 9) + 1}.${(i % 9) + 1}`;
+    if (desc.length + v.length + 2 > DESC_MAX_CHARS - 20) break;
+    desc += ` ${v},`;
+    pts.add(v);
+  }
+  desc += " are vulnerable.";
+  // 25,000 four-part exact items (about 1 MiB of CNA JSON, ingest's maxCnaChars): the prefix rule compares every one.
+  const items = Array.from({ length: 25_000 }, (_, i) => ver({ version: `1.${i}.0.0` }));
+  const [r, ms] = timed(() => compare(desc, items));
+  assert.ok(ms < 1000, `${pts.size} points: took ${ms.toFixed(0)} ms`);
+  assert.equal(Array.isArray(r) && r.length, pts.size);
+});
+
+test("(-) review r3: whitespace-heavy, build and long wildcard version items at the cap read and compare in under 1 s", () => {
+  for (const [label, make] of [
+    ["earlier", () => ver({ version: `1${" ".repeat(110)}1 and earlier` })],
+    ["build", () => below("7.0.0", `${"(build".repeat(20)}1`)],
+    ["wildcard", () => below("7.0.0", `${"1".repeat(120)}a`)],
+  ] as Array<[string, () => Item]>) {
+    const items = Array.from({ length: 8000 }, make);
+    const [, ms] = timed(() => compare("FortiOS 7.2.8 and below.", items));
+    assert.ok(ms < 1000, `${label}: took ${ms.toFixed(0)} ms`);
+  }
+});
