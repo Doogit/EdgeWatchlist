@@ -94,6 +94,7 @@ Deno.test("U7.9 set D: no variant gives a clearer verdict than its canonical spe
   const printedUnverified: string[] = [];
   const canonicalUnverified: string[] = [];
   const share: Array<{ key: string; unverified: boolean }> = [];
+  let compared = 0;
   rows.forEach((r, i) => {
     const canon = at(2 * i + 2);
     const variant = at(2 * i + 3);
@@ -101,6 +102,12 @@ Deno.test("U7.9 set D: no variant gives a clearer verdict than its canonical spe
       failures.push(`${r.product} ${JSON.stringify(r.variant)}: a row gave no device (dropped)`);
       return;
     }
+    // The row's own cells must reach its product, or the pair compares no spelling at all.
+    // (catalogProduct is null when the product resolved but its version pattern is missing or fails.)
+    if (canon.code?.startsWith("vendor_product_") || (canon.catalogProduct !== null && canon.catalogProduct !== r.product)) {
+      failures.push(`${r.product} ${JSON.stringify(r.canonical)}: cells ${JSON.stringify(r.vendor_cell)}/${JSON.stringify(r.product_cell)} resolve to ${canon.catalogProduct ?? canon.code}`);
+    }
+    if (variant.status === "checked") compared++;
     // The record's own CVE: the variant may not be clear where the record says affected (or says nothing and
     // the canonical run is not clear either).
     const truth = cnaTruth(r, fixtures, files);
@@ -126,6 +133,7 @@ Deno.test("U7.9 set D: no variant gives a clearer verdict than its canonical spe
     }
   });
   console.log(`set D variant unverified share per product (reported, not gated):\n  ${shareTable(share).join("\n  ")}`);
+  console.log(`set D rows whose variant was checked, so the gate could fail on them: ${compared} of ${rows.length}`);
   if (printedUnverified.length > 0) {
     console.log(`set D vendor-printed spellings that fall to unverified (reported, not failed):\n  ${printedUnverified.join("\n  ")}`);
   }

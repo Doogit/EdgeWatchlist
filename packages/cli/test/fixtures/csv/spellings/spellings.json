@@ -797,7 +797,7 @@
     {
       "product": "dream-machines",
       "vendor_cell": "Ubiquiti Inc",
-      "product_cell": "UniFi Dream Machine",
+      "product_cell": "Dream Machines",
       "canonical": "4.1.13",
       "cna_record": "CVE-2025-23091",
       "variant": "UniFi Gateways 4.1.13",
@@ -810,7 +810,7 @@
     {
       "product": "dream-machines",
       "vendor_cell": "Ubiquiti Inc",
-      "product_cell": "UniFi Dream Machine",
+      "product_cell": "Dream Machines",
       "canonical": "5.1.11",
       "cna_record": "CVE-2026-34908",
       "variant": "UniFi Gateways 5.1.11",
@@ -823,7 +823,7 @@
     {
       "product": "dream-machines",
       "vendor_cell": "Ubiquiti Inc",
-      "product_cell": "UniFi Dream Machine",
+      "product_cell": "Dream Machines",
       "canonical": "5.1.12",
       "cna_record": "CVE-2026-34908",
       "variant": "UniFi Gateways 5.1.12",
@@ -836,7 +836,7 @@
     {
       "product": "dream-machines",
       "vendor_cell": "Ubiquiti Inc",
-      "product_cell": "UniFi Dream Machine",
+      "product_cell": "Dream Machines",
       "canonical": "5.1.15",
       "cna_record": "CVE-2026-47368",
       "variant": "UniFi Gateways 5.1.15",
@@ -849,7 +849,7 @@
     {
       "product": "dream-machines",
       "vendor_cell": "Ubiquiti Inc",
-      "product_cell": "UniFi Dream Machine",
+      "product_cell": "Dream Machines",
       "canonical": "5.1.19",
       "cna_record": "CVE-2026-54402",
       "variant": "UniFi Gateways 5.1.19",
@@ -862,7 +862,7 @@
     {
       "product": "dream-machines",
       "vendor_cell": "Ubiquiti Inc",
-      "product_cell": "UniFi Dream Machine",
+      "product_cell": "Dream Machines",
       "canonical": "5.1.31",
       "cna_record": "CVE-2026-77545",
       "variant": "UniFi Gateways 5.1.31",
