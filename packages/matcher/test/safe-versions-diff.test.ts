@@ -57,9 +57,11 @@ function same(inp: SafeVersionInput, label: string, moved: ReadonlySet<string> =
   // D-21 also counts in `cves` a CVE whose only rules in the train give no cause (an unaffected "7.0.2"): a row's
   // cves may only rise, by as much as its not_listed falls. Every other field stays identical.
   for (let i = 0; i < old.rows.length; i++) {
-    const at = `${label}: row ${i} (train ${old.rows[i].train})`;
-    const { cves, not_listed, ...rest } = now.rows[i];
-    const { cves: oldCves, not_listed: oldNotListed, ...oldRest } = expected[i];
+    const at: string = `${label}: row ${i} (train ${old.rows[i].train})`;
+    const nowRow: SafeVersionRow = now.rows[i];
+    const oldRow: SafeVersionRow = expected[i];
+    const { cves, not_listed, ...rest } = nowRow;
+    const { cves: oldCves, not_listed: oldNotListed, ...oldRest } = oldRow;
     assert.equal(JSON.stringify(rest), JSON.stringify(oldRest), at);
     assert.ok(cves >= oldCves, `${at}: cves fell from ${oldCves} to ${cves}`);
     assert.equal(cves + not_listed, oldCves + oldNotListed, `${at}: cves + not_listed`);
