@@ -29,6 +29,15 @@ test("another entry that makes the bound affected removes the hint", () => {
   assert.equal(r.fix, null);
 });
 
+test("a lone exclusive bound gives first_fixed", () => {
+  assert.deepEqual(hintFor("1.2", [range("1.0", { lessThan: "2.0" })], "^\\d+\\.\\d+$").fix, { kind: "first_fixed", version: "2.0" });
+});
+
+test("a lone inclusive bound gives later_than, even when the next version does not fit the pattern", () => {
+  const r = hintFor("1.2", [range("1.0", { lessThanOrEqual: "1.9" })], "^\\d\\.\\d$");
+  assert.deepEqual(r.fix, { kind: "later_than", version: "1.9" });
+});
+
 test("a bound the product pattern rejects removes the hint", () => {
   const r = hintFor("1.2", [range("1.0", { lessThan: "3.0" })], "^[12]\\.\\d$");
   assert.equal(r.status, "affected");
