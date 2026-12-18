@@ -1,280 +1,60 @@
 [
   {
     "organizationName": "Acme Dental",
-    "organizationId": "FAKE-ORG-1",
     "devices": [
       {
         "name": "acme-mx68",
         "serial": "FAKE-Q2AB-1000",
         "model": "MX68",
-        "productType": "appliance",
         "firmware": "wired-18-211-2",
-        "networkId": "FAKE-N_2",
-        "mac": "00:00:5e:00:53:11",
-        "lanIp": "192.0.2.11",
         "tags": [
           "critical"
-        ],
-        "notes": "",
-        "status": "online"
-      },
-      {
-        "name": "acme-mx67-hq",
-        "serial": "FAKE-Q2BC-1007",
-        "model": "MX67",
-        "productType": "appliance",
-        "firmware": "wired-17-10-14",
-        "networkId": "FAKE-N_3",
-        "mac": "00:00:5e:00:53:12",
-        "lanIp": "192.0.2.12",
-        "tags": [],
-        "notes": "",
-        "status": "online"
+        ]
       },
       {
         "name": "acme-ms120-01",
         "serial": "FAKE-Q2CD-1014",
         "model": "MS120-24P",
-        "productType": "switch",
         "firmware": "wired-14-33-1",
-        "networkId": "FAKE-N_1",
-        "mac": "00:00:5e:00:53:13",
-        "lanIp": "192.0.2.13",
-        "tags": [],
-        "notes": "",
-        "status": "online"
+        "tags": []
       },
       {
         "name": "acme-mr46-lobby",
         "serial": "FAKE-Q2DE-1021",
         "model": "MR46",
-        "productType": "wireless",
         "firmware": "wireless-30-6",
-        "networkId": "FAKE-N_2",
-        "mac": "00:00:5e:00:53:14",
-        "lanIp": "192.0.2.14",
-        "tags": [],
-        "notes": "",
-        "status": "online"
-      },
-      {
-        "name": "acme-mr36-back",
-        "serial": "FAKE-Q2EF-1028",
-        "model": "MR36",
-        "productType": "wireless",
-        "firmware": "wireless-29-7-1",
-        "networkId": "FAKE-N_3",
-        "mac": "00:00:5e:00:53:15",
-        "lanIp": "192.0.2.15",
-        "tags": [],
-        "notes": "",
-        "status": "offline"
+        "tags": []
       }
     ]
   },
   {
     "organizationName": "Birch Veterinary",
-    "organizationId": "FAKE-ORG-2",
     "devices": [
-      {
-        "name": "birch-mx85",
-        "serial": "FAKE-Q2FG-1035",
-        "model": "MX85",
-        "productType": "appliance",
-        "firmware": "wired-18-107-1",
-        "networkId": "FAKE-N_1",
-        "mac": "00:00:5e:00:53:16",
-        "lanIp": "192.0.2.16",
-        "tags": [
-          "critical"
-        ],
-        "notes": "",
-        "status": "online"
-      },
       {
         "name": "birch-mx64",
         "serial": "FAKE-Q2GH-1042",
         "model": "MX64",
-        "productType": "appliance",
         "firmware": "wired-16-16",
-        "networkId": "FAKE-N_2",
-        "mac": "00:00:5e:00:53:17",
-        "lanIp": "192.0.2.17",
-        "tags": [],
-        "notes": "",
-        "status": "online"
-      },
-      {
-        "name": "birch-ms250",
-        "serial": "FAKE-Q2HI-1049",
-        "model": "MS250-48",
-        "productType": "switch",
-        "firmware": "wired-15-44",
-        "networkId": "FAKE-N_3",
-        "mac": "00:00:5e:00:53:18",
-        "lanIp": "192.0.2.18",
-        "tags": [],
-        "notes": "",
-        "status": "online"
-      },
-      {
-        "name": "birch-mr33",
-        "serial": "FAKE-Q2IJ-1056",
-        "model": "MR33",
-        "productType": "wireless",
-        "firmware": "wireless-28-6",
-        "networkId": "FAKE-N_1",
-        "mac": "00:00:5e:00:53:19",
-        "lanIp": "192.0.2.19",
-        "tags": [],
-        "notes": "",
-        "status": "online"
+        "tags": []
       },
       {
         "name": "birch-mv12",
         "serial": "FAKE-Q2JK-1063",
         "model": "MV12W",
-        "productType": "camera",
         "firmware": "camera-5-0",
-        "networkId": "FAKE-N_2",
-        "mac": "00:00:5e:00:53:1a",
-        "lanIp": "192.0.2.20",
-        "tags": [],
-        "notes": "",
-        "status": "online"
+        "tags": []
       }
     ]
   },
   {
     "organizationName": "Cedar Legal",
-    "organizationId": "FAKE-ORG-3",
     "devices": [
-      {
-        "name": "cedar-mx105-a",
-        "serial": "FAKE-Q2KL-1070",
-        "model": "MX105",
-        "productType": "appliance",
-        "firmware": "wired-18-211",
-        "networkId": "FAKE-N_3",
-        "mac": "00:00:5e:00:53:1b",
-        "lanIp": "192.0.2.21",
-        "tags": [
-          "critical"
-        ],
-        "notes": "",
-        "status": "online"
-      },
-      {
-        "name": "cedar-mx105-b",
-        "serial": "FAKE-Q2LM-1077",
-        "model": "MX105",
-        "productType": "appliance",
-        "firmware": "wired-18-107-5",
-        "networkId": "FAKE-N_1",
-        "mac": "00:00:5e:00:53:1c",
-        "lanIp": "192.0.2.22",
-        "tags": [],
-        "notes": "",
-        "status": "online"
-      },
-      {
-        "name": "cedar-ms355",
-        "serial": "FAKE-Q2MN-1084",
-        "model": "MS355-24X2",
-        "productType": "switch",
-        "firmware": "wired-16-7",
-        "networkId": "FAKE-N_2",
-        "mac": "00:00:5e:00:53:1d",
-        "lanIp": "192.0.2.23",
-        "tags": [],
-        "notes": "",
-        "status": "online"
-      },
-      {
-        "name": "cedar-mr57",
-        "serial": "FAKE-Q2NO-1091",
-        "model": "MR57",
-        "productType": "wireless",
-        "firmware": "wireless-30-6-2",
-        "networkId": "FAKE-N_3",
-        "mac": "00:00:5e:00:53:1e",
-        "lanIp": "192.0.2.24",
-        "tags": [],
-        "notes": "",
-        "status": "online"
-      },
       {
         "name": "cedar-mx250",
         "serial": "FAKE-Q2OP-1098",
         "model": "MX250",
-        "productType": "appliance",
         "firmware": "",
-        "networkId": "FAKE-N_1",
-        "mac": "00:00:5e:00:53:1f",
-        "lanIp": "192.0.2.25",
-        "tags": [],
-        "notes": "",
-        "status": "dormant"
-      }
-    ]
-  },
-  {
-    "organizationName": "Dunmore Cafe",
-    "organizationId": "FAKE-ORG-4",
-    "devices": [
-      {
-        "name": "dunmore-mx64w",
-        "serial": "FAKE-Q2PQ-1105",
-        "model": "MX64W",
-        "productType": "appliance",
-        "firmware": "wired-15-44",
-        "networkId": "FAKE-N_2",
-        "mac": "00:00:5e:00:53:20",
-        "lanIp": "192.0.2.26",
-        "tags": [
-          "critical"
-        ],
-        "notes": "",
-        "status": "online"
-      },
-      {
-        "name": "dunmore-mr20",
-        "serial": "FAKE-Q2QR-1112",
-        "model": "MR20",
-        "productType": "wireless",
-        "firmware": "wireless-26-8",
-        "networkId": "FAKE-N_3",
-        "mac": "00:00:5e:00:53:21",
-        "lanIp": "192.0.2.27",
-        "tags": [],
-        "notes": "",
-        "status": "online"
-      },
-      {
-        "name": "dunmore-ms120-08",
-        "serial": "FAKE-Q2RS-1119",
-        "model": "MS120-8FP",
-        "productType": "switch",
-        "firmware": "wired-12-35",
-        "networkId": "FAKE-N_1",
-        "mac": "00:00:5e:00:53:22",
-        "lanIp": "192.0.2.28",
-        "tags": [],
-        "notes": "",
-        "status": "alerting"
-      },
-      {
-        "name": "dunmore-mx68cw",
-        "serial": "FAKE-Q2ST-1126",
-        "model": "MX68CW",
-        "productType": "appliance",
-        "firmware": "wired-18-211-2",
-        "networkId": "FAKE-N_2",
-        "mac": "00:00:5e:00:53:23",
-        "lanIp": "192.0.2.29",
-        "tags": [],
-        "notes": "",
-        "status": "online"
+        "tags": []
       }
     ]
   }

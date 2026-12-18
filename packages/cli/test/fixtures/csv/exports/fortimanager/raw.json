@@ -11,286 +11,36 @@
         "data": [
           {
             "name": "acme-fg60f-01",
-            "hostname": "acme-fg60f-01",
             "sn": "FAKE-FGT0001",
             "platform_str": "FortiGate-60F",
             "os_type": "fos",
             "os_ver": "7.0",
             "mr": 4,
             "patch": 9,
-            "build": 2360,
-            "ha_mode": "AP",
-            "conn_status": 1,
             "ha_slave": [
               {
                 "name": "acme-fg60f-01b",
-                "sn": "FAKE-FGT0002",
-                "role": 2,
-                "prio": 100,
-                "idx": 0,
-                "status": 1,
-                "conf_status": 1
+                "sn": "FAKE-FGT0002"
               }
             ]
           },
           {
             "name": "acme-fg100f-01",
-            "hostname": "acme-fg100f-01",
             "sn": "FAKE-FGT0003",
             "platform_str": "FortiGate-100F",
             "os_type": "fos",
             "os_ver": "7.0",
             "mr": 2,
-            "patch": 12,
-            "build": 1517,
-            "ha_mode": "standalone",
-            "conn_status": 1
+            "patch": 12
           },
           {
             "name": "acme-fsw-01",
-            "hostname": "acme-fsw-01",
             "sn": "FAKE-FGT0004",
             "platform_str": "FortiSwitch-124F",
             "os_type": "fsw",
             "os_ver": "7.0",
             "mr": 4,
-            "patch": 1,
-            "build": 100,
-            "ha_mode": "standalone",
-            "conn_status": 1
-          },
-          {
-            "name": "acme-fsw-02",
-            "hostname": "acme-fsw-02",
-            "sn": "FAKE-FGT0005",
-            "platform_str": "FortiSwitch-148F-POE",
-            "os_type": "fsw",
-            "os_ver": "6.0",
-            "mr": 4,
-            "patch": 11,
-            "build": 800,
-            "ha_mode": "standalone",
-            "conn_status": 2
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "id": 2,
-    "result": [
-      {
-        "status": {
-          "code": 0,
-          "message": "OK"
-        },
-        "url": "/dvmdb/adom/Birch_Veterinary/device",
-        "data": [
-          {
-            "name": "birch-fg40f",
-            "hostname": "birch-fg40f",
-            "sn": "FAKE-FGT0006",
-            "platform_str": "FortiGate-40F",
-            "os_type": "fos",
-            "os_ver": "7.0",
-            "mr": 6,
-            "patch": 3,
-            "build": 3401,
-            "ha_mode": "standalone",
-            "conn_status": 1
-          },
-          {
-            "name": "birch-fg61f-hq",
-            "hostname": "birch-fg61f-hq",
-            "sn": "FAKE-FGT0007",
-            "platform_str": "FortiGate-61F",
-            "os_type": "fos",
-            "os_ver": "7.0",
-            "mr": 2,
-            "patch": 5,
-            "build": 1517,
-            "ha_mode": "AP",
-            "conn_status": 1,
-            "ha_slave": [
-              {
-                "name": "birch-fg61f-hq2",
-                "sn": "FAKE-FGT0008",
-                "role": 2,
-                "prio": 100,
-                "idx": 0,
-                "status": 1,
-                "conf_status": 1
-              }
-            ]
-          },
-          {
-            "name": "birch-fg60e",
-            "hostname": "birch-fg60e",
-            "sn": "FAKE-FGT0009",
-            "platform_str": "FortiGate-60E",
-            "os_type": "fos",
-            "os_ver": "6.0",
-            "mr": 4,
-            "patch": 15,
-            "build": 1666,
-            "ha_mode": "standalone",
-            "conn_status": 1
-          },
-          {
-            "name": "birch-fsw-core",
-            "hostname": "birch-fsw-core",
-            "sn": "FAKE-FGT0010",
-            "platform_str": "FortiSwitch-424E",
-            "os_type": "fsw",
-            "os_ver": "7.0",
-            "mr": 6,
-            "patch": 2,
-            "build": 150,
-            "ha_mode": "standalone",
-            "conn_status": 1
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "id": 3,
-    "result": [
-      {
-        "status": {
-          "code": 0,
-          "message": "OK"
-        },
-        "url": "/dvmdb/adom/Cedar_Legal/device",
-        "data": [
-          {
-            "name": "cedar-fg200f-a",
-            "hostname": "cedar-fg200f-a",
-            "sn": "FAKE-FGT0011",
-            "platform_str": "FortiGate-200F",
-            "os_type": "fos",
-            "os_ver": "7.0",
-            "mr": 4,
-            "patch": 14,
-            "build": 2662,
-            "ha_mode": "AA",
-            "conn_status": 1,
-            "ha_slave": [
-              {
-                "name": "cedar-fg200f-b",
-                "sn": "FAKE-FGT0012",
-                "role": 2,
-                "prio": 100,
-                "idx": 0,
-                "status": 1,
-                "conf_status": 1
-              }
-            ]
-          },
-          {
-            "name": "cedar-fg70f",
-            "hostname": "cedar-fg70f",
-            "sn": "FAKE-FGT0013",
-            "platform_str": "FortiGate-70F",
-            "os_type": "fos",
-            "os_ver": "7.0",
-            "mr": 0,
-            "patch": 16,
-            "build": 668,
-            "ha_mode": "standalone",
-            "conn_status": 1
-          },
-          {
-            "name": "cedar-fg80f",
-            "hostname": "cedar-fg80f",
-            "sn": "FAKE-FGT0014",
-            "platform_str": "FortiGate-80F",
-            "os_type": "fos",
-            "os_ver": "7.0",
-            "mr": 6,
-            "patch": 0,
-            "build": 3401,
-            "ha_mode": "standalone",
-            "conn_status": 1
-          },
-          {
-            "name": "cedar-fgvm",
-            "hostname": "cedar-fgvm",
-            "sn": "FAKE-FGT0015",
-            "platform_str": "FortiGate-VM64-KVM",
-            "os_type": "fos",
-            "os_ver": "7.0",
-            "mr": 2,
-            "patch": 13,
-            "build": 1517,
-            "ha_mode": "standalone",
-            "conn_status": 1
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "id": 4,
-    "result": [
-      {
-        "status": {
-          "code": 0,
-          "message": "OK"
-        },
-        "url": "/dvmdb/adom/Dunmore_Cafe/device",
-        "data": [
-          {
-            "name": "dunmore-fg30e",
-            "hostname": "dunmore-fg30e",
-            "sn": "FAKE-FGT0016",
-            "platform_str": "FortiGate-30E",
-            "os_type": "fos",
-            "os_ver": "6.0",
-            "mr": 2,
-            "patch": 13,
-            "build": 1319,
-            "ha_mode": "standalone",
-            "conn_status": 1
-          },
-          {
-            "name": "dunmore-fg50e",
-            "hostname": "dunmore-fg50e",
-            "sn": "FAKE-FGT0017",
-            "platform_str": "FortiWiFi-50E",
-            "os_type": "fos",
-            "os_ver": "6.0",
-            "mr": 4,
-            "patch": 5,
-            "build": 1546,
-            "ha_mode": "standalone",
-            "conn_status": 2
-          },
-          {
-            "name": "dunmore-fsw",
-            "hostname": "dunmore-fsw",
-            "sn": "FAKE-FGT0018",
-            "platform_str": "FortiSwitch-108F",
-            "os_type": "fsw",
-            "os_ver": "7.0",
-            "mr": 2,
-            "patch": 3,
-            "build": 100,
-            "ha_mode": "standalone",
-            "conn_status": 1
-          },
-          {
-            "name": "dunmore-fg61e",
-            "hostname": "dunmore-fg61e",
-            "sn": "FAKE-FGT0019",
-            "platform_str": "FortiGate-61E",
-            "os_type": "fos",
-            "os_ver": "7.0",
-            "mr": 4,
-            "patch": 13,
-            "build": 2662,
-            "ha_mode": "standalone",
-            "conn_status": 1
+            "patch": 1
           }
         ]
       }

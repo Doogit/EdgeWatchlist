@@ -10,40 +10,7 @@
         "vendorName": "Fortinet",
         "softwareVersion": "v7.2.5,build1517,230911 (GA)",
         "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0078",
-        "ipAddresses": [
-          "198.51.100.79"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-1"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0079",
-      "attributes": {
-        "deviceName": "acme-fsw-124f",
-        "deviceType": "switch",
-        "makeModel": "FortiSwitch 124F",
-        "vendorName": "Fortinet",
-        "softwareVersion": "v7.0.4,build0100,220117 (GA)",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0080",
-        "ipAddresses": [
-          "198.51.100.81"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
+        "serialNumber": "FAKE-SER0078"
       },
       "relationships": {
         "tenant": {
@@ -64,13 +31,7 @@
         "vendorName": "Ubiquiti",
         "softwareVersion": "3.2.17",
         "firmwareVersion": "unifi-v1.6.7.249-gb74e0282",
-        "serialNumber": "FAKE-SER0082",
-        "ipAddresses": [
-          "198.51.100.83"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
+        "serialNumber": "FAKE-SER0082"
       },
       "relationships": {
         "tenant": {
@@ -91,100 +52,13 @@
         "vendorName": "Ubiquiti",
         "softwareVersion": "6.6.55",
         "firmwareVersion": "unifi-v1.6.7.249-gb74e0282",
-        "serialNumber": "FAKE-SER0084",
-        "ipAddresses": [
-          "198.51.100.85"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
+        "serialNumber": "FAKE-SER0084"
       },
       "relationships": {
         "tenant": {
           "data": {
             "type": "tenant",
             "id": "FAKE-TEN-1"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0085",
-      "attributes": {
-        "deviceName": "acme-tz370",
-        "deviceType": "firewall",
-        "makeModel": "SonicWall TZ370",
-        "vendorName": "SonicWall",
-        "softwareVersion": "SonicOS 7.0.1-5145",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0086",
-        "ipAddresses": [
-          "198.51.100.87"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-1"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0087",
-      "attributes": {
-        "deviceName": "acme-asa",
-        "deviceType": "firewall",
-        "makeModel": "ASA 5506-X",
-        "vendorName": "Cisco",
-        "softwareVersion": "9.16(4)19",
-        "firmwareVersion": "1.1.15",
-        "serialNumber": "FAKE-SER0088",
-        "ipAddresses": [
-          "198.51.100.89"
-        ],
-        "onlineStatus": "offline",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-1"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0089",
-      "attributes": {
-        "deviceName": "birch-mx68",
-        "deviceType": "firewall",
-        "makeModel": "Meraki MX68",
-        "vendorName": "Cisco Meraki",
-        "softwareVersion": "MX 18.2",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0090",
-        "ipAddresses": [
-          "198.51.100.91"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-2"
           }
         }
       }
@@ -199,208 +73,13 @@
         "vendorName": "Cisco Meraki",
         "softwareVersion": "MS 14.33",
         "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0092",
-        "ipAddresses": [
-          "198.51.100.93"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
+        "serialNumber": "FAKE-SER0092"
       },
       "relationships": {
         "tenant": {
           "data": {
             "type": "tenant",
             "id": "FAKE-TEN-2"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0093",
-      "attributes": {
-        "deviceName": "birch-fg40f",
-        "deviceType": "firewall",
-        "makeModel": "FortiGate 40F",
-        "vendorName": "Fortinet",
-        "softwareVersion": "v7.4.3,build2573,240126 (GA.M)",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0094",
-        "ipAddresses": [
-          "198.51.100.95"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-2"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0095",
-      "attributes": {
-        "deviceName": "birch-wg",
-        "deviceType": "firewall",
-        "makeModel": "Firebox T45",
-        "vendorName": "WatchGuard",
-        "softwareVersion": "12.10.3",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0096",
-        "ipAddresses": [
-          "198.51.100.97"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-2"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0097",
-      "attributes": {
-        "deviceName": "birch-pfsense",
-        "deviceType": "firewall",
-        "makeModel": "Netgate 4100",
-        "vendorName": "Netgate",
-        "softwareVersion": "2.7.2-RELEASE",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0098",
-        "ipAddresses": [
-          "198.51.100.99"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-2"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0099",
-      "attributes": {
-        "deviceName": "birch-nas",
-        "deviceType": "storage",
-        "makeModel": "TS-464",
-        "vendorName": "QNAP",
-        "softwareVersion": "5.1.8.2823",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0100",
-        "ipAddresses": [
-          "198.51.100.101"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-2"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0101",
-      "attributes": {
-        "deviceName": "cedar-fg200f",
-        "deviceType": "firewall",
-        "makeModel": "FortiGate 200F",
-        "vendorName": "Fortinet",
-        "softwareVersion": "7.0.14",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0102",
-        "ipAddresses": [
-          "198.51.100.103"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-3"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0103",
-      "attributes": {
-        "deviceName": "cedar-pa",
-        "deviceType": "firewall",
-        "makeModel": "PA-440",
-        "vendorName": "Palo Alto Networks",
-        "softwareVersion": "11.1.2-h3",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0104",
-        "ipAddresses": [
-          "198.51.100.105"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-3"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0105",
-      "attributes": {
-        "deviceName": "cedar-sma",
-        "deviceType": "vpn",
-        "makeModel": "SMA 410",
-        "vendorName": "SonicWall",
-        "softwareVersion": "10.2.1.9-41sv",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0106",
-        "ipAddresses": [
-          "198.51.100.107"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-3"
           }
         }
       }
@@ -415,121 +94,7 @@
         "vendorName": "Fortinet",
         "softwareVersion": "",
         "firmwareVersion": "7.4.2",
-        "serialNumber": "FAKE-SER0108",
-        "ipAddresses": [
-          "198.51.100.109"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-3"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0109",
-      "attributes": {
-        "deviceName": "cedar-ftd",
-        "deviceType": "firewall",
-        "makeModel": "Firepower 1010",
-        "vendorName": "Cisco",
-        "softwareVersion": "7.2.5",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0110",
-        "ipAddresses": [
-          "198.51.100.111"
-        ],
-        "onlineStatus": "offline",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-3"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0111",
-      "attributes": {
-        "deviceName": "cedar-sw",
-        "deviceType": "switch",
-        "makeModel": "FortiSwitch 448E",
-        "vendorName": "Fortinet",
-        "softwareVersion": "",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0112",
-        "ipAddresses": [
-          "198.51.100.113"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-3"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0113",
-      "attributes": {
-        "deviceName": "cedar-qts",
-        "deviceType": "storage",
-        "makeModel": "TS-253D",
-        "vendorName": "QNAP",
-        "softwareVersion": "QTS 5.1.7.2770 build 20240520",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0114",
-        "ipAddresses": [
-          "198.51.100.115"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
-      },
-      "relationships": {
-        "tenant": {
-          "data": {
-            "type": "tenant",
-            "id": "FAKE-TEN-3"
-          }
-        }
-      }
-    },
-    {
-      "type": "deviceInfo",
-      "id": "FAKE-AUV0115",
-      "attributes": {
-        "deviceName": "cedar-uck",
-        "deviceType": "router",
-        "makeModel": "UCK-G2",
-        "vendorName": "Ubiquiti",
-        "softwareVersion": "3.2.9",
-        "firmwareVersion": "",
-        "serialNumber": "FAKE-SER0116",
-        "ipAddresses": [
-          "198.51.100.117"
-        ],
-        "onlineStatus": "online",
-        "lastModified": "2026-12-17T20:15:00.000Z",
-        "description": ""
+        "serialNumber": "FAKE-SER0108"
       },
       "relationships": {
         "tenant": {
@@ -546,7 +111,6 @@
       "type": "tenant",
       "id": "FAKE-TEN-1",
       "attributes": {
-        "domainPrefix": "acme-dental.test",
         "name": "Acme Dental"
       }
     },
@@ -554,7 +118,6 @@
       "type": "tenant",
       "id": "FAKE-TEN-2",
       "attributes": {
-        "domainPrefix": "birch-veterinary.test",
         "name": "Birch Veterinary"
       }
     },
@@ -562,7 +125,6 @@
       "type": "tenant",
       "id": "FAKE-TEN-3",
       "attributes": {
-        "domainPrefix": "cedar-legal.test",
         "name": "Cedar Legal"
       }
     }

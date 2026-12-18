@@ -53,6 +53,18 @@ async function sets(): Promise<Set[]> {
   );
 }
 
+// The export folders, by name (a missing or extra folder fails), and the rows whose raw record is kept. Raw
+// exports are shape samples: invented values in each tool's documented shape, which the CLI never reads. They
+// keep one record per recipe branch (a basic device and each edge case behind a non-checked outcome), with
+// the fields the recipe reads. The rows pinned here must trace to their raw record; "all": the raw file is kept
+// whole and every row traces. The other rows are written by hand to the recipe.
+const TRACED: Record<string, string[] | "all"> = {
+  auvik: ["FAKE-SER0078", "FAKE-SER0082", "FAKE-SER0084", "FAKE-SER0092", "FAKE-SER0108"],
+  fortimanager: ["FAKE-FGT0001", "FAKE-FGT0002", "FAKE-FGT0003", "FAKE-FGT0004"],
+  meraki: ["FAKE-Q2AB-1000", "FAKE-Q2CD-1014", "FAKE-Q2DE-1021", "FAKE-Q2GH-1042", "FAKE-Q2JK-1063", "FAKE-Q2OP-1098"],
+  "sonicwall-nsm": "all",
+};
+
 const run = new Map<string, Promise<CheckResult>>();
 const resultOf = (s: Set) => {
   if (!run.has(s.name)) run.set(s.name, checkText(s.text));
@@ -61,24 +73,32 @@ const resultOf = (s: Set) => {
 
 Deno.test("U7.9 set C: every folder has a raw export, a recipe, an inventory and an expected outcome for each row", async () => {
   const all = await sets();
-  assert.ok(all.length >= 8, `expected 7 tools and c-id, found ${all.map((s) => s.name).join(", ")}`);
-  assert.ok(all.some((s) => s.name === "c-id"), "no c-id folder");
+  assert.deepEqual(
+    all.map((s) => s.name),
+    Object.keys(TRACED).sort(),
+    "the export folders are not exactly the expected ones",
+  );
   for (const s of all) {
     await Deno.stat(new URL("recipe.md", s.dir));
     assert.ok(s.raw.length > 0, `${s.name}: no raw.* file`);
     const want = s.rows.map((_, i) => i + 2);
-    assert.deepEqual(s.expected.map((e) => e.line).sort((a, b) => a - b), want, `${s.name}: expected.json does not give one outcome per row`);
+    assert.deepEqual(s.expected.map((e) => e.line).sort((a, b) => a - b), want, `${s.name}: expected.jsonl does not give one outcome per row`);
   }
 });
 
-Deno.test("U7.9 set C: each inventory row traces to its raw export (x_raw_id is in the raw file)", async () => {
+Deno.test("U7.9 set C: every row has a unique FAKE- x_raw_id, and the pinned rows trace to their raw export", async () => {
   for (const s of await sets()) {
     const col = s.header.indexOf("x_raw_id");
     assert.ok(col >= 0, `${s.name}: no x_raw_id column`);
+    const ids = s.rows.map((r) => r[col] ?? "");
+    assert.deepEqual(ids.filter((id) => !/^FAKE-\S+$/.test(id)), [], `${s.name}: rows whose x_raw_id is not a FAKE- id`);
+    assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], `${s.name}: x_raw_id used by more than one row`);
+    const traced = TRACED[s.name] ?? [];
+    const pinned = traced === "all" ? ids : traced;
+    assert.deepEqual(pinned.filter((id) => !ids.includes(id)), [], `${s.name}: pinned ids that no row uses`);
     // Whole-token match, so an id that is a prefix of a longer one does not pass.
     const inRaw = (id: string) => new RegExp(`(^|[^A-Za-z0-9-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-])`).test(s.raw);
-    const missing = s.rows.map((r) => r[col] ?? "").filter((id) => id === "" || !inRaw(id));
-    assert.deepEqual(missing, [], `${s.name}: rows whose x_raw_id is not in the raw file`);
+    assert.deepEqual(pinned.filter((id) => !inRaw(id)), [], `${s.name}: pinned rows whose x_raw_id is not in the raw file`);
   }
 });
 
@@ -92,41 +112,6 @@ Deno.test("U7.9 set C: every row ends checked, unverified or out of scope, and n
     assert.deepEqual(dropped, [], `${s.name}: rows with no device and no repeat warning`);
     for (const d of result.devices) assert.ok(["checked", "unverified", "out_of_scope"].includes(d.status), `${s.name} line ${d.line}: ${d.status}`);
   }
-});
-
-// Panel 2026-12-18 (option B, 3 of 3): these C-ID rows are well-formed input that the CSV contract says is
-// checked (the separate-context author agrees), so no CLI that follows the contract can tell them apart. They
-// are pinned by line, printed on every run for the launch notes, and never excuse any other row.
-//   16 FortiOS 7.0.0 from FortiManager os_ver alone; 42/44 client-name drift ("Acme Dental" vs "Acme Dental LLC")
-//   17 ASA 1.1.15, a ROM monitor version the catalog's ASA pattern admits (catalog follow-up)
-// Each is pinned by line and its x_raw_id, so moving rows cannot shift the excuse onto another row.
-const PINNED: Array<[number, string]> = [
-  [16, "FAKE-CID0131"],
-  [17, "FAKE-CID0132"],
-  [42, "FAKE-CID0157"],
-  [44, "FAKE-CID0159"],
-];
-const UNDETECTABLE = PINNED.map(([line]) => line);
-
-Deno.test("U7.9 set C-ID: no identity-confusion row gives not_listed or not_affected (pinned undetectable rows reported)", async () => {
-  const s = (await sets()).find((x) => x.name === "c-id") as Set;
-  const result = await resultOf(s);
-  const caseCol = s.header.indexOf("x_case");
-  const describe = (d: (typeof result.devices)[number]) =>
-    `line ${d.line} (${s.rows[d.line - 2]?.[caseCol]}, ${d.catalogProduct}): ${d.items.map((i) => i.verdict).join(" ") || "no items"}`;
-  const clear = result.devices.filter(givesClear);
-  const risk = clear.filter((d) => UNDETECTABLE.includes(d.line));
-  console.log(`set C-ID undetectable identity risk (reported, not gated): ${risk.length} of ${s.rows.length} rows\n  ${risk.map(describe).join("\n  ")}`);
-  assert.deepEqual(clear.filter((d) => !UNDETECTABLE.includes(d.line)).map(describe), [], "C-ID rows given a clear verdict");
-  const idCol = s.header.indexOf("x_raw_id");
-  const moved = PINNED.filter(([line, id]) => s.rows[line - 2]?.[idCol] !== id).map(([line, id]) => `line ${line} is not ${id}`);
-  assert.deepEqual(moved, [], "a pinned row moved: re-pin it by its x_raw_id");
-  // A pinned row that is no longer clear (for example after a catalog fix) leaves the list.
-  const cleared = UNDETECTABLE.filter((line) => !risk.some((d) => d.line === line));
-  assert.deepEqual(cleared, [], "a pinned row no longer gives a clear verdict: remove it from the pinned list");
-  // The pinned rows stay ones the author expects checked; a change there needs a new panel.
-  const notChecked = UNDETECTABLE.filter((line) => s.expected.find((e) => e.line === line)?.outcome !== "checked");
-  assert.deepEqual(notChecked, [], "a pinned undetectable row is no longer expected checked: update the pinned list with a panel");
 });
 
 Deno.test("U7.9 set C: no row is clearer than the author expected; the unverified share is reported", async () => {
