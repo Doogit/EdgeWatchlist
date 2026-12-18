@@ -92,19 +92,21 @@ Deno.test("U4.20 E (-): every version of 65 to 100 characters (the CSV allows 10
   assert.equal(checked.result.counts.unverified, band.length);
 });
 
+// Each differs from "Fortinet" / "FortiManager" only by look-alike or invisible characters. Dotless ı is not
+// here: csv-spec section 3 folds it to i on purpose, so "Fortınet" is the same key as "Fortinet".
+const CONFUSABLE_PAIRS: Array<[string, string]> = [
+  ["Fоrtinet", "FortiManager"], // Cyrillic о
+  ["Fortinet", "FortiМanager"], // Cyrillic М
+  ["Fοrtinet", "FortiManager"], // Greek ο
+  ["Fortinet", "FоrtiMаnager"], // Cyrillic о and а
+  ["Ｆｏｒｔｉｎｅｔ", "FortiManager"], // fullwidth Fortinet
+  ["Fortinet", "Forti​Manager"], // zero-width space
+  ["Forti­net", "FortiManager"], // soft hyphen
+  ["Fortinet", "FortiManager‍"], // zero-width joiner at the end
+];
+
 Deno.test("U4.20 E (-): confusable vendor and product names (other scripts, fullwidth, invisible marks) are vendor_product_unknown", () => {
-  // Each differs from "Fortinet" / "FortiManager" only by look-alike or invisible characters. Dotless ı is not
-  // here: csv-spec section 3 folds it to i on purpose, so "Fortınet" is the same key as "Fortinet".
-  const pairs: Array<[string, string]> = [
-    ["Fоrtinet", "FortiManager"], // Cyrillic о
-    ["Fortinet", "FortiМanager"], // Cyrillic М
-    ["Fοrtinet", "FortiManager"], // Greek ο
-    ["Fortinet", "FоrtiMаnager"], // Cyrillic о and а
-    ["Ｆｏｒｔｉｎｅｔ", "FortiManager"], // fullwidth Fortinet
-    ["Fortinet", "Forti​Manager"], // zero-width space
-    ["Forti­net", "FortiManager"], // soft hyphen
-    ["Fortinet", "FortiManager‍"], // zero-width joiner at the end
-  ];
+  const pairs = CONFUSABLE_PAIRS;
   const out = resolveRows({ rows: pairs.map(([v, p], i) => row(i + 2, v, p, "7.4.1")), unverified: [] }, data());
   assert.equal(out.devices.length, pairs.length);
   out.devices.forEach((o, i) => {
@@ -112,6 +114,19 @@ Deno.test("U4.20 E (-): confusable vendor and product names (other scripts, full
   });
   // The plain spelling still resolves, so the cases above fail only on the look-alike characters.
   assert.equal(one(row(2, "Fortinet", "FortiManager", "7.4.1")).status, "resolved");
+});
+
+// Review r1 N5: the same pairs through the whole check (CSV parse, resolve, match): one unverified device per row.
+// The CSV parse may refuse an invisible mark first (csv.test.ts); either way the row is unverified, not dropped.
+Deno.test("U4.20 E (-): confusable names through runCheck give one unverified device per row", async () => {
+  const store = await checkStore();
+  const lines = CONFUSABLE_PAIRS.map(([v, p], i) => `Acme,c-${i},"${v}","${p}",7.4.1,,,`);
+  const checked = await runCheck({ csv: csv([HEADER, ...lines]), store, now: fresh });
+  assert.ok(checked.ok, checked.ok ? "" : checked.message);
+  assert.equal(checked.result.devices.length, CONFUSABLE_PAIRS.length);
+  const notUnverified = checked.result.devices.filter((d) => d.status !== "unverified").map((d) => `line ${d.line}: ${d.status}`);
+  assert.deepEqual(notUnverified, []);
+  assert.equal(checked.result.counts.unverified, CONFUSABLE_PAIRS.length);
 });
 
 Deno.test("U4.4b (-): an unknown pair is unverified and stays in the output", () => {

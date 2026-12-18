@@ -15,9 +15,9 @@ import { fileURLToPath } from "node:url";
 import { resolveDirs } from "../../src/dirs.ts";
 import { run } from "../../src/main.ts";
 import { DEFAULT_BASE_URL, diskStore } from "../../src/sync.ts";
-import { catalogFiles, storeFrom } from "../inventory/inventory-fixtures.ts";
+import { storeFrom } from "../inventory/inventory-fixtures.ts";
 import { aRows } from "../inventory/set-a.ts";
-import { baseRows, csvLine } from "../inventory/set-g.ts";
+import { baseRows, hasSentinel, sentinelLines } from "../inventory/set-g.ts";
 import { baseIndex, CLI_VERSION, type Entry, encode, entryFor, fixtureFiles, HOUR, sample } from "../sync-fixtures.ts";
 import { ALLOWED_PATHS } from "./recorder.ts";
 import { seedSynced } from "./seed-synced.ts";
@@ -427,17 +427,10 @@ await onMachines("canary: sync", 2, async ([a, b]) => {
 // and output. check, sync and safe-versions run in turn: no sentinel may reach a request, a printed line of
 // sync or safe-versions, or any file but the inventory and the state folder. Built at module load, before
 // the test's permissions narrow.
-const SENTINEL = /snt\d+q/i;
-const hasSentinel = (s: string) => SENTINEL.test(s);
 const sentinelRows = await (async () => {
   const a = await aRows();
-  const g = baseRows(await catalogFiles()).rows;
-  const rows = [
-    ...a.rows.map((r) => ({ vendor: r.vendor, product: r.product, version: r.label.version })),
-    ...g.map((r) => ({ vendor: r.vendor, product: r.product, version: r.version })),
-  ];
-  const store = await storeFrom(a.fixtures, { index: (i) => (i.status.last_ingest_at = new Date(Date.now() - HOUR).toISOString()) });
-  return { lines: rows.map((r, i) => csvLine({ ...r, client: `Org Snt${2 * i}q`, device: `dev-Snt${2 * i + 1}q` })), store };
+  const store = await storeFrom(a.fixtures, { files: a.files, index: (i) => (i.status.last_ingest_at = new Date(Date.now() - HOUR).toISOString()) });
+  return { lines: sentinelLines(a.rows, baseRows(a.files).rows), store };
 })();
 
 await onMachine("U4.20 E: per-cell sentinels over sets A and G reach no request, printed line or file outside the state folder", async (m) => {
@@ -449,6 +442,10 @@ await onMachine("U4.20 E: per-cell sentinels over sets A and G reach no request,
   const checked = await cli(m, ["check", "--inventory", m.inventory]);
   assert.equal(checked.code, 0, checked.err.slice(0, 2000));
   assert.equal(checked.fetches.length, 0, "check called fetch");
+  // Review r1 S1: check's printed lines (row messages on stderr, the summary on stdout) name no client or device.
+  // Only the messages about a repeated or conflicting device name them, by design, on the user's own terminal
+  // (csv.ts, csv-spec section 5); every A and G row has its own client and device, so none of those fire here.
+  assert.ok(!hasSentinel(checked.out + checked.err), `check printed a sentinel:\n${(checked.out + checked.err).split("\n").filter(hasSentinel).slice(0, 5).join("\n")}`);
   const hits = assertCanaryOnlyInUserFolder(m, hasSentinel);
   assert.ok(hits.some((f) => f.startsWith(`${m.state}/output/`)), "no output file holds a sentinel, so the run did not reach output");
 

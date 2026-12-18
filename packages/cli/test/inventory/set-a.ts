@@ -8,16 +8,21 @@ export type ARow = { label: Label; vendor: string; product: string };
 
 export const LABELLED_CVES = "packages/matcher/fixtures/labelled-cves.json";
 
-export async function aRows(): Promise<{
+export type ASet = {
   labels: Label[];
   rows: ARow[];
   skipped: Array<{ label: Label; why: string }>;
   fixtures: Fixture[];
   files: CatalogFile[];
-}> {
+};
+
+export async function aRows(): Promise<ASet> {
   const labels: Label[] = JSON.parse(await Deno.readTextFile(new URL("docs/labels/labelled-set.json", ROOT))).labels;
-  const fixtures = await readFixtures(LABELLED_CVES);
-  const files = await catalogFiles();
+  return aRowsFrom(labels, await readFixtures(LABELLED_CVES), await catalogFiles());
+}
+
+/** The same rows from data already loaded (the net step has no read permission and passes static imports). */
+export function aRowsFrom(labels: Label[], fixtures: Fixture[], files: CatalogFile[]): ASet {
   const where = aliasMap(files);
   const rows: ARow[] = [];
   const skipped: Array<{ label: Label; why: string }> = [];

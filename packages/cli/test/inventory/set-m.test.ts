@@ -30,20 +30,30 @@ async function run(bytes: Uint8Array, store: Store): Promise<CheckResult> {
   return out.result;
 }
 
-/** Everything a verdict decides for a device: status, code, counts and each item's verdict. Priority is left out. */
-const sig = (d: CheckDevice | undefined) =>
-  d ? JSON.stringify([d.status, d.code, d.counts, d.items.map((i) => [i.cve, i.verdict, i.code]).sort()]) : "no device";
+/** Everything a verdict decides for a device: status, code, counts and each item's verdict, and (unless eol is
+ * false) the end-of-life result. Priority is left out. */
+const sig = (d: CheckDevice | undefined, eol = true) =>
+  d
+    ? JSON.stringify([
+        d.status,
+        d.code,
+        d.counts,
+        d.items.map((i) => [i.cve, i.verdict, i.code]).sort(),
+        eol ? [d.eol.status, d.eol.train, d.eol.banner !== null] : null,
+      ])
+    : "no device";
 
 const byLine = (r: CheckResult) => new Map(r.devices.map((d) => [d.line, d]));
 
-/** Compare row i of the base run (line i + 2) with the changed run's line for row i. */
-function same(base: CheckResult, changed: CheckResult, lineOf: (i: number) => number, n: number): string[] {
+/** Compare row i of the base run (line i + 2) with the changed run's line for row i. M-EOL passes eol false: removing
+ * the train rows is meant to change the end-of-life result. */
+function same(base: CheckResult, changed: CheckResult, lineOf: (i: number) => number, n: number, eol = true): string[] {
   const a = byLine(base);
   const b = byLine(changed);
   const diffs: string[] = [];
   for (let i = 0; i < n; i++) {
-    const x = sig(a.get(i + 2));
-    const y = sig(b.get(lineOf(i)));
+    const x = sig(a.get(i + 2), eol);
+    const y = sig(b.get(lineOf(i)), eol);
     if (x !== y) diffs.push(`row ${i}: ${x} -> ${y}`);
   }
   if (diffs.length === 0) assert.deepEqual(changed.counts, base.counts, "run counts");
@@ -94,7 +104,9 @@ Deno.test("U4.20 set M: every row repeated gives the same devices, one repeat wa
   assert.equal(twice.warnings.filter((w) => w.code === "duplicate_repeat").length, n);
 });
 
-Deno.test("U4.20 set M: toggling internet_facing moves priority only", async () => {
+// Review r1 N4: only the "moves no verdict" half of "priority only" is shown here; priority.test.ts shows the tag
+// moving priority.
+Deno.test("U4.20 set M: toggling internet_facing moves no verdict", async () => {
   const { rows, store } = await inventory();
   const n = rows.length;
   const yes = await run(enc(text(HEADER, rows.map((r) => csvLine(r, ",,yes,")))), store);
@@ -113,7 +125,7 @@ Deno.test("U4.20 set M-EOL: train rows change no status or count; the banner is 
   const bytes = enc(text(HEADER, rows.map((r) => csvLine(r))));
   const withTrains = await run(bytes, store);
   const without = await run(bytes, noTrains);
-  assert.deepEqual(same(withTrains, without, (i) => i + 2, n), [], "train rows removed");
+  assert.deepEqual(same(withTrains, without, (i) => i + 2, n, false), [], "train rows removed");
 
   const wrong = withTrains.devices.filter((d) => (d.eol.banner !== null) !== (d.eol.status === "end_of_life" && d.counts.not_listed > 0));
   assert.deepEqual(wrong.map((d) => `line ${d.line}: ${d.eol.status}, not_listed ${d.counts.not_listed}, banner ${d.eol.banner !== null}`), []);

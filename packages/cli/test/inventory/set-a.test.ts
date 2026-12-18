@@ -12,6 +12,7 @@ import { runCheck } from "../../src/check.ts";
 import { csv, fresh, HEADER } from "../check-fixtures.ts";
 import { cell, storeFrom } from "./inventory-fixtures.ts";
 import { aRows } from "./set-a.ts";
+import { STATIC_CATALOG, STATIC_FIXTURES, STATIC_LABELS } from "./static-data.ts";
 
 /** D-45: a vendor's verdicts count as validated only with at least this many `affected` labels. */
 const D45_MINIMUM = 20;
@@ -68,4 +69,22 @@ Deno.test("U4.20 set A: every label runs or is skipped with a reason, and each C
   });
   console.log(`set A per vendor:\n  ${report.join("\n  ")}`);
   if (skipped.length > 0) console.log(`set A skipped:\n  ${skipped.map((s) => `${s.label.cve_id} ${s.label.product}: ${s.why}`).join("\n  ")}`);
+  // A label `affected` that is skipped would leave the gate quietly (review r1 N1).
+  const skippedAffected = skipped.filter((s) => s.label.expected === "affected").map((s) => `${s.label.cve_id} ${s.label.product}: ${s.why}`);
+  assert.deepEqual(skippedAffected, [], "a label affected was skipped");
+});
+
+// Review r1 N2: the pass rule reads only these two values, so any other would be neither failed nor reported.
+Deno.test("U4.20 set A: every label's expected value is affected or not_affected", async () => {
+  const { labels } = await aRows();
+  const other = labels.filter((l) => l.expected !== "affected" && l.expected !== "not_affected").map((l) => `${l.cve_id} ${l.product}: ${l.expected}`);
+  assert.deepEqual(other, []);
+});
+
+// The net step's sentinel case (sentinel.net.test.ts) reads the same inputs as static imports; they must not drift.
+Deno.test("U4.20 static-data.ts imports the same catalog, labels and records as the files on disk", async () => {
+  const a = await aRows();
+  assert.deepEqual(STATIC_CATALOG, a.files, "STATIC_CATALOG differs from catalog/vendors/*.json (a vendor file added or removed?)");
+  assert.deepEqual(STATIC_LABELS, a.labels);
+  assert.deepEqual(STATIC_FIXTURES, a.fixtures);
 });

@@ -93,3 +93,14 @@ export function spread(rows: GRow[], seed = SEED): Array<GRow & { client: string
 
 export const csvLine = (r: { client: string; device: string; vendor: string; product: string; version: string }, extra = ",,,") =>
   `${cell(r.client)},${cell(r.device)},${cell(r.vendor)},${cell(r.product)},${cell(r.version)}${extra}`;
+
+/** U4.20 E: a unique sentinel in every client and device cell of sets A and G (canary.test.ts, sentinel.net.test.ts). */
+export const SENTINEL = /snt\d+q/i;
+export const hasSentinel = (s: string) => SENTINEL.test(s);
+export function sentinelLines(a: Array<{ vendor: string; product: string; label: { version: string } }>, g: GRow[]): string[] {
+  const rows = [
+    ...a.map((r) => ({ vendor: r.vendor, product: r.product, version: r.label.version })),
+    ...g.map((r) => ({ vendor: r.vendor, product: r.product, version: r.version })),
+  ];
+  return rows.map((r, i) => csvLine({ ...r, client: `Org Snt${2 * i}q`, device: `dev-Snt${2 * i + 1}q` }));
+}
