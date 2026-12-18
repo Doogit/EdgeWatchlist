@@ -627,11 +627,13 @@ const QUALIFIED_UNAFFECTED: DiffRecord[] = [
   rec([pfs([{ version: "2.8 CE", status: "unknown" }, PLUS], "unaffected")]),
   rec([pfs([{ version: "2.8.1 CE", status: "unknown" }, PLUS], "unaffected")]),
   rec([pfs([PLUS], "affected")]),
+  rec([pfs([PLUS], "unknown")]),
   rec([pfs([PLUS, { version: "2.8.1 CE", status: "affected" }])]),
+  rec([qts([{ version: "QTS 5.1.7.3000", status: "affected" }, { version: "5.1.7.3000", status: "unaffected" }], "unaffected")]),
   rec([qts([{ version: "QuTS hero h5.2.0", status: "unaffected" }], "affected")]),
   rec([qts([{ version: "QuTS hero h5.2.0", status: "unaffected", lessThan: "QuTS hero h5.3.0", versionType: "custom" }], "affected")]),
 ];
-const QUALIFIED_INSTALLED = ["2.8.1", "2.8.1 Plus", "2.8.1 CE", "2.8.2", "5.2.0", "5.2.1", "h5.2.0", "QuTS hero h5.2.0", "QTS 5.2.0"];
+const QUALIFIED_INSTALLED = ["2.8.1", "2.8.1 Plus", "2.8.1 CE", "2.8.2", "5.1.7.3000", "QTS 5.1.7.3000", "5.2.0", "5.2.1", "h5.2.0", "QuTS hero h5.2.0", "QTS 5.2.0"];
 const UNKNOWN_BESIDE_UNAFFECTED: DiffRecord[] = [undefined, "unknown", "unaffected", "affected"].flatMap((d) => [
   rec([ubnt([{ version: "7.4.2", status: "unaffected" }, { version: "7.4.2", status: "unknown" }], d)]),
   rec([ubnt([{ version: "7.4.0", status: "unknown", lessThan: "7.5.0", versionType: "custom" }, { version: "7.4.2", status: "unaffected" }], d)]),

@@ -484,6 +484,8 @@ test("regression record: qnap unaffected bound with a build, default affected, b
     defaultStatus: "affected",
   };
   assertDiffers([e, "h0.002.15-51884.13-0102 build 20240712"], "affected", "affected");
+  // With a matching qualifier, exception (b)'s sv === "affected" branch still runs.
+  assertDiffers([e, "QuTS cloud h0.002.15-51884.13-0102 build 20240712"], "not_affected", "affected");
 });
 // (c) with another unread exact on the padded side: the short side holds more unread exacts, not "the padded side has none".
 test("regression record: qnap exact 0.3-3 build N beside another unread exact (exception c)", () => {

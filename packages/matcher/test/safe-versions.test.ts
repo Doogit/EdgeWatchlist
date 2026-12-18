@@ -602,6 +602,25 @@ test("safety net: a device that states its qualifier is probed too", () => {
   assert.equal(evaluate([mixed], { version: "QTS 5.1.7.3000", versionPattern: QTS }).status, "affected");
   // The no-qualifier probe is now unverified, which ranks first: the row gives no version either way.
   expectRow(rowOf(build([[mixed]], { product: qts }), "5.1"), "unparsed", null, null, 1, 0);
+  // Live guard for qualifierProbes: SonicWall hard train-scoping with two platform qualifiers where the
+  // no-qualifier probe is not_affected (inside NSa train) and only qualifier "TZ" hits off-train (unverified).
+  const SW = String.raw`^\d\.\d\.\d-\d{4}n$`;
+  const swProd = { id: "sonicos", vendor: "SonicWall", versionPattern: SW };
+  const sw = normalizeEntry({
+    vendor: "SonicWall",
+    product: "SonicOS",
+    defaultStatus: "unaffected",
+    versions: [
+      { version: "7.0.1-5000n (NSa) and older versions", status: "affected" },
+      { version: "7.3.3-7015n (NSa) and older versions", status: "affected" },
+      { version: "7.0.1-5000n (TZ) and older versions", status: "affected" },
+      { version: "8.0.0-1000n (TZ) and older versions", status: "affected" },
+      { version: "7.3.4-1000n", lessThan: "7.3.5-1000n", status: "affected", versionType: "custom" },
+    ],
+  });
+  assert.equal(evaluate([sw], { version: "7.3.5-1000n", versionPattern: SW }).status, "not_affected");
+  assert.equal(evaluate([sw], { version: "7.3.5-1000n", versionPattern: SW, qualifier: "TZ" }).status, "unverified");
+  expectRow(rowOf(build([[sw]], { product: swProd }), "7.3"), "unparsed", null, null, 1, 0);
 });
 
 test("safety net: an entry read with another vendor profile than the product's gives no version", () => {
@@ -712,7 +731,7 @@ test("D-21: not_listed at a later probe only (above a further bound) gives no ve
   expectRow(rowOf(build([[e]]), "7.0"), "no_fix", null, null, 1, 0);
 });
 
-test("D-21: not_listed with a qualifier probe only gives no version", () => {
+test("D-21: not_listed at unqualified and other-qualifier probes gives no version", () => {
   // Default unknown: from 5.1.5.2000 only QTS is stated unaffected. QTS is not_affected; no qualifier, QuTS hero and
   // a qualifier no rule names are not listed (D-26 2026-12-18: the QTS statement does not apply to a version that
   // states no qualifier).

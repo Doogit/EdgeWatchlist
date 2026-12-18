@@ -88,3 +88,58 @@ test("(+) N1: unaffected 7.4.2 inside an unknown range 7.4.0 .. < 7.5.0 is unver
   const r = verdict(e, "7.4.2");
   assert.equal(r.status, "unverified", r.reason);
 });
+
+test("(+) F1: QNAP qualified affected rule beside unqualified unaffected gives unverified for unqualified install", () => {
+  const qnap = (versions: Versions): CnaAffected => ({ vendor: "QNAP Systems Inc.", product: "QTS", defaultStatus: "unaffected", versions });
+  for (const unaf of [{ version: "5.1.7.3000", status: "unaffected" }, { version: "0", lessThan: "*", status: "unaffected", versionType: "custom" }]) {
+    const r = verdict(qnap([{ version: "QTS 5.1.7.3000", status: "affected" }, unaf]), "5.1.7.3000");
+    assert.equal(r.status, "unverified", r.reason);
+  }
+});
+
+test("(+) F4: CNA unknown rule beside listed unaffected blames the CNA unknown rule even after a single-point rule", () => {
+  const e: CnaAffected = {
+    vendor: "Ubiquiti Inc.",
+    product: "UniFi Network",
+    defaultStatus: "unaffected",
+    versions: [
+      { version: "8.4.62", lessThanOrEqual: "8.4.62", status: "affected", versionType: "custom" },
+      { version: "7.4.2", status: "unaffected" },
+      { version: "7.4.2", status: "unknown" },
+    ],
+  };
+  const r = verdict(e, "7.4.2");
+  assert.equal(r.status, "unverified", r.reason);
+  assert.equal(r.rule?.parser, "generic:exact");
+});
+
+test("(-) F3: normaliser-added unknown rules still let a listed unaffected rule clear", () => {
+  // Open head: listed unaffected exact clears above the head.
+  assert.equal(verdict(pf([{ version: "2.8", status: "affected" }, { version: "2.9.0", status: "unaffected" }], "unaffected"), "2.9.0").status, "not_affected");
+  // Single-point < X (Ubiquiti): listed unaffected below X clears.
+  const ub = (versions: Versions): CnaAffected => ({ vendor: "Ubiquiti Inc.", product: "UniFi Network", defaultStatus: "unaffected", versions });
+  assert.equal(verdict(ub([{ version: "8.4.62", lessThanOrEqual: "8.4.62", status: "affected", versionType: "custom" }, { version: "7.4.2", status: "unaffected" }]), "7.4.2").status, "not_affected");
+  // D-26 catch-all (non-vendor exact-only): listed unaffected clears.
+  const nonVendor = normalizeEntry(wg([{ version: "7.4.1", status: "affected" }, { version: "7.4.2", status: "unaffected" }], "unaffected"), { filedByVendor: false });
+  assert.equal(evaluate([nonVendor], { version: "7.4.2" }).status, "not_affected");
+  // IOS XR maintenance band: listed unaffected exact clears.
+  const xr: CnaAffected = {
+    vendor: "Cisco",
+    product: "Cisco IOS XR Software",
+    defaultStatus: "unaffected",
+    versions: [{ version: "7.3.1", status: "affected" }, { version: "7.3.2", status: "unaffected" }],
+  };
+  assert.equal(verdict(xr, "7.3.2").status, "not_affected");
+});
+
+test("(-) F3: qualified unaffected under default unknown gives not_listed; mismatched qualifiers do not clear; QNAP build range blocks", () => {
+  assert.equal(verdict(pf([PLUS_UNAFFECTED], "unknown"), "2.8.1").status, "not_listed");
+  assert.equal(verdict(pf([PLUS_UNAFFECTED], "affected"), "2.8.1 CE").status, "affected");
+  const qnap: CnaAffected = {
+    vendor: "QNAP Systems Inc.",
+    product: "QTS",
+    defaultStatus: "unaffected",
+    versions: [{ version: "0", status: "unaffected", lessThan: "QuTS hero h5.1.0.2424 build 20230609", versionType: "custom" }],
+  };
+  assert.equal(verdict(qnap, "5.1.0.2424 build 20230101").status, "unverified");
+});
