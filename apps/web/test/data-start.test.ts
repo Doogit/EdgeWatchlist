@@ -12,6 +12,7 @@ type Listener = (e: unknown) => void;
 
 class FakeNode {
   childNodes: FakeNode[] = [];
+  options: FakeNode[] = []; // react-dom reads select.options when /check renders its product picker
   parentNode: FakeNode | null = null;
   listeners = new Map<string, Listener[]>();
   attributes = new Map<string, string>();

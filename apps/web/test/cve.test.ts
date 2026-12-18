@@ -681,7 +681,7 @@ test("ORC-1 (-) CVE-2026-15409 (SonicWall SMA1000, default unknown): no 'fixed' 
   assert.equal(rec.affected[0]?.defaultStatus, "unknown", "the record leaves other versions unknown");
   const html = await renderCve(corpusSync(["CVE-2026-15409"]), "/cve/CVE-2026-15409");
   const fix = sectionText(html, "cve-fix") ?? "";
-  assert.ok(!/fixed/i.test(fix.replace(COPY.noFix, "")), `no fix claim: ${fix}`);
+  assert.ok(!/fixed/i.test(fix.replaceAll(COPY.noFix, "")), `no fix claim: ${fix}`);
   assert.equal(count(fix, COPY.noFix), 2, "one line per affected range");
   assert.ok(noFix(textOf(html)));
 });
