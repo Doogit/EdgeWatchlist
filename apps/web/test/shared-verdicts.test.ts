@@ -29,10 +29,11 @@ const key = (vendor: string, product: string) => `${norm(vendor)}\0${norm(produc
 type Data = { catalog: Json; vendors: Map<string, Json[]>; signals: Json; safeVersions: Json };
 
 /** The catalog and one vendor file per vendor, from the pilot records (as check-golden.test.ts). */
-function buildData(): Data {
-  const design = (readJson("packages/matcher/fixtures/pilot-cves.json") as Array<{ id: string; cohort: string; affected: CnaAffected[] }>).filter(
-    (f) => f.cohort !== "jul",
-  );
+function buildData(extra: Array<{ id: string; affected: CnaAffected[] }> = []): Data {
+  const design = [
+    ...(readJson("packages/matcher/fixtures/pilot-cves.json") as Array<{ id: string; cohort: string; affected: CnaAffected[] }>).filter((f) => f.cohort !== "jul"),
+    ...extra,
+  ];
   const catalog: Json = { schema_version: "1.0", coverage: { since: "2024-01-01", plus_kev: true }, vendors: [] };
   const where = new Map<string, { vendor: string; product: string }>();
   for (const name of readdirSync(new URL("catalog/vendors/", root)).filter((n) => n.endsWith(".json")).sort()) {
@@ -173,6 +174,37 @@ test("the sample list gives the same verdicts in the page as in the CLI", async 
   const verdicts = new Set(cli.flatMap((d: Json) => d.items.map((i: Json) => i.verdict)));
   assert.ok(cli.filter((d: Json) => d.status === "checked").length >= 7);
   for (const v of ["affected", "not_affected"]) assert.ok(verdicts.has(v), v);
+});
+
+test("a fix hint is given only when the version past the bound is not_affected, in the page as in the CLI", async () => {
+  // Real records with no unaffected default (D-21): SMA1000 CVE-2026-15409 (default unknown, affected
+  // 12.4.3-03245 .. <= 12.4.3-03434; pilot jul cohort) and ASA CVE-2020-3452 (no default, "< 9.14.1.10" among
+  // others; u2-10d-cves.json). The probed versions (past SMA1000's inclusive bound, at ASA's exclusive bound) are
+  // not_listed, so neither gives a hint.
+  const pilot = readJson("packages/matcher/fixtures/pilot-cves.json") as Array<{ id: string; affected: CnaAffected[] }>;
+  const u210d = readJson("packages/matcher/fixtures/u2-10d-cves.json") as Array<{ id: string; affected: CnaAffected[] }>;
+  const sma = pilot.find((r) => r.id === "CVE-2026-15409");
+  const asa = u210d.find((r) => r.id === "CVE-2020-3452");
+  assert.ok(sma && asa);
+  const asaProduct = asa.affected[0]?.product ?? "";
+  const rows: DeviceRow[] = [
+    { vendor: "SonicWall", product: "SMA1000", version: "12.4.3-03300" },
+    { vendor: "SonicWall", product: "SMA1000", version: "12.4.3-03435" },
+    { vendor: "Cisco", product: asaProduct, version: "9.14.1.5" },
+    { vendor: "Cisco", product: asaProduct, version: "9.14.1.10" },
+    SAMPLE[0] as DeviceRow,
+  ];
+  const cli = await assertSame(buildData([sma, asa]), rows);
+  const item = (d: number, cve: string) => cli[d].items.find((i: Json) => i.cve === cve);
+  assert.deepEqual([item(0, sma.id).verdict, item(0, sma.id).fix], ["affected", null]);
+  assert.equal(item(1, sma.id).verdict, "not_listed");
+  assert.deepEqual([item(2, asa.id).verdict, item(2, asa.id).fix], ["affected", null]);
+  assert.equal(item(3, asa.id).verdict, "not_listed");
+  // A default-unaffected FortiOS record still gives its hint (the page and the CLI agree through assertSame).
+  assert.ok(
+    cli[4].items.some((i: Json) => i.verdict === "affected" && i.fix !== null),
+    "FortiOS 7.4.8 keeps a hint from a not_affected probe",
+  );
 });
 
 test("a vendor published as a part set gives the same verdicts as the CLI", async () => {
