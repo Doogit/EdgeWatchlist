@@ -11,6 +11,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
 import { validate } from "../check-schemas.ts";
 import {
   type CatalogVendor,
@@ -26,6 +27,7 @@ import {
   gitLogArgs,
   INDEX_URL,
   MAX_FETCH_FAILURES,
+  MAX_RECORD_BYTES,
   type PairResult,
   PUBLISHED_BASE,
   type PublishedCve,
@@ -98,63 +100,78 @@ const sorted = (a: readonly string[]): string[] => [...a].sort();
 // Oracle: the 18 NVD-checked override CVEs (the 20 `unverified_overrides` rows minus CVE-2025-46773 and
 // CVE-2026-23707, which NVD has not analysed). One row per (CVE, patterned product listed in the override row),
 // "Points not covered by data" from the scan table.
+//
+// Provenance. `scan` holds the scan table's "Points not covered by data" column (docs/reviews/
+// 2026-12-15-desc-mismatch/tables.md), quoted as written: these are the independent oracle, set before this check
+// was written. `trainStart` holds the extra train-start points the check also reports (panel 2: every type-A point
+// flags; the scan's candidates.js selection is not applied). None of them is in the scan's points column, and the
+// 2026-12-17 triage (docs/reviews/2026-12-17-u2-16-step2-triage.md) has no row for them, because these CVEs were
+// already override rows in that live run; the nearest triage text is its "Patterns" section (FortiSandbox 4.2.0,
+// Cloud x.y.0). Their NVD +/- below is read from the scan table's NVD-range column. The test compares the union.
 interface OracleRow {
   cve: string;
   product: string;
   points: string[];
 }
-const ORACLE: OracleRow[] = [
-  // NVD [6.0.0,<6.0.7] [6.2.0,<6.2.2]
-  { cve: "CVE-2019-6697", product: "fortios", points: ["6.0.0", "6.0.6"] },
-  // NVD [7.0.0,<7.0.14] [7.2.0,<7.2.8] [7.4.0,<7.4.4]
-  { cve: "CVE-2024-23111", product: "fortios", points: ["7.4.3"] },
-  // NVD [6.4.0,<7.0.16] [7.2.0,<7.2.9] [7.4.0,<7.4.5]
-  { cve: "CVE-2024-26013", product: "fortios", points: ["7.4.4", "7.2.8", "7.0.15"] },
-  // NVD [6.4.0,<7.2.6] [7.4.0,<7.4.4]
-  { cve: "CVE-2024-45331", product: "fortimanager", points: ["7.4.3"] },
-  // NVD [7.2.2,<7.2.8] [7.4.0,<7.4.5] [7.6.0,<7.6.2]
-  { cve: "CVE-2024-50566", product: "fortimanager-cloud", points: ["7.6.0", "7.6.1", "7.4.0"] },
-  // NVD [7.0.0,<7.0.6] [7.2.0,<7.2.7]
-  { cve: "CVE-2025-25249", product: "fortiswitchmanager", points: ["7.2.0", "7.2.6", "7.0.0", "7.0.5"] },
-  // NVD [6.4.0,<7.0.18] [7.2.0,<7.2.12] [7.4.0,<7.4.9] [7.6.0,<7.6.4]
-  { cve: "CVE-2025-25249", product: "fortios", points: ["7.6.3", "7.4.8", "7.2.0", "7.0.0", "7.0.17", "6.4.0"] },
-  // NVD [6.4.0,<7.4.9] [7.6.0,<7.6.4]
-  { cve: "CVE-2025-31366", product: "fortios", points: ["7.6.3", "7.4.8"] },
-  // NVD [6.4.0,<7.6.4]
-  { cve: "CVE-2025-31514", product: "fortios", points: ["7.6.3"] },
-  // NVD [6.4.0,<7.4.9] [7.6.0,<7.6.4]
-  { cve: "CVE-2025-47890", product: "fortios", points: ["7.6.3"] },
-  // NVD [6.2.1,<7.4.5] 7.6.0. The scan selected only 7.4.4; the train starts 7.4.0, 7.2.0, 7.0.0, 6.4.0 (NVD +)
-  // and 6.2.0 (NVD -, but the description says "6.2 all versions" and the data has only 7.6.0) are also type-A points.
-  { cve: "CVE-2025-49784", product: "fortianalyzer-bigdata", points: ["6.2.0", "6.4.0", "7.0.0", "7.2.0", "7.4.0", "7.4.4"] },
-  // NVD [6.4.0,<7.4.8] [7.6.0,<7.6.5]
-  { cve: "CVE-2025-49784", product: "fortianalyzer", points: ["7.6.4", "7.4.0", "7.4.7", "7.2.0", "7.0.0", "6.4.0"] },
-  // NVD [4.0.0,<=4.0.6] [4.2.0,<=4.2.8] [4.4.0,<=4.4.7] [5.0.0,<=5.0.2]
-  // 4.2.0: description "4.2 all versions", data starts 4.2.1 (train start the scan left unchecked; NVD +).
-  { cve: "CVE-2025-53949", product: "fortisandbox", points: ["4.0.0", "4.2.0"] },
-  // NVD [6.3.0,<=6.6.4]
-  { cve: "CVE-2025-59923", product: "fortiauthenticator", points: ["6.3.0"] },
-  // NVD [7.0.0,<7.4.9] [7.6.0,<7.6.5]
-  { cve: "CVE-2025-61848", product: "fortimanager", points: ["7.6.4", "7.4.0", "7.4.8", "7.2.0", "7.0.0"] },
-  // NVD [7.0.0,<7.4.9] [7.6.0,<7.6.5]
-  { cve: "CVE-2025-61848", product: "fortianalyzer", points: ["7.6.4", "7.4.0", "7.4.8", "7.2.0", "7.0.0"] },
+interface OracleSplit {
+  cve: string;
+  product: string;
+  scan: string[];
+  trainStart: string[];
+}
+const ORACLE_SPLIT: OracleSplit[] = [
+  // NVD [6.0.0,<6.0.7] [6.2.0,<6.2.2]; scan "6.0.0, 6.0.6"
+  { cve: "CVE-2019-6697", product: "fortios", scan: ["6.0.0", "6.0.6"], trainStart: [] },
+  // NVD [7.0.0,<7.0.14] [7.2.0,<7.2.8] [7.4.0,<7.4.4]; scan "7.4.3"
+  { cve: "CVE-2024-23111", product: "fortios", scan: ["7.4.3"], trainStart: [] },
+  // NVD [6.4.0,<7.0.16] [7.2.0,<7.2.9] [7.4.0,<7.4.5]; scan "7.4.4, 7.2.8, 7.0.15"
+  { cve: "CVE-2024-26013", product: "fortios", scan: ["7.4.4", "7.2.8", "7.0.15"], trainStart: [] },
+  // NVD [6.4.0,<7.2.6] [7.4.0,<7.4.4]; scan "7.4.3"
+  { cve: "CVE-2024-45331", product: "fortimanager", scan: ["7.4.3"], trainStart: [] },
+  // NVD [7.2.2,<7.2.8] [7.4.0,<7.4.5] [7.6.0,<7.6.2]; scan "7.6.0, 7.6.1, 7.4.0"
+  { cve: "CVE-2024-50566", product: "fortimanager-cloud", scan: ["7.6.0", "7.6.1", "7.4.0"], trainStart: [] },
+  // NVD [7.0.0,<7.0.6] [7.2.0,<7.2.7]; scan "7.2.0, 7.2.6, 7.0.0, 7.0.5"
+  { cve: "CVE-2025-25249", product: "fortiswitchmanager", scan: ["7.2.0", "7.2.6", "7.0.0", "7.0.5"], trainStart: [] },
+  // NVD [6.4.0,<7.0.18] [7.2.0,<7.2.12] [7.4.0,<7.4.9] [7.6.0,<7.6.4]; scan "7.6.3, 7.4.8, 7.2.0, 7.0.0, 7.0.17, 6.4.0"
+  { cve: "CVE-2025-25249", product: "fortios", scan: ["7.6.3", "7.4.8", "7.2.0", "7.0.0", "7.0.17", "6.4.0"], trainStart: [] },
+  // NVD [6.4.0,<7.4.9] [7.6.0,<7.6.4]; scan "7.6.3, 7.4.8"
+  { cve: "CVE-2025-31366", product: "fortios", scan: ["7.6.3", "7.4.8"], trainStart: [] },
+  // NVD [6.4.0,<7.6.4]; scan "7.6.3"
+  { cve: "CVE-2025-31514", product: "fortios", scan: ["7.6.3"], trainStart: [] },
+  // NVD [6.4.0,<7.4.9] [7.6.0,<7.6.4]; scan "7.6.3"
+  { cve: "CVE-2025-47890", product: "fortios", scan: ["7.6.3"], trainStart: [] },
+  // NVD [6.2.1,<7.4.5] 7.6.0; scan "7.4.4". Train starts: 7.4.0, 7.2.0, 7.0.0, 6.4.0 (NVD +) and 6.2.0 (NVD -, but the
+  // description says "6.2 all versions" and the data has only 7.6.0).
+  { cve: "CVE-2025-49784", product: "fortianalyzer-bigdata", scan: ["7.4.4"], trainStart: ["6.2.0", "6.4.0", "7.0.0", "7.2.0", "7.4.0"] },
+  // NVD [6.4.0,<7.4.8] [7.6.0,<7.6.5]; scan "7.6.4, 7.4.0, 7.4.7, 7.2.0, 7.0.0, 6.4.0"
+  { cve: "CVE-2025-49784", product: "fortianalyzer", scan: ["7.6.4", "7.4.0", "7.4.7", "7.2.0", "7.0.0", "6.4.0"], trainStart: [] },
+  // NVD [4.0.0,<=4.0.6] [4.2.0,<=4.2.8] [4.4.0,<=4.4.7] [5.0.0,<=5.0.2]; scan "4.0.0".
+  // Train start 4.2.0: description "4.2 all versions", data starts 4.2.1 (NVD +).
+  { cve: "CVE-2025-53949", product: "fortisandbox", scan: ["4.0.0"], trainStart: ["4.2.0"] },
+  // NVD [6.3.0,<=6.6.4]; scan "6.3.0"
+  { cve: "CVE-2025-59923", product: "fortiauthenticator", scan: ["6.3.0"], trainStart: [] },
+  // NVD [7.0.0,<7.4.9] [7.6.0,<7.6.5]; scan "7.6.4, 7.4.0, 7.4.8, 7.2.0, 7.0.0"
+  { cve: "CVE-2025-61848", product: "fortimanager", scan: ["7.6.4", "7.4.0", "7.4.8", "7.2.0", "7.0.0"], trainStart: [] },
+  // NVD [7.0.0,<7.4.9] [7.6.0,<7.6.5]; scan "7.6.4, 7.4.0, 7.4.8, 7.2.0, 7.0.0"
+  { cve: "CVE-2025-61848", product: "fortianalyzer", scan: ["7.6.4", "7.4.0", "7.4.8", "7.2.0", "7.0.0"], trainStart: [] },
   // fortianalyzer-bigdata is left out: NVD has not analysed it (scan row "unclear"), so it has no oracle.
-  // NVD [7.2.0,<7.6.5]
-  { cve: "CVE-2025-62826", product: "fortios", points: ["7.6.4"] },
-  // NVD [6.7.0,<7.1.9] [7.2.0,<7.2.7] [7.3.0,<7.3.5] 7.4.0
-  { cve: "CVE-2025-64155", product: "fortisiem", points: ["7.1.0", "7.0.0", "6.7.0"] },
-  // NVD [6.4.0,<=6.4.16] [7.0.0,<=7.0.16] [7.2.0,<7.2.11] [7.4.0,<7.4.8] [7.6.0,<7.6.3]
-  { cve: "CVE-2025-67862", product: "fortios", points: ["7.6.2", "7.4.7"] },
-  // NVD [7.0.0,<7.4.8] [7.6.0,<7.6.5]
-  // 7.0.0 and 7.2.0: description "7.2/7.0 all versions", data starts 7.2.1 and 7.0.1 (train starts; NVD +).
-  { cve: "CVE-2025-68649", product: "fortimanager-cloud", points: ["7.0.0", "7.2.0", "7.4.0", "7.6.0"] },
-  // NVD [7.0.0,<7.4.8] [7.6.0,<7.6.5]
-  // 7.0.0 and 7.2.0: as fortimanager-cloud above (data starts 7.2.1 and 7.0.1; NVD +).
-  { cve: "CVE-2025-68649", product: "fortianalyzer-cloud", points: ["7.0.0", "7.2.0", "7.4.0", "7.6.0", "7.6.4"] },
-  // NVD [4.2.0,<=4.2.8] [4.4.0,<4.4.9] [5.0.0,<5.0.6]
-  // 4.2.0: description "4.2 all versions", data starts 4.2.1 (train start; NVD +).
-  { cve: "CVE-2026-39812", product: "fortisandbox", points: ["4.2.0", "5.0.5"] },
+  // NVD [7.2.0,<7.6.5]; scan "7.6.4"
+  { cve: "CVE-2025-62826", product: "fortios", scan: ["7.6.4"], trainStart: [] },
+  // NVD [6.7.0,<7.1.9] [7.2.0,<7.2.7] [7.3.0,<7.3.5] 7.4.0; scan "7.1.0, 7.0.0, 6.7.0"
+  { cve: "CVE-2025-64155", product: "fortisiem", scan: ["7.1.0", "7.0.0", "6.7.0"], trainStart: [] },
+  // NVD [6.4.0,<=6.4.16] [7.0.0,<=7.0.16] [7.2.0,<7.2.11] [7.4.0,<7.4.8] [7.6.0,<7.6.3]; scan "7.6.2, 7.4.7"
+  { cve: "CVE-2025-67862", product: "fortios", scan: ["7.6.2", "7.4.7"], trainStart: [] },
+  // NVD [7.0.0,<7.4.8] [7.6.0,<7.6.5]; scan "7.6.0, 7.4.0".
+  // Train starts 7.0.0 and 7.2.0: description "7.2/7.0 all versions", data starts 7.2.1 and 7.0.1 (NVD +).
+  { cve: "CVE-2025-68649", product: "fortimanager-cloud", scan: ["7.6.0", "7.4.0"], trainStart: ["7.0.0", "7.2.0"] },
+  // NVD [7.0.0,<7.4.8] [7.6.0,<7.6.5]; scan "7.6.0, 7.6.4, 7.4.0".
+  // Train starts 7.0.0 and 7.2.0: as fortimanager-cloud above (data starts 7.2.1 and 7.0.1; NVD +).
+  { cve: "CVE-2025-68649", product: "fortianalyzer-cloud", scan: ["7.6.0", "7.6.4", "7.4.0"], trainStart: ["7.0.0", "7.2.0"] },
+  // NVD [4.2.0,<=4.2.8] [4.4.0,<4.4.9] [5.0.0,<5.0.6]; scan "5.0.5".
+  // Train start 4.2.0: description "4.2 all versions", data starts 4.2.1 (NVD +).
+  { cve: "CVE-2026-39812", product: "fortisandbox", scan: ["5.0.5"], trainStart: ["4.2.0"] },
 ];
+const ORACLE: OracleRow[] = ORACLE_SPLIT.map((o) => ({ cve: o.cve, product: o.product, points: [...o.scan, ...o.trainStart] }));
 const NO_NVD_ORACLE = ["CVE-2025-46773", "CVE-2026-23707"];
 
 // Non-override flags from the same table (each later acked or used for ack tests):
@@ -594,6 +611,69 @@ test("(-) regex safety: a product name full of regex metacharacters is matched l
   assert.equal(findNames("fortios 7.2.0 and FORTI OS 7.4.0", ["FortiOS", "Forti OS"]).length >= 2, true);
 });
 
+// Fetched `affected` strings (review r1 fetched-data-1): a record may be 4 MiB, so a version or product name may hold
+// a long whitespace run. Each one is capped before any regex: an over-cap version is unparsed, an over-cap product
+// name is skipped (it maps to nothing). Neither is ever `clean`.
+const RUN = " ".repeat(100_000);
+const fortios6697 = (mutate: (os: CnaAffected) => void): PairResult => {
+  const rec = record("CVE-2019-6697");
+  const os = cna(rec).affected.find((a) => a.product === "FortiOS");
+  assert.ok(os);
+  mutate(os);
+  return pairOf(
+    evaluateRecord({ vendor: "fortinet", record: rec, catalog: withoutOverrides(fortinetCatalog()), published: pubCve("fortinet", "CVE-2019-6697"), acks: [] }),
+    "fortios",
+  );
+};
+const timed = <T>(fn: () => T): [T, number] => {
+  const t0 = performance.now();
+  const out = fn();
+  return [out, performance.now() - t0];
+};
+
+test("(-) regex safety: a long whitespace run in a CNA version, lessThan or lessThanOrEqual is unparsed, under 1 s", () => {
+  for (const item of [
+    { version: `6.0.0${RUN}x`, status: "affected", versionType: "custom" },
+    { version: `6.0.0${RUN}and`, status: "affected", versionType: "custom" },
+    { version: "6.0.0", lessThan: `6.0.7${RUN}x`, status: "affected", versionType: "semver" },
+    { version: "6.0.0", lessThanOrEqual: `6.0.6${RUN}x`, status: "affected", versionType: "semver" },
+  ]) {
+    const [r, ms] = timed(() => fortios6697((os) => (os.versions = [item])));
+    assert.ok(ms < 1000, `took ${ms.toFixed(0)} ms`);
+    assert.deepEqual([r.result, r.reason], ["not_covered", "data_unparsed"], JSON.stringify(item).slice(0, 80));
+  }
+  // The cap is on the raw string: an over-cap bound that would trim to a version is still unparsed.
+  const r = fortios6697((os) => {
+    os.versions = [{ version: "6.0.0", lessThan: `6.0.7${" ".repeat(200)}`, status: "affected", versionType: "semver" }];
+  });
+  assert.equal(r.reason, "data_unparsed", "a 205-character bound is over the cap even when it trims to a version");
+});
+
+test("(-) regex safety: a long whitespace run in a CNA product name is skipped (mapping), under 1 s", () => {
+  for (const name of [`FortiOS${RUN}x`, `FortiOS${RUN}Firmwarex`, `FortiOS${" ".repeat(200)}`]) {
+    const [r, ms] = timed(() => fortios6697((os) => (os.product = name)));
+    assert.ok(ms < 1000, `took ${ms.toFixed(0)} ms`);
+    assert.deepEqual([r.result, r.reason], ["not_covered", "mapping"], `${name.length} chars`);
+  }
+});
+
+test("(-) a description whose only versions are skipped (`and later`) is not_covered: no_version_in_description, never clean", () => {
+  const rec = record("CVE-2019-6697");
+  setDesc(rec, "A cross-site scripting flaw in Fortinet FortiGate version 6.0.7 and later may allow an attacker to run script.");
+  const r = pairOf(
+    evaluateRecord({ vendor: "fortinet", record: rec, catalog: withoutOverrides(fortinetCatalog()), published: pubCve("fortinet", "CVE-2019-6697"), acks: [] }),
+    "fortios",
+  );
+  assert.deepEqual([r.result, r.reason], ["not_covered", "no_version_in_description"]);
+
+  setDesc(rec, `A cross-site scripting flaw in Fortinet FortiGate version 6.0.7 and later may allow an attacker. ${PAD}`);
+  const cut = pairOf(
+    evaluateRecord({ vendor: "fortinet", record: rec, catalog: withoutOverrides(fortinetCatalog()), published: pubCve("fortinet", "CVE-2019-6697"), acks: [] }),
+    "fortios",
+  );
+  assert.deepEqual([cut.result, cut.reason], ["not_covered", "truncated"]);
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // Acks
 
@@ -957,4 +1037,100 @@ test("(-) output: control characters in fetched fields are stripped", async () =
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for control characters
     assert.doesNotMatch(l, /[\u0000-\u001f\u007f-\u009f]/, JSON.stringify(l));
   }
+});
+
+test("(-) output: a point with letters from the description prints as `non-numeric`, never the letters", async () => {
+  const rec = record("CVE-2024-35278");
+  setDesc(rec, enDesc(rec).replace("7.0.0 through 7.2.8", "7.0.0 through 7.2.8-secretword"));
+  const r = await runDescCheck(makeWorld({ acks: [], records: { "CVE-2024-35278": JSON.stringify(rec) } }).deps);
+  const p = results(r, "CVE-2024-35278")[0];
+  assert.equal(p.result, "flag");
+  assert.ok(p.points.some((x) => /secretword/.test(x)), JSON.stringify(p.points)); // the point exists in the result
+  assert.ok(r.lines.some((l) => l.startsWith("flag CVE-2024-35278 fortinet/fortiportal ") && l.includes("non-numeric")), r.lines.join("\n"));
+  assert.ok(!outputText(r).includes("secretword"), "no letters from the description are printed");
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review r1: bounded fetches and merges
+
+test("(-) run: a cvelistV5 body with no Content-Length is read only up to the size cap, then not_covered: fetch", async () => {
+  const CHUNK = 64 * 1024;
+  let pulled = 0;
+  const endless = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        pull(c) {
+          pulled += CHUNK;
+          if (pulled > 64 * 1024 * 1024) c.close();
+          else c.enqueue(new Uint8Array(CHUNK).fill(0x20));
+        },
+      }),
+      { status: 200 },
+    );
+  const r = await runDescCheck(makeWorld({ records: { "CVE-2019-5591": () => endless() } }).deps);
+  assert.equal(r.exitCode, 0, outputText(r));
+  assert.deepEqual(results(r, "CVE-2019-5591").map((p) => [p.result, p.reason]), [["not_covered", "fetch"]]);
+  assert.ok(pulled <= MAX_RECORD_BYTES + 4 * CHUNK, `read ${pulled} bytes of a body capped at ${MAX_RECORD_BYTES}`);
+});
+
+test("(-) run: a cvelistV5 fetch that never answers times out (twice) and is not_covered: fetch", { timeout: 5000 }, async () => {
+  const w = makeWorld();
+  const inner = w.deps.fetch;
+  let hung = 0;
+  const deps = {
+    ...w.deps,
+    fetchTimeoutMs: 50,
+    fetch: (url: string, init: RequestInit): Promise<Response> => {
+      if (url !== cvelistUrl("CVE-2019-5591")) return inner(url, init);
+      hung++;
+      return new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+    },
+  } as RunDeps;
+  const r = await runDescCheck(deps);
+  assert.equal(hung, 2, "the hung fetch is retried once");
+  assert.equal(r.exitCode, 0, outputText(r));
+  assert.deepEqual(results(r, "CVE-2019-5591").map((p) => [p.result, p.reason]), [["not_covered", "fetch"]]);
+});
+
+test("(-) run: a large published vendor file (50,000 CVEs) is merged in well under 2 s", async () => {
+  const cves = Array.from({ length: 50_000 }, (_, i) => ({ id: `CVE-2099-${100000 + i}`, state: "published", updated_at: null, entries: [] }));
+  const big = JSON.stringify({ schema_version: "1.1", vendor: "zz-synthetic", generated_at: GENERATED_AT, cves });
+  const w = makeWorld({ extraVendors: { "zz-synthetic": big } });
+  const t0 = performance.now();
+  const r = await runDescCheck(w.deps);
+  const ms = performance.now() - t0;
+  assert.equal(r.exitCode, 0, outputText(r));
+  assert.ok(ms < 2000, `took ${ms.toFixed(0)} ms`);
+});
+
+test("(-) run: the step summary names each failing class", async () => {
+  const stripped = JSON.stringify({ ...published("fortinet"), cves: withoutOverrideRule(published("fortinet").cves, "CVE-2019-6697", "fortios") });
+  const worlds: Array<[string, WorldOpts]> = [
+    ["flag", { acks: [] }],
+    ["override", { files: { fortinet: stripped } }],
+    ["ack-list", { acks: [...GREEN_ACKS, { cve: "CVE-2024-35278" }] }],
+    ["published", { indexStatus: 500 }],
+    ["cvelist-fetch", { records: { ...FIVE_BAD, "CVE-2019-6697": 404 } }],
+    ["fetch-cap", { files: { qnap: syntheticQnap(FETCH_CAP) } }],
+  ];
+  for (const [cls, opts] of worlds) {
+    const r = await runDescCheck(makeWorld(opts).deps);
+    assert.ok(r.failures.includes(cls as never), `${cls}: ${r.failures.join(",")}`);
+    assert.ok(r.summary.includes("**Failed:**"), cls);
+    assert.ok(r.summary.includes(`- \`${cls}\`: `), `${cls} named in the summary:\n${r.summary}`);
+  }
+  assert.ok(!(await runDescCheck(makeWorld().deps)).summary.includes("**Failed:**"));
+});
+
+test("weekly.yml: job desc-check has a 20-minute limit, contents: read, no environment, and notify needs it", () => {
+  const wf = parseYaml(text(join(ROOT, ".github/workflows/weekly.yml"))) as {
+    jobs: Record<string, { "timeout-minutes"?: number; permissions?: unknown; environment?: unknown; needs?: string | string[] }>;
+  };
+  const job = wf.jobs["desc-check"];
+  assert.ok(job, "job desc-check");
+  assert.equal(job["timeout-minutes"], 20);
+  assert.deepEqual(job.permissions, { contents: "read" });
+  assert.equal(job.environment, undefined);
+  const needs = wf.jobs.notify?.needs;
+  assert.ok((Array.isArray(needs) ? needs : [needs]).includes("desc-check"), JSON.stringify(needs));
 });
