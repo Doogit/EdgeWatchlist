@@ -57,7 +57,16 @@ test("7. the verdicts the page shows equal the CLI's for the same inventory and 
       .sort();
     if (want.length > 0) {
       await expect(s.locator("tbody tr")).toHaveCount(want.length);
-      const got = (await s.locator("tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll("td")].slice(0, 2).map((td) => td.textContent).join("|")))).sort();
+      // The CVE cell also holds the "details" link to the CVE page; only the cell's own text, the ID, is compared.
+      const got = (
+        await s.locator("tbody tr").evaluateAll((trs) =>
+          trs.map((tr) => {
+            const [cve, verdict] = [...tr.querySelectorAll("td")];
+            const id = [...(cve?.childNodes ?? [])].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("").trim();
+            return `${id}|${verdict?.textContent}`;
+          }),
+        )
+      ).sort();
       expect(got, `device ${i}: ${JSON.stringify(SAMPLE[i])}`).toEqual(want);
     } else {
       await expect(s.locator("tbody tr")).toHaveCount(0);
