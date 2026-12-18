@@ -15,9 +15,11 @@ export const DEFAULT_BASE_URL = `${DATA_HOST}/storage/v1/object/public/published
 export const MAX_INDEX_BYTES = 1024 * 1024;
 export const MAX_DATA_BYTES = 10 * 1024 * 1024;
 export const MAX_INDEX_FILES = 1000;
-// The CLI allows 256 MiB in all, kept on disk. The page holds every parsed file in a tab's memory,
-// and parsed JSON can be about 20 times its text, so its total is far lower. The fetched files must
-// stay under it with room to grow; a bigger index fails the sync, so every result shows unverified.
+// The CLI allows 256 MiB in all, kept on disk. The page holds every parsed file in a tab's memory, so
+// its total is far lower. Measured on 2026-12-16 (index seq 277 and 285, about 18.8 MB of text): the
+// parsed files took about 1.3 times their text in Node's heap and about 0.9 times in Chromium's. The
+// fetched files must stay under the cap with room to grow; a bigger index fails the sync, so every
+// result shows unverified.
 export const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 export const SUPPORTED_RULES_FORMAT_MAJOR = 1;
 export const FETCH_TIMEOUT_MS = 120_000;
@@ -398,5 +400,44 @@ export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
       allUnverified,
       warnings,
     };
+  }
+}
+
+// The page's own dependencies: the browser's fetch, the public bucket and the clock.
+export const pageSyncDeps = (): SyncDeps => ({ fetch: globalThis.fetch.bind(globalThis), baseUrl: DEFAULT_BASE_URL, now: () => new Date() });
+
+// U6.3: the page's sync as a whole has a deadline, and the user can cancel it. Either one aborts the
+// request in flight and ends in ok: false with the reason, so every result is unverified.
+export async function syncWithDeadline(deps: SyncDeps, opts: { deadlineMs: number; signal?: AbortSignal }): Promise<SyncResult> {
+  const ac = new AbortController();
+  let why = "";
+  const stop = (reason: string) => {
+    if (ac.signal.aborted) return;
+    why = reason;
+    ac.abort();
+  };
+  const ended = new Promise<SyncResult>((resolve) => ac.signal.addEventListener("abort", () => resolve({ ok: false, reason: why }), { once: true }));
+  const timer = setTimeout(() => stop(`the data download passed its deadline of ${Math.round(opts.deadlineMs / 1000)} s and was stopped`), opts.deadlineMs);
+  const onCancel = () => stop("the data download was cancelled");
+  if (opts.signal?.aborted) onCancel();
+  else opts.signal?.addEventListener("abort", onCancel, { once: true });
+  // Each request ends when its own signal or this run's fires. Joined by hand: AbortSignal.any is too new
+  // for the browsers Vite's default build targets.
+  const fetchUntil: typeof fetch = (input, init) => {
+    const own = init?.signal;
+    if (!own) return deps.fetch(input, { ...init, signal: ac.signal });
+    const both = new AbortController();
+    const end = () => both.abort();
+    if (own.aborted || ac.signal.aborted) end();
+    // Kept until the run ends, not until fetch resolves: the body is still read after that. A run makes a few dozen requests.
+    own.addEventListener("abort", end, { once: true });
+    ac.signal.addEventListener("abort", end, { once: true });
+    return deps.fetch(input, { ...init, signal: both.signal });
+  };
+  try {
+    return await Promise.race([syncPublishedData({ ...deps, fetch: fetchUntil }), ended]);
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", onCancel);
   }
 }

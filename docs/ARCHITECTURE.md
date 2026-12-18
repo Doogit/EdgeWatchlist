@@ -345,7 +345,7 @@ As built (U4.6, `packages/cli/src/state.ts`):
 
 ## 8. In-browser page (Phase 6)
 
-A static page on Netlify. It fetches `index.json` and every vendor file whatever the user picks, so the set of files fetched does not depend on the device list. It runs `packages/matcher` in the tab, and keeps the device list in a file the user saves and reopens. No inventory leaves the browser; there is no upload endpoint to send it to. A coverage page beside it shows vendors, the coverage window, accuracy per vendor (D-45) and the known gaps (section 5.2).
+A static page on Netlify. It fetches `index.json` and every vendor file whatever the user picks, so the set of files fetched does not depend on the device list. It runs `packages/matcher` in the tab, and keeps the device list in a file the user saves and reopens. The device file is JSON, `{"schema_version": "1.0", "kind": "edge-watchlist-devices", "devices": [{"vendor", "product", "version", "name"?}]}`, at most 2 MiB and 20,000 devices; a file over a limit, not JSON or not a 1.x device list is refused with a reason, and an entry of the wrong shape is listed with its position, never dropped. The check trims each row and counts its lengths as the CLI's CSV reader does (spaces, tabs and NBSP; code points). The download has an overall deadline and a cancel button; a download that times out or is cancelled leaves every result `unverified`. While the tab stays open, staleness (section 4.1) is checked again each minute and shown as a warning. No inventory leaves the browser; there is no upload endpoint to send it to. A coverage page beside it shows vendors, the coverage window, accuracy per vendor (D-45) and the known gaps (section 5.2).
 
 ## 9. Security
 
