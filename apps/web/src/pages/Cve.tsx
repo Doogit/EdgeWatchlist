@@ -72,8 +72,8 @@ type PageModel =
 
 /**
  * Everything the page shows that depends only on the data, the ID and the date (`today`, UTC, for the end-of-life
- * state). It is built once per download, ID and date (CveBody memoises it), so the staleness tick does not work
- * the end-of-life lines out again within a day.
+ * state). It is built once per download, ID and date (CveBody memoises it), so the staleness tick does not probe
+ * the fix lines again, nor work the end-of-life lines out again within a day.
  */
 function pageModel(result: Ok, index: CveIndex, id: string, today: string): PageModel {
   const hits = lookupCve(index, id);
