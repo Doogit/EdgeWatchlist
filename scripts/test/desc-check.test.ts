@@ -54,6 +54,7 @@ const record = (id: string, o: { upTo?: string; state?: string } = {}) =>
 const prod = (slug: string, alias: string) => ({ slug, version_pattern: "^\\d+\\.\\d+\\.\\d+$", aliases: [{ source: "cna", product: alias }] });
 const catalogs = (overrides: Array<{ cve_id: string; products: string[] }> = []): CatalogVendor[] => [
   { vendor: { slug: "fortinet" }, products: [prod("fortios", "FortiOS")], unverified_overrides: overrides },
+  { vendor: { slug: "qnap" }, products: [prod("qts", "QTS")] },
   { vendor: { slug: "pfsense" }, products: [prod("pfsense-ce", "pfSense CE")] },
 ];
 const OVR = { kind: "range", status: "unknown", parser: OVERRIDE_PARSER };
@@ -69,6 +70,7 @@ interface WorldOpts {
   singles?: Record<string, string>;
   records?: Record<string, Serve>;
   lastIngest?: string;
+  rulesFormat?: string;
   indexStatus?: number;
   dropPath?: RegExp; // index entries left out after hashing
   tamper?: RegExp; // published paths served with other bytes than the index's sha256
@@ -95,7 +97,7 @@ function makeWorld(o: WorldOpts = {}) {
     schema_version: "1.1",
     generated_at: GENERATED_AT,
     seq: 1,
-    rules_format: "1.0.0",
+    rules_format: o.rulesFormat ?? "1.0.0",
     latest_cli_version: "0.1.0",
     coverage: { since: "2024-01-01", plus_kev: true },
     status: { last_ingest_at: o.lastIngest ?? "2026-12-16T23:00:04.473Z", ingest_lag_minutes: 0 },
@@ -153,13 +155,37 @@ test("(+) run: clean, override, acked and no_parser pairs pass with exit 0; the 
   assert.ok(flagged.lines.includes(`flag ${FORTI[2]} fortinet/fortios 7.2.8 src=cvelistV5@${DATE} published@${UPDATED}`), text(flagged));
 });
 
-test("(+) run: a vendor-part set is read whole; the same CVE id twice in one file is merged", async () => {
+test("(+) run: a vendor-part set is read whole; duplicate CVEs merge; qnap and shared CVEs fetch once", async () => {
   const part = (n: number, l: string[]) => vendorFile("fortinet", l.map((id) => pcve(id)), { part: { n, of: 2 } });
   const r = await run({ vendors: { pfsense: DEFAULT_VENDORS().pfsense }, parts: { fortinet: [part(1, FORTI.slice(0, 5)), part(2, FORTI.slice(5))] } });
   assert.equal(r.exitCode, 0, text(r));
   assert.equal(r.results.filter((x) => x.result === "clean").length, 10);
-  const twice = await run({ vendors: { fortinet: vendorFile("fortinet", [pcve(FORTI[0]), pcve(FORTI[0], ["fortios", "fortiproxy"])]) } });
+  // Copy 1 has no patterned product; copy 2 carries fortios — dropping the merge loses the pair.
+  const twice = await run({ vendors: { fortinet: vendorFile("fortinet", [pcve(FORTI[0], []), pcve(FORTI[0], ["fortios"])]) } });
   assert.deepEqual(outcomes(twice, FORTI[0]), [["clean", null]]);
+  // qnap is in PARSER_VENDORS and a CVE shared with fortinet is fetched once across both vendors.
+  const qRec = JSON.stringify({
+    cveMetadata: { cveId: FORTI[0], state: "PUBLISHED" },
+    containers: {
+      cna: {
+        providerMetadata: { dateUpdated: DATE },
+        descriptions: [{ lang: "en", value: "FortiOS 7.2.0 and QNAP QTS 5.1.0 allow access." }],
+        affected: [
+          { product: "FortiOS", versions: [{ version: "7.2.0", status: "affected" }] },
+          { product: "QTS", versions: [{ version: "5.1.0", status: "affected" }] },
+        ],
+      },
+    },
+  });
+  let fetches = 0;
+  const w = makeWorld({
+    vendors: { fortinet: vendorFile("fortinet", [pcve(FORTI[0])]), qnap: vendorFile("qnap", [pcve(FORTI[0], ["qts"])]) },
+    records: { [FORTI[0]]: () => { fetches++; return new Response(qRec); } },
+  });
+  const shared = await runDescCheck(w.deps);
+  assert.equal(shared.exitCode, 0, text(shared));
+  assert.equal(fetches, 1, "shared CVE fetched once");
+  assert.deepEqual(outcomes(shared, FORTI[0]), [["clean", null], ["clean", null]]);
 });
 
 test("(-) published: a sync failure, a sha256 mismatch (sync exits 0), an out-of-sync vendor, stale data and a bad catalog file fail before any record", async () => {
@@ -183,6 +209,10 @@ test("(-) published: a malformed entry, a non-CVE id or a vendor that is not a p
   const odd = "forti--net";
   const cases: Array<[string, WorldOpts]> = [
     ["malformed entry", { vendors: { fortinet: vendorFile("fortinet", [pcve(FORTI[0]), { ...pcve(FORTI[1]), entries: [{ product: 7, rules: [] }] }]) } }],
+    ["missing entries", { vendors: { fortinet: vendorFile("fortinet", [{ id: FORTI[0], state: "published" }]) } }],
+    ["non-object rule", { vendors: { fortinet: vendorFile("fortinet", [pcve(FORTI[0], ["fortios"], [7 as never])]) } }],
+    ["unknown state", { vendors: { fortinet: vendorFile("fortinet", [{ ...pcve(FORTI[0]), state: "bogus" }]) } }],
+    ["future rules_format", { rulesFormat: "2.0.0" }],
     ["non-CVE id", { vendors: { fortinet: vendorFile("fortinet", [pcve("CVE-24-1")]) } }],
     ["not a slug", { vendors: { [odd]: vendorFile(odd, [pcve(FORTI[0])]) }, catalogs: [{ vendor: { slug: odd }, products: [prod("fortios", "FortiOS")] }] }],
   ];
@@ -192,6 +222,24 @@ test("(-) published: a malformed entry, a non-CVE id or a vendor that is not a p
     assert.deepEqual([r.exitCode, r.failures, r.results, w.fetched()], [1, ["published"], [], []], `${name}\n${text(r)}`);
     assert.ok(!text(r).includes("CVE-24-1") && !r.summary.includes(`| ${odd}`), name);
   }
+  // Control characters in a sync fetch error are sanitised on sync: lines.
+  const ctrl = await run({ wrap: () => () => Promise.reject(new Error("boom\n\x1b[31m::error::forged")) });
+  assert.deepEqual(ctrl.failures, ["published"]);
+  assert.ok(ctrl.lines.some((l) => l.startsWith("sync: ")) && ctrl.lines.every((l) => ![...l].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)));
+});
+
+test("(-) published bounds: capped problems, capped non-parser pairs and no spread-push RangeError", async () => {
+  // L2-2: thousands of malformed CVEs cap problems instead of growing unboundedly.
+  const badCves = Array.from({ length: 500 }, (_, i) => ({ id: `CVE-2024-${10000 + i}` }));
+  const rProb = await run({ vendors: { fortinet: vendorFile("fortinet", badCves) } });
+  assert.deepEqual(rProb.failures, ["published"]);
+  assert.ok(rProb.lines.filter((l) => l.startsWith("published file problem:")).length <= 25, "problems capped");
+  // L2-3 + L2-1: huge non-parser vendor fails closed as `published` instead of OOM / spread RangeError.
+  const manyProds = Array.from({ length: 20 }, (_, i) => prod(`p${i}`, `P${i}`));
+  const pSlugs = manyProds.map((p) => p.slug);
+  const bigNonParser = vendorFile("pfsense", Array.from({ length: 3000 }, (_, i) => pcve(`CVE-2024-${10000 + i}`, pSlugs)));
+  const rCap = await run({ vendors: { pfsense: bigNonParser }, catalogs: [{ vendor: { slug: "pfsense" }, products: manyProds }] });
+  assert.deepEqual([rCap.exitCode, rCap.failures], [1, ["published"]]);
 });
 
 // ---------- cvelistV5 records ----------
@@ -240,7 +288,7 @@ test("(-) records: a body with no Content-Length is read only up to MAX_RECORD_B
     );
   const r = await run({ records: { [FORTI[0]]: endless } });
   assert.deepEqual(outcomes(r, FORTI[0]), [["not_covered", "fetch"]]);
-  assert.ok(pulled <= 2 * (MAX_RECORD_BYTES + 4 * CHUNK), `read ${pulled} bytes`);
+  assert.ok(pulled <= MAX_RECORD_BYTES + 4 * CHUNK, `read ${pulled} bytes (no retry on oversize)`);
 });
 
 test("(-) records: a fetch that never answers times out twice and is not_covered: fetch", { timeout: 5000 }, async () => {
@@ -281,12 +329,11 @@ test("(-) deadline: hung record fetches end at the run deadline; every pair is a
   assert.ok(r.summary.includes("- `deadline`: "), r.summary);
 });
 
-test("(-) deadline: one that passes while the published files are read fails the run as `deadline`", { timeout: 5000 }, async () => {
-  const wrap = (f: RunDeps["fetch"]): RunDeps["fetch"] => async (url, init) => {
-    if (!idOf(url)) await new Promise((res) => setTimeout(res, 60));
-    return f(url, init);
-  };
-  const r = await run({ wrap, deps: { runDeadlineMs: 30 } });
+test("(-) deadline: one that passes while the published files are read aborts hung fetch and fails as `deadline`", { timeout: 5000 }, async () => {
+  const wrap = (f: RunDeps["fetch"]): RunDeps["fetch"] => (url, init) => (!idOf(url) ? neverAnswers(init) : f(url, init));
+  const t0 = performance.now();
+  const r = await run({ wrap, deps: { runDeadlineMs: 50 } });
+  assert.ok(performance.now() - t0 < 2000, "deadline aborted hung published fetch");
   assert.deepEqual([r.exitCode, r.failures, r.results], [1, ["deadline"], []]);
 });
 
@@ -303,7 +350,7 @@ test("(-) output: a void ack flags and an unused ack only warns; no ack note is 
   assert.ok(r.lines.some((l) => l.startsWith(`ack void (record changed) ${FORTI[2]} fortinet/fortios`)), text(r));
   assert.ok(r.lines.some((l) => l.startsWith(`ack unused ${FORTI[3]} fortios`)), text(r));
   assert.ok(!text(r).includes("ack note text") && !text(r).includes("remote attacker"));
-  assert.deepEqual((await run({ acks: [{ cve: FORTI[0] }] })).failures, ["ack-list"]);
+  assert.deepEqual((await run({ ...o, acks: [{ cve: FORTI[0] }, ack(FORTI[2])] })).failures, ["ack-list", "flag"]);
   assert.equal((await run({ acks: DESC_ACKS })).exitCode, 0, "the real ack list is valid; its acks are only unused here");
 });
 
@@ -335,13 +382,24 @@ test("(+) C2 over every override row in the catalog: each listed product with a 
   assert.deepEqual(out.filter((x) => x.status !== "ok"), []);
 });
 
-test("(-) C2: no rule, a missing or withdrawn CVE fails; a commit after the index (as instants) and within 7 days is pending", () => {
+test("(-) C2: no rule, wrong parser/product, missing or withdrawn CVE fails; commit cached per CVE; pending within 7 days", () => {
   assert.deepEqual(c2(), ["fail"]);
+  const wrongRule = new Map([["fortinet", [{ ...pcve(FORTI[0]), entries: [{ product: "fortios", rules: [{ parser: "cna" }] }, { product: "fortiproxy", rules: [OVR] }] }]]]);
+  assert.deepEqual(c2({ published: wrongRule }), ["fail"]);
   assert.deepEqual(c2({ published: new Map() }), ["fail"]);
   assert.deepEqual(c2({ published: new Map([["fortinet", [{ ...pcve(FORTI[0]), state: "withdrawn", entries: [] }]]]) }), ["fail"]);
   assert.deepEqual(c2({ commit: "2026-12-17T00:10:00+01:00" }), ["pending"]); // 23:10Z, after 23:07:01.954Z
   assert.deepEqual(c2({ commit: "2026-12-17T00:05:00+01:00" }), ["fail"]); // 23:05Z: a string compare would say later
   assert.deepEqual(c2({ commit: "2026-12-02T00:00:00Z", generatedAt: "2026-12-01T00:00:00Z", now: new Date("2026-12-10T00:00:01Z") }), ["fail"]);
+  let gitCalls = 0;
+  checkOverrides({
+    catalogs: catalogs([{ cve_id: FORTI[0], products: ["fortios", "fortiproxy"] }]),
+    published: new Map() as never,
+    indexGeneratedAt: GENERATED_AT,
+    gitLastChange: () => { gitCalls++; return null; },
+    now: NOW,
+  });
+  assert.equal(gitCalls, 1, "gitLastChange cached per (vendor, cve)");
 });
 
 test("(-) C2 in the run: an override fail fails the run; a pending publish passes", async () => {
@@ -371,7 +429,9 @@ test("weekly.yml: job desc-check reads only (no environment, full history for C2
   const job = jobs["desc-check"];
   assert.ok(job, "job desc-check");
   assert.deepEqual([job["timeout-minutes"], job.permissions, job.environment], [20, { contents: "read" }, undefined]);
+  assert.equal(job.steps?.[0]?.with?.["persist-credentials"], false);
   assert.equal(job.steps?.[0]?.with?.["fetch-depth"], 0);
+  assert.ok(job.steps?.some((s) => s.run === "npm ci --ignore-scripts"));
   assert.ok(job.steps?.some((s) => s.run === "npx tsx scripts/desc-check.ts"));
   assert.ok(jobs.notify?.needs?.includes("desc-check"));
   const body = (jobs.notify?.steps ?? []).map((s) => s.run ?? "").join("\n");
