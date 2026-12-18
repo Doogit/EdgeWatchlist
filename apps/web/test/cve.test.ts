@@ -853,15 +853,21 @@ test("VER-2 (+) a default-unknown entry gets its line in section 2: CVE-2026-154
   assert.ok(affected.includes("The record does not say whether versions that no rule names are affected."), affected);
 });
 
-test("VER-3 (+) unknown ID: a vendor with an unmapped string and no CVE list is named, never 'not in our data'", async () => {
+test("VER-3 (+) unknown ID: a vendor with an unmapped string and no CVE list gets its own sentence by name, never 'not in our data'", async () => {
   const s = corpusSync(["CVE-2026-104286"]);
   (s.vendors.get("fortinet") as Json[])[0].unmapped_products = [{ product_raw: "FortiY" }];
   const text = textOf(await renderCve(s, "/cve/CVE-2099-0000001"));
-  assert.ok(text.includes("The data for fortinet could not be checked, so it may be there."), text);
+  assert.ok(text.includes("Fortinet's data has a product name that is not mapped to our catalog, so this CVE may be listed under it."), text);
+  assert.ok(!text.includes("The data for fortinet could not be checked"), "an unmapped name is not unchecked data");
   assert.ok(!text.includes("This CVE is not in our data"));
 });
 
+// The bound is generous: it catches work that grows without limit, not a slow machine. The page modules are
+// loaded before the clock starts, so only the render is timed.
+const BOUND_MS = 10_000;
 const timed = async (path: string, s: Json) => {
+  await load("pages/Cve.tsx");
+  await load("data.tsx");
   const t = performance.now();
   const html = await renderCve(s, path);
   return { html, ms: performance.now() - t };
@@ -870,7 +876,7 @@ const ranges = (n: number) => Array.from({ length: n }, (_, i) => range(`7.${i}.
 
 test("PRI-2 (-) a product with a hostile number of rules renders in bounded time, as unverified with no fix line", async () => {
   const { html, ms } = await timed("/cve/CVE-2026-90201", fortiosSync("CVE-2026-90201", [entry(ranges(5000))]));
-  assert.ok(ms < 3000, `rendered in ${ms.toFixed(0)} ms`);
+  assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
   assert.ok((sectionText(html, "cve-affected") ?? "").includes(COPY.unverified));
   const fix = sectionText(html, "cve-fix") ?? "";
   assert.ok(fix.includes(`${COPY.unverified}, so no fixed version is shown.`), fix.slice(0, 300));
@@ -880,18 +886,85 @@ test("PRI-2 (-) a product with a hostile number of rules renders in bounded time
 test("PRI-2 (-) a product spread over a hostile number of entries renders in bounded time, as unverified", async () => {
   const many = Array.from({ length: 30_000 }, (_, i) => entry([exact(`7.${i}.1`)]));
   const { html, ms } = await timed("/cve/CVE-2026-90202", fortiosSync("CVE-2026-90202", many));
-  assert.ok(ms < 3000, `rendered in ${ms.toFixed(0)} ms`);
+  assert.ok(ms < BOUND_MS,`rendered in ${ms.toFixed(0)} ms`);
   assert.ok((sectionText(html, "cve-fix") ?? "").includes(COPY.unverified));
 });
 
-test("PRI-2 (+) a product at the rule limit is still read, with its fix lines, in bounded time", async () => {
-  const { MAX_PRODUCT_RULES } = await load("templates/rules.ts");
-  assert.equal(typeof MAX_PRODUCT_RULES, "number", "rules.ts exports the limit");
-  const { html, ms } = await timed("/cve/CVE-2026-90203", fortiosSync("CVE-2026-90203", [entry(ranges(MAX_PRODUCT_RULES))]));
-  assert.ok(ms < 3000, `rendered in ${ms.toFixed(0)} ms`);
+test("PRI-2 (+) a product at the probe-work limit is still read, with its fix lines, in bounded time", async () => {
+  const { MAX_PROBE_WORK } = await load("templates/rules.ts");
+  assert.equal(MAX_PROBE_WORK, 90_000, "rules.ts exports the probe-work limit");
+  // n distinct upper bounds x n rules = 300 x 300: at the limit, not over it.
+  const n = Math.floor(Math.sqrt(MAX_PROBE_WORK));
+  const { html, ms } = await timed("/cve/CVE-2026-90203", fortiosSync("CVE-2026-90203", [entry(ranges(n))]));
+  assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
   const lines = items(html, "cve-fix");
-  assert.equal(lines.length, MAX_PRODUCT_RULES);
+  assert.equal(lines.length, n);
   assert.ok(lines.includes("For versions from 7.0.0: fixed after 7.0.5"), lines[0]);
+});
+
+/** Plausible IOS spellings ("15.2(7)E7"), distinct, as many as asked. */
+function iosSpellings(n: number): string[] {
+  const out: string[] = [];
+  for (const main of ["12.2", "12.4", "15.0", "15.1", "15.2", "15.3", "15.4", "15.5", "15.6", "15.7", "15.8", "15.9"])
+    for (let rebuild = 1; rebuild <= 9; rebuild++)
+      for (const train of ["E", "M", "T", "S", "SY", "SE", "EY", "EX"])
+        for (const n2 of ["", "1", "2", "3", "4", "5", "6", "7", "8", "9"]) if (out.length < n) out.push(`${main}(${rebuild})${train}${n2}`);
+  assert.equal(out.length, n, "enough spellings");
+  return out;
+}
+/** A cisco-ios-software record with this many exact affected versions, through the real normaliser (CVE-2025-20169's shape). */
+function iosExactSync(id: string, n: number) {
+  const rec = {
+    id,
+    filedBy: "cisco",
+    affected: [{ vendor: "Cisco", product: "IOS", defaultStatus: "unaffected", versions: iosSpellings(n).map((version) => ({ version, status: "affected" })) }],
+  };
+  const cve = publishedCve(rec, realCatalog());
+  assert.equal(cve.entries[0].product, "cisco-ios-software");
+  assert.equal(cve.entries[0].rules.length, n);
+  assert.ok(cve.entries[0].rules.every((r: Json) => r.kind === "exact"), "every rule is an exact version");
+  return syncOf([["cisco", [vendorFile("cisco", [cve])]]]);
+}
+
+test("R3 (+) a long exact list (2949 versions, the shape of CVE-2025-20169 Cisco IOS) is read: its versions are listed, in bounded time", async () => {
+  const { html, ms } = await timed("/cve/CVE-2026-90204", iosExactSync("CVE-2026-90204", 2949));
+  assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
+  const affected = sectionText(html, "cve-affected") ?? "";
+  assert.ok(!affected.includes(COPY.unverified), affected.slice(0, 300));
+  const listed = items(html, "cve-affected").filter((l) => l.startsWith("version "));
+  assert.equal(listed.length, 2949);
+  assert.ok(listed.includes("version 15.2(7)E1"), listed[0]);
+  const fix = items(html, "cve-fix");
+  assert.ok(fix.includes("For version 15.2(7)E1: No fixed version listed"), fix[0]);
+});
+
+test("R3 (-) one product with 301 distinct upper bounds x 301 rules (over the probe-work limit) is unverified with no fix line", async () => {
+  const { html, ms } = await timed("/cve/CVE-2026-90205", fortiosSync("CVE-2026-90205", [entry(ranges(301))]));
+  assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes(COPY.unverified));
+  const fix = sectionText(html, "cve-fix") ?? "";
+  assert.ok(fix.includes(`${COPY.unverified}, so no fixed version is shown.`), fix.slice(0, 300));
+  assert.ok(noFix(fix));
+});
+
+test("R3 (-) products each under the probe-work limit but over it together: every product on the page is unverified, no fix line", async () => {
+  // 3 products x (200 bounds x 200 rules) = 120,000 > 90,000; each alone is 40,000.
+  const s = fortiosSync("CVE-2026-90206", ["fortios", "fortimail", "fortiproxy"].map((product) => entry(ranges(200), { product })));
+  const { html, ms } = await timed("/cve/CVE-2026-90206", s);
+  assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
+  const fix = sectionText(html, "cve-fix") ?? "";
+  assert.equal(count(fix, `${COPY.unverified}, so no fixed version is shown.`), 3, fix.slice(0, 300));
+  assert.ok(noFix(fix));
+  assert.equal(count(sectionText(html, "cve-affected") ?? "", COPY.unverified), 3);
+});
+
+test("R3 (-) one product with 5001 exact rules (over the flat rule limit) is unverified", async () => {
+  const { MAX_PRODUCT_RULES } = await load("templates/rules.ts");
+  assert.equal(MAX_PRODUCT_RULES, 5000, "rules.ts exports the flat rule limit");
+  const { html, ms } = await timed("/cve/CVE-2026-90207", iosExactSync("CVE-2026-90207", 5001));
+  assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes(COPY.unverified));
+  assert.ok((sectionText(html, "cve-fix") ?? "").includes(`${COPY.unverified}, so no fixed version is shown.`));
 });
 
 // ---------------------------------------------------------------- every state (run last: they read every render above)
