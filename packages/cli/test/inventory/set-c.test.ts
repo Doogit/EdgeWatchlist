@@ -1,10 +1,10 @@
-// U7.9 set C (export shapes). Each folder under fixtures/csv/exports holds a raw export or API response
+// U7.9 sets C and C-ID (export shapes). Each folder under fixtures/csv/exports holds a raw export or API response
 // (`raw.*`), a reshape recipe (`recipe.md`), the CSV the recipe gives (`inventory.csv`) and the expected
 // outcome per row (`expected.jsonl`: a header line, then one row per line), written by a separate-context
 // author from docs/csv-spec.md and the catalog only. Pass rules (panel): every row ends checked, `unverified`
 // or `out_of_scope` (none dropped); a row the author expects `unverified` or `out_of_scope` that the CLI
 // checks with a clear verdict fails. The unverified share per product is reported, not gated. Set C-ID (the
-// `c-id` folder, with its rule that no C-ID row gives `not_listed` or `not_affected`) is added separately.
+// `c-id` folder) adds a rule: no C-ID row gives `not_listed` or `not_affected`.
 import { strict as assert } from "node:assert";
 import type { CheckResult } from "../../src/check.ts";
 import { ROOT } from "./inventory-fixtures.ts";
