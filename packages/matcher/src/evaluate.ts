@@ -320,8 +320,11 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   // A spelling the profile cannot read in a statement ("4.4.0.16_20240819" for QNAP) cannot be placed when installed either.
   if (profile.unreadInstalled?.test(installed.version)) return { status: "unverified", reason: BAD_FORMAT };
 
-  // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train.
-  const excluded = (r: Rule) => r.qualifier !== undefined && qualifier !== undefined && normalizeForEquality(r.qualifier) !== normalizeForEquality(qualifier);
+  // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train. With
+  // no qualifier stated, a qualified unaffected statement is another platform's too (D-26 2026-12-18).
+  const excluded = (r: Rule) =>
+    r.qualifier !== undefined &&
+    ((qualifier !== undefined && normalizeForEquality(r.qualifier) !== normalizeForEquality(qualifier)) || (!qualifier && r.status === "unaffected"));
   const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).flatMap((r) => (r.prefix === undefined ? [] : [r.prefix]));
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
@@ -345,9 +348,13 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   // open head covers (D-26 2026-12-16, review r2 S1).
   let otherHit: Rule | undefined;
   let headHit = false;
+  let unknownHit = false;
   for (const rule of entry.rules) {
-    const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
-    const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, hit, qualifier, trains, profile));
+    const placed = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
+    // With no qualifier stated, a qualified unaffected rule is another platform's statement: it clears only its own
+    // platform (D-26 2026-12-18). Only its match is dropped: one that cannot place the version still blocks.
+    const hit = placed === true && rule.status === "unaffected" && rule.qualifier && !qualifier ? false : placed;
+    const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, placed, qualifier, trains, profile));
     if (unplaced && !(hit === true && rule.status === "affected")) unread ??= block(rule, false);
     if (hit === true && rule.status === "affected") {
       // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
@@ -362,14 +369,19 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
       if (rule.qualifier !== undefined || !everyVersionUnaffected(rule)) otherHit ??= rule;
     }
     if (hit === true && rule.parser === OPEN_HEAD_PARSER) headHit = true;
-    // The vendor says nothing about this version's status: show it, do not guess.
-    if (hit === true && rule.status === "unknown") blocker ??= block(rule);
+    // The vendor says nothing about this version's status: show it, do not guess. An unknown statement the record
+    // makes outranks a listed unaffected match, as one that cannot be read or placed does (D-26 2026-12-18); a rule
+    // the normaliser added (BLOCK_REASON: open head, catch-all, single point, IOS XR band) does not.
+    if (hit === true && rule.status === "unknown") {
+      blocker ??= block(rule);
+      if (!BLOCK_REASON.has(rule.parser)) unknownHit = true;
+    }
     // The override rule (U2.16) only blocks a clear verdict (through `unread`): default affected still stands.
     if (hit === "incomparable" && rule.status !== "unaffected" && rule.parser !== OVERRIDE_PARSER) blocker ??= block(rule, false);
     if (hit === "off-train") offTrain ??= rule;
   }
   if (headHit) unaffectedHit = otherHit;
-  if (unaffectedHit) return clear({ status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit });
+  if (unaffectedHit && !unknownHit) return clear({ status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit });
   if (blocker) return blocker;
   if (offTrain) {
     // The statement literally covers this version and the vendor default covers a train it did not
