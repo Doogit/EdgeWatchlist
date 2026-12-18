@@ -37,6 +37,10 @@ import {
   runDescCheck,
   validateDescAcks,
 } from "../desc-check.ts";
+import * as descCheck from "../desc-check.ts";
+
+// Review r2: readRecord is the trimmed read of one record that the run keeps per CVE id.
+const readRecord = (r: unknown): unknown => (descCheck as unknown as { readRecord: (r: unknown) => unknown }).readRecord(r);
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FIX = join(ROOT, "scripts/test/fixtures/desc-check");
@@ -615,11 +619,12 @@ test("(-) regex safety: a product name full of regex metacharacters is matched l
 // a long whitespace run. Each one is capped before any regex: an over-cap version is unparsed, an over-cap product
 // name is skipped (it maps to nothing). Neither is ever `clean`.
 const RUN = " ".repeat(100_000);
-const fortios6697 = (mutate: (os: CnaAffected) => void): PairResult => {
+const fortios6697 = (mutate: (os: CnaAffected) => void, extraProduct?: string): PairResult => {
   const rec = record("CVE-2019-6697");
   const os = cna(rec).affected.find((a) => a.product === "FortiOS");
   assert.ok(os);
   mutate(os);
+  if (extraProduct !== undefined) cna(rec).affected.push({ vendor: "Fortinet", product: extraProduct, versions: [] });
   return pairOf(
     evaluateRecord({ vendor: "fortinet", record: rec, catalog: withoutOverrides(fortinetCatalog()), published: pubCve("fortinet", "CVE-2019-6697"), acks: [] }),
     "fortios",
@@ -655,6 +660,18 @@ test("(-) regex safety: a long whitespace run in a CNA product name is skipped (
     assert.ok(ms < 1000, `took ${ms.toFixed(0)} ms`);
     assert.deepEqual([r.result, r.reason], ["not_covered", "mapping"], `${name.length} chars`);
   }
+});
+
+test("(-) review r2: an over-cap product name on another item makes every pair of the record not_covered: mapping", () => {
+  // The over-cap name can no longer bound description segments, so no pair is evaluated with a shifted segmentation.
+  for (const name of [`FortiGate${" ".repeat(200)}`, `FortiGate${RUN}x`]) {
+    const [r, ms] = timed(() => fortios6697(() => {}, name));
+    assert.ok(ms < 1000, `took ${ms.toFixed(0)} ms`);
+    assert.deepEqual([r.result, r.reason], ["not_covered", "mapping"], `${name.length} chars`);
+  }
+  // Control: a 128-character name is not over the cap, and FortiOS still flags the oracle's points.
+  const r = fortios6697(() => {}, "x".repeat(128));
+  assert.deepEqual([r.result, r.points], ["flag", ["6.0.0", "6.0.6"]]);
 });
 
 test("(-) a description whose only versions are skipped (`and later`) is not_covered: no_version_in_description, never clean", () => {
@@ -740,6 +757,8 @@ interface WorldOpts {
   files?: Partial<Record<string, string>>; // vendor -> body served (defaults to the fixture text)
   indexed?: Partial<Record<string, string>>; // vendor -> body hashed into the index (defaults to the served body)
   extraVendors?: Record<string, string>;
+  // vendor -> its vendor-part set (replaces the vendor's whole file in the index); `indexed` is the body hashed
+  parts?: Record<string, Array<{ body: string; indexed?: string }>>;
   indexStatus?: number;
   vendorStatus?: Partial<Record<string, number>>;
   records?: Record<string, Serve>;
@@ -756,14 +775,28 @@ interface World {
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 const CVELIST_RE = /\/cvelistV5\/.*\/(CVE-\d{4}-\d+)\.json$/;
 
-function buildIndex(bodies: Record<string, string>): string {
-  const files = Object.entries(bodies).map(([v, b]) => ({
+function buildIndex(bodies: Record<string, string>, parts: Record<string, string[]> = {}): string {
+  const files: Array<Record<string, unknown>> = Object.entries(bodies).map(([v, b]) => ({
     kind: "vendor",
     name: v,
     path: `v1/vendors/${v}.${sha(b).slice(0, 16)}.json`,
     sha256: sha(b),
     bytes: Buffer.byteLength(b),
   }));
+  for (const [v, list] of Object.entries(parts)) {
+    list.forEach((b, i) => {
+      files.push({
+        kind: "vendor-part",
+        name: `${v}.p${i + 1}`,
+        vendor: v,
+        part: i + 1,
+        parts: list.length,
+        path: `v1/vendor-parts/${v}.p${i + 1}.${sha(b).slice(0, 16)}.json`,
+        sha256: sha(b),
+        bytes: Buffer.byteLength(b),
+      });
+    });
+  }
   return JSON.stringify({
     schema_version: "1.1",
     generated_at: GENERATED_AT,
@@ -781,10 +814,17 @@ function makeWorld(o: WorldOpts = {}): World {
   const served: Record<string, string> = {};
   for (const v of PUB_VENDORS) served[v] = o.files?.[v] ?? publishedText(v);
   Object.assign(served, o.extraVendors ?? {});
+  for (const v of Object.keys(o.parts ?? {})) delete served[v];
   const hashed: Record<string, string> = {};
   for (const v of Object.keys(served)) hashed[v] = o.indexed?.[v] ?? served[v];
-  const index = buildIndex(hashed);
-  const byPath = new Map<string, string>();
+  const partsHashed = Object.fromEntries(Object.entries(o.parts ?? {}).map(([v, l]) => [v, l.map((p) => p.indexed ?? p.body)]));
+  const index = buildIndex(hashed, partsHashed);
+  const byPath = new Map<string, string>(); // path -> the name of the index entry
+  const bodyOf = new Map<string, string>(); // index entry name -> body served
+  for (const v of Object.keys(served)) bodyOf.set(v, served[v]);
+  for (const [v, l] of Object.entries(o.parts ?? {})) l.forEach((p, i) => {
+      bodyOf.set(`${v}.p${i + 1}`, p.body);
+    });
   for (const f of (JSON.parse(index) as { files: Array<{ name: string; path: string }> }).files) byPath.set(f.path, f.name);
   const calls: string[] = [];
   const attempts = new Map<string, number>();
@@ -805,7 +845,7 @@ function makeWorld(o: WorldOpts = {}): World {
       const v = byPath.get(url.slice(PUBLISHED_BASE.length));
       if (v === undefined) return new Response("not found", { status: 404 });
       const st = o.vendorStatus?.[v];
-      return st ? new Response("err", { status: st }) : new Response(served[v], { status: 200 });
+      return st ? new Response("err", { status: st }) : new Response(bodyOf.get(v) ?? "", { status: 200 });
     }
     return new Response("unexpected url", { status: 599 });
   };
@@ -1032,7 +1072,8 @@ test("(-) output: control characters in fetched fields are stripped", async () =
   const pub = published("fortinet");
   const cves = pub.cves.map((c) => (c.id === "CVE-2024-35278" ? { ...c, updated_at: "2025-01-14T16:51:29.678Z\r\n::error::x" } : c));
   const r = await runDescCheck(makeWorld({ acks: [], records: { "CVE-2024-35278": JSON.stringify(rec) }, files: { fortinet: JSON.stringify({ ...pub, cves }) } }).deps);
-  assert.ok(r.lines.some((l) => l.startsWith("flag CVE-2024-35278 fortinet/fortiportal 7.2.8 src=cvelistV5@2025-01-14T14:09:45.115Z")), r.lines.join("\n"));
+  // Review r2: a date that is not an ISO-8601 timestamp is never printed, only `invalid-date`.
+  assert.ok(r.lines.includes("flag CVE-2024-35278 fortinet/fortiportal 7.2.8 src=cvelistV5@invalid-date published@invalid-date"), r.lines.join("\n"));
   for (const l of [...r.lines, ...r.summary.split("\n")]) {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the test looks for control characters
     assert.doesNotMatch(l, /[\u0000-\u001f\u007f-\u009f]/, JSON.stringify(l));
@@ -1133,4 +1174,191 @@ test("weekly.yml: job desc-check has a 20-minute limit, contents: read, no envir
   assert.equal(job.environment, undefined);
   const needs = wf.jobs.notify?.needs;
   assert.ok((Array.isArray(needs) ? needs : [needs]).includes("desc-check"), JSON.stringify(needs));
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review r2
+
+test("weekly.yml: the notify issue body names the description-data check and the seed and publish", () => {
+  const wf = parseYaml(text(join(ROOT, ".github/workflows/weekly.yml"))) as { jobs: Record<string, { steps?: Array<{ run?: string }> }> };
+  const body = (wf.jobs.notify?.steps ?? []).map((s) => s.run ?? "").join("\n");
+  assert.match(body, /gh issue create/);
+  assert.match(body, /the description-data check/);
+  assert.match(body, /seed and publish/);
+});
+
+// must-fix 1: merging a duplicate CVE id appends entries one by one (a spread push throws past ~125k arguments).
+test("(-) run: a duplicate CVE id whose second copy holds 200,000 entries is merged, with no RangeError", async () => {
+  const id = "CVE-2099-100000";
+  const entry = (product: string) => ({ product, rules: [] });
+  const cves = [
+    { id, state: "published", updated_at: null, entries: [entry("a")] },
+    { id, state: "published", updated_at: null, entries: Array.from({ length: 200_000 }, () => entry("b")) },
+  ];
+  const body = JSON.stringify({ schema_version: "1.1", vendor: "zz-synthetic", cves });
+  const cat: CatalogVendor = { vendor: { slug: "zz-synthetic" }, products: [{ slug: "a", version_pattern: "^x$" }, { slug: "b", version_pattern: "^x$" }] };
+  const r = await runDescCheck(makeWorld({ extraVendors: { "zz-synthetic": body }, catalogs: [...catalogs(), cat] }).deps);
+  assert.equal(r.exitCode, 0, r.lines.filter((l) => !l.startsWith("not_covered:no_parser")).join("\n"));
+  // Both copies' products are on the one merged CVE (b is only in the second copy).
+  assert.deepEqual(
+    results(r, id).map((p) => [p.product, p.result, p.reason]),
+    [
+      ["a", "not_covered", "no_parser"],
+      ["b", "not_covered", "no_parser"],
+    ],
+  );
+});
+
+// must-fix 2: many affected items whose names compile to one pattern (reviewer probe r2probe.mts, same shape).
+const probeRecord = (items: number): unknown => {
+  const affected: Array<Record<string, unknown>> = [
+    { vendor: "Fortinet", product: "FortiOS", versions: [{ version: "7.0.0", lessThan: "7.0.5", status: "affected", versionType: "semver" }] },
+  ];
+  for (let i = 0; i < items - 1; i++) {
+    // "aaa" + spaces + hyphens + "aaa": a distinct product string, the same regex as "aaa aaa"
+    affected.push({ vendor: "x", product: `aaa${" ".repeat(1 + (i % 100))}${"-".repeat(Math.floor(i / 100))}aaa`.slice(0, 120), versions: [] });
+  }
+  const desc = `FortiOS 7.2.8 and below. ${"aaa aaa ".repeat(480)}`.slice(0, DESC_MAX_CHARS);
+  return {
+    cveMetadata: { state: "PUBLISHED", cveId: "CVE-2024-0001" },
+    containers: { cna: { providerMetadata: { dateUpdated: "2024-01-01T00:00:00Z" }, descriptions: [{ lang: "en", value: desc }], affected } },
+  };
+};
+const PROBE_PUB: PublishedCve = { id: "CVE-2024-0001", state: "published", updated_at: null, entries: [{ product: "fortios", rules: [] }] };
+
+test("(-) regex safety: 1,000 affected items whose names share one pattern evaluate in under 1 s", () => {
+  const rec = probeRecord(1000);
+  const [rs, ms] = timed(() => evaluateRecord({ vendor: "fortinet", record: rec, catalog: fortinetCatalog(), published: PROBE_PUB, acks: [] }));
+  assert.ok(ms < 1000, `took ${ms.toFixed(0)} ms`);
+  // "FortiOS 7.2.8 and below": 7.2.8 and its train start 7.2.0, neither in [7.0.0, 7.0.5).
+  const r = pairOf(rs, "fortios");
+  assert.deepEqual([r.result, r.points], ["flag", ["7.2.0", "7.2.8"]]);
+});
+
+// Ingest's limit: supabase/functions/ingest-cves/parse.ts LIMITS.maxAffectedEntries (1000); a CNA list over it is
+// invalid_record there. Here a record over it is not_covered: fetch and counts as a fetch failure.
+const ingestMaxAffected = 1000;
+const withItems = (id: string, items: number): string => {
+  const rec = record(id);
+  const list = cna(rec).affected;
+  for (let i = list.length; i < items; i++) list.push({ vendor: "Other", product: `Other ${i}`, versions: [] });
+  assert.equal(list.length, items);
+  return JSON.stringify(rec);
+};
+
+test("(-) run: a record with more CNA affected items than ingest allows is not_covered: fetch, and counted", async () => {
+  const over = await runDescCheck(makeWorld({ records: { "CVE-2024-35278": withItems("CVE-2024-35278", ingestMaxAffected + 1) } }).deps);
+  assert.equal(over.exitCode, 0, outputText(over));
+  assert.deepEqual(results(over, "CVE-2024-35278").map((p) => [p.result, p.reason]), [["not_covered", "fetch"]]);
+
+  const at = await runDescCheck(makeWorld({ records: { "CVE-2024-35278": withItems("CVE-2024-35278", ingestMaxAffected) } }).deps);
+  assert.deepEqual(results(at, "CVE-2024-35278").map((p) => p.result), ["acked"], "exactly the limit is read");
+
+  // Five other failures plus this one: six, over MAX_FETCH_FAILURES.
+  const six = await runDescCheck(makeWorld({ records: { ...FIVE_BAD, "CVE-2019-6697": withItems("CVE-2019-6697", ingestMaxAffected + 1) } }).deps);
+  assert.equal(six.exitCode, 1);
+  assert.ok(six.failures.includes("cvelist-fetch"), six.failures.join(","));
+});
+
+// must-fix 3: the run keeps, per CVE id, only the trimmed read of the record, never the parsed JSON.
+test("(-) readRecord keeps only the trimmed read: no large unrelated field, description cut, versions read", () => {
+  const big = "z".repeat(1_000_000);
+  const raw = JSON.parse(recordText("CVE-2024-35278"));
+  raw.pad = big;
+  raw.containers.adp = [{ title: big }];
+  const c = raw.containers.cna;
+  c.extra = big;
+  c.descriptions = c.descriptions.map((d: { lang: string; value: string }) => (/^en/i.test(d.lang) ? { ...d, value: `${d.value} ${big}` } : d));
+  c.affected[0].vendor = big;
+  c.affected[0].extra = big;
+  c.affected[0].versions[0].extra = big;
+  c.affected[0].versions.push({ version: big, status: "affected", versionType: "custom" });
+  const read = readRecord(raw);
+  assert.ok(read !== null && typeof read === "object");
+  const size = JSON.stringify(read).length;
+  assert.ok(size < 64 * 1024, `the read holds ${size} characters`);
+  const walk = (x: unknown): void => {
+    if (typeof x === "string") assert.ok(x.length <= DESC_MAX_CHARS + 1, `a ${x.length}-character string is kept`);
+    else if (Array.isArray(x)) x.forEach(walk);
+    else if (x && typeof x === "object") Object.values(x).forEach(walk);
+  };
+  walk(read);
+  // The cut description still reports the cut: the pair flags 7.2.8, marked truncated.
+  const r = pairOf(evaluateRecord({ vendor: "fortinet", record: raw, catalog: fortinetCatalog(), published: pubCve("fortinet", "CVE-2024-35278"), acks: [] }), "fortiportal");
+  assert.deepEqual([r.result, r.points, r.truncated], ["flag", ["7.2.8"], true]);
+});
+
+// nit r2-correctness-3: items that survive the filter but give no tested point are never `clean`.
+test("(-) a description whose items give no tested point is not_covered: no_version_in_description (or truncated)", () => {
+  const evalFortios = (rec: Rec): PairResult =>
+    pairOf(
+      evaluateRecord({ vendor: "fortinet", record: rec, catalog: withoutOverrides(fortinetCatalog()), published: pubCve("fortinet", "CVE-2019-6697"), acks: [] }),
+      "fortios",
+    );
+  // A lone "fixed in 7.2.0": no predecessor of x.y.0, and the train start is the fixed version itself.
+  const lone = setDesc(record("CVE-2019-6697"), "A cross-site scripting flaw in Fortinet FortiOS is fixed in version 7.2.0.");
+  assert.deepEqual([evalFortios(lone).result, evalFortios(lone).reason], ["not_covered", "no_version_in_description"]);
+  const loneCut = setDesc(record("CVE-2019-6697"), `A cross-site scripting flaw in Fortinet FortiOS is fixed in version 7.2.0. ${PAD}`);
+  assert.deepEqual([evalFortios(loneCut).result, evalFortios(loneCut).reason], ["not_covered", "truncated"]);
+  // An exact version skipped because the data has a longer version with that prefix (6.0.0 vs 6.0.0.5).
+  const pre = setDesc(record("CVE-2019-6697"), "A cross-site scripting flaw in Fortinet FortiOS version 6.0.0 lets a user store script.");
+  cna(pre).affected[0].versions = [{ versionType: "custom", version: "6.0.0.5", lessThan: "6.0.7", status: "affected" }];
+  assert.deepEqual([evalFortios(pre).result, evalFortios(pre).reason], ["not_covered", "no_version_in_description"]);
+  // Control: a covered tested point is still clean.
+  const covered = setDesc(record("CVE-2019-6697"), "A cross-site scripting flaw in Fortinet FortiOS version 6.2.1 lets a user store script.");
+  assert.deepEqual([evalFortios(covered).result, evalFortios(covered).points], ["clean", []]);
+});
+
+// nit r2-fetched-data-4: fetched dates print only in an ISO-8601 timestamp shape.
+test("(-) output: a fetched date that is not an ISO-8601 timestamp prints as `invalid-date`; ack matching is unchanged", async () => {
+  const run = async (cnaDate: string, updatedAt: string) => {
+    const rec = record("CVE-2024-35278");
+    cna(rec).providerMetadata.dateUpdated = cnaDate;
+    const pub = published("fortinet");
+    const cves = pub.cves.map((c) => (c.id === "CVE-2024-35278" ? { ...c, updated_at: updatedAt } : c));
+    return runDescCheck(makeWorld({ records: { "CVE-2024-35278": JSON.stringify(rec) }, files: { fortinet: JSON.stringify({ ...pub, cves }) } }).deps);
+  };
+  const bad = await run("next tuesday", "<b>soon</b>");
+  assert.ok(bad.lines.includes("flag CVE-2024-35278 fortinet/fortiportal 7.2.8 src=cvelistV5@invalid-date published@invalid-date"), bad.lines.join("\n"));
+  assert.ok(bad.lines.includes("ack void (record changed) CVE-2024-35278 fortinet/fortiportal src=cvelistV5@invalid-date"), bad.lines.join("\n"));
+  assert.ok(!/tuesday|soon/.test(outputText(bad)));
+  // An ISO timestamp with an offset prints as it is; the ack (same instant, written in Z) is still void: raw compare.
+  const offset = await run("2025-01-14T15:09:45.115+01:00", "2025-01-14T16:51:29Z");
+  assert.ok(offset.lines.includes("flag CVE-2024-35278 fortinet/fortiportal 7.2.8 src=cvelistV5@2025-01-14T15:09:45.115+01:00 published@2025-01-14T16:51:29Z"), offset.lines.join("\n"));
+  assert.ok(offset.lines.some((l) => l.startsWith("ack void (record changed) CVE-2024-35278")));
+});
+
+// nit r2-spec-tests-1: vendor-part sets.
+const fortinetParts = (): string[] => {
+  const pub = published("fortinet");
+  // Part 1: every CVE but CVE-2019-6697, with CVE-2024-35278's entries emptied; part 2: CVE-2019-6697 (an override
+  // CVE) and CVE-2024-35278's entries, so the run must read part 2 and merge it into part 1's CVE.
+  const p1 = pub.cves.filter((c) => c.id !== "CVE-2019-6697").map((c) => (c.id === "CVE-2024-35278" ? { ...c, entries: [] } : c));
+  const p2 = pub.cves.filter((c) => c.id === "CVE-2019-6697" || c.id === "CVE-2024-35278");
+  return [p1, p2].map((cves, i) => JSON.stringify({ ...pub, part: { n: i + 1, of: 2 }, cves }));
+};
+
+test("(+) run: a vendor-part set is read and merged; its override CVE passes the override check", async () => {
+  const parts = fortinetParts();
+  for (const p of parts) assert.deepEqual(validate(join(ROOT, "schemas/v1/vendor-part.1.0.schema.json"), JSON.parse(p)), []);
+  const w = makeWorld({ parts: { fortinet: parts.map((body) => ({ body })) } });
+  assert.ok(!w.calls.length);
+  const r = await runDescCheck(w.deps);
+  assert.equal(r.exitCode, 0, outputText(r));
+  assert.equal(w.calls.filter((u) => u.includes("/v1/vendor-parts/fortinet.p")).length, 2);
+  assert.ok(!w.calls.some((u) => u.includes("/v1/vendors/fortinet.")), "no whole fortinet file is listed");
+  assert.equal(r.results.length, 47); // as with the whole file
+  assert.deepEqual(results(r, "CVE-2019-6697").map((p) => [p.product, p.result]), [["fortios", "override"]]);
+  assert.deepEqual(results(r, "CVE-2024-35278").map((p) => [p.product, p.result]), [["fortiportal", "acked"]]);
+  assert.deepEqual(r.overrides.find((o) => o.cve === "CVE-2019-6697")?.status, "ok");
+  assert.equal(r.overrides.length, 28);
+  for (const o of r.overrides) assert.equal(o.status, "ok", `${o.cve} ${o.product}`);
+});
+
+test("(-) run: a sha256 mismatch on a vendor part fails the run", async () => {
+  const [p1, p2] = fortinetParts();
+  const r = await runDescCheck(makeWorld({ parts: { fortinet: [{ body: p1 }, { body: `${p2} `, indexed: p2 }] } }).deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("published"));
+  assert.ok(r.lines.some((l) => l.includes("vendor-part fortinet.p2: sha256 does not match the index")), r.lines.join("\n"));
 });
