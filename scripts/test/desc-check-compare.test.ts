@@ -336,3 +336,32 @@ for (const row of QNAP_ORACLE) {
     assert.deepEqual(compare(row.desc, row.data, "qnap"), row.points);
   });
 }
+
+// ---------- review fixes: the `<=`, `and earlier` and equal-bound branches ----------
+test("(+) `<= X` is every version up to X (no lower bound); affected covers, unaffected excludes", () => {
+  assert.deepEqual(readVersionItem(ver({ version: "<= 7.2.5" })), { lo: null, hi: [7, 2, 5], hiInclusive: true, status: "affected" });
+  const desc = "A flaw in Fortinet FortiOS version 7.0.0 through 7.2.5 lets an attacker crash the device.";
+  assert.deepEqual(compare(desc, [ver({ version: "<= 7.2.5" })]), []);
+  assert.deepEqual(compare(desc, [ver({ version: "<= 7.2.5", status: "unaffected" })]), ["7.0.0", "7.2.5"]);
+});
+
+test("(+) `X and earlier` is the train of X up to X, not the versions before the train", () => {
+  assert.deepEqual(readVersionItem(ver({ version: "7.2.5 and earlier" })), { lo: [7, 2, 0], hi: [7, 2, 5], hiInclusive: true, status: "affected" });
+  const desc = "A flaw in Fortinet FortiOS version 7.0.0 through 7.2.5 lets an attacker crash the device.";
+  // 7.0.0 lies before the 7.2 train: not covered, unlike `<= 7.2.5` above.
+  assert.deepEqual(compare(desc, [ver({ version: "7.2.5 and earlier" })]), ["7.0.0"]);
+  const train = "A flaw in Fortinet FortiOS version 7.2.0 through 7.2.5 lets an attacker crash the device.";
+  assert.deepEqual(compare(train, [ver({ version: "7.2.5 and earlier" })]), []);
+  assert.deepEqual(compare(train, [ver({ version: "7.2.5 and earlier", status: "unaffected" })]), ["7.2.0", "7.2.5"]);
+});
+
+test("(+) equal bounds `X < X`: affected is before X; unaffected is X and later", () => {
+  assert.deepEqual(readVersionItem(below("7.2.5", "7.2.5")), { lo: null, hi: [7, 2, 5], hiInclusive: false, status: "affected" });
+  assert.deepEqual(readVersionItem(below("7.2.5", "7.2.5", { status: "unaffected" })), { lo: [7, 2, 5], hi: null, hiInclusive: false, status: "unaffected" });
+  const desc = "A flaw in Fortinet FortiOS version 7.2.4 through 7.2.5 lets an attacker crash the device.";
+  // affected: 7.2.4 is before 7.2.5 and covered; 7.2.5 itself is not.
+  assert.deepEqual(compare(desc, [below("7.2.5", "7.2.5")]), ["7.2.5"]);
+  // unaffected 7.2.5 and later, with the rest default-affected: 7.2.4 is covered, 7.2.6 is excluded.
+  const later = "A flaw in Fortinet FortiOS version 7.2.4 through 7.2.6 lets an attacker crash the device.";
+  assert.deepEqual(compare(later, [below("7.2.5", "7.2.5", { status: "unaffected" })], "fortinet", { defAffected: true }), ["7.2.6"]);
+});
