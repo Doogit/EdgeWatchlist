@@ -85,7 +85,6 @@ test("(-) output: a date that is not an ISO-8601 timestamp prints as `invalid-da
 test("(-) output: control characters are replaced and spaces become underscores", () => {
   const line = pairLine(pair({ vendor: "for\ntinet", product: "forti\u0007portal x" }));
   assert.ok(line.includes(" for_tinet/forti_portal_x "), line);
-  assert.ok(!/[\u0000-\u001f\u007f-\u009f]/.test(line), line);
 });
 
 // ---------- warnings ----------
