@@ -43,9 +43,10 @@
 // - runDescCheck(deps): the whole run. Reads INDEX_URL, then every vendor file and every vendor-part set it lists,
 //   each checked against the index sha256 (a fetch failure or mismatch fails the run). Pairs on a patterned product of
 //   a vendor in PARSER_VENDORS are evaluated from cvelistV5 records (fetched once per CVE, at most FETCH_CONCURRENCY in
-//   flight, one retry each); pairs of other vendors are not_covered: no_parser and fetch nothing. More than FETCH_CAP
-//   records to fetch fails the run before any fetch. A fetch failure, a body over MAX_RECORD_BYTES, a JSON parse
-//   failure, a state other than PUBLISHED, no CNA container, more than MAX_AFFECTED_ENTRIES CNA `affected` items, or
+//   flight, one retry each; each record evaluated as soon as it is read, keeping only its PairResults); pairs of other
+//   vendors are not_covered: no_parser and fetch nothing. More than FETCH_CAP records to fetch fails the run before
+//   any fetch. A fetch failure, a body over MAX_RECORD_BYTES, a JSON parse failure, a state other than PUBLISHED, no
+//   CNA container, a CNA container over MAX_CNA_CHARS, more than MAX_AFFECTED_ENTRIES CNA `affected` items, or
 //   any throw while the record is read or evaluated makes that CVE's pairs not_covered: fetch; on failure
 //   number MAX_FETCH_FAILURES + 1 fetching stops and the run fails. Exit 1 on any flag, override `fail`, invalid ack
 //   list, published-file problem, fetch cap or too many fetch failures; else 0.
@@ -70,6 +71,10 @@ export const AFFECTED_MAX_CHARS = 128;
 // Ingest's limit on CNA `affected` items (supabase/functions/ingest-cves/parse.ts:32, LIMITS.maxAffectedEntries; a
 // record over it is invalid_record there). Mirrored, not imported across workspaces. A record over it is a fetch failure.
 export const MAX_AFFECTED_ENTRIES = 1000;
+// Ingest's limit on the CNA container (supabase/functions/ingest-cves/parse.ts:26, LIMITS.maxCnaChars: "a CNA container
+// longer than this, minified, is invalid_record"). Mirrored, not imported across workspaces. A record over it, measured
+// as JSON.stringify(containers.cna), is a fetch failure. With MAX_AFFECTED_ENTRIES it bounds the work per record.
+export const MAX_CNA_CHARS = 1_048_576;
 export const FETCH_CONCURRENCY = 8;
 export const FETCH_TIMEOUT_MS = 15_000;
 export const MAX_RECORD_BYTES = 4 * 1024 * 1024;
@@ -579,14 +584,16 @@ export interface ReadRecord {
   affected: CnaItem[]; // items with a product string over AFFECTED_MAX_CHARS left out
   overCapName: boolean; // an item's product string was over AFFECTED_MAX_CHARS
 }
-// The record's CNA parts, or null when it is not a usable published record (fetch-class problem). This trimmed read
-// is all the run keeps per CVE: it holds no reference into the parsed record, so the record can be freed at once.
+// The record's CNA parts, or null when it is not a usable published record (fetch-class problem). The run evaluates
+// this trimmed read as soon as it is made and keeps only the PairResults; it holds no reference into the parsed record.
 export function readRecord(record: unknown): ReadRecord | null {
   if (!isObj(record) || !isObj(record.cveMetadata) || !isObj(record.containers)) return null;
   const meta = record.cveMetadata;
   if (meta.state !== "PUBLISHED" || typeof meta.cveId !== "string") return null;
   const c = record.containers.cna;
   if (!isObj(c)) return null;
+  // Throws (stack overflow) on a container nested too deep to measure: the run counts that as a fetch failure.
+  if (JSON.stringify(c).length > MAX_CNA_CHARS) return null;
   if (Array.isArray(c.affected) && c.affected.length > MAX_AFFECTED_ENTRIES) return null;
   const pm = isObj(c.providerMetadata) ? c.providerMetadata : {};
   // A non-ISO string can never equal a valid ack's cna_date (validateDescAcks), so keeping the marker in its place
@@ -1047,43 +1054,57 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
       } else toFetch.push({ vendor, cve });
     }
   }
-  const ids = [...new Set(toFetch.map((t) => t.cve.id))];
+  // CVE id -> the indexes of its toFetch entries (one per vendor that publishes it).
+  const byId = new Map<string, number[]>();
+  toFetch.forEach((t, i) => byId.set(t.cve.id, [...(byId.get(t.cve.id) ?? []), i]));
+  const ids = [...byId.keys()];
   if (ids.length > FETCH_CAP) {
     lines.push(`fetch cap: ${ids.length} cvelistV5 records to fetch, over ${FETCH_CAP}`);
     fail("fetch-cap");
   } else {
-    const records = new Map<string, ReadRecord>(); // id -> the trimmed read, absent when not read
+    // Each record is evaluated as soon as it is read; only its PairResults are kept, in toFetch order.
+    const slots: Array<PairResult[] | undefined> = toFetch.map(() => undefined);
+    const inputOf = (i: number) => {
+      const { vendor, cve } = toFetch[i];
+      return { vendor, catalog: catalogOf.get(vendor) as CatalogVendor, published: cve, acks };
+    };
+    // Fills the slots of one CVE id: from the read when it is evaluated without a throw (true), else every pair
+    // not_covered: fetch (evaluateRead with no read looks only at the published CVE).
+    const settle = (id: string, read: ReadRecord | null): boolean => {
+      const idx = byId.get(id) ?? [];
+      if (read) {
+        try {
+          const out = idx.map((i) => evaluateRead(inputOf(i), read));
+          idx.forEach((i, k) => {
+            slots[i] = out[k];
+          });
+          return true;
+        } catch {
+          // any throw on a fetched shape is a fetch failure, never a crash
+        }
+      }
+      for (const i of idx) slots[i] = evaluateRead(inputOf(i), null);
+      return false;
+    };
     let failed = 0;
     let next = 0;
     const worker = async () => {
       while (next < ids.length && failed <= MAX_FETCH_FAILURES) {
         const id = ids[next++];
         const got = await fetchBytes(deps.fetch, cvelistUrl(id), MAX_RECORD_BYTES, deps.fetchTimeoutMs);
-        const rec = got.ok ? parseJson(got.bytes) : undefined;
         let read: ReadRecord | null = null;
         try {
+          const rec = got.ok ? parseJson(got.bytes) : undefined;
           read = rec === undefined ? null : readRecord(rec);
         } catch {
-          read = null; // any throw on a fetched shape is a fetch failure, never a crash
+          read = null;
         }
-        if (read && read.id === id) records.set(id, read); // never the parsed record
-        else failed++;
+        if (!settle(id, read && read.id === id ? read : null)) failed++;
       }
     };
     await Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, ids.length) }, worker));
-    for (const { vendor, cve } of toFetch) {
-      const cat = catalogOf.get(vendor) as CatalogVendor;
-      const input = { vendor, catalog: cat, published: cve, acks };
-      const read = records.get(cve.id) ?? null;
-      let rs: PairResult[];
-      try {
-        rs = evaluateRead(input, read);
-      } catch {
-        if (read) failed++;
-        rs = evaluateRead(input, null); // reads only the published CVE: every pair not_covered: fetch
-      }
-      for (const r of rs) results.push(r);
-    }
+    for (const id of ids) if (slots[(byId.get(id) ?? [])[0]] === undefined) settle(id, null); // not fetched
+    for (const s of slots) for (const r of s ?? []) results.push(r);
     if (failed > MAX_FETCH_FAILURES) fail("cvelist-fetch");
   }
 
