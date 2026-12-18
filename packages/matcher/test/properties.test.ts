@@ -457,19 +457,21 @@ test("regression record: known difference (exception c, nits.md): qnap exact 0.0
   assertDiffers([e, "QTS 2.3.1 build 20240712"], "not_affected", "unverified");
 });
 // Exception (a) keys on the statement that differs, not on whether an entry has any open head: both sides can
-// hold a head, on different statements ("QuTS cloud c3.002" on the short side, "h001.0" on the padded side). Version 9
-// also opens a head for the one-part "h001" on the short side (D-26 2026-12-16), so both sides are now unverified.
-test("regression record: both sides hold an open head on different statements (qnap, exception a; both unverified since version 9)", () => {
+// hold a head, on different statements. Here the one-part "5" opens a head on both sides ("5" and "5.0", different
+// rules), and the two-part "3.1" opens one only on the short side ("3.1.0" has three parts). "3.1.5" is above the
+// short side's "3.1" head (unverified) and below both "5" heads, so the padded side is not_affected. The record
+// fails if (a) is read as "only one side has any head" (version 9 replaced the earlier qnap record, where both
+// sides became unverified and the keying was no longer reached).
+test("regression record: both sides hold an open head on different statements (generic, exception a, short side's extra head)", () => {
   const e: EntrySpec = {
-    id: "qnap",
+    id: "generic",
     specs: [
-      { k: "exact", v: "3.002", status: "affected", d: (c) => `QuTS cloud c${c}` },
-      { k: "range", hi: "000.006.0013-05615", incl: true, loNA: "0", status: "affected", d: (c) => `h${c} build 20240601` },
-      { k: "exact", v: "001", status: "affected", d: (c) => `h${c}` },
+      { k: "exact", v: "3.1", status: "affected", d: id0 },
+      { k: "exact", v: "5", status: "affected", d: id0 },
     ],
     defaultStatus: "unaffected",
   };
-  assertDiffers([e, "QuTS hero h001.21193.2 build 20240601"], "unverified", "unverified");
+  assertDiffers([e, "3.1.5"], "not_affected", "unverified");
 });
 // (b) also excuses a short side of affected under default affected (r7: the unaffected bound is incomparable).
 test("regression record: qnap unaffected bound with a build, default affected, short side affected (exception b)", () => {
