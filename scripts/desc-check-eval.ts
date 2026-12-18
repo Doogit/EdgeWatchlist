@@ -19,6 +19,8 @@
 //        with another date, or with a record whose date is missing or not ISO-8601: ack "void")
 //     6. no type-A point -> not_covered: truncated if cut, else clean.
 //   The ack list is validated, and the lines printed, by the run (next PR).
+// Never throws on record text. The published CVE and the catalog must be pre-validated by the caller (PR 2 keeps the
+// reference's entry filter); this module does not validate them.
 import { LIMITS } from "../supabase/functions/ingest-cves/parse.ts";
 import {
   AFFECTED_MAX_CHARS,
@@ -87,10 +89,12 @@ export interface ReadRecord {
   overCapName: boolean; // an item's product string was over AFFECTED_MAX_CHARS
 }
 
-const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+export const CVE_ID = /^CVE-(\d{4})-(\d{4,})$/;
+export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const MAX_DATE_CHARS = 40; // ingest-cves parse.ts normalizeUpstreamAt: a date over 40 characters is unparseable
-const INVALID_DATE ="invalid-date"; // printed in place of a fetched date that is not an ISO_INSTANT
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+export const INVALID_DATE ="invalid-date"; // printed in place of a fetched date that is not an ISO_INSTANT
+export const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 function nameVariants(name: string): string[] {
   const out = new Set<string>();
@@ -240,7 +244,7 @@ export function evaluateRecord(input: EvaluateInput): PairResult[] {
   try {
     return evaluateRead(input, rec);
   } catch {
-    return evaluateRead(input, null); // with no read it looks only at the published CVE
+    return evaluateRead(input, null); // a throw on record text; the published CVE and catalog are the caller's to validate
   }
 }
 
