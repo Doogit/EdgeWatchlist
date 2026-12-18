@@ -1,0 +1,1431 @@
+{
+ "vendor": {
+  "slug": "fortinet",
+  "name": "Fortinet",
+  "profile": "fortinet",
+  "status": "pilot",
+  "vendor_strings": [
+   "Fortinet"
+  ],
+  "filed_by": [
+   "psirt@fortinet.com"
+  ],
+  "own_filers": [
+   "psirt@fortinet.com"
+  ],
+  "own_filer_org_ids": [
+   "6abe59d8-c742-4dff-8ce8-9b0ca1073da8"
+  ],
+  "own_filers_reviewed": false,
+  "hosts": [
+   "support.fortinet.com",
+   "docs.fortinet.com"
+  ],
+  "hardware_eol_url": "https://support.fortinet.com/welcome/#/lifecycle"
+ },
+ "products": [
+  {
+   "slug": "fortimanager",
+   "name": "FortiManager",
+   "kind": "os",
+   "reviewed": false,
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiManager"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortimanager"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 46,
+    "version_examples": [
+     "7.6.4",
+     "7.4.7",
+     "8.0.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortianalyzer",
+   "name": "FortiAnalyzer",
+   "kind": "os",
+   "reviewed": false,
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAnalyzer"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortianalyzer"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 38,
+    "version_examples": [
+     "7.6.4",
+     "7.4.7",
+     "8.0.2"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortimanager-cloud",
+   "name": "FortiManager Cloud",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiManager Cloud"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortimanagercloud"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 38,
+    "version_examples": [
+     "7.6.4",
+     "7.4.7",
+     "8.0.2"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 7.4.3 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortianalyzer-cloud",
+   "name": "FortiAnalyzer Cloud",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAnalyzer Cloud"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortianalyzercloud"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 35,
+    "version_examples": [
+     "8.0.2",
+     "7.6.7",
+     "8.0.1"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 7.4.7 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortimail",
+   "name": "FortiMail",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiMail"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortimail"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 29,
+    "version_examples": [
+     "8.0.1",
+     "7.6.4",
+     "7.6.6"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 7.6.3 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiauthenticator",
+   "name": "FortiAuthenticator",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAuthenticator"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortiauthenticator"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 19,
+    "version_examples": [
+     "6.6.2",
+     "6.5.7",
+     "8.0.3"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 6.5.3 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortios",
+   "name": "FortiOS",
+   "kind": "os",
+   "reviewed": false,
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 7.4.14 (a leading v is fine; leave off the build number)",
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiOS"
+    },
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "Fortinet FortiOS"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortios"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "7.4.3",
+     "7.2.14",
+     "7.6.4"
+    ]
+   },
+   "upgrade_url": "https://docs.fortinet.com/upgrade-tool",
+   "trains": [
+    {
+     "train": "3.3",
+     "eol_date": "2009-10-02",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "3.4",
+     "eol_date": "2009-12-29",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "3.5",
+     "eol_date": "2010-07-03",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "3.6",
+     "eol_date": "2011-02-04",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "3.7",
+     "eol_date": "2011-07-18",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "4.0",
+     "eol_date": "2012-02-24",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "4.1",
+     "eol_date": "2012-08-24",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "4.2",
+     "eol_date": "2013-04-01",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "4.3",
+     "eol_date": "2014-03-19",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "5.0",
+     "eol_date": "2017-05-01",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "5.2",
+     "eol_date": "2018-12-13",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "5.4",
+     "eol_date": "2020-06-21",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "5.6",
+     "eol_date": "2021-09-30",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "6.0",
+     "eol_date": "2022-09-29",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "6.2",
+     "eol_date": "2023-09-28",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "6.4",
+     "eol_date": "2024-09-30",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "7.0",
+     "eol_date": "2025-09-30",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "7.2",
+     "eol_date": "2026-09-30",
+     "status": "end_of_life",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "7.4",
+     "eol_date": "2028-11-11",
+     "status": "supported",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "7.6",
+     "eol_date": "2030-01-25",
+     "status": "supported",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    },
+    {
+     "train": "8.0",
+     "eol_date": "2030-10-21",
+     "status": "supported",
+     "source_url": "https://support.fortinet.com/welcome/#/lifecycle",
+     "as_of": "2026-11-27"
+    }
+   ]
+  },
+  {
+   "slug": "fortipam",
+   "name": "FortiPAM",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiPAM"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortipam"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "1.7.0",
+     "1.6.2",
+     "1.8.0"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 1.6.2 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiproxy",
+   "name": "FortiProxy",
+   "kind": "os",
+   "reviewed": false,
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiProxy"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortiproxy"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "7.6.4",
+     "7.4.14",
+     "7.4.3"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortisandbox",
+   "name": "FortiSandbox",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSandbox"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortisandbox"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 5,
+    "version_examples": [
+     "5.0.2",
+     "4.4.8",
+     "5.0.5"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 4.4.8 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortisiem",
+   "name": "FortiSIEM",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSIEM"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortisiem"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "7.4.0",
+     "7.3.4",
+     "7.5.0"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 7.4.2 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortisandbox-cloud",
+   "name": "FortiSandbox Cloud",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSandbox Cloud"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortisandboxcloud"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "5.0.5",
+     "5.2.1",
+     "5.0.6"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortisandbox-paas",
+   "name": "FortiSandbox PaaS",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSandbox PaaS"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortisandboxpaas"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "5.0.5",
+     "5.0.6",
+     "4.4.9"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortirecorder",
+   "name": "FortiRecorder",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiRecorder"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortirecorder"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "7.6.2",
+     "7.2.12",
+     "7.6.0"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 7.0.4 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortianalyzer-bigdata",
+   "name": "FortiAnalyzer-BigData",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAnalyzer-BigData"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortianalyzer-bigdata"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "7.6.2",
+     "7.4.6"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 7.4.6 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiswitchmanager",
+   "name": "FortiSwitchManager",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSwitchManager"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortiswitchmanager"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.2.7",
+     "7.0.6"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 7.2.4 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiswitch",
+   "name": "FortiSwitch",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSwitch"
+    }
+   ],
+   "cpe": [
+    "fortinet:fortiswitch"
+   ],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.6.6",
+     "7.4.10"
+    ]
+   },
+   "version_pattern": "^[vV]?\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release number, for example 7.4.4 (a leading v is fine; leave off the build number)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiweb",
+   "name": "FortiWeb",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiWeb"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 45,
+    "version_examples": [
+     "8.0.0",
+     "7.6.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiwebmanager",
+   "name": "FortiWeb Manager",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiWebManager"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": [
+     "7.2.0",
+     "7.0.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiportal",
+   "name": "FortiPortal",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiPortal"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 20,
+    "version_examples": [
+     "7.4.0",
+     "7.2.0"
+    ]
+   },
+   "version_pattern": "^[vV]?(?:7\\.0\\.(?:\\d|1[0-4])|7\\.[24]\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release number on the 7.0, 7.2 or 7.4 line, for example 7.2.4 (a leading v is fine; leave off the build number). Older lines, and 7.0 after 7.0.14, stay unverified.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiadc",
+   "name": "FortiADC",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiADC"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 13,
+    "version_examples": [
+     "7.4.0",
+     "7.2.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiwlc",
+   "name": "FortiWLC",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiWLC"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 5,
+    "version_examples": [
+     "8.6.0",
+     "8.5.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiwlm",
+   "name": "FortiWLM",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiWLM"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "8.6.0",
+     "8.5.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiextender",
+   "name": "FortiExtender",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiExtender"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": [
+     "7.6.0",
+     "7.4.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiap",
+   "name": "FortiAP",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAP"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "7.6.0",
+     "7.4.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortinac",
+   "name": "FortiNAC",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiNAC"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "9.4.0",
+     "9.2.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortinac-f",
+   "name": "FortiNAC-F",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiNAC-F"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "7.6.3",
+     "7.6.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiwan",
+   "name": "FortiWAN",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiWAN"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "4.5.0",
+     "4.4.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientMac",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientWindows",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientWindowsPAM",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientEMS",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiVoice",
+   "reason": "Phone system / UC product (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSOAR on-premise",
+   "reason": "SOAR automation platform; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSOAR",
+   "reason": "SOAR automation platform; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSOAR PaaS",
+   "reason": "SOAR automation platform; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiNDR",
+   "reason": "Network detection and response analytics appliance; SOC tooling, not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiIsolator",
+   "reason": "Browser isolation server; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientLinux",
+   "reason": "endpoint client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSASE",
+   "reason": "Cloud-only SaaS; no user-run version (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiDLP",
+   "reason": "endpoint DLP (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiDeceptor",
+   "reason": "Deception appliance; SOC tooling (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiAIOps",
+   "reason": "cloud/server analytics (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSRA",
+   "reason": "Privileged remote access server (FortiPAM family); not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientiOS",
+   "reason": "Endpoint/mobile app, token or browser extension; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiTester",
+   "reason": "Network test appliance; not production edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiCamera",
+   "reason": "IP camera; physical security, not network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiVoiceUCDesktop",
+   "reason": "Phone system / UC product (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiMonitorOnSight",
+   "reason": "monitoring SaaS probe (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiFone",
+   "reason": "Phone system / UC product (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiTokenAndroid",
+   "reason": "Endpoint/mobile app, token or browser extension; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiClientAndroid",
+   "reason": "Endpoint/mobile app, token or browser extension; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiEDR Manager",
+   "reason": "endpoint mgmt server (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSOAR Agent Communication Bridge",
+   "reason": "SOAR automation platform; not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiPAM Chrome Extension",
+   "reason": "browser extension (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Fortinet",
+   "product": "FortiSIEMWindowsAgent",
+   "reason": "Windows host agent that ships logs to FortiSIEM; endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  }
+ ],
+ "unverified_overrides": [
+  {
+   "cve_id": "CVE-2019-6697",
+   "products": ["fortios"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 6.2.0-6.2.1, 6.0.0-6.0.6; NVD [6.0.0,<6.0.7] [6.2.0,<6.2.2]; data 6.2.0-<=6.2.1 only",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2024-23111",
+   "products": ["fortios"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.4.3 and below, 7.2 all, 7.0 all; NVD [7.4.0,<7.4.4] [7.2.0,<7.2.8] [7.0.0,<7.0.14]; data 7.4.0-<=7.4.2, 7.2.0-<=7.2.6, 7.0.0-<=7.0.13",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2024-26013",
+   "products": ["fortios"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.4.0-7.4.4, 7.2.0-7.2.8, 7.0.0-7.0.15; NVD <7.4.5, <7.2.9, <7.0.16; data <=7.4.3, <=7.2.7, <=7.0.14",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2024-45331",
+   "products": ["fortimanager"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.4.0-7.4.3; NVD [7.4.0,<7.4.4]; data 7.4.0-<=7.4.2",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2024-50566",
+   "products": ["fortimanager-cloud"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.0-7.6.1, 7.4.0-7.4.4; NVD [7.6.0,<7.6.2] [7.4.0,<7.4.5]; data 7.4.1-<=7.4.4, no 7.6",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-25249",
+   "products": ["fortios", "fortiswitchmanager"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "FortiOS: description 7.6.0-7.6.3, 7.4.0-7.4.8, 7.2.0-7.2.11, 7.0.0-7.0.17, 6.4 all; NVD <7.6.4, <7.4.9, [7.2.0,<7.2.12], [6.4.0,<7.0.18]; data <=7.6.2, <=7.4.7, 7.2.4-<=7.2.11. FortiSwitchManager: description 7.2.0-7.2.6, 7.0.0-7.0.5; NVD [7.0.0,<7.0.6] [7.2.0,<7.2.7]; data 7.2.2-<=7.2.5",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-31366",
+   "products": ["fortios"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.0-7.6.3, 7.4.0-7.4.8; NVD [7.6.0,<7.6.4] [6.4.0,<7.4.9]; data <=7.6.2, <=7.4.7",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-31514",
+   "products": ["fortios"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.0-7.6.3; NVD [6.4.0,<7.6.4]; data 7.6.0-<=7.6.2",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-46773",
+   "products": ["fortianalyzer", "fortianalyzer-cloud"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description FortiAnalyzer 7.6.0-7.6.4, FortiAnalyzer Cloud 7.6.2-7.6.4; NVD not analysed; data <=7.6.3",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-47890",
+   "products": ["fortios"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.0-7.6.3; NVD [7.6.0,<7.6.4]; data 7.6.0-<=7.6.2",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-49784",
+   "products": ["fortianalyzer", "fortianalyzer-bigdata"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "FortiAnalyzer: description 7.6.0-7.6.4, 7.4.0-7.4.7, 7.2, 7.0 and 6.4 all; NVD [7.6.0,<7.6.5] [6.4.0,<7.4.8]; data 7.6.0-<=7.6.3. FortiAnalyzer-BigData: description 7.6.0, 7.4.0-7.4.4, 7.2 to 6.2 all; NVD [6.2.1,<7.4.5] 7.6.0; data 7.6.0 only",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-53949",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 4.0 all; NVD [4.0.0,<=4.0.6]; data no 4.0 (4.2.1-<=4.2.8 and later trains)",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-59923",
+   "products": ["fortiauthenticator"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 6.3 all; NVD [6.3.0,<=6.6.4]; data from 6.4.0, no 6.3",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-61848",
+   "products": ["fortimanager", "fortianalyzer", "fortianalyzer-bigdata"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "FortiManager and FortiAnalyzer: description 7.6.0-7.6.4, 7.4.0-7.4.8, 7.2 and 7.0 all; NVD [7.6.0,<7.6.5] [7.0.0,<7.4.9]; data 7.6.0-<=7.6.3. FortiAnalyzer-BigData: description 7.6.0-7.6.1, 7.4.0-7.4.5; NVD not analysed; data 7.6.0-<=7.6.1",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-62826",
+   "products": ["fortios"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.0-7.6.4; NVD [7.2.0,<7.6.5]; data 7.6.0-<=7.6.2",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-64155",
+   "products": ["fortisiem"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.1.0-7.1.8, 7.0.0-7.0.4, 6.7.0-6.7.10; NVD [6.7.0,<7.1.9]; data single points 7.1.8, 7.0.4, 6.7.10",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-67862",
+   "products": ["fortios"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.0-7.6.2, 7.4.0-7.4.7; NVD [7.6.0,<7.6.3] [7.4.0,<7.4.8]; data <=7.6.1, <=7.4.6",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-68649",
+   "products": ["fortimanager-cloud", "fortianalyzer-cloud"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.0-7.6.4, 7.4.0-7.4.7, 7.2 and 7.0 all; NVD [7.6.0,<7.6.5] [7.0.0,<7.4.8]; data FortiManager Cloud 7.6.2-<=7.6.4, 7.4.1-<=7.4.7; FortiAnalyzer Cloud 7.6.2, 7.4.1-<=7.4.7",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2026-23707",
+   "products": ["fortimanager", "fortianalyzer", "fortianalyzer-cloud"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description FortiManager 7.4.0-7.4.6, 7.2 all; FortiAnalyzer 7.4.0-7.4.7, 7.2 all; FortiAnalyzer Cloud 7.4.1-7.4.7, 7.2.1-7.2.11; NVD not analysed; data 7.6 only",
+   "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2026-39812",
+   "products": ["fortisandbox"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 5.0.0-5.0.5; NVD [5.0.0,<5.0.6]; data 5.0.0-<=5.0.4",
+   "reviewed": "2026-12-16"
+  }
+ ]
+}

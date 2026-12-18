@@ -1,0 +1,2486 @@
+{
+ "vendor": {
+  "slug": "cisco",
+  "name": "Cisco",
+  "profile": "cisco",
+  "status": "pilot",
+  "vendor_strings": [
+   "Cisco"
+  ],
+  "filed_by": [
+   "psirt@cisco.com",
+   "disclosure@vulncheck.com"
+  ],
+  "own_filers": [
+   "psirt@cisco.com"
+  ],
+  "own_filer_org_ids": [
+   "d1c1063e-7a18-46af-9102-31f8928bc633"
+  ],
+  "own_filers_reviewed": false,
+  "hosts": [
+   "www.cisco.com"
+  ],
+  "hardware_eol_url": "https://www.cisco.com/c/en/us/products/eos-eol-listing.html"
+ },
+ "products": [
+  {
+   "slug": "cisco-open-source-snort3",
+   "name": "Cisco Open Source Snort3",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Open Source Snort3"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 13,
+    "version_examples": [
+     "3.1.2.0",
+     "3.1.3.0",
+     "3.12.2.0"
+    ]
+   },
+   "version_pattern": "^3\\.\\d{1,2}\\.\\d{1,3}\\.\\d{1,2}$",
+   "version_hint": "Four-part Snort 3 version, for example 3.1.2.0.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-secure-firewall-threat-defense-ftd-software",
+   "name": "Cisco Secure Firewall Threat Defense (FTD) Software",
+   "kind": "os",
+   "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}(\\.\\d{1,3})?$",
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Firewall Threat Defense (FTD) Software"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Firepower Threat Defense Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 13,
+    "version_examples": [
+     "7.0.0",
+     "7.0.0.1",
+     "7.2.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "7.7",
+     "eol_date": "2027-09-29",
+     "status": "supported",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "7.3",
+     "eol_date": "2026-05-18",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "7.2",
+     "eol_date": "2026-11-18",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "7.1",
+     "eol_date": "2024-12-21",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "7.0",
+     "eol_date": "2026-11-18",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.7",
+     "eol_date": "2022-07-09",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.6",
+     "eol_date": "2023-03-02",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.5",
+     "eol_date": "2021-06-22",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.4",
+     "eol_date": "2024-02-27",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.3",
+     "eol_date": "2021-04-30",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.2",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.1",
+     "eol_date": "2021-05-22",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.0",
+     "eol_date": "2018-11-10",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/threat-defense-compatibility.html",
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-nx-os-software",
+   "name": "Cisco NX-OS Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco NX-OS Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 13,
+    "version_examples": [
+     "8.2(5)",
+     "7.3(5)D1(1)",
+     "9.3(2)"
+    ]
+   },
+   "version_pattern": "^[1-9]\\d?\\.(?:0|[1-9]\\d?)\\((?:0|[1-9]\\d?)[a-z]?\\)(?:[A-Z]{1,2}(?:[1-9]\\d?)?\\((?:0|[1-9]\\d?)(?:\\.[1-9]\\d?)?[a-z]?\\))?$",
+   "version_hint": "As show version prints it, with brackets and train letters, for example 9.3(7a) or 7.0(3)I7(5a). Leave off a trailing F or M, as in 10.3(3)F.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-utd-snort-ips-engine-software",
+   "name": "Cisco UTD SNORT IPS Engine Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco UTD SNORT IPS Engine Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 11,
+    "version_examples": [
+     "3.17.1S",
+     "16.12.3",
+     "17.12.1a"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-unified-communications-manager",
+   "name": "Cisco Unified Communications Manager",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Unified Communications Manager"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 10,
+    "version_examples": [
+     "14",
+     "14SU1"
+    ]
+   },
+   "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?)$",
+   "version_hint": "Release name, no spaces, for example 15SU2, 14SU4a or 12.5(1)SU7a. Not a build number such as 15.0.1.13010-1: find the name in the release notes or download page. On an ES build, check the advisory.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-telepresence-video-communication-server-vcs-expressway",
+   "name": "Cisco TelePresence Video Communication Server (VCS) Expressway",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco TelePresence Video Communication Server (VCS) Expressway"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 10,
+    "version_examples": [
+     "X8.11.2",
+     "X8.6"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-emergency-responder",
+   "name": "Cisco Emergency Responder",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Emergency Responder"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 8,
+    "version_examples": [
+     "14",
+     "14SU1"
+    ]
+   },
+   "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.5\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?|11\\.0\\(\\d[a-z]?\\)|1[0-2]\\.0\\(1\\))$",
+   "version_hint": "Release name as Cisco lists it, no spaces, for example 15SU2, 14SU3a or 12.5(1)SU8. A build number is not accepted. 12.0(1) SU releases cannot be checked yet.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-unified-communications-manager-im-and-presence-service",
+   "name": "Cisco Unified Communications Manager IM and Presence Service",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Unified Communications Manager IM and Presence Service"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 8,
+    "version_examples": [
+     "14",
+     "14SU1"
+    ]
+   },
+   "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?)$",
+   "version_hint": "Release name, no spaces, for example 15SU1, 14SU2a or 11.5(1)SU3a. Not a build number: find the name in the release notes or download page for that build.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-unity-connection",
+   "name": "Cisco Unity Connection",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Unity Connection"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 8,
+    "version_examples": [
+     "14",
+     "14SU1"
+    ]
+   },
+   "version_pattern": "^(?:1[4-9](?:SU[1-9]\\d?[a-z]?)?|1[0-2]\\.[05]\\(\\d[a-z]?\\)(?:SU[1-9]\\d?[a-z]?)?)$",
+   "version_hint": "Release name, no spaces, for example 15SU3, 14SU3a or 12.5(1)SU8a. Not a build number: find the name in the release notes or download page for that build.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-license-on-prem",
+   "name": "Cisco License On-Prem",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco License On-Prem"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Smart Software Manager On-Prem"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 8,
+    "version_examples": [
+     "7-202001",
+     "1.1"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-nx-os-system-software-in-aci-mode",
+   "name": "Cisco NX-OS System Software in ACI Mode",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco NX-OS System Software in ACI Mode"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "15.2(1g)",
+     "15.2(2e)"
+    ]
+   },
+   "version_pattern": "^\\d{2}\\.\\d\\((?:0|[1-9]\\d?)[a-z]\\)$",
+   "version_hint": "Switch release with its letter, for example 15.2(1g) or 16.0(5h); not the APIC release (5.2(1g)).",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-unified-computing-system-managed",
+   "name": "Cisco Unified Computing System (Managed)",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Unified Computing System (Managed)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "4.0(1a)",
+     "4.1(1d)",
+     "4.1(1a)"
+    ]
+   },
+   "version_pattern": "^\\d\\.\\d\\((?:0|[1-9]\\d?)[a-z]\\)$",
+   "version_hint": "UCS Manager release with its letter, for example 4.2(3d). Leave off a bundle letter after the bracket.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-campus-gateway-software",
+   "name": "Cisco Campus Gateway Software",
+   "kind": null,
+   "reviewed": false,
+   "partial_exact_lists": true,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Campus Gateway Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "CG 33.1.3"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-meraki-mr-wireless-access-points-software",
+   "name": "Cisco Meraki MR Wireless Access Points Software",
+   "kind": "firmware",
+   "reviewed": false,
+   "partial_exact_lists": true,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Meraki MR Wireless Access Points Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "MR 33.1.2",
+     "MR 30.6"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-meraki-mv-firmware",
+   "name": "Cisco Meraki MV Firmware",
+   "kind": null,
+   "reviewed": false,
+   "partial_exact_lists": true,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Meraki MV Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "4.20",
+     "5.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-meraki-mx-firmware",
+   "name": "Cisco Meraki MX Firmware",
+   "kind": "firmware",
+   "reviewed": false,
+   "partial_exact_lists": true,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Meraki MX Firmware"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "16.2",
+     "16.3"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-roomos-software",
+   "name": "Cisco RoomOS Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco RoomOS Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "RoomOS 10.11.2.2",
+     "RoomOS 10.15.2.2"
+    ]
+   },
+   "version_pattern": "^RoomOS \\d{1,2}\\.(?:0|[1-9]\\d?)\\.(?:0|[1-9]\\d?)\\.(?:0|[1-9]\\d?)$",
+   "version_hint": "With the RoomOS prefix and four numbers, for example RoomOS 11.5.2.4. Leave off the build hash. On a 10.19 step-upgrade image, check the advisory.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-cyber-vision",
+   "name": "Cisco Cyber Vision",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Cyber Vision"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 5,
+    "version_examples": [
+     "3.0.0",
+     "3.0.2"
+    ]
+   },
+   "version_pattern": "^[3-9]\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part release, for example 4.2.6 or 5.0.0.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-application-policy-infrastructure-controller-apic",
+   "name": "Cisco Application Policy Infrastructure Controller (APIC)",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Application Policy Infrastructure Controller (APIC)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 5,
+    "version_examples": [
+     "5.3(1d)",
+     "5.3(2a)",
+     "5.2(1g)"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-identity-services-engine-software",
+   "name": "Cisco Identity Services Engine Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Identity Services Engine Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "3.1.0",
+     "3.1.0 p1"
+    ]
+   },
+   "version_pattern": "^(?:(?:2\\.7|3\\.[01])\\.0(?: [pP][1-9]\\d?)?|3\\.2\\.0(?: [pP][1-7])?|3\\.2 [Pp]atch (?:[89]|1\\d)|(?:3\\.[3-9]|[4-9]\\.\\d)\\.0|(?:3\\.[3-9]|[4-9]\\.\\d) [Pp]atch [1-9]\\d?)$",
+   "version_hint": "Release 3.3 and later, and 3.2 Patch 8 and later, as Cisco writes them: 3.3.0, 3.3 Patch 2, 3.2 Patch 8. Earlier releases: type 3.1.0 p4 or 3.2.0 p7. Not the build number.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-ise-passive-identity-connector",
+   "name": "Cisco ISE Passive Identity Connector",
+   "kind": null,
+   "reviewed": false,
+   "partial_exact_lists": true,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco ISE Passive Identity Connector"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "3.2.0",
+     "3.1.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-catalyst-center",
+   "name": "Cisco Catalyst Center",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Catalyst Center"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Digital Network Architecture Center (DNA Center)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.3.7.0-VA",
+     "2.3.7.5-VA"
+    ]
+   },
+   "version_pattern": "^(?:2\\.\\d\\.\\d{1,2}\\.\\d{1,2}|3\\.\\d\\.\\d{1,2}(?:\\.\\d{1,2})?)$",
+   "version_hint": "Release as the About page shows it, for example 2.3.7.6 or 3.1.5. Leave off -VA, -AIRGAP or hotfix suffixes; a record that lists only -VA builds shows as unverified.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-secure-firewall-management-center-fmc",
+   "name": "Cisco Secure Firewall Management Center (FMC)",
+   "kind": "os",
+   "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}(\\.\\d{1,3})?$",
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Firewall Management Center (FMC)"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Firepower Management Center"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.0.0",
+     "7.0.0.1"
+    ]
+   },
+   "trains": [
+    {
+     "train": "7.7",
+     "eol_date": "2027-09-29",
+     "status": "supported",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "7.3",
+     "eol_date": "2026-05-18",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "7.2",
+     "eol_date": "2026-11-18",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "7.1",
+     "eol_date": "2024-12-21",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "7.0",
+     "eol_date": "2026-11-18",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.7",
+     "eol_date": "2022-07-09",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.6",
+     "eol_date": "2023-03-02",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.5",
+     "eol_date": "2021-06-22",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.4",
+     "eol_date": "2024-02-27",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.3",
+     "eol_date": "2021-04-30",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.2",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.1",
+     "eol_date": "2021-05-22",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "6.0",
+     "eol_date": "2018-11-10",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "5.4",
+     "eol_date": "2018-11-10",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "5.3",
+     "eol_date": "2016-07-30",
+     "status": "end_of_life",
+     "source_url": "https://www.cisco.com/c/en/us/td/docs/security/secure-firewall/compatibility/management-center-compatibility.html",
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-unified-computing-system-central-software",
+   "name": "Cisco Unified Computing System Central Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Unified Computing System Central Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.0(1e)",
+     "2.0(1a)"
+    ]
+   },
+   "version_pattern": "^\\d\\.\\d\\(\\d[a-z]\\)$",
+   "version_hint": "UCS Central release with its letter, for example 2.0(1e).",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-umbrella-insights-virtual-appliance",
+   "name": "Cisco Umbrella Insights Virtual Appliance",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Umbrella Insights Virtual Appliance"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.6.0",
+     "2.5.6"
+    ]
+   },
+   "version_pattern": "^\\d\\.\\d{1,2}(?:\\.\\d{1,2})?$",
+   "version_hint": "Release as the Umbrella dashboard shows it, for example 2.5.6 or 2.7.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-ios-xr-software",
+   "name": "Cisco IOS XR Software",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco IOS XR Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.0.1",
+     "7.1.1"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-secure-firewall-adaptive-security-appliance-asa-software",
+   "name": "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software",
+   "kind": "os",
+   "reviewed": false,
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}(\\.\\d{1,3})?$",
+   "version_hint": "Dotted form, for example 9.16.4.19. If the device shows 9.16(4)19 or 9.16(4.19), type 9.16.4.19 and keep the build number.",
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Firewall Adaptive Security Appliance (ASA) Software"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Adaptive Security Appliance (ASA) Software"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Adaptive Security Appliance unknown"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "9.16.1",
+     "9.16.1.28"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-finesse",
+   "name": "Cisco Finesse",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Finesse"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "12.6(1)",
+     "12.6(1)ES1"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-secure-email",
+   "name": "Cisco Secure Email",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Email"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "14.0.0-698",
+     "13.5.1-277"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-ios-xe-software",
+   "name": "Cisco IOS XE Software",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco IOS XE Software"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco IOS XE"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 99,
+    "version_examples": [
+     "17.3.1",
+     "17.3.1a"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-ios-software",
+   "name": "Cisco IOS Software",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "IOS"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco IOS"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 38,
+    "version_examples": [
+     "15.2(7)E7",
+     "15.2(8)E3"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-catalyst-sd-wan-manager",
+   "name": "Cisco Catalyst SD-WAN Manager",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Catalyst SD-WAN Manager"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 46,
+    "version_examples": [
+     "20.1.12",
+     "19.2.1"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-catalyst-sd-wan-controller",
+   "name": "Cisco Catalyst SD-WAN Controller",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Catalyst SD-WAN Controller"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": [
+     "20.6.4",
+     "20.9.2"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-small-business-rv-series-router-firmware",
+   "name": "Cisco Small Business RV Series Routers",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Small Business RV Series Router Firmware"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco RV132W and RV134W"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 24,
+    "version_examples": [
+     "4.0.2.08-tm",
+     "4.2.3.08"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-secure-access-control-system",
+   "name": "Cisco Secure Access Control System",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Access Control System"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-nexus-dashboard",
+   "name": "Cisco Nexus Dashboard",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Nexus Dashboard"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "2.1(1d)",
+     "2.1(1e)"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-prime-infrastructure",
+   "name": "Cisco Prime Infrastructure",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Prime Infrastructure"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "3.6.0",
+     "3.7.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-data-center-network-manager",
+   "name": "Cisco Data Center Network Manager",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Data Center Network Manager"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 15,
+    "version_examples": [
+     "11.2(1)",
+     "7.0(2)"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-secure-email-and-web-manager",
+   "name": "Cisco Secure Email and Web Manager",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Email and Web Manager"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco IronPort Security Management Appliance"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 14,
+    "version_examples": [
+     "13.6.2-023",
+     "13.6.2-078"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-secure-web-appliance",
+   "name": "Cisco Secure Web Appliance",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Secure Web Appliance"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 10,
+    "version_examples": [
+     "11.8.0-453",
+     "12.5.3-002"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-sd-wan-vedge",
+   "name": "Cisco SD-WAN vEdge Routers",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco SD-WAN vEdge Router"
+    },
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco SD-WAN vEdge Cloud"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "20.3.1",
+     "20.3.2"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-business-wireless-access-point-software",
+   "name": "Cisco Business Wireless Access Point Software",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Business Wireless Access Point Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 5,
+    "version_examples": [
+     "1.0.0.3",
+     "1.0.0.4"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-fxos",
+   "name": "Cisco Firepower Extensible Operating System (FXOS)",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Firepower Extensible Operating System (FXOS)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "2.3.1.99",
+     "2.3.1.56"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-aironet-access-point-software",
+   "name": "Cisco Aironet Access Point Software",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Aironet Access Point Software"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "8.2.100.0",
+     "8.2.130.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-industrial-ethernet-switches",
+   "name": "Cisco Industrial Ethernet Switches",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Industrial Ethernet Switches"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "1.1",
+     "1.2"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-small-business-smart-and-managed-switches",
+   "name": "Cisco Small Business Smart and Managed Switches",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Small Business Smart and Managed Switches"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "2.5.9.54",
+     "2.5.9.55"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "cisco-wireless-lan-controller",
+   "name": "Cisco Wireless LAN Controller (AireOS)",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Wireless LAN Controller (WLC)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "8.10.112.0",
+     "8.8.120.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Client",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Endpoint",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Jabber for Android",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Contact Center Express",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Computing System (Standalone)",
+   "reason": "server hardware (UCS) (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Evolved Programmable Network Manager (EPNM)",
+   "reason": "Service-provider network manager, not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Computing System E-Series Software (UCSE)",
+   "reason": "server blades (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Webex Meetings",
+   "reason": "collaboration/SaaS (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Enterprise NFV Infrastructure Software",
+   "reason": "NFV host (hypervisor platform on ENCS/UCS); a server, not edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Session Initiation Protocol (SIP) Software",
+   "reason": "Cisco IP phone SIP firmware; a voice endpoint (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco TelePresence Endpoint Software (TC/CE)",
+   "reason": "video endpoints (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Enterprise Chat and Email",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Intelligence Center",
+   "reason": "contact centre reporting (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Analog Telephone Adaptor (ATA) Software",
+   "reason": "voice adaptor, UC (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Contact Center Enterprise",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Packaged Contact Center Enterprise",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Workload",
+   "reason": "data-centre workload agents (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Network Services Orchestrator",
+   "reason": "SP/enterprise automation platform (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco BroadWorks",
+   "reason": "Contact-centre / collaboration / UC suite or cloud SaaS; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco IP Phones with Multiplatform Firmware",
+   "reason": "Voice/video endpoints or UC component, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "ClamAV",
+   "reason": "open-source antivirus (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Network Analytics",
+   "reason": "analytics server (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Crosswork Planning",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco TelePresence Management Suite (TMS)",
+   "reason": "Voice/video endpoints or UC component, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Webex Teams",
+   "reason": "collaboration app (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ThousandEyes Enterprise Agent",
+   "reason": "host agent/SaaS (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Small Business IP Phones",
+   "reason": "Voice/video endpoints or UC component, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Crosswork Network Change Automation",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco AppDynamics",
+   "reason": "APM SaaS/server (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Meeting Management",
+   "reason": "collaboration (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco PhoneOS",
+   "reason": "Voice/video endpoints or UC component, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Virtualized Voice Browser",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco SocialMiner",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Common Services Platform Collector Software",
+   "reason": "SP collector (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Duo",
+   "reason": "Cloud service, analytics/monitoring/identity SaaS or private-cloud appliance for endpoint/security tooling; not edge gear a user versions (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco IoT Field Network Director (IoT-FND)",
+   "reason": "IoT/utility field network manager; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Redundancy Configuration Manager",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco HyperFlex HX Data Platform",
+   "reason": "hyperconverged servers (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco AnyConnect Secure Mobility Client",
+   "reason": "Old name of Cisco Secure Client, an endpoint VPN client; K-CATALOG scope:endpoint-apps rules it out of scope with out-of-scope aliases (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Prime Collaboration Deployment",
+   "reason": "Contact-centre / collaboration / UC suite or cloud SaaS; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ThousandEyes Endpoint Agent",
+   "reason": "endpoint agent (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ConfD Basic",
+   "reason": "embedded dev framework, not a device (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Industrial Network Director",
+   "reason": "Industrial (OT) network management; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Contact Center Management Portal",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ConfD",
+   "reason": "dev framework (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Smart License Utility",
+   "reason": "Windows utility (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco DNA Spaces Connector",
+   "reason": "SaaS connector (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Intersight Virtual Appliance",
+   "reason": "server mgmt SaaS (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Webex App",
+   "reason": "Contact-centre / collaboration / UC suite or cloud SaaS; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ASR 5000 Series Software",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Slido",
+   "reason": "Contact-centre / collaboration / UC suite or cloud SaaS; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Duo Authentication Proxy",
+   "reason": "MFA proxy on servers (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Intelligent Node Manager",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Endpoint Private Cloud Administration Portal",
+   "reason": "Console for Cisco Secure Endpoint, which K-CATALOG rules out of scope (endpoint security) (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Carrier Packet Transport",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco ThousandEyes Recorder Application",
+   "reason": "SaaS component (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Unified Intelligent Contact Management Enterprise",
+   "reason": "contact centre (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Meraki Systems Manager Agent",
+   "reason": "endpoint agent (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco IP phone",
+   "reason": "Voice/video endpoints or UC component, not edge network gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Secure Endpoint Private Cloud Console",
+   "reason": "Console for Cisco Secure Endpoint, which K-CATALOG rules out of scope (endpoint security) (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Duo Authentication for Epic",
+   "reason": "Cloud service, analytics/monitoring/identity SaaS or private-cloud appliance for endpoint/security tooling; not edge gear a user versions (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Ultra Gateway Platform",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Prime Access Registrar",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Intelligent Node Software",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Virtual Topology System (VTS)",
+   "reason": "Service-provider / carrier or developer infrastructure; not small-org edge gear (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Terminal Services Agent",
+   "reason": "Windows host agent (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Modeling Labs",
+   "reason": "Cloud service, analytics/monitoring/identity SaaS or private-cloud appliance for endpoint/security tooling; not edge gear a user versions (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Webex Contact Center",
+   "reason": "Contact-centre / collaboration / UC suite or cloud SaaS; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "cisco",
+   "product": "openh264",
+   "reason": "codec library; lowercase vendor irrelevant (U2.4 aliases panel 2026-12-08)"
+  }
+ ],
+ "kev_attributions": [
+  {
+   "cve_id": "CVE-2004-1464",
+   "assigner_org_id": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-ios-software"
+   ],
+   "basis": "Cisco IOS",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2008-4128",
+   "assigner_org_id": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-ios-software"
+   ],
+   "basis": "Cisco IOS",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2009-2055",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-ios-xr-software"
+   ],
+   "basis": "Cisco IOS XR",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2010-3035",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-ios-xr-software"
+   ],
+   "basis": "Cisco IOS XR",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2014-2120",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-secure-firewall-adaptive-security-appliance-asa-software"
+   ],
+   "basis": "Cisco Adaptive Security Appliance (ASA)",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2015-0666",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-data-center-network-manager"
+   ],
+   "basis": "Cisco Prime Data Center Network Manager (DCNM)",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2016-6366",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-secure-firewall-adaptive-security-appliance-asa-software"
+   ],
+   "basis": "Cisco Adaptive Security Appliance (ASA)",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2016-6367",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-secure-firewall-adaptive-security-appliance-asa-software"
+   ],
+   "basis": "Cisco Adaptive Security Appliance (ASA)",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2016-6415",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software",
+    "cisco-ios-xr-software"
+   ],
+   "basis": "Cisco IOS, IOS XR, and IOS XE",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-3881",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE Software",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-6627",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and Cisco IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-6663",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-6739",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "IntelliShield",
+   "cna_product": "Universal Product",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-12237",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2017-12240",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0151",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0155",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco Catalyst 4500 Series Switches and Cisco Catalyst 4500-X Series Switches",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0156",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS Software and Cisco IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0158",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS Software and Cisco IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0159",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS Software and Cisco IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0167",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS, IOS XE, and IOS XR",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software",
+    "cisco-ios-xr-software"
+   ],
+   "basis": "Cisco IOS, XR, and XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0171",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0172",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0173",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS and IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0174",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS and IOS XE",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software"
+   ],
+   "basis": "Cisco IOS XE Software",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2018-0175",
+   "assigner_org_id": "d1c1063e-7a18-46af-9102-31f8928bc633",
+   "cna_vendor": "n/a",
+   "cna_product": "Cisco IOS, IOS XE, and IOS XR",
+   "products": [
+    "cisco-ios-software",
+    "cisco-ios-xe-software",
+    "cisco-ios-xr-software"
+   ],
+   "basis": "Cisco IOS, XR, and XE Software",
+   "reviewed": "2026-12-14"
+  }
+ ]
+}

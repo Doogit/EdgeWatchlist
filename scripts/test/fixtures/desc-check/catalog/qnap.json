@@ -1,0 +1,1088 @@
+{
+ "vendor": {
+  "slug": "qnap",
+  "name": "QNAP",
+  "profile": "qnap",
+  "status": "pilot",
+  "vendor_strings": [
+   "QNAP Systems Inc."
+  ],
+  "filed_by": [
+   "security@qnapsecurity.com.tw"
+  ],
+  "own_filers": [
+   "security@qnapsecurity.com.tw"
+  ],
+  "own_filer_org_ids": [
+   "2fd009eb-170a-4625-932b-17a53af1051f"
+  ],
+  "own_filers_reviewed": false,
+  "hosts": [
+   "www.qnap.com"
+  ]
+ },
+ "products": [
+  {
+   "slug": "qsync-central",
+   "name": "Qsync Central",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Qsync Central"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "5.0.0.4",
+     "5.0.0.7",
+     "5.1.0.3"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}(_\\d{8})?$",
+   "version_hint": "Four-part version from App Center, for example 5.0.0.4; keep a _YYYYMMDD suffix if App Center shows one",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "video-station",
+   "name": "Video Station",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Video Station"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "5.8.5",
+     "5.8.8"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part version from App Center, for example 5.8.8",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "notes-station-3",
+   "name": "Notes Station 3",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Notes Station 3"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": [
+     "3.9.11",
+     "3.9.12"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part version from App Center, for example 3.9.12",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qurouter",
+   "name": "QuRouter",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuRouter"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "2.7.2.113",
+     "2.6.4.001"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "Four-part firmware version, for example 2.7.2.113 (keep leading zeros such as 2.6.4.001 or drop them, both work)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "file-station-5",
+   "name": "File Station 5",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "File Station 5"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "5.5.6.5243"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,4}$",
+   "version_hint": "Four-part version, for example 5.5.6.5243",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "download-station",
+   "name": "Download Station",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Download Station"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "5.10.2.313",
+     "5.11.3.322",
+     "5.10.1.312"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,4}$",
+   "version_hint": "Four-part version from App Center, for example 5.11.3.322",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "hybrid-backup-sync",
+   "name": "Hybrid Backup Sync",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Hybrid Backup Sync"
+    },
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "HBS 3 Hybrid Backup Sync"
+    },
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "HBS 3"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "26.4.0.521",
+     "26.4.1.563"
+    ]
+   },
+   "version_pattern": "^[vV]?(?:(?:3|16)\\.0\\.\\d{4,6}|\\d{2}\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,4})$",
+   "version_hint": "Version from App Center, for example 26.4.1.563; older HBS 3 builds such as 16.0.0415 are accepted (a leading v is fine)",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "hybriddesk-station",
+   "name": "HybridDesk Station",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "HybridDesk Station"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "4.2.22",
+     "4.2.23",
+     "4.3.4"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part version from App Center, for example 4.3.4",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qumagie",
+   "name": "QuMagie",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuMagie"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "2.9.1",
+     "2.9.2"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part version from App Center, for example 2.9.2",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "network-virtual-switch",
+   "name": "Network & Virtual Switch",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Network & Virtual Switch"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "QTS 5.1.8.2823 build 20240712",
+     "QTS 5.2.1.2930 build 20241025"
+    ]
+   },
+   "version_pattern": "^(?:QTS |QuTS hero h|QuTS cloud c)\\d\\.\\d\\.\\d{1,2}\\.\\d{4}(?: build \\d{8})?$",
+   "version_hint": "NAS firmware version with its OS name, for example QTS 5.2.1.2930 build 20241025, QuTS hero h5.2.1.2929 or QuTS cloud c5.2.3.3006 (build optional). Write QuTS cloud as two words. Not the app version.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qcalagent",
+   "name": "QcalAgent",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QcalAgent"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.1.10"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part version from App Center, for example 1.1.10",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "smedio-dtcp-move",
+   "name": "sMedio DTCP MOVE",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "sMedio DTCP MOVE"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.4.5"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part version from App Center, for example 1.4.5",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "quftp-service",
+   "name": "QuFTP Service",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuFTP Service"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "1.4.6",
+     "1.5.5"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$",
+   "version_hint": "Three-part version from App Center, for example 1.6.5",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qsirch",
+   "name": "Qsirch",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Qsirch"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.0.3.0"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}(\\.\\d{1,3})?$",
+   "version_hint": "Version from App Center, for example 7.0.3.0",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "virtualization-station",
+   "name": "Virtualization Station",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Virtualization Station"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "4.1.1.130"
+    ]
+   },
+   "version_pattern": "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,4}$",
+   "version_hint": "Four-part version from App Center, for example 4.1.1.130",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qts",
+   "name": "QTS",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QTS"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 199,
+    "version_examples": [
+     "5.2.0",
+     "4.3.4"
+    ]
+   },
+   "version_pattern": "^QTS 5\\.2\\.(?:0\\.(?:28[5-9]|29\\d)\\d|[1-9]\\d?\\.\\d{4})(?: build \\d{8})?$",
+   "version_hint": "QTS version with the \"QTS \" prefix, e.g. QTS 5.2.6.3195 build 20250715 (build optional). Only QTS 5.2 from 5.2.0.2850 on is accepted; 5.1, 5.0, 4.5 and early 5.2.0 builds show as unverified.",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "quts-hero",
+   "name": "QuTS hero",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuTS hero"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 191,
+    "version_examples": [
+     "h5.2.0",
+     "h5.3.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qutscloud",
+   "name": "QuTScloud",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuTScloud"
+    },
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuTS cloud"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 43,
+    "version_examples": [
+     "c5.0.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qes",
+   "name": "QES",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QES"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.2.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "photo-station",
+   "name": "Photo Station",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Photo Station"
+    },
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QNAP NAS devices running Photo Station"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 10,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qulog-center",
+   "name": "QuLog Center",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuLog Center"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 7,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "license-center",
+   "name": "QNAP License Center",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "License Center"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "1.9.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "media-streaming-add-on",
+   "name": "Media Streaming add-on",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Media Streaming add-on"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qunetswitch",
+   "name": "QuNetSwitch",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuNetSwitch"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qufirewall",
+   "name": "QuFirewall",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QuFirewall"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qnap-helpdesk",
+   "name": "QNAP Helpdesk",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Helpdesk"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "notification-center",
+   "name": "QNAP Notification Center",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Notification Center"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "1.10.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "mars-multi-application-recovery-service",
+   "name": "MARS (Multi-Application Recovery Service)",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "MARS (Multi-Application Recovery Service)"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "myqnapcloud",
+   "name": "myQNAPcloud",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "myQNAPcloud"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "qfiling",
+   "name": "Qfiling",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Qfiling"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "malware-remover",
+   "name": "Malware Remover",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Malware Remover"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "music-station",
+   "name": "Music Station",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Music Station"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": []
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "Qsync for Mac",
+   "reason": "Desktop/mobile client app; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "QVPN Device Client for Mac",
+   "reason": "desktop client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "Qfinder Pro Mac",
+   "reason": "desktop utility (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "QVPN Windows",
+   "reason": "desktop client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "NetBak Replicator",
+   "reason": "Desktop/mobile client app; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "QNAP Authenticator",
+   "reason": "Desktop/mobile client app; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "QNAP Systems Inc.",
+   "product": "QVR Smart Client",
+   "reason": "desktop client (U2.4 aliases panel 2026-12-08)"
+  }
+ ],
+ "kev_attributions": [
+  {
+   "cve_id": "CVE-2019-7193",
+   "assigner_org_id": "2fd009eb-170a-4625-932b-17a53af1051f",
+   "cna_vendor": "n/a",
+   "cna_product": "QNAP NAS devices",
+   "products": [
+    "qts"
+   ],
+   "basis": "QNAP QTS",
+   "reviewed": "2026-12-14"
+  }
+ ]
+}
