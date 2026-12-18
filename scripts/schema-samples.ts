@@ -25,7 +25,7 @@ import { evaluate } from "../packages/matcher/src/evaluate.ts";
 import { normalizeEntry } from "../packages/matcher/src/normalize.ts";
 import { buildSafeVersionTable } from "../packages/matcher/src/safe-versions.ts";
 import type { SafeVersionRow } from "../packages/matcher/src/safe-versions.ts";
-import type { CnaAffected, Rule } from "../packages/matcher/src/types.ts";
+import type { CnaAffected, NormalizedEntry, Verdict } from "../packages/matcher/src/types.ts";
 import { RULES_FORMAT } from "../packages/matcher/src/version.ts";
 import { type Catalog, type EntryRow, parseRecord } from "../supabase/functions/ingest-cves/parse.ts";
 
@@ -348,10 +348,32 @@ function catalogSample(files: CatalogFile[]): Obj {
   return { schema_version: SAMPLE_VERSION, coverage: COVERAGE, vendors };
 }
 
-// Fix hint (ARCHITECTURE 5.1): from the matching rule's upper bound; enumerated versions give none.
-function fixOf(rule: Rule | undefined): { kind: "first_fixed" | "later_than"; version: string } | null {
-  if (rule?.kind !== "range" || rule.hi === undefined) return null;
-  return { kind: rule.hiInclusive ? "later_than" : "first_fixed", version: rule.hi };
+const ANY_VERSION = "^.{1,64}$";
+
+/** The version just above `v`: its last run of digits plus one, width kept. Null when it has none. */
+function bump(v: string): string | null {
+  const m = /^(.*?)(\d+)(\D*)$/.exec(v);
+  if (!m) return null;
+  return `${m[1]}${(BigInt(m[2]) + 1n).toString().padStart(m[2].length, "0")}${m[3]}`;
+}
+
+// Fix hint (ARCHITECTURE 5.1): from the matching rule's upper bound, kept only when the matcher over all the
+// entries calls the bound (first_fixed) or the next version (later_than) not_affected. Mirrors the CLI's fixOf in
+// packages/cli/src/check.ts, which is not exported; this file does not import the CLI package.
+export function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): { kind: "first_fixed" | "later_than"; version: string } | null {
+  const r = v.rule;
+  if (v.status !== "affected" || !r || r.kind !== "range" || r.status !== "affected" || typeof r.hi !== "string") return null;
+  const kind = r.hiInclusive ? "later_than" : "first_fixed";
+  const probe = kind === "first_fixed" ? r.hi : bump(r.hi);
+  if (probe === null) return null;
+  try {
+    let s = evaluate(entries, { version: probe, versionPattern: pattern }).status;
+    // The next version after an inclusive bound is made up and may not fit the pattern: re-check under any short text.
+    if (s === "unverified" && kind === "later_than" && pattern !== null) s = evaluate(entries, { version: probe, versionPattern: ANY_VERSION }).status;
+    return s === "not_affected" ? { kind, version: r.hi } : null;
+  } catch {
+    return null;
+  }
 }
 
 function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj {
@@ -366,7 +388,7 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     if (v.status !== "affected" && v.status !== "unverified") continue;
     // The CSV row's tags: internet_facing "yes", criticality "high" (3).
     const pr = priority({ cve_id: c.id, status: v.status }, { internet_facing: true, criticality: 3 }, signals.get(c.id) ?? { status: "missing" });
-    const fix = fixOf(v.rule);
+    const fix = fixOf(v, c.entries, p.version_pattern ?? null);
     found.push({ pr, row: {
       line: DEVICE_LINE,
       client: DEVICE.client,
