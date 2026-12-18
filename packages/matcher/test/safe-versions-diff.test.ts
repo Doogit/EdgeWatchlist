@@ -1,7 +1,9 @@
 // Safe-versions CPU fix: old-versus-new differential check of buildSafeVersionTable, and a bound on its work.
 // The baseline is the vendored snapshot in fixtures/sv-matcher (origin/main e6fb956). The change only caches an
 // exact rule's cause per build, so it must move nothing: every input gives rows identical to the baseline's
-// (whole-row identity, stricter than "no clearer verdict"), or the same thrown error. No allow-list.
+// (whole-row identity, stricter than "no clearer verdict"), or the same thrown error. No allow-list. The later D-21
+// fix (a probe that a CVE mentioning the train leaves not_listed gives no version) moves only the pilot rows SVD-2
+// names, each from clear_from to no_fix; no row may move any other way.
 // nv7-diff.test.ts compares evaluate() only and never reaches this builder, hence this check.
 //
 // Inputs: generated tables (fixed seeds) that repeat exact values across CVEs and reach every status, clear_from
@@ -36,7 +38,9 @@ const run = (build: (i: SafeVersionInput) => SafeVersionRow[], inp: SafeVersionI
 };
 
 // Asserts src gives the baseline's outcome; returns the rows. Short messages first (a long deepEqual diff hides the row).
-function same(inp: SafeVersionInput, label: string): SafeVersionRow[] {
+// `moved` names the trains whose row the D-21 not_listed fix moves from clear_from to no_fix; every one must move
+// exactly so, and every other row stays identical.
+function same(inp: SafeVersionInput, label: string, moved: ReadonlySet<string> = new Set()): SafeVersionRow[] {
   const old = run(buildOld, inp);
   const now = run(buildNew, inp);
   if ("error" in old || "error" in now) {
@@ -44,10 +48,15 @@ function same(inp: SafeVersionInput, label: string): SafeVersionRow[] {
     return [];
   }
   assert.equal(now.rows.length, old.rows.length, `${label}: row count`);
+  const expected = old.rows.map((r) => {
+    if (!moved.has(r.train)) return r;
+    assert.equal(r.status, "clear_from", `${label}: train ${r.train} is listed as moved, but the baseline row is ${r.status}`);
+    return { ...r, lowest_clear: null, lowest_clear_kind: null, status: "no_fix" as const };
+  });
   for (let i = 0; i < old.rows.length; i++) {
-    assert.equal(JSON.stringify(now.rows[i]), JSON.stringify(old.rows[i]), `${label}: row ${i} (train ${old.rows[i].train})`);
+    assert.equal(JSON.stringify(now.rows[i]), JSON.stringify(expected[i]), `${label}: row ${i} (train ${old.rows[i].train})`);
   }
-  assert.deepEqual(now.rows, old.rows, label);
+  assert.deepEqual(now.rows, expected, label);
   return old.rows;
 }
 
@@ -184,7 +193,7 @@ interface PilotCve {
   affected: CnaAffected[];
 }
 
-test("(+) SVD-2: the 402 pilot records, per product with its catalog pattern, give rows identical to the baseline's", () => {
+test("(+) SVD-2: the 402 pilot records, per product with its catalog pattern, give rows identical to the baseline's, except the listed D-21 moves", () => {
   const pilot: PilotCve[] = JSON.parse(readFileSync(new URL("../fixtures/pilot-cves.json", import.meta.url), "utf8"));
   assert.equal(pilot.length, 402);
   const byProduct = new Map<string, { vendor: string; product: string; cves: NormalizedEntry[][] }>();
@@ -202,11 +211,19 @@ test("(+) SVD-2: the 402 pilot records, per product with its catalog pattern, gi
       byProduct.set(k, p);
     }
   }
+  // D-21 (not_listed is not safe): the only rows the fix moves, clear_from to no_fix. Each train's CVEs all mention
+  // it and all have default unknown, so the versions above the given one are not listed.
+  const MOVED = new Map<string, string[]>([
+    ["SonicWall / SMA1000", ["12.4", "12.5"]],
+    ["SonicWall / Global Management System (GMS)", ["9.5"]],
+    ["SonicWall / Network Security Manager (NSM)", ["4.3"]],
+  ]);
   let rows = 0;
   let clear = 0;
   for (const p of byProduct.values()) {
     const product = { id: p.product, vendor: p.vendor, versionPattern: catalogPattern(p.vendor, p.product) };
-    for (const r of same(input(product, p.cves), `${p.vendor} / ${p.product}`)) {
+    const label = `${p.vendor} / ${p.product}`;
+    for (const r of same(input(product, p.cves), label, new Set(MOVED.get(label)))) {
       rows++;
       if (r.status === "clear_from") clear++;
     }
