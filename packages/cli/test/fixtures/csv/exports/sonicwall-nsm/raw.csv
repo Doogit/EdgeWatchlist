@@ -1,0 +1,17 @@
+Tenant,Unit Name,Serial Number,Model,Firmware Version,HA Role,Status,Management IP
+Acme Dental,acme-tz370,FAKE-SNWL0020,TZ370,SonicOS 7.0.1-5145,,Up,198.51.100.20
+Acme Dental,acme-nsa2700-01,FAKE-SNWL0021,NSa 2700,SonicOS 7.0.1-5111,Primary,Up,198.51.100.21
+Acme Dental,acme-nsa2700-01,FAKE-SNWL0022,NSa 2700,SonicOS 7.0.1-5095,Secondary,Up,198.51.100.22
+Acme Dental,acme-sma210,FAKE-SNWL0023,SMA 210,SMA 10.2.1.9-41sv,,Up,198.51.100.23
+Birch Veterinary,birch-tz270,FAKE-SNWL0024,TZ270,SonicOS 7.0.1-5035,,Up,198.51.100.24
+Birch Veterinary,birch-tz350,FAKE-SNWL0025,TZ350,SonicOS Enhanced 6.5.4.12-101n,,Down,198.51.100.25
+Birch Veterinary,birch-tz300,FAKE-SNWL0026,TZ300,SonicOS Enhanced 6.5.4.4-44n,,Up,198.51.100.26
+Cedar Legal,cedar-nsa3700,FAKE-SNWL0027,NSa 3700,SonicOS 7.1.1-7058,Primary,Up,198.51.100.27
+Cedar Legal,cedar-nsa3700,FAKE-SNWL0028,NSa 3700,SonicOS 7.1.1-7058,Secondary,Up,198.51.100.28
+Cedar Legal,cedar-nsv270,FAKE-SNWL0029,NSv 270,SonicOS 7.0.1-5145,,Up,198.51.100.29
+Cedar Legal,cedar-sma410,FAKE-SNWL0030,SMA 410,SMA 10.2.0.7-34sv,,Up,198.51.100.30
+Cedar Legal,cedar-sma6210,FAKE-SNWL0031,SMA 6210,SMA 12.4.2-02804,,Up,198.51.100.31
+Dunmore Cafe,dunmore-soho,FAKE-SNWL0032,SOHO 250,SonicOS 7.0.1-5111,,Up,198.51.100.32
+Dunmore Cafe,dunmore-tz470,FAKE-SNWL0033,TZ470,SonicOS 7.1.3-7015,,Up,198.51.100.33
+Dunmore Cafe,dunmore-tz400,FAKE-SNWL0034,TZ400,SonicOS Enhanced 6.5.4.15-116n,,Offline,198.51.100.34
+Dunmore Cafe,dunmore-nsa2650,FAKE-SNWL0035,NSa 2650,,,Unknown,198.51.100.35
