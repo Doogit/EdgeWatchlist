@@ -5,7 +5,7 @@
 // contract the tests rely on: cve-helpers.ts.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -671,6 +671,155 @@ test("34 (-) EOL only for the trains the rules name (Q3): not a train between th
   assert.ok(!/not listed/i.test(textOf(incl)));
 });
 
+// ---------------------------------------------------------------- round 1 fixes
+
+/** The text of each `<li>` in a section, in order. */
+const items = (html: string, id: string): string[] => [...(section(html, id) ?? "").matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => textOf(m[1] as string));
+
+test("ORC-1 (-) CVE-2026-15409 (SonicWall SMA1000, default unknown): no 'fixed' text, each range keeps 'No fixed version listed'", async () => {
+  const rec = corpusRecord("CVE-2026-15409");
+  assert.equal(rec.affected[0]?.defaultStatus, "unknown", "the record leaves other versions unknown");
+  const html = await renderCve(corpusSync(["CVE-2026-15409"]), "/cve/CVE-2026-15409");
+  const fix = sectionText(html, "cve-fix") ?? "";
+  assert.ok(!/fixed/i.test(fix.replace(COPY.noFix, "")), `no fix claim: ${fix}`);
+  assert.equal(count(fix, COPY.noFix), 2, "one line per affected range");
+  assert.ok(noFix(textOf(html)));
+});
+
+test("ORC-1 (-) a not_listed probe is not a fix: default unknown, exclusive range, gives no 'fixed in'", async () => {
+  const html = await renderCve(fortiosSync("CVE-2026-90101", [entry([CLOSED], { default_status: "unknown" })]), "/cve/CVE-2026-90101");
+  const fix = sectionText(html, "cve-fix") ?? "";
+  assert.ok(!fix.includes("fixed in 7.2.11"), fix);
+  assert.ok(fix.includes("For versions from 7.2.0: No fixed version listed"), fix);
+});
+
+test("ORC-1 (+) a not_affected probe keeps the fix: default unknown with 7.2.11 and later stated unaffected", async () => {
+  const later = { ...range("7.2.11", undefined), status: "unaffected" };
+  const html = await renderCve(fortiosSync("CVE-2026-90102", [entry([CLOSED, later], { default_status: "unknown" })]), "/cve/CVE-2026-90102");
+  assert.ok((sectionText(html, "cve-fix") ?? "").includes("For versions from 7.2.0: fixed in 7.2.11"));
+});
+
+test("V1 (+) a readable product with only unaffected rules shows exactly 'No fixed version listed'", async () => {
+  const only = { ...range("7.2.11", undefined), status: "unaffected" };
+  const html = await renderCve(fortiosSync("CVE-2026-90103", [entry([only], { default_status: "affected" })]), "/cve/CVE-2026-90103");
+  assert.ok(!textOf(html).includes(COPY.unverified), "the product is readable");
+  assert.deepEqual(items(html, "cve-fix"), [COPY.noFix]);
+});
+
+test("V2 (-) a withdrawn record also listed under an unmapped product string still shows the withdrawn line", async () => {
+  const w = withdrawn();
+  const s = syncOf([["cisco", [vendorFile("cisco", [w], [{ product_raw: "Cisco Widget", cves: ["CVE-2026-20191"] }])]]]);
+  const text = textOf(await renderCve(s, "/cve/CVE-2026-20191"));
+  assert.ok(text.includes("This CVE was withdrawn by its CNA on 2026-11-25"), text.slice(0, 400));
+});
+
+test("V3 (+) fix lines name the qualifier: QNAP CVE-2026-22896 gives five distinct scoped lines, one per edition", async () => {
+  const html = await renderCve(corpusSync(["CVE-2026-22896"]), "/cve/CVE-2026-22896");
+  const lines = items(html, "cve-fix");
+  assert.equal(lines.length, 5, lines.join(" | "));
+  assert.equal(new Set(lines).size, 5, `no two lines read the same: ${lines.join(" | ")}`);
+  for (const q of ["QTS", "QuTS cloud", "QuTS hero"]) assert.ok(lines.some((l) => l.includes(`(${q})`)), `a line names ${q}`);
+});
+
+test("V3 (+) fix lines name the platforms: CVE-2026-13050 (WatchGuard) names Default, EUCC and T15/T35 as section 2 does", async () => {
+  const html = await renderCve(corpusSync(["CVE-2026-13050"]), "/cve/CVE-2026-13050");
+  const lines = items(html, "cve-fix");
+  for (const p of ["Default", "EUCC", "T15/T35"]) assert.ok(lines.some((l) => l.includes(`platforms: ${p}`)), `a fix line names platforms: ${p}`);
+  assert.ok(lines.every((l) => l.includes("platforms: ")), lines.join(" | "));
+});
+
+test("V3 (+) fix lines name the train prefix as the affected sentence does", async () => {
+  const html = await renderCve(fortiosSync("CVE-2026-90104", [entry([{ ...CLOSED, prefix: "7.2" }])]), "/cve/CVE-2026-90104");
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("in the 7.2 train"), "the affected sentence names it");
+  assert.ok(items(html, "cve-fix").every((l) => l.includes("in the 7.2 train")), items(html, "cve-fix").join(" | "));
+});
+
+test("V4 (+) a found CVE names the vendors whose data could not be checked (unverified, then unreadable)", async () => {
+  const unverified = corpusSync(["CVE-2026-104286"], { unverifiedVendors: new Map([["cisco", "its part set failed its hash check"]]) });
+  const html = await renderCve(unverified, "/cve/CVE-2026-104286");
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("FortiMail"), "the found block shows");
+  assert.match(textOf(html), /The data for cisco could not be checked/);
+  const unreadable = corpusSync(["CVE-2026-104286"]);
+  unreadable.vendors.set("sonicwall", [{ ...vendorFile("sonicwall", []), cves: "not a list" }]);
+  assert.match(textOf(await renderCve(unreadable, "/cve/CVE-2026-104286")), /The data for sonicwall could not be checked/);
+});
+
+test("V5 (+) a vendor block with only unmatched products gets its section 3 line beside a block with products", async () => {
+  const s = corpusSync(["CVE-2026-104286"]);
+  s.vendors.set("sonicwall", [vendorFile("sonicwall", [], [{ product_raw: "Sonic Widget", cves: ["CVE-2026-104286"] }])]);
+  const html = await renderCve(s, "/cve/CVE-2026-104286");
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("Sonic Widget"), "section 2 shows the unmatched product");
+  const fix = sectionText(html, "cve-fix") ?? "";
+  assert.ok(fix.includes("fixed after"), "FortiMail keeps its fix lines");
+  assert.ok(fix.includes(COPY.unverified), `the unmatched-only block has its line in section 3: ${fix}`);
+});
+
+test("F3 (-) escapeVisible shows blank letters and variation selectors; an astral code point prints as \\u{XXXXX}", async () => {
+  const { escapeVisible } = await load("templates/escape.ts");
+  for (const [ch, shown] of [
+    ["\u3164", "\\u3164"],
+    ["\u115f", "\\u115F"],
+    ["\u1160", "\\u1160"],
+    ["\uffa0", "\\uFFA0"],
+    ["\u2800", "\\u2800"],
+    ["\ufe0f", "\\uFE0F"],
+    ["\u{e0100}", "\\u{E0100}"],
+    ["\u{e0041}", "\\u{E0041}"],
+  ]) {
+    assert.equal(escapeVisible(`a${ch}b`, 64), `a${shown}b`, `U+${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase()}`);
+  }
+  assert.equal(escapeVisible("a\u202eb", 64), "a\\u202Eb", "a BMP escape keeps its four-digit form");
+});
+
+// The CLI's link rule (packages/cli/src/eol.ts `link`), restated here as the oracle; the next test pins that the
+// CLI still states the same rule.
+const CLI_LINK = (v: string) => v.length <= 300 && /^https:\/\/[\x21-\x7e]+$/.test(v);
+
+test("F1 (-) every href links.tsx emits passes the CLI link rule or is the CVE fragment of a validated ID", async () => {
+  assert.ok(readFileSync(new URL("../../../packages/cli/src/eol.ts", import.meta.url), "utf8").includes("v.length <= 300 && /^https:\\/\\/[\\x21-\\x7e]+$/.test(v)"), "the CLI rule is unchanged");
+  const links = await load("templates/links.tsx");
+  const { parseCveId } = await load("cve-data.ts");
+  const components = Object.keys(links).filter((k) => /^[A-Z]/.test(k) && typeof links[k] === "function").sort();
+  assert.deepEqual(components, ["AdvisoryLink", "CveLink", "CveOrgLink", "FetchedUrl", "Links", "NvdLink"], "a new link component is added to this test");
+  const urls: unknown[] = [
+    "https://fortiguard.fortinet.com/psirt/FG-IR-26-175",
+    "javascript:alert(1)",
+    "JAVASCRIPT:alert(1)",
+    "http://example.com/a",
+    "HTTPS://example.com/a",
+    "https://example.com/a b",
+    `https://example.com/${BIDI}x`,
+    `https://example.com/${"a".repeat(300)}`,
+    "data:text/html,<script>1</script>",
+    "//example.com/a",
+    "#/cve/CVE-2026-1",
+    " https://example.com/a",
+    42,
+    null,
+  ];
+  const ids = ["CVE-2026-104286", "cve-2026-104286", "CVE-2026-1", "<img src=x>", `CVE-2026-1${BIDI}`, "javascript:alert(1)", "CVE-2026-104286/../x", ""];
+  const cves = urls.map((url) => ({ references: [{ url, name: "n", tags: ["vendor-advisory"] }] }));
+  const h = createElement;
+  const trees = [
+    ...urls.map((url) => h(links.FetchedUrl, { url, label: "x" })),
+    ...ids.flatMap((id) => [h(links.NvdLink, { id }), h(links.CveOrgLink, { id }), h(links.CveLink, { id })]),
+    ...ids.flatMap((id) => [null, ...cves].map((cve) => h(links.AdvisoryLink, { id, cve }))),
+    ...ids.flatMap((id) => cves.map((cve) => h(links.Links, { id, cve, extra: urls.filter((u) => typeof u === "string" && CLI_LINK(u)).map((url) => ({ label: "x", url })) }))),
+  ];
+  let seen = 0;
+  for (const tree of trees) {
+    for (const [k, v] of attributes(renderToStaticMarkup(tree))) {
+      if (k !== "href") continue;
+      seen++;
+      const href = v.replaceAll("&amp;", "&");
+      const frag = /^#\/cve\/(.*)$/.exec(href);
+      const ok = frag ? parseCveId(frag[1]).ok && parseCveId(frag[1]).id === frag[1] : CLI_LINK(href);
+      assert.ok(ok, `links.tsx emitted href=${href.slice(0, 80)}`);
+    }
+  }
+  assert.ok(seen > 20, `the battery made links (${seen})`);
+});
+
 // ---------------------------------------------------------------- every state (run last: they read every render above)
 
 test("32 (+) the reserved slot is present and empty in every rendered state", () => {
@@ -685,7 +834,9 @@ test("32 (+) the reserved slot is present and empty in every rendered state", ()
 test("15 (-) no priority: no rendered state uses a priority label, and the page imports nothing from priority.ts", () => {
   assert.ok(allMarkup.length >= 30, "the states above rendered");
   for (const html of allMarkup) assert.doesNotMatch(textOf(html), /\b(act|schedule|track|urgent|priority)\b/i);
-  for (const f of pageSources().filter((x) => x !== "data.tsx")) {
-    assert.doesNotMatch(readSrc(f), /priority/, f);
-  }
+  // The spec bans importing priority.ts, not the word: match the import path in every page module, data.tsx included.
+  const PRIORITY_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)["'`][^"'`]*\bpriority(?:\.tsx?)?["'`]/;
+  for (const bad of ['import { level } from "../../packages/display/src/priority.ts";', "await import('./priority')"]) assert.match(bad, PRIORITY_IMPORT, bad);
+  assert.doesNotMatch('const note = "no priority here";', PRIORITY_IMPORT);
+  for (const f of pageSources()) assert.doesNotMatch(stripComments(readSrc(f)), PRIORITY_IMPORT, f);
 });
