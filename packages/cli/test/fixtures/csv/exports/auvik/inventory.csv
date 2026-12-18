@@ -1,0 +1,21 @@
+client,device,vendor,product,version,model,internet_facing,criticality,x_raw_id
+Acme Dental,acme-fg60f,Fortinet,FortiOS,"v7.2.5,build1517,230911 (GA)",FortiGate 60F,yes,,FAKE-SER0078
+Acme Dental,acme-fsw-124f,Fortinet,FortiSwitch,"v7.0.4,build0100,220117 (GA)",FortiSwitch 124F,no,,FAKE-SER0080
+Acme Dental,acme-udm,Ubiquiti Inc,UDM-Pro,3.2.17,UDM Pro,yes,,FAKE-SER0082
+Acme Dental,acme-ap-1,Ubiquiti Inc,UniFi Access Points,6.6.55,U6 Pro,no,,FAKE-SER0084
+Acme Dental,acme-tz370,SonicWall,SonicOS,SonicOS 7.0.1-5145,SonicWall TZ370,yes,,FAKE-SER0086
+Acme Dental,acme-asa,Cisco,Cisco Secure Firewall Adaptive Security Appliance (ASA) Software,9.16(4)19,ASA 5506-X,yes,,FAKE-SER0088
+Birch Veterinary,birch-mx68,Cisco,Cisco Meraki MX Firmware,MX 18.2,Meraki MX68,yes,,FAKE-SER0090
+Birch Veterinary,birch-ms120,Cisco,Cisco Meraki MS Firmware,MS 14.33,Meraki MS120-24P,no,,FAKE-SER0092
+Birch Veterinary,birch-fg40f,Fortinet,FortiOS,"v7.4.3,build2573,240126 (GA.M)",FortiGate 40F,yes,,FAKE-SER0094
+Birch Veterinary,birch-wg,WatchGuard,Fireware OS,12.10.3,Firebox T45,yes,,FAKE-SER0096
+Birch Veterinary,birch-pfsense,Netgate,pfSense CE,2.7.2-RELEASE,Netgate 4100,yes,,FAKE-SER0098
+Birch Veterinary,birch-nas,QNAP Systems Inc.,QTS,5.1.8.2823,TS-464,no,,FAKE-SER0100
+Cedar Legal,cedar-fg200f,Fortinet,FortiOS,7.0.14,FortiGate 200F,yes,,FAKE-SER0102
+Cedar Legal,cedar-pa,Palo Alto Networks,PAN-OS,11.1.2-h3,PA-440,yes,,FAKE-SER0104
+Cedar Legal,cedar-sma,SonicWall,SMA 100 Series,10.2.1.9-41sv,SMA 410,yes,,FAKE-SER0106
+Cedar Legal,cedar-fap,Fortinet,FortiAP,,FortiAP 231F,no,,FAKE-SER0108
+Cedar Legal,cedar-ftd,Cisco,Cisco Secure Firewall Threat Defense (FTD) Software,7.2.5,Firepower 1010,yes,,FAKE-SER0110
+Cedar Legal,cedar-sw,Fortinet,FortiSwitch,,FortiSwitch 448E,no,,FAKE-SER0112
+Cedar Legal,cedar-qts,QNAP Systems Inc.,QTS,QTS 5.1.7.2770 build 20240520,TS-253D,no,,FAKE-SER0114
+Cedar Legal,cedar-uck,Ubiquiti Inc,UCK-G2,3.2.9,UCK-G2,yes,,FAKE-SER0116

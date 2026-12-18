@@ -1,0 +1,61 @@
+[
+  {
+    "organizationName": "Acme Dental",
+    "devices": [
+      {
+        "name": "acme-mx68",
+        "serial": "FAKE-Q2AB-1000",
+        "model": "MX68",
+        "firmware": "wired-18-211-2",
+        "tags": [
+          "critical"
+        ]
+      },
+      {
+        "name": "acme-ms120-01",
+        "serial": "FAKE-Q2CD-1014",
+        "model": "MS120-24P",
+        "firmware": "wired-14-33-1",
+        "tags": []
+      },
+      {
+        "name": "acme-mr46-lobby",
+        "serial": "FAKE-Q2DE-1021",
+        "model": "MR46",
+        "firmware": "wireless-30-6",
+        "tags": []
+      }
+    ]
+  },
+  {
+    "organizationName": "Birch Veterinary",
+    "devices": [
+      {
+        "name": "birch-mx64",
+        "serial": "FAKE-Q2GH-1042",
+        "model": "MX64",
+        "firmware": "wired-16-16",
+        "tags": []
+      },
+      {
+        "name": "birch-mv12",
+        "serial": "FAKE-Q2JK-1063",
+        "model": "MV12W",
+        "firmware": "camera-5-0",
+        "tags": []
+      }
+    ]
+  },
+  {
+    "organizationName": "Cedar Legal",
+    "devices": [
+      {
+        "name": "cedar-mx250",
+        "serial": "FAKE-Q2OP-1098",
+        "model": "MX250",
+        "firmware": "",
+        "tags": []
+      }
+    ]
+  }
+]
