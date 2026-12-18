@@ -58,7 +58,9 @@ async function sets(): Promise<Set[]> {
 // exports are shape samples: invented values in each tool's documented shape, which the CLI never reads. They
 // keep a sample of records (a basic device and some edge cases behind non-checked outcomes), with the fields
 // the recipe reads. The rows pinned here must trace to their raw record; "all": the raw file is kept
-// whole and every row traces. The other rows are written by hand to the recipe.
+// whole and every row traces. The other rows are written by hand to the recipe. Recipes describe the full
+// export, so a recipe may name fields or records (such as Panorama's HA and family fields) that a trimmed raw
+// file no longer holds.
 const TRACED: Record<string, string[] | "all"> = {
   auvik: ["FAKE-SER0078", "FAKE-SER0082", "FAKE-SER0084", "FAKE-SER0092", "FAKE-SER0108"],
   fortimanager: ["FAKE-FGT0001", "FAKE-FGT0002", "FAKE-FGT0003", "FAKE-FGT0004"],
