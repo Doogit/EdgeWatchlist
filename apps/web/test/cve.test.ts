@@ -14,6 +14,7 @@ import {
   COPY,
   corpusRecord,
   corpusSync,
+  count,
   FRESH,
   type Json,
   load,
@@ -24,16 +25,83 @@ import {
   renderCve,
   STALE,
   section,
+  sectionText,
   syncOf,
   textOf,
   vendorFile,
 } from "./cve-helpers.ts";
 
+const today = () => new Date().toISOString().slice(0, 10);
 const nvd = (id: string) => `https://nvd.nist.gov/vuln/detail/${id}`;
 const hasAnchor = (html: string, href: string) => attributes(html).some(([k, v]) => k === "href" && v === href);
+const noFix = (s: string) => !/fixed (in|after) /.test(s);
 const cveOf = (s: Json, vendor: string) => (s.vendors.get(vendor) as Json[])[0].cves[0];
 
+/** A one-CVE fortinet sync with this fortios entry list (synthetic rules where the spec says synthetic). */
+function fortiosSync(id: string, entries: Json[], over: Json = {}) {
+  const cve = { id, state: "published", title: null, published_at: "2026-11-01T00:00:00.000Z", updated_at: "2026-11-01T00:00:00.000Z", references: [], entries, ...over };
+  return syncOf([["fortinet", [vendorFile("fortinet", [cve])]]]);
+}
+const entry = (rules: Json[], more: Json = {}) => ({
+  product: "fortios",
+  default_status: "unaffected",
+  platforms: [],
+  rules,
+  has_unparsed: false,
+  exact_only: rules.every((r) => r.kind === "exact"),
+  ...more,
+});
+const range = (lo: string | undefined, hi: string | undefined, hiInclusive?: boolean, more: Json = {}) => ({
+  kind: "range",
+  status: "affected",
+  ...(lo === undefined ? {} : { lo }),
+  ...(hi === undefined ? {} : { hi }),
+  ...(hiInclusive === undefined ? {} : { hiInclusive }),
+  parser: "generic:range",
+  raw: { version: lo ?? "0", ...(hi ? { upper: hi } : {}) },
+  ...more,
+});
+const exact = (value: string) => ({ kind: "exact", status: "affected", value, parser: "generic:exact", raw: { version: value } });
+const CLOSED = range("7.2.0", "7.2.11", false);
+
 // ---------------------------------------------------------------- section 2 and 3: who is affected, fix
+
+test("2 (+) CVE-2025-62675 (Fortinet, 3 products, range and exact): one block per product in entry order", async () => {
+  const html = await renderCve(corpusSync(["CVE-2025-62675"]), "/cve/CVE-2025-62675");
+  const affected = sectionText(html, "cve-affected") ?? "";
+  const at = ["FortiOS", "FortiPAM", "FortiProxy"].map((n) => affected.indexOf(n));
+  assert.ok(at.every((n) => n >= 0), "every product is named");
+  assert.deepEqual([...at].sort((a, b) => a - b), at, "in entry order");
+  assert.ok(affected.includes("version 1.7.0"), "an exact rule reads as one version");
+  assert.ok(affected.includes("7.6.0 to 7.6.4 inclusive"));
+});
+
+test("3 (+) unverified: CVE-2025-25249 with the U2.16 override rule shows the unverified line, an advisory link and no fix", async () => {
+  const rec = corpusRecord("CVE-2025-25249", "packages/matcher/fixtures/u2-16-cves.json");
+  const cve = publishedCve(rec, realCatalog(), { override: true });
+  assert.ok(cve.entries.every((e: Json) => e.rules.some((r: Json) => r.parser === "u2-16:override")), "the real normaliser added the override rule");
+  const html = await renderCve(syncOf([["fortinet", [vendorFile("fortinet", [cve])]]]), "/cve/CVE-2025-25249");
+  assert.ok(count(textOf(html), COPY.unverified) >= 2, "a line for each product (FortiSwitchManager, FortiOS)");
+  assert.ok(hasAnchor(html, nvd("CVE-2025-25249")), "no reference: the advisory link is NVD");
+  assert.ok(noFix(textOf(html)));
+});
+
+for (const [name, e, over] of [
+  ["an unparsed rule", entry([CLOSED, { kind: "unparsed", status: "affected", parser: "generic:unparsed", raw: { version: "7.x" } }]), {}],
+  ["an unspecified rule", entry([CLOSED, { kind: "unspecified", status: "affected", parser: "generic", raw: { version: "n/a" } }]), {}],
+  ["rule status unknown", entry([CLOSED, { ...range("7.4.0", "7.4.5", false), status: "unknown" }]), {}],
+  ["an unknown rule kind", entry([CLOSED, { kind: "wildcard", status: "affected", parser: "generic", raw: { version: "7.*" } }]), {}],
+  ["an unknown rule key (unknownIn)", entry([{ ...CLOSED, loExclusive: true }]), {}],
+  ["has_unparsed: true", entry([CLOSED], { has_unparsed: true }), {}],
+  ["the vendor in unverifiedVendors", entry([CLOSED]), { unverifiedVendors: new Map([["fortinet", "its file failed its hash check"]]) }],
+] as [string, Json, Json][]) {
+  test(`3 (+) synthetic unverified trigger: ${name}`, async () => {
+    const s = { ...fortiosSync("CVE-2026-90003", [e]), ...over };
+    const html = await renderCve(s, "/cve/CVE-2026-90003");
+    assert.ok(textOf(html).includes(COPY.unverified), name);
+    assert.ok(noFix(sectionText(html, "cve-fix") ?? ""), `${name}: no fix line`);
+  });
+}
 
 test("4 (-) unverified never shows a fix: CVE-2025-25249's affected ranges with an upper bound beside the override give no fix line", async () => {
   const cve = publishedCve(corpusRecord("CVE-2025-25249", "packages/matcher/fixtures/u2-16-cves.json"), realCatalog(), { override: true });
@@ -97,6 +165,15 @@ test("14a (-) withdrawn_at null or not a date: exactly 'This CVE was withdrawn b
   }
 });
 
+test("14b (-) unread record state 'draft': the unread line, every product unverified, no fix", async () => {
+  const s = corpusSync(["CVE-2025-62675"]);
+  cveOf(s, "fortinet").state = "draft";
+  const text = textOf(await renderCve(s, "/cve/CVE-2025-62675"));
+  assert.ok(text.includes(COPY.unreadState));
+  assert.ok(count(text, COPY.unverified) >= 3, "FortiOS, FortiPAM and FortiProxy");
+  assert.ok(noFix(text));
+});
+
 // ---------------------------------------------------------------- fetched text and links
 
 const BIDI = "\u202e";
@@ -118,6 +195,18 @@ test("19 (-) the hostile record (committed publisher output): every CVE string i
   assert.ok(hasAnchor(html, "https://example.com/advisories/FICTIONAL-2026-0001"));
   assert.ok(!hasAnchor(html, "http://example.com/plain-http"));
   assert.ok(textOf(html).includes("http://example.com/plain-http"));
+});
+
+test("19a (-) U+202E never reaches the markup: the hostile product_raw in 'only unmapped' and a route ID", async () => {
+  const f = readFixture("hostile-fortinet-vendor.json");
+  Object.assign(f.cves[0], { title: null, references: [], entries: [] });
+  const html = await renderCve(syncOf([["fortinet", [f]]]), "/cve/CVE-2026-99999");
+  assert.ok(!html.includes(BIDI));
+  assert.ok(textOf(html).includes("The record names a product we have not matched to our catalog: <script>alert('product')</script>\\u202E"));
+  assert.ok(!/<script/i.test(html));
+  const route = await renderCve(corpusSync(["CVE-2026-104286"]), `/cve/CVE-2026-1${BIDI}`);
+  assert.ok(!route.includes(BIDI));
+  assert.ok(textOf(route).includes("\\u202E"));
 });
 
 test("20 (-) links rule: only a plain https URL of at most 300 printable characters is a link, same tab, noreferrer", async () => {
@@ -194,6 +283,13 @@ test("22 (-) the page modules fetch nothing and keep no state", () => {
   }
 });
 
+// The address replacement itself is checked in a browser-like mount: data-start.test.ts, test 24.
+test("24 (+) a lower-case ID is read as the upper-case ID", async () => {
+  const html = await renderCve(corpusSync(["CVE-2026-104286"]), "/cve/cve-2026-104286");
+  assert.ok(!textOf(html).includes(COPY.notCve));
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("FortiMail"));
+});
+
 test("25 (-) a bad ID shows 'This is not a CVE ID.' with the input escaped and cut at 64", async () => {
   for (const raw of ["<img src=x>", "CVE-26-1", "A".repeat(10_000)]) {
     const html = await renderCve(corpusSync(["CVE-2026-104286"]), `/cve/${raw}`);
@@ -204,6 +300,47 @@ test("25 (-) a bad ID shows 'This is not a CVE ID.' with the input escaped and c
     assert.ok(!html.includes("A".repeat(65)), "cut at 64");
     assert.equal(section(html, "cve-affected"), null);
   }
+});
+
+// ---------------------------------------------------------------- vendor bodies and sync states
+
+test("27 (+) part set: a CVE in part 2 of a two-part Cisco body is found", async () => {
+  const p = (n: number, id: string, product: string): Json => ({
+    ...vendorFile("cisco", [
+      { id, state: "published", title: null, references: [], entries: [{ product, default_status: "unaffected", platforms: [], rules: [exact("17.9.1")], has_unparsed: false, exact_only: true }] },
+    ]),
+    part: { n, of: 2 },
+  });
+  const cisco = (realCatalog().vendors as Json[]).find((v) => v.slug === "cisco");
+  const product = cisco.products[0];
+  const s = syncOf([["cisco", [p(1, "CVE-2026-20001", product.slug), p(2, "CVE-2026-20002", product.slug)]]]);
+  const html = await renderCve(s, "/cve/CVE-2026-20002");
+  assert.ok(!textOf(html).includes("not in our data"));
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes(product.name));
+});
+
+test("28 (+) several vendor files: two blocks in index order; differing states give the disagree line and unverified", async () => {
+  const forti = publishedCve(corpusRecord("CVE-2026-104286"), realCatalog());
+  const sonic = { ...forti, entries: [{ product: "sonicos", default_status: "unaffected", platforms: [], rules: [exact("7.1.1-7019")], has_unparsed: false, exact_only: true }] };
+  const two = (state: string) =>
+    syncOf([
+      ["sonicwall", [vendorFile("sonicwall", [{ ...sonic, state }])]],
+      ["fortinet", [vendorFile("fortinet", [forti])]],
+    ]);
+  const same = sectionText(await renderCve(two("published"), "/cve/CVE-2026-104286"), "cve-affected") ?? "";
+  assert.ok(same.indexOf("SonicOS") >= 0 && same.indexOf("SonicOS") < same.indexOf("FortiMail"), "one block per vendor, in index order");
+  assert.ok(!same.includes(COPY.disagree));
+  const text = textOf(await renderCve(two("withdrawn"), "/cve/CVE-2026-104286"));
+  assert.ok(text.includes(COPY.disagree));
+  assert.ok(count(text, COPY.unverified) >= 2, "every product shows the unverified line");
+  assert.ok(noFix(text));
+});
+
+test("(+) a vendor with an unlisted unmapped string adds the note under section 2", async () => {
+  const s = corpusSync(["CVE-2026-104286"]);
+  (s.vendors.get("fortinet") as Json[])[0].unmapped_products = [{ product_raw: "FortiSomething" }];
+  const affected = sectionText(await renderCve(s, "/cve/CVE-2026-104286"), "cve-affected") ?? "";
+  assert.ok(affected.includes(COPY.unlisted));
 });
 
 const idle = { rows: [], setRows: () => {}, retry: () => {}, cancel: () => {} };
@@ -224,6 +361,14 @@ test("30 (+) sync failed: the reason and Try again, never 'not in our data'", as
   assert.ok(!text.includes("not in our data"));
 });
 
+test("30 (+) rules format newer: the reason, every product unverified, no fix", async () => {
+  const s = corpusSync(["CVE-2025-62675"], { allUnverified: "the data uses rules_format 2.0.0, newer than this page reads" });
+  const text = textOf(await renderCve(s, "/cve/CVE-2025-62675"));
+  assert.ok(text.includes("the data uses rules_format 2.0.0, newer than this page reads"));
+  assert.ok(count(text, COPY.unverified) >= 3, "FortiOS, FortiPAM and FortiProxy");
+  assert.ok(noFix(text));
+});
+
 test("31 (+) stale: last ingest over 24 hours ago shows the checker's warning", async () => {
   const s = corpusSync(["CVE-2026-104286"]);
   s.index.status.last_ingest_at = STALE();
@@ -235,11 +380,54 @@ test("31 (+) stale: last ingest over 24 hours ago shows the checker's warning", 
   assert.ok(!textOf(await renderCve(fresh, "/cve/CVE-2026-104286")).includes("data is stale"));
 });
 
+// ---------------------------------------------------------------- end of life (D-67, Q3)
+
+function eolSync(rules: Json[], trains: Json[]) {
+  const s = fortiosSync("CVE-2026-90033", [entry(rules)]);
+  const fortios = (s.catalog as Json).vendors.find((v: Json) => v.slug === "fortinet").products.find((p: Json) => p.slug === "fortios");
+  fortios.trains = trains;
+  return s;
+}
+const row = (train: string, status: string, as_of: string, eol_date: string | null = null) => ({ train, eol_date, status, source_url: "https://support.fortinet.com/welcome/#/lifecycle", as_of });
+
+test("33 (+) EOL stale and unknown: a row older than 12 months is 'unknown (stale)'; no row is 'unknown', never 'supported'", async () => {
+  const s = eolSync([exact("7.2.5"), exact("7.4.1")], [row("7.2", "supported", "2024-01-01")]);
+  const affected = sectionText(await renderCve(s, "/cve/CVE-2026-90033"), "cve-affected") ?? "";
+  assert.ok(affected.includes("Train 7.2: unknown (stale)"));
+  assert.ok(affected.includes("Train 7.4: unknown"));
+  assert.ok(!/supported/.test(affected));
+});
+
+test("34 (-) EOL only for the trains the rules name (Q3): not a train between the bounds, not one an exclusive hi opens", async () => {
+  const trains = [row("7.2", "end_of_life", today(), "2025-03-01"), row("7.3", "end_of_life", today(), "2025-09-01"), row("7.4", "supported", today())];
+  const excl = sectionText(await renderCve(eolSync([range("7.2.0", "7.4.0", false)], trains), "/cve/CVE-2026-90033"), "cve-affected") ?? "";
+  assert.ok(excl.includes("Train 7.2: end of life"));
+  assert.ok(!excl.includes("Train 7.3") && !excl.includes("Train 7.4"));
+  assert.ok(excl.includes(COPY.q3));
+  const incl = await renderCve(eolSync([range("7.2.0", "7.4.3", true)], trains), "/cve/CVE-2026-90033");
+  const inclText = sectionText(incl, "cve-affected") ?? "";
+  assert.ok(inclText.includes("Train 7.2: end of life") && inclText.includes("Train 7.4: supported"));
+  assert.ok(!inclText.includes("Train 7.3"));
+  assert.ok(!/not listed/i.test(textOf(incl)));
+});
+
+// ---------------------------------------------------------------- round 1 fixes
+
 test("V2 (-) a withdrawn record also listed under an unmapped product string still shows the withdrawn line", async () => {
   const w = withdrawn();
   const s = syncOf([["cisco", [vendorFile("cisco", [w], [{ product_raw: "Cisco Widget", cves: ["CVE-2026-20191"] }])]]]);
   const text = textOf(await renderCve(s, "/cve/CVE-2026-20191"));
   assert.ok(text.includes("This CVE was withdrawn by its CNA on 2026-11-25"), text.slice(0, 400));
+});
+
+test("V4 (+) a found CVE names the vendors whose data could not be checked (unverified, then unreadable)", async () => {
+  const unverified = corpusSync(["CVE-2026-104286"], { unverifiedVendors: new Map([["cisco", "its part set failed its hash check"]]) });
+  const html = await renderCve(unverified, "/cve/CVE-2026-104286");
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("FortiMail"), "the found block shows");
+  assert.match(textOf(html), /The data for cisco could not be checked/);
+  const unreadable = corpusSync(["CVE-2026-104286"]);
+  unreadable.vendors.set("sonicwall", [{ ...vendorFile("sonicwall", []), cves: "not a list" }]);
+  assert.match(textOf(await renderCve(unreadable, "/cve/CVE-2026-104286")), /The data for sonicwall could not be checked/);
 });
 
 test("F3 (-) escapeVisible shows blank letters and variation selectors; an astral code point prints as \\u{XXXXX}", async () => {
@@ -309,6 +497,11 @@ test("F1 (-) every href links.tsx emits passes the CLI link rule or is the CVE f
 });
 
 // ---------------------------------------------------------------- round 2: D-13, the default-unknown line, hostile sizes
+
+test("VER-2 (+) a default-unknown entry gets its line in section 2: CVE-2026-15409 (SonicWall SMA1000)", async () => {
+  const affected = sectionText(await renderCve(corpusSync(["CVE-2026-15409"]), "/cve/CVE-2026-15409"), "cve-affected") ?? "";
+  assert.ok(affected.includes("The record does not say whether versions that no rule names are affected."), affected);
+});
 
 test("VER-3 (+) unknown ID: a vendor with an unmapped string and no CVE list gets its own sentence by name, never 'not in our data'", async () => {
   const s = corpusSync(["CVE-2026-104286"]);
