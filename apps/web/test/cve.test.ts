@@ -318,5 +318,3 @@ test("VER-3 (+) unknown ID: a vendor with an unmapped string and no CVE list get
   assert.ok(!text.includes("The data for fortinet could not be checked"), "an unmapped name is not unchecked data");
   assert.ok(!text.includes("This CVE is not in our data"));
 });
-
-// The bound is generous: it catches work that grows without limit, not a slow machine. The page modules are
