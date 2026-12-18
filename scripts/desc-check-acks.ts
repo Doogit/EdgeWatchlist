@@ -4,6 +4,7 @@
 // - pairLine, resultLines, countTable: output lines. Every printed field goes through ops-check's sanitize; no
 //   description, `affected` text or ack note is ever printed; a non-numeric point prints as `non-numeric`, a date that
 //   is not ISO-8601 as `invalid-date`.
+// - Caller's contract: cve, vendor and product must already match CVE_ID and SLUG; `S()` strips only controls and spaces.
 import { ACK_REASONS, CVE_ID, type DescAck, INVALID_DATE, ISO_INSTANT, isObj, type PairResult, SLUG } from "./desc-check-eval.ts";
 import { sanitize } from "./ops-check.ts";
 
@@ -36,6 +37,8 @@ export const DESC_ACKS: readonly DescAck[] = [
 
 // ---------- acks ----------
 const ACK_KEYS = new Set(["cve", "product", "reason", "cna_date", "note"]);
+// The record's own date form (ISO, exactly 3 fractional digits, `Z`): an ack is matched against it as raw text.
+const ACK_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 export function validateDescAcks(acks: readonly unknown[]): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
@@ -49,7 +52,7 @@ export function validateDescAcks(acks: readonly unknown[]): string[] {
     if (typeof a.cve !== "string" || !CVE_ID.test(a.cve)) problems.push(`${name}: bad cve`);
     if (typeof a.product !== "string" || !SLUG.test(a.product)) problems.push(`${name}: bad product`);
     if (typeof a.reason !== "string" || !(ACK_REASONS as readonly string[]).includes(a.reason)) problems.push(`${name}: bad reason`);
-    if (typeof a.cna_date !== "string" || !ISO_INSTANT.test(a.cna_date) || !Number.isFinite(Date.parse(a.cna_date))) {
+    if (typeof a.cna_date !== "string" || !ACK_DATE.test(a.cna_date) || !Number.isFinite(Date.parse(a.cna_date))) {
       problems.push(`${name}: bad cna_date`);
     }
     if (
