@@ -5,8 +5,10 @@
 // the same files, as that test does: the oracle is the CLI, not this file.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
-import type { CnaAffected } from "../../../packages/matcher/src/types.ts";
+import { namesOneVersion, normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
+import { profileFor } from "../../../packages/matcher/src/profiles.ts";
+import type { CnaAffected, Rule } from "../../../packages/matcher/src/types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, SINGLE_POINT_PARSER, XR_MAINTENANCE_PARSER } from "../../../packages/matcher/src/types.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: loose JSON built by this file
 type Json = any;
@@ -20,6 +22,32 @@ const encode = (v: unknown) => new TextEncoder().encode(`${JSON.stringify(v, nul
 
 export type DeviceRow = { vendor: string; product: string; version: string; name?: string };
 export const SAMPLE: DeviceRow[] = readJson("packages/matcher/scripts/sample-watchlist.json");
+
+// has_unparsed and exact_only as the ingest worker derives them (ingest-cves parse.ts buildEntry), from the
+// matcher's rules, with no override and no D-26 catch-all (this file normalises with no filer data).
+function flags(a: CnaAffected, e: ReturnType<typeof normalizeEntry>) {
+  const rules = e.rules;
+  const pointRules = e.defaultStatus === "affected" ? normalizeEntry({ ...a, defaultStatus: undefined }).rules : rules;
+  const statement = (r: Rule) => JSON.stringify([r.raw?.version, r.raw?.upper]);
+  const points = new Set(pointRules.filter((r) => r.parser === SINGLE_POINT_PARSER).map(statement));
+  const point = (r: Rule) => r.parser === SINGLE_POINT_PARSER || (points.has(statement(r)) && (r.kind === "exact" || (r.kind === "range" && r.hiInclusive === true)));
+  const profile = profileFor(a.vendor ?? "");
+  const exact = (r: Rule) => r.kind === "exact" || point(r) || namesOneVersion(r, profile);
+  return {
+    hasUnparsed: rules.some((r) => r.kind === "unparsed"),
+    exactOnly:
+      rules.some(exact) &&
+      rules.every(
+        (r) =>
+          exact(r) ||
+          r.parser === EXACT_ONLY_PARSER ||
+          r.parser === PARTIAL_LIST_PARSER ||
+          r.parser === OPEN_HEAD_PARSER ||
+          r.parser === XR_MAINTENANCE_PARSER ||
+          ((r.kind === "unparsed" || r.kind === "unspecified") && r.status === "unaffected"),
+      ),
+  };
+}
 
 function build() {
   const design = (readJson("packages/matcher/fixtures/pilot-cves.json") as Array<{ id: string; cohort: string; affected: CnaAffected[] }>).filter((f) => f.cohort !== "jul");
@@ -80,7 +108,8 @@ function build() {
       }
       const e = normalizeEntry(a);
       const cve = cveIn(fileOf(hit.vendor));
-      cve.entries.push({ product: hit.product, product_raw: a.product, default_status: e.defaultStatus, platforms: e.platforms ?? [], rules: e.rules });
+      const { hasUnparsed, exactOnly } = flags(a, e);
+      cve.entries.push({ product: hit.product, default_status: e.defaultStatus, platforms: e.platforms ?? [], rules: e.rules, has_unparsed: hasUnparsed, exact_only: exactOnly });
     }
   }
   // Sorted as vendorFileBody sorts: CVEs by year then number, product strings and their CVE lists likewise.
