@@ -83,8 +83,10 @@ test("(-) output: a date that is not an ISO-8601 timestamp prints as `invalid-da
 });
 
 test("(-) output: control characters are replaced and spaces become underscores", () => {
-  const line = pairLine(pair({ vendor: "for\ntinet", product: "forti\u0007portal x" }));
-  assert.ok(line.includes(" for_tinet/forti_portal_x "), line);
+  const line = pairLine(pair({ vendor: "for\ntinet", product: "forti\u0007portal x\u007f" }));
+  assert.ok(line.includes(" for_tinet/forti_portal_x_ "), line);
+  const bad = [...line].filter((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f);
+  assert.deepEqual(bad, []);
 });
 
 // ---------- warnings ----------
