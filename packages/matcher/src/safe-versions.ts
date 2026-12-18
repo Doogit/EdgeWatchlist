@@ -174,7 +174,8 @@ function cachedCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[
   return c;
 }
 
-// What one CVE says about train t; undefined when it does not mention t (D-21: never read as clear).
+// What one CVE says about train t; undefined when it gives no cause there (D-21: never read as clear). A CVE that
+// names t only in an unaffected rule gives no cause, but still mentions t (see `mentioning` in the builder).
 function cveCause(entries: NormalizedEntry[], t: Train | undefined, vendor: string, exact: ExactCauses): Cause | undefined {
   if (!Array.isArray(entries) || entries.length === 0 || !t) return { cause: "unparsed" };
   let out: Cause | undefined;
@@ -330,6 +331,15 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
     const exact: ExactCauses = new Map(); // this train only, so nothing outlives the build
     const all = cves.map((c) => cveCause(c.entries, range, product.vendor, exact));
     const causes = all.filter((c): c is Cause => c !== undefined);
+    // D-21: a CVE mentions the train when it gives a cause there, or when any rule of any status names a version in
+    // it (an unaffected "7.0.2" gives no cause, but the record speaks about 7.0). These are the row's cves.
+    const inThis = (b: unknown): boolean => typeof b === "string" && range !== undefined && (inTrain(b, range) || trainKey(product.vendor, b) === train);
+    const mentioning = new Set(
+      cves.filter(
+        (c, i) =>
+          all[i] !== undefined || (Array.isArray(c.entries) && c.entries.some((e) => Array.isArray(e?.rules) && e.rules.some((r) => [r?.lo, r?.hi, r?.value, r?.prefix].some(inThis)))),
+      ),
+    );
     let status: SafeVersionStatus;
     let fix: Fix | undefined;
     if (input.unmappedCount !== 0) status = "unmapped";
@@ -340,7 +350,7 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
     else if (causes.some((c) => c.cause === "enumerated" || c.cause === "exact_only")) status = "enumerated_only";
     else {
       for (const c of causes) if (c.cause === "fix" && (!fix || cmpFix(c.fix, fix) > 0)) fix = c.fix;
-      const blocked = fix ? check(input, train, fix, new Set(cves.filter((_, i) => all[i] !== undefined))) : "unparsed";
+      const blocked = fix ? check(input, train, fix, mentioning) : "unparsed";
       if (blocked) {
         status = blocked;
         fix = undefined;
@@ -352,8 +362,8 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
       lowest_clear: fix?.version ?? null,
       lowest_clear_kind: fix?.kind ?? null,
       status,
-      cves: causes.length,
-      not_listed: cves.length - causes.length,
+      cves: mentioning.size,
+      not_listed: cves.length - mentioning.size,
       as_of: input.asOf,
       coverage: { ...input.coverage },
     };
