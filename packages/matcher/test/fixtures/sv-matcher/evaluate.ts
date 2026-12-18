@@ -2,10 +2,11 @@
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
 import { hasGluedLeadWord, hasUnknownSpacedWord, hasUnknownWord } from "./exact-words.ts";
-import { genericClean, PROFILES, GENERIC, splitBuild, suffixHead, type Profile } from "./profiles.ts";
+import { everyVersionUnaffected, genericClean, PROFILES, GENERIC, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import {
   EXACT_ONLY_PARSER,
   OPEN_HEAD_PARSER,
+  OVERRIDE_PARSER,
   PARTIAL_LIST_PARSER,
   PROSE,
   RULE_FIELDS,
@@ -306,6 +307,7 @@ const BLOCK_REASON = new Map<unknown, (rule: Rule, buildAware: boolean) => strin
     },
   ],
   [XR_MAINTENANCE_PARSER, (r) => `IOS XR maintenance releases in the ${safe(r.prefix ?? "")} train cannot be ordered against the versions the record names; check the advisory`],
+  [OVERRIDE_PARSER, () => "the vendor's advisory names affected versions that this record leaves out; check the advisory"],
 ]);
 
 function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
@@ -330,9 +332,19 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   // the vendor named no version for it. A comparison a QNAP build decides (buildDecides) may say affected, never clear.
   let unread: Verdict | undefined;
   let offTrain: Rule | undefined;
-  // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered.
-  const block = (rule: Rule, covers = true): Verdict => ({ status: "unverified", reason: (covers && BLOCK_REASON.get(rule.parser)?.(rule, buildAware)) || `could not evaluate: ${describeRule(rule, buildAware)}`, rule });
+  // The added rules' reasons hold only when the rule covers the version, not when the version cannot be ordered;
+  // the override rule (U2.16) covers no version and marks the whole record, so its reason holds for every version.
+  const block = (rule: Rule, covers = true): Verdict => ({
+    status: "unverified",
+    reason: ((covers || rule.parser === OVERRIDE_PARSER) && BLOCK_REASON.get(rule.parser)?.(rule, buildAware)) || `could not evaluate: ${describeRule(rule, buildAware)}`,
+    rule,
+  });
   const clear = (verdict: Verdict): Verdict => unread ?? verdict;
+  // An every-version unaffected row with no qualifier is the default written as a row (N3). Normalisation leaves it
+  // in place beside a one-platform version 9 head ("QTS 5", "2.8 CE") for the other platforms; it clears nothing an
+  // open head covers (D-26 2026-12-16, review r2 S1).
+  let otherHit: Rule | undefined;
+  let headHit = false;
   for (const rule of entry.rules) {
     const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
     const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, hit, qualifier, trains, profile));
@@ -345,12 +357,18 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
       }
       return { status: "affected", reason: describeRule(rule, buildAware), rule };
     }
-    if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
+    if (hit === true && rule.status === "unaffected") {
+      unaffectedHit ??= rule;
+      if (rule.qualifier !== undefined || !everyVersionUnaffected(rule)) otherHit ??= rule;
+    }
+    if (hit === true && rule.parser === OPEN_HEAD_PARSER) headHit = true;
     // The vendor says nothing about this version's status: show it, do not guess.
     if (hit === true && rule.status === "unknown") blocker ??= block(rule);
-    if (hit === "incomparable" && rule.status !== "unaffected") blocker ??= block(rule, false);
+    // The override rule (U2.16) only blocks a clear verdict (through `unread`): default affected still stands.
+    if (hit === "incomparable" && rule.status !== "unaffected" && rule.parser !== OVERRIDE_PARSER) blocker ??= block(rule, false);
     if (hit === "off-train") offTrain ??= rule;
   }
+  if (headHit) unaffectedHit = otherHit;
   if (unaffectedHit) return clear({ status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit });
   if (blocker) return blocker;
   if (offTrain) {
@@ -367,14 +385,11 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     };
   }
   if (entry.defaultStatus === "affected") return { status: "affected", reason: "vendor default is affected and no fixed version matched" };
-  if (entry.defaultStatus === "unaffected") return clear({ status: "not_affected", reason: "outside every affected range; vendor default is unaffected" });
-  const skip = withinTrainSkip(
-    entry.rules.filter((r) => !excluded(r)),
-    v,
-    buildAware,
-  );
+  const read = entry.rules.filter((r) => !excluded(r));
+  if (entry.defaultStatus === "unaffected") return clear(unlistedHotFix(entry, read, v) ?? { status: "not_affected", reason: "outside every affected range; vendor default is unaffected" });
+  const skip = withinTrainSkip(read, v, buildAware);
   if (skip) return skip;
-  return clear({ status: "not_listed", reason: "outside every stated version; vendor declared no default" });
+  return clear(unlistedHotFix(entry, read, v) ?? { status: "not_listed", reason: "outside every stated version; vendor declared no default" });
 }
 
 // A QNAP build decides a rule's answer for v when the answer differs with every build removed (the reading before
@@ -421,7 +436,7 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
   const tv = tokenize(base(v));
   const holds = (t: Token[]) => tv.length > t.length && t.every((x, i) => tv[i] === x);
   // Below (-1) or above (1) v, or equal (0). A word where a peer has a number ("3.5 Patch 3" against "3.5.0")
-  // orders below every number, so such a version is never between two peers of one train.
+  // orders below every number, so such a version is never above that peer, and never between it and a later one.
   // Builds are not compared: an orderable version with the base of an affected exact peer never gets here, since
   // contains calls it affected (same build) or incomparable (another build, or a build on one side only). An
   // unorderable spelling of a peer ("9.3.5a" for "9.3(5a)") is equal to no peer here; the pattern gate rejects it.
@@ -429,12 +444,18 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
     const c = compareVersions(base(v), base(value));
     return c === 0 ? 0 : c > 0 ? -1 : 1;
   };
+  // A release padded with zeros past two parts ("3.3.0") is also read as its short spelling ("3.3"), with the same
+  // rule, qualifier and trains, so "3.3 Patch N" falls between "3.3.0" and a later "3.3" patch or "3.3.x" as it does
+  // for a record that writes "3.3" (Cisco ISE). The reason keeps the record's spelling (`shown`).
   const peers = rules.flatMap((rule) => {
     if (rule.kind !== "exact" || rule.status !== "affected" || rule.value === undefined) return [];
     const held = trainsOf(base(rule.value)).filter(holds);
+    if (!held.length) return [];
     const trains = held.map((t) => t.join(" "));
-    const own = tokenize(base(rule.value));
-    return held.length ? [{ rule, value: rule.value, q: normalizeForEquality(rule.qualifier ?? ""), trains, held, own, side: side(rule.value) }] : [];
+    const q = normalizeForEquality(rule.qualifier ?? "");
+    const shown = rule.value;
+    const short = /^(\d+(?:\.\d+)*?\.\d+)(?:\.0+)+$/.exec(shown)?.[1];
+    return [shown, ...(short ? [short] : [])].map((value) => ({ rule, value, shown, q, trains, held, own: tokenize(base(value)), side: side(value) }));
   });
   // A base release starts its suffix series ("11.5(4)" before "11.5(4)SU2", CVE-2024-20352; "15.2(4)M" before
   // "15.2(4)M2"; "3.3" before "3.3 Patch 3"): its tokens are the series' train, or that train less its final words.
@@ -458,23 +479,46 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
   let pair: [(typeof peers)[number], (typeof peers)[number]] | undefined;
   // The nearest pair around v: the highest release below it with a release above it in a shared train, on the same
   // platform: equal qualifiers, or one with none (a release with no qualifier applies to every platform, as in
-  // contains). Two different qualifiers (CE and Plus) never pair.
+  // contains). Two different qualifiers (CE and Plus) never pair, nor a short spelling with any spelling of its own
+  // release, from its own rule or another ("3.3.0" twice, or "3.3.0" and "3.3.0.0"). Two record spellings pair as they
+  // always did.
   const samePlatform = (a: string, b: string) => a === b || a === "" || b === "";
+  const sameRelease = (a: (typeof peers)[number], b: (typeof peers)[number]) =>
+    (a.value !== a.shown || b.value !== b.shown) && compareVersions(base(a.shown), base(b.shown)) === 0;
   for (const lo of peers) {
     if (lo.side !== -1) continue;
     if (pair) {
       const c = order(lo.value, pair[0].value);
-      if (c < 0 || (c === 0 && !preferred(lo.value, pair[0].value))) continue;
+      if (c < 0 || (c === 0 && !preferred(lo.shown, pair[0].shown))) continue;
     }
-    const above = peers.filter((h) => h.side === 1 && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
-    if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 || (order(b.value, a.value) === 0 && preferred(b.value, a.value)) ? b : a))];
+    const above = peers.filter((h) => h.side === 1 && !sameRelease(lo, h) && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
+    if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 || (order(b.value, a.value) === 0 && preferred(b.shown, a.shown)) ? b : a))];
   }
   if (!pair) return undefined;
   const [lo, hi] = pair;
   return {
     status: "unverified",
-    reason: `the record lists ${safe(showBuild(lo.value, buildAware))} and ${safe(showBuild(hi.value, buildAware))} as affected but not ${safe(showBuild(v, buildAware))}, which falls between them; check the advisory`,
+    reason: `the record lists ${safe(showBuild(lo.shown, buildAware))} and ${safe(showBuild(hi.shown, buildAware))} as affected but not ${safe(showBuild(v, buildAware))}, which falls between them; check the advisory`,
     rule: lo.rule,
+  };
+}
+
+// Cisco's ASA and FTD records list releases (9.20.4) and interim builds (9.20.4.14) but leave hot-fix builds out
+// (CVE-2026-20154: the advisory names 9.20.4.235). A 4-part build that matched no rule, whose 3-part base is listed
+// affected, is unverified (U2.17). The product is the CNA string or, in a published entry, the catalog slug.
+const ASA_FTD = /\b(?:adaptive[\s-]security[\s-]appliance|threat[\s-]defense)\b/i;
+function unlistedHotFix(entry: NormalizedEntry, rules: Rule[], v: string): Verdict | undefined {
+  if (entry.profile !== "cisco" || typeof entry.product !== "string" || !ASA_FTD.test(entry.product)) return undefined;
+  const parts = /^(\d+)\.(\d+)\.(\d+)\.\d+$/.exec(v)?.slice(1).map(Number);
+  if (!parts) return undefined;
+  const base = rules.find(
+    (r) => r.kind === "exact" && r.status === "affected" && /^\d+\.\d+\.\d+$/.test(r.value ?? "") && (r.value ?? "").split(".").every((x, i) => Number(x) === parts[i]),
+  );
+  if (!base?.value) return undefined;
+  return {
+    status: "unverified",
+    reason: `the record lists ${safe(base.value)} but not build ${safe(v)}; Cisco leaves ASA and FTD hot-fix builds out of these lists. Check the advisory.`,
+    rule: base,
   };
 }
 

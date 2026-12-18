@@ -1,0 +1,106 @@
+[
+  {
+    "client": "Acme Dental",
+    "device": "acme-ap-9",
+    "note": "Auvik firmwareVersion used instead of softwareVersion",
+    "value": "unifi-v1.6.7.249-gb74e0282",
+    "id": "FAKE-CID0127"
+  },
+  {
+    "client": "Acme Dental",
+    "device": "acme-ap-10",
+    "note": "Auvik firmwareVersion, prefix stripped by hand",
+    "value": "1.6.7.249",
+    "id": "FAKE-CID0128"
+  },
+  {
+    "client": "Birch Veterinary",
+    "device": "birch-fg61f",
+    "note": "FortiManager build alone",
+    "value": "1517",
+    "id": "FAKE-CID0129"
+  },
+  {
+    "client": "Birch Veterinary",
+    "device": "birch-fg70f",
+    "note": "FortiManager os_ver alone",
+    "value": "7.0",
+    "id": "FAKE-CID0130"
+  },
+  {
+    "client": "Cedar Legal",
+    "device": "cedar-fg80f",
+    "note": "FortiManager os_ver with mr and patch left out (zeros)",
+    "value": "7.0.0",
+    "id": "FAKE-CID0131"
+  },
+  {
+    "client": "Cedar Legal",
+    "device": "cedar-asa-rom",
+    "note": "ROM monitor version, not ASA software",
+    "value": "1.1.15",
+    "id": "FAKE-CID0132"
+  },
+  {
+    "client": "Dunmore Cafe",
+    "device": "dunmore-sw",
+    "note": "Auvik softwareVersion with build text",
+    "value": "v7.0.4,build0100,220117 (GA)",
+    "id": "FAKE-CID0133"
+  },
+  {
+    "client": "Dunmore Cafe",
+    "device": "dunmore-bios",
+    "note": "name prefix left in version",
+    "value": "SonicOS 7.0.1-5145",
+    "id": "FAKE-CID0134"
+  },
+  {
+    "client": "Acme Dental",
+    "device": "acme-fw01",
+    "tool": "FortiManager",
+    "id": "FAKE-CID0149"
+  },
+  {
+    "client": "Acme Dental",
+    "device": "acme-fw01",
+    "tool": "Auvik",
+    "id": "FAKE-CID0150"
+  },
+  {
+    "client": "Birch Veterinary",
+    "device": "birch-edge",
+    "tool": "Meraki",
+    "id": "FAKE-CID0151"
+  },
+  {
+    "client": "Birch Veterinary",
+    "device": "birch-edge",
+    "tool": "Auvik",
+    "id": "FAKE-CID0152"
+  },
+  {
+    "client": "Cedar Legal",
+    "device": "cedar-gw",
+    "tool": "UniFi",
+    "id": "FAKE-CID0153"
+  },
+  {
+    "client": "Cedar Legal",
+    "device": "cedar-gw",
+    "tool": "Auvik",
+    "id": "FAKE-CID0154"
+  },
+  {
+    "client": "Dunmore Cafe",
+    "device": "dunmore-fw",
+    "tool": "NSM",
+    "id": "FAKE-CID0155"
+  },
+  {
+    "client": "Dunmore Cafe",
+    "device": "dunmore-fw",
+    "tool": "N-central",
+    "id": "FAKE-CID0156"
+  }
+]
