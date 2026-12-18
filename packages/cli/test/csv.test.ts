@@ -735,6 +735,16 @@ Deno.test("settled 3: length limits apply to the value after trimming", () => {
   assert.equal(bad.unverified[0]?.column, "version");
 });
 
+Deno.test("U4.20 E: versions of 65 to 100 characters are valid CSV rows (resolve, not the parser, makes them unverified)", () => {
+  const band = Array.from({ length: 36 }, (_, i) => 65 + i);
+  const r = ok(file(...band.map((n, i) => line({ device: `e-${i}`, version: "1".repeat(n) }))));
+  assert.equal(r.unverified.length, 0);
+  assert.deepEqual(
+    r.rows.map((x) => x.version.length),
+    band,
+  );
+});
+
 // settled by orchestrator 2026-12-05, spec silent
 Deno.test("settled 4: criticality over 20 characters is a row error; internet_facing has no length limit", () => {
   const r = ok(file(line({ device: "a", criticality: "x".repeat(21) }), line({ device: "b", internet_facing: "y".repeat(300) })));

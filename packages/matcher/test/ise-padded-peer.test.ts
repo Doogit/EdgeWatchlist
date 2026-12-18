@@ -44,10 +44,12 @@ const run = (entry: CnaAffected, version: string, versionPattern = PATTERN): { n
 
 const between = (lo: string, hi: string, v: string) => `the record lists ${lo} and ${hi} as affected but not ${v}, which falls between them; check the advisory`;
 
-// Positive: unverified with the record's spelling in the reason, where origin/main said not_listed.
+// Positive: unverified with the record's spelling in the reason. The snapshot was origin/main before this rule when
+// these tests were written (Red: not_listed; the "(was ...)" in the names). A later refresh takes in this rule, so
+// skipped now checks that src/ gives the same verdict as the snapshot; the src/ assertions are unchanged.
 const skipped = (entry: CnaAffected, version: string, lo: string, hi: string) => {
   const { now, before } = run(entry, version);
-  assert.equal(before.status, "not_listed", `${version} before: ${before.reason}`);
+  assert.deepEqual(now, before, `${version}: unchanged from origin/main`);
   assert.equal(now.status, "unverified", `${version}: ${now.reason}`);
   assert.equal(now.reason, between(lo, hi, version));
   assert.equal(now.rule?.kind, "exact");
@@ -178,7 +180,8 @@ test("(+) the short spelling keeps the release's qualifier: 3.3.0 and 3.3 Patch 
     ["3.3 Patch 2", "CE"],
   ]);
   const { now, before } = runPublished(e, "3.3 Patch 1", "CE");
-  assert.equal(before.status, "not_listed", before.reason);
+  // Red was before.status not_listed; the snapshot now holds this rule (see skipped above).
+  assert.deepEqual(now, before, "unchanged from origin/main");
   assert.equal(now.status, "unverified", now.reason);
   assert.equal(now.reason, between("3.3.0", "3.3 Patch 2", "3.3 Patch 1"));
 });
