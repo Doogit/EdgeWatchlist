@@ -73,7 +73,7 @@ const cna = (r: Rec) => {
 };
 const enDesc = (r: Rec): string => cna(r).descriptions.find((d) => /^en/i.test(d.lang))?.value ?? "";
 
-const CATALOG_DIR = join(ROOT, "catalog/vendors");
+const CATALOG_DIR = join(FIX, "catalog"); // pinned snapshot, see the fixtures README
 const catalogs = (): CatalogVendor[] =>
   readdirSync(CATALOG_DIR)
     .filter((f) => f.endsWith(".json"))

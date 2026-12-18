@@ -55,3 +55,9 @@ Hand-trimmed copies of the live public vendor files, read on 2026-12-16 from ind
 
 `unmapped_products` is emptied. The files validate against `schemas/v1/vendor.1.1.schema.json` (tested). The test
 builds `index.json` itself, so its sha256 values always match these bytes.
+
+## Catalog snapshot (`catalog/`)
+
+Byte-for-byte copies of `catalog/vendors/*.json` from commit `dc928b0e` (the branch head before the catalog override
+rows of PR #235 merged: 20 Fortinet override rows). The tests read this directory, not the live catalog, so later
+catalog edits do not change the 20-row expectations or the fixtures that cover those rows.

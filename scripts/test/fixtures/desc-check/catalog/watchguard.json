@@ -1,0 +1,234 @@
+{
+ "vendor": {
+  "slug": "watchguard",
+  "name": "WatchGuard",
+  "profile": "watchguard",
+  "status": "pilot",
+  "vendor_strings": [
+   "WatchGuard"
+  ],
+  "filed_by": [
+   "5d1c2695-1a31-4499-88ae-e847036fd7e3"
+  ],
+  "own_filers": [
+   "5d1c2695-1a31-4499-88ae-e847036fd7e3"
+  ],
+  "own_filer_org_ids": [
+   "5d1c2695-1a31-4499-88ae-e847036fd7e3"
+  ],
+  "own_filers_reviewed": false,
+  "notes": "own_filer_org_ids holds the only filer organisation ID seen in the records.",
+  "hosts": [
+   "www.watchguard.com"
+  ]
+ },
+ "products": [
+  {
+   "slug": "fireware-os",
+   "name": "Fireware OS",
+   "kind": "os",
+   "reviewed": false,
+   "version_hint": "For example 12.11.9 or 2026.2.1",
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "Fireware OS"
+    }
+   ],
+   "cpe": [],
+   "platforms": [
+    "Default",
+    "EUCC",
+    "FIPS",
+    "T15",
+    "T35"
+   ],
+   "observed": {
+    "cves": 33,
+    "version_examples": [
+     "2026.2.1",
+     "12.12.1",
+     "12.11.9"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "dimension",
+   "name": "Dimension",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "Dimension"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 15,
+    "version_examples": [
+     "2.3.2"
+    ]
+   },
+   "version_pattern": "^\\d\\.\\d{1,2}(\\.\\d{1,2})?$",
+   "version_hint": "For example 2.3.2; leave off an update such as Update 3",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "authpoint-authentication-gateway",
+   "name": "AuthPoint Authentication Gateway",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "AuthPoint Authentication Gateway"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": [
+     "7.6.0"
+    ]
+   },
+   "version_pattern": "^\\d\\.\\d{1,2}(\\.\\d{1,2})?$",
+   "version_hint": "For example 7.6.0",
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "watchguard-ap",
+   "name": "WatchGuard AP",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "WatchGuard AP"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "1.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "WatchGuard Agent",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "Mobile VPN with SSL Client",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "Endpoint Security",
+   "reason": "endpoint or host agent, out of scope (D-13; K-CATALOG scope:endpoint-apps)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "SSO Agent",
+   "reason": "Windows host agent (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "SSO Client",
+   "reason": "Windows host client (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "AuthPoint Password Manager",
+   "reason": "Cloud password manager/app; out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "SSO Terminal Services Agent",
+   "reason": "Windows host agent/client for the Authentication Gateway; endpoint/host component out of scope (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "WatchGuard",
+   "product": "Panda Dome",
+   "reason": "consumer antivirus (U2.4 aliases panel 2026-12-08)"
+  }
+ ],
+ "kev_attributions": [
+  {
+   "cve_id": "CVE-2022-23176",
+   "assigner_org_id": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "fireware-os"
+   ],
+   "basis": "WatchGuard Firebox and XTM",
+   "reviewed": "2026-12-14"
+  },
+  {
+   "cve_id": "CVE-2022-26318",
+   "assigner_org_id": "8254265b-2729-46b6-b9e3-3dfca2d5bfca",
+   "cna_vendor": "n/a",
+   "cna_product": "n/a",
+   "products": [
+    "fireware-os"
+   ],
+   "basis": "WatchGuard Firebox and XTM Appliances",
+   "reviewed": "2026-12-14"
+  }
+ ]
+}

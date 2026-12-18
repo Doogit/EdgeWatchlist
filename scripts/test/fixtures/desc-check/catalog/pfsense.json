@@ -1,0 +1,297 @@
+{
+ "vendor": {
+  "slug": "pfsense",
+  "name": "Netgate (pfSense)",
+  "profile": "pfsense",
+  "status": "pilot",
+  "vendor_strings": [
+   "Netgate"
+  ],
+  "filed_by": [
+   "disclosure@vulncheck.com",
+   "zdi-disclosures@trendmicro.com",
+   "cve@mitre.org"
+  ],
+  "own_filers": [],
+  "own_filer_org_ids": [],
+  "own_filers_reviewed": false,
+  "notes": "Netgate does not file its own CVE records; all are third-party (VulnCheck, ZDI, MITRE). See D-26. Some third-party records name pfSense CE but list package versions (Suricata, Snort, HAProxy, Status_Traffic_Totals); these show as unverified for CE. Check the package version in System > Package Manager. Per-package products (e.g. pfsense-pkg-frr) are used only when the CNA product string names the package.",
+  "hosts": [
+   "docs.netgate.com"
+  ]
+ },
+ "products": [
+  {
+   "slug": "pfsense-ce",
+   "name": "pfSense CE",
+   "kind": "os",
+   "reviewed": false,
+   "version_pattern": "^2\\.\\d{1,2}\\.\\d{1,2}(-RELEASE)?$",
+   "version_hint": "2.x.y, for example 2.8.1 (2.8.1-RELEASE also accepted; write 2.3 as 2.3.0); a patch level such as 2.4.5-p1 shows as unverified",
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Netgate",
+     "product": "pfSense CE"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "2.9.1"
+    ]
+   },
+   "upgrade_url": "https://docs.netgate.com/pfsense/en/latest/install/upgrade-guide.html",
+   "trains": [
+    {
+     "train": "2.9",
+     "eol_date": null,
+     "status": "supported",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "2.8",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "2.7",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "2.6",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "2.5",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "2.4",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "pfsense-plus",
+   "name": "pfSense Plus",
+   "kind": "os",
+   "reviewed": false,
+   "version_pattern": "^\\d{2}\\.\\d{2}(\\.\\d{1,2})?(-RELEASE)?$",
+   "version_hint": "YY.MM or YY.MM.N, for example 25.11 or 25.11.1 (-RELEASE also accepted); a patch level such as 21.02-p1 shows as unverified",
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Netgate",
+     "product": "pfSense Plus"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 17,
+    "version_examples": [
+     "26.07.1"
+    ]
+   },
+   "upgrade_url": "https://docs.netgate.com/pfsense/en/latest/install/upgrade-guide.html",
+   "trains": [
+    {
+     "train": "26.07",
+     "eol_date": null,
+     "status": "supported",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "26.03",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "25.11",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "25.07",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "24.11",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "24.03",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "23.09",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "23.05",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "23.01",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "22.05",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "22.01",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "21.05",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    },
+    {
+     "train": "21.02",
+     "eol_date": null,
+     "status": "end_of_life",
+     "source_url": "https://docs.netgate.com/pfsense/en/latest/releases/versions.html",
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "pfsense",
+   "name": "pfSense",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Netgate",
+     "product": "pfSense"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.8.1 CE"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "pfsense-pkg-frr",
+   "name": "pfSense-pkg-frr",
+   "kind": null,
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Netgate",
+     "product": "pfSense-pkg-frr"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.0.2_1",
+     "2.1.2_1"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-16"
+    }
+   ]
+  }
+ ],
+ "out_of_scope": [
+  {
+   "source": "cna",
+   "vendor": "Netgate",
+   "product": "NETGATE AMITI Antivirus",
+   "reason": "different vendor (antivirus), consumer desktop (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Netgate",
+   "product": "Amiti Antivirus",
+   "reason": "Different vendor: Netgate / Amiti Software (Windows antivirus, registry cleaner); not Netgate the pfSense firm (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Netgate",
+   "product": "NETGATE Registry Cleaner",
+   "reason": "Different vendor: Netgate / Amiti Software (Windows antivirus, registry cleaner); not Netgate the pfSense firm (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "NETGATE",
+   "product": "Data Backup",
+   "reason": "Different vendor: Netgate / Amiti Software (Windows antivirus, registry cleaner); not Netgate the pfSense firm (U2.4 aliases panel 2026-12-08)"
+  }
+ ]
+}
