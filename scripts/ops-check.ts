@@ -1,8 +1,8 @@
 // U1.8 ops check, every 4 hours (D-44, D-58 dated line 2026-12-03).
 //
 // Reads the `ops-status` Edge Function with no credential at all (it is public,
-// verify_jwt = false) and exits 1 when any rule fails, so GitHub emails the
-// owner. A rule with a valid acknowledgement (ACKS, below) prints WARN and does
+// verify_jwt = false) and exits 1 when any rule fails, so the workflow opens or
+// comments on one rolling alert issue and GitHub emails the maintainer. A rule with a valid acknowledgement (ACKS, below) prints WARN and does
 // not fail while it is within its ceiling and window, so a run whose only
 // problems are acknowledged exits 0. The request was the D-44 keepalive on Free; on Pro it is only the health read.
 //
@@ -26,7 +26,7 @@
 // field, one field to OpsStatus: optional if an older server may omit it (D2),
 // otherwise required, which makes a status without it fail closed as
 // status-unparseable (U2.1's two fields).
-import { appendFileSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -125,6 +125,7 @@ export interface RunDeps {
   timeoutMs?: number;
   acks?: readonly unknown[]; // default none; main passes ACKS
   summary?: (markdown: string) => void; // $GITHUB_STEP_SUMMARY sink; default none
+  failRules?: (ids: string[]) => void; // $OPS_CHECK_FAIL_RULES_FILE sink (U7.12); default none
   vendors?: readonly unknown[]; // parsed catalog/vendors/*.json for the train warnings; default none
   vendorsError?: string; // why the catalog could not be read; becomes one WARN, the status rules still run
 }
@@ -786,6 +787,26 @@ function report(d: RunDeps, fails: string[], acked: string[], todo: string[], no
       d.log(`::error::${annotation(line)}`);
     }
   }
+  if (d.failRules && fails.length > 0) {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const l of fails) {
+      const m = /^FAIL ([a-z0-9-]+):/.exec(l);
+      if (m && !seen.has(m[1])) {
+        seen.add(m[1]);
+        ids.push(m[1]);
+      }
+    }
+    if (ids.length > 0) {
+      try {
+        d.failRules(ids);
+      } catch (e) {
+        const line = `FAIL fail-rules-write: ${sanitize(e instanceof Error ? e.message : String(e))}`;
+        d.log(line);
+        d.log(`::error::${annotation(line)}`);
+      }
+    }
+  }
   return fails.length ? 1 : 0;
 }
 
@@ -833,6 +854,7 @@ export function buildDeps(
   vendorsDir: string = fileURLToPath(new URL("../catalog/vendors", import.meta.url)),
 ): RunDeps {
   const summaryFile = env.GITHUB_STEP_SUMMARY;
+  const failRulesFile = env.OPS_CHECK_FAIL_RULES_FILE;
   let vendors: unknown[] = [];
   let vendorsError: string | undefined;
   const fileErrors: string[] = [];
@@ -851,6 +873,7 @@ export function buildDeps(
     vendors,
     ...(vendorsError === undefined ? {} : { vendorsError }),
     ...(summaryFile ? { summary: (md: string) => appendFileSync(summaryFile, md) } : {}),
+    ...(failRulesFile ? { failRules: (ids: string[]) => writeFileSync(failRulesFile, `${ids.join("\n")}\n`) } : {}),
   };
 }
 
