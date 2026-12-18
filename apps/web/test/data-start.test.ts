@@ -97,6 +97,7 @@ function installDom(hash: string) {
   const window = new FakeNode(0, "#window", null) as FakeNode & Record<string, unknown> & { history: { pushState: (s: unknown, t: string, url?: string) => void } };
   const location = { hash, href: `https://example.test/${hash}`, origin: "https://example.test", pathname: "/", search: "" };
   let state: unknown = null;
+  let length = 1; // entries in the back list: a push adds one, a replace none
   const setUrl = (url?: string) => {
     if (typeof url !== "string") return;
     const i = url.indexOf("#");
@@ -121,8 +122,12 @@ function installDom(hash: string) {
       get state() {
         return state;
       },
+      get length() {
+        return length;
+      },
       pushState: (s: unknown, _t: string, url?: string) => {
         state = s;
+        length += 1;
         setUrl(url);
       },
       replaceState: (s: unknown, _t: string, url?: string) => {
@@ -145,7 +150,7 @@ function installDom(hash: string) {
     window.history.pushState({ usr: null, key: `k${idx}`, idx }, "", `#${to}`);
     for (const l of window.listeners.get("popstate") ?? []) l({ type: "popstate" });
   };
-  return { body, go };
+  return { body, go, location, history: () => length };
 }
 
 /** Counts every request; each answers 404, so a started sync ends at once with a failed result. */
@@ -161,7 +166,7 @@ function countFetch() {
 const settle = () => new Promise((r) => setTimeout(r, 50));
 
 async function mountApp(hash: string) {
-  const { body, go } = installDom(hash);
+  const { body, go, location, history } = installDom(hash);
   const urls = countFetch();
   const React = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -179,7 +184,7 @@ async function mountApp(hash: string) {
     await act(settle);
   };
   const unmount = async () => act(async () => root.unmount());
-  return { urls, nav, unmount, text: () => container.textContent };
+  return { urls, nav, unmount, text: () => container.textContent, hash: () => location.hash, historyLength: history };
 }
 
 const indexFetches = (urls: string[]) => urls.filter((u) => u.endsWith("/v1/index.json")).length;
@@ -210,6 +215,27 @@ test("F2 (+) the first data reader starts exactly one sync, kept across /check, 
     await app.nav("/cve/CVE-2026-104286");
     assert.equal(indexFetches(app.urls), 1, "moving between routes started no second sync");
     for (const u of app.urls) assert.ok(!u.toLowerCase().includes("cve-2026-104286"), u);
+  } finally {
+    await app.unmount();
+  }
+});
+
+test("PRI-3 (-) a route that is not a CVE ID starts no sync and fetches nothing", async () => {
+  const app = await mountApp("#/cve/garbage");
+  try {
+    assert.match(app.text(), /This is not a CVE ID\./, "the not-a-CVE page rendered");
+    assert.deepEqual(app.urls, [], "an invalid ID fetched nothing");
+  } finally {
+    await app.unmount();
+  }
+});
+
+test("24 (+) a lower-case ID is replaced in the address by the upper-case one, adding nothing to the back list", async () => {
+  const app = await mountApp("#/cve/cve-2026-104286");
+  try {
+    assert.equal(app.hash(), "#/cve/CVE-2026-104286");
+    assert.equal(app.historyLength(), 1, "replaced, not pushed");
+    assert.match(app.text(), /CVE-2026-104286/);
   } finally {
     await app.unmount();
   }

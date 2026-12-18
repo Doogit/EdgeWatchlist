@@ -517,11 +517,11 @@ test("22 (-) the page modules fetch nothing and keep no state", () => {
   }
 });
 
-test("24 (+) a lower-case ID is replaced by the upper-case route and read as that ID", async () => {
+// The address replacement itself is checked in a browser-like mount: data-start.test.ts, test 24.
+test("24 (+) a lower-case ID is read as the upper-case ID", async () => {
   const html = await renderCve(corpusSync(["CVE-2026-104286"]), "/cve/cve-2026-104286");
   assert.ok(!textOf(html).includes(COPY.notCve));
-  const src = stripComments(readSrc("pages/Cve.tsx"));
-  assert.match(src, /<Navigate\b[^>]*\breplace\b/, "the route is replaced, not pushed");
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("FortiMail"));
 });
 
 test("25 (-) a bad ID shows 'This is not a CVE ID.' with the input escaped and cut at 64", async () => {
@@ -818,6 +818,80 @@ test("F1 (-) every href links.tsx emits passes the CLI link rule or is the CVE f
     }
   }
   assert.ok(seen > 20, `the battery made links (${seen})`);
+});
+
+// ---------------------------------------------------------------- round 2: D-13, the default-unknown line, hostile sizes
+
+test("VER-1 (-) D-13: an unmapped string that lists this CVE makes every product of its vendor unverified, with no fix line", async () => {
+  const s = corpusSync(["CVE-2026-104286"]);
+  (s.vendors.get("fortinet") as Json[])[0].unmapped_products = [{ product_raw: "FortiX", cves: ["CVE-2026-104286"] }];
+  const html = await renderCve(s, "/cve/CVE-2026-104286");
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes(COPY.unverified), "FortiMail shows the unverified line");
+  assert.ok(!(sectionText(html, "cve-affected") ?? "").includes("inclusive"), "no rule sentence for FortiMail");
+  const fix = sectionText(html, "cve-fix") ?? "";
+  assert.ok(fix.includes(`${COPY.unverified}, so no fixed version is shown.`), fix);
+  assert.ok(noFix(textOf(html)), "no 'fixed in' or 'fixed after' anywhere");
+});
+
+test("VER-1 (-) D-13: an unmapped string with no CVE list makes every product of its vendor unverified", async () => {
+  const s = corpusSync(["CVE-2026-104286"]);
+  (s.vendors.get("fortinet") as Json[])[0].unmapped_products = [{ product_raw: "FortiY" }];
+  const html = await renderCve(s, "/cve/CVE-2026-104286");
+  assert.ok((sectionText(html, "cve-fix") ?? "").includes(`${COPY.unverified}, so no fixed version is shown.`));
+  assert.ok(noFix(textOf(html)));
+});
+
+test("VER-1 (+) an unmapped string that lists another CVE leaves this CVE's products readable", async () => {
+  const s = corpusSync(["CVE-2026-104286"]);
+  (s.vendors.get("fortinet") as Json[])[0].unmapped_products = [{ product_raw: "FortiX", cves: ["CVE-2026-90999"] }];
+  const fix = sectionText(await renderCve(s, "/cve/CVE-2026-104286"), "cve-fix") ?? "";
+  assert.ok(fix.includes("fixed after"), fix);
+});
+
+test("VER-2 (+) a default-unknown entry gets its line in section 2: CVE-2026-15409 (SonicWall SMA1000)", async () => {
+  const affected = sectionText(await renderCve(corpusSync(["CVE-2026-15409"]), "/cve/CVE-2026-15409"), "cve-affected") ?? "";
+  assert.ok(affected.includes("The record does not say whether versions that no rule names are affected."), affected);
+});
+
+test("VER-3 (+) unknown ID: a vendor with an unmapped string and no CVE list is named, never 'not in our data'", async () => {
+  const s = corpusSync(["CVE-2026-104286"]);
+  (s.vendors.get("fortinet") as Json[])[0].unmapped_products = [{ product_raw: "FortiY" }];
+  const text = textOf(await renderCve(s, "/cve/CVE-2099-0000001"));
+  assert.ok(text.includes("The data for fortinet could not be checked, so it may be there."), text);
+  assert.ok(!text.includes("This CVE is not in our data"));
+});
+
+const timed = async (path: string, s: Json) => {
+  const t = performance.now();
+  const html = await renderCve(s, path);
+  return { html, ms: performance.now() - t };
+};
+const ranges = (n: number) => Array.from({ length: n }, (_, i) => range(`7.${i}.0`, `7.${i}.5`, true));
+
+test("PRI-2 (-) a product with a hostile number of rules renders in bounded time, as unverified with no fix line", async () => {
+  const { html, ms } = await timed("/cve/CVE-2026-90201", fortiosSync("CVE-2026-90201", [entry(ranges(5000))]));
+  assert.ok(ms < 3000, `rendered in ${ms.toFixed(0)} ms`);
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes(COPY.unverified));
+  const fix = sectionText(html, "cve-fix") ?? "";
+  assert.ok(fix.includes(`${COPY.unverified}, so no fixed version is shown.`), fix.slice(0, 300));
+  assert.ok(noFix(fix));
+});
+
+test("PRI-2 (-) a product spread over a hostile number of entries renders in bounded time, as unverified", async () => {
+  const many = Array.from({ length: 30_000 }, (_, i) => entry([exact(`7.${i}.1`)]));
+  const { html, ms } = await timed("/cve/CVE-2026-90202", fortiosSync("CVE-2026-90202", many));
+  assert.ok(ms < 3000, `rendered in ${ms.toFixed(0)} ms`);
+  assert.ok((sectionText(html, "cve-fix") ?? "").includes(COPY.unverified));
+});
+
+test("PRI-2 (+) a product at the rule limit is still read, with its fix lines, in bounded time", async () => {
+  const { MAX_PRODUCT_RULES } = await load("templates/rules.ts");
+  assert.equal(typeof MAX_PRODUCT_RULES, "number", "rules.ts exports the limit");
+  const { html, ms } = await timed("/cve/CVE-2026-90203", fortiosSync("CVE-2026-90203", [entry(ranges(MAX_PRODUCT_RULES))]));
+  assert.ok(ms < 3000, `rendered in ${ms.toFixed(0)} ms`);
+  const lines = items(html, "cve-fix");
+  assert.equal(lines.length, MAX_PRODUCT_RULES);
+  assert.ok(lines.includes("For versions from 7.0.0: fixed after 7.0.5"), lines[0]);
 });
 
 // ---------------------------------------------------------------- every state (run last: they read every render above)
