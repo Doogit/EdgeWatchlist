@@ -542,6 +542,12 @@ test("V3 (+) fix lines name the platforms: CVE-2026-13050 (WatchGuard) names Def
   assert.ok(lines.every((l) => l.includes("platforms: ")), lines.join(" | "));
 });
 
+test("V3 (+) fix lines name the train prefix as the affected sentence does", async () => {
+  const html = await renderCve(fortiosSync("CVE-2026-90104", [entry([{ ...CLOSED, prefix: "7.2" }])]), "/cve/CVE-2026-90104");
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("in the 7.2 train"), "the affected sentence names it");
+  assert.ok(items(html, "cve-fix").every((l) => l.includes("in the 7.2 train")), items(html, "cve-fix").join(" | "));
+});
+
 test("V4 (+) a found CVE names the vendors whose data could not be checked (unverified, then unreadable)", async () => {
   const unverified = corpusSync(["CVE-2026-104286"], { unverifiedVendors: new Map([["cisco", "its part set failed its hash check"]]) });
   const html = await renderCve(unverified, "/cve/CVE-2026-104286");
