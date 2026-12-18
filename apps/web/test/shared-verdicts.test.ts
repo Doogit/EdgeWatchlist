@@ -179,7 +179,8 @@ test("the sample list gives the same verdicts in the page as in the CLI", async 
 test("a fix hint is given only when the version past the bound is not_affected, in the page as in the CLI", async () => {
   // Real records with no unaffected default (D-21): SMA1000 CVE-2026-15409 (default unknown, affected
   // 12.4.3-03245 .. <= 12.4.3-03434; pilot jul cohort) and ASA CVE-2020-3452 (no default, "< 9.14.1.10" among
-  // others; u2-10d-cves.json). Past their bounds the versions are not_listed, so neither gives a hint.
+  // others; u2-10d-cves.json). The probed versions (past SMA1000's inclusive bound, at ASA's exclusive bound) are
+  // not_listed, so neither gives a hint.
   const pilot = readJson("packages/matcher/fixtures/pilot-cves.json") as Array<{ id: string; affected: CnaAffected[] }>;
   const u210d = readJson("packages/matcher/fixtures/u2-10d-cves.json") as Array<{ id: string; affected: CnaAffected[] }>;
   const sma = pilot.find((r) => r.id === "CVE-2026-15409");
