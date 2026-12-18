@@ -169,6 +169,12 @@ test("(-) acks: a non-ISO or missing CNA date never matches, even an ack with th
   assert.equal(one(cna({ date: "2024-05-01" })).cnaDate, "invalid-date");
 });
 
+test("(-) acks: a CNA date over ingest's 40-character bound is invalid-date and voids an ack, however long", () => {
+  const long = `2024-05-01T10:00:00.${"1".repeat(100_000)}Z`;
+  const r = one(cna({ affected: narrow, date: long }), { acks: [ack({ cna_date: long })] });
+  assert.deepEqual([r.result, r.ack, r.cnaDate], ["flag", "void", "invalid-date"]);
+});
+
 // ---------- bounds (review r1-r3) ----------
 test("(-) r1: a product name over AFFECTED_MAX_CHARS (a long whitespace run) makes every pair mapping, under 1 s", () => {
   const long = `Forti${" ".repeat(100_000)}OS`;
