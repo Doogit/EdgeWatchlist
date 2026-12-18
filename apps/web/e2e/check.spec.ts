@@ -28,6 +28,10 @@ test("6. the sample inventory renders verdicts on /check; the canary never leave
   const form = page.locator("form").filter({ hasText: "Name (optional)" });
   await form.getByLabel("Name (optional)").fill(`${CANARY}-typed`);
   await form.getByLabel("Version", { exact: true }).fill(`${CANARY}-v`);
+  await form.getByLabel("Vendor").selectOption({ index: 1 });
+  await form.getByLabel("Product").selectOption({ index: 1 });
+  await form.getByRole("button", { name: "Add" }).click(); // the typed name and version enter the inventory through the add path
+  await expect(page.locator("section")).toHaveCount(rows.length + 1);
   await page.getByLabel("Version of device 1", { exact: true }).fill(`${CANARY}-edit`);
   await page.waitForTimeout(300);
   const text = await page.locator("main").textContent();

@@ -25,6 +25,7 @@ function build() {
   const design = (readJson("packages/matcher/fixtures/pilot-cves.json") as Array<{ id: string; cohort: string; affected: CnaAffected[] }>).filter((f) => f.cohort !== "jul");
   const catalog: Json = { schema_version: "1.0", coverage: { since: "2024-01-01", plus_kev: true }, vendors: [] };
   const where = new Map<string, { vendor: string; product: string }>();
+  const vendorOf = new Map<string, string>();
   for (const name of readdirSync(new URL("catalog/vendors/", root)).filter((n) => n.endsWith(".json")).sort()) {
     const file = readJson(`catalog/vendors/${name}`);
     const products = file.products.map((p: Json) => ({
@@ -35,17 +36,34 @@ function build() {
       platforms: p.platforms ?? [],
       aliases: p.aliases,
     }));
-    for (const p of products) for (const a of p.aliases) where.set(key(a.vendor, a.product), { vendor: file.vendor.slug, product: p.slug });
+    for (const p of products) for (const a of p.aliases) {
+      where.set(key(a.vendor, a.product), { vendor: file.vendor.slug, product: p.slug });
+      vendorOf.set(norm(a.vendor), file.vendor.slug);
+    }
     catalog.vendors.push({ slug: file.vendor.slug, name: file.vendor.name, profile: file.vendor.profile, products, out_of_scope: file.out_of_scope });
   }
   const files = new Map<string, Json>();
   for (const f of design) {
     for (const a of f.affected) {
       const hit = where.get(key(a.vendor ?? "", a.product ?? ""));
-      if (!hit) continue;
+      const fileOf = (slug: string) => {
+        const file = files.get(slug) ?? { schema_version: "1.0", coverage: { since: "2024-01-01", plus_kev: true }, vendor: slug, cves: [], unmapped_products: [] };
+        files.set(slug, file);
+        return file;
+      };
+      if (!hit) {
+        // A product string the catalog does not map, under a vendor it knows: the publisher lists it with its CVEs (D-13),
+        // which makes those CVEs `unverified` for every device of that vendor.
+        const slug = vendorOf.get(norm(a.vendor ?? ""));
+        if (!slug) continue;
+        const list = fileOf(slug).unmapped_products;
+        const u = list.find((x: Json) => x.product_raw === (a.product ?? ""));
+        if (u) u.cves.push(f.id);
+        else list.push({ product_raw: a.product ?? "", cves: [f.id] });
+        continue;
+      }
       const e = normalizeEntry(a);
-      const file = files.get(hit.vendor) ?? { schema_version: "1.0", coverage: { since: "2024-01-01", plus_kev: true }, vendor: hit.vendor, cves: [], unmapped_products: [] };
-      files.set(hit.vendor, file);
+      const file = fileOf(hit.vendor);
       let cve = file.cves.find((c: Json) => c.id === f.id);
       if (!cve) {
         cve = { id: f.id, state: "published", entries: [] };
