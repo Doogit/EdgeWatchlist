@@ -286,7 +286,7 @@ function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): 
   try {
     let s = evaluate(entries, { version: probe, versionPattern: pattern }).status;
     if (s === "unverified" && kind === "later_than" && pattern !== null) s = evaluate(entries, { version: probe, versionPattern: ANY_VERSION }).status;
-    if (s === "affected" || s === "unverified") return null;
+    if (s !== "not_affected") return null;
   } catch {
     return null;
   }
