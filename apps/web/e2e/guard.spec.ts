@@ -1,0 +1,25 @@
+// U6.6a: the guard's own checks.
+import { test as plain } from "@playwright/test";
+import { CANARY, DATA_HOST, expect, test, violation } from "./guard.ts";
+
+const origin = "http://127.0.0.1:4391";
+
+plain("violation flags a canary in any case or base64, and a query on the data host", () => {
+  expect(violation("GET", `${origin}/?q=${CANARY}`, null, origin)).toContain("canary");
+  expect(violation("GET", `${origin}/?q=${CANARY.toLowerCase()}`, null, origin)).toContain("canary");
+  expect(violation("GET", `${origin}/?q=${btoa(CANARY)}`, null, origin)).toContain("canary");
+  expect(violation("GET", `${DATA_HOST}/x?q=1`, null, origin)).toContain("no query");
+  expect(violation("GET", `${DATA_HOST}/index.json`, null, origin)).toBeNull();
+});
+
+test("a WebSocket is recorded by the guard", async ({ page, guard }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    try {
+      new WebSocket("ws://127.0.0.1:9/x");
+    } catch {}
+  });
+  await page.waitForTimeout(300);
+  expect(guard.some((g) => g.startsWith("WebSocket"))).toBe(true);
+  guard.length = 0;
+});
