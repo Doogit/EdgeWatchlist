@@ -29,7 +29,7 @@ test("2. every request the page makes passes the route guard", async ({ page, gu
   await expect(page.getByRole("heading", { name: "Edge Watchlist" })).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(reqs.length).toBeGreaterThan(0);
-  for (const u of reqs) expect([new URL(baseURL ?? "").origin, DATA_HOST]).toContain(new URL(u).origin);
+  for (const u of reqs) expect([new URL(baseURL as string).origin, DATA_HOST]).toContain(new URL(u).origin);
   expect(guard).toEqual([]);
 });
 
@@ -41,7 +41,7 @@ function htmlFiles(dir: string): string[] {
 }
 
 test("3. no built page loads a script from another origin", async ({ page, baseURL }) => {
-  const origin = new URL(baseURL ?? "").origin;
+  const origin = new URL(baseURL as string).origin;
   const files = htmlFiles(dist);
   expect(files.length).toBeGreaterThan(0);
   for (const f of files) {

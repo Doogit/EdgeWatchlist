@@ -223,7 +223,7 @@ jobs:
       # JavaScript). Served locally from apps/web/dist; the data host is answered from a fixture, so
       # the run never reaches the live site or the data host. Chromium only; --with-deps adds its system libraries.
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx --no-install playwright install --with-deps chromium
       - name: Browser tests (Playwright)
         run: npm run test:e2e -w apps/web
       # U3.4: published-data and CLI-output JSON Schemas against their samples (D-47).
