@@ -678,6 +678,46 @@ test("D-21: the platform and qualifier probes do not turn a default-unaffected t
   expectRow(rowOf(build([[qnap]], { product: qts }), "5.1"), "clear_from", "5.1.5.2000", "first_fixed", 1, 0);
 });
 
+test("D-21: a CVE whose only statement in the train is unaffected mentions the train, so its not_listed blocks it", () => {
+  // Default unknown: 7.0.2 is stated unaffected, the affected range is in 7.2 only. 7.0.5 is not listed for it.
+  const mentionsByUnaffected = fortiOS([{ version: "7.0.2", status: "unaffected" }, lt("7.2.0", "7.2.3")], "unknown");
+  assert.equal(evaluate([mentionsByUnaffected], { version: "7.0.5", versionPattern: FORTI }).status, "not_listed");
+  const rows = build([[fortiOS([lt("7.0.0", "7.0.5")])], [mentionsByUnaffected]]);
+  expectRow(rowOf(rows, "7.0"), "no_fix", null, null, 2, 0);
+  expectRow(rowOf(rows, "7.2"), "no_fix", null, null, 1, 1);
+});
+
+test("D-21: not_listed at a later probe only (above a further bound) gives no version", () => {
+  // Default unknown: affected below 7.0.5, stated unaffected from 7.0.5 to before 7.0.8, nothing from 7.0.8 on.
+  const e = fortiOS([lt("7.0.0", "7.0.5"), lt("7.0.5", "7.0.8", "unaffected")], "unknown");
+  assert.equal(evaluate([e], { version: "7.0.5", versionPattern: FORTI }).status, "not_affected");
+  assert.equal(evaluate([e], { version: "7.0.8", versionPattern: FORTI }).status, "not_listed");
+  expectRow(rowOf(build([[e]]), "7.0"), "no_fix", null, null, 1, 0);
+});
+
+test("D-21: not_listed with a qualifier probe only gives no version", () => {
+  // Default unknown: from 5.1.5.2000 only QTS is stated unaffected. No qualifier and QTS are not_affected; QuTS hero
+  // and a qualifier no rule names are not listed.
+  const QTS = String.raw`^(QTS |QuTS hero h)?\d\.\d\.\d\.\d{4}$`;
+  const qts = { id: "qts", vendor: "QNAP Systems Inc.", versionPattern: QTS };
+  const qnap = normalizeEntry({
+    vendor: "QNAP Systems Inc.",
+    product: "QTS",
+    defaultStatus: "unknown",
+    versions: [
+      { version: "5.1.0.0000", lessThan: "5.1.5.2000", status: "affected", versionType: "custom" },
+      { version: "QTS 5.1.5.2000", lessThan: "QTS 5.2.0.0000", status: "unaffected", versionType: "custom" },
+    ],
+  });
+  for (const qualifier of [undefined, "QTS"]) {
+    assert.equal(evaluate([qnap], { version: "5.1.5.2000", versionPattern: QTS, qualifier }).status, "not_affected", `qualifier ${qualifier}`);
+  }
+  for (const qualifier of ["QuTS hero", "/"]) {
+    assert.equal(evaluate([qnap], { version: "5.1.5.2000", versionPattern: QTS, qualifier }).status, "not_listed", `qualifier ${qualifier}`);
+  }
+  expectRow(rowOf(build([[qnap]], { product: qts }), "5.1"), "no_fix", null, null, 1, 0);
+});
+
 test("a train no bound names gets no row; the caller's known trains give it one, and it is not clear", () => {
   // pfSense Plus shape "0 .. < 26.07.1" also covers 25.07, which no bound names.
   const plus = { id: "pfsense-plus", vendor: "Netgate", versionPattern: PLUS };
