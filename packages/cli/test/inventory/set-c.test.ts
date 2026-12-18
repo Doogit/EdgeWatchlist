@@ -1,9 +1,10 @@
-// U7.9 sets C and C-ID (export shapes). Each folder under fixtures/csv/exports holds a raw export or API
-// response (`raw.*`), a reshape recipe (`recipe.md`), the CSV the recipe gives (`inventory.csv`) and the
-// expected outcome per row (`expected.jsonl`: a header line, then one row per line), written by a separate-context author from docs/csv-spec.md and
-// the catalog only. Pass rules (panel): every row ends checked, `unverified` or `out_of_scope` (none dropped);
-// no C-ID row gives `not_listed` or `not_affected`; a row the author expects `unverified` or `out_of_scope`
-// that the CLI checks with a clear verdict fails. The unverified share per product is reported, not gated.
+// U7.9 set C (export shapes). Each folder under fixtures/csv/exports holds a raw export or API response
+// (`raw.*`), a reshape recipe (`recipe.md`), the CSV the recipe gives (`inventory.csv`) and the expected
+// outcome per row (`expected.jsonl`: a header line, then one row per line), written by a separate-context
+// author from docs/csv-spec.md and the catalog only. Pass rules (panel): every row ends checked, `unverified`
+// or `out_of_scope` (none dropped); a row the author expects `unverified` or `out_of_scope` that the CLI
+// checks with a clear verdict fails. The unverified share per product is reported, not gated. Set C-ID (the
+// `c-id` folder, with its rule that no C-ID row gives `not_listed` or `not_affected`) is added separately.
 import { strict as assert } from "node:assert";
 import type { CheckResult } from "../../src/check.ts";
 import { ROOT } from "./inventory-fixtures.ts";
@@ -55,8 +56,8 @@ async function sets(): Promise<Set[]> {
 
 // The export folders, by name (a missing or extra folder fails), and the rows whose raw record is kept. Raw
 // exports are shape samples: invented values in each tool's documented shape, which the CLI never reads. They
-// keep one record per recipe branch (a basic device and each edge case behind a non-checked outcome), with
-// the fields the recipe reads. The rows pinned here must trace to their raw record; "all": the raw file is kept
+// keep a sample of records (a basic device and some edge cases behind non-checked outcomes), with the fields
+// the recipe reads. The rows pinned here must trace to their raw record; "all": the raw file is kept
 // whole and every row traces. The other rows are written by hand to the recipe.
 const TRACED: Record<string, string[] | "all"> = {
   auvik: ["FAKE-SER0078", "FAKE-SER0082", "FAKE-SER0084", "FAKE-SER0092", "FAKE-SER0108"],
