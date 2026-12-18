@@ -12,7 +12,8 @@
 // - gitLogArgs(vendor, cveId): the argument list for `git log -1 --first-parent -S<cve> --format=%cI --
 //   catalog/vendors/<vendor>.json`. Throws on a vendor that is not a plain slug or a malformed CVE id.
 // - findNames(desc, names): every literal, case-insensitive occurrence of each name in `desc` (words may be split by
-//   whitespace or a hyphen), ported from analyze.js findNames. Names are regex-escaped: never a pattern.
+//   whitespace or a hyphen), ported from analyze.js findNames. Names are regex-escaped: never a pattern. Names that
+//   compile to the same pattern (same words, case-folded as the regex compares them) are matched once, under the first.
 // - parseDescription(raw, vendor): cuts `raw` (the CNA English description) to DESC_MAX_CHARS characters before any
 //   other step, then runs the analyze.js engDesc clean-up and description parser (all nine patterns) over it.
 //   `truncated` is true when the cut removed anything.
@@ -43,7 +44,8 @@
 //   a vendor in PARSER_VENDORS are evaluated from cvelistV5 records (fetched once per CVE, at most FETCH_CONCURRENCY in
 //   flight, one retry each); pairs of other vendors are not_covered: no_parser and fetch nothing. More than FETCH_CAP
 //   records to fetch fails the run before any fetch. A fetch failure, a body over MAX_RECORD_BYTES, a JSON parse
-//   failure, a state other than PUBLISHED or no CNA container makes that CVE's pairs not_covered: fetch; on failure
+//   failure, a state other than PUBLISHED, no CNA container or more than MAX_AFFECTED_ENTRIES CNA `affected` items
+//   makes that CVE's pairs not_covered: fetch; on failure
 //   number MAX_FETCH_FAILURES + 1 fetching stops and the run fails. Exit 1 on any flag, override `fail`, invalid ack
 //   list, published-file problem, fetch cap or too many fetch failures; else 0.
 //   Lines: `<result> <CVE> <vendor>/<product> <points comma-joined or -> src=cvelistV5@<cna_date> published@<updated_at>`
@@ -64,6 +66,9 @@ export const DESC_MAX_CHARS = 4000;
 // A fetched `affected` string (version, lessThan, lessThanOrEqual, product) longer than this is never run through a
 // regex: an over-cap version is unparsed, an over-cap product name is skipped (it maps to nothing).
 export const AFFECTED_MAX_CHARS = 128;
+// Ingest's limit on CNA `affected` items (supabase/functions/ingest-cves/parse.ts:32, LIMITS.maxAffectedEntries; a
+// record over it is invalid_record there). Mirrored, not imported across workspaces. A record over it is a fetch failure.
+export const MAX_AFFECTED_ENTRIES = 1000;
 export const FETCH_CONCURRENCY = 8;
 export const FETCH_TIMEOUT_MS = 15_000;
 export const MAX_RECORD_BYTES = 4 * 1024 * 1024;
@@ -529,14 +534,23 @@ function nameVariants(name: string): string[] {
   return [...out].filter((x) => x.length >= 3);
 }
 
+// One UTF-16 unit as a non-unicode case-insensitive regex compares it (ECMA-262 Canonicalize, no `u` flag).
+const canon = (ch: string): string => {
+  const u = ch.toUpperCase();
+  return u.length !== 1 || (ch.charCodeAt(0) >= 128 && u.charCodeAt(0) < 128) ? ch : u;
+};
 export function findNames(desc: string, names: readonly string[]): Array<{ name: string; start: number; end: number }> {
   const occ: Array<{ name: string; start: number; end: number }> = [];
+  const seen = new Set<string>(); // names that compile to one pattern match once, under the first such name
   for (const name of names) {
     const words = name
       .trim()
       .split(/[\s-]+/)
       .filter((w) => w !== "");
     if (!words.length) continue;
+    const key = words.map((w) => Array.from({ length: w.length }, (_, i) => canon(w[i])).join("")).join(" ");
+    if (seen.has(key)) continue;
+    seen.add(key);
     const pat = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]*");
     const re = new RegExp(`(?<![A-Za-z0-9])${pat}(?![A-Za-z0-9-])`, "gi");
     for (const m of desc.matchAll(re)) {
@@ -563,6 +577,7 @@ function readRecord(record: unknown): ReadRecord | null {
   if (meta.state !== "PUBLISHED" || typeof meta.cveId !== "string") return null;
   const c = record.containers.cna;
   if (!isObj(c)) return null;
+  if (Array.isArray(c.affected) && c.affected.length > MAX_AFFECTED_ENTRIES) return null;
   const pm = isObj(c.providerMetadata) ? c.providerMetadata : {};
   const cnaDate = typeof pm.dateUpdated === "string" ? pm.dateUpdated : null;
   const ds = Array.isArray(c.descriptions) ? c.descriptions.filter(isObj) : [];
@@ -638,14 +653,22 @@ export function evaluateRecord(input: EvaluateInput): PairResult[] {
   }
   let occ = findNames(desc, [...nameKey.keys()]).map((o) => ({ key: nameKey.get(o.name) as string, s: o.start, e: o.end }));
   if (vendor === "fortinet") {
+    const spans = new Set(occ.map((o) => `${o.s}:${o.e}`));
     for (const m of desc.matchAll(/(?<![A-Za-z0-9])Forti[A-Z][A-Za-z0-9]*(?:-[0-9A-Za-z]+)?(?:\s+Cloud)?/g)) {
       const s = m.index ?? 0;
       const e = s + m[0].length;
-      if (!occ.some((o) => o.s === s && o.e === e)) occ.push({ key: `__other:${m[0]}`, s, e });
+      if (!spans.has(`${s}:${e}`)) occ.push({ key: `__other:${m[0]}`, s, e });
     }
   }
   occ.sort((a, b) => a.s - b.s || b.e - b.s - (a.e - a.s));
-  occ = occ.filter((o, i) => !occ.some((p, j) => j < i && o.s < p.e && o.e > p.s));
+  // Drop an occurrence that overlaps any earlier one in this order, kept or not. Every occurrence is non-empty and
+  // earlier ones start no later, so that is "the furthest end so far is past its start": one linear sweep.
+  let furthest = Number.NEGATIVE_INFINITY;
+  occ = occ.filter((o) => {
+    const keep = furthest <= o.s;
+    if (o.e > furthest) furthest = o.e;
+    return keep;
+  });
   const fixedCtx = fixedContext(desc, vendor);
 
   return pairs.map((product): PairResult => {
