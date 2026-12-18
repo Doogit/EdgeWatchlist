@@ -47,7 +47,8 @@
 //   number MAX_FETCH_FAILURES + 1 fetching stops and the run fails. Exit 1 on any flag, override `fail`, invalid ack
 //   list, published-file problem, fetch cap or too many fetch failures; else 0.
 //   Lines: `<result> <CVE> <vendor>/<product> <points comma-joined or -> src=cvelistV5@<cna_date> published@<updated_at>`
-//   (not_covered lines put `not_covered:<reason>` as the result), plus `ack void (record changed) ...`,
+//   (not_covered lines put `not_covered:<reason>` as the result; a point that is not all digits and dots prints as
+//   `non-numeric`), plus `ack void (record changed) ...`,
 //   `ack unused ...`, `pending publish ...` and `override fail ...` lines. Every printed field goes through
 //   ops-check's sanitize. No description, `affected` text or ack note is ever printed. `summary` is markdown with
 //   per-vendor counts of each result and reason, and names each failing class.
@@ -215,6 +216,7 @@ export interface RunDeps {
   now: () => Date;
   catalogs: readonly CatalogVendor[];
   acks: readonly unknown[];
+  fetchTimeoutMs?: number; // tests only; defaults to FETCH_TIMEOUT_MS
 }
 export interface RunResult {
   exitCode: 0 | 1;
@@ -682,16 +684,17 @@ function typeAPoints(
     segs.push(seg);
   }
   if (!mine.length && groupCount === 1 && new Set(occ.map((o) => o.key)).size <= 1) segs = [desc];
-  const items = segs.flatMap((s) => parseSeg(s, fixedCtx));
+  const parsed = segs.flatMap((s) => parseSeg(s, fixedCtx));
+  const hasExplicit = parsed.some((i) => i.kind !== "fixed" && i.kind !== "ge");
+  // Open-ended upward statements ("ge") are rare and skipped; "fixed in" adds no affected versions next to explicit
+  // ones. When every item is skipped nothing was compared: "no_items", never clean.
+  const items = parsed.filter((it) => it.kind !== "ge" && !(it.kind === "fixed" && hasExplicit && fixedCtx !== "qnap"));
   if (!items.length) return "no_items";
   const data = buildData(g.items);
   if (data.unparsed && !data.ranges.length) return "data_unparsed";
   const out: VersionTokens[] = [];
   const seen = new Set<string>();
-  const hasExplicit = items.some((i) => i.kind !== "fixed" && i.kind !== "ge");
   for (const it of items) {
-    if (it.kind === "ge") continue; // open-ended upward statements: rare, skip
-    if (it.kind === "fixed" && hasExplicit && fixedCtx !== "qnap") continue; // "fixed in" adds no affected versions
     const lo = it.lo;
     if (
       it.kind === "exact" &&
@@ -778,9 +781,9 @@ export function validateDescAcks(acks: readonly unknown[]): string[] {
 
 // ---------- the run ----------
 type Got = { ok: true; bytes: Uint8Array } | { ok: false; why: string };
-async function fetchOnce(f: FetchLike, url: string, max: number): Promise<Got & { retry?: boolean }> {
+async function fetchOnce(f: FetchLike, url: string, max: number, timeoutMs: number): Promise<Got & { retry?: boolean }> {
   try {
-    const res = await f(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const res = await f(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
       return { ok: false, why: `http ${res.status}`, retry: true };
@@ -790,17 +793,35 @@ async function fetchOnce(f: FetchLike, url: string, max: number): Promise<Got & 
       await res.body?.cancel().catch(() => {});
       return { ok: false, why: "too large" };
     }
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.byteLength > max) return { ok: false, why: "too large" };
+    // Read the body in chunks and stop once it passes `max` (a body with no Content-Length is never buffered whole).
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    const reader = res.body?.getReader();
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, why: "too large" };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const c of chunks) {
+      bytes.set(c, at);
+      at += c.byteLength;
+    }
     return { ok: true, bytes };
   } catch {
     return { ok: false, why: "network error or timeout", retry: true };
   }
 }
-async function fetchBytes(f: FetchLike, url: string, max: number): Promise<Got> {
-  const first = await fetchOnce(f, url, max);
+async function fetchBytes(f: FetchLike, url: string, max: number, timeoutMs = FETCH_TIMEOUT_MS): Promise<Got> {
+  const first = await fetchOnce(f, url, max, timeoutMs);
   if (first.ok || !first.retry) return first;
-  return fetchOnce(f, url, max);
+  return fetchOnce(f, url, max, timeoutMs);
 }
 const parseJson = (bytes: Uint8Array): unknown => {
   try {
@@ -889,7 +910,8 @@ async function readPublished(f: FetchLike, problems: string[]): Promise<Publishe
 const S = (s: string | null | undefined): string => (s == null || s === "" ? "-" : sanitize(s).replace(/ /g, "_"));
 const resultLabel = (r: PairResult): string => (r.result === "not_covered" ? `not_covered:${r.reason}` : r.result);
 function pairLine(r: PairResult): string {
-  const pts = r.points.length ? r.points.map((p) => sanitize(p)).join(",") : "-";
+  // A point can carry letters from the description ("7.2.0-some-words"): only all-numeric points are printed.
+  const pts = r.points.length ? r.points.map((p) => (/^\d+(?:\.\d+)*$/.test(p) ? p : "non-numeric")).join(",") : "-";
   return (
     `${resultLabel(r)} ${S(r.cve)} ${S(r.vendor)}/${S(r.product)} ${pts} src=cvelistV5@${S(r.cnaDate)} published@${S(r.publishedUpdatedAt)}` +
     (r.truncated ? " truncated" : "")
@@ -985,7 +1007,7 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
     const worker = async () => {
       while (next < ids.length && failed <= MAX_FETCH_FAILURES) {
         const id = ids[next++];
-        const got = await fetchBytes(deps.fetch, cvelistUrl(id), MAX_RECORD_BYTES);
+        const got = await fetchBytes(deps.fetch, cvelistUrl(id), MAX_RECORD_BYTES, deps.fetchTimeoutMs);
         const rec = got.ok ? parseJson(got.bytes) : undefined;
         const read = rec === undefined ? null : readRecord(rec);
         if (read && read.id === id) records.set(id, rec);
