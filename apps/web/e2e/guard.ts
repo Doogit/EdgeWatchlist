@@ -62,9 +62,10 @@ export const test = base.extend<Fixtures>({
       const pageOrigin = new URL(baseURL).origin;
       const seen: string[] = [];
       // The raw event is checked too, in case Chromium drops a request before routing it.
-      context.on("request", (r) => {
+      // allHeaders() is used because headers() leaves out Cookie and other security headers.
+      context.on("request", async (r) => {
         if (r.url().startsWith("data:") || r.url().startsWith("blob:")) return;
-        const v = violation(r.method(), r.url(), r.postData(), pageOrigin, r.headers());
+        const v = violation(r.method(), r.url(), r.postData(), pageOrigin, await r.allHeaders());
         if (v) seen.push(v);
       });
       await context.routeWebSocket(/.*/, (ws) => {
@@ -73,7 +74,11 @@ export const test = base.extend<Fixtures>({
       });
       await context.route("**/*", async (route) => {
         const r = route.request();
-        if (violation(r.method(), r.url(), r.postData(), pageOrigin, r.headers())) return route.abort("blockedbyclient");
+        const v = violation(r.method(), r.url(), r.postData(), pageOrigin, await r.allHeaders());
+        if (v) {
+          seen.push(v);
+          return route.abort("blockedbyclient");
+        }
         if (new URL(r.url()).origin === DATA_HOST) {
           return route.fulfill({
             status: 200,

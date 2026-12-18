@@ -19,6 +19,18 @@ plain("violation flags a canary in any case or base64, and a query on the data h
   expect(violation("GET", `${DATA_HOST}/index.json`, null, origin)).toBeNull();
 });
 
+test("a canary in a cookie is recorded by the guard", async ({ page, guard }) => {
+  await page.goto("/");
+  await page.evaluate(async (c) => {
+    document.cookie = `inv=${c}; path=/`;
+    // CSP blocks a same-origin fetch (connect-src), but img-src 'self' still allows a same-origin GET.
+    new Image().src = "/a.png";
+  }, CANARY);
+  await page.waitForTimeout(300);
+  expect(guard.some((g) => g.includes("carries the canary"))).toBe(true);
+  guard.length = 0;
+});
+
 test("a WebSocket is recorded by the guard", async ({ page, guard }) => {
   await page.goto("/");
   await page.evaluate(() => {
