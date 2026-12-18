@@ -28,6 +28,7 @@ import {
   INDEX_URL,
   MAX_CNA_CHARS,
   MAX_FETCH_FAILURES,
+  MAX_PUBLISHED_BYTES,
   MAX_RECORD_BYTES,
   type PairResult,
   PUBLISHED_BASE,
@@ -1704,6 +1705,48 @@ test("(-) review r4: fetched bytes past the total cap fail as `published` when t
 test("(+) review r4: the fixtures pass under the default total cap", async () => {
   const r = await runDescCheck(makeWorld().deps);
   assert.equal(r.exitCode, 0, outputText(r));
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review r5
+
+test("(-) review r5: a vendor file over the per-file published cap fails as `published`", async () => {
+  const w = makeWorld({ files: { qnap: "x".repeat(MAX_PUBLISHED_BYTES + 1) } });
+  const r = await runDescCheck(w.deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("published"), r.failures.join(","));
+  assert.ok(r.lines.some((l) => l.includes("qnap") && l.includes("too large")), r.lines.join("\n"));
+});
+
+test("(+) review r5: a vendor file at exactly the per-file published cap is read, not refused as too large", async () => {
+  const w = makeWorld({ files: { qnap: "x".repeat(MAX_PUBLISHED_BYTES) } });
+  const r = await runDescCheck(w.deps);
+  assert.ok(!r.lines.some((l) => l.includes("too large")), r.lines.join("\n"));
+});
+
+test("(+) review r5: record fetches overlap, never more than FETCH_CONCURRENCY at once, and reach that bound", async () => {
+  assert.ok(RECORD_IDS.length > FETCH_CONCURRENCY, `${RECORD_IDS.length} records`);
+  const w = makeWorld();
+  let active = 0;
+  let peak = 0;
+  const inner = w.deps.fetch;
+  const deps = {
+    ...w.deps,
+    fetch: async (url: string, init: RequestInit): Promise<Response> => {
+      if (!CVELIST_RE.test(url)) return inner(url, init);
+      active++;
+      peak = Math.max(peak, active);
+      try {
+        await new Promise((res) => setTimeout(res, 5));
+        return await inner(url, init);
+      } finally {
+        active--;
+      }
+    },
+  } as RunDeps;
+  const r = await runDescCheck(deps);
+  assert.equal(r.exitCode, 0, outputText(r));
+  assert.equal(peak, FETCH_CONCURRENCY);
 });
 
 test("(-) review r4: no output line or step summary contains any ack note, with void and unused acks printed", async () => {
