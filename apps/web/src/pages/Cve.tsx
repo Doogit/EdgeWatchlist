@@ -65,7 +65,7 @@ type PageModel =
 
 /**
  * Everything the page shows that depends only on the data and the ID. It is built once per download and ID
- * (CveBody memoises it), so the staleness tick does not probe the fix lines again.
+ * (CveBody memoises it), so the staleness tick does not work the page model out again.
  */
 function pageModel(result: Ok, index: CveIndex, id: string): PageModel {
   const hits = lookupCve(index, id);
