@@ -22,6 +22,8 @@ export const OVERRIDE_PARSER_ID = "u2-16:override";
 export const OPEN_HEAD_PARSER_ID = "generic:open-head";
 // U2.17: the fixed text of the unlisted ASA/FTD build reason.
 export const HOT_FIX_REASON = /; Cisco leaves ASA and FTD hot-fix builds out of these lists\. Check the advisory\.$/;
+// The fixed text of the within-train skip reason (withinTrainSkip in src/evaluate.ts).
+export const SKIP_REASON = / as affected but not .*, which falls between them; check the advisory$/;
 
 export interface Violation {
   record: DiffRecord;
@@ -249,6 +251,36 @@ export function neighbours(raw: string): string[] {
   return out.filter((x) => /\d/.test(x));
 }
 
+// Records that reach withinTrainSkip: no usable default (none or unknown), several affected exact releases of one
+// train in a vendor's real spelling (some padded with zeros, some unknown or unaffected, some on another platform),
+// beside a range or two. Each train spells release n of the train; the installed versions add every n in 0..12 and its
+// padded spelling, so many fall strictly between two listed releases.
+const TRAINS: { vendor: string; product: string; at: (n: number) => string }[] = [
+  { vendor: "Ubiquiti Inc", product: "UniFi Network Application", at: (n) => `8.4.${n}` },
+  { vendor: "Fortinet", product: "FortiOS", at: (n) => `7.2.${n}` },
+  { vendor: "Cisco", product: "Cisco Identity Services Engine Software", at: (n) => (n === 0 ? "3.3.0" : n % 2 ? `3.3 Patch ${n}` : `3.3.${n}`) },
+  { vendor: "Cisco", product: "Cisco Adaptive Security Appliance (ASA) Software", at: (n) => (n % 3 ? `9.16.2.${n}` : `9.16.${n}`) },
+  { vendor: "Cisco", product: "Cisco IOS Software", at: (n) => (n === 0 ? "15.2(4)M" : `15.2(4)M${n}`) },
+  { vendor: "QNAP Systems Inc.", product: "QTS", at: (n) => (n % 2 ? `5.1.8.${2800 + n} build 202407${10 + n}` : `5.1.8.${2800 + n}`) },
+  { vendor: "Netgate", product: "pfSense", at: (n) => `2.7.2-RELEASE-p${n}${n % 3 === 0 ? " CE" : n % 3 === 1 ? " Plus" : ""}` },
+  { vendor: "SonicWall", product: "SonicOS", at: (n) => `7.0.1-50${10 + n}` },
+];
+const SKIP_STATUS = ["affected", "affected", "affected", "affected", "unknown", "unaffected"] as const;
+const padded = (v: string) => (/^[\d.]+$/.test(v) ? `${v}.0` : v);
+export function trainSkipRecord(r: () => number): { rec: DiffRecord; versions: string[] } {
+  const t = pick(r, TRAINS);
+  const n = 2 + Math.floor(r() * 6);
+  const versions: CnaVersion[] = Array.from({ length: n }, () => {
+    const v = t.at(Math.floor(r() * 13));
+    return { version: r() < 0.25 ? padded(v) : v, status: pick(r, SKIP_STATUS) };
+  });
+  const values = Array.from({ length: 13 }, (_, i) => t.at(i));
+  for (let i = Math.floor(r() * 3); i > 0; i--) versions.push(statement(r, values));
+  const d = pick(r, [undefined, "unknown"] as const);
+  const rec: DiffRecord = { entries: [{ vendor: t.vendor, product: t.product, ...(d ? { defaultStatus: d } : {}), versions }], filedByVendor: r() < 0.6, partialList: false };
+  return { rec, versions: [...new Set([...installedFor(rec), ...values, ...values.map(padded)])] };
+}
+
 // Installed versions a device never reports and the catalog pattern rejects: wildcards, placeholders, prose.
 const NOT_INSTALLED = /(?:^|[.\-\d\s])(?:x+|\*+|\?+|#+)(?![a-wyz0-9])|\b(?:and|or|older|earlier|versions?)\b/i;
 
@@ -315,23 +347,27 @@ const shapeOf = (rec: DiffRecord, version: string, nv7: Verdict, nv8: Verdict): 
 // No allowed moves (U2.10e review r11): every pair where NV7 is weaker and NV8 clearer is a violation.
 // `reached`: pairs whose NV8 verdict comes from the U2.16 override rule (so the check reaches the changed code).
 // `hotFix`: pairs whose NV8 verdict is U2.17's unlisted ASA/FTD build (the same purpose).
-// `newHead`: pairs whose src/ verdict comes from an open head that the snapshot's verdict does not (NV9's heads filter).
+// `head`: pairs whose src/ verdict comes from an open head (NV9's heads filter; the snapshot holds it since its refresh
+// to 95102c2f, so this no longer asks that the snapshot's verdict does not).
+// `skip`: pairs whose src/ verdict comes from the within-train skip rule (withinTrainSkip).
 export function compare(
   rec: DiffRecord,
   versions = installedFor(rec),
-): { pairs: number; violations: Violation[]; reached: number; hotFix: number; newHead: number } {
+): { pairs: number; violations: Violation[]; reached: number; hotFix: number; head: number; skip: number } {
   const violations: Violation[] = [];
   const verdicts = verdictsFor(rec);
   let reached = 0;
   let hotFix = 0;
-  let newHead = 0;
+  let head = 0;
+  let skip = 0;
   for (const version of versions) {
     const [nv7, nv8] = verdicts(version);
     if (nv8.rule?.parser === OVERRIDE_PARSER_ID) reached++;
     if (HOT_FIX_REASON.test(nv8.reason)) hotFix++;
-    if (nv8.rule?.parser === OPEN_HEAD_PARSER_ID && nv7.rule?.parser !== OPEN_HEAD_PARSER_ID) newHead++;
+    if (nv8.rule?.parser === OPEN_HEAD_PARSER_ID) head++;
+    if (SKIP_REASON.test(nv8.reason)) skip++;
     if (!WEAKER.includes(nv7.status) || !CLEARER.includes(nv8.status)) continue;
     violations.push({ record: rec, version, nv7, nv8, shape: shapeOf(rec, version, nv7, nv8) });
   }
-  return { pairs: versions.length, violations, reached, hotFix, newHead };
+  return { pairs: versions.length, violations, reached, hotFix, head, skip };
 }
