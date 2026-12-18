@@ -51,26 +51,49 @@ function build() {
         files.set(slug, file);
         return file;
       };
+      // The publisher's CVE object (vendorFileBody): every field, nulls where the record has no value here.
+      const cveIn = (file: Json) => {
+        let cve = file.cves.find((c: Json) => c.id === f.id);
+        if (!cve) {
+          cve = {
+            id: f.id, state: "published", title: null, published_at: null, updated_at: null, filed_by: null, filed_by_vendor: false,
+            cvss_version: null, cvss_score: null, cvss_severity: null, cvss_vector: null, cvss_source: null,
+            references: [], entries: [], adp_notes: [],
+          };
+          file.cves.push(cve);
+        }
+        return cve;
+      };
       if (!hit) {
-        // A product string the catalog does not map, under a vendor it knows: the publisher lists it with its CVEs (D-13),
-        // which makes those CVEs `unverified` for every device of that vendor.
+        // A product string the catalog does not map, under a vendor it knows: the publisher lists the CVE with no entries
+        // and lists the string with its CVEs (D-13), which makes the CVE `unverified` for every device of that vendor.
         const slug = vendorOf.get(norm(a.vendor ?? ""));
         if (!slug) continue;
-        const list = fileOf(slug).unmapped_products;
+        const file = fileOf(slug);
+        cveIn(file);
+        const list = file.unmapped_products;
         const u = list.find((x: Json) => x.product_raw === (a.product ?? ""));
-        if (u) u.cves.push(f.id);
-        else list.push({ product_raw: a.product ?? "", cves: [f.id] });
+        if (u) {
+          if (!u.cves.includes(f.id)) u.cves.push(f.id);
+        } else list.push({ product_raw: a.product ?? "", cves: [f.id] });
         continue;
       }
       const e = normalizeEntry(a);
-      const file = fileOf(hit.vendor);
-      let cve = file.cves.find((c: Json) => c.id === f.id);
-      if (!cve) {
-        cve = { id: f.id, state: "published", entries: [] };
-        file.cves.push(cve);
-      }
+      const cve = cveIn(fileOf(hit.vendor));
       cve.entries.push({ product: hit.product, product_raw: a.product, default_status: e.defaultStatus, platforms: e.platforms ?? [], rules: e.rules });
     }
+  }
+  // Sorted as vendorFileBody sorts: CVEs by year then number, product strings and their CVE lists likewise.
+  const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const cmpCve = (a: string, b: string) => {
+    const pa = a.split("-");
+    const pb = b.split("-");
+    return Number(pa[1]) - Number(pb[1]) || Number(pa[2]) - Number(pb[2]) || cmpStr(a, b);
+  };
+  for (const file of files.values()) {
+    file.cves.sort((a: Json, b: Json) => cmpCve(a.id, b.id));
+    file.unmapped_products.sort((a: Json, b: Json) => cmpStr(a.product_raw, b.product_raw));
+    for (const u of file.unmapped_products) u.cves.sort(cmpCve);
   }
   return { catalog, vendors: files, signals: readJson("schemas/v1/fixtures/signals.1.0.json"), safeVersions: readJson("schemas/v1/fixtures/safe-versions.1.0.json") };
 }
