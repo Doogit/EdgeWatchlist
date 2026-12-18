@@ -187,7 +187,10 @@ function compilePattern(pattern: string | null): Compiled {
 
 const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
 const SCHEMA_1 = /^1\.(0|[1-9][0-9]*)$/;
-type VendorData = { cves: Obj[]; withdrawn: string[]; unmapped: string[]; unmappedUnlisted: boolean } | { code: string; reason: string };
+/** `withdrawnRecords` holds the withdrawn records themselves, for the per-CVE page (U6.9); the check reads only `withdrawn`. */
+export type VendorData =
+  | { cves: Obj[]; withdrawn: string[]; unmapped: string[]; unmappedUnlisted: boolean; withdrawnRecords: Obj[] }
+  | { code: string; reason: string };
 
 const VENDOR_INVALID = { code: "vendor_file_invalid", reason: `the vendor's rules file is not in the expected form; ${RELOAD}` };
 
@@ -229,7 +232,7 @@ function mergeParts(slug: string, files: unknown[]): Obj | null {
   return { schema_version: (odd ?? (files[0] as Obj)).schema_version, vendor: slug, cves, unmapped_products: unmappedProducts };
 }
 
-function readVendor(slug: string, files: unknown[]): VendorData {
+export function readVendor(slug: string, files: unknown[]): VendorData {
   const data = mergeParts(slug, files);
   if (!data || typeof data.schema_version !== "string") return VENDOR_INVALID;
   const major = /^([1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(data.schema_version)?.[1];
@@ -259,7 +262,13 @@ function readVendor(slug: string, files: unknown[]): VendorData {
     else return VENDOR_INVALID;
     if (u.cves.length === 0) unlisted = true;
   }
-  return { cves: (data.cves as Obj[]).filter((c) => c.state !== "withdrawn"), withdrawn, unmapped: [...unmapped], unmappedUnlisted: unlisted };
+  return {
+    cves: (data.cves as Obj[]).filter((c) => c.state !== "withdrawn"),
+    withdrawn,
+    unmapped: [...unmapped],
+    unmappedUnlisted: unlisted,
+    withdrawnRecords: (data.cves as Obj[]).filter((c) => c.state === "withdrawn"),
+  };
 }
 
 const UNMAPPED_REASON =
@@ -277,7 +286,7 @@ function bump(v: string): string | null {
 }
 
 /** ARCHITECTURE 5.1 fix hint, exactly as the CLI gives it (check.ts fixOf). */
-function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): CheckFix | null {
+export function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): CheckFix | null {
   const r = v.rule;
   if (v.status !== "affected" || !r || r.kind !== "range" || r.status !== "affected" || typeof r.hi !== "string") return null;
   const kind = r.hiInclusive ? "later_than" : "first_fixed";

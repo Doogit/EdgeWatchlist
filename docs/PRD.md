@@ -87,6 +87,10 @@ Each story has acceptance criteria the build must meet. The phase is the roadmap
 ### S7. Report a missing product (Phase 4)
 - When a product is not in the catalog, the CLI output and the web page link to a GitHub issue template (D-48). No endpoint collects it.
 
+### S8. Read one CVE (Phase 6)
+- A technician opens a CVE from a checker result, or by its address, and sees in this order: what the record is and its status; which products and versions it affects by our rules, with the end-of-life state of those trains; the fixed-in version; KEV, EPSS and SSVC; one line on the conditions from the CVSS vector; the CNA's own text, labelled vendor text (after the texts file); links.
+- The page is built from the files the site already downloaded, so the CVE ID is not sent anywhere. It shows no priority (that needs the user's tags).
+
 ## Success measures
 
 There is no revenue target. These are the measures instead.
