@@ -220,13 +220,13 @@ test("(+) a 'QTS 5' head beside a QTS every-version row makes the row inert: QTS
 });
 
 // Review r3 N1: the guard stops only an every-version row with no qualifier. A row qualified for another platform
-// ("QuTS hero h0.0.0 .. < *") still clears an installed version that states no qualifier, even above a 'QTS 5' head:
-// that is the general rule for qualified rows (contains lets a qualified rule hit a version with no qualifier), the
-// same as the snapshot and the version 7 'QTS 5.2' head. Changing it is outside this change.
-test("(-) a 'QTS 5' head beside a row qualified for another platform, default unaffected: 5.3.1.2930 with no qualifier stays not_affected", () => {
+// ("QuTS hero h0.0.0 .. < *") cleared an installed version that states no qualifier, even above a 'QTS 5' head, as
+// the snapshot still does. Since D-26 2026-12-18 a qualified unaffected rule does not apply to a version with no
+// qualifier, so the head decides: unverified.
+test("(+) a 'QTS 5' head beside a row qualified for another platform, default unaffected: 5.3.1.2930 with no qualifier is unverified", () => {
   for (const head of ["QTS 5", "QTS 5.2"]) {
     const e = qnap([{ version: head, status: "affected" }, { version: "QuTS hero h0.0.0", status: "unaffected", lessThan: "*", versionType: "custom" }], "unaffected");
-    assert.equal(status(e, "5.3.1.2930"), "not_affected", head);
+    assert.equal(status(e, "5.3.1.2930"), "unverified", head);
     assert.equal(evaluateBefore([normalizeBefore(e, VENDOR)], { version: "5.3.1.2930", versionPattern: "^.+$" }).status, "not_affected", `${head} in the snapshot`);
   }
 });

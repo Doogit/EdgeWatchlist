@@ -393,10 +393,11 @@ function assertPaddedBoundsAgree(e: EntrySpec, v: string) {
   }
   assert.equal(pv, sv, label);
 }
-// (c) Known defect, not decided behaviour (nits.md row, #233): types.ts:107, the SonicWall two-build part of
+// (c) Known difference (nits.md row, #233): types.ts:108, the SonicWall two-build part of
 // UNREAD_EXACT, reads the "+N" that the QNAP clean writes for "build N" (profiles.ts:190) as a second build. So
 // "0.0-1 build N" is unread and "0.0-1.0 build N" is read. It fails safe (D-26 2026-12-15 r11 (a), rule 2).
-// Drop (c) when the matcher is fixed.
+// Won't fix (matcher nits panel, 2026-12-18): it gives unverified, no QNAP pattern admits "-", and a fix would move
+// unverified to a clearer verdict, which only the maintainer can allow (D-63). Keep (c).
 const qnapProfile = profileFor(VENDOR.qnap);
 const countUnreadExact = (en: CnaAffected) =>
   normalizeEntry(en).rules.filter((r) => r.kind === "exact" && r.value !== undefined && unreadExact(r.value, qnapProfile)).length;
@@ -473,14 +474,16 @@ test("regression record: both sides hold an open head on different statements (g
   };
   assertDiffers([e, "3.1.5"], "not_affected", "unverified");
 });
-// (b) also excuses a short side of affected under default affected (r7: the unaffected bound is incomparable).
-test("regression record: qnap unaffected bound with a build, default affected, short side affected (exception b)", () => {
+// (b) also excused a short side of affected under default affected (r7: the unaffected bound is incomparable), while
+// the padded side was not_affected. Since D-26 2026-12-18 the "QuTS cloud" unaffected rule does not apply to an
+// installed version with no qualifier, so the padded side is affected too and both sides agree.
+test("regression record: qnap unaffected bound with a build, default affected, both sides affected (qualified rule, no qualifier)", () => {
   const e: EntrySpec = {
     id: "qnap",
     specs: [{ k: "range", lo: "0", incl: true, loNA: "0", status: "unaffected", d: (c) => `QuTS cloud c${c} build 20240601` }],
     defaultStatus: "affected",
   };
-  assertDiffers([e, "h0.002.15-51884.13-0102 build 20240712"], "not_affected", "affected");
+  assertDiffers([e, "h0.002.15-51884.13-0102 build 20240712"], "affected", "affected");
 });
 // (c) with another unread exact on the padded side: the short side holds more unread exacts, not "the padded side has none".
 test("regression record: qnap exact 0.3-3 build N beside another unread exact (exception c)", () => {

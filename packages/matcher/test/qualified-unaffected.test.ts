@@ -51,6 +51,32 @@ test("(+) N1: unaffected 7.4.2 beside unknown 7.4.2 is unverified, not not_affec
   }
 });
 
+test("(-) 1894: unaffected '2.8.1 Plus' still clears an installed '2.8.1 Plus'", () => {
+  const r = verdict(pf([PLUS_UNAFFECTED], "affected"), "2.8.1 Plus");
+  assert.equal(r.status, "not_affected", r.reason);
+});
+
+test("(-) 1894: a qualified affected rule still applies to an installed version with no qualifier", () => {
+  const r = verdict(pf([{ version: "2.8.1 CE", status: "affected" }], "unaffected"), "2.8.1");
+  assert.equal(r.status, "affected", r.reason);
+});
+
+test("(-) 1894: a qualified unaffected rule that cannot place an unqualified install still blocks a clear verdict", () => {
+  const qnap: CnaAffected = {
+    vendor: "QNAP Systems Inc.",
+    product: "QTS",
+    defaultStatus: "unaffected",
+    versions: [{ version: "0", status: "unaffected", lessThan: "QuTS hero h5.1.0.2424 build 20230609", versionType: "custom" }],
+  };
+  const r = verdict(qnap, "5.1.0.2424");
+  assert.equal(r.status, "unverified", r.reason);
+});
+
+test("(-) N1: an unaffected exact with no unknown rule for the version still clears", () => {
+  const r = verdict(wg([{ version: "7.4.2", status: "unaffected" }, { version: "7.4.3", status: "unknown" }], "affected"), "7.4.2");
+  assert.equal(r.status, "not_affected", r.reason);
+});
+
 test("(+) N1: unaffected 7.4.2 inside an unknown range 7.4.0 .. < 7.5.0 is unverified, not not_affected", () => {
   const e = wg(
     [
