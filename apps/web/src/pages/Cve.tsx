@@ -52,7 +52,7 @@ export function CvePage() {
 }
 
 type PageModel =
-  | { kind: "unknown"; unchecked: string[]; unlisted: string[] }
+  | { kind: "unknown"; unchecked: string[]; unlisted: { slug: string; name: string }[] }
   | { kind: "withdrawn"; first: Obj | null; vendorNames: string[] }
   | {
       kind: "found";
@@ -79,7 +79,7 @@ function pageModel(result: Ok, index: CveIndex, id: string): PageModel {
   // ---------------------------------------------------------------- unknown ID
   if (hits.length === 0 && unmatched.length === 0) {
     // D-13: a vendor with an unmapped product string and no CVE list may hold this CVE too.
-    const unlisted = [...index.vendors].filter(([, v]) => v.unmappedUnlisted).map(([slug]) => vendorName(slug));
+    const unlisted = [...index.vendors].filter(([, v]) => v.unmappedUnlisted).map(([slug]) => ({ slug, name: vendorName(slug) }));
     return { kind: "unknown", unchecked: uncheckedSlugs.map((v) => escapeVisible(v, ROUTE_MAX)), unlisted };
   }
 
@@ -201,8 +201,8 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
                     {unchecked.length > 0 && ` The data for ${unchecked.join(", ")} could not be checked, so it may be there.`} Search NVD or the vendor
                     advisory.
                   </p>
-                  {unlisted.map((name) => (
-                    <p key={name}>{unlistedLine(name)}</p>
+                  {unlisted.map(({ slug, name }) => (
+                    <p key={slug}>{unlistedLine(name)}</p>
                   ))}
                 </>
               ) : (
