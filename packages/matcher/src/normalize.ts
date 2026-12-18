@@ -285,8 +285,9 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // parts the CNA wrote as unknown (D-26, 2026-12-16): the lossy pfSense unaffected rewrite carries the parser
   // "pfsense:exact", not "generic:exact", so it opens none. Exacts with three or more parts are read as written.
   // An unaffected row covering every version is the default written as a row (N3): it opens heads like default
-  // unaffected and is made inert once a head is added, so it clears nothing above the head (review r1 S1). A
-  // qualified row does this only for heads on its platform (review r3 S1).
+  // unaffected and clears nothing above the head: a head makes it inert, except an unqualified row beside a version 9
+  // head on one platform, which stays and is stopped in evaluate (see `neutralises` below). A qualified row does this
+  // only for heads on its platform.
   if (defaultStatus === "unaffected" || (defaultStatus === "unknown" && rules.some(allRow))) {
     // A QNAP build is no version part: "5.2 build N" is two-part, as "5.2" is. A QNAP single point with a build
     // is a range ("5.2 build N .. <= 5.2 build N"); its head starts at its upper bound. A letter the SonicWall clean
