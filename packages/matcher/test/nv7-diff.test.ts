@@ -434,7 +434,7 @@ for (const [name, r] of [...QUALIFIED_HEAD_HAND, ...V7_QUALIFIED_HAND]) {
 test("(+) NV9 hand-picked: a version 9 qualified head reaches its own platform's versions above the head", () => {
   for (const [name, r] of QUALIFIED_HEAD_HAND) {
     const above = r.entries[0].versions?.[0].version?.startsWith("QTS") ? ["QTS 5.3.1.2930"] : ["2.8.1 CE"];
-    assert.ok(compare(r, above).head > 0,`${name}: no own-platform pair reaches the new head`);
+    assert.ok(compare(r, above).head > 0, `${name}: no own-platform pair reaches the new head`);
   }
 });
 
@@ -453,7 +453,7 @@ const nv8Of = (r: DiffRecord, version: string) =>
 // moves from the snapshot's not_affected (the row cleared it) to unverified; beside "0.0.0 .. < *" it was already
 // unverified (the row cannot order it either). The snapshot was origin/main before that fix when this test was written;
 // its refresh to 95102c2f takes the fix in, so the snapshot now gives the same verdict.
-test("(+) NV9 hand-picked: beside a kind-all row, QTS 9a and 2.8a CE move from not_affected to unverified", () => {
+test("(+) NV9 hand-picked: beside a kind-all row, QTS 9a and 2.8a CE are unverified, as in the snapshot", () => {
   for (const [name, r] of QUALIFIED_HEAD_HAND) {
     const v = name.startsWith("QNAP") ? "QTS 9a" : "2.8a CE";
     const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
