@@ -50,6 +50,22 @@ for (const shape of Object.keys(SHAPES)) {
   });
 }
 
+// One long bound beside short ones: trains are worked out on bounds padded with zeros to the longest bound's length,
+// and that padding must not be built for every bound. 100 statements and one 20,000-component bound (about 40 KB)
+// took 478 MB of heap before the fix; the bounds below leave 10x headroom over the fixed code.
+test("(+) 100 SonicWall statements and one 20,000-component bound: normalizeEntry takes under 200 ms and 40 MB of heap", () => {
+  const long = `1.${Array(19_998).fill("0").join(".")}.1`;
+  const versions: CnaVersion[] = Array.from({ length: 100 }, (_, i) => ({ version: `${i + 1}.0.0-1 and older versions`, status: "affected" }));
+  versions.push({ version: `${long} and older versions`, status: "affected" });
+  const before = process.memoryUsage().heapUsed;
+  const [e, ms] = timed(() => normalizeEntry({ vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions }, { filedByVendor: true }));
+  const mb = (process.memoryUsage().heapUsed - before) / 1e6;
+  assert.equal(e.rules.find((r) => r.hi === "17.0.0-1")?.softPrefix, "17");
+  assert.equal(e.rules.find((r) => r.hi === "1.0.0-1")?.softPrefix, "1.0.0.1");
+  assert.ok(ms < 200, `normalizeEntry took ${Math.round(ms)} ms`);
+  assert.ok(mb < 40, `normalizeEntry grew the heap by ${Math.round(mb)} MB`);
+});
+
 test("(+) a published entry of 2,000 train-scoped rules: evaluating a version below every train takes under 1 s", () => {
   const rules = Array.from({ length: N }, (_, i) => ({ kind: "range", status: "affected", hi: `${i + 1}.5`, prefix: `${i + 1}`, parser: "generic:range", raw: {} }));
   const e = { vendor: "V", product: "P", defaultStatus: "unaffected", profile: "fortinet", rules } as unknown as NormalizedEntry;

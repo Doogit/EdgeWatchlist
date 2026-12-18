@@ -110,6 +110,48 @@ test("(+) train-scoped SonicWall records: rules equal the snapshot's, every verd
   assert.ok(reach > 1000, `only ${reach} of ${pairs} pairs reach the train check`);
 });
 
+// Long bounds beside short ones: trains are worked out on bounds padded with zeros to the longest one, so a short bound
+// can share a long run of padding with a long bound ("7.3" beside "7.3.0.0.0.0.0.0.5"), and long bounds can share long
+// prefixes with each other. Rules and verdicts must equal the snapshot's.
+function longBound(r: () => number, made: string[]): string {
+  const zeros = (n: number) => Array(n).fill("0").join(".");
+  const roll = r();
+  if (made.length && roll < 0.4) return `${pick(r, made).split("-")[0]}.${zeros(1 + int(r, 60))}.${1 + int(r, 3)}`;
+  if (made.length && roll < 0.55) return `${pick(r, made)}.${zeros(int(r, 3))}`;
+  if (roll < 0.75) return pick(r, [`${1 + int(r, 3)}`, `${1 + int(r, 3)}.${int(r, 3)}`, `${1 + int(r, 3)}.${int(r, 3)}.${int(r, 2)}-${1 + int(r, 3)}`]);
+  return Array.from({ length: 4 + int(r, 80) }, () => int(r, 2)).join(".");
+}
+
+test("(+) train-scoped records with long and zero-padded bounds: rules and every verdict equal the snapshot's", () => {
+  let pairs = 0;
+  let long = 0;
+  const moved: string[] = [];
+  const r = prng(4343);
+  for (let i = 0; i < 150; i++) {
+    const made: string[] = [];
+    const versions: CnaVersion[] = [];
+    for (let k = 0, n = 2 + int(r, 8); k < n; k++) {
+      const b = longBound(r, made);
+      made.push(b);
+      versions.push(statementFor(r, b));
+    }
+    const entry: CnaAffected = { vendor: "SonicWall", product: "SonicOS", defaultStatus: pick(r, ["unknown", "unaffected", "affected"]), versions };
+    const filedByVendor = r() < 0.8;
+    const old = n7(entry, { filedByVendor });
+    const now = n8(entry, { filedByVendor });
+    assert.deepEqual(now, old, `record ${i}: rules differ from the snapshot's for ${JSON.stringify(entry)}`);
+    if (now.rules.some((x) => (x.prefix ?? x.softPrefix ?? "").split(".").length > 8)) long++;
+    for (const version of [...versionsFor(entry, r), ...made]) {
+      const installed = { version, versionPattern: "^.+$" };
+      const [a, b] = [e7([old], installed), e8([now], installed)];
+      pairs++;
+      if (JSON.stringify(a) !== JSON.stringify(b)) moved.push(`${JSON.stringify(entry)} ${version}: ${a.status} -> ${b.status}`);
+    }
+  }
+  assert.deepEqual(moved.slice(0, 5), [], `${moved.length} of ${pairs} verdicts differ from the snapshot's`);
+  assert.ok(long > 75, `only ${long} records have a train longer than 8 components`);
+});
+
 // Published entries hold any bytes: train-scoped rules with prefixes of any length and spelling ("7", "07", "7.0",
 // "7-0", "7.0.0"), some sharing a train, some qualified.
 test("(+) hand-built train-scoped published entries: every verdict equals the snapshot's, and pairs reach the train check", () => {
