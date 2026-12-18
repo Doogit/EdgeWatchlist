@@ -78,8 +78,10 @@ test("(+) 100 SonicWall statements and one 20,000-component bound: normalizeEntr
   const src = pathToFileURL(fileURLToPath(new URL("../src/normalize.ts", import.meta.url))).href;
   const code = `import { normalizeEntry } from ${JSON.stringify(src)};
     console.log(normalizeEntry(${LONG_ENTRY}, { filedByVendor: true }).rules.length);`;
-  const run = spawnSync(process.execPath, ["--max-old-space-size=64", "--import", "tsx", "--input-type=module", "-e", code], { encoding: "utf8" });
-  assert.equal(run.status, 0, `child exited ${run.status}: ${run.stderr.slice(-300)}`);
+  const cwd = fileURLToPath(new URL("..", import.meta.url)); // tsx resolves from here, whatever the caller's directory
+  const args = ["--max-old-space-size=64", "--import", "tsx", "--input-type=module", "-e", code];
+  const run = spawnSync(process.execPath, args, { cwd, encoding: "utf8", timeout: 30_000 });
+  assert.equal(run.status, 0, `child exited ${run.status} (${run.error?.message ?? "no spawn error"}): ${(run.stderr ?? "").slice(-300)}`);
   assert.equal(run.stdout.trim(), "101");
 });
 
