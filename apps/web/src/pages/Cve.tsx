@@ -7,16 +7,20 @@
 // signals, condition, vendor text (section 6, after the texts file), quote blocks (U6.10), links.
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useParams } from "react-router";
-import { readCatalog, staleWarning } from "../check.ts";
+import { deviceEol } from "../../../../packages/cli/src/eol.ts";
+import { readCatalog, staleWarning, UNMAPPED_DEVICE_REASON, UNMAPPED_REASON } from "../check.ts";
 import { buildCveIndex, type CveIndex, lookupCve, parseCveId } from "../cve-data.ts";
 import { useData } from "../data.tsx";
 import type { SyncResult } from "../sync.ts";
+import { Affected, type ProductBlock, type VendorBlock } from "../templates/affected.tsx";
 import { escapeVisible, ROUTE_MAX } from "../templates/escape.ts";
-import { Links, NvdLink } from "../templates/links.tsx";
+import { type ExtraLink, Links, linkUrl, NvdLink } from "../templates/links.tsx";
+import { asEntry, namedVersions, unreadableReason } from "../templates/rules.ts";
 import { Title, withdrawnLine } from "../templates/title.tsx";
 
 type Obj = Record<string, unknown>;
 type Ok = Extract<SyncResult, { ok: true }>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const RECHECK_MS = 60_000; // staleness is checked again each minute, as on /check
 export const NOT_CVE = "This is not a CVE ID.";
@@ -60,6 +64,8 @@ type PageModel =
       vendorNames: string[];
       unread: boolean;
       disagree: boolean;
+      blocks: VendorBlock[];
+      extra: ExtraLink[];
       otherUnchecked: string[];
     };
 
@@ -94,8 +100,81 @@ function pageModel(result: Ok, index: CveIndex, id: string): PageModel {
 
   const unread = [...states].some((s) => s !== "published" && s !== "withdrawn");
   const disagree = states.size > 1;
+  const recordReason =
+    result.allUnverified ??
+    (unread ? UNREAD_STATE : null) ??
+    (disagree ? DISAGREE : null) ??
+    (catalog ? null : "the catalog is not in the expected shape");
 
+  // ---------------------------------------------------------------- one block per vendor body, in index order
+  const blocks: VendorBlock[] = [];
   const vendorSlugs = [...new Set([...hits.map((h) => h.vendor), ...unmatched.map((u) => u.vendor)])];
+  for (const slug of vendorSlugs) {
+    const vendor = vendorOf(slug);
+    const vendorReason = result.unverifiedVendors.get(slug) ?? null;
+    // D-13, as the checker applies it: an unmapped product string that lists this CVE, or one with no CVE list,
+    // may be any product of this vendor.
+    const unmappedReason = unmatched.some((u) => u.vendor === slug)
+      ? UNMAPPED_REASON
+      : index.vendors.get(slug)?.unmappedUnlisted
+        ? UNMAPPED_DEVICE_REASON
+        : null;
+    const byProduct = new Map<string, Obj[]>();
+    for (const h of hits.filter((x) => x.vendor === slug)) {
+      for (const e of Array.isArray(h.cve.entries) ? h.cve.entries : []) {
+        const key = isObj(e) && typeof e.product === "string" ? e.product : "";
+        const list = byProduct.get(key);
+        if (list) list.push(isObj(e) ? e : {});
+        else byProduct.set(key, [isObj(e) ? e : {}]);
+      }
+    }
+    const catalogProducts = new Map((vendor?.products ?? []).map((p) => [p.slug, p] as const));
+    const products: ProductBlock[] = [];
+    for (const [slugP, entries] of byProduct) {
+      const product = catalogProducts.get(slugP);
+      const profile = vendor?.profile ?? "";
+      const unverified =
+        recordReason ??
+        (vendorReason === null ? null : `this vendor's data could not be verified (${vendorReason})`) ??
+        unmappedReason ??
+        (product ? null : "the product is not in the catalog") ??
+        unreadableReason(entries, slug, profile);
+      products.push({
+        slug: slugP,
+        name: product?.name ?? (slugP === "" ? "(no product named)" : escapeVisible(slugP, ROUTE_MAX)),
+        entries: entries.map((e) => asEntry(e, slug, profile)),
+        pattern: product?.pattern ?? null,
+        unverified,
+      });
+    }
+    blocks.push({
+      vendor: slug,
+      vendorName: vendorName(slug),
+      products,
+      unmatched: unmatched.filter((u) => u.vendor === slug).map((u) => u.productRaw),
+      unlisted: index.vendors.get(slug)?.unmappedUnlisted ?? false,
+    });
+  }
+
+  // Links, for the products still readable.
+  const extra: ExtraLink[] = [];
+  const addLink = (label: string, url: unknown) => {
+    const ok = linkUrl(url);
+    if (ok && !extra.some((x) => x.url === ok)) extra.push({ label, url: ok });
+  };
+  const rawCatalog = isObj(result.catalog) && Array.isArray(result.catalog.vendors) ? (result.catalog.vendors as unknown[]).filter(isObj) : [];
+  const today = new Date().toISOString().slice(0, 10);
+  for (const b of blocks) {
+    const rawVendor = rawCatalog.find((v) => v.slug === b.vendor);
+    for (const p of b.products) {
+      if (p.unverified !== null) continue;
+      const rawProduct = rawVendor?.products;
+      const rp = Array.isArray(rawProduct) ? rawProduct.find((x) => isObj(x) && x.slug === p.slug) : undefined;
+      if (isObj(rp)) addLink(`Upgrade information for ${p.name}`, rp.upgrade_url);
+      for (const v of namedVersions(p.entries)) addLink(`End-of-life source for ${p.name}`, deviceEol(result.catalog, b.vendor, p.slug, v, today, 0).source_url);
+    }
+    if (rawVendor && b.products.some((p) => p.unverified === null)) addLink(`Hardware end of life for ${b.vendorName}`, rawVendor.hardware_eol_url);
+  }
 
   return {
     kind: "found",
@@ -103,6 +182,8 @@ function pageModel(result: Ok, index: CveIndex, id: string): PageModel {
     vendorNames: vendorSlugs.map(vendorName),
     unread,
     disagree,
+    blocks,
+    extra,
     otherUnchecked: uncheckedSlugs.filter((v) => !vendorSlugs.includes(v)).map((v) => escapeVisible(v, ROUTE_MAX)),
   };
 }
@@ -243,7 +324,7 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
     );
   }
 
-  const { first, otherUnchecked } = model;
+  const { first, blocks, otherUnchecked } = model;
 
   return (
     <>
@@ -266,9 +347,10 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
         }
       />
       <ReservedSlot />
+      <Affected id={id} cve={first ?? {}} catalog={result.catalog} blocks={blocks} />
       {/* Section 6, vendor text, comes here once the texts file is published (U6.11). */}
       {/* U6.10's quote blocks mount here. */}
-      <Links id={id} cve={first} extra={[]} />
+      <Links id={id} cve={first} extra={model.extra} />
     </>
   );
 }
