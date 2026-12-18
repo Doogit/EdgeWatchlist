@@ -13,8 +13,9 @@ import { useData } from "../data.tsx";
 import type { SyncResult } from "../sync.ts";
 import { Affected, eolOf, type ProductBlock, type VendorBlock } from "../templates/affected.tsx";
 import { escapeVisible, ROUTE_MAX } from "../templates/escape.ts";
+import { Fix } from "../templates/fix.tsx";
 import { type ExtraLink, Links, linkUrl, NvdLink } from "../templates/links.tsx";
-import { asEntry, unreadableReason } from "../templates/rules.ts";
+import { asEntry, fixLines, MAX_PROBE_WORK, probeWork, unreadableReason } from "../templates/rules.ts";
 import { Title, withdrawnLine } from "../templates/title.tsx";
 
 type Obj = Record<string, unknown>;
@@ -27,6 +28,7 @@ export const UNKNOWN = "This CVE is not in our data. Search NVD or the vendor ad
 export const MAYBE_OLD = "The data may be out of date.";
 export const UNREAD_STATE = "This record is in a state this page does not read.";
 export const DISAGREE = "The published files disagree about this record.";
+export const TOO_MUCH_WORK = "the record has more rules than this page reads";
 /** D-13 on the unknown-ID page: a vendor with an unmapped product string and no CVE list, by its display name. */
 export const unlistedLine = (vendorName: string) =>
   `${vendorName}'s data has a product name that is not mapped to our catalog, so this CVE may be listed under it.`;
@@ -70,8 +72,8 @@ type PageModel =
 
 /**
  * Everything the page shows that depends only on the data, the ID and the date (`today`, UTC, for the end-of-life
- * state). It is built once per download, ID and date (CveBody memoises it), so the staleness tick does not work
- * the end-of-life lines out again within a day.
+ * state). It is built once per download, ID and date (CveBody memoises it), so the staleness tick does not probe
+ * the fix lines again, nor work the end-of-life lines out again within a day.
  */
 function pageModel(result: Ok, index: CveIndex, id: string, today: string): PageModel {
   const hits = lookupCve(index, id);
@@ -145,6 +147,7 @@ function pageModel(result: Ok, index: CveIndex, id: string, today: string): Page
         entries: entries.map((e) => asEntry(e, slug, profile)),
         pattern: product?.pattern ?? null,
         unverified,
+        fixes: [],
         eol: [],
       });
     }
@@ -157,7 +160,13 @@ function pageModel(result: Ok, index: CveIndex, id: string, today: string): Page
     });
   }
 
-  // End-of-life lines and links, for the products still readable.
+  // The fix probes of the whole page are bounded together: over the limit, every product is unverified.
+  const readable = blocks.flatMap((b) => b.products).filter((p) => p.unverified === null);
+  let work = 0;
+  for (const p of readable) work += probeWork(p.entries);
+  if (work > MAX_PROBE_WORK) for (const p of readable) p.unverified = TOO_MUCH_WORK;
+
+  // Fix lines, end-of-life lines and links, for the products still readable.
   const extra: ExtraLink[] = [];
   const linked = new Set<string>();
   const addLink = (label: string, url: unknown) => {
@@ -172,6 +181,7 @@ function pageModel(result: Ok, index: CveIndex, id: string, today: string): Page
     const rawVendor = rawCatalog.find((v) => v.slug === b.vendor);
     for (const p of b.products) {
       if (p.unverified !== null) continue;
+      p.fixes = fixLines(p.entries, p.pattern);
       const rawProduct = rawVendor?.products;
       const rp = Array.isArray(rawProduct) ? rawProduct.find((x) => isObj(x) && x.slug === p.slug) : undefined;
       if (isObj(rp)) addLink(`Upgrade information for ${p.name}`, rp.upgrade_url);
@@ -356,6 +366,7 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
       />
       <ReservedSlot />
       <Affected id={id} cve={first ?? {}} blocks={blocks} />
+      <Fix blocks={blocks} />
       {/* Section 6, vendor text, comes here once the texts file is published (U6.11). */}
       {/* U6.10's quote blocks mount here. */}
       <Links id={id} cve={first} extra={model.extra} />
