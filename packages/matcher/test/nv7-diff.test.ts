@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { CnaAffected } from "../src/types.ts";
-import { compare, type DiffRecord, installedFor, prng, randomRecord, type Violation } from "./nv7-diff.ts";
+import { compare, type DiffRecord, installedFor, prng, randomRecord, trainSkipRecord, type Violation } from "./nv7-diff.ts";
 import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
 import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
 import { evaluate as e8 } from "../src/evaluate.ts";
@@ -365,11 +365,11 @@ for (const [name, r] of HAND) {
   test(`(+) hand-picked: ${name}: no NV8 verdict is clearer than NV7's`, () => check([r]));
 }
 
-// NV9: the open-head records must reach the changed heads filter (pairs whose src/ verdict comes from a head the
-// snapshot does not open), each of the unknown two-part, unknown one-part and affected one-part shapes; the lossy
-// pfSense unaffected rewrite and the three-part exact must not.
-test("(+) NV9 hand-picked: open-head records reach the changed heads filter; lossy pfSense and three-part do not", () => {
-  const reach = new Map(OPEN_HEAD_HAND.map(([name, r]) => [name, compare(r).newHead]));
+// NV9: the open-head records must reach the heads filter (pairs whose src/ verdict comes from an open head; the
+// snapshot holds the filter since its refresh), each of the unknown two-part, unknown one-part and affected one-part
+// shapes; the lossy pfSense unaffected rewrite and the three-part exact must not.
+test("(+) NV9 hand-picked: open-head records reach the open-head rule; lossy pfSense and three-part do not", () => {
+  const reach = new Map(OPEN_HEAD_HAND.map(([name, r]) => [name, compare(r).head]));
   for (const name of [
     "NV9: unknown two-part exact, default unaffected",
     "NV9: unknown one-part exact, default unaffected",
@@ -378,7 +378,7 @@ test("(+) NV9 hand-picked: open-head records reach the changed heads filter; los
     "NV9: unknown two-part exact beside an every-version unaffected row",
     "NV9: pfSense unknown exact with -pN, default unaffected",
   ]) {
-    assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the new head`);
+    assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the open head`);
   }
   assert.equal(reach.get("NV9: lossy pfSense unaffected exact, default unaffected"), 0);
   assert.equal(reach.get("NV9: three-part unknown exact, default unaffected"), 0);
@@ -412,7 +412,7 @@ const QUALIFIED_HEAD_HAND: [string, DiffRecord][] = (
 for (const [name, r] of QUALIFIED_HEAD_HAND) {
   test(`(+) NV9 hand-picked: ${name}: no verdict on another platform is clearer than the snapshot's`, () => {
     const c = compare(r, [...installedFor(r), ...OTHER_PLATFORM]);
-    assert.ok(c.newHead > 0, `${name}: no pair reaches the new head`);
+    assert.ok(c.head > 0, `${name}: no pair reaches the open head`);
     assert.equal(c.violations.length, 0, `${name}: src/ is clearer than the snapshot in ${c.violations.length} pairs:\n${report(c.violations)}`);
   });
 }
@@ -434,7 +434,7 @@ for (const [name, r] of [...QUALIFIED_HEAD_HAND, ...V7_QUALIFIED_HAND]) {
 test("(+) NV9 hand-picked: a version 9 qualified head reaches its own platform's versions above the head", () => {
   for (const [name, r] of QUALIFIED_HEAD_HAND) {
     const above = r.entries[0].versions?.[0].version?.startsWith("QTS") ? ["QTS 5.3.1.2930"] : ["2.8.1 CE"];
-    assert.ok(compare(r, above).newHead > 0, `${name}: no own-platform pair reaches the new head`);
+    assert.ok(compare(r, above).head > 0, `${name}: no own-platform pair reaches the open head`);
   }
 });
 
@@ -451,13 +451,14 @@ const nv8Of = (r: DiffRecord, version: string) =>
 
 // Review r3 S1: beside the "0 .. < *" row (kind all), a version on the head's platform that the head cannot order
 // moves from the snapshot's not_affected (the row cleared it) to unverified; beside "0.0.0 .. < *" it was already
-// unverified (the row cannot order it either).
+// unverified (the row cannot order it either). The snapshot was origin/main before that fix when this test was written;
+// its refresh to 95102c2f takes the fix in, so the snapshot now gives the same verdict.
 test("(+) NV9 hand-picked: beside a kind-all row, QTS 9a and 2.8a CE move from not_affected to unverified", () => {
   for (const [name, r] of QUALIFIED_HEAD_HAND) {
     const v = name.startsWith("QNAP") ? "QTS 9a" : "2.8a CE";
     const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
     assert.equal(b.status, "unverified", `${name}: ${v}: ${b.reason}`);
-    assert.equal(a.status, name.endsWith("(row 0 .. < *)") ? "not_affected" : "unverified", `${name}: ${v} in the snapshot: ${a.reason}`);
+    assert.deepEqual(a, b, `${name}: ${v}: the snapshot holds the fix`);
   }
 });
 
@@ -479,6 +480,28 @@ test("(+) ISE hand-picked: pairs reach the padded release's short spelling", () 
   }
   assert.ok(moved.some((m) => m.startsWith("ISE 3.3.0 and 3.3 Patch 2, default unknown: 3.3 Patch 1")), `moved: ${moved.join("; ")}`);
   assert.ok(moved.length > 30, `only ${moved.length} pairs reach the change: ${moved.join("; ")}`);
+});
+
+// The within-train skip rule made linear: generated records with several affected exact releases of one train (no
+// usable default, so evaluateRules reaches withinTrainSkip), and pairs must reach the rule.
+const SKIP_SEEDS = [31, 32, 33, 34, 35, 36, 37, 38];
+test("(+) within-train skip records: no verdict is clearer than the snapshot's, and pairs reach the skip rule", () => {
+  let skip = 0;
+  let skipQualified = 0;
+  const violations: Violation[] = [];
+  for (const seed of SKIP_SEEDS) {
+    const r = prng(seed);
+    for (let i = 0; i < 100; i++) {
+      const { rec, versions } = trainSkipRecord(r);
+      const c = compare(rec, versions);
+      violations.push(...c.violations);
+      skip += c.skip;
+      skipQualified += c.skipQualified;
+    }
+  }
+  assert.equal(violations.length, 0, `skip: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+  assert.ok(skip > 1000, `only ${skip} pairs reach the within-train skip rule`);
+  assert.ok(skipQualified > 100, `only ${skipQualified} pairs reach it through a peer with a platform word`);
 });
 
 test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is a violation", () => {
