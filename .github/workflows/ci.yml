@@ -219,6 +219,13 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # U6.6a: browser tests of the built page (CSP, route guard, no foreign script, coverage without
+      # JavaScript, /check verdicts against the CLI's). Served locally from apps/web/dist; the data host is answered from a fixture, so
+      # the run never reaches the live site or the data host. Chromium only; --with-deps adds its system libraries.
+      - name: Install Chromium
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Browser tests (Playwright)
+        run: npm run test:e2e -w apps/web
       # U3.4: published-data and CLI-output JSON Schemas against their samples (D-47).
       # Released schemas and samples are frozen: with a base commit, a modified or deleted one fails.
       - name: JSON Schemas (D-47)
