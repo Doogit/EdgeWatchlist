@@ -23,6 +23,8 @@ export type ProductBlock = {
   pattern: string | null;
   /** Why the page cannot read this product's rules; null when it can. */
   unverified: string | null;
+  /** The fix lines, worked out once with the blocks (fixLines); empty when the product is unverified. */
+  fixes: string[];
 };
 
 /** One vendor body's part of the record. */

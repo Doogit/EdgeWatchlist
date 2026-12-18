@@ -933,9 +933,9 @@ test("R3 (+) a long exact list (2949 versions, the shape of CVE-2025-20169 Cisco
   assert.ok(!affected.includes(COPY.unverified), affected.slice(0, 300));
   const listed = items(html, "cve-affected").filter((l) => l.startsWith("version "));
   assert.equal(listed.length, 2949);
-  assert.ok(listed.includes("version 15.2(7)E1"), listed[0]);
+  assert.ok(listed.includes("version 15.1(7)E1"), listed[0]);
   const fix = items(html, "cve-fix");
-  assert.ok(fix.includes("For version 15.2(7)E1: No fixed version listed"), fix[0]);
+  assert.ok(fix.includes("For version 15.1(7)E1: No fixed version listed"), fix[0]);
 });
 
 test("R3 (-) one product with 301 distinct upper bounds x 301 rules (over the probe-work limit) is unverified with no fix line", async () => {

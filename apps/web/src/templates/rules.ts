@@ -19,11 +19,31 @@ export const asEntry = (e: Obj, vendor: string, profile: string): NormalizedEntr
 const READ_KINDS: readonly string[] = RULE_KINDS.filter((k) => k !== "unparsed" && k !== "unspecified");
 const READ_STATUSES = ["affected", "unaffected"];
 
+/** The most rules one product of one CVE may have for the page to list them (page size); over it, unverified. */
+export const MAX_PRODUCT_RULES = 5000;
+
 /**
- * The most rules one product of one CVE may have for the page to read them. Each fix line probes every rule of
- * the product, so the work grows with the square of this; a product over it is shown as unverified.
+ * The most fix-probe work the whole page may do: each distinct upper bound is probed once against every rule of
+ * its product (probeWork). Over it, every product on the page is shown as unverified.
  */
-export const MAX_PRODUCT_RULES = 300;
+export const MAX_PROBE_WORK = 90_000;
+
+/** The probe a fix line shares with other rules of the same upper bound; null when the rule gets no probe. */
+const probeKey = (r: Rule): string | null => (r.status === "affected" && r.kind === "range" && typeof r.hi === "string" ? `${r.hiInclusive === true}\0${r.hi}` : null);
+
+/** The fix-probe work of one readable product: its distinct upper bounds times its rules. */
+export function probeWork(entries: NormalizedEntry[]): number {
+  const keys = new Set<string>();
+  let rules = 0;
+  for (const e of entries) {
+    rules += e.rules.length;
+    for (const r of e.rules) {
+      const k = probeKey(r);
+      if (k !== null) keys.add(k);
+    }
+  }
+  return keys.size * rules;
+}
 
 /**
  * Why a product's published entries cannot be described: more than MAX_PRODUCT_RULES rules, the matcher's own
@@ -114,15 +134,15 @@ export function fixLines(entries: NormalizedEntry[], pattern: string | null): st
   const out: string[] = [];
   // Rules with the same upper bound share one probe.
   const probed = new Map<string, CheckFix | null>();
-  const fixFor = (r: Rule): CheckFix | null => {
-    const key = `${r.hiInclusive === true}\0${r.hi}`;
+  const fixFor = (r: Rule, key: string): CheckFix | null => {
     if (!probed.has(key)) probed.set(key, pageFix(r, entries, pattern));
     return probed.get(key) ?? null;
   };
   for (const e of entries) {
     for (const r of e.rules) {
       if (r.status !== "affected") continue;
-      const fix = r.kind === "range" && typeof r.hi === "string" ? fixFor(r) : null;
+      const key = probeKey(r);
+      const fix = key === null ? null : fixFor(r, key);
       const what = fix ? `${fix.kind === "first_fixed" ? "fixed in" : "fixed after"} ${t(fix.version)}` : NO_FIX;
       const platforms = e.platforms && e.platforms.length > 0 ? ` (platforms: ${e.platforms.map(t).join(", ")})` : "";
       out.push(`${scopeOf(r)}: ${what}${platforms}`);
@@ -136,14 +156,14 @@ export function fixLines(entries: NormalizedEntry[], pattern: string | null): st
  * it. An exclusive `hi` opens its train, so it is not named; trains between two bounds are not named either.
  */
 export function namedVersions(entries: NormalizedEntry[]): string[] {
-  const out: string[] = [];
+  const out = new Set<string>();
   for (const e of entries) {
     for (const r of e.rules) {
       if (r.status !== "affected") continue;
-      for (const v of [r.lo, r.value, r.prefix, r.hiInclusive ? r.hi : undefined]) if (typeof v === "string" && !out.includes(v)) out.push(v);
+      for (const v of [r.lo, r.value, r.prefix, r.hiInclusive ? r.hi : undefined]) if (typeof v === "string") out.add(v);
     }
   }
-  return out;
+  return [...out];
 }
 
 export const isEntryList = (v: unknown): v is Obj[] => Array.isArray(v) && v.every(isObj);

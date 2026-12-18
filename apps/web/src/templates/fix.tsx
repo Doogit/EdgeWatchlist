@@ -2,7 +2,6 @@
 // no fix line (rule 2); the advisory link stays in section 7.
 import type { VendorBlock } from "./affected.tsx";
 import { UNVERIFIED } from "./affected.tsx";
-import { fixLines } from "./rules.ts";
 
 export function Fix({ blocks }: { blocks: VendorBlock[] }) {
   return (
@@ -27,7 +26,7 @@ export function Fix({ blocks }: { blocks: VendorBlock[] }) {
               <p>{UNVERIFIED}, so no fixed version is shown.</p>
             ) : (
               <ul>
-                {fixLines(p.entries, p.pattern).map((l, n) => (
+                {p.fixes.map((l, n) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: one line per rule, in published order
                   <li key={n}>{l}</li>
                 ))}
