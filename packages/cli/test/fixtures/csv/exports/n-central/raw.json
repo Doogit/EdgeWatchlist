@@ -1,0 +1,60 @@
+{
+  "customers": [
+    {
+      "customerId": "FAKE-CUST-1",
+      "customerName": "Acme Dental"
+    },
+    {
+      "customerId": "FAKE-CUST-2",
+      "customerName": "Birch Veterinary"
+    },
+    {
+      "customerId": "FAKE-CUST-3",
+      "customerName": "Cedar Legal"
+    }
+  ],
+  "data": [
+    {
+      "deviceId": "FAKE-1299930810",
+      "longName": "acme-fg60f",
+      "deviceClass": "Network devices - Firewall",
+      "supportedOs": "FortiGate-60F v7.2.5,build1517,(GA.M)",
+      "customerId": "FAKE-CUST-1"
+    },
+    {
+      "deviceId": "FAKE-1299930811",
+      "longName": "acme-asa5506",
+      "deviceClass": "Network devices - Firewall",
+      "supportedOs": "Cisco Adaptive Security Appliance Version 9.16(4)19",
+      "customerId": "FAKE-CUST-1"
+    },
+    {
+      "deviceId": "FAKE-1299930815",
+      "longName": "birch-mx68",
+      "deviceClass": "Network devices - Firewall",
+      "supportedOs": "Meraki MX68 Cloud Managed Router",
+      "customerId": "FAKE-CUST-2"
+    },
+    {
+      "deviceId": "FAKE-1299930816",
+      "longName": "birch-tz270",
+      "deviceClass": "Network devices - Firewall",
+      "supportedOs": "SonicWall TZ270 SonicOS Enhanced 6.5.4.12-101n",
+      "customerId": "FAKE-CUST-2"
+    },
+    {
+      "deviceId": "FAKE-1299930823",
+      "longName": "cedar-pa",
+      "deviceClass": "Network devices - Firewall",
+      "supportedOs": "Palo Alto Networks PA-440 PAN-OS 11.1.2-h3",
+      "customerId": "FAKE-CUST-3"
+    },
+    {
+      "deviceId": "FAKE-1299930828",
+      "longName": "cedar-sw2",
+      "deviceClass": "Network devices - Switch",
+      "supportedOs": "",
+      "customerId": "FAKE-CUST-3"
+    }
+  ]
+}
