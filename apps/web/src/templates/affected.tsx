@@ -25,6 +25,8 @@ export type ProductBlock = {
   pattern: string | null;
   /** Why the page cannot read this product's rules; null when it can. */
   unverified: string | null;
+  /** The fix lines, worked out once with the blocks (fixLines); empty when the product is unverified. */
+  fixes: string[];
   /** The end-of-life line of each train the rules name, worked out once with the blocks (eolOf). */
   eol: string[];
 };
