@@ -1,13 +1,13 @@
 // U7.9 sets C and C-ID (export shapes). Each folder under fixtures/csv/exports holds a raw export or API
 // response (`raw.*`), a reshape recipe (`recipe.md`), the CSV the recipe gives (`inventory.csv`) and the
-// expected outcome per row (`expected.json`), written by a separate-context author from docs/csv-spec.md and
+// expected outcome per row (`expected.jsonl`: a header line, then one row per line), written by a separate-context author from docs/csv-spec.md and
 // the catalog only. Pass rules (panel): every row ends checked, `unverified` or `out_of_scope` (none dropped);
 // no C-ID row gives `not_listed` or `not_affected`; a row the author expects `unverified` or `out_of_scope`
 // that the CLI checks with a clear verdict fails. The unverified share per product is reported, not gated.
 import { strict as assert } from "node:assert";
 import type { CheckResult } from "../../src/check.ts";
 import { ROOT } from "./inventory-fixtures.ts";
-import { checkText, EXPORTS, givesClear, shareTable } from "./set-cd.ts";
+import { checkText, EXPORTS, givesClear, parseJsonl, shareTable } from "./set-cd.ts";
 
 type Expected = { line: number; outcome: "checked" | "unverified" | "out_of_scope"; code?: string; why: string };
 type Set = { name: string; dir: URL; text: string; expected: Expected[]; raw: string; header: string[]; rows: string[][] };
@@ -44,7 +44,7 @@ async function sets(): Promise<Set[]> {
     names.map(async (name) => {
       const dir = new URL(`${name}/`, base);
       const text = await Deno.readTextFile(new URL("inventory.csv", dir));
-      const expected = JSON.parse(await Deno.readTextFile(new URL("expected.json", dir))).rows as Expected[];
+      const expected = parseJsonl<unknown, Expected>(await Deno.readTextFile(new URL("expected.jsonl", dir)), `${name}/expected.jsonl`).rows;
       let raw = "";
       for await (const e of Deno.readDir(dir)) if (e.name.startsWith("raw.") || e.name.startsWith("raw-")) raw += await Deno.readTextFile(new URL(e.name, dir));
       const lines = text.replace(/\r?\n$/, "").split(/\r?\n/);
