@@ -42,7 +42,8 @@
 //   with a CVE id, a product slug, a reason from ACK_REASONS, a cna_date ISO timestamp and a one-line note of at most
 //   ACK_MAX_NOTE characters; no duplicate (cve, product).
 // - runDescCheck(deps): the whole run. Reads INDEX_URL, then every vendor file and every vendor-part set it lists,
-//   each checked against the index sha256 (a fetch failure or mismatch fails the run). Pairs on a patterned product of
+//   each checked against the index sha256 (a fetch failure or mismatch fails the run; so does a path listed twice, a
+//   file over MAX_PUBLISHED_BYTES, or published bytes past MAX_PUBLISHED_TOTAL_BYTES in total: all `published`). Pairs on a patterned product of
 //   a vendor in PARSER_VENDORS are evaluated from cvelistV5 records (fetched once per CVE, at most FETCH_CONCURRENCY in
 //   flight, one retry each; each record evaluated as soon as it is read, keeping only its PairResults); pairs of other
 //   vendors are not_covered: no_parser and fetch nothing. More than FETCH_CAP records to fetch fails the run before
