@@ -147,7 +147,7 @@ export async function safeVersions(
     "  enumerated_only: only exact versions are listed, so nothing can be called clear",
     "  unparsed: data that could not be read",
     "  unmapped: the vendor has unmapped product strings",
-    "  no_data_in_window: no CVE in the window lists this train as affected or unknown; not a claim that it is clear",
+    "  no_data_in_window: no CVE in the window gives an affected or unknown range or a fix in this train (cves may still count CVEs that name it); not a claim that it is clear",
     "  pattern_not_set: the product has no version pattern yet",
     "  unknown: a status this CLI does not know, or a train listed more than once",
     "A train with no row is unknown, never clear.",
