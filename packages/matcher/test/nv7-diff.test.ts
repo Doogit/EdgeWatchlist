@@ -606,3 +606,41 @@ test("(+) U2.16 override on every entry: src/ keeps every affected verdict it gi
   assert.deepEqual(bad.slice(0, 20), [], `${bad.length} pairs changed the wrong way`);
   assert.ok(affected > 1000, `only ${affected} affected pairs compared`);
 });
+
+// D-26 2026-12-18: records that reach each evaluation change. No pair may be clearer than the snapshot's, and pairs
+// must leave the snapshot's not_affected (a check that never reaches the change is not evidence). The installed
+// versions add each platform's spelling and none, so a qualified rule meets an install with no qualifier.
+const PLUS = { version: "2.8.1 Plus", status: "unaffected" };
+const QUALIFIED_UNAFFECTED: DiffRecord[] = [
+  rec([pfs([{ version: "2.8 CE", status: "unknown" }, PLUS], "unaffected")]),
+  rec([pfs([{ version: "2.8.1 CE", status: "unknown" }, PLUS], "unaffected")]),
+  rec([pfs([PLUS], "affected")]),
+  rec([pfs([PLUS, { version: "2.8.1 CE", status: "affected" }])]),
+  rec([qts([{ version: "QuTS hero h5.2.0", status: "unaffected" }], "affected")]),
+  rec([qts([{ version: "QuTS hero h5.2.0", status: "unaffected", lessThan: "QuTS hero h5.3.0", versionType: "custom" }], "affected")]),
+];
+const QUALIFIED_INSTALLED = ["2.8.1", "2.8.1 Plus", "2.8.1 CE", "2.8.2", "5.2.0", "5.2.1", "h5.2.0", "QuTS hero h5.2.0", "QTS 5.2.0"];
+const UNKNOWN_BESIDE_UNAFFECTED: DiffRecord[] = [undefined, "unknown", "unaffected", "affected"].flatMap((d) => [
+  rec([ubnt([{ version: "7.4.2", status: "unaffected" }, { version: "7.4.2", status: "unknown" }], d)]),
+  rec([ubnt([{ version: "7.4.0", status: "unknown", lessThan: "7.5.0", versionType: "custom" }, { version: "7.4.2", status: "unaffected" }], d)]),
+  rec([ubnt([{ version: "7.4.2", status: "unknown" }, { version: "7.4.0", status: "unaffected", lessThan: "7.5.0", versionType: "custom" }], d)]),
+  rec([ubnt([{ version: "7.4.2", status: "unknown" }, ROW], d)]),
+]);
+for (const [name, records, extra] of [
+  ["a qualified unaffected rule against an install with no qualifier", QUALIFIED_UNAFFECTED, QUALIFIED_INSTALLED],
+  ["an unknown rule beside a listed unaffected one", UNKNOWN_BESIDE_UNAFFECTED, []],
+] as const) {
+  test(`(+) D-26 2026-12-18 hand-picked: ${name}: pairs leave not_affected, none is clearer than the snapshot's`, () => {
+    const violations: Violation[] = [];
+    const moves: string[] = [];
+    for (const r of records) {
+      const c = compare(r, [...new Set([...installedFor(r), ...extra])]);
+      violations.push(...c.violations);
+      moves.push(...c.leftNotAffected);
+    }
+    assert.equal(violations.length, 0, `${name}: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+    const counts = Object.fromEntries(["affected", "unverified", "not_listed"].map((s) => [s, moves.filter((m) => m === s).length]));
+    assert.ok(moves.length > 0, `${name}: no pair leaves the snapshot's not_affected`);
+    console.log(`${name}: ${moves.length} pairs leave not_affected: ${JSON.stringify(counts)}`);
+  });
+}

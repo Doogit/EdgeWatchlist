@@ -1,0 +1,64 @@
+// A qualified unaffected rule and an unqualified install; an unknown rule beside a listed unaffected one (D-26, 2026-12-18).
+// Expected behaviour, written before the change (rule 2: never not_affected by mistake):
+//   1. A rule with status `unaffected` and a qualifier ("2.8.1 Plus") does not apply to an installed version that
+//      states no qualifier ("2.8.1"): it is another platform's statement. The entry falls back to its other rules,
+//      its open heads and its default. Affected and unknown qualified rules keep applying (the safe direction).
+//   2. An `unknown` rule that contains the installed version outranks a listed `unaffected` match: `unverified`, as
+//      an unparsed or incomparable unknown rule already does (D-26 2026-12-14, review r10).
+// SYNTHETIC: entries built here in the CNA shape the normaliser reads; no hosted record has either shape.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { normalizeEntry } from "../src/normalize.ts";
+import { evaluate } from "./any-version.ts";
+import type { CnaAffected } from "../src/types.ts";
+
+const VENDOR = { filedByVendor: true } as const;
+type Versions = NonNullable<CnaAffected["versions"]>;
+const pf = (versions: Versions, defaultStatus?: string): CnaAffected => ({ vendor: "Netgate", product: "pfSense", ...(defaultStatus ? { defaultStatus } : {}), versions });
+const wg = (versions: Versions, defaultStatus?: string): CnaAffected => ({ vendor: "WatchGuard", product: "Fireware OS", ...(defaultStatus ? { defaultStatus } : {}), versions });
+const verdict = (e: CnaAffected, version: string) => evaluate([normalizeEntry(e, VENDOR)], { version });
+const PLUS_UNAFFECTED = { version: "2.8.1 Plus", status: "unaffected" };
+
+test("(+) 1894: unaffected '2.8.1 Plus' beside a CE open head does not clear an installed 2.8.1: unverified", () => {
+  const e = pf([{ version: "2.8 CE", status: "unknown" }, PLUS_UNAFFECTED], "unaffected");
+  const r = verdict(e, "2.8.1");
+  assert.equal(r.status, "unverified", r.reason);
+});
+
+test("(+) 1894: unaffected '2.8.1 Plus' beside unknown '2.8.1 CE' does not clear an installed 2.8.1: unverified", () => {
+  const e = pf([{ version: "2.8.1 CE", status: "unknown" }, PLUS_UNAFFECTED], "unaffected");
+  const r = verdict(e, "2.8.1");
+  assert.equal(r.status, "unverified", r.reason);
+});
+
+test("(+) 1894: unaffected '2.8.1 Plus' under default affected does not clear an installed 2.8.1: affected", () => {
+  const e = pf([PLUS_UNAFFECTED], "affected");
+  const r = verdict(e, "2.8.1");
+  assert.equal(r.status, "affected", r.reason);
+});
+
+test("(+) N1: unaffected 7.4.2 beside unknown 7.4.2 is unverified, not not_affected", () => {
+  for (const d of ["affected", "unaffected", undefined]) {
+    const e = wg(
+      [
+        { version: "7.4.2", status: "unaffected" },
+        { version: "7.4.2", status: "unknown" },
+      ],
+      d,
+    );
+    const r = verdict(e, "7.4.2");
+    assert.equal(r.status, "unverified", `default ${d ?? "none"}: ${r.reason}`);
+  }
+});
+
+test("(+) N1: unaffected 7.4.2 inside an unknown range 7.4.0 .. < 7.5.0 is unverified, not not_affected", () => {
+  const e = wg(
+    [
+      { version: "7.4.0", status: "unknown", lessThan: "7.5.0", versionType: "custom" },
+      { version: "7.4.2", status: "unaffected" },
+    ],
+    "unaffected",
+  );
+  const r = verdict(e, "7.4.2");
+  assert.equal(r.status, "unverified", r.reason);
+});

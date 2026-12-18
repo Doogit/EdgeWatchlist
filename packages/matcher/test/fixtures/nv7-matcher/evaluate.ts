@@ -2,7 +2,7 @@
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
 import { hasGluedLeadWord, hasUnknownSpacedWord, hasUnknownWord } from "./exact-words.ts";
-import { genericClean, PROFILES, GENERIC, splitBuild, suffixHead, type Profile } from "./profiles.ts";
+import { everyVersionUnaffected, genericClean, PROFILES, GENERIC, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import {
   EXACT_ONLY_PARSER,
   OPEN_HEAD_PARSER,
@@ -340,6 +340,11 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     rule,
   });
   const clear = (verdict: Verdict): Verdict => unread ?? verdict;
+  // An every-version unaffected row with no qualifier is the default written as a row (N3). Normalisation leaves it
+  // in place beside a one-platform version 9 head ("QTS 5", "2.8 CE") for the other platforms; it clears nothing an
+  // open head covers (D-26 2026-12-16, review r2 S1).
+  let otherHit: Rule | undefined;
+  let headHit = false;
   for (const rule of entry.rules) {
     const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
     const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, hit, qualifier, trains, profile));
@@ -352,13 +357,18 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
       }
       return { status: "affected", reason: describeRule(rule, buildAware), rule };
     }
-    if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
+    if (hit === true && rule.status === "unaffected") {
+      unaffectedHit ??= rule;
+      if (rule.qualifier !== undefined || !everyVersionUnaffected(rule)) otherHit ??= rule;
+    }
+    if (hit === true && rule.parser === OPEN_HEAD_PARSER) headHit = true;
     // The vendor says nothing about this version's status: show it, do not guess.
     if (hit === true && rule.status === "unknown") blocker ??= block(rule);
     // The override rule (U2.16) only blocks a clear verdict (through `unread`): default affected still stands.
     if (hit === "incomparable" && rule.status !== "unaffected" && rule.parser !== OVERRIDE_PARSER) blocker ??= block(rule, false);
     if (hit === "off-train") offTrain ??= rule;
   }
+  if (headHit) unaffectedHit = otherHit;
   if (unaffectedHit) return clear({ status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit });
   if (blocker) return blocker;
   if (offTrain) {
