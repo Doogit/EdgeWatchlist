@@ -254,3 +254,103 @@ test("R4-3 (+) unknown ID: two vendors with the same display name each get their
     await act(async () => root.unmount());
   }
 });
+
+test("R4-4 (+) the minute tick re-renders the page without working out the page model again", async (t) => {
+  // The data is 30 seconds short of stale, so the tick's re-render shows the stale warning.
+  const now = Date.parse("2026-12-18T12:00:00.000Z");
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now });
+  const { body } = installDom("#/");
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { MemoryRouter, Route, Routes } = await import("react-router");
+  const { corpusSync } = await import("./cve-helpers.ts");
+  const { DataContext } = await import("../src/data.tsx");
+  const { CvePage } = await import("../src/pages/Cve.tsx");
+  const result = corpusSync(["CVE-2026-104286"]);
+  result.index.status.last_ingest_at = new Date(now - 24 * 3600_000 + 30_000).toISOString();
+  const vendors = (result.catalog as { vendors: { slug: string; products: Record<string, unknown>[] }[] }).vendors;
+  const fortimail = vendors.find((v) => v.slug === "fortinet")?.products.find((p) => p.slug === "fortimail");
+  assert.ok(fortimail);
+  const trains = fortimail.trains;
+  let reads = 0;
+  Object.defineProperty(fortimail, "trains", {
+    get: () => {
+      reads++;
+      return trains;
+    },
+  });
+  const value = { load: { state: "done" as const, result }, rows: [], setRows: () => {}, retry: () => {}, cancel: () => {} };
+  const h = React.createElement;
+  const container = new FakeNode(1, "DIV", body.ownerDocument);
+  body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  const act = React.act as (cb: () => unknown) => Promise<void>;
+  try {
+    await act(async () => {
+      root.render(h(MemoryRouter, { initialEntries: ["/cve/CVE-2026-104286"] }, h(DataContext.Provider, { value }, h(Routes, null, h(Route, { path: "/cve/:id", element: h(CvePage) })))));
+    });
+    assert.match(container.textContent, /FortiMail/);
+    assert.doesNotMatch(container.textContent, /data is stale/);
+    const first = reads;
+    assert.ok(first > 0, "the page model read the train rows");
+    await act(async () => t.mock.timers.tick(60_000));
+    assert.match(container.textContent, /data is stale/, "the tick re-rendered the page");
+    assert.equal(reads, first, "the re-render read no train rows");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("R5-3 (+) a page left open across a date change shows the new day's end-of-life state", async (t) => {
+  // The one train row ends on 2026-12-19: supported on the 18th, end of life once the clock passes midnight UTC.
+  const now = Date.parse("2026-12-18T23:59:30.000Z");
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now });
+  const { body } = installDom("#/");
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { MemoryRouter, Route, Routes } = await import("react-router");
+  const { syncOf, vendorFile } = await import("./cve-helpers.ts");
+  const { DataContext } = await import("../src/data.tsx");
+  const { CvePage } = await import("../src/pages/Cve.tsx");
+  const rule = { kind: "exact", status: "affected", value: "7.2.5", parser: "generic:exact", raw: { version: "7.2.5" } };
+  const entry = { product: "fortios", default_status: "unaffected", platforms: [], rules: [rule], has_unparsed: false, exact_only: true };
+  const cve = { id: "CVE-2026-90033", state: "published", title: null, published_at: "2026-11-01T00:00:00.000Z", updated_at: "2026-11-01T00:00:00.000Z", references: [], entries: [entry] };
+  const result = syncOf([["fortinet", [vendorFile("fortinet", [cve])]]]);
+  const vendors = (result.catalog as { vendors: { slug: string; products: Record<string, unknown>[] }[] }).vendors;
+  const fortios = vendors.find((v) => v.slug === "fortinet")?.products.find((p) => p.slug === "fortios");
+  assert.ok(fortios);
+  const trains = [{ train: "7.2", status: "supported", eol_date: "2026-12-19", source_url: null, as_of: "2026-12-01" }];
+  // Each build of the page model reads the train rows; a re-render that reuses the model reads none.
+  let reads = 0;
+  Object.defineProperty(fortios, "trains", {
+    get: () => {
+      reads++;
+      return trains;
+    },
+  });
+  const value = { load: { state: "done" as const, result }, rows: [], setRows: () => {}, retry: () => {}, cancel: () => {} };
+  const h = React.createElement;
+  const container = new FakeNode(1, "DIV", body.ownerDocument);
+  body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  const act = React.act as (cb: () => unknown) => Promise<void>;
+  try {
+    await act(async () => {
+      root.render(h(MemoryRouter, { initialEntries: ["/cve/CVE-2026-90033"] }, h(DataContext.Provider, { value }, h(Routes, null, h(Route, { path: "/cve/:id", element: h(CvePage) })))));
+    });
+    assert.match(container.textContent, /Train 7\.2: supported/);
+    const built = reads;
+    assert.ok(built > 0, "the page model read the train rows");
+    await act(async () => t.mock.timers.tick(60_000));
+    assert.match(container.textContent, /Train 7\.2: end of life/, "the tick after midnight shows the new state");
+    assert.doesNotMatch(container.textContent, /Train 7\.2: supported/);
+    const rebuilt = reads;
+    assert.ok(rebuilt > built, "the new day rebuilt the page model");
+    await act(async () => t.mock.timers.tick(60_000));
+    await act(async () => t.mock.timers.tick(60_000));
+    assert.equal(reads, rebuilt, "later ticks the same day reuse the new day's model");
+    assert.match(container.textContent, /Train 7\.2: end of life/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
