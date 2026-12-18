@@ -1262,16 +1262,19 @@ test("(-) run: a record with more CNA affected items than ingest allows is not_c
 // must-fix 3: the run keeps, per CVE id, only the trimmed read of the record, never the parsed JSON.
 test("(-) readRecord keeps only the trimmed read: no large unrelated field, description cut, versions read", () => {
   const big = "z".repeat(1_000_000);
+  // Inside the CNA container, six 150,000-character strings: the container stays under MAX_CNA_CHARS (review r3).
+  const mid = "z".repeat(150_000);
   const raw = JSON.parse(recordText("CVE-2024-35278"));
   raw.pad = big;
   raw.containers.adp = [{ title: big }];
   const c = raw.containers.cna;
-  c.extra = big;
-  c.descriptions = c.descriptions.map((d: { lang: string; value: string }) => (/^en/i.test(d.lang) ? { ...d, value: `${d.value} ${big}` } : d));
-  c.affected[0].vendor = big;
-  c.affected[0].extra = big;
-  c.affected[0].versions[0].extra = big;
-  c.affected[0].versions.push({ version: big, status: "affected", versionType: "custom" });
+  c.extra = mid;
+  c.descriptions = c.descriptions.map((d: { lang: string; value: string }) => (/^en/i.test(d.lang) ? { ...d, value: `${d.value} ${mid}` } : d));
+  c.affected[0].vendor = mid;
+  c.affected[0].extra = mid;
+  c.affected[0].versions[0].extra = mid;
+  c.affected[0].versions.push({ version: mid, status: "affected", versionType: "custom" });
+  assert.ok(JSON.stringify(c).length <= MAX_CNA_CHARS);
   const read = readRecord(raw);
   assert.ok(read !== null && typeof read === "object");
   const size = JSON.stringify(read).length;
