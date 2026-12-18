@@ -12,6 +12,7 @@
     "build": "vite build && tsx scripts/prerender-coverage.ts dist && tsx scripts/scan-bundle-cli.ts dist",
     "preview": "vite preview",
     "test": "tsx --test test/*.test.ts && npm run build",
+    "test:e2e": "npm run build && playwright test",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

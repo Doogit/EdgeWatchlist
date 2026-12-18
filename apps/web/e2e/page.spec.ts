@@ -1,0 +1,76 @@
+// U6.6a expected behaviour 1-5. Specs run against the built dist served with its own _headers.
+import { readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DATA_HOST, expect, test } from "./guard.ts";
+import { parseCsp, readRootHeaders } from "./headers.ts";
+
+const dist = resolve(process.env.E2E_DIST ?? fileURLToPath(new URL("../dist", import.meta.url)));
+const PAGES = ["/", "/coverage.html"];
+
+test("1. CSP and referrer policy are served exactly as built", async ({ request }) => {
+  const built = readRootHeaders(dist);
+  for (const path of PAGES) {
+    const res = await request.get(path);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-security-policy"], path).toBe(built.get("content-security-policy"));
+    const csp = parseCsp(res.headers()["content-security-policy"] ?? "");
+    expect(csp.get("script-src")).toEqual(["'self'"]);
+    expect(csp.get("connect-src")).toEqual([DATA_HOST]);
+    expect(csp.get("default-src")).toEqual(["'none'"]);
+    expect(res.headers()["referrer-policy"]).toBe("no-referrer");
+  }
+});
+
+test("2. every request the page makes passes the route guard", async ({ page, guard, baseURL }) => {
+  const reqs: string[] = [];
+  page.on("request", (r) => reqs.push(r.url()));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Edge Watchlist" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(reqs.length).toBeGreaterThan(0);
+  for (const u of reqs) expect([new URL(baseURL ?? "").origin, DATA_HOST]).toContain(new URL(u).origin);
+  expect(guard).toEqual([]);
+});
+
+function htmlFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = join(dir, e.name);
+    return e.isDirectory() ? htmlFiles(p) : e.name.endsWith(".html") ? [p] : [];
+  });
+}
+
+test("3. no built page loads a script from another origin", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL ?? "").origin;
+  const files = htmlFiles(dist);
+  expect(files.length).toBeGreaterThan(0);
+  for (const f of files) {
+    for (const m of readFileSync(f, "utf8").matchAll(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)) {
+      expect(new URL(m[1] ?? "", `${origin}/`).origin, `${f}: <script src=${m[1]}>`).toBe(origin);
+    }
+  }
+  for (const path of PAGES) {
+    await page.goto(path);
+    const srcs = await page.locator("script[src]").evaluateAll((els) => els.map((e) => (e as HTMLScriptElement).src));
+    for (const s of srcs) expect(new URL(s).origin, `${path}: ${s}`).toBe(origin);
+  }
+});
+
+test.describe("4. coverage page without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+  test("shows its heading and vendor table", async ({ page }) => {
+    await page.goto("/coverage.html");
+    await expect(page.getByRole("heading", { name: "Coverage", level: 1 })).toBeVisible();
+    const table = page.locator("table").first();
+    await expect(table.getByRole("columnheader", { name: "Vendor" })).toBeVisible();
+    expect(await table.locator("tbody tr").count()).toBeGreaterThan(0);
+  });
+});
+
+test("5. pages load with no console errors", async ({ page, consoleErrors }) => {
+  for (const path of PAGES) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+  }
+  expect(consoleErrors).toEqual([]);
+});
