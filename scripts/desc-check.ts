@@ -18,7 +18,9 @@
 //   `truncated` is true when the cut removed anything.
 // - evaluateRecord(input): one PairResult per (CVE, patterned product) among the published CVE's entries (two entries
 //   with one product give one result). CNA `affected` items map to a slug by trimmed, lower-cased product string
-//   against the vendor's `source: "cna"` aliases, and only when that slug is a published entry product. Order:
+//   against the vendor's `source: "cna"` aliases, and only when that slug is a published entry product. Before any
+//   regex, an item whose product string is over AFFECTED_MAX_CHARS is skipped, and a version item with a version,
+//   lessThan or lessThanOrEqual string over it is unparsed. Order:
 //     1. the pair has a catalog `unverified_overrides` row          -> override
 //     2. no CNA item maps to the published product                 -> not_covered: mapping
 //     3. the description parsed to nothing                         -> not_covered: truncated if cut, else
@@ -58,6 +60,9 @@ import { sanitize } from "./ops-check.ts";
 export const MAX_FETCH_FAILURES = 5;
 export const FETCH_CAP = 3000;
 export const DESC_MAX_CHARS = 4000;
+// A fetched `affected` string (version, lessThan, lessThanOrEqual, product) longer than this is never run through a
+// regex: an over-cap version is unparsed, an over-cap product name is skipped (it maps to nothing).
+export const AFFECTED_MAX_CHARS = 128;
 export const FETCH_CONCURRENCY = 8;
 export const FETCH_TIMEOUT_MS = 15_000;
 export const MAX_RECORD_BYTES = 4 * 1024 * 1024;
@@ -319,9 +324,13 @@ const EARLIER = /\s*(?:and|or)\s+(?:earlier|older|below|prior|lower)(?:\s+versio
 function dataItem(item: unknown): DataRange | null {
   if (!isObj(item)) return null;
   const st = item.status === "unaffected" ? "unaffected" : item.status === "affected" ? "affected" : "unknown";
-  const v = (typeof item.version === "string" ? item.version : item.version == null ? "" : String(item.version)).trim();
-  const lt = item.lessThan != null ? String(item.lessThan).trim() : null;
-  const le = item.lessThanOrEqual != null ? String(item.lessThanOrEqual).trim() : null;
+  const rawV = typeof item.version === "string" ? item.version : item.version == null ? "" : String(item.version);
+  const rawLt = item.lessThan != null ? String(item.lessThan) : null;
+  const rawLe = item.lessThanOrEqual != null ? String(item.lessThanOrEqual) : null;
+  if ([rawV, rawLt, rawLe].some((s) => s !== null && s.length > AFFECTED_MAX_CHARS)) return null;
+  const v = rawV.trim();
+  const lt = rawLt?.trim() ?? null;
+  const le = rawLe?.trim() ?? null;
   if (/^<=\s*/.test(v) && !lt && !le) {
     const t = toks(v.replace(/^<=\s*/, ""));
     return t ? { lo: null, hi: t, hiInclusive: true, status: st } : null;
@@ -557,12 +566,15 @@ function readRecord(record: unknown): ReadRecord | null {
   const ds = Array.isArray(c.descriptions) ? c.descriptions.filter(isObj) : [];
   const en = ds.find((d) => /^en/i.test(typeof d.lang === "string" ? d.lang : "")) ?? ds[0];
   const description = en && typeof en.value === "string" ? en.value : "";
-  const affected: CnaItem[] = (Array.isArray(c.affected) ? c.affected : []).filter(isObj).map((a) => ({
-    vendor: typeof a.vendor === "string" ? a.vendor : "",
-    product: typeof a.product === "string" ? a.product : "",
-    defaultStatus: a.defaultStatus,
-    versions: Array.isArray(a.versions) ? a.versions : [],
-  }));
+  const affected: CnaItem[] = (Array.isArray(c.affected) ? c.affected : [])
+    .filter(isObj)
+    .filter((a) => !(typeof a.product === "string" && a.product.length > AFFECTED_MAX_CHARS)) // over the cap: skipped
+    .map((a) => ({
+      vendor: typeof a.vendor === "string" ? a.vendor : "",
+      product: typeof a.product === "string" ? a.product : "",
+      defaultStatus: a.defaultStatus,
+      versions: Array.isArray(a.versions) ? a.versions : [],
+    }));
   return { id: meta.cveId, cnaDate, description, affected };
 }
 
