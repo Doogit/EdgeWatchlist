@@ -220,3 +220,37 @@ test("24 (+) a lower-case ID is replaced in the address by the upper-case one, a
     await app.unmount();
   }
 });
+
+test("R4-3 (+) unknown ID: two vendors with the same display name each get their unlisted sentence, keyed apart", async () => {
+  const { body } = installDom("#/");
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { MemoryRouter, Route, Routes } = await import("react-router");
+  const { realCatalog, syncOf, vendorFile } = await import("./cve-helpers.ts");
+  const { DataContext } = await import("../src/data.tsx");
+  const { CvePage } = await import("../src/pages/Cve.tsx");
+  const catalog = realCatalog();
+  const named = (catalog.vendors as { slug: string; name: string }[]).filter((v) => v.slug === "fortinet" || v.slug === "sonicwall");
+  for (const v of named) v.name = "Same Name";
+  const unlisted = [{ product_raw: "Widget" }];
+  const result = syncOf([["fortinet", [vendorFile("fortinet", [], unlisted)]], ["sonicwall", [vendorFile("sonicwall", [], unlisted)]]], { catalog });
+  const value = { load: { state: "done" as const, result }, rows: [], setRows: () => {}, retry: () => {}, cancel: () => {} };
+  const h = React.createElement;
+  const container = new FakeNode(1, "DIV", body.ownerDocument);
+  body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  const act = React.act as (cb: () => unknown) => Promise<void>;
+  const errors: string[] = [];
+  const saved = console.error;
+  console.error = (...a: unknown[]) => errors.push(a.map(String).join(" "));
+  try {
+    await act(async () => {
+      root.render(h(MemoryRouter, { initialEntries: ["/cve/CVE-2099-0000001"] }, h(DataContext.Provider, { value }, h(Routes, null, h(Route, { path: "/cve/:id", element: h(CvePage) })))));
+    });
+    assert.equal(container.textContent.split("Same Name's data has a product name").length - 1, 2, container.textContent);
+    assert.deepEqual(errors.filter((e) => /same key/.test(e)), [], "each sentence has its own key");
+  } finally {
+    console.error = saved;
+    await act(async () => root.unmount());
+  }
+});
