@@ -253,3 +253,26 @@ test("(-) review r3: whitespace-heavy, build and long wildcard version items at 
     assert.ok(ms < 1000, `${label}: took ${ms.toFixed(0)} ms`);
   }
 });
+
+// ---------- review fixes: wildcard bounds ----------
+test("(-) an unreadable or ambiguous wildcard bound is unparsed, and alone it is data_unparsed, never the whole train", () => {
+  const bad: Item[] = [
+    below("7.2.0", "7.2.*foo"), // a wildcard that is not the last part
+    below("7.2.0", "7.*.5"),
+    below("0", "7.2.*"), // lower bound "0": none
+    below("*", "7.2.*"), // no lower bound (the `!lo` guard)
+    below("", "7.2.*"),
+    below("-", "7.2.x"),
+  ];
+  for (const item of bad) {
+    assert.equal(readVersionItem(item), null, JSON.stringify(item));
+    assert.equal(compare("FortiOS 7.2.8 and below.", [item]), "data_unparsed", JSON.stringify(item));
+  }
+});
+
+test("(+) a wildcard upper bound read with a lower bound inside the train is that train from the lower bound up", () => {
+  const train = { lo: [7, 2, 0], hi: [7, 2, 1e9], hiInclusive: true, status: "affected" };
+  for (const ub of [{ lessThanOrEqual: "7.2.*" }, { lessThan: "7.2.x" }, { lessThanOrEqual: "7.2.X" }]) {
+    assert.deepEqual(readVersionItem(ver({ version: "7.2.0", ...ub })), train, JSON.stringify(ub));
+  }
+});
