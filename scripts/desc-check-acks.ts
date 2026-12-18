@@ -4,7 +4,7 @@
 // - pairLine, resultLines, countTable: output lines. Every printed field goes through ops-check's sanitize; no
 //   description, `affected` text or ack note is ever printed; a non-numeric point prints as `non-numeric`, a date that
 //   is not ISO-8601 as `invalid-date`.
-import { ACK_REASONS, type DescAck, type PairResult } from "./desc-check-eval.ts";
+import { ACK_REASONS, CVE_ID, type DescAck, INVALID_DATE, ISO_INSTANT, isObj, type PairResult, SLUG } from "./desc-check-eval.ts";
 import { sanitize } from "./ops-check.ts";
 
 export const ACK_MAX_NOTE = 200;
@@ -33,13 +33,6 @@ export const DESC_ACKS: readonly DescAck[] = [
   { cve: "CVE-2025-48418", product: "fortimanager-cloud", reason: "wider wording", cna_date: "2026-03-10T16:44:17.571Z", note: "NVD [6.4.1,<7.0.15]; 6.4.0 not listed; data agrees" },
   { cve: "CVE-2025-54973", product: "fortianalyzer", reason: "wider wording", cna_date: "2026-01-14T09:17:50.150Z", note: "NVD [7.0.9,<7.0.14]; 7.0.0 not listed; data agrees" },
 ];
-
-// Same shapes as desc-check-eval.ts (not exported there).
-const CVE_ID = /^CVE-(\d{4})-(\d{4,})$/;
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-const INVALID_DATE = "invalid-date"; // printed in place of a fetched date that is not an ISO_INSTANT
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 // ---------- acks ----------
 const ACK_KEYS = new Set(["cve", "product", "reason", "cna_date", "note"]);
