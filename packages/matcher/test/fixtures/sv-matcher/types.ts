@@ -25,12 +25,16 @@ export const STATUSES = ["affected", "unaffected", "unknown"] as const;
 export const EXACT_ONLY_PARSER = "d26:exact-only";
 // D-26 (2026-12-11): the same catch-all on a vendor-filed exact-only entry of a product flagged partial_exact_lists.
 export const PARTIAL_LIST_PARSER = "d26:partial-list";
-// D-26 (2026-12-11): an unknown range from a two-part affected exact under default unaffected ("2025.1" and up).
+// D-26 (2026-12-11): an unknown range from a two-part affected exact under default unaffected ("2025.1" and up);
+// since 2026-12-16 also from a one-part affected exact and a one- or two-part unknown exact.
 export const OPEN_HEAD_PARSER = "generic:open-head";
 // U2.10e item 4: the unknown range "< X" below a "X .. <= X" statement, which may mean "X and earlier".
 export const SINGLE_POINT_PARSER = "generic:single-point";
 // IOS XR (2026-12-11): an unknown band for maintenance releases (third part 10 or more) in a bounded train.
 export const XR_MAINTENANCE_PARSER = "cisco:xr-maintenance";
+// U2.16 (D-47, 2026-12-16): the unreadable rule a hand-reviewed catalog `unverified_overrides` row adds to the CNA
+// entries of its products: the record leaves out versions the vendor's advisory calls affected.
+export const OVERRIDE_PARSER = "u2-16:override";
 export type Status = (typeof STATUSES)[number];
 
 export const RULE_KINDS = [

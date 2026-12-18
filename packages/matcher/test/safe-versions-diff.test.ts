@@ -1,9 +1,10 @@
 // Safe-versions CPU fix: old-versus-new differential check of buildSafeVersionTable, and a bound on its work.
-// The baseline is the vendored snapshot in fixtures/sv-matcher (origin/main e6fb956). The change only caches an
-// exact rule's cause per build, so it must move nothing: every input gives rows identical to the baseline's
-// (whole-row identity, stricter than "no clearer verdict"), or the same thrown error. No allow-list. The later D-21
-// fix (a probe that a CVE mentioning the train leaves not_listed gives no version) moves only the pilot rows SVD-2
-// names, each from clear_from to no_fix; no row may move any other way.
+// The baseline is the vendored snapshot in fixtures/sv-matcher (origin/main 95102c2, NORMALIZER_VERSION "9"). The
+// CPU fix only cached an exact rule's cause per build, so it moved nothing. The D-21 fix (a probe that a CVE
+// mentioning the train leaves not_listed gives no version) moves only the pilot rows SVD-2 names, each from
+// clear_from to no_fix; it also counts in cves a CVE that names the train only in an unaffected rule, so a row's
+// cves may rise by as much as its not_listed falls. Every other field of every row stays identical, or the same
+// error is thrown. No allow-list.
 // nv7-diff.test.ts compares evaluate() only and never reaches this builder, hence this check.
 //
 // Inputs: generated tables (fixed seeds) that repeat exact values across CVEs and reach every status, clear_from
@@ -39,7 +40,7 @@ const run = (build: (i: SafeVersionInput) => SafeVersionRow[], inp: SafeVersionI
 
 // Asserts src gives the baseline's outcome; returns the rows. Short messages first (a long deepEqual diff hides the row).
 // `moved` names the trains whose row the D-21 not_listed fix moves from clear_from to no_fix; every one must move
-// exactly so, and every other row stays identical.
+// exactly so, and every other row keeps its status, version and kind.
 function same(inp: SafeVersionInput, label: string, moved: ReadonlySet<string> = new Set()): SafeVersionRow[] {
   const old = run(buildOld, inp);
   const now = run(buildNew, inp);
@@ -53,10 +54,16 @@ function same(inp: SafeVersionInput, label: string, moved: ReadonlySet<string> =
     assert.equal(r.status, "clear_from", `${label}: train ${r.train} is listed as moved, but the baseline row is ${r.status}`);
     return { ...r, lowest_clear: null, lowest_clear_kind: null, status: "no_fix" as const };
   });
+  // D-21 also counts in `cves` a CVE whose only rules in the train give no cause (an unaffected "7.0.2"): a row's
+  // cves may only rise, by as much as its not_listed falls. Every other field stays identical.
   for (let i = 0; i < old.rows.length; i++) {
-    assert.equal(JSON.stringify(now.rows[i]), JSON.stringify(expected[i]), `${label}: row ${i} (train ${old.rows[i].train})`);
+    const at = `${label}: row ${i} (train ${old.rows[i].train})`;
+    const { cves, not_listed, ...rest } = now.rows[i];
+    const { cves: oldCves, not_listed: oldNotListed, ...oldRest } = expected[i];
+    assert.equal(JSON.stringify(rest), JSON.stringify(oldRest), at);
+    assert.ok(cves >= oldCves, `${at}: cves fell from ${oldCves} to ${cves}`);
+    assert.equal(cves + not_listed, oldCves + oldNotListed, `${at}: cves + not_listed`);
   }
-  assert.deepEqual(now.rows, expected, label);
   return old.rows;
 }
 

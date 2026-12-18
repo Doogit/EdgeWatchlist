@@ -502,10 +502,10 @@ test("safety net: a shorter form written with another separator or zero-padding 
   const one = sw([fix, { version: "7.0.6.1-100", status: "unaffected" }]);
   assert.equal(evaluate([one], { version: "7.0.6-1", versionPattern: SONIC }).status, "unverified");
   expectRow(rowOf(build([[one]], { product: sonic }), "7.0"), "unparsed", null, null, 1, 0);
-  // Two CVEs: the four-part listing is in the other one (an unaffected listing alone does not mention the train).
+  // Two CVEs: the four-part listing is in the other one (an unaffected listing in the train mentions it, D-21).
   const other = sw([{ version: "7.0.10.1-1801", status: "unaffected" }]);
   assert.equal(evaluate([other], { version: "7.0.10-1", versionPattern: SONIC }).status, "unverified");
-  expectRow(rowOf(build([[sw([fix])], [other]], { product: sonic }), "7.0"), "unparsed", null, null, 1, 1);
+  expectRow(rowOf(build([[sw([fix])], [other]], { product: sonic }), "7.0"), "unparsed", null, null, 2, 0);
   // pfSense Plus: a bound written without the minor's zero; the installed "26.07.9" is less precise than it (the
   // bound itself fails the pattern, which also blocks the train).
   const plus = { id: "pfsense-plus", vendor: "Netgate", versionPattern: PLUS };
@@ -552,8 +552,8 @@ test("safety net: a wildcard listing's region ends at a point that is not a rule
   const fp = cisco(["Firepower 2100"], "unaffected", [{ version: "9.16.0", lessThan: "9.16.2", status: "affected", versionType: "custom" }]);
   assert.equal(evaluate([x, fp], { version: "9.18.3.6", versionPattern: ASA, platform: "/" }).status, "not_affected");
   assert.equal(evaluate([x, fp], { version: "9.18.4", versionPattern: ASA, platform: "/" }).status, "unverified");
-  // The split CVE lists 9.18 only as unaffected, so it does not mention the train (D-21).
-  expectRow(rowOf(build([[fix], [x, fp]], { product: asa }), "9.18"), "unparsed", null, null, 1, 1);
+  // The split CVE lists 9.18 only as unaffected; that still mentions the train (D-21), so it counts in cves.
+  expectRow(rowOf(build([[fix], [x, fp]], { product: asa }), "9.18"), "unparsed", null, null, 2, 0);
 });
 
 test("safety net: the gap above a bound at a part's digit limit is probed at the next version of an earlier part", () => {
@@ -567,7 +567,7 @@ test("safety net: the gap above a bound at a part's digit limit is probed at the
   // Positive control: without the split CVE the fix is given.
   expectRow(rowOf(build([[fix]], { product: asa }), "9.18"), "clear_from", "9.18.4.5", "first_fixed", 1, 0);
   assert.equal(evaluate([t15, t35], { version: "9.18.5", versionPattern: ASA, platform: "/" }).status, "unverified");
-  expectRow(rowOf(build([[fix], [t15, t35]], { product: asa }), "9.18"), "unparsed", null, null, 1, 1);
+  expectRow(rowOf(build([[fix], [t15, t35]], { product: asa }), "9.18"), "unparsed", null, null, 2, 0);
 });
 
 test("safety net: a bound in the train by value but spelled with a padded minor gives no version", () => {
@@ -575,14 +575,15 @@ test("safety net: a bound in the train by value but spelled with a padded minor 
   const t15 = normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unknown", platforms: ["T15"], versions: [{ version: "7.4.0", lessThanOrEqual: "7.04.6", status: "unaffected", versionType: "semver" }] });
   const t35 = normalizeEntry({ vendor: "Fortinet", product: "FortiOS", defaultStatus: "unaffected", platforms: ["T35"], versions: [lt("6.0.0", "6.0.5")] });
   assert.equal(evaluate([t15, t35], { version: "7.4.7", versionPattern: FORTI, platform: "/" }).status, "unverified");
-  expectRow(rowOf(build([[fortiOS([lt("7.4.0", "7.4.3")])], [t15, t35]]), "7.4"), "unparsed", null, null, 1, 1);
+  expectRow(rowOf(build([[fortiOS([lt("7.4.0", "7.4.3")])], [t15, t35]]), "7.4"), "unparsed", null, null, 2, 0);
   // The precision guard, no platforms: "9.8.6" is less precise than "9.08.6.2".
   const asa = { id: "asa", vendor: "Cisco", versionPattern: ASA };
   const cisco = (versions: CnaVersion[]) => normalizeEntry({ vendor: "Cisco", product: "ASA", defaultStatus: "unaffected", versions });
   const f1 = cisco([{ version: "9.8.0", lessThan: "9.8.3", status: "affected", versionType: "custom" }]);
   const f2 = cisco([{ version: "9.08.6.2", status: "unaffected" }, { version: "9.6.0", lessThan: "9.6.2", status: "affected", versionType: "custom" }]);
   assert.equal(evaluate([f2], { version: "9.8.6", versionPattern: ASA }).status, "unverified");
-  expectRow(rowOf(build([[f1], [f2]], { product: asa }), "9.8"), "unparsed", null, null, 1, 1);
+  // f2's unaffected "9.08.6.2" is in 9.8 by value, so it mentions the train (D-21) and counts in cves.
+  expectRow(rowOf(build([[f1], [f2]], { product: asa }), "9.8"), "unparsed", null, null, 2, 0);
 });
 
 test("safety net: a device that states its qualifier is probed too", () => {
