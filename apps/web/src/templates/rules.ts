@@ -3,9 +3,9 @@
 // one scoped fix line per affected rule (Q7, through the checker's own `fixOf` probe, which can only drop a line),
 // and names the trains the rules state, for end-of-life (Q3). Every fetched string is escaped and cut (Q12) and
 // returned as text for React to render as a text node.
-import { unknownIn } from "../../../../packages/matcher/src/evaluate.ts";
+import { evaluate, unknownIn } from "../../../../packages/matcher/src/evaluate.ts";
 import { OVERRIDE_PARSER, RULE_KINDS, type NormalizedEntry, type Rule, type Verdict } from "../../../../packages/matcher/src/types.ts";
-import { fixOf } from "../check.ts";
+import { ANY_VERSION, bump, type CheckFix, fixOf } from "../check.ts";
 import { escapeVisible, ROUTE_MAX } from "./escape.ts";
 
 type Obj = Record<string, unknown>;
@@ -58,33 +58,60 @@ export function ruleSentence(r: Rule): string {
   return s;
 }
 
-/** The scope a fix line keeps: "For versions from 7.2.0", "For versions before 7.2.11", "For version 8.0.0". */
+/**
+ * The scope a fix line keeps, with the train and edition the affected sentence names (Q7):
+ * "For versions from 7.2.0 in the 7.2 train (QTS)". Platforms go at the end of the line, as in section 2.
+ */
 function scopeOf(r: Rule): string {
-  if (r.kind === "exact") return `For version ${t(r.value)}`;
-  if (r.kind === "range" && r.lo !== undefined) return `For versions from ${t(r.lo)}`;
-  if (r.kind === "range" && r.hi !== undefined) return r.hiInclusive ? `For versions up to and including ${t(r.hi)}` : `For versions before ${t(r.hi)}`;
-  return "For every version";
+  let s: string;
+  if (r.kind === "exact") s = `For version ${t(r.value)}`;
+  else if (r.kind === "range" && r.lo !== undefined) s = `For versions from ${t(r.lo)}`;
+  else if (r.kind === "range" && r.hi !== undefined) s = r.hiInclusive ? `For versions up to and including ${t(r.hi)}` : `For versions before ${t(r.hi)}`;
+  else s = "For every version";
+  if (r.prefix !== undefined) s += ` in the ${t(r.prefix)} train`;
+  if (r.softPrefix !== undefined) s += ` (read as the ${t(r.softPrefix)} train)`;
+  if (r.qualifier !== undefined) s += ` (${t(r.qualifier)})`;
+  return s;
 }
 
 export const NO_FIX = "No fixed version listed";
 
 /**
+ * The checker's fix hint, kept only when its probe version is `not_affected` under every entry of the product.
+ * `fixOf` also accepts a `not_listed` probe, but a version the record leaves unknown is not a fix (D-21).
+ */
+function pageFix(r: Rule, entries: NormalizedEntry[], pattern: string | null): CheckFix | null {
+  const fix = fixOf({ status: "affected", reason: "", rule: r } satisfies Verdict, entries, pattern);
+  if (!fix) return null;
+  const probe = fix.kind === "first_fixed" ? fix.version : bump(fix.version);
+  if (probe === null) return null;
+  try {
+    let s = evaluate(entries, { version: probe, versionPattern: pattern }).status;
+    if (s === "unverified" && fix.kind === "later_than" && pattern !== null) s = evaluate(entries, { version: probe, versionPattern: ANY_VERSION }).status;
+    return s === "not_affected" ? fix : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * One line per affected rule of a readable product (ARCHITECTURE 5.1): a range with an upper bound gives
- * "fixed in <hi>" (exclusive) or "fixed after <hi>" (inclusive) when the checker's probe finds that version clear
- * under every entry of the product; any other affected rule, or a dropped line, gives exactly "No fixed version listed".
+ * "fixed in <hi>" (exclusive) or "fixed after <hi>" (inclusive) when the probe finds that version not affected
+ * under every entry of the product; any other affected rule, or a dropped line, gives "No fixed version listed".
+ * A product with no affected rule gives exactly that one line.
  */
 export function fixLines(entries: NormalizedEntry[], pattern: string | null): string[] {
   const out: string[] = [];
   for (const e of entries) {
     for (const r of e.rules) {
       if (r.status !== "affected") continue;
-      const v: Verdict = { status: "affected", reason: "", rule: r };
-      const fix = r.kind === "range" && typeof r.hi === "string" ? fixOf(v, entries, pattern) : null;
+      const fix = r.kind === "range" && typeof r.hi === "string" ? pageFix(r, entries, pattern) : null;
       const what = fix ? `${fix.kind === "first_fixed" ? "fixed in" : "fixed after"} ${t(fix.version)}` : NO_FIX;
-      out.push(`${scopeOf(r)}: ${what}`);
+      const platforms = e.platforms && e.platforms.length > 0 ? ` (platforms: ${e.platforms.map(t).join(", ")})` : "";
+      out.push(`${scopeOf(r)}: ${what}${platforms}`);
     }
   }
-  return out;
+  return out.length > 0 ? out : [NO_FIX];
 }
 
 /**

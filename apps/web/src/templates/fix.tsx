@@ -8,9 +8,17 @@ export function Fix({ blocks }: { blocks: VendorBlock[] }) {
   return (
     <section data-testid="cve-fix">
       <h2>Fixed in</h2>
-      {blocks.every((b) => b.products.length === 0) && <p>{UNVERIFIED}, so no fixed version is shown.</p>}
       {blocks.flatMap((b) =>
-        b.products.map((p) => (
+        // A vendor block with no product entries (only unmatched product strings) gets its own line.
+        b.products.length === 0 ? (
+          <div key={`${b.vendor}\0`}>
+            <p>
+              <strong>{b.vendorName}</strong>
+            </p>
+            <p>{UNVERIFIED}, so no fixed version is shown.</p>
+          </div>
+        ) : (
+          b.products.map((p) => (
           <div key={`${b.vendor}\0${p.slug}`}>
             <p>
               <strong>{p.name}</strong>
@@ -26,7 +34,8 @@ export function Fix({ blocks }: { blocks: VendorBlock[] }) {
               </ul>
             )}
           </div>
-        )),
+          ))
+        ),
       )}
     </section>
   );

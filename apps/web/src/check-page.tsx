@@ -1,6 +1,7 @@
 // U6.3: the device check page. The data download takes no input from this page (D-53); the device list
-// lives in memory (the App-level provider, data.tsx) and in a file the user saves and opens themselves. Nothing typed here is sent,
-// put in the address bar or kept by the browser (rule 3, D-68). Every fetched string renders as text (rule 5).
+// lives in memory (the App-level provider, data.tsx) and in a file the user saves and opens themselves. Nothing typed here is sent
+// or kept by the browser (rule 3, D-68). A CVE link in the results puts only the CVE ID in the address fragment and the
+// browser history, never a version or a device. Every fetched string renders as text (rule 5).
 import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
 import { type Load, useData } from "./data.tsx";

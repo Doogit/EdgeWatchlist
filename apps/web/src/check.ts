@@ -276,10 +276,10 @@ const UNMAPPED_REASON =
 const UNMAPPED_DEVICE_REASON =
   "this vendor's data has a product string that is not mapped to the catalog, so any CVE of the vendor may apply; check the vendor's advisories";
 const OUT_OF_SCOPE_REASON = "this product is out of scope for this tool";
-const ANY_VERSION = "^.{1,64}$";
+export const ANY_VERSION = "^.{1,64}$";
 
 /** The version just above `v`: its last run of digits plus one, width kept. Null when it has none. */
-function bump(v: string): string | null {
+export function bump(v: string): string | null {
   const m = /^(.*?)(\d+)(\D*)$/.exec(v);
   if (!m) return null;
   return `${m[1]}${(BigInt(m[2]) + 1n).toString().padStart(m[2].length, "0")}${m[3]}`;

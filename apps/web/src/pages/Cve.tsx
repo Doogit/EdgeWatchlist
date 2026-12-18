@@ -122,10 +122,12 @@ export function CvePage() {
 
   const hits = lookupCve(index, id);
   const unmatched = index.unmapped.get(id) ?? [];
+  // Vendors whose data could not be checked: this CVE may be in it, found elsewhere or not.
+  const uncheckedSlugs = [...result.unverifiedVendors.keys(), ...index.unreadable];
 
   // ---------------------------------------------------------------- unknown ID
   if (hits.length === 0 && unmatched.length === 0) {
-    const unchecked = [...result.unverifiedVendors.keys(), ...index.unreadable].map((v) => escapeVisible(v, ROUTE_MAX));
+    const unchecked = uncheckedSlugs.map((v) => escapeVisible(v, ROUTE_MAX));
     return (
       <>
         {redirect}
@@ -163,8 +165,9 @@ export function CvePage() {
   const first = hits.find((h) => h.cve.state === "published")?.cve ?? hits[0]?.cve ?? null;
   const states = new Set(hits.map((h) => h.cve.state));
 
-  // ---------------------------------------------------------------- withdrawn (Q11): no sections 2-5
-  if (hits.length > 0 && states.size === 1 && states.has("withdrawn") && unmatched.length === 0) {
+  // ---------------------------------------------------------------- withdrawn (Q11): no sections 2-5, even when an
+  // unmapped product string also lists the ID
+  if (hits.length > 0 && states.size === 1 && states.has("withdrawn")) {
     return (
       <>
         {redirect}
@@ -249,6 +252,7 @@ export function CvePage() {
     });
   }
 
+  const otherUnchecked = uncheckedSlugs.filter((v) => !vendorSlugs.includes(v)).map((v) => escapeVisible(v, ROUTE_MAX));
   const hasEntries = blocks.some((b) => b.products.length > 0);
   let signalsInput: SignalsInput = { state: "unavailable" };
   if (hasEntries && signals?.ok) {
@@ -270,6 +274,9 @@ export function CvePage() {
             {unread && <p>{UNREAD_STATE}</p>}
             {disagree && <p>{DISAGREE}</p>}
             {result.allUnverified && <p>Every product is shown as unverified: {result.allUnverified}.</p>}
+            {otherUnchecked.length > 0 && (
+              <p>The data for {otherUnchecked.join(", ")} could not be checked, so it may also list this CVE. Check the vendor advisory.</p>
+            )}
           </>
         }
       />
