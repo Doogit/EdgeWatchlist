@@ -38,6 +38,31 @@ test("hiddenChannels sees a foreign link hint and a WebRTC server", async ({ pag
   expect(found.some((f) => f.includes("canary-stun.example.com"))).toBe(true);
 });
 
+test("hiddenChannels sees a webkit-prefixed and an iframe peer connection, and a removed link hint", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const w = window as unknown as { webkitRTCPeerConnection: new (c: unknown) => unknown };
+    const l = document.createElement("link");
+    l.rel = "dns-prefetch";
+    l.href = "https://removed-hint.example.com";
+    document.head.append(l);
+    l.remove();
+    try {
+      new w.webkitRTCPeerConnection({ iceServers: [{ urls: "stun:webkit-stun.example.com:3478" }] });
+    } catch {}
+    const f = document.createElement("iframe");
+    document.body.append(f);
+    try {
+      const FW = (f.contentWindow as unknown as { RTCPeerConnection: new (c: unknown) => unknown }).RTCPeerConnection;
+      new FW({ iceServers: [{ urls: "stun:iframe-stun.example.com:3478" }] });
+    } catch {}
+  });
+  const found = (await hiddenChannels(page)).join("\n");
+  expect(found).toContain("webkit-stun.example.com");
+  expect(found).toContain("iframe-stun.example.com");
+  expect(found).toContain("removed-hint.example.com");
+});
+
 test("a canary in a cookie is recorded by the guard", async ({ page, context, guard }) => {
   await page.goto("/");
   await context.addCookies([{ name: "inv", value: CANARY, url: origin }]);

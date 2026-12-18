@@ -60,9 +60,17 @@ export function violation(
 export async function hiddenChannels(page: import("@playwright/test").Page): Promise<string[]> {
   return page.evaluate(() => {
     const out: string[] = [];
-    for (const l of document.querySelectorAll<HTMLLinkElement>("link[rel]")) {
-      if (!/\b(preconnect|dns-prefetch|prefetch|preload|prerender)\b/i.test(l.rel)) continue;
-      if (l.href && new URL(l.href, location.href).origin !== location.origin) out.push(`link rel=${l.rel} ${l.href}`);
+    const hint = /\b(preconnect|dns-prefetch|prefetch|preload|prerender)\b/i;
+    const seenLinks = new Set<string>();
+    const check = (rel: string, href: string) => {
+      if (!hint.test(rel) || !href || seenLinks.has(`${rel} ${href}`)) return;
+      seenLinks.add(`${rel} ${href}`);
+      if (new URL(href, location.href).origin !== location.origin) out.push(`link rel=${rel} ${href}`);
+    };
+    for (const l of document.querySelectorAll<HTMLLinkElement>("link[rel]")) check(l.rel, l.href);
+    for (const s of (window as unknown as { __links?: string[] }).__links ?? []) {
+      const i = s.indexOf(" ");
+      check(s.slice(0, i), s.slice(i + 1));
     }
     const rtc = (window as unknown as { __rtc?: string[] }).__rtc ?? [];
     for (const c of rtc) out.push(`RTCPeerConnection ${c}`);
@@ -94,16 +102,55 @@ export const test = base.extend<Fixtures>({
         );
       });
       await context.addInitScript(() => {
-        const w = window as unknown as { __rtc: string[]; RTCPeerConnection?: new (...a: unknown[]) => unknown };
-        w.__rtc = [];
-        const Orig = w.RTCPeerConnection;
-        if (!Orig) return;
-        w.RTCPeerConnection = class extends (Orig as new (...a: unknown[]) => object) {
-          constructor(...a: unknown[]) {
-            super(...a);
-            w.__rtc.push(JSON.stringify(a[0] ?? {}));
+        type Win = { RTCPeerConnection?: new (...a: unknown[]) => unknown; webkitRTCPeerConnection?: new (...a: unknown[]) => unknown; __wrapped?: boolean };
+        // Frames record into the top window's lists (same-origin frames only; a cross-origin frame cannot be reached).
+        let top = window as unknown as { __rtc: string[]; __links: string[] };
+        try {
+          const t = window.top as unknown as typeof top;
+          if (t && t !== (window as unknown)) {
+            void t.__rtc;
+            top = t;
+          }
+        } catch {}
+        if (top === (window as unknown)) {
+          top.__rtc = [];
+          top.__links = [];
+        }
+        // Wrap both constructor names in a window, and in every same-origin frame the page reaches through
+        // contentWindow (an about:blank frame can be used before any init script runs in it).
+        const wrap = (win: Win) => {
+          if (win.__wrapped) return;
+          win.__wrapped = true;
+          for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"] as const) {
+            const Orig = win[name];
+            if (!Orig) continue;
+            win[name] = class extends (Orig as new (...a: unknown[]) => object) {
+              constructor(...a: unknown[]) {
+                super(...a);
+                top.__rtc.push(JSON.stringify(a[0] ?? {}));
+              }
+            };
           }
         };
+        wrap(window as unknown as Win);
+        const desc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
+        if (desc?.get) {
+          const get = desc.get;
+          Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
+            ...desc,
+            get() {
+              const cw = get.call(this) as Window | null;
+              try {
+                if (cw) wrap(cw as unknown as Win);
+              } catch {}
+              return cw;
+            },
+          });
+        }
+        // Record every link element added, so a hint that is removed again is still seen.
+        new MutationObserver((muts) => {
+          for (const m of muts) for (const n of m.addedNodes) if (n instanceof HTMLLinkElement) top.__links.push(`${n.rel} ${n.href}`);
+        }).observe(document, { childList: true, subtree: true });
       });
       await context.routeWebSocket(/.*/, (ws) => {
         seen.push(`WebSocket ${ws.url()} (WebSockets are not allowed)`);

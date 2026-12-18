@@ -24,6 +24,12 @@ test("6. the sample inventory renders verdicts on /check; the canary never leave
   await openList(page);
   await expect(page.locator("section")).toHaveCount(rows.length);
   await expect(page.getByText(`${CANARY}-0: `, { exact: false }).first()).toBeVisible(); // the canary is shown, locally
+  // Typed paths: the add form's name and version, and a row's inline version edit.
+  const form = page.locator("form").filter({ hasText: "Name (optional)" });
+  await form.getByLabel("Name (optional)").fill(`${CANARY}-typed`);
+  await form.getByLabel("Version", { exact: true }).fill(`${CANARY}-v`);
+  await page.getByLabel("Version of device 1", { exact: true }).fill(`${CANARY}-edit`);
+  await page.waitForTimeout(300);
   const text = await page.locator("main").textContent();
   expect(text).toMatch(/\d+ affected, \d+ unverified, \d+ not listed, \d+ not affected\./);
   expect(text).not.toContain("could not be loaded");
