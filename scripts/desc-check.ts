@@ -86,6 +86,9 @@ export const FETCH_CONCURRENCY = 8;
 export const FETCH_TIMEOUT_MS = 15_000;
 export const MAX_RECORD_BYTES = 4 * 1024 * 1024;
 export const MAX_PUBLISHED_BYTES = 10 * 1024 * 1024;
+// The most published-file bytes one run reads in total; the same 256 MiB as the CLI's MAX_TOTAL_BYTES
+// (packages/cli/src/sync.ts), so a fetched index cannot grow the heap past it.
+export const MAX_PUBLISHED_TOTAL_BYTES = 256 * 1024 * 1024;
 export const PENDING_MAX_DAYS = 7;
 export const ACK_MAX_NOTE = 200;
 export const OVERRIDE_PARSER = "u2-16:override";
@@ -236,6 +239,7 @@ export interface RunDeps {
   acks: readonly unknown[];
   fetchTimeoutMs?: number; // tests only; defaults to FETCH_TIMEOUT_MS
   runDeadlineMs?: number; // tests only; defaults to RUN_DEADLINE_MS
+  maxPublishedTotalBytes?: number; // tests only; defaults to MAX_PUBLISHED_TOTAL_BYTES
 }
 export interface RunResult {
   exitCode: 0 | 1;
@@ -1026,7 +1030,7 @@ interface Published {
   byVendor: Map<string, PublishedCve[]>;
 }
 // Returns null on a problem, or when the run deadline passes (deadline.aborted; no problem is added for that).
-async function readPublished(f: FetchLike, problems: string[], deadline: AbortSignal): Promise<Published | null> {
+async function readPublished(f: FetchLike, problems: string[], deadline: AbortSignal, maxTotal: number): Promise<Published | null> {
   const got = await fetchBytes(f, INDEX_URL, MAX_PUBLISHED_BYTES, deadline);
   if (deadline.aborted) return null;
   if (!got.ok) {
@@ -1040,6 +1044,8 @@ async function readPublished(f: FetchLike, problems: string[], deadline: AbortSi
   }
   const byVendor = new Map<string, PublishedCve[]>();
   const byId = new Map<string, Map<string, PublishedCve>>(); // vendor -> CVE id -> the CVE in byVendor's list
+  const seen = new Set<string>(); // paths already listed: a repeat is a problem and is not read again
+  let total = 0; // bytes of the published files read so far
   for (const e of index.files) {
     if (!isObj(e) || (e.kind !== "vendor" && e.kind !== "vendor-part")) continue;
     const vendor = e.kind === "vendor" ? e.name : e.vendor;
@@ -1052,11 +1058,26 @@ async function readPublished(f: FetchLike, problems: string[], deadline: AbortSi
       problems.push(`index entry ${label}: bad sha256`);
       continue;
     }
+    if (seen.has(e.path)) {
+      problems.push(`index entry ${label}: path listed more than once`);
+      continue;
+    }
+    seen.add(e.path);
+    // A size the index gives stops the read before the fetch; the bytes actually read are checked after it.
+    if (typeof e.bytes === "number" && total + e.bytes > maxTotal) {
+      problems.push(`${label}: published files pass the total size cap of ${maxTotal} bytes`);
+      break;
+    }
     const file = await fetchBytes(f, `${PUBLISHED_BASE}${e.path}`, MAX_PUBLISHED_BYTES, deadline);
     if (deadline.aborted) return null;
     if (!file.ok) {
       problems.push(`${label}: ${file.why}`);
       continue;
+    }
+    total += file.bytes.byteLength;
+    if (total > maxTotal) {
+      problems.push(`${label}: published files pass the total size cap of ${maxTotal} bytes`);
+      break;
     }
     if (createHash("sha256").update(file.bytes).digest("hex") !== e.sha256) {
       problems.push(`${label}: sha256 does not match the index`);
@@ -1116,7 +1137,7 @@ const FAILURE_TEXT: Record<FailureClass, string> = {
   flag: "a description names an affected version the CNA data does not cover",
   override: "an override row has no published u2-16:override rule",
   "ack-list": "the ack list is invalid",
-  published: "a published file could not be read or its sha256 does not match the index",
+  published: "a published file could not be read, its sha256 does not match the index, its path is listed twice, or the files pass the total size cap",
   "cvelist-fetch": `more than ${MAX_FETCH_FAILURES} cvelistV5 records could not be read`,
   "fetch-cap": `more than ${FETCH_CAP} cvelistV5 records to fetch`,
   deadline: "the run passed its deadline; records not read by then are not_covered: fetch",
@@ -1169,7 +1190,7 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
   // One timer for the whole run (unref'd by Node, so it never holds the process open).
   const deadline = AbortSignal.timeout(deps.runDeadlineMs ?? RUN_DEADLINE_MS);
   const problems: string[] = [];
-  const pub = await readPublished(deps.fetch, problems, deadline);
+  const pub = await readPublished(deps.fetch, problems, deadline, deps.maxPublishedTotalBytes ?? MAX_PUBLISHED_TOTAL_BYTES);
   for (const p of problems) lines.push(`published file problem: ${sanitize(p)}`);
   if (problems.length) fail("published");
   if (!pub && deadline.aborted) {
