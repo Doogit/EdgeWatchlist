@@ -549,6 +549,53 @@ test("R4-2 (-) 5000 named trains against 95,000 catalog rows: the train rows are
   assert.ok(affected.includes("Train 59.99: unknown"));
 });
 
+/** `n` lo-only ranges, each naming its own train ("10.0" to "59.99" for 5000). */
+const loRanges = (n: number) => Array.from({ length: n }, (_, i) => range(`${10 + Math.floor(i / 100)}.${i % 100}.0`, undefined));
+
+test("R5-1 (-) the product-level '*' rows are read a bounded number of times per named train, not all of them per train", async () => {
+  // 200 named trains with no row of their own, against 2000 "*" rows: each "*" row counts the reads of its train.
+  let reads = 0;
+  const star = Array.from({ length: 2000 }, () => {
+    const r = row("*", "unknown", today());
+    return Object.defineProperty({ ...r }, "train", {
+      enumerable: true,
+      get: () => {
+        reads++;
+        return "*";
+      },
+    });
+  });
+  const html = await renderCve(eolSync(loRanges(200), star), "/cve/CVE-2026-90033");
+  assert.ok(reads < star.length + 10 * 200, `the "*" rows' train was read ${reads} times`);
+  const affected = sectionText(html, "cve-affected") ?? "";
+  assert.ok(affected.includes("Train 10.0: unknown") && affected.includes("Train 11.99: unknown"));
+  assert.ok(!/supported/.test(affected), "a '*' row is never read as supported");
+});
+
+test("R5-1 (-) 5000 named trains against 95,000 '*' rows render in bounded time", async () => {
+  const star = Array.from({ length: 95_000 }, () => row("*", "supported", today()));
+  const { html, ms } = await timed("/cve/CVE-2026-90033", eolSync(loRanges(5000), star));
+  assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
+  const affected = sectionText(html, "cve-affected") ?? "";
+  assert.ok(affected.includes("Train 10.0: unknown") && affected.includes("Train 59.99: unknown"));
+});
+
+test("R5-2 (-) 10 products with 5000 named trains, each row with its own source: 50,000 links, deduplicated in bounded time", async () => {
+  const s = fortiosSync("CVE-2026-90033", []);
+  const products = (s.catalog as Json).vendors.find((v: Json) => v.slug === "fortinet").products.slice(0, 10);
+  assert.equal(products.length, 10);
+  const cve = cveOf(s, "fortinet");
+  for (const [k, p] of products.entries()) {
+    p.version_pattern = "^[0-9.]+$";
+    p.trains = loRanges(5000).map((r) => ({ ...row(r.lo.split(".").slice(0, 2).join("."), "supported", today()), source_url: `https://s.example/${k}/${r.lo}` }));
+    cve.entries.push(entry(loRanges(5000), { product: p.slug }));
+  }
+  const { html, ms } = await timed("/cve/CVE-2026-90033", s);
+  assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
+  assert.equal(count(html, "End-of-life source for "), 50_000);
+  assert.ok(hasAnchor(html, "https://s.example/9/59.99.0"));
+});
+
 // ---------------------------------------------------------------- every state (run last: they read every render above)
 
 test("32 (+) the reserved slot is present and empty in every rendered state", () => {
