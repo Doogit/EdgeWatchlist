@@ -758,6 +758,8 @@ interface WorldOpts {
   extraVendors?: Record<string, string>;
   // vendor -> its vendor-part set (replaces the vendor's whole file in the index); `indexed` is the body hashed
   parts?: Record<string, Array<{ body: string; indexed?: string }>>;
+  editIndex?: (files: Array<Record<string, unknown>>) => Array<Record<string, unknown>>; // rewrites index.json's files list
+  maxPublishedTotalBytes?: number;
   indexStatus?: number;
   vendorStatus?: Partial<Record<string, number>>;
   records?: Record<string, Serve>;
@@ -817,7 +819,9 @@ function makeWorld(o: WorldOpts = {}): World {
   const hashed: Record<string, string> = {};
   for (const v of Object.keys(served)) hashed[v] = o.indexed?.[v] ?? served[v];
   const partsHashed = Object.fromEntries(Object.entries(o.parts ?? {}).map(([v, l]) => [v, l.map((p) => p.indexed ?? p.body)]));
-  const index = buildIndex(hashed, partsHashed);
+  const built = buildIndex(hashed, partsHashed);
+  const edited = JSON.parse(built) as { files: Array<Record<string, unknown>> };
+  const index = o.editIndex ? JSON.stringify({ ...edited, files: o.editIndex(edited.files) }) : built;
   const byPath = new Map<string, string>(); // path -> the name of the index entry
   const bodyOf = new Map<string, string>(); // index entry name -> body served
   for (const v of Object.keys(served)) bodyOf.set(v, served[v]);
@@ -855,6 +859,7 @@ function makeWorld(o: WorldOpts = {}): World {
       now: () => NOW,
       catalogs: o.catalogs ?? catalogs(),
       acks: o.acks ?? GREEN_ACKS,
+      ...(o.maxPublishedTotalBytes === undefined ? {} : { maxPublishedTotalBytes: o.maxPublishedTotalBytes }),
     },
     calls,
     cvelistIds: () => [...new Set(calls.flatMap((u) => CVELIST_RE.exec(u)?.[1] ?? []))],
@@ -1652,4 +1657,65 @@ test("(-) review r3: a run deadline that passes while reading the published file
   assert.equal(r.exitCode, 1);
   assert.ok(r.failures.includes("deadline"), r.failures.join(","));
   assert.ok(r.summary.includes("- `deadline`: "), r.summary);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review r4
+
+const publishedCalls = (w: World): string[] => w.calls.filter((u) => u.startsWith(PUBLISHED_BASE) && u !== INDEX_URL);
+
+test("(-) review r4: an index listing one valid entry many times fails as `published`, and the file is fetched once", async () => {
+  const w = makeWorld({
+    editIndex: (files) => {
+      const qnap = files.find((f) => f.name === "qnap");
+      assert.ok(qnap);
+      return [...files, ...Array.from({ length: 200 }, () => ({ ...qnap }))];
+    },
+  });
+  const r = await runDescCheck(w.deps);
+  assert.equal(r.exitCode, 1);
+  assert.deepEqual(r.failures, ["published"]);
+  assert.equal(publishedCalls(w).filter((u) => u.includes("/v1/vendors/qnap.")).length, 1);
+  assert.ok(r.lines.some((l) => l.includes("listed more than once")), r.lines.join("\n"));
+  assert.ok(r.summary.includes("- `published`: "), r.summary);
+});
+
+test("(-) review r4: index sizes past the total cap fail as `published` before every file is fetched", async () => {
+  const w0 = makeWorld();
+  const idx = JSON.parse(await (await w0.deps.fetch(INDEX_URL, {})).text()) as { files: Array<{ bytes: number }> };
+  const w = makeWorld({ maxPublishedTotalBytes: idx.files[0].bytes });
+  const r = await runDescCheck(w.deps);
+  assert.equal(r.exitCode, 1);
+  assert.deepEqual(r.failures, ["published"]);
+  assert.equal(publishedCalls(w).length, 1, publishedCalls(w).join("\n"));
+  assert.ok(r.lines.some((l) => l.includes("total size cap")), r.lines.join("\n"));
+  assert.deepEqual(w.cvelistIds(), []);
+});
+
+test("(-) review r4: fetched bytes past the total cap fail as `published` when the index gives no sizes", async () => {
+  const w = makeWorld({ maxPublishedTotalBytes: 10, editIndex: (files) => files.map(({ bytes: _b, ...f }) => f) });
+  const r = await runDescCheck(w.deps);
+  assert.equal(r.exitCode, 1);
+  assert.deepEqual(r.failures, ["published"]);
+  assert.equal(publishedCalls(w).length, 1, publishedCalls(w).join("\n"));
+  assert.ok(r.lines.some((l) => l.includes("total size cap")), r.lines.join("\n"));
+});
+
+test("(+) review r4: the fixtures pass under the default total cap", async () => {
+  const r = await runDescCheck(makeWorld().deps);
+  assert.equal(r.exitCode, 0, outputText(r));
+});
+
+test("(-) review r4: no output line or step summary contains any ack note, with void and unused acks printed", async () => {
+  const unusedAck: DescAck = { cve: "CVE-2019-6697", product: "fortios", reason: "wider wording", cna_date: "2025-03-17T13:40:57.520Z", note: "r4 unused ack note text" };
+  const withWarnings: DescAck[] = [{ ...GREEN_ACKS[0], cna_date: "2025-01-01T00:00:00.000Z", note: "r4 void ack note text" }, ...GREEN_ACKS.slice(1), unusedAck];
+  for (const acks of [withWarnings, [...DESC_ACKS]]) {
+    const r = await runDescCheck(makeWorld({ acks }).deps);
+    const all = outputText(r);
+    if (acks === withWarnings) {
+      assert.ok(r.lines.some((l) => l.startsWith("ack void")), all);
+      assert.ok(r.lines.some((l) => l.startsWith("ack unused")), all);
+    }
+    for (const a of acks) assert.ok(!all.includes(a.note), `note printed: ${a.note}`);
+  }
 });
