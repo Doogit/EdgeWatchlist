@@ -1,5 +1,5 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
-import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
+import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
 import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, OVERRIDE_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
@@ -382,40 +382,36 @@ function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
     if (!index.has(key)) index.set(key, bounds.push(hi) - 1);
   }
   if (bounds.length < 2) return;
-  const width = Math.max(...bounds.map((b) => tokenize(b).length));
-  const toks = bounds.map((b) => {
-    const t = tokenize(b);
-    return [...t, ...Array<number>(width - t.length).fill(0)];
-  });
+  const toks = bounds.map((b) => tokenize(b));
+  const width = Math.max(...toks.map((t) => t.length));
   const fullBuilds = toks.every((t) => {
     let n = t.length;
     while (n > 0 && t[n - 1] === 0) n--;
     return n >= 4;
   });
-  // A tree of the padded bounds' prefixes, each node counting the bounds under it: a bound's train is its shortest
-  // prefix that no other bound shares, found in one walk rather than by comparing it with every other bound.
-  type Node = { count: number; next: Map<string, Node> };
-  const root: Node = { count: 0, next: new Map() };
-  for (const t of toks) {
-    let node = root;
-    for (const x of t) {
-      let child = node.next.get(String(x));
-      if (child === undefined) {
-        child = { count: 0, next: new Map() };
-        node.next.set(String(x), child);
+  // A bound's train is its shortest padded prefix that no other bound shares, or the whole padded bound when each
+  // shorter prefix is shared. Bounds are split into groups by one component at a time, and only groups of two or more
+  // go one component deeper, so the work is the length of the trains, and padding is read, never built.
+  const at = (t: Token[], k: number): Token => (k < t.length ? t[k] : 0);
+  const trains: Token[][] = [];
+  let groups = [toks.map((_, i) => i)];
+  for (let k = 0; groups.length; k++) {
+    const deeper: number[][] = [];
+    for (const group of groups) {
+      const split = new Map<string, number[]>();
+      for (const i of group) {
+        const key = String(at(toks[i], k));
+        const same = split.get(key);
+        if (same) same.push(i);
+        else split.set(key, [i]);
       }
-      child.count++;
-      node = child;
+      for (const same of split.values()) {
+        if (same.length > 1 && k + 1 < width) deeper.push(same);
+        else for (const i of same) trains[i] = Array.from({ length: k + 1 }, (_, j) => at(toks[i], j));
+      }
     }
+    groups = deeper;
   }
-  const trains = toks.map((mine) => {
-    let node = root;
-    for (let k = 1; k < width; k++) {
-      node = node.next.get(String(mine[k - 1])) as Node;
-      if (node.count === 1) return mine.slice(0, k);
-    }
-    return mine;
-  });
   const deep = trains.some((t) => t.length > 2);
   const exclusive = open.some((r) => !r.hiInclusive);
   const soft = mode === "soft" || !fullBuilds || deep || exclusive;
