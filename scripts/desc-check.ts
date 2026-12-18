@@ -828,6 +828,7 @@ async function readPublished(f: FetchLike, problems: string[]): Promise<Publishe
     return null;
   }
   const byVendor = new Map<string, PublishedCve[]>();
+  const byId = new Map<string, Map<string, PublishedCve>>(); // vendor -> CVE id -> the CVE in byVendor's list
   for (const e of index.files) {
     if (!isObj(e) || (e.kind !== "vendor" && e.kind !== "vendor-part")) continue;
     const vendor = e.kind === "vendor" ? e.name : e.vendor;
@@ -855,6 +856,8 @@ async function readPublished(f: FetchLike, problems: string[]): Promise<Publishe
       continue;
     }
     const list = byVendor.get(vendor) ?? [];
+    const ids = byId.get(vendor) ?? new Map<string, PublishedCve>();
+    byId.set(vendor, ids);
     for (const c of body.cves) {
       if (!isObj(c) || typeof c.id !== "string" || !CVE_ID.test(c.id) || typeof c.state !== "string" || !Array.isArray(c.entries)) {
         problems.push(`${label}: a CVE is malformed`);
@@ -871,9 +874,12 @@ async function readPublished(f: FetchLike, problems: string[]): Promise<Publishe
         updated_at: typeof c.updated_at === "string" ? c.updated_at : null,
         entries: entries.map((x) => ({ ...x, rules: x.rules.filter(isObj) as PublishedRule[] })),
       };
-      const same = list.find((x) => x.id === cve.id);
+      const same = ids.get(cve.id);
       if (same) same.entries.push(...cve.entries);
-      else list.push(cve);
+      else {
+        list.push(cve);
+        ids.set(cve.id, cve);
+      }
     }
     byVendor.set(vendor, list);
   }
