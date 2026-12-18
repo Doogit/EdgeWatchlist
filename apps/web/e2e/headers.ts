@@ -9,7 +9,9 @@ export function readRootHeaders(dist: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of lines.slice(start + 1)) {
     if (!/^\s+\S/.test(line)) break;
+    if (line.trim().startsWith("#")) continue;
     const i = line.indexOf(":");
+    if (i < 0) throw new Error(`_headers line has no colon: ${line.trim()}`);
     out.set(line.slice(0, i).trim().toLowerCase(), line.slice(i + 1).trim());
   }
   return out;

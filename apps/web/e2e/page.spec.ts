@@ -29,7 +29,7 @@ test("2. every request the page makes passes the route guard", async ({ page, gu
   await expect(page.getByRole("heading", { name: "Edge Watchlist" })).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(reqs.length).toBeGreaterThan(0);
-  for (const u of reqs) expect([new URL(baseURL as string).origin, DATA_HOST]).toContain(new URL(u).origin);
+  for (const u of reqs.filter((x) => !x.startsWith("data:") && !x.startsWith("blob:"))) expect([new URL(baseURL as string).origin, DATA_HOST]).toContain(new URL(u).origin);
   expect(guard).toEqual([]);
 });
 

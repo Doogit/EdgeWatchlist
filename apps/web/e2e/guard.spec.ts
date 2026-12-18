@@ -8,6 +8,13 @@ plain("violation flags a canary in any case or base64, and a query on the data h
   expect(violation("GET", `${origin}/?q=${CANARY}`, null, origin)).toContain("canary");
   expect(violation("GET", `${origin}/?q=${CANARY.toLowerCase()}`, null, origin)).toContain("canary");
   expect(violation("GET", `${origin}/?q=${btoa(CANARY)}`, null, origin)).toContain("canary");
+  expect(violation("GET", `${origin}/?q=${CANARY.toUpperCase()}`, null, origin)).toContain("canary");
+  for (const pre of ["a", "ab", '{"inv":"']) {
+    const b = Buffer.from(pre + CANARY).toString("base64");
+    expect(violation("GET", `${origin}/`, b, origin)).toContain("canary");
+  }
+  expect(violation("GET", `${DATA_HOST}/index.json`, null, origin, { "x-inv": CANARY })).toContain("canary");
+  expect(violation("GET", `${DATA_HOST}/index.json`, null, origin, { accept: "application/json" })).toBeNull();
   expect(violation("GET", `${DATA_HOST}/x?q=1`, null, origin)).toContain("no query");
   expect(violation("GET", `${DATA_HOST}/index.json`, null, origin)).toBeNull();
 });

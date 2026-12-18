@@ -13,15 +13,43 @@ export { DATA_HOST, expect };
 
 const fixture = readFileSync(new URL("./fixtures/index.json", import.meta.url), "utf8");
 
-export function violation(method: string, url: string, body: string | null, pageOrigin: string): string | null {
+// The canary as plain text (matched case-insensitively) and as base64 at each of the three byte alignments,
+// in the original, lower and upper case, standard and URL-safe. The first and last encoded characters
+// depend on the neighbouring bytes, so they are cut off.
+const plainCanary = CANARY.toLowerCase();
+const base64Canaries = (() => {
+  const out = new Set<string>();
+  for (const c of [CANARY, CANARY.toLowerCase(), CANARY.toUpperCase()]) {
+    for (const [k, skip] of [[0, 0], [1, 2], [2, 3]] as const) {
+      const b = Buffer.from("\0".repeat(k) + c).toString("base64").replace(/=+$/, "").slice(skip, -2);
+      out.add(b);
+      out.add(b.replace(/\+/g, "-").replace(/\//g, "_"));
+    }
+  }
+  return [...out];
+})();
+
+function carriesCanary(text: string): boolean {
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {}
+  return [text, decoded].some((t) => t.toLowerCase().includes(plainCanary) || base64Canaries.some((b) => t.includes(b)));
+}
+
+export function violation(
+  method: string,
+  url: string,
+  body: string | null,
+  pageOrigin: string,
+  headers: Record<string, string> = {},
+): string | null {
   if (method !== "GET") return `${method} ${url} (not a GET)`;
   const origin = new URL(url).origin;
   if (origin !== pageOrigin && origin !== DATA_HOST) return `${method} ${url} (origin ${origin} is not the page or the data host)`;
   if (origin === DATA_HOST && new URL(url).search) return `${method} ${url} (data-host fetches are whole files, no query)`;
-  const canaries = [CANARY, CANARY.toLowerCase(), Buffer.from(CANARY).toString("base64").replace(/=+$/, "")];
-  for (const c of canaries) {
-    if (url.includes(c) || (body?.includes(c) ?? false)) return `${method} ${url} (carries the canary)`;
-  }
+  const parts = [url, body ?? "", ...Object.entries(headers).flat()];
+  if (parts.some(carriesCanary)) return `${method} ${url} (carries the canary)`;
   return null;
 }
 
@@ -36,7 +64,7 @@ export const test = base.extend<Fixtures>({
       // The raw event is checked too, in case Chromium drops a request before routing it.
       context.on("request", (r) => {
         if (r.url().startsWith("data:") || r.url().startsWith("blob:")) return;
-        const v = violation(r.method(), r.url(), r.postData(), pageOrigin);
+        const v = violation(r.method(), r.url(), r.postData(), pageOrigin, r.headers());
         if (v) seen.push(v);
       });
       await context.routeWebSocket(/.*/, (ws) => {
@@ -45,9 +73,14 @@ export const test = base.extend<Fixtures>({
       });
       await context.route("**/*", async (route) => {
         const r = route.request();
-        if (violation(r.method(), r.url(), r.postData(), pageOrigin)) return route.abort("blockedbyclient");
+        if (violation(r.method(), r.url(), r.postData(), pageOrigin, r.headers())) return route.abort("blockedbyclient");
         if (new URL(r.url()).origin === DATA_HOST) {
-          return route.fulfill({ status: 200, contentType: "application/json", body: fixture });
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            headers: { "access-control-allow-origin": "*" },
+            body: fixture,
+          });
         }
         return route.continue();
       });
