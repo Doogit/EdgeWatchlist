@@ -20,13 +20,23 @@ const READ_KINDS: readonly string[] = RULE_KINDS.filter((k) => k !== "unparsed" 
 const READ_STATUSES = ["affected", "unaffected"];
 
 /**
- * Why a product's published entries cannot be described: the matcher's own data check (`unknownIn`), a rule
- * kind that is not a version statement, a status other than affected or unaffected, the hand-review override,
- * or `has_unparsed`. Null when every entry can be read. The caller adds the record-level and vendor-level
- * triggers (unread state, files disagree, vendor unverified, rules format newer).
+ * The most rules one product of one CVE may have for the page to read them. Each fix line probes every rule of
+ * the product, so the work grows with the square of this; a product over it is shown as unverified.
+ */
+export const MAX_PRODUCT_RULES = 300;
+
+/**
+ * Why a product's published entries cannot be described: more than MAX_PRODUCT_RULES rules, the matcher's own
+ * data check (`unknownIn`), a rule kind that is not a version statement, a status other than affected or
+ * unaffected, the hand-review override, or `has_unparsed`. Null when every entry can be read. The caller adds the
+ * record-level and vendor-level triggers (unread state, files disagree, vendor unverified, unmapped product
+ * strings, rules format newer).
  */
 export function unreadableReason(entries: Obj[], vendor: string, profile: string): string | null {
   if (entries.length === 0) return "the record has no entry for this product";
+  let rules = 0;
+  for (const e of entries) rules += Array.isArray(e.rules) ? e.rules.length : 1;
+  if (rules > MAX_PRODUCT_RULES) return `the record lists more than ${MAX_PRODUCT_RULES} rules for this product`;
   for (const e of entries) {
     const why = unknownIn(asEntry(e, vendor, profile));
     if (why) return why;
@@ -102,10 +112,17 @@ function pageFix(r: Rule, entries: NormalizedEntry[], pattern: string | null): C
  */
 export function fixLines(entries: NormalizedEntry[], pattern: string | null): string[] {
   const out: string[] = [];
+  // Rules with the same upper bound share one probe.
+  const probed = new Map<string, CheckFix | null>();
+  const fixFor = (r: Rule): CheckFix | null => {
+    const key = `${r.hiInclusive === true}\0${r.hi}`;
+    if (!probed.has(key)) probed.set(key, pageFix(r, entries, pattern));
+    return probed.get(key) ?? null;
+  };
   for (const e of entries) {
     for (const r of e.rules) {
       if (r.status !== "affected") continue;
-      const fix = r.kind === "range" && typeof r.hi === "string" ? pageFix(r, entries, pattern) : null;
+      const fix = r.kind === "range" && typeof r.hi === "string" ? fixFor(r) : null;
       const what = fix ? `${fix.kind === "first_fixed" ? "fixed in" : "fixed after"} ${t(fix.version)}` : NO_FIX;
       const platforms = e.platforms && e.platforms.length > 0 ? ` (platforms: ${e.platforms.map(t).join(", ")})` : "";
       out.push(`${scopeOf(r)}: ${what}${platforms}`);

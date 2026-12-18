@@ -271,9 +271,9 @@ export function readVendor(slug: string, files: unknown[]): VendorData {
   };
 }
 
-const UNMAPPED_REASON =
+export const UNMAPPED_REASON =
   "a product string in this vendor's data is not mapped to the catalog, so this CVE may apply to this device; check the vendor's advisory";
-const UNMAPPED_DEVICE_REASON =
+export const UNMAPPED_DEVICE_REASON =
   "this vendor's data has a product string that is not mapped to the catalog, so any CVE of the vendor may apply; check the vendor's advisories";
 const OUT_OF_SCOPE_REASON = "this product is out of scope for this tool";
 export const ANY_VERSION = "^.{1,64}$";

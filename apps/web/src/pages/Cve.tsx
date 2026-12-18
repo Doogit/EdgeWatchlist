@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import { deviceEol } from "../../../../packages/cli/src/eol.ts";
-import { readCatalog, staleWarning } from "../check.ts";
+import { readCatalog, staleWarning, UNMAPPED_DEVICE_REASON, UNMAPPED_REASON } from "../check.ts";
 import { buildCveIndex, lookupCve, parseCveId, readSignalsTable } from "../cve-data.ts";
 import { useData } from "../data.tsx";
 import { Affected, type ProductBlock, type VendorBlock } from "../templates/affected.tsx";
@@ -33,18 +33,9 @@ export const DISAGREE = "The published files disagree about this record.";
 /** The reserved model-text slot: always present, always empty (D-65 keeps model text out of v1). */
 const ReservedSlot = () => <div data-testid="reserved-slot" />;
 
+// The ID is checked before anything reads the data, so an address that is not a CVE ID starts no download.
 export function CvePage() {
   const { id: raw = "" } = useParams();
-  const { load, retry, cancel } = useData();
-  const result = load.state === "done" ? load.result : null;
-  const index = useMemo(() => (result ? buildCveIndex(result) : null), [result]);
-  const signals = useMemo(() => (result?.ok ? readSignalsTable(result.signals) : null), [result]);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setTick((n) => n + 1), RECHECK_MS);
-    return () => clearInterval(t);
-  }, []);
-
   const parsed = parseCveId(raw);
   if (!parsed.ok) {
     return (
@@ -59,7 +50,20 @@ export function CvePage() {
       </>
     );
   }
-  const id = parsed.id;
+  return <CveBody raw={raw} id={parsed.id} />;
+}
+
+function CveBody({ raw, id }: { raw: string; id: string }) {
+  const { load, retry, cancel } = useData();
+  const result = load.state === "done" ? load.result : null;
+  const index = useMemo(() => (result ? buildCveIndex(result) : null), [result]);
+  const signals = useMemo(() => (result?.ok ? readSignalsTable(result.signals) : null), [result]);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), RECHECK_MS);
+    return () => clearInterval(t);
+  }, []);
+
   // A lower-case prefix is replaced by the upper-case address, not added to the browser's back list.
   const redirect = raw !== id ? <Navigate to={`/cve/${id}`} replace /> : null;
 
@@ -127,7 +131,9 @@ export function CvePage() {
 
   // ---------------------------------------------------------------- unknown ID
   if (hits.length === 0 && unmatched.length === 0) {
-    const unchecked = uncheckedSlugs.map((v) => escapeVisible(v, ROUTE_MAX));
+    // D-13: a vendor with an unmapped product string and no CVE list may hold this CVE too.
+    const unlisted = [...index.vendors].filter(([, v]) => v.unmappedUnlisted).map(([slug]) => slug);
+    const unchecked = [...uncheckedSlugs, ...unlisted].map((v) => escapeVisible(v, ROUTE_MAX));
     return (
       <>
         {redirect}
@@ -210,20 +216,31 @@ export function CvePage() {
   for (const slug of vendorSlugs) {
     const vendor = vendorOf(slug);
     const vendorReason = result.unverifiedVendors.get(slug) ?? null;
+    // D-13, as the checker applies it: an unmapped product string that lists this CVE, or one with no CVE list,
+    // may be any product of this vendor.
+    const unmappedReason = unmatched.some((u) => u.vendor === slug)
+      ? UNMAPPED_REASON
+      : index.vendors.get(slug)?.unmappedUnlisted
+        ? UNMAPPED_DEVICE_REASON
+        : null;
     const byProduct = new Map<string, Obj[]>();
     for (const h of hits.filter((x) => x.vendor === slug)) {
       for (const e of Array.isArray(h.cve.entries) ? h.cve.entries : []) {
         const key = isObj(e) && typeof e.product === "string" ? e.product : "";
-        byProduct.set(key, [...(byProduct.get(key) ?? []), isObj(e) ? e : {}]);
+        const list = byProduct.get(key);
+        if (list) list.push(isObj(e) ? e : {});
+        else byProduct.set(key, [isObj(e) ? e : {}]);
       }
     }
+    const catalogProducts = new Map((vendor?.products ?? []).map((p) => [p.slug, p] as const));
     const products: ProductBlock[] = [];
     for (const [slugP, entries] of byProduct) {
-      const product = vendor?.products.find((p) => p.slug === slugP);
+      const product = catalogProducts.get(slugP);
       const profile = vendor?.profile ?? "";
       const unverified =
         recordReason ??
         (vendorReason === null ? null : `this vendor's data could not be verified (${vendorReason})`) ??
+        unmappedReason ??
         (product ? null : "the product is not in the catalog") ??
         unreadableReason(entries, slug, profile);
       const block: ProductBlock = {

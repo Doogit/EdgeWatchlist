@@ -82,6 +82,7 @@ function Product({ id, cve, catalog, vendor, product }: { id: string; cve: Obj; 
             )}
           </ul>
           {product.entries.some((e) => e.defaultStatus === "affected") && <p>Versions that no rule names are affected, by the record's default.</p>}
+          {product.entries.some((e) => e.defaultStatus === "unknown") && <p>The record does not say whether versions that no rule names are affected.</p>}
           <Eol catalog={catalog} vendor={vendor} product={product} />
         </>
       )}
