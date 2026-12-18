@@ -12,8 +12,9 @@
 // - gitLogArgs(vendor, cveId): the argument list for `git log -1 --first-parent -S<cve> --format=%cI --
 //   catalog/vendors/<vendor>.json`. Throws on a vendor that is not a plain slug or a malformed CVE id.
 // - findNames(desc, names): every literal, case-insensitive occurrence of each name in `desc` (words may be split by
-//   whitespace or a hyphen), ported from analyze.js findNames. Names are regex-escaped: never a pattern. Names that
-//   compile to the same pattern (same words, case-folded as the regex compares them) are matched once, under the first.
+//   whitespace or a hyphen), as analyze.js findNames's per-name regex finds them, but with no regex and in time linear
+//   in the description per distinct name length. Names are literal: never a pattern. Names that compile to the same
+//   pattern (same words, case-folded as the regex compares them) are matched once, under the first.
 // - parseDescription(raw, vendor): cuts `raw` (the CNA English description) to DESC_MAX_CHARS characters before any
 //   other step, then runs the analyze.js engDesc clean-up and description parser (all nine patterns) over it.
 //   `truncated` is true when the cut removed anything.
@@ -319,8 +320,6 @@ interface Span {
   hi: VersionTokens | null;
   hiInclusive: boolean;
 }
-const inR = (v: VersionTokens, r: Span): boolean =>
-  (r.lo == null || cmp(v, r.lo) >= 0) && (r.hi == null || (r.hiInclusive ? cmp(v, r.hi) <= 0 : cmp(v, r.hi) < 0));
 
 // ---------- CNA data (analyze.js) ----------
 interface DataRange extends Span {
@@ -391,31 +390,88 @@ function dataItem(item: unknown): DataRange | null {
   if (lo.includes("x")) return { lo: trainStart(lo), hi: trainEnd(lo), hiInclusive: true, status: st };
   return { lo, hi: lo, hiInclusive: true, status: st, exact: true };
 }
+// "Does any range contain v" in O(log n) per point (a record may hold tens of thousands of ranges): the ranges sorted
+// by lower bound (none first), each with the highest upper bound among it and those before it. cmp is a total order
+// (lexicographic over numbers and letter runs), so the ranges whose lower bound is at most v are a prefix.
+interface Stab {
+  los: Array<VersionTokens | null>;
+  best: Array<{ hi: VersionTokens | null; inc: boolean }>;
+}
+function stabIndex(ranges: readonly Span[]): Stab {
+  const rs = [...ranges].sort((a, b) => (a.lo === null ? (b.lo === null ? 0 : -1) : b.lo === null ? 1 : cmp(a.lo, b.lo)));
+  const best: Stab["best"] = [];
+  let cur: Stab["best"][number] | null = null;
+  for (const r of rs) {
+    const c = cur === null || cur.hi === null ? 0 : r.hi === null ? 1 : cmp(r.hi, cur.hi);
+    if (cur === null || (cur.hi !== null && (c > 0 || (c === 0 && r.hiInclusive && !cur.inc)))) cur = { hi: r.hi, inc: r.hiInclusive };
+    best.push(cur);
+  }
+  return { los: rs.map((r) => r.lo), best };
+}
+function stabs(s: Stab, v: VersionTokens): boolean {
+  let lo = 0;
+  let hi = s.los.length; // find the count of ranges whose lower bound is <= v
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const l = s.los[mid];
+    if (l === null || cmp(l, v) <= 0) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo === 0) return false;
+  const b = s.best[lo - 1];
+  return b.hi === null || (b.inc ? cmp(v, b.hi) <= 0 : cmp(v, b.hi) < 0);
+}
+// Tokens as a string key; equal keys exactly when cmp gives 0 ("x" compares as 0).
+const tkey = (t: VersionTokens): string => t.map((x) => (x === "x" ? "0" : typeof x === "number" ? String(x) : `_${x}`)).join(".");
 interface Data {
   ranges: DataRange[];
   unparsed: number;
   defAffected: boolean;
   exactOnly: boolean;
+  affected: Stab; // ranges with status affected or unknown
+  unaffected: Stab;
+  prefixes: Map<number, Set<string>>; // n -> keys of the first n tokens of each longer non-unaffected lower bound
 }
 function buildData(items: readonly CnaItem[]): Data {
-  const out: Data = { ranges: [], unparsed: 0, defAffected: false, exactOnly: true };
+  const ranges: DataRange[] = [];
+  let unparsed = 0;
+  let defAffected = false;
+  let exactOnly = true;
   for (const a of items) {
-    if (a.defAffected) out.defAffected = true;
+    if (a.defAffected) defAffected = true;
     for (const r of a.ranges) {
       if (!r) {
-        out.unparsed++;
+        unparsed++;
         continue;
       }
-      if (!r.exact) out.exactOnly = false;
-      out.ranges.push(r);
+      if (!r.exact) exactOnly = false;
+      ranges.push(r);
     }
   }
-  return out;
+  return {
+    ranges,
+    unparsed,
+    defAffected,
+    exactOnly,
+    affected: stabIndex(ranges.filter((r) => r.status !== "unaffected")),
+    unaffected: stabIndex(ranges.filter((r) => r.status === "unaffected")),
+    prefixes: new Map(),
+  };
 }
 function dataCovers(d: Data, v: VersionTokens): boolean {
-  if (d.ranges.some((r) => r.status === "unaffected" && inR(v, r))) return false;
-  if (d.ranges.some((r) => r.status !== "unaffected" && inR(v, r))) return true;
+  if (stabs(d.unaffected, v)) return false;
+  if (stabs(d.affected, v)) return true;
   return d.defAffected;
+}
+// Some affected or unknown range has a lower bound longer than lo that starts with lo (7.0.0 vs 7.0.0.0-1).
+function hasLongerLo(d: Data, lo: VersionTokens): boolean {
+  let set = d.prefixes.get(lo.length);
+  if (!set) {
+    set = new Set();
+    for (const r of d.ranges) if (r.status !== "unaffected" && r.lo && r.lo.length > lo.length) set.add(tkey(r.lo.slice(0, lo.length)));
+    d.prefixes.set(lo.length, set);
+  }
+  return set.has(tkey(lo));
 }
 
 // ---------- description (analyze.js) ----------
@@ -552,8 +608,51 @@ const canon = (ch: string): string => {
   const u = ch.toUpperCase();
   return u.length !== 1 || (ch.charCodeAt(0) >= 128 && u.charCodeAt(0) < 128) ? ch : u;
 };
+const SEP = /[\s-]/;
+const ALNUM = /[A-Za-z0-9]/;
+// Gives what the analyze.js per-name regex `(?<![A-Za-z0-9])w1[\s-]*w2…(?![A-Za-z0-9-])` (flags gi) gives, with no
+// regex and in time linear in desc.length × (distinct name lengths), so many long similar names cannot make it slow.
+// The description and each name are folded once: separators ([\s-]) dropped, each unit canon()-folded. A name matches at
+// a folded position when the folded text there equals the folded name, the original text before it is not [A-Za-z0-9],
+// the original text after it is not [A-Za-z0-9-], and every separator run inside it falls between two of the name's
+// words (bit sets, 32 offsets per word). Each name's matches do not overlap, leftmost first, as matchAll gives them.
 export function findNames(desc: string, names: readonly string[]): Array<{ name: string; start: number; end: number }> {
-  const occ: Array<{ name: string; start: number; end: number }> = [];
+  // Folded description: chars[k] is the k-th non-separator unit folded, pos[k] its index in desc, and bit k of gaps is
+  // set when one or more separators come before it.
+  const chars: string[] = [];
+  const pos: number[] = [];
+  const gapAt: boolean[] = [];
+  let gap = false;
+  for (let i = 0; i < desc.length; i++) {
+    if (SEP.test(desc[i])) {
+      gap = true;
+      continue;
+    }
+    chars.push(canon(desc[i]));
+    pos.push(i);
+    gapAt.push(gap);
+    gap = false;
+  }
+  const n = chars.length;
+  const folded = chars.join("");
+  const gaps = new Uint32Array((n >>> 5) + 2);
+  gapAt.forEach((g, k) => {
+    if (g) gaps[k >>> 5] |= 1 << (k & 31);
+  });
+  const gapWord = (a: number): number => {
+    const w = a >>> 5;
+    const b = a & 31;
+    return (b === 0 ? gaps[w] : (gaps[w] >>> b) | ((gaps[w + 1] ?? 0) << (32 - b))) >>> 0;
+  };
+
+  interface Pat {
+    name: string;
+    forbid: Uint32Array; // bit o: offset o inside the match must not follow a separator (o > 0, not a word start)
+    next: number; // the first folded index this name may match at again
+    hits: Array<{ name: string; start: number; end: number }>;
+  }
+  const pats: Pat[] = [];
+  const byFolded = new Map<string, Pat[]>();
   const seen = new Set<string>(); // names that compile to one pattern match once, under the first such name
   for (const name of names) {
     const words = name
@@ -561,17 +660,45 @@ export function findNames(desc: string, names: readonly string[]): Array<{ name:
       .split(/[\s-]+/)
       .filter((w) => w !== "");
     if (!words.length) continue;
-    const key = words.map((w) => Array.from({ length: w.length }, (_, i) => canon(w[i])).join("")).join(" ");
+    const fw = words.map((w) => Array.from({ length: w.length }, (_, i) => canon(w[i])).join(""));
+    const key = fw.join(" ");
     if (seen.has(key)) continue;
     seen.add(key);
-    const pat = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]*");
-    const re = new RegExp(`(?<![A-Za-z0-9])${pat}(?![A-Za-z0-9-])`, "gi");
-    for (const m of desc.matchAll(re)) {
-      const start = m.index ?? 0;
-      occ.push({ name, start, end: start + m[0].length });
+    const f = fw.join("");
+    const forbid = new Uint32Array((f.length >>> 5) + 1);
+    for (let o = 1; o < f.length; o++) forbid[o >>> 5] |= 1 << (o & 31);
+    let at = 0;
+    for (const w of fw.slice(0, -1)) {
+      at += w.length;
+      forbid[at >>> 5] &= ~(1 << (at & 31));
+    }
+    const p: Pat = { name, forbid, next: 0, hits: [] };
+    pats.push(p);
+    const group = byFolded.get(f);
+    if (group) group.push(p);
+    else byFolded.set(f, [p]);
+  }
+  const lengths = [...new Set([...byFolded.keys()].map((k) => k.length))].sort((a, b) => a - b);
+  for (let s = 0; s < n; s++) {
+    if (pos[s] > 0 && ALNUM.test(desc[pos[s] - 1])) continue;
+    for (const len of lengths) {
+      const e = s + len - 1; // the last folded index of the match
+      if (e >= n) break;
+      const after = desc[pos[e] + 1];
+      if (after !== undefined && (after === "-" || ALNUM.test(after))) continue;
+      const group = byFolded.get(folded.slice(s, s + len));
+      if (!group) continue;
+      for (const p of group) {
+        if (s < p.next) continue;
+        let ok = true;
+        for (let j = 0; ok && j < p.forbid.length; j++) ok = (gapWord(s + 32 * j) & p.forbid[j]) === 0;
+        if (!ok) continue;
+        p.hits.push({ name: p.name, start: pos[s], end: pos[e] + 1 });
+        p.next = s + len;
+      }
     }
   }
-  return occ;
+  return pats.flatMap((p) => p.hits);
 }
 const STOP =
   /\b(?:may allow|allows?|could allow|might allow|permits?|enables?|which (?:could|may|allows?)|contains?|is vulnerable|are vulnerable|uses|via|when|if exploited)\b/i;
@@ -747,12 +874,7 @@ function typeAPoints(
   let tested = false; // some description point was compared with the data
   for (const it of items) {
     const lo = it.lo;
-    if (
-      it.kind === "exact" &&
-      lo &&
-      data.ranges.some((d) => d.status !== "unaffected" && d.lo && d.lo.length > lo.length && cmp(d.lo.slice(0, lo.length), lo) === 0)
-    )
-      continue; // 7.0.0.0 vs 7.0.0.0-1
+    if (it.kind === "exact" && lo && hasLongerLo(data, lo)) continue; // 7.0.0.0 vs 7.0.0.0-1
     for (const pt of testPoints(it)) {
       // exact-only data: a derived point (a predecessor) of a non-exact item is parser noise
       if (data.exactOnly && it.kind !== "exact" && it.kind !== "range" && pt !== it.hi && pt !== it.lo) continue;
@@ -1056,7 +1178,11 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
   }
   // CVE id -> the indexes of its toFetch entries (one per vendor that publishes it).
   const byId = new Map<string, number[]>();
-  toFetch.forEach((t, i) => byId.set(t.cve.id, [...(byId.get(t.cve.id) ?? []), i]));
+  toFetch.forEach((t, i) => {
+    const idx = byId.get(t.cve.id);
+    if (idx) idx.push(i);
+    else byId.set(t.cve.id, [i]);
+  });
   const ids = [...byId.keys()];
   if (ids.length > FETCH_CAP) {
     lines.push(`fetch cap: ${ids.length} cvelistV5 records to fetch, over ${FETCH_CAP}`);
