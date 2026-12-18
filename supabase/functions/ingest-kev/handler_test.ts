@@ -868,13 +868,13 @@ Deno.test("F13 a failing apply marks the run failed and returns 500", async () =
 
 // ----------------------------------------------------------- time budget
 
-Deno.test("T1 the deadline, a last retry wait, one fetch, the apply RPC and the fail RPC fit in the 150 s wall clock", () => {
+Deno.test("T1 the deadline, a last retry wait, one fetch, the apply RPC and the fail RPC fit in the 150 s gateway idle timeout and the 160 s lock", () => {
   const { DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS } = H;
   for (const [name, v] of Object.entries({ DEADLINE_MS, FETCH_TIMEOUT_MS, RPC_TIMEOUT_MS, MAX_RETRY_WAIT_MS })) {
     ok(Number.isInteger(v) && v > 0, `${name} is a positive integer`);
   }
   const worst = DEADLINE_MS + MAX_RETRY_WAIT_MS + FETCH_TIMEOUT_MS + 2 * RPC_TIMEOUT_MS;
-  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s wall clock)`);
+  ok(worst <= 145_000, `worst case ${worst} ms is at most 145,000 ms (150 s gateway idle timeout, 160 s lock)`);
 });
 
 Deno.test("T4 a feed fetch that succeeds after the deadline fails the run before any database read or pull-in", async () => {

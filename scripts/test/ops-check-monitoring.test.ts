@@ -59,7 +59,8 @@ const WARN_ONLY: [string, string, string][] = [
 ];
 const NEVER_ACKABLE = ["other-issues", "publish-lag", "index-stale", "kev-lag", "epss-lag", ...WARN_ONLY.map(([id]) => id)];
 
-// A healthy 1.4 status generated at GEN, with `over` applied (a key set to undefined is left out).
+// A healthy status generated at GEN, with `over` applied (a key set to undefined is left out): 1.5 with the disk
+// fields by default, the 1.4 body below when `over.schema_version` is set.
 function body(over: Record<string, unknown> = {}): string {
   return JSON.stringify({
     schema_version: "1.4",
@@ -87,6 +88,8 @@ function body(over: Record<string, unknown> = {}): string {
     invalid_signal_over_24h: 0,
     record_fetch_failed_over_24h: 0,
     other_issues_over_24h: 0,
+    // U7.10: a healthy 1.4 body has no disk fields, so the skip line does not hide the "every rule passed" line.
+    ...(over.schema_version === undefined ? { schema_version: "1.5", database_bytes: 1_000_000_000, wal_bytes: 33_554_432 } : {}),
     ...over,
   });
 }
