@@ -848,7 +848,7 @@ export async function runOpsCheck(d: RunDeps): Promise<number> {
   );
 }
 
-// The wiring main uses: the shipped ACKS, and a step-summary sink when $GITHUB_STEP_SUMMARY is set.
+// The wiring main uses: the shipped ACKS, a step-summary sink ($GITHUB_STEP_SUMMARY), and a failing-rules sink ($OPS_CHECK_FAIL_RULES_FILE).
 export function buildDeps(
   env: Record<string, string | undefined>,
   vendorsDir: string = fileURLToPath(new URL("../catalog/vendors", import.meta.url)),
