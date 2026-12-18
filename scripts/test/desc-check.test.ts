@@ -228,18 +228,18 @@ test("(-) published: a malformed entry, a non-CVE id or a vendor that is not a p
   assert.ok(ctrl.lines.some((l) => l.startsWith("sync: ")) && ctrl.lines.every((l) => ![...l].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)));
 });
 
-test("(-) published bounds: capped problems, capped non-parser pairs and no spread-push RangeError", async () => {
+test("(-) published bounds: capped problems and capped non-parser pairs fail closed", async () => {
   // L2-2: thousands of malformed CVEs cap problems instead of growing unboundedly.
   const badCves = Array.from({ length: 500 }, (_, i) => ({ id: `CVE-2024-${10000 + i}` }));
   const rProb = await run({ vendors: { fortinet: vendorFile("fortinet", badCves) } });
   assert.deepEqual(rProb.failures, ["published"]);
   assert.ok(rProb.lines.filter((l) => l.startsWith("published file problem:")).length <= 25, "problems capped");
-  // L2-3 + L2-1: huge non-parser vendor fails closed as `published` instead of OOM / spread RangeError.
+  // L2-3: huge non-parser vendor fails closed as `published` with empty results before exhausting heap.
   const manyProds = Array.from({ length: 20 }, (_, i) => prod(`p${i}`, `P${i}`));
   const pSlugs = manyProds.map((p) => p.slug);
   const bigNonParser = vendorFile("pfsense", Array.from({ length: 3000 }, (_, i) => pcve(`CVE-2024-${10000 + i}`, pSlugs)));
   const rCap = await run({ vendors: { pfsense: bigNonParser }, catalogs: [{ vendor: { slug: "pfsense" }, products: manyProds }] });
-  assert.deepEqual([rCap.exitCode, rCap.failures], [1, ["published"]]);
+  assert.deepEqual([rCap.exitCode, rCap.failures, rCap.results], [1, ["published"], []]);
 });
 
 // ---------- cvelistV5 records ----------
