@@ -580,20 +580,57 @@ test("R5-1 (-) 5000 named trains against 95,000 '*' rows render in bounded time"
   assert.ok(affected.includes("Train 10.0: unknown") && affected.includes("Train 59.99: unknown"));
 });
 
-test("R5-2 (-) 10 products with 5000 named trains, each row with its own source: 50,000 links, deduplicated in bounded time", async () => {
+test("R5-2 (-) 10 products with 500 named trains, each row with its own source: 5000 links, deduplicated with work linear in the links", async () => {
   const s = fortiosSync("CVE-2026-90033", []);
   const products = (s.catalog as Json).vendors.find((v: Json) => v.slug === "fortinet").products.slice(0, 10);
   assert.equal(products.length, 10);
   const cve = cveOf(s, "fortinet");
   for (const [k, p] of products.entries()) {
     p.version_pattern = "^[0-9.]+$";
-    p.trains = loRanges(5000).map((r) => ({ ...row(r.lo.split(".").slice(0, 2).join("."), "supported", today()), source_url: `https://s.example/${k}/${r.lo}` }));
-    cve.entries.push(entry(loRanges(5000), { product: p.slug }));
+    p.trains = loRanges(500).map((r) => ({ ...row(r.lo.split(".").slice(0, 2).join("."), "supported", today()), source_url: `https://s.example/${k}/${r.lo}` }));
+    cve.entries.push(entry(loRanges(500), { product: p.slug }));
   }
-  const { html, ms } = await timed("/cve/CVE-2026-90033", s);
-  assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
-  assert.equal(count(html, "End-of-life source for "), 50_000);
-  assert.ok(hasAnchor(html, "https://s.example/9/59.99.0"));
+  await load("pages/Cve.tsx");
+  await load("data.tsx");
+  // Count every element the array scans visit during the render: a scan of the links so far per link
+  // (`extra.some`) visits about 12.5 million for 5000 links; with a set lookup the rest of the render visits
+  // about 20 per link.
+  let visits = 0;
+  const scans = ["some", "find", "findIndex"] as const;
+  const saved = scans.map((m) => Array.prototype[m]);
+  for (const [i, m] of scans.entries()) {
+    const orig = saved[i] as (this: unknown[], f: (...a: unknown[]) => unknown, t?: unknown) => unknown;
+    Object.defineProperty(Array.prototype, m, {
+      configurable: true,
+      writable: true,
+      value(this: unknown[], f: (...a: unknown[]) => unknown, t?: unknown) {
+        return orig.call(this, (...a: unknown[]) => {
+          visits++;
+          return f.apply(t, a);
+        });
+      },
+    });
+  }
+  let html: string;
+  try {
+    html = await renderCve(s, "/cve/CVE-2026-90033");
+  } finally {
+    for (const [i, m] of scans.entries()) Object.defineProperty(Array.prototype, m, { configurable: true, writable: true, value: saved[i] });
+  }
+  assert.equal(count(html, "End-of-life source for "), 5000);
+  assert.ok(visits < 100 * 5000,`array scans visited ${visits} elements for 5000 links`);
+  assert.ok(hasAnchor(html, "https://s.example/9/14.99.0"));
+});
+
+test("R6-N1 (-) a source URL that several rows share is listed once; another URL gets its own link", async () => {
+  const shared = "https://s.example/shared";
+  const trains = ["10.0", "10.1", "10.2"].map((t) => ({ ...row(t, "supported", today()), source_url: shared }));
+  trains.push({ ...row("10.3", "supported", today()), source_url: "https://s.example/other" });
+  const html = await renderCve(eolSync(loRanges(4), trains), "/cve/CVE-2026-90033");
+  assert.ok(sectionText(html, "cve-affected")?.includes("Train 10.3: supported"), "every named train was read");
+  assert.equal(count(html, `href="${shared}"`), 1);
+  assert.equal(count(html, 'href="https://s.example/other"'), 1);
+  assert.equal(count(html, "End-of-life source for "), 2);
 });
 
 // ---------------------------------------------------------------- every state (run last: they read every render above)

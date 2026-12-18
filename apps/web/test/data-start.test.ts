@@ -319,7 +319,15 @@ test("R5-3 (+) a page left open across a date change shows the new day's end-of-
   const vendors = (result.catalog as { vendors: { slug: string; products: Record<string, unknown>[] }[] }).vendors;
   const fortios = vendors.find((v) => v.slug === "fortinet")?.products.find((p) => p.slug === "fortios");
   assert.ok(fortios);
-  fortios.trains = [{ train: "7.2", status: "supported", eol_date: "2026-12-19", source_url: null, as_of: "2026-12-01" }];
+  const trains = [{ train: "7.2", status: "supported", eol_date: "2026-12-19", source_url: null, as_of: "2026-12-01" }];
+  // Each build of the page model reads the train rows; a re-render that reuses the model reads none.
+  let reads = 0;
+  Object.defineProperty(fortios, "trains", {
+    get: () => {
+      reads++;
+      return trains;
+    },
+  });
   const value = { load: { state: "done" as const, result }, rows: [], setRows: () => {}, retry: () => {}, cancel: () => {} };
   const h = React.createElement;
   const container = new FakeNode(1, "DIV", body.ownerDocument);
@@ -331,9 +339,17 @@ test("R5-3 (+) a page left open across a date change shows the new day's end-of-
       root.render(h(MemoryRouter, { initialEntries: ["/cve/CVE-2026-90033"] }, h(DataContext.Provider, { value }, h(Routes, null, h(Route, { path: "/cve/:id", element: h(CvePage) })))));
     });
     assert.match(container.textContent, /Train 7\.2: supported/);
+    const built = reads;
+    assert.ok(built > 0, "the page model read the train rows");
     await act(async () => t.mock.timers.tick(60_000));
     assert.match(container.textContent, /Train 7\.2: end of life/, "the tick after midnight shows the new state");
     assert.doesNotMatch(container.textContent, /Train 7\.2: supported/);
+    const rebuilt = reads;
+    assert.ok(rebuilt > built, "the new day rebuilt the page model");
+    await act(async () => t.mock.timers.tick(60_000));
+    await act(async () => t.mock.timers.tick(60_000));
+    assert.equal(reads, rebuilt, "later ticks the same day reuse the new day's model");
+    assert.match(container.textContent, /Train 7\.2: end of life/);
   } finally {
     await act(async () => root.unmount());
   }
