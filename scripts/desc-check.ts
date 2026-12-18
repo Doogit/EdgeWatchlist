@@ -12,9 +12,10 @@
 //   1. The published files are read by the CLI's sync() into a fresh memoryStore(). The run fails as `published`, and
 //      reads nothing from the store, when sync exits non-zero (index.json unreachable or invalid, a stale index over
 //      24 hours, a catalog, signals or safe-versions file that fails its check), when a vendor is out of sync (a
-//      sha256 mismatch or a broken part set: sync exits 0 then), or when a record is missing. Each vendor CVE must
-//      have a CVE_ID id, a string state and entries that each have a product string and a rules list, and each vendor
-//      must be a SLUG; anything else fails as `published`. Sync messages print through sanitize.
+//      sha256 mismatch or a broken part set: sync exits 0 then), when a record is missing, or when index rules_format
+//      has an unsupported major. Each vendor CVE must have a CVE_ID id, state "published" or "withdrawn", and entries
+//      that each have a product string and a list of rule objects; each vendor must be a SLUG; and total published
+//      pairs must stay within MAX_PUBLISHED_PAIRS. Anything else fails as `published`. Sync messages print through sanitize.
 //   2. Pairs on a patterned product of a vendor in PARSER_VENDORS are evaluated from cvelistV5 records (fetched once
 //      per CVE, FETCH_CONCURRENCY in flight, one retry, FETCH_TIMEOUT_MS each, a body over MAX_RECORD_BYTES refused);
 //      other vendors' pairs are not_covered: no_parser and fetch nothing. Over FETCH_CAP records fails before any
@@ -306,6 +307,7 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
       if (!products.length) continue;
       pairCount += products.length;
       if (pairCount > MAX_PUBLISHED_PAIRS) {
+        results.length = 0;
         lines.push(`published file problem: more than ${MAX_PUBLISHED_PAIRS} published pairs`);
         fail("published");
         return finish();
