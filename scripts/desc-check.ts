@@ -32,13 +32,16 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CLI_VERSION } from "../packages/cli/src/version.ts";
-import { DEFAULT_BASE_URL, memoryStore, readLocalIndex, sync } from "../packages/cli/src/sync.ts";
+import { DEFAULT_BASE_URL, memoryStore, readLocalIndex, SUPPORTED_RULES_FORMAT_MAJOR, sync } from "../packages/cli/src/sync.ts";
 import { countTable, DESC_ACKS, resultLines, validateDescAcks } from "./desc-check-acks.ts";
 import { type CatalogVendor, CVE_ID, type DescAck, evaluateRecord, isObj, type PairResult, SLUG } from "./desc-check-eval.ts";
 import { sanitize } from "./ops-check.ts";
 
 export const MAX_FETCH_FAILURES = 5;
 export const FETCH_CAP = 3000;
+// Bounds on published-file work so malformed or huge non-parser vendor sets fail closed before exhausting heap.
+export const MAX_PUBLISHED_PROBLEMS = 20;
+export const MAX_PUBLISHED_PAIRS = 50_000;
 // 15 minutes (review panel, 2026-12-18): inside weekly.yml's `timeout-minutes: 20`, so the platform never stops the
 // job before the summary is written.
 export const RUN_DEADLINE_MS = 15 * 60_000;
@@ -116,14 +119,15 @@ export function checkOverrides(input: OverrideInput): OverrideCheck[] {
     const cves = input.published.get(vendor) ?? [];
     for (const row of cat.unverified_overrides ?? []) {
       const pub = cves.find((c) => c.id === row.cve_id);
+      let cachedCommit: string | null | undefined;
       for (const product of row.products) {
         if (pub?.entries.some((e) => e.product === product && e.rules.some((r) => r.parser === OVERRIDE_PARSER))) {
           out.push({ vendor, cve: row.cve_id, product, status: "ok" });
           continue;
         }
-        const reason = !pub ? "CVE not in the published files" : pub.state !== "published" ? `CVE is ${pub.state}` : "no u2-16:override rule on the product";
-        const commit = input.gitLastChange(vendor, row.cve_id);
-        const at = commit === null ? Number.NaN : Date.parse(commit);
+        const reason = !pub ? "CVE not in the published files" : pub.state === "withdrawn" ? "CVE is withdrawn" : pub.state !== "published" ? "CVE is not published" : "no u2-16:override rule on the product";
+        if (cachedCommit === undefined) cachedCommit = input.gitLastChange(vendor, row.cve_id);
+        const at = cachedCommit === null ? Number.NaN : Date.parse(cachedCommit);
         const pending = Number.isFinite(at) && Number.isFinite(generated) && at > generated && input.now.getTime() - at <= PENDING_MAX_DAYS * DAY_MS;
         out.push({ vendor, cve: row.cve_id, product, status: pending ? "pending" : "fail", reason });
       }
@@ -183,13 +187,27 @@ async function readPublished(deps: RunDeps, deadline: AbortSignal, lines: string
   if (s.missing.length) problems.push(`${s.missing.length} record(s) missing from the published files`);
   const idx = problems.length ? null : readLocalIndex(store);
   if (!idx) return null;
+  const rfMajor = Number(String(idx.rules_format).split(".")[0]);
+  if (!Number.isInteger(rfMajor) || rfMajor > SUPPORTED_RULES_FORMAT_MAJOR) {
+    problems.push(`unsupported rules_format major ${rfMajor}`);
+    return null;
+  }
+  const addProblem = (msg: string): boolean => {
+    problems.push(msg);
+    if (problems.length >= MAX_PUBLISHED_PROBLEMS) {
+      problems.push("(more published problems omitted)");
+      return true;
+    }
+    return false;
+  };
   const byVendor = new Map<string, Cve[]>();
   const byId = new Map<string, Map<string, Cve>>(); // vendor -> CVE id -> the CVE in byVendor's list
   for (const f of idx.files) {
+    if (deadline.aborted) return null;
     if (f.kind !== "vendor" && f.kind !== "vendor-part") continue;
     const vendor = f.kind === "vendor" ? f.name : (f.vendor as string);
     if (!SLUG.test(vendor)) {
-      problems.push("a vendor name is not a plain slug");
+      if (addProblem("a vendor name is not a plain slug")) return null;
       continue;
     }
     const body = JSON.parse(new TextDecoder().decode(store.read(f.path) as Uint8Array)) as { cves: unknown[] };
@@ -198,13 +216,26 @@ async function readPublished(deps: RunDeps, deadline: AbortSignal, lines: string
     byVendor.set(vendor, list);
     byId.set(vendor, ids);
     for (const c of body.cves) {
-      if (!isObj(c) || typeof c.id !== "string" || !CVE_ID.test(c.id) || typeof c.state !== "string" || !Array.isArray(c.entries)) {
-        problems.push(`${vendor}: a CVE is malformed`);
+      if (!isObj(c) || typeof c.id !== "string" || !CVE_ID.test(c.id) || (c.state !== "published" && c.state !== "withdrawn") || !Array.isArray(c.entries)) {
+        if (addProblem(`${vendor}: a CVE is malformed`)) return null;
         continue;
       }
-      const entries = c.entries.filter((x): x is Cve["entries"][number] => isObj(x) && typeof x.product === "string" && Array.isArray(x.rules));
-      if (entries.length !== c.entries.length) problems.push(`${vendor}: ${c.id} has a malformed entry`);
-      const cve: Cve = { ...c, id: c.id, state: c.state, updated_at: typeof c.updated_at === "string" ? c.updated_at : null, entries: entries.map((x) => ({ ...x, rules: x.rules.filter(isObj) })) };
+      const entries = c.entries.filter((x): x is Cve["entries"][number] => isObj(x) && typeof x.product === "string" && Array.isArray(x.rules) && x.rules.every(isObj));
+      if (entries.length !== c.entries.length) {
+        if (addProblem(`${vendor}: ${c.id} has a malformed entry`)) return null;
+        continue;
+      }
+      if (problems.length > 0) continue;
+      // Keep only the fields evaluateRecord and checkOverrides read; drop bulky unused rule payloads.
+      const cve: Cve = {
+        id: c.id,
+        state: c.state,
+        updated_at: typeof c.updated_at === "string" ? c.updated_at : null,
+        entries: entries.map((x) => ({
+          product: x.product,
+          rules: x.rules.some((r) => r.parser === OVERRIDE_PARSER) ? [{ parser: OVERRIDE_PARSER }] : [],
+        })),
+      };
       const same = ids.get(cve.id);
       if (same) for (const x of cve.entries) same.entries.push(x); // a spread push throws past ~125k arguments
       else {
@@ -213,6 +244,7 @@ async function readPublished(deps: RunDeps, deadline: AbortSignal, lines: string
       }
     }
   }
+  if (deadline.aborted) return null;
   return problems.length ? null : { generatedAt: String(idx.generated_at), byVendor };
 }
 
@@ -264,6 +296,7 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
 
   const catalogOf = new Map(deps.catalogs.map((c) => [c.vendor.slug, c]));
   const toFetch: Array<{ vendor: string; cve: Cve }> = [];
+  let pairCount = 0;
   for (const vendor of [...pub.byVendor.keys()].sort()) {
     const cat = catalogOf.get(vendor);
     if (!cat) continue; // a published vendor with no catalog file has no patterned product
@@ -271,6 +304,12 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
     for (const cve of pub.byVendor.get(vendor) ?? []) {
       const products = [...new Set(cve.entries.map((e) => e.product))].filter((p) => patterned.has(p)).sort();
       if (!products.length) continue;
+      pairCount += products.length;
+      if (pairCount > MAX_PUBLISHED_PAIRS) {
+        lines.push(`published file problem: more than ${MAX_PUBLISHED_PAIRS} published pairs`);
+        fail("published");
+        return finish();
+      }
       if (PARSER_VENDORS.has(vendor)) toFetch.push({ vendor, cve });
       else for (const product of products) results.push({ cve: cve.id, vendor, product, result: "not_covered", reason: "no_parser", points: [], truncated: false, cnaDate: null, publishedUpdatedAt: cve.updated_at });
     }
@@ -320,7 +359,7 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
   }
 
   const out = resultLines(results, acks);
-  lines.push(...out.lines);
+  for (const l of out.lines) lines.push(l); // a spread push throws past ~125k arguments
   warns.void = out.void;
   warns.unused = out.unused;
   if (results.some((r) => r.result === "flag")) fail("flag");
