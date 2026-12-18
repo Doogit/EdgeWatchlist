@@ -247,10 +247,13 @@ test("(+/-) Q2 r1 N3: an installed version that cannot be ordered gets the gener
   assert.match(verdict([normalizeEntry(e, VENDOR)], "2025.1.2").reason, /2025\.1 alone; where it ends is not stated/);
 });
 
-test("(-) Q2 r1 N2: a one-part affected exact under default unaffected opens no head", () => {
+// Q2 r1 N2 read a one-part affected exact as written ("opens no head"); NORMALIZER_VERSION 9 (D-26 2026-12-16)
+// opens its head, as for a two-part one.
+test("(+/-) Q2 r1 N2, NV9: a one-part affected exact under default unaffected opens its head (24.1 unverified, 23.9 not_affected)", () => {
   const e: CnaAffected = { vendor: "Fortinet", product: "FortiSandbox Cloud", defaultStatus: "unaffected", versions: [{ version: "24", status: "affected" }] };
-  assert.ok(!parsers(e).includes("generic:open-head"));
-  assert.equal(status(e, "24.1"), "not_affected");
+  assert.ok(parsers(e).includes("generic:open-head"));
+  assert.equal(status(e, "24.1"), "unverified");
+  assert.equal(status(e, "23.9"), "not_affected");
 });
 
 test("(-) Q2: ranges, three-part exacts and other defaults are read as written", () => {

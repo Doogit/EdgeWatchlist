@@ -96,6 +96,31 @@ const xr = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffec
   versions,
 });
 
+const ubnt = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "Ubiquiti Inc",
+  product: "UniFi Network Application",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+const asa = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "Cisco",
+  product: "Cisco Adaptive Security Appliance (ASA) Software",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+const OPEN_HEAD_HAND: [string, DiffRecord][] = [
+  ["NV9: unknown two-part exact, default unaffected", rec([ubnt([{ version: "2025.1", status: "unknown" }], "unaffected")])],
+  ["NV9: unknown one-part exact, default unaffected", rec([ubnt([{ version: "8", status: "unknown" }], "unaffected")])],
+  ["NV9: affected one-part exact, default unaffected", rec([ubnt([{ version: "8", status: "affected" }], "unaffected")])],
+  ["NV9: affected one-part exact '14', default unaffected (ASA family)", rec([asa([{ version: "14", status: "affected" }], "unaffected")])],
+  ["NV9: affected one-part exact beside an unaffected range, default unaffected", rec([ubnt([{ version: "8", status: "affected" }, { version: "8.1", status: "unaffected", lessThan: "9", versionType: "custom" }], "unaffected")])],
+  ["NV9: unknown two-part exact beside an every-version unaffected row", rec([ubnt([{ version: "2025.1", status: "unknown" }, { version: "0", status: "unaffected", lessThan: "*", versionType: "custom" }])])],
+  ["NV9: unknown two-part exact, default unaffected, non-vendor", rec([ubnt([{ version: "2025.1", status: "unknown" }], "unaffected")], false)],
+  ["NV9: lossy pfSense unaffected exact, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07.1-RELEASE-p2", status: "unaffected" }] }])],
+  ["NV9: pfSense unknown exact with -pN, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07-RELEASE-p2", status: "unknown" }] }])],
+  ["NV9: three-part unknown exact, default unaffected", rec([ubnt([{ version: "8.4.62", status: "unknown" }], "unaffected")])],
+];
+
 // Hand-picked shapes: each U2.10e item, the shapes past review rounds found, and the three causes the seeds found
 // at 78c09f9 (A: an unaffected rule outranks an affected rule NV8 cannot read or compare; B: a SonicWall unread
 // suffix against an exact with its own suffix; C: an unaffected statement NV8 now ignores takes NV7's guard with it).
@@ -322,6 +347,11 @@ const HAND: [string, DiffRecord][] = [
       ),
     ]),
   ],
+  // NV9: open heads for an unknown exact of one or two parts and an affected exact of one part, under default
+  // unaffected or beside an every-version unaffected row. Under default unaffected on a patterned product the hosted
+  // corpus had none of either shape (Supabase MCP execute_sql, read-only, 2026-12-17 02:09:11Z: 0 and 0); the
+  // every-version row variant was not counted.
+  ...OPEN_HEAD_HAND,
   // ISE spellings (CVE-2026-20180, CVE-2026-20146): a zero-padded release beside patches written on the short spelling,
   // and beside a later numeric release, under every default and filer.
   ...ISE_LISTS.flatMap(([name, values]) =>
@@ -335,6 +365,79 @@ for (const [name, r] of HAND) {
   test(`(+) hand-picked: ${name}: no NV8 verdict is clearer than NV7's`, () => check([r]));
 }
 
+// NV9: the open-head records must reach the changed heads filter (pairs whose src/ verdict comes from a head the
+// snapshot does not open), each of the unknown two-part, unknown one-part and affected one-part shapes; the lossy
+// pfSense unaffected rewrite and the three-part exact must not.
+test("(+) NV9 hand-picked: open-head records reach the changed heads filter; lossy pfSense and three-part do not", () => {
+  const reach = new Map(OPEN_HEAD_HAND.map(([name, r]) => [name, compare(r).newHead]));
+  for (const name of [
+    "NV9: unknown two-part exact, default unaffected",
+    "NV9: unknown one-part exact, default unaffected",
+    "NV9: affected one-part exact, default unaffected",
+    "NV9: affected one-part exact '14', default unaffected (ASA family)",
+    "NV9: unknown two-part exact beside an every-version unaffected row",
+    "NV9: pfSense unknown exact with -pN, default unaffected",
+  ]) {
+    assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the new head`);
+  }
+  assert.equal(reach.get("NV9: lossy pfSense unaffected exact, default unaffected"), 0);
+  assert.equal(reach.get("NV9: three-part unknown exact, default unaffected"), 0);
+});
+
+// NV9 review r1 S1: a head on one platform ("QTS 5", "2.8 CE") beside an every-version row with no qualifier. The
+// installed versions add other platforms' versions (a QuTS hero build, pfSense Plus), some the row cannot order, so
+// the pairs reach the row the heads would make inert. installedFor alone names no other platform.
+const ROW = { version: "0.0.0", status: "unaffected", lessThan: "*", versionType: "custom" };
+const pfs = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffected => ({
+  vendor: "Netgate",
+  product: "pfSense",
+  ...(defaultStatus ? { defaultStatus } : {}),
+  versions,
+});
+const OTHER_PLATFORM = ["QuTS hero h5.2.0.2800 build 20240101", "QuTS hero h9a", "QuTS hero h5.x.y", "2.8.1 Plus", "9a Plus", "2.8a Plus", "26.07-RELEASE-p1 Plus"];
+// Review r3 S1: each record also with the row spelled "0 .. < *", which normalises to kind "all" (not a range).
+const ROW_ALL = { version: "0", status: "unaffected", lessThan: "*", versionType: "custom" };
+const QUALIFIED_HEAD_HAND: [string, DiffRecord][] = (
+  [
+    [ROW, ""],
+    [ROW_ALL, " (row 0 .. < *)"],
+  ] as const
+).flatMap(([row, tag]): [string, DiffRecord][] => [
+  [`QNAP affected one-part 'QTS 5' beside an unqualified row${tag}`, rec([qts([{ version: "QTS 5", status: "affected" }, row])])],
+  [`QNAP unknown two-part 'QTS 5.2' beside an unqualified row${tag}`, rec([qts([{ version: "QTS 5.2", status: "unknown" }, row])])],
+  [`QNAP affected one-part 'QTS 5' beside an unqualified row, default unaffected${tag}`, rec([qts([{ version: "QTS 5", status: "affected" }, row], "unaffected")])],
+  [`pfSense unknown '2.8 CE' beside an unqualified row${tag}`, rec([pfs([{ version: "2.8 CE", status: "unknown" }, row])])],
+  [`pfSense unknown '2.8 CE' beside an unqualified row, default unaffected${tag}`, rec([pfs([{ version: "2.8 CE", status: "unknown" }, row], "unaffected")])],
+]);
+for (const [name, r] of QUALIFIED_HEAD_HAND) {
+  test(`(+) NV9 hand-picked: ${name}: no verdict on another platform is clearer than the snapshot's`, () => {
+    const c = compare(r, [...installedFor(r), ...OTHER_PLATFORM]);
+    assert.ok(c.newHead > 0, `${name}: no pair reaches the new head`);
+    assert.equal(c.violations.length, 0, `${name}: src/ is clearer than the snapshot in ${c.violations.length} pairs:\n${report(c.violations)}`);
+  });
+}
+
+// NV9 review r2 S1/S2: the same records with versions on the head's own platform, where the row must clear nothing the
+// head covers; and a two-part affected 'QTS 5.2' head (version 7) beside the unqualified row, which keeps the version
+// 7 reading on every platform.
+const OWN_PLATFORM = ["QTS 5.3.1.2930", "QTS 5.3.1.1000", "QTS 5.2.1.2930", "5.3.1.2930", "QTS 4.5.4.2790", "2.8.1 CE", "2.9 CE", "2.7.2 CE"];
+const V7_QUALIFIED_HAND: [string, DiffRecord][] = [
+  ["QNAP affected two-part 'QTS 5.2' beside an unqualified row", rec([qts([{ version: "QTS 5.2", status: "affected" }, ROW])])],
+  ["QNAP affected two-part 'QTS 5.2' beside an unqualified row, default unaffected", rec([qts([{ version: "QTS 5.2", status: "affected" }, ROW], "unaffected")])],
+];
+for (const [name, r] of [...QUALIFIED_HEAD_HAND, ...V7_QUALIFIED_HAND]) {
+  test(`(+) NV9 hand-picked: ${name}: no verdict on the head's own platform is clearer than the snapshot's`, () => {
+    const c = compare(r, [...installedFor(r), ...OWN_PLATFORM, ...OTHER_PLATFORM]);
+    assert.equal(c.violations.length, 0, `${name}: src/ is clearer than the snapshot in ${c.violations.length} pairs:\n${report(c.violations)}`);
+  });
+}
+test("(+) NV9 hand-picked: a version 9 qualified head reaches its own platform's versions above the head", () => {
+  for (const [name, r] of QUALIFIED_HEAD_HAND) {
+    const above = r.entries[0].versions?.[0].version?.startsWith("QTS") ? ["QTS 5.3.1.2930"] : ["2.8.1 CE"];
+    assert.ok(compare(r, above).newHead > 0, `${name}: no own-platform pair reaches the new head`);
+  }
+});
+
 const nv7Of = (r: DiffRecord, version: string) =>
   e7(
     r.entries.map((e) => n7(e, r)),
@@ -346,16 +449,32 @@ const nv8Of = (r: DiffRecord, version: string) =>
     { version, versionPattern: "^.+$" },
   );
 
+// Review r3 S1: beside the "0 .. < *" row (kind all), a version on the head's platform that the head cannot order
+// moves from the snapshot's not_affected (the row cleared it) to unverified; beside "0.0.0 .. < *" it was already
+// unverified (the row cannot order it either).
+test("(+) NV9 hand-picked: beside a kind-all row, QTS 9a and 2.8a CE move from not_affected to unverified", () => {
+  for (const [name, r] of QUALIFIED_HEAD_HAND) {
+    const v = name.startsWith("QNAP") ? "QTS 9a" : "2.8a CE";
+    const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
+    assert.equal(b.status, "unverified", `${name}: ${v}: ${b.reason}`);
+    assert.equal(a.status, name.endsWith("(row 0 .. < *)") ? "not_affected" : "unverified", `${name}: ${v} in the snapshot: ${a.reason}`);
+  }
+});
 
-// The ISE hand-picked cases reach the within-train rule's short spelling of a padded release: some pair moves from the
-// snapshot's not_listed to src/'s unverified through it (and, by the hand-picked tests above, none moves the other way).
-test("(+) ISE hand-picked: pairs reach the padded release's short spelling (not_listed -> unverified)", () => {
+// The ISE hand-picked cases reach the within-train rule's short spelling of a padded release: src/ gives unverified
+// through it with a padded release ("3.3.0", "3.3.0.0") as the lower peer, for a version on the short spelling
+// ("3.3 Patch N"). The snapshot was origin/main before that rule when this test was written (it counted moves from
+// not_listed); a later refresh takes the rule in, so the snapshot now gives the same verdict.
+test("(+) ISE hand-picked: pairs reach the padded release's short spelling", () => {
   const moved: string[] = [];
   for (const [name, r] of HAND) {
     if (!name.startsWith("ISE ")) continue;
     for (const version of installedFor(r)) {
       const [a, b] = [nv7Of(r, version), nv8Of(r, version)];
-      if (a.status === "not_listed" && b.status === "unverified" && /falls between them/.test(b.reason)) moved.push(`${name}: ${version}`);
+      if (b.status === "unverified" && /^the record lists 3\.\d+\.0(\.0)? and .* but not 3\.\d+ Patch \d+, which falls between them/.test(b.reason)) {
+        assert.deepEqual(b, a, `${name}: ${version}: the snapshot holds the rule`);
+        moved.push(`${name}: ${version}`);
+      }
     }
   }
   assert.ok(moved.some((m) => m.startsWith("ISE 3.3.0 and 3.3 Patch 2, default unknown: 3.3 Patch 1")), `moved: ${moved.join("; ")}`);
