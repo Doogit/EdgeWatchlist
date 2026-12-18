@@ -2,8 +2,9 @@
 // The baseline is the vendored snapshot in fixtures/sv-matcher (origin/main 95102c2, NORMALIZER_VERSION "9"). The
 // CPU fix only cached an exact rule's cause per build, so it moved nothing. The D-21 fix (a probe that a CVE
 // mentioning the train leaves not_listed gives no version) moves only the pilot rows SVD-2 names, each from
-// clear_from to no_fix; it also counts in cves a CVE that names the train only in an unaffected rule, so a row's
-// cves may rise by as much as its not_listed falls. Every other field of every row stays identical, or the same
+// clear_from to no_fix, and in SVD-1b's default-unknown tables only from clear_from to no_fix; it also counts in cves
+// a CVE that names the train only in an unaffected rule, so a row's cves may rise by as much as its not_listed falls
+// (by the exact amount SVD-2 names for the pilot rows). Every other field of every row stays identical, or the same
 // error is thrown. No allow-list.
 // nv7-diff.test.ts compares evaluate() only and never reaches this builder, hence this check.
 //
@@ -40,8 +41,17 @@ const run = (build: (i: SafeVersionInput) => SafeVersionRow[], inp: SafeVersionI
 
 // Asserts src gives the baseline's outcome; returns the rows. Short messages first (a long deepEqual diff hides the row).
 // `moved` names the trains whose row the D-21 not_listed fix moves from clear_from to no_fix; every one must move
-// exactly so, and every other row keeps its status, version and kind.
-function same(inp: SafeVersionInput, label: string, moved: ReadonlySet<string> = new Set()): SafeVersionRow[] {
+// exactly so, and every other row keeps its status, version and kind. "any-to-no_fix" lets any row make that move
+// (and only that one), for generated inputs built to reach it.
+// `counts` gives each train's exact cves rise (absent train: none). Without it, a row's cves may rise only up to the
+// number of CVEs with an unaffected rule or an empty range ("5.11.0 to before 5.11.0"): the rules the generated
+// inputs hold that can name a train without giving a cause there.
+function same(
+  inp: SafeVersionInput,
+  label: string,
+  moved: ReadonlySet<string> | "any-to-no_fix" = new Set(),
+  counts?: ReadonlyMap<string, number>,
+): SafeVersionRow[] {
   const old = run(buildOld, inp);
   const now = run(buildNew, inp);
   if ("error" in old || "error" in now) {
@@ -49,13 +59,15 @@ function same(inp: SafeVersionInput, label: string, moved: ReadonlySet<string> =
     return [];
   }
   assert.equal(now.rows.length, old.rows.length, `${label}: row count`);
-  const expected = old.rows.map((r) => {
-    if (!moved.has(r.train)) return r;
+  const expected = old.rows.map((r, i) => {
+    if (moved === "any-to-no_fix" ? !(r.status === "clear_from" && now.rows[i]?.status === "no_fix") : !moved.has(r.train)) return r;
     assert.equal(r.status, "clear_from", `${label}: train ${r.train} is listed as moved, but the baseline row is ${r.status}`);
     return { ...r, lowest_clear: null, lowest_clear_kind: null, status: "no_fix" as const };
   });
   // D-21 also counts in `cves` a CVE whose only rules in the train give no cause (an unaffected "7.0.2"): a row's
   // cves may only rise, by as much as its not_listed falls. Every other field stays identical.
+  const noCause = (r: Rule): boolean => r?.status === "unaffected" || (r?.kind === "range" && r.hiInclusive === false && typeof r.lo === "string" && r.lo === r.hi);
+  const withUnaffected = inp.cves.filter((c) => Array.isArray(c.entries) && c.entries.some((e) => Array.isArray(e?.rules) && e.rules.some(noCause))).length;
   for (let i = 0; i < old.rows.length; i++) {
     const at: string = `${label}: row ${i} (train ${old.rows[i].train})`;
     const nowRow: SafeVersionRow = now.rows[i];
@@ -63,7 +75,8 @@ function same(inp: SafeVersionInput, label: string, moved: ReadonlySet<string> =
     const { cves, not_listed, ...rest } = nowRow;
     const { cves: oldCves, not_listed: oldNotListed, ...oldRest } = oldRow;
     assert.equal(JSON.stringify(rest), JSON.stringify(oldRest), at);
-    assert.ok(cves >= oldCves, `${at}: cves fell from ${oldCves} to ${cves}`);
+    if (counts) assert.equal(cves - oldCves, counts.get(old.rows[i].train) ?? 0, `${at}: cves rise`);
+    else assert.ok(cves >= oldCves && cves - oldCves <= withUnaffected, `${at}: cves ${oldCves} to ${cves}, ${withUnaffected} CVEs with an unaffected or empty rule`);
     assert.equal(cves + not_listed, oldCves + oldNotListed, `${at}: cves + not_listed`);
   }
   return old.rows;
@@ -124,7 +137,9 @@ const GENS: Gen[] = [
 const UNREAD = (t: string) => [`${t}.3, ${t}.4`, `${t}.4.`, `${t}.0 (LD)`];
 const STATUS_MIX: Status[] = ["affected", "affected", "affected", "affected", "unknown", "unaffected"];
 
-function genInput(r: () => number): SafeVersionInput {
+// unknownDefault: every table is clean and about half its entries have default unknown, so a probe above a fix can
+// be not_listed (the D-21 move). False draws the same numbers as before, so SVD-1's inputs do not change.
+function genInput(r: () => number, unknownDefault = false): SafeVersionInput {
   const g = pick(r, GENS);
   const nTrains = int(r, 5, 60);
   const trains = new Set<string>();
@@ -132,7 +147,7 @@ function genInput(r: () => number): SafeVersionInput {
   const tl = [...trains];
   const pool = Array.from({ length: int(r, 20, 200) }, () => g.patch(r, pick(r, tl)));
   // A "clean" table has range-only CVEs with an unaffected default, so trains reach check() and clear_from.
-  const clean = r() < 0.35;
+  const clean = r() < 0.35 || unknownDefault;
   const cves: NormalizedEntry[][] = [];
   for (let c = int(r, 2, 25); c > 0; c--) {
     const entries: NormalizedEntry[] = [];
@@ -156,7 +171,7 @@ function genInput(r: () => number): SafeVersionInput {
         if (r() < 0.04) rules.push(pick(r, MALFORMED)(pick(r, pool)));
       }
       if (rules.length === 0) rules.push(ex(pick(r, pool)));
-      const def: Status = clean ? "unaffected" : pick(r, ["unaffected", "unaffected", "unknown", "affected"] as const);
+      const def: Status = clean ? (unknownDefault && r() < 0.5 ? "unknown" : "unaffected") : pick(r, ["unaffected", "unaffected", "unknown", "affected"] as const);
       entries.push(entry(g.vendor, rules, def, r() < 0.1 ? ["ASR 1000"] : undefined));
     }
     cves.push(entries);
@@ -195,6 +210,20 @@ test(`(+) SVD-1: generated tables (${SEEDS.length} seeds x ${INPUTS_PER_SEED}) g
   }
 });
 
+test("(+) SVD-1b: generated clean tables with default-unknown entries move rows only from clear_from to no_fix, and some do", () => {
+  let moves = 0;
+  for (const seed of SEEDS) {
+    const r = prng(seed + 100);
+    for (let i = 0; i < INPUTS_PER_SEED; i++) {
+      const inp = genInput(r, true);
+      const old = same(inp, `seed ${seed + 100} input ${i}`, "any-to-no_fix");
+      const now = run(buildNew, inp);
+      if ("rows" in now) moves += old.filter((o, k) => o.status === "clear_from" && now.rows[k].status === "no_fix").length;
+    }
+  }
+  assert.ok(moves > 0, "no generated row moves from clear_from to no_fix");
+});
+
 // ------------------------------------------------------------------ SVD-2 real data
 
 interface PilotCve {
@@ -227,12 +256,29 @@ test("(+) SVD-2: the 402 pilot records, per product with its catalog pattern, gi
     ["SonicWall / Global Management System (GMS)", ["9.5"]],
     ["SonicWall / Network Security Manager (NSM)", ["4.3"]],
   ]);
+  // D-21 also counts a CVE that names a train only in an unaffected rule: the only pilot rows whose cves rise, and
+  // by how much (not_listed falls as much). Any other count move fails.
+  const COUNTED = new Map<string, Map<string, number>>([
+    [
+      "WatchGuard / Fireware OS",
+      new Map([
+        ["11.10", 1],
+        ["11.12", 1],
+        ["12.12", 1],
+        ["2026.4", 17],
+      ]),
+    ],
+    ["WatchGuard / Mobile VPN with SSL Client", new Map([["2026.4", 1]])],
+    ["WatchGuard / AuthPoint Authentication Gateway", new Map([["7.6", 4]])],
+    ["Ubiquiti Inc / WiFiman Desktop", new Map([["1.3", 2]])],
+    ["Ubiquiti Inc / WiFiman Desktop for macOS", new Map([["1.3", 1]])],
+  ]);
   let rows = 0;
   let clear = 0;
   for (const p of byProduct.values()) {
     const product = { id: p.product, vendor: p.vendor, versionPattern: catalogPattern(p.vendor, p.product) };
     const label = `${p.vendor} / ${p.product}`;
-    for (const r of same(input(product, p.cves), label, new Set(MOVED.get(label)))) {
+    for (const r of same(input(product, p.cves), label, new Set(MOVED.get(label)), COUNTED.get(label) ?? new Map())) {
       rows++;
       if (r.status === "clear_from") clear++;
     }

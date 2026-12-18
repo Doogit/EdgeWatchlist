@@ -688,6 +688,20 @@ test("D-21: a CVE whose only statement in the train is unaffected mentions the t
   expectRow(rowOf(rows, "7.2"), "no_fix", null, null, 1, 1);
 });
 
+test("D-21: a CVE that names the train only in an unaffected range's lower or upper bound mentions it, so its not_listed blocks it", () => {
+  const fix = fortiOS([lt("7.0.0", "7.0.3")]);
+  // Lower bound only: "7.0.5 to before 7.1.0" unaffected, affected range in 7.2. 7.0.3 is not listed for it.
+  const loOnly = fortiOS([lt("7.0.5", "7.1.0", "unaffected"), lt("7.2.0", "7.2.3")], "unknown");
+  assert.equal(evaluate([loOnly], { version: "7.0.3", versionPattern: FORTI }).status, "not_listed");
+  expectRow(rowOf(build([[fix], [loOnly]]), "7.0"), "no_fix", null, null, 2, 0);
+  // Upper bound only: "6.4.0 to 7.0.1" unaffected, affected range in 7.2. 7.0.3 is not listed for it.
+  const hiOnly = fortiOS([{ version: "6.4.0", lessThanOrEqual: "7.0.1", status: "unaffected", versionType: "semver" }, lt("7.2.0", "7.2.3")], "unknown");
+  assert.equal(evaluate([hiOnly], { version: "7.0.3", versionPattern: FORTI }).status, "not_listed");
+  expectRow(rowOf(build([[fix], [hiOnly]]), "7.0"), "no_fix", null, null, 2, 0);
+  // Control: a default-unknown CVE naming 7.0 nowhere leaves the version.
+  expectRow(rowOf(build([[fix], [fortiOS([lt("7.2.0", "7.2.3")], "unknown")]]), "7.0"), "clear_from", "7.0.3", "first_fixed", 1, 1);
+});
+
 test("D-21: not_listed at a later probe only (above a further bound) gives no version", () => {
   // Default unknown: affected below 7.0.5, stated unaffected from 7.0.5 to before 7.0.8, nothing from 7.0.8 on.
   const e = fortiOS([lt("7.0.0", "7.0.5"), lt("7.0.5", "7.0.8", "unaffected")], "unknown");
