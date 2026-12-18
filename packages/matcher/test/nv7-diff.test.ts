@@ -395,13 +395,20 @@ const pfs = (versions: CnaAffected["versions"], defaultStatus?: string): CnaAffe
   versions,
 });
 const OTHER_PLATFORM = ["QuTS hero h5.2.0.2800 build 20240101", "QuTS hero h9a", "QuTS hero h5.x.y", "2.8.1 Plus", "9a Plus", "2.8a Plus", "26.07-RELEASE-p1 Plus"];
-const QUALIFIED_HEAD_HAND: [string, DiffRecord][] = [
-  ["QNAP affected one-part 'QTS 5' beside an unqualified row", rec([qts([{ version: "QTS 5", status: "affected" }, ROW])])],
-  ["QNAP unknown two-part 'QTS 5.2' beside an unqualified row", rec([qts([{ version: "QTS 5.2", status: "unknown" }, ROW])])],
-  ["QNAP affected one-part 'QTS 5' beside an unqualified row, default unaffected", rec([qts([{ version: "QTS 5", status: "affected" }, ROW], "unaffected")])],
-  ["pfSense unknown '2.8 CE' beside an unqualified row", rec([pfs([{ version: "2.8 CE", status: "unknown" }, ROW])])],
-  ["pfSense unknown '2.8 CE' beside an unqualified row, default unaffected", rec([pfs([{ version: "2.8 CE", status: "unknown" }, ROW], "unaffected")])],
-];
+// Review r3 S1: each record also with the row spelled "0 .. < *", which normalises to kind "all" (not a range).
+const ROW_ALL = { version: "0", status: "unaffected", lessThan: "*", versionType: "custom" };
+const QUALIFIED_HEAD_HAND: [string, DiffRecord][] = (
+  [
+    [ROW, ""],
+    [ROW_ALL, " (row 0 .. < *)"],
+  ] as const
+).flatMap(([row, tag]): [string, DiffRecord][] => [
+  [`QNAP affected one-part 'QTS 5' beside an unqualified row${tag}`, rec([qts([{ version: "QTS 5", status: "affected" }, row])])],
+  [`QNAP unknown two-part 'QTS 5.2' beside an unqualified row${tag}`, rec([qts([{ version: "QTS 5.2", status: "unknown" }, row])])],
+  [`QNAP affected one-part 'QTS 5' beside an unqualified row, default unaffected${tag}`, rec([qts([{ version: "QTS 5", status: "affected" }, row], "unaffected")])],
+  [`pfSense unknown '2.8 CE' beside an unqualified row${tag}`, rec([pfs([{ version: "2.8 CE", status: "unknown" }, row])])],
+  [`pfSense unknown '2.8 CE' beside an unqualified row, default unaffected${tag}`, rec([pfs([{ version: "2.8 CE", status: "unknown" }, row], "unaffected")])],
+]);
 for (const [name, r] of QUALIFIED_HEAD_HAND) {
   test(`(+) NV9 hand-picked: ${name}: no verdict on another platform is clearer than the snapshot's`, () => {
     const c = compare(r, [...installedFor(r), ...OTHER_PLATFORM]);
@@ -442,6 +449,17 @@ const nv8Of = (r: DiffRecord, version: string) =>
     { version, versionPattern: "^.+$" },
   );
 
+// Review r3 S1: beside the "0 .. < *" row (kind all), a version on the head's platform that the head cannot order
+// moves from the snapshot's not_affected (the row cleared it) to unverified; beside "0.0.0 .. < *" it was already
+// unverified (the row cannot order it either).
+test("(+) NV9 hand-picked: beside a kind-all row, QTS 9a and 2.8a CE move from not_affected to unverified", () => {
+  for (const [name, r] of QUALIFIED_HEAD_HAND) {
+    const v = name.startsWith("QNAP") ? "QTS 9a" : "2.8a CE";
+    const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
+    assert.equal(b.status, "unverified", `${name}: ${v}: ${b.reason}`);
+    assert.equal(a.status, name.endsWith("(row 0 .. < *)") ? "not_affected" : "unverified", `${name}: ${v} in the snapshot: ${a.reason}`);
+  }
+});
 
 // The ISE hand-picked cases reach the within-train rule's short spelling of a padded release: src/ gives unverified
 // through it with a padded release ("3.3.0", "3.3.0.0") as the lower peer, for a version on the short spelling
