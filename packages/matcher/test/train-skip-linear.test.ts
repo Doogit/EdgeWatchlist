@@ -29,7 +29,7 @@ const hostile = (defaultStatus?: string, peers = PEERS): CnaAffected => ({
   ],
 });
 
-test("(+) one train of about 5,000 affected exact releases, no usable default: four evaluate calls take under 2 s", () => {
+test("(+) one train of about 5,000 affected exact releases, no usable default: four evaluate calls take under 6 s", () => {
   const cases: [CnaAffected, string, Verdict["status"]][] = [
     [hostile("unknown"), "8.4.2500.5", "unverified"],
     [hostile("unknown"), "8.4.9999", "not_listed"],
@@ -44,7 +44,8 @@ test("(+) one train of about 5,000 affected exact releases, no usable default: f
     got,
     cases.map(([, , s]) => s),
   );
-  assert.ok(ms < 2000, `four evaluate calls took ${Math.round(ms)} ms`);
+  // 6 s, not 2 s: the full suite runs it at 1.3-1.5 s, and the quadratic code needs 21-26 s, so it still tells them apart.
+  assert.ok(ms < 6000, `four evaluate calls took ${Math.round(ms)} ms`);
 });
 
 // 400 releases, so the snapshot's quadratic scan stays quick.

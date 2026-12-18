@@ -252,7 +252,7 @@ export function neighbours(raw: string): string[] {
 }
 
 // Records that reach withinTrainSkip: no usable default (none or unknown), several affected exact releases of one
-// train in a vendor's real spelling (some padded with zeros, some unknown or unaffected, some on another platform),
+// train in a vendor's real spelling (some padded with zeros, some unknown or unaffected, some with a platform word),
 // beside a range or two. Each train spells release n of the train; the installed versions add every n in 0..12 and its
 // padded spelling, so many fall strictly between two listed releases.
 const TRAINS: { vendor: string; product: string; at: (n: number) => string }[] = [
@@ -264,6 +264,8 @@ const TRAINS: { vendor: string; product: string; at: (n: number) => string }[] =
   { vendor: "QNAP Systems Inc.", product: "QTS", at: (n) => (n % 2 ? `5.1.8.${2800 + n} build 202407${10 + n}` : `5.1.8.${2800 + n}`) },
   { vendor: "Netgate", product: "pfSense", at: (n) => `2.7.2-RELEASE-p${n}${n % 3 === 0 ? " CE" : n % 3 === 1 ? " Plus" : ""}` },
   { vendor: "SonicWall", product: "SonicOS", at: (n) => `7.0.1-50${10 + n}` },
+  // Qualified peers: releases with a platform word beside releases with none, so the same-platform lookup is reached.
+  { vendor: "QNAP Systems Inc.", product: "QTS", at: (n) => (n % 3 === 0 ? `5.1.8.${2800 + n}` : n % 3 === 1 ? `QTS 5.1.8.${2800 + n}` : `QuTS hero 5.1.8.${2800 + n}`) },
 ];
 const SKIP_STATUS = ["affected", "affected", "affected", "affected", "unknown", "unaffected"] as const;
 const padded = (v: string) => (/^[\d.]+$/.test(v) ? `${v}.0` : v);
@@ -350,24 +352,29 @@ const shapeOf = (rec: DiffRecord, version: string, nv7: Verdict, nv8: Verdict): 
 // `head`: pairs whose src/ verdict comes from an open head (NV9's heads filter; the snapshot holds it since its refresh
 // to 95102c2f, so this no longer asks that the snapshot's verdict does not).
 // `skip`: pairs whose src/ verdict comes from the within-train skip rule (withinTrainSkip).
+// `skipQualified`: the part of `skip` whose lower peer has a platform word (a qualifier) (the qualifier lookup).
 export function compare(
   rec: DiffRecord,
   versions = installedFor(rec),
-): { pairs: number; violations: Violation[]; reached: number; hotFix: number; head: number; skip: number } {
+): { pairs: number; violations: Violation[]; reached: number; hotFix: number; head: number; skip: number; skipQualified: number } {
   const violations: Violation[] = [];
   const verdicts = verdictsFor(rec);
   let reached = 0;
   let hotFix = 0;
   let head = 0;
   let skip = 0;
+  let skipQualified = 0;
   for (const version of versions) {
     const [nv7, nv8] = verdicts(version);
     if (nv8.rule?.parser === OVERRIDE_PARSER_ID) reached++;
     if (HOT_FIX_REASON.test(nv8.reason)) hotFix++;
     if (nv8.rule?.parser === OPEN_HEAD_PARSER_ID) head++;
-    if (SKIP_REASON.test(nv8.reason)) skip++;
+    if (SKIP_REASON.test(nv8.reason)) {
+      skip++;
+      if (nv8.rule?.qualifier !== undefined) skipQualified++;
+    }
     if (!WEAKER.includes(nv7.status) || !CLEARER.includes(nv8.status)) continue;
     violations.push({ record: rec, version, nv7, nv8, shape: shapeOf(rec, version, nv7, nv8) });
   }
-  return { pairs: versions.length, violations, reached, hotFix, head, skip };
+  return { pairs: versions.length, violations, reached, hotFix, head, skip, skipQualified };
 }
