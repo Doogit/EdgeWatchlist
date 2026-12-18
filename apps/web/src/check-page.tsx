@@ -1,12 +1,12 @@
 // U6.3: the device check page. The data download takes no input from this page (D-53); the device list
-// lives in component state and in a file the user saves and opens themselves. Nothing typed here is sent,
-// put in the address bar or kept by the browser (rule 3, D-68). Every fetched string renders as text (rule 5).
+// lives in memory (the App-level provider, data.tsx) and in a file the user saves and opens themselves. Nothing typed here is sent
+// or kept by the browser (rule 3, D-68). A CVE link in the results puts only the CVE ID in the address fragment and the
+// browser history, never a version or a device. Every fetched string renders as text (rule 5).
 import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
-import { pageSyncDeps, type SyncResult, syncWithDeadline } from "./sync.ts";
+import { type Load, useData } from "./data.tsx";
+import { CveLink } from "./templates/links.tsx";
 
-// About 19 MB today; at the per-request limit's assumed 100 KB/s that is a little over 3 minutes.
-const SYNC_DEADLINE_MS = 5 * 60_000;
 const RECHECK_MS = 60_000; // staleness is checked again each minute while the tab stays open
 const OPEN_UP_TO = 10; // a list this short shows each device's CVEs at once; a longer one on opening a device
 const PAGE = 100; // devices shown at once in the list and in the results
@@ -18,36 +18,14 @@ export function pageWindow(length: number, page: number): { at: number; start: n
   return { at, start: at * PAGE, end: Math.min(at * PAGE + PAGE, length), pages };
 }
 
-type Load ={ state: "loading" } | { state: "done"; result: SyncResult };
-
 const ORDER: Record<CheckItem["verdict"], number> = { affected: 0, unverified: 1, not_listed: 2, not_affected: 3 };
 const LABEL: Record<CheckItem["verdict"], string> = { affected: "Affected", unverified: "Unverified", not_listed: "Not listed", not_affected: "Not affected" };
 
 export function CheckPage() {
-  const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [run, setRun] = useState(0);
-  const cancel = useRef<AbortController | null>(null);
-  const [rows, setRows] = useState<DeviceRow[]>([]);
+  // The download and the device list live in the App-level provider (data.tsx), so they outlast this page.
+  const { load, rows, setRows, retry, cancel } = useData();
   const [fileNotes, setFileNotes] = useState<string[]>([]);
   const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    // `run` restarts the download when the user asks to try again.
-    void run;
-    const ac = new AbortController();
-    let live = true; // false once this run is replaced or the page closes, so its late result is ignored
-    cancel.current = ac;
-    setLoad({ state: "loading" });
-    const done = (result: SyncResult) => live && setLoad({ state: "done", result });
-    syncWithDeadline(pageSyncDeps(), { deadlineMs: SYNC_DEADLINE_MS, signal: ac.signal }).then(
-      done,
-      (e: unknown) => done({ ok: false, reason: `the data download failed: ${e instanceof Error ? e.message : String(e)}` }),
-    );
-    return () => {
-      live = false;
-      ac.abort();
-    };
-  }, [run]);
 
   useEffect(() => {
     const t = setInterval(() => setTick((n) => n + 1), RECHECK_MS);
@@ -120,7 +98,7 @@ export function CheckPage() {
         The page downloads the whole public data set, the same files for everyone, and checks your devices here in the browser. Your device list is not sent
         anywhere; save it to a file to keep it.
       </p>
-      <DataStatus load={load} onCancel={() => cancel.current?.abort()} onRetry={() => setRun((n) => n + 1)} />
+      <DataStatus load={load} onCancel={cancel} onRetry={retry} />
       {warnings.length > 0 && (
         <div className="notice" role="status">
           {warnings.map((w) => (
@@ -363,7 +341,9 @@ function DeviceDetail({ d }: { d: CheckDevice }) {
               .sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || (a.cve < b.cve ? -1 : 1))
               .map((it) => (
                 <tr key={it.cve}>
-                  <td>{it.cve}</td>
+                  <td>
+                    {it.cve} <CveLink id={it.cve} />
+                  </td>
                   <td>{LABEL[it.verdict]}</td>
                   <td>
                     {it.reason}
