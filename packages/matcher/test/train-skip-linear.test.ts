@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { evaluate } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
-import type { CnaAffected } from "../src/types.ts";
+import type { CnaAffected, Verdict } from "../src/types.ts";
 import { evaluate as evaluateBefore } from "./fixtures/nv7-matcher/evaluate.ts";
 import { normalizeEntry as normalizeBefore } from "./fixtures/nv7-matcher/normalize.ts";
 import { prng, trainSkipRecord } from "./nv7-diff.ts";
@@ -27,6 +27,24 @@ const hostile = (defaultStatus?: string, peers = PEERS): CnaAffected => ({
     { version: "0", status: "affected", lessThan: "1.0", versionType: "custom" },
     ...Array.from({ length: peers }, (_, i) => ({ version: `8.4.${i + 1}`, status: "affected" })),
   ],
+});
+
+test("(+) one train of about 5,000 affected exact releases, no usable default: four evaluate calls take under 2 s", () => {
+  const cases: [CnaAffected, string, Verdict["status"]][] = [
+    [hostile("unknown"), "8.4.2500.5", "unverified"],
+    [hostile("unknown"), "8.4.9999", "not_listed"],
+    [hostile(), "8.4.4996.1", "unverified"],
+    [hostile(), "8.4.0.5", "not_listed"],
+  ];
+  const entries = cases.map(([e]) => normalizeEntry(e, { filedByVendor: true }));
+  const start = performance.now();
+  const got = cases.map(([, version], i) => evaluate([entries[i]], { version, versionPattern: ANY }).status);
+  const ms = performance.now() - start;
+  assert.deepEqual(
+    got,
+    cases.map(([, , s]) => s),
+  );
+  assert.ok(ms < 2000, `four evaluate calls took ${Math.round(ms)} ms`);
 });
 
 // 400 releases, so the snapshot's quadratic scan stays quick.
