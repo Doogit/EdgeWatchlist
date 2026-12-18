@@ -320,3 +320,41 @@ test("R4-4 (+) the minute tick re-renders the page without working out the page 
     await act(async () => root.unmount());
   }
 });
+
+test("R5-3 (+) a page left open across a date change shows the new day's end-of-life state", async (t) => {
+  // The one train row ends on 2026-12-19: supported on the 18th, end of life once the clock passes midnight UTC.
+  const now = Date.parse("2026-12-18T23:59:30.000Z");
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now });
+  const { body } = installDom("#/");
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { MemoryRouter, Route, Routes } = await import("react-router");
+  const { syncOf, vendorFile } = await import("./cve-helpers.ts");
+  const { DataContext } = await import("../src/data.tsx");
+  const { CvePage } = await import("../src/pages/Cve.tsx");
+  const rule = { kind: "exact", status: "affected", value: "7.2.5", parser: "generic:exact", raw: { version: "7.2.5" } };
+  const entry = { product: "fortios", default_status: "unaffected", platforms: [], rules: [rule], has_unparsed: false, exact_only: true };
+  const cve = { id: "CVE-2026-90033", state: "published", title: null, published_at: "2026-11-01T00:00:00.000Z", updated_at: "2026-11-01T00:00:00.000Z", references: [], entries: [entry] };
+  const result = syncOf([["fortinet", [vendorFile("fortinet", [cve])]]]);
+  const vendors = (result.catalog as { vendors: { slug: string; products: Record<string, unknown>[] }[] }).vendors;
+  const fortios = vendors.find((v) => v.slug === "fortinet")?.products.find((p) => p.slug === "fortios");
+  assert.ok(fortios);
+  fortios.trains = [{ train: "7.2", status: "supported", eol_date: "2026-12-19", source_url: null, as_of: "2026-12-01" }];
+  const value = { load: { state: "done" as const, result }, rows: [], setRows: () => {}, retry: () => {}, cancel: () => {} };
+  const h = React.createElement;
+  const container = new FakeNode(1, "DIV", body.ownerDocument);
+  body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  const act = React.act as (cb: () => unknown) => Promise<void>;
+  try {
+    await act(async () => {
+      root.render(h(MemoryRouter, { initialEntries: ["/cve/CVE-2026-90033"] }, h(DataContext.Provider, { value }, h(Routes, null, h(Route, { path: "/cve/:id", element: h(CvePage) })))));
+    });
+    assert.match(container.textContent, /Train 7\.2: supported/);
+    await act(async () => t.mock.timers.tick(60_000));
+    assert.match(container.textContent, /Train 7\.2: end of life/, "the tick after midnight shows the new state");
+    assert.doesNotMatch(container.textContent, /Train 7\.2: supported/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
