@@ -1,0 +1,101 @@
+{
+ "author": "separate-context oracle, from docs/csv-spec.md and catalog/vendors/*.json only",
+ "written_on": "2026-12-18",
+ "rows": [
+  {
+   "line": 2,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 3,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 4,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 5,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 6,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 7,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 8,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 9,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 10,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 11,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 12,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 13,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 14,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 15,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 16,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 17,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 18,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 19,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  },
+  {
+   "line": 20,
+   "outcome": "checked",
+   "why": "csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"
+  }
+ ]
+}

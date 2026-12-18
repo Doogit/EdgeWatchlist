@@ -1,0 +1,190 @@
+<response status="success">
+  <result>
+    <devices>
+      <entry name="FAKE-007200000057">
+        <serial>FAKE-007200000057</serial>
+        <connected>yes</connected>
+        <hostname>acme-fw01</hostname>
+        <ip-address>192.0.2.157</ip-address>
+        <family>400</family>
+        <model>PA-440</model>
+        <sw-version>11.1.2-h3</sw-version>
+        <ha><state>active</state></ha>
+      </entry>
+      <entry name="FAKE-007200000058">
+        <serial>FAKE-007200000058</serial>
+        <connected>yes</connected>
+        <hostname>acme-fw02</hostname>
+        <ip-address>192.0.2.158</ip-address>
+        <family>400</family>
+        <model>PA-440</model>
+        <sw-version>11.1.2-h3</sw-version>
+        <ha><state>passive</state></ha>
+      </entry>
+      <entry name="FAKE-007200000059">
+        <serial>FAKE-007200000059</serial>
+        <connected>yes</connected>
+        <hostname>acme-branch1</hostname>
+        <ip-address>192.0.2.159</ip-address>
+        <family>800</family>
+        <model>PA-220</model>
+        <sw-version>10.1.11-h4</sw-version>
+      </entry>
+      <entry name="FAKE-007200000060">
+        <serial>FAKE-007200000060</serial>
+        <connected>yes</connected>
+        <hostname>birch-fw01</hostname>
+        <ip-address>192.0.2.160</ip-address>
+        <family>400</family>
+        <model>PA-450</model>
+        <sw-version>10.2.7-h8</sw-version>
+      </entry>
+      <entry name="FAKE-007200000061">
+        <serial>FAKE-007200000061</serial>
+        <connected>yes</connected>
+        <hostname>birch-vm01</hostname>
+        <ip-address>192.0.2.161</ip-address>
+        <family>vm</family>
+        <model>PA-VM</model>
+        <sw-version>10.2.4-h2</sw-version>
+      </entry>
+      <entry name="FAKE-007200000062">
+        <serial>FAKE-007200000062</serial>
+        <connected>no</connected>
+        <hostname>birch-edge</hostname>
+        <ip-address>192.0.2.162</ip-address>
+        <family>800</family>
+        <model>PA-820</model>
+        <sw-version>9.1.17</sw-version>
+      </entry>
+      <entry name="FAKE-007200000063">
+        <serial>FAKE-007200000063</serial>
+        <connected>yes</connected>
+        <hostname>cedar-fw01</hostname>
+        <ip-address>192.0.2.163</ip-address>
+        <family>800</family>
+        <model>PA-3220</model>
+        <sw-version>10.2.9-h1</sw-version>
+        <ha><state>active</state></ha>
+      </entry>
+      <entry name="FAKE-007200000064">
+        <serial>FAKE-007200000064</serial>
+        <connected>yes</connected>
+        <hostname>cedar-fw02</hostname>
+        <ip-address>192.0.2.164</ip-address>
+        <family>800</family>
+        <model>PA-3220</model>
+        <sw-version>10.2.7</sw-version>
+        <ha><state>passive</state></ha>
+      </entry>
+      <entry name="FAKE-007200000065">
+        <serial>FAKE-007200000065</serial>
+        <connected>yes</connected>
+        <hostname>cedar-dr</hostname>
+        <ip-address>192.0.2.165</ip-address>
+        <family>800</family>
+        <model>PA-1410</model>
+        <sw-version>11.1.4-h2</sw-version>
+      </entry>
+      <entry name="FAKE-007200000066">
+        <serial>FAKE-007200000066</serial>
+        <connected>no</connected>
+        <hostname>cedar-lab</hostname>
+        <ip-address>192.0.2.166</ip-address>
+        <family>400</family>
+        <model>PA-410</model>
+        <sw-version>10.0.12</sw-version>
+      </entry>
+      <entry name="FAKE-007200000067">
+        <serial>FAKE-007200000067</serial>
+        <connected>yes</connected>
+        <hostname>dunmore-fw</hostname>
+        <ip-address>192.0.2.167</ip-address>
+        <family>400</family>
+        <model>PA-415</model>
+        <sw-version>11.0.4-h1</sw-version>
+      </entry>
+      <entry name="FAKE-007200000068">
+        <serial>FAKE-007200000068</serial>
+        <connected>no</connected>
+        <hostname>dunmore-old</hostname>
+        <ip-address>192.0.2.168</ip-address>
+        <family>800</family>
+        <model>PA-220</model>
+        <sw-version>9.0.16-h5</sw-version>
+      </entry>
+      <entry name="FAKE-007200000069">
+        <serial>FAKE-007200000069</serial>
+        <connected>yes</connected>
+        <hostname>dunmore-cloud</hostname>
+        <ip-address>192.0.2.169</ip-address>
+        <family>vm</family>
+        <model>PA-VM</model>
+        <sw-version>11.2.3</sw-version>
+      </entry>
+      <entry name="FAKE-007200000070">
+        <serial>FAKE-007200000070</serial>
+        <connected>yes</connected>
+        <hostname>acme-lab</hostname>
+        <ip-address>192.0.2.170</ip-address>
+        <family>400</family>
+        <model>PA-410</model>
+        <sw-version>10.2.10-h2</sw-version>
+      </entry>
+      <entry name="FAKE-007200000071">
+        <serial>FAKE-007200000071</serial>
+        <connected>yes</connected>
+        <hostname>birch-fw03</hostname>
+        <ip-address>192.0.2.171</ip-address>
+        <family>400</family>
+        <model>PA-460</model>
+        <sw-version>11.1.0</sw-version>
+      </entry>
+      <entry name="FAKE-007200000072">
+        <serial>FAKE-007200000072</serial>
+        <connected>yes</connected>
+        <hostname>cedar-fw03</hostname>
+        <ip-address>192.0.2.172</ip-address>
+        <family>400</family>
+        <model>PA-440</model>
+        <sw-version>10.1.6-h6</sw-version>
+      </entry>
+      <entry name="FAKE-007200000073">
+        <serial>FAKE-007200000073</serial>
+        <connected>yes</connected>
+        <hostname>dunmore-pa5</hostname>
+        <ip-address>192.0.2.173</ip-address>
+        <family>800</family>
+        <model>PA-5220</model>
+        <sw-version>10.2.8-h3</sw-version>
+      </entry>
+      <entry name="FAKE-007200000074">
+        <serial>FAKE-007200000074</serial>
+        <connected>yes</connected>
+        <hostname>acme-fw03</hostname>
+        <ip-address>192.0.2.174</ip-address>
+        <family>800</family>
+        <model>PA-1420</model>
+        <sw-version>11.2.1</sw-version>
+      </entry>
+      <entry name="FAKE-007200000075">
+        <serial>FAKE-007200000075</serial>
+        <connected>no</connected>
+        <hostname>birch-fw04</hostname>
+        <ip-address>192.0.2.175</ip-address>
+        <family>400</family>
+        <model>PA-410</model>
+        <sw-version></sw-version>
+      </entry>
+      <entry name="FAKE-007200000076">
+        <serial>FAKE-007200000076</serial>
+        <connected>yes</connected>
+        <hostname>cedar-fw04</hostname>
+        <ip-address>192.0.2.176</ip-address>
+        <family>800</family>
+        <model>PA-1410</model>
+        <sw-version>10.2.4</sw-version>
+      </entry>
+    </devices>
+  </result>
+</response>

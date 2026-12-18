@@ -1,0 +1,258 @@
+{
+  "customers": [
+    {
+      "customerId": "FAKE-CUST-1",
+      "customerName": "Acme Dental"
+    },
+    {
+      "customerId": "FAKE-CUST-2",
+      "customerName": "Birch Veterinary"
+    },
+    {
+      "customerId": "FAKE-CUST-3",
+      "customerName": "Cedar Legal"
+    }
+  ],
+  "data": [
+    {
+      "deviceId": "FAKE-1299930810",
+      "uri": "203.0.113.12",
+      "longName": "acme-fg60f",
+      "deviceClass": "Network devices - Firewall",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "FortiGate-60F v7.2.5,build1517,(GA.M)",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-1"
+    },
+    {
+      "deviceId": "FAKE-1299930811",
+      "uri": "203.0.113.13",
+      "longName": "acme-asa5506",
+      "deviceClass": "Network devices - Firewall",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "Cisco Adaptive Security Appliance Version 9.16(4)19",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-1"
+    },
+    {
+      "deviceId": "FAKE-1299930812",
+      "uri": "203.0.113.14",
+      "longName": "acme-switch",
+      "deviceClass": "Network devices - Switch",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "FortiSwitch-124F v7.0.4,build0100,(GA)",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-1"
+    },
+    {
+      "deviceId": "FAKE-1299930813",
+      "uri": "203.0.113.15",
+      "longName": "acme-ws-01",
+      "deviceClass": "Workstations - Windows",
+      "description": "",
+      "osId": "winnt",
+      "supportedOs": "Microsoft Windows 11 Pro",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-1"
+    },
+    {
+      "deviceId": "FAKE-1299930814",
+      "uri": "203.0.113.16",
+      "longName": "acme-dc-01",
+      "deviceClass": "Servers - Windows",
+      "description": "",
+      "osId": "winnt",
+      "supportedOs": "Microsoft Windows Server 2022 Standard",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-1"
+    },
+    {
+      "deviceId": "FAKE-1299930815",
+      "uri": "203.0.113.17",
+      "longName": "birch-mx68",
+      "deviceClass": "Network devices - Firewall",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "Meraki MX68 Cloud Managed Router",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-2"
+    },
+    {
+      "deviceId": "FAKE-1299930816",
+      "uri": "203.0.113.18",
+      "longName": "birch-tz270",
+      "deviceClass": "Network devices - Firewall",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "SonicWall TZ270 SonicOS Enhanced 6.5.4.12-101n",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-2"
+    },
+    {
+      "deviceId": "FAKE-1299930817",
+      "uri": "203.0.113.19",
+      "longName": "birch-udm",
+      "deviceClass": "Network devices - Router",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "Linux UDM-Pro 4.19.152-ui-alpine",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-2"
+    },
+    {
+      "deviceId": "FAKE-1299930818",
+      "uri": "203.0.113.20",
+      "longName": "birch-nas",
+      "deviceClass": "Network devices - Storage",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "QNAP TS-464 QTS 5.1.8",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-2"
+    },
+    {
+      "deviceId": "FAKE-1299930819",
+      "uri": "203.0.113.21",
+      "longName": "birch-ws-02",
+      "deviceClass": "Workstations - Windows",
+      "description": "",
+      "osId": "winnt",
+      "supportedOs": "Microsoft Windows 10 Enterprise",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-2"
+    },
+    {
+      "deviceId": "FAKE-1299930820",
+      "uri": "203.0.113.22",
+      "longName": "birch-pf",
+      "deviceClass": "Network devices - Firewall",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "pfSense 2.7.2-RELEASE amd64",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-2"
+    },
+    {
+      "deviceId": "FAKE-1299930821",
+      "uri": "203.0.113.23",
+      "longName": "cedar-fg200f",
+      "deviceClass": "Network devices - Firewall",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "FortiGate-200F v7.0.14,build0601,(GA)",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-3"
+    },
+    {
+      "deviceId": "FAKE-1299930822",
+      "uri": "203.0.113.24",
+      "longName": "cedar-wg",
+      "deviceClass": "Network devices - Firewall",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "WatchGuard Firebox T45 Fireware 12.10.3",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-3"
+    },
+    {
+      "deviceId": "FAKE-1299930823",
+      "uri": "203.0.113.25",
+      "longName": "cedar-pa",
+      "deviceClass": "Network devices - Firewall",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "Palo Alto Networks PA-440 PAN-OS 11.1.2-h3",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-3"
+    },
+    {
+      "deviceId": "FAKE-1299930824",
+      "uri": "203.0.113.26",
+      "longName": "cedar-sma",
+      "deviceClass": "Network devices - Other",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "SonicWall SMA 410",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-3"
+    },
+    {
+      "deviceId": "FAKE-1299930825",
+      "uri": "203.0.113.27",
+      "longName": "cedar-ws-03",
+      "deviceClass": "Workstations - Mac",
+      "description": "",
+      "osId": "winnt",
+      "supportedOs": "macOS 14.5",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-3"
+    },
+    {
+      "deviceId": "FAKE-1299930826",
+      "uri": "203.0.113.28",
+      "longName": "cedar-ap",
+      "deviceClass": "Network devices - Access Point",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "FortiAP-231F v7.4.2,build0300",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-3"
+    },
+    {
+      "deviceId": "FAKE-1299930827",
+      "uri": "203.0.113.29",
+      "longName": "cedar-srv",
+      "deviceClass": "Servers - Linux",
+      "description": "",
+      "osId": "winnt",
+      "supportedOs": "Ubuntu 22.04",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-3"
+    },
+    {
+      "deviceId": "FAKE-1299930828",
+      "uri": "203.0.113.30",
+      "longName": "cedar-sw2",
+      "deviceClass": "Network devices - Switch",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-3"
+    },
+    {
+      "deviceId": "FAKE-1299930829",
+      "uri": "203.0.113.31",
+      "longName": "acme-ftd",
+      "deviceClass": "Network devices - Firewall",
+      "description": "",
+      "osId": "unknown",
+      "supportedOs": "Cisco Firepower Threat Defense Version 7.2.5",
+      "orgUnitId": "FAKE-OU-1",
+      "soId": "FAKE-SO-1",
+      "customerId": "FAKE-CUST-1"
+    }
+  ]
+}

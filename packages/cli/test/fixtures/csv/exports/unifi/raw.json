@@ -1,0 +1,221 @@
+{
+  "data": [
+    {
+      "hostId": "FAKE-HOST0040",
+      "hostName": "Acme Dental",
+      "updatedAt": "2026-12-17T21:00:00Z",
+      "devices": [
+        {
+          "id": "FAKE-UNF0036",
+          "name": "acme-udm-se",
+          "model": "UDM SE",
+          "shortname": "UDMPROSE",
+          "mac": "00:00:5E:00:53:21",
+          "ip": "203.0.113.11",
+          "version": "4.0.6",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0037",
+          "name": "acme-usw-24",
+          "model": "USW-24-PoE",
+          "shortname": "US24PL2",
+          "mac": "00:00:5E:00:53:22",
+          "ip": "203.0.113.12",
+          "version": "6.6.61",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0038",
+          "name": "acme-u6-pro-a",
+          "model": "U6 Pro",
+          "shortname": "U6PRO",
+          "mac": "00:00:5E:00:53:23",
+          "ip": "203.0.113.13",
+          "version": "6.6.55",
+          "firmwareStatus": "updateAvailable",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0039",
+          "name": "acme-u6-pro-b",
+          "model": "U6 Pro",
+          "shortname": "U6PRO",
+          "mac": "00:00:5E:00:53:24",
+          "ip": "203.0.113.14",
+          "version": "6.6.77",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        }
+      ]
+    },
+    {
+      "hostId": "FAKE-HOST0045",
+      "hostName": "Birch Veterinary",
+      "updatedAt": "2026-12-17T21:00:00Z",
+      "devices": [
+        {
+          "id": "FAKE-UNF0041",
+          "name": "birch-udm-pro",
+          "model": "UDM Pro",
+          "shortname": "UDMPRO",
+          "mac": "00:00:5E:00:53:25",
+          "ip": "203.0.113.15",
+          "version": "3.2.17",
+          "firmwareStatus": "updateAvailable",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0042",
+          "name": "birch-udm",
+          "model": "UDM",
+          "shortname": "UDM",
+          "mac": "00:00:5E:00:53:26",
+          "ip": "203.0.113.16",
+          "version": "2.4.27",
+          "firmwareStatus": "updateAvailable",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0043",
+          "name": "birch-usw-8",
+          "model": "USW-Lite-8-PoE",
+          "shortname": "USL8LP",
+          "mac": "00:00:5E:00:53:27",
+          "ip": "203.0.113.17",
+          "version": "6.6.65",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0044",
+          "name": "birch-uck",
+          "model": "UCK-G2",
+          "shortname": "UCKG2",
+          "mac": "00:00:5E:00:53:28",
+          "ip": "203.0.113.18",
+          "version": "3.2.9",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        }
+      ]
+    },
+    {
+      "hostId": "FAKE-HOST0051",
+      "hostName": "Cedar Legal",
+      "updatedAt": "2026-12-17T21:00:00Z",
+      "devices": [
+        {
+          "id": "FAKE-UNF0046",
+          "name": "cedar-ucg-ultra",
+          "model": "UCG Ultra",
+          "shortname": "UCGULTRA",
+          "mac": "00:00:5E:00:53:29",
+          "ip": "203.0.113.19",
+          "version": "4.1.13",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0047",
+          "name": "cedar-udr",
+          "model": "UDR",
+          "shortname": "UDR",
+          "mac": "00:00:5E:00:53:2A",
+          "ip": "203.0.113.20",
+          "version": "4.0.21",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0048",
+          "name": "cedar-uap-ac-pro",
+          "model": "UAP-AC-Pro",
+          "shortname": "U7PG2",
+          "mac": "00:00:5E:00:53:2B",
+          "ip": "203.0.113.21",
+          "version": "6.6.74",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0049",
+          "name": "cedar-usg",
+          "model": "USG",
+          "shortname": "UGW3",
+          "mac": "00:00:5E:00:53:2C",
+          "ip": "203.0.113.22",
+          "version": "4.4.57",
+          "firmwareStatus": "updateAvailable",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0050",
+          "name": "cedar-uxg",
+          "model": "UXG Lite",
+          "shortname": "UXGLITE",
+          "mac": "00:00:5E:00:53:2D",
+          "ip": "203.0.113.23",
+          "version": "4.0.18",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        }
+      ]
+    },
+    {
+      "hostId": "FAKE-HOST0056",
+      "hostName": "Dunmore Cafe",
+      "updatedAt": "2026-12-17T21:00:00Z",
+      "devices": [
+        {
+          "id": "FAKE-UNF0052",
+          "name": "dunmore-express",
+          "model": "UniFi Express",
+          "shortname": "UX",
+          "mac": "00:00:5E:00:53:2E",
+          "ip": "203.0.113.24",
+          "version": "4.0.21",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0053",
+          "name": "dunmore-usw-flex",
+          "model": "USW-Flex-Mini",
+          "shortname": "USMINI",
+          "mac": "00:00:5E:00:53:2F",
+          "ip": "203.0.113.25",
+          "version": "2.1.6",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0054",
+          "name": "dunmore-udm-pro-max",
+          "model": "UDM Pro Max",
+          "shortname": "UDMPROMAX",
+          "mac": "00:00:5E:00:53:30",
+          "ip": "203.0.113.26",
+          "version": "4.1.13",
+          "firmwareStatus": "upToDate",
+          "productLine": "network"
+        },
+        {
+          "id": "FAKE-UNF0055",
+          "name": "dunmore-u6-lite",
+          "model": "U6 Lite",
+          "shortname": "U6LITE",
+          "mac": "00:00:5E:00:53:31",
+          "ip": "203.0.113.27",
+          "version": "6.6.55",
+          "firmwareStatus": "updateAvailable",
+          "productLine": "network"
+        }
+      ]
+    }
+  ],
+  "httpStatusCode": 200,
+  "traceId": "FAKE-TRACE-0001"
+}
