@@ -49,8 +49,10 @@
 //   any fetch. A fetch failure, a body over MAX_RECORD_BYTES, a JSON parse failure, a state other than PUBLISHED, no
 //   CNA container, a CNA container over MAX_CNA_CHARS, more than MAX_AFFECTED_ENTRIES CNA `affected` items, or
 //   any throw while the record is read or evaluated makes that CVE's pairs not_covered: fetch; on failure
-//   number MAX_FETCH_FAILURES + 1 fetching stops and the run fails. Exit 1 on any flag, override `fail`, invalid ack
-//   list, published-file problem, fetch cap or too many fetch failures; else 0.
+//   number MAX_FETCH_FAILURES + 1 fetching stops and the run fails. Once RUN_DEADLINE_MS (deps.runDeadlineMs in tests)
+//   has passed, no fetch or evaluation starts and fetches in flight are aborted; records not read by then leave their
+//   pairs not_covered: fetch (not counted as fetch failures) and the run fails as `deadline`. Exit 1 on any flag,
+//   override `fail`, invalid ack list, published-file problem, fetch cap, too many fetch failures or the deadline; else 0.
 //   Lines: `<result> <CVE> <vendor>/<product> <points comma-joined or -> src=cvelistV5@<cna_date> published@<updated_at>`
 //   (not_covered lines put `not_covered:<reason>` as the result; a point that is not all digits and dots prints as
 //   `non-numeric`; a date that is not an ISO-8601 timestamp prints as `invalid-date`), plus `ack void (record changed) ...`,
@@ -76,6 +78,10 @@ export const MAX_AFFECTED_ENTRIES = 1000;
 // longer than this, minified, is invalid_record"). Mirrored, not imported across workspaces. A record over it, measured
 // as JSON.stringify(containers.cna), is a fetch failure. With MAX_AFFECTED_ENTRIES it bounds the work per record.
 export const MAX_CNA_CHARS = 1_048_576;
+// Proposed; panel decides. Wall-clock limit on the whole run, inside weekly.yml's `timeout-minutes: 20`, so no total
+// amount of fetching or evaluation can let the platform stop the job with no summary. Past it no fetch or evaluation
+// starts, fetches in flight are aborted, unread records' pairs are not_covered: fetch, and the run fails (`deadline`).
+export const RUN_DEADLINE_MS = 15 * 60_000;
 export const FETCH_CONCURRENCY = 8;
 export const FETCH_TIMEOUT_MS = 15_000;
 export const MAX_RECORD_BYTES = 4 * 1024 * 1024;
@@ -125,7 +131,7 @@ export const DESC_ACKS: readonly DescAck[] = [
 
 export type Result = "flag" | "override" | "acked" | "clean" | "not_covered";
 export type NotCoveredReason = "no_parser" | "no_version_in_description" | "mapping" | "data_unparsed" | "fetch" | "truncated";
-export type FailureClass = "flag" | "override" | "ack-list" | "published" | "cvelist-fetch" | "fetch-cap";
+export type FailureClass = "flag" | "override" | "ack-list" | "published" | "cvelist-fetch" | "fetch-cap" | "deadline";
 
 export interface CatalogAlias {
   source: string;
@@ -229,6 +235,7 @@ export interface RunDeps {
   catalogs: readonly CatalogVendor[];
   acks: readonly unknown[];
   fetchTimeoutMs?: number; // tests only; defaults to FETCH_TIMEOUT_MS
+  runDeadlineMs?: number; // tests only; defaults to RUN_DEADLINE_MS
 }
 export interface RunResult {
   exitCode: 0 | 1;
@@ -958,9 +965,13 @@ export function validateDescAcks(acks: readonly unknown[]): string[] {
 
 // ---------- the run ----------
 type Got = { ok: true; bytes: Uint8Array } | { ok: false; why: string };
-async function fetchOnce(f: FetchLike, url: string, max: number, timeoutMs: number): Promise<Got & { retry?: boolean }> {
+// why = DEADLINE when the run deadline aborted the fetch (never retried).
+const DEADLINE = "run deadline";
+async function fetchOnce(f: FetchLike, url: string, max: number, timeoutMs: number, deadline: AbortSignal): Promise<Got & { retry?: boolean }> {
+  if (deadline.aborted) return { ok: false, why: DEADLINE };
   try {
-    const res = await f(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+    const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), deadline]);
+    const res = await f(url, { method: "GET", redirect: "error", signal });
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
       return { ok: false, why: `http ${res.status}`, retry: true };
@@ -992,13 +1003,13 @@ async function fetchOnce(f: FetchLike, url: string, max: number, timeoutMs: numb
     }
     return { ok: true, bytes };
   } catch {
-    return { ok: false, why: "network error or timeout", retry: true };
+    return deadline.aborted ? { ok: false, why: DEADLINE } : { ok: false, why: "network error or timeout", retry: true };
   }
 }
-async function fetchBytes(f: FetchLike, url: string, max: number, timeoutMs = FETCH_TIMEOUT_MS): Promise<Got> {
-  const first = await fetchOnce(f, url, max, timeoutMs);
+async function fetchBytes(f: FetchLike, url: string, max: number, deadline: AbortSignal, timeoutMs = FETCH_TIMEOUT_MS): Promise<Got> {
+  const first = await fetchOnce(f, url, max, timeoutMs, deadline);
   if (first.ok || !first.retry) return first;
-  return fetchOnce(f, url, max, timeoutMs);
+  return fetchOnce(f, url, max, timeoutMs, deadline);
 }
 const parseJson = (bytes: Uint8Array): unknown => {
   try {
@@ -1014,8 +1025,10 @@ interface Published {
   generatedAt: string;
   byVendor: Map<string, PublishedCve[]>;
 }
-async function readPublished(f: FetchLike, problems: string[]): Promise<Published | null> {
-  const got = await fetchBytes(f, INDEX_URL, MAX_PUBLISHED_BYTES);
+// Returns null on a problem, or when the run deadline passes (deadline.aborted; no problem is added for that).
+async function readPublished(f: FetchLike, problems: string[], deadline: AbortSignal): Promise<Published | null> {
+  const got = await fetchBytes(f, INDEX_URL, MAX_PUBLISHED_BYTES, deadline);
+  if (deadline.aborted) return null;
   if (!got.ok) {
     problems.push(`index.json: ${got.why}`);
     return null;
@@ -1039,7 +1052,8 @@ async function readPublished(f: FetchLike, problems: string[]): Promise<Publishe
       problems.push(`index entry ${label}: bad sha256`);
       continue;
     }
-    const file = await fetchBytes(f, `${PUBLISHED_BASE}${e.path}`, MAX_PUBLISHED_BYTES);
+    const file = await fetchBytes(f, `${PUBLISHED_BASE}${e.path}`, MAX_PUBLISHED_BYTES, deadline);
+    if (deadline.aborted) return null;
     if (!file.ok) {
       problems.push(`${label}: ${file.why}`);
       continue;
@@ -1105,6 +1119,7 @@ const FAILURE_TEXT: Record<FailureClass, string> = {
   published: "a published file could not be read or its sha256 does not match the index",
   "cvelist-fetch": `more than ${MAX_FETCH_FAILURES} cvelistV5 records could not be read`,
   "fetch-cap": `more than ${FETCH_CAP} cvelistV5 records to fetch`,
+  deadline: "the run passed its deadline; records not read by then are not_covered: fetch",
 };
 
 function buildSummary(failures: FailureClass[], results: PairResult[], overrides: OverrideCheck[], warns: Record<string, number>): string {
@@ -1151,13 +1166,17 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
   // An invalid list is not used: every pair it would cover shows as a flag.
   const acks = ackProblems.length ? [] : (deps.acks as readonly DescAck[]);
 
+  // One timer for the whole run (unref'd by Node, so it never holds the process open).
+  const deadline = AbortSignal.timeout(deps.runDeadlineMs ?? RUN_DEADLINE_MS);
   const problems: string[] = [];
-  const pub = await readPublished(deps.fetch, problems);
+  const pub = await readPublished(deps.fetch, problems, deadline);
   for (const p of problems) lines.push(`published file problem: ${sanitize(p)}`);
-  if (!pub || problems.length) {
-    fail("published");
-    return finish();
+  if (problems.length) fail("published");
+  if (!pub && deadline.aborted) {
+    lines.push("run deadline: passed while reading the published files");
+    fail("deadline");
   }
+  if (!pub || problems.length) return finish();
 
   const catalogOf = new Map(deps.catalogs.map((c) => [c.vendor.slug, c]));
   // Pairs: parser vendors queue their CVE for a fetch; others are no_parser.
@@ -1214,10 +1233,20 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
     };
     let failed = 0;
     let next = 0;
+    let unread = 0; // records the deadline left unread (their slots stay empty until the not-fetched pass)
     const worker = async () => {
       while (next < ids.length && failed <= MAX_FETCH_FAILURES) {
+        if (deadline.aborted) {
+          unread += ids.length - next;
+          next = ids.length;
+          break;
+        }
         const id = ids[next++];
-        const got = await fetchBytes(deps.fetch, cvelistUrl(id), MAX_RECORD_BYTES, deps.fetchTimeoutMs);
+        const got = await fetchBytes(deps.fetch, cvelistUrl(id), MAX_RECORD_BYTES, deadline, deps.fetchTimeoutMs);
+        if (deadline.aborted) {
+          unread++; // read or not, no evaluation starts past the deadline
+          continue;
+        }
         let read: ReadRecord | null = null;
         try {
           const rec = got.ok ? parseJson(got.bytes) : undefined;
@@ -1232,6 +1261,10 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
     for (const id of ids) if (slots[(byId.get(id) ?? [])[0]] === undefined) settle(id, null); // not fetched
     for (const s of slots) for (const r of s ?? []) results.push(r);
     if (failed > MAX_FETCH_FAILURES) fail("cvelist-fetch");
+    if (unread) {
+      lines.push(`run deadline: ${unread} cvelistV5 records not read`);
+      fail("deadline");
+    }
   }
 
   for (const r of results) {
