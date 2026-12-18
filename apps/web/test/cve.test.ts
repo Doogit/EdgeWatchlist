@@ -10,6 +10,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { staleWarning } from "../src/check.ts";
 import {
+  allMarkup,
   attributes,
   COPY,
   corpusRecord,
@@ -513,3 +514,23 @@ test("VER-3 (+) unknown ID: a vendor with an unmapped string and no CVE list get
 });
 
 // The bound is generous: it catches work that grows without limit, not a slow machine. The page modules are
+// ---------------------------------------------------------------- every state (run last: they read every render above)
+
+test("32 (+) the reserved slot is present and empty in every rendered state", () => {
+  assert.ok(allMarkup.length >= 30, `the states above rendered (${allMarkup.length})`);
+  for (const html of allMarkup) {
+    const m = /<([a-z]+)[^>]*data-testid="reserved-slot"[^>]*>([\s\S]*?)<\/\1>/.exec(html);
+    assert.ok(m, "the slot is present");
+    assert.equal(m?.[2], "", "and empty");
+  }
+});
+
+test("15 (-) no priority: no rendered state uses a priority label, and the page imports nothing from priority.ts", () => {
+  assert.ok(allMarkup.length >= 30, "the states above rendered");
+  for (const html of allMarkup) assert.doesNotMatch(textOf(html), /\b(act|schedule|track|urgent|priority)\b/i);
+  // The spec bans importing priority.ts, not the word: match the import path in every page module, data.tsx included.
+  const PRIORITY_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)["'`][^"'`]*\bpriority(?:\.tsx?)?["'`]/;
+  for (const bad of ['import { level } from "../../packages/display/src/priority.ts";', "await import('./priority')"]) assert.match(bad, PRIORITY_IMPORT, bad);
+  assert.doesNotMatch('const note = "no priority here";', PRIORITY_IMPORT);
+  for (const f of pageSources()) assert.doesNotMatch(stripComments(readSrc(f)), PRIORITY_IMPORT, f);
+});
