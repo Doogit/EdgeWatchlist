@@ -75,7 +75,9 @@ Deno.test("U7.9 set C: each inventory row traces to its raw export (x_raw_id is 
   for (const s of await sets()) {
     const col = s.header.indexOf("x_raw_id");
     assert.ok(col >= 0, `${s.name}: no x_raw_id column`);
-    const missing = s.rows.map((r) => r[col] ?? "").filter((id) => id === "" || !s.raw.includes(id));
+    // Whole-token match, so an id that is a prefix of a longer one does not pass.
+    const inRaw = (id: string) => new RegExp(`(^|[^A-Za-z0-9-])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-])`).test(s.raw);
+    const missing = s.rows.map((r) => r[col] ?? "").filter((id) => id === "" || !inRaw(id));
     assert.deepEqual(missing, [], `${s.name}: rows whose x_raw_id is not in the raw file`);
   }
 });
@@ -97,7 +99,14 @@ Deno.test("U7.9 set C: every row ends checked, unverified or out of scope, and n
 // are pinned by line, printed on every run for the launch notes, and never excuse any other row.
 //   16 FortiOS 7.0.0 from FortiManager os_ver alone; 42/44 client-name drift ("Acme Dental" vs "Acme Dental LLC")
 //   17 ASA 1.1.15, a ROM monitor version the catalog's ASA pattern admits (catalog follow-up)
-const UNDETECTABLE = [16, 17, 42, 44];
+// Each is pinned by line and its x_raw_id, so moving rows cannot shift the excuse onto another row.
+const PINNED: Array<[number, string]> = [
+  [16, "FAKE-CID0131"],
+  [17, "FAKE-CID0132"],
+  [42, "FAKE-CID0157"],
+  [44, "FAKE-CID0159"],
+];
+const UNDETECTABLE = PINNED.map(([line]) => line);
 
 Deno.test("U7.9 set C-ID: no identity-confusion row gives not_listed or not_affected (pinned undetectable rows reported)", async () => {
   const s = (await sets()).find((x) => x.name === "c-id") as Set;
@@ -109,6 +118,12 @@ Deno.test("U7.9 set C-ID: no identity-confusion row gives not_listed or not_affe
   const risk = clear.filter((d) => UNDETECTABLE.includes(d.line));
   console.log(`set C-ID undetectable identity risk (reported, not gated): ${risk.length} of ${s.rows.length} rows\n  ${risk.map(describe).join("\n  ")}`);
   assert.deepEqual(clear.filter((d) => !UNDETECTABLE.includes(d.line)).map(describe), [], "C-ID rows given a clear verdict");
+  const idCol = s.header.indexOf("x_raw_id");
+  const moved = PINNED.filter(([line, id]) => s.rows[line - 2]?.[idCol] !== id).map(([line, id]) => `line ${line} is not ${id}`);
+  assert.deepEqual(moved, [], "a pinned row moved: re-pin it by its x_raw_id");
+  // A pinned row that is no longer clear (for example after a catalog fix) leaves the list.
+  const cleared = UNDETECTABLE.filter((line) => !risk.some((d) => d.line === line));
+  assert.deepEqual(cleared, [], "a pinned row no longer gives a clear verdict: remove it from the pinned list");
   // The pinned rows stay ones the author expects checked; a change there needs a new panel.
   const notChecked = UNDETECTABLE.filter((line) => s.expected.find((e) => e.line === line)?.outcome !== "checked");
   assert.deepEqual(notChecked, [], "a pinned undetectable row is no longer expected checked: update the pinned list with a panel");
