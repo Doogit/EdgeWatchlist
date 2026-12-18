@@ -69,10 +69,11 @@ type PageModel =
     };
 
 /**
- * Everything the page shows that depends only on the data and the ID. It is built once per download and ID
- * (CveBody memoises it), so the staleness tick does not work the page model out again.
+ * Everything the page shows that depends only on the data, the ID and the date (`today`, UTC, for the end-of-life
+ * state). It is built once per download, ID and date (CveBody memoises it), so the staleness tick does not work
+ * the end-of-life lines out again within a day.
  */
-function pageModel(result: Ok, index: CveIndex, id: string): PageModel {
+function pageModel(result: Ok, index: CveIndex, id: string, today: string): PageModel {
   const hits = lookupCve(index, id);
   const unmatched = index.unmapped.get(id) ?? [];
   // Vendors whose data could not be checked: this CVE may be in it, found elsewhere or not.
@@ -158,12 +159,15 @@ function pageModel(result: Ok, index: CveIndex, id: string): PageModel {
 
   // End-of-life lines and links, for the products still readable.
   const extra: ExtraLink[] = [];
+  const linked = new Set<string>();
   const addLink = (label: string, url: unknown) => {
     const ok = linkUrl(url);
-    if (ok && !extra.some((x) => x.url === ok)) extra.push({ label, url: ok });
+    if (ok && !linked.has(ok)) {
+      linked.add(ok);
+      extra.push({ label, url: ok });
+    }
   };
   const rawCatalog = isObj(result.catalog) && Array.isArray(result.catalog.vendors) ? (result.catalog.vendors as unknown[]).filter(isObj) : [];
-  const today = new Date().toISOString().slice(0, 10);
   for (const b of blocks) {
     const rawVendor = rawCatalog.find((v) => v.slug === b.vendor);
     for (const p of b.products) {
@@ -194,12 +198,14 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
   const { load, retry, cancel } = useData();
   const result = load.state === "done" ? load.result : null;
   const index = useMemo(() => (result ? buildCveIndex(result) : null), [result]);
-  const model = useMemo(() => (result?.ok && index ? pageModel(result, index, id) : null), [result, index, id]);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setTick((n) => n + 1), RECHECK_MS);
     return () => clearInterval(t);
   }, []);
+  // Read on every render (the minute tick included), so a page left open past midnight UTC rebuilds its model once.
+  const today = new Date().toISOString().slice(0, 10);
+  const model = useMemo(() => (result?.ok && index ? pageModel(result, index, id, today) : null), [result, index, id, today]);
 
   // A lower-case prefix is replaced by the upper-case address, not added to the browser's back list.
   const redirect = raw !== id ? <Navigate to={`/cve/${id}`} replace /> : null;

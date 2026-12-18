@@ -35,8 +35,9 @@ export type VendorBlock = { vendor: string; vendorName: string; products: Produc
 /**
  * The end-of-life state of each train the rules name (Q3), by the CLI's `deviceEol`: a line per train, in the
  * order the rules name them, and the source URL of each named version's row. The product's catalog rows are
- * indexed by train once, and `deviceEol` reads only one train's rows and the "*" row, so the work grows with the
- * rows plus the named versions, not their product.
+ * indexed by train once. `deviceEol` tells apart only no row, one row or more than one row for a train, so it is
+ * given at most the first two rows of the version's train and the first two "*" rows, in catalog order: the
+ * work grows with the rows plus the named versions, not their product.
  */
 export function eolOf(catalog: unknown, vendor: string, productSlug: string, entries: NormalizedEntry[], today: string): { lines: string[]; sources: (string | null)[] } {
   const v = isObj(catalog) && Array.isArray(catalog.vendors) ? catalog.vendors.find((x) => isObj(x) && x.slug === vendor) : undefined;
@@ -50,12 +51,12 @@ export function eolOf(catalog: unknown, vendor: string, productSlug: string, ent
     if (list) list.push(r);
     else byTrain.set(r.train, [r]);
   }
-  const star = byTrain.get("*") ?? [];
+  const star = (byTrain.get("*") ?? []).slice(0, 2);
   const byVersionTrain = new Map<string | null, DeviceEol>();
   for (const version of namedVersions(entries)) {
     const train = trainOf({ vendor, versionPattern: pattern }, version);
     if (byVersionTrain.has(train)) continue;
-    const trains = train === null || train === "*" ? star : [...(byTrain.get(train) ?? []), ...star];
+    const trains = train === null || train === "*" ? star : [...(byTrain.get(train) ?? []).slice(0, 2), ...star];
     const one = { vendors: [{ slug: vendor, products: [{ slug: productSlug, version_pattern: pattern, trains }] }] };
     byVersionTrain.set(train, deviceEol(one, vendor, productSlug, version, today, 0));
   }
