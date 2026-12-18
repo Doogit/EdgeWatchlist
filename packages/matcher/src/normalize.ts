@@ -362,11 +362,24 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
 // when a bound is exclusive: "< 7.4.0" gives the train "7.4", which the bound itself leaves out.
 function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
   const open = rules.filter((r) => r.kind === "range" && r.lo === undefined && r.hi !== undefined && r.status === "affected");
+  // Bounds that compare equal share one key (compareVersions treats only trailing zeros as missing), so each statement
+  // finds its bound in one lookup; the first spelling stands for the others.
+  const sameBound = (v: string) => {
+    const t = tokenize(v);
+    let n = t.length;
+    while (n > 0 && t[n - 1] === 0) n--;
+    return t
+      .slice(0, n)
+      .map((x) => (typeof x === "number" ? `#${x}` : x))
+      .join(" ");
+  };
+  const index = new Map<string, number>();
   const bounds: string[] = [];
   for (const r of open) {
     const hi = r.hi;
     if (hi === undefined) continue;
-    if (!bounds.some((b) => compareVersions(b, hi) === 0)) bounds.push(hi);
+    const key = sameBound(hi);
+    if (!index.has(key)) index.set(key, bounds.push(hi) - 1);
   }
   if (bounds.length < 2) return;
   const width = Math.max(...bounds.map((b) => tokenize(b).length));
@@ -379,10 +392,27 @@ function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
     while (n > 0 && t[n - 1] === 0) n--;
     return n >= 4;
   });
-  const trains = toks.map((mine, i) => {
+  // A tree of the padded bounds' prefixes, each node counting the bounds under it: a bound's train is its shortest
+  // prefix that no other bound shares, found in one walk rather than by comparing it with every other bound.
+  type Node = { count: number; next: Map<string, Node> };
+  const root: Node = { count: 0, next: new Map() };
+  for (const t of toks) {
+    let node = root;
+    for (const x of t) {
+      let child = node.next.get(String(x));
+      if (child === undefined) {
+        child = { count: 0, next: new Map() };
+        node.next.set(String(x), child);
+      }
+      child.count++;
+      node = child;
+    }
+  }
+  const trains = toks.map((mine) => {
+    let node = root;
     for (let k = 1; k < width; k++) {
-      const p = mine.slice(0, k);
-      if (toks.every((t, j) => j === i || t.slice(0, k).join(".") !== p.join("."))) return p;
+      node = node.next.get(String(mine[k - 1])) as Node;
+      if (node.count === 1) return mine.slice(0, k);
     }
     return mine;
   });
@@ -392,7 +422,7 @@ function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
   for (const r of open) {
     const hi = r.hi;
     if (hi === undefined) continue;
-    const train = trains[bounds.findIndex((b) => compareVersions(b, hi) === 0)].join(".");
+    const train = trains[index.get(sameBound(hi)) as number].join(".");
     if (soft) r.softPrefix = train;
     else r.prefix = train;
   }
