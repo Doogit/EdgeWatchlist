@@ -276,3 +276,63 @@ test("(+) a wildcard upper bound read with a lower bound inside the train is tha
     assert.deepEqual(readVersionItem(ver({ version: "7.2.0", ...ub })), train, JSON.stringify(ub));
   }
 });
+
+// ---------- review fixes: QNAP prefixes and the NVD-checked QNAP rows ----------
+test("(+) QuTS cloud, QuTScloud, QuTS  cloud and QuTS hero prefixes read as the train up to the build", () => {
+  for (const [lo, hi] of [
+    ["QuTS cloud c5.2.x", "QuTS cloud c5.2.4.3041 build 20250211"],
+    ["QuTScloud c5.2.x", "QuTScloud c5.2.4.3041 build 20250211"],
+    ["QuTS  cloud c5.2.x", "QuTS  cloud c5.2.4.3041 build 20250211"],
+    ["QuTS hero h5.2.x", "QuTS hero h5.2.4.3041 build 20250211"],
+  ]) {
+    assert.deepEqual(readVersionItem(ver({ version: lo, lessThan: hi, versionType: "custom" })), {
+      lo: [5, 2, 0],
+      hi: [5, 2, 4, 3041, 20250211],
+      hiInclusive: false,
+      status: "affected",
+    });
+  }
+});
+
+test("(+) CVE-2026-22896 shape: a QuTS cloud build item covers the fixed build's train start and the build before it", () => {
+  const desc = "We have already fixed the vulnerability in the following versions: QuTS cloud c5.2.4.3041 build 20250211";
+  const cloud = ver({ version: "QuTS cloud c5.2.x", lessThan: "QuTS cloud c5.2.4.3041 build 20250211", versionType: "custom" });
+  assert.deepEqual(compare(desc, [cloud], "qnap"), []);
+  // The same description against data that stops at 5.1.8: both derived points (5.2.0 and the build before) are not covered.
+  assert.deepEqual(compare(desc, [below("5.1.0", "5.1.8")], "qnap"), ["5.2.0", "5.2.4.3041.20250210"]);
+});
+
+const QNAP_FIXED = "A flaw has been reported to affect QNAP operating systems. We have already fixed the vulnerability in the following versions: ";
+const QNAP_ORACLE: Array<{ cve: string; desc: string; data: Item[]; points: string[] }> = [
+  // tables.md: CVE-2023-51365 qutscloud, "c5.1.5.2651 and later"; data unaffected c5.x < c5.1.5.2651; points 5.1.5.2650, 5.1.0.
+  {
+    cve: "CVE-2023-51365",
+    desc: `${QNAP_FIXED}QuTScloud c5.1.5.2651 and later`,
+    data: [ver({ version: "c5.x", lessThan: "c5.1.5.2651", status: "unaffected", versionType: "custom" })],
+    points: ["5.1.0", "5.1.5.2650"],
+  },
+  // tables.md: CVE-2023-51366 quts-hero, "h5.1.6.2734 build 20240414 and later"; data unaffected h5.1.x < h5.1.6.2734 build 20240414;
+  // points 5.1.6.2734.20240413, 5.1.0.
+  {
+    cve: "CVE-2023-51366",
+    desc: `${QNAP_FIXED}QuTS hero h5.1.6.2734 build 20240414 and later`,
+    data: [ver({ version: "h5.1.x", lessThan: "h5.1.6.2734 build 20240414", status: "unaffected", versionType: "custom" })],
+    points: ["5.1.0", "5.1.6.2734.20240413"],
+  },
+  // tables.md: CVE-2025-52432 quts-hero, "h5.2.6.3195 build 20250715 and later; h5.3.0.3192 build 20250716 and later";
+  // data affected h5.2.x < h5.2.6.3195 build 20250715, unaffected h5.3.x < h5.3.0.3192 build 20250716; points 5.3.0.3192.20250715, 5.3.0.
+  {
+    cve: "CVE-2025-52432",
+    desc: `${QNAP_FIXED}QuTS hero h5.2.6.3195 build 20250715 and later; QuTS hero h5.3.0.3192 build 20250716 and later`,
+    data: [
+      ver({ version: "h5.2.x", lessThan: "h5.2.6.3195 build 20250715", versionType: "custom" }),
+      ver({ version: "h5.3.x", lessThan: "h5.3.0.3192 build 20250716", status: "unaffected", versionType: "custom" }),
+    ],
+    points: ["5.3.0", "5.3.0.3192.20250715"],
+  },
+];
+for (const row of QNAP_ORACLE) {
+  test(`(+) ${row.cve}: the type-A points are the scan's (NVD-checked table row)`, () => {
+    assert.deepEqual(compare(row.desc, row.data, "qnap"), row.points);
+  });
+}
