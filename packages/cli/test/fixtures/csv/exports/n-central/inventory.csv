@@ -1,0 +1,16 @@
+client,device,vendor,product,version,model,internet_facing,criticality,x_raw_id
+Acme Dental,acme-fg60f,Fortinet,FortiOS,7.2.5,FortiGate-60F,yes,,FAKE-1299930810
+Acme Dental,acme-asa5506,Cisco,Cisco Secure Firewall Adaptive Security Appliance (ASA) Software,9.16(4)19,,yes,,FAKE-1299930811
+Acme Dental,acme-switch,Fortinet,FortiSwitch,7.0.4,FortiSwitch-124F,no,,FAKE-1299930812
+Birch Veterinary,birch-mx68,Cisco,Cisco Meraki MX Firmware,,MX68,yes,,FAKE-1299930815
+Birch Veterinary,birch-tz270,SonicWall,SonicOS,6.5.4.12-101n,TZ270,yes,,FAKE-1299930816
+Birch Veterinary,birch-udm,Ubiquiti Inc,UDM-Pro,,UDM-Pro,yes,,FAKE-1299930817
+Birch Veterinary,birch-nas,QNAP Systems Inc.,QTS,5.1.8,TS-464,no,,FAKE-1299930818
+Birch Veterinary,birch-pf,Netgate,pfSense CE,2.7.2-RELEASE,,yes,,FAKE-1299930820
+Cedar Legal,cedar-fg200f,Fortinet,FortiOS,7.0.14,FortiGate-200F,yes,,FAKE-1299930821
+Cedar Legal,cedar-wg,WatchGuard,Fireware OS,12.10.3,Firebox T45,yes,,FAKE-1299930822
+Cedar Legal,cedar-pa,Palo Alto Networks,PAN-OS,11.1.2-h3,PA-440,yes,,FAKE-1299930823
+Cedar Legal,cedar-sma,SonicWall,SMA 100 Series,,SMA 410,yes,,FAKE-1299930824
+Cedar Legal,cedar-ap,Fortinet,FortiAP,7.4.2,FortiAP-231F,no,,FAKE-1299930826
+Cedar Legal,cedar-sw2,,,,,no,,FAKE-1299930828
+Acme Dental,acme-ftd,Cisco,Cisco Secure Firewall Threat Defense (FTD) Software,7.2.5,,yes,,FAKE-1299930829
