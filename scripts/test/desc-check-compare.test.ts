@@ -365,3 +365,51 @@ test("(+) equal bounds `X < X`: affected is before X; unaffected is X and later"
   const later = "A flaw in Fortinet FortiOS version 7.2.4 through 7.2.6 lets an attacker crash the device.";
   assert.deepEqual(compare(later, [below("7.2.5", "7.2.5", { status: "unaffected" })], "fortinet", { defAffected: true }), ["7.2.6"]);
 });
+
+// ---------- review fixes: more NVD-checked rows, and one parse per kind ----------
+const FORTI_MORE: Array<{ cve: string; product: string; desc: string; data: Item[]; points: string[] }> = [
+  // tables.md: CVE-2024-36505 fortios; description "6.4.x" against data 6.4.13 <=6.4.15; point 6.4.0.
+  {
+    cve: "CVE-2024-36505",
+    product: "fortios",
+    desc: "A flaw in Fortinet FortiOS 7.4.0 through 7.4.3, 7.2.5 through 7.2.7, 7.0.12 through 7.0.14, 6.4.x lets an attacker run script.",
+    data: [upTo("7.4.0", "7.4.3"), upTo("7.2.5", "7.2.7"), upTo("7.0.12", "7.0.14"), upTo("6.4.13", "6.4.15")],
+    points: ["6.4.0"],
+  },
+  // tables.md: CVE-2024-48889 fortimanager; "and below" with data starting mid-train; points 7.2.0, 7.0.0, 6.4.0.
+  {
+    cve: "CVE-2024-48889",
+    product: "fortimanager",
+    desc: "A flaw in FortiManager 7.6.0; 7.4.4 and below; 7.2.7 and below; 7.0.12 and below; 6.4.14 and below lets an attacker run a command.",
+    data: [ver({ version: "7.6.0" }), upTo("7.4.0", "7.4.4"), upTo("7.2.3", "7.2.7"), upTo("7.0.5", "7.0.12"), upTo("6.4.10", "6.4.14")],
+    points: ["6.4.0", "7.0.0", "7.2.0"],
+  },
+  // tables.md: CVE-2025-49784 fortianalyzer; data 7.6.0 <=7.6.3; points 7.6.4, 7.4.0, 7.4.7, 7.2.0, 7.0.0, 6.4.0.
+  {
+    cve: "CVE-2025-49784",
+    product: "fortianalyzer",
+    desc: "A flaw in FortiAnalyzer 7.6.0 through 7.6.4; 7.4.0 through 7.4.7; 7.2 all versions; 7.0 all versions; 6.4 all versions lets an attacker run script.",
+    data: [upTo("7.6.0", "7.6.3")],
+    points: ["6.4.0", "7.0.0", "7.2.0", "7.4.0", "7.4.7", "7.6.4"],
+  },
+];
+for (const row of FORTI_MORE) {
+  test(`(+) ${row.cve} ${row.product}: the type-A points are the scan's (NVD-checked table row)`, () => {
+    assert.deepEqual(compare(row.desc, row.data, "fortinet"), row.points);
+  });
+}
+
+test("(+) CVE-2024-48889: the lone exact 7.6.0 is a point only when the data does not list it", () => {
+  const row = FORTI_MORE[1];
+  assert.deepEqual(compare(row.desc, row.data.slice(1)), ["6.4.0", "7.0.0", "7.2.0", "7.6.0"]);
+});
+
+test("parseDescription: the kinds the table rows do not reach (all versions of, up to and including, fixed in, and later)", () => {
+  const items = (s: string) => parseDescription(s, "fortinet").items;
+  assert.deepEqual(items("A flaw in all versions of FortiOS 7 lets a user crash it."), [{ kind: "all", lo: [7, 0, 0], hi: [7, 1e9], hiInclusive: true }]);
+  assert.deepEqual(items("A flaw in FortiOS up to and including 7.2.5 lets a user crash it."), [{ kind: "le", lo: [7, 2, 0], hi: [7, 2, 5], hiInclusive: true }]);
+  assert.deepEqual(items("A flaw in FortiOS lets a user crash it. Fixed in version 7.2.5."), [{ kind: "fixed", lo: [7, 2, 0], hi: [7, 2, 5], hiInclusive: false }]);
+  // `X and later` is a fixed version with fix wording, an open-ended affected statement without it.
+  assert.deepEqual(items("Fixed in FortiOS 7.2.5 and later."), [{ kind: "fixed", lo: [7, 2, 0], hi: [7, 2, 5], hiInclusive: false }]);
+  assert.deepEqual(items("FortiOS 7.2.5 and later is affected."), [{ kind: "ge", lo: [7, 2, 5], hi: null, hiInclusive: false }]);
+});
