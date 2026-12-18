@@ -38,7 +38,7 @@ test("ops-check.yml: notify job runs on check failure with issues: write only an
   assert.equal(notify.environment, undefined, "notify uses no GitHub environment");
   assert.ok(typeof notify["timeout-minutes"] === "number" && notify["timeout-minutes"] > 0);
   assert.ok(!JSON.stringify(notify).includes("secrets."), "notify references no secret");
-  assert.deepEqual(checkRepo(ROOT), [], "check-workflows passes on every workflow");
+  assert.deepEqual(checkRepo(ROOT).violations, [], "check-workflows passes on every workflow");
 });
 
 test("ops-check.yml: notify uses one rolling bot-authored issue by fixed title, names failing rules and run URL", () => {
@@ -85,7 +85,7 @@ test("ops-check.yml: check job captures failing rules and uploads them on failur
   const watch = steps.find((s) => /schedule-watch\.ts/.test(s.run ?? ""));
   assert.ok(watch, "schedule-watch step exists");
   assert.equal(watch.id, "watch");
-  const record = steps.find((s) => (s.run ?? "").includes("ops-check-failures.txt"));
+  const record = steps.find((s) => (s.env?.OUT_FILE ?? "").endsWith("ops-check-failures.txt"));
   assert.ok(record, "check job records failing rules on failure");
   assert.equal(normIf(record.if), "failure()");
   assert.ok(!(record.run ?? "").includes(`\${{`), "record step interpolates no workflow expressions directly");
