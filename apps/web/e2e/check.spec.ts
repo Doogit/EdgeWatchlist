@@ -1,7 +1,7 @@
 // U6.6a expected behaviour 6-7: the /check page, with the data host served from a real-shaped data set.
 // The page uses hash routes, so /#/check is the one built index.html (no server fallback is needed).
 import { type DeviceRow, SAMPLE, cliDevices, publishedFiles } from "./dataset.ts";
-import { CANARY, expect, test } from "./guard.ts";
+import { CANARY, expect, hiddenChannels, test } from "./guard.ts";
 
 const INGEST_AT = new Date().toISOString();
 const files = publishedFiles(INGEST_AT);
@@ -29,6 +29,7 @@ test("6. the sample inventory renders verdicts on /check; the canary never leave
   expect(text).not.toContain("could not be loaded");
   await page.waitForLoadState("networkidle");
   expect(consoleErrors).toEqual([]);
+  expect(await hiddenChannels(page), "link hints or WebRTC that skip request routing").toEqual([]);
   expect(guard).toEqual([]);
 });
 

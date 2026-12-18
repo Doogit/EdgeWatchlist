@@ -1,6 +1,6 @@
 // U6.6a: the guard's own checks.
 import { test as plain } from "@playwright/test";
-import { CANARY, DATA_HOST, expect, test, violation } from "./guard.ts";
+import { CANARY, DATA_HOST, expect, hiddenChannels, test, violation } from "./guard.ts";
 
 const origin = "http://127.0.0.1:4391";
 
@@ -17,6 +17,25 @@ plain("violation flags a canary in any case or base64, and a query on the data h
   expect(violation("GET", `${DATA_HOST}/index.json`, null, origin, { accept: "application/json" })).toBeNull();
   expect(violation("GET", `${DATA_HOST}/x?q=1`, null, origin)).toContain("no query");
   expect(violation("GET", `${DATA_HOST}/index.json`, null, origin)).toBeNull();
+  expect(violation("POST", `${origin}/`, null, origin)).toContain("not a GET");
+  expect(violation("GET", "https://other.example.com/", null, origin)).toContain("is not the page or the data host");
+});
+
+test("hiddenChannels sees a foreign link hint and a WebRTC server", async ({ page }) => {
+  await page.goto("/");
+  expect(await hiddenChannels(page)).toEqual([]);
+  await page.evaluate(() => {
+    const l = document.createElement("link");
+    l.rel = "preconnect";
+    l.href = "https://canary-pc.example.com";
+    document.head.append(l);
+    try {
+      new RTCPeerConnection({ iceServers: [{ urls: "stun:canary-stun.example.com:3478" }] });
+    } catch {}
+  });
+  const found = await hiddenChannels(page);
+  expect(found.some((f) => f.includes("canary-pc.example.com"))).toBe(true);
+  expect(found.some((f) => f.includes("canary-stun.example.com"))).toBe(true);
 });
 
 test("a canary in a cookie is recorded by the guard", async ({ page, context, guard }) => {
