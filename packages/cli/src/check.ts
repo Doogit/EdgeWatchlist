@@ -126,9 +126,10 @@ function bump(v: string): string | null {
 /**
  * ARCHITECTURE 5.1: an exclusive upper bound is `first_fixed`, an inclusive one `later_than`; other rules
  * give no hint. The returned rule is only one of the entry's rules, so the hint is given only when the
- * matcher itself, run over all the entries, does not call the hinted version (`first_fixed`) or the next
- * one (`later_than`) affected; another entry, a default status of affected or a train rule can say so. A probe
- * the matcher cannot compare (unverified, or an error) drops the hint too: the fix is then not known.
+ * matcher itself, run over all the entries, calls the hinted version (`first_fixed`) or the next one
+ * (`later_than`) `not_affected`. Another entry, a default status of affected or a train rule can make it
+ * affected; under a default of unknown or none it is `not_listed` (D-21), which the record does not call
+ * fixed; a probe the matcher cannot compare (unverified, or an error) is not known either. All drop the hint.
  */
 function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): CheckFix | null {
   const r = v.rule;
@@ -142,7 +143,7 @@ function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): 
     // (1.2.9 -> 1.2.10 under one digit per part). The hint is about the bound, so compare it under a pattern
     // that accepts any short text (the matcher refuses a missing pattern).
     if (s === "unverified" && kind === "later_than" && pattern !== null) s = evaluate(entries, { version: probe, versionPattern: ANY_VERSION }).status;
-    if (s === "affected" || s === "unverified") return null;
+    if (s !== "not_affected") return null;
   } catch {
     return null;
   }

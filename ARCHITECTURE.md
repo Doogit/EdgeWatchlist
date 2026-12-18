@@ -265,7 +265,7 @@ Property check (D-45): no `not_affected` or `not_listed` may come from an entry 
 
 ### 5.1 Fix hint
 
-When the matching rule has an upper bound: an exclusive bound (`< 4.3.24`) gives `fix.kind = first_fixed`, `fix.version = 4.3.24`. An inclusive bound (`<= 7.4.12`) gives `fix.kind = later_than`, `fix.version = 7.4.12`. Enumerated versions give no hint.
+When the matching rule has an upper bound: an exclusive bound (`< 4.3.24`) gives `fix.kind = first_fixed`, `fix.version = 4.3.24`. An inclusive bound (`<= 7.4.12`) gives `fix.kind = later_than`, `fix.version = 7.4.12`. Enumerated versions give no hint. The hint is given only when the matcher, run over all the CVE's entries, calls the version at an exclusive bound, or the version just past an inclusive one, `not_affected`. The version just past an inclusive bound is made up and may not fit the product's version pattern (`1.2.10` under one digit per part); when the pattern makes it `unverified`, it is checked again under a pattern that accepts any short version, and that verdict counts. Any other verdict for it gives no hint: `affected` (another entry or a default of affected), `unverified`, or `not_listed` (a default of unknown or none, D-21), since the record does not say that version is fixed.
 
 ### 5.2 Known gaps (D-49)
 

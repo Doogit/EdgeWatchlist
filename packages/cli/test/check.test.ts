@@ -37,7 +37,8 @@ import {
 } from "./check-fixtures.ts";
 import { StateError } from "../src/state.ts";
 import { diskStore } from "../src/sync.ts";
-import { encode, type Json, sample } from "./sync-fixtures.ts";
+import { encode, entryFor, type Json, sample } from "./sync-fixtures.ts";
+import { normalizeEntry } from "../../matcher/src/normalize.ts";
 
 const VERDICTS = ["affected", "unverified", "not_affected", "not_listed"] as const;
 
@@ -842,8 +843,10 @@ Deno.test("U4.5 r1 (+): fix hints follow ARCHITECTURE 5.1 from the matching rule
   const r = await ok(csv(HAPPY_ROWS), await checkStore());
   // FortiOS 7.2.5 against ">= 7.2.0 and <= 7.2.14": inclusive bound, later_than.
   assert.deepEqual(byLine(r, 2).items[0].fix, { kind: "later_than", version: "7.2.14" });
-  // SMA1000 12.4.3-03300 against 12.4.3-03245 .. 12.4.3-03434 inclusive.
-  assert.deepEqual(byLine(r, 6).items[0].fix, { kind: "later_than", version: "12.4.3-03434" });
+  // SMA1000 12.4.3-03300 against 12.4.3-03245 .. 12.4.3-03434 inclusive, default unknown: 12.4.3-03435 is
+  // not_listed (line 7's kind, D-21), so the record does not say it is fixed and there is no hint.
+  assert.equal(byLine(r, 6).items[0].verdict, "affected");
+  assert.equal(byLine(r, 6).items[0].fix, null);
   // Not affected, not listed and unverified items carry no hint.
   for (const line of [3, 5, 7, 9]) assert.equal(byLine(r, line).items[0].fix, null, `line ${line}`);
 });
@@ -885,6 +888,45 @@ Deno.test("U4.5 r2 (-): a hint is given only when the matcher calls the hinted v
   const d = byLine(await ok(FORTIOS_725, dflt), 2).items[0];
   assert.equal(d.verdict, "affected");
   assert.equal(d.fix, null, "7.2.15 is affected by default");
+});
+
+Deno.test("ORC-4 (-): a no-default Cisco lessThan entry gives no first_fixed hint, its bound being not_listed", async () => {
+  // Real record CVE-2020-3452 (ASA, packages/matcher/fixtures/u2-10d-cves.json): "< 9.14.1.10" and five
+  // lower trains, no defaultStatus. 9.14.1.5 is affected; 9.14.1.10 is not_listed (D-21), not fixed.
+  const root = new URL("../../../", import.meta.url);
+  const records = JSON.parse(await Deno.readTextFile(new URL("packages/matcher/fixtures/u2-10d-cves.json", root)));
+  const rec = records.find((x: Json) => x.id === "CVE-2020-3452");
+  const real = JSON.parse(await Deno.readTextFile(new URL("catalog/vendors/cisco.json", root)));
+  const asa = real.products.find((p: Json) => p.slug === "cisco-secure-firewall-adaptive-security-appliance-asa-software");
+  const e = normalizeEntry(rec.affected[0]);
+  assert.equal(e.defaultStatus, "unknown");
+  const file = {
+    schema_version: "1.0",
+    coverage: { since: "2024-01-01", plus_kev: true },
+    vendor: "cisco",
+    cves: [{ id: rec.id, state: "published", entries: [{ product: asa.slug, product_raw: rec.affected[0].product, default_status: e.defaultStatus, platforms: [], rules: e.rules }] }],
+    unmapped_products: [],
+  };
+  const bytes = encode(file);
+  const entry = await entryFor("vendor", "cisco", bytes);
+  const store = await checkStore({
+    catalog: (c) =>
+      c.vendors.push({
+        slug: "cisco",
+        name: "Cisco",
+        profile: real.vendor.profile,
+        products: [{ slug: asa.slug, name: asa.name, kind: null, version_pattern: asa.version_pattern, platforms: [], aliases: asa.aliases }],
+        out_of_scope: [],
+      }),
+    index: (i) => i.files.push(entry),
+  });
+  store.write(entry.path, bytes);
+  const r = await ok(csv([HEADER, `Acme,asa-01,Cisco,${rec.affected[0].product},9.14.1.5,,,`, `Acme,asa-02,Cisco,${rec.affected[0].product},9.14.1.10,,,`]), store);
+  assert.deepEqual(
+    byLine(r, 2).items.map((i) => [i.cve, i.verdict, i.fix]),
+    [["CVE-2020-3452", "affected", null]],
+  );
+  assert.equal(byLine(r, 3).items[0].verdict, "not_listed", "the bound itself is not_listed, so it is no fix");
 });
 
 Deno.test("U4.5 r1 (-): a writer error never reaches the command's output (rule 3)", async () => {
