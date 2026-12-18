@@ -7,15 +7,14 @@
 // signals, condition, vendor text (section 6, after the texts file), quote blocks (U6.10), links.
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useParams } from "react-router";
-import { deviceEol } from "../../../../packages/cli/src/eol.ts";
 import { readCatalog, staleWarning, UNMAPPED_DEVICE_REASON, UNMAPPED_REASON } from "../check.ts";
 import { buildCveIndex, type CveIndex, lookupCve, parseCveId } from "../cve-data.ts";
 import { useData } from "../data.tsx";
 import type { SyncResult } from "../sync.ts";
-import { Affected, type ProductBlock, type VendorBlock } from "../templates/affected.tsx";
+import { Affected, eolOf, type ProductBlock, type VendorBlock } from "../templates/affected.tsx";
 import { escapeVisible, ROUTE_MAX } from "../templates/escape.ts";
 import { type ExtraLink, Links, linkUrl, NvdLink } from "../templates/links.tsx";
-import { asEntry, namedVersions, unreadableReason } from "../templates/rules.ts";
+import { asEntry, unreadableReason } from "../templates/rules.ts";
 import { Title, withdrawnLine } from "../templates/title.tsx";
 
 type Obj = Record<string, unknown>;
@@ -145,6 +144,7 @@ function pageModel(result: Ok, index: CveIndex, id: string): PageModel {
         entries: entries.map((e) => asEntry(e, slug, profile)),
         pattern: product?.pattern ?? null,
         unverified,
+        eol: [],
       });
     }
     blocks.push({
@@ -156,7 +156,7 @@ function pageModel(result: Ok, index: CveIndex, id: string): PageModel {
     });
   }
 
-  // Links, for the products still readable.
+  // End-of-life lines and links, for the products still readable.
   const extra: ExtraLink[] = [];
   const addLink = (label: string, url: unknown) => {
     const ok = linkUrl(url);
@@ -171,7 +171,9 @@ function pageModel(result: Ok, index: CveIndex, id: string): PageModel {
       const rawProduct = rawVendor?.products;
       const rp = Array.isArray(rawProduct) ? rawProduct.find((x) => isObj(x) && x.slug === p.slug) : undefined;
       if (isObj(rp)) addLink(`Upgrade information for ${p.name}`, rp.upgrade_url);
-      for (const v of namedVersions(p.entries)) addLink(`End-of-life source for ${p.name}`, deviceEol(result.catalog, b.vendor, p.slug, v, today, 0).source_url);
+      const eol = eolOf(result.catalog, b.vendor, p.slug, p.entries, today);
+      p.eol = eol.lines;
+      for (const url of eol.sources) addLink(`End-of-life source for ${p.name}`, url);
     }
     if (rawVendor && b.products.some((p) => p.unverified === null)) addLink(`Hardware end of life for ${b.vendorName}`, rawVendor.hardware_eol_url);
   }
@@ -347,7 +349,7 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
         }
       />
       <ReservedSlot />
-      <Affected id={id} cve={first ?? {}} catalog={result.catalog} blocks={blocks} />
+      <Affected id={id} cve={first ?? {}} blocks={blocks} />
       {/* Section 6, vendor text, comes here once the texts file is published (U6.11). */}
       {/* U6.10's quote blocks mount here. */}
       <Links id={id} cve={first} extra={model.extra} />
