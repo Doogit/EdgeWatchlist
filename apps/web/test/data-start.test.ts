@@ -187,6 +187,8 @@ async function mountApp(hash: string) {
   return { urls, nav, unmount, text: () => container.textContent, hash: () => location.hash, historyLength: history };
 }
 
+const indexFetches = (urls: string[]) => urls.filter((u) => u.endsWith("/v1/index.json")).length;
+
 test("F2 (-) the home page and a not-found route start no sync and fetch nothing", async () => {
   const app = await mountApp("#/");
   try {
@@ -195,6 +197,24 @@ test("F2 (-) the home page and a not-found route start no sync and fetch nothing
     await app.nav("/no-such-page");
     assert.match(app.text(), /Page not found/, "the not-found route rendered");
     assert.deepEqual(app.urls, [], "a not-found route fetched nothing");
+  } finally {
+    await app.unmount();
+  }
+});
+
+test("F2 (+) the first data reader starts exactly one sync, kept across /check, /cve/:id and back", async () => {
+  const app = await mountApp("#/");
+  try {
+    assert.equal(indexFetches(app.urls), 0, "nothing before a data reader is open");
+    await app.nav("/check");
+    assert.equal(indexFetches(app.urls), 1, "/check started the one sync");
+    await app.nav("/cve/CVE-2026-104286");
+    assert.match(app.text(), /CVE-2026-104286/, "the CVE page rendered");
+    await app.nav("/check");
+    await app.nav("/");
+    await app.nav("/cve/CVE-2026-104286");
+    assert.equal(indexFetches(app.urls), 1, "moving between routes started no second sync");
+    for (const u of app.urls) assert.ok(!u.toLowerCase().includes("cve-2026-104286"), u);
   } finally {
     await app.unmount();
   }

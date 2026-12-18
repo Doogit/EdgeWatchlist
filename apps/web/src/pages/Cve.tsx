@@ -8,14 +8,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useParams } from "react-router";
 import { readCatalog, staleWarning, UNMAPPED_DEVICE_REASON, UNMAPPED_REASON } from "../check.ts";
-import { buildCveIndex, type CveIndex, lookupCve, parseCveId } from "../cve-data.ts";
+import { buildCveIndex, type CveIndex, lookupCve, parseCveId, readSignalsTable } from "../cve-data.ts";
 import { useData } from "../data.tsx";
 import type { SyncResult } from "../sync.ts";
 import { Affected, eolOf, type ProductBlock, type VendorBlock } from "../templates/affected.tsx";
+import { Condition } from "../templates/condition.tsx";
 import { escapeVisible, ROUTE_MAX } from "../templates/escape.ts";
 import { Fix } from "../templates/fix.tsx";
 import { type ExtraLink, Links, linkUrl, NvdLink } from "../templates/links.tsx";
 import { asEntry, fixLines, MAX_PROBE_WORK, probeWork, unreadableReason } from "../templates/rules.ts";
+import { Signals, type SignalsInput } from "../templates/signals.tsx";
 import { Title, withdrawnLine } from "../templates/title.tsx";
 
 type Obj = Record<string, unknown>;
@@ -68,6 +70,7 @@ type PageModel =
       blocks: VendorBlock[];
       extra: ExtraLink[];
       otherUnchecked: string[];
+      hasEntries: boolean;
     };
 
 /**
@@ -201,6 +204,7 @@ function pageModel(result: Ok, index: CveIndex, id: string, today: string): Page
     blocks,
     extra,
     otherUnchecked: uncheckedSlugs.filter((v) => !vendorSlugs.includes(v)).map((v) => escapeVisible(v, ROUTE_MAX)),
+    hasEntries: blocks.some((b) => b.products.length > 0),
   };
 }
 
@@ -208,6 +212,7 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
   const { load, retry, cancel } = useData();
   const result = load.state === "done" ? load.result : null;
   const index = useMemo(() => (result ? buildCveIndex(result) : null), [result]);
+  const signals = useMemo(() => (result?.ok ? readSignalsTable(result.signals) : null), [result]);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setTick((n) => n + 1), RECHECK_MS);
@@ -343,6 +348,11 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
   }
 
   const { first, blocks, otherUnchecked } = model;
+  let signalsInput: SignalsInput = { state: "unavailable" };
+  if (model.hasEntries && signals?.ok) {
+    const e = signals.byId.get(id);
+    signalsInput = e === undefined ? { state: "none" } : e === "conflict" ? { state: "unavailable" } : { state: "entry", entry: e };
+  }
 
   return (
     <>
@@ -367,6 +377,8 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
       <ReservedSlot />
       <Affected id={id} cve={first ?? {}} blocks={blocks} />
       <Fix blocks={blocks} />
+      <Signals input={signalsInput} dataDate={String(dataDate)} />
+      <Condition cve={first ?? {}} />
       {/* Section 6, vendor text, comes here once the texts file is published (U6.11). */}
       {/* U6.10's quote blocks mount here. */}
       <Links id={id} cve={first} extra={model.extra} />
