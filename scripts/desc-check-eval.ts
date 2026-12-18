@@ -88,7 +88,8 @@ export interface ReadRecord {
 }
 
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-const INVALID_DATE = "invalid-date"; // printed in place of a fetched date that is not an ISO_INSTANT
+const MAX_DATE_CHARS = 40; // ingest-cves parse.ts normalizeUpstreamAt: a date over 40 characters is unparseable
+const INVALID_DATE ="invalid-date"; // printed in place of a fetched date that is not an ISO_INSTANT
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 function nameVariants(name: string): string[] {
@@ -205,7 +206,7 @@ function readRecord(record: unknown): ReadRecord | null {
   if (Array.isArray(c.affected) && c.affected.length > LIMITS.maxAffectedEntries) return null;
   const pm = isObj(c.providerMetadata) ? c.providerMetadata : {};
   // A non-ISO string can never equal a valid ack's cna_date (validateDescAcks), so the marker gives the same outcome.
-  const cnaDate = typeof pm.dateUpdated === "string" ? (ISO_INSTANT.test(pm.dateUpdated) ? pm.dateUpdated : INVALID_DATE) : null;
+  const cnaDate = typeof pm.dateUpdated === "string" ? (pm.dateUpdated.length <= MAX_DATE_CHARS && ISO_INSTANT.test(pm.dateUpdated) ? pm.dateUpdated : INVALID_DATE) : null;
   const ds = Array.isArray(c.descriptions) ? c.descriptions.filter(isObj) : [];
   const en = ds.find((d) => /^en/i.test(typeof d.lang === "string" ? d.lang : "")) ?? ds[0];
   // A slice can share the full string's memory: split and join make a fresh copy of the cut.
