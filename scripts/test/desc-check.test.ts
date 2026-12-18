@@ -35,12 +35,9 @@ import {
   parseDescription,
   type RunDeps,
   runDescCheck,
+  readRecord,
   validateDescAcks,
 } from "../desc-check.ts";
-import * as descCheck from "../desc-check.ts";
-
-// Review r2: readRecord is the trimmed read of one record that the run keeps per CVE id.
-const readRecord = (r: unknown): unknown => (descCheck as unknown as { readRecord: (r: unknown) => unknown }).readRecord(r);
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FIX = join(ROOT, "scripts/test/fixtures/desc-check");

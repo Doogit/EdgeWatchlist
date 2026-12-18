@@ -321,11 +321,12 @@ interface DataRange extends Span {
   status: "affected" | "unaffected" | "unknown";
   exact?: boolean;
 }
+// One CNA `affected` item as kept after the read: its product string, whether defaultStatus is "affected", and each
+// version item already read (null = unparsed).
 interface CnaItem {
-  vendor: string;
   product: string;
-  defaultStatus: unknown;
-  versions: unknown[];
+  defAffected: boolean;
+  ranges: Array<DataRange | null>;
 }
 const EARLIER = /\s*(?:and|or)\s+(?:earlier|older|below|prior|lower)(?:\s+versions?)?\s*$/i;
 function dataItem(item: unknown): DataRange | null {
@@ -386,9 +387,8 @@ interface Data {
 function buildData(items: readonly CnaItem[]): Data {
   const out: Data = { ranges: [], unparsed: 0, defAffected: false, exactOnly: true };
   for (const a of items) {
-    if (a.defaultStatus === "affected") out.defAffected = true;
-    for (const it of a.versions) {
-      const r = dataItem(it);
+    if (a.defAffected) out.defAffected = true;
+    for (const r of a.ranges) {
       if (!r) {
         out.unparsed++;
         continue;
@@ -564,14 +564,15 @@ const STOP =
   /\b(?:may allow|allows?|could allow|might allow|permits?|enables?|which (?:could|may|allows?)|contains?|is vulnerable|are vulnerable|uses|via|when|if exploited)\b/i;
 
 // ---------- one record ----------
-interface ReadRecord {
+export interface ReadRecord {
   id: string;
   cnaDate: string | null;
-  description: string;
+  description: string; // the English description cut to DESC_MAX_CHARS + 1 characters (enough to tell it was cut)
   affected: CnaItem[];
 }
-// The record's CNA parts, or null when it is not a usable published record (fetch-class problem).
-function readRecord(record: unknown): ReadRecord | null {
+// The record's CNA parts, or null when it is not a usable published record (fetch-class problem). This trimmed read
+// is all the run keeps per CVE: it holds no reference into the parsed record, so the record can be freed at once.
+export function readRecord(record: unknown): ReadRecord | null {
   if (!isObj(record) || !isObj(record.cveMetadata) || !isObj(record.containers)) return null;
   const meta = record.cveMetadata;
   if (meta.state !== "PUBLISHED" || typeof meta.cveId !== "string") return null;
@@ -582,15 +583,15 @@ function readRecord(record: unknown): ReadRecord | null {
   const cnaDate = typeof pm.dateUpdated === "string" ? pm.dateUpdated : null;
   const ds = Array.isArray(c.descriptions) ? c.descriptions.filter(isObj) : [];
   const en = ds.find((d) => /^en/i.test(typeof d.lang === "string" ? d.lang : "")) ?? ds[0];
-  const description = en && typeof en.value === "string" ? en.value : "";
+  // A slice can share the full string's memory: split and join make a fresh copy of the cut.
+  const description = en && typeof en.value === "string" ? en.value.slice(0, DESC_MAX_CHARS + 1).split("").join("") : "";
   const affected: CnaItem[] = (Array.isArray(c.affected) ? c.affected : [])
     .filter(isObj)
     .filter((a) => !(typeof a.product === "string" && a.product.length > AFFECTED_MAX_CHARS)) // over the cap: skipped
     .map((a) => ({
-      vendor: typeof a.vendor === "string" ? a.vendor : "",
       product: typeof a.product === "string" ? a.product : "",
-      defaultStatus: a.defaultStatus,
-      versions: Array.isArray(a.versions) ? a.versions : [],
+      defAffected: a.defaultStatus === "affected",
+      ranges: (Array.isArray(a.versions) ? a.versions : []).map(dataItem),
     }));
   return { id: meta.cveId, cnaDate, description, affected };
 }
@@ -608,11 +609,14 @@ const sortPoints = (pts: VersionTokens[]): string[] => {
 };
 
 export function evaluateRecord(input: EvaluateInput): PairResult[] {
+  return evaluateRead(input, readRecord(input.record));
+}
+
+function evaluateRead(input: Omit<EvaluateInput, "record">, rec: ReadRecord | null): PairResult[] {
   const { vendor, catalog, published, acks } = input;
   const patterned = new Set(catalog.products.filter(isPatterned).map((p) => p.slug));
   const entryProducts = new Set(published.entries.map((e) => e.product));
   const pairs = [...entryProducts].filter((p) => patterned.has(p)).sort();
-  const rec = readRecord(input.record);
   const base = (product: string) => ({
     cve: published.id,
     vendor,
@@ -1025,7 +1029,7 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
     lines.push(`fetch cap: ${ids.length} cvelistV5 records to fetch, over ${FETCH_CAP}`);
     fail("fetch-cap");
   } else {
-    const records = new Map<string, unknown>(); // id -> record, or undefined when not read
+    const records = new Map<string, ReadRecord>(); // id -> the trimmed read, absent when not read
     let failed = 0;
     let next = 0;
     const worker = async () => {
@@ -1034,7 +1038,7 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
         const got = await fetchBytes(deps.fetch, cvelistUrl(id), MAX_RECORD_BYTES, deps.fetchTimeoutMs);
         const rec = got.ok ? parseJson(got.bytes) : undefined;
         const read = rec === undefined ? null : readRecord(rec);
-        if (read && read.id === id) records.set(id, rec);
+        if (read && read.id === id) records.set(id, read); // never the parsed record
         else failed++;
       }
     };
@@ -1042,7 +1046,7 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
     if (failed > MAX_FETCH_FAILURES) fail("cvelist-fetch");
     for (const { vendor, cve } of toFetch) {
       const cat = catalogOf.get(vendor) as CatalogVendor;
-      results.push(...evaluateRecord({ vendor, record: records.get(cve.id) ?? null, catalog: cat, published: cve, acks }));
+      results.push(...evaluateRead({ vendor, catalog: cat, published: cve, acks }, records.get(cve.id) ?? null));
     }
   }
 
