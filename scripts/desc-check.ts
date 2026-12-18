@@ -23,8 +23,9 @@
 //   regex, an item whose product string is over AFFECTED_MAX_CHARS is skipped, and a version item with a version,
 //   lessThan or lessThanOrEqual string over it is unparsed. Order:
 //     1. the pair has a catalog `unverified_overrides` row          -> override
-//     2. no CNA item maps to the published product                 -> not_covered: mapping
-//     3. the description parsed to nothing                         -> not_covered: truncated if cut, else
+//     2. no CNA item maps to the published product, or any item's
+//        product string is over AFFECTED_MAX_CHARS                 -> not_covered: mapping
+//     3. the description parsed to nothing, or to no point to test  -> not_covered: truncated if cut, else
 //                                                                     no_version_in_description
 //     4. every mapped data item is unparsed                         -> not_covered: data_unparsed
 //     5. one or more type-A points (description versions the data does not cover):
@@ -50,7 +51,7 @@
 //   list, published-file problem, fetch cap or too many fetch failures; else 0.
 //   Lines: `<result> <CVE> <vendor>/<product> <points comma-joined or -> src=cvelistV5@<cna_date> published@<updated_at>`
 //   (not_covered lines put `not_covered:<reason>` as the result; a point that is not all digits and dots prints as
-//   `non-numeric`), plus `ack void (record changed) ...`,
+//   `non-numeric`; a date that is not an ISO-8601 timestamp prints as `invalid-date`), plus `ack void (record changed) ...`,
 //   `ack unused ...`, `pending publish ...` and `override fail ...` lines. Every printed field goes through
 //   ops-check's sanitize. No description, `affected` text or ack note is ever printed. `summary` is markdown with
 //   per-vendor counts of each result and reason, and names each failing class.
@@ -235,6 +236,7 @@ export interface RunResult {
 const CVE_ID = /^CVE-(\d{4})-(\d{4,})$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const INVALID_DATE = "invalid-date"; // printed in place of a fetched date that is not an ISO_INSTANT
 const DAY_MS = 86_400_000;
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
@@ -566,9 +568,10 @@ const STOP =
 // ---------- one record ----------
 export interface ReadRecord {
   id: string;
-  cnaDate: string | null;
+  cnaDate: string | null; // INVALID_DATE when the record's string is not an ISO-8601 timestamp
   description: string; // the English description cut to DESC_MAX_CHARS + 1 characters (enough to tell it was cut)
-  affected: CnaItem[];
+  affected: CnaItem[]; // items with a product string over AFFECTED_MAX_CHARS left out
+  overCapName: boolean; // an item's product string was over AFFECTED_MAX_CHARS
 }
 // The record's CNA parts, or null when it is not a usable published record (fetch-class problem). This trimmed read
 // is all the run keeps per CVE: it holds no reference into the parsed record, so the record can be freed at once.
@@ -580,20 +583,23 @@ export function readRecord(record: unknown): ReadRecord | null {
   if (!isObj(c)) return null;
   if (Array.isArray(c.affected) && c.affected.length > MAX_AFFECTED_ENTRIES) return null;
   const pm = isObj(c.providerMetadata) ? c.providerMetadata : {};
-  const cnaDate = typeof pm.dateUpdated === "string" ? pm.dateUpdated : null;
+  // A non-ISO string can never equal a valid ack's cna_date (validateDescAcks), so keeping the marker in its place
+  // gives the same ack outcome as comparing the raw string.
+  const cnaDate = typeof pm.dateUpdated === "string" ? (ISO_INSTANT.test(pm.dateUpdated) ? pm.dateUpdated : INVALID_DATE) : null;
   const ds = Array.isArray(c.descriptions) ? c.descriptions.filter(isObj) : [];
   const en = ds.find((d) => /^en/i.test(typeof d.lang === "string" ? d.lang : "")) ?? ds[0];
   // A slice can share the full string's memory: split and join make a fresh copy of the cut.
   const description = en && typeof en.value === "string" ? en.value.slice(0, DESC_MAX_CHARS + 1).split("").join("") : "";
-  const affected: CnaItem[] = (Array.isArray(c.affected) ? c.affected : [])
-    .filter(isObj)
-    .filter((a) => !(typeof a.product === "string" && a.product.length > AFFECTED_MAX_CHARS)) // over the cap: skipped
+  const items = (Array.isArray(c.affected) ? c.affected : []).filter(isObj);
+  const overCap = (a: Record<string, unknown>) => typeof a.product === "string" && a.product.length > AFFECTED_MAX_CHARS;
+  const affected: CnaItem[] = items
+    .filter((a) => !overCap(a)) // over the cap: never run through a regex
     .map((a) => ({
       product: typeof a.product === "string" ? a.product : "",
       defAffected: a.defaultStatus === "affected",
       ranges: (Array.isArray(a.versions) ? a.versions : []).map(dataItem),
     }));
-  return { id: meta.cveId, cnaDate, description, affected };
+  return { id: meta.cveId, cnaDate, description, affected, overCapName: items.some(overCap) };
 }
 
 const aliasKey = (s: string): string => s.trim().toLowerCase();
@@ -631,6 +637,10 @@ function evaluateRead(input: Omit<EvaluateInput, "record">, rec: ReadRecord | nu
   const overridden = new Set(
     (catalog.unverified_overrides ?? []).filter((r) => r.cve_id === published.id).flatMap((r) => r.products),
   );
+  // An over-cap product name cannot bound description segments: no pair is evaluated (an override row still shows).
+  if (rec.overCapName) {
+    return pairs.map((p): PairResult => (overridden.has(p) ? { ...base(p), result: "override" } : { ...base(p), result: "not_covered", reason: "mapping" }));
+  }
   // CNA product string -> slug, by the hosted alias key; only slugs among the published entry products.
   const aliasToSlug = new Map<string, string>();
   for (const p of catalog.products) {
@@ -721,6 +731,7 @@ function typeAPoints(
   if (data.unparsed && !data.ranges.length) return "data_unparsed";
   const out: VersionTokens[] = [];
   const seen = new Set<string>();
+  let tested = false; // some description point was compared with the data
   for (const it of items) {
     const lo = it.lo;
     if (
@@ -732,6 +743,7 @@ function typeAPoints(
     for (const pt of testPoints(it)) {
       // exact-only data: a derived point (a predecessor) of a non-exact item is parser noise
       if (data.exactOnly && it.kind !== "exact" && it.kind !== "range" && pt !== it.hi && pt !== it.lo) continue;
+      tested = true;
       if (dataCovers(data, pt) || seen.has(vstr(pt))) continue;
       seen.add(vstr(pt));
       // Every type-A point flags (spec: "flag: one or more type-A points"; panel 2: train-start points are triaged,
@@ -739,6 +751,9 @@ function typeAPoints(
       out.push(pt);
     }
   }
+  // Items that gave no point to compare (a lone "fixed in 7.2.0", an exact version skipped by the prefix rule)
+  // compared nothing: "no_items", never clean.
+  if (!tested) return "no_items";
   return sortPoints(out);
 }
 
@@ -936,12 +951,14 @@ async function readPublished(f: FetchLike, problems: string[]): Promise<Publishe
 }
 
 const S = (s: string | null | undefined): string => (s == null || s === "" ? "-" : sanitize(s).replace(/ /g, "_"));
+// A fetched date prints only in an ISO-8601 timestamp shape, else as INVALID_DATE.
+const D = (s: string | null | undefined): string => (s == null || s === "" ? "-" : ISO_INSTANT.test(s) ? S(s) : INVALID_DATE);
 const resultLabel = (r: PairResult): string => (r.result === "not_covered" ? `not_covered:${r.reason}` : r.result);
 function pairLine(r: PairResult): string {
   // A point can carry letters from the description ("7.2.0-some-words"): only all-numeric points are printed.
   const pts = r.points.length ? r.points.map((p) => (/^\d+(?:\.\d+)*$/.test(p) ? p : "non-numeric")).join(",") : "-";
   return (
-    `${resultLabel(r)} ${S(r.cve)} ${S(r.vendor)}/${S(r.product)} ${pts} src=cvelistV5@${S(r.cnaDate)} published@${S(r.publishedUpdatedAt)}` +
+    `${resultLabel(r)} ${S(r.cve)} ${S(r.vendor)}/${S(r.product)} ${pts} src=cvelistV5@${D(r.cnaDate)} published@${D(r.publishedUpdatedAt)}` +
     (r.truncated ? " truncated" : "")
   );
 }
@@ -1055,7 +1072,7 @@ export async function runDescCheck(deps: RunDeps): Promise<RunResult> {
     if (r.result === "flag") fail("flag");
     if (r.ack === "void") {
       warns.void++;
-      lines.push(`ack void (record changed) ${S(r.cve)} ${S(r.vendor)}/${S(r.product)} src=cvelistV5@${S(r.cnaDate)}`);
+      lines.push(`ack void (record changed) ${S(r.cve)} ${S(r.vendor)}/${S(r.product)} src=cvelistV5@${D(r.cnaDate)}`);
     }
   }
   for (const a of acks) {
