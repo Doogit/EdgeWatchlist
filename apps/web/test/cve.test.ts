@@ -853,14 +853,20 @@ test("R5-2 (-) 10 products with 500 named trains, each row with its own source: 
   // (`extra.some`) visits about 12.5 million for 5000 links; with a set lookup the rest of the render visits
   // about 20 per link.
   let visits = 0;
-  const scans = ["some", "find", "findIndex"] as const;
+  // A hand-written `for` loop over the list cannot be counted this way (a known limit; wall-clock was dropped as flaky).
+  const scans = ["some", "find", "findIndex", "includes", "indexOf", "lastIndexOf", "filter", "every"] as const;
   const saved = scans.map((m) => Array.prototype[m]);
   for (const [i, m] of scans.entries()) {
     const orig = saved[i] as (this: unknown[], f: (...a: unknown[]) => unknown, t?: unknown) => unknown;
+    const byValue = m === "includes" || m === "indexOf" || m === "lastIndexOf";
     Object.defineProperty(Array.prototype, m, {
       configurable: true,
       writable: true,
       value(this: unknown[], f: (...a: unknown[]) => unknown, t?: unknown) {
+        if (byValue) {
+          visits += this.length; // upper bound: a value search may stop early
+          return (orig as (this: unknown[], ...a: unknown[]) => unknown).apply(this, [f, t]);
+        }
         return orig.call(this, (...a: unknown[]) => {
           visits++;
           return f.apply(t, a);
@@ -875,7 +881,7 @@ test("R5-2 (-) 10 products with 500 named trains, each row with its own source: 
     for (const [i, m] of scans.entries()) Object.defineProperty(Array.prototype, m, { configurable: true, writable: true, value: saved[i] });
   }
   assert.equal(count(html, "End-of-life source for "), 5000);
-  assert.ok(visits < 100 * 5000,`array scans visited ${visits} elements for 5000 links`);
+  assert.ok(visits < 100 * 5000, `array scans visited ${visits} elements for 5000 links`);
   assert.ok(hasAnchor(html, "https://s.example/9/14.99.0"));
 });
 
