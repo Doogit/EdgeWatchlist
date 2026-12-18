@@ -135,7 +135,7 @@ const FORM = "is not in a form this version reads";
 // Published data is checked before use: a value this version does not know, or a field in a form it
 // does not read, makes the whole entry `unverified` for every device (D-47). The generic-profile
 // fallback is server-side only (normalizeEntry); here an unknown profile id is not guessed.
-function unknownIn(entry: unknown): string | undefined {
+export function unknownIn(entry: unknown): string | undefined {
   if (!isObject(entry)) return `a published entry ${FORM}`;
   if (!has(PROFILE_IDS, entry.profile)) return `vendor profile ${show(entry.profile)} is not known to this version`;
   if (!has(STATUSES, entry.defaultStatus)) return `default status ${show(entry.defaultStatus)} is not known to this version`;
