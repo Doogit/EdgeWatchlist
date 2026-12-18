@@ -214,6 +214,25 @@ const overrideRows = () => fortinetCatalog().unverified_overrides ?? [];
 // ---------------------------------------------------------------------------------------------------------------
 // Fixtures
 
+test("fixtures: every override row's CVE, the typo, parser-noise, QNAP and no-version records are present", () => {
+  for (const row of overrideRows()) assert.ok(RECORD_IDS.includes(row.cve_id), `${row.cve_id} record fixture`);
+  assert.equal(overrideRows().length, 20);
+  for (const id of ["CVE-2024-35278", "CVE-2023-39300", "CVE-2024-47570", "CVE-2023-44253", "CVE-2019-5591"]) {
+    assert.ok(RECORD_IDS.includes(id), `${id} record fixture`);
+  }
+  assert.doesNotMatch(enDesc(record("CVE-2019-5591")), /\d+\.\d+/, "CVE-2019-5591's description names no version");
+  const readme = text(join(FIX, "README.md"));
+  for (const id of RECORD_IDS) assert.ok(readme.includes(id), `README lists ${id}`);
+});
+
+test("fixtures: the published vendor files validate against every vendor 1.x schema", () => {
+  const schemas = readdirSync(join(ROOT, "schemas/v1")).filter((f) => /^vendor\.1\.\d+\.schema\.json$/.test(f));
+  assert.ok(schemas.includes("vendor.1.1.schema.json"));
+  for (const v of PUB_VENDORS) {
+    for (const s of schemas) assert.deepEqual(validate(join(ROOT, "schemas/v1", s), published(v)), [], `${v} vs ${s}`);
+  }
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // Small pure helpers
 
@@ -859,6 +878,13 @@ function makeWorld(o: WorldOpts = {}): World {
 }
 const outputText = (r: { lines: string[]; summary: string }): string => `${r.lines.join("\n")}\n${r.summary}`;
 const results = (r: { results: PairResult[] }, cve: string) => r.results.filter((x) => x.cve === cve);
+
+test("fixtures: the fake index validates against every index 1.x schema", () => {
+  const index = JSON.parse(buildIndex(Object.fromEntries(PUB_VENDORS.map((v) => [v, publishedText(v)]))));
+  for (const s of readdirSync(join(ROOT, "schemas/v1")).filter((f) => /^index\.1\.\d+\.schema\.json$/.test(f))) {
+    assert.deepEqual(validate(join(ROOT, "schemas/v1", s), index), [], s);
+  }
+});
 
 test("(+) run: all overrides published and every scan flag acked -> exit 0 with every pair accounted for", async () => {
   const w = makeWorld();
