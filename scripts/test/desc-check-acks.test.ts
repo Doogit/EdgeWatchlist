@@ -49,6 +49,12 @@ test("(-) acks: a malformed ack list is rejected, one case at a time", () => {
     "blank note": [{ ...good, note: "   " }],
     "two-line note": [{ ...good, note: "NVD agrees\nwith the data" }],
     "line separator in note": [{ ...good, note: "one\u2028two" }],
+    "DEL in note": [{ ...good, note: "one\u007ftwo" }],
+    "NEL in note": [{ ...good, note: "one\u0085two" }],
+    "paragraph separator in note": [{ ...good, note: "one\u2029two" }],
+    "impossible date": [{ ...good, cna_date: "2025-13-45T99:99:99.000Z" }],
+    "offset date": [{ ...good, cna_date: "2025-01-14T14:09:45.115+00:00" }],
+    "no milliseconds": [{ ...good, cna_date: "2025-01-14T14:09:45Z" }],
     "long note": [{ ...good, note: "x".repeat(201) }],
     "unknown field": [{ ...good, extra: 1 }],
     "missing field": [{ cve: good.cve, product: good.product, reason: good.reason, note: good.note }],
@@ -109,6 +115,26 @@ test("output: an ack that no pair used warns `ack unused`; a used one does not",
   assert.equal(unused.lines[1], "ack unused CVE-2019-6697 fortios (wider wording)");
 });
 
+test("(-) output: ack void and ack unused lines sanitise every field and print an invalid date as `invalid-date`", () => {
+  const r = pair({ cve: "CVE-9\n\u0007 <b>", vendor: "ven\ndor <i>", product: "pro\u0007 duct\u007fx", cnaDate: "invalid-date", ack: "void" });
+  const { lines } = resultLines([r], [ack()]);
+  assert.equal(lines[1], "ack void (record changed) CVE-9___<b> ven_dor_<i>/pro__duct_x src=cvelistV5@invalid-date");
+  assert.equal(lines[2], "ack unused CVE-2024-35278 fortiportal (description typo)");
+  assert.ok(pairLine(r).startsWith("flag CVE-9___<b> ven_dor_<i>/pro__duct_x "), pairLine(r));
+  const bad = lines.join("").split("").filter((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f);
+  assert.deepEqual(bad, []);
+});
+
+test("(-) output: `ack unused` needs both the cve and the product to match a used pair", () => {
+  const results = [pair({ result: "acked", ack: "used" })];
+  const otherProduct = resultLines(results, [ack({ product: "fortios" })]);
+  assert.equal(otherProduct.unused, 1);
+  assert.equal(otherProduct.lines[1], "ack unused CVE-2024-35278 fortios (description typo)");
+  const otherCve = resultLines(results, [ack({ cve: "CVE-2019-6697" })]);
+  assert.equal(otherCve.unused, 1);
+  assert.equal(otherCve.lines[1], "ack unused CVE-2019-6697 fortiportal (description typo)");
+});
+
 test("(-) output: no ack note and no description text appears in any line", () => {
   const note = "private note text zq9";
   const results = [pair({ ack: "void" }), pair({ product: "fortios", points: ["7.2.0-zq9desc"] })];
@@ -121,11 +147,11 @@ test("(-) output: no ack note and no description text appears in any line", () =
 // ---------- count table ----------
 test("output: countTable has one row per vendor with the count of each result and reason", () => {
   const results = [
+    pair({ vendor: "qnap", result: "acked" }),
     pair(),
     pair({ product: "fortios" }),
     pair({ result: "clean", points: [] }),
     pair({ result: "not_covered", reason: "fetch", points: [] }),
-    pair({ vendor: "qnap", result: "acked" }),
   ];
   const cols = "flag | override | acked | clean | not_covered:no_parser | not_covered:no_version_in_description | not_covered:mapping | not_covered:data_unparsed | not_covered:fetch | not_covered:truncated";
   assert.deepEqual(countTable(results), [
@@ -134,4 +160,10 @@ test("output: countTable has one row per vendor with the count of each result an
     "| fortinet | 2 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 0 |",
     "| qnap | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |",
   ]);
+});
+
+test("(-) output: countTable sanitises a vendor name; an empty date on a pair prints as `-`", () => {
+  const rows = countTable([pair({ vendor: "for\ntinet" })]);
+  assert.equal(rows[2], "| for_tinet | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |");
+  assert.equal(pairLine(pair({ cnaDate: "" })), `flag CVE-2024-35278 fortinet/fortiportal 7.2.8 src=cvelistV5@- published@${PUB}`);
 });
