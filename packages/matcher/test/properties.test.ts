@@ -8,9 +8,12 @@ import { compareVersions, isOrderable, normalizeForEquality } from "../src/compa
 import { evaluate } from "./any-version.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import { GENERIC, genericClean, PROFILES, profileFor, type Profile } from "../src/profiles.ts";
+import { OPEN_HEAD_PARSER } from "../src/types.ts";
+import { unreadExact } from "../src/evaluate.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, VerdictStatus } from "../src/types.ts";
 
-const SEED = 20261203;
+const SEED = Number(process.env.PROPERTY_SEED ?? 20261203); // PROPERTY_SEED: explore other seeds locally
+if (!Number.isInteger(SEED)) throw new Error(`PROPERTY_SEED must be an integer, got ${process.env.PROPERTY_SEED}`);
 const RUN = { seed: SEED, numRuns: 300 };
 
 // ---------------------------------------------------------------------------------------------
@@ -295,9 +298,12 @@ test("property: numeric versions order like integer tuples padded with zeros", (
 // Found while writing U2.14 and kept as a record, not a pass: with a letter suffix that is not a
 // pre-release tag, the order is not transitive ("1" < "1.zzz" < "1.0", yet "1" == "1.0"). isOrderable gates
 // every range comparison, but withinTrainSkip (U2.10e item 1) orders exact values that are not orderable, so the
-// verdict can depend on how a record spells one release ("3.3" or "3.3.0" beside "3.3.2" for an installed
-// "3.3 Patch 4": unverified or not_listed; both safe directions). The total-order
-// property above is narrowed to numeric and pre-release versions. Reported as a possible matcher bug.
+// verdict can depend on how a record spells a release. The "3.3" or "3.3.0" case (beside "3.3.2" for an installed
+// "3.3 Patch 4") is gone: a zero-padded release is also read as its short spelling, so both give unverified
+// (test/ise-padded-peer.test.ts). A patch on the padded spelling ("3.3.0 Patch 2") is not read so, and a one-part
+// train ("3.0.0" beside "3 Patch 2") gets no short spelling: those still depend on the spelling (both safe
+// directions). The total-order property above is narrowed to numeric and pre-release
+// versions. Reported as a possible matcher bug.
 // Marked todo, so it reports without failing the run; when it passes, drop the todo.
 test("regression record: compare is transitive across non pre-release letter suffixes", { todo: "possible matcher bug, reaches a verdict only through withinTrainSkip's spelling dependence" }, () => {
   const intransitive = compareVersions("1", "1.zzz") < 0 && compareVersions("1.zzz", "1.0") < 0 && compareVersions("1", "1.0") === 0;
@@ -349,12 +355,149 @@ test("property: padding a rule's bounds with .0 never changes a verdict, in ever
       caseFor(),
       ([e, { core, d }]) => {
         const v = d(core);
-        const pad = (s: Spec) => !placeholder(s);
-        assert.equal(verdictOf([toEntry(e, pad)], v), verdictOf([toEntry(e)], v), `${e.id}: ${v}`);
+        assertPaddedBoundsAgree(e, v);
       },
     ),
     RUN,
   );
+});
+
+// Bounds padding keeps the verdict, except two decided exceptions. Each asserts its own direction (never a skip):
+//  (a) D-26 2026-12-11 (two-part head): one side's entry has a generic:open-head rule the other lacks ("0.0" gives
+//      one, "0.0.0" does not); the side with the head is unverified.
+//  (b) D-26 2026-12-14 r7 (evaluate.ts compareBuilds): build-aware profile, short bound or exact ("8 build N")
+//      against padded ("8.0 build N"), installed with more parts: the short side is not a clear verdict
+//      (unverified, or affected where the default is affected).
+const heads = (en: CnaAffected) => normalizeEntry(en).rules.filter((r) => r.parser === OPEN_HEAD_PARSER).map((r) => JSON.stringify(r));
+function assertPaddedBoundsAgree(e: EntrySpec, v: string) {
+  const padded = toEntry(e, (s) => !placeholder(s));
+  const short = toEntry(e);
+  const pv = verdictOf([padded], v);
+  const sv = verdictOf([short], v);
+  const label = `${e.id}: ${v}`;
+  if (pv === sv) return;
+  const [headsP, headsS] = [heads(padded), heads(short)];
+  // (a) keys on the statement that differs: a side holds an open head the other side does not, and that side is
+  // the unverified one. Both sides may have heads, on different statements. Otherwise the difference may come
+  // from (b) or (c) (a case can carry an incidental head difference too), so fall through to them.
+  const extraP = headsP.some((h) => !headsS.includes(h));
+  const extraS = headsS.some((h) => !headsP.includes(h));
+  if ((extraP && pv === "unverified") || (extraS && sv === "unverified")) return;
+  if (decidedBuildCase(e, v)) {
+    assert.ok(sv === "unverified" || (sv === "affected" && e.defaultStatus === "affected"), `(b) the short side is never clear (unverified, or affected by default); ${label}: ${sv}`);
+    return;
+  }
+  if (knownUnreadExactCase(e, padded, short)) {
+    assert.equal(sv, "unverified", `(c) the short side with the misread exact is unverified; ${label}`);
+    return;
+  }
+  assert.equal(pv, sv, label);
+}
+// (c) Known defect, not decided behaviour (nits.md row, #233): types.ts:107, the SonicWall two-build part of
+// UNREAD_EXACT, reads the "+N" that the QNAP clean writes for "build N" (profiles.ts:190) as a second build. So
+// "0.0-1 build N" is unread and "0.0-1.0 build N" is read. It fails safe (D-26 2026-12-15 r11 (a), rule 2).
+// Drop (c) when the matcher is fixed.
+const qnapProfile = profileFor(VENDOR.qnap);
+const countUnreadExact = (en: CnaAffected) =>
+  normalizeEntry(en).rules.filter((r) => r.kind === "exact" && r.value !== undefined && unreadExact(r.value, qnapProfile)).length;
+function knownUnreadExactCase(e: EntrySpec, padded: CnaAffected, short: CnaAffected): boolean {
+  return e.id === "qnap" && countUnreadExact(short) > countUnreadExact(padded);
+}
+// Exception (b) applies only to the decided shape: QNAP, a range bound or an exact value written with a build, and an installed
+// version whose base has more numeric parts than that bound's base and starts with them (evaluate.ts:45-47).
+function decidedBuildCase(e: EntrySpec, v: string): boolean {
+  if (e.id !== "qnap") return false;
+  const parts = (s: string) => (s.match(/\d+/g) ?? []).map(Number);
+  const inst = parts(v.split(/\s+build\s+/i)[0]);
+  return e.specs.some(
+    (s) =>
+      (s.k === "range" || s.k === "exact") &&
+      !placeholder(s) &&
+      s.d("0").includes(" build ") &&
+      (s.k === "range" ? [s.lo, s.hi] : [s.v]).some((b) => {
+        if (b === undefined) return false;
+        const bp = parts(b);
+        return inst.length > bp.length && bp.every((n, i) => n === inst[i]);
+      }),
+  );
+}
+const caseOf = (id: string, specs: Spec[], defaultStatus: string | undefined, core: string): [EntrySpec, string] => [{ id, specs, defaultStatus }, core];
+const id0: Decor = (c) => c;
+
+// Counterexamples found at other seeds, kept as named cases.
+// Each case asserts both verdicts, so a removed or widened exception fails it.
+function assertDiffers(c: [EntrySpec, string], padded: VerdictStatus, short: VerdictStatus) {
+  const [e, v] = c;
+  assert.equal(verdictOf([toEntry(e, (s) => !placeholder(s))], v), padded, "padded side");
+  assert.equal(verdictOf([toEntry(e)], v), short, "short side");
+  assertPaddedBoundsAgree(e, v);
+}
+test("regression record: padding exact 0.0 under default unaffected (fortinet, open head, exception a)", () => {
+  assertDiffers(caseOf("fortinet", [{ k: "exact", v: "0.0", status: "affected", d: id0 }], "unaffected", "0.1"), "not_affected", "unverified");
+});
+// Under NORMALIZER_VERSION 8 only "3.0" opened a head (padded side unverified, short side not_affected). Version 9
+// opens one for the one-part affected exact "3" too (D-26 2026-12-16), so both sides are unverified and agree.
+test("regression record: padding exact 3 under default unaffected (generic, open head on both sides since version 9)", () => {
+  assertDiffers(caseOf("generic", [{ k: "exact", v: "3", status: "affected", d: id0 }], "unaffected", "3.1"), "unverified", "unverified");
+});
+test("regression record: padding a qnap upper bound 8 build N (exception b, short side unverified)", () => {
+  const withBuild: Decor = (c) => `${c} build 20240601`;
+  assertDiffers(caseOf("qnap", [{ k: "range", hi: "8", incl: false, loNA: "0", status: "affected", d: withBuild }], undefined, "8.1"), "not_listed", "unverified");
+});
+test("regression record: padding a qnap exact 5.1.8 build N, installed with more parts (exception b, exact)", () => {
+  const e: EntrySpec = { id: "qnap", specs: [{ k: "exact", v: "5.1.8", status: "affected", d: (c) => `QTS ${c} build 20240712` }], defaultStatus: "affected" };
+  assertDiffers([e, "QTS 5.1.8.2823 build 20240712"], "affected", "unverified");
+});
+test("regression record: known difference (exception c, nits.md): qnap exact 0.0-1 build N, default affected", () => {
+  const e: EntrySpec = { id: "qnap", specs: [{ k: "exact", v: "0.0-1", status: "affected", d: (c) => `QTS ${c} build 20240712` }], defaultStatus: "affected" };
+  assertDiffers([e, "QTS 2.3.1 build 20240712"], "affected", "unverified");
+});
+test("regression record: known difference (exception c, nits.md): qnap exact 0.0-1 build N, default unaffected", () => {
+  const e: EntrySpec = { id: "qnap", specs: [{ k: "exact", v: "0.0-1", status: "affected", d: (c) => `QTS ${c} build 20240712` }], defaultStatus: "unaffected" };
+  assertDiffers([e, "QTS 2.3.1 build 20240712"], "not_affected", "unverified");
+});
+// Exception (a) keys on the statement that differs, not on whether an entry has any open head: both sides can
+// hold a head, on different statements ("QuTS cloud c3.002" on the short side, "h001.0" on the padded side). Version 9
+// also opens a head for the one-part "h001" on the short side (D-26 2026-12-16), so both sides are now unverified.
+test("regression record: both sides hold an open head on different statements (qnap, exception a; both unverified since version 9)", () => {
+  const e: EntrySpec = {
+    id: "qnap",
+    specs: [
+      { k: "exact", v: "3.002", status: "affected", d: (c) => `QuTS cloud c${c}` },
+      { k: "range", hi: "000.006.0013-05615", incl: true, loNA: "0", status: "affected", d: (c) => `h${c} build 20240601` },
+      { k: "exact", v: "001", status: "affected", d: (c) => `h${c}` },
+    ],
+    defaultStatus: "unaffected",
+  };
+  assertDiffers([e, "QuTS hero h001.21193.2 build 20240601"], "unverified", "unverified");
+});
+// (b) also excuses a short side of affected under default affected (r7: the unaffected bound is incomparable).
+test("regression record: qnap unaffected bound with a build, default affected, short side affected (exception b)", () => {
+  const e: EntrySpec = {
+    id: "qnap",
+    specs: [{ k: "range", lo: "0", incl: true, loNA: "0", status: "unaffected", d: (c) => `QuTS cloud c${c} build 20240601` }],
+    defaultStatus: "affected",
+  };
+  assertDiffers([e, "h0.002.15-51884.13-0102 build 20240712"], "not_affected", "affected");
+});
+// (c) with another unread exact on the padded side: the short side holds more unread exacts, not "the padded side has none".
+test("regression record: qnap exact 0.3-3 build N beside another unread exact (exception c)", () => {
+  const hb: Decor = (c) => `h${c} build 20240712`;
+  const e: EntrySpec = {
+    id: "qnap",
+    specs: [
+      { k: "exact", v: "1", status: "affected", d: (c) => `${c} build 20240712` },
+      { k: "train", v: "2.0", status: "unknown" },
+      { k: "exact", v: "1.3.19-2.3", status: "unaffected", d: (c) => `h${c}` },
+      { k: "exact", v: "0.3-3", status: "affected", d: hb },
+    ],
+    defaultStatus: "affected",
+  };
+  assertDiffers([e, "QTS 0-0011-16 build 20240712"], "affected", "unverified");
+});
+test("regression record: a qnap exact value is not excused by exception b", () => {
+  const e: EntrySpec = { id: "qnap", specs: [{ k: "exact", v: "17.3-3", status: "affected", d: (c) => `QTS ${c} build 20240601` }], defaultStatus: "affected" };
+  assert.equal(decidedBuildCase(e, "QTS 000.53363"), false);
 });
 
 // Found by the property above (seed 20261203). "2 and earlier" is a prefix of "2.3 and earlier", so

@@ -5,8 +5,9 @@
 //   base (a.b.c) is listed as an affected exact, gives unverified on the paths that would give a clear verdict from
 //   "outside every stated version" (default unaffected, and not_listed). An explicit unaffected listing stays
 //   not_affected; an affected hit stays affected. Evaluation only: rules do not change (no NORMALIZER_VERSION bump).
-// Labels: (+) asserts new behaviour and fails by assertion before the change; (-) behaviour that must not change,
-// checked against the snapshot of origin/main (fixtures/nv7-matcher) as well as by status.
+// Labels: (+) asserts new behaviour and failed by assertion before the change (the snapshot now includes it, so it is
+// checked against the snapshot as well); (-) behaviour that must not change, checked against the snapshot of
+// origin/main (fixtures/nv7-matcher) as well as by status.
 // Fixture: the real CVE-2026-20154 record in fixtures/labelled-cves.json, through the real normaliser, with the
 // catalog version_pattern of the ASA and FTD products.
 import { test } from "node:test";
@@ -56,7 +57,8 @@ const hotFix = (entries: CnaAffected[], version: string, base: string) => {
   assert.equal(now.rule?.kind, "exact");
   assert.equal(now.rule?.status, "affected");
   assert.equal(now.rule?.value, base);
-  return before;
+  // The snapshot holds U2.17 since its refresh: a later change leaves the hot-fix verdict as origin/main gives it.
+  assert.deepEqual(now, before, `${version}: unchanged from origin/main`);
 };
 
 // Negative: same verdict as origin/main, never the new reason.
@@ -70,8 +72,8 @@ const unchanged = (entries: CnaAffected[], version: string, status?: Verdict["st
 // ---- Positive ----
 
 // The snapshot in fixtures/nv7-matcher was origin/main before U2.17 when these tests were written (Red: not_listed, or
-// not_affected under default unaffected). A later refresh takes in U2.17, so the snapshot's verdict is no longer pinned
-// here; the src/ assertions in hotFix are unchanged.
+// not_affected under default unaffected; the "(was ...)" in the names). A later refresh takes in U2.17, so hotFix now
+// checks that src/ gives the same verdict as the snapshot; the src/ assertions in hotFix are unchanged.
 test("(+) P1 CVE-2026-20154 ASA exact list (default unknown, 3-part 9.20.4 and its interim builds listed): hot fix 9.20.4.235 is unverified", () => {
   hotFix([cna(ASA)], "9.20.4.235", "9.20.4");
   // The whole record (ASA and FTD entries) gives the same answer.

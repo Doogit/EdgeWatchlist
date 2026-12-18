@@ -7,7 +7,8 @@
 // list of at most 400 CVE ids, and kev_not_pulled_in_bad_ids, the count of such issues whose cve_id is not a CVE id.
 // 1.4 (U7.4, 0027, additive): oldest_unpublished_at, index_last_at, and the open issue counts over 24 hours by kind
 // (unparsed_version, vendor_near_miss, invalid_record, invalid_signal, record_fetch_failed, other).
-export const SCHEMA_VERSION = "1.4";
+// 1.5 (U7.10, 0028, additive): database_bytes (all databases) and wal_bytes (pg_wal), integers or null.
+export const SCHEMA_VERSION = "1.5";
 export const SNAPSHOT_TABLE = "ops_status";
 export const SNAPSHOT_FIELDS = [
   "generated_at",
@@ -34,6 +35,8 @@ export const SNAPSHOT_FIELDS = [
   "invalid_signal_over_24h",
   "record_fetch_failed_over_24h",
   "other_issues_over_24h",
+  "database_bytes",
+  "wal_bytes",
 ] as const;
 export const FAILED_BODY = '{"error":"status unavailable"}';
 export type SnapshotField = (typeof SNAPSHOT_FIELDS)[number];

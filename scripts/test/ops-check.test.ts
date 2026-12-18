@@ -279,6 +279,7 @@ test("RULES is a table with one row per rule, in order", () => {
       "invalid-signals",
       "record-fetch-failures",
       "other-issues",
+      "disk-usage",
     ],
   );
 });
@@ -367,8 +368,8 @@ test("evaluate: a row added to the rules table is run (later units extend RULES)
   assert.deepEqual(evaluate(HEALTHY, NOW, [...RULES, extra]), ["u2-1-example: always fails"]);
   assert.equal(
     RULES.length,
-    21,
-    "RULES holds the four U1.8 rules, U2.1's unmapped-products and alias-reconcile-stale, D2's cvelist-data-lag, U3.7's held-jobs, queue-stale and stuck-running, ops-status 1.3's kev-not-pulled-in, and U7.4's ten rules",
+    22,
+    "RULES holds the four U1.8 rules, U2.1's unmapped-products and alias-reconcile-stale, D2's cvelist-data-lag, U3.7's held-jobs, queue-stale and stuck-running, ops-status 1.3's kev-not-pulled-in, U7.4's ten rules, and U7.10's disk-usage",
   );
 });
 
@@ -595,8 +596,9 @@ test("U3.7 Q6 a 1.1 body without the queue fields parses, and held-jobs, queue-s
     assert.ok(!r.lines.some((l) => l.startsWith(`FAIL ${id}: `)), r.log);
   }
   // The closing line says rules were skipped (r2 N4), not that every rule passed. The fourth skip is
-  // kev-not-pulled-in: a 1.1 server also lacks the 1.3 field; the other ten are the U7.4 (1.4) rules.
-  assert.ok(r.lines.includes("ok ops-check: every rule passed (14 skipped)"), r.log);
+  // kev-not-pulled-in: a 1.1 server also lacks the 1.3 field; the next ten are the U7.4 (1.4) rules, and the fifteenth is
+  // U7.10's disk-usage (1.5).
+  assert.ok(r.lines.includes("ok ops-check: every rule passed (15 skipped)"), r.log);
 });
 
 test("U3.7 Q6b a 1.2 or later body missing a queue field still fails that rule as not reported", async () => {
