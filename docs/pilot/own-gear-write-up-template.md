@@ -1,6 +1,6 @@
 # Own-gear run: write-up template
 
-Copy this file to `docs/pilot/YYYY-MM-DD-own-gear.md` and fill it in after running the first tagged CLI on the maintainer's own devices (DECISIONS D-49, the 2026-12-16 own-gear line).
+Copy this file to `docs/pilot/YYYY-MM-DD-own-gear.md` and fill it in after running the first tagged CLI on the maintainer's own devices (DECISIONS, "Local-first design": the 2026-12-04 own-gear line and its 2026-12-16 addition, which lists the fields below). The run is a dogfood check, not a pilot (D-49).
 
 **This file is public.** It holds counts and defects only. It never holds a version, train, model, hostname, client or device name, IP or MAC address, or serial number. The raw inventory CSV, the CLI's output files and the per-device check list stay on the maintainer's machine, in the CLI's own folders, outside the repo (CLAUDE.md rule 3).
 
@@ -14,7 +14,6 @@ The maintainer checks each result against the vendor's advisory, never against t
 | CLI tag | |
 | CLI commit | |
 | Data `index.json` SHA-256 | |
-| Data `seq` | |
 | Devices in the inventory | |
 
 ## Status counts per catalog product slug
@@ -37,7 +36,7 @@ One row per product slug. `unverified` reason codes are the CLI's fixed codes (f
 
 One row per disagreement. Each becomes a new public label through the label top-up process, with no link to this run.
 
-Classes: `missed` (the advisory says affected, the CLI says `not_listed` or `not_affected`; a must-fix, D-49), `false_positive` (the advisory says not affected, the CLI says `affected`), `unverified_avoidable` (the CLI says `unverified` where the advisory gives a clear answer), `other` (say what in one line, with no device detail).
+Classes: `missed` (the advisory says affected, the CLI says `not_listed` or `not_affected`; a must-fix under the 2026-12-04 own-gear line), `false_positive` (the advisory says not affected, the CLI says `affected`), `unverified_avoidable` (the CLI says `unverified` where the advisory gives a clear answer), `other` (say what in one line, with no device detail).
 
 | CVE | Product slug | Advisory URL | Class |
 |---|---|---|---|
@@ -58,6 +57,8 @@ The labelled set (set A, `packages/cli/test/inventory/set-a.test.ts`) run once w
 - Only set A rows and this run's agreement counts may be called "checked".
 
 ## Before commit
+
+This search is done by hand: `audit-scan.ts` reads the CLI tests' permission audit log and cannot scan a markdown file.
 
 - [ ] Search this file for every version, model, hostname, client, device, address and serial in the raw inventory: no match.
 - [ ] Every disagreement row has a CVE id, a product slug, an advisory URL and a class, and nothing else.
