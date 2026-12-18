@@ -26,6 +26,7 @@ import {
   findNames,
   gitLogArgs,
   INDEX_URL,
+  MAX_CNA_CHARS,
   MAX_FETCH_FAILURES,
   MAX_RECORD_BYTES,
   type PairResult,
@@ -33,6 +34,7 @@ import {
   type PublishedCve,
   type PublishedVendorFile,
   parseDescription,
+  RUN_DEADLINE_MS,
   type RunDeps,
   runDescCheck,
   readRecord,
@@ -1358,4 +1360,293 @@ test("(-) run: a sha256 mismatch on a vendor part fails the run", async () => {
   assert.equal(r.exitCode, 1);
   assert.ok(r.failures.includes("published"));
   assert.ok(r.lines.some((l) => l.includes("vendor-part fortinet.p2: sha256 does not match the index")), r.lines.join("\n"));
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review r3
+
+const r3Raw = (desc: string, versionsJson: string): string =>
+  `{"cveMetadata":{"state":"PUBLISHED","cveId":"CVE-2024-0001"},"containers":{"cna":{"providerMetadata":{"dateUpdated":"2024-01-01T00:00:00Z"},` +
+  `"descriptions":[{"lang":"en","value":${JSON.stringify(desc)}}],"affected":[{"vendor":"Fortinet","product":"FortiOS","versions":[${versionsJson}]}]}}}`;
+const evalProbe = (rec: unknown, catalog: CatalogVendor = fortinetCatalog()): PairResult[] =>
+  evaluateRecord({ vendor: "fortinet", record: rec, catalog, published: PROBE_PUB, acks: [] });
+
+// must-fix 1: a fetched version field that is not a string or a finite number is never converted (String() on
+// {"toString":1} throws); that version item is unparsed.
+const BAD_VERSION_ITEMS = [
+  '{"version":{"toString":1},"status":"affected"}',
+  '{"version":"7.0.0","lessThan":{"toString":1},"status":"affected"}',
+  '{"version":"7.0.0","lessThanOrEqual":{"toString":{}},"status":"affected"}',
+  '{"version":{"toString":1,"valueOf":1},"lessThan":"7.0.5","status":"affected"}',
+  '{"version":["7.0.0"],"status":"affected"}',
+  '{"version":true,"status":"affected"}',
+  '{"version":"7.0.0","lessThan":{"a":1},"status":"affected"}',
+];
+
+test("(-) review r3: a version, lessThan or lessThanOrEqual that is not a string or number is unparsed, never a throw", () => {
+  for (const item of BAD_VERSION_ITEMS) {
+    const rec = JSON.parse(r3Raw("FortiOS 7.2.8 and below.", item));
+    assert.doesNotThrow(() => readRecord(rec), item);
+    const r = pairOf(evalProbe(rec), "fortios");
+    assert.deepEqual([r.result, r.reason], ["not_covered", "data_unparsed"], item);
+  }
+  // Control: a finite number is still read as a version (7 < 7.0.5 is covered; 7.2.8 and 7.2.0 are not).
+  const num = pairOf(evalProbe(JSON.parse(r3Raw("FortiOS 7.2.8 and below.", '{"version":7,"lessThan":"7.0.5","status":"affected"}'))), "fortios");
+  assert.deepEqual([num.result, num.points], ["flag", ["7.2.0", "7.2.8"]]);
+});
+
+test("(-) review r3: a record with {\"toString\":1} as a version or lessThan does not crash the run; the summary is written", async () => {
+  for (const field of ["version", "lessThan"] as const) {
+    const rec = record("CVE-2024-35278");
+    cna(rec).affected[0].versions = [{ ...(cna(rec).affected[0].versions ?? [])[0], [field]: { toString: 1 } }, ...(cna(rec).affected[0].versions ?? []).slice(1)];
+    const r = await runDescCheck(makeWorld({ records: { "CVE-2024-35278": JSON.stringify(rec) } }).deps);
+    assert.ok(r.summary.startsWith("## Description-data check"), field);
+    assert.equal(results(r, "CVE-2024-35278").length, 1, field);
+    assert.equal(r.results.length, 47, field);
+  }
+});
+
+// must-fix 1 (b): any throw while reading or evaluating one record makes that CVE's pairs not_covered: fetch, and
+// counts toward MAX_FETCH_FAILURES. A CNA container nested 50,000 deep cannot be measured (JSON.stringify overflows the
+// stack): it is a fetch failure, never a crash and never evaluated.
+const deepCna = (id: string): string => {
+  const rec = record(id) as Rec & { containers: { cna: Record<string, unknown> } };
+  rec.containers.cna.deep = "__DEEP__";
+  return JSON.stringify(rec).replace('"__DEEP__"', `${"[".repeat(50_000)}${"]".repeat(50_000)}`);
+};
+
+test("(-) review r3: a record that throws while read is not_covered: fetch and counts as a fetch failure", async () => {
+  const one = await runDescCheck(makeWorld({ records: { "CVE-2019-6697": deepCna("CVE-2019-6697") } }).deps);
+  assert.equal(one.exitCode, 0, outputText(one));
+  assert.deepEqual(results(one, "CVE-2019-6697").map((p) => [p.result, p.reason]), [["not_covered", "fetch"]]);
+  const six = await runDescCheck(makeWorld({ records: { ...FIVE_BAD, "CVE-2019-6697": deepCna("CVE-2019-6697") } }).deps);
+  assert.equal(six.exitCode, 1);
+  assert.ok(six.failures.includes("cvelist-fetch"), six.failures.join(","));
+  assert.ok(six.summary.includes("- `cvelist-fetch`: "));
+});
+
+// must-fix 2: ingest's CNA container cap (supabase/functions/ingest-cves/parse.ts LIMITS.maxCnaChars: "a CNA container
+// longer than this, minified, is invalid_record"). Read from the ingest source as the oracle, not from desc-check.
+const ingestMaxCna = (): number => {
+  const m = /maxCnaChars:\s*([\d_]+)/.exec(text(join(ROOT, "supabase/functions/ingest-cves/parse.ts")));
+  assert.ok(m, "ingest's maxCnaChars");
+  return Number(m[1].replace(/_/g, ""));
+};
+const withCnaChars = (id: string, chars: number): string => {
+  const rec = record(id) as Rec & { containers: { cna: Record<string, unknown> } };
+  const base = JSON.stringify(rec.containers.cna).length;
+  rec.containers.cna.pad = "a".repeat(chars - base - ',"pad":""'.length);
+  assert.equal(JSON.stringify(rec.containers.cna).length, chars);
+  return JSON.stringify(rec);
+};
+
+test("(-) review r3: a CNA container longer than ingest's maxCnaChars, minified, is not_covered: fetch, and counted", async () => {
+  assert.equal(MAX_CNA_CHARS, ingestMaxCna());
+  const over = await runDescCheck(makeWorld({ records: { "CVE-2024-35278": withCnaChars("CVE-2024-35278", MAX_CNA_CHARS + 1) } }).deps);
+  assert.equal(over.exitCode, 0, outputText(over));
+  assert.deepEqual(results(over, "CVE-2024-35278").map((p) => [p.result, p.reason]), [["not_covered", "fetch"]]);
+  const at = await runDescCheck(makeWorld({ records: { "CVE-2024-35278": withCnaChars("CVE-2024-35278", MAX_CNA_CHARS) } }).deps);
+  assert.deepEqual(results(at, "CVE-2024-35278").map((p) => p.result), ["acked"], "exactly the cap is read");
+  const six = await runDescCheck(makeWorld({ records: { ...FIVE_BAD, "CVE-2019-6697": withCnaChars("CVE-2019-6697", MAX_CNA_CHARS + 1) } }).deps);
+  assert.ok(six.failures.includes("cvelist-fetch"), six.failures.join(","));
+});
+
+// must-fix 2: the run keeps only PairResults; nothing read from a record outlives its evaluation.
+const PAIR_KEYS = new Set(["cve", "vendor", "product", "result", "reason", "points", "truncated", "ack", "cnaDate", "publishedUpdatedAt"]);
+test("(-) review r3: the run result holds only PairResult fields (no per-record parsed data is kept)", async () => {
+  const r = await runDescCheck(makeWorld({ acks: [] }).deps);
+  assert.deepEqual(Object.keys(r).sort(), ["exitCode", "failures", "lines", "overrides", "results", "summary"]);
+  for (const p of r.results) {
+    for (const [k, v] of Object.entries(p)) {
+      assert.ok(PAIR_KEYS.has(k), `unexpected field ${k}`);
+      if (k === "points") assert.ok(Array.isArray(v) && v.every((x) => typeof x === "string"), k);
+      else assert.ok(v === null || ["string", "boolean"].includes(typeof v), `${k} is ${typeof v}`);
+    }
+  }
+});
+
+// must-fix 3: per-record work at the caps (MAX_CNA_CHARS, 1,000 affected items, DESC_MAX_CHARS) stays under 1 s.
+const fillVersions = (desc: string, item: (i: number) => string): string => {
+  const head = r3Raw(desc, "");
+  const cnaLen = JSON.stringify((JSON.parse(head) as Rec).containers.cna).length;
+  const out: string[] = [];
+  let len = cnaLen;
+  for (let i = 0; ; i++) {
+    const s = item(i);
+    if (len + s.length + 1 > MAX_CNA_CHARS) break;
+    out.push(s);
+    len += s.length + 1;
+  }
+  return r3Raw(desc, out.join(","));
+};
+
+test("(-) review r3: 1,000 multi-word similar names over a 4,000-character description evaluate in under 1 s", () => {
+  const words = Array.from({ length: 60 }, () => "a");
+  const merged: string[] = []; // the same letters, one or two separators dropped: distinct names, no match on "a a a"
+  for (let i = 0; i < 59 && merged.length < 998; i++) {
+    for (let j = i; j < 59 && merged.length < 998; j++) {
+      merged.push(words.map((w, k) => (k === 0 ? w : k - 1 === i || k - 1 === j ? w : ` ${w}`)).join(""));
+    }
+  }
+  const nameSets: Array<[string, string[]]> = [
+    ["r3fd 1b", Array.from({ length: 999 }, (_, i) => `${"a ".repeat(60)}z${i}`)],
+    ["merged separators", merged],
+  ];
+  for (const desc of ["a ".repeat(2000), "a".repeat(4000), "a-".repeat(2000)]) {
+    for (const [label, names] of nameSets) {
+      const rec = JSON.parse(r3Raw(desc, '{"version":"7.0.0","status":"affected"}')) as Rec;
+      for (const n of names) cna(rec).affected.push({ vendor: "x", product: n, versions: [] });
+      assert.ok(JSON.stringify(cna(rec)).length <= MAX_CNA_CHARS);
+      const [, ms] = timed(() => evalProbe(rec));
+      assert.ok(ms < 1000, `${label} over ${JSON.stringify(desc.slice(0, 4))}: took ${ms.toFixed(0)} ms`);
+    }
+  }
+});
+
+// The reference: findNames as it was through review r2 (one case-insensitive regex per name), kept here as the oracle
+// for the linear matcher.
+const canonRef = (ch: string): string => {
+  const u = ch.toUpperCase();
+  return u.length !== 1 || (ch.charCodeAt(0) >= 128 && u.charCodeAt(0) < 128) ? ch : u;
+};
+function findNamesRef(desc: string, names: readonly string[]): Array<{ name: string; start: number; end: number }> {
+  const occ: Array<{ name: string; start: number; end: number }> = [];
+  const seen = new Set<string>();
+  for (const name of names) {
+    const words = name
+      .trim()
+      .split(/[\s-]+/)
+      .filter((w) => w !== "");
+    if (!words.length) continue;
+    const key = words.map((w) => Array.from({ length: w.length }, (_, i) => canonRef(w[i])).join("")).join(" ");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const pat = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s-]*");
+    for (const m of desc.matchAll(new RegExp(`(?<![A-Za-z0-9])${pat}(?![A-Za-z0-9-])`, "gi"))) {
+      occ.push({ name, start: m.index ?? 0, end: (m.index ?? 0) + m[0].length });
+    }
+  }
+  return occ;
+}
+
+test("(+) review r3: findNames gives exactly the per-name regex's matches on random descriptions and names", () => {
+  let seed = 12345;
+  const rnd = (n: number): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed % n;
+  };
+  const ALPHA = ["a", "A", "b", "1", " ", "-", ".", "\u00a0", "ſ", "K", "\u212a", "("];
+  const str = (n: number): string => Array.from({ length: n }, () => ALPHA[rnd(ALPHA.length)]).join("");
+  for (let t = 0; t < 3000; t++) {
+    const desc = str(rnd(40));
+    const names = Array.from({ length: 1 + rnd(4) }, () => str(1 + rnd(6)));
+    // Names that do occur, with separators changed, so matches are common.
+    if (desc.length > 4) names.push(desc.slice(rnd(4), 4 + rnd(desc.length - 3)).replace(/ /g, "-"));
+    assert.deepEqual(findNames(desc, names), findNamesRef(desc, names), JSON.stringify({ desc, names }));
+  }
+  for (const [desc, names] of [
+    ["FortiOS 7.2.0, Forti OS 7.4.0 and forti-os 7.6.0", ["FortiOS", "Forti OS", "FORTI-OS"]],
+    ["A flaw in Fortinet FortiOS-6K7 and FortiOS", ["FortiOS", "FortiOS 6K7", "Fortinet FortiOS"]],
+    ["xFortiOS FortiOSx FortiOS-x FortiOS.", ["FortiOS"]],
+  ] as Array<[string, string[]]>) {
+    assert.deepEqual(findNames(desc, names), findNamesRef(desc, names), desc);
+  }
+});
+
+test("(-) review r3: many description points against every version item that fits the CNA cap evaluate in under 1 s", () => {
+  const pts: string[] = [];
+  let desc = "FortiOS versions";
+  for (let i = 1; ; i++) {
+    const v = `7.${Math.floor(i / 9) + 1}.${(i % 9) + 1}`;
+    if (desc.length + v.length + 2 > DESC_MAX_CHARS - 20) break;
+    desc += ` ${v},`;
+    pts.push(v);
+  }
+  desc += " are vulnerable.";
+  // Four-part lower bounds longer than each three-part point: the exact-prefix rule compares every one.
+  const raw = fillVersions(desc, (i) => `{"version":"1.${i}.0.0","status":"affected"}`);
+  const rec = JSON.parse(raw);
+  assert.ok(JSON.stringify((rec as Rec).containers.cna).length <= MAX_CNA_CHARS);
+  const [rs, ms] = timed(() => evalProbe(rec));
+  assert.ok(ms < 1000, `${pts.length} points: took ${ms.toFixed(0)} ms`);
+  const r = pairOf(rs, "fortios");
+  assert.equal(r.result, "flag");
+  assert.equal(r.points.length, new Set(pts).size);
+});
+
+test("(-) review r3: whitespace-heavy and wildcard version items that fill the CNA cap evaluate in under 1 s", () => {
+  for (const [label, item] of [
+    ["earlier", () => `{"version":"1${" ".repeat(110)}1 and earlier","status":"affected"}`],
+    ["build", () => `{"version":"7.0.0","lessThan":"${"(build".repeat(20)}1","status":"affected"}`],
+    ["wildcard", () => `{"version":"7.0.0","lessThan":"${"1".repeat(120)}a","status":"affected"}`],
+  ] as Array<[string, (i: number) => string]>) {
+    const rec = JSON.parse(fillVersions("FortiOS 7.2.8 and below.", item));
+    const [rs, ms] = timed(() => evalProbe(rec));
+    assert.ok(ms < 1000, `${label}: took ${ms.toFixed(0)} ms`);
+    assert.equal(rs.length, 1, label);
+  }
+});
+
+// must-fix 4: a run deadline. Past it, no new fetch or evaluation starts, every unprocessed pair is not_covered: fetch,
+// and the run fails with the class `deadline`.
+test("(-) review r3: RUN_DEADLINE_MS is 15 minutes, inside the job's 20-minute limit", () => {
+  assert.equal(RUN_DEADLINE_MS, 15 * 60_000);
+  const wf = parseYaml(text(join(ROOT, ".github/workflows/weekly.yml"))) as { jobs: Record<string, { "timeout-minutes"?: number }> };
+  assert.ok(RUN_DEADLINE_MS < (wf.jobs["desc-check"]["timeout-minutes"] ?? 0) * 60_000);
+});
+
+const slowWorld = (delayMs: number, deadlineMs: number, slow: (url: string) => boolean) => {
+  const w = makeWorld();
+  const inner = w.deps.fetch;
+  const deps = {
+    ...w.deps,
+    runDeadlineMs: deadlineMs,
+    fetch: async (url: string, init: RequestInit): Promise<Response> => {
+      if (slow(url)) await new Promise((res) => setTimeout(res, delayMs));
+      return inner(url, init);
+    },
+  } as RunDeps;
+  return { w, deps };
+};
+
+test("(-) review r3: past the run deadline the run stops, lists unprocessed pairs as not_covered: fetch and names `deadline`", { timeout: 10_000 }, async () => {
+  const { w, deps } = slowWorld(60, 100, (u) => CVELIST_RE.test(u));
+  const r = await runDescCheck(deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("deadline"), r.failures.join(","));
+  assert.ok(!r.failures.includes("cvelist-fetch"), "deadline pairs are not fetch failures");
+  assert.ok(r.summary.includes("- `deadline`: "), r.summary);
+  assert.equal(r.results.length, 47, "every pair is accounted for");
+  const fetchPairs = r.results.filter((p) => p.result === "not_covered" && p.reason === "fetch");
+  assert.ok(fetchPairs.length > 0, "some pairs were not processed");
+  assert.ok(r.results.some((p) => p.result === "override" || p.result === "acked"), "pairs read before the deadline are evaluated");
+  for (const p of fetchPairs) assert.ok(r.lines.includes(`not_covered:fetch ${p.cve} ${p.vendor}/${p.product} - src=cvelistV5@- published@${p.publishedUpdatedAt ?? "-"}`), p.cve);
+  assert.ok(w.cvelistIds().length < RECORD_IDS.length - 1, `asked for ${w.cvelistIds().length} records`);
+});
+
+test("(-) review r3: a cvelistV5 fetch that never answers ends at the run deadline, not after the fetch timeout", { timeout: 5000 }, async () => {
+  const w = makeWorld();
+  const inner = w.deps.fetch;
+  const deps = {
+    ...w.deps,
+    runDeadlineMs: 200,
+    fetch: (url: string, init: RequestInit): Promise<Response> =>
+      CVELIST_RE.test(url) ? new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal?.reason))) : inner(url, init),
+  } as RunDeps;
+  const t0 = performance.now();
+  const r = await runDescCheck(deps);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 3000, `took ${ms.toFixed(0)} ms`);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("deadline"), r.failures.join(","));
+  assert.ok(!r.failures.includes("cvelist-fetch"), r.failures.join(","));
+  assert.equal(r.results.length, 47);
+});
+
+test("(-) review r3: a run deadline that passes while reading the published files fails the run as `deadline`", { timeout: 10_000 }, async () => {
+  const { deps } = slowWorld(60, 30, (u) => u.startsWith(PUBLISHED_BASE));
+  const r = await runDescCheck(deps);
+  assert.equal(r.exitCode, 1);
+  assert.ok(r.failures.includes("deadline"), r.failures.join(","));
+  assert.ok(r.summary.includes("- `deadline`: "), r.summary);
 });
