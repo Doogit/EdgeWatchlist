@@ -218,7 +218,7 @@ A change to how `buildSafeVersionTable` (`packages/matcher/src/safe-versions.ts`
 
 1. Deploy `worker` from the merge commit and read back its version. If the commit also carries a normalizer bump, follow `docs/ops/renormalize.md` first, then go on with step 2 after its drain.
 2. Queue a publish for every vendor: `npx supabase db query --remote "select ops.publish_bootstrap()"`. It only adds `publish_vendor` jobs (one per vendor with a product not retired) and `publish_signals` and `publish_catalog`; each vendor publish queues its products' `publish_safe_versions`, and a file is uploaded only when its bytes change.
-3. Read back once the queue drains (section 3's timing applies): `npx supabase db query --remote --read-only "select count(*) from public.jobs where kind = 'publish_safe_versions' and status in ('pending', 'running', 'failed')"` gives 0 after the last `publish_vendor` job from step 2 is done. A table whose rows did not change keeps its file.
+3. Read back once the queue drains (section 3's timing applies). A split vendor (`VENDOR_PARTS`) queues its `publish_safe_versions` only from its `publish_vendor_part` jobs, not from `publish_vendor`, so wait for all three kinds: `npx supabase db query --remote --read-only "select kind, status, count(*) from public.jobs where kind in ('publish_vendor', 'publish_vendor_part', 'publish_safe_versions') and (status in ('pending', 'running') or (status = 'failed' and created_at >= '<step 2 time>')) group by 1, 2 order by 1, 2"` returns no rows when every vendor, part and safe-versions job is done. A table whose rows did not change keeps its file.
 
 ## Recovery: the bucket was wiped
 
