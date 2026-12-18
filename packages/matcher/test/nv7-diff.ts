@@ -315,23 +315,24 @@ const shapeOf = (rec: DiffRecord, version: string, nv7: Verdict, nv8: Verdict): 
 // No allowed moves (U2.10e review r11): every pair where NV7 is weaker and NV8 clearer is a violation.
 // `reached`: pairs whose NV8 verdict comes from the U2.16 override rule (so the check reaches the changed code).
 // `hotFix`: pairs whose NV8 verdict is U2.17's unlisted ASA/FTD build (the same purpose).
-// `newHead`: pairs whose src/ verdict comes from an open head that the snapshot's verdict does not (NV9's heads filter).
+// `head`: pairs whose src/ verdict comes from an open head (NV9's heads filter; the snapshot holds it since its refresh
+// to 95102c2f, so this no longer asks that the snapshot's verdict does not).
 export function compare(
   rec: DiffRecord,
   versions = installedFor(rec),
-): { pairs: number; violations: Violation[]; reached: number; hotFix: number; newHead: number } {
+): { pairs: number; violations: Violation[]; reached: number; hotFix: number; head: number } {
   const violations: Violation[] = [];
   const verdicts = verdictsFor(rec);
   let reached = 0;
   let hotFix = 0;
-  let newHead = 0;
+  let head = 0;
   for (const version of versions) {
     const [nv7, nv8] = verdicts(version);
     if (nv8.rule?.parser === OVERRIDE_PARSER_ID) reached++;
     if (HOT_FIX_REASON.test(nv8.reason)) hotFix++;
-    if (nv8.rule?.parser === OPEN_HEAD_PARSER_ID && nv7.rule?.parser !== OPEN_HEAD_PARSER_ID) newHead++;
+    if (nv8.rule?.parser === OPEN_HEAD_PARSER_ID) head++;
     if (!WEAKER.includes(nv7.status) || !CLEARER.includes(nv8.status)) continue;
     violations.push({ record: rec, version, nv7, nv8, shape: shapeOf(rec, version, nv7, nv8) });
   }
-  return { pairs: versions.length, violations, reached, hotFix, newHead };
+  return { pairs: versions.length, violations, reached, hotFix, head };
 }
