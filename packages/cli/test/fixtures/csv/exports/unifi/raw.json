@@ -1,0 +1,58 @@
+{
+  "data": [
+    {
+      "hostId": "FAKE-HOST0040",
+      "hostName": "Acme Dental",
+      "devices": [
+        {
+          "id": "FAKE-UNF0036",
+          "name": "acme-udm-se",
+          "model": "UDM SE",
+          "version": "4.0.6"
+        },
+        {
+          "id": "FAKE-UNF0037",
+          "name": "acme-usw-24",
+          "model": "USW-24-PoE",
+          "version": "6.6.61"
+        },
+        {
+          "id": "FAKE-UNF0038",
+          "name": "acme-u6-pro-a",
+          "model": "U6 Pro",
+          "version": "6.6.55"
+        }
+      ]
+    },
+    {
+      "hostId": "FAKE-HOST0045",
+      "hostName": "Birch Veterinary",
+      "devices": [
+        {
+          "id": "FAKE-UNF0044",
+          "name": "birch-uck",
+          "model": "UCK-G2",
+          "version": "3.2.9"
+        }
+      ]
+    },
+    {
+      "hostId": "FAKE-HOST0051",
+      "hostName": "Cedar Legal",
+      "devices": [
+        {
+          "id": "FAKE-UNF0049",
+          "name": "cedar-usg",
+          "model": "USG",
+          "version": "4.4.57"
+        },
+        {
+          "id": "FAKE-UNF0050",
+          "name": "cedar-uxg",
+          "model": "UXG Lite",
+          "version": "4.0.18"
+        }
+      ]
+    }
+  ]
+}

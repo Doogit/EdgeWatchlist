@@ -1,0 +1,50 @@
+client,device,vendor,product,version,model,internet_facing,criticality,x_raw_id,x_case
+Acme Dental,acme-fg60f,Fortinet,FortiGate,7.4.3,FortiGate-60F,yes,,FAKE-CID0117,hardware-name
+Acme Dental,acme-fg100f,Fortinet,FortiGate 60F,7.2.5,FortiGate-100F,yes,,FAKE-CID0118,hardware-name
+Birch Veterinary,birch-fg40f,Fortinet,FortiGate,7.0.14,FortiGate-40F,yes,,FAKE-CID0119,hardware-name
+Birch Veterinary,birch-meraki,Cisco,Cisco Meraki,18.211.2,MX68,yes,,FAKE-CID0120,brand-name
+Birch Veterinary,birch-mx85,Cisco,Meraki MX68,18.107.1,MX85,yes,,FAKE-CID0121,brand-name
+Cedar Legal,cedar-asa,Cisco,ASA,9.16.4.19,ASA 5506-X,yes,,FAKE-CID0122,hardware-name
+Cedar Legal,cedar-asa2,Cisco,ASA 5506-X,9.14.4,ASA 5506-X,yes,,FAKE-CID0123,hardware-name
+Cedar Legal,cedar-udm,Ubiquiti,UDM Pro,3.2.17,UDM Pro,yes,,FAKE-CID0124,hardware-name
+Dunmore Cafe,dunmore-tz370,SonicWall,SonicWall TZ370,7.0.1-5145,TZ370,yes,,FAKE-CID0125,brand-name
+Dunmore Cafe,dunmore-sma,SonicWall,SMA,10.2.1.9-41sv,SMA 410,yes,,FAKE-CID0126,brand-name
+Acme Dental,acme-ap-9,Ubiquiti Inc,UniFi Access Points,unifi-v1.6.7.249-gb74e0282,U6 Pro,yes,,FAKE-CID0127,wrong-version-field
+Acme Dental,acme-ap-10,Ubiquiti Inc,UniFi Access Points,1.6.7.249,U6 Lite,yes,,FAKE-CID0128,wrong-version-field
+Birch Veterinary,birch-fg61f,Fortinet,FortiOS,1517,FortiGate-61F,yes,,FAKE-CID0129,wrong-version-field
+Birch Veterinary,birch-fg70f,Fortinet,FortiOS,7.0,FortiGate-70F,yes,,FAKE-CID0130,wrong-version-field
+Cedar Legal,cedar-fg80f,Fortinet,FortiOS,7.0.0,FortiGate-80F,yes,,FAKE-CID0131,wrong-version-field
+Cedar Legal,cedar-asa-rom,Cisco,Cisco Secure Firewall Adaptive Security Appliance (ASA) Software,1.1.15,ASA 5508-X,yes,,FAKE-CID0132,wrong-version-field
+Dunmore Cafe,dunmore-sw,Fortinet,FortiSwitch,"v7.0.4,build0100,220117 (GA)",FortiSwitch-124F,yes,,FAKE-CID0133,wrong-version-field
+Dunmore Cafe,dunmore-bios,SonicWall,SonicOS,SonicOS 7.0.1-5145,TZ370,yes,,FAKE-CID0134,wrong-version-field
+Acme Dental,acme-mx68,Cisco,Cisco Meraki MX Firmware,18.211,MX68,yes,,FAKE-Q20135,truncated-meraki-firmware
+Birch Veterinary,birch-mx64,Cisco,Cisco Meraki MX Firmware,MX 18.2,MX64,yes,,FAKE-Q20136,truncated-meraki-firmware
+Birch Veterinary,birch-mx67,Cisco,Cisco Meraki MX Firmware,17,MX67,yes,,FAKE-Q20137,truncated-meraki-firmware
+Cedar Legal,cedar-mx105,Cisco,Cisco Meraki MX Firmware,18.2,MX105,yes,,FAKE-Q20138,truncated-meraki-firmware
+Cedar Legal,cedar-mr46,Cisco,Cisco Meraki MR Wireless Access Points Software,30,MR46,yes,,FAKE-Q20139,truncated-meraki-firmware
+Dunmore Cafe,dunmore-mx85,Cisco,Cisco Meraki MX Firmware,MX 18.211,MX85,yes,,FAKE-Q20140,truncated-meraki-firmware
+Acme Dental,acme-fw-ha,Fortinet,FortiOS,7.0.12,FortiGate-100F,yes,,FAKE-CID0141,ha-pair
+Acme Dental,acme-fw-ha,Fortinet,FortiOS,7.2.5,FortiGate-100F,yes,,FAKE-CID0142,ha-pair
+Cedar Legal,cedar-asa-ha,Cisco,Cisco Secure Firewall Adaptive Security Appliance (ASA) Software,9.14.4,ASA 5516-X,yes,,FAKE-CID0143,ha-pair
+Cedar Legal,cedar-asa-ha,Cisco,Cisco Secure Firewall Adaptive Security Appliance (ASA) Software,9.16.4.19,ASA 5516-X,yes,,FAKE-CID0144,ha-pair
+Dunmore Cafe,dunmore-nsa-ha,SonicWall,SonicOS,7.0.1-5095,NSa 2700,yes,,FAKE-CID0145,ha-pair
+Dunmore Cafe,dunmore-nsa-ha,SonicWall,SonicOS,7.0.1-5145,NSa 2700,yes,,FAKE-CID0146,ha-pair
+Birch Veterinary,birch-pa-ha,Palo Alto Networks,PAN-OS,10.2.7,PA-440,yes,,FAKE-CID0147,ha-pair
+Birch Veterinary,birch-pa-ha,Palo Alto Networks,PAN-OS,10.2.9-h1,PA-440,yes,,FAKE-CID0148,ha-pair
+Acme Dental,acme-fw01,Fortinet,FortiOS,7.2.5,FortiGate-60F,yes,,FAKE-CID0149,same-device-two-tools
+Acme Dental,acme-fw01,Fortinet,FortiGate,7.2.5,FortiGate 60F,yes,,FAKE-CID0150,same-device-two-tools
+Birch Veterinary,birch-edge,Cisco,Cisco Meraki MX Firmware,18.211.2,MX68,yes,,FAKE-CID0151,same-device-two-tools
+Birch Veterinary,birch-edge,Cisco Meraki,MX68,MX 18.2,MX68,yes,,FAKE-CID0152,same-device-two-tools
+Cedar Legal,cedar-gw,Ubiquiti Inc,UDM-SE,4.0.6,UDM SE,yes,,FAKE-CID0153,same-device-two-tools
+Cedar Legal,cedar-gw,Ubiquiti,UniFi Dream Machine,3.2.17,UDM Pro,yes,,FAKE-CID0154,same-device-two-tools
+Dunmore Cafe,dunmore-fw,SonicWall,SonicOS,7.0.1-5145,TZ370,yes,,FAKE-CID0155,same-device-two-tools
+Dunmore Cafe,dunmore-fw,SonicWall,SonicOS,6.5.4.12-101n,TZ370,yes,,FAKE-CID0156,same-device-two-tools
+Acme Dental,acme-fw-main,Fortinet,FortiOS,7.2.5,FortiGate-60F,yes,,FAKE-CID0157,client-name-drift
+ACME DENTAL,acme-fw-main,Fortinet,FortiOS,7.2.5,FortiGate-60F,yes,,FAKE-CID0158,client-name-drift
+Acme Dental LLC,acme-fw-main,Fortinet,FortiOS,7.0.12,FortiGate-60F,yes,,FAKE-CID0159,client-name-drift
+Birch Veterinary,birch-fw-main,Cisco,Cisco Meraki MX Firmware,18.211.2,MX68,yes,,FAKE-CID0160,client-name-drift
+BIRCH VETERINARY,birch-fw-main,Cisco,Cisco Meraki MX Firmware,18.107.1,MX68,yes,,FAKE-CID0161,client-name-drift
+Birch Veterinary Clinic Inc,birch-fw-main,Cisco,Cisco Meraki MX Firmware,18.211.2,MX68,yes,,FAKE-CID0162,client-name-drift
+Cedar Legal,cedar-fw-main,SonicWall,SonicOS,7.0.1-5145,TZ370,yes,,FAKE-CID0163,client-name-drift
+cedar legal,cedar-fw-main,SonicWall,SonicOS,7.0.1-5145,TZ370,yes,,FAKE-CID0164,client-name-drift
+Cedar Legal PC,cedar-fw-main,SonicWall,SonicOS,6.5.4.12-101n,TZ370,yes,,FAKE-CID0165,client-name-drift

@@ -1,0 +1,58 @@
+[
+  {
+    "client": "Acme Dental",
+    "name": "acme-fw-ha",
+    "members": [
+      {
+        "sn": "FAKE-CID0141",
+        "ver": "7.0.12"
+      },
+      {
+        "sn": "FAKE-CID0142",
+        "ver": "7.2.5"
+      }
+    ]
+  },
+  {
+    "client": "Cedar Legal",
+    "name": "cedar-asa-ha",
+    "members": [
+      {
+        "sn": "FAKE-CID0143",
+        "ver": "9.14.4"
+      },
+      {
+        "sn": "FAKE-CID0144",
+        "ver": "9.16.4.19"
+      }
+    ]
+  },
+  {
+    "client": "Dunmore Cafe",
+    "name": "dunmore-nsa-ha",
+    "members": [
+      {
+        "sn": "FAKE-CID0145",
+        "ver": "7.0.1-5095"
+      },
+      {
+        "sn": "FAKE-CID0146",
+        "ver": "7.0.1-5145"
+      }
+    ]
+  },
+  {
+    "client": "Birch Veterinary",
+    "name": "birch-pa-ha",
+    "members": [
+      {
+        "sn": "FAKE-CID0147",
+        "ver": "10.2.7"
+      },
+      {
+        "sn": "FAKE-CID0148",
+        "ver": "10.2.9-h1"
+      }
+    ]
+  }
+]
