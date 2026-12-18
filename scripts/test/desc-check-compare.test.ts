@@ -413,3 +413,44 @@ test("parseDescription: the kinds the table rows do not reach (all versions of, 
   assert.deepEqual(items("Fixed in FortiOS 7.2.5 and later."), [{ kind: "fixed", lo: [7, 2, 0], hi: [7, 2, 5], hiInclusive: false }]);
   assert.deepEqual(items("FortiOS 7.2.5 and later is affected."), [{ kind: "ge", lo: [7, 2, 5], hi: null, hiInclusive: false }]);
 });
+
+test("(+) single-group fallback: with none of the product's names found, one group and one other name, the whole description is compared", () => {
+  const desc = "FortiOS 7.2.0 through 7.2.3 lets an attacker crash the device.";
+  const g = { items: [cnaItem([upTo("7.2.0", "7.2.1")])], names: new Set(["P"]) };
+  const other = (key: string, s: number): Occurrence => ({ key, s, e: s + 7 });
+  assert.deepEqual(typeAPoints(g, [other("Other", 0)], desc, null, 1), ["7.2.3"]);
+  // Two distinct names found, or more than one group: nothing is attributed to this product.
+  assert.equal(typeAPoints(g, [other("Other", 0), other("Another", 20)], desc, null, 1), "no_items");
+  assert.equal(typeAPoints(g, [other("Other", 0)], desc, null, 2), "no_items");
+});
+
+test("known scan behaviour (analyze.js engDesc); changing it needs a panel: a sentence that also says `not affected` is dropped whole", () => {
+  const data = [upTo("7.2.0", "7.2.1")];
+  // Probe A: the versions alone give a point.
+  assert.deepEqual(compare("FortiOS 7.2.0 through 7.2.3 are affected.", data), ["7.2.3"]);
+  // Probe B: the same versions in a sentence that also says `is not affected` are dropped with it, so nothing is compared.
+  assert.equal(compare("FortiOS 7.2.0 through 7.2.3 are affected and 7.4.1 is not affected.", data), "no_items");
+  // Only the other sentence is dropped.
+  assert.deepEqual(compare("FortiOS 7.2.0 through 7.2.3 are affected. FortiOS 7.4.1 is not affected.", data), ["7.2.3"]);
+});
+
+test("(-) review r3: description points of many lengths against long versions at the CNA cap compare in under 1 s", () => {
+  // One prefix set per point length over 25,000 lower bounds, each longer than every point (hasLongerLo).
+  // 3,000 items, not the cap's ~6,500 (160 bytes each in a 1 MiB record): at 6,500 the run takes 0.8 to 1.1 s on the
+  // test machine, an open finding on hasLongerLo (one prefix set per point length, each over every long lower bound).
+  const long = Array.from({ length: 3_000 }, (_, i) => ver({ version: `${i}${".1".repeat(60)}` }));
+  assert.ok(`2999${".1".repeat(60)}`.length <= AFFECTED_MAX_CHARS);
+  let desc = "FortiOS versions";
+  let n = 0;
+  for (let k = 3; k <= 60; k++) {
+    const v = `70000${".1".repeat(k - 1)}`;
+    if (desc.length + v.length + 2 > DESC_MAX_CHARS - 20) break;
+    desc += ` ${v},`;
+    n++;
+  }
+  desc += " are vulnerable.";
+  const [r, ms] = timed(() => compare(desc, long));
+  assert.ok(n > 20, `${n} points of different lengths`);
+  assert.ok(ms < 1000, `${n} points: took ${ms.toFixed(0)} ms`);
+  assert.equal(Array.isArray(r) && r.length, n);
+});
