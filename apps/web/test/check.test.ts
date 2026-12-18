@@ -360,18 +360,59 @@ const DENY = [
   /dangerouslySetInnerHTML|innerHTML/,
 ];
 
+// Forms that put a value in an href or the URL, each allowed only in the one file that owns it: links.tsx makes
+// every anchor (through its link rule), Cve.tsx replaces a lower-case CVE route, and check-page.tsx's device-file
+// download is the one `document.createElement("a")` with an `a.href` (a blob URL). App.tsx's static
+// `<a href="/coverage.html">` is not matched: `href=\{` above bans only a computed JSX href.
+const SCOPED: [RegExp, string][] = [
+  [/(?<!document\.)createElement\(\s*["'`]a["'`]/, "templates/links.tsx"],
+  [/\bhref\s*:/, "templates/links.tsx"],
+  [/<Navigate\b|\bNavigate\s*[,}]|createElement\(\s*Navigate\b/, "pages/Cve.tsx"],
+  [/document\.createElement\(\s*["'`]a["'`]|\.href\s*=(?!=)/, "check-page.tsx"],
+];
+const scopedHit = (file: string, s: string) => SCOPED.some(([d, owner]) => file !== owner && d.test(stripComments(s)));
+
 test("no page source under src/ but the sync can send a request, change the URL or keep state", () => {
   const dir = new URL("../src/", import.meta.url);
   const files = (readdirSync(dir, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")).filter((f) => /\.tsx?$/.test(f) && f !== "sync.ts" && f !== "vite-env.d.ts");
   assert.ok(files.includes("check.ts") && files.includes("check-page.tsx"), "the check module and its page are scanned");
+  for (const [, owner] of SCOPED) assert.ok(files.includes(owner), `${owner} is scanned`);
   for (const f of files) {
     const text = stripComments(readFileSync(new URL(f, dir), "utf8"));
     for (const bad of DENY) assert.ok(!bad.test(text), `${f} matches ${bad}`);
+    for (const [bad, owner] of SCOPED) assert.ok(f === owner || !bad.test(text), `${f} matches ${bad} (allowed only in ${owner})`);
   }
+  // The one download anchor in check-page.tsx takes a blob URL and nothing else.
+  const page = stripComments(readFileSync(new URL("check-page.tsx", dir), "utf8"));
+  assert.equal(page.match(/document\.createElement\(\s*["'`]a["'`]/g)?.length, 1);
+  assert.deepEqual(page.match(/\.href\s*=(?!=)[^;\n]*/g), [".href = url"]);
+  assert.match(page, /const url = URL\.createObjectURL\(blob\);/);
 });
 
 test("the source scan catches a request hidden after a comment, and ignores a word inside a comment", () => {
-  const hit = (s: string) => DENY.some((d) => d.test(stripComments(s)));
+  const hit = (s: string) => DENY.some((d) => d.test(stripComments(s))) || scopedHit("any.tsx", s);
+  // The scoped forms are allowed in their owner file only.
+  assert.equal(scopedHit("templates/links.tsx", 'createElement("a", { href: to, rel: "noreferrer" }, c)'), false);
+  assert.equal(scopedHit("pages/Cve.tsx", "<Navigate to={`/cve/` + id} replace />"), false);
+  assert.equal(scopedHit("check-page.tsx", 'const a = document.createElement("a"); a.href = url;'), false);
+  assert.equal(scopedHit("check-page.tsx", 'createElement("a", { href: u }, x)'), true, "check-page.tsx owns only the download anchor");
+  assert.equal(scopedHit("pages/Cve.tsx", 'createElement("a", { href: u }, x)'), true);
+  for (const s of [
+    'createElement("a", { href: u }, x)',
+    "createElement('a', props)",
+    "const p = { href: fetched };",
+    "<Navigate to={x} />",
+    'import { Navigate, useParams } from "react-router";',
+    "createElement(Navigate, { to: x })",
+    'const a = document.createElement("a");',
+    "a.href = u;",
+    "// a.href = u;\nconst x = 1; el.href = u;",
+  ]) {
+    assert.equal(hit(s), true, s);
+  }
+  for (const s of ['<a href="/coverage.html">Coverage</a>', "if (a.href === b) x();", "// <Navigate to={x} />"]) {
+    assert.equal(hit(s), false, s);
+  }
   assert.equal(hit("// fetch is not used here\nconst a = 1;"), false);
   assert.equal(hit("/* history */ const a = 1;"), false);
   assert.equal(hit("const a = 1; /* x */ navigator.sendBeacon(u);"), true);

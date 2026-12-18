@@ -4,12 +4,15 @@
 // Corpus records are named in each test; synthetic data only where the spec says so. Helpers and the module
 // contract the tests rely on: cve-helpers.ts.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { conditionLine } from "../../../packages/display/src/condition.ts";
 import { normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
 import { staleWarning } from "../src/check.ts";
+import { DEFAULT_BASE_URL, pageSyncDeps, syncWithDeadline } from "../src/sync.ts";
 import {
   allMarkup,
   attributes,
@@ -17,6 +20,7 @@ import {
   corpusRecord,
   corpusSync,
   count,
+  type DataValue,
   FRESH,
   type Json,
   load,
@@ -184,6 +188,70 @@ test("Q7 (+) a range with no lower bound reads 'For versions before <hi>'", asyn
   assert.ok((sectionText(html, "cve-fix") ?? "").includes("For versions before 7.2.11: fixed in 7.2.11"));
 });
 
+// ---------------------------------------------------------------- section 4: signals
+
+const SIGNAL = {
+  id: "CVE-2026-15409",
+  kev: { date_added: "2026-07-20", due_date: "2026-08-10", ransomware: true },
+  epss: { score: 0.94352, percentile: 0.99914, date: "2026-12-16" },
+  ssvc: { exploitation: "active", automatable: "yes", technical_impact: "partial" },
+};
+
+test("8 (+) signals: CVE-2026-15409 (SonicWall SMA1000, corpus kev) shows KEV dates and ransomware, EPSS with its date", async () => {
+  const s = corpusSync(["CVE-2026-15409"], { signals: { schema_version: "1.0", cves: [SIGNAL] } });
+  const sig = sectionText(await renderCve(s, "/cve/CVE-2026-15409"), "cve-signals") ?? "";
+  for (const t of ["2026-07-20", "2026-08-10", "0.94352", "0.99914", "2026-12-16", "active"]) assert.ok(sig.includes(t), t);
+  assert.match(sig, /ransomware/i);
+  assert.ok(!sig.includes(COPY.signalsNA));
+});
+
+test("8a (+) dated KEV negative: CVE-2026-19703 (corpus not KEV) with no signals entry", async () => {
+  const s = corpusSync(["CVE-2026-19703"]);
+  const sig = sectionText(await renderCve(s, "/cve/CVE-2026-19703"), "cve-signals") ?? "";
+  assert.ok(sig.includes(`Not in CISA KEV in the data of ${s.index.status.last_ingest_at}`));
+  assert.ok(sig.includes(COPY.ssvcNA));
+  assert.ok(!/\b0\.\d/.test(sig), "no EPSS score");
+  assert.ok(!sig.includes(COPY.signalsNA));
+});
+
+/** Test 29's record: a CVE with no entries, listed under an unmapped product string. */
+function onlyUnmapped(productRaw = "Forti Widget") {
+  const cve = { id: "CVE-2026-90029", state: "published", title: null, references: [], entries: [] };
+  return syncOf([["fortinet", [vendorFile("fortinet", [cve], [{ product_raw: productRaw, cves: ["CVE-2026-90029"] }])]]]);
+}
+
+test("8b (-) only unmapped has no KEV negative: 'Signals not available'", async () => {
+  const text = textOf(await renderCve(onlyUnmapped(), "/cve/CVE-2026-90029"));
+  assert.ok(text.includes(COPY.signalsNA));
+  assert.ok(!/Not in (CISA )?KEV/.test(text));
+});
+
+test("9 (-) signals table unreadable (an entry with a bad ID): 'Signals not available', never 'Not in KEV'", async () => {
+  const s = corpusSync(["CVE-2026-104286"], { signals: { schema_version: "1.0", cves: [{ id: "CVE-2026-104286" }, { id: "bad" }] } });
+  const text = textOf(await renderCve(s, "/cve/CVE-2026-104286"));
+  assert.ok(text.includes(COPY.signalsNA));
+  assert.ok(!/Not in (CISA )?KEV/.test(text));
+});
+
+test("10 (-) signals conflict: two different entries for one ID give 'Signals not available'", async () => {
+  const a = { id: "CVE-2026-104286", kev: { date_added: "2026-10-02", due_date: "2026-10-23", ransomware: null } };
+  const s = corpusSync(["CVE-2026-104286"], { signals: { schema_version: "1.0", cves: [a, { ...a, kev: { ...a.kev, due_date: "2026-10-30" } }] } });
+  const text = textOf(await renderCve(s, "/cve/CVE-2026-104286"));
+  assert.ok(text.includes(COPY.signalsNA));
+  assert.ok(!/Not in (CISA )?KEV/.test(text));
+});
+
+test("11 (+) SSVC not assessed: KEV with no ssvc, then one null field", async () => {
+  const kev = { date_added: "2026-10-02", due_date: "2026-10-23", ransomware: false };
+  const none = corpusSync(["CVE-2026-104286"], { signals: { schema_version: "1.0", cves: [{ id: "CVE-2026-104286", kev }] } });
+  assert.ok((sectionText(await renderCve(none, "/cve/CVE-2026-104286"), "cve-signals") ?? "").includes(COPY.ssvcNA));
+  const ssvc = { exploitation: "active", automatable: null, technical_impact: "total" };
+  const one = corpusSync(["CVE-2026-104286"], { signals: { schema_version: "1.0", cves: [{ id: "CVE-2026-104286", kev, ssvc }] } });
+  const sig = sectionText(await renderCve(one, "/cve/CVE-2026-104286"), "cve-signals") ?? "";
+  assert.equal(count(sig, "not assessed"), 1, "only the null field");
+  assert.ok(sig.includes("active") && sig.includes("total"));
+});
+
 // ---------------------------------------------------------------- unknown, withdrawn and unread states
 
 test("12 (+) unknown ID, fresh data: the pivot copy, the ID as text, the NVD link, no 'may be out of date'", async () => {
@@ -246,6 +314,38 @@ test("14b (-) unread record state 'draft': the unread line, every product unveri
   assert.ok(text.includes(COPY.unreadState));
   assert.ok(count(text, COPY.unverified) >= 3, "FortiOS, FortiPAM and FortiProxy");
   assert.ok(noFix(text));
+});
+
+// ---------------------------------------------------------------- section 5: condition
+
+test("16 (-) condition absent when the vector is missing: CVE-2026-104286 (no CVSS) shows exactly 'CVSS vector not available'", async () => {
+  const html = await renderCve(corpusSync(["CVE-2026-104286"]), "/cve/CVE-2026-104286");
+  assert.equal(sectionText(html, "cve-condition"), COPY.cvssNA);
+  assert.ok(!textOf(html).includes("Per CVSS vector"));
+});
+
+const VECTOR = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+
+test("17 (+) condition uses P3b: a CNA vector gives exactly conditionLine's output", async () => {
+  const expected = conditionLine({ vector: VECTOR }, null);
+  assert.equal(expected, "Per CVSS vector (CNA): network, no login");
+  const s = corpusSync(["CVE-2026-104286"]);
+  cveOf(s, "fortinet").cvss_cna = { version: "3.1", score: 9.8, vector: VECTOR };
+  assert.equal(sectionText(await renderCve(s, "/cve/CVE-2026-104286"), "cve-condition"), expected);
+});
+
+test("18 (-) an invalid CVSS flag on either container gives exactly 'CVSS vector not available'", async () => {
+  const adpVector = "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H";
+  for (const over of [
+    { cvss_cna_invalid: true, cvss_adp: { version: "3.1", score: 7.8, vector: adpVector } },
+    { cvss_adp_invalid: true, cvss_cna: { version: "3.1", score: 9.8, vector: VECTOR } },
+  ]) {
+    const s = corpusSync(["CVE-2026-104286"]);
+    Object.assign(cveOf(s, "fortinet"), over);
+    const cond = sectionText(await renderCve(s, "/cve/CVE-2026-104286"), "cve-condition") ?? "";
+    assert.equal(cond, COPY.cvssNA, JSON.stringify(Object.keys(over)));
+    for (const t of ["Per CVSS vector", "CISA-ADP", "CNA"]) assert.ok(!cond.includes(t), t);
+  }
 });
 
 // ---------------------------------------------------------------- fetched text and links
@@ -314,6 +414,66 @@ test("20 (-) links rule: only a plain https URL of at most 300 printable charact
 
 // ---------------------------------------------------------------- requests, source and routes
 
+const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+
+/** The published files for a sync result's data, under the page's real base URL. */
+function publishedFiles(s: Json): Map<string, Uint8Array> {
+  const files = new Map<string, Uint8Array>();
+  const entries: Json[] = [];
+  const add = (kind: string, name: string, body: unknown) => {
+    const b = new TextEncoder().encode(JSON.stringify(body));
+    const h = sha(b);
+    const path = `v1/${kind === "vendor" ? `vendors/${name}` : kind}.${h.slice(0, 16)}.json`;
+    files.set(path, b);
+    entries.push({ kind, name, path, sha256: h, bytes: b.byteLength });
+  };
+  add("catalog", "catalog", s.catalog);
+  add("signals", "signals", s.signals);
+  add("safe-versions", "safe-versions", s.safeVersions);
+  for (const [slug, [body]] of s.vendors) add("vendor", slug, body);
+  const idx = { ...s.index, latest_cli_version: "0.1.0", coverage: { since: "2024-01-01", plus_kev: true }, attribution: "x", files: entries };
+  files.set("v1/index.json", new TextEncoder().encode(JSON.stringify(idx)));
+  return files;
+}
+
+test("21 (-) no request holds the ID: the page's sync fetches the index and its paths only; the page and the checker link fetch nothing", async () => {
+  const id = "CVE-2026-104286";
+  const files = publishedFiles(corpusSync([id]));
+  const urls: string[] = [];
+  const g = globalThis as Record<string, unknown>;
+  const saved = g.fetch;
+  g.fetch = async (input: unknown) => {
+    const url = String(input);
+    urls.push(url);
+    const body = url.startsWith(DEFAULT_BASE_URL) ? files.get(url.slice(DEFAULT_BASE_URL.length)) : undefined;
+    return body ? new Response(new Uint8Array(body), { status: 200 }) : new Response(null, { status: 404 });
+  };
+  try {
+    const result = await syncWithDeadline(pageSyncDeps(), { deadlineMs: 60_000 });
+    assert.equal(result.ok, true, result.ok ? "" : result.reason);
+    const fetched = urls.length;
+    const html = await renderCve(result, `/cve/${id}`);
+    assert.ok(section(html, "cve-affected") !== null, "the CVE is shown from the synced data");
+    // The checker's result link, then the page reached from it.
+    const { Results } = await load("check-page.tsx");
+    const { checkDevices } = await load("check.ts");
+    const r = checkDevices(result, [{ vendor: "Fortinet", product: "FortiMail", version: "7.2.1" }], () => new Date());
+    const list = renderToStaticMarkup(createElement(Results, { devices: r.devices, counts: r.counts }));
+    assert.ok(hasAnchor(list, `#/cve/${id}`), "the checker links the CVE by fragment");
+    await renderCve(result, `/cve/${id}`);
+    assert.equal(urls.length, fetched, "rendering the page and the link fetched nothing");
+  } finally {
+    g.fetch = saved;
+  }
+  assert.ok(urls.length > 0);
+  for (const u of urls) {
+    assert.ok(u === `${DEFAULT_BASE_URL}v1/index.json` || [...files.keys()].some((p) => u === `${DEFAULT_BASE_URL}${p}`), u);
+    assert.ok(!u.toLowerCase().includes(id.toLowerCase()), u);
+  }
+  const data = readSrc("data.tsx");
+  assert.match(data, /syncWithDeadline\(pageSyncDeps\(\)/, "the provider runs the existing sync, which takes no input");
+});
+
 // Comments are stripped first, skipping string text (as check.test.ts does), so a word in a comment neither fails
 // the scan nor hides code.
 function stripComments(s: string): string {
@@ -376,6 +536,25 @@ test("25 (-) a bad ID shows 'This is not a CVE ID.' with the input escaped and c
   }
 });
 
+test("26 (+) checker link: a result row links its CVE to cveHref; the device list lives in the provider", async () => {
+  const { cveHref } = await load("cve-data.ts");
+  const { Results, CheckPage } = await load("check-page.tsx");
+  const { checkDevices } = await load("check.ts");
+  const { DataContext } = await load("data.tsx");
+  const s = corpusSync(["CVE-2026-104286"]);
+  const row = { vendor: "Fortinet", product: "FortiMail", version: "7.2.1" };
+  const r = checkDevices(s, [row], () => new Date());
+  const items = r.devices[0].items;
+  assert.ok(items.length > 0);
+  const html = renderToStaticMarkup(createElement(Results, { devices: r.devices, counts: r.counts }));
+  for (const it of items) assert.ok(hasAnchor(html, cveHref(it.cve)), it.cve);
+  // CheckPage reads the rows from the provider, so leaving /check and coming back keeps them.
+  const value: DataValue = { load: { state: "done", result: s }, rows: [row], setRows: () => {}, retry: () => {}, cancel: () => {} };
+  const { MemoryRouter } = await import("react-router");
+  const page = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(DataContext.Provider, { value }, createElement(CheckPage))));
+  assert.match(page, /value="7\.2\.1"/, "the provider's row is shown");
+});
+
 // ---------------------------------------------------------------- vendor bodies and sync states
 
 test("27 (+) part set: a CVE in part 2 of a two-part Cisco body is found", async () => {
@@ -408,6 +587,13 @@ test("28 (+) several vendor files: two blocks in index order; differing states g
   assert.ok(text.includes(COPY.disagree));
   assert.ok(count(text, COPY.unverified) >= 2, "every product shows the unverified line");
   assert.ok(noFix(text));
+});
+
+test("29 (+) only unmapped: the new line with product_raw, the unverified line and 'Signals not available'", async () => {
+  const text = textOf(await renderCve(onlyUnmapped(), "/cve/CVE-2026-90029"));
+  assert.ok(text.includes("The record names a product we have not matched to our catalog: Forti Widget"));
+  assert.ok(text.includes(COPY.unverified));
+  assert.ok(text.includes(COPY.signalsNA));
 });
 
 test("(+) a vendor with an unlisted unmapped string adds the note under section 2", async () => {
