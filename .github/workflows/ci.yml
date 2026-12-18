@@ -220,7 +220,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       # U6.6a: browser tests of the built page (CSP, route guard, no foreign script, coverage without
-      # JavaScript). Served locally from apps/web/dist; the data host is answered from a fixture, so
+      # JavaScript, /check verdicts against the CLI's). Served locally from apps/web/dist; the data host is answered from a fixture, so
       # the run never reaches the live site or the data host. Chromium only; --with-deps adds its system libraries.
       - name: Install Chromium
         run: npx --no-install playwright install --with-deps chromium
