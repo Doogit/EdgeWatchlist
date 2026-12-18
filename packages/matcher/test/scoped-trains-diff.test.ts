@@ -133,14 +133,14 @@ test("(+) hand-built train-scoped published entries: every verdict equals the sn
         raw: {},
       };
     });
-    const entry = { vendor: "SonicWall", product: "SonicOS", defaultStatus: pick(r, ["unknown", "unaffected", "affected"]), profile: pick(r, ["sonicwall", "generic"]), rules };
+    const entry = { vendor: "SonicWall", product: "SonicOS", defaultStatus: pick(r, ["unknown", "unaffected", "affected"]), profile: pick(r, ["sonicwall", "generic"]), rules } as unknown as NormalizedEntry;
     for (let j = 0; j < 20; j++) {
       const version = pick(r, [`${int(r, 9)}.${int(r, 4)}.${int(r, 5)}-${int(r, 9000)}`, `${int(r, 9)}`, `${int(r, 9)}.${int(r, 4)}`, `0${int(r, 9)}.${int(r, 4)}.1-1`]);
       const qualifier = r() < 0.2 ? pick(r, ["TZ", "NSa"]) : undefined;
       const installed = { version, versionPattern: "^.+$", ...(qualifier ? { qualifier } : {}) };
       const [a, b] = [e7([entry], installed), e8([entry], installed)];
       pairs++;
-      if (reachesTrainCheck(entry as NormalizedEntry, version)) reach++;
+      if (reachesTrainCheck(entry, version)) reach++;
       if (JSON.stringify(a) !== JSON.stringify(b)) moved.push(`${JSON.stringify(entry)} ${JSON.stringify(installed)}: ${a.status} -> ${b.status}`);
     }
   }
