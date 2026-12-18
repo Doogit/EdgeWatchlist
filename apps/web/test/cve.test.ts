@@ -514,6 +514,41 @@ test("VER-3 (+) unknown ID: a vendor with an unmapped string and no CVE list get
 });
 
 // The bound is generous: it catches work that grows without limit, not a slow machine. The page modules are
+// loaded before the clock starts, so only the render is timed.
+const BOUND_MS = 10_000;
+const timed = async (path: string, s: Json) => {
+  await load("pages/Cve.tsx");
+  await load("data.tsx");
+  const t = performance.now();
+  const html = await renderCve(s, path);
+  return { html, ms: performance.now() - t };
+};
+
+test("R4-2 (-) 5000 named trains against 95,000 catalog rows: the train rows are read once, not per named version, in bounded time", async () => {
+  // Each lo-only range names its own train ("10.0" to "59.99"); one catalog row names the first.
+  const rows = Array.from({ length: 95_000 }, (_, i) => row(`${60 + Math.floor(i / 1000)}.${i % 1000}`, "supported", today()));
+  rows.push(row("10.0", "end_of_life", today(), "2025-03-01"));
+  const s = eolSync(
+    Array.from({ length: 5000 }, (_, i) => range(`${10 + Math.floor(i / 100)}.${i % 100}.0`, undefined)),
+    rows,
+  );
+  const fortios = (s.catalog as Json).vendors.find((v: Json) => v.slug === "fortinet").products.find((p: Json) => p.slug === "fortios");
+  let reads = 0;
+  Object.defineProperty(fortios, "trains", {
+    get: () => {
+      reads++;
+      return rows;
+    },
+  });
+  const { html, ms } = await timed("/cve/CVE-2026-90033", s);
+  assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
+  assert.ok(reads < 10, `the train rows were read ${reads} times`);
+  const affected = sectionText(html, "cve-affected") ?? "";
+  assert.ok(!affected.includes(COPY.unverified), "the product is read");
+  assert.ok(affected.includes("Train 10.0: end of life"));
+  assert.ok(affected.includes("Train 59.99: unknown"));
+});
+
 // ---------------------------------------------------------------- every state (run last: they read every render above)
 
 test("32 (+) the reserved slot is present and empty in every rendered state", () => {

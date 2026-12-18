@@ -254,3 +254,49 @@ test("R4-3 (+) unknown ID: two vendors with the same display name each get their
     await act(async () => root.unmount());
   }
 });
+
+test("R4-4 (+) the minute tick re-renders the page without working out the page model again", async (t) => {
+  // The data is 30 seconds short of stale, so the tick's re-render shows the stale warning.
+  const now = Date.parse("2026-12-18T12:00:00.000Z");
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now });
+  const { body } = installDom("#/");
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { MemoryRouter, Route, Routes } = await import("react-router");
+  const { corpusSync } = await import("./cve-helpers.ts");
+  const { DataContext } = await import("../src/data.tsx");
+  const { CvePage } = await import("../src/pages/Cve.tsx");
+  const result = corpusSync(["CVE-2026-104286"]);
+  result.index.status.last_ingest_at = new Date(now - 24 * 3600_000 + 30_000).toISOString();
+  const vendors = (result.catalog as { vendors: { slug: string; products: Record<string, unknown>[] }[] }).vendors;
+  const fortimail = vendors.find((v) => v.slug === "fortinet")?.products.find((p) => p.slug === "fortimail");
+  assert.ok(fortimail);
+  const trains = fortimail.trains;
+  let reads = 0;
+  Object.defineProperty(fortimail, "trains", {
+    get: () => {
+      reads++;
+      return trains;
+    },
+  });
+  const value = { load: { state: "done" as const, result }, rows: [], setRows: () => {}, retry: () => {}, cancel: () => {} };
+  const h = React.createElement;
+  const container = new FakeNode(1, "DIV", body.ownerDocument);
+  body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  const act = React.act as (cb: () => unknown) => Promise<void>;
+  try {
+    await act(async () => {
+      root.render(h(MemoryRouter, { initialEntries: ["/cve/CVE-2026-104286"] }, h(DataContext.Provider, { value }, h(Routes, null, h(Route, { path: "/cve/:id", element: h(CvePage) })))));
+    });
+    assert.match(container.textContent, /FortiMail/);
+    assert.doesNotMatch(container.textContent, /data is stale/);
+    const first = reads;
+    assert.ok(first > 0, "the page model read the train rows");
+    await act(async () => t.mock.timers.tick(60_000));
+    assert.match(container.textContent, /data is stale/, "the tick re-rendered the page");
+    assert.equal(reads, first, "the re-render read no train rows");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
