@@ -896,8 +896,9 @@ async function readPublished(f: FetchLike, problems: string[]): Promise<Publishe
         entries: entries.map((x) => ({ ...x, rules: x.rules.filter(isObj) as PublishedRule[] })),
       };
       const same = ids.get(cve.id);
-      if (same) same.entries.push(...cve.entries);
-      else {
+      if (same) {
+        for (const x of cve.entries) same.entries.push(x); // a spread push throws past ~125k arguments
+      } else {
         list.push(cve);
         ids.set(cve.id, cve);
       }
