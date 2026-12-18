@@ -8,7 +8,12 @@ import { aliasKey, aliasMap, type CatalogFile, cell, type Fixture, ROOT } from "
 import { checkText, clearFor, lintSpelling, loaded, parseJsonl, SPELLINGS, type Spelling, shareTable } from "./set-cd.ts";
 
 async function spellings(): Promise<Spelling[]> {
-  return parseJsonl<{ schema: string }, Spelling>(await Deno.readTextFile(new URL(SPELLINGS, ROOT)), SPELLINGS).rows;
+  const { header, rows } = parseJsonl<{ schema: string }, Spelling>(
+    await Deno.readTextFile(new URL(SPELLINGS, ROOT)),
+    SPELLINGS,
+  );
+  assert.equal(header.schema, "u7.9-spellings/1", "set D spellings header schema changed");
+  return rows;
 }
 
 Deno.test("U7.9 set D: every row follows the source rules (no CPE or NVD source, canonical and variant sourced)", async () => {
