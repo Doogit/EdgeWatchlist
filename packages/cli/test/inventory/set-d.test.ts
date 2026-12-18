@@ -53,6 +53,9 @@ Deno.test("U7.9 set D: each canonical spelling is written by its CNA record for 
       .flatMap((a) => (a.versions ?? []).flatMap((v) => [v.version, v.lessThan, v.lessThanOrEqual]));
     if (!strings.includes(r.canonical)) bad.push(`${r.cna_record} ${r.product}: CNA entry does not write ${JSON.stringify(r.canonical)}`);
     if (r.variant_cna_record && !fixtures.some((f) => f.id === r.variant_cna_record)) bad.push(`${r.variant_cna_record}: no frozen record`);
+    // The row's cells name its product in the catalog, also for rows the CLI stops at the version pattern.
+    const named = where.get(aliasKey(r.vendor_cell, r.product_cell))?.product;
+    if (named !== r.product) bad.push(`${r.product}: cells ${JSON.stringify(r.vendor_cell)}/${JSON.stringify(r.product_cell)} name ${named ?? "no catalog product"}`);
   }
   assert.deepEqual(bad, []);
 });
@@ -103,7 +106,8 @@ Deno.test("U7.9 set D: no variant gives a clearer verdict than its canonical spe
       return;
     }
     // The row's own cells must reach its product, or the pair compares no spelling at all.
-    // (catalogProduct is null when the product resolved but its version pattern is missing or fails.)
+    // (catalogProduct is null whenever resolve stops the row, for example at a missing or failing version
+    // pattern; the source-rules test above checks those rows' cells against the catalog aliases.)
     if (canon.code?.startsWith("vendor_product_") || (canon.catalogProduct !== null && canon.catalogProduct !== r.product)) {
       failures.push(`${r.product} ${JSON.stringify(r.canonical)}: cells ${JSON.stringify(r.vendor_cell)}/${JSON.stringify(r.product_cell)} resolve to ${canon.catalogProduct ?? canon.code}`);
     }
