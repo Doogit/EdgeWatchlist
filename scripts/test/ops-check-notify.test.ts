@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { checkRepo } from "../check-workflows.ts";
 import { buildDeps, runOpsCheck } from "../ops-check.ts";
+import { WATCHED } from "../schedule-watch.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OPS_WF_PATH = fileURLToPath(new URL("../../.github/workflows/ops-check.yml", import.meta.url));
@@ -38,7 +39,7 @@ test("ops-check.yml: notify job runs on check failure with issues: write only an
   assert.equal(notify.environment, undefined, "notify uses no GitHub environment");
   assert.ok(typeof notify["timeout-minutes"] === "number" && notify["timeout-minutes"] > 0);
   assert.ok(!JSON.stringify(notify).includes("secrets."), "notify references no secret");
-  assert.deepEqual(checkRepo(ROOT).violations, [], "check-workflows passes on every workflow");
+  assert.deepEqual(checkRepo(ROOT, WATCHED).violations, [], "check-workflows passes on every workflow");
 });
 
 test("ops-check.yml: notify uses one rolling bot-authored issue by fixed title, names failing rules and run URL", () => {
@@ -58,10 +59,9 @@ test("ops-check.yml: notify uses one rolling bot-authored issue by fixed title, 
   assert.equal(issueStep.env?.GH_TOKEN, `\${{ github.token }}`);
   assert.match(issueStep.env?.RUN_URL ?? "", /actions\/runs\/\$\{\{\s*github\.run_id\s*\}\}/);
   const run = issueStep.run ?? "";
-  assert.match(run, /gh issue list\b/, "lists open issues before creating");
-  assert.match(run, /--state\s+open\b/, "filters to open issues");
-  assert.match(run, /--author\s+"?app\/github-actions"?/, "matches only bot-authored rolling issues");
-  assert.match(run, /select\(\.title\s*==\s*env\.TITLE\)/, "matches by fixed TITLE env var");
+  assert.match(run, /gh api\b.*issues\?state=open&creator=github-actions%5Bbot%5D/, "lists open bot-authored issues via REST API");
+  assert.match(run, /select\(\.pull_request\s*==\s*null\s*and\s*\.title\s*==\s*env\.TITLE\)/, "matches non-PR issues by fixed TITLE env var");
+  assert.match(run, /paste\s+-sd\s+','\s+-\s*\|\s*sed\s+'s\/,\/, \/g'/, "joins failing rules with ', '");
   assert.match(run, /gh issue comment\b/, "comments on existing open rolling issue");
   assert.match(run, /gh issue create\b/, "creates rolling issue when none is open");
   assert.match(run, /grep\s+-E\s+'\^\[a-z0-9-\]\+\$'/, "validates rule ids before putting them in the issue body");
