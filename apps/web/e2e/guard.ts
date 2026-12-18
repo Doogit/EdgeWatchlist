@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { type ConsoleMessage, test as base, expect } from "@playwright/test";
 import { DATA_HOST } from "../src/config.ts";
+import { STORAGE_PREFIX } from "./dataset.ts";
 
 export const CANARY = "CANARY-9f3a7c1e-inventory-marker";
 export { DATA_HOST, expect };
@@ -53,11 +54,13 @@ export function violation(
   return null;
 }
 
-type Fixtures = { guard: string[]; consoleErrors: string[] };
+type Fixtures = { guard: string[]; consoleErrors: string[]; dataFiles: Map<string, Uint8Array> | null };
 
 export const test = base.extend<Fixtures>({
+  // Files the data host serves, by path under its storage prefix. Null: every data-host request gets the stand-in index.
+  dataFiles: [null, { option: true }],
   guard: [
-    async ({ context, baseURL }, use) => {
+    async ({ context, baseURL, dataFiles }, use) => {
       if (!baseURL) throw new Error("baseURL is not set");
       const pageOrigin = new URL(baseURL).origin;
       const seen: string[] = [];
@@ -80,6 +83,11 @@ export const test = base.extend<Fixtures>({
           return route.abort("blockedbyclient");
         }
         if (new URL(r.url()).origin === DATA_HOST) {
+          if (dataFiles) {
+            const hit = dataFiles.get(new URL(r.url()).pathname.slice(STORAGE_PREFIX.length));
+            if (!hit) return route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "not found" });
+            return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(hit) });
+          }
           return route.fulfill({
             status: 200,
             contentType: "application/json",

@@ -1,0 +1,57 @@
+// U6.6a expected behaviour 6-7: the /check page, with the data host served from a real-shaped data set.
+// The page uses hash routes, so /#/check is the one built index.html (no server fallback is needed).
+import { type DeviceRow, SAMPLE, cliDevices, publishedFiles } from "./dataset.ts";
+import { CANARY, expect, test } from "./guard.ts";
+
+const INGEST_AT = new Date().toISOString();
+const files = publishedFiles(INGEST_AT);
+// Every device name holds the canary: names are typed by the user, so they must never leave the page.
+const rows: DeviceRow[] = SAMPLE.map((r, i) => ({ ...r, name: `${CANARY}-${i}` }));
+const LABEL: Record<string, string> = { affected: "Affected", unverified: "Unverified", not_listed: "Not listed", not_affected: "Not affected" };
+
+test.use({ dataFiles: files });
+test.describe.configure({ mode: "serial" });
+
+async function openList(page: import("@playwright/test").Page) {
+  await page.goto("/#/check");
+  await expect(page.getByRole("status").filter({ hasText: "Data from" })).toBeVisible();
+  const list = JSON.stringify({ schema_version: "1.0", kind: "edge-watchlist-devices", devices: rows });
+  await page.locator('input[type="file"]').setInputFiles({ name: "devices.json", mimeType: "application/json", buffer: Buffer.from(list) });
+  await expect(page.getByRole("heading", { name: "Results" })).toBeVisible();
+}
+
+test("6. the sample inventory renders verdicts on /check; the canary never leaves the page", async ({ page, guard, consoleErrors }) => {
+  await openList(page);
+  await expect(page.locator("section")).toHaveCount(rows.length);
+  await expect(page.getByText(`${CANARY}-0: `, { exact: false }).first()).toBeVisible(); // the canary is shown, locally
+  const text = await page.locator("main").textContent();
+  expect(text).toMatch(/\d+ affected, \d+ unverified, \d+ not listed, \d+ not affected\./);
+  expect(text).not.toContain("could not be loaded");
+  await page.waitForLoadState("networkidle");
+  expect(consoleErrors).toEqual([]);
+  expect(guard).toEqual([]);
+});
+
+test("7. the verdicts the page shows equal the CLI's for the same inventory and data", async ({ page }) => {
+  const cli = await cliDevices(files, SAMPLE, new Date(Date.parse(INGEST_AT) + 3600_000));
+  expect(cli.length).toBe(rows.length);
+  await openList(page);
+  const sections = page.locator("section");
+  for (let i = 0; i < rows.length; i++) {
+    const d = cli[i];
+    const s = sections.nth(i);
+    await s.locator("summary").click();
+    const want = d.items
+      .map((it: { cve: string; verdict: string }) => `${it.cve}|${LABEL[it.verdict]}`)
+      .sort();
+    if (want.length > 0) {
+      await expect(s.locator("tbody tr")).toHaveCount(want.length);
+      const got = (await s.locator("tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll("td")].slice(0, 2).map((td) => td.textContent).join("|")))).sort();
+      expect(got, `device ${i}: ${JSON.stringify(SAMPLE[i])}`).toEqual(want);
+    } else {
+      await expect(s.locator("tbody tr")).toHaveCount(0);
+    }
+    if (d.status !== "checked") await expect(s, `device ${i} status`).toContainText(d.status === "out_of_scope" ? "Out of scope" : "Unverified:");
+    else await expect(s).not.toContainText("Unverified:");
+  }
+});
