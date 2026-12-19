@@ -23,6 +23,7 @@ import type { CnaAffected, NormalizedEntry, Rule, Status } from "../src/types.ts
 import { buildSafeVersionTable as buildOld } from "./fixtures/sv-matcher/safe-versions.ts";
 import { catalogPattern } from "../scripts/catalog-pattern.ts";
 import { prng } from "./nv7-diff.ts";
+import { compareVersions, startsWithTokens, tokenize } from "../src/compare.ts";
 
 const AS_OF = "2026-12-16";
 const COV = { since: "2024-01-01", plus_kev: true };
@@ -51,6 +52,7 @@ function same(
   label: string,
   moved: ReadonlySet<string> | "any-to-no_fix" = new Set(),
   counts?: ReadonlyMap<string, number>,
+  maxRise?: (train: string) => number,
 ): SafeVersionRow[] {
   const old = run(buildOld, inp);
   const now = run(buildNew, inp);
@@ -76,7 +78,11 @@ function same(
     const { cves: oldCves, not_listed: oldNotListed, ...oldRest } = oldRow;
     assert.equal(JSON.stringify(rest), JSON.stringify(oldRest), at);
     if (counts) assert.equal(cves - oldCves, counts.get(old.rows[i].train) ?? 0, `${at}: cves rise`);
-    else assert.ok(cves >= oldCves && cves - oldCves <= withUnaffected, `${at}: cves ${oldCves} to ${cves}, ${withUnaffected} CVEs with an unaffected or empty rule`);
+    else if (maxRise) {
+      const most = maxRise(old.rows[i].train);
+      assert.ok(cves >= oldCves && cves - oldCves <= most, `${at}: cves ${oldCves} to ${cves}, ${most} CVEs with a bound in the train`);
+    } else
+      assert.ok(cves >= oldCves && cves - oldCves <= withUnaffected, `${at}: cves ${oldCves} to ${cves}, ${withUnaffected} CVEs with an unaffected or empty rule`);
     assert.equal(cves + not_listed, oldCves + oldNotListed, `${at}: cves + not_listed`);
   }
   return old.rows;
@@ -222,6 +228,76 @@ test("(+) SVD-1b: generated clean tables with default-unknown entries move rows 
     }
   }
   assert.ok(moves > 0, "no generated row moves from clear_from to no_fix");
+});
+
+// Train-scoped statements ("X and older", D-24 hard mode): a rule that does not own train t gives no cause there when
+// another stated train of its entry holds t, else unparsed. Entries hold many of them: duplicate prefixes, 1-, 2- and
+// 3-part prefixes (3-part ones never hold a train), several stated trains holding one train, and rarely a malformed
+// non-string prefix. Plain ranges let some rows reach check().
+function genScoped(r: () => number): SafeVersionInput {
+  const trains = new Set<string>();
+  for (let n = int(r, 3, 10); trains.size < n; ) trains.add(`${int(r, 5, 8)}.${int(r, 0, 4)}`);
+  const tl = [...trains];
+  const cves: NormalizedEntry[][] = [];
+  for (let c = int(r, 1, 4); c > 0; c--) {
+    const entries: NormalizedEntry[] = [];
+    for (let k = r() < 0.3 ? 2 : 1; k > 0; k--) {
+      const rules: Rule[] = [];
+      const prefixes: unknown[] = [];
+      for (let i = int(r, 5, 40); i > 0; i--) {
+        const t = pick(r, tl);
+        const hi = `${t}.${int(r, 0, 9)}`;
+        const shape = r();
+        if (shape < 0.15) {
+          rules.push(lt(`${t}.0`, hi));
+          continue;
+        }
+        const prefix: unknown =
+          shape < 0.4 ? t : shape < 0.6 ? t.split(".")[0] : shape < 0.7 ? `${t}.${int(r, 0, 3)}` : shape < 0.78 ? "9" : shape < 0.98 && prefixes.length > 0 ? pick(r, prefixes) : r() < 0.5 ? 7 : t;
+        prefixes.push(prefix);
+        rules.push({ ...lt(undefined, hi, r() < 0.9 ? "affected" : "unknown"), hiInclusive: r() < 0.5, prefix } as Rule);
+      }
+      entries.push(entry("Fortinet", rules, r() < 0.8 ? "unaffected" : "unknown"));
+    }
+    cves.push(entries);
+  }
+  return input({ id: "gen-scoped", vendor: "Fortinet", versionPattern: FORTI }, cves);
+}
+
+// The baseline predates D-21, so this check allows clear_from -> no_fix and a capped cves rise: it cannot see a wrong
+// move inside that tolerance. Exact row identity with the source before this change was checked by a separate fuzz
+// of both builds (60,000 inputs, 0 differences), quoted in the PR.
+test("(+) SVD-S: generated tables of many train-scoped statements give rows identical to the baseline's, with rows where another stated train holds the train", (t) => {
+  // A row is reached when a train-scoped rule overlaps its train without owning it. A reached row that is not
+  // unparsed shows another stated train held it. A reached unparsed row may be unparsed for other reasons too.
+  const reached = { unparsed: 0, other: 0 };
+  for (const seed of SEEDS) {
+    const r = prng(seed + 300);
+    for (let i = 0; i < INPUTS_PER_SEED; i++) {
+      const inp = genScoped(r);
+      // D-21 (after the baseline) also counts a CVE that names the train in any bound, such as a rule of another
+      // stated train whose bound falls in it and so gives no cause there: a row's cves may rise by at most those.
+      const inTrain = (train: string, b: unknown): boolean => {
+        const [maj, min] = train.split(".").map(Number);
+        return typeof b === "string" && compareVersions(b, train) >= 0 && compareVersions(b, `${maj}.${min + 1}`) < 0;
+      };
+      const bounded = (train: string): number =>
+        inp.cves.filter((c) => c.entries.some((e) => e.rules.some((x) => [x.lo, x.hi, x.prefix].some((b) => inTrain(train, b))))).length;
+      const rows = same(inp, `seed ${seed + 300} input ${i}`, "any-to-no_fix", undefined, bounded);
+      const rules = inp.cves.flatMap((c) => c.entries.flatMap((e) => e.rules));
+      for (const row of rows) {
+        const reaches = rules.some((x) => {
+          if (typeof x.prefix !== "string" || x.lo !== undefined || typeof x.hi !== "string") return false;
+          if (tokenize(x.prefix).length <= 2 && startsWithTokens(row.train, x.prefix)) return false;
+          const c = compareVersions(x.hi, row.train);
+          return x.hiInclusive ? c >= 0 : c > 0;
+        });
+        if (reaches) reached[row.status === "unparsed" ? "unparsed" : "other"]++;
+      }
+    }
+  }
+  t.diagnostic(`rows reached by a rule of another train: ${JSON.stringify(reached)}`);
+  assert.ok(reached.unparsed > 0 && reached.other > 0, `rows reached by a rule of another train: ${JSON.stringify(reached)}`);
 });
 
 // ------------------------------------------------------------------ SVD-2 real data
