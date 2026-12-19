@@ -7,7 +7,8 @@
 import { evaluate } from "../../matcher/src/evaluate.ts";
 import type { NormalizedEntry, Verdict, VerdictStatus } from "../../matcher/src/types.ts";
 import { type CsvWarning, keyOf, type UnverifiedRow, type ValidRow, parseInventoryCsv } from "./csv.ts";
-import { type DeviceEol, deviceEol } from "./eol.ts";
+import { conditionLine } from "../../display/src/condition.ts";
+import { type DeviceEol, deviceEol, link } from "./eol.ts";
 import { loadLocalFile, loadVendorData } from "./local-data.ts";
 import { loadSignals, prioritise, type SignalsTable } from "./priority/adapter.ts";
 import { MISSING_UNREADABLE, resolveRows } from "./resolve.ts";
@@ -28,6 +29,8 @@ export type CheckItem = {
   /** The vendor file's `updated_at` of the CVE record, for U4.6's `record_updated` change; null when not given. */
   updated_at: string | null;
   priority: ReturnType<typeof prioritise>;
+  /** U4.14 (D-69): the CVSS condition line from the record's vectors; display only. Absent reads as no vector. */
+  condition?: string;
 };
 
 export type CheckDevice = {
@@ -53,6 +56,8 @@ export type CheckDevice = {
   catalogProduct: string | null;
   /** U4.13 (D-67): display only, never an input to a verdict, a count or an exit code. */
   eol: DeviceEol;
+  /** U4.14 (D-69): the catalog product's upgrade link (https only); display only. */
+  upgradeUrl?: string | null;
 };
 
 /**
@@ -98,7 +103,7 @@ const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const RUN_SYNC = "run `edge-watchlist sync`";
 
-type Product = { pattern: string | null; profile: string };
+type Product = { pattern: string | null; profile: string; upgradeUrl: string | null };
 type VendorData =
   | { cves: Record<string, unknown>[]; withdrawn: string[]; unmapped: string[]; unmappedUnlisted: boolean }
   | { code: string; reason: string };
@@ -113,7 +118,23 @@ const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d
 const updatedOf = (cve: Record<string, unknown> | undefined): string | null =>
   typeof cve?.updated_at === "string" && cve.updated_at.length <= 40 && RFC3339.test(cve.updated_at) ? cve.updated_at : null;
 
-const ANY_VERSION = "^.{1,64}$";
+const NO_VECTOR = "CVSS vector not available";
+// Same reading as priority/adapter.ts: a flagged container (any value but absent or false) has no usable vector.
+const vectorOf = (rec: Record<string, unknown> | undefined, key: "cvss_cna" | "cvss_adp"): string | null => {
+  const flag = rec?.[`${key}_invalid`];
+  const m = rec?.[key];
+  if ((flag !== undefined && flag !== false) || !isObj(m) || typeof m.vector !== "string") return null;
+  return m.vector;
+};
+/** The condition line for a CVE record; only the published CNA and ADP vectors are read (never the CSV row). */
+const conditionOf = (rec: Record<string, unknown> | undefined): string => {
+  if (!rec) return NO_VECTOR;
+  const cna = vectorOf(rec, "cvss_cna");
+  const adp = vectorOf(rec, "cvss_adp");
+  return conditionLine(cna === null ? null : { vector: cna }, adp === null ? null : { vector: adp, source: "CISA-ADP" });
+};
+
+const ANY_VERSION ="^.{1,64}$";
 
 /** The version just above `v`: its last run of digits plus one, width kept. Null when it has none. */
 function bump(v: string): string | null {
@@ -160,6 +181,7 @@ function catalogIndex(catalog: Record<string, unknown>): Map<string, Product> {
       out.set(`${v.slug}/${p.slug}`, {
         pattern: typeof p.version_pattern === "string" ? p.version_pattern : null,
         profile: typeof v.profile === "string" ? v.profile : "",
+        upgradeUrl: link(p.upgrade_url),
       });
     }
   }
@@ -259,7 +281,8 @@ export async function runCheck(
     const catalogVendor = d.catalogVendor ?? null;
     const catalogProduct = d.catalogProduct ?? null;
     const eol = deviceEol(loaded.data, catalogVendor, catalogProduct, d.row?.version ?? null, today, counts.not_listed);
-    devices.push({ ...d, catalogReason: d.catalogReason ?? null, failed: d.failed ?? null, catalogVendor, catalogProduct, eol, counts });
+    const upgradeUrl = catalogVendor !== null && catalogProduct !== null ? (products.get(`${catalogVendor}/${catalogProduct}`)?.upgradeUrl ?? null) : null;
+    devices.push({ ...d, upgradeUrl, catalogReason: d.catalogReason ?? null, failed: d.failed ?? null, catalogVendor, catalogProduct, eol, counts });
   };
   // A CVE named in missing-records.json is unverified for every device of its vendor (sync wrote it).
   const missingItems = (d: { row: ValidRow; missingRecords: readonly string[] }, seen: Set<string>, withdrawn: Set<string>): CheckItem[] => {
@@ -275,6 +298,7 @@ export async function runCheck(
         fix: null,
         updated_at: null,
         priority: prioritise({ verdict: "unverified", cve: { id } }, d.row, signals),
+        condition: NO_VECTOR,
       });
     }
     return out;
@@ -361,6 +385,7 @@ export async function runCheck(
           fix: fixOf(v, published as unknown as NormalizedEntry[], product?.pattern ?? null),
           updated_at: updatedOf(cve),
           priority: prioritise({ verdict: v.status, cve }, d.row, signals),
+          condition: conditionOf(cve),
         });
       }
       // D-13: a CVE listed under an unmapped product string may apply to any device of the vendor. One
@@ -382,6 +407,7 @@ export async function runCheck(
           fix: null,
           updated_at: updatedOf(rec),
           priority: prioritise({ verdict: "unverified", cve: rec ?? { id } }, d.row, signals),
+          condition: conditionOf(rec),
         };
         if (at >= 0) items[at] = item;
         else {
