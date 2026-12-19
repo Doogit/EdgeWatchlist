@@ -10,7 +10,7 @@ import { sanitize } from "./ops-check.ts";
 
 export const ACK_MAX_NOTE = 200;
 // Triaged flags (spec "First run and the initial ack list"): each checked by hand against NVD API 2.0, 2026-12-17
-// (CVE-2022-29059 fortiweb on 2026-12-19, when the fortiweb pattern was released).
+// (CVE-2022-29059 fortiweb on 2026-12-19, when the fortiweb pattern was added).
 // Data errors and unclear pairs are override rows in catalog/vendors/fortinet.json, never acks.
 export const DESC_ACKS: readonly DescAck[] = [
   { cve: "CVE-2022-29059", product: "fortiweb", reason: "wider wording", cna_date: "2025-03-14T15:45:33.731Z", note: "NVD [6.2.3,<=6.2.7]; 6.2.0 not listed; data agrees (6.x is outside the fortiweb pattern)" },
