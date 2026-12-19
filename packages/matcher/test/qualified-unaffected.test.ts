@@ -170,9 +170,6 @@ test("(+) N1: CNA unaffected rules rewritten to unknown (pfsense:exact, IOS XR r
 test("(-) F3/F6: qualified unaffected under default unknown gives not_listed; mismatched or blank qualifiers; QNAP build range blocks", () => {
   assert.equal(verdict(pf([PLUS_UNAFFECTED], "unknown"), "2.8.1").status, "not_listed");
   assert.equal(verdict(pf([PLUS_UNAFFECTED], "affected"), "2.8.1 CE").status, "affected");
-  const pfEntry = normalizeEntry(pf([PLUS_UNAFFECTED], "affected"), VENDOR);
-  assert.equal(evaluate([pfEntry], { version: "2.8.1", qualifier: "   " }).status, "affected");
-  assert.equal(evaluate([pfEntry], { version: "2.8.1 Plus", qualifier: "   " }).status, "not_affected");
   const qnap: CnaAffected = {
     vendor: "QNAP Systems Inc.",
     product: "QTS",
@@ -180,4 +177,28 @@ test("(-) F3/F6: qualified unaffected under default unknown gives not_listed; mi
     versions: [{ version: "0", status: "unaffected", lessThan: "QuTS hero h5.1.0.2424 build 20230609", versionType: "custom" }],
   };
   assert.equal(verdict(qnap, "5.1.0.2424 build 20230101").status, "unverified");
+});
+
+// Review r3 (owner, 2026-12-19): two edge cases moved to a clearer verdict than origin/main; both are unverified instead.
+test("(+) r3 (a): a blank or whitespace-only installed qualifier is unverified, never a clearer verdict", () => {
+  const pfEntry = normalizeEntry(pf([PLUS_UNAFFECTED], "affected"), VENDOR);
+  for (const qualifier of ["", "   "]) {
+    for (const version of ["2.8.1", "2.8.1 Plus"]) {
+      const r = evaluate([pfEntry], { version, qualifier });
+      assert.equal(r.status, "unverified", `${version} / ${JSON.stringify(qualifier)}: ${r.reason}`);
+    }
+  }
+});
+
+test("(+) r3 (b): a platform no entry names stays unverified when the qualified-unaffected rule turns one entry's not_affected into not_listed", () => {
+  const modelX = normalizeEntry({ ...pf([PLUS_UNAFFECTED]), platforms: ["ModelX"] }, VENDOR);
+  const modelY = normalizeEntry({ ...pf([{ version: "3.0", status: "affected" }]), platforms: ["ModelY"] }, VENDOR);
+  const r = evaluate([modelX, modelY], { version: "2.8.1", platform: "ModelZ" });
+  assert.equal(r.status, "unverified", r.reason);
+});
+
+test("(-) r3 (b): entries that both give not_listed without the qualified-unaffected rule still agree", () => {
+  const modelX = normalizeEntry({ ...pf([{ version: "2.9.0", status: "affected" }]), platforms: ["ModelX"] }, VENDOR);
+  const modelY = normalizeEntry({ ...pf([{ version: "3.0", status: "affected" }]), platforms: ["ModelY"] }, VENDOR);
+  assert.equal(evaluate([modelX, modelY], { version: "2.8.1", platform: "ModelZ" }).status, "not_listed");
 });
