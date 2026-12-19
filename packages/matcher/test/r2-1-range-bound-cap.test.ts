@@ -3,8 +3,8 @@
 //   1. A range statement whose lower or upper bound, trimmed, is longer than MAX_VERSION (64) characters is not read:
 //      it becomes an unparsed rule (parser "generic:range") with the statement's status. A bound of exactly 64
 //      characters is read as before.
-//   2. Such a rule gives no clear verdict it gave before: an unaffected range no longer clears (evaluate ignores an
-//      unparsed unaffected rule, so the default decides), an affected one blocks the versions above it; an affected
+//   2. Such a rule gives no clear verdict it gave before: an unaffected range no longer clears (under default affected
+//      the default decides; otherwise the entry is unverified), an affected one blocks the versions above it; an affected
 //      hit from another statement still stands.
 //   3. Cost: SonicWall's train scoping padded every open bound to the longest bound's width, so R short bounds and
 //      one bound of W parts built R x W train parts (R = 200, W = 100,000: 4 s). The long bound is now
@@ -52,7 +52,7 @@ test("(+) 64 vs 65: a range bound of 65 characters is unparsed, one of 64 is rea
   assert.equal(padded[0].kind, "range");
 });
 
-// An unparsed unaffected rule is ignored by evaluate, so the default decides (affected here; not a clear verdict).
+// An unparsed unaffected rule clears nothing; under default affected the default decides (not a clear verdict).
 test("(+) an unaffected range with a 66-character bound no longer clears: 5.0 under default affected is affected", () => {
   const e = wg([{ version: "1.0", status: "unaffected", lessThan: ten(66), versionType: "custom" }], "affected");
   assert.equal(status(e, "5.0"), "affected");
