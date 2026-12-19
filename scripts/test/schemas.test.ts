@@ -779,3 +779,27 @@ test("Ajv is a dependency of the scripts workspace only, and CI runs the schema 
   }
   assert.match(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"), /check-schemas/);
 });
+
+const CLI_OUTPUT_11 = join(SCHEMA_DIR, "cli-output.1.1.schema.json");
+
+test("cli-output 1.1 adds optional row condition and upgrade_url (U4.14, D-69)", async () => {
+  assert.ok(existsSync(CLI_OUTPUT_11), "schemas/v1/cli-output.1.1.schema.json is missing");
+  const validate = await validator();
+  const sample = readSample("cli-output.1.0.json");
+  assert.deepEqual(validate(CLI_OUTPUT_11, sample), [], "1.0 sample against 1.1");
+  // The keys are new, so set them on the first row directly (withSet needs the key to exist).
+  const rowsWith = (extra: Obj): Obj => {
+    const c = clone(sample);
+    c.schema_version = "1.1";
+    const rows = c.rows as Obj[];
+    rows[0] = { ...rows[0], ...extra };
+    return c;
+  };
+  const full = rowsWith({ condition: "Per CVSS vector (CNA): network, no login", upgrade_url: "https://example.com/upgrade" });
+  assert.deepEqual(validate(CLI_OUTPUT_11, full), [], "both strings");
+  assert.deepEqual(validate(schema10("cli-output"), full), [], "1.1 output against the 1.0 schema");
+  assert.deepEqual(validate(CLI_OUTPUT_11, rowsWith({ condition: null, upgrade_url: null })), [], "both null");
+  for (const f of ["condition", "upgrade_url"]) {
+    assert.notEqual(validate(CLI_OUTPUT_11, rowsWith({ [f]: 5 })).length, 0, `${f} 5 validates`);
+  }
+});
