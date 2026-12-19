@@ -9,9 +9,11 @@ import { ACK_REASONS, CVE_ID, type DescAck, INVALID_DATE, ISO_INSTANT, isObj, ty
 import { sanitize } from "./ops-check.ts";
 
 export const ACK_MAX_NOTE = 200;
-// Triaged flags (spec "First run and the initial ack list"): each checked by hand against NVD API 2.0, 2026-12-17.
+// Triaged flags (spec "First run and the initial ack list"): each checked by hand against NVD API 2.0, 2026-12-17
+// (CVE-2022-29059 fortiweb on 2026-12-19, when the fortiweb pattern was released).
 // Data errors and unclear pairs are override rows in catalog/vendors/fortinet.json, never acks.
 export const DESC_ACKS: readonly DescAck[] = [
+  { cve: "CVE-2022-29059", product: "fortiweb", reason: "wider wording", cna_date: "2025-03-14T15:45:33.731Z", note: "NVD [6.2.3,<=6.2.7]; 6.2.0 not listed; data agrees (6.x is outside the fortiweb pattern)" },
   { cve: "CVE-2023-39300", product: "qts", reason: "parser noise", cna_date: "2024-09-06T16:27:04.275Z", note: "4.2.0/4.3.0 are implied train starts; NVD lists only 4.3.3/4.3.4/4.3.6/4.2.6 builds; data agrees" },
   { cve: "CVE-2023-44253", product: "fortianalyzer", reason: "description typo", cna_date: "2024-03-11T21:46:18.584Z", note: "NVD [7.2.0,<=7.2.3] 7.4.0 7.4.1; 7.2.4 not listed; data agrees" },
   { cve: "CVE-2023-44253", product: "fortimanager", reason: "description typo", cna_date: "2024-03-11T21:46:18.584Z", note: "NVD [7.2.0,<=7.2.3] 7.4.0 7.4.1; 7.2.4 not listed; data agrees" },
