@@ -72,10 +72,10 @@ test("(-) 1894: a qualified unaffected rule that cannot place an unqualified ins
   assert.equal(r.status, "unverified", r.reason);
 });
 
-test("(+) N1: the reason says the record lists the version as unaffected but another statement leaves it unknown", () => {
+test("(+) N1: the reason says the record lists the version as unaffected but another statement could not be read as unaffected", () => {
   const r = verdict(wg([{ version: "7.4.2", status: "unaffected" }, { version: "7.4.2", status: "unknown" }], "unaffected"), "7.4.2");
   assert.equal(r.status, "unverified", r.reason);
-  assert.match(r.reason, /^the record lists this version as unaffected, but another of its statements leaves it unknown: /);
+  assert.match(r.reason, /^the record lists this version as unaffected, but another of its statements could not be read as unaffected: /);
 });
 
 test("(-) N1: an unaffected exact with no unknown rule for the version still clears", () => {
@@ -163,8 +163,8 @@ test("(+) N1: CNA unaffected rules rewritten to unknown (pfsense:exact, IOS XR r
   assert.equal(rXr.status, "unverified", rXr.reason);
   assert.equal(rXr.rule?.parser, "generic:range");
   // The unknown rule was a CNA unaffected statement the normaliser rewrote: the reason must be true on that path too.
-  assert.match(rXr.reason, /^the record lists this version as unaffected, but another of its statements leaves it unknown: /);
-  assert.match(rPf.reason, /^the record lists this version as unaffected, but another of its statements leaves it unknown: /);
+  assert.match(rXr.reason, /^the record lists this version as unaffected, but another of its statements could not be read as unaffected: /);
+  assert.match(rPf.reason, /^the record lists this version as unaffected, but another of its statements could not be read as unaffected: /);
 });
 
 test("(-) F3/F6: qualified unaffected under default unknown gives not_listed; mismatched or blank qualifiers; QNAP build range blocks", () => {
