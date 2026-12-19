@@ -380,7 +380,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
       blocker ??= block(rule);
       unknownBlocker ??= BLOCK_REASON.has(rule.parser)
         ? undefined
-        : { status: "unverified", reason: `the record lists this version as unaffected but also leaves its status unknown: ${describeRule(rule, buildAware)}; check the advisory`, rule };
+        : { status: "unverified", reason: `the record lists this version as unaffected, but another of its statements could not be read as unaffected: ${describeRule(rule, buildAware)}; check the advisory`, rule };
     }
     // The override rule (U2.16) only blocks a clear verdict (through `unread`): default affected still stands.
     if (hit === "incomparable" && rule.status !== "unaffected" && rule.parser !== OVERRIDE_PARSER) blocker ??= block(rule, false);
