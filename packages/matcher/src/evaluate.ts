@@ -320,11 +320,8 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   // A spelling the profile cannot read in a statement ("4.4.0.16_20240819" for QNAP) cannot be placed when installed either.
   if (profile.unreadInstalled?.test(installed.version)) return { status: "unverified", reason: BAD_FORMAT };
 
-  // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train. With
-  // no qualifier stated, a qualified unaffected statement is another platform's too (D-26 2026-12-18).
-  const excluded = (r: Rule) =>
-    r.qualifier !== undefined &&
-    ((qualifier !== undefined && normalizeForEquality(r.qualifier) !== normalizeForEquality(qualifier)) || (!qualifier && r.status === "unaffected"));
+  // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train.
+  const excluded = (r: Rule) => r.qualifier !== undefined && qualifier !== undefined && normalizeForEquality(r.qualifier) !== normalizeForEquality(qualifier);
   const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).flatMap((r) => (r.prefix === undefined ? [] : [r.prefix]));
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
@@ -375,13 +372,15 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     // The vendor says nothing about this version's status: show it, do not guess. Any parsed unknown rule that
     // contains the version (from a CNA unknown statement or a CNA unaffected statement rewritten to unknown, such as
     // a lossy pfSense exact or an IOS XR three-part range) outranks a listed unaffected match (unverified), as an
-    // unreadable or unplaceable rule does (D-26 2026-12-18); the four rules the normaliser adds (BLOCK_REASON: open
-    // head, catch-all, single point, IOS XR band) keep their existing precedence (an open head still outranks an
-    // unqualified every-version unaffected row via headHit below).
+    // unreadable or unplaceable rule does (D-26 2026-12-18). The rules the normaliser adds (the six BLOCK_REASON
+    // parsers: open head, both D-26 catch-alls (exact-only, partial-list), single point, IOS XR band, override) keep
+    // their existing precedence (an open head still outranks an unqualified every-version unaffected row via headHit
+    // below; the override contains no version and blocks through `unread`).
     if (hit === true && rule.status === "unknown") {
-      const b = block(rule);
-      blocker ??= b;
-      if (!BLOCK_REASON.has(rule.parser)) unknownBlocker ??= b;
+      blocker ??= block(rule);
+      unknownBlocker ??= BLOCK_REASON.has(rule.parser)
+        ? undefined
+        : { status: "unverified", reason: `the record lists this version as unaffected but also states it unknown: ${describeRule(rule, buildAware)}; check the advisory`, rule };
     }
     // The override rule (U2.16) only blocks a clear verdict (through `unread`): default affected still stands.
     if (hit === "incomparable" && rule.status !== "unaffected" && rule.parser !== OVERRIDE_PARSER) blocker ??= block(rule, false);
