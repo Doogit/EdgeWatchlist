@@ -1053,9 +1053,17 @@ for (const [version, accepted, want] of [
   ["7.0.11", true, "affected"],
   ["7.0.12", true, "not_affected"],
   ["v7.4.9", true, "affected"],
+  ["7.4.8", true, "affected"],
+  ["7.4.10", true, "not_affected"],
+  ["7.2.11", true, "affected"],
+  ["7.2.12", true, "not_affected"],
+  ["7.6.4", true, "affected"],
+  ["7.6.5", true, "not_affected"],
   // older trains and builds past a capped train are rejected, so unverified, not not_affected
   ["6.4.3", false, "unverified"],
   ["7.0.13", false, "unverified"],
+  ["7.2.14", false, "unverified"],
+  ["7.4.14", false, "unverified"],
   ["7.4.04", false, "unverified"],
 ] as const)
   test(`N5 evaluate: CVE-2025-64446 fortiweb ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
@@ -1069,6 +1077,16 @@ for (const version of ["6.4.3", "7.0.13"])
   test(`N5-why: CVE-2025-64446 fortiweb ${version} is not_affected under the generic Fortinet pattern, which the catalog pattern rejects`, () => {
     assert.equal(fortiwebVerdict("CVE-2025-64446", FW_64446, version, { pattern: FORTI }).status, "not_affected");
     assert.equal(fortiwebVerdict("CVE-2025-64446", FW_64446, version).accepted, false);
+  });
+// Why the caps hold: the "all versions" records with no override row end their data exactly at each cap (CVE-2024-47569,
+// CVE-2026-24640, CVE-2026-24641, CVE-2026-30897, CVE-2026-70466). Raising a cap turns the next build not_affected on
+// them, so a cap raise must re-check those records (and fails here first).
+const FW_24641 = fw("8.0.0-8.0.2", "7.6.0-7.6.6", "7.4.0-7.4.13", "7.2.0-7.2.13", "7.0.0-7.0.12");
+for (const version of ["7.0.13", "7.2.14", "7.4.14"])
+  test(`N5-why: CVE-2026-24641 ("all versions") fortiweb ${version} is not_affected under the generic Fortinet pattern, which the catalog pattern rejects`, () => {
+    assert.equal(overridden("CVE-2026-24641", "fortiweb"), false, "no override row");
+    assert.equal(fortiwebVerdict("CVE-2026-24641", FW_24641, version, { pattern: FORTI }).status, "not_affected");
+    assert.equal(fortiwebVerdict("CVE-2026-24641", FW_24641, version).accepted, false);
   });
 
 // FortiWeb override rows: on each record the CNA data clears a version (accepted by the pattern) that the record's own

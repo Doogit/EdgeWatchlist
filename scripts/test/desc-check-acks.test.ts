@@ -30,7 +30,7 @@ const pair = (o: Partial<PairResult> = {}): PairResult => ({
 // ---------- ack list ----------
 test("acks: DESC_ACKS has 22 rows and a well-formed list are valid", () => {
   assert.equal(DESC_ACKS.length, 22);
-  // FortiWeb, triaged when its pattern was released (2026-12-19): "6.2.7 and below", data and NVD start 6.2 at 6.2.3
+  // FortiWeb, triaged when its pattern was added (2026-12-19): "6.2.7 and below", data and NVD start 6.2 at 6.2.3
   assert.ok(DESC_ACKS.some((a) => a.cve === "CVE-2022-29059" && a.product === "fortiweb" && a.reason === "wider wording"));
   assert.deepEqual(validateDescAcks(DESC_ACKS), []);
   assert.deepEqual(validateDescAcks([ack()]), []);
