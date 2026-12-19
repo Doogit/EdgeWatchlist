@@ -112,8 +112,8 @@ jobs:
             rules="unknown (see run log)"
           fi
           body="Ops check failed. Failing rules: $rules. See $RUN_URL"
-          open=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
-            --jq '[.[][] | select(.pull_request == null and .title == env.TITLE)][0].number // empty')
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | .number' | sed -n '1p')
           if [ -n "$open" ]; then
             gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
           else
