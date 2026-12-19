@@ -401,7 +401,7 @@ PATTERNS.push(
   // the highest release any record names (7.0.12, 7.2.13, 7.4.13): a later build would read not_affected on them. 7.6 and
   // 8.0 have no "all versions" record and stay open. A padded last part (7.4.04) is rejected, like 07.4.4.
   // pilot-cves.json has no FortiWeb entry (THIN); the pins below build the entries from the records' CNA data.
-  X("fortiweb", String.raw`^[vV]?(?:7\.0\.(?:\d|1[0-2])|7\.[24]\.(?:\d|1[0-3])|7\.6\.(?:\d|[1-9]\d)|8\.0\.(?:\d|[1-9]\d))$`, "Three-part release number on the 7.0, 7.2, 7.4, 7.6 or 8.0 line, for example 7.4.8 (a leading v is fine; leave off the build number). Older lines, and 7.0 after 7.0.12, 7.2 after 7.2.13 or 7.4 after 7.4.13, stay unverified.",
+  X("fortiweb", String.raw`^[vV]?(?:7\.0\.(?:\d|1[0-2])|7\.[24]\.(?:\d|1[0-3])|7\.6\.(?:\d|[1-9]\d)|8\.0\.(?:\d|[1-9]\d))$`, "Three-part release on the 7.0, 7.2, 7.4, 7.6 or 8.0 line, for example 7.4.8 (no build number). Older lines, and 7.0 after 7.0.12, 7.2 after 7.2.13 or 7.4 after 7.4.13, stay unverified.",
     ["7.4.8","7.0.12","7.2.13","7.4.13","7.0.0","7.6.9","8.0.5","v7.6.4","V8.0.1","7.6.10","8.0.12"],
     ["6.4.3","6.3.23","6.2.7","5.9.1","7.0.13","7.2.14","7.4.14","7.0.20","8.2.0","7.8.0","7.4.04","07.4.4","7.0.010","7.4","7.4.8.1",
      "7.4.8 build 1234","FortiWeb 7.4.8","7.6.100","7.x"],
