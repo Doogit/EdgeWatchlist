@@ -119,7 +119,8 @@ const updatedOf = (cve: Record<string, unknown> | undefined): string | null =>
   typeof cve?.updated_at === "string" && cve.updated_at.length <= 40 && RFC3339.test(cve.updated_at) ? cve.updated_at : null;
 
 const NO_VECTOR = "CVSS vector not available";
-// Same reading as priority/adapter.ts: a flagged container (any value but absent or false) has no usable vector.
+// Same flag test as priority/adapter.ts: a flagged container (any value but absent or false) has no usable vector.
+// Unlike priority (which marks the signals invalid), the other container's vector still shows.
 const vectorOf = (rec: Record<string, unknown> | undefined, key: "cvss_cna" | "cvss_adp"): string | null => {
   const flag = rec?.[`${key}_invalid`];
   const m = rec?.[key];
