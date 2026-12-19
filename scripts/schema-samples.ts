@@ -18,6 +18,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } fr
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { fixOf } from "../packages/cli/src/check.ts";
 import { pickContainerCvss } from "../packages/display/src/cvss.ts";
 import { comparePriority, priority } from "../packages/display/src/priority.ts";
 import type { CveSignals, PriorityResult } from "../packages/display/src/priority.ts";
@@ -25,7 +26,7 @@ import { evaluate } from "../packages/matcher/src/evaluate.ts";
 import { normalizeEntry } from "../packages/matcher/src/normalize.ts";
 import { buildSafeVersionTable } from "../packages/matcher/src/safe-versions.ts";
 import type { SafeVersionRow } from "../packages/matcher/src/safe-versions.ts";
-import type { CnaAffected, NormalizedEntry, Verdict } from "../packages/matcher/src/types.ts";
+import type { CnaAffected } from "../packages/matcher/src/types.ts";
 import { RULES_FORMAT } from "../packages/matcher/src/version.ts";
 import { type Catalog, type EntryRow, parseRecord } from "../supabase/functions/ingest-cves/parse.ts";
 
@@ -348,33 +349,8 @@ function catalogSample(files: CatalogFile[]): Obj {
   return { schema_version: SAMPLE_VERSION, coverage: COVERAGE, vendors };
 }
 
-const ANY_VERSION = "^.{1,64}$";
-
-/** The version just above `v`: its last run of digits plus one, width kept. Null when it has none. */
-function bump(v: string): string | null {
-  const m = /^(.*?)(\d+)(\D*)$/.exec(v);
-  if (!m) return null;
-  return `${m[1]}${(BigInt(m[2]) + 1n).toString().padStart(m[2].length, "0")}${m[3]}`;
-}
-
-// Fix hint (ARCHITECTURE 5.1): from the matching rule's upper bound, kept only when the matcher over all the
-// entries calls the bound (first_fixed) or the next version (later_than) not_affected. Mirrors the CLI's fixOf in
-// packages/cli/src/check.ts, which is not exported; this file does not import the CLI package.
-export function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): { kind: "first_fixed" | "later_than"; version: string } | null {
-  const r = v.rule;
-  if (v.status !== "affected" || !r || r.kind !== "range" || r.status !== "affected" || typeof r.hi !== "string") return null;
-  const kind = r.hiInclusive ? "later_than" : "first_fixed";
-  const probe = kind === "first_fixed" ? r.hi : bump(r.hi);
-  if (probe === null) return null;
-  try {
-    let s = evaluate(entries, { version: probe, versionPattern: pattern }).status;
-    // The next version after an inclusive bound is made up and may not fit the pattern: re-check under any short text.
-    if (s === "unverified" && kind === "later_than" && pattern !== null) s = evaluate(entries, { version: probe, versionPattern: ANY_VERSION }).status;
-    return s === "not_affected" ? { kind, version: r.hi } : null;
-  } catch {
-    return null;
-  }
-}
+// Fix hint (ARCHITECTURE 5.1): the CLI's own fixOf, so the sample cannot drift from the real output.
+export { fixOf };
 
 function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj {
   const f = files.find((x) => x.vendor.slug === DEVICE_PRODUCT.vendor);
