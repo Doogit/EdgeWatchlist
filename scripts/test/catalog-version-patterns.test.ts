@@ -54,6 +54,9 @@ function pilotVersions(slug: string): Set<string> {
 }
 
 const CISCO = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`;
+// ASA: only the 9.x train the published records list, so a ROM monitor version (1.1.15) or an ASDM version
+// (7.18.1) typed in the version field stays unverified instead of not_listed.
+const ASA = String.raw`^9\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`;
 const UNIFI = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,3}$`;
 const AIRMAX_M = String.raw`^[1-6]\.\d{1,2}\.\d{1,3}$`;
 const UNIFI_OS_HINT =
@@ -80,10 +83,10 @@ const JUNK = ["", "latest", "7.x", "7.4.2 "];
 const PATTERNS: PatternCase[] = [
   {
     slug: "cisco-secure-firewall-adaptive-security-appliance-asa-software",
-    pattern: CISCO,
+    pattern: ASA,
     real: ["9.16.1", "9.16.2.3", "9.18.1"],
-    record: ["9.16.4.19"],
-    reject: ["9.16(4)19", "9.16(4.19)", "9.16", "9.16.4.19.1"],
+    record: ["9.16.4.19", "9.20.4.235"],
+    reject: ["9.16(4)19", "9.16(4.19)", "9.16", "9.16.4.19.1", "1.1.15", "7.18.1", "8.4.7", "10.0.1"], // 10.x: unverified until a 10 train is published
   },
   {
     slug: "cisco-secure-firewall-threat-defense-ftd-software",
@@ -612,7 +615,7 @@ const HINTS: Record<string, string> = {
   "pfsense-plus":
     "YY.MM or YY.MM.N, for example 25.11 or 25.11.1 (-RELEASE also accepted); a patch level such as 21.02-p1 shows as unverified",
   "cisco-secure-firewall-adaptive-security-appliance-asa-software":
-    "Dotted form, for example 9.16.4.19. If the device shows 9.16(4)19 or 9.16(4.19), type 9.16.4.19 and keep the build number.",
+    "Dotted form, for example 9.16.4.19. If the device shows 9.16(4)19 or 9.16(4.19), type 9.16.4.19 and keep the build number. Use the ASA software version, not the ROMMON or ASDM version.",
   "unifi-os-server": UNIFI_OS_SERVER_HINT,
 };
 for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
@@ -801,6 +804,9 @@ for (const [id, slug, version, want] of [
   ["CVE-2026-50612", "qumagie", "2.9.1", "affected"],
   ["CVE-2026-50612", "qumagie", "2.9.2", "not_affected"],
   ["CVE-2026-41545", "qumagie", "2.9.0", "affected"],
+  // ASA: a ROM monitor version (1.1.15) or an ASDM version (7.18.1) in the version field is unverified, not not_listed.
+  ["CVE-2026-76418", "cisco-secure-firewall-adaptive-security-appliance-asa-software", "1.1.15", "unverified"],
+  ["CVE-2026-76418", "cisco-secure-firewall-adaptive-security-appliance-asa-software", "7.18.1", "unverified"],
 ] as const)
   test(`N5 evaluate: ${id} ${slug} ${version} is ${want}`, () => {
     assert.equal(verdictOf(pilotAffected(id), slug, version), want);
