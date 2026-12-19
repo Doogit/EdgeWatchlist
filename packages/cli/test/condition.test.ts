@@ -21,7 +21,7 @@ const V40_LOCAL_ADMIN = "CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:N/VC:H/VI:H/VA:H/SC:N/S
 
 const metric = (vector: string) => ({ score: 7.5, version: vector.slice(5, 8), vector });
 
-type Opts = { cna?: string; adp?: string; cnaInvalid?: boolean; upgrade?: string | null; lines?: string[] };
+type Opts = { cna?: string; adp?: string; adpScore?: number; cnaInvalid?: boolean; upgrade?: string | null; lines?: string[] };
 
 /** One run of the sample item with the given vectors and the catalog's FortiOS upgrade_url; returns the client file. */
 async function file(o: Opts = {}) {
@@ -37,7 +37,7 @@ async function file(o: Opts = {}) {
     delete item.cvss_adp;
     delete item.cvss_cna_invalid;
     if (o.cna) item.cvss_cna = metric(o.cna);
-    if (o.adp) item.cvss_adp = metric(o.adp);
+    if (o.adp) item.cvss_adp = { ...metric(o.adp), ...(o.adpScore === undefined ? {} : { score: o.adpScore }) };
     if (o.cnaInvalid) item.cvss_cna_invalid = true;
   });
   return await filesOf(store, o.lines ?? ROW);
@@ -78,6 +78,37 @@ Deno.test("U4.14 (+) condition: CNA and ADP that differ say so, in one line", as
     (await rowOf({ cna: V31_NET_ADMIN, adp: V31_NET_NOLOGIN })).condition,
     "Per CVSS vector (CNA and CISA-ADP): network, no login (sources differ)",
   );
+});
+
+Deno.test("U4.14 (+) C-04: CNA and ADP differ and priority used the ADP: the line says so and priority_reasons holds cvss_adp", async () => {
+  // Priority takes the ADP metric when its score is higher (display cvss.ts chooseCvss).
+  const r = await rowOf({ cna: V31_NET_ADMIN, adp: V31_NET_NOLOGIN, adpScore: 9.8 });
+  assert.equal(r.condition, "Per CVSS vector (CNA and CISA-ADP): network, no login (sources differ)");
+  assert.ok((r.priority_reasons as string[]).includes("cvss_adp"), JSON.stringify(r.priority_reasons));
+});
+
+Deno.test("U4.14 (-) condition: a CVE named in missing-records has no record, so the vector is not available", async () => {
+  const id = "CVE-2026-99998";
+  const store = await checkStore({ missing: [{ vendor: "fortinet", cve: id, reason: "the record could not be read" }] });
+  const rows = ((await filesOf(store, ROW)).json.rows as Json[]).filter((r) => r.cve === id);
+  assert.deepEqual(rows.map((r) => [r.code, r.condition]), [["record_missing", "CVSS vector not available"]]);
+});
+
+Deno.test("U4.14 (+) condition: a D-13 unmapped-product CVE reads the vector of its record", async () => {
+  const id = "CVE-2026-99999";
+  const store = await checkStore();
+  await rewriteVendor(store, "fortinet", (f) => {
+    const item = structuredClone(f.cves.find((x: Json) => x.id === CVE));
+    item.id = id;
+    item.entries = [];
+    delete item.cvss_adp;
+    delete item.cvss_cna_invalid;
+    item.cvss_cna = metric(V31_NET_NOLOGIN);
+    f.cves.push(item);
+    f.unmapped_products = [{ product_raw: "FortiOS-6K7K", cves: [id] }];
+  });
+  const rows = ((await filesOf(store, ROW)).json.rows as Json[]).filter((r) => r.cve === id);
+  assert.deepEqual(rows.map((r) => [r.code, r.condition]), [["unmapped_product", "Per CVSS vector (CNA): network, no login"]]);
 });
 
 Deno.test("U4.14 (+) condition: a CVSS 4.0 vector reads local and admin", async () => {
@@ -294,13 +325,24 @@ Deno.test("U4.14 (-) upgrade_url never changes a verdict or a priority; an unsaf
 });
 
 // ---------------------------------------------------------------------------------------------
-// P3a vectors: no misleading wording (docs/research/data/cvss-vectors-2026-12-02.json, read, not copied)
+// No misleading wording. The whole P3a corpus is checked in packages/display/test/condition.test.ts;
+// here built vectors cover every AV, PR and UI value of 3.1 and 4.0, and 2.0, in both containers.
 
-Deno.test("U4.14 (-) over every P3a vector the line never says 'needs login', 'not remotely exploitable' or 'enabled'", async () => {
-  const vectors: Array<{ container: string; vector: string }> = JSON.parse(
-    Deno.readTextFileSync(new URL("../../../docs/research/data/cvss-vectors-2026-12-02.json", import.meta.url)),
-  ).vectors;
-  assert.ok(vectors.length > 400);
+/** Every AV x PR x UI combination for 3.1 and 4.0, plus 2.0 AV x Au, alternating CNA and ADP. */
+function builtVectors(): Array<{ container: string; vector: string }> {
+  const out: string[] = [];
+  for (const av of ["N", "A", "L", "P"]) {
+    for (const pr of ["N", "L", "H"]) {
+      for (const ui of ["N", "R"]) out.push(`CVSS:3.1/AV:${av}/AC:L/PR:${pr}/UI:${ui}/S:U/C:H/I:H/A:H`);
+      for (const ui of ["N", "P", "A"]) out.push(`CVSS:4.0/AV:${av}/AC:L/AT:N/PR:${pr}/UI:${ui}/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N`);
+    }
+  }
+  for (const av of ["N", "A", "L"]) for (const au of ["N", "S", "M"]) out.push(`AV:${av}/AC:L/Au:${au}/C:C/I:C/A:C`);
+  return out.map((vector, i) => ({ container: i % 2 === 0 ? "cna" : "adp", vector }));
+}
+
+Deno.test("U4.14 (-) over built vectors of every kind the line never says 'needs login', 'not remotely exploitable' or 'enabled'", async () => {
+  const vectors = builtVectors();
   const store = await checkStore();
   await rewriteVendor(store, "fortinet", (f) => {
     const base = f.cves.find((x: Json) => x.id === CVE);

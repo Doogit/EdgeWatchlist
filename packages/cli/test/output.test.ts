@@ -462,6 +462,7 @@ Deno.test("U4.7 seam (-) rule 2, D-59: a CVE that vanished from the vendor file 
     assert.equal(v.verdict, "unverified");
     assert.equal(v.code, "record_vanished");
     assert.match(v.reason, /no longer listed for this device's product in the local data/);
+    assert.equal(v.condition, "CVSS vector not available", "U4.14: a vanished CVE has no record to read a vector from");
     // The move to unverified is an escalation: it clears the acknowledgement (ARCHITECTURE 7.2).
     assert.deepEqual([v.change, v.first_seen, v.acknowledged_at, v.ack_note], ["verdict_changed", T_RUN1.toISOString(), null, null]);
     const dev = r.json.devices.find((d: Json) => d.line === 2);
