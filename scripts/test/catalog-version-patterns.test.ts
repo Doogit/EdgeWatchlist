@@ -54,6 +54,9 @@ function pilotVersions(slug: string): Set<string> {
 }
 
 const CISCO = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`;
+// ASA: only the 9.x train the published records list, so a ROM monitor version (1.1.15) or an ASDM version
+// (7.18.1) typed in the version field stays unverified instead of not_listed.
+const ASA = String.raw`^9\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`;
 const UNIFI = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,3}$`;
 const AIRMAX_M = String.raw`^[1-6]\.\d{1,2}\.\d{1,3}$`;
 const UNIFI_OS_HINT =
@@ -80,10 +83,10 @@ const JUNK = ["", "latest", "7.x", "7.4.2 "];
 const PATTERNS: PatternCase[] = [
   {
     slug: "cisco-secure-firewall-adaptive-security-appliance-asa-software",
-    pattern: CISCO,
+    pattern: ASA,
     real: ["9.16.1", "9.16.2.3", "9.18.1"],
-    record: ["9.16.4.19"],
-    reject: ["9.16(4)19", "9.16(4.19)", "9.16", "9.16.4.19.1"],
+    record: ["9.16.4.19", "9.20.4.235"],
+    reject: ["9.16(4)19", "9.16(4.19)", "9.16", "9.16.4.19.1", "1.1.15", "7.18.1", "8.4.7"],
   },
   {
     slug: "cisco-secure-firewall-threat-defense-ftd-software",
@@ -801,6 +804,9 @@ for (const [id, slug, version, want] of [
   ["CVE-2026-50612", "qumagie", "2.9.1", "affected"],
   ["CVE-2026-50612", "qumagie", "2.9.2", "not_affected"],
   ["CVE-2026-41545", "qumagie", "2.9.0", "affected"],
+  // ASA: a ROM monitor version (1.1.15) or an ASDM version (7.18.1) in the version field is unverified, not not_listed.
+  ["CVE-2026-76418", "cisco-secure-firewall-adaptive-security-appliance-asa-software", "1.1.15", "unverified"],
+  ["CVE-2026-76418", "cisco-secure-firewall-adaptive-security-appliance-asa-software", "7.18.1", "unverified"],
 ] as const)
   test(`N5 evaluate: ${id} ${slug} ${version} is ${want}`, () => {
     assert.equal(verdictOf(pilotAffected(id), slug, version), want);
