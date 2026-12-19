@@ -72,10 +72,10 @@ test("(-) 1894: a qualified unaffected rule that cannot place an unqualified ins
   assert.equal(r.status, "unverified", r.reason);
 });
 
-test("(+) N1: the reason says the record lists the version as unaffected and also states it unknown", () => {
+test("(+) N1: the reason says the record lists the version as unaffected but another statement leaves it unknown", () => {
   const r = verdict(wg([{ version: "7.4.2", status: "unaffected" }, { version: "7.4.2", status: "unknown" }], "unaffected"), "7.4.2");
   assert.equal(r.status, "unverified", r.reason);
-  assert.match(r.reason, /^the record lists this version as unaffected but also states it unknown/);
+  assert.match(r.reason, /^the record lists this version as unaffected, but another of its statements leaves it unknown: /);
 });
 
 test("(-) N1: an unaffected exact with no unknown rule for the version still clears", () => {
@@ -125,9 +125,12 @@ test("(-) F3: normaliser-added unknown rules still let a listed unaffected rule 
   // Single-point < X (Ubiquiti): listed unaffected below X clears.
   const ub = (versions: Versions): CnaAffected => ({ vendor: "Ubiquiti Inc.", product: "UniFi Network", defaultStatus: "unaffected", versions });
   assert.equal(verdict(ub([{ version: "8.4.62", lessThanOrEqual: "8.4.62", status: "affected", versionType: "custom" }, { version: "7.4.2", status: "unaffected" }]), "7.4.2").status, "not_affected");
-  // D-26 catch-all (non-vendor exact-only): listed unaffected clears.
+  // D-26 catch-all (non-vendor exact-only and vendor partial-list): listed unaffected clears.
   const nonVendor = normalizeEntry(wg([{ version: "7.4.1", status: "affected" }, { version: "7.4.2", status: "unaffected" }], "unaffected"), { filedByVendor: false });
   assert.equal(evaluate([nonVendor], { version: "7.4.2" }).status, "not_affected");
+  const partialList = normalizeEntry(wg([{ version: "7.4.1", status: "affected" }, { version: "7.4.2", status: "unaffected" }], "unaffected"), { filedByVendor: true, partialList: true });
+  assert.equal(evaluate([partialList], { version: "7.4.2" }).status, "not_affected");
+  assert.equal(evaluate([partialList], { version: "7.4.3" }).rule?.parser, "d26:partial-list");
   // IOS XR maintenance band: listed unaffected exact inside the >= 7.3.10 band clears while unlisted 7.3.13 is unverified.
   const xr: CnaAffected = {
     vendor: "Cisco",
@@ -140,6 +143,28 @@ test("(-) F3: normaliser-added unknown rules still let a listed unaffected rule 
   };
   assert.equal(verdict(xr, "7.3.13").status, "unverified");
   assert.equal(verdict(xr, "7.3.12").status, "not_affected");
+});
+
+test("(+) N1: CNA unaffected rules rewritten to unknown (pfsense:exact, IOS XR range) outrank a listed unaffected match", () => {
+  const pfLossy = pf([{ version: "2.7.2-RELEASE-p1", status: "unaffected" }, { version: "2.7.2", status: "unaffected" }], "unaffected");
+  const rPf = verdict(pfLossy, "2.7.2");
+  assert.equal(rPf.status, "unverified", rPf.reason);
+  assert.equal(rPf.rule?.parser, "pfsense:exact");
+  const xrRange: CnaAffected = {
+    vendor: "Cisco",
+    product: "Cisco IOS XR Software",
+    defaultStatus: "unaffected",
+    versions: [
+      { version: "7.3.0", lessThan: "7.3.5", status: "unaffected", versionType: "custom" },
+      { version: "7.3.2", status: "unaffected" },
+    ],
+  };
+  const rXr = verdict(xrRange, "7.3.2");
+  assert.equal(rXr.status, "unverified", rXr.reason);
+  assert.equal(rXr.rule?.parser, "generic:range");
+  // The unknown rule was a CNA unaffected statement the normaliser rewrote: the reason must be true on that path too.
+  assert.match(rXr.reason, /^the record lists this version as unaffected, but another of its statements leaves it unknown: /);
+  assert.match(rPf.reason, /^the record lists this version as unaffected, but another of its statements leaves it unknown: /);
 });
 
 test("(-) F3/F6: qualified unaffected under default unknown gives not_listed; mismatched or blank qualifiers; QNAP build range blocks", () => {
