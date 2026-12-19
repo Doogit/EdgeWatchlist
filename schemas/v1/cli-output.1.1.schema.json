@@ -143,11 +143,11 @@
           "priority_reasons": { "type": "array", "items": { "type": "string" } },
           "change": { "type": ["string", "null"] },
           "condition": {
-            "description": "1.1, optional. A neutral line from the CVSS vector, such as `Per CVSS vector (CNA): network, no login`. null on whole-device rows and change rows.",
+            "description": "1.1, optional. A neutral line from the CVSS vector, such as `Per CVSS vector (CNA): network, no login`. A row with no usable vector carries `CVSS vector not available`, not null. null only when `cve` is null (a whole-device row) or on the row for a CVE that left the list (verdict `withdrawn`, `not_affected` or `not_listed`).",
             "type": ["string", "null"]
           },
           "upgrade_url": {
-            "description": "1.1, optional. The vendor's upgrade-tool link from the catalog product's upgrade_url; null when the catalog has none.",
+            "description": "1.1, optional. An https link, or null: the vendor's upgrade-tool link from the catalog product's upgrade_url; null when the catalog has none or its value is not a plain https link, and on the rows where condition is null.",
             "type": ["string", "null"]
           },
           "first_seen": { "description": "When the CVE was first reported for the device: an ISO time from the local history, or the run's UTC date (YYYY-MM-DD) when no history is kept", "type": "string" },

@@ -790,11 +790,14 @@ test("cli-output 1.1 adds optional row condition and upgrade_url (U4.14, D-69)",
   // The keys are new, so set them on the first row directly (withSet needs the key to exist).
   const rowsWith = (extra: Obj): Obj => {
     const c = clone(sample);
+    c.schema_version = "1.1";
     const rows = c.rows as Obj[];
     rows[0] = { ...rows[0], ...extra };
     return c;
   };
-  assert.deepEqual(validate(CLI_OUTPUT_11, rowsWith({ condition: "Per CVSS vector (CNA): network, no login", upgrade_url: "https://example.com/upgrade" })), [], "both strings");
+  const full = rowsWith({ condition: "Per CVSS vector (CNA): network, no login", upgrade_url: "https://example.com/upgrade" });
+  assert.deepEqual(validate(CLI_OUTPUT_11, full), [], "both strings");
+  assert.deepEqual(validate(schema10("cli-output"), full), [], "1.1 output against the 1.0 schema");
   assert.deepEqual(validate(CLI_OUTPUT_11, rowsWith({ condition: null, upgrade_url: null })), [], "both null");
   for (const f of ["condition", "upgrade_url"]) {
     assert.notEqual(validate(CLI_OUTPUT_11, rowsWith({ [f]: 5 })).length, 0, `${f} 5 validates`);
