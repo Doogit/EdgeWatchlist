@@ -66,7 +66,22 @@ export const unreadExact = (value: string, profile: Profile): boolean =>
   hasGluedLeadWord(value, profile.leadWords) ||
   profile.unreadInstalled?.test(value) === true;
 
-function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean, unreadSuffix = false, profile = GENERIC): Hit {
+// Whether a version sits in any of the entry's stated trains. Asked by every train-scoped rule that places the version
+// outside its own train, so the answer is kept per version: one pass over the trains, not one per rule.
+type InAnyTrain = (version: string) => boolean;
+function inAnyTrain(trains: string[]): InAnyTrain {
+  const known = new Map<string, boolean>();
+  return (version) => {
+    let answer = known.get(version);
+    if (answer === undefined) {
+      answer = trains.some((prefix) => startsWithTokens(version, prefix));
+      known.set(version, answer);
+    }
+    return answer;
+  };
+}
+
+function contains(rule: Rule, v: string, qualifier: string | undefined, inTrains: InAnyTrain, buildAware: boolean, unreadSuffix = false, profile = GENERIC): Hit {
   if (rule.kind === "all") return true;
   if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
   // An exact that is not one release: equality would place every version outside it; it blocks the entry's clear
@@ -104,7 +119,8 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
   // range
   if (!isOrderable(v)) return "incomparable";
   // A build is no part of the release train ("5.1+20240712" is in the 5.1.0 train).
-  const inTrain = (prefix: string) => startsWithTokens(buildAware ? splitBuild(v)[0] : v, prefix);
+  const release = buildAware ? splitBuild(v)[0] : v;
+  const inTrain = (prefix: string) => startsWithTokens(release, prefix);
   const scoped = isTrainScoped(rule);
   if (rule.prefix && !scoped && !inTrain(rule.prefix)) return false;
   if (rule.lo !== undefined) {
@@ -119,7 +135,7 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
   }
   // Inside the bound, outside the statement's train: another stated train's version is not matched
   // here; a version in no stated train was not mentioned by the vendor.
-  if (scoped && rule.prefix !== undefined && !inTrain(rule.prefix)) return trains.some(inTrain) ? false : "off-train";
+  if (scoped && rule.prefix !== undefined && !inTrain(rule.prefix)) return inTrains(release) ? false : "off-train";
   if (rule.softPrefix && !inTrain(rule.softPrefix)) return "off-train";
   return true;
 }
@@ -322,7 +338,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
 
   // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train.
   const excluded = (r: Rule) => r.qualifier !== undefined && qualifier !== undefined && normalizeForEquality(r.qualifier) !== normalizeForEquality(qualifier);
-  const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).flatMap((r) => (r.prefix === undefined ? [] : [r.prefix]));
+  const trains = inAnyTrain(entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).flatMap((r) => (r.prefix === undefined ? [] : [r.prefix])));
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
   // Not_affected and not_listed come only from statements read and placed (rule 2). A rule this
@@ -395,7 +411,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
 // A QNAP build decides a rule's answer for v when the answer differs with every build removed (the reading before
 // U2.10e, which dropped " build N"), or when the bounds name one release ("X .. < X build N", "X build A .. < X build B",
 // read as empty before). Such an answer may make v affected; it never clears v.
-function buildDecides(rule: Rule, v: string, hit: Hit, qualifier: string | undefined, trains: string[], profile: Profile): boolean {
+function buildDecides(rule: Rule, v: string, hit: Hit, qualifier: string | undefined, trains: InAnyTrain, profile: Profile): boolean {
   if (rule.kind !== "range" && rule.kind !== "exact") return false;
   if (![rule.lo, rule.hi, rule.value].some((b) => b !== undefined && splitBuild(b)[1] !== undefined)) return false;
   const bare = (b: string | undefined) => (b === undefined ? undefined : splitBuild(b)[0]);
