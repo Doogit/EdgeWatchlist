@@ -793,6 +793,8 @@
      "7.6.0"
     ]
    },
+   "version_pattern": "^[vV]?(?:7\\.0\\.(?:\\d|1[0-2])|7\\.[24]\\.(?:\\d|1[0-3])|7\\.6\\.(?:\\d|[1-9]\\d)|8\\.0\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release on the 7.0, 7.2, 7.4, 7.6 or 8.0 line, for example 7.4.8 (no build number). Older lines, and 7.0 after 7.0.12, 7.2 after 7.2.13 or 7.4 after 7.4.13, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1316,6 +1318,13 @@
    "reviewed": "2026-12-17"
   },
   {
+   "cve_id": "CVE-2023-42784",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description at least 7.4.0-7.4.6, 7.2.0-7.2.10, 7.0.0-7.0.10; NVD [7.0.0,<7.4.7]; data 7.4.0-<=7.4.7, 7.2.0-<=7.2.10, 7.0.0-<=7.0.10, no 7.2.11-7.2.13 or 7.0.11-7.0.12",
+   "reviewed": "2026-12-19"
+  },
+  {
    "cve_id": "CVE-2024-23111",
    "products": ["fortios"],
    "reason": "CNA data leaves out versions the advisory calls affected",
@@ -1337,6 +1346,13 @@
    "reviewed": "2026-12-17"
   },
   {
+   "cve_id": "CVE-2024-33509",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.2.0-7.2.1, 7.0 all; NVD [6.3.0,<7.2.2]; data 7.0.0-<=7.0.10, no 7.0.11-7.0.12",
+   "reviewed": "2026-12-19"
+  },
+  {
    "cve_id": "CVE-2024-45331",
    "products": ["fortimanager", "fortianalyzer-cloud"],
    "reason": "CNA data leaves out versions the advisory calls affected",
@@ -1344,11 +1360,32 @@
    "reviewed": "2026-12-17"
   },
   {
+   "cve_id": "CVE-2024-48885",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.0, 7.4.0-7.4.4, 7.2 and 7.0 all; NVD [6.4.0,<7.4.5] 7.6.0; data 7.2.0-<=7.2.12, 7.0.0-<=7.0.12, no 7.2.13",
+   "reviewed": "2026-12-19"
+  },
+  {
    "cve_id": "CVE-2024-50566",
    "products": ["fortimanager-cloud"],
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "description 7.6.0-7.6.1, 7.4.0-7.4.4; NVD [7.6.0,<7.6.2] [7.4.0,<7.4.5]; data 7.4.1-<=7.4.4, no 7.6",
    "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2024-50567",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 7.4.0 through 7.6.0; NVD [7.0.0,<7.4.6] 7.6.0; data 7.6.0, 7.4.0-<=7.4.5, no 7.4.6-7.4.13",
+   "reviewed": "2026-12-19"
+  },
+  {
+   "cve_id": "CVE-2024-50569",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.0.0 through 7.6.0; NVD [7.0.0,<7.4.6] 7.6.0; data 7.6.0, 7.4.0-<=7.4.5, 7.2.0-<=7.2.10, 7.0.0-<=7.0.10, no 7.2.11-7.2.13 or 7.0.11-7.0.12",
+   "reviewed": "2026-12-19"
   },
   {
    "cve_id": "CVE-2024-52960",
@@ -1372,11 +1409,39 @@
    "reviewed": "2026-12-17"
   },
   {
+   "cve_id": "CVE-2024-55593",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 6.3.17 through 7.6.1; NVD [6.3.6,<7.6.2]; data 7.6.0-<=7.6.1, 7.4.0-<=7.4.6, 7.2.0-<=7.2.10, 7.0.0-<=7.0.10, no 7.4.7-7.4.13, 7.2.11-7.2.13 or 7.0.11-7.0.12",
+   "reviewed": "2026-12-19"
+  },
+  {
+   "cve_id": "CVE-2024-55594",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description at least 7.4.0-7.4.6, 7.2.0-7.2.10, 7.0.0-7.0.10; NVD [7.0.0,<7.4.7]; data 7.4.0-<=7.4.6, 7.2.0-<=7.2.10, 7.0.0-<=7.0.10, no 7.2.11-7.2.13 or 7.0.11-7.0.12",
+   "reviewed": "2026-12-19"
+  },
+  {
+   "cve_id": "CVE-2024-55597",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.0.0 through 7.6.0; NVD [7.0.0,<7.4.6] 7.6.0; data 7.6.0, 7.4.0-<=7.4.5, 7.2.0-<=7.2.10, 7.0.0-<=7.0.10, no 7.2.11-7.2.13 or 7.0.11-7.0.12",
+   "reviewed": "2026-12-19"
+  },
+  {
    "cve_id": "CVE-2025-25249",
    "products": ["fortios", "fortiswitchmanager"],
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "FortiOS: description 7.6.0-7.6.3, 7.4.0-7.4.8, 7.2.0-7.2.11, 7.0.0-7.0.17, 6.4 all; NVD <7.6.4, <7.4.9, [7.2.0,<7.2.12], [6.4.0,<7.0.18]; data <=7.6.2, <=7.4.7, 7.2.4-<=7.2.11. FortiSwitchManager: description 7.2.0-7.2.6, 7.0.0-7.0.5; NVD [7.0.0,<7.0.6] [7.2.0,<7.2.7]; data 7.2.2-<=7.2.5",
    "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-25254",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.2 and below, 7.4.6 and below, 7.2 and 7.0 all; NVD [7.0.0,<7.4.7] [7.6.0,<7.6.3]; data 7.2.0-<=7.2.11, 7.0.0-<=7.0.11, no 7.2.12-7.2.13 or 7.0.12",
+   "reviewed": "2026-12-19"
   },
   {
    "cve_id": "CVE-2025-25256",
@@ -1400,6 +1465,13 @@
    "reviewed": "2026-12-16"
   },
   {
+   "cve_id": "CVE-2025-32766",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 7.6.0-7.6.3 and before 7.4.8; NVD [7.4.1,<7.4.9] [7.6.0,<7.6.4]; data 7.6.0-<=7.6.3, 7.4.1-<=7.4.8, no 7.4.0 or earlier train",
+   "reviewed": "2026-12-19"
+  },
+  {
    "cve_id": "CVE-2025-46215",
    "products": ["fortisandbox"],
    "reason": "CNA data leaves out versions the advisory calls affected",
@@ -1414,11 +1486,25 @@
    "reviewed": "2026-12-16"
   },
   {
+   "cve_id": "CVE-2025-47857",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory text calls affected",
+   "evidence": "description 7.6.0-7.6.3 and before 7.4.8; NVD [7.4.1,<7.4.9] [7.6.0,<7.6.4]; data 7.6.0-<=7.6.3, 7.4.1-<=7.4.8, no 7.4.0 or earlier train",
+   "reviewed": "2026-12-19"
+  },
+  {
    "cve_id": "CVE-2025-47890",
    "products": ["fortios"],
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "description 7.6.0-7.6.3; NVD [7.6.0,<7.6.4]; data 7.6.0-<=7.6.2",
    "reviewed": "2026-12-16"
+  },
+  {
+   "cve_id": "CVE-2025-48840",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.0-7.6.3, 7.4.0-7.4.8, 7.2 and 7.0 all; NVD [7.0.0,<7.4.9] [7.6.0,<7.6.4]; data 7.2.0-<=7.2.12, 7.0.0-<=7.0.12, no 7.2.13",
+   "reviewed": "2026-12-19"
   },
   {
    "cve_id": "CVE-2025-49784",
@@ -1461,6 +1547,20 @@
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "description 5.0.0-5.0.2, 4.4.0-4.4.7, 4.2 and 4.0 all; NVD [4.0.0,<=4.0.6] [4.2.0,<=4.2.8] [4.4.0,<=4.4.7] [5.0.0,<=5.0.2]; data 4.2.1-<=4.2.8, no 4.2.0",
    "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2025-58034",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 8.0.0-8.0.1, 7.6.0-7.6.5, 7.4.0-7.4.10, 7.2.0-7.2.11, 7.0.0-7.0.11; NVD [8.0.0,<8.0.2] [7.6.0,<7.6.6] [7.4.0,<7.4.11] [7.2.0,<7.2.12] [7.0.0,<7.0.12]; data 7.6.0-<=7.6.4, 7.4.0-<=7.4.8, 7.2.0-<=7.2.11, 7.0.2-<=7.0.11, no 8.0",
+   "reviewed": "2026-12-19"
+  },
+  {
+   "cve_id": "CVE-2025-59669",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 7.6.0, 7.4, 7.2 and 7.0 all; NVD [7.0.0,<7.6.1]; data 7.4.0-<=7.4.11, 7.2.0-<=7.2.12, 7.0.0-<=7.0.12, no 7.4.12-7.4.13 or 7.2.13",
+   "reviewed": "2026-12-19"
   },
   {
    "cve_id": "CVE-2025-59923",
@@ -1573,6 +1673,13 @@
    "reason": "CNA data leaves out versions the advisory text calls affected",
    "evidence": "description 5.0.0-5.0.5, 4.4.0-4.4.8, 4.2 all; NVD not analysed; data 4.2.1-<=4.2.8, no 4.2.0",
    "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2026-39811",
+   "products": ["fortiweb"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 8.0.0-8.0.3, 7.6.0-7.6.6, 7.4, 7.2 and 7.0 all; NVD [7.4.0,<=7.4.12] [7.2.0,<=7.2.13] [7.0.0,<=7.0.13]; data 7.4.0-<=7.4.12, 7.2.0-<=7.2.12, 7.0.0-<=7.0.12, no 7.4.13 or 7.2.13",
+   "reviewed": "2026-12-19"
   },
   {
    "cve_id": "CVE-2026-39812",
