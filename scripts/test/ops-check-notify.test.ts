@@ -60,6 +60,7 @@ test("ops-check.yml: notify uses one rolling bot-authored issue by fixed title, 
   assert.match(issueStep.env?.RUN_URL ?? "", /actions\/runs\/\$\{\{\s*github\.run_id\s*\}\}/);
   const run = issueStep.run ?? "";
   assert.match(run, /gh api\b.*issues\?state=open&creator=github-actions%5Bbot%5D/, "lists open bot-authored issues via REST API");
+  assert.doesNotMatch(run, /gh api\b[^\n]*--slurp[^\n]*--jq/, "never combines gh api --slurp with --jq");
   assert.match(run, /select\(\.pull_request\s*==\s*null\s*and\s*\.title\s*==\s*env\.TITLE\)/, "matches non-PR issues by fixed TITLE env var");
   assert.match(run, /paste\s+-sd\s+','\s+-\s*\|\s*sed\s+'s\/,\/, \/g'/, "joins failing rules with ', '");
   assert.match(run, /gh issue comment\b/, "comments on existing open rolling issue");
