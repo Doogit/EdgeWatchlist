@@ -86,7 +86,7 @@ const PATTERNS: PatternCase[] = [
     pattern: ASA,
     real: ["9.16.1", "9.16.2.3", "9.18.1"],
     record: ["9.16.4.19", "9.20.4.235"],
-    reject: ["9.16(4)19", "9.16(4.19)", "9.16", "9.16.4.19.1", "1.1.15", "7.18.1", "8.4.7"],
+    reject: ["9.16(4)19", "9.16(4.19)", "9.16", "9.16.4.19.1", "1.1.15", "7.18.1", "8.4.7", "10.0.1"], // 10.x: unverified until a 10 train is published
   },
   {
     slug: "cisco-secure-firewall-threat-defense-ftd-software",
@@ -615,7 +615,7 @@ const HINTS: Record<string, string> = {
   "pfsense-plus":
     "YY.MM or YY.MM.N, for example 25.11 or 25.11.1 (-RELEASE also accepted); a patch level such as 21.02-p1 shows as unverified",
   "cisco-secure-firewall-adaptive-security-appliance-asa-software":
-    "Dotted form, for example 9.16.4.19. If the device shows 9.16(4)19 or 9.16(4.19), type 9.16.4.19 and keep the build number.",
+    "Dotted form, for example 9.16.4.19. If the device shows 9.16(4)19 or 9.16(4.19), type 9.16.4.19 and keep the build number. Use the ASA software version, not the ROMMON or ASDM version.",
   "unifi-os-server": UNIFI_OS_SERVER_HINT,
 };
 for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
