@@ -3,3 +3,11 @@
 [build]
   command = "npm run build -w apps/web"
   publish = "apps/web/dist"
+
+# The published data on a project-owned URL (D-50, 2026-12-19): a proxy rewrite, not a Function.
+# Moving storage later edits this one line. Headers on /data/* come from the bucket, not _headers.
+[[redirects]]
+  from = "/data/*"
+  to = "https://ujrvslhtxmigiztsiwdo.supabase.co/storage/v1/object/public/published/:splat"
+  status = 200
+  force = true
