@@ -14,7 +14,7 @@
 {"line":14,"outcome":"unverified","code":"version_pattern_failed","why":"csv-spec s9: product resolves but the version does not fully match the catalog version_pattern"}
 {"line":15,"outcome":"unverified","code":"version_pattern_failed","why":"csv-spec s9: product resolves but the version does not fully match the catalog version_pattern"}
 {"line":16,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
-{"line":17,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
+{"line":17,"outcome":"unverified","code":"version_pattern_failed","why":"csv-spec s9: product resolves but the version does not fully match the catalog version_pattern (ASA pattern narrowed to 9.x after this file was written; was checked)"}
 {"line":18,"outcome":"unverified","code":"version_pattern_failed","why":"csv-spec s9: product resolves but the version does not fully match the catalog version_pattern"}
 {"line":19,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
 {"line":20,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
