@@ -86,8 +86,9 @@ const cmpFix = (a: Fix, b: Fix): number =>
   compareVersions(a.version, b.version) || (a.kind === b.kind ? 0 : a.kind === "later_than" ? 1 : -1) || (a.version < b.version ? -1 : a.version > b.version ? 1 : 0);
 
 // Can a range rule hold a version of train t? Bounds are compared literally; a prefix restricts as evaluate does.
-// Returns the rule's cause in t, or undefined when it holds no version of t.
-function rangeCause(rule: Rule, t: Train, scopedTrains: string[]): Cause | undefined {
+// Returns the rule's cause in t, or undefined when it holds no version of t. `heldBy` holds the entry's stated trains
+// (train-scoped prefixes of at most two parts) that hold t.
+function rangeCause(rule: Rule, t: Train, heldBy: ReadonlySet<string>): Cause | undefined {
   const overlaps =
     (rule.lo === undefined || compareVersions(rule.lo, t.next) < 0) &&
     (rule.hi === undefined || (rule.hiInclusive ? compareVersions(rule.hi, t.lo) >= 0 : compareVersions(rule.hi, t.lo) > 0));
@@ -98,7 +99,7 @@ function rangeCause(rule: Rule, t: Train, scopedTrains: string[]): Cause | undef
       // is not matched; one in no stated train is unverified in evaluate.
       const own = tokenize(rule.prefix).length <= 2 && startsWithTokens(t.lo, rule.prefix);
       if (!own) {
-        const other = scopedTrains.some((p) => p !== rule.prefix && tokenize(p).length <= 2 && startsWithTokens(t.lo, p));
+        const other = heldBy.size > 1 || (heldBy.size === 1 && !heldBy.has(rule.prefix));
         return other ? undefined : { cause: "unparsed" };
       }
     } else if (!startsWithTokens(t.lo, rule.prefix) && !startsWithTokens(rule.prefix, t.lo)) {
@@ -122,7 +123,7 @@ const unread = (rule: Rule, vendor: string): boolean =>
 let ruleCauseCalls = 0;
 export const ruleCauseCallCount = (): number => ruleCauseCalls;
 
-function ruleCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[]): Cause | undefined {
+function ruleCause(rule: Rule, t: Train, vendor: string, heldBy: ReadonlySet<string>): Cause | undefined {
   ruleCauseCalls++;
   if (typeof rule !== "object" || rule === null || !has(RULE_KINDS, rule.kind) || !has(STATUSES, rule.status)) return { cause: "unparsed" };
   // An exact that is not one release blocks every version of its entry in evaluate, whatever its status (U2.10f).
@@ -143,7 +144,7 @@ function ruleCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[])
     }
     default:
       if ((rule.lo !== undefined && typeof rule.lo !== "string") || (rule.hi !== undefined && typeof rule.hi !== "string")) return { cause: "unparsed" };
-      return rangeCause(rule, t, scopedTrains);
+      return rangeCause(rule, t, heldBy);
   }
 }
 
@@ -154,14 +155,14 @@ const worse = (a: Cause | undefined, b: Cause | undefined): Cause | undefined =>
 };
 
 // One train's exact-rule causes in one build: status -> value -> cause. An exact rule's cause depends only on its
-// status, its value, the train and the vendor (ruleCause never reads scopedTrains for it), and a vendor that lists
+// status, its value, the train and the vendor (ruleCause never reads heldBy for it), and a vendor that lists
 // every affected release repeats the same values across its CVEs, so each is worked out once per train, not once
 // per rule (2 s CPU limit, Cisco IOS XE). Nested maps: a lookup builds no key string.
 type ExactCauses = Map<string, Map<string, Cause | undefined>>;
 
-function cachedCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[], exact: ExactCauses): Cause | undefined {
+function cachedCause(rule: Rule, t: Train, vendor: string, heldBy: ReadonlySet<string>, exact: ExactCauses): Cause | undefined {
   if (typeof rule !== "object" || rule === null || rule.kind !== "exact" || typeof rule.value !== "string" || typeof rule.status !== "string") {
-    return ruleCause(rule, t, vendor, scopedTrains);
+    return ruleCause(rule, t, vendor, heldBy);
   }
   let byValue = exact.get(rule.status);
   if (!byValue) {
@@ -169,7 +170,7 @@ function cachedCause(rule: Rule, t: Train, vendor: string, scopedTrains: string[
     exact.set(rule.status, byValue);
   }
   if (byValue.has(rule.value)) return byValue.get(rule.value);
-  const c = ruleCause(rule, t, vendor, scopedTrains);
+  const c = ruleCause(rule, t, vendor, heldBy);
   byValue.set(rule.value, c);
   return c;
 }
@@ -184,8 +185,14 @@ function cveCause(entries: NormalizedEntry[], t: Train | undefined, vendor: stri
       return { cause: "unparsed" };
     }
     if (e.defaultStatus === "affected") out = worse(out, { cause: "no_fix" });
-    const scoped = e.rules.filter((r) => r?.kind === "range" && r.lo === undefined && typeof r.prefix === "string").map((r) => r.prefix as string);
-    for (const r of e.rules) out = worse(out, cachedCause(r, t, vendor, scoped, exact));
+    // Worked out once per entry and train, so each rule asks in one lookup whether another stated train holds t
+    // (asking per rule was trains x rules x statements, about cubic in "X and older" statements).
+    const heldBy = new Set<string>();
+    for (const r of e.rules) {
+      const p = r?.kind === "range" && r.lo === undefined ? r.prefix : undefined;
+      if (typeof p === "string" && tokenize(p).length <= 2 && startsWithTokens(t.lo, p)) heldBy.add(p);
+    }
+    for (const r of e.rules) out = worse(out, cachedCause(r, t, vendor, heldBy, exact));
   }
   // A CVE's own cause is its worst: an exact listing only counts when it has no fix in the train.
   return out;

@@ -485,7 +485,7 @@ test("(+) SV-work: 60 trains x 25,000 exact rules over 600 values runs the per-r
   const calls = ruleCauseCallCount() - before;
   assert.equal(rows.length, 60);
   // The counter bounds only ruleCause calls. It does not see work done before the cache lookup (a key or unread()
-  // computed ahead of the lookup would not show), nor the per-entry `scoped` filter, which is still trains x rules.
+  // computed ahead of the lookup would not show), nor the per-entry `heldBy` set, which is still trains x rules.
   const bound = rows.length * distinct;
   assert.ok(calls <= bound, `ruleCause ran ${calls} times; bound trains x distinct (status, value) = ${bound}; trains x rules = ${rows.length * 25_000}`);
   // The cache lives for one build: a second build of the same input does the same work, and gives the same rows.
