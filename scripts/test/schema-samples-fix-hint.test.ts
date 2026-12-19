@@ -43,3 +43,20 @@ test("a bound the product pattern rejects removes the hint", () => {
   assert.equal(r.status, "affected");
   assert.equal(r.fix, null);
 });
+
+test("a bound the matcher calls not_listed (default unknown, D-21) removes the hint", () => {
+  const a: CnaAffected = { ...range("1.0", { lessThan: "2.0" }), defaultStatus: "unknown" };
+  const r = hintFor("1.2", [a], "^\\d+\\.\\d+$");
+  assert.equal(r.status, "affected");
+  assert.equal(r.fix, null);
+  assert.equal(evaluate([normalizeEntry(a)], { version: "2.0", versionPattern: "^\\d+\\.\\d+$" }).status, "not_listed");
+});
+
+test("a verdict that is not affected gives no hint, even from an affected rule", () => {
+  const entries = [normalizeEntry(range("1.0", { lessThan: "2.0" }))];
+  const affected = evaluate(entries, { version: "1.2", versionPattern: "^\\d+\\.\\d+$" });
+  assert.equal(affected.status, "affected");
+  for (const status of ["unverified", "not_affected", "not_listed"] as const) {
+    assert.equal(samples.fixOf({ ...affected, status }, entries, "^\\d+\\.\\d+$"), null, status);
+  }
+});
