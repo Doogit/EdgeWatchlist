@@ -658,3 +658,8 @@ for (const [name, records, extra] of [
     console.log(`${name}: ${moves.length} pairs leave not_affected: ${JSON.stringify(counts)}`);
   });
 }
+
+test("(+) D-26 2026-12-18 hand-picked: a record with only a qualified unaffected rule moves a pair, so the qualified change itself is reached", () => {
+  // No unknown rule and no qualified affected rule: only the qualified unaffected change can move this pair.
+  assert.deepEqual(compare(rec([pfs([PLUS], "affected")]), ["2.8.1"]).leftNotAffected, ["affected"]);
+});

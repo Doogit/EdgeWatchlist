@@ -72,6 +72,12 @@ test("(-) 1894: a qualified unaffected rule that cannot place an unqualified ins
   assert.equal(r.status, "unverified", r.reason);
 });
 
+test("(+) N1: the reason says the record lists the version as unaffected and also states it unknown", () => {
+  const r = verdict(wg([{ version: "7.4.2", status: "unaffected" }, { version: "7.4.2", status: "unknown" }], "unaffected"), "7.4.2");
+  assert.equal(r.status, "unverified", r.reason);
+  assert.match(r.reason, /^the record lists this version as unaffected but also states it unknown/);
+});
+
 test("(-) N1: an unaffected exact with no unknown rule for the version still clears", () => {
   const r = verdict(wg([{ version: "7.4.2", status: "unaffected" }, { version: "7.4.3", status: "unknown" }], "affected"), "7.4.2");
   assert.equal(r.status, "not_affected", r.reason);
