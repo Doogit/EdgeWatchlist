@@ -4,10 +4,11 @@
 import { strict as assert } from "node:assert";
 import { runCheck } from "../src/check.ts";
 import type { ValidRow } from "../src/csv.ts";
-import { type ResolveData, type RowOutcome, resolveFromStore, resolveRows } from "../src/resolve.ts";
+import { type ResolveData, type RowOutcome, resolveRows } from "../src/resolve.ts";
 import { MISSING_RECORDS, memoryStore } from "../src/sync.ts";
 import { checkStore, csv, HEADER } from "./check-fixtures.ts";
 import { syncedStore } from "./local-data.ts";
+import { resolveFromStore } from "./store-helpers.ts";
 import { baseIndex, encode, HOUR, INGEST_AT, type Json, sample } from "./sync-fixtures.ts";
 
 const fresh = () => new Date(INGEST_AT + HOUR);
