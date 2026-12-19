@@ -63,7 +63,7 @@ test("netlify.toml has one rule: /data/* is a forced 200 rewrite to the public p
   assert.equal(blocks.length, 1, "exactly one [[redirects]] block");
   const field = (k: string) => blocks[0].match(new RegExp(`^\\s*${k}\\s*=\\s*(.+?)\\s*$`, "m"))?.[1];
   assert.equal(field("from"), '"/data/*"');
-  assert.match(field("to") ?? "", /^"https:\/\/[a-z0-9]{20}\.supabase\.co\/storage\/v1\/object\/public\/published\/:splat"$/);
+  assert.equal(field("to"), '"https://ujrvslhtxmigiztsiwdo.supabase.co/storage/v1/object/public/published/:splat"');
   assert.equal(field("status"), "200", "a rewrite, not a redirect the client follows to the Supabase host");
   assert.equal(field("force"), "true");
 });
