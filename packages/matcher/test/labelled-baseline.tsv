@@ -58,9 +58,9 @@ CVE-2025-30275	qnap	qsync-central	4.5.0.6	affected	unverified	could not evaluate
 CVE-2025-30275	qnap	qsync-central	4.5.0.7	not_affected	unverified	could not evaluate: unparsed "4.5.x.x .. 4.5.0.7 ( 2025/04/23 )"
 CVE-2025-40596	sonicwall	sma100	10.2.1.15-81sv	affected	affected	<= 10.2.1.15-81
 CVE-2025-40596	sonicwall	sma100	10.2.2.1-90sv	not_affected	unverified	version format not recognised
-CVE-2025-48840	fortinet	fortiweb	7.4.8	affected	unverified	version pattern not set
-CVE-2025-48840	fortinet	fortiweb	7.4.9	not_affected	unverified	version pattern not set
-CVE-2025-48840	fortinet	fortiweb	7.6.2	affected	unverified	version pattern not set
+CVE-2025-48840	fortinet	fortiweb	7.4.8	affected	affected	>= 7.4.0 and <= 7.4.8
+CVE-2025-48840	fortinet	fortiweb	7.4.9	not_affected	not_affected	outside every affected range; vendor default is unaffected
+CVE-2025-48840	fortinet	fortiweb	7.6.2	affected	affected	>= 7.6.0 and <= 7.6.3
 CVE-2025-52855	qnap	qts	QTS 5.2.5.3145 build 20250526	affected	affected	>= 5.2 and < 5.2.6.3195 build 20250715
 CVE-2025-52855	qnap	qts	QTS 5.2.6.3195 build 20250715	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2025-52855	qnap	quts-hero	QuTS hero h5.2.5.3138 build 20250519	affected	unverified	version pattern not set
@@ -156,9 +156,9 @@ CVE-2026-20270	cisco	cisco-ios-xe-software	17.12.7	affected	unverified	version p
 CVE-2026-20270	cisco	cisco-ios-xe-software	17.9.10	not_affected	unverified	version pattern not set
 CVE-2026-20270	cisco	cisco-ios-xe-software	17.9.9	affected	unverified	version pattern not set
 CVE-2026-21633	ubiquiti	unifi-protect-application	6.1.79	affected	unverified	version pattern not set
-CVE-2026-24641	fortinet	fortiweb	7.6.6	affected	unverified	version pattern not set
-CVE-2026-24641	fortinet	fortiweb	7.6.7	not_affected	unverified	version pattern not set
-CVE-2026-24641	fortinet	fortiweb	8.0.0	affected	unverified	version pattern not set
+CVE-2026-24641	fortinet	fortiweb	7.6.6	affected	affected	>= 7.6.0 and <= 7.6.6
+CVE-2026-24641	fortinet	fortiweb	7.6.7	not_affected	not_affected	outside every affected range; vendor default is unaffected
+CVE-2026-24641	fortinet	fortiweb	8.0.0	affected	affected	>= 8.0.0 and <= 8.0.2
 CVE-2026-26083	fortinet	fortisandbox	4.4.9	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2026-34908	ubiquiti	dream-routers	5.0.16	affected	affected	< 5.1.12
 CVE-2026-34908	ubiquiti	enterprise-fortress-gateway	5.0.16	affected	affected	< 5.1.12
@@ -193,9 +193,9 @@ CVE-2026-66145	sonicwall	global-management-system-gms	9.5.2	not_affected	not_lis
 CVE-2026-67189	pfsense	pfsense-ce	2.8.1	affected	affected	<= 2.8.1
 CVE-2026-67189	pfsense	pfsense-plus	26.03.1	affected	affected	< 26.07
 CVE-2026-67189	pfsense	pfsense-plus	26.07	not_affected	affected	vendor default is affected and no fixed version matched
-CVE-2026-70466	fortinet	fortiweb	7.6.5	affected	unverified	version pattern not set
-CVE-2026-70466	fortinet	fortiweb	8.0.1	affected	unverified	version pattern not set
-CVE-2026-70466	fortinet	fortiweb	8.0.3	not_affected	unverified	version pattern not set
+CVE-2026-70466	fortinet	fortiweb	7.6.5	affected	affected	>= 7.6.0 and <= 7.6.5
+CVE-2026-70466	fortinet	fortiweb	8.0.1	affected	affected	>= 8.0.0 and <= 8.0.2
+CVE-2026-70466	fortinet	fortiweb	8.0.3	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2026-76418	cisco	cisco-secure-firewall-adaptive-security-appliance-asa-software	9.20.4.49	affected	affected	version 9.20.4.49
 CVE-2026-76418	cisco	cisco-secure-firewall-adaptive-security-appliance-asa-software	9.20.4.50	not_affected	unverified	the record lists 9.20.4.49 and 9.20.4.235 as affected but not 9.20.4.50, which falls between them; check the advisory
 CVE-2026-76418	cisco	cisco-secure-firewall-threat-defense-ftd-software	7.4.8	affected	affected	version 7.4.8
