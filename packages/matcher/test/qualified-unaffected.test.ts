@@ -122,19 +122,26 @@ test("(-) F3: normaliser-added unknown rules still let a listed unaffected rule 
   // D-26 catch-all (non-vendor exact-only): listed unaffected clears.
   const nonVendor = normalizeEntry(wg([{ version: "7.4.1", status: "affected" }, { version: "7.4.2", status: "unaffected" }], "unaffected"), { filedByVendor: false });
   assert.equal(evaluate([nonVendor], { version: "7.4.2" }).status, "not_affected");
-  // IOS XR maintenance band: listed unaffected exact clears.
+  // IOS XR maintenance band: listed unaffected exact inside the >= 7.3.10 band clears while unlisted 7.3.13 is unverified.
   const xr: CnaAffected = {
     vendor: "Cisco",
     product: "Cisco IOS XR Software",
     defaultStatus: "unaffected",
-    versions: [{ version: "7.3.1", status: "affected" }, { version: "7.3.2", status: "unaffected" }],
+    versions: [
+      { version: "7.3.0", lessThan: "7.3.2", status: "affected", versionType: "custom" },
+      { version: "7.3.12", status: "unaffected" },
+    ],
   };
-  assert.equal(verdict(xr, "7.3.2").status, "not_affected");
+  assert.equal(verdict(xr, "7.3.13").status, "unverified");
+  assert.equal(verdict(xr, "7.3.12").status, "not_affected");
 });
 
-test("(-) F3: qualified unaffected under default unknown gives not_listed; mismatched qualifiers do not clear; QNAP build range blocks", () => {
+test("(-) F3/F6: qualified unaffected under default unknown gives not_listed; mismatched or blank qualifiers; QNAP build range blocks", () => {
   assert.equal(verdict(pf([PLUS_UNAFFECTED], "unknown"), "2.8.1").status, "not_listed");
   assert.equal(verdict(pf([PLUS_UNAFFECTED], "affected"), "2.8.1 CE").status, "affected");
+  const pfEntry = normalizeEntry(pf([PLUS_UNAFFECTED], "affected"), VENDOR);
+  assert.equal(evaluate([pfEntry], { version: "2.8.1", qualifier: "   " }).status, "affected");
+  assert.equal(evaluate([pfEntry], { version: "2.8.1 Plus", qualifier: "   " }).status, "not_affected");
   const qnap: CnaAffected = {
     vendor: "QNAP Systems Inc.",
     product: "QTS",

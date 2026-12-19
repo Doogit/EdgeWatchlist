@@ -604,22 +604,25 @@ test("safety net: a device that states its qualifier is probed too", () => {
   expectRow(rowOf(build([[mixed]], { product: qts }), "5.1"), "unparsed", null, null, 1, 0);
   // Live guard for qualifierProbes: SonicWall hard train-scoping with two platform qualifiers where the
   // no-qualifier probe is not_affected (inside NSa train) and only qualifier "TZ" hits off-train (unverified).
-  const SW = String.raw`^\d\.\d\.\d-\d{4}n$`;
+  const SW = String.raw`^\d\.\d\.\d-\d{4}n?$`;
   const swProd = { id: "sonicos", vendor: "SonicWall", versionPattern: SW };
+  const swBase: CnaVersion[] = [
+    { version: "7.0.1-5000n (NSa) and older versions", status: "affected" },
+    { version: "7.3.3-7015n (NSa) and older versions", status: "affected" },
+    { version: "7.0.1-5000n (TZ) and older versions", status: "affected" },
+    { version: "7.3.4-1000n", lessThan: "7.3.5-1000n", status: "affected", versionType: "custom" },
+  ];
+  const swOk = normalizeEntry({ vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions: swBase });
+  // Positive control: without the 8.0.0-1000n (TZ) rule, 7.3.5-1000 is clear for every qualifier.
+  expectRow(rowOf(build([[swOk]], { product: swProd }), "7.3"), "clear_from", "7.3.5-1000", "first_fixed", 1, 0);
   const sw = normalizeEntry({
     vendor: "SonicWall",
     product: "SonicOS",
     defaultStatus: "unaffected",
-    versions: [
-      { version: "7.0.1-5000n (NSa) and older versions", status: "affected" },
-      { version: "7.3.3-7015n (NSa) and older versions", status: "affected" },
-      { version: "7.0.1-5000n (TZ) and older versions", status: "affected" },
-      { version: "8.0.0-1000n (TZ) and older versions", status: "affected" },
-      { version: "7.3.4-1000n", lessThan: "7.3.5-1000n", status: "affected", versionType: "custom" },
-    ],
+    versions: [...swBase, { version: "8.0.0-1000n (TZ) and older versions", status: "affected" }],
   });
-  assert.equal(evaluate([sw], { version: "7.3.5-1000n", versionPattern: SW }).status, "not_affected");
-  assert.equal(evaluate([sw], { version: "7.3.5-1000n", versionPattern: SW, qualifier: "TZ" }).status, "unverified");
+  assert.equal(evaluate([sw], { version: "7.3.5-1000", versionPattern: SW }).status, "not_affected");
+  assert.equal(evaluate([sw], { version: "7.3.5-1000", versionPattern: SW, qualifier: "TZ" }).status, "unverified");
   expectRow(rowOf(build([[sw]], { product: swProd }), "7.3"), "unparsed", null, null, 1, 0);
 });
 
