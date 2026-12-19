@@ -131,7 +131,7 @@ function bump(v: string): string | null {
  * affected; under a default of unknown or none it is `not_listed` (D-21), which the record does not call
  * fixed; a probe the matcher cannot compare (unverified, or an error) is not known either. All drop the hint.
  */
-function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): CheckFix | null {
+export function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | null): CheckFix | null {
   const r = v.rule;
   if (v.status !== "affected" || !r || r.kind !== "range" || r.status !== "affected" || typeof r.hi !== "string") return null;
   const kind = r.hiInclusive ? "later_than" : "first_fixed";

@@ -18,6 +18,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } fr
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { fixOf } from "../packages/cli/src/check.ts";
 import { pickContainerCvss } from "../packages/display/src/cvss.ts";
 import { comparePriority, priority } from "../packages/display/src/priority.ts";
 import type { CveSignals, PriorityResult } from "../packages/display/src/priority.ts";
@@ -25,7 +26,7 @@ import { evaluate } from "../packages/matcher/src/evaluate.ts";
 import { normalizeEntry } from "../packages/matcher/src/normalize.ts";
 import { buildSafeVersionTable } from "../packages/matcher/src/safe-versions.ts";
 import type { SafeVersionRow } from "../packages/matcher/src/safe-versions.ts";
-import type { CnaAffected, Rule } from "../packages/matcher/src/types.ts";
+import type { CnaAffected } from "../packages/matcher/src/types.ts";
 import { RULES_FORMAT } from "../packages/matcher/src/version.ts";
 import { type Catalog, type EntryRow, parseRecord } from "../supabase/functions/ingest-cves/parse.ts";
 
@@ -348,11 +349,8 @@ function catalogSample(files: CatalogFile[]): Obj {
   return { schema_version: SAMPLE_VERSION, coverage: COVERAGE, vendors };
 }
 
-// Fix hint (ARCHITECTURE 5.1): from the matching rule's upper bound; enumerated versions give none.
-function fixOf(rule: Rule | undefined): { kind: "first_fixed" | "later_than"; version: string } | null {
-  if (rule?.kind !== "range" || rule.hi === undefined) return null;
-  return { kind: rule.hiInclusive ? "later_than" : "first_fixed", version: rule.hi };
-}
+// Fix hint (ARCHITECTURE 5.1): the CLI's own fixOf, so the sample cannot drift from the real output.
+export { fixOf };
 
 function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj {
   const f = files.find((x) => x.vendor.slug === DEVICE_PRODUCT.vendor);
@@ -366,7 +364,7 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     if (v.status !== "affected" && v.status !== "unverified") continue;
     // The CSV row's tags: internet_facing "yes", criticality "high" (3).
     const pr = priority({ cve_id: c.id, status: v.status }, { internet_facing: true, criticality: 3 }, signals.get(c.id) ?? { status: "missing" });
-    const fix = fixOf(v.rule);
+    const fix = fixOf(v, c.entries, p.version_pattern ?? null);
     found.push({ pr, row: {
       line: DEVICE_LINE,
       client: DEVICE.client,
