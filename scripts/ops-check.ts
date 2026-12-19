@@ -603,19 +603,18 @@ export const ACKABLE: Record<string, (s: OpsStatus) => number | null | undefined
   "invalid-records": (s) => s.invalid_record_over_24h,
   "record-fetch-failures": (s) => s.record_fetch_failed_over_24h,
 };
-// unmapped_over_24h read from the public ops-status body on 2026-12-09 at 08:03Z: 1939.
+// unmapped_over_24h read from public.ops_status (generated 2026-12-19 18:05Z): 85.
 // The ceiling is that count, not rounded up (alert-masking panel): growth is a new failure.
-// vendor-near-misses and invalid-records: read on 2026-12-16 at 05:00Z with Supabase execute_sql, the count of open
-// issues of that kind first seen over 24 hours ago (invalid_record without the no-catalog-vendor not-pulled-in text),
-// as ops.refresh_status() counts them: 206 and 8. Ceilings are re-read at merge.
+// invalid-records: read on 2026-12-16 at 05:00Z with Supabase execute_sql, the count of open issues of that kind first
+// seen over 24 hours ago (without the no-catalog-vendor not-pulled-in text), as ops.refresh_status() counts them: 8.
+// Ceilings are re-read at merge.
 export const ACKS: Ack[] = [
-  { rule: "unmapped-products", ceiling: 1939, since: "2026-12-09", until: "2026-12-23", reason: "alias backlog" },
   {
-    rule: "vendor-near-misses",
-    ceiling: 206,
-    since: "2026-12-16",
-    until: "2026-12-30",
-    reason: "issue backlog at U7.4; resolved by hand",
+    rule: "unmapped-products",
+    ceiling: 85,
+    since: "2026-12-19",
+    until: "2027-01-02",
+    reason: "alias backlog; follow-up: catalog aliases for in-scope strings (D-48)",
   },
   { rule: "invalid-records", ceiling: 8, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4; by hand or a KEV pull-in" },
 ];
