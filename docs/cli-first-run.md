@@ -90,6 +90,41 @@ Files downloaded with `gh release download` or `curl` are not quarantined; you o
 CSV (format: `docs/csv-spec.md`) against them on your machine and writes the results to the local
 state folder, which it prints. See `packages/cli/README.md` for every command and exit code.
 
+## 7. Where to run it
+
+**Supported.** Your own operating system account on a machine you control. Run it by hand, or as a
+scheduled task under that same account, with the default state folder (the per-user folder from
+step 6). "Supported" means the privacy statements on this page hold there. Nothing else is blocked.
+
+The default folders are per user: on Windows under `%LOCALAPPDATA%\EdgeWatchlist`, on macOS under
+`~/Library/Application Support/EdgeWatchlist`, on Linux under `~/.local/share/edge-watchlist` (data)
+and `~/.local/state/edge-watchlist` (state). On macOS and Linux the CLI sets the folders to 0700 and
+its files to 0600. On Windows it sets no permissions and relies on the access rules your user
+profile already has.
+
+**Recommended hardening.** This costs nothing in features:
+
+- Use a dedicated standard (non-admin) local account that holds only the CLI, its state and the
+  inventory files. Sign no browser or other service in there, and save no credentials there.
+- Turn on disk encryption.
+- Verify each download with `gh attestation verify` and `SHA256SUMS` before the first run (step 2).
+- A virtual machine is optional extra isolation.
+
+The reason is that the binary can read and write whatever its account can (see "What the binary is
+allowed to do" below). A dedicated account limits what a flaw in the CLI could read, and where it
+could plant a program that starts at sign-in.
+
+**A shared jump server.** Only with one profile per technician and the default state folder. A shared
+`--state-dir` is not protected by the CLI. On Windows, a `--state-dir` outside your user profile is
+not protected either. On macOS and Linux the CLI sets a `--state-dir` folder to 0700.
+
+**An RMM task running as SYSTEM.** Not supported in v1. The state would sit in the SYSTEM profile,
+the RMM tool may forward the output off the machine, and the binary can read and write the whole
+machine.
+
+**AI assistants and agent shells.** What leaves the machine when you point an assistant at the CLI
+is described in `docs/csv-spec.md` (section 1, "agent mode", D-66).
+
 ## What the binary is allowed to do
 
 The permissions are fixed when the binary is built, and it cannot ask for more:
