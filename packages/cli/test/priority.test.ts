@@ -16,9 +16,10 @@ import {
   type TableLevel,
 } from "../../display/src/priority.ts";
 import { type CorpusRecord, loadCorpus } from "../../display/test/corpus-adapter.ts";
-import { type DeviceTags, loadSignals, prioritise, prioritiseAll } from "../src/priority/adapter.ts";
+import { type DeviceTags, loadSignals, prioritise } from "../src/priority/adapter.ts";
 import { memoryStore, type Store } from "../src/sync.ts";
 import { syncedStore } from "./local-data.ts";
+import { prioritiseAll } from "./store-helpers.ts";
 import { encode, HOUR, INGEST_AT, type Json, sample, sha256Hex } from "./sync-fixtures.ts";
 
 const fresh = () => new Date(INGEST_AT + HOUR);

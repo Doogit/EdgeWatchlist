@@ -4,8 +4,9 @@
 //
 // A. Unknown-status hit. A version inside a rule whose status is "unknown" is unverified, whatever the
 //    vendor default (unknown, unaffected, affected, absent). Precedence is kept: an affected hit still
-//    wins (affected), an unaffected hit with no affected hit still gives not_affected. A version outside
-//    the unknown rule keeps the default's answer.
+//    wins (affected). Since D-26 2026-12-18 the unknown hit also outranks an unaffected hit (unverified);
+//    before, an unaffected hit with no affected hit gave not_affected. A version outside the unknown rule
+//    keeps the default's answer.
 // B. Wildcard upper bound. {version "7.0.0", lessThanOrEqual "7.0.*"} is one range, lo 7.0.0, train
 //    prefix "7.0", no hi ("7", "7.0.5" in; "7.1", "8.0", "6.9" out). Same with ".x", and with a
 //    wildcard lower bound. Anything ambiguous is unparsed (-> unverified): a strict lessThan "7.0.*",
@@ -69,12 +70,12 @@ test("C1-A: precedence kept, an affected rule containing the version beats an un
   assert.equal(verdictOf(reversed, "1.5"), "affected");
 });
 
-test("C1-A: precedence kept, an unaffected rule containing the version (and no affected hit) gives not_affected", () => {
+test("C1-A: an unknown rule outranks an unaffected rule containing the version (and no affected hit): unverified (D-26 2026-12-18)", () => {
   const e = entry([
     { version: "1.0", lessThan: "2.0", status: "unknown" },
     { version: "1.0", lessThan: "2.0", status: "unaffected" },
   ]);
-  assert.equal(verdictOf(e, "1.5"), "not_affected");
+  assert.equal(verdictOf(e, "1.5"), "unverified");
 });
 
 test("C1-A: a version outside the unknown rule keeps the default's answer", () => {

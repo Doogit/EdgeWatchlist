@@ -597,7 +597,7 @@ test("weekly.yml: the inactivity job adds actions: read only, checks the ops-che
   assert.match(runs, /schedule-watch\.ts\s+--inactivity/);
   assert.match(runs, /gh issue (create|comment)/, "the issue is still filed");
   assert.ok((job.steps as { env?: Record<string, string> }[]).some((s) => s.env?.GITHUB_TOKEN === GH_TOKEN_EXPR));
-  assert.deepEqual(w.jobs.notify.needs, ["scan", "inactivity"]);
+  assert.deepEqual(w.jobs.notify.needs, ["scan", "inactivity", "desc-check"]);
   assert.equal(w.jobs.notify.if, "failure()");
   assert.deepEqual(w.jobs.notify.permissions, { issues: "write" });
   assert.deepEqual(w.jobs.scan.permissions, { contents: "read" });

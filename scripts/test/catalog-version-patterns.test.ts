@@ -54,6 +54,9 @@ function pilotVersions(slug: string): Set<string> {
 }
 
 const CISCO = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`;
+// ASA: only the 9.x train the published records list, so a ROM monitor version (1.1.15) or an ASDM version
+// (7.18.1) typed in the version field stays unverified instead of not_listed.
+const ASA = String.raw`^9\.\d{1,2}\.\d{1,2}(\.\d{1,3})?$`;
 const UNIFI = String.raw`^\d{1,2}\.\d{1,2}\.\d{1,3}$`;
 const AIRMAX_M = String.raw`^[1-6]\.\d{1,2}\.\d{1,3}$`;
 const UNIFI_OS_HINT =
@@ -80,10 +83,10 @@ const JUNK = ["", "latest", "7.x", "7.4.2 "];
 const PATTERNS: PatternCase[] = [
   {
     slug: "cisco-secure-firewall-adaptive-security-appliance-asa-software",
-    pattern: CISCO,
+    pattern: ASA,
     real: ["9.16.1", "9.16.2.3", "9.18.1"],
-    record: ["9.16.4.19"],
-    reject: ["9.16(4)19", "9.16(4.19)", "9.16", "9.16.4.19.1"],
+    record: ["9.16.4.19", "9.20.4.235"],
+    reject: ["9.16(4)19", "9.16(4.19)", "9.16", "9.16.4.19.1", "1.1.15", "7.18.1", "8.4.7", "10.0.1"], // 10.x: unverified until a 10 train is published
   },
   {
     slug: "cisco-secure-firewall-threat-defense-ftd-software",
@@ -239,6 +242,10 @@ const THIN = new Set([
   "qts",
   "fortiportal",
   "sma100",
+  "fortiweb",
+  "fortiadc",
+  "sonicwall-email-security",
+  "unifi-express",
   "smedio-dtcp-move",
   "video-station",
   "virtualization-station",
@@ -391,6 +398,30 @@ PATTERNS.push(
      "v10.2.1.15-81sv","10.2.01.15-81sv","10.2.1.015-81sv","10.2.1.15-81SV","10.2.1.x","10.2.1.15-xxsv","10.2.1.15-81n",
      "10.2.1","10.2","10.2.1.15-81-sv","10.2.1.15_81sv","10.2.1.15 81sv"],
     ["9.0","10.2","8.x","10.0","10.1","9.0.0.3","10.2.2.0","10.2.2.1"]),
+  // FortiWeb, narrowed to the 7.0, 7.2, 7.4, 7.6 and 8.0 trains (2026-12-19), with hand-reviewed override rows for the
+  // records whose CNA data clears versions their text calls affected (catalog unverified_overrides; pinned below).
+  // Every FortiWeb entry has defaultStatus unaffected. The 6.x trains are listed inconsistently: CVE-2024-47569
+  // (October 2025) still lists 6.4 while CVE-2024-46671 and CVE-2025-25254 (April 2025) list no 6.x range, so a 6.x
+  // version would read not_affected on records that never considered its train; 6.x is rejected and stays unverified.
+  // Several records say "7.0 all versions", "7.2 all versions" or "7.4 all versions", so each of those trains is capped at
+  // the highest release any record names (7.0.12, 7.2.13, 7.4.13): a later build would read not_affected on them. 7.6 and
+  // 8.0 have no "all versions" record and stay open. A padded last part (7.4.04) is rejected, like 07.4.4.
+  // pilot-cves.json has no FortiWeb entry (THIN); the pins below build the entries from the records' CNA data.
+  X("fortiweb", String.raw`^[vV]?(?:7\.0\.(?:\d|1[0-2])|7\.[24]\.(?:\d|1[0-3])|7\.6\.(?:\d|[1-9]\d)|8\.0\.(?:\d|[1-9]\d))$`, "Three-part release on the 7.0, 7.2, 7.4, 7.6 or 8.0 line, for example 7.4.8 (no build number). Older lines, and 7.0 after 7.0.12, 7.2 after 7.2.13 or 7.4 after 7.4.13, stay unverified.",
+    ["7.4.8","7.0.12","7.2.13","7.4.13","7.0.0","7.6.9","8.0.5","v7.6.4","V8.0.1","7.6.10","8.0.12"],
+    ["6.4.3","6.3.23","6.2.7","5.9.1","7.0.13","7.2.14","7.4.14","7.0.20","8.2.0","7.8.0","7.4.04","07.4.4","7.0.010","7.4","7.4.8.1",
+     "7.4.8 build 1234","FortiWeb 7.4.8","7.6.100","7.x"],
+    ["7.0","7.2","7.4","7.6","8.0"]),
+  // FortiADC, the 6.2 to 8.0 trains (2026-12-19), with hand-reviewed override rows (pinned below). Every FortiADC entry
+  // has defaultStatus unaffected. Trains below 6.2 are listed inconsistently: CVE-2025-31104 lists 6.1 to 3.x while
+  // CVE-2025-48839 (same period) stops at 6.2, so they are rejected. 6.2, 7.0, 7.1, 7.2 and 7.4 are capped at the
+  // highest release any "all versions" record names (6.2.6, 7.0.6, 7.1.5, 7.2.8, 7.4.9); 7.6 and 8.0 stay open.
+  // pilot-cves.json has no FortiADC entry (THIN); the pins below build the entries from the records' CNA data.
+  X("fortiadc", String.raw`^[vV]?(?:6\.2\.[0-6]|7\.0\.[0-6]|7\.1\.[0-5]|7\.2\.[0-8]|7\.4\.\d|7\.6\.(?:\d|[1-9]\d)|8\.0\.(?:\d|[1-9]\d))$`, "Three-part release on the 6.2, 7.0, 7.1, 7.2, 7.4, 7.6 or 8.0 line, for example 7.4.3 or v7.4.3 (no build number). Older lines, and releases after 6.2.6, 7.0.6, 7.1.5, 7.2.8 or 7.4.9, stay unverified.",
+    ["7.4.3","v7.4.3","V8.0.1","6.2.0","6.2.6","7.0.6","7.1.5","7.2.8","7.4.9","7.6.4","7.6.10","8.0.0","8.0.12"],
+    ["7.4","7.4.10","7.2.9","7.1.6","7.0.7","6.2.7","6.1.6","6.0.4","5.4.5","7.8.0","8.2.0","7.4.04","07.4.3","7.4.2.1",
+     "7.4.1 build1234","FortiADC 7.4.3","7.6.100","7.x"],
+    ["6.2","7.0","7.1","7.2","7.6","8.0"]),
   X("notes-station-3", String.raw`^\d{1,2}\.\d{1,2}\.\d{1,2}$`, "Three-part version from App Center, for example 3.9.12",
     ["3.9.12"],
     ["3.9.x","3.9","3.9.12.1","v3.9.12","3.9.12 ( 2024/02/26 )","3.912"]),
@@ -497,6 +528,23 @@ PATTERNS.push(
     ["6.3.24", "6.3.26", "5.6.15"], ["XM.v6.3.24", "v6.3.26", "6.3", "8.7.20", "7.0.0"], ["7.x", "8.x"]),
   X("ltu-ptmp", UNIFI, "The LTU firmware version (for example 2.4.2)", ["2.4.2"], ["v2.4.2", "2.4"]),
   X("solarpoint-solarswitch", UNIFI, "The SolarPoint or SolarSwitch firmware version (for example 2.0.3)", ["2.0.3"], ["2.0", "v2.0.3"]),
+  // UniFi Express (2026-12-19): records name 3.2.5 and 4.0.14 to 4.0.21. The major is capped at 4 (as airMAX M caps at 6)
+  // so a UniFi OS version of another console (the Express 7 line, 5.1.x) or a Network application version (9.x) typed
+  // here is unverified, not cleared by the "0 to < 4.0.21" ranges (pinned below).
+  X("unifi-express", String.raw`^[34]\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Express firmware version (for example 4.0.21), not the version of an application such as UniFi Network. UniFi Express 7 is a separate product.",
+    ["4.0.21", "4.0.14", "3.2.5", "4.1.0"], ["4.0", "4.0.21.1", "v4.0.21", "5.1.12", "9.0.114", "2.9.1"], ["Express 7"]),
+);
+
+// SonicWall Email Security (2026-12-19): every record is "X and earlier" on the 10.0 line with a four-part build, under
+// defaultStatus unknown. The build decides the verdict (CVE-2026-3468 names 10.0.34.8215 and 10.0.34.8223), so a
+// three-part version is rejected; 9.x and 10.1 are rejected because no record lists them (the 2021 records' NVD range
+// covers 9.x while their CNA data names only 10.0.9). Override rows are pinned below.
+PATTERNS.push(
+  X("sonicwall-email-security", String.raw`^10\.0\.\d{1,2}\.\d{1,5}$`,
+    "The four-part firmware version with its build number, for example 10.0.35.8405. A version without the build, or a 9.x version, stays unverified.",
+    ["10.0.35.8405", "10.0.34.8215", "10.0.9.6103", "10.0.36.8557", "10.0.8.1000"],
+    ["10.0.35", "9.2.1.1000", "10.1.0.1000", "v10.0.35.8405", "10.0.35.8405-1", "10.0.100.1", "10.0.35.123456"], ["9.x"]),
 );
 
 const PATTERN_SLUGS = new Set(PATTERNS.map((c) => c.slug));
@@ -597,7 +645,7 @@ const HINTS: Record<string, string> = {
   "pfsense-plus":
     "YY.MM or YY.MM.N, for example 25.11 or 25.11.1 (-RELEASE also accepted); a patch level such as 21.02-p1 shows as unverified",
   "cisco-secure-firewall-adaptive-security-appliance-asa-software":
-    "Dotted form, for example 9.16.4.19. If the device shows 9.16(4)19 or 9.16(4.19), type 9.16.4.19 and keep the build number.",
+    "Dotted form, for example 9.16.4.19. If the device shows 9.16(4)19 or 9.16(4.19), type 9.16.4.19 and keep the build number. Use the ASA software version, not the ROMMON or ASDM version.",
   "unifi-os-server": UNIFI_OS_SERVER_HINT,
 };
 for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
@@ -643,9 +691,6 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // - cisco-catalyst-sd-wan-manager: records skip whole trains (CVE-2026-20128 lists up to 20.6 plus a few later builds
 //   while its text says only 20.18 and later are not affected; CVE-2026-20182, a 2026 record whose text names no
 //   release, lists nothing past 20.3.2), so 20.9.5 to 20.16.x give not_listed.
-// - fortiweb: records' CNA data clears versions their own text calls affected (CVE-2025-58034 omits 8.0, ends 7.6 and
-//   7.4 early and starts 7.0 at 7.0.2; CVE-2025-32766 starts 7.4 at 7.4.1 under "before 7.4.8"), so those give
-//   not_affected, also with a pattern for 7.4/7.6/8.0 only.
 // - cisco-small-business-rv-series-router-firmware: one product string spans RV016/042/042G/082 (4.x, 3.x-tm),
 //   RV320/325 (1.x, 1.3.1x-tm), RV340/340W/345/345P (1.0.0x.xx) and other lines (RV160/260); CVE-2023-20118 names
 //   RV016/042/082 but lists only RV320 1.x builds, so 4.2.3.14 and the other real 2.x-4.x and -tm builds give
@@ -663,6 +708,15 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 //   3.4.1 or 3.4.2, 3.9.0 but not 3.9.1), so older maintenance releases give not_listed. A 3.10-only pattern is
 //   blocked too: CVE-2026-20111 lists 3.10.6 Update 01 but not 3.10.6 Update 02 or 3.10.6 Security Update 03, which
 //   CVE-2026-20075 lists, and the 3.10 spellings mix 3.10, 3.10.0, 3.10_DP1, "Update NN" and "Security Update NN".
+// Held after the 2026-12-19 new-product pattern review, one reason each:
+// - photo-station: 8 of 13 records are QNAP date-suffix rows (CVE-2023-47221: "6.4.x" to < "6.4.2 ( 2023/12/15 )", U2.18 group D) and 3 are
+//   QTS-keyed prose, so they give no verdict; the 6.4-only pattern waits for group D.
+// - cisco-secure-email-and-web-manager: records list only some builds of a release (14.2.1-020 is listed by
+//   CVE-2024-20256 but not by CVE-2025-20393, which lists 14.2.0-224 and 14.3.0-120), so another build of an affected
+//   release gives not_listed (the cisco-secure-email shape).
+// - cisco-data-center-network-manager: records skip builds that sibling records list (CVE-2024-20281 lists 12.1.1e but
+//   not 12.1.1 or 12.1.1p) and mix spellings for one line (12.1(1) and 12.1.1, 11.5(3a), 10.3(1)R(1)), so an unlisted
+//   affected build gives not_listed (the cisco-nexus-dashboard family).
 // Fireware OS is held too (see N2b).
 // NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
 const HELD_NO_PATTERN = [
@@ -687,11 +741,13 @@ const HELD_NO_PATTERN = [
   "sonicos",
   "cisco-ios-xe-software",
   "cisco-catalyst-sd-wan-manager",
-  "fortiweb",
   "cisco-small-business-rv-series-router-firmware",
   "cisco-ios-software",
   "cisco-nexus-dashboard",
   "cisco-prime-infrastructure",
+  "photo-station",
+  "cisco-secure-email-and-web-manager",
+  "cisco-data-center-network-manager",
 ];
 const EMPTY_HINTS = [
   "fortiproxy",
@@ -727,10 +783,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (8: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, the 16 Ubiquiti ones and the 12 earlier ones carry a pattern; the 26 held products carry none; 8 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 76);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 76);
-  assert.equal(HELD_NO_PATTERN.length, 26);
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, the 17 Ubiquiti ones and the 12 earlier ones carry a pattern; the 28 held products carry none; 8 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 80);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 80);
+  assert.equal(HELD_NO_PATTERN.length, 28);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 8);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
@@ -790,6 +846,9 @@ for (const [id, slug, version, want] of [
   ["CVE-2026-50612", "qumagie", "2.9.1", "affected"],
   ["CVE-2026-50612", "qumagie", "2.9.2", "not_affected"],
   ["CVE-2026-41545", "qumagie", "2.9.0", "affected"],
+  // ASA: a ROM monitor version (1.1.15) or an ASDM version (7.18.1) in the version field is unverified, not not_listed.
+  ["CVE-2026-76418", "cisco-secure-firewall-adaptive-security-appliance-asa-software", "1.1.15", "unverified"],
+  ["CVE-2026-76418", "cisco-secure-firewall-adaptive-security-appliance-asa-software", "7.18.1", "unverified"],
 ] as const)
   test(`N5 evaluate: ${id} ${slug} ${version} is ${want}`, () => {
     assert.equal(verdictOf(pilotAffected(id), slug, version), want);
@@ -879,6 +938,48 @@ for (const [id, entries, slug, version] of [
 test("H-why: CVE-2024-42028 unifi-network-application 8.3.32 is unverified under the UniFi pattern (hold reason gone)", () => {
   assert.equal(evaluate(NETWORK_42028.map((a) => normalizeEntry(a)), { version: "8.3.32", versionPattern: UNIFI }).status, "unverified");
 });
+// UniFi Express pins (cvelistV5, 2026-12-19). CVE-2026-77544: Express 0 to < 4.0.21; CVE-2026-34909: 0 to < 4.0.14;
+// CVE-2024-22054: the equal-bound "3.2.5 < 3.2.5" shape, which never clears a version.
+const EXPRESS_77544 = [ubnt("Express", { version: "0", lessThan: "4.0.21" })];
+const EXPRESS_34909 = [ubnt("Express", { version: "0", lessThan: "4.0.14" })];
+const EXPRESS_22054 = [ubnt("UniFi Express", { version: "3.2.5", lessThan: "3.2.5" })];
+for (const [id, entries, version, accepted, want] of [
+  ["CVE-2026-77544", EXPRESS_77544, "4.0.20", true, "affected"],
+  ["CVE-2026-77544", EXPRESS_77544, "4.0.21", true, "not_affected"],
+  ["CVE-2026-77544", EXPRESS_77544, "3.2.4", true, "affected"],
+  ["CVE-2026-77544", EXPRESS_77544, "4.1.0", true, "not_affected"],
+  ["CVE-2026-34909", EXPRESS_34909, "4.0.13", true, "affected"],
+  ["CVE-2026-34909", EXPRESS_34909, "4.0.14", true, "not_affected"],
+  ["CVE-2024-22054", EXPRESS_22054, "3.2.5", true, "unverified"],
+  ["CVE-2024-22054", EXPRESS_22054, "4.0.21", true, "unverified"],
+  // an Express 7 (UniFi OS 5.x) or UniFi Network (9.x) version is rejected, so unverified
+  ["CVE-2026-77544", EXPRESS_77544, "5.1.12", false, "unverified"],
+  ["CVE-2026-77544", EXPRESS_77544, "9.0.114", false, "unverified"],
+] as const)
+  test(`N5 evaluate: ${id} unifi-express ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    const vp = get("unifi-express").version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    assert.equal(new RegExp(vp as string).test(version), accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    assert.equal(verdictOf([...entries], "unifi-express", version), want);
+  });
+// Why the major is capped at 4: under the usual UniFi pattern those versions read not_affected on the "0 to < 4.0.21" range.
+for (const version of ["5.1.12", "9.0.114"])
+  test(`N5-why: CVE-2026-77544 unifi-express ${version} is not_affected under the UniFi pattern, which the catalog pattern rejects`, () => {
+    assert.equal(evaluate(EXPRESS_77544.map((a) => normalizeEntry(a)), { version, versionPattern: UNIFI }).status, "not_affected");
+    const vp = get("unifi-express").version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    assert.equal(new RegExp(vp as string).test(version), false);
+  });
+// Other rejected spellings: a "v" prefix and a two-part version. Under an any-version pattern, v4.0.21 reads not_affected
+// (a clear verdict from a spelling the catalog never saw) and 4.0 reads affected (the safe side, rejected only to stay exact).
+for (const [version, want] of [
+  ["v4.0.21", "not_affected"],
+  ["4.0", "affected"],
+] as const)
+  test(`N5-why: CVE-2026-77544 unifi-express ${version} is ${want} under an any-version pattern, so the catalog pattern rejects it`, () => {
+    assert.equal(evaluate(EXPRESS_77544.map((a) => normalizeEntry(a)), { version, versionPattern: ANY }).status, want);
+    assert.equal(new RegExp(get("unifi-express").version_pattern as string).test(version), false);
+  });
 
 // QTS pins on real QNAP-filed records (qts-cves.json, copied from the hosted records; CVE data is parsed, never run).
 // Each version is accepted by the qts pattern, so the verdict comes from the record, not from a missing or rejecting
@@ -1008,6 +1109,312 @@ for (const [file, names, slug, id, version, want] of [
     assert.equal(fixtureVerdict(file, [...names], slug, id, version, ANY).status, want);
     assert.equal(fixtureVerdict(file, [...names], slug, id, version).accepted, false);
   });
+
+// FortiWeb pins. Each entry is built from the FortiWeb CNA data of a real Fortinet-filed record (cvelistV5 commit
+// 42d562e8, 2026-12-19; CVE data is parsed, never run): defaultStatus unaffected, "a-b" is the semver range a to <= b and
+// a bare version is one affected version. The override flag comes from the catalog's unverified_overrides rows, as ingest
+// sets it for a vendor-filed record.
+const fortinetOverrides =
+  (JSON.parse(readFileSync(`${vendorsDir}/fortinet.json`, "utf8")) as { unverified_overrides?: { cve_id: string; products: string[] }[] })
+    .unverified_overrides ?? [];
+const overridden = (id: string, slug: string) => fortinetOverrides.some((r) => r.cve_id === id && r.products.includes(slug));
+const fw = (...items: string[]): CnaAffected[] => [
+  {
+    vendor: "Fortinet",
+    product: "FortiWeb",
+    defaultStatus: "unaffected",
+    versions: items.map((s) => {
+      const [version, lte] = s.split("-");
+      return { version, ...(lte ? { lessThanOrEqual: lte } : {}), versionType: "semver", status: "affected" };
+    }),
+  },
+];
+const fortiwebVerdict = (id: string, entries: CnaAffected[], version: string, opts: { pattern?: string; override?: boolean } = {}) => {
+  const vp = opts.pattern ?? get("fortiweb").version_pattern;
+  assert.equal(typeof vp, "string", "version_pattern not set");
+  const override = opts.override ?? overridden(id, "fortiweb");
+  const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor: true, override }));
+  return { accepted: new RegExp(vp as string).test(version), status: evaluate(normalized, { version, versionPattern: vp as string }).status };
+};
+const FW_64446 = fw("8.0.0-8.0.1", "7.6.0-7.6.4", "7.4.0-7.4.9", "7.2.0-7.2.11", "7.0.0-7.0.11");
+for (const [version, accepted, want] of [
+  ["8.0.1", true, "affected"],
+  ["8.0.2", true, "not_affected"],
+  ["7.0.11", true, "affected"],
+  ["7.0.12", true, "not_affected"],
+  ["v7.4.9", true, "affected"],
+  ["7.4.8", true, "affected"],
+  ["7.4.10", true, "not_affected"],
+  ["7.2.11", true, "affected"],
+  ["7.2.12", true, "not_affected"],
+  ["7.6.4", true, "affected"],
+  ["7.6.5", true, "not_affected"],
+  // older trains and builds past a capped train are rejected, so unverified, not not_affected
+  ["6.4.3", false, "unverified"],
+  ["7.0.13", false, "unverified"],
+  ["7.2.14", false, "unverified"],
+  ["7.4.14", false, "unverified"],
+  ["7.4.04", false, "unverified"],
+] as const)
+  test(`N5 evaluate: CVE-2025-64446 fortiweb ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    assert.equal(overridden("CVE-2025-64446", "fortiweb"), false, "no override row");
+    const got = fortiwebVerdict("CVE-2025-64446", FW_64446, version);
+    assert.equal(got.accepted, accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    assert.equal(got.status, want);
+  });
+// Why 6.x is rejected and 7.0 is capped: under the usual Fortinet pattern both read not_affected on CVE-2025-64446.
+for (const version of ["6.4.3", "7.0.13"])
+  test(`N5-why: CVE-2025-64446 fortiweb ${version} is not_affected under the generic Fortinet pattern, which the catalog pattern rejects`, () => {
+    assert.equal(fortiwebVerdict("CVE-2025-64446", FW_64446, version, { pattern: FORTI }).status, "not_affected");
+    assert.equal(fortiwebVerdict("CVE-2025-64446", FW_64446, version).accepted, false);
+  });
+// Why the caps hold: the "all versions" records with no override row end their data exactly at each cap (CVE-2024-47569,
+// CVE-2026-24640, CVE-2026-24641, CVE-2026-30897, CVE-2026-70466). Raising a cap turns the next build not_affected on
+// them, so a cap raise must re-check those records (and fails here first).
+const FW_24641 = fw("8.0.0-8.0.2", "7.6.0-7.6.6", "7.4.0-7.4.13", "7.2.0-7.2.13", "7.0.0-7.0.12");
+for (const version of ["7.0.13", "7.2.14", "7.4.14"])
+  test(`N5-why: CVE-2026-24641 ("all versions") fortiweb ${version} is not_affected under the generic Fortinet pattern, which the catalog pattern rejects`, () => {
+    assert.equal(overridden("CVE-2026-24641", "fortiweb"), false, "no override row");
+    assert.equal(fortiwebVerdict("CVE-2026-24641", FW_24641, version, { pattern: FORTI }).status, "not_affected");
+    assert.equal(fortiwebVerdict("CVE-2026-24641", FW_24641, version).accepted, false);
+  });
+
+// FortiWeb override rows: on each record the CNA data clears a version (accepted by the pattern) that the record's own
+// text calls affected. Without the row the version reads not_affected; with it, unverified. The text, data and NVD of each
+// record are in the row's evidence.
+const FW_OVERRIDDEN: [string, CnaAffected[], string[]][] = [
+  // 8.0.0-8.0.1, 7.6.0-7.6.5, 7.4.0-7.4.10, 7.0.0-7.0.11 in the text
+  ["CVE-2025-58034", fw("7.6.0-7.6.4", "7.4.0-7.4.8", "7.2.0-7.2.11", "7.0.2-7.0.11"), ["8.0.0", "8.0.1", "7.6.5", "7.4.10", "7.0.1"]],
+  // "before 7.4.8"
+  ["CVE-2025-32766", fw("7.6.0-7.6.3", "7.4.1-7.4.8"), ["7.4.0"]],
+  ["CVE-2025-47857", fw("7.6.0-7.6.3", "7.4.1-7.4.8"), ["7.4.0"]],
+  // "7.0 all versions", "7.2 all versions" or "7.4 all versions", data ends before the train's last release
+  ["CVE-2024-33509", fw("7.2.0-7.2.1", "7.0.0-7.0.10", "6.4.0-6.4.3", "6.3.0-6.3.23"), ["7.0.11", "7.0.12"]],
+  ["CVE-2024-48885", fw("7.6.0", "7.4.0-7.4.4", "7.2.0-7.2.12", "7.0.0-7.0.12", "6.4.0-6.4.3"), ["7.2.13"]],
+  ["CVE-2025-25254", fw("7.6.0-7.6.2", "7.4.0-7.4.6", "7.2.0-7.2.11", "7.0.0-7.0.11"), ["7.2.12", "7.2.13", "7.0.12"]],
+  ["CVE-2025-48840", fw("7.6.0-7.6.3", "7.4.0-7.4.8", "7.2.0-7.2.12", "7.0.0-7.0.12"), ["7.2.13"]],
+  ["CVE-2025-59669", fw("7.6.0", "7.4.0-7.4.11", "7.2.0-7.2.12", "7.0.0-7.0.12"), ["7.4.12", "7.4.13", "7.2.13"]],
+  ["CVE-2026-39811", fw("8.0.0-8.0.3", "7.6.0-7.6.6", "7.4.0-7.4.12", "7.2.0-7.2.12", "7.0.0-7.0.12"), ["7.4.13", "7.2.13"]],
+  // one range across trains ("7.0.0 through 7.6.0", "6.3.17 through 7.6.1", "7.4.0 through 7.6.0")
+  ["CVE-2024-50569", fw("7.6.0", "7.4.0-7.4.5", "7.2.0-7.2.10", "7.0.0-7.0.10"), ["7.2.11", "7.0.11"]],
+  ["CVE-2024-55597", fw("7.6.0", "7.4.0-7.4.5", "7.2.0-7.2.10", "7.0.0-7.0.10"), ["7.2.11", "7.0.12"]],
+  ["CVE-2024-55593", fw("7.6.0-7.6.1", "7.4.0-7.4.6", "7.2.0-7.2.10", "7.0.0-7.0.10", "6.4.0-6.4.3", "6.3.6-6.3.23"), ["7.4.7", "7.2.13"]],
+  ["CVE-2024-50567", fw("7.6.0", "7.4.0-7.4.5"), ["7.4.6", "7.4.13"]],
+  // "at least versions"
+  ["CVE-2023-42784", fw("7.4.0-7.4.7", "7.2.0-7.2.10", "7.0.0-7.0.10"), ["7.2.11", "7.0.11"]],
+  ["CVE-2024-55594", fw("7.4.0-7.4.6", "7.2.0-7.2.10", "7.0.0-7.0.10"), ["7.2.11", "7.0.12"]],
+];
+test("N6: the FortiWeb override rows are exactly the reviewed records, each a fortinet.json row for fortiweb", () => {
+  const rows = fortinetOverrides.filter((r) => r.products.includes("fortiweb")).map((r) => r.cve_id);
+  assert.deepEqual(rows.sort(), FW_OVERRIDDEN.map(([id]) => id).sort());
+  assert.equal(rows.length, 15);
+});
+for (const [id, entries, versions] of FW_OVERRIDDEN)
+  for (const version of versions)
+    test(`N6 evaluate: ${id} fortiweb ${version} is unverified with the override row (not_affected without it)`, () => {
+      assert.equal(fortiwebVerdict(id, entries, version, { override: false }).status, "not_affected");
+      const got = fortiwebVerdict(id, entries, version);
+      assert.equal(got.accepted, true, `pattern accepts ${version}`);
+      assert.equal(got.status, "unverified");
+    });
+// The override never clears or adds an affected version: a listed version stays affected.
+test("N6 evaluate: CVE-2025-58034 fortiweb 7.4.8 stays affected with the override row", () => {
+  const [, entries] = FW_OVERRIDDEN[0];
+  assert.equal(fortiwebVerdict("CVE-2025-58034", entries, "7.4.8").status, "affected");
+});
+
+// FortiADC pins, built the same way from the FortiADC CNA data of real Fortinet-filed records (cvelistV5, 2026-12-19).
+const fadc = (...items: string[]): CnaAffected[] => fw(...items).map((a) => ({ ...a, product: "FortiADC" }));
+const fortiadcVerdict = (id: string, entries: CnaAffected[], version: string, opts: { pattern?: string; override?: boolean } = {}) => {
+  const vp = opts.pattern ?? get("fortiadc").version_pattern;
+  assert.equal(typeof vp, "string", "version_pattern not set");
+  const override = opts.override ?? overridden(id, "fortiadc");
+  const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor: true, override }));
+  return { accepted: new RegExp(vp as string).test(version), status: evaluate(normalized, { version, versionPattern: vp as string }).status };
+};
+const FADC_48839 = fadc("8.0.0", "7.6.0-7.6.2", "7.4.0-7.4.7", "7.2.0-7.2.8", "7.1.0-7.1.5", "7.0.0-7.0.6", "6.2.0-6.2.6");
+for (const [version, accepted, want] of [
+  ["8.0.0", true, "affected"],
+  ["8.0.1", true, "not_affected"],
+  ["7.6.2", true, "affected"],
+  ["7.6.3", true, "not_affected"],
+  ["v7.4.7", true, "affected"],
+  ["7.4.8", true, "not_affected"],
+  ["7.4.9", true, "not_affected"], // r1 S1: the data stops at 7.4.7, the pattern's cap is 7.4.9
+  ["7.2.8", true, "affected"],
+  ["7.1.5", true, "affected"],
+  ["7.0.6", true, "affected"],
+  ["6.2.6", true, "affected"],
+  // older trains and releases past a capped train are rejected, so unverified, not not_affected
+  ["6.1.6", false, "unverified"],
+  ["6.2.7", false, "unverified"],
+  ["7.0.7", false, "unverified"],
+  ["7.1.6", false, "unverified"],
+  ["7.2.9", false, "unverified"],
+  ["7.4.10", false, "unverified"],
+  ["7.4.04", false, "unverified"],
+] as const)
+  test(`N5 evaluate: CVE-2025-48839 fortiadc ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    assert.equal(overridden("CVE-2025-48839", "fortiadc"), false, "no override row");
+    const got = fortiadcVerdict("CVE-2025-48839", FADC_48839, version);
+    assert.equal(got.accepted, accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    assert.equal(got.status, want);
+  });
+// Why the rejections: under the usual Fortinet pattern each reads not_affected on a record with no override row that
+// never considered it (6.1 is listed by CVE-2025-31104 but not CVE-2025-48839) or that says "all versions" of its
+// train and ends its data at the cap (CVE-2025-54971: 7.2, 7.1, 7.0 and 6.2 all; CVE-2025-58412: 7.4 all). Raising a
+// cap turns the next release not_affected on them, so a cap raise must re-check those records (and fails here first).
+const FADC_54971 = fadc("7.4.0", "7.2.0-7.2.8", "7.1.0-7.1.5", "7.0.0-7.0.6", "6.2.0-6.2.6");
+const FADC_58412 = fadc("8.0.0", "7.6.0-7.6.3", "7.4.0-7.4.9", "7.2.0-7.2.8");
+for (const [id, entries, version] of [
+  ["CVE-2025-48839", FADC_48839, "6.1.6"],
+  ["CVE-2025-54971", FADC_54971, "6.2.7"],
+  ["CVE-2025-54971", FADC_54971, "7.0.7"],
+  ["CVE-2025-54971", FADC_54971, "7.1.6"],
+  ["CVE-2025-54971", FADC_54971, "7.2.9"],
+  ["CVE-2025-58412", FADC_58412, "7.4.10"],
+] as const)
+  test(`N5-why: ${id} fortiadc ${version} is not_affected under the generic Fortinet pattern, which the catalog pattern rejects`, () => {
+    assert.equal(overridden(id, "fortiadc"), false, "no override row");
+    assert.equal(fortiadcVerdict(id, entries, version, { pattern: FORTI }).status, "not_affected");
+    assert.equal(fortiadcVerdict(id, entries, version).accepted, false);
+  });
+
+// FortiADC override rows: on each record the CNA data clears versions (accepted by the pattern) that the record's own
+// text calls affected. Without the row the version reads not_affected; with it, unverified.
+const FADC_OVERRIDDEN: [string, CnaAffected[], string[]][] = [
+  // "7.4.0, 7.2.0 through 7.2.3, 7.1 all versions, 7.0 all versions"; data 7.1.0 alone and 7.0 to 7.0.2
+  ["CVE-2023-50178", fadc("7.1.0", "7.0.0-7.0.2", "6.2.0-6.2.6", "6.1.0-6.1.6", "6.0.0-6.0.4"), ["7.4.0", "7.2.0", "7.2.3", "7.1.1", "7.1.5", "7.0.3", "7.0.6"]],
+  // "7.2 all versions, 7.1 all versions, 7.0 all versions", data ends before the train's last release
+  ["CVE-2023-50179", fadc("7.4.0", "7.2.0-7.2.6", "7.1.0-7.1.4", "7.0.0-7.0.5"), ["7.2.7", "7.2.8", "7.1.5", "7.0.6"]],
+  ["CVE-2024-36511", fadc("7.4.0-7.4.4", "7.2.0-7.2.7", "7.1.0-7.1.4", "7.0.0-7.0.5", "6.2.0-6.2.6", "6.1.0-6.1.6", "6.0.0-6.0.4"), ["7.2.8", "7.1.5", "7.0.6"]],
+  // "before 7.2.4", "before 7.1.3", "before 7.1.1": the data leaves out the later releases of older trains
+  ["CVE-2023-50181", fadc("7.4.0-7.4.1", "7.2.0-7.2.4", "7.1.0-7.1.4", "7.0.0-7.0.5", "6.2.0-6.2.6", "6.1.0-6.1.6", "6.0.0-6.0.4"), ["7.1.5", "7.0.6"]],
+  ["CVE-2023-37933", fadc("7.4.0", "7.2.0-7.2.1", "7.1.0-7.1.3", "7.0.0-7.0.5", "6.2.0-6.2.6", "6.1.0-6.1.6", "6.0.0-6.0.4", "5.4.0-5.4.5", "5.3.0-5.3.7"), ["7.0.6"]],
+];
+test("N6: the FortiADC override rows are exactly the reviewed records, each a fortinet.json row for fortiadc", () => {
+  const rows = fortinetOverrides.filter((r) => r.products.includes("fortiadc"));
+  assert.deepEqual(rows.map((r) => r.cve_id).sort(), FADC_OVERRIDDEN.map(([id]) => id).sort());
+  assert.equal(rows.length, 5);
+  for (const r of rows) assert.deepEqual(r.products, ["fortiadc"]);
+});
+for (const [id, entries, versions] of FADC_OVERRIDDEN)
+  for (const version of versions)
+    test(`N6 evaluate: ${id} fortiadc ${version} is unverified with the override row (not_affected without it)`, () => {
+      assert.equal(fortiadcVerdict(id, entries, version, { override: false }).status, "not_affected");
+      const got = fortiadcVerdict(id, entries, version);
+      assert.equal(got.accepted, true, `pattern accepts ${version}`);
+      assert.equal(got.status, "unverified");
+    });
+// r1: CVE-2025-49813 has no override row. FG-IR-25-501: "FortiADC 7.0 all versions are not affected" (the description's
+// "before 7.1.1" is loose wording), so the data's silence on 7.0 is right.
+const FADC_49813 = fadc("7.2.0", "7.1.0-7.1.1", "6.2.0-6.2.6");
+for (const version of ["7.0.0", "7.0.6"])
+  test(`N6 evaluate: CVE-2025-49813 fortiadc ${version} is not_affected, no override row`, () => {
+    assert.equal(overridden("CVE-2025-49813", "fortiadc"), false, "no override row");
+    const got = fortiadcVerdict("CVE-2025-49813", FADC_49813, version);
+    assert.equal(got.accepted, true);
+    assert.equal(got.status, "not_affected");
+  });
+// r1 S2: production-path not_affected pins on records with no override row.
+for (const [id, entries, version] of [
+  ["CVE-2025-58412", FADC_58412, "6.2.0"],
+  ["CVE-2025-58412", FADC_58412, "7.0.3"],
+  ["CVE-2025-58412", FADC_58412, "7.1.3"],
+] as const)
+  test(`N5 evaluate: ${id} fortiadc ${version} is not_affected under the catalog pattern`, () => {
+    assert.equal(overridden(id, "fortiadc"), false, "no override row");
+    const got = fortiadcVerdict(id, entries, version);
+    assert.equal(got.accepted, true);
+    assert.equal(got.status, "not_affected");
+  });
+// The override never clears or adds an affected version: a listed version stays affected.
+test("N6 evaluate: CVE-2023-50179 fortiadc 7.2.6 stays affected with the override row", () => {
+  const [, entries] = FADC_OVERRIDDEN[1];
+  assert.equal(fortiadcVerdict("CVE-2023-50179", entries, "7.2.6").status, "affected");
+});
+
+// SonicWall Email Security pins, built from the Email Security CNA data of real SonicWall-filed records (cvelistV5,
+// 2026-12-19): one entry, defaultStatus unknown (absent on the 2021 records, which reads the same), each version an
+// "X and earlier" string. The override flag comes from sonicwall.json's unverified_overrides rows.
+const sonicwallOverrides =
+  (JSON.parse(readFileSync(`${vendorsDir}/sonicwall.json`, "utf8")) as { unverified_overrides?: { cve_id: string; products: string[] }[] })
+    .unverified_overrides ?? [];
+const swOverridden = (id: string) => sonicwallOverrides.some((r) => r.cve_id === id && r.products.includes("sonicwall-email-security"));
+const swes = (...versions: string[]): CnaAffected[] => [
+  { vendor: "SonicWall", product: "Email Security", defaultStatus: "unknown", versions: versions.map((version) => ({ status: "affected", version })) },
+];
+const emailVerdict = (id: string, entries: CnaAffected[], version: string, opts: { pattern?: string; override?: boolean } = {}) => {
+  const vp = opts.pattern ?? get("sonicwall-email-security").version_pattern;
+  assert.equal(typeof vp, "string", "version_pattern not set");
+  const override = opts.override ?? swOverridden(id);
+  const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor: true, override }));
+  return { accepted: new RegExp(vp as string).test(version), status: evaluate(normalized, { version, versionPattern: vp as string }).status };
+};
+const SWES_66149 = swes("10.0.35.8405 and earlier versions");
+const SWES_3468 = swes("10.0.34.8215 and earlier versions", "10.0.34.8223 and earlier versions");
+const SWES_22398 = swes("10.0.26.7807 and earlier versions");
+for (const [id, entries, version, accepted, want] of [
+  ["CVE-2026-66149", SWES_66149, "10.0.35.8405", true, "affected"],
+  ["CVE-2026-66149", SWES_66149, "10.0.8.1000", true, "affected"],
+  ["CVE-2026-66149", SWES_66149, "10.0.36.8557", true, "not_listed"],
+  ["CVE-2026-3468", SWES_3468, "10.0.34.8215", true, "affected"],
+  ["CVE-2026-3468", SWES_3468, "10.0.34.8223", true, "affected"],
+  ["CVE-2026-3468", SWES_3468, "10.0.34.8224", true, "not_listed"],
+  // two "and earlier" builds of one release: a build outside them, or an earlier release, is not placed (fails safe)
+  ["CVE-2026-3468", SWES_3468, "10.0.34.8216", true, "unverified"],
+  ["CVE-2026-3468", SWES_3468, "10.0.33.8195", true, "unverified"],
+  ["CVE-2024-22398", SWES_22398, "10.0.26.7807", true, "affected"],
+  ["CVE-2024-22398", SWES_22398, "10.0.33.8195", true, "not_listed"],
+  // no build, another line or another spelling is rejected, so unverified
+  ["CVE-2026-66149", SWES_66149, "10.0.35", false, "unverified"],
+  ["CVE-2026-66149", SWES_66149, "9.2.1.1000", false, "unverified"],
+  ["CVE-2026-66149", SWES_66149, "10.0.35.8405-1", false, "unverified"],
+  ["CVE-2024-22398", SWES_22398, "10.1.0.1000", false, "unverified"],
+] as const)
+  test(`N5 evaluate: ${id} sonicwall-email-security ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    assert.equal(swOverridden(id), false, "no override row");
+    const got = emailVerdict(id, entries, version);
+    assert.equal(got.accepted, accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    assert.equal(got.status, want);
+  });
+// Why the rejections: accepted, a suffixed build or a 10.1 version reads not_listed on a record that never considered it.
+for (const [id, entries, version] of [
+  ["CVE-2026-66149", SWES_66149, "10.0.35.8405-1"],
+  ["CVE-2024-22398", SWES_22398, "10.1.0.1000"],
+] as const)
+  test(`N5-why: ${id} sonicwall-email-security ${version} is not_listed if accepted, so the catalog pattern rejects it`, () => {
+    assert.equal(emailVerdict(id, entries, version, { pattern: ANY }).status, "not_listed");
+    assert.equal(emailVerdict(id, entries, version).accepted, false);
+  });
+// 10.0.35 has no build, and the build decides on CVE-2026-3468 ("10.0.34.8215/8223 and earlier"): accepted, it would read
+// not_listed, so the catalog pattern rejects it.
+test("N5-why: CVE-2026-3468 sonicwall-email-security 10.0.35 is not_listed if accepted, so the catalog pattern rejects it", () => {
+  assert.equal(emailVerdict("CVE-2026-3468", SWES_3468, "10.0.35", { pattern: ANY }).status, "not_listed");
+  assert.equal(emailVerdict("CVE-2026-3468", SWES_3468, "10.0.35").accepted, false);
+});
+
+// SonicWall Email Security override rows: the 2021 records' text says "version 10.0.9.x" while the data says "10.0.9 and
+// earlier" (<= 10.0.9), so every 10.0.9 build and every later release reads not_listed without the row.
+const SWES_2021 = swes("10.0.9 and earlier");
+const SWES_OVERRIDDEN = ["CVE-2021-20021", "CVE-2021-20022", "CVE-2021-20023"];
+test("N6: the SonicWall Email Security override rows are exactly the reviewed records, each a sonicwall.json row for the product", () => {
+  assert.deepEqual(sonicwallOverrides.map((r) => r.cve_id).sort(), SWES_OVERRIDDEN);
+  for (const r of sonicwallOverrides) assert.deepEqual(r.products, ["sonicwall-email-security"]);
+});
+for (const id of SWES_OVERRIDDEN)
+  for (const version of ["10.0.9.6000", "10.0.9.6103", "10.0.36.8557"])
+    test(`N6 evaluate: ${id} sonicwall-email-security ${version} is unverified with the override row (not_listed without it)`, () => {
+      assert.equal(emailVerdict(id, SWES_2021, version, { override: false }).status, "not_listed");
+      const got = emailVerdict(id, SWES_2021, version);
+      assert.equal(got.accepted, true, `pattern accepts ${version}`);
+      assert.equal(got.status, "unverified");
+    });
+// The override never clears or adds an affected version: an earlier release stays affected.
+test("N6 evaluate: CVE-2021-20021 sonicwall-email-security 10.0.8.1000 stays affected with the override row", () => {
+  assert.equal(swOverridden("CVE-2021-20021"), true, "override row");
+  assert.equal(emailVerdict("CVE-2021-20021", SWES_2021, "10.0.8.1000").status, "affected");
+});
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
   const files = VENDORS.map((v) => {

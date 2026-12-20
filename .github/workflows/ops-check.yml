@@ -2,7 +2,8 @@
 # the last 6 hours, so a daily run could miss a failure; 4 hours keeps the windows
 # overlapping when GitHub starts a run up to about 2 hours late (a dropped run
 # still leaves a gap of about 2 hours). Reads the public ops-status
-# function; no secret and no environment. A failed run makes GitHub email the owner. The
+# function; no secret and no environment. A failed run opens or comments on one rolling alert issue
+# naming the failing rules (U7.12), and makes GitHub email the maintainer. The
 # request was also the Free plan's keepalive; on Pro (since 2026-12-16, D-44) nothing pauses.
 # D3 adds a read-only check that the weekly workflow is still active (it checks this one).
 name: Ops check
@@ -33,14 +34,88 @@ jobs:
       - id: deps
         run: npm ci
       - name: Run the ops check
+        id: ops
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          OPS_CHECK_FAIL_RULES_FILE: ${{ runner.temp }}/ops-check-failing-rules.txt
         run: npx tsx scripts/ops-check.ts
       # D-44 (C29): fail if any other watched workflow was disabled. It runs even when the step
       # above fails on a standing rule, but not when npm ci failed (npx would then fetch an
       # unpinned tsx from the registry with the job token).
       - name: Check that the other scheduled workflows are active
+        id: watch
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: npx tsx scripts/schedule-watch.ts --watched-except .github/workflows/ops-check.yml
+      - name: Record failing checks
+        if: ${{ failure() }}
+        env:
+          DEPS_OUTCOME: ${{ steps.deps.outcome }}
+          OPS_OUTCOME: ${{ steps.ops.outcome }}
+          WATCH_OUTCOME: ${{ steps.watch.outcome }}
+          OPS_RULES_FILE: ${{ runner.temp }}/ops-check-failing-rules.txt
+          OUT_FILE: ${{ runner.temp }}/ops-check-failures.txt
+        run: |
+          set -euo pipefail
+          : > "$OUT_FILE"
+          if [ "$DEPS_OUTCOME" = "failure" ]; then
+            echo "npm-ci" >> "$OUT_FILE"
+          fi
+          if [ "$OPS_OUTCOME" = "failure" ]; then
+            if [ -s "$OPS_RULES_FILE" ] && grep -E '^[a-z0-9-]+$' "$OPS_RULES_FILE" >> "$OUT_FILE"; then
+              :
+            else
+              echo "ops-check" >> "$OUT_FILE"
+            fi
+          fi
+          if [ "$WATCH_OUTCOME" = "failure" ]; then
+            echo "schedule-watch" >> "$OUT_FILE"
+          fi
+      - name: Upload failing rules
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ops-check-failures
+          path: ${{ runner.temp }}/ops-check-failures.txt
+          retention-days: 1
+          if-no-files-found: ignore
+
+  notify:
+    name: Open or update alert issue on failure
+    needs: [check]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Download failing rules
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ops-check-failures
+          path: ${{ runner.temp }}/ops-check-failures
+      - name: Open or comment on the alert issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILURES_FILE: ${{ runner.temp }}/ops-check-failures/ops-check-failures.txt
+        run: |
+          set -euo pipefail
+          export TITLE="Ops check failed"
+          rules=""
+          if [ -f "$FAILURES_FILE" ]; then
+            rules=$(grep -E '^[a-z0-9-]+$' "$FAILURES_FILE" | head -n 50 | paste -sd ',' - | sed 's/,/, /g' || true)
+          fi
+          if [ -z "$rules" ]; then
+            rules="unknown (see run log)"
+          fi
+          body="Ops check failed. Failing rules: $rules. See $RUN_URL"
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | .number' | sed -n '1p')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$body"
+          fi

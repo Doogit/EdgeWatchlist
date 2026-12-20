@@ -24,7 +24,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 // A real calendar date, or null.
 const date = (v: unknown): string | null => (isDate(v) ? v : null);
 // ASCII printable, no space: no control, no line break, no bidi or other invisible character.
-const link = (v: unknown): string | null => (typeof v === "string" && v.length <= 300 && /^https:\/\/[\x21-\x7e]+$/.test(v) ? v : null);
+export const link = (v: unknown): string | null => (typeof v === "string" && v.length <= 300 && /^https:\/\/[\x21-\x7e]+$/.test(v) ? v : null);
 
 // The one row for `train`: undefined when no row names it; null (unknown) when more than one does, or when the
 // one row is malformed (status or as_of not a string, eol_date missing or neither null nor a string).

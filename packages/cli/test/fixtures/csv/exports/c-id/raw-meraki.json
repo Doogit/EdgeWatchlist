@@ -1,0 +1,45 @@
+[
+  {
+    "client": "Acme Dental",
+    "name": "acme-mx68",
+    "serial": "FAKE-Q20135",
+    "model": "MX68",
+    "firmware": "wired-18-211",
+    "_actual": "18.211.2"
+  },
+  {
+    "client": "Birch Veterinary",
+    "name": "birch-mx64",
+    "serial": "FAKE-Q20136",
+    "model": "MX64",
+    "firmware": "MX 18.2"
+  },
+  {
+    "client": "Birch Veterinary",
+    "name": "birch-mx67",
+    "serial": "FAKE-Q20137",
+    "model": "MX67",
+    "firmware": "wired-17"
+  },
+  {
+    "client": "Cedar Legal",
+    "name": "cedar-mx105",
+    "serial": "FAKE-Q20138",
+    "model": "MX105",
+    "firmware": "wired-18-2"
+  },
+  {
+    "client": "Cedar Legal",
+    "name": "cedar-mr46",
+    "serial": "FAKE-Q20139",
+    "model": "MR46",
+    "firmware": "wireless-30"
+  },
+  {
+    "client": "Dunmore Cafe",
+    "name": "dunmore-mx85",
+    "serial": "FAKE-Q20140",
+    "model": "MX85",
+    "firmware": "MX 18.211"
+  }
+]

@@ -1,0 +1,20 @@
+client,device,serial,model,firmware
+Acme Dental,acme-fg60f,FAKE-CID0117,FortiGate-60F,7.4.3
+Acme Dental,acme-fg100f,FAKE-CID0118,FortiGate-100F,7.2.5
+Birch Veterinary,birch-fg40f,FAKE-CID0119,FortiGate-40F,7.0.14
+Birch Veterinary,birch-meraki,FAKE-CID0120,MX68,18.211.2
+Birch Veterinary,birch-mx85,FAKE-CID0121,MX85,18.107.1
+Cedar Legal,cedar-asa,FAKE-CID0122,ASA 5506-X,9.16.4.19
+Cedar Legal,cedar-asa2,FAKE-CID0123,ASA 5506-X,9.14.4
+Cedar Legal,cedar-udm,FAKE-CID0124,UDM Pro,3.2.17
+Dunmore Cafe,dunmore-tz370,FAKE-CID0125,TZ370,7.0.1-5145
+Dunmore Cafe,dunmore-sma,FAKE-CID0126,SMA 410,10.2.1.9-41sv
+Acme Dental,acme-fw-main,FAKE-CID0157,FortiGate-60F,7.2.5
+ACME DENTAL,acme-fw-main,FAKE-CID0158,FortiGate-60F,7.2.5
+Acme Dental LLC,acme-fw-main,FAKE-CID0159,FortiGate-60F,7.0.12
+Birch Veterinary,birch-fw-main,FAKE-CID0160,MX68,18.211.2
+BIRCH VETERINARY,birch-fw-main,FAKE-CID0161,MX68,18.107.1
+Birch Veterinary Clinic Inc,birch-fw-main,FAKE-CID0162,MX68,18.211.2
+Cedar Legal,cedar-fw-main,FAKE-CID0163,TZ370,7.0.1-5145
+cedar legal,cedar-fw-main,FAKE-CID0164,TZ370,7.0.1-5145
+Cedar Legal PC,cedar-fw-main,FAKE-CID0165,TZ370,6.5.4.12-101n

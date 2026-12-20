@@ -1,0 +1,49 @@
+[
+  {
+    "id": 1,
+    "result": [
+      {
+        "status": {
+          "code": 0,
+          "message": "OK"
+        },
+        "url": "/dvmdb/adom/Acme_Dental/device",
+        "data": [
+          {
+            "name": "acme-fg60f-01",
+            "sn": "FAKE-FGT0001",
+            "platform_str": "FortiGate-60F",
+            "os_type": "fos",
+            "os_ver": "7.0",
+            "mr": 4,
+            "patch": 9,
+            "ha_slave": [
+              {
+                "name": "acme-fg60f-01b",
+                "sn": "FAKE-FGT0002"
+              }
+            ]
+          },
+          {
+            "name": "acme-fg100f-01",
+            "sn": "FAKE-FGT0003",
+            "platform_str": "FortiGate-100F",
+            "os_type": "fos",
+            "os_ver": "7.0",
+            "mr": 2,
+            "patch": 12
+          },
+          {
+            "name": "acme-fsw-01",
+            "sn": "FAKE-FGT0004",
+            "platform_str": "FortiSwitch-124F",
+            "os_type": "fsw",
+            "os_ver": "7.0",
+            "mr": 4,
+            "patch": 1
+          }
+        ]
+      }
+    ]
+  }
+]
