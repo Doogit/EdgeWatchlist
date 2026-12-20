@@ -127,6 +127,10 @@ const NV11_HAND: [string, DiffRecord][] = [
   ["NV11: unknown two-part single point, default unaffected, non-vendor", rec([ubnt([{ version: "2025.1", status: "unknown", lessThanOrEqual: "2025.1", versionType: "custom" }], "unaffected")], false)],
   ["NV11: unknown two-part single point beside an every-version unaffected row", rec([ubnt([{ version: "8.4", status: "unknown", lessThanOrEqual: "8.4", versionType: "custom" }, { version: "0", status: "unaffected", lessThan: "*", versionType: "custom" }])])],
   ["NV11: three-part unknown single point, default unaffected", rec([ubnt([{ version: "8.4.62", status: "unknown", lessThanOrEqual: "8.4.62", versionType: "custom" }], "unaffected")])],
+  // QNAP reads a point with a build as a range; its head starts at the upper bound (headLo's buildAware branch).
+  ["NV11: QNAP unknown single point with a build, default unaffected", rec([qts([{ version: "5.2 build 20240808", status: "unknown", lessThanOrEqual: "5.2 build 20240808", versionType: "custom" }], "unaffected")])],
+  ["NV11: pfSense unknown single point, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07-RELEASE", status: "unknown", lessThanOrEqual: "26.07-RELEASE", versionType: "custom" }] }])],
+  ["NV11: pfSense lossy unknown single point with -pN, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07-RELEASE-p2", status: "unknown", lessThanOrEqual: "26.07-RELEASE-p2", versionType: "custom" }] }])],
 ];
 
 // Hand-picked shapes: each U2.10e item, the shapes past review rounds found, and the three causes the seeds found
@@ -413,6 +417,9 @@ test("(+) NV11 hand-picked: unknown single points: no verdict is clearer than th
     "NV11: unknown two-part single point, default unaffected",
     "NV11: unknown one-part single point, default unaffected",
     "NV11: unknown two-part single point beside an every-version unaffected row",
+    "NV11: QNAP unknown single point with a build, default unaffected",
+    "NV11: pfSense unknown single point, default unaffected",
+    "NV11: pfSense lossy unknown single point with -pN, default unaffected",
   ]) {
     assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the new head`);
   }
