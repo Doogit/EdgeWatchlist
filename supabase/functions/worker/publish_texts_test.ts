@@ -136,6 +136,7 @@ Deno.test("U6.11-T14 deterministic numeric CVE order, upload opts, idempotent re
 
   // Unchanged bytes upload nothing and queue no second index once live.
   await fwd.w.db.recordIndex({ seq: 1, at: fwd.w.now().toISOString(), paths: [put.path] });
+  fwd.w.jobs.length = 0; // clear the pending publish_index queued by the first upload
   const beforeJobs = fwd.w.jobs.length;
   await textsHandler(fwd.h)(job("publish_texts"));
   assertEquals(fwd.w.puts.length, 1, "unchanged bytes upload nothing");
@@ -256,7 +257,7 @@ Deno.test("U6.11-T17 afterVendor queues texts; index orders texts last and allow
   const noTextsObj = w.objects.get("v1/index.json");
   assert(noTextsObj !== undefined, "index.json written without texts");
   const idxNoTexts = JSON.parse(textOf(noTextsObj.body)) as { files: { kind: string }[] };
-  assertEquals(idxNoTexts.files.map((f) => f.kind), ["catalog", "signals", "safe-versions"]);
+  assertEquals(idxNoTexts.files.map((f) => f.kind), ["catalog", "vendor", "signals", "safe-versions"]);
 
   // With texts present, it sits after safe-versions.
   const curTexts = fileRow("texts", "texts", 4);
@@ -265,7 +266,7 @@ Deno.test("U6.11-T17 afterVendor queues texts; index orders texts last and allow
   const withTextsObj = w.objects.get("v1/index.json");
   assert(withTextsObj !== undefined, "index.json written with texts");
   const idxWithTexts = JSON.parse(textOf(withTextsObj.body)) as { files: { kind: string }[] };
-  assertEquals(idxWithTexts.files.map((f) => f.kind), ["catalog", "signals", "safe-versions", "texts"]);
+  assertEquals(idxWithTexts.files.map((f) => f.kind), ["catalog", "vendor", "signals", "safe-versions", "texts"]);
 
   // collect_old_files deletes unlisted v1/texts.<sha16>.json older than 7 days and keeps current.
   assert(publish.DATA_PATH.test(curTexts.path), "DATA_PATH accepts v1/texts.<sha16>.json");

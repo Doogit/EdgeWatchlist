@@ -88,8 +88,8 @@ for (const f of CATALOG) {
 }
 const COVERAGE = { since: "2024-01-01", plus_kev: true };
 const SIX = ["publish_vendor", "publish_signals", "publish_catalog", "publish_safe_versions", "publish_index", "collect_old_files"];
-// ARCHITECTURE 4.1: the CLI's path allowlist for fetched kinds (U3.12 adds vendor-parts/<slug>.p<n>).
-const CLI_PATH = /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+// ARCHITECTURE 4.1: the CLI's path allowlist for site kinds (U3.12 adds vendor-parts/<slug>.p<n>, U6.11 adds texts).
+const CLI_PATH = /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions|texts)\.[0-9a-f]{16}\.json$/;
 // U3.12: cisco is published as 8 parts (VENDOR_PARTS); CVE-2026-20191 is in part 1 + 20191 % 8 = 8.
 const CISCO_PART = "cisco.p8";
 const FORTI = "CVE-2025-62675";
@@ -858,7 +858,7 @@ Deno.test("C6 the fake keeps the first object on a write-once repeat put, as Sto
 
 Deno.test("X1 a safe-versions backlog does not hold back the index or another vendor's publish (review r2, D-11)", async () => {
   const P = publish as unknown as Record<string, unknown>;
-  eq(P.HEAVY_KINDS, ["publish_vendor", "publish_vendor_part", "publish_safe_versions"], "the kinds after which a run stops (index.ts stopAfter)");
+  eq(P.HEAVY_KINDS, ["publish_vendor", "publish_vendor_part", "publish_safe_versions", "publish_texts"], "the kinds after which a run stops (index.ts stopAfter)");
   eq(P.CLAIM_LAST_KINDS, ["publish_safe_versions"], "the kinds a run claims only when nothing else is pending (index.ts claimLast)");
   const w = makeWorld(CATALOG);
   await w.ingest(ciscoRec, "2026-11-30T12:00:00Z");
@@ -898,7 +898,8 @@ Deno.test("X1 a safe-versions backlog does not hold back the index or another ve
     await invoke();
     n++;
   }
-  ok(n <= 3, `index.json names the fortinet file after ${n} invocations (at most 3, not behind cisco's backlog)`);
+  // U6.11: publish_texts is heavy and not claimLast, so cisco's queued texts job adds one run ahead of fortinet.
+  ok(n <= 4, `index.json names the fortinet file after ${n} invocations (at most 4, not behind cisco's backlog)`);
   for (let i = 0; i < 200 && pendingSv() > 0; i++) await invoke();
   eq(pendingSv(), 0, "the backlog still drains when nothing else is queued");
   eq(w.jobs.filter((j) => j.status === "failed").map((j) => j.kind), [], "no job failed");
