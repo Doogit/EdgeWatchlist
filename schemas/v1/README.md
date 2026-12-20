@@ -61,4 +61,4 @@ Texts 1.0 (U6.11, D-53) is the site-only per-CVE text file (`v1/texts.<sha>.json
 - `texts`: ingest's `extractCnaTexts` over the vendor samples' real corpus CVE records, sorted by numeric CVE ID.
 - `cli-output`: the matcher's `evaluate()` and the display package's priority over one device of the CLI's example CSV.
 
-`index` and `signals` have no publisher yet (U3.5), so their shape is taken from ARCHITECTURE 4.1 and D-54. The signals values come from the real corpus (KEV, EPSS, CISA-ADP SSVC); the index lists the real hashes and sizes of the other samples.
+`index` and `signals` samples are built by `scripts/schema-samples.ts` from ARCHITECTURE 4.1 and D-54: the signals values come from the real corpus (KEV, EPSS, CISA-ADP SSVC); the index lists the real hashes and sizes of the other samples.

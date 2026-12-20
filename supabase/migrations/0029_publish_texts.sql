@@ -153,64 +153,77 @@ alter table ops.publish_files add constraint publish_files_path_form check (
 
 -- -------------------------------------------------------------------- 4. texts source
 -- Single TOAST detoast per row: strips supportingMedia and extra keys, clips value transfer at cap + 2 (10002 / 4098)
--- so hostile 1 MiB strings never cross PostgREST while TS's > cap check still triggers reliably, and caps scan at 1001.
+-- so hostile 1 MiB strings never cross PostgREST while TS's > cap check still triggers reliably, and stops at 1001
+-- elements (emitting null for malformed items so overflow count is never masked).
+create function ops.publish_cna_text_list(arr jsonb, p_cap integer) returns jsonb
+language sql immutable set search_path = '' as $$
+  select case
+    when pg_catalog.jsonb_typeof(arr) is distinct from 'array' then '[]'::jsonb
+    else coalesce((
+      select pg_catalog.jsonb_agg(
+        case
+          when pg_catalog.jsonb_typeof(s.x) <> 'object'
+            or pg_catalog.jsonb_typeof(s.x -> 'value') <> 'string'
+            then 'null'::jsonb
+          else pg_catalog.jsonb_build_object(
+            'lang', case
+              when not (s.x ? 'lang') or pg_catalog.jsonb_typeof(s.x -> 'lang') = 'null' then 'null'::jsonb
+              when pg_catalog.jsonb_typeof(s.x -> 'lang') = 'string'
+                then pg_catalog.to_jsonb(pg_catalog.left(pg_catalog.btrim(s.x ->> 'lang', E' \t\r\n\f\v\u00a0\ufeff'), 64))
+              else 'false'::jsonb
+            end,
+            'value', case
+              when pg_catalog.btrim(s.x ->> 'value', E' \t\r\n\f\v\u00a0\ufeff') = '' then ''
+              when pg_catalog.length(s.x ->> 'value') <= p_cap + 2 then s.x ->> 'value'
+              when pg_catalog.btrim(pg_catalog.left(s.x ->> 'value', p_cap + 2), E' \t\r\n\f\v\u00a0\ufeff') <> ''
+                then pg_catalog.left(s.x ->> 'value', p_cap + 2)
+              else pg_catalog.left(s.x ->> 'value', p_cap) || 'xx'
+            end)
+        end order by s.ord)
+      from (select t.elem as x, t.ord
+              from pg_catalog.jsonb_array_elements(arr) with ordinality as t(elem, ord)
+             limit 1001) s), '[]'::jsonb)
+  end
+$$;
+revoke all on function ops.publish_cna_text_list(jsonb, integer) from public, anon, authenticated, service_role;
+
 create function ops.publish_cna_texts(raw jsonb) returns jsonb
-language plpgsql immutable set search_path = '' as $$
-declare
-  cna jsonb := raw #> '{containers,cna}';
-  out jsonb := '{}'::jsonb;
-  k text;
-  cap integer;
-  arr jsonb;
-  proj jsonb;
-begin
-  if pg_catalog.jsonb_typeof(cna) is distinct from 'object' then
-    return pg_catalog.jsonb_build_object(
-      'descriptions', '[]'::jsonb, 'solutions', '[]'::jsonb, 'workarounds', '[]'::jsonb, 'configurations', '[]'::jsonb);
-  end if;
-  for k, cap in
-    select * from (values ('descriptions', 10002), ('solutions', 4098), ('workarounds', 4098), ('configurations', 4098)) as f(k, cap)
-  loop
-    arr := cna -> k;
-    if pg_catalog.jsonb_typeof(arr) = 'array' then
-      select coalesce(pg_catalog.jsonb_agg(
-               pg_catalog.jsonb_build_object(
-                 'lang', case
-                   when not (s.x ? 'lang') or pg_catalog.jsonb_typeof(s.x -> 'lang') = 'null' then 'null'::jsonb
-                   when pg_catalog.jsonb_typeof(s.x -> 'lang') = 'string' then pg_catalog.to_jsonb(pg_catalog.left(s.x ->> 'lang', 64))
-                   else 'false'::jsonb
-                 end,
-                 'value', pg_catalog.left(s.x ->> 'value', cap))
-               order by s.ord), '[]'::jsonb)
-        into proj
-        from (select t.elem as x, t.ord
-                from pg_catalog.jsonb_array_elements(arr) with ordinality as t(elem, ord)
-               limit 1001) s
-       where pg_catalog.jsonb_typeof(s.x) = 'object'
-         and pg_catalog.jsonb_typeof(s.x -> 'value') = 'string';
-    else
-      proj := '[]'::jsonb;
-    end if;
-    out := out || pg_catalog.jsonb_build_object(k, proj);
-  end loop;
-  return out;
-end;
+language sql immutable set search_path = '' as $$
+  with r as materialized (select raw #> '{containers,cna}' as cna),
+       c as (select case when pg_catalog.jsonb_typeof(r.cna) = 'object' then r.cna else '{}'::jsonb end as cna from r)
+  select pg_catalog.jsonb_build_object(
+    'descriptions', ops.publish_cna_text_list(c.cna -> 'descriptions', 10000),
+    'solutions', ops.publish_cna_text_list(c.cna -> 'solutions', 4096),
+    'workarounds', ops.publish_cna_text_list(c.cna -> 'workarounds', 4096),
+    'configurations', ops.publish_cna_text_list(c.cna -> 'configurations', 4096))
+    from c
 $$;
 revoke all on function ops.publish_cna_texts(jsonb) from public, anon, authenticated, service_role;
 
-create function public.publish_texts_source() returns jsonb
-language sql stable security definer set search_path = '' as $$
-  select coalesce(pg_catalog.jsonb_agg(
-    pg_catalog.jsonb_build_object('cve_id', c.cve_id, 'cna', ops.publish_cna_texts(c.raw))
-    order by c.cve_id), '[]'::jsonb)
-    from public.cve_records c
-   where c.in_scope <> 'none'
-     and c.state = 'published'
-     and exists (select 1 from public.affected_entries e
-                  where e.cve_id = c.cve_id and e.container = 'cna' and e.vendor_id is not null)
+create function public.publish_texts_source(p_after text default null, p_limit integer default null) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if p_limit is not null and (p_limit < 1 or p_limit > 5000) then
+    raise exception 'publish_texts_source: p_limit must be 1 to 5000, got %', p_limit using errcode = '22023';
+  end if;
+  return (
+    select coalesce(pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('cve_id', q.cve_id, 'cna', ops.publish_cna_texts(q.raw))
+      order by q.cve_id), '[]'::jsonb)
+      from (select c.cve_id, c.raw
+              from public.cve_records c
+             where c.in_scope <> 'none'
+               and c.state = 'published'
+               and (p_after is null or c.cve_id > p_after)
+               and exists (select 1 from public.affected_entries e
+                            where e.cve_id = c.cve_id and e.container = 'cna' and e.vendor_id is not null)
+             order by c.cve_id
+             limit p_limit) q
+  );
+end;
 $$;
-revoke all on function public.publish_texts_source() from public, anon, authenticated;
-grant execute on function public.publish_texts_source() to service_role;
+revoke all on function public.publish_texts_source(text, integer) from public, anon, authenticated;
+grant execute on function public.publish_texts_source(text, integer) to service_role;
 
 -- -------------------------------------------------------------------- 5. bootstrap and status refresh
 create or replace function ops.publish_bootstrap() returns void
