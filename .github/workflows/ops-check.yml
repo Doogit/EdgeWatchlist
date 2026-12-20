@@ -1,8 +1,8 @@
 # U1.8 ops check, every 4 hours (D-44, D-58): ops_status.function_failures covers only
 # the last 6 hours, so a daily run could miss a failure; 4 hours keeps the windows
 # overlapping when GitHub starts a run up to about 2 hours late (a dropped run
-# still leaves a gap of about 2 hours). Reads the public ops-status
-# function; no secret and no environment. A failed run opens or comments on one rolling alert issue
+# still leaves a gap of about 2 hours). Reads the public ops-status function and runs the scheduled
+# anon-api Data API probe (vars.SUPABASE_ANON_KEY); no secret and no environment. A failed run opens or comments on one rolling alert issue
 # naming the failing rules (U7.12), and makes GitHub email the maintainer. The
 # request was also the Free plan's keepalive; on Pro (since 2026-12-16, D-44) nothing pauses.
 # D3 adds a read-only check that the weekly workflow is still active (it checks this one).
@@ -24,7 +24,8 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -48,14 +49,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: npx tsx scripts/schedule-watch.ts --watched-except .github/workflows/ops-check.yml
-      # U7.3e: scheduled anon-only Data API probe (REST, RPC, GraphQL, signup; no secret, no Storage write probe).
+      # U7.3e: scheduled anon-api Data API probe (REST, RPC, GraphQL, read-only GET /auth/v1/settings;
+      # no secret, no Storage write probes, no signup POST).
       - name: Check that anon is denied everywhere
         id: anon
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
-        run: bash supabase/tests/anon-check.sh anon
+        run: bash supabase/tests/anon-check.sh anon-api
       - name: Record failing checks
         if: ${{ failure() }}
         env:
