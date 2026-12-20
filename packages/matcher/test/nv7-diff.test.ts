@@ -120,6 +120,14 @@ const OPEN_HEAD_HAND: [string, DiffRecord][] = [
   ["NV9: pfSense unknown exact with -pN, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07-RELEASE-p2", status: "unknown" }] }])],
   ["NV9: three-part unknown exact, default unaffected", rec([ubnt([{ version: "8.4.62", status: "unknown" }], "unaffected")])],
 ];
+// NV11 records: checked in the NV11 test below (no clearer verdict, and the reach), not one test per record.
+const NV11_HAND: [string, DiffRecord][] = [
+  ["NV11: unknown two-part single point, default unaffected", rec([ubnt([{ version: "8.4", status: "unknown", lessThanOrEqual: "8.4", versionType: "custom" }], "unaffected")])],
+  ["NV11: unknown one-part single point, default unaffected", rec([ubnt([{ version: "8", status: "unknown", lessThanOrEqual: "8", versionType: "custom" }], "unaffected")])],
+  ["NV11: unknown two-part single point, default unaffected, non-vendor", rec([ubnt([{ version: "2025.1", status: "unknown", lessThanOrEqual: "2025.1", versionType: "custom" }], "unaffected")], false)],
+  ["NV11: unknown two-part single point beside an every-version unaffected row", rec([ubnt([{ version: "8.4", status: "unknown", lessThanOrEqual: "8.4", versionType: "custom" }, { version: "0", status: "unaffected", lessThan: "*", versionType: "custom" }])])],
+  ["NV11: three-part unknown single point, default unaffected", rec([ubnt([{ version: "8.4.62", status: "unknown", lessThanOrEqual: "8.4.62", versionType: "custom" }], "unaffected")])],
+];
 
 // Hand-picked shapes: each U2.10e item, the shapes past review rounds found, and the three causes the seeds found
 // at 78c09f9 (A: an unaffected rule outranks an affected rule NV8 cannot read or compare; B: a SonicWall unread
@@ -395,6 +403,22 @@ test("(+) NV9 hand-picked: open-head records reach the changed heads filter; los
   assert.equal(reach.get("NV9: three-part unknown exact, default unaffected"), 0);
 });
 
+// NV11: an unknown single point of one or two parts opens a head under the same conditions as an unknown exact; the
+// snapshot opens none for it, so these pairs reach the changed filter. A three-part point opens none. The non-vendor
+// record is only in the no-clearer check: its D-26 exact-only catch-all decides first, as for the NV9 non-vendor exact.
+test("(+) NV11 hand-picked: unknown single points: no verdict is clearer than the snapshot's; one or two parts reach the heads filter, three-part does not", () => {
+  for (const [, r] of NV11_HAND) check([r]);
+  const reach = new Map(NV11_HAND.map(([name, r]) => [name, headPairs(r, installedFor(r))]));
+  for (const name of [
+    "NV11: unknown two-part single point, default unaffected",
+    "NV11: unknown one-part single point, default unaffected",
+    "NV11: unknown two-part single point beside an every-version unaffected row",
+  ]) {
+    assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the new head`);
+  }
+  assert.equal(reach.get("NV11: three-part unknown single point, default unaffected"), 0);
+});
+
 // NV9 review r1 S1: a head on one platform ("QTS 5", "2.8 CE") beside an every-version row with no qualifier. The
 // installed versions add other platforms' versions (a QuTS hero build, pfSense Plus), some the row cannot order, so
 // the pairs reach the row the heads would make inert. installedFor alone names no other platform.
@@ -505,7 +529,8 @@ test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is
 
 // R2-1 (NORMALIZER_VERSION 10): range bounds over 64 characters are unparsed. Records with such a bound, under every
 // default and filer, beside short statements: no pair may be clearer than the snapshot's, and pairs must reach the cap
-// (src/ unverified where the snapshot read the long bound and gave another verdict).
+// (src/ unverified from an unparsed rule with a long bound). Since the 21c8979 refresh the snapshot has the cap too,
+// so reach is counted on src/'s rule, not on a difference from the snapshot.
 const LONG_TEN = `10${".0".repeat(32)}`; // 66 characters, compares equal to 10
 const LONG_ONE = `1${".0".repeat(32)}`; // 65 characters, compares equal to 1
 const LONG_BOUND: DiffRecord[] = [undefined, "unknown", "unaffected", "affected"].flatMap((d) =>
@@ -525,8 +550,9 @@ test("(+) R2-1 hand-picked: bounds over 64 characters: no verdict is clearer tha
     const versions = [...new Set([...installedFor(r), "0.5", "1.0", "2.5", "5.0", "9.9", "10", "11.0", "7.0.0", "7.0.5", "7.2"])];
     violations.push(...compare(r, versions).violations);
     for (const v of versions) {
-      const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
-      if (b.status === "unverified" && a.status !== "unverified") reached++;
+      const b = nv8Of(r, v);
+      const bounds = [b.rule?.raw.version, b.rule?.raw.upper];
+      if (b.status === "unverified" && b.rule?.kind === "unparsed" && bounds.some((s) => (s?.length ?? 0) > 64)) reached++;
     }
   }
   assert.equal(violations.length, 0, `R2-1: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
