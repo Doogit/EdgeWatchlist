@@ -401,11 +401,28 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - name: Check tests-first
+      - name: Check dependabot exemption (before npm ci)
+        id: dependabot
+        if: github.event.pull_request.user.login == 'dependabot[bot]'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          if node scripts/check-tests-first.ts --check-dependabot "$BASE" "$HEAD"; then
+            echo "exempt=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exempt=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.dependabot.outputs.exempt != 'true'
+        run: npm ci
+      - name: Check tests-first
+        if: steps.dependabot.outputs.exempt != 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: npx tsx scripts/check-tests-first.ts "$BASE" "$HEAD"
 
   ci-ok:

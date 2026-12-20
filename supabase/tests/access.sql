@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(85);
+select plan(87);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -566,6 +566,14 @@ select is_empty($$
    where to_regprocedure('ops.vendor_part(text,integer)') is not null
      and has_function_privilege(r.r, to_regprocedure('ops.vendor_part(text,integer)'), 'execute')
 $$, 'U3.12 no role can execute ops.vendor_part');
+
+-- ------------------------------------------------------------ U6.11 texts source (0029, spec test 13)
+
+select is(pg_temp.attempt('anon', $q$select public.publish_texts_source()$q$),
+  '42501', 'U6.11 anon calling publish_texts_source fails with 42501');
+
+select is(pg_temp.attempt('authenticated', $q$select public.publish_texts_source()$q$),
+  '42501', 'U6.11 authenticated calling publish_texts_source fails with 42501');
 
 select * from finish();
 rollback;

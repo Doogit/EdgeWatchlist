@@ -6,7 +6,7 @@
 //   schemas/v1/fixtures/<kind>.1.<minor>[.<label>].json
 //                                                   samples written by scripts/schema-samples.ts from real data run
 //                                                   through the real builders; frozen like the schemas
-// Kinds: index, catalog, vendor, vendor-part, signals, safe-versions, cli-output.
+// Kinds: index, catalog, vendor, vendor-part, signals, safe-versions, texts, cli-output.
 //
 // The check script, scripts/check-schemas.ts (Ajv lives in the scripts workspace only), exports:
 //   validate(schemaPath: string, data: unknown): string[]   error messages; [] means valid

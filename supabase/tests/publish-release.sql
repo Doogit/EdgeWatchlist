@@ -173,13 +173,13 @@ select is(
   '-', 'B3 a vendor with only retired products, or none, gets no publish_vendor');
 select is(
   pg_temp.val($q$select string_agg(format('%s %s %s', kind, dedup_key, payload), ',' order by kind)
-                   from public.jobs where status = 'pending' and kind in ('publish_signals', 'publish_catalog')$q$),
-  'publish_catalog catalog {},publish_signals signals {}', 'B4 one pending publish_signals and one publish_catalog, with the keys the worker uses');
-select is((select count(*)::int from public.jobs), (select count(*)::int + 2 from t_active),
+                   from public.jobs where status = 'pending' and kind in ('publish_signals', 'publish_catalog', 'publish_texts')$q$),
+  'publish_catalog catalog {},publish_signals signals {},publish_texts texts {}', 'B4 one pending publish_signals, publish_catalog and publish_texts, with the keys the worker uses');
+select is((select count(*)::int from public.jobs), (select count(*)::int + 3 from t_active),
   'B5 nothing else is queued');
 select is(
   pg_temp.state('select ops.publish_bootstrap()') || ' ' || (select count(*) from public.jobs),
-  'ok ' || (select count(*) + 2 from t_active),
+  'ok ' || (select count(*) + 3 from t_active),
   'B6 a second call is idempotent: no job is added');
 
 -- --------------------------------------------------- S1-S2 unique product slug
