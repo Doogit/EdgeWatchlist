@@ -93,15 +93,16 @@ state folder, which it prints. See `packages/cli/README.md` for every command an
 ## 7. Where to run it
 
 **Supported.** Your own operating system account on a machine you control. Run it by hand, or as a
-scheduled task under that same account, with the default state folder (the per-user folder from
-step 6). "Supported" means the CLI's privacy statements (`docs/csv-spec.md` section 1) hold there.
+scheduled task under that same account, with the default state folder (the per-user folder that
+step 6 prints). "Supported" means the CLI's privacy statements (`docs/csv-spec.md` section 1) hold there.
 The CLI does not block any other setup; the rest of this section says what each one loses.
 
 The default folders are per user: on Windows under `%LOCALAPPDATA%\EdgeWatchlist`, on macOS under
 `~/Library/Application Support/EdgeWatchlist`, on Linux under `~/.local/share/edge-watchlist` (data)
-and `~/.local/state/edge-watchlist` (state). On macOS and Linux the CLI sets the folders to 0700 and
-its files to 0600. On Windows it sets no permissions and relies on the access rules your user
-profile already has.
+and `~/.local/state/edge-watchlist` (state), or under `$XDG_DATA_HOME` and `$XDG_STATE_HOME` when
+those are set. On macOS and Linux the CLI makes a missing state folder 0700 and writes its files
+0600. It never changes the mode of a state folder that already exists; it warns if that folder is
+not owner-only. On Windows it sets no permissions and relies on the access rules your user profile already has.
 
 **Recommended hardening.** This costs nothing in features:
 
@@ -117,7 +118,8 @@ could plant a program that starts at sign-in.
 
 **A shared jump server.** Only with one profile per technician and the default state folder. A shared
 `--state-dir` is not protected by the CLI. On Windows, a `--state-dir` outside your user profile is
-not protected either. On macOS and Linux the CLI sets a `--state-dir` folder to 0700.
+not protected either. On macOS and Linux the CLI makes a missing `--state-dir` folder 0700, but it
+never changes the mode of one that already exists, so set that yourself.
 
 **An RMM task running as SYSTEM.** Not supported in v1. The state would sit in the SYSTEM profile,
 the RMM tool may forward the output off the machine, and the binary can read and write the whole
