@@ -26,6 +26,7 @@ import {
   registeredPublishHandlers,
   type SafeVersionSource,
   type SignalRow,
+  type TextSourceRow,
   type VendorSource,
 } from "./publish.ts";
 import { makeRenormalizeHandler, renormalizeRpcs } from "./renormalize.ts";
@@ -126,6 +127,8 @@ function makePublishDb(rpc: Rpc): PublishDb {
     loadVendor: (slug, part = 1, parts = 1) =>
       rpc<VendorSource | null>("publish_vendor_source", { p_vendor: slug, ...(parts !== 1 ? { p_part: part, p_parts: parts } : {}) }),
     loadSignals: () => rpc<SignalRow[]>("publish_signals_source", {}),
+    // 0029: p_after/p_limit exist if the corpus ever outgrows one RPC response.
+    loadTexts: () => rpc<TextSourceRow[]>("publish_texts_source", {}),
     loadCatalog: () => rpc<CatalogSource>("publish_catalog_source", {}),
     loadSafeVersionSource: (product) => rpc<SafeVersionSource | null>("publish_safe_versions_source", { p_product: product }),
     saveSafeVersionRows: (product, rows) => rpc<void>("publish_safe_versions_save", { p_product: product, p_rows: rows }),
