@@ -520,26 +520,83 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
     const hb = buildAware && splitBuild(b)[1] !== undefined;
     return ha !== hb ? ha : a < b;
   };
-  let pair: [(typeof peers)[number], (typeof peers)[number]] | undefined;
+  type Peer = (typeof peers)[number];
   // The nearest pair around v: the highest release below it with a release above it in a shared train, on the same
   // platform: equal qualifiers, or one with none (a release with no qualifier applies to every platform, as in
   // contains). Two different qualifiers (CE and Plus) never pair, nor a short spelling with any spelling of its own
   // release, from its own rule or another ("3.3.0" twice, or "3.3.0" and "3.3.0.0"). Two record spellings pair as they
   // always did.
   const samePlatform = (a: string, b: string) => a === b || a === "" || b === "";
-  const sameRelease = (a: (typeof peers)[number], b: (typeof peers)[number]) =>
-    (a.value !== a.shown || b.value !== b.shown) && compareVersions(base(a.shown), base(b.shown)) === 0;
-  for (const lo of peers) {
-    if (lo.side !== -1) continue;
-    if (pair) {
-      const c = order(lo.value, pair[0].value);
-      if (c < 0 || (c === 0 && !preferred(lo.shown, pair[0].shown))) continue;
+  const sameRelease = (a: Peer, b: Peer) => (a.value !== a.shown || b.value !== b.shown) && compareVersions(base(a.shown), base(b.shown)) === 0;
+  const above = (lo: Peer) =>
+    peers.filter((h) => h.side === 1 && !sameRelease(lo, h) && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
+  // A published entry may list thousands of releases in one train, so whether some peer is above lo is asked of an
+  // index, not of every peer (linear, not quadratic). A peer above v is filed under each train it has ("t ...") and
+  // each series start it has ("s ...": a held train less none or some of its final words), per qualifier and under
+  // every qualifier (null). sameRelease is equality of the shown spellings under compareVersions (their tokens less
+  // trailing zeros, `rel`), so a bucket keeps its first peer, its first of another release, and its first record
+  // spelling: some peer of the bucket is not lo's release with a short spelling on either side iff one of these is not.
+  const tok = (x: Token) => (typeof x === "number" ? `n${x}` : `s${x}`);
+  const rel = new Map<Peer, string>();
+  const relOf = (p: Peer) => {
+    let r = rel.get(p);
+    if (r === undefined) {
+      const t = tokenize(base(p.shown));
+      let n = t.length;
+      while (n > 0 && t[n - 1] === 0) n--;
+      r = t.slice(0, n).map(tok).join(".");
+      rel.set(p, r);
     }
-    const above = peers.filter((h) => h.side === 1 && !sameRelease(lo, h) && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
-    if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 || (order(b.value, a.value) === 0 && preferred(b.shown, a.shown)) ? b : a))];
+    return r;
+  };
+  const buckets = new Map<string, { first: Peer; other?: Peer; full?: Peer }>();
+  const put = (key: string, h: Peer) => {
+    const b = buckets.get(key);
+    if (!b) buckets.set(key, { first: h, full: h.value === h.shown ? h : undefined });
+    else {
+      if (!b.other && relOf(h) !== relOf(b.first)) b.other = h;
+      if (!b.full && h.value === h.shown) b.full = h;
+    }
+  };
+  for (const h of peers) {
+    if (h.side !== 1) continue;
+    const keys = h.trains.map((t) => `t ${t}`);
+    for (const t of h.held) {
+      let n = t.length;
+      while (n > 0 && typeof t[n - 1] === "string") n--;
+      let k = t.slice(0, n).map(tok).join(".");
+      keys.push(`s ${k}`);
+      for (; n < t.length; n++) {
+        k = k === "" ? tok(t[n]) : `${k}.${tok(t[n])}`;
+        keys.push(`s ${k}`);
+      }
+    }
+    for (const k of keys) {
+      put(JSON.stringify([k, h.q]), h);
+      put(JSON.stringify([k, null]), h);
+    }
   }
-  if (!pair) return undefined;
-  const [lo, hi] = pair;
+  const hasAbove = (lo: Peer) => {
+    const qs = lo.q === "" ? [null] : [lo.q, ""];
+    return [...lo.trains.map((t) => `t ${t}`), `s ${lo.own.map(tok).join(".")}`].some((k) =>
+      qs.some((q) => {
+        const b = buckets.get(JSON.stringify([k, q]));
+        return b !== undefined && [b.first, b.other, b.full].some((h) => h !== undefined && !sameRelease(lo, h));
+      }),
+    );
+  };
+  let lo: Peer | undefined;
+  for (const p of peers) {
+    if (p.side !== -1) continue;
+    if (lo) {
+      const c = order(p.value, lo.value);
+      if (c < 0 || (c === 0 && !preferred(p.shown, lo.shown))) continue;
+    }
+    if (hasAbove(p)) lo = p;
+  }
+  if (!lo) return undefined;
+  // hasAbove(lo) holds, so the list is not empty.
+  const hi = above(lo).reduce((a, b) => (order(b.value, a.value) < 0 || (order(b.value, a.value) === 0 && preferred(b.shown, a.shown)) ? b : a));
   return {
     status: "unverified",
     reason: `the record lists ${safe(showBuild(lo.shown, buildAware))} and ${safe(showBuild(hi.shown, buildAware))} as affected but not ${safe(showBuild(v, buildAware))}, which falls between them; check the advisory`,
