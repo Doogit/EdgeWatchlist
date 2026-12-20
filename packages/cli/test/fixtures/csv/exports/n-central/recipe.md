@@ -1,0 +1,12 @@
+# N-central: GET /api/devices to inventory.csv
+
+Source: https://developer.n-able.com/n-central/docs/retrieve-device-details (retrieved 2026-12-18; verified fields `deviceId`, `uri`, `longName`, `deviceClass`, `description`, `osId`, `supportedOs`, `orgUnitId`, `soId`, `customerId`). The list has no model, no firmware and no serial field. verify: no inventory CSV export was found, and the asset call (`GET /api/devices/{deviceId}/assets`) was not checked for a firmware field. The `customers` list in raw.json (`customerId` to `customerName`) stands for a separate customers call; its shape is not verified. The `supportedOs` strings for network gear are invented (a real SNMP-discovered device may show something else or nothing), and `deviceId` values are written as FAKE- strings, not numbers.
+
+1. Skip every device whose `deviceClass` does not start with `Network devices` (workstations and servers are out of scope; they give no row).
+2. `client`: `customerName`, found through `customerId`.
+3. `device`: `longName`.
+4. `vendor`, `product`, `model`, `version`: the only source is `supportedOs` read as free text. The tech takes the vendor and product from its first words (FortiGate gives Fortinet / FortiOS, FortiSwitch gives Fortinet / FortiSwitch, FortiAP gives Fortinet / FortiAP, Cisco Adaptive gives Cisco / the ASA catalog name, Cisco Firepower gives Cisco / the FTD catalog name, SonicWall TZ gives SonicWall / SonicOS, SonicWall SMA gives SonicWall / SMA 100 Series, pfSense gives Netgate / pfSense CE, WatchGuard gives WatchGuard / Fireware OS, Palo Alto gives Palo Alto Networks / PAN-OS, QNAP gives QNAP Systems Inc. / QTS, Meraki gives Cisco / Cisco Meraki MX Firmware, Linux UDM gives Ubiquiti Inc / UDM-Pro). The model is the model-looking token when one is there. The version is the token after ` v`, `Version `, `SonicOS ` (or `SonicOS Enhanced `), `Fireware `, `PAN-OS ` or `QTS `, or the second word for pfSense. If `supportedOs` has no version token, `version` is left blank: the row cannot be filled from this export.
+5. `internet_facing`: `no` for Switch, Access Point and Storage classes, `yes` for the rest. `criticality`: blank.
+6. `x_raw_id`: `deviceId`.
+
+What the recipe cannot fill: version for any device whose `supportedOs` has no version token (Meraki, UDM, SMA and blank `supportedOs` rows), and the model for most. A tech must get the version from another source (the device itself, or the vendor console).

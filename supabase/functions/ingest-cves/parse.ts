@@ -36,6 +36,22 @@ export const LIMITS = {
   maxErrorText: 4000, // ingest_runs.error clipped to this
 };
 
+export const TEXT_LIMITS = {
+  maxDescriptionChars: LIMITS.maxDescriptionChars,
+  maxTextItemChars: 4_096,
+  maxTextItems: 10,
+  maxTextScanItems: 1_000,
+} as const;
+
+export interface CnaTexts {
+  description: string | null;
+  solutions: string[];
+  workarounds: string[];
+  configurations: string[];
+  truncated: boolean;
+  truncated_fields?: string[];
+}
+
 const MAX_DELTA_ITEMS = 100_000; // items in one deltaLog entry (largest seen: 3024)
 const MAX_SHORT_TEXT = 255; // CVSS fields, ADP short names, ids from the record
 
@@ -710,6 +726,77 @@ function englishText(list: unknown, n: number): string | null {
   const items = list.filter((d) => isObject(d) && typeof d.value === "string");
   const en = items.find((d) => typeof d.lang === "string" && d.lang.toLowerCase().startsWith("en")) ?? items[0];
   return en ? clip(en.value, n) : null;
+}
+
+const EN_LANG = /^en([-_]|$)/i;
+function isEnglishLang(lang: unknown): boolean {
+  if (lang === undefined || lang === null) return true;
+  if (typeof lang !== "string") return false;
+  const trimmed = lang.trim();
+  return trimmed === "" || EN_LANG.test(trimmed);
+}
+
+function extractDescription(list: unknown): { description: string | null; truncated: boolean } {
+  if (!Array.isArray(list)) return { description: null, truncated: false };
+  const cap = TEXT_LIMITS.maxDescriptionChars;
+  let truncated = list.length > TEXT_LIMITS.maxTextScanItems;
+  const scan = Math.min(list.length, TEXT_LIMITS.maxTextScanItems);
+  const parts: string[] = [];
+  let combinedLen = 0;
+  for (let i = 0; i < scan; i++) {
+    const item = list[i];
+    if (!isObject(item) || typeof item.value !== "string" || item.value.trim() === "" || !isEnglishLang(item.lang)) continue;
+    const sep = parts.length > 0 ? 2 : 0;
+    const nextLen = combinedLen + sep + item.value.length;
+    if (nextLen > cap) {
+      truncated = true;
+      parts.push(item.value.slice(0, Math.max(1, cap - combinedLen + 2)));
+      break;
+    }
+    parts.push(item.value);
+    combinedLen = nextLen;
+  }
+  return { description: parts.length === 0 ? null : clip(parts.join("\n\n"), cap), truncated };
+}
+
+function extractTextList(list: unknown): { items: string[]; truncated: boolean } {
+  if (!Array.isArray(list)) return { items: [], truncated: false };
+  let truncated = list.length > TEXT_LIMITS.maxTextScanItems;
+  const scan = Math.min(list.length, TEXT_LIMITS.maxTextScanItems);
+  const items: string[] = [];
+  for (let i = 0; i < scan; i++) {
+    const item = list[i];
+    if (!isObject(item) || typeof item.value !== "string" || item.value.trim() === "" || !isEnglishLang(item.lang)) continue;
+    if (items.length >= TEXT_LIMITS.maxTextItems) {
+      truncated = true;
+      break;
+    }
+    if (item.value.length > TEXT_LIMITS.maxTextItemChars) {
+      truncated = true;
+      items.push(clip(item.value, TEXT_LIMITS.maxTextItemChars));
+    } else {
+      items.push(item.value);
+    }
+  }
+  return { items, truncated };
+}
+
+/** Extracts capped plain-text CNA fields for `v1/texts.<sha>.json` (U6.11, D-72). Pure; ignores supportingMedia. */
+export function extractCnaTexts(cna: unknown): CnaTexts {
+  if (!isObject(cna)) return { description: null, solutions: [], workarounds: [], configurations: [], truncated: false };
+  const desc = extractDescription(cna.descriptions);
+  const sol = extractTextList(cna.solutions);
+  const wa = extractTextList(cna.workarounds);
+  const cfg = extractTextList(cna.configurations);
+  const truncatedFields: string[] = [];
+  if (desc.truncated) truncatedFields.push("description");
+  if (sol.truncated) truncatedFields.push("solutions");
+  if (wa.truncated) truncatedFields.push("workarounds");
+  if (cfg.truncated) truncatedFields.push("configurations");
+  const base = { description: desc.description, solutions: sol.items, workarounds: wa.items, configurations: cfg.items };
+  return truncatedFields.length === 0
+    ? { ...base, truncated: false }
+    : { ...base, truncated: true, truncated_fields: truncatedFields };
 }
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;

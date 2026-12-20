@@ -19,7 +19,8 @@
 // `get(line, cve)` (cve null for a whole-device row) gives each row's change, first_seen,
 // acknowledged_at and the acknowledgement's note (`ack_note`; `note` stays the matcher's note).
 import { strict as assert } from "node:assert";
-import schema from "../../../schemas/v1/cli-output.1.0.schema.json" with { type: "json" };
+import schema10 from "../../../schemas/v1/cli-output.1.0.schema.json" with { type: "json" };
+import schema from "../../../schemas/v1/cli-output.1.1.schema.json" with { type: "json" };
 import { type CheckResult, runCheck } from "../src/check.ts";
 import { run as ackCommand } from "../src/commands/ack.ts";
 import { run } from "../src/commands/check.ts";
@@ -278,7 +279,7 @@ Deno.test("U4.7 (+) header: schema_version, generated_at, data seq and age, rule
   const idx = baseIndex();
   const [f] = await filesOf([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]);
   const j = f.json as Json;
-  assert.equal(j.schema_version, "1.0");
+  assert.equal(j.schema_version, "1.1");
   assert.equal(j.generated_at, fresh().toISOString());
   assert.equal(j.cli_version, CLI_VERSION);
   assert.equal(j.rules_format, idx.rules_format);
@@ -461,6 +462,7 @@ Deno.test("U4.7 seam (-) rule 2, D-59: a CVE that vanished from the vendor file 
     assert.equal(v.verdict, "unverified");
     assert.equal(v.code, "record_vanished");
     assert.match(v.reason, /no longer listed for this device's product in the local data/);
+    assert.equal(v.condition, "CVSS vector not available", "U4.14: a vanished CVE has no record to read a vector from");
     // The move to unverified is an escalation: it clears the acknowledgement (ARCHITECTURE 7.2).
     assert.deepEqual([v.change, v.first_seen, v.acknowledged_at, v.ack_note], ["verdict_changed", T_RUN1.toISOString(), null, null]);
     const dev = r.json.devices.find((d: Json) => d.line === 2);
@@ -758,7 +760,7 @@ Deno.test("U4.7 (+) CSV: a header row, one line per row and input row, schema_ve
   for (const c of ["schema_version", "line", "client", "device", "vendor", "product", "version", "cve", "verdict", "reason", "fix", "priority", "change", "first_seen", "acknowledged_at"]) {
     assert.ok(head.includes(c), `CSV header lacks ${c}`);
   }
-  assert.ok(lines[1].startsWith('"1.0"'), lines[1]);
+  assert.ok(lines[1].startsWith('"1.1"'), lines[1]);
 });
 
 Deno.test("U4.7 C23 (-) hostile names: CSV cells from client, device and version are neutralised", async () => {
@@ -1099,6 +1101,7 @@ const cellsOf = (line: string): string[] => line.slice(1, -1).split('","').map((
 const SPEC_COLUMNS = [
   "schema_version", "generated_at", "data_seq", "data_as_of", "line", "client", "device", "vendor", "product", "version", "model",
   "cve", "verdict", "code", "reason", "note", "fix", "priority", "priority_reasons", "change", "first_seen", "acknowledged_at", "ack_note",
+  "condition", "upgrade_url",
 ];
 
 Deno.test("U4.7 r1 C-S1 (+): a warning on a repeat row is filed with its client, not in _no-client", async () => {
@@ -1187,7 +1190,7 @@ Deno.test("U4.7 r1 C-S3 K-S2 (+) csv-spec 7: BOM, CRLF, the column order, fix te
   let withReasons = 0;
   for (const [i, row] of rows.entries()) {
     const cells = Object.fromEntries(SPEC_COLUMNS.map((c, k) => [c, cellsOf(lines[i + 1])[k]]));
-    assert.equal(cells.schema_version, "1.0");
+    assert.equal(cells.schema_version, "1.1");
     assert.equal(cells.line, String(row.line));
     assert.equal(cells.cve, row.cve ?? "");
     assert.equal(cells.fix, row.fix_text);
@@ -1471,10 +1474,20 @@ Deno.test("U4.7 r5 C-S1..S13 K-S1..S13 (+) schema: every field the output writes
     }
   }
   // r6: a key the output writes in every object at a level is required by the schema.
+  // U4.14: keys new in 1.1 stay optional (every frozen 1.0 sample must validate against the
+  // newest 1.x schema, D-47), so they are exempt here; they must be new (absent from 1.0) and are
+  // declared in 1.1 by the walk above.
+  const NEW_IN_1_1: Record<string, string[]> = { rows: ["condition", "upgrade_url"] };
+  const rows10 = ((schema10 as Json).properties.rows.items as SchemaNode).properties ?? {};
+  for (const k of NEW_IN_1_1.rows) assert.ok(!Object.hasOwn(rows10, k), `rows.${k} is already in 1.0, so it cannot be exempt`);
   for (const [where, keys] of always) {
     const req = requiredOf(nodes.get(where) as SchemaNode);
-    for (const k of keys) assert.ok(req.includes(k), `${where}: the output always writes ${k} but the schema does not require it`);
+    for (const k of keys) {
+      if (NEW_IN_1_1[where]?.includes(k)) continue;
+      assert.ok(req.includes(k), `${where}: the output always writes ${k} but the schema does not require it`);
+    }
   }
+  for (const k of NEW_IN_1_1.rows) assert.ok(seen.get("rows")?.has(k), `the sample wrote rows.${k}`);
   assert.ok(always.get("rows")?.has("line") && always.get("devices")?.has("status") && always.get("input_rows")?.has("model"), "the check saw the levels it claims");
   for (const k of ["catalog_reason", "issue_url"]) assert.ok(seen.get("input_rows")?.has(k), `the sample wrote input_rows.${k}`);
   assert.ok(seen.get("warnings")?.has("code"), "the sample wrote a warning");
