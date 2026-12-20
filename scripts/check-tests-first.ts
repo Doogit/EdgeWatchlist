@@ -14,11 +14,12 @@
 //
 // Dependabot exemption (panel decision, 2026-12-20): when PR_AUTHOR is exactly dependabot[bot]
 // (from the GitHub event, not git config), there is no tests commit and no invalid Tests-First
-// trailer, every commit author in merge-base..head is dependabot[bot], every changed file is a
-// regular modified (M, 100644->100644) root manifest/lockfile or workspace package.json, every
-// manifest edits only existing dependency version strings with strict registry semver specifiers,
-// and package-lock.json keeps registry.npmjs.org resolved URLs, sha512 integrity, matching
-// lockfileVersion, and no new links or install scripts, the check passes without a trailer.
+// trailer, every commit author in merge-base..head is dependabot[bot] (defense-in-depth alongside
+// PR_AUTHOR), every changed file is a regular modified (M, 100644->100644) root manifest/lockfile
+// or workspace package.json, every manifest edits only existing dependency version strings with
+// strict registry semver specifiers, and package-lock.json keeps identical top-level fields,
+// valid root/workspace entries, registry.npmjs.org resolved URLs, base64 sha512 integrity, and no
+// new links or install scripts, the check passes without a trailer.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, existsSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -341,12 +342,15 @@ const DEPENDABOT_PATH_RE = /^(package(-lock)?\.json|scripts\/package\.json|(apps
 const WORKSPACE_KEY_RE = /^(scripts|(apps|packages)\/[A-Za-z0-9._-]+)$/;
 const DEP_SECTIONS = new Set(["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]);
 const STRICT_SEMVER_RE = /^(?:[~^]|>=?|<=?)?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const SHA512_RE = /^sha512-[A-Za-z0-9+/]+={0,2}$/;
+const JSON_PRIMITIVE_RE = /(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/y;
+const MAX_JSON_DEPTH = 128;
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-// Recursive-descent JSON parser that rejects duplicate object keys at every level.
+// Recursive-descent JSON parser that rejects duplicate object keys and excessive nesting.
 export function parseJsonNoDuplicateKeys(text: string): unknown {
   let i = 0;
   const n = text.length;
@@ -363,7 +367,8 @@ export function parseJsonNoDuplicateKeys(text: string): unknown {
     }
     throw new Error("unterminated string");
   };
-  const readValue = (): unknown => {
+  const readValue = (depth: number): unknown => {
+    if (depth > MAX_JSON_DEPTH) throw new Error(`JSON nesting exceeds ${MAX_JSON_DEPTH}`);
     ws();
     if (i >= n) throw new Error("unexpected end of JSON");
     const ch = text[i];
@@ -383,7 +388,7 @@ export function parseJsonNoDuplicateKeys(text: string): unknown {
         seen.add(key);
         ws();
         if (text[i++] !== ":") throw new Error(`expected ':' at offset ${i - 1}`);
-        obj[key] = readValue();
+        obj[key] = readValue(depth + 1);
         ws();
         const sep = text[i++];
         if (sep === "}") return obj;
@@ -399,7 +404,7 @@ export function parseJsonNoDuplicateKeys(text: string): unknown {
         return arr;
       }
       for (;;) {
-        arr.push(readValue());
+        arr.push(readValue(depth + 1));
         ws();
         const sep = text[i++];
         if (sep === "]") return arr;
@@ -407,12 +412,13 @@ export function parseJsonNoDuplicateKeys(text: string): unknown {
       }
     }
     if (ch === '"') return readString();
-    const m = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(i));
+    JSON_PRIMITIVE_RE.lastIndex = i;
+    const m = JSON_PRIMITIVE_RE.exec(text);
     if (!m) throw new Error(`unexpected token at offset ${i}`);
     i += m[0].length;
     return JSON.parse(m[0]) as unknown;
   };
-  const result = readValue();
+  const result = readValue(0);
   ws();
   if (i !== n) throw new Error(`trailing characters at offset ${i}`);
   return result;
@@ -433,6 +439,36 @@ function sameKeySet(a: Record<string, unknown>, b: Record<string, unknown>): boo
   return ka.length === kb.length && ka.every((k, idx) => k === kb[idx]);
 }
 
+function isWorkspaceKey(key: string): boolean {
+  if (key === "") return true;
+  if (!WORKSPACE_KEY_RE.test(key)) return false;
+  return key.split("/").every((seg) => seg !== "." && seg !== "..");
+}
+
+function validateManifestObjects(label: string, oldDoc: unknown, newDoc: unknown): string | null {
+  if (!isPlainObject(oldDoc) || !isPlainObject(newDoc)) return `invalid JSON object in ${label}`;
+  if (!sameKeySet(oldDoc, newDoc)) return `non-dependency field changed in ${label}`;
+  for (const key of Object.keys(newDoc)) {
+    const ov = oldDoc[key];
+    const nv = newDoc[key];
+    if (!DEP_SECTIONS.has(key)) {
+      if (canonicalJson(ov) !== canonicalJson(nv)) return `non-dependency field changed in ${label} (${key})`;
+      continue;
+    }
+    if (!isPlainObject(ov) || !isPlainObject(nv)) return `non-dependency field changed in ${label} (${key})`;
+    if (!sameKeySet(ov, nv)) return `dependency keys changed in ${label} (${key})`;
+    for (const dep of Object.keys(nv)) {
+      if (typeof ov[dep] !== "string" || typeof nv[dep] !== "string") {
+        return `invalid specifier in ${label} (${key}.${dep})`;
+      }
+      if (nv[dep] !== ov[dep] && !STRICT_SEMVER_RE.test(nv[dep])) {
+        return `invalid specifier in ${label} (${key}.${dep}): ${nv[dep]}`;
+      }
+    }
+  }
+  return null;
+}
+
 function validateDependabotManifest(path: string, oldText: string, newText: string): string | null {
   let oldDoc: unknown;
   let newDoc: unknown;
@@ -442,27 +478,7 @@ function validateDependabotManifest(path: string, oldText: string, newText: stri
   } catch (e) {
     return `invalid JSON in ${path}: ${(e as Error).message}`;
   }
-  if (!isPlainObject(oldDoc) || !isPlainObject(newDoc)) return `invalid JSON object in ${path}`;
-  if (!sameKeySet(oldDoc, newDoc)) return `non-dependency field changed in ${path}`;
-  for (const key of Object.keys(newDoc)) {
-    const ov = oldDoc[key];
-    const nv = newDoc[key];
-    if (!DEP_SECTIONS.has(key)) {
-      if (canonicalJson(ov) !== canonicalJson(nv)) return `non-dependency field changed in ${path} (${key})`;
-      continue;
-    }
-    if (!isPlainObject(ov) || !isPlainObject(nv)) return `non-dependency field changed in ${path} (${key})`;
-    if (!sameKeySet(ov, nv)) return `dependency keys changed in ${path} (${key})`;
-    for (const dep of Object.keys(nv)) {
-      if (typeof ov[dep] !== "string" || typeof nv[dep] !== "string") {
-        return `invalid specifier in ${path} (${key}.${dep})`;
-      }
-      if (nv[dep] !== ov[dep] && !STRICT_SEMVER_RE.test(nv[dep])) {
-        return `invalid specifier in ${path} (${key}.${dep}): ${nv[dep]}`;
-      }
-    }
-  }
-  return null;
+  return validateManifestObjects(path, oldDoc, newDoc);
 }
 
 function validateDependabotLockfile(oldText: string, newText: string): string | null {
@@ -476,20 +492,34 @@ function validateDependabotLockfile(oldText: string, newText: string): string | 
   }
   if (!isPlainObject(oldDoc) || !isPlainObject(newDoc)) return "lockfile invalid JSON object";
   if (oldDoc.lockfileVersion !== newDoc.lockfileVersion) return "lockfile lockfileVersion changed";
+  if (!sameKeySet(oldDoc, newDoc)) return "lockfile top-level field changed";
+  for (const key of Object.keys(newDoc)) {
+    if (key === "packages") continue;
+    if (canonicalJson(oldDoc[key]) !== canonicalJson(newDoc[key])) return `lockfile top-level field changed (${key})`;
+  }
   if (!isPlainObject(oldDoc.packages) || !isPlainObject(newDoc.packages)) return "lockfile missing packages map";
   for (const key of Object.keys(newDoc.packages)) {
-    if (key === "" || WORKSPACE_KEY_RE.test(key)) continue;
     const oldEntry = oldDoc.packages[key];
     const newEntry = newDoc.packages[key];
+    if (isWorkspaceKey(key)) {
+      if (oldEntry === undefined || !isPlainObject(oldEntry) || !isPlainObject(newEntry)) {
+        return `lockfile invalid workspace entry: ${key || "<root>"}`;
+      }
+      const err = validateManifestObjects(`lockfile workspace "${key || "<root>"}"`, oldEntry, newEntry);
+      if (err) return err;
+      continue;
+    }
     if (oldEntry !== undefined && canonicalJson(oldEntry) === canonicalJson(newEntry)) continue;
     if (!isPlainObject(newEntry)) return `lockfile invalid package entry: ${key}`;
     const oldObj = isPlainObject(oldEntry) ? oldEntry : undefined;
     if (newEntry.link === true && oldObj?.link !== true) return `lockfile adds link entry: ${key}`;
-    if (newEntry.resolved !== undefined && (typeof newEntry.resolved !== "string" || !newEntry.resolved.startsWith("https://registry.npmjs.org/"))) {
-      return `lockfile off-registry resolved URL: ${key}`;
-    }
-    if (newEntry.integrity !== undefined && (typeof newEntry.integrity !== "string" || !newEntry.integrity.startsWith("sha512-"))) {
-      return `lockfile invalid integrity hash: ${key}`;
+    if (newEntry.link !== true && newEntry.inBundle !== true) {
+      if (typeof newEntry.resolved !== "string" || !newEntry.resolved.startsWith("https://registry.npmjs.org/")) {
+        return `lockfile off-registry or missing resolved URL: ${key}`;
+      }
+      if (typeof newEntry.integrity !== "string" || !SHA512_RE.test(newEntry.integrity)) {
+        return `lockfile invalid or missing integrity hash: ${key}`;
+      }
     }
     if (newEntry.hasInstallScript === true && oldObj?.hasInstallScript !== true) {
       return `lockfile adds install script: ${key}`;
@@ -534,8 +564,8 @@ function checkDependabotBump(
   const authorsRaw = git(undefined, "log", "--format=%an%x1f%ae%x1e", `${mergeBase}..${head}`);
   const authors = authorsRaw
     .split("\x1e")
-    .map((r) => r.trim())
-    .filter(Boolean);
+    .map((r) => r.replace(/^\r?\n/, ""))
+    .filter((r) => r !== "");
   if (authors.length === 0) return { ok: false, reason: "no commits in range" };
   for (const row of authors) {
     const [name, email] = row.split("\x1f");
