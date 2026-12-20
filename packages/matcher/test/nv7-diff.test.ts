@@ -514,6 +514,8 @@ const LONG_BOUND: DiffRecord[] = [undefined, "unknown", "unaffected", "affected"
     rec([ubnt([{ version: "1.0", status: "unaffected", lessThan: LONG_TEN, versionType: "custom" }], d)], byVendor),
     rec([ubnt([{ version: LONG_ONE, status: "unknown", lessThanOrEqual: "3.0", versionType: "custom" }, { version: "2.5", status: "affected" }], d)], byVendor),
     rec([sonic([{ version: "0", status: "affected", lessThan: "7.0.1" }, { version: "0", status: "affected", lessThan: `7.1${".1".repeat(32)}`, versionType: "custom" }], d)], byVendor),
+    // SonicWall prose ("X and older versions"): the bound comes from `version`, with no lessThan.
+    rec([sonic([{ version: "0", status: "affected", lessThan: "7.0.1" }, { version: `7.1${".1".repeat(32)} and older versions`, status: "affected" }], d)], byVendor),
   ]),
 );
 test("(+) R2-1 hand-picked: bounds over 64 characters: no verdict is clearer than the snapshot's, and pairs reach the cap", () => {

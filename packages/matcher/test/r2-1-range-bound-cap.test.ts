@@ -47,6 +47,13 @@ test("(+) 64 vs 65: a range bound of 65 characters is unparsed, one of 64 is rea
   assert.deepEqual([lo65[0].kind, lo65[0].parser, lo65[0].status], ["unparsed", "generic:range", "unaffected"]);
   const lo63 = rulesOf(wg([{ version: one(63), status: "unaffected", lessThanOrEqual: "2.0", versionType: "custom" }]));
   assert.equal(lo63[0].kind, "range");
+  const lo64 = rulesOf(wg([{ version: ten(64), status: "unaffected", lessThanOrEqual: "20.0", versionType: "custom" }]));
+  assert.equal(lo64[0].kind, "range");
+  // SonicWall prose ("X and older versions") takes its bound from `version`: 65 characters is unparsed, 64 is read.
+  const prose = (bound: string) => normalizeEntry({ vendor: "SonicWall", product: "SonicOS", versions: [{ version: `${bound} and older versions`, status: "affected" }] }, VENDOR).rules[0];
+  const prose65 = prose(one(65));
+  assert.deepEqual([prose65.kind, prose65.parser, prose65.status], ["unparsed", "sonicwall:prose", "affected"]);
+  assert.equal(prose(ten(64)).kind, "range");
   // The bound is measured trimmed: spaces around 64 characters do not make it 65.
   const padded = rulesOf(wg([{ version: "0", status: "affected", lessThan: `  ${ten(64)} `, versionType: "custom" }]));
   assert.equal(padded[0].kind, "range");
@@ -78,6 +85,19 @@ test("(+) an affected range with a 66-character bound blocks the versions above 
 test("(+) R2-1 shape: 200 SonicWall open bounds and one of 100,000 parts normalise and evaluate in under 1 s", () => {
   const versions: CnaAffected["versions"] = Array.from({ length: 200 }, (_, i) => ({ version: "0", status: "affected", lessThan: `7.0.${i + 1}`, versionType: "custom" }));
   versions.push({ version: "0", status: "affected", lessThan: `7${".1".repeat(99999)}`, versionType: "custom" });
+  const e: CnaAffected = { vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions };
+  const start = performance.now();
+  const n = normalizeEntry(e, VENDOR);
+  const v = evaluate([n], { version: "7.0.5000" });
+  const ms = performance.now() - start;
+  assert.equal(n.rules.at(-1)?.kind, "unparsed");
+  assert.equal(v.status, "unverified");
+  assert.ok(ms < 1000, `took ${Math.round(ms)} ms`);
+});
+
+test("(+) R2-1 shape, prose: 200 SonicWall open bounds and one prose bound of 100,000 parts normalise and evaluate in under 1 s", () => {
+  const versions: CnaAffected["versions"] = Array.from({ length: 200 }, (_, i) => ({ version: "0", status: "affected", lessThan: `7.0.${i + 1}`, versionType: "custom" }));
+  versions.push({ version: `7${".1".repeat(99999)} and older versions`, status: "affected" });
   const e: CnaAffected = { vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions };
   const start = performance.now();
   const n = normalizeEntry(e, VENDOR);
