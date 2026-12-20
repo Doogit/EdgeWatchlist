@@ -10,6 +10,7 @@ JSON Schemas for every published file under `v1/` and for the CLI's JSON output 
 | `vendor-part` | `v1/vendor-parts/<vendor>.p<n>.<sha>.json`: one part of a vendor published as a part set (D-53) |
 | `signals` | `v1/signals.<sha>.json` |
 | `safe-versions` | `v1/safe-versions.<sha>.json` (rows as `buildSafeVersionTable` returns them) |
+| `texts` | `v1/texts.<sha>.json`: site-only per-CVE CNA description, solutions, workarounds and configurations (D-53, U6.11) |
 | `cli-output` | the CLI's per-client JSON output |
 
 ## Layout
@@ -47,7 +48,7 @@ Vendor-part 1.0 (U3.12, D-53) is a separate kind, so `vendor.1.0` and `vendor.1.
 
 Index 1.1 (U3.12) adds three optional fields to a `files` entry, written only on a `vendor-part` entry: `vendor` (the slug), `part` (this part's number) and `parts` (the size of the set). Index 1.0 already accepts a 1.1 index, because the kind is an open enum and unknown keys are allowed. `vendor-part` was added to `released.txt` after its first real part publish (Cisco, 2026-12-16), so `vendor-part.1.0` is frozen. `index` is released, so `index.1.1` is frozen from its merge.
 
-Not here yet, and left room for (unknown fields are allowed): the site-only `texts` file (U6.11).
+Texts 1.0 (U6.11, D-53) is the site-only per-CVE text file (`v1/texts.<sha>.json`, listed in `index.json` as kind `texts`; fetched by the browser page, never by the CLI). Its `cves` array is sorted by numeric CVE ID with no `generated_at`. Each entry requires `id`, `description` (`string | null`, max 10,000 chars), `solutions`, `workarounds`, `configurations` (each an array of up to 10 strings, max 4,096 chars per item), and `truncated` (`boolean`), plus optional `truncated_fields` (array of unique strings, `minItems: 1`, open enum — no closed `enum` and no `maxItems`, D-47; present iff `truncated === true`, listing truncated fields in canonical order from the known 1.0 names `"description"`, `"solutions"`, `"workarounds"`, `"configurations"`). `texts` is not in `released.txt` yet until its first real hosted publish.
 
 ## Samples
 
@@ -57,6 +58,7 @@ Not here yet, and left room for (unknown fields are allowed): the site-only `tex
 - `vendor-part`: the Fortinet vendor sample split into 2 parts by `1 + (CVE number % 2)`, part 1 (both of its CVEs have that key, so part 2 is empty), with the same hand-written `cvss_cna_invalid` as `fixtures/vendor.1.1.json` to show the 1.1 body. `index.1.1.json` lists both parts in place of the Fortinet vendor file.
 - `safe-versions`: the matcher's `buildSafeVersionTable` over the pilot fixtures and catalog patterns.
 - `catalog`: cut down from `catalog/vendors/*.json`.
+- `texts`: ingest's `extractCnaTexts` over the vendor samples' real corpus CVE records, sorted by numeric CVE ID.
 - `cli-output`: the matcher's `evaluate()` and the display package's priority over one device of the CLI's example CSV.
 
-`index` and `signals` have no publisher yet (U3.5), so their shape is taken from ARCHITECTURE 4.1 and D-54. The signals values come from the real corpus (KEV, EPSS, CISA-ADP SSVC); the index lists the real hashes and sizes of the other samples.
+`index` and `signals` samples are built by `scripts/schema-samples.ts` from ARCHITECTURE 4.1 and D-54: the signals values come from the real corpus (KEV, EPSS, CISA-ADP SSVC); the index lists the real hashes and sizes of the other samples.

@@ -15,9 +15,11 @@ the folder and files are owner-only (0700 and 0600) and stay on your machine. Ex
 Exit 1: a hard failure, such as no usable synced data (stale or missing), an unreadable input, or a local history file that cannot be read or saved; also a finished run where no row got a verdict (for example only out-of-scope products).
 Exit 2: `--strict` was given and something is unverified. See `docs/csv-spec.md` section 10.
 
-`sync` fetches `v1/index.json` from the public data bucket, then every data file it lists, whole,
+`sync` fetches `v1/index.json` from `https://edgewatchlist.com/data/` (D-50, 2026-12-19), then every data file it lists, whole,
 one at a time, in index order, and keeps each one in the data dir only after its SHA-256 matches
-(ARCHITECTURE 4.1). The local index (`index.json`) is written last and names only files held and
+(ARCHITECTURE 4.1). Release binaries bake `--allow-net=edgewatchlist.com:443` with no runtime host
+override (a privacy guard). If you inspect files manually with `curl`, pass `--compressed` (the proxy
+caches compressed responses without `Vary: Accept-Encoding`). The local index (`index.json`) is written last and names only files held and
 verified; `missing-records.json` keeps CVEs that vanished from a newer vendor file (D-59). Exit 0:
 synced, even if a vendor file failed its check (that vendor is "data out of sync" and its devices
 are unverified). Exit 2: index.json unreachable or invalid, a seq rollback, a `schema_version` this

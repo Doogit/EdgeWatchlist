@@ -255,6 +255,7 @@ run_anon() {
     'publish_safe_versions_source|{"p_product":"anon-check"}' \
     'publish_safe_versions_save|{"p_product":"anon-check","p_rows":[]}' \
     'publish_safe_versions_rows|{}' \
+    'publish_texts_source|{}' \
     'publish_files|{}' \
     'publish_file_set|{"p_kind":"catalog","p_name":"catalog","p_path":"v1/catalog.0000000000000000.json","p_sha256":"0000000000000000000000000000000000000000000000000000000000000000","p_bytes":0,"p_expected_sha256":null}' \
     'publish_next_seq|{}' \
@@ -416,6 +417,7 @@ run_service_role() {
     "/rpc/ingest_signals_skip", "/rpc/ingest_signals_fail", "/rpc/queue_renormalize", "/rpc/renormalize_cve_apply",
     "/rpc/publish_vendor_source", "/rpc/publish_signals_source", "/rpc/publish_catalog_source",
     "/rpc/publish_safe_versions_source", "/rpc/publish_safe_versions_save", "/rpc/publish_safe_versions_rows",
+    "/rpc/publish_texts_source",
     "/rpc/publish_files", "/rpc/publish_file_set", "/rpc/publish_next_seq", "/rpc/publish_index_record",
     "/rpc/publish_indexes", "/rpc/publish_ingest_status", "/rpc/publish_stamp", "/rpc/publish_queue",
     "/rpc/publish_lock_try", "/rpc/publish_lock_release", "/rpc/catalog_kev", "/rpc/renormalize_cve_descope"] | sort')

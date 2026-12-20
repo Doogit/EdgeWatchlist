@@ -216,7 +216,7 @@ export const RELEASE_BUILD_JOB: Yaml = {
         '    DENORT_BIN="$runtime" deno compile --config packages/cli/deno.json --lock=packages/cli/deno.lock --frozen --no-remote --no-npm \\',
         "      --no-prompt \\",
         "      --allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME \\",
-        "      --allow-net=ujrvslhtxmigiztsiwdo.supabase.co:443 \\",
+        "      --allow-net=edgewatchlist.com:443 \\",
         "      --allow-read --allow-write \\",
         '      --target "$target" --output "$out" packages/cli/src/main.ts 2>&1 | tee -a "$log"',
         "  done",

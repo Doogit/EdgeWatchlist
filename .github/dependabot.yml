@@ -18,6 +18,21 @@ updates:
       # Types must match the Node runtime in .nvmrc (22); bump this major with .nvmrc.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # D-40 pins the web stack to React 18, Vite 6 and React Router 7; majors require a decision.
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-router"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitejs/plugin-react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: weekly
     cooldown:
