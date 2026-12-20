@@ -1,5 +1,5 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
-import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
+import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
 import { MAX_VERSION } from "./evaluate.ts";
 import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, OVERRIDE_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
@@ -367,37 +367,63 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
 // when a bound is exclusive: "< 7.4.0" gives the train "7.4", which the bound itself leaves out.
 function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
   const open = rules.filter((r) => r.kind === "range" && r.lo === undefined && r.hi !== undefined && r.status === "affected");
+  // Bounds that compare equal share one key (compareVersions treats only trailing zeros as missing), so each statement
+  // finds its bound in one lookup; the first spelling stands for the others.
+  const sameBound = (v: string) => {
+    const t = tokenize(v);
+    let n = t.length;
+    while (n > 0 && t[n - 1] === 0) n--;
+    return t
+      .slice(0, n)
+      .map((x) => (typeof x === "number" ? `#${x}` : x))
+      .join(" ");
+  };
+  const index = new Map<string, number>();
   const bounds: string[] = [];
   for (const r of open) {
     const hi = r.hi;
     if (hi === undefined) continue;
-    if (!bounds.some((b) => compareVersions(b, hi) === 0)) bounds.push(hi);
+    const key = sameBound(hi);
+    if (!index.has(key)) index.set(key, bounds.push(hi) - 1);
   }
   if (bounds.length < 2) return;
-  const width = Math.max(...bounds.map((b) => tokenize(b).length));
-  const toks = bounds.map((b) => {
-    const t = tokenize(b);
-    return [...t, ...Array<number>(width - t.length).fill(0)];
-  });
+  const toks = bounds.map((b) => tokenize(b));
+  const width = Math.max(...toks.map((t) => t.length));
   const fullBuilds = toks.every((t) => {
     let n = t.length;
     while (n > 0 && t[n - 1] === 0) n--;
     return n >= 4;
   });
-  const trains = toks.map((mine, i) => {
-    for (let k = 1; k < width; k++) {
-      const p = mine.slice(0, k);
-      if (toks.every((t, j) => j === i || t.slice(0, k).join(".") !== p.join("."))) return p;
+  // A bound's train is its shortest padded prefix that no other bound shares, or the whole padded bound when each
+  // shorter prefix is shared. Bounds are split into groups by one component at a time, and only groups of two or more
+  // go one component deeper, so the work is the length of the trains, and padding is read, never built.
+  const at = (t: Token[], k: number): Token => (k < t.length ? t[k] : 0);
+  const trains: Token[][] = [];
+  let groups = [toks.map((_, i) => i)];
+  for (let k = 0; groups.length; k++) {
+    const deeper: number[][] = [];
+    for (const group of groups) {
+      const split = new Map<string, number[]>();
+      for (const i of group) {
+        const key = String(at(toks[i], k));
+        const same = split.get(key);
+        if (same) same.push(i);
+        else split.set(key, [i]);
+      }
+      for (const same of split.values()) {
+        if (same.length > 1 && k + 1 < width) deeper.push(same);
+        else for (const i of same) trains[i] = Array.from({ length: k + 1 }, (_, j) => at(toks[i], j));
+      }
     }
-    return mine;
-  });
+    groups = deeper;
+  }
   const deep = trains.some((t) => t.length > 2);
   const exclusive = open.some((r) => !r.hiInclusive);
   const soft = mode === "soft" || !fullBuilds || deep || exclusive;
   for (const r of open) {
     const hi = r.hi;
     if (hi === undefined) continue;
-    const train = trains[bounds.findIndex((b) => compareVersions(b, hi) === 0)].join(".");
+    const train = trains[index.get(sameBound(hi)) as number].join(".");
     if (soft) r.softPrefix = train;
     else r.prefix = train;
   }

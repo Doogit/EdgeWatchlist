@@ -12,6 +12,8 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
+// ops-status 1.6 (U7.3e, 0030) added the non-ackable custom-login-roles rule with custom_login_roles (non-null integer
+// >= 0); a server older than 1.6 omitting it skips during rollout (a follow-up drops the skip once 1.6 is live).
 // ops-status 1.5 (U7.10, 0028) added the disk-usage rule (warn at 70%, fail at 85% of the provisioned disk, never
 // ackable) with the optional database_bytes and wal_bytes; a server older than 1.5 skips it.
 // ops-status 1.4 (U7.4, 0027) added kev-lag, epss-lag, publish-lag, index-stale and the issue backlog rules (four
@@ -31,7 +33,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MAX_BODY_BYTES = 16 * 1024;
+export const MAX_INDEX_BYTES = 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 15_000;
+// U4.21 (D-50, 2026-12-19): the project-owned data URL and the max lag allowed for proxy index.json
+// behind the direct bucket read (covers stacked Supabase max-age=60 + Netlify Edge max-age=60 caches).
+export const DATA_PROXY_BASE_URL = "https://edgewatchlist.com/data/";
+export const PROXY_MAX_LAG_MS = 180_000;
 export const STALE_AFTER_MS = 30 * 60 * 1000;
 export const FUTURE_SKEW_MS = 5 * 60 * 1000;
 export const CVELIST_MAX_LAG_MS = 2 * 60 * 60 * 1000;
@@ -97,6 +104,8 @@ export interface OpsStatus {
   // Optional: a 1.4 server omits them (ops-status 1.5, U7.10, 0028). null = not measured.
   database_bytes?: number | null; // the sum of pg_database_size over every database
   wal_bytes?: number | null; // the sum of pg_ls_waldir() sizes
+  // Optional: a 1.5 server omits it (ops-status 1.6, U7.3e, 0030); non-null integer >= 0.
+  custom_login_roles?: number; // pg_roles with rolcanlogin outside ops.allowed_login_roles()
 }
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
 export interface Rule {
@@ -119,6 +128,7 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export type FetchResult = { ok: true; body: string } | { ok: false; reason: string };
 export interface RunDeps {
   supabaseUrl: string | undefined;
+  dataProxyUrl?: string; // U4.21 (D-50): when set (buildDeps sets DATA_PROXY_BASE_URL), check proxy index.json against direct
   fetch: FetchLike;
   now: () => Date;
   log: (line: string) => void;
@@ -420,6 +430,17 @@ export const RULES: Rule[] = [
       return `disk use ${pct}% of the ${DISK_BYTES / 1e9} GB provisioned disk (database ${gb(db)} GB, WAL ${gb(wal)} GB; other system files not counted)`;
     },
   },
+  // U7.3e (D-58 panel 2026-12-20): LOGIN roles outside ops.allowed_login_roles(). Never ackable.
+  // Skips only when < 1.6 omits it during rollout; once 1.6 is live a follow-up drops the skip so a downgrade fails too.
+  {
+    id: "custom-login-roles",
+    skip: fieldSkip("custom_login_roles", 6),
+    check: (s) => {
+      const n = s.custom_login_roles;
+      if (n === undefined) return "custom login role count not reported";
+      return n > 0 ? `${n} login role${n === 1 ? "" : "s"} outside the Supabase-managed set` : null;
+    },
+  },
 ];
 
 export function statusUrl(u: string | undefined): string {
@@ -427,6 +448,106 @@ export function statusUrl(u: string | undefined): string {
   const p = new URL(t);
   if (p.protocol !== "https:") throw new Error("SUPABASE_URL must be https");
   return `${p.origin}/functions/v1/ops-status`;
+}
+
+export function directIndexUrl(u: string): string {
+  const p = new URL(u.trim());
+  if (p.protocol !== "https:") throw new Error("SUPABASE_URL must be https");
+  return `${p.origin}/storage/v1/object/public/published/v1/index.json`;
+}
+
+export function proxyIndexUrl(base: string): string {
+  const t = base.trim();
+  const p = new URL(t);
+  if (p.protocol !== "https:" || !t.endsWith("/")) throw new Error("dataProxyUrl must be https and end with /");
+  return `${t}v1/index.json`;
+}
+
+type IndexMeta = { ok: true; seq: number; generated_at: string } | { ok: false; reason: string };
+
+async function readBodyCapped(res: Response, maxBytes: number): Promise<FetchResult> {
+  if (!res.body) return { ok: true, body: "" };
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, reason: "body too large" };
+      }
+      chunks.push(value);
+    }
+  } catch (e) {
+    await reader.cancel().catch(() => {});
+    return { ok: false, reason: sanitize(e instanceof Error ? e.message : String(e)) };
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return { ok: true, body: new TextDecoder("utf-8").decode(out) };
+}
+
+async function fetchIndexMeta(url: string, f: FetchLike, timeoutMs: number): Promise<IndexMeta> {
+  try {
+    const res = await f(url, {
+      method: "GET",
+      redirect: "error",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status !== 200) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: false, reason: `HTTP ${res.status}` };
+    }
+    const read = await readBodyCapped(res, MAX_INDEX_BYTES);
+    if (!read.ok) return read;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(read.body);
+    } catch {
+      return { ok: false, reason: "not JSON" };
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, reason: "not an object" };
+    const o = parsed as Record<string, unknown>;
+    if (typeof o.seq !== "number" || !Number.isSafeInteger(o.seq) || o.seq < 0) return { ok: false, reason: "bad or missing seq" };
+    if (typeof o.generated_at !== "string" || !TS.test(o.generated_at) || Number.isNaN(Date.parse(o.generated_at))) {
+      return { ok: false, reason: "bad or missing generated_at" };
+    }
+    return { ok: true, seq: o.seq, generated_at: o.generated_at };
+  } catch (e) {
+    return { ok: false, reason: sanitize(e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+export async function checkDataProxy(d: RunDeps): Promise<string | null> {
+  if (d.dataProxyUrl === undefined) return null;
+  let pUrl: string;
+  let dUrl: string;
+  try {
+    pUrl = proxyIndexUrl(d.dataProxyUrl);
+    dUrl = directIndexUrl(d.supabaseUrl ?? "");
+  } catch (e) {
+    return `data-proxy: ${sanitize(e instanceof Error ? e.message : String(e))}`;
+  }
+  const timeoutMs = d.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const [proxy, direct] = await Promise.all([fetchIndexMeta(pUrl, d.fetch, timeoutMs), fetchIndexMeta(dUrl, d.fetch, timeoutMs)]);
+  if (!proxy.ok) return `data-proxy: proxy index.json failed (${proxy.reason})`;
+  if (!direct.ok) return `data-proxy: direct index.json failed (${direct.reason})`;
+  if (proxy.seq < direct.seq) {
+    const ageMs = d.now().getTime() - Date.parse(direct.generated_at);
+    if (-ageMs > FUTURE_SKEW_MS) return "data-proxy: direct index.json generated_at is in the future";
+    if (ageMs > PROXY_MAX_LAG_MS) {
+      return `data-proxy: proxy seq ${proxy.seq} is behind direct seq ${direct.seq} (direct generated ${Math.round(ageMs / 1000)} s ago, past ${PROXY_MAX_LAG_MS / 1000} s window)`;
+    }
+  }
+  return null;
 }
 
 export function sanitize(text: string, max: number = MAX_EXCERPT): string {
@@ -441,10 +562,11 @@ export function sanitize(text: string, max: number = MAX_EXCERPT): string {
 export async function fetchStatus(url: string, f: FetchLike, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<FetchResult> {
   try {
     const res = await f(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
-    const body = await res.text();
-    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
-    if (Buffer.byteLength(body) > MAX_BODY_BYTES) return { ok: false, reason: "body too large" };
-    return { ok: true, body };
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: false, reason: `HTTP ${res.status}` };
+    }
+    return await readBodyCapped(res, MAX_BODY_BYTES);
   } catch (e) {
     return { ok: false, reason: sanitize(e instanceof Error ? e.message : String(e)) };
   }
@@ -529,6 +651,12 @@ export function parseStatus(body: string): ParseResult {
     if (v === undefined) continue;
     if (v !== null && (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0)) p.push(k);
     else queue[k] = v;
+  }
+  // ops-status 1.6 (U7.3e): optional only when omitted (< 1.6); present, must be a non-null safe integer >= 0 on any 1.x.
+  const clr = o.custom_login_roles;
+  if (clr !== undefined) {
+    if (typeof clr !== "number" || !Number.isSafeInteger(clr) || clr < 0) p.push("custom_login_roles");
+    else queue.custom_login_roles = clr;
   }
   if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
   const {
@@ -828,15 +956,23 @@ export async function runOpsCheck(d: RunDeps): Promise<number> {
   } catch {
     return report(d, ["FAIL config: SUPABASE_URL is missing or not https"], [], [], [], train);
   }
+  const proxyFail = d.dataProxyUrl !== undefined ? await checkDataProxy(d) : null;
   const f = await fetchStatus(url, d.fetch, d.timeoutMs);
-  if (!f.ok) return report(d, [`FAIL status-missing: ${sanitize(f.reason)}`], [], [], [], train);
+  if (!f.ok) {
+    const fails = [`FAIL status-missing: ${sanitize(f.reason)}`, ...(proxyFail ? [`FAIL ${sanitize(proxyFail, 600)}`] : [])];
+    return report(d, fails, [], [], [], train);
+  }
   const p = parseStatus(f.body);
-  if (!p.ok) return report(d, [`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`], [], [], [], train);
+  if (!p.ok) {
+    const fails = [`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`, ...(proxyFail ? [`FAIL ${sanitize(proxyFail, 600)}`] : [])];
+    return report(d, fails, [], [], [], train);
+  }
   const given = d.acks ?? [];
   const invalid = validateAcks(given);
   // An invalid list fails closed: report it, apply no ack, hide nothing.
   const c = classify(p.status, d.now(), invalid.length ? [] : (given as Ack[]), RULES);
   if (invalid.length) c.fails.unshift(`ack-invalid: ${sanitize(invalid.join("; "), 500)}`);
+  if (proxyFail) c.fails.push(proxyFail);
   return report(
     d,
     c.fails.map((l) => `FAIL ${sanitize(l, 600)}`),
@@ -865,6 +1001,7 @@ export function buildDeps(
   if (fileErrors.length) vendorsError = fileErrors.join("; ");
   return {
     supabaseUrl: env.SUPABASE_URL,
+    dataProxyUrl: DATA_PROXY_BASE_URL,
     fetch: (url, init) => fetch(url, init),
     now: () => new Date(),
     log: (line) => console.log(line),

@@ -529,7 +529,7 @@ test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is
 
 // R2-1 (NORMALIZER_VERSION 10): range bounds over 64 characters are unparsed. Records with such a bound, under every
 // default and filer, beside short statements: no pair may be clearer than the snapshot's, and pairs must reach the cap
-// (src/ unverified from an unparsed rule with a long bound). Since the 21c8979 refresh the snapshot has the cap too,
+// (src/ unverified from an unparsed rule with a long bound). Since the bc394545 refresh the snapshot has the cap too,
 // so reach is counted on src/'s rule, not on a difference from the snapshot.
 const LONG_TEN = `10${".0".repeat(32)}`; // 66 characters, compares equal to 10
 const LONG_ONE = `1${".0".repeat(32)}`; // 65 characters, compares equal to 1
