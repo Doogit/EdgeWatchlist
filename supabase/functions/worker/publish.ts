@@ -578,13 +578,14 @@ export async function loadAllTexts(
   for (;;) {
     const page = await fetchPage(after, pageSize);
     if (!Array.isArray(page)) throw new Error("publish_texts_source returned a non-array");
+    for (const row of page) {
+      if (typeof row?.cve_id !== "string" || (after !== undefined && row.cve_id <= after)) {
+        throw new Error(`publish_texts_source cursor did not advance (after=${after ?? "null"}, got=${String(row?.cve_id)})`);
+      }
+      after = row.cve_id;
+    }
     out.push(...page);
     if (page.length < pageSize) break;
-    const last = page[page.length - 1]?.cve_id;
-    if (typeof last !== "string" || (after !== undefined && last <= after)) {
-      throw new Error(`publish_texts_source cursor did not advance (after=${after ?? "null"}, last=${String(last)})`);
-    }
-    after = last;
   }
   return out;
 }
