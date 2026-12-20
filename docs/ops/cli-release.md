@@ -1,0 +1,45 @@
+# CLI release and tag path
+
+Release binaries are built and attested only by `.github/workflows/release.yml` when a `vX.Y.Z` tag is pushed (D-51). This note records the `release-tags` ruleset, how a release tag gets pushed, and which runtime `DENO_*` and proxy environment variables the compiled binary honours.
+
+## 1. `release-tags` ruleset
+
+Read back with `gh api repos/Doogit/EdgeWatchlist/rulesets/28851403` on 2026-12-20:
+
+- **ID:** `28851403` (`name: "release-tags"`, `target: "tag"`, `enforcement: "active"`)
+- **Ref pattern:** `include: ["refs/tags/v*"]`, `exclude: []`
+- **Rules:** `creation`, `update`, `deletion`
+- **Bypass actors:** `[]` (`current_user_can_bypass: "never"`)
+- **Created / updated:** `2026-12-05T21:20:16-08:00`
+
+Because `creation` is active on `refs/tags/v*` with no bypass actors, every push of a `v*` tag is rejected, including by the repository maintainer.
+
+### Cutting a release tag
+
+1. Confirm `packages/cli/src/version.ts` (`CLI_VERSION`) matches the `X.Y.Z` version to ship and is on `main`.
+2. In repository settings, temporarily add the maintainer (Repository admin) as a bypass actor on the `release-tags` ruleset.
+3. Push the tag `vX.Y.Z` pointing to the target commit on `main`.
+4. `.github/workflows/release.yml` runs:
+   - `check-tag`: verifies the tag matches `^v[0-9]+\.[0-9]+\.[0-9]+$` and is an ancestor of `origin/main`.
+   - `build`: downloads pinned Deno 2.8.1 and `denort` runtimes (SHA-256 verified), compiles all four targets twice, writes `SHA256SUMS`, and scans each binary for service-role key shapes.
+   - `smoke`: runs each binary on its own OS runner and verifies `--version` equals `edge-watchlist X.Y.Z` (matching the tag).
+   - `publish`: attests `SHA256SUMS` with `actions/attest-build-provenance`, verifies every binary with `gh attestation verify --deny-self-hosted-runners`, and creates a draft GitHub release.
+5. Remove the temporary bypass actor from `release-tags` so `creation`, `update` and `deletion` stay blocked at rest.
+6. Review the draft release and publish it.
+
+## 2. Compiled binary runtime environment check (Deno 2.8.1)
+
+Tested 2026-12-20 on Deno 2.8.1 (`x86_64-pc-windows-msvc`) against both the compiled CLI and a probe compiled with the exact `.github/workflows/release.yml` flags (`--no-prompt`, `--allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME`, `--allow-net=<data host>:443`, `--allow-read`, `--allow-write`, build-time `OTEL_DENO=""` and `OTEL_SDK_DISABLED="true"`):
+
+| Variable | Effect on compiled binary (`denort` 2.8.1) | Control / notes |
+|---|---|---|
+| `DENO_PERMISSION_BROKER_PATH` | Ignored (nonexistent path, regular file, named pipe: exit 0; ungranted `env`, `run`, `ffi`, `sys`, `net` stay denied) | Positive control with `deno run` fails exit 87 (`Failed to create permission broker`). Does not widen grants; no startup refusal needed. |
+| `DENO_V8_FLAGS` | Ignored (invalid flag exits 0) | Positive control with `deno run` fails exit 1 (`V8 did not recognize flag`). |
+| `DENO_NO_PROMPT=0` | Ignored (baked `--no-prompt` stays enforced; ungranted ops throw `NotCapable`) | Cannot re-enable permission prompts. |
+| `OTEL_DENO=true`, `OTEL_SDK_DISABLED=false` | Ignored (0 requests to a local OTLP HTTP listener) | Build-time `OTEL_SDK_DISABLED="true"` holds. |
+| `DENO_DIR` | Ignored | No effect at runtime. |
+| `DENO_CERT` | Honoured lazily on `fetch` without `--allow-env` | Missing path fails `sync` with `Failed opening CA file`. Documented for corporate proxy CA bundles in `docs/cli-first-run.md`. |
+| `DENO_TLS_CA_STORE` | Honoured lazily on `fetch` without `--allow-env` (`system`, `mozilla`) | Unknown value fails `sync` with `Unknown certificate store`. Documented in `docs/cli-first-run.md`. |
+| `HTTPS_PROXY` (`https_proxy`, `ALL_PROXY`) and `NO_PROXY` | Honoured on `fetch` without `--allow-env` or `--allow-net` for the proxy host | `HTTPS_PROXY=http://127.0.0.1:1` attempts TCP connect to `127.0.0.1:1`; setting `NO_PROXY` to the data host bypasses the proxy. Documented in `docs/cli-first-run.md`. |
+
+Re-run this check whenever the pinned Deno version in `.github/workflows/release.yml` changes.

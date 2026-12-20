@@ -90,6 +90,16 @@ Files downloaded with `gh release download` or `curl` are not quarantined; you o
 CSV (format: `docs/csv-spec.md`) against them on your machine and writes the results to the local
 state folder, which it prints. See `packages/cli/README.md` for every command and exit code.
 
+### Corporate proxies and custom CA certificates
+
+Only `sync` uses the network (`check`, `ack` and `safe-versions` are offline).
+
+- **HTTPS proxy:** set `HTTPS_PROXY` (for example `http://proxy.corp.example:8080` or
+  `https://proxy.corp.example:8080`). Set `NO_PROXY` if specific hosts should bypass the proxy.
+- **Custom CA certificate (TLS-inspecting proxy):** set `DENO_CERT` to the path of a PEM file holding
+  your root CA bundle, or set `DENO_TLS_CA_STORE=system` to trust the operating system's certificate
+  store.
+
 ## 7. Where to run it
 
 **Supported.** Your own operating system account on a machine you control. Run it by hand, or as a
@@ -138,8 +148,11 @@ The permissions are fixed when the binary is built, and it cannot ask for more:
   the data and state folders and `--state-dir` differ on every machine, so no path can be fixed at
   build time. The CLI itself reads only the CSV you name and its own data and state folders, and
   writes only to those folders (or the folder you give with `--state-dir`).
-- **Environment:** only the variables it uses to find your home and app-data folders (`HOME`,
-  `USERPROFILE`, `LOCALAPPDATA`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`).
+- **Environment:** the CLI's own code can read only the six variables it uses to find your home and
+  app-data folders (`HOME`, `USERPROFILE`, `LOCALAPPDATA`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
+  `XDG_CONFIG_HOME`). During `sync`, the embedded Deno runtime also reads standard proxy and TLS
+  variables (`HTTPS_PROXY`, `https_proxy`, `ALL_PROXY`, `NO_PROXY`, `DENO_CERT`, `DENO_TLS_CA_STORE`)
+  so corporate proxies and custom CA certificates work.
 - It cannot start other programs or load native libraries.
 
 The CLI never downloads or installs an update. When a newer version is out it prints a notice; you
