@@ -450,6 +450,35 @@ export function proxyIndexUrl(base: string): string {
 
 type IndexMeta = { ok: true; seq: number; generated_at: string } | { ok: false; reason: string };
 
+async function readBodyCapped(res: Response, maxBytes: number): Promise<FetchResult> {
+  if (!res.body) return { ok: true, body: "" };
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, reason: "body too large" };
+      }
+      chunks.push(value);
+    }
+  } catch (e) {
+    await reader.cancel().catch(() => {});
+    return { ok: false, reason: sanitize(e instanceof Error ? e.message : String(e)) };
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return { ok: true, body: new TextDecoder("utf-8").decode(out) };
+}
+
 async function fetchIndexMeta(url: string, f: FetchLike, timeoutMs: number): Promise<IndexMeta> {
   try {
     const res = await f(url, {
@@ -458,12 +487,15 @@ async function fetchIndexMeta(url: string, f: FetchLike, timeoutMs: number): Pro
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    const body = await res.text();
-    if (res.status !== 200) return { ok: false, reason: `HTTP ${res.status}` };
-    if (Buffer.byteLength(body) > MAX_INDEX_BYTES) return { ok: false, reason: "body too large" };
+    if (res.status !== 200) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: false, reason: `HTTP ${res.status}` };
+    }
+    const read = await readBodyCapped(res, MAX_INDEX_BYTES);
+    if (!read.ok) return read;
     let parsed: unknown;
     try {
-      parsed = JSON.parse(body);
+      parsed = JSON.parse(read.body);
     } catch {
       return { ok: false, reason: "not JSON" };
     }
@@ -515,10 +547,11 @@ export function sanitize(text: string, max: number = MAX_EXCERPT): string {
 export async function fetchStatus(url: string, f: FetchLike, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<FetchResult> {
   try {
     const res = await f(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
-    const body = await res.text();
-    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
-    if (Buffer.byteLength(body) > MAX_BODY_BYTES) return { ok: false, reason: "body too large" };
-    return { ok: true, body };
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: false, reason: `HTTP ${res.status}` };
+    }
+    return await readBodyCapped(res, MAX_BODY_BYTES);
   } catch (e) {
     return { ok: false, reason: sanitize(e instanceof Error ? e.message : String(e)) };
   }
