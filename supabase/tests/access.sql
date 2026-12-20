@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(86);
+select plan(88);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -572,6 +572,14 @@ select is_empty($$
      and p.prosecdef
      and not coalesce(p.proconfig, '{}'::text[]) @> array['search_path=""']
 $$, 'every SECURITY DEFINER function in public and ops pins search_path = ''''');
+
+-- ------------------------------------------------------------ U6.11 texts source (0029, spec test 13)
+
+select is(pg_temp.attempt('anon', $q$select public.publish_texts_source()$q$),
+  '42501', 'U6.11 anon calling publish_texts_source fails with 42501');
+
+select is(pg_temp.attempt('authenticated', $q$select public.publish_texts_source()$q$),
+  '42501', 'U6.11 authenticated calling publish_texts_source fails with 42501');
 
 select * from finish();
 rollback;

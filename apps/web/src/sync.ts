@@ -6,10 +6,10 @@
 // results unverified; an index, catalog, signals
 // or safe-versions file that fails makes every result unverified (rule 2). Fetched data is parsed as
 // JSON only and never inserted as markup (rule 5).
-import { DATA_HOST } from "./config.ts";
+import { DATA_BASE } from "./config.ts";
 
-// The public bucket on the data host (D-50, migration 0018).
-export const DEFAULT_BASE_URL = `${DATA_HOST}/storage/v1/object/public/published/`;
+// Same-origin proxy path to the public bucket (D-50, 2026-12-19; netlify.toml).
+export const DEFAULT_BASE_URL = DATA_BASE;
 
 // The CLI's limits (packages/cli/src/sync.ts).
 export const MAX_INDEX_BYTES = 1024 * 1024;
