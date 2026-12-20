@@ -1041,4 +1041,31 @@ test("dependabot exemption: rejects lockfileVersion change, mixed commits, and n
   const r3 = runDep(chmodRepo.repo, chmodRepo.base, git(chmodRepo.repo, "rev-parse", "HEAD"), BOT_NAME, true);
   assert.equal(r3.status, 1, out(r3));
   assert.match(out(r3), /disallowed path or status/);
+
+  const inBundle = makeDepRepo();
+  const ibLock = JSON.parse(baseLock());
+  ibLock.packages["node_modules/evil"] = { version: "1.0.0", inBundle: true, resolved: "https://evil.example/x.tgz" };
+  put(inBundle.repo, "package-lock.json", JSON.stringify(ibLock, null, 2));
+  botCommit(inBundle.repo, "build(deps): inBundle bypass");
+  const r4 = runDep(inBundle.repo, inBundle.base, git(inBundle.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r4.status, 1, out(r4));
+  assert.match(out(r4), /lockfile adds inBundle entry/);
+
+  const rootTamper = makeDepRepo();
+  const rtLock = JSON.parse(baseLock());
+  rtLock.packages[""].scripts = { postinstall: "true" };
+  put(rootTamper.repo, "package-lock.json", JSON.stringify(rtLock, null, 2));
+  botCommit(rootTamper.repo, "build(deps): root lockfile scripts");
+  const r5 = runDep(rootTamper.repo, rootTamper.base, git(rootTamper.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r5.status, 1, out(r5));
+  assert.match(out(r5), /non-dependency field changed in lockfile workspace "<root>"/);
+
+  const delWs = makeDepRepo();
+  const dwLock = JSON.parse(baseLock());
+  delete dwLock.packages["apps/web"];
+  put(delWs.repo, "package-lock.json", JSON.stringify(dwLock, null, 2));
+  botCommit(delWs.repo, "build(deps): delete workspace entry");
+  const r6 = runDep(delWs.repo, delWs.base, git(delWs.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r6.status, 1, out(r6));
+  assert.match(out(r6), /lockfile deletes workspace entry/);
 });
