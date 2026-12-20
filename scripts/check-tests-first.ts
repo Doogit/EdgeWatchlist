@@ -342,7 +342,7 @@ const DEPENDABOT_PATH_RE = /^(package(-lock)?\.json|scripts\/package\.json|(apps
 const WORKSPACE_KEY_RE = /^(scripts|(apps|packages)\/[A-Za-z0-9._-]+)$/;
 const DEP_SECTIONS = new Set(["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]);
 const STRICT_SEMVER_RE = /^(?:[~^]|>=?|<=?)?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
-const SHA512_RE = /^sha512-[A-Za-z0-9+/]+={0,2}$/;
+const SHA512_RE = /^sha512-[A-Za-z0-9+/]{86}==$/;
 const JSON_PRIMITIVE_RE = /(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/y;
 const MAX_JSON_DEPTH = 128;
 
@@ -498,6 +498,11 @@ function validateDependabotLockfile(oldText: string, newText: string): string | 
     if (canonicalJson(oldDoc[key]) !== canonicalJson(newDoc[key])) return `lockfile top-level field changed (${key})`;
   }
   if (!isPlainObject(oldDoc.packages) || !isPlainObject(newDoc.packages)) return "lockfile missing packages map";
+  for (const key of Object.keys(oldDoc.packages)) {
+    if (isWorkspaceKey(key) && !Object.hasOwn(newDoc.packages, key)) {
+      return `lockfile deletes workspace entry: ${key || "<root>"}`;
+    }
+  }
   for (const key of Object.keys(newDoc.packages)) {
     const oldEntry = oldDoc.packages[key];
     const newEntry = newDoc.packages[key];
@@ -512,8 +517,13 @@ function validateDependabotLockfile(oldText: string, newText: string): string | 
     if (oldEntry !== undefined && canonicalJson(oldEntry) === canonicalJson(newEntry)) continue;
     if (!isPlainObject(newEntry)) return `lockfile invalid package entry: ${key}`;
     const oldObj = isPlainObject(oldEntry) ? oldEntry : undefined;
-    if (newEntry.link === true && oldObj?.link !== true) return `lockfile adds link entry: ${key}`;
-    if (newEntry.link !== true && newEntry.inBundle !== true) {
+    if (newEntry.link === true) {
+      if (oldObj?.link !== true) return `lockfile adds link entry: ${key}`;
+      if (newEntry.resolved !== oldObj.resolved) return `lockfile changes link target: ${key}`;
+      continue;
+    }
+    if (newEntry.inBundle === true && oldObj?.inBundle !== true) return `lockfile adds inBundle entry: ${key}`;
+    if (newEntry.inBundle !== true) {
       if (typeof newEntry.resolved !== "string" || !newEntry.resolved.startsWith("https://registry.npmjs.org/")) {
         return `lockfile off-registry or missing resolved URL: ${key}`;
       }
