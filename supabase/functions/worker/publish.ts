@@ -9,6 +9,7 @@
 //   publish_signals {}               the signals file
 //   publish_catalog {}               the catalog file
 //   publish_safe_versions {product}  one buildSafeVersionTable call; stores the rows; writes the safe-versions file
+//   publish_texts {}                 the site-only CVE texts file (v1/texts.<sha16>.json; U6.11, D-53)
 //   publish_index {}                 v1/index.json, always last, naming the newest file of each (kind, name); none
 //                                    until catalog, signals and safe-versions are each current
 //   collect_old_files {}             deletes data files no live or recent index names
@@ -24,7 +25,7 @@ import {
 } from "../../../packages/matcher/src/safe-versions.ts";
 import type { NormalizedEntry, Rule } from "../../../packages/matcher/src/types.ts";
 import { RULES_FORMAT } from "../../../packages/matcher/src/version.ts";
-import type { Ref } from "../ingest-cves/parse.ts";
+import { extractCnaTexts, type Ref } from "../ingest-cves/parse.ts";
 import type { Handler, Job, RunLock } from "./loop.ts";
 
 // ------------------------------------------------------------------ contract types
@@ -118,6 +119,11 @@ export interface SignalRow {
   ssvc_technical_impact: string | null;
 }
 
+export interface TextSourceRow {
+  cve_id: string;
+  cna: unknown;
+}
+
 /** A catalog lifecycle row (D-67; products.trains, 0020). Display only, never a verdict input. */
 export interface TrainRow {
   train: string;
@@ -174,6 +180,7 @@ export interface PublishDb {
   /** The records of part `part` of `parts` (0025 publish_vendor_source); the defaults give every record. */
   loadVendor(slug: string, part?: number, parts?: number): Promise<VendorSource | null>;
   loadSignals(): Promise<SignalRow[]>;
+  loadTexts(): Promise<TextSourceRow[]>;
   loadCatalog(): Promise<CatalogSource>;
   loadSafeVersionSource(product: string): Promise<SafeVersionSource | null>;
   saveSafeVersionRows(product: string, rows: PublishedSafeVersionRow[]): Promise<void>;
@@ -216,15 +223,16 @@ export const PUBLISH_KINDS: readonly string[] = [
   "publish_signals",
   "publish_catalog",
   "publish_safe_versions",
+  "publish_texts",
   "publish_index",
   "collect_old_files",
 ];
 
 /**
- * Kinds after which a worker run claims nothing more (index.ts stopAfter): one product's safe-version table or one
- * large vendor file (or vendor part) can take most of the 2 s CPU limit on its own.
+ * Kinds after which a worker run claims nothing more (index.ts stopAfter): one product's safe-version table, one
+ * large vendor file (or vendor part), or the full texts file can take most of the 2 s CPU limit on its own.
  */
-export const HEAVY_KINDS: readonly string[] = ["publish_vendor", "publish_vendor_part", "publish_safe_versions"];
+export const HEAVY_KINDS: readonly string[] = ["publish_vendor", "publish_vendor_part", "publish_safe_versions", "publish_texts"];
 /**
  * Kinds a run claims only when no other handled kind is pending (index.ts claimLast). A vendor publish queues one
  * safe-versions job per product (cisco has 29) and a run handles one, so in queue order they would hold the index
@@ -249,7 +257,9 @@ export const PUBLISH_LOCK_TTL_SECONDS = 450;
 export const DATA_CACHE_CONTROL = "public, max-age=31536000, immutable";
 export const INDEX_CACHE_CONTROL = "public, max-age=60";
 export const SCHEMA_VERSION = "1.0";
-/** catalog 1.1 and safe-versions 1.1 add the end-of-life fields (U3.11, D-67); index and signals stay 1.0. */
+/** texts 1.0 (U6.11, D-53): site-only plain-text CNA fields. */
+export const TEXTS_SCHEMA_VERSION = "1.0";
+/** catalog 1.1 and safe-versions 1.1 add the end-of-life fields (U3.11, D-67); signals stays 1.0. */
 export const CATALOG_SCHEMA_VERSION = "1.1";
 export const SAFE_VERSIONS_SCHEMA_VERSION = "1.1";
 /** vendor-part 1.0 (U3.12): the vendor 1.1 body (vendorFileBody) plus `part {n, of}`. index 1.1 adds `vendor`, `part`, `parts` to part entries. */
@@ -269,9 +279,9 @@ export const ATTRIBUTION =
 export const INDEX_PATH = "v1/index.json";
 /** 70% of the bucket's 10 MiB file_size_limit (0018): a data file past it logs a warning, never a failure. */
 export const SIZE_WARN_BYTES = Math.floor(0.7 * 10 * 1024 * 1024);
-/** Data files the CLI fetches (ARCHITECTURE 4.1); collect_old_files deletes nothing else. */
+/** Data files published under v1/ (ARCHITECTURE 4.1); collect_old_files deletes nothing else. */
 export const DATA_PATH =
-  /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+  /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions|texts)\.[0-9a-f]{16}\.json$/;
 /** A vendor-part file's name, <slug>.p<n> (0025 ops.publish_files). */
 const PART_NAME = /^([a-z0-9-]+)\.p([1-9][0-9]?)$/;
 /** The kinds every index names exactly once (ARCHITECTURE 4.1); publish_index waits until each is current. */
@@ -318,7 +328,7 @@ function cmpDotted(a: string, b: string): number {
   return 0;
 }
 
-const KIND_ORDER = ["catalog", "vendor", "vendor-part", "signals", "safe-versions"];
+const KIND_ORDER = ["catalog", "vendor", "vendor-part", "signals", "safe-versions", "texts"];
 // vendor-part files by vendor, then part number as a number (p2 before p10).
 function cmpFile(a: FileRef, b: FileRef): number {
   const ka = KIND_ORDER.indexOf(a.kind);
@@ -550,6 +560,43 @@ export function safeVersionsFileBody(rows: PublishedSafeVersionRow[]): Obj {
   };
 }
 
+/**
+ * Page through publish_texts_source (0029) by cve_id keyset so no single RPC exceeds PostgREST's 8 s statement timeout.
+ * Guards against non-array responses and non-advancing cursors.
+ */
+export const TEXTS_PAGE_SIZE = 500;
+
+export async function loadAllTexts(
+  fetchPage: (after: string | undefined, limit: number) => Promise<TextSourceRow[]>,
+  pageSize = TEXTS_PAGE_SIZE,
+): Promise<TextSourceRow[]> {
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 5000) {
+    throw new Error(`loadAllTexts: pageSize must be an integer from 1 to 5000, got ${pageSize}`);
+  }
+  const out: TextSourceRow[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = await fetchPage(after, pageSize);
+    if (!Array.isArray(page)) throw new Error("publish_texts_source returned a non-array");
+    for (const row of page) {
+      if (typeof row?.cve_id !== "string" || (after !== undefined && row.cve_id <= after)) {
+        throw new Error(`publish_texts_source cursor did not advance (after=${after ?? "null"}, got=${String(row?.cve_id)})`);
+      }
+      after = row.cve_id;
+    }
+    out.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return out;
+}
+
+export function textsFileBody(rows: TextSourceRow[]): Obj {
+  const cves = [...rows]
+    .sort((a, b) => cmpCve(a.cve_id, b.cve_id))
+    .map((r) => ({ id: r.cve_id, ...extractCnaTexts(r.cna) }));
+  return { schema_version: TEXTS_SCHEMA_VERSION, coverage: COVERAGE, cves };
+}
+
 // A stored entry as the matcher's NormalizedEntry: the profile from the raw vendor string, as normalizeEntry
 // picks it; no platforms key when none are stored (product-wide).
 function toNormalized(e: StoredEntry): NormalizedEntry {
@@ -639,6 +686,7 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
     }
     await db.queue("publish_catalog", {}, "catalog");
     await db.queue("publish_signals", {}, "signals");
+    await db.queue("publish_texts", {}, "texts");
   }
 
   return {
@@ -691,6 +739,11 @@ export function makePublishHandlers(deps: PublishDeps): Record<string, Handler> 
     async publish_signals() {
       const current = await currentOf("signals", "signals");
       await writeData("signals", "signals", current, signalsFileBody(await db.loadSignals()));
+    },
+
+    async publish_texts() {
+      const current = await currentOf("texts", "texts");
+      await writeData("texts", "texts", current, textsFileBody(await db.loadTexts()));
     },
 
     async publish_catalog() {

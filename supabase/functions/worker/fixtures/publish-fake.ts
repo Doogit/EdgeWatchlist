@@ -36,7 +36,7 @@ export interface PublishStorage {
 
 // One published data file, as index.json lists it (ARCHITECTURE 4.1).
 export interface FileRef {
-  kind: string; // "vendor" | "catalog" | "signals" | "safe-versions"
+  kind: string; // "vendor" | "vendor-part" | "catalog" | "signals" | "safe-versions" | "texts"
   name: string; // vendor slug for kind "vendor"; else the kind
   path: string; // v1/vendors/<slug>.<sha16>.json or v1/<kind>.<sha16>.json
   sha256: string; // 64 hex, of the exact bytes uploaded
@@ -150,6 +150,11 @@ export interface SafeVersionSource {
   trains?: TrainRow[] | null; // the product's catalog lifecycle rows (U3.11, 0023); null when not recorded
 }
 
+export interface TextSourceRow {
+  cve_id: string;
+  cna: unknown;
+}
+
 export interface PublishDb {
   loadVendor(slug: string, part?: number, parts?: number): Promise<VendorSource | null>;
   loadSignals(): Promise<SignalRow[]>;
@@ -157,6 +162,7 @@ export interface PublishDb {
   loadSafeVersionSource(product: string): Promise<SafeVersionSource | null>;
   saveSafeVersionRows(product: string, rows: SafeVersionRow[]): Promise<void>;
   loadSafeVersionRows(): Promise<SafeVersionRow[]>; // every product's stored rows
+  loadTexts(): Promise<TextSourceRow[]>;
   currentFiles(): Promise<FileRef[]>; // the newest written file per (kind, name)
   // Call only after the upload succeeded. A compare-and-set (0019 publish_file_set, review r3): with
   // expectedSha256 (the current sha read before the source, null when there was none) it fails when another job
@@ -514,6 +520,48 @@ export function makeWorld(
       };
       return Promise.resolve(rev([...w.signals.values()].filter((s) => held(s.cve_id)).map((s) => ({ ...s }))));
     },
+    // 0029 publish_texts_source() + ops.publish_cna_texts(): published records with a catalog-vendor CNA entry,
+    // projecting only { descriptions, solutions, workarounds, configurations } with supportingMedia/extra keys stripped.
+    loadTexts() {
+      const projectTextList = (arr: unknown, cap: number): unknown[] => {
+        if (!Array.isArray(arr)) return [];
+        return arr.slice(0, 1001).map((x) => {
+          if (typeof x !== "object" || x === null || Array.isArray(x)) return null;
+          const o = x as Record<string, unknown>;
+          if (typeof o.value !== "string") return null;
+          const lang = !("lang" in o) || o.lang === null || o.lang === undefined
+            ? null
+            : typeof o.lang === "string"
+            ? o.lang.trim().slice(0, 64)
+            : false;
+          let value: string;
+          if (o.value.trim() === "") value = "";
+          else if (o.value.length <= cap + 2) value = o.value;
+          else {
+            const head = o.value.slice(0, cap + 2);
+            value = head.trim() !== "" ? head : `${o.value.slice(0, cap)}xx`;
+          }
+          return { lang, value };
+        });
+      };
+      const rows: TextSourceRow[] = [...records.values()]
+        .filter((s) => s.cve.state === "published" && s.entries.some((e) => e.container === "cna" && e.vendor_id !== null))
+        .map((s) => {
+          const containers = (s.cve.raw as { containers?: { cna?: unknown } } | null | undefined)?.containers;
+          const rawCna = containers?.cna;
+          const cnaObj = (typeof rawCna === "object" && rawCna !== null && !Array.isArray(rawCna) ? rawCna : {}) as Record<string, unknown>;
+          return {
+            cve_id: s.cve.cve_id,
+            cna: {
+              descriptions: projectTextList(cnaObj.descriptions, 10_000),
+              solutions: projectTextList(cnaObj.solutions, 4_096),
+              workarounds: projectTextList(cnaObj.workarounds, 4_096),
+              configurations: projectTextList(cnaObj.configurations, 4_096),
+            },
+          };
+        });
+      return Promise.resolve(rev(rows));
+    },
     loadCatalog() {
       return Promise.resolve({
         vendors: catalogFiles.map((f) => ({
@@ -746,4 +794,9 @@ export function queueVendor(w: World, slug: string): FakeJob {
 /** The publish_signals job ingest-kev / ingest-epss queue (0010): payload {}, dedup key signals. */
 export function queueSignals(w: World): FakeJob {
   return w.addJob("publish_signals", {}, "signals");
+}
+
+/** The publish_texts job (0029, U6.11): payload {}, dedup key texts. */
+export function queueTexts(w: World): FakeJob {
+  return w.addJob("publish_texts", {}, "texts");
 }
