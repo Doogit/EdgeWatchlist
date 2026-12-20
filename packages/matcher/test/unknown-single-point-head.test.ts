@@ -36,3 +36,17 @@ test("(-) unknown two-part single point opens no head without default unaffected
   assert.equal(verdictOf(entry([point("8.4")], "affected"), "8.4.5"), "affected");
   assert.equal(verdictOf({ vendor: "ExampleCo", product: "Widget", versions: [point("8.4")] }, "8.4.5"), "not_listed");
 });
+
+test("(-) unknown 'CE' single point beside an every-version unaffected row for 'Plus' (default unknown) opens no head: 2.9 CE is not_listed", () => {
+  const e: CnaAffected = {
+    vendor: "Netgate",
+    product: "pfSense",
+    defaultStatus: "unknown",
+    versions: [
+      { version: "2.8 CE", lessThanOrEqual: "2.8 CE", status: "unknown", versionType: "custom" },
+      { version: "0.0.0 Plus", lessThan: "*", status: "unaffected", versionType: "custom" },
+    ],
+  };
+  assert.equal(verdictOf(e, "2.9 CE"), "not_listed");
+  assert.equal(verdictOf(e, "2.8.1 CE"), "not_listed");
+});
