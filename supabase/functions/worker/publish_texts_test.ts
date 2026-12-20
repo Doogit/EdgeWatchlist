@@ -349,6 +349,24 @@ Deno.test("U6.11 loadAllTexts paginates keyset pages, handles exact multiples, a
   }
   assert(stalled, "stalled cursor must throw");
 
+  let missingLast = false;
+  try {
+    await publish.loadAllTexts(() => Promise.resolve([row("CVE-2026-0001"), {} as unknown as TextSourceRow]), 2);
+  } catch (e) {
+    missingLast = String(e).includes("cursor did not advance");
+  }
+  assert(missingLast, "missing cve_id on page 1 must throw");
+
+  for (const bad of [0, 5001, 1.5]) {
+    let rejected = false;
+    try {
+      await publish.loadAllTexts(() => Promise.resolve([]), bad);
+    } catch (e) {
+      rejected = String(e).includes("pageSize");
+    }
+    assert(rejected, `invalid pageSize ${bad} must throw`);
+  }
+
   let nonArray = false;
   try {
     await publish.loadAllTexts(() => Promise.resolve(null as unknown as TextSourceRow[]), 2);
