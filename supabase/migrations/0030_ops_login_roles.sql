@@ -8,7 +8,7 @@
 -- 2. public.ops_status.custom_login_roles: integer NOT NULL (no default; added nullable, populated by refresh_status(),
 --    then set NOT NULL), check >= 0. Counts pg_catalog.pg_roles rows with rolcanlogin outside ops.allowed_login_roles().
 --    No role names are stored or returned.
--- 3. ops.refresh_status() is 0028's definition plus custom_login_roles.
+-- 3. ops.refresh_status() is 0029's definition plus custom_login_roles.
 --
 -- Deploy order: apply 0030 before deploying ops-status 1.6 (handler.ts selects explicit column names and returns 503 if
 -- a column is missing). Applying 0030 first leaves ops-status 1.5 serving 1.5 until 1.6 deploys.
@@ -33,7 +33,7 @@ revoke all on function ops.allowed_login_roles() from public, anon, authenticate
 
 alter table public.ops_status add column custom_login_roles integer;
 
--- 0028's definition plus custom_login_roles above. Nothing else changes.
+-- 0029's definition plus custom_login_roles above. Nothing else changes.
 create or replace function ops.refresh_status() returns void
 language sql security definer set search_path = '' as $$
   insert into public.ops_status (id, generated_at, cvelist_last_ok_at, kev_last_ok_at, epss_last_ok_at, failed_jobs, function_failures,
@@ -56,10 +56,10 @@ language sql security definer set search_path = '' as $$
     (select last_ok_at from ops.alias_reconcile_state where id = 1),
     (select count(*) from public.jobs where status = 'pending' and kind not in (
        'renormalize_cve', 'publish_vendor', 'publish_vendor_part', 'publish_signals', 'publish_catalog', 'publish_index',
-       'publish_safe_versions', 'collect_old_files')),
+       'publish_safe_versions', 'publish_texts', 'collect_old_files')),
     (select pg_catalog.min(created_at) from public.jobs where status = 'pending' and kind not in (
        'renormalize_cve', 'publish_vendor', 'publish_vendor_part', 'publish_signals', 'publish_catalog', 'publish_index',
-       'publish_safe_versions', 'collect_old_files')),
+       'publish_safe_versions', 'publish_texts', 'collect_old_files')),
     (select case when r.lag ~ '^[0-9]{1,9}(\.[0-9]+)?$' then pg_catalog.round(r.lag::numeric)::integer end
        from (select case when pg_catalog.jsonb_typeof(stats->'lag_seconds') = 'number' then stats->>'lag_seconds' end as lag
                from public.ingest_runs
