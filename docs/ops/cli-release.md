@@ -19,13 +19,14 @@ Because `creation` is active on `refs/tags/v*` with no bypass actors, every push
 1. Confirm `packages/cli/src/version.ts` (`CLI_VERSION`) matches the `X.Y.Z` version to ship and is on `main`.
 2. In repository settings, temporarily add the maintainer (Repository admin) as a bypass actor on the `release-tags` ruleset.
 3. Push the tag `vX.Y.Z` pointing to the target commit on `main`.
-4. `.github/workflows/release.yml` runs:
+4. Remove the temporary bypass actor from `release-tags` immediately after the tag push succeeds (`.github/workflows/release.yml` calls `gh release create --verify-tag` and never creates, updates or deletes the tag ref) so `creation`, `update` and `deletion` stay blocked at rest.
+5. `.github/workflows/release.yml` runs:
    - `check-tag`: verifies the tag matches `^v[0-9]+\.[0-9]+\.[0-9]+$` and is an ancestor of `origin/main`.
    - `build`: downloads pinned Deno 2.8.1 and `denort` runtimes (SHA-256 verified), compiles all four targets twice, writes `SHA256SUMS`, and scans each binary for service-role key shapes.
    - `smoke`: runs each binary on its own OS runner and verifies `--version` equals `edge-watchlist X.Y.Z` (matching the tag).
-   - `publish`: attests `SHA256SUMS` with `actions/attest-build-provenance`, verifies every binary with `gh attestation verify --deny-self-hosted-runners`, and creates a draft GitHub release.
-5. Remove the temporary bypass actor from `release-tags` so `creation`, `update` and `deletion` stay blocked at rest.
+   - `publish`: attests the four binaries listed in `dist/SHA256SUMS` (`subject-checksums: dist/SHA256SUMS`) with `actions/attest-build-provenance`, verifies every binary with `gh attestation verify` (`--repo`, `--source-ref`, `--signer-workflow` pinned to `release.yml`, `--deny-self-hosted-runners`), and creates a draft GitHub release.
 6. Review the draft release and publish it.
+7. Redeploy the `worker` Edge Function from the tagged `main` commit if `CLI_VERSION` changed so `v1/index.json` advertises the new `latest_cli_version` for older CLIs' update notice (`supabase/functions/worker/index.ts`).
 
 ## 2. Compiled binary runtime environment check (Deno 2.8.1)
 
@@ -40,6 +41,6 @@ Tested 2026-12-20 on Deno 2.8.1 (`x86_64-pc-windows-msvc`) against both the comp
 | `DENO_DIR` | Ignored | No effect at runtime. |
 | `DENO_CERT` | Honoured lazily on `fetch` without `--allow-env` | Missing path fails `sync` with `Failed opening CA file`. Documented for corporate proxy CA bundles in `docs/cli-first-run.md`. |
 | `DENO_TLS_CA_STORE` | Honoured lazily on `fetch` without `--allow-env` (`system`, `mozilla`) | Unknown value fails `sync` with `Unknown certificate store`. Documented in `docs/cli-first-run.md`. |
-| `HTTPS_PROXY` (`https_proxy`, `ALL_PROXY`) and `NO_PROXY` | Honoured on `fetch` without `--allow-env` or `--allow-net` for the proxy host | `HTTPS_PROXY=http://127.0.0.1:1` attempts TCP connect to `127.0.0.1:1`; setting `NO_PROXY` to the data host bypasses the proxy. Documented in `docs/cli-first-run.md`. |
+| `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` (and lowercase equivalents on Unix) | Honoured on `fetch` without `--allow-env` or `--allow-net` for the proxy host | `HTTPS_PROXY=http://127.0.0.1:1` attempts TCP connect to `127.0.0.1:1`; setting `NO_PROXY` to the data host bypasses the proxy (Windows env var names are case-insensitive). Documented in `docs/cli-first-run.md`. |
 
 Re-run this check whenever the pinned Deno version in `.github/workflows/release.yml` changes.

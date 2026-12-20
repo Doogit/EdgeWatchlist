@@ -142,8 +142,9 @@ is described in `docs/csv-spec.md` (section 1, "agent mode", D-66).
 
 The permissions are fixed when the binary is built, and it cannot ask for more:
 
-- **Network:** only the project's published-data host, on HTTPS (port 443). Nothing else, and it never
-  sends your inventory, versions, client or device names anywhere.
+- **Network:** requests can target only the project's published-data host, on HTTPS (port 443) —
+  routed through your configured HTTPS proxy host and port when proxy environment variables are set.
+  Nothing else, and it never sends your inventory, versions, client or device names anywhere.
 - **Files:** the permission covers any file your user account can read or write, because the CSV,
   the data and state folders and `--state-dir` differ on every machine, so no path can be fixed at
   build time. The CLI itself reads only the CSV you name and its own data and state folders, and
@@ -151,8 +152,8 @@ The permissions are fixed when the binary is built, and it cannot ask for more:
 - **Environment:** the CLI's own code can read only the six variables it uses to find your home and
   app-data folders (`HOME`, `USERPROFILE`, `LOCALAPPDATA`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
   `XDG_CONFIG_HOME`). During `sync`, the embedded Deno runtime also reads standard proxy and TLS
-  variables (`HTTPS_PROXY`, `https_proxy`, `ALL_PROXY`, `NO_PROXY`, `DENO_CERT`, `DENO_TLS_CA_STORE`)
-  so corporate proxies and custom CA certificates work.
+  variables (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lowercase equivalents, `DENO_CERT`,
+  `DENO_TLS_CA_STORE`) so corporate proxies and custom CA certificates work.
 - It cannot start other programs or load native libraries.
 
 The CLI never downloads or installs an update. When a newer version is out it prints a notice; you
