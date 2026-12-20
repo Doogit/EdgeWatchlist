@@ -144,7 +144,10 @@ test("ops-check.ts: writes only validated failing rule IDs to OPS_CHECK_FAIL_RUL
       vendorsError: undefined,
       now: () => new Date("2026-12-18T12:00:00Z"),
       log: (l) => logs.push(l),
-      fetch: async () => new Response(JSON.stringify(status), { status: 200 }),
+      fetch: async (url) =>
+        url.endsWith("/v1/index.json")
+          ? new Response(JSON.stringify({ schema_version: "1.1", generated_at: "2026-12-18T11:59:00Z", seq: 10, files: [] }), { status: 200 })
+          : new Response(JSON.stringify(status), { status: 200 }),
     });
     assert.equal(code, 1);
     assert.ok(existsSync(outFile), "OPS_CHECK_FAIL_RULES_FILE was written on failure");
@@ -198,7 +201,10 @@ test("ops-check.ts: does not write OPS_CHECK_FAIL_RULES_FILE when every rule pas
       vendorsError: undefined,
       now: () => new Date("2026-12-18T12:00:00Z"),
       log: (l) => logsOk.push(l),
-      fetch: async () => new Response(JSON.stringify(okStatus), { status: 200 }),
+      fetch: async (url) =>
+        url.endsWith("/v1/index.json")
+          ? new Response(JSON.stringify({ schema_version: "1.1", generated_at: "2026-12-18T11:59:00Z", seq: 10, files: [] }), { status: 200 })
+          : new Response(JSON.stringify(okStatus), { status: 200 }),
     });
     assert.equal(codeOk, 0);
     assert.throws(() => readFileSync(okFile, "utf8"), "no file written on pass");
