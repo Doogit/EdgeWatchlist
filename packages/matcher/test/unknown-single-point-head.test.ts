@@ -31,3 +31,8 @@ test("unknown two-part single point under an every-version unaffected row (defau
   const row: CnaVersion = { version: "0", lessThan: "*", status: "unaffected", versionType: "semver" };
   assert.equal(verdictOf(entry([point("8.4"), row], "unknown"), "8.4.5"), "unverified");
 });
+
+test("(-) unknown two-part single point opens no head without default unaffected or an every-version row: 8.4.5 is unchanged", () => {
+  assert.equal(verdictOf(entry([point("8.4")], "affected"), "8.4.5"), "affected");
+  assert.equal(verdictOf({ vendor: "ExampleCo", product: "Widget", versions: [point("8.4")] }, "8.4.5"), "not_listed");
+});
