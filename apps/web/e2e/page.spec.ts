@@ -2,7 +2,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DATA_HOST, expect, test } from "./guard.ts";
+import { expect, test } from "./guard.ts";
 import { parseCsp, readRootHeaders } from "./headers.ts";
 
 const dist = resolve(process.env.E2E_DIST ?? fileURLToPath(new URL("../dist", import.meta.url)));
@@ -16,7 +16,8 @@ test("1. CSP and referrer policy are served exactly as built", async ({ request 
     expect(res.headers()["content-security-policy"], path).toBe(built.get("content-security-policy"));
     const csp = parseCsp(res.headers()["content-security-policy"] ?? "");
     expect(csp.get("script-src")).toEqual(["'self'"]);
-    expect(csp.get("connect-src")).toEqual([DATA_HOST]);
+    expect(csp.get("connect-src")).toEqual(["'self'"]);
+    expect(res.headers()["content-security-policy"]).not.toContain("supabase.co");
     expect(csp.get("default-src")).toEqual(["'none'"]);
     expect(res.headers()["referrer-policy"]).toBe("no-referrer");
   }
@@ -29,7 +30,7 @@ test("2. every request the page makes passes the route guard", async ({ page, gu
   await expect(page.getByRole("heading", { name: "Edge Watchlist" })).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(reqs.length).toBeGreaterThan(0);
-  for (const u of reqs.filter((x) => !x.startsWith("data:") && !x.startsWith("blob:"))) expect([new URL(baseURL as string).origin, DATA_HOST]).toContain(new URL(u).origin);
+  for (const u of reqs.filter((x) => !x.startsWith("data:") && !x.startsWith("blob:"))) expect(new URL(u).origin).toBe(new URL(baseURL as string).origin);
   expect(guard).toEqual([]);
 });
 

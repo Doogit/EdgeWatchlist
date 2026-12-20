@@ -1,18 +1,17 @@
-// Shared route guard (U6.6a). Every spec imports `test` from here, so every request Playwright can route is
-// checked: it must be a GET, to the page's own origin or the data host, and must not carry CANARY.
-// A request that CSP blocks first (such as a same-origin POST) never reaches this guard: a spec that reads
+// Shared route guard (U6.6a, U4.21). Every spec imports `test` from here, so every request Playwright can route is
+// checked: it must be a GET to the page's own origin (including same-origin /data/v1/...), and must not carry CANARY.
+// A request that CSP blocks first (such as a cross-origin fetch) never reaches this guard: a spec that reads
 // consoleErrors catches it through the CSP console error. WebSockets are checked with routeWebSocket.
 // Not routed, so not seen by the checks above: preconnect, dns-prefetch and WebRTC ICE servers. hiddenChannels()
 // covers them by looking at the DOM and at recorded RTCPeerConnection constructions instead.
-// Data-host requests are answered from a local fixture and never leave the machine. Any other request
+// Same-origin /data/ requests are answered from a local fixture and never leave the machine. Any other request
 // is aborted and fails the test. U6.6b puts CANARY in the sample inventory it types into the page.
 import { readFileSync } from "node:fs";
 import { type ConsoleMessage, test as base, expect } from "@playwright/test";
-import { DATA_HOST } from "../src/config.ts";
-import { STORAGE_PREFIX } from "./dataset.ts";
+import { DATA_PREFIX } from "./dataset.ts";
 
 export const CANARY = "CANARY-9f3a7c1e-inventory-marker";
-export { DATA_HOST, expect };
+export { DATA_PREFIX, expect };
 
 const fixture = readFileSync(new URL("./fixtures/index.json", import.meta.url), "utf8");
 
@@ -48,9 +47,9 @@ export function violation(
   headers: Record<string, string> = {},
 ): string | null {
   if (method !== "GET") return `${method} ${url} (not a GET)`;
-  const origin = new URL(url).origin;
-  if (origin !== pageOrigin && origin !== DATA_HOST) return `${method} ${url} (origin ${origin} is not the page or the data host)`;
-  if (origin === DATA_HOST && new URL(url).search) return `${method} ${url} (data-host fetches are whole files, no query)`;
+  const u = new URL(url);
+  if (u.origin !== pageOrigin) return `${method} ${url} (origin ${u.origin} is not the page origin)`;
+  if (u.pathname.startsWith(DATA_PREFIX) && u.search) return `${method} ${url} (data fetches are whole files, no query)`;
   const parts = [url, body ?? "", ...Object.entries(headers).flat()];
   if (parts.some(carriesCanary)) return `${method} ${url} (carries the canary)`;
   return null;
@@ -163,20 +162,20 @@ export const test = base.extend<Fixtures>({
           seen.push(v);
           return route.abort("blockedbyclient");
         }
-        if (new URL(r.url()).origin === DATA_HOST) {
-          if (!new URL(r.url()).pathname.startsWith(STORAGE_PREFIX)) {
-            seen.push(`${r.method()} ${r.url()} (data-host path is not under the published-files prefix)`);
+        const u = new URL(r.url());
+        if (u.origin === pageOrigin && u.pathname.startsWith(DATA_PREFIX)) {
+          if (!u.pathname.startsWith(`${DATA_PREFIX}v1/`)) {
+            seen.push(`${r.method()} ${r.url()} (data path is not under ${DATA_PREFIX}v1/)`);
             return route.abort("blockedbyclient");
           }
           if (dataFiles) {
-            const hit = dataFiles.get(new URL(r.url()).pathname.slice(STORAGE_PREFIX.length));
-            if (!hit) return route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "not found" });
-            return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(hit) });
+            const hit = dataFiles.get(u.pathname.slice(DATA_PREFIX.length));
+            if (!hit) return route.fulfill({ status: 404, body: "not found" });
+            return route.fulfill({ status: 200, contentType: "application/json", body: Buffer.from(hit) });
           }
           return route.fulfill({
             status: 200,
             contentType: "application/json",
-            headers: { "access-control-allow-origin": "*" },
             body: fixture,
           });
         }

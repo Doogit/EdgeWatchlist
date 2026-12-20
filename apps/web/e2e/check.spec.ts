@@ -1,7 +1,7 @@
 // U6.6a expected behaviour 6-7: the /check page, with the data host served from a real-shaped data set.
 // The page uses hash routes, so /#/check is the one built index.html (no server fallback is needed).
 import { type DeviceRow, SAMPLE, cliDevices, publishedFiles } from "./dataset.ts";
-import { CANARY, expect, hiddenChannels, test } from "./guard.ts";
+import { CANARY, DATA_PREFIX, expect, hiddenChannels, test } from "./guard.ts";
 
 const INGEST_AT = new Date().toISOString();
 const files = publishedFiles(INGEST_AT);
@@ -20,8 +20,17 @@ async function openList(page: import("@playwright/test").Page) {
   await expect(page.getByRole("heading", { name: "Results" })).toBeVisible();
 }
 
-test("6. the sample inventory renders verdicts on /check; the canary never leaves the page", async ({ page, guard, consoleErrors }) => {
+test("6. the sample inventory renders verdicts on /check; sync fetches only same-origin /data/v1/... and the canary never leaves the page", async ({ page, guard, consoleErrors, baseURL }) => {
+  const reqs: string[] = [];
+  page.on("request", (r) => reqs.push(r.url()));
   await openList(page);
+  const origin = new URL(baseURL as string).origin;
+  const httpReqs = reqs.filter((u) => !u.startsWith("data:") && !u.startsWith("blob:"));
+  for (const u of httpReqs) expect(new URL(u).origin, u).toBe(origin);
+  const dataReqs = httpReqs.filter((u) => new URL(u).pathname.startsWith(DATA_PREFIX));
+  expect(dataReqs).toContain(`${origin}${DATA_PREFIX}v1/index.json`);
+  expect(dataReqs.length).toBeGreaterThan(1);
+  for (const u of dataReqs) expect(new URL(u).pathname, u).toMatch(/^\/data\/v1\//);
   await expect(page.locator("section")).toHaveCount(rows.length);
   await expect(page.getByText(`${CANARY}-0: `, { exact: false }).first()).toBeVisible(); // the canary is shown, locally
   // Typed paths: the add form's name and version, and a row's inline version edit.

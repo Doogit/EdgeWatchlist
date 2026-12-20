@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { DATA_HOST } from "../src/config.ts";
+import * as config from "../src/config.ts";
 import {
   DEFAULT_BASE_URL,
   MAX_DATA_BYTES,
@@ -414,9 +414,9 @@ test("outside a secure context (no crypto.subtle) the sync fails with a reason a
   }
 });
 
-test("the default base URL is the public bucket on the one CSP origin", () => {
-  assert.equal(DEFAULT_BASE_URL, `${DATA_HOST}/storage/v1/object/public/published/`);
-  assert.equal(new URL(DEFAULT_BASE_URL).origin, DATA_HOST);
+test("the default base URL is same-origin /data/", () => {
+  assert.equal(DEFAULT_BASE_URL, "/data/");
+  assert.equal(DEFAULT_BASE_URL, (config as Record<string, unknown>).DATA_BASE);
 });
 
 test("a last ingest time more than 24 hours ahead loads with a warning", async () => {
