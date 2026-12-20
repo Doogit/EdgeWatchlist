@@ -520,10 +520,12 @@ function validateDependabotLockfile(oldText: string, newText: string): string | 
     if (newEntry.link === true) {
       if (oldObj?.link !== true) return `lockfile adds link entry: ${key}`;
       if (newEntry.resolved !== oldObj.resolved) return `lockfile changes link target: ${key}`;
-      continue;
-    }
-    if (newEntry.inBundle === true && oldObj?.inBundle !== true) return `lockfile adds inBundle entry: ${key}`;
-    if (newEntry.inBundle !== true) {
+    } else if (newEntry.inBundle === true) {
+      if (oldObj?.inBundle !== true) return `lockfile adds inBundle entry: ${key}`;
+      if (newEntry.resolved !== oldObj.resolved || newEntry.integrity !== oldObj.integrity) {
+        return `lockfile modifies inBundle entry: ${key}`;
+      }
+    } else {
       if (typeof newEntry.resolved !== "string" || !newEntry.resolved.startsWith("https://registry.npmjs.org/")) {
         return `lockfile off-registry or missing resolved URL: ${key}`;
       }
