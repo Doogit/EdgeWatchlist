@@ -69,9 +69,9 @@ CVE-2025-53595	qnap	qsync-central	5.0.0.2	not_affected	unverified	could not eval
 CVE-2025-54972	fortinet	fortimail	7.4.5	affected	affected	>= 7.4.0 and <= 7.4.5
 CVE-2025-54972	fortinet	fortimail	7.4.6	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2025-54972	fortinet	fortimail	7.6.0	affected	affected	>= 7.6.0 and <= 7.6.3
-CVE-2025-58412	fortinet	fortiadc	7.6.2	affected	unverified	version pattern not set
-CVE-2025-58412	fortinet	fortiadc	7.6.4	not_affected	unverified	version pattern not set
-CVE-2025-58412	fortinet	fortiadc	8.0.0	affected	unverified	version pattern not set
+CVE-2025-58412	fortinet	fortiadc	7.6.2	affected	affected	>= 7.6.0 and <= 7.6.3
+CVE-2025-58412	fortinet	fortiadc	7.6.4	not_affected	not_affected	outside every affected range; vendor default is unaffected
+CVE-2025-58412	fortinet	fortiadc	8.0.0	affected	affected	version 8.0.0
 CVE-2025-58467	qnap	qsync-central	5.0.0.3	affected	unverified	could not evaluate: unparsed "5.0.x.x .. 5.0.0.4 ( 2026/01/20 )"
 CVE-2025-58467	qnap	qsync-central	5.0.0.4	not_affected	unverified	could not evaluate: unparsed "5.0.x.x .. 5.0.0.4 ( 2026/01/20 )"
 CVE-2025-61624	fortinet	fortios	7.4.10	not_affected	not_affected	outside every affected range; vendor default is unaffected
