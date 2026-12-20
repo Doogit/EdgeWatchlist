@@ -73,14 +73,14 @@ test("DK0 the constants are the 8 GB disk and the 70% and 85% thresholds", () =>
   assert.equal(ops.DISK_BYTES, DISK);
   assert.equal(ops.DISK_WARN_RATIO, 0.7);
   assert.equal(ops.DISK_FAIL_RATIO, 0.85);
-  assert.equal(ops.RULES.at(-1)?.id, "disk-usage", "disk-usage is the last rule");
+  assert.equal(ops.RULES.at(-2)?.id, "disk-usage", "disk-usage precedes custom-login-roles");
 });
 
 test("DK1 a healthy 1.5 body passes: exit 0, no disk line, no skip", async () => {
   assert.ok(ops.RULES.some((rule) => rule.id === "disk-usage"), "the disk-usage rule exists");
   const r = await run(body());
   assert.equal(r.code, 0, r.log);
-  assert.ok(r.lines.includes("ok ops-check: every rule passed"), r.log);
+  assert.ok(r.lines.some((l) => l.startsWith("ok ops-check: every rule passed")), r.log);
   assert.equal(lineFor(r.lines, "WARN disk-usage").length + lineFor(r.lines, "FAIL disk-usage").length, 0, r.log);
 });
 
