@@ -153,7 +153,7 @@ language sql security definer set search_path = '' as $$
     wal_bytes = excluded.wal_bytes,
     custom_login_roles = excluded.custom_login_roles;
 $$;
--- create or replace keeps 0028's grants (initial revoke in 0009); restated so this file reads on its own.
+-- create or replace keeps 0029's grants (initial revoke in 0009); restated so this file reads on its own.
 revoke all on function ops.refresh_status() from public, anon, authenticated, service_role;
 
 select ops.refresh_status();
