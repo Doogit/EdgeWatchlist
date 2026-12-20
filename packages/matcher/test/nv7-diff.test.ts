@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type CnaAffected, OPEN_HEAD_PARSER } from "../src/types.ts";
-import { compare, type DiffRecord, installedFor, prng, randomRecord, type Violation } from "./nv7-diff.ts";
+import { compare, type DiffRecord, installedFor, prng, randomRecord, trainSkipRecord, type Violation } from "./nv7-diff.ts";
 import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
 import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
 import { evaluate as e8 } from "../src/evaluate.ts";
@@ -379,7 +379,7 @@ const headPairs = (r: DiffRecord, versions: string[]): number =>
 // NV9: the open-head records must reach the heads filter (pairs whose src/ verdict comes from a head), each of the
 // unknown two-part, unknown one-part and affected one-part shapes; the lossy pfSense unaffected rewrite and the
 // three-part exact must not.
-test("(+) NV9 hand-picked: open-head records reach the changed heads filter; lossy pfSense and three-part do not", () => {
+test("(+) NV9 hand-picked: open-head records reach the open-head rule; lossy pfSense and three-part do not", () => {
   const reach = new Map(OPEN_HEAD_HAND.map(([name, r]) => [name, headPairs(r, installedFor(r))]));
   for (const name of [
     "NV9: unknown two-part exact, default unaffected",
@@ -389,7 +389,7 @@ test("(+) NV9 hand-picked: open-head records reach the changed heads filter; los
     "NV9: unknown two-part exact beside an every-version unaffected row",
     "NV9: pfSense unknown exact with -pN, default unaffected",
   ]) {
-    assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the new head`);
+    assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the open head`);
   }
   assert.equal(reach.get("NV9: lossy pfSense unaffected exact, default unaffected"), 0);
   assert.equal(reach.get("NV9: three-part unknown exact, default unaffected"), 0);
@@ -493,6 +493,28 @@ test("(+) ISE hand-picked: pairs reach the padded release's short spelling", () 
   assert.ok(moved.length > 30, `only ${moved.length} pairs reach the change: ${moved.join("; ")}`);
 });
 
+// The within-train skip rule made linear: generated records with several affected exact releases of one train (no
+// usable default, so evaluateRules reaches withinTrainSkip), and pairs must reach the rule.
+const SKIP_SEEDS = [31, 32, 33, 34, 35, 36, 37, 38];
+test("(+) within-train skip records: no verdict is clearer than the snapshot's, and pairs reach the skip rule", () => {
+  let skip = 0;
+  let skipQualified = 0;
+  const violations: Violation[] = [];
+  for (const seed of SKIP_SEEDS) {
+    const r = prng(seed);
+    for (let i = 0; i < 100; i++) {
+      const { rec, versions } = trainSkipRecord(r);
+      const c = compare(rec, versions);
+      violations.push(...c.violations);
+      skip += c.skip;
+      skipQualified += c.skipQualified;
+    }
+  }
+  assert.equal(violations.length, 0, `skip: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+  assert.ok(skip > 1000, `only ${skip} pairs reach the within-train skip rule`);
+  assert.ok(skipQualified > 100, `only ${skipQualified} pairs reach it through a peer with a platform word`);
+});
+
 test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is a violation", () => {
   // CVE-2023-39300 #1: NV7 read '4.2.6 .. < 4.2.6 build 20240618' as empty (unverified for every version). Under NV8
   // the build never clears, so the fix build is unverified too: no violation, and no allow-list to pass it.
@@ -525,8 +547,9 @@ test("(+) R2-1 hand-picked: bounds over 64 characters: no verdict is clearer tha
     const versions = [...new Set([...installedFor(r), "0.5", "1.0", "2.5", "5.0", "9.9", "10", "11.0", "7.0.0", "7.0.5", "7.2"])];
     violations.push(...compare(r, versions).violations);
     for (const v of versions) {
-      const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
-      if (b.status === "unverified" && a.status !== "unverified") reached++;
+      // Since the snapshot's refresh to a06a439a it holds the cap too, so count src/ verdicts from an unparsed rule.
+      const b = nv8Of(r, v);
+      if (b.status === "unverified" && b.rule?.kind === "unparsed") reached++;
     }
   }
   assert.equal(violations.length, 0, `R2-1: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);

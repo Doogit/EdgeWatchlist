@@ -32,6 +32,7 @@ const SKIPS_1_2 = [
   "record-fetch-failures: skipped: ops-status 1.2 does not serve record_fetch_failed_over_24h (1.4 does)",
   "other-issues: skipped: ops-status 1.2 does not serve other_issues_over_24h (1.4 does)",
   "disk-usage: skipped: ops-status 1.2 does not serve database_bytes (1.5 does)",
+  "custom-login-roles: skipped: ops-status 1.2 does not serve custom_login_roles (1.6 does)",
 ];
 
 type AckIn = { rule: string; ceiling: number; since: string; until: string; reason: string };

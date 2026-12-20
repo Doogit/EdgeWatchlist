@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# U0.6 access check, run by .github/workflows/anon-check.yml (D-42, D-58):
-# against the hosted project on manual dispatch, and against the local stack on
-# pull requests that touch supabase/.
+# U0.6 access check, run by .github/workflows/anon-check.yml (D-42, D-58) and
+# (anon-api mode only) by .github/workflows/ops-check.yml (U7.3e):
+# against the hosted project on manual dispatch / schedule, and against the local
+# stack on pull requests that touch supabase/.
 #
-#   anon-check.sh anon           SUPABASE_URL, SUPABASE_ANON_KEY
+#   anon-check.sh anon           SUPABASE_URL, SUPABASE_ANON_KEY (includes Storage write probes and signup POST)
+#   anon-check.sh anon-api       SUPABASE_URL, SUPABASE_ANON_KEY (scheduled: REST, RPC, GraphQL, read-only auth settings)
 #   anon-check.sh service-role   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SELFTEST_DEDUP_KEY
 #   anon-check.sh storage        SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY, SELFTEST_DEDUP_KEY
 #   anon-check.sh cleanup        SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
@@ -131,6 +133,7 @@ public_get() {
 }
 
 run_anon() {
+  local with_writes=${1:-yes}
   : "${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY is not set}"
   KEY=$SUPABASE_ANON_KEY
 
@@ -344,33 +347,46 @@ run_anon() {
     *) fail "anon graphql vendorsCollection (unexpected status)" ;;
   esac
 
-  # The published bucket (U3.2, D-50): no storage policy, so every anon write
-  # is refused. The names are new ones under CANARY_DIR; writes to an object
-  # that exists are tried in the storage step.
-  local obj="/storage/v1/object/$BUCKET/$CANARY_DIR/anon.json"
-  api POST "$obj" '{"anon":true}'
-  storage_denied "anon upload to $BUCKET"
-  api POST "$obj" '{"anon":true}' 'x-upsert: true'
-  storage_denied "anon upsert to $BUCKET"
-  api PUT "$obj" '{"anon":true}'
-  storage_denied "anon update (PUT) in $BUCKET"
-  api POST "/storage/v1/object/upload/sign/$BUCKET/$CANARY_DIR/anon.json"
-  storage_denied "anon signed upload URL for $BUCKET"
-  api POST /storage/v1/bucket '{"id":"anon-check","name":"anon-check","public":true}'
-  storage_denied "anon create bucket"
-  api PUT "/storage/v1/bucket/$BUCKET" '{"public":false}'
-  storage_hidden "anon update bucket $BUCKET"
-  api POST "/storage/v1/bucket/$BUCKET/empty"
-  storage_hidden "anon empty bucket $BUCKET"
-  api DELETE "/storage/v1/bucket/$BUCKET"
-  storage_hidden "anon delete bucket $BUCKET"
+  # In anon-api mode (scheduled unattended ops-check.yml), skip the Storage write
+  # probes (including bucket empty/delete/update) and check signup read-only via
+  # GET /auth/v1/settings instead of POST /auth/v1/signup so access drift cannot
+  # destroy the published bucket or create an account with a known password.
+  if [ "$with_writes" = "yes" ]; then
+    # The published bucket (U3.2, D-50): no storage policy, so every anon write
+    # is refused. The names are new ones under CANARY_DIR; writes to an object
+    # that exists are tried in the storage step.
+    local obj="/storage/v1/object/$BUCKET/$CANARY_DIR/anon.json"
+    api POST "$obj" '{"anon":true}'
+    storage_denied "anon upload to $BUCKET"
+    api POST "$obj" '{"anon":true}' 'x-upsert: true'
+    storage_denied "anon upsert to $BUCKET"
+    api PUT "$obj" '{"anon":true}'
+    storage_denied "anon update (PUT) in $BUCKET"
+    api POST "/storage/v1/object/upload/sign/$BUCKET/$CANARY_DIR/anon.json"
+    storage_denied "anon signed upload URL for $BUCKET"
+    api POST /storage/v1/bucket '{"id":"anon-check","name":"anon-check","public":true}'
+    storage_denied "anon create bucket"
+    api PUT "/storage/v1/bucket/$BUCKET" '{"public":false}'
+    storage_hidden "anon update bucket $BUCKET"
+    api POST "/storage/v1/bucket/$BUCKET/empty"
+    storage_hidden "anon empty bucket $BUCKET"
+    api DELETE "/storage/v1/bucket/$BUCKET"
+    storage_hidden "anon delete bucket $BUCKET"
 
-  # Signup is off (K-AUTH, D-58). The address is reserved and never delivered.
-  api POST /auth/v1/signup '{"email":"anon-check@example.invalid","password":"anon-check-not-a-password-1"}'
-  if jq -e '.error_code == "signup_disabled"' <<<"$BODY" >/dev/null 2>&1; then
-    pass "signup returns signup_disabled ($STATUS)"
+    # Signup is off (K-AUTH, D-58). The address is reserved and never delivered.
+    api POST /auth/v1/signup '{"email":"anon-check@example.invalid","password":"anon-check-not-a-password-1"}'
+    if jq -e '.error_code == "signup_disabled"' <<<"$BODY" >/dev/null 2>&1; then
+      pass "signup returns signup_disabled ($STATUS)"
+    else
+      fail "signup (wanted error_code signup_disabled)"
+    fi
   else
-    fail "signup (wanted error_code signup_disabled)"
+    api GET /auth/v1/settings
+    if [ "$STATUS" = 200 ] && jq -e '.disable_signup == true' <<<"$BODY" >/dev/null 2>&1; then
+      pass "auth settings disable_signup is true ($STATUS)"
+    else
+      fail "auth settings (wanted 200 disable_signup true)"
+    fi
   fi
 }
 
@@ -557,12 +573,13 @@ run_cleanup() {
 }
 
 case "${1-}" in
-  anon) run_anon ;;
+  anon) run_anon yes ;;
+  anon-api) run_anon no ;;
   service-role) run_service_role ;;
   storage) run_storage ;;
   cleanup) run_cleanup ;;
   *)
-    echo "usage: anon-check.sh anon|service-role|storage|cleanup" >&2
+    echo "usage: anon-check.sh anon|anon-api|service-role|storage|cleanup" >&2
     exit 2
     ;;
 esac
