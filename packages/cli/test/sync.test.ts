@@ -288,11 +288,8 @@ Deno.test("requests: a newer index whose files are unchanged fetches only index.
   });
 });
 
-Deno.test("default base URL is the public bucket 'published' on the web page's DATA_HOST", async () => {
-  const config = await Deno.readTextFile(new URL("../../../apps/web/src/config.ts", import.meta.url));
-  const host = /DATA_HOST = "([^"]+)"/.exec(config)?.[1];
-  assert.ok(host, "DATA_HOST not found in apps/web/src/config.ts");
-  assert.equal(DEFAULT_BASE_URL, `${host}/storage/v1/object/public/published/`);
+Deno.test("default base URL is the public bucket 'published' (moves to edgewatchlist.com/data/ in U4.21 3/3)", () => {
+  assert.equal(DEFAULT_BASE_URL, "https://ujrvslhtxmigiztsiwdo.supabase.co/storage/v1/object/public/published/");
 });
 
 // ---------------------------------------------------------------- hash mismatch and 404
