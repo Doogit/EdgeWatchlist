@@ -94,7 +94,8 @@ state folder, which it prints. See `packages/cli/README.md` for every command an
 
 **Supported.** Your own operating system account on a machine you control. Run it by hand, or as a
 scheduled task under that same account, with the default state folder (the per-user folder from
-step 6). "Supported" means the privacy statements on this page hold there. Nothing else is blocked.
+step 6). "Supported" means the CLI's privacy statements (`docs/csv-spec.md` section 1) hold there.
+The CLI does not block any other setup; the rest of this section says what each one loses.
 
 The default folders are per user: on Windows under `%LOCALAPPDATA%\EdgeWatchlist`, on macOS under
 `~/Library/Application Support/EdgeWatchlist`, on Linux under `~/.local/share/edge-watchlist` (data)
