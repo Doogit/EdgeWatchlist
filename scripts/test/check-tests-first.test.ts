@@ -933,3 +933,112 @@ test("dependabot exemption: does not bypass an invalid Tests-First trailer", () 
   assert.equal(r.status, 1, out(r));
   assert.match(out(r), /invalid Tests-First trailer/);
 });
+
+test("dependabot exemption: rejects workspace/root lockfile tampering, missing resolved/integrity, new links, top-level lockfile edits, and deep nesting", () => {
+  const wsTamper = makeDepRepo();
+  const wsLock = JSON.parse(baseLock());
+  wsLock.packages["apps/web"].scripts = { postinstall: "true" };
+  put(wsTamper.repo, "package-lock.json", JSON.stringify(wsLock, null, 2));
+  botCommit(wsTamper.repo, "build(deps): tamper workspace lock entry");
+  const r1 = runDep(wsTamper.repo, wsTamper.base, git(wsTamper.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r1.status, 1, out(r1));
+  assert.match(out(r1), /non-dependency field changed in lockfile workspace "apps\/web"/);
+
+  const missingResolved = makeDepRepo();
+  const mrLock = JSON.parse(baseLock());
+  mrLock.packages["node_modules/extra"] = { version: "1.0.0", integrity: "sha512-AAAA" };
+  put(missingResolved.repo, "package-lock.json", JSON.stringify(mrLock, null, 2));
+  botCommit(missingResolved.repo, "build(deps): missing resolved");
+  const r2 = runDep(missingResolved.repo, missingResolved.base, git(missingResolved.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r2.status, 1, out(r2));
+  assert.match(out(r2), /lockfile off-registry or missing resolved URL/);
+
+  const badIntegrity = makeDepRepo();
+  const biLock = JSON.parse(baseLock());
+  biLock.packages["node_modules/vite"].integrity = "sha512-";
+  put(badIntegrity.repo, "package-lock.json", JSON.stringify(biLock, null, 2));
+  botCommit(badIntegrity.repo, "build(deps): empty sha512");
+  const r3 = runDep(badIntegrity.repo, badIntegrity.base, git(badIntegrity.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r3.status, 1, out(r3));
+  assert.match(out(r3), /lockfile invalid or missing integrity hash/);
+
+  const linkEntry = makeDepRepo();
+  const leLock = JSON.parse(baseLock());
+  leLock.packages["node_modules/evil"] = { resolved: "packages/evil", link: true };
+  put(linkEntry.repo, "package-lock.json", JSON.stringify(leLock, null, 2));
+  botCommit(linkEntry.repo, "build(deps): add link entry");
+  const r4 = runDep(linkEntry.repo, linkEntry.base, git(linkEntry.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r4.status, 1, out(r4));
+  assert.match(out(r4), /lockfile adds link entry/);
+
+  const dotdot = makeDepRepo();
+  const ddLock = JSON.parse(baseLock());
+  ddLock.packages["apps/.."] = { version: "1.0.0" };
+  put(dotdot.repo, "package-lock.json", JSON.stringify(ddLock, null, 2));
+  botCommit(dotdot.repo, "build(deps): dotdot workspace key");
+  const r5 = runDep(dotdot.repo, dotdot.base, git(dotdot.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r5.status, 1, out(r5));
+  assert.match(out(r5), /lockfile off-registry or missing resolved URL/);
+
+  const topLevel = makeDepRepo();
+  const tlLock = JSON.parse(baseLock());
+  tlLock.dependencies = { evil: { version: "1.0.0" } };
+  put(topLevel.repo, "package-lock.json", JSON.stringify(tlLock, null, 2));
+  botCommit(topLevel.repo, "build(deps): top-level lockfile field");
+  const r6 = runDep(topLevel.repo, topLevel.base, git(topLevel.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r6.status, 1, out(r6));
+  assert.match(out(r6), /lockfile top-level field changed/);
+
+  const deep = makeDepRepo();
+  put(deep.repo, "package-lock.json", `${"[".repeat(200)}${"]".repeat(200)}`);
+  botCommit(deep.repo, "build(deps): deep json");
+  const r7 = runDep(deep.repo, deep.base, git(deep.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r7.status, 1, out(r7));
+  assert.match(out(r7), /JSON nesting exceeds/);
+
+  const uniDup = makeDepRepo();
+  put(
+    uniDup.repo,
+    "apps/web/package.json",
+    `{"name":"web","\\u0073cripts":{"test":"node --test"},"scripts":{"test":"true"},"dependencies":{"react":"18.3.1"},"devDependencies":{"vite":"6.4.6"}}`,
+  );
+  botCommit(uniDup.repo, "build(deps): unicode dup key");
+  const r8 = runDep(uniDup.repo, uniDup.base, git(uniDup.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r8.status, 1, out(r8));
+  assert.match(out(r8), /duplicate key/);
+});
+
+test("dependabot exemption: rejects lockfileVersion change, mixed commits, and non-100644 mode changes", () => {
+  const ver = makeDepRepo();
+  const verLock = JSON.parse(baseLock());
+  verLock.lockfileVersion = 2;
+  put(ver.repo, "package-lock.json", JSON.stringify(verLock, null, 2));
+  botCommit(ver.repo, "build(deps): lockfileVersion");
+  const r1 = runDep(ver.repo, ver.base, git(ver.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r1.status, 1, out(r1));
+  assert.match(out(r1), /lockfileVersion changed/);
+
+  const mixed = makeDepRepo();
+  put(
+    mixed.repo,
+    "apps/web/package.json",
+    JSON.stringify({ name: "web", scripts: { test: "node --test" }, dependencies: { react: "18.3.1" }, devDependencies: { vite: "6.4.6" } }, null, 2),
+  );
+  botCommit(mixed.repo, "build(deps): bot commit");
+  put(mixed.repo, "package.json", JSON.stringify({ name: "root", private: true, devDependencies: { "@types/node": "22.20.8" } }, null, 2));
+  commitAll(mixed.repo, "chore: human commit");
+  const r2 = runDep(mixed.repo, mixed.base, git(mixed.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r2.status, 1, out(r2));
+  assert.match(out(r2), /commit author is not dependabot/);
+
+  const chmodRepo = makeDepRepo();
+  execFileSync("git", ["update-index", "--chmod=+x", "apps/web/package.json"], { cwd: chmodRepo.repo, env: cleanEnv, encoding: "utf8" });
+  execFileSync("git", ["-c", `user.name=${BOT_NAME}`, "-c", `user.email=${BOT_EMAIL}`, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "chmod"], {
+    cwd: chmodRepo.repo,
+    env: cleanEnv,
+    encoding: "utf8",
+  });
+  const r3 = runDep(chmodRepo.repo, chmodRepo.base, git(chmodRepo.repo, "rev-parse", "HEAD"), BOT_NAME, true);
+  assert.equal(r3.status, 1, out(r3));
+  assert.match(out(r3), /disallowed path or status/);
+});
