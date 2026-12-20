@@ -151,7 +151,7 @@ A data file is written only when its content hash changes. Data files are conten
 
 ## 4. Published data contract (D-47)
 
-All files are static JSON under a version prefix (`v1/`). The CLI and the browser page fetch whole files only; there is no query interface, so a fetch never says which product or version a user runs. Format and incremental fetch are D-53, with the owner's 2026-11-24 amendments.
+All files are static JSON under a version prefix (`v1/`) at the project-owned base URL `https://edgewatchlist.com/data/` (D-50, 2026-12-19; served through a Netlify proxy rewrite to the public bucket, so moving storage later does not break released CLIs; the web page fetches same-origin `/data/`). The CLI and the browser page fetch whole files only; there is no query interface, so a fetch never says which product or version a user runs. Format and incremental fetch are D-53, with the owner's 2026-11-24 amendments. Third-party consumers should advertise `Accept-Encoding` and honour `Content-Encoding` (e.g. `curl --compressed`), because the proxy caches compressed responses without `Vary: Accept-Encoding`; cross-origin browser clients should also note that `304` responses omit `Access-Control-Allow-Origin` (same-origin web and CLI are unaffected).
 
 ### 4.1 Rules
 

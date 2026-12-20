@@ -288,8 +288,8 @@ Deno.test("requests: a newer index whose files are unchanged fetches only index.
   });
 });
 
-Deno.test("default base URL is the public bucket 'published' (moves to edgewatchlist.com/data/ in U4.21 3/3)", () => {
-  assert.equal(DEFAULT_BASE_URL, "https://ujrvslhtxmigiztsiwdo.supabase.co/storage/v1/object/public/published/");
+Deno.test("default base URL is the project-owned /data/ URL (D-50, 2026-12-19)", () => {
+  assert.equal(DEFAULT_BASE_URL, "https://edgewatchlist.com/data/");
 });
 
 // ---------------------------------------------------------------- hash mismatch and 404

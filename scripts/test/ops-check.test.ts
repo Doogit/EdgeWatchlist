@@ -796,3 +796,178 @@ test("runOpsCheck: response text in a failure reaches the log only bounded and s
     assert.ok(!r.log.includes("A".repeat(MAX_EXCERPT + 1)), "no excerpt longer than MAX_EXCERPT");
   }
 });
+
+// ---- U4.21: data proxy ops check and CLI data host (D-50, 2026-12-19) ----
+
+const PROXY_BASE = "https://edgewatchlist.com/data/";
+const PROXY_INDEX_URL = `${PROXY_BASE}v1/index.json`;
+const DIRECT_INDEX_URL = `${BASE}/storage/v1/object/public/published/v1/index.json`;
+const indexBody = (seq: number, generatedAt: string) => JSON.stringify({ schema_version: "1.1", generated_at: generatedAt, seq, files: [] });
+
+function proxyFetch(proxyRes: Response | (() => Promise<Response> | Response), directRes: Response | (() => Promise<Response> | Response)) {
+  return fakeFetch((call) => {
+    if (call.url === URL_WANT) return new Response(HEALTHY_TEXT, { status: 200 });
+    if (call.url === PROXY_INDEX_URL) return typeof proxyRes === "function" ? proxyRes() : proxyRes.clone();
+    if (call.url === DIRECT_INDEX_URL) return typeof directRes === "function" ? directRes() : directRes.clone();
+    return new Response("unexpected url", { status: 500 });
+  });
+}
+
+test("U4.21 (+) ops-check: buildDeps configures dataProxyUrl to https://edgewatchlist.com/data/", () => {
+  assert.equal((opsCheck as Record<string, unknown>).DATA_PROXY_BASE_URL, PROXY_BASE);
+  const deps = opsCheck.buildDeps({ SUPABASE_URL: BASE }) as unknown as Record<string, unknown>;
+  assert.equal(deps.dataProxyUrl, PROXY_BASE);
+});
+
+test("U4.21 (+) ops-check: proxy 200 with matching seq or in-window behind seq passes", async () => {
+  const directRecent = iso(NOW.getTime() - 60_000);
+  for (const [proxySeq, directSeq] of [
+    [10, 10],
+    [9, 10],
+  ] as const) {
+    const f = proxyFetch(new Response(indexBody(proxySeq, iso(NOW.getTime() - 120_000)), { status: 200 }), new Response(indexBody(directSeq, directRecent), { status: 200 }));
+    const lines: string[] = [];
+    const code = await runOpsCheck({
+      supabaseUrl: BASE,
+      dataProxyUrl: PROXY_BASE,
+      fetch: f,
+      now: () => NOW,
+      log: (l) => lines.push(l),
+    } as Parameters<typeof runOpsCheck>[0]);
+    assert.equal(code, 0, lines.join("\n"));
+    assert.ok(f.calls.some((c) => c.url === PROXY_INDEX_URL), "fetched proxy index.json");
+    assert.ok(f.calls.some((c) => c.url === DIRECT_INDEX_URL), "fetched direct index.json");
+  }
+});
+
+test("U4.21 (-) ops-check: proxy non-200 or network error FAILs data-proxy", async () => {
+  const direct = new Response(indexBody(10, iso(NOW.getTime() - 60_000)), { status: 200 });
+  for (const bad of [
+    () => new Response("bad gateway", { status: 502 }),
+    () => new Response("not found", { status: 404 }),
+    () => Promise.reject(new Error("connect ECONNREFUSED")),
+  ]) {
+    const f = proxyFetch(bad, direct);
+    const lines: string[] = [];
+    const code = await runOpsCheck({
+      supabaseUrl: BASE,
+      dataProxyUrl: PROXY_BASE,
+      fetch: f,
+      now: () => NOW,
+      log: (l) => lines.push(l),
+    } as Parameters<typeof runOpsCheck>[0]);
+    assert.equal(code, 1, lines.join("\n"));
+    assert.ok(lines.some((l) => l.startsWith("FAIL data-proxy: ")), lines.join("\n"));
+  }
+});
+
+test("U4.21 (-) ops-check: proxy seq behind direct beyond the max-age window FAILs data-proxy", async () => {
+  const directOld = iso(NOW.getTime() - 240_000);
+  const f = proxyFetch(new Response(indexBody(9, iso(NOW.getTime() - 300_000)), { status: 200 }), new Response(indexBody(10, directOld), { status: 200 }));
+  const lines: string[] = [];
+  const code = await runOpsCheck({
+    supabaseUrl: BASE,
+    dataProxyUrl: PROXY_BASE,
+    fetch: f,
+    now: () => NOW,
+    log: (l) => lines.push(l),
+  } as Parameters<typeof runOpsCheck>[0]);
+  assert.equal(code, 1, lines.join("\n"));
+  assert.ok(lines.some((l) => l.startsWith("FAIL data-proxy: ") && l.includes("9") && l.includes("10")), lines.join("\n"));
+});
+
+test("U4.21 (+) CLI DEFAULT_BASE_URL and release.yml --allow-net both name edgewatchlist.com", () => {
+  const syncSrc = readFileSync(new URL("../../packages/cli/src/sync.ts", import.meta.url), "utf8");
+  const baseUrl = /export const DEFAULT_BASE_URL = "([^"]+)"/.exec(syncSrc)?.[1];
+  assert.equal(baseUrl, PROXY_BASE);
+  const host = new URL(baseUrl).hostname;
+  const releaseYml = readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
+  const allowNets = [...releaseYml.matchAll(/--allow-net=([^\s\\]+)/g)].map((m) => m[1]);
+  assert.ok(allowNets.length >= 1, "release.yml has --allow-net");
+  for (const net of allowNets) assert.equal(net, `${host}:443`);
+  assert.doesNotMatch(releaseYml, /supabase\.co/i, "release.yml drops Supabase host");
+});
+
+test("U4.21 (-) ops-check: data-proxy edge cases fail closed, stream-cap bodies, sanitize errors, and record failRules", async () => {
+  const recent = iso(NOW.getTime() - 60_000);
+  const goodDirect = () => new Response(indexBody(10, recent), { status: 200 });
+  const goodProxy = () => new Response(indexBody(10, recent), { status: 200 });
+
+  // Streaming cap: stops reading as soon as MAX_INDEX_BYTES is exceeded, never buffering an unbounded stream.
+  let pulls = 0;
+  const hugeStream = () =>
+    new Response(
+      new ReadableStream({
+        pull(ctrl) {
+          pulls++;
+          ctrl.enqueue(new Uint8Array(256 * 1024));
+        },
+      }),
+      { status: 200 },
+    );
+  const fHuge = proxyFetch(hugeStream, goodDirect);
+  const hugeLines: string[] = [];
+  const failRuleIds: string[] = [];
+  const hugeCode = await runOpsCheck({
+    supabaseUrl: BASE,
+    dataProxyUrl: PROXY_BASE,
+    fetch: fHuge,
+    now: () => NOW,
+    log: (l) => hugeLines.push(l),
+    failRules: (ids) => failRuleIds.push(...ids),
+  });
+  assert.equal(hugeCode, 1, hugeLines.join("\n"));
+  assert.ok(hugeLines.some((l) => l.includes("FAIL data-proxy: proxy index.json failed (body too large)")), hugeLines.join("\n"));
+  assert.ok(pulls <= 6, `stopped pulling after cap (pulls=${pulls})`);
+  assert.deepEqual(failRuleIds, ["data-proxy"]);
+  // Verify redirect: "error" is set on both proxy and direct fetches.
+  for (const c of fHuge.calls) assert.equal(c.init.redirect, "error", c.url);
+
+  // Stalled 502 body: returns HTTP 502 immediately without reading the stalled body.
+  const stalled502 = () => new Response(new ReadableStream({ start() {} }), { status: 502 });
+  const stalledLines: string[] = [];
+  const stalledCode = await runOpsCheck({
+    supabaseUrl: BASE,
+    dataProxyUrl: PROXY_BASE,
+    fetch: proxyFetch(stalled502, goodDirect),
+    now: () => NOW,
+    log: (l) => stalledLines.push(l),
+    timeoutMs: 200,
+  });
+  assert.equal(stalledCode, 1);
+  assert.ok(stalledLines.some((l) => l.includes("FAIL data-proxy: proxy index.json failed (HTTP 502)")), stalledLines.join("\n"));
+
+  // Malformed JSON, bad seq, bad generated_at, direct failure, future direct generated_at, hostile error text, invalid dataProxyUrl.
+  const cases: Array<{ name: string; proxy: () => Promise<Response> | Response; direct: () => Promise<Response> | Response; dataProxyUrl?: string; want: RegExp }> = [
+    { name: "not json", proxy: () => new Response("<html>502</html>", { status: 200 }), direct: goodDirect, want: /not JSON/ },
+    { name: "bad seq", proxy: () => new Response(JSON.stringify({ seq: -1, generated_at: recent }), { status: 200 }), direct: goodDirect, want: /bad or missing seq/ },
+    { name: "bad generated_at", proxy: () => new Response(JSON.stringify({ seq: 10, generated_at: "soon" }), { status: 200 }), direct: goodDirect, want: /bad or missing generated_at/ },
+    { name: "direct 500", proxy: goodProxy, direct: () => new Response("err", { status: 500 }), want: /direct index\.json failed \(HTTP 500\)/ },
+    {
+      name: "future direct",
+      proxy: () => new Response(indexBody(9, recent), { status: 200 }),
+      direct: () => new Response(indexBody(10, iso(NOW.getTime() + FUTURE_SKEW_MS + 60_000)), { status: 200 }),
+      want: /in the future/,
+    },
+    {
+      name: "hostile error",
+      proxy: () => Promise.reject(new Error("\n::error::forged%0A\u001b[31mboom")),
+      direct: goodDirect,
+      want: /FAIL data-proxy:/,
+    },
+    { name: "bad dataProxyUrl", proxy: goodProxy, direct: goodDirect, dataProxyUrl: "http://edgewatchlist.com/data/", want: /must be https/ },
+  ];
+  for (const tc of cases) {
+    const ls: string[] = [];
+    const code = await runOpsCheck({
+      supabaseUrl: BASE,
+      dataProxyUrl: tc.dataProxyUrl ?? PROXY_BASE,
+      fetch: proxyFetch(tc.proxy, tc.direct),
+      now: () => NOW,
+      log: (l) => ls.push(l),
+    });
+    assert.equal(code, 1, `${tc.name}: ${ls.join("\n")}`);
+    assert.match(ls.join("\n"), tc.want, tc.name);
+    assertSafeLog(ls);
+  }
+});
