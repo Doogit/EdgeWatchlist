@@ -5,6 +5,7 @@
 //   safe-versions  the matcher's buildSafeVersionTable (U3.6) over the committed pilot fixtures and the catalog
 //   catalog        catalog/vendors/*.json, cut down to the published fields (ARCHITECTURE 4.1)
 //   signals        the corpus's KEV, EPSS and CISA-ADP SSVC data for the vendor sample's CVEs
+//   texts          ingest's extractCnaTexts over the vendor sample's real corpus CVE records (U6.11)
 //   cli-output     the matcher's evaluate() and packages/display's priority() for one device of the CLI's example CSV
 //   vendor-part    the fortinet vendor sample split into 2 parts by the part key 1 + (CVE number % 2) (U3.12, D-53)
 //   index          the other samples' real SHA-256 and byte counts; index 1.1 lists the fortinet parts
@@ -18,6 +19,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } fr
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { fixOf } from "../packages/cli/src/check.ts";
 import { pickContainerCvss } from "../packages/display/src/cvss.ts";
 import { comparePriority, priority } from "../packages/display/src/priority.ts";
 import type { CveSignals, PriorityResult } from "../packages/display/src/priority.ts";
@@ -25,11 +27,11 @@ import { evaluate } from "../packages/matcher/src/evaluate.ts";
 import { normalizeEntry } from "../packages/matcher/src/normalize.ts";
 import { buildSafeVersionTable } from "../packages/matcher/src/safe-versions.ts";
 import type { SafeVersionRow } from "../packages/matcher/src/safe-versions.ts";
-import type { CnaAffected, Rule } from "../packages/matcher/src/types.ts";
+import type { CnaAffected } from "../packages/matcher/src/types.ts";
 import { RULES_FORMAT } from "../packages/matcher/src/version.ts";
-import { type Catalog, type EntryRow, parseRecord } from "../supabase/functions/ingest-cves/parse.ts";
+import { type Catalog, type EntryRow, extractCnaTexts, parseRecord } from "../supabase/functions/ingest-cves/parse.ts";
 
-export const SAMPLE_KINDS = ["index", "catalog", "vendor", "vendor-part", "signals", "safe-versions", "cli-output"] as const;
+export const SAMPLE_KINDS = ["index", "catalog", "vendor", "vendor-part", "signals", "safe-versions", "texts", "cli-output"] as const;
 export type SampleKind = (typeof SAMPLE_KINDS)[number];
 export const SAMPLE_VERSION = "1.0";
 
@@ -284,6 +286,17 @@ function signalsSample(vendors: Obj[]): Obj {
   return { schema_version: SAMPLE_VERSION, coverage: COVERAGE, cves };
 }
 
+const cmpCve = (a: string, b: string): number => {
+  const pa = a.split("-"), pb = b.split("-");
+  return Number(pa[1]) - Number(pb[1]) || Number(pa[2]) - Number(pb[2]) || (a < b ? -1 : a > b ? 1 : 0);
+};
+
+function textsSample(vendors: Obj[]): Obj {
+  const ids = [...new Set(vendors.flatMap((v) => (v.cves as Obj[]).map((c) => c.id as string)))].sort(cmpCve);
+  const cves = ids.map((id) => ({ id, ...extractCnaTexts((corpusRecord(id).rec.containers as Obj | undefined)?.cna) }));
+  return { schema_version: SAMPLE_VERSION, coverage: COVERAGE, cves };
+}
+
 // Pilot fixture entries for one catalog product, matched as ingest does (vendor string, then product alias, case ignored).
 function productCves(files: CatalogFile[], vendorSlug: string, productSlug: string): { id: string; entries: ReturnType<typeof normalizeEntry>[] }[] {
   const f = files.find((x) => x.vendor.slug === vendorSlug);
@@ -348,11 +361,8 @@ function catalogSample(files: CatalogFile[]): Obj {
   return { schema_version: SAMPLE_VERSION, coverage: COVERAGE, vendors };
 }
 
-// Fix hint (ARCHITECTURE 5.1): from the matching rule's upper bound; enumerated versions give none.
-function fixOf(rule: Rule | undefined): { kind: "first_fixed" | "later_than"; version: string } | null {
-  if (rule?.kind !== "range" || rule.hi === undefined) return null;
-  return { kind: rule.hiInclusive ? "later_than" : "first_fixed", version: rule.hi };
-}
+// Fix hint (ARCHITECTURE 5.1): the CLI's own fixOf, so the sample cannot drift from the real output.
+export { fixOf };
 
 function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj {
   const f = files.find((x) => x.vendor.slug === DEVICE_PRODUCT.vendor);
@@ -366,7 +376,7 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
     if (v.status !== "affected" && v.status !== "unverified") continue;
     // The CSV row's tags: internet_facing "yes", criticality "high" (3).
     const pr = priority({ cve_id: c.id, status: v.status }, { internet_facing: true, criticality: 3 }, signals.get(c.id) ?? { status: "missing" });
-    const fix = fixOf(v.rule);
+    const fix = fixOf(v, c.entries, p.version_pattern ?? null);
     found.push({ pr, row: {
       line: DEVICE_LINE,
       client: DEVICE.client,
@@ -465,6 +475,7 @@ export async function buildSamples(): Promise<Sample[]> {
   const vendors: { vendor: string; label: string; data: Obj }[] = [];
   for (const v of VENDOR_SAMPLES) vendors.push({ vendor: v.vendor, label: v.label, data: await vendorSample(files, v.vendor, v.cves) });
   const signals = signalsSample(vendors.map((v) => v.data));
+  const texts = textsSample(vendors.map((v) => v.data));
   const safe = safeVersionsSample(files);
   const catalog = catalogSample(files);
   const fortiosIds = productCves(files, DEVICE_PRODUCT.vendor, DEVICE_PRODUCT.product).map((c) => c.id);
@@ -519,6 +530,7 @@ export async function buildSamples(): Promise<Sample[]> {
     { kind: "vendor-part", label: "", data: parts[0] },
     { kind: "signals", label: "", data: signals },
     { kind: "safe-versions", label: "", data: safe },
+    { kind: "texts", label: "", data: texts },
     { kind: "cli-output", label: "", data: cli },
   ];
 }

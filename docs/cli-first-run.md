@@ -90,18 +90,70 @@ Files downloaded with `gh release download` or `curl` are not quarantined; you o
 CSV (format: `docs/csv-spec.md`) against them on your machine and writes the results to the local
 state folder, which it prints. See `packages/cli/README.md` for every command and exit code.
 
+### Corporate proxies and custom CA certificates
+
+Only `sync` uses the network (`check`, `ack` and `safe-versions` are offline).
+
+- **HTTPS proxy:** set `HTTPS_PROXY` (for example `http://proxy.corp.example:8080` or
+  `https://proxy.corp.example:8080`). Set `NO_PROXY` if specific hosts should bypass the proxy.
+- **Custom CA certificate (TLS-inspecting proxy):** set `DENO_CERT` to the path of a PEM file holding
+  your root CA bundle, or set `DENO_TLS_CA_STORE=system` to trust the operating system's certificate
+  store.
+
+## 7. Where to run it
+
+**Supported.** Your own operating system account on a machine you control. Run it by hand, or as a
+scheduled task under that same account, with the default state folder (the per-user folder that
+step 6 prints). "Supported" means the CLI's privacy statements (`docs/csv-spec.md` section 1) hold there.
+The CLI does not block any other setup; the rest of this section says what each one loses.
+
+The default folders are per user: on Windows under `%LOCALAPPDATA%\EdgeWatchlist`, on macOS under
+`~/Library/Application Support/EdgeWatchlist`, on Linux under `~/.local/share/edge-watchlist` (data)
+and `~/.local/state/edge-watchlist` (state), or under `$XDG_DATA_HOME` and `$XDG_STATE_HOME` when
+those are set. On macOS and Linux the CLI makes a missing state folder 0700 and writes its files
+0600. It never changes the mode of a state folder that already exists; it warns if that folder is
+not owner-only. On Windows it sets no permissions and relies on the access rules your user profile already has.
+
+**Recommended hardening.** This costs nothing in features:
+
+- Use a dedicated standard (non-admin) local account that holds only the CLI, its state and the
+  inventory files. Sign no browser or other service in there, and save no credentials there.
+- Turn on disk encryption.
+- Verify each download with `gh attestation verify` and `SHA256SUMS` before the first run (step 2).
+- A virtual machine is optional extra isolation.
+
+The reason is that the binary can read and write whatever its account can (see "What the binary is
+allowed to do" below). A dedicated account limits what a flaw in the CLI could read, and where it
+could plant a program that starts at sign-in.
+
+**A shared jump server.** Only with one profile per technician and the default state folder. A shared
+`--state-dir` is not protected by the CLI. On Windows, a `--state-dir` outside your user profile is
+not protected either. On macOS and Linux the CLI makes a missing `--state-dir` folder 0700, but it
+never changes the mode of one that already exists, so set that yourself.
+
+**An RMM task running as SYSTEM.** Not supported in v1. The state would sit in the SYSTEM profile,
+the RMM tool may forward the output off the machine, and the binary can read and write the whole
+machine.
+
+**AI assistants and agent shells.** What leaves the machine when you point an assistant at the CLI
+is described in `docs/csv-spec.md` (section 1, "agent mode", D-66).
+
 ## What the binary is allowed to do
 
 The permissions are fixed when the binary is built, and it cannot ask for more:
 
-- **Network:** only the project's published-data host, on HTTPS (port 443). Nothing else, and it never
-  sends your inventory, versions, client or device names anywhere.
+- **Network:** requests can target only the project's published-data host, on HTTPS (port 443) —
+  routed through your configured HTTPS proxy host and port when proxy environment variables are set.
+  Nothing else, and it never sends your inventory, versions, client or device names anywhere.
 - **Files:** the permission covers any file your user account can read or write, because the CSV,
   the data and state folders and `--state-dir` differ on every machine, so no path can be fixed at
   build time. The CLI itself reads only the CSV you name and its own data and state folders, and
   writes only to those folders (or the folder you give with `--state-dir`).
-- **Environment:** only the variables it uses to find your home and app-data folders (`HOME`,
-  `USERPROFILE`, `LOCALAPPDATA`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`).
+- **Environment:** the CLI's own code can read only the six variables it uses to find your home and
+  app-data folders (`HOME`, `USERPROFILE`, `LOCALAPPDATA`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
+  `XDG_CONFIG_HOME`). During `sync`, the embedded Deno runtime also reads standard proxy and TLS
+  variables (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lowercase equivalents, `DENO_CERT`,
+  `DENO_TLS_CA_STORE`) so corporate proxies and custom CA certificates work.
 - It cannot start other programs or load native libraries.
 
 The CLI never downloads or installs an update. When a newer version is out it prints a notice; you

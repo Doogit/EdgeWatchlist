@@ -101,9 +101,31 @@ jobs:
           echo "The inactivity check failed; see its step."
           exit 1
 
+  # U2.16 step 2: CNA descriptions against CNA `affected` data for patterned Fortinet and QNAP products,
+  # and every catalog override row against the published files. Public data only: no environment, no secret.
+  # fetch-depth 0: a missing override rule is `pending publish` only when its catalog commit is newer than the index.
+  desc-check:
+    name: Description-data check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Check descriptions against data
+        run: npx tsx scripts/desc-check.ts
+
   notify:
     name: Open issue on failure
-    needs: [scan, inactivity]
+    needs: [scan, inactivity, desc-check]
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -118,4 +140,4 @@ jobs:
           set -euo pipefail
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Weekly workflow failed" \
-            --body "The weekly run failed: the osv-scanner dependency scan, the 60-day inactivity check (F-15), the check that the ops-check workflow is active, or more than one. See $RUN_URL"
+            --body "The weekly run failed: the osv-scanner dependency scan, the 60-day inactivity check (F-15), the check that the ops-check workflow is active, the description-data check, or more than one. A red description-data check soon after an override row was added to the catalog can mean the seed and publish have not run yet. See $RUN_URL"

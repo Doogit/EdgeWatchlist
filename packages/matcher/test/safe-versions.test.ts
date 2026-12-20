@@ -587,8 +587,9 @@ test("safety net: a bound in the train by value but spelled with a padded minor 
 });
 
 test("safety net: a device that states its qualifier is probed too", () => {
-  // With no qualifier stated, a QNAP rule affected only for "QTS" is a blocker that an unaffected listing
-  // outranks; a device whose version names QTS gets the affected rule.
+  // With no qualifier stated, a QNAP rule affected only for "QTS" is a blocker; the "QuTS hero" unaffected listing
+  // no longer outranks it (D-26 2026-12-18: it applies only to QuTS hero). A device whose version names QTS gets the
+  // affected rule.
   const QTS = String.raw`^(QTS |QuTS hero h)?\d\.\d\.\d\.\d{4}$`;
   const qts = { id: "qts", vendor: "QNAP Systems Inc.", versionPattern: QTS };
   const qnap = (versions: CnaVersion[]) => normalizeEntry({ vendor: "QNAP Systems Inc.", product: "QTS", defaultStatus: "unaffected", versions });
@@ -597,9 +598,32 @@ test("safety net: a device that states its qualifier is probed too", () => {
   // Positive control: an unaffected listing for one flavour alone does not block the train.
   expectRow(rowOf(build([[qnap([fix, hero])]], { product: qts }), "5.1"), "clear_from", "5.1.5.2000", "first_fixed", 1, 0);
   const mixed = qnap([fix, { version: "QTS 5.1.7.3000", status: "affected" }, hero]);
-  assert.equal(evaluate([mixed], { version: "5.1.7.3000", versionPattern: QTS }).status, "not_affected");
+  assert.equal(evaluate([mixed], { version: "5.1.7.3000", versionPattern: QTS }).status, "unverified");
   assert.equal(evaluate([mixed], { version: "QTS 5.1.7.3000", versionPattern: QTS }).status, "affected");
-  expectRow(rowOf(build([[mixed]], { product: qts }), "5.1"), "no_fix", null, null, 1, 0);
+  // The no-qualifier probe is now unverified, which ranks first: the row gives no version either way.
+  expectRow(rowOf(build([[mixed]], { product: qts }), "5.1"), "unparsed", null, null, 1, 0);
+  // Live guard for qualifierProbes: SonicWall hard train-scoping with two platform qualifiers where the
+  // no-qualifier probe is not_affected (inside NSa train) and only qualifier "TZ" hits off-train (unverified).
+  const SW = String.raw`^\d\.\d\.\d-\d{4}n?$`;
+  const swProd = { id: "sonicos", vendor: "SonicWall", versionPattern: SW };
+  const swBase: CnaVersion[] = [
+    { version: "7.0.1-5000n (NSa) and older versions", status: "affected" },
+    { version: "7.3.3-7015n (NSa) and older versions", status: "affected" },
+    { version: "7.0.1-5000n (TZ) and older versions", status: "affected" },
+    { version: "7.3.4-1000n", lessThan: "7.3.5-1000n", status: "affected", versionType: "custom" },
+  ];
+  const swOk = normalizeEntry({ vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions: swBase });
+  // Positive control: without the 8.0.0-1000n (TZ) rule, 7.3.5-1000 is clear for every qualifier.
+  expectRow(rowOf(build([[swOk]], { product: swProd }), "7.3"), "clear_from", "7.3.5-1000", "first_fixed", 1, 0);
+  const sw = normalizeEntry({
+    vendor: "SonicWall",
+    product: "SonicOS",
+    defaultStatus: "unaffected",
+    versions: [...swBase, { version: "8.0.0-1000n (TZ) and older versions", status: "affected" }],
+  });
+  assert.equal(evaluate([sw], { version: "7.3.5-1000", versionPattern: SW }).status, "not_affected");
+  assert.equal(evaluate([sw], { version: "7.3.5-1000", versionPattern: SW, qualifier: "TZ" }).status, "unverified");
+  expectRow(rowOf(build([[sw]], { product: swProd }), "7.3"), "unparsed", null, null, 1, 0);
 });
 
 test("safety net: an entry read with another vendor profile than the product's gives no version", () => {
@@ -710,9 +734,10 @@ test("D-21: not_listed at a later probe only (above a further bound) gives no ve
   expectRow(rowOf(build([[e]]), "7.0"), "no_fix", null, null, 1, 0);
 });
 
-test("D-21: not_listed with a qualifier probe only gives no version", () => {
-  // Default unknown: from 5.1.5.2000 only QTS is stated unaffected. No qualifier and QTS are not_affected; QuTS hero
-  // and a qualifier no rule names are not listed.
+test("D-21: not_listed at unqualified and other-qualifier probes gives no version", () => {
+  // Default unknown: from 5.1.5.2000 only QTS is stated unaffected. QTS is not_affected; no qualifier, QuTS hero and
+  // a qualifier no rule names are not listed (D-26 2026-12-18: the QTS statement does not apply to a version that
+  // states no qualifier).
   const QTS = String.raw`^(QTS |QuTS hero h)?\d\.\d\.\d\.\d{4}$`;
   const qts = { id: "qts", vendor: "QNAP Systems Inc.", versionPattern: QTS };
   const qnap = normalizeEntry({
@@ -724,10 +749,8 @@ test("D-21: not_listed with a qualifier probe only gives no version", () => {
       { version: "QTS 5.1.5.2000", lessThan: "QTS 5.2.0.0000", status: "unaffected", versionType: "custom" },
     ],
   });
-  for (const qualifier of [undefined, "QTS"]) {
-    assert.equal(evaluate([qnap], { version: "5.1.5.2000", versionPattern: QTS, qualifier }).status, "not_affected", `qualifier ${qualifier}`);
-  }
-  for (const qualifier of ["QuTS hero", "/"]) {
+  assert.equal(evaluate([qnap], { version: "5.1.5.2000", versionPattern: QTS, qualifier: "QTS" }).status, "not_affected", "qualifier QTS");
+  for (const qualifier of [undefined, "QuTS hero", "/"]) {
     assert.equal(evaluate([qnap], { version: "5.1.5.2000", versionPattern: QTS, qualifier }).status, "not_listed", `qualifier ${qualifier}`);
   }
   expectRow(rowOf(build([[qnap]], { product: qts }), "5.1"), "no_fix", null, null, 1, 0);

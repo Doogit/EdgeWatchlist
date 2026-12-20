@@ -1,5 +1,6 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
+import { MAX_VERSION } from "./evaluate.ts";
 import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, OVERRIDE_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
@@ -63,7 +64,8 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     if (isNA(rawVer) || rawVer === "0") return { kind: "unspecified", status, parser: "generic", raw };
     const p = profile.prose?.(rawVer);
     if (p) {
-      if ((p.lo && !isOrderable(p.lo)) || (p.hi && !isOrderable(p.hi))) return fail(`${profile.id}:prose`);
+      // A prose bound over MAX_VERSION is not read, as for a range bound (step 2).
+      if ([p.lo, p.hi].some((b) => b !== undefined && (b.length > MAX_VERSION || !isOrderable(b)))) return fail(`${profile.id}:prose`);
       return { ...p, status, parser: `${profile.id}:prose`, raw };
     }
     const c = clean(rawVer);
@@ -85,6 +87,9 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
 
   // 2. A range.
   const upperTrim = rawUpper.trim();
+  // A bound longer than an installed version may be (D-22, extended to range bounds by R2-1) is not read: train
+  // scoping pads every bound to the longest one's width, so one huge bound costs the size of every other.
+  if (rawVer.length > MAX_VERSION || upperTrim.length > MAX_VERSION) return fail("generic:range");
   const lo = isNA(rawVer) || rawVer === "0" ? undefined : clean(rawVer);
   const hi = upperTrim === "*" || isNA(upperTrim) ? undefined : clean(upperTrim);
   if (!lo && !hi) return { kind: "all", status, parser: "generic", raw };

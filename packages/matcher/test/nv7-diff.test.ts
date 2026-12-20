@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import type { CnaAffected } from "../src/types.ts";
+import { type CnaAffected, OPEN_HEAD_PARSER } from "../src/types.ts";
 import { compare, type DiffRecord, installedFor, prng, randomRecord, type Violation } from "./nv7-diff.ts";
 import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
 import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
@@ -365,11 +365,22 @@ for (const [name, r] of HAND) {
   test(`(+) hand-picked: ${name}: no NV8 verdict is clearer than NV7's`, () => check([r]));
 }
 
-// NV9: the open-head records must reach the heads filter (pairs whose src/ verdict comes from an open head; the
-// snapshot holds the filter since its refresh), each of the unknown two-part, unknown one-part and affected one-part
-// shapes; the lossy pfSense unaffected rewrite and the three-part exact must not.
+// Pairs whose src/ verdict comes from an open head. Since the faad376 refresh the snapshot opens the NV9 heads too, so
+// `newHead` (a head the snapshot does not open) is 0 for these records; the records must still reach the heads.
+const headPairs = (r: DiffRecord, versions: string[]): number =>
+  versions.filter(
+    (version) =>
+      e8(
+        r.entries.map((e) => n8(e, r)),
+        { version, versionPattern: "^.+$" },
+      ).rule?.parser === OPEN_HEAD_PARSER,
+  ).length;
+
+// NV9: the open-head records must reach the heads filter (pairs whose src/ verdict comes from a head), each of the
+// unknown two-part, unknown one-part and affected one-part shapes; the lossy pfSense unaffected rewrite and the
+// three-part exact must not.
 test("(+) NV9 hand-picked: open-head records reach the changed heads filter; lossy pfSense and three-part do not", () => {
-  const reach = new Map(OPEN_HEAD_HAND.map(([name, r]) => [name, compare(r).head]));
+  const reach = new Map(OPEN_HEAD_HAND.map(([name, r]) => [name, headPairs(r, installedFor(r))]));
   for (const name of [
     "NV9: unknown two-part exact, default unaffected",
     "NV9: unknown one-part exact, default unaffected",
@@ -411,8 +422,9 @@ const QUALIFIED_HEAD_HAND: [string, DiffRecord][] = (
 ]);
 for (const [name, r] of QUALIFIED_HEAD_HAND) {
   test(`(+) NV9 hand-picked: ${name}: no verdict on another platform is clearer than the snapshot's`, () => {
-    const c = compare(r, [...installedFor(r), ...OTHER_PLATFORM]);
-    assert.ok(c.head > 0, `${name}: no pair reaches the new head`);
+    const versions = [...installedFor(r), ...OTHER_PLATFORM];
+    const c = compare(r, versions);
+    assert.ok(headPairs(r, versions) > 0, `${name}: no pair reaches the head`);
     assert.equal(c.violations.length, 0, `${name}: src/ is clearer than the snapshot in ${c.violations.length} pairs:\n${report(c.violations)}`);
   });
 }
@@ -434,7 +446,7 @@ for (const [name, r] of [...QUALIFIED_HEAD_HAND, ...V7_QUALIFIED_HAND]) {
 test("(+) NV9 hand-picked: a version 9 qualified head reaches its own platform's versions above the head", () => {
   for (const [name, r] of QUALIFIED_HEAD_HAND) {
     const above = r.entries[0].versions?.[0].version?.startsWith("QTS") ? ["QTS 5.3.1.2930"] : ["2.8.1 CE"];
-    assert.ok(compare(r, above).head > 0, `${name}: no own-platform pair reaches the new head`);
+    assert.ok(headPairs(r, above) > 0, `${name}: no own-platform pair reaches the head`);
   }
 });
 
@@ -450,15 +462,14 @@ const nv8Of = (r: DiffRecord, version: string) =>
   );
 
 // Review r3 S1: beside the "0 .. < *" row (kind all), a version on the head's platform that the head cannot order
-// moves from the snapshot's not_affected (the row cleared it) to unverified; beside "0.0.0 .. < *" it was already
-// unverified (the row cannot order it either). The snapshot was origin/main before that fix when this test was written;
-// its refresh to 95102c2f takes the fix in, so the snapshot now gives the same verdict.
-test("(+) NV9 hand-picked: beside a kind-all row, QTS 9a and 2.8a CE are unverified, as in the snapshot", () => {
+// moved from the NV8 snapshot's not_affected (the row cleared it) to unverified; beside "0.0.0 .. < *" it was already
+// unverified (the row cannot order it either). Since the faad376 refresh the snapshot holds the move.
+test("(+) NV9 hand-picked: beside a kind-all row, QTS 9a and 2.8a CE are unverified, in src/ and the snapshot", () => {
   for (const [name, r] of QUALIFIED_HEAD_HAND) {
     const v = name.startsWith("QNAP") ? "QTS 9a" : "2.8a CE";
     const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
     assert.equal(b.status, "unverified", `${name}: ${v}: ${b.reason}`);
-    assert.deepEqual(a, b, `${name}: ${v}: the snapshot holds the fix`);
+    assert.equal(a.status, "unverified", `${name}: ${v} in the snapshot: ${a.reason}`);
   }
 });
 
@@ -490,6 +501,36 @@ test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is
   assert.equal(nv7Of(r, fix).status, "unverified");
   assert.equal(nv8Of(r, fix).status, "unverified");
   assert.deepEqual(compare(r, [fix]).violations, []);
+});
+
+// R2-1 (NORMALIZER_VERSION 10): range bounds over 64 characters are unparsed. Records with such a bound, under every
+// default and filer, beside short statements: no pair may be clearer than the snapshot's, and pairs must reach the cap
+// (src/ unverified where the snapshot read the long bound and gave another verdict).
+const LONG_TEN = `10${".0".repeat(32)}`; // 66 characters, compares equal to 10
+const LONG_ONE = `1${".0".repeat(32)}`; // 65 characters, compares equal to 1
+const LONG_BOUND: DiffRecord[] = [undefined, "unknown", "unaffected", "affected"].flatMap((d) =>
+  [true, false].flatMap((byVendor) => [
+    rec([ubnt([{ version: "0", status: "affected", lessThan: LONG_TEN, versionType: "custom" }], d)], byVendor),
+    rec([ubnt([{ version: "1.0", status: "unaffected", lessThan: LONG_TEN, versionType: "custom" }], d)], byVendor),
+    rec([ubnt([{ version: LONG_ONE, status: "unknown", lessThanOrEqual: "3.0", versionType: "custom" }, { version: "2.5", status: "affected" }], d)], byVendor),
+    rec([sonic([{ version: "0", status: "affected", lessThan: "7.0.1" }, { version: "0", status: "affected", lessThan: `7.1${".1".repeat(32)}`, versionType: "custom" }], d)], byVendor),
+    // SonicWall prose ("X and older versions"): the bound comes from `version`, with no lessThan.
+    rec([sonic([{ version: "0", status: "affected", lessThan: "7.0.1" }, { version: `7.1${".1".repeat(32)} and older versions`, status: "affected" }], d)], byVendor),
+  ]),
+);
+test("(+) R2-1 hand-picked: bounds over 64 characters: no verdict is clearer than the snapshot's, and pairs reach the cap", () => {
+  const violations: Violation[] = [];
+  let reached = 0;
+  for (const r of LONG_BOUND) {
+    const versions = [...new Set([...installedFor(r), "0.5", "1.0", "2.5", "5.0", "9.9", "10", "11.0", "7.0.0", "7.0.5", "7.2"])];
+    violations.push(...compare(r, versions).violations);
+    for (const v of versions) {
+      const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
+      if (b.status === "unverified" && a.status !== "unverified") reached++;
+    }
+  }
+  assert.equal(violations.length, 0, `R2-1: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+  assert.ok(reached > 20, `only ${reached} pairs reach the cap`);
 });
 
 // U2.16: the same check with a per-CVE override row on every entry. src/ adds the override rule; the snapshot reads the
@@ -606,4 +647,60 @@ test("(+) U2.16 override on every entry: src/ keeps every affected verdict it gi
   }
   assert.deepEqual(bad.slice(0, 20), [], `${bad.length} pairs changed the wrong way`);
   assert.ok(affected > 1000, `only ${affected} affected pairs compared`);
+});
+
+// D-26 2026-12-18: records that reach each evaluation change. No pair may be clearer than the snapshot's. The
+// installed versions add each platform's spelling and none, so a qualified rule meets an install with no qualifier.
+// When this was written the snapshot was origin/main before the change, and pairs had to leave its not_affected; the
+// bd55dd8 refresh takes the change in, so the snapshot now gives src/'s verdict and the pairs that left not_affected
+// are those where src/ is not not_affected.
+const PLUS = { version: "2.8.1 Plus", status: "unaffected" };
+const QUALIFIED_UNAFFECTED: DiffRecord[] = [
+  rec([pfs([{ version: "2.8 CE", status: "unknown" }, PLUS], "unaffected")]),
+  rec([pfs([{ version: "2.8.1 CE", status: "unknown" }, PLUS], "unaffected")]),
+  rec([pfs([PLUS], "affected")]),
+  rec([pfs([PLUS], "unknown")]),
+  rec([pfs([PLUS, { version: "2.8.1 CE", status: "affected" }])]),
+  rec([qts([{ version: "QTS 5.1.7.3000", status: "affected" }, { version: "5.1.7.3000", status: "unaffected" }], "unaffected")]),
+  rec([qts([{ version: "QuTS hero h5.2.0", status: "unaffected" }], "affected")]),
+  rec([qts([{ version: "QuTS hero h5.2.0", status: "unaffected", lessThan: "QuTS hero h5.3.0", versionType: "custom" }], "affected")]),
+];
+const QUALIFIED_INSTALLED = ["2.8.1", "2.8.1 Plus", "2.8.1 CE", "2.8.2", "5.1.7.3000", "QTS 5.1.7.3000", "5.2.0", "5.2.1", "h5.2.0", "QuTS hero h5.2.0", "QTS 5.2.0"];
+const UNKNOWN_BESIDE_UNAFFECTED: DiffRecord[] = [undefined, "unknown", "unaffected", "affected"].flatMap((d) => [
+  rec([ubnt([{ version: "7.4.2", status: "unaffected" }, { version: "7.4.2", status: "unknown" }], d)]),
+  rec([ubnt([{ version: "7.4.0", status: "unknown", lessThan: "7.5.0", versionType: "custom" }, { version: "7.4.2", status: "unaffected" }], d)]),
+  rec([ubnt([{ version: "7.4.2", status: "unknown" }, { version: "7.4.0", status: "unaffected", lessThan: "7.5.0", versionType: "custom" }], d)]),
+  rec([ubnt([{ version: "7.4.2", status: "unknown" }, ROW], d)]),
+]);
+for (const [name, records, extra] of [
+  ["a qualified unaffected rule against an install with no qualifier", QUALIFIED_UNAFFECTED, QUALIFIED_INSTALLED],
+  ["an unknown rule beside a listed unaffected one", UNKNOWN_BESIDE_UNAFFECTED, []],
+] as const) {
+  test(`(+) D-26 2026-12-18 hand-picked: ${name}: pairs leave not_affected, none is clearer than the snapshot's`, () => {
+    const violations: Violation[] = [];
+    const moves: string[] = [];
+    for (const r of records) {
+      const versions = [...new Set([...installedFor(r), ...extra])];
+      const c = compare(r, versions);
+      violations.push(...c.violations);
+      for (const v of versions) {
+        const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
+        assert.deepEqual(b, a, `${v}: the snapshot holds the change`);
+        if (b.status !== "not_affected") moves.push(b.status);
+      }
+    }
+    assert.equal(violations.length, 0, `${name}: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+    const counts = Object.fromEntries(["affected", "unverified", "not_listed"].map((s) => [s, moves.filter((m) => m === s).length]));
+    assert.ok(moves.length > 0, `${name}: no pair leaves the snapshot's not_affected`);
+    console.log(`${name}: ${moves.length} pairs leave not_affected: ${JSON.stringify(counts)}`);
+  });
+}
+
+test("(+) D-26 2026-12-18 hand-picked: a record with only a qualified unaffected rule moves a pair, so the qualified change itself is reached", () => {
+  // No unknown rule and no qualified affected rule: only the qualified unaffected change can move this pair. Since the
+  // bd55dd8 refresh the snapshot holds the change, so both say affected and nothing leaves not_affected.
+  const r = rec([pfs([PLUS], "affected")]);
+  assert.equal(nv8Of(r, "2.8.1").status, "affected");
+  assert.equal(nv7Of(r, "2.8.1").status, "affected");
+  assert.deepEqual(compare(r, ["2.8.1"]).leftNotAffected, []);
 });

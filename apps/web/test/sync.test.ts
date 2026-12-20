@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { DATA_HOST } from "../src/config.ts";
+import * as config from "../src/config.ts";
 import {
   DEFAULT_BASE_URL,
   MAX_DATA_BYTES,
@@ -414,9 +414,20 @@ test("outside a secure context (no crypto.subtle) the sync fails with a reason a
   }
 });
 
-test("the default base URL is the public bucket on the one CSP origin", () => {
-  assert.equal(DEFAULT_BASE_URL, `${DATA_HOST}/storage/v1/object/public/published/`);
-  assert.equal(new URL(DEFAULT_BASE_URL).origin, DATA_HOST);
+test("the default base URL is same-origin /data/", async () => {
+  assert.equal(DEFAULT_BASE_URL, "/data/");
+  assert.equal(DEFAULT_BASE_URL, (config as Record<string, unknown>).DATA_BASE);
+  const files = published();
+  const seen: string[] = [];
+  const fn = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    seen.push(url);
+    const body = url.startsWith(DEFAULT_BASE_URL) ? files.get(url.slice(DEFAULT_BASE_URL.length)) : undefined;
+    return body ? new Response(new Uint8Array(body), { status: 200 }) : new Response(null, { status: 404 });
+  }) as typeof fetch;
+  const r = ok(await syncPublishedData({ fetch: fn, baseUrl: DEFAULT_BASE_URL, now: () => new Date("2026-12-16T01:00:00Z") }));
+  assert.equal(r.index.seq, 7);
+  assert.ok(seen.length > 1 && seen.every((u) => u.startsWith("/data/v1/")));
 });
 
 test("a last ingest time more than 24 hours ahead loads with a warning", async () => {

@@ -15,7 +15,7 @@ import type { HistoryRow, HistoryView } from "./state.ts";
 import { type LocalIndex, readLocalIndex, sha256Hex, type Store } from "./sync.ts";
 import { CLI_VERSION } from "./version.ts";
 
-export const OUTPUT_SCHEMA_VERSION = "1.0";
+export const OUTPUT_SCHEMA_VERSION = "1.1";
 /** D-48: where to ask for a missing product. No query values: nothing from the inventory goes in it. */
 export const ISSUE_URL = "https://github.com/Doogit/EdgeWatchlist/issues/new?template=product-not-in-catalog.md";
 export const PUBLIC_ISSUE_NOTE = "This goes to a public issue. Use the vendor's product name, not your client's.";
@@ -149,6 +149,7 @@ const RANK: Record<string, number> = { act: 0, schedule: 1, track: 2, check: 3, 
 const CSV_COLUMNS = [
   "schema_version", "generated_at", "data_seq", "data_as_of", "line", "client", "device", "vendor", "product", "version", "model",
   "cve", "verdict", "code", "reason", "note", "fix", "priority", "priority_reasons", "change", "first_seen", "acknowledged_at", "ack_note",
+  "condition", "upgrade_url",
 ] as const;
 
 /** Spaces, tabs and NBSP, as the CSV reader trims (csv-spec section 3). */
@@ -268,6 +269,8 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
           priority: "none",
           priority_label: "none",
           priority_reasons: [],
+          condition: null,
+          upgrade_url: null,
           ...past(h.cve),
         });
       }
@@ -288,6 +291,8 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
           priority: i.priority?.level ?? "check",
           priority_label: i.priority?.label ?? "check",
           priority_reasons: i.priority ? [...i.priority.priority_reasons] : [],
+          condition: i.condition ?? "CVSS vector not available",
+          upgrade_url: d.upgradeUrl ?? null,
           ...past(i.cve),
         });
       }
@@ -312,7 +317,7 @@ export async function buildClientFiles(result: CheckResult, header: OutputHeader
     }
     g.devices.push({ line: d.line, ...who, status: d.status, code: d.code, reason: d.reason, counts: { ...d.counts }, eol: d.eol });
     if (d.status === "unverified") {
-      g.rows.push({ line: d.line, ...who, cve: null, verdict: "unverified", code: d.code, reason: d.reason ?? "", note: null, fix: null, fix_text: "", priority: "check", priority_label: "check", priority_reasons: [], ...past(null) });
+      g.rows.push({ line: d.line, ...who, cve: null, verdict: "unverified", code: d.code, reason: d.reason ?? "", note: null, fix: null, fix_text: "", priority: "check", priority_label: "check", priority_reasons: [], condition: null, upgrade_url: null, ...past(null) });
     }
     const items = itemRows();
     changeRows(new Set(items.map((i) => i.cve)));
@@ -383,6 +388,8 @@ function toCsv(header: OutputHeader, g: Group): string {
       first_seen: r.first_seen,
       acknowledged_at: r.acknowledged_at,
       ack_note: r.ack_note,
+      condition: r.condition,
+      upgrade_url: r.upgrade_url,
     };
     out.push(CSV_COLUMNS.map((c) => csvCell(text(cells[c]))).join(","));
   }

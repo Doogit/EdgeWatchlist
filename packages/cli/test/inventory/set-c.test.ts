@@ -125,11 +125,10 @@ Deno.test("U7.9 set C: every row ends checked, unverified or out of scope, and n
 // checked (the separate-context author agrees), so no CLI that follows the contract can tell them apart. They
 // are pinned by line, printed on every run for the launch notes, and never excuse any other row.
 //   16 FortiOS 7.0.0 from FortiManager os_ver alone; 42/44 client-name drift ("Acme Dental" vs "Acme Dental LLC")
-//   17 ASA 1.1.15, a ROM monitor version the catalog's ASA pattern admits (catalog follow-up)
+// Line 17 (ASA ROM monitor 1.1.15) left the list when the catalog's ASA pattern was narrowed to 9.x.
 // Each is pinned by line and its x_raw_id, so moving rows cannot shift the excuse onto another row.
 const PINNED: Array<[number, string]> = [
   [16, "FAKE-CID0131"],
-  [17, "FAKE-CID0132"],
   [42, "FAKE-CID0157"],
   [44, "FAKE-CID0159"],
 ];
