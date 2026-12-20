@@ -5,7 +5,7 @@ import { startRecorder } from "./recorder.ts";
 
 Deno.test("net step: only 127.0.0.1 is granted", () => {
   assert.equal(Deno.permissions.querySync({ name: "net", host: "127.0.0.1" }).state, "granted");
-  for (const host of [undefined, "localhost", "example.com", "1.1.1.1", "[::1]"]) {
+  for (const host of [undefined, "localhost", "example.com", "edgewatchlist.com", "ujrvslhtxmigiztsiwdo.supabase.co", "1.1.1.1", "[::1]"]) {
     const d: Deno.NetPermissionDescriptor = host === undefined ? { name: "net" } : { name: "net", host };
     assert.notEqual(Deno.permissions.querySync(d).state, "granted", `net ${host ?? "(any host)"} is granted`);
   }
@@ -19,6 +19,11 @@ Deno.test("net step: a fetch to an outside host is denied before it leaves", asy
   try {
     await assert.rejects(fetch("https://data.example.invalid/v1/index.json"), Deno.errors.NotCapable);
     assert.throws(() => rec.assertWholeFileGets(), /outbound attempt to \S*data\.example\.invalid/);
+    await assert.rejects(
+      fetch("https://ujrvslhtxmigiztsiwdo.supabase.co/storage/v1/object/public/published/v1/index.json"),
+      Deno.errors.NotCapable,
+    );
+    assert.throws(() => rec.assertWholeFileGets(), /outbound attempt to \S*ujrvslhtxmigiztsiwdo\.supabase\.co/);
   } finally {
     await rec.close();
   }

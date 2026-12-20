@@ -234,6 +234,8 @@
      "10.0.34.8215"
     ]
    },
+   "version_pattern": "^10\\.0\\.\\d{1,2}\\.\\d{1,5}$",
+   "version_hint": "The four-part firmware version with its build number, for example 10.0.35.8405. A version without the build, or a 9.x version, stays unverified.",
    "trains": [
     {
      "train": "*",
@@ -269,6 +271,29 @@
    "vendor": "SonicWall",
    "product": "Global VPN Client",
    "reason": "VPN desktop client (U2.4 aliases panel 2026-12-08)"
+  }
+ ],
+ "unverified_overrides": [
+  {
+   "cve_id": "CVE-2021-20021",
+   "products": ["sonicwall-email-security"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 10.0.9.x; NVD email_security <10.0.9.6103, appliances <10.0.9.6105; data 10.0.9 and earlier (<=10.0.9), so every 10.0.9 build reads not_listed",
+   "reviewed": "2026-12-19"
+  },
+  {
+   "cve_id": "CVE-2021-20022",
+   "products": ["sonicwall-email-security"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 10.0.9.x; NVD email_security <10.0.9.6103, appliances <10.0.9.6105; data 10.0.9 and earlier (<=10.0.9), so every 10.0.9 build reads not_listed",
+   "reviewed": "2026-12-19"
+  },
+  {
+   "cve_id": "CVE-2021-20023",
+   "products": ["sonicwall-email-security"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description 10.0.9.x; NVD email_security <10.0.9.6173, appliances <10.0.9.6177; data 10.0.9 and earlier (<=10.0.9), so every 10.0.9 build reads not_listed",
+   "reviewed": "2026-12-19"
   }
  ]
 }

@@ -944,6 +944,8 @@
      "4.0.17"
     ]
    },
+   "version_pattern": "^[34]\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "The UniFi Express firmware version (for example 4.0.21), not the version of an application such as UniFi Network. UniFi Express 7 is a separate product.",
    "trains": [
     {
      "train": "*",

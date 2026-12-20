@@ -2,7 +2,7 @@
 // No model is involved anywhere in this path.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
 import { hasGluedLeadWord, hasUnknownSpacedWord, hasUnknownWord } from "./exact-words.ts";
-import { genericClean, PROFILES, GENERIC, splitBuild, suffixHead, type Profile } from "./profiles.ts";
+import { everyVersionUnaffected, genericClean, PROFILES, GENERIC, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import {
   EXACT_ONLY_PARSER,
   OPEN_HEAD_PARSER,
@@ -135,7 +135,7 @@ const FORM = "is not in a form this version reads";
 // Published data is checked before use: a value this version does not know, or a field in a form it
 // does not read, makes the whole entry `unverified` for every device (D-47). The generic-profile
 // fallback is server-side only (normalizeEntry); here an unknown profile id is not guessed.
-function unknownIn(entry: unknown): string | undefined {
+export function unknownIn(entry: unknown): string | undefined {
   if (!isObject(entry)) return `a published entry ${FORM}`;
   if (!has(PROFILE_IDS, entry.profile)) return `vendor profile ${show(entry.profile)} is not known to this version`;
   if (!has(STATUSES, entry.defaultStatus)) return `default status ${show(entry.defaultStatus)} is not known to this version`;
@@ -285,7 +285,9 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   if (unknown) return unverifiedData(unknown);
   const bad = patternVerdict(installed);
   if (bad) return bad;
-  const verdict = evaluateRules(entry, installed);
+  const declined = { hit: false };
+  const verdict = evaluateRules(entry, installed, declined);
+  if (declined.hit && verdict.status === "not_listed") WITHHELD.add(verdict);
   // A short version can only hide a miss when it lands outside; affected and unverified stand (owner, 2026-12-08, D-22).
   if (verdict.status === "not_affected" || verdict.status === "not_listed") {
     const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
@@ -310,10 +312,16 @@ const BLOCK_REASON = new Map<unknown, (rule: Rule, buildAware: boolean) => strin
   [OVERRIDE_PARSER, () => "the vendor's advisory names affected versions that this record leaves out; check the advisory"],
 ]);
 
-function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
+// An entry's not_listed that a qualified unaffected rule would have made not_affected before D-26 2026-12-18. Across
+// entries for a platform no entry names it still counts as a differing answer, so that check stays unverified (review r3).
+const WITHHELD = new WeakSet<Verdict>();
+
+function evaluateRules(entry: NormalizedEntry, installed: Installed, declined: { hit: boolean }): Verdict {
   const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
   const cleaned = (profile.clean ?? genericClean)(installed.version);
   const v = cleaned.value;
+  // A blank qualifier states no platform yet is not absent: unverified, never a guess (review r3, 2026-12-19).
+  if (installed.qualifier !== undefined && !installed.qualifier.trim()) return { status: "unverified", reason: "the installed qualifier is blank; state the platform or leave it out" };
   const qualifier = installed.qualifier ?? cleaned.qualifier;
   const buildAware = profile.buildAware === true;
   if (!/\d/.test(v)) return { status: "unverified", reason: "installed version has no version number" };
@@ -340,26 +348,56 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
     rule,
   });
   const clear = (verdict: Verdict): Verdict => unread ?? verdict;
+  // An every-version unaffected row with no qualifier is the default written as a row (N3). Normalisation leaves it
+  // in place beside a one-platform version 9 head ("QTS 5", "2.8 CE") for the other platforms; it clears nothing an
+  // open head covers (D-26 2026-12-16, review r2 S1).
+  let otherHit: Rule | undefined;
+  let headHit = false;
+  let unknownBlocker: Verdict | undefined;
   for (const rule of entry.rules) {
-    const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
-    const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, hit, qualifier, trains, profile));
+    const placed = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
+    // With no qualifier stated, a qualified unaffected rule is another platform's statement: it clears only its own
+    // platform (D-26 2026-12-18). Only its match is dropped: one that cannot place the version still blocks.
+    const drop = placed === true && rule.status === "unaffected" && !!rule.qualifier && !qualifier;
+    if (drop) declined.hit = true;
+    const hit = drop ? false : placed;
+    const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, placed, qualifier, trains, profile));
     if (unplaced && !(hit === true && rule.status === "affected")) unread ??= block(rule, false);
     if (hit === true && rule.status === "affected") {
-      // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
+      // A qualifier on the rule that the user did not state means we cannot be sure it is their platform;
+      // on qualifierRestricts profiles (QNAP), this blocks a listed unaffected match too (unverified).
       if (rule.qualifier && !qualifier && profile.qualifierRestricts) {
-        blocker ??= block(rule);
+        const b = block(rule);
+        blocker ??= b;
+        unknownBlocker ??= b;
         continue;
       }
       return { status: "affected", reason: describeRule(rule, buildAware), rule };
     }
-    if (hit === true && rule.status === "unaffected") unaffectedHit ??= rule;
-    // The vendor says nothing about this version's status: show it, do not guess.
-    if (hit === true && rule.status === "unknown") blocker ??= block(rule);
+    if (hit === true && rule.status === "unaffected") {
+      unaffectedHit ??= rule;
+      if (rule.qualifier !== undefined || !everyVersionUnaffected(rule)) otherHit ??= rule;
+    }
+    if (hit === true && rule.parser === OPEN_HEAD_PARSER) headHit = true;
+    // The vendor says nothing about this version's status: show it, do not guess. Any parsed unknown rule that
+    // contains the version (from a CNA unknown statement or a CNA unaffected statement rewritten to unknown, such as
+    // a lossy pfSense exact or an IOS XR three-part range) outranks a listed unaffected match (unverified), as an
+    // unreadable or unplaceable rule does (D-26 2026-12-18). The rules the normaliser adds (the six BLOCK_REASON
+    // parsers: open head, both D-26 catch-alls (exact-only, partial-list), single point, IOS XR band, override) keep
+    // their existing precedence (an open head still outranks an unqualified every-version unaffected row via headHit
+    // below; the override contains no version and blocks through `unread`).
+    if (hit === true && rule.status === "unknown") {
+      blocker ??= block(rule);
+      unknownBlocker ??= BLOCK_REASON.has(rule.parser)
+        ? undefined
+        : { status: "unverified", reason: `the record lists this version as unaffected, but another of its statements could not be read as unaffected: ${describeRule(rule, buildAware)}; check the advisory`, rule };
+    }
     // The override rule (U2.16) only blocks a clear verdict (through `unread`): default affected still stands.
     if (hit === "incomparable" && rule.status !== "unaffected" && rule.parser !== OVERRIDE_PARSER) blocker ??= block(rule, false);
     if (hit === "off-train") offTrain ??= rule;
   }
-  if (unaffectedHit) return clear({ status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit });
+  if (headHit) unaffectedHit = otherHit;
+  if (unaffectedHit) return unknownBlocker ?? clear({ status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit });
   if (blocker) return blocker;
   if (offTrain) {
     // The statement literally covers this version and the vendor default covers a train it did not
@@ -563,7 +601,7 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
   const seen = new Set<string>();
   for (const e of entries) {
     const verdict = evaluateEntry(e, installed);
-    seen.add(verdict.status);
+    seen.add(WITHHELD.has(verdict) ? "withheld" : verdict.status);
     if (!best || RANK[verdict.status] > RANK[best.status]) best = verdict;
   }
   const models = all.map(modelLabel).join(" vs ");
