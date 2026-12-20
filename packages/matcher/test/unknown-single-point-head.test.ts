@@ -45,6 +45,7 @@ test("(-) unknown 'CE' single point beside an every-version unaffected row for '
     versions: [
       { version: "2.8 CE", lessThanOrEqual: "2.8 CE", status: "unknown", versionType: "custom" },
       { version: "0.0.0 Plus", lessThan: "*", status: "unaffected", versionType: "custom" },
+      { version: "24.11 Plus", status: "affected", versionType: "custom" },
     ],
   };
   assert.equal(verdictOf(e, "2.9 CE"), "not_listed");
