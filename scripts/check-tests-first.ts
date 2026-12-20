@@ -9,7 +9,16 @@
 // "New tests" = tests at the tests commit minus the same files' tests at its parent.
 //
 // Usage: tsx scripts/check-tests-first.ts <base> <head>   (run inside the repo)
+//        node scripts/check-tests-first.ts --check-dependabot <base> <head>
 // Exit 0 = ok, 1 = check failed or could not run. Child processes use argument arrays only.
+//
+// Dependabot exemption (panel decision, 2026-12-20): when PR_AUTHOR is exactly dependabot[bot]
+// (from the GitHub event, not git config), there is no tests commit and no invalid Tests-First
+// trailer, every commit author in merge-base..head is dependabot[bot], every changed file is a
+// regular modified (M, 100644->100644) root manifest/lockfile or workspace package.json, every
+// manifest edits only existing dependency version strings with strict registry semver specifiers,
+// and package-lock.json keeps registry.npmjs.org resolved URLs, sha512 integrity, matching
+// lockfileVersion, and no new links or install scripts, the check passes without a trailer.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, existsSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -324,10 +333,238 @@ function mergeTouched(sha: string): string[] | undefined {
   return [...fromBranch].filter((f) => counted.has(f));
 }
 
+// ---- Dependabot dependency-only bump exemption ----
+
+const DEPENDABOT_LOGIN = "dependabot[bot]";
+const DEPENDABOT_EMAIL = "49699333+dependabot[bot]@users.noreply.github.com";
+const DEPENDABOT_PATH_RE = /^(package(-lock)?\.json|scripts\/package\.json|(apps|packages)\/[A-Za-z0-9._-]+\/package\.json)$/;
+const WORKSPACE_KEY_RE = /^(scripts|(apps|packages)\/[A-Za-z0-9._-]+)$/;
+const DEP_SECTIONS = new Set(["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]);
+const STRICT_SEMVER_RE = /^(?:[~^]|>=?|<=?)?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+// Recursive-descent JSON parser that rejects duplicate object keys at every level.
+export function parseJsonNoDuplicateKeys(text: string): unknown {
+  let i = 0;
+  const n = text.length;
+  const ws = () => {
+    while (i < n && (text[i] === " " || text[i] === "\t" || text[i] === "\r" || text[i] === "\n")) i++;
+  };
+  const readString = (): string => {
+    if (text[i] !== '"') throw new Error(`expected string at offset ${i}`);
+    const start = i++;
+    while (i < n) {
+      const ch = text[i++];
+      if (ch === "\\") i++;
+      else if (ch === '"') return JSON.parse(text.slice(start, i)) as string;
+    }
+    throw new Error("unterminated string");
+  };
+  const readValue = (): unknown => {
+    ws();
+    if (i >= n) throw new Error("unexpected end of JSON");
+    const ch = text[i];
+    if (ch === "{") {
+      i++;
+      ws();
+      const obj: Record<string, unknown> = Object.create(null);
+      const seen = new Set<string>();
+      if (text[i] === "}") {
+        i++;
+        return obj;
+      }
+      for (;;) {
+        ws();
+        const key = readString();
+        if (seen.has(key)) throw new Error(`duplicate key "${key}"`);
+        seen.add(key);
+        ws();
+        if (text[i++] !== ":") throw new Error(`expected ':' at offset ${i - 1}`);
+        obj[key] = readValue();
+        ws();
+        const sep = text[i++];
+        if (sep === "}") return obj;
+        if (sep !== ",") throw new Error(`expected ',' or '}' at offset ${i - 1}`);
+      }
+    }
+    if (ch === "[") {
+      i++;
+      ws();
+      const arr: unknown[] = [];
+      if (text[i] === "]") {
+        i++;
+        return arr;
+      }
+      for (;;) {
+        arr.push(readValue());
+        ws();
+        const sep = text[i++];
+        if (sep === "]") return arr;
+        if (sep !== ",") throw new Error(`expected ',' or ']' at offset ${i - 1}`);
+      }
+    }
+    if (ch === '"') return readString();
+    const m = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(i));
+    if (!m) throw new Error(`unexpected token at offset ${i}`);
+    i += m[0].length;
+    return JSON.parse(m[0]) as unknown;
+  };
+  const result = readValue();
+  ws();
+  if (i !== n) throw new Error(`trailing characters at offset ${i}`);
+  return result;
+}
+
+function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  if (isPlainObject(v)) {
+    const keys = Object.keys(v).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+function sameKeySet(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const ka = Object.keys(a).sort();
+  const kb = Object.keys(b).sort();
+  return ka.length === kb.length && ka.every((k, idx) => k === kb[idx]);
+}
+
+function validateDependabotManifest(path: string, oldText: string, newText: string): string | null {
+  let oldDoc: unknown;
+  let newDoc: unknown;
+  try {
+    oldDoc = parseJsonNoDuplicateKeys(oldText);
+    newDoc = parseJsonNoDuplicateKeys(newText);
+  } catch (e) {
+    return `invalid JSON in ${path}: ${(e as Error).message}`;
+  }
+  if (!isPlainObject(oldDoc) || !isPlainObject(newDoc)) return `invalid JSON object in ${path}`;
+  if (!sameKeySet(oldDoc, newDoc)) return `non-dependency field changed in ${path}`;
+  for (const key of Object.keys(newDoc)) {
+    const ov = oldDoc[key];
+    const nv = newDoc[key];
+    if (!DEP_SECTIONS.has(key)) {
+      if (canonicalJson(ov) !== canonicalJson(nv)) return `non-dependency field changed in ${path} (${key})`;
+      continue;
+    }
+    if (!isPlainObject(ov) || !isPlainObject(nv)) return `non-dependency field changed in ${path} (${key})`;
+    if (!sameKeySet(ov, nv)) return `dependency keys changed in ${path} (${key})`;
+    for (const dep of Object.keys(nv)) {
+      if (typeof ov[dep] !== "string" || typeof nv[dep] !== "string") {
+        return `invalid specifier in ${path} (${key}.${dep})`;
+      }
+      if (nv[dep] !== ov[dep] && !STRICT_SEMVER_RE.test(nv[dep])) {
+        return `invalid specifier in ${path} (${key}.${dep}): ${nv[dep]}`;
+      }
+    }
+  }
+  return null;
+}
+
+function validateDependabotLockfile(oldText: string, newText: string): string | null {
+  let oldDoc: unknown;
+  let newDoc: unknown;
+  try {
+    oldDoc = parseJsonNoDuplicateKeys(oldText);
+    newDoc = parseJsonNoDuplicateKeys(newText);
+  } catch (e) {
+    return `lockfile invalid JSON: ${(e as Error).message}`;
+  }
+  if (!isPlainObject(oldDoc) || !isPlainObject(newDoc)) return "lockfile invalid JSON object";
+  if (oldDoc.lockfileVersion !== newDoc.lockfileVersion) return "lockfile lockfileVersion changed";
+  if (!isPlainObject(oldDoc.packages) || !isPlainObject(newDoc.packages)) return "lockfile missing packages map";
+  for (const key of Object.keys(newDoc.packages)) {
+    if (key === "" || WORKSPACE_KEY_RE.test(key)) continue;
+    const oldEntry = oldDoc.packages[key];
+    const newEntry = newDoc.packages[key];
+    if (oldEntry !== undefined && canonicalJson(oldEntry) === canonicalJson(newEntry)) continue;
+    if (!isPlainObject(newEntry)) return `lockfile invalid package entry: ${key}`;
+    const oldObj = isPlainObject(oldEntry) ? oldEntry : undefined;
+    if (newEntry.link === true && oldObj?.link !== true) return `lockfile adds link entry: ${key}`;
+    if (newEntry.resolved !== undefined && (typeof newEntry.resolved !== "string" || !newEntry.resolved.startsWith("https://registry.npmjs.org/"))) {
+      return `lockfile off-registry resolved URL: ${key}`;
+    }
+    if (newEntry.integrity !== undefined && (typeof newEntry.integrity !== "string" || !newEntry.integrity.startsWith("sha512-"))) {
+      return `lockfile invalid integrity hash: ${key}`;
+    }
+    if (newEntry.hasInstallScript === true && oldObj?.hasInstallScript !== true) {
+      return `lockfile adds install script: ${key}`;
+    }
+  }
+  return null;
+}
+
+function parseRawDiff(raw: string): { oldMode: string; newMode: string; status: string; path: string }[] {
+  const parts = raw.split("\0");
+  const out: { oldMode: string; newMode: string; status: string; path: string }[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const meta = parts[i];
+    if (meta === "") break;
+    const m = /^:(\d{6}) (\d{6}) [0-9a-f]+ [0-9a-f]+ ([A-Z]\d*)$/.exec(meta);
+    if (!m) throw new Error(`unexpected git diff --raw entry: ${meta}`);
+    out.push({ oldMode: m[1], newMode: m[2], status: m[3], path: parts[i + 1] });
+  }
+  return out;
+}
+
+function isAllowedDependabotPath(path: string): boolean {
+  if (!DEPENDABOT_PATH_RE.test(path)) return false;
+  return path.split("/").every((seg) => seg !== "." && seg !== "..");
+}
+
+function checkDependabotBump(
+  base: string,
+  head: string,
+  commits: { sha: string; subject: string; trailers: string[] }[],
+  prAuthor: string | undefined,
+): { ok: boolean; reason: string } {
+  if (prAuthor !== DEPENDABOT_LOGIN) return { ok: false, reason: "PR_AUTHOR is not dependabot[bot]" };
+  if (findTestsCommits(commits).length > 0) return { ok: false, reason: "tests commit present" };
+  for (const c of commits) {
+    for (const raw of c.trailers) {
+      const t = parseTrailer(raw);
+      if (t.kind === "invalid") return { ok: false, reason: `invalid Tests-First trailer in ${c.sha}: ${t.raw}` };
+    }
+  }
+  const mergeBase = git(undefined, "merge-base", base, head).trim();
+  const authorsRaw = git(undefined, "log", "--format=%an%x1f%ae%x1e", `${mergeBase}..${head}`);
+  const authors = authorsRaw
+    .split("\x1e")
+    .map((r) => r.trim())
+    .filter(Boolean);
+  if (authors.length === 0) return { ok: false, reason: "no commits in range" };
+  for (const row of authors) {
+    const [name, email] = row.split("\x1f");
+    if (name !== DEPENDABOT_LOGIN || email !== DEPENDABOT_EMAIL) {
+      return { ok: false, reason: `commit author is not dependabot[bot] (${name} <${email}>)` };
+    }
+  }
+  const entries = parseRawDiff(git(undefined, "diff", "--raw", "--no-renames", "-z", mergeBase, head));
+  if (entries.length === 0) return { ok: false, reason: "empty diff" };
+  for (const e of entries) {
+    if (e.status !== "M" || e.oldMode !== "100644" || e.newMode !== "100644" || !isAllowedDependabotPath(e.path)) {
+      return { ok: false, reason: `disallowed path or status: ${e.path} (${e.status} ${e.oldMode}->${e.newMode})` };
+    }
+  }
+  for (const e of entries) {
+    const oldText = git(undefined, "show", `${mergeBase}:${e.path}`);
+    const newText = git(undefined, "show", `${head}:${e.path}`);
+    const err = e.path === "package-lock.json" ? validateDependabotLockfile(oldText, newText) : validateDependabotManifest(e.path, oldText, newText);
+    if (err) return { ok: false, reason: err };
+  }
+  return { ok: true, reason: "dependabot dependency-only bump" };
+}
+
 function main(): void {
-  const [base, head] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const checkDependabotOnly = args[0] === "--check-dependabot";
+  const [base, head] = checkDependabotOnly ? args.slice(1) : args;
   if (!base || !head) {
-    console.error("usage: check-tests-first.ts <base> <head>");
+    console.error("usage: check-tests-first.ts [--check-dependabot] <base> <head>");
     process.exit(1);
   }
   try {
@@ -343,11 +580,31 @@ function main(): void {
         const [sha, subject, tr = ""] = r.split("\x1f");
         return { sha, subject, trailers: lines(tr) };
       });
+    if (checkDependabotOnly) {
+      const dep = checkDependabotBump(base, head, commits, process.env.PR_AUTHOR);
+      if (dep.ok) {
+        console.log(`tests-first: ${dep.reason}`);
+        console.log("tests-first: ok");
+        process.exit(0);
+      }
+      console.log(`tests-first: dependabot exemption rejected: ${dep.reason}`);
+      console.log("tests-first: FAILED");
+      process.exit(1);
+    }
     let red: AddedTest[] = [];
     let green: string[] = [];
     const laterEditSubjects: string[] = [];
     if (isTestsFirstScope(paths)) {
       const tests = findTestsCommits(commits);
+      if (tests.length === 0 && process.env.PR_AUTHOR === DEPENDABOT_LOGIN) {
+        const dep = checkDependabotBump(base, head, commits, process.env.PR_AUTHOR);
+        if (dep.ok) {
+          console.log(`tests-first: ${dep.reason}`);
+          console.log("tests-first: ok");
+          process.exit(0);
+        }
+        console.log(`tests-first: dependabot exemption rejected: ${dep.reason}`);
+      }
       if (tests.length === 1) {
         const sha = tests[0];
         // Only added or modified files can be run at the tests commit (a rename or delete has no test to run).
