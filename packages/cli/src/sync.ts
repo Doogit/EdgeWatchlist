@@ -9,8 +9,8 @@
 // or a last ingest over 24 hours in the future (the verified files are still kept in both cases).
 import { ensureDir, writePrivateFile } from "./dirs.ts";
 
-// The public data host (D-50) and bucket (migration 0018): <host>/storage/v1/object/public/published/.
-export const DEFAULT_BASE_URL = "https://ujrvslhtxmigiztsiwdo.supabase.co/storage/v1/object/public/published/";
+// The project-owned public data URL (D-50, 2026-12-19): Netlify proxy rewrite to the public bucket.
+export const DEFAULT_BASE_URL = "https://edgewatchlist.com/data/";
 
 // Largest index.json the CLI reads; a bigger response fails the sync (exit 2).
 export const MAX_INDEX_BYTES = 1024 * 1024;
