@@ -1,9 +1,10 @@
 // U7.3e custom_login_roles rule and scheduled anon-only check (D-58 panel 2026-12-20): expected behaviour.
-// ops-status 1.6 (0029) serves custom_login_roles (non-null integer >= 0; no role names).
+// ops-status 1.6 (0030) serves custom_login_roles (non-null integer >= 0; no role names).
 // ops-check adds custom-login-roles (never ackable): >0 fails, missing on >=1.6 fails, invalid/null fails on any 1.x,
 // omitted on <1.6 skips during rollout. ops-check.yml runs `anon-check.sh anon` (anon-only, no secret) and feeds
 // failures into the U7.12 rolling alert issue.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -136,7 +137,7 @@ test("LR5 custom-login-roles is never ackable", async () => {
   assert.equal(lineFor(r.lines, "FAIL ack-invalid").length, 1, r.log);
 });
 
-test("LR6 ops-check.yml runs anon-check.sh anon (no secret) and records anon-check failures into notify", () => {
+test("LR6 ops-check.yml runs anon-check.sh anon-api (no secret, no Storage writes) and records anon-check failures into notify", () => {
   const wfRaw = readFileSync(OPS_WF_PATH, "utf8");
   const w = parse(wfRaw) as {
     jobs: {
@@ -152,17 +153,35 @@ test("LR6 ops-check.yml runs anon-check.sh anon (no secret) and records anon-che
     };
   };
   assert.equal(w.jobs.check.environment, undefined, "check job uses no GitHub environment");
+  const checkout = w.jobs.check.steps.find((s) => s.id === "checkout");
+  assert.ok(checkout, "checkout step has id checkout");
   const anon = w.jobs.check.steps.find((s) => s.id === "anon");
   assert.ok(anon, "anon step exists in ops-check.yml check job");
-  assert.equal(anon.run?.trim(), "bash supabase/tests/anon-check.sh anon", "anon-only mode, never storage/service-role/cleanup");
+  assert.equal(
+    anon.run?.trim(),
+    "bash supabase/tests/anon-check.sh anon-api",
+    "anon-api mode omits Storage write probes and signup POST",
+  );
   assert.equal(anon.env?.SUPABASE_URL, `\${{ vars.SUPABASE_URL }}`);
   assert.equal(anon.env?.SUPABASE_ANON_KEY, `\${{ vars.SUPABASE_ANON_KEY }}`);
   assert.ok(!JSON.stringify(anon).includes("secrets."), "anon step references no secret");
-  assert.match(normIf(anon.if), /!cancelled\(\)/, "anon step runs even when ops-check fails");
+  assert.match(normIf(anon.if), /!cancelled\(\)&&steps\.checkout\.outcome=='success'/, "anon step runs after checkout even when ops-check fails");
 
   const record = w.jobs.check.steps.find((s) => (s.env?.OUT_FILE ?? "").endsWith("ops-check-failures.txt"));
   assert.ok(record, "record failing checks step exists");
   assert.equal(record.env?.ANON_OUTCOME, `\${{ steps.anon.outcome }}`);
   assert.match(record.run ?? "", /ANON_OUTCOME.*failure[\s\S]*echo "anon-check" >> "\$OUT_FILE"/);
   assert.deepEqual(checkRepo(ROOT, WATCHED).violations, [], "check-workflows passes on every workflow");
+
+  const shPath = fileURLToPath(new URL("../../supabase/tests/anon-check.sh", import.meta.url));
+  const sh = readFileSync(shPath, "utf8");
+  assert.match(sh, /anon-api\)\s+run_anon no\s+;;/, "anon-api invokes run_anon no");
+  assert.match(sh, /api GET \/auth\/v1\/settings/, "anon-api checks disable_signup read-only");
+  const missingKey = spawnSync("bash", [shPath, "anon-api"], {
+    env: { ...process.env, SUPABASE_URL: "https://example.invalid", SUPABASE_ANON_KEY: "" },
+    encoding: "utf8",
+  });
+  if (!missingKey.error) {
+    assert.notEqual(missingKey.status, 0, "missing SUPABASE_ANON_KEY fails non-zero");
+  }
 });

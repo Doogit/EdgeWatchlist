@@ -210,7 +210,7 @@ Deno.test("1.5 SNAPSHOT_FIELDS keeps database_bytes and wal_bytes in order; valu
   eq([nul.database_bytes, nul.wal_bytes], [null, null], "null (not measured) is served as null, not dropped");
 });
 
-// ops-status 1.6 (U7.3e, 0029, additive): custom_login_roles, non-null integer >= 0 (no role names).
+// ops-status 1.6 (U7.3e, 0030, additive): custom_login_roles, non-null integer >= 0 (no role names).
 Deno.test("1.6 SNAPSHOT_FIELDS ends with custom_login_roles; 0 and positive counts are served as stored; key set is exact", async () => {
   eq(SCHEMA_VERSION, "1.6", "schema_version after U7.3e");
   const fields: readonly string[] = SNAPSHOT_FIELDS;

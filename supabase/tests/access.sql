@@ -565,7 +565,7 @@ $$, 'U3.12 no role can execute ops.vendor_part');
 -- Catalog-wide search_path pin for every SECURITY DEFINER function in public
 -- and ops (U7.3e, G12): new functions are covered automatically.
 select is_empty($$
-  select n.nspname || '.' || p.oid::regprocedure::text
+  select case when n.nspname = 'public' then 'public.' else '' end || p.oid::regprocedure::text
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
    where n.nspname in ('public', 'ops')

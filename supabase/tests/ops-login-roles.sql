@@ -1,5 +1,5 @@
 -- U7.3e custom_login_roles column and shared allow-list (pgTAP, run by `supabase test db`).
--- Spec for 0029_ops_login_roles.sql (ops-status 1.6, additive, D-47/D-58 panel 2026-12-20):
+-- Spec for 0030_ops_login_roles.sql (ops-status 1.6, additive, D-47/D-58 panel 2026-12-20):
 --   ops.allowed_login_roles()  text[], language sql immutable set search_path = '', security invoker,
 --                              revoked from public, anon, authenticated, service_role.
 --   public.ops_status.custom_login_roles  integer NOT NULL (no default), check >= 0.
@@ -11,7 +11,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(12);
+select plan(13);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -64,11 +64,16 @@ select is(
   '23514',
   'L2 custom_login_roles refuses negative values (check violation)');
 
+select is(
+  pg_temp.state($q$update public.ops_status set custom_login_roles = null$q$),
+  '23502',
+  'L2b custom_login_roles refuses null (not-null violation)');
+
 select isnt(to_regprocedure('ops.allowed_login_roles()')::text, null,
   'L3 ops.allowed_login_roles() exists');
 
 select is(
-  pg_temp.val($q$select p.provolatile || ' ' || p.prosecdef::text || ' ' || coalesce(array_to_string(p.proconfig, ','), '')
+  pg_temp.val($q$select p.provolatile::text || ' ' || p.prosecdef::text || ' ' || coalesce(array_to_string(p.proconfig, ','), '')
                    from pg_catalog.pg_proc p
                   where p.oid = 'ops.allowed_login_roles()'::regprocedure$q$),
   'i false search_path=""',
@@ -106,10 +111,11 @@ select is(
 
 select is(
   pg_temp.state('create role ew_u73e_planted_login login') || ' ' ||
+  pg_temp.state('create role ew_u73e_planted_nologin nologin') || ' ' ||
   pg_temp.state('select ops.refresh_status()') || ' ' ||
   pg_temp.val('select custom_login_roles::text from public.ops_status'),
-  'ok ok 1',
-  'L10 a planted LOGIN role outside the allow-list raises custom_login_roles to 1 (rolled back)');
+  'ok ok ok 1',
+  'L10 a planted LOGIN role outside the allow-list raises custom_login_roles to 1; a NOLOGIN role is not counted (rolled back)');
 
 select is(
   pg_temp.attempt('anon', 'select custom_login_roles from public.ops_status') || ' ' ||

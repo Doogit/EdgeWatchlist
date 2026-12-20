@@ -100,8 +100,8 @@ select is(pg_temp.val($q$select relrowsecurity::text from pg_class where oid = '
 select is(pg_temp.val($q$select count(*)::text from pg_policy where polrelid = 'public.ops_status'::regclass$q$),
   '0', 'ops_status has no policies');
 
-select is(pg_temp.state($q$insert into public.ops_status (id, generated_at, failed_jobs, function_failures)
-                            values (2, now(), 0, 0)$q$),
+select is(pg_temp.state($q$insert into public.ops_status (id, generated_at, failed_jobs, function_failures, custom_login_roles)
+                            values (2, now(), 0, 0, 0)$q$),
   '23514', 'ops_status holds one row only: id other than 1 is refused (check violation)');
 
 -- ---------------------------------------------------------- table privileges
