@@ -415,7 +415,7 @@ PATTERNS.push(
   // CVE-2025-48839 (same period) stops at 6.2, so they are rejected. 6.2, 7.0, 7.1, 7.2 and 7.4 are capped at the
   // highest release any "all versions" record names (6.2.6, 7.0.6, 7.1.5, 7.2.8, 7.4.9); 7.6 and 8.0 stay open.
   // pilot-cves.json has no FortiADC entry (THIN); the pins below build the entries from the records' CNA data.
-  X("fortiadc", String.raw`^[vV]?(?:6\.2\.[0-6]|7\.0\.[0-6]|7\.1\.[0-5]|7\.2\.[0-8]|7\.4\.\d|7\.6\.(?:\d|[1-9]\d)|8\.0\.(?:\d|[1-9]\d))$`, "Three-part release on the 6.2, 7.0, 7.1, 7.2, 7.4, 7.6 or 8.0 line, for example 7.4.3 (no build number). Older lines, and releases after 6.2.6, 7.0.6, 7.1.5, 7.2.8 or 7.4.9, stay unverified.",
+  X("fortiadc", String.raw`^[vV]?(?:6\.2\.[0-6]|7\.0\.[0-6]|7\.1\.[0-5]|7\.2\.[0-8]|7\.4\.\d|7\.6\.(?:\d|[1-9]\d)|8\.0\.(?:\d|[1-9]\d))$`, "Three-part release on the 6.2, 7.0, 7.1, 7.2, 7.4, 7.6 or 8.0 line, for example 7.4.3 or v7.4.3 (no build number). Older lines, and releases after 6.2.6, 7.0.6, 7.1.5, 7.2.8 or 7.4.9, stay unverified.",
     ["7.4.3","v7.4.3","V8.0.1","6.2.0","6.2.6","7.0.6","7.1.5","7.2.8","7.4.9","7.6.4","7.6.10","8.0.0","8.0.12"],
     ["7.4","7.4.10","7.2.9","7.1.6","7.0.7","6.2.7","6.1.6","6.0.4","5.4.5","7.8.0","8.2.0","7.4.04","07.4.3","7.4.2.1",
      "7.4.1 build1234","FortiADC 7.4.3","7.6.100","7.x"],
@@ -1167,6 +1167,7 @@ for (const [version, accepted, want] of [
   ["7.6.3", true, "not_affected"],
   ["v7.4.7", true, "affected"],
   ["7.4.8", true, "not_affected"],
+  ["7.4.9", true, "not_affected"], // r1 S1: the data stops at 7.4.7, the pattern's cap is 7.4.9
   ["7.2.8", true, "affected"],
   ["7.1.5", true, "affected"],
   ["7.0.6", true, "affected"],
@@ -1217,12 +1218,11 @@ const FADC_OVERRIDDEN: [string, CnaAffected[], string[]][] = [
   // "before 7.2.4", "before 7.1.3", "before 7.1.1": the data leaves out the later releases of older trains
   ["CVE-2023-50181", fadc("7.4.0-7.4.1", "7.2.0-7.2.4", "7.1.0-7.1.4", "7.0.0-7.0.5", "6.2.0-6.2.6", "6.1.0-6.1.6", "6.0.0-6.0.4"), ["7.1.5", "7.0.6"]],
   ["CVE-2023-37933", fadc("7.4.0", "7.2.0-7.2.1", "7.1.0-7.1.3", "7.0.0-7.0.5", "6.2.0-6.2.6", "6.1.0-6.1.6", "6.0.0-6.0.4", "5.4.0-5.4.5", "5.3.0-5.3.7"), ["7.0.6"]],
-  ["CVE-2025-49813", fadc("7.2.0", "7.1.0-7.1.1", "6.2.0-6.2.6"), ["7.0.0", "7.0.6"]],
 ];
 test("N6: the FortiADC override rows are exactly the reviewed records, each a fortinet.json row for fortiadc", () => {
   const rows = fortinetOverrides.filter((r) => r.products.includes("fortiadc"));
   assert.deepEqual(rows.map((r) => r.cve_id).sort(), FADC_OVERRIDDEN.map(([id]) => id).sort());
-  assert.equal(rows.length, 6);
+  assert.equal(rows.length, 5);
   for (const r of rows) assert.deepEqual(r.products, ["fortiadc"]);
 });
 for (const [id, entries, versions] of FADC_OVERRIDDEN)
@@ -1233,6 +1233,28 @@ for (const [id, entries, versions] of FADC_OVERRIDDEN)
       assert.equal(got.accepted, true, `pattern accepts ${version}`);
       assert.equal(got.status, "unverified");
     });
+// r1: CVE-2025-49813 has no override row. FG-IR-25-501: "FortiADC 7.0 all versions are not affected" (the description's
+// "before 7.1.1" is loose wording), so the data's silence on 7.0 is right.
+const FADC_49813 = fadc("7.2.0", "7.1.0-7.1.1", "6.2.0-6.2.6");
+for (const version of ["7.0.0", "7.0.6"])
+  test(`N6 evaluate: CVE-2025-49813 fortiadc ${version} is not_affected, no override row`, () => {
+    assert.equal(overridden("CVE-2025-49813", "fortiadc"), false, "no override row");
+    const got = fortiadcVerdict("CVE-2025-49813", FADC_49813, version);
+    assert.equal(got.accepted, true);
+    assert.equal(got.status, "not_affected");
+  });
+// r1 S2: production-path not_affected pins on records with no override row.
+for (const [id, entries, version] of [
+  ["CVE-2025-58412", FADC_58412, "6.2.0"],
+  ["CVE-2025-58412", FADC_58412, "7.0.3"],
+  ["CVE-2025-58412", FADC_58412, "7.1.3"],
+] as const)
+  test(`N5 evaluate: ${id} fortiadc ${version} is not_affected under the catalog pattern`, () => {
+    assert.equal(overridden(id, "fortiadc"), false, "no override row");
+    const got = fortiadcVerdict(id, entries, version);
+    assert.equal(got.accepted, true);
+    assert.equal(got.status, "not_affected");
+  });
 // The override never clears or adds an affected version: a listed version stays affected.
 test("N6 evaluate: CVE-2023-50179 fortiadc 7.2.6 stays affected with the override row", () => {
   const [, entries] = FADC_OVERRIDDEN[1];
