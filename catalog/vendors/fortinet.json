@@ -891,7 +891,7 @@
     ]
    },
    "version_pattern": "^[vV]?(?:6\\.2\\.[0-6]|7\\.0\\.[0-6]|7\\.1\\.[0-5]|7\\.2\\.[0-8]|7\\.4\\.\\d|7\\.6\\.(?:\\d|[1-9]\\d)|8\\.0\\.(?:\\d|[1-9]\\d))$",
-   "version_hint": "Three-part release on the 6.2, 7.0, 7.1, 7.2, 7.4, 7.6 or 8.0 line, for example 7.4.3 (no build number). Older lines, and releases after 6.2.6, 7.0.6, 7.1.5, 7.2.8 or 7.4.9, stay unverified.",
+   "version_hint": "Three-part release on the 6.2, 7.0, 7.1, 7.2, 7.4, 7.6 or 8.0 line, for example 7.4.3 or v7.4.3 (no build number). Older lines, and releases after 6.2.6, 7.0.6, 7.1.5, 7.2.8 or 7.4.9, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1549,13 +1549,6 @@
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "FortiAnalyzer: description 7.6.0-7.6.4, 7.4.0-7.4.7, 7.2, 7.0 and 6.4 all; NVD [7.6.0,<7.6.5] [6.4.0,<7.4.8]; data 7.6.0-<=7.6.3. FortiAnalyzer-BigData: description 7.6.0, 7.4.0-7.4.4, 7.2 to 6.2 all; NVD [6.2.1,<7.4.5] 7.6.0; data 7.6.0 only",
    "reviewed": "2026-12-16"
-  },
-  {
-   "cve_id": "CVE-2025-49813",
-   "products": ["fortiadc"],
-   "reason": "CNA data leaves out versions the advisory calls affected",
-   "evidence": "description 7.2.0, before 7.1.1; NVD 6.2.0-6.2.6 [7.1.0,<7.1.2] 7.2.0, no 7.0; data 7.2.0, 7.1.0-<=7.1.1, 6.2.0-<=6.2.6, no 7.0",
-   "reviewed": "2026-12-19"
   },
   {
    "cve_id": "CVE-2025-52436",
