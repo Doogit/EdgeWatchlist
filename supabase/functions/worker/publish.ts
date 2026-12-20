@@ -259,7 +259,7 @@ export const INDEX_CACHE_CONTROL = "public, max-age=60";
 export const SCHEMA_VERSION = "1.0";
 /** texts 1.0 (U6.11, D-53): site-only plain-text CNA fields. */
 export const TEXTS_SCHEMA_VERSION = "1.0";
-/** catalog 1.1 and safe-versions 1.1 add the end-of-life fields (U3.11, D-67); index and signals stay 1.0. */
+/** catalog 1.1 and safe-versions 1.1 add the end-of-life fields (U3.11, D-67); signals stays 1.0. */
 export const CATALOG_SCHEMA_VERSION = "1.1";
 export const SAFE_VERSIONS_SCHEMA_VERSION = "1.1";
 /** vendor-part 1.0 (U3.12): the vendor 1.1 body (vendorFileBody) plus `part {n, of}`. index 1.1 adds `vendor`, `part`, `parts` to part entries. */
@@ -558,6 +558,35 @@ export function safeVersionsFileBody(rows: PublishedSafeVersionRow[]): Obj {
         ...(r.eol ? { eol: { status: r.eol.status, eol_date: r.eol.eol_date, source_url: r.eol.source_url, as_of: r.eol.as_of } } : {}),
       })),
   };
+}
+
+/**
+ * Page through publish_texts_source (0029) by cve_id keyset so no single RPC exceeds PostgREST's 8 s statement timeout.
+ * Guards against non-array responses and non-advancing cursors.
+ */
+export const TEXTS_PAGE_SIZE = 500;
+
+export async function loadAllTexts(
+  fetchPage: (after: string | undefined, limit: number) => Promise<TextSourceRow[]>,
+  pageSize = TEXTS_PAGE_SIZE,
+): Promise<TextSourceRow[]> {
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 5000) {
+    throw new Error(`loadAllTexts: pageSize must be an integer from 1 to 5000, got ${pageSize}`);
+  }
+  const out: TextSourceRow[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = await fetchPage(after, pageSize);
+    if (!Array.isArray(page)) throw new Error("publish_texts_source returned a non-array");
+    out.push(...page);
+    if (page.length < pageSize) break;
+    const last = page[page.length - 1]?.cve_id;
+    if (typeof last !== "string" || (after !== undefined && last <= after)) {
+      throw new Error(`publish_texts_source cursor did not advance (after=${after ?? "null"}, last=${String(last)})`);
+    }
+    after = last;
+  }
+  return out;
 }
 
 export function textsFileBody(rows: TextSourceRow[]): Obj {
