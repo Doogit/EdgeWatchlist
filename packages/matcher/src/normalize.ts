@@ -64,7 +64,8 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     if (isNA(rawVer) || rawVer === "0") return { kind: "unspecified", status, parser: "generic", raw };
     const p = profile.prose?.(rawVer);
     if (p) {
-      if ((p.lo && !isOrderable(p.lo)) || (p.hi && !isOrderable(p.hi))) return fail(`${profile.id}:prose`);
+      // A prose bound over MAX_VERSION is not read, as for a range bound (step 2).
+      if ([p.lo, p.hi].some((b) => b !== undefined && (b.length > MAX_VERSION || !isOrderable(b)))) return fail(`${profile.id}:prose`);
       return { ...p, status, parser: `${profile.id}:prose`, raw };
     }
     const c = clean(rawVer);
