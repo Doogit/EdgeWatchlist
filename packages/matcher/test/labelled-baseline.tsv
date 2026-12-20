@@ -174,7 +174,7 @@ CVE-2026-4266	watchguard	fireware-os	12.12	not_affected	unverified	version patte
 CVE-2026-4266	watchguard	fireware-os	12.5.0	affected	unverified	version pattern not set
 CVE-2026-47368	ubiquiti	network-attached-storage	5.1.10	affected	affected	< 5.1.16
 CVE-2026-47368	ubiquiti	network-attached-storage	5.1.16	not_affected	not_affected	outside every affected range; vendor default is unaffected
-CVE-2026-47368	ubiquiti	unifi-express	4.0.14	affected	unverified	version pattern not set
+CVE-2026-47368	ubiquiti	unifi-express	4.0.14	affected	affected	< 4.0.15
 CVE-2026-54402	ubiquiti	cloud-gateways	5.1.15	affected	affected	< 5.1.19
 CVE-2026-54402	ubiquiti	cloud-gateways	5.1.19	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2026-54402	ubiquiti	network-attached-storage	5.1.16	affected	affected	< 5.1.19
