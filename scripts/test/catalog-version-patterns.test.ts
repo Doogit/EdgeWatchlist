@@ -970,6 +970,16 @@ for (const version of ["5.1.12", "9.0.114"])
     assert.equal(typeof vp, "string", "version_pattern not set");
     assert.equal(new RegExp(vp as string).test(version), false);
   });
+// Other rejected spellings: a "v" prefix and a two-part version. Under an any-version pattern, v4.0.21 reads not_affected
+// (a clear verdict from a spelling the catalog never saw) and 4.0 reads affected (the safe side, rejected only to stay exact).
+for (const [version, want] of [
+  ["v4.0.21", "not_affected"],
+  ["4.0", "affected"],
+] as const)
+  test(`N5-why: CVE-2026-77544 unifi-express ${version} is ${want} under an any-version pattern, so the catalog pattern rejects it`, () => {
+    assert.equal(evaluate(EXPRESS_77544.map((a) => normalizeEntry(a)), { version, versionPattern: ANY }).status, want);
+    assert.equal(new RegExp(get("unifi-express").version_pattern as string).test(version), false);
+  });
 
 // QTS pins on real QNAP-filed records (qts-cves.json, copied from the hosted records; CVE data is parsed, never run).
 // Each version is accepted by the qts pattern, so the verdict comes from the record, not from a missing or rejecting
@@ -1377,6 +1387,12 @@ for (const [id, entries, version] of [
     assert.equal(emailVerdict(id, entries, version, { pattern: ANY }).status, "not_listed");
     assert.equal(emailVerdict(id, entries, version).accepted, false);
   });
+// 10.0.35 has no build, and the build decides on CVE-2026-3468 ("10.0.34.8215/8223 and earlier"): accepted, it would read
+// not_listed, so the catalog pattern rejects it.
+test("N5-why: CVE-2026-3468 sonicwall-email-security 10.0.35 is not_listed if accepted, so the catalog pattern rejects it", () => {
+  assert.equal(emailVerdict("CVE-2026-3468", SWES_3468, "10.0.35", { pattern: ANY }).status, "not_listed");
+  assert.equal(emailVerdict("CVE-2026-3468", SWES_3468, "10.0.35").accepted, false);
+});
 
 // SonicWall Email Security override rows: the 2021 records' text says "version 10.0.9.x" while the data says "10.0.9 and
 // earlier" (<= 10.0.9), so every 10.0.9 build and every later release reads not_listed without the row.
