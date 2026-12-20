@@ -162,20 +162,20 @@ language sql immutable set search_path = '' as $$
     else coalesce((
       select pg_catalog.jsonb_agg(
         case
-          when pg_catalog.jsonb_typeof(s.x) <> 'object'
-            or pg_catalog.jsonb_typeof(s.x -> 'value') <> 'string'
+          when pg_catalog.jsonb_typeof(s.x) is distinct from 'object'
+            or pg_catalog.jsonb_typeof(s.x -> 'value') is distinct from 'string'
             then 'null'::jsonb
           else pg_catalog.jsonb_build_object(
             'lang', case
               when not (s.x ? 'lang') or pg_catalog.jsonb_typeof(s.x -> 'lang') = 'null' then 'null'::jsonb
               when pg_catalog.jsonb_typeof(s.x -> 'lang') = 'string'
-                then pg_catalog.to_jsonb(pg_catalog.left(pg_catalog.btrim(s.x ->> 'lang', E' \t\r\n\f\v\u00a0\ufeff'), 64))
+                then pg_catalog.to_jsonb(pg_catalog.left(pg_catalog.btrim(s.x ->> 'lang', E' \t\r\n\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'), 64))
               else 'false'::jsonb
             end,
             'value', case
-              when pg_catalog.btrim(s.x ->> 'value', E' \t\r\n\f\v\u00a0\ufeff') = '' then ''
+              when pg_catalog.btrim(s.x ->> 'value', E' \t\r\n\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff') = '' then ''
               when pg_catalog.length(s.x ->> 'value') <= p_cap + 2 then s.x ->> 'value'
-              when pg_catalog.btrim(pg_catalog.left(s.x ->> 'value', p_cap + 2), E' \t\r\n\f\v\u00a0\ufeff') <> ''
+              when pg_catalog.btrim(pg_catalog.left(s.x ->> 'value', p_cap + 2), E' \t\r\n\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff') <> ''
                 then pg_catalog.left(s.x ->> 'value', p_cap + 2)
               else pg_catalog.left(s.x ->> 'value', p_cap) || 'xx'
             end)
