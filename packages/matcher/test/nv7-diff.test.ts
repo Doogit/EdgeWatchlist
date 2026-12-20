@@ -525,8 +525,9 @@ test("(+) R2-1 hand-picked: bounds over 64 characters: no verdict is clearer tha
     const versions = [...new Set([...installedFor(r), "0.5", "1.0", "2.5", "5.0", "9.9", "10", "11.0", "7.0.0", "7.0.5", "7.2"])];
     violations.push(...compare(r, versions).violations);
     for (const v of versions) {
-      const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
-      if (b.status === "unverified" && a.status !== "unverified") reached++;
+      // Since the snapshot's refresh to a06a439a it holds the cap too, so count src/ verdicts from an unparsed rule.
+      const b = nv8Of(r, v);
+      if (b.status === "unverified" && b.rule?.kind === "unparsed") reached++;
     }
   }
   assert.equal(violations.length, 0, `R2-1: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);

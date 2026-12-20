@@ -112,14 +112,15 @@ test("(+) train-scoped SonicWall records: rules equal the snapshot's, every verd
 
 // Long bounds beside short ones: trains are worked out on bounds padded with zeros to the longest one, so a short bound
 // can share a long run of padding with a long bound ("7.3" beside "7.3.0.0.0.0.0.0.5"), and long bounds can share long
-// prefixes with each other. Rules and verdicts must equal the snapshot's.
+// prefixes with each other. Rules and verdicts must equal the snapshot's. Bounds stay mostly within 64 characters:
+// since R2-1 (NORMALIZER_VERSION 10) a longer bound is unparsed before it reaches scopeTrains.
 function longBound(r: () => number, made: string[]): string {
   const zeros = (n: number) => Array(n).fill("0").join(".");
   const roll = r();
-  if (made.length && roll < 0.4) return `${pick(r, made).split("-")[0]}.${zeros(1 + int(r, 60))}.${1 + int(r, 3)}`;
+  if (made.length && roll < 0.4) return `${pick(r, made).split("-")[0]}.${zeros(1 + int(r, 27))}.${1 + int(r, 3)}`;
   if (made.length && roll < 0.55) return `${pick(r, made)}.${zeros(int(r, 3))}`;
   if (roll < 0.75) return pick(r, [`${1 + int(r, 3)}`, `${1 + int(r, 3)}.${int(r, 3)}`, `${1 + int(r, 3)}.${int(r, 3)}.${int(r, 2)}-${1 + int(r, 3)}`]);
-  return Array.from({ length: 4 + int(r, 80) }, () => int(r, 2)).join(".");
+  return Array.from({ length: 4 + int(r, 29) }, () => int(r, 2)).join(".");
 }
 
 test("(+) train-scoped records with long and zero-padded bounds: rules and every verdict equal the snapshot's", () => {

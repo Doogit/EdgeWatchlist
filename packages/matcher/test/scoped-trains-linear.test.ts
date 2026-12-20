@@ -61,8 +61,11 @@ const LONG_ENTRY = `({ vendor: "SonicWall", product: "SonicOS", defaultStatus: "
   { version: "1." + Array(19998).fill("0").join(".") + ".1 and older versions", status: "affected" },
 ] })`;
 
-test("(+) 100 SonicWall statements and one 20,000-component bound: normalizeEntry takes under 200 ms", () => {
-  const long = `1.${Array(19_998).fill("0").join(".")}.1`;
+// Since R2-1 (NORMALIZER_VERSION 10) a bound over 64 characters is unparsed before it reaches scopeTrains, so this
+// check uses the longest bound still read (63 characters, 32 components) to keep reaching the padded trains.
+test("(+) 100 SonicWall statements and one 32-component bound: normalizeEntry takes under 200 ms", () => {
+  const long = `1.${Array(30).fill("0").join(".")}.1`;
+  assert.equal(long.length, 63);
   const versions: CnaVersion[] = Array.from({ length: 100 }, (_, i) => ({ version: `${i + 1}.0.0-1 and older versions`, status: "affected" }));
   versions.push({ version: `${long} and older versions`, status: "affected" });
   const [e, ms] = timed(() => normalizeEntry({ vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions }, { filedByVendor: true }));
@@ -73,7 +76,8 @@ test("(+) 100 SonicWall statements and one 20,000-component bound: normalizeEntr
 
 // Memory is checked in a child process with a 64 MB heap limit, not by heap growth in this process: a garbage
 // collection during the call can hide growth, so the old code passed a growth bound in about half the runs. Under the
-// limit the code before the fix runs out of heap every time (exit 134); the fixed code needs about 15 MB.
+// limit the code before the fix runs out of heap every time (exit 134); the fixed code needs about 15 MB. Since R2-1
+// the 20,000-component bound is unparsed before scopeTrains, so this now guards the whole path for such input.
 test("(+) 100 SonicWall statements and one 20,000-component bound: normalizeEntry runs in a 64 MB heap", () => {
   const src = pathToFileURL(fileURLToPath(new URL("../src/normalize.ts", import.meta.url))).href;
   const code = `import { normalizeEntry } from ${JSON.stringify(src)};
