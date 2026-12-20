@@ -1,4 +1,4 @@
-// U6.11 PR 1 expected behaviour (spec docs/plans/2026-12-20-u6-11-spec.md §2 & §3, tests 1-7; D-47, D-72):
+// U6.11 PR 1 expected behaviour (spec docs/plans/2026-12-20-u6-11-spec.md §2 & §3, tests 1-6; D-47, D-72):
 // texts.1.0 schema and corpus sample, D-47 additive contract, negative required/type/cap validation, and
 // extractCnaTexts + TEXT_LIMITS unit behaviour. Written before the build (tests first: every test fails on
 // ERR_ASSERTION before implementation).
@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkSchemas, validate } from "../check-schemas.ts";
+import { checkSchemas, readReleased, validate } from "../check-schemas.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCHEMA_DIR = join(ROOT, "schemas/v1");
@@ -67,10 +67,12 @@ test("U6.11-1 texts.1.0 schema and sample exist, validate, stay unreleased, and 
   const { extractCnaTexts } = await loadTextApi();
 
   assert.deepEqual(checkSchemas(), [], "checkSchemas() passes");
-  const released = readFileSync(join(SCHEMA_DIR, "released.txt"), "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
-  assert.ok(!released.includes("texts"), "texts is not yet listed in released.txt");
+  assert.ok(!readReleased(SCHEMA_DIR).includes("texts"), "texts is not yet listed in released.txt");
 
-  const sample = JSON.parse(readFileSync(FIXTURE, "utf8")) as { schema_version: string; coverage: { since: string; plus_kev: boolean }; cves: (CnaTexts & { id: string })[] };
+  const sample = JSON.parse(readFileSync(FIXTURE, "utf8")) as { schema_version: string; coverage: { since: string; plus_kev: boolean }; cves: (CnaTexts & { id: string })[]; [k: string]: unknown };
+  const schemaJson = JSON.parse(readFileSync(SCHEMA, "utf8")) as { properties?: Obj };
+  assert.equal("generated_at" in sample, false, "sample omits generated_at");
+  assert.equal("generated_at" in (schemaJson.properties ?? {}), false, "schema omits generated_at");
   const schemas = schemasOf("texts");
   assert.ok(schemas.length >= 1, "at least one texts 1.x schema exists");
   for (const s of schemas) assert.deepEqual(validate(s, sample), [], `sample validates against ${s}`);
@@ -97,6 +99,7 @@ test("U6.11-2 D-47 additive contract: unknown fields, minor 1.9, and open trunca
   assert.deepEqual(validate(SCHEMA, makeDoc({ extra_entry: "future" }, { extra_top: { ok: true } })), [], "unknown fields allowed");
   assert.deepEqual(validate(SCHEMA, makeDoc({}, { schema_version: "1.9" })), [], "minor 1.9 accepted");
   assert.deepEqual(validate(SCHEMA, makeDoc({ truncated: true, truncated_fields: ["future_field"] })), [], "open truncated_fields enum");
+  assert.deepEqual(validate(SCHEMA, makeDoc({ truncated: true, truncated_fields: ["description", "solutions", "workarounds", "configurations", "future_field"] })), [], ">4 truncated_fields allowed");
   assert.deepEqual(validate(SCHEMA, makeDoc({ truncated: true, truncated_fields: ["description"] })), [], "known truncated_fields");
 });
 
@@ -119,8 +122,14 @@ test("U6.11-3 (-) missing required fields, bad CVE ID, and wrong types fail text
     ["truncated string", { truncated: "true" }],
     ["truncated_fields []", { truncated: true, truncated_fields: [] }],
     ["truncated_fields dup", { truncated: true, truncated_fields: ["description", "description"] }],
+    ["truncated_fields string", { truncated: true, truncated_fields: "description" }],
+    ["truncated_fields [42]", { truncated: true, truncated_fields: [42] }],
+    ["truncated_fields ['']", { truncated: true, truncated_fields: [""] }],
   ];
   for (const [label, patch] of badEntries) assert.notDeepEqual(validate(SCHEMA, makeDoc(patch)), [], label);
+  for (const cov of [{ plus_kev: true }, { since: "2024-01-01" }, { since: 2024, plus_kev: true }, { since: "2024-01-01", plus_kev: "yes" }]) {
+    assert.notDeepEqual(validate(SCHEMA, makeDoc({}, { coverage: cov })), [], `bad coverage ${JSON.stringify(cov)}`);
+  }
   assert.notDeepEqual(validate(SCHEMA, makeDoc({}, { schema_version: "2.0" })), [], "major 2.0 rejected");
 });
 
@@ -172,6 +181,14 @@ test("U6.11-5 extractCnaTexts limits, language/empty filtering, joining, and cle
   const empty = extractCnaTexts({ descriptions: [{ lang: "en", value: "  " }, { lang: "fr", value: "non" }] });
   assert.deepEqual(empty, { description: null, solutions: [], workarounds: [], configurations: [], truncated: false });
   assert.equal("truncated_fields" in empty, false);
+
+  // Exact non-truncating boundaries: 10,000-char description, 4,096-char item, 1,000 raw scan items, and 10 valid + 11th non-en/blank
+  const exact = extractCnaTexts({
+    descriptions: [{ lang: "en", value: "a".repeat(10_000) }],
+    solutions: [...Array.from({ length: 10 }, (_, i) => ({ lang: "en", value: i === 0 ? "b".repeat(4_096) : `s-${i}` })), { lang: "fr", value: "x" }, { lang: "en", value: "  " }],
+    workarounds: Array.from({ length: TEXT_LIMITS.maxTextScanItems }, () => ({ lang: "fr", value: "x" })),
+  });
+  assert.deepEqual([exact.description?.length, exact.solutions.length, exact.truncated, "truncated_fields" in exact], [10_000, 10, false, false]);
 });
 
 // ------------------------------------------------------------------ 6
@@ -206,8 +223,18 @@ test("U6.11-6 extractCnaTexts truncation, surrogate pairs, array flood, malforme
   assert.deepEqual([allTrunc.truncated, allTrunc.truncated_fields], [true, ["description", "solutions", "workarounds", "configurations"]]);
 
   // Array flood (>1,000 raw elements, even non-English) stops at maxTextScanItems and marks truncated
-  const flood = extractCnaTexts({ workarounds: Array.from({ length: TEXT_LIMITS.maxTextScanItems + 5 }, () => ({ lang: "fr", value: "x" })) });
-  assert.deepEqual([flood.workarounds, flood.truncated, flood.truncated_fields], [[], true, ["workarounds"]]);
+  const flood = extractCnaTexts({
+    descriptions: Array.from({ length: TEXT_LIMITS.maxTextScanItems + 5 }, () => ({ lang: "fr", value: "x" })),
+    workarounds: Array.from({ length: TEXT_LIMITS.maxTextScanItems + 5 }, () => ({ lang: "fr", value: "x" })),
+  });
+  assert.deepEqual([flood.description, flood.workarounds, flood.truncated, flood.truncated_fields], [null, [], true, ["description", "workarounds"]]);
+
+  // Multi-description join truncation across "\n\n" separator and surrogate pair straddling index 9999/10000
+  const joinTrunc = extractCnaTexts({ descriptions: [{ lang: "en", value: "a".repeat(9_997) }, { lang: "en", value: `\u{1F600}rest` }] });
+  assert.equal(joinTrunc.description, `${"a".repeat(9_997)}\n\n`);
+  assert.deepEqual([joinTrunc.truncated, joinTrunc.truncated_fields], [true, ["description"]]);
+  const joinSep = extractCnaTexts({ descriptions: [{ lang: "en", value: "a".repeat(9_999) }, { lang: "en", value: "b" }] });
+  assert.deepEqual([joinSep.description, joinSep.truncated, joinSep.truncated_fields], [`${"a".repeat(9_999)}\n`, true, ["description"]]);
 
   // Malformed shapes never throw
   const empty = { description: null, solutions: [], workarounds: [], configurations: [], truncated: false };

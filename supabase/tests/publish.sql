@@ -31,7 +31,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(113);
+select plan(118);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -623,14 +623,14 @@ select x.cve, x.container, 'U611 V', 'P1',
 select is(pg_temp.val($q$
   select (
     r -> 'cna' -> 'descriptions' = '[{"lang": "en", "value": "desc 1"}]'::jsonb
-    and r -> 'cna' -> 'solutions' = '[{"lang": "en", "value": "sol 1"}]'::jsonb
+    and r -> 'cna' -> 'solutions' = '[{"lang": "en", "value": "sol 1"}, null, null, null]'::jsonb
     and r -> 'cna' -> 'configurations' = '[{"lang": "en", "value": "cfg 1"}]'::jsonb
     and position('supportingMedia' in r::text) = 0
   )::text
     from jsonb_array_elements(public.publish_texts_source()) r
    where r ->> 'cve_id' = 'CVE-2099-4001'
 $q$), 'true',
-  'T3 publish_texts_source projects descriptions, solutions, configurations with supportingMedia and malformed items stripped');
+  'T3 publish_texts_source projects descriptions, solutions, configurations with supportingMedia stripped and null placeholders for malformed items');
 select is(pg_temp.val($q$
   select (
     not (r -> 'cna' ? 'title')
@@ -651,6 +651,30 @@ select is(pg_temp.val($q$
    where r ->> 'cve_id' = 'CVE-2099-4002'
 $q$), 'true',
   'T3 publish_texts_source caps oversized description (10001..10002) and solution (4097..4098) transfer');
+-- T3 edge cases: >1000 elements with leading null keeps length 1001; whitespace-padded lang trims before left(); whitespace-led over-cap value stays non-blank and >4096.
+select is(pg_temp.val($q$
+  select jsonb_array_length(ops.publish_cna_text_list(
+    '["x"]'::jsonb || (select jsonb_agg(jsonb_build_object('lang', 'fr', 'value', 'a')) from generate_series(1, 1005)),
+    4096))::text
+$q$), '1001',
+  'T3 ops.publish_cna_text_list preserves 1001-element overflow count with malformed leading items');
+select is(pg_temp.val($q$
+  select (
+    ops.publish_cna_text_list(jsonb_build_array(jsonb_build_object('lang', repeat(' ', 64) || 'fr', 'value', 'Bonjour')), 4096) -> 0 ->> 'lang' = 'fr'
+    and btrim(ops.publish_cna_text_list(jsonb_build_array(jsonb_build_object('lang', 'en', 'value', repeat(' ', 4098) || 'x')), 4096) -> 0 ->> 'value') <> ''
+    and length(ops.publish_cna_text_list(jsonb_build_array(jsonb_build_object('lang', 'en', 'value', repeat(' ', 4098) || 'x')), 4096) -> 0 ->> 'value') > 4096
+  )::text
+$q$), 'true',
+  'T3 ops.publish_cna_text_list trims lang before slicing and keeps whitespace-led over-cap value non-blank and > cap');
+select is(pg_temp.val($q$
+  select string_agg(r ->> 'cve_id', ',' order by r ->> 'cve_id')
+    from jsonb_array_elements(public.publish_texts_source('CVE-2099-4001', 1)) r
+$q$), 'CVE-2099-4002',
+  'T3 publish_texts_source supports keyset pagination (p_after, p_limit)');
+select is(left(pg_temp.val($q$select public.publish_texts_source(null, 0)::text$q$), 9),
+  'ERR 22023', 'T3 publish_texts_source refuses p_limit = 0');
+select is(left(pg_temp.val($q$select public.publish_texts_source(null, 5001)::text$q$), 9),
+  'ERR 22023', 'T3 publish_texts_source refuses p_limit = 5001');
 
 -- --------------------------------------------------------------- T4 publish_texts_source exclusions
 select is(pg_temp.val($q$
@@ -668,31 +692,31 @@ select is((select count(*)::int from public.jobs where kind = 'publish_texts' an
   'T5 ops.publish_bootstrap() queues publish_texts with dedup key ''texts''');
 
 -- --------------------------------------------------------------- T6 security and grants
-select isnt(to_regprocedure('public.publish_texts_source()')::text, null,
-  'T6 public.publish_texts_source() exists');
+select isnt(to_regprocedure('public.publish_texts_source(text,integer)')::text, null,
+  'T6 public.publish_texts_source(text,integer) exists');
 select is(pg_temp.val($q$
   select (p.prosecdef and p.proconfig is not null and 'search_path=""' = any (p.proconfig))::text
-    from pg_proc p where p.oid = to_regprocedure('public.publish_texts_source()')
+    from pg_proc p where p.oid = to_regprocedure('public.publish_texts_source(text,integer)')
 $q$), 'true',
-  'T6 publish_texts_source() is SECURITY DEFINER with an empty search_path');
+  'T6 publish_texts_source(text,integer) is SECURITY DEFINER with an empty search_path');
 select is(pg_temp.val($q$
   select (
-    has_function_privilege('service_role', to_regprocedure('public.publish_texts_source()'), 'execute')
-    and not has_function_privilege('anon', to_regprocedure('public.publish_texts_source()'), 'execute')
-    and not has_function_privilege('authenticated', to_regprocedure('public.publish_texts_source()'), 'execute')
+    has_function_privilege('service_role', to_regprocedure('public.publish_texts_source(text,integer)'), 'execute')
+    and not has_function_privilege('anon', to_regprocedure('public.publish_texts_source(text,integer)'), 'execute')
+    and not has_function_privilege('authenticated', to_regprocedure('public.publish_texts_source(text,integer)'), 'execute')
   )::text
 $q$), 'true',
-  'T6 publish_texts_source() is executable by service_role only (not anon or authenticated)');
+  'T6 publish_texts_source(text,integer) is executable by service_role only (not anon or authenticated)');
 select isnt(to_regprocedure('ops.publish_cna_texts(jsonb)')::text, null,
   'T6 ops.publish_cna_texts(jsonb) exists');
 select is_empty($$
   select f.sig || ' ' || case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
-    from (values ('ops.publish_cna_texts(jsonb)'), ('ops.publish_bootstrap()')) f (sig)
+    from (values ('ops.publish_cna_texts(jsonb)'), ('ops.publish_cna_text_list(jsonb,integer)'), ('ops.publish_bootstrap()')) f (sig)
     join pg_proc p on p.oid = to_regprocedure(f.sig)
    cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
    where a.privilege_type = 'EXECUTE'
      and (a.grantee = 0 or a.grantee::regrole::text in ('anon', 'authenticated', 'service_role'))
-$$, 'T6 ops.publish_cna_texts(jsonb) and ops.publish_bootstrap() are revoked from public, anon, authenticated and service_role');
+$$, 'T6 ops.publish_cna_texts, ops.publish_cna_text_list and ops.publish_bootstrap are revoked from public, anon, authenticated and service_role');
 
 select * from finish();
 rollback;
