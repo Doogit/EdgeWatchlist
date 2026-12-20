@@ -55,6 +55,7 @@ jobs:
             echo "SUPABASE_SERVICE_ROLE_KEY=$service"
           } >> "$GITHUB_ENV"
       - run: bash supabase/tests/anon-check.sh anon
+      - run: bash supabase/tests/anon-check.sh anon-api
       - name: Claim the check's own self-test job
         env:
           SELFTEST_DEDUP_KEY: anon-check-selftest-${{ github.run_id }}-${{ github.run_attempt }}
