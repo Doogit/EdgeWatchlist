@@ -36,7 +36,7 @@ export interface PublishStorage {
 
 // One published data file, as index.json lists it (ARCHITECTURE 4.1).
 export interface FileRef {
-  kind: string; // "vendor" | "catalog" | "signals" | "safe-versions"
+  kind: string; // "vendor" | "vendor-part" | "catalog" | "signals" | "safe-versions" | "texts"
   name: string; // vendor slug for kind "vendor"; else the kind
   path: string; // v1/vendors/<slug>.<sha16>.json or v1/<kind>.<sha16>.json
   sha256: string; // 64 hex, of the exact bytes uploaded

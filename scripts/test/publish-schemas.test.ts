@@ -243,7 +243,8 @@ test("vendor 1.1: cvss_cna_invalid output validates against every vendor 1.x sch
 
 // U6.11 (D-47, D-53, ARCHITECTURE 4.1): real publisher output for texts (real fixtures, U3.7 hostile record,
 // augmented multi-field hostile clone, and truncated record) validates against every texts 1.x schema and passes the
-// unnamedKeys walk against texts.1.0.schema.json; index.json with texts passes both and matches CLI SITE_KINDS.
+// unnamedKeys walk against the declared texts 1.x schema; index.json with texts passes both and emits the exact
+// { kind, name, path, sha256, bytes } entry shape expected by the CLI's SITE_KINDS skip rule.
 test("U6.11 real publisher output for texts and index with texts validates against every 1.x schema and names no unknown key", async () => {
   const { makePublishHandlers } = await api();
   assert.equal(typeof makePublishHandlers, "function", "publish.ts exports makePublishHandlers");
@@ -302,8 +303,14 @@ test("U6.11 real publisher output for texts and index with texts validates again
   const textsSchemas = schemasOf("texts");
   assert.ok(textsSchemas.some((s) => s.endsWith("texts.1.0.schema.json")), "texts.1.0.schema.json exists");
   for (const s of textsSchemas) assert.deepEqual(validate(s, textsData), [], `${textsPut.path} against ${s}`);
-  const textsRoot = JSON.parse(readFileSync(join(SCHEMA_DIR, "texts.1.0.schema.json"), "utf8")) as Schema;
-  assert.deepEqual(unnamedKeys(textsData, textsRoot, textsRoot, "$"), [], `${textsPut.path}: every key is named in texts.1.0.schema.json`);
+  const textsDeclared = join(SCHEMA_DIR, `texts.${textsData.schema_version}.schema.json`);
+  const textsRoot = JSON.parse(readFileSync(textsDeclared, "utf8")) as Schema;
+  assert.deepEqual(unnamedKeys(textsData, textsRoot, textsRoot, "$"), [], `${textsPut.path}: every key is named in ${textsDeclared}`);
+  assert.deepEqual(
+    textsData.cves.map((c) => c.id),
+    ["CVE-2025-62675", "CVE-2026-20191", "CVE-2026-99997", "CVE-2026-99998", "CVE-2026-99999", "CVE-2026-107154"],
+    "all 6 ingested CVEs (including hostile, augmented hostile, and truncated) appear in numeric order",
+  );
   const truncRow = textsData.cves.find((c) => c.id === "CVE-2026-99997");
   assert.equal(truncRow?.truncated, true);
   assert.deepEqual(truncRow?.truncated_fields, ["description", "workarounds"]);

@@ -1,7 +1,6 @@
-// U6.11 expected behaviour: publish_texts handler, spec docs/plans/2026-12-20-u6-11-spec.md section 3, tests 14-18.
-// Offline: fakes only (fixtures/publish-fake.ts). Written before the build; publish_texts is accessed untyped so the
-// file type-checks against today's publish.ts and fails cleanly on assertions at run time.
-// Run: deno test --allow-env=EDGE_FUNCTION_SECRET supabase/functions/worker/publish_texts_test.ts
+// U6.11: publish_texts handler tests (T14-T18) plus loadAllTexts pagination guards.
+// Offline: fakes only (fixtures/publish-fake.ts).
+// Run: deno test --no-remote --no-npm --no-lock --allow-read --allow-env supabase/functions/worker/publish_texts_test.ts
 import ciscoCat from "../../../catalog/vendors/cisco.json" with { type: "json" };
 import fortinetCat from "../../../catalog/vendors/fortinet.json" with { type: "json" };
 import sonicwallCat from "../../../catalog/vendors/sonicwall.json" with { type: "json" };
@@ -135,6 +134,7 @@ Deno.test("U6.11-T14 deterministic numeric CVE order, upload opts, idempotent re
   assertEquals("generated_at" in (body as Obj), false);
 
   // Unchanged bytes upload nothing and queue no second index once live.
+  assert(fwd.w.jobs.some((j) => j.kind === "publish_index" && j.dedup_key === "index"), "first upload queued publish_index");
   await fwd.w.db.recordIndex({ seq: 1, at: fwd.w.now().toISOString(), paths: [put.path] });
   fwd.w.jobs.length = 0; // clear the pending publish_index queued by the first upload
   const beforeJobs = fwd.w.jobs.length;
@@ -323,4 +323,37 @@ Deno.test("U6.11-T18 PUBLISH_KINDS, HEAVY_KINDS, CLAIM_LAST_KINDS, and publish l
     lock: publish.makePublishLock({ tryLock: () => Promise.resolve(false), releaseLock: () => Promise.resolve() }, "h"),
   });
   assert(w.claimKinds.every((ks) => !ks.includes("publish_texts")), "run without publish lock does not claim publish_texts");
+});
+
+Deno.test("U6.11 loadAllTexts paginates keyset pages, handles exact multiples, and rejects bad responses or stalled cursors", async () => {
+  const row = (id: string): TextSourceRow => ({ cve_id: id, cna: {} });
+  const calls: { after: string | undefined; limit: number }[] = [];
+  const data = [row("CVE-2026-0001"), row("CVE-2026-0002"), row("CVE-2026-0003"), row("CVE-2026-0004")];
+  const got = await publish.loadAllTexts((after, limit) => {
+    calls.push({ after, limit });
+    const start = after === undefined ? 0 : data.findIndex((r) => r.cve_id > after);
+    return Promise.resolve(start < 0 ? [] : data.slice(start, start + limit));
+  }, 2);
+  assertEquals(got.map((r) => r.cve_id), data.map((r) => r.cve_id));
+  assertEquals(calls, [
+    { after: undefined, limit: 2 },
+    { after: "CVE-2026-0002", limit: 2 },
+    { after: "CVE-2026-0004", limit: 2 },
+  ]);
+
+  let stalled = false;
+  try {
+    await publish.loadAllTexts((after) => Promise.resolve([row(after ?? "CVE-2026-0001"), row("CVE-2026-0001")]), 2);
+  } catch (e) {
+    stalled = String(e).includes("cursor did not advance");
+  }
+  assert(stalled, "stalled cursor must throw");
+
+  let nonArray = false;
+  try {
+    await publish.loadAllTexts(() => Promise.resolve(null as unknown as TextSourceRow[]), 2);
+  } catch (e) {
+    nonArray = String(e).includes("non-array");
+  }
+  assert(nonArray, "non-array page must throw");
 });

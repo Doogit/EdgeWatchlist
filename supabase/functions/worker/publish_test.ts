@@ -88,8 +88,10 @@ for (const f of CATALOG) {
 }
 const COVERAGE = { since: "2024-01-01", plus_kev: true };
 const SIX = ["publish_vendor", "publish_signals", "publish_catalog", "publish_safe_versions", "publish_index", "collect_old_files"];
-// ARCHITECTURE 4.1: the CLI's path allowlist for site kinds (U3.12 adds vendor-parts/<slug>.p<n>, U6.11 adds texts).
-const CLI_PATH = /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions|texts)\.[0-9a-f]{16}\.json$/;
+// ARCHITECTURE 4.1: the CLI's path allowlist for fetched data kinds (matches packages/cli/src/sync.ts DATA_PATH; U3.12 adds vendor-parts/<slug>.p<n>).
+const CLI_PATH = /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
+// Site-only texts path (skipped by CLI via SITE_KINDS).
+const TEXTS_PATH = /^v1\/texts\.[0-9a-f]{16}\.json$/;
 // U3.12: cisco is published as 8 parts (VENDOR_PARTS); CVE-2026-20191 is in part 1 + 20191 % 8 = 8.
 const CISCO_PART = "cisco.p8";
 const FORTI = "CVE-2025-62675";
@@ -225,7 +227,8 @@ Deno.test("I1 index.json names only files that exist, with their real sha256 and
     const sha = await sha256Hex(must(o).body);
     eq(f.sha256, sha, `${f.path} sha256`);
     eq(f.bytes, must(o).body.length, `${f.path} bytes`);
-    ok(CLI_PATH.test(f.path), `${f.path} matches the CLI allowlist`);
+    if (f.kind === "texts") ok(TEXTS_PATH.test(f.path), `${f.path} matches the texts path form`);
+    else ok(CLI_PATH.test(f.path), `${f.path} matches the CLI allowlist`);
     eq(f.path.split(".").slice(-2)[0], sha.slice(0, 16), `${f.path} is named by its own hash`);
     if (f.kind === "vendor") ok(f.path.startsWith(`v1/vendors/${f.name}.`), `${f.path} is under its vendor slug`);
     else if (f.kind === "vendor-part") ok(f.path.startsWith(`v1/vendor-parts/${f.name}.`), `${f.path} is under its part name`);
