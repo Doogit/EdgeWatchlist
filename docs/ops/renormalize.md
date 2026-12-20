@@ -167,7 +167,7 @@ Deploy order: no migration and no catalog change. Follow the deploy order above 
 
 `NORMALIZER_VERSION` "11" widens version 9 (D-26 dated line of 2026-12-20). Where version 9 opens a head for an `unknown` exact of one or two numeric parts, an `unknown` single point of one or two numeric parts (`8.4 .. <= 8.4`, `8 .. <= 8`) now opens one too: the same `unknown` range from its value with no end (parser `generic:open-head`). Moves:
 
-- Versions above the value that no other rule decides go from `not_affected` (default `unaffected`) or `not_listed` (beside an every-version `unaffected` row with no stated default, which the single point already makes inert) to `unverified`.
+- Versions above the value that no other rule decides go from `not_affected` (default `unaffected`) or `not_listed` (beside an every-version `unaffected` row with no stated default (or `unknown`), which the single point already makes inert) to `unverified`.
 - The value itself and the versions below it do not move: the single point already gives them `unknown`.
 - Versions another rule decides (an `unaffected` range still clears) do not move.
 
