@@ -1,4 +1,4 @@
-// U6.6a expected behaviour 6-7: the /check page, with the data host served from a real-shaped data set.
+// U6.6a / U4.21 expected behaviour 6-7: the /check page, with same-origin /data/ served from a real-shaped data set.
 // The page uses hash routes, so /#/check is the one built index.html (no server fallback is needed).
 import { type DeviceRow, SAMPLE, cliDevices, publishedFiles } from "./dataset.ts";
 import { CANARY, DATA_PREFIX, expect, hiddenChannels, test } from "./guard.ts";

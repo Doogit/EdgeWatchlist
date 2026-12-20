@@ -80,7 +80,7 @@ export async function hiddenChannels(page: import("@playwright/test").Page): Pro
 type Fixtures ={ guard: string[]; consoleErrors: string[]; dataFiles: Map<string, Uint8Array> | null };
 
 export const test = base.extend<Fixtures>({
-  // Files the data host serves, by path under its storage prefix. Null: every data-host request gets the stand-in index.
+  // Files served under same-origin /data/, keyed by path under DATA_PREFIX. Null: every /data/v1/ request gets the stand-in index.
   dataFiles: [null, { option: true }],
   guard: [
     async ({ context, baseURL, dataFiles }, use) => {
