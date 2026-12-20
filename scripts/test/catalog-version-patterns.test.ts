@@ -708,6 +708,15 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 //   3.4.1 or 3.4.2, 3.9.0 but not 3.9.1), so older maintenance releases give not_listed. A 3.10-only pattern is
 //   blocked too: CVE-2026-20111 lists 3.10.6 Update 01 but not 3.10.6 Update 02 or 3.10.6 Security Update 03, which
 //   CVE-2026-20075 lists, and the 3.10 spellings mix 3.10, 3.10.0, 3.10_DP1, "Update NN" and "Security Update NN".
+// Held after the 2026-12-19 new-product pattern review, one reason each:
+// - photo-station: 8 of 13 records are QNAP date-suffix rows (CVE-2023-47221: "6.4.x" to < "6.4.2 ( 2023/12/15 )", U2.18 group D) and 3 are
+//   QTS-keyed prose, so they give no verdict; the 6.4-only pattern waits for group D.
+// - cisco-secure-email-and-web-manager: records list only some builds of a release (14.2.1-020 is listed by
+//   CVE-2024-20256 but not by CVE-2025-20393, which lists 14.2.0-224 and 14.3.0-120), so another build of an affected
+//   release gives not_listed (the cisco-secure-email shape).
+// - cisco-data-center-network-manager: records skip builds that sibling records list (CVE-2024-20281 lists 12.1.1e but
+//   not 12.1.1 or 12.1.1p) and mix spellings for one line (12.1(1) and 12.1.1, 11.5(3a), 10.3(1)R(1)), so an unlisted
+//   affected build gives not_listed (the cisco-nexus-dashboard family).
 // Fireware OS is held too (see N2b).
 // NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
 const HELD_NO_PATTERN = [
@@ -736,6 +745,9 @@ const HELD_NO_PATTERN = [
   "cisco-ios-software",
   "cisco-nexus-dashboard",
   "cisco-prime-infrastructure",
+  "photo-station",
+  "cisco-secure-email-and-web-manager",
+  "cisco-data-center-network-manager",
 ];
 const EMPTY_HINTS = [
   "fortiproxy",
@@ -771,10 +783,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (8: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, the 17 Ubiquiti ones and the 12 earlier ones carry a pattern; the 25 held products carry none; 8 hints stay empty", () => {
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, the 17 Ubiquiti ones and the 12 earlier ones carry a pattern; the 28 held products carry none; 8 hints stay empty", () => {
   assert.equal(PATTERNS.length, 80);
   assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 80);
-  assert.equal(HELD_NO_PATTERN.length, 25);
+  assert.equal(HELD_NO_PATTERN.length, 28);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 8);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
