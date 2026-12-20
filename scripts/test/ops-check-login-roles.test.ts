@@ -1,7 +1,7 @@
 // U7.3e custom_login_roles rule and scheduled anon-only check (D-58 panel 2026-12-20): expected behaviour.
 // ops-status 1.6 (0030) serves custom_login_roles (non-null integer >= 0; no role names).
 // ops-check adds custom-login-roles (never ackable): >0 fails, missing on >=1.6 fails, invalid/null fails on any 1.x,
-// omitted on <1.6 skips during rollout. ops-check.yml runs `anon-check.sh anon` (anon-only, no secret) and feeds
+// omitted on <1.6 skips during rollout. ops-check.yml runs `anon-check.sh anon-api` (read-only, no secret) and feeds
 // failures into the U7.12 rolling alert issue.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

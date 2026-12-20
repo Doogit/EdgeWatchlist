@@ -10,8 +10,8 @@
 --    No role names are stored or returned.
 -- 3. ops.refresh_status() is 0028's definition plus custom_login_roles.
 --
--- Deploy order: apply 0029 before deploying ops-status 1.6 (handler.ts selects explicit column names and returns 503 if
--- a column is missing). Applying 0029 first leaves ops-status 1.5 serving 1.5 until 1.6 deploys.
+-- Deploy order: apply 0030 before deploying ops-status 1.6 (handler.ts selects explicit column names and returns 503 if
+-- a column is missing). Applying 0030 first leaves ops-status 1.5 serving 1.5 until 1.6 deploys.
 
 create or replace function ops.allowed_login_roles() returns text[]
 language sql immutable set search_path = '' as $$
