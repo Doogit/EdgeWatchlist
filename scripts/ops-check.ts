@@ -1,8 +1,8 @@
 // U1.8 ops check, every 4 hours (D-44, D-58 dated line 2026-12-03).
 //
 // Reads the `ops-status` Edge Function with no credential at all (it is public,
-// verify_jwt = false) and exits 1 when any rule fails, so GitHub emails the
-// owner. A rule with a valid acknowledgement (ACKS, below) prints WARN and does
+// verify_jwt = false) and exits 1 when any rule fails, so the workflow opens or
+// comments on one rolling alert issue and GitHub emails the maintainer. A rule with a valid acknowledgement (ACKS, below) prints WARN and does
 // not fail while it is within its ceiling and window, so a run whose only
 // problems are acknowledged exits 0. The request was the D-44 keepalive on Free; on Pro it is only the health read.
 //
@@ -26,12 +26,17 @@
 // field, one field to OpsStatus: optional if an older server may omit it (D2),
 // otherwise required, which makes a status without it fail closed as
 // status-unparseable (U2.1's two fields).
-import { appendFileSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const MAX_BODY_BYTES = 16 * 1024;
+export const MAX_INDEX_BYTES = 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 15_000;
+// U4.21 (D-50, 2026-12-19): the project-owned data URL and the max lag allowed for proxy index.json
+// behind the direct bucket read (covers stacked Supabase max-age=60 + Netlify Edge max-age=60 caches).
+export const DATA_PROXY_BASE_URL = "https://edgewatchlist.com/data/";
+export const PROXY_MAX_LAG_MS = 180_000;
 export const STALE_AFTER_MS = 30 * 60 * 1000;
 export const FUTURE_SKEW_MS = 5 * 60 * 1000;
 export const CVELIST_MAX_LAG_MS = 2 * 60 * 60 * 1000;
@@ -119,12 +124,14 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 export type FetchResult = { ok: true; body: string } | { ok: false; reason: string };
 export interface RunDeps {
   supabaseUrl: string | undefined;
+  dataProxyUrl?: string; // U4.21 (D-50): when set (buildDeps sets DATA_PROXY_BASE_URL), check proxy index.json against direct
   fetch: FetchLike;
   now: () => Date;
   log: (line: string) => void;
   timeoutMs?: number;
   acks?: readonly unknown[]; // default none; main passes ACKS
   summary?: (markdown: string) => void; // $GITHUB_STEP_SUMMARY sink; default none
+  failRules?: (ids: string[]) => void; // $OPS_CHECK_FAIL_RULES_FILE sink (U7.12); default none
   vendors?: readonly unknown[]; // parsed catalog/vendors/*.json for the train warnings; default none
   vendorsError?: string; // why the catalog could not be read; becomes one WARN, the status rules still run
 }
@@ -428,6 +435,106 @@ export function statusUrl(u: string | undefined): string {
   return `${p.origin}/functions/v1/ops-status`;
 }
 
+export function directIndexUrl(u: string): string {
+  const p = new URL(u.trim());
+  if (p.protocol !== "https:") throw new Error("SUPABASE_URL must be https");
+  return `${p.origin}/storage/v1/object/public/published/v1/index.json`;
+}
+
+export function proxyIndexUrl(base: string): string {
+  const t = base.trim();
+  const p = new URL(t);
+  if (p.protocol !== "https:" || !t.endsWith("/")) throw new Error("dataProxyUrl must be https and end with /");
+  return `${t}v1/index.json`;
+}
+
+type IndexMeta = { ok: true; seq: number; generated_at: string } | { ok: false; reason: string };
+
+async function readBodyCapped(res: Response, maxBytes: number): Promise<FetchResult> {
+  if (!res.body) return { ok: true, body: "" };
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, reason: "body too large" };
+      }
+      chunks.push(value);
+    }
+  } catch (e) {
+    await reader.cancel().catch(() => {});
+    return { ok: false, reason: sanitize(e instanceof Error ? e.message : String(e)) };
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return { ok: true, body: new TextDecoder("utf-8").decode(out) };
+}
+
+async function fetchIndexMeta(url: string, f: FetchLike, timeoutMs: number): Promise<IndexMeta> {
+  try {
+    const res = await f(url, {
+      method: "GET",
+      redirect: "error",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status !== 200) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: false, reason: `HTTP ${res.status}` };
+    }
+    const read = await readBodyCapped(res, MAX_INDEX_BYTES);
+    if (!read.ok) return read;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(read.body);
+    } catch {
+      return { ok: false, reason: "not JSON" };
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, reason: "not an object" };
+    const o = parsed as Record<string, unknown>;
+    if (typeof o.seq !== "number" || !Number.isSafeInteger(o.seq) || o.seq < 0) return { ok: false, reason: "bad or missing seq" };
+    if (typeof o.generated_at !== "string" || !TS.test(o.generated_at) || Number.isNaN(Date.parse(o.generated_at))) {
+      return { ok: false, reason: "bad or missing generated_at" };
+    }
+    return { ok: true, seq: o.seq, generated_at: o.generated_at };
+  } catch (e) {
+    return { ok: false, reason: sanitize(e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+export async function checkDataProxy(d: RunDeps): Promise<string | null> {
+  if (d.dataProxyUrl === undefined) return null;
+  let pUrl: string;
+  let dUrl: string;
+  try {
+    pUrl = proxyIndexUrl(d.dataProxyUrl);
+    dUrl = directIndexUrl(d.supabaseUrl ?? "");
+  } catch (e) {
+    return `data-proxy: ${sanitize(e instanceof Error ? e.message : String(e))}`;
+  }
+  const timeoutMs = d.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const [proxy, direct] = await Promise.all([fetchIndexMeta(pUrl, d.fetch, timeoutMs), fetchIndexMeta(dUrl, d.fetch, timeoutMs)]);
+  if (!proxy.ok) return `data-proxy: proxy index.json failed (${proxy.reason})`;
+  if (!direct.ok) return `data-proxy: direct index.json failed (${direct.reason})`;
+  if (proxy.seq < direct.seq) {
+    const ageMs = d.now().getTime() - Date.parse(direct.generated_at);
+    if (-ageMs > FUTURE_SKEW_MS) return "data-proxy: direct index.json generated_at is in the future";
+    if (ageMs > PROXY_MAX_LAG_MS) {
+      return `data-proxy: proxy seq ${proxy.seq} is behind direct seq ${direct.seq} (direct generated ${Math.round(ageMs / 1000)} s ago, past ${PROXY_MAX_LAG_MS / 1000} s window)`;
+    }
+  }
+  return null;
+}
+
 export function sanitize(text: string, max: number = MAX_EXCERPT): string {
   let out = "";
   for (const ch of text) {
@@ -440,10 +547,11 @@ export function sanitize(text: string, max: number = MAX_EXCERPT): string {
 export async function fetchStatus(url: string, f: FetchLike, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<FetchResult> {
   try {
     const res = await f(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
-    const body = await res.text();
-    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
-    if (Buffer.byteLength(body) > MAX_BODY_BYTES) return { ok: false, reason: "body too large" };
-    return { ok: true, body };
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: false, reason: `HTTP ${res.status}` };
+    }
+    return await readBodyCapped(res, MAX_BODY_BYTES);
   } catch (e) {
     return { ok: false, reason: sanitize(e instanceof Error ? e.message : String(e)) };
   }
@@ -603,19 +711,18 @@ export const ACKABLE: Record<string, (s: OpsStatus) => number | null | undefined
   "invalid-records": (s) => s.invalid_record_over_24h,
   "record-fetch-failures": (s) => s.record_fetch_failed_over_24h,
 };
-// unmapped_over_24h read from the public ops-status body on 2026-12-09 at 08:03Z: 1939.
+// unmapped_over_24h read from public.ops_status (generated 2026-12-19 18:05Z): 85.
 // The ceiling is that count, not rounded up (alert-masking panel): growth is a new failure.
-// vendor-near-misses and invalid-records: read on 2026-12-16 at 05:00Z with Supabase execute_sql, the count of open
-// issues of that kind first seen over 24 hours ago (invalid_record without the no-catalog-vendor not-pulled-in text),
-// as ops.refresh_status() counts them: 206 and 8. Ceilings are re-read at merge.
+// invalid-records: read on 2026-12-16 at 05:00Z with Supabase execute_sql, the count of open issues of that kind first
+// seen over 24 hours ago (without the no-catalog-vendor not-pulled-in text), as ops.refresh_status() counts them: 8.
+// Ceilings are re-read at merge.
 export const ACKS: Ack[] = [
-  { rule: "unmapped-products", ceiling: 1939, since: "2026-12-09", until: "2026-12-23", reason: "alias backlog" },
   {
-    rule: "vendor-near-misses",
-    ceiling: 206,
-    since: "2026-12-16",
-    until: "2026-12-30",
-    reason: "issue backlog at U7.4; resolved by hand",
+    rule: "unmapped-products",
+    ceiling: 85,
+    since: "2026-12-19",
+    until: "2027-01-02",
+    reason: "alias backlog; follow-up: catalog aliases for in-scope strings (D-48)",
   },
   { rule: "invalid-records", ceiling: 8, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4; by hand or a KEV pull-in" },
 ];
@@ -786,6 +893,26 @@ function report(d: RunDeps, fails: string[], acked: string[], todo: string[], no
       d.log(`::error::${annotation(line)}`);
     }
   }
+  if (d.failRules && fails.length > 0) {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const l of fails) {
+      const m = /^FAIL ([a-z0-9-]+):/.exec(l);
+      if (m && !seen.has(m[1])) {
+        seen.add(m[1]);
+        ids.push(m[1]);
+      }
+    }
+    if (ids.length > 0) {
+      try {
+        d.failRules(ids);
+      } catch (e) {
+        const line = `FAIL fail-rules-write: ${sanitize(e instanceof Error ? e.message : String(e))}`;
+        d.log(line);
+        d.log(`::error::${annotation(line)}`);
+      }
+    }
+  }
   return fails.length ? 1 : 0;
 }
 
@@ -808,15 +935,23 @@ export async function runOpsCheck(d: RunDeps): Promise<number> {
   } catch {
     return report(d, ["FAIL config: SUPABASE_URL is missing or not https"], [], [], [], train);
   }
+  const proxyFail = d.dataProxyUrl !== undefined ? await checkDataProxy(d) : null;
   const f = await fetchStatus(url, d.fetch, d.timeoutMs);
-  if (!f.ok) return report(d, [`FAIL status-missing: ${sanitize(f.reason)}`], [], [], [], train);
+  if (!f.ok) {
+    const fails = [`FAIL status-missing: ${sanitize(f.reason)}`, ...(proxyFail ? [`FAIL ${sanitize(proxyFail, 600)}`] : [])];
+    return report(d, fails, [], [], [], train);
+  }
   const p = parseStatus(f.body);
-  if (!p.ok) return report(d, [`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`], [], [], [], train);
+  if (!p.ok) {
+    const fails = [`FAIL status-unparseable: ${sanitize(p.problems.join("; "))}`, ...(proxyFail ? [`FAIL ${sanitize(proxyFail, 600)}`] : [])];
+    return report(d, fails, [], [], [], train);
+  }
   const given = d.acks ?? [];
   const invalid = validateAcks(given);
   // An invalid list fails closed: report it, apply no ack, hide nothing.
   const c = classify(p.status, d.now(), invalid.length ? [] : (given as Ack[]), RULES);
   if (invalid.length) c.fails.unshift(`ack-invalid: ${sanitize(invalid.join("; "), 500)}`);
+  if (proxyFail) c.fails.push(proxyFail);
   return report(
     d,
     c.fails.map((l) => `FAIL ${sanitize(l, 600)}`),
@@ -827,12 +962,13 @@ export async function runOpsCheck(d: RunDeps): Promise<number> {
   );
 }
 
-// The wiring main uses: the shipped ACKS, and a step-summary sink when $GITHUB_STEP_SUMMARY is set.
+// The wiring main uses: the shipped ACKS, a step-summary sink ($GITHUB_STEP_SUMMARY), and a failing-rules sink ($OPS_CHECK_FAIL_RULES_FILE).
 export function buildDeps(
   env: Record<string, string | undefined>,
   vendorsDir: string = fileURLToPath(new URL("../catalog/vendors", import.meta.url)),
 ): RunDeps {
   const summaryFile = env.GITHUB_STEP_SUMMARY;
+  const failRulesFile = env.OPS_CHECK_FAIL_RULES_FILE;
   let vendors: unknown[] = [];
   let vendorsError: string | undefined;
   const fileErrors: string[] = [];
@@ -844,6 +980,7 @@ export function buildDeps(
   if (fileErrors.length) vendorsError = fileErrors.join("; ");
   return {
     supabaseUrl: env.SUPABASE_URL,
+    dataProxyUrl: DATA_PROXY_BASE_URL,
     fetch: (url, init) => fetch(url, init),
     now: () => new Date(),
     log: (line) => console.log(line),
@@ -851,6 +988,7 @@ export function buildDeps(
     vendors,
     ...(vendorsError === undefined ? {} : { vendorsError }),
     ...(summaryFile ? { summary: (md: string) => appendFileSync(summaryFile, md) } : {}),
+    ...(failRulesFile ? { failRules: (ids: string[]) => writeFileSync(failRulesFile, `${ids.join("\n")}\n`) } : {}),
   };
 }
 

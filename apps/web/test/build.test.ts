@@ -56,3 +56,14 @@ test("netlify.toml builds through the scanned build script and publishes apps/we
   assert.match(toml, /^\s*command\s*=\s*"npm run build -w apps\/web"\s*$/m);
   assert.match(toml, /^\s*publish\s*=\s*"apps\/web\/dist"\s*$/m);
 });
+
+test("netlify.toml has one rule: /data/* is a forced 200 rewrite to the public published bucket (D-50)", () => {
+  const toml = readFileSync(join(repoDir, "netlify.toml"), "utf8");
+  const blocks = toml.split(/^\[\[redirects\]\]\s*$/m).slice(1);
+  assert.equal(blocks.length, 1, "exactly one [[redirects]] block");
+  const field = (k: string) => blocks[0].match(new RegExp(`^\\s*${k}\\s*=\\s*(.+?)\\s*$`, "m"))?.[1];
+  assert.equal(field("from"), '"/data/*"');
+  assert.equal(field("to"), '"https://ujrvslhtxmigiztsiwdo.supabase.co/storage/v1/object/public/published/:splat"');
+  assert.equal(field("status"), "200", "a rewrite, not a redirect the client follows to the Supabase host");
+  assert.equal(field("force"), "true");
+});

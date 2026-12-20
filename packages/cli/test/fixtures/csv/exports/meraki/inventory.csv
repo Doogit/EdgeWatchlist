@@ -1,0 +1,20 @@
+client,device,vendor,product,version,model,internet_facing,criticality,x_raw_id
+Acme Dental,acme-mx68,Cisco,Cisco Meraki MX Firmware,18.211.2,MX68,yes,high,FAKE-Q2AB-1000
+Acme Dental,acme-mx67-hq,Cisco,Cisco Meraki MX Firmware,17.10.14,MX67,yes,,FAKE-Q2BC-1007
+Acme Dental,acme-ms120-01,Cisco,Cisco Meraki MS Firmware,14.33.1,MS120-24P,no,,FAKE-Q2CD-1014
+Acme Dental,acme-mr46-lobby,Cisco,Cisco Meraki MR Wireless Access Points Software,30.6,MR46,no,,FAKE-Q2DE-1021
+Acme Dental,acme-mr36-back,Cisco,Cisco Meraki MR Wireless Access Points Software,29.7.1,MR36,no,,FAKE-Q2EF-1028
+Birch Veterinary,birch-mx85,Cisco,Cisco Meraki MX Firmware,18.107.1,MX85,yes,high,FAKE-Q2FG-1035
+Birch Veterinary,birch-mx64,Cisco,Cisco Meraki MX Firmware,16.16,MX64,yes,,FAKE-Q2GH-1042
+Birch Veterinary,birch-ms250,Cisco,Cisco Meraki MS Firmware,15.44,MS250-48,no,,FAKE-Q2HI-1049
+Birch Veterinary,birch-mr33,Cisco,Cisco Meraki MR Wireless Access Points Software,28.6,MR33,no,,FAKE-Q2IJ-1056
+Birch Veterinary,birch-mv12,Cisco,Cisco Meraki MV Firmware,5.0,MV12W,no,,FAKE-Q2JK-1063
+Cedar Legal,cedar-mx105-a,Cisco,Cisco Meraki MX Firmware,18.211,MX105,yes,high,FAKE-Q2KL-1070
+Cedar Legal,cedar-mx105-b,Cisco,Cisco Meraki MX Firmware,18.107.5,MX105,yes,,FAKE-Q2LM-1077
+Cedar Legal,cedar-ms355,Cisco,Cisco Meraki MS Firmware,16.7,MS355-24X2,no,,FAKE-Q2MN-1084
+Cedar Legal,cedar-mr57,Cisco,Cisco Meraki MR Wireless Access Points Software,30.6.2,MR57,no,,FAKE-Q2NO-1091
+Cedar Legal,cedar-mx250,Cisco,Cisco Meraki MX Firmware,,MX250,yes,,FAKE-Q2OP-1098
+Dunmore Cafe,dunmore-mx64w,Cisco,Cisco Meraki MX Firmware,15.44,MX64W,yes,high,FAKE-Q2PQ-1105
+Dunmore Cafe,dunmore-mr20,Cisco,Cisco Meraki MR Wireless Access Points Software,26.8,MR20,no,,FAKE-Q2QR-1112
+Dunmore Cafe,dunmore-ms120-08,Cisco,Cisco Meraki MS Firmware,12.35,MS120-8FP,no,,FAKE-Q2RS-1119
+Dunmore Cafe,dunmore-mx68cw,Cisco,Cisco Meraki MX Firmware,18.211.2,MX68CW,yes,,FAKE-Q2ST-1126

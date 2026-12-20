@@ -1,0 +1,18 @@
+client,device,vendor,product,version,model,internet_facing,criticality,x_raw_id
+Acme Dental,acme-udm-se,Ubiquiti Inc,UDM-SE,4.0.6,UDM SE,yes,,FAKE-UNF0036
+Acme Dental,acme-usw-24,Ubiquiti Inc,UniFi Switches,6.6.61,USW-24-PoE,no,,FAKE-UNF0037
+Acme Dental,acme-u6-pro-a,Ubiquiti Inc,UniFi Access Points,6.6.55,U6 Pro,no,,FAKE-UNF0038
+Acme Dental,acme-u6-pro-b,Ubiquiti Inc,UniFi Access Points,6.6.77,U6 Pro,no,,FAKE-UNF0039
+Birch Veterinary,birch-udm-pro,Ubiquiti Inc,UDM-Pro,3.2.17,UDM Pro,yes,,FAKE-UNF0041
+Birch Veterinary,birch-udm,Ubiquiti Inc,UDM,2.4.27,UDM,yes,,FAKE-UNF0042
+Birch Veterinary,birch-usw-8,Ubiquiti Inc,UniFi Switches,6.6.65,USW-Lite-8-PoE,no,,FAKE-UNF0043
+Birch Veterinary,birch-uck,Ubiquiti Inc,UCK-G2,3.2.9,UCK-G2,yes,,FAKE-UNF0044
+Cedar Legal,cedar-ucg-ultra,Ubiquiti Inc,UCG-Ultra,4.1.13,UCG Ultra,yes,,FAKE-UNF0046
+Cedar Legal,cedar-udr,Ubiquiti Inc,UDR,4.0.21,UDR,yes,,FAKE-UNF0047
+Cedar Legal,cedar-uap-ac-pro,Ubiquiti Inc,UniFi Access Points,6.6.74,UAP-AC-Pro,no,,FAKE-UNF0048
+Cedar Legal,cedar-usg,Ubiquiti Inc,UniFi Security Gateway (USG),4.4.57,USG,yes,,FAKE-UNF0049
+Cedar Legal,cedar-uxg,Ubiquiti Inc,UXG-Lite,4.0.18,UXG Lite,yes,,FAKE-UNF0050
+Dunmore Cafe,dunmore-express,Ubiquiti Inc,UniFi-Express,4.0.21,UniFi Express,yes,,FAKE-UNF0052
+Dunmore Cafe,dunmore-usw-flex,Ubiquiti Inc,UniFi Switches,2.1.6,USW-Flex-Mini,no,,FAKE-UNF0053
+Dunmore Cafe,dunmore-udm-pro-max,Ubiquiti Inc,UDM-Pro-Max,4.1.13,UDM Pro Max,yes,,FAKE-UNF0054
+Dunmore Cafe,dunmore-u6-lite,Ubiquiti Inc,UniFi Access Points,6.6.55,U6 Lite,no,,FAKE-UNF0055

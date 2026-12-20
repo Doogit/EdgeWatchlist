@@ -1,0 +1,209 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Doogit/EdgeWatchlist/schemas/v1/cli-output.1.1.schema.json",
+  "title": "CLI JSON output (one file per client), schema_version 1.x (ARCHITECTURE 4.3); 1.1 adds row condition and upgrade_url",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "generated_at",
+    "client",
+    "cli_version",
+    "rules_format",
+    "data",
+    "coverage",
+    "attribution",
+    "devices",
+    "rows",
+    "input_rows",
+    "warnings"
+  ],
+  "properties": {
+    "warnings": {
+      "description": "Warnings on this client's rows, by input line. A repeated row appears only here (rule 2).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["line", "code", "message"],
+        "properties": {
+          "line": { "type": "integer", "minimum": 1 },
+          "code": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "schema_version": { "$ref": "#/definitions/schema_version" },
+    "generated_at": { "type": "string" },
+    "client": { "type": ["string", "null"] },
+    "cli_version": { "type": "string" },
+    "rules_format": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "data": {
+      "type": "object",
+      "required": ["seq", "generated_at", "last_ingest_at", "age_minutes"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 0 },
+        "generated_at": { "type": "string" },
+        "last_ingest_at": { "description": "The time of the last ingest; the data_as_of column of the CSV", "type": "string" },
+        "age_minutes": { "type": "number", "minimum": 0 }
+      }
+    },
+    "coverage": { "$ref": "#/definitions/coverage" },
+    "attribution": { "type": "string" },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "allOf": [{ "$ref": "#/definitions/device" }],
+        "required": ["line", "status", "code", "reason", "counts", "eol"],
+        "properties": {
+          "eol": {
+            "description": "End-of-life state of the device's release train (D-67). Display only: never an input to a verdict, a count or an exit code. A device with no row for its train is unknown, never supported.",
+            "type": "object",
+            "required": ["status", "label", "train", "eol_date", "source_url", "as_of", "stale", "banner", "hardware"],
+            "properties": {
+              "status": { "description": "supported, end_of_life or unknown", "type": "string" },
+              "label": { "description": "status in words; `unknown (stale)` for a supported row that is older than 12 months", "type": "string" },
+              "train": { "type": ["string", "null"] },
+              "eol_date": { "type": ["string", "null"] },
+              "source_url": { "description": "An https link, or null", "type": ["string", "null"] },
+              "as_of": { "type": ["string", "null"] },
+              "stale": { "type": "boolean" },
+              "banner": { "description": "Set when the release is end of life and the device has a not_listed count; null otherwise", "type": ["string", "null"] },
+              "hardware": {
+                "type": "object",
+                "required": ["tracked", "note", "url"],
+                "properties": {
+                  "tracked": { "description": "Always false: hardware end of life is not tracked", "type": "boolean" },
+                  "note": { "type": "string" },
+                  "url": { "description": "The vendor's hardware end-of-life page (https), or null", "type": ["string", "null"] }
+                }
+              }
+            }
+          },
+          "line": { "type": "integer", "minimum": 1 },
+          "status": { "description": "checked or unverified; unverified is a whole-device result", "type": "string" },
+          "code": { "type": ["string", "null"] },
+          "reason": { "type": ["string", "null"] },
+          "counts": {
+            "type": "object",
+            "required": ["affected", "unverified", "not_affected", "not_listed"],
+            "properties": {
+              "affected": { "type": "integer", "minimum": 0 },
+              "unverified": { "type": "integer", "minimum": 0 },
+              "not_affected": { "type": "integer", "minimum": 0 },
+              "not_listed": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "allOf": [{ "$ref": "#/definitions/device" }],
+        "required": [
+          "line",
+          "code",
+          "fix_text",
+          "priority_label",
+          "cve",
+          "verdict",
+          "reason",
+          "note",
+          "fix",
+          "priority",
+          "priority_reasons",
+          "change",
+          "first_seen",
+          "acknowledged_at",
+          "ack_note"
+        ],
+        "properties": {
+          "line": { "type": "integer", "minimum": 1 },
+          "code": { "type": ["string", "null"] },
+          "fix_text": { "type": "string" },
+          "priority_label": { "type": "string" },
+          "cve": {
+            "description": "null: the verdict is for the whole device (for example an unmapped product or data out of sync), see reason",
+            "type": ["string", "null"],
+            "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$"
+          },
+          "verdict": { "type": "string" },
+          "reason": { "type": "string" },
+          "note": { "type": ["string", "null"] },
+          "fix": {
+            "type": ["object", "null"],
+            "required": ["kind", "version"],
+            "properties": {
+              "kind": { "type": "string" },
+              "version": { "type": "string" }
+            }
+          },
+          "priority": { "type": "string" },
+          "priority_reasons": { "type": "array", "items": { "type": "string" } },
+          "change": { "type": ["string", "null"] },
+          "condition": {
+            "description": "1.1, optional. A neutral line from the CVSS vector, such as `Per CVSS vector (CNA): network, no login`. A row with no usable vector carries `CVSS vector not available`, not null. null only when `cve` is null (a whole-device row) or on the row for a CVE that left the list (verdict `withdrawn`, `not_affected` or `not_listed`).",
+            "type": ["string", "null"]
+          },
+          "upgrade_url": {
+            "description": "1.1, optional. An https link, or null: the vendor's upgrade-tool link from the catalog product's upgrade_url; null when the catalog has none or its value is not a plain https link, and on the rows where condition is null.",
+            "type": ["string", "null"]
+          },
+          "first_seen": { "description": "When the CVE was first reported for the device: an ISO time from the local history, or the run's UTC date (YYYY-MM-DD) when no history is kept", "type": "string" },
+          "acknowledged_at": { "type": ["string", "null"] },
+          "ack_note": {
+            "description": "the note given with the acknowledgement in acknowledged_at (local history); null when there is none. `note` is the matcher's note",
+            "type": ["string", "null"]
+          }
+        }
+      }
+    },
+    "input_rows": {
+      "description": "Input rows that map to no device: unverified (cannot be parsed, not in catalog, ambiguous) or out of scope. Never dropped (rule 2). Name fields are always written and are null where the cells cannot be mapped. catalog_reason and issue_url are written only where they apply.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["line", "code", "client", "device", "vendor", "product", "version", "model", "verdict", "reason"],
+        "properties": {
+          "line": { "type": "integer", "minimum": 1 },
+          "code": { "type": ["string", "null"] },
+          "catalog_reason": { "description": "The catalog's text on an out-of-scope row", "type": ["string", "null"] },
+          "issue_url": { "description": "Written on vendor_product_unknown rows (D-48)", "type": "string" },
+          "verdict": { "type": "string" },
+          "reason": { "type": "string" },
+          "client": { "type": ["string", "null"] },
+          "device": { "type": ["string", "null"] },
+          "vendor": { "type": ["string", "null"] },
+          "product": { "type": ["string", "null"] },
+          "version": { "type": ["string", "null"] },
+          "model": { "type": ["string", "null"] }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "schema_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
+    "coverage": {
+      "type": "object",
+      "required": ["since", "plus_kev"],
+      "properties": {
+        "since": { "type": "string" },
+        "plus_kev": { "type": "boolean" }
+      }
+    },
+    "device": {
+      "description": "Who and what. All six are always written; client, device and model are null where there is none. Agent mode (D-66) replaces client and device names with aliases, so the keys stay.",
+      "type": "object",
+      "required": ["client", "device", "vendor", "product", "version", "model"],
+      "properties": {
+        "client": { "type": ["string", "null"] },
+        "device": { "type": ["string", "null"] },
+        "vendor": { "type": "string" },
+        "product": { "type": "string" },
+        "version": { "type": "string" },
+        "model": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

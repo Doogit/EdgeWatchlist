@@ -1,6 +1,6 @@
 // U4.4b: resolve U4.4a's valid CSV rows against the synced catalog (docs/csv-spec.md section 4,
 // ARCHITECTURE 4.1 and 7.1, D-47, D-48). Pure: the catalog, the local index and the missing-records
-// list come in as arguments; resolveFromStore reads them through the shared loader. Rule 2: no row is
+// list come in as arguments; check reads them through the shared loader. Rule 2: no row is
 // dropped and nothing unresolvable defaults to "not affected". Rule 5 and D-66: the catalog is fetched
 // data, so it is checked at the boundary, and no reason below quotes it.
 // Not checked here: that the vendor's rules file is held locally. U4.5 loads it and must give
@@ -8,14 +8,7 @@
 import { backtrackChoices, MAX_BACKTRACK_CHOICES } from "../../matcher/src/evaluate.ts";
 import type { UnverifiedRow, ValidRow } from "./csv.ts";
 import { keyOf } from "./csv.ts";
-import { loadLocalFile } from "./local-data.ts";
-import {
-  type LocalIndex,
-  type MissingRecord,
-  readMissingRecords,
-  type Store,
-  SUPPORTED_RULES_FORMAT_MAJOR,
-} from "./sync.ts";
+import { type LocalIndex, type MissingRecord, SUPPORTED_RULES_FORMAT_MAJOR } from "./sync.ts";
 
 export type ResolveReasonCode =
   | "vendor_product_unknown"
@@ -266,23 +259,3 @@ export function resolveRows(
 }
 
 export const MISSING_UNREADABLE = "the local list of missing records could not be read; run `edge-watchlist sync`";
-
-/**
- * Reads the synced copy through the shared loader (missing, stale and mismatched data are refused there).
- * `check` loads the catalog itself and calls resolveRows with it, so one run reads each file once.
- */
-export async function resolveFromStore(
-  store: Store,
-  parsed: { rows: ValidRow[]; unverified: UnverifiedRow[] },
-  now: () => Date,
-): Promise<ResolveResult> {
-  const loaded = await loadLocalFile(store, "catalog", now);
-  if (!loaded.ok) return resolveRows(parsed, { ok: false, code: "data_unavailable", reason: loaded.reason });
-  let missing: MissingRecord[];
-  try {
-    missing = readMissingRecords(store);
-  } catch {
-    return resolveRows(parsed, { ok: false, code: "data_unreadable", reason: MISSING_UNREADABLE });
-  }
-  return resolveRows(parsed, { ok: true, index: loaded.index, catalog: loaded.data, missing });
-}

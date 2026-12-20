@@ -1,0 +1,18 @@
+{"author":"separate-context oracle, from docs/csv-spec.md and catalog/vendors/*.json only","written_on":"2026-12-18"}
+{"line":2,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
+{"line":3,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
+{"line":4,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
+{"line":5,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
+{"line":6,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
+{"line":7,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
+{"line":8,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
+{"line":9,"outcome":"unverified","code":"vendor_product_unknown","why":"csv-spec s5/s9: vendor/product pair resolves to no catalog slug, name or alias"}
+{"line":10,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
+{"line":11,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
+{"line":12,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
+{"line":13,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
+{"line":14,"outcome":"unverified","code":"vendor_product_unknown","why":"csv-spec s5/s9: vendor/product pair resolves to no catalog slug, name or alias"}
+{"line":15,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it (UniFi Express pattern added after this file was written; was unverified)"}
+{"line":16,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
+{"line":17,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
+{"line":18,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}

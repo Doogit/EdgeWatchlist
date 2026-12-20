@@ -1,0 +1,17 @@
+client,device,vendor,product,version,model,internet_facing,criticality,x_raw_id
+Acme Dental,acme-tz370,SonicWall,SonicOS,7.0.1-5145,TZ370,yes,,FAKE-SNWL0020
+Acme Dental,acme-nsa2700-01-a,SonicWall,SonicOS,7.0.1-5111,NSa 2700,yes,,FAKE-SNWL0021
+Acme Dental,acme-nsa2700-01-b,SonicWall,SonicOS,7.0.1-5095,NSa 2700,yes,,FAKE-SNWL0022
+Acme Dental,acme-sma210,SonicWall,SMA 100 Series,10.2.1.9-41sv,SMA 210,yes,,FAKE-SNWL0023
+Birch Veterinary,birch-tz270,SonicWall,SonicOS,7.0.1-5035,TZ270,yes,,FAKE-SNWL0024
+Birch Veterinary,birch-tz350,SonicWall,SonicOS,6.5.4.12-101n,TZ350,yes,,FAKE-SNWL0025
+Birch Veterinary,birch-tz300,SonicWall,SonicOS,6.5.4.4-44n,TZ300,yes,,FAKE-SNWL0026
+Cedar Legal,cedar-nsa3700-a,SonicWall,SonicOS,7.1.1-7058,NSa 3700,yes,,FAKE-SNWL0027
+Cedar Legal,cedar-nsa3700-b,SonicWall,SonicOS,7.1.1-7058,NSa 3700,yes,,FAKE-SNWL0028
+Cedar Legal,cedar-nsv270,SonicWall,SonicOS,7.0.1-5145,NSv 270,yes,,FAKE-SNWL0029
+Cedar Legal,cedar-sma410,SonicWall,SMA 100 Series,10.2.0.7-34sv,SMA 410,yes,,FAKE-SNWL0030
+Cedar Legal,cedar-sma6210,SonicWall,SMA1000,12.4.2-02804,SMA 6210,yes,,FAKE-SNWL0031
+Dunmore Cafe,dunmore-soho,SonicWall,SonicOS,7.0.1-5111,SOHO 250,yes,,FAKE-SNWL0032
+Dunmore Cafe,dunmore-tz470,SonicWall,SonicOS,7.1.3-7015,TZ470,yes,,FAKE-SNWL0033
+Dunmore Cafe,dunmore-tz400,SonicWall,SonicOS,6.5.4.15-116n,TZ400,yes,,FAKE-SNWL0034
+Dunmore Cafe,dunmore-nsa2650,SonicWall,SonicOS,,NSa 2650,yes,,FAKE-SNWL0035
