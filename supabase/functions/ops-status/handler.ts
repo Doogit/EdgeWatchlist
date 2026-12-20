@@ -8,7 +8,8 @@
 // 1.4 (U7.4, 0027, additive): oldest_unpublished_at, index_last_at, and the open issue counts over 24 hours by kind
 // (unparsed_version, vendor_near_miss, invalid_record, invalid_signal, record_fetch_failed, other).
 // 1.5 (U7.10, 0028, additive): database_bytes (all databases) and wal_bytes (pg_wal), integers or null.
-export const SCHEMA_VERSION = "1.5";
+// 1.6 (U7.3e, 0029, additive): custom_login_roles, non-null integer >= 0 (no role names).
+export const SCHEMA_VERSION = "1.6";
 export const SNAPSHOT_TABLE = "ops_status";
 export const SNAPSHOT_FIELDS = [
   "generated_at",
@@ -37,6 +38,7 @@ export const SNAPSHOT_FIELDS = [
   "other_issues_over_24h",
   "database_bytes",
   "wal_bytes",
+  "custom_login_roles",
 ] as const;
 export const FAILED_BODY = '{"error":"status unavailable"}';
 export type SnapshotField = (typeof SNAPSHOT_FIELDS)[number];

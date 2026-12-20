@@ -48,12 +48,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: npx tsx scripts/schedule-watch.ts --watched-except .github/workflows/ops-check.yml
+      # U7.3e: scheduled anon-only Data API probe (REST, RPC, GraphQL, signup; no secret, no Storage write probe).
+      - name: Check that anon is denied everywhere
+        id: anon
+        if: ${{ !cancelled() }}
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: bash supabase/tests/anon-check.sh anon
       - name: Record failing checks
         if: ${{ failure() }}
         env:
           DEPS_OUTCOME: ${{ steps.deps.outcome }}
           OPS_OUTCOME: ${{ steps.ops.outcome }}
           WATCH_OUTCOME: ${{ steps.watch.outcome }}
+          ANON_OUTCOME: ${{ steps.anon.outcome }}
           OPS_RULES_FILE: ${{ runner.temp }}/ops-check-failing-rules.txt
           OUT_FILE: ${{ runner.temp }}/ops-check-failures.txt
         run: |
@@ -71,6 +80,9 @@ jobs:
           fi
           if [ "$WATCH_OUTCOME" = "failure" ]; then
             echo "schedule-watch" >> "$OUT_FILE"
+          fi
+          if [ "$ANON_OUTCOME" = "failure" ]; then
+            echo "anon-check" >> "$OUT_FILE"
           fi
       - name: Upload failing rules
         if: ${{ failure() }}

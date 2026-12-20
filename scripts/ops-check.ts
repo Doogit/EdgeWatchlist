@@ -12,6 +12,8 @@
 // field; unknown fields are ignored. Text from the response is never interpreted
 // and reaches the log only through sanitize().
 //
+// ops-status 1.6 (U7.3e, 0029) added the non-ackable custom-login-roles rule with custom_login_roles (non-null integer
+// >= 0); a server older than 1.6 omitting it skips during rollout (a follow-up drops the skip once 1.6 is live).
 // ops-status 1.5 (U7.10, 0028) added the disk-usage rule (warn at 70%, fail at 85% of the provisioned disk, never
 // ackable) with the optional database_bytes and wal_bytes; a server older than 1.5 skips it.
 // ops-status 1.4 (U7.4, 0027) added kev-lag, epss-lag, publish-lag, index-stale and the issue backlog rules (four
@@ -97,6 +99,8 @@ export interface OpsStatus {
   // Optional: a 1.4 server omits them (ops-status 1.5, U7.10, 0028). null = not measured.
   database_bytes?: number | null; // the sum of pg_database_size over every database
   wal_bytes?: number | null; // the sum of pg_ls_waldir() sizes
+  // Optional: a 1.5 server omits it (ops-status 1.6, U7.3e, 0029); non-null integer >= 0.
+  custom_login_roles?: number; // pg_roles with rolcanlogin outside ops.allowed_login_roles()
 }
 export type ParseResult = { ok: true; status: OpsStatus } | { ok: false; problems: string[] };
 export interface Rule {
@@ -420,6 +424,17 @@ export const RULES: Rule[] = [
       return `disk use ${pct}% of the ${DISK_BYTES / 1e9} GB provisioned disk (database ${gb(db)} GB, WAL ${gb(wal)} GB; other system files not counted)`;
     },
   },
+  // U7.3e (D-58 panel 2026-12-20): LOGIN roles outside ops.allowed_login_roles(). Never ackable.
+  // Skips only when < 1.6 omits it during rollout; once 1.6 is live a follow-up drops the skip so a downgrade fails too.
+  {
+    id: "custom-login-roles",
+    skip: fieldSkip("custom_login_roles", 6),
+    check: (s) => {
+      const n = s.custom_login_roles;
+      if (n === undefined) return "custom login role count not reported";
+      return n > 0 ? `${n} login role${n === 1 ? "" : "s"} outside the Supabase-managed set` : null;
+    },
+  },
 ];
 
 export function statusUrl(u: string | undefined): string {
@@ -529,6 +544,12 @@ export function parseStatus(body: string): ParseResult {
     if (v === undefined) continue;
     if (v !== null && (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0)) p.push(k);
     else queue[k] = v;
+  }
+  // ops-status 1.6 (U7.3e): optional only when omitted (< 1.6); present, must be a non-null safe integer >= 0 on any 1.x.
+  const clr = o.custom_login_roles;
+  if (clr !== undefined) {
+    if (typeof clr !== "number" || !Number.isSafeInteger(clr) || clr < 0) p.push("custom_login_roles");
+    else queue.custom_login_roles = clr;
   }
   if (p.length) return { ok: false, problems: p.map((k) => `bad or missing ${k}`) };
   const {
