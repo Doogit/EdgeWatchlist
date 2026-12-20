@@ -155,14 +155,14 @@ test("LR6 ops-check.yml runs anon-check.sh anon (no secret) and records anon-che
   const anon = w.jobs.check.steps.find((s) => s.id === "anon");
   assert.ok(anon, "anon step exists in ops-check.yml check job");
   assert.equal(anon.run?.trim(), "bash supabase/tests/anon-check.sh anon", "anon-only mode, never storage/service-role/cleanup");
-  assert.equal(anon.env?.SUPABASE_URL, "${{ vars.SUPABASE_URL }}");
-  assert.equal(anon.env?.SUPABASE_ANON_KEY, "${{ vars.SUPABASE_ANON_KEY }}");
+  assert.equal(anon.env?.SUPABASE_URL, `\${{ vars.SUPABASE_URL }}`);
+  assert.equal(anon.env?.SUPABASE_ANON_KEY, `\${{ vars.SUPABASE_ANON_KEY }}`);
   assert.ok(!JSON.stringify(anon).includes("secrets."), "anon step references no secret");
   assert.match(normIf(anon.if), /!cancelled\(\)/, "anon step runs even when ops-check fails");
 
   const record = w.jobs.check.steps.find((s) => (s.env?.OUT_FILE ?? "").endsWith("ops-check-failures.txt"));
   assert.ok(record, "record failing checks step exists");
-  assert.equal(record.env?.ANON_OUTCOME, "${{ steps.anon.outcome }}");
+  assert.equal(record.env?.ANON_OUTCOME, `\${{ steps.anon.outcome }}`);
   assert.match(record.run ?? "", /ANON_OUTCOME.*failure[\s\S]*echo "anon-check" >> "\$OUT_FILE"/);
   assert.deepEqual(checkRepo(ROOT, WATCHED).violations, [], "check-workflows passes on every workflow");
 });
