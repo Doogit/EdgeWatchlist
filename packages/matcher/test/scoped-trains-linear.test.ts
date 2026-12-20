@@ -5,7 +5,8 @@
 //   a container's size, not its statements per entry), or one published entry with thousands of train-scoped rules, took
 //   seconds to tens of seconds: a hang a fetched record or file can cause in the worker, the web page and the CLI.
 //   Rules and verdicts must not change (scoped-trains-diff.test.ts checks them against the snapshot of origin/main).
-// Labels: (+) asserts new behaviour and fails before the change (the time bounds).
+// Labels: (+) asserts new behaviour and fails before the change (the time bounds), except the two long-bound tests
+// below: since R2-1 they pass on the code before the change too, and only guard the whole path.
 // Data: built here, in the shapes measured before the change (2,000 statements or rules, one train each).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -54,15 +55,16 @@ for (const shape of Object.keys(SHAPES)) {
 
 // One long bound beside short ones: trains are worked out on bounds padded with zeros to the longest bound's length,
 // and that padding must not be built for every bound. 100 statements and one 20,000-component bound (about 40 KB)
-// took 478 MB of heap before the fix and 400-1,100 ms; the fixed code takes 10-40 ms and about 15 MB in all.
+// took 478 MB of heap before the fix and 400-1,100 ms; the fixed code takes 10-40 ms and about 15 MB in all. Since
+// R2-1 (NORMALIZER_VERSION 10) a bound over 64 characters is unparsed before scopeTrains, which caps the padding at
+// 32 components, so the two tests below no longer tell the old scopeTrains from the new one.
 // The same entry as source text, for the child process below.
 const LONG_ENTRY = `({ vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions: [
   ...Array.from({ length: 100 }, (_, i) => ({ version: (i + 1) + ".0.0-1 and older versions", status: "affected" })),
   { version: "1." + Array(19998).fill("0").join(".") + ".1 and older versions", status: "affected" },
 ] })`;
 
-// Since R2-1 (NORMALIZER_VERSION 10) a bound over 64 characters is unparsed before it reaches scopeTrains, so this
-// check uses the longest bound still read (63 characters, 32 components) to keep reaching the padded trains.
+// Uses the longest bound R2-1 still reads (63 characters, 32 components), so the padded trains are still built.
 test("(+) 100 SonicWall statements and one 32-component bound: normalizeEntry takes under 200 ms", () => {
   const long = `1.${Array(30).fill("0").join(".")}.1`;
   assert.equal(long.length, 63);
@@ -76,8 +78,9 @@ test("(+) 100 SonicWall statements and one 32-component bound: normalizeEntry ta
 
 // Memory is checked in a child process with a 64 MB heap limit, not by heap growth in this process: a garbage
 // collection during the call can hide growth, so the old code passed a growth bound in about half the runs. Under the
-// limit the code before the fix runs out of heap every time (exit 134); the fixed code needs about 15 MB. Since R2-1
-// the 20,000-component bound is unparsed before scopeTrains, so this now guards the whole path for such input.
+// limit the code before the fix ran out of heap every time (exit 134) while R2-1 was not yet on main; the fixed code
+// needs about 15 MB. Since R2-1 the 20,000-component bound is unparsed before scopeTrains, so this guards the whole
+// path for such input.
 test("(+) 100 SonicWall statements and one 20,000-component bound: normalizeEntry runs in a 64 MB heap", () => {
   const src = pathToFileURL(fileURLToPath(new URL("../src/normalize.ts", import.meta.url))).href;
   const code = `import { normalizeEntry } from ${JSON.stringify(src)};
