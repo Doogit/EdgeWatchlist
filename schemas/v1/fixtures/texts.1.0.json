@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "coverage": {
+    "since": "2024-01-01",
+    "plus_kev": true
+  },
+  "cves": [
+    {
+      "id": "CVE-2025-43892",
+      "description": "A buffer over-read vulnerability in Fortinet FortiOS 7.4.0 through 7.4.3, FortiOS 7.2 all versions, FortiOS 7.0 all versions may allow an authenticated remote attacker to return a portion of device memory in the redirect response via submitting a specially crafted request.",
+      "solutions": [
+        "Upgrade to FortiOS version 7.6.0 or above"
+      ],
+      "workarounds": [],
+      "configurations": [],
+      "truncated": false
+    },
+    {
+      "id": "CVE-2026-15409",
+      "description": "A Server-side request forgery (SSRF) vulnerability has been identified in the SMA1000 Appliance Work Place interface. A remote unauthenticated attacker could potentially cause the appliance to make requests to unintended location.",
+      "solutions": [],
+      "workarounds": [],
+      "configurations": [],
+      "truncated": false
+    },
+    {
+      "id": "CVE-2026-19868",
+      "description": "An authentication enforcement vulnerability in SonicOS SSLVPN service may allow a user with valid credentials for an alternate authentication method to bypass SAML authentication controls. Successful exploitation may also bypass SAML-enforced multi-factor authentication (MFA).",
+      "solutions": [],
+      "workarounds": [],
+      "configurations": [],
+      "truncated": false
+    },
+    {
+      "id": "CVE-2026-104286",
+      "description": "An improper limitation of a pathname to a restricted directory ('path traversal') vulnerability in Fortinet FortiMail 8.0.0 through 8.0.1, FortiMail 7.6.0 through 7.6.6, FortiMail 7.4.0 through 7.4.8, FortiMail 7.2.0 through 7.2.9, FortiMail 7.0 all versions may allow an unauthenticated attacker to write arbitrary files on the underlying system via crafted HTTP or HTTPS requests.",
+      "solutions": [
+        "Upgrade to FortiMail version 8.0.2 or above\nUpgrade to FortiMail version 7.6.7 or above\nUpgrade to FortiMail version 7.4.9 or above\nUpgrade to upcoming  FortiMail version 7.2.10 or above"
+      ],
+      "workarounds": [],
+      "configurations": [],
+      "truncated": false
+    }
+  ]
+}
