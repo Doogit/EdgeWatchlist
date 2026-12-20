@@ -160,13 +160,3 @@ export function prioritise(
   }
   return result;
 }
-
-/** Each item with its priority added; the input items are not changed. */
-export function prioritiseAll<T extends { verdict: MatchVerdict; cve: unknown }>(
-  items: readonly T[],
-  device: DeviceTags,
-  signals: SignalsTable,
-  opts?: PriorityOptions,
-): Array<T & { priority: PriorityResult | null }> {
-  return items.map((it) => ({ ...it, priority: prioritise(it, device, signals, opts) }));
-}

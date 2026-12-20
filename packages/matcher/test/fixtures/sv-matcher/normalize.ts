@@ -1,7 +1,7 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
 import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
 import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, splitBuild, suffixHead, type Profile } from "./profiles.ts";
-import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
+import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, OVERRIDE_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
 
 // The "no value" strings. Exported for ingest's own-filer gate and the catalog lint's pin (D-48, 2026-12-14).
@@ -192,13 +192,15 @@ export interface NormalizeOptions {
   filedByVendor?: boolean;
   /** The catalog product is flagged partial_exact_lists: its vendor-filed exact-only entries list only some releases. */
   partialList?: boolean;
+  /** A catalog `unverified_overrides` row lists this entry's CVE and product (U2.16): append the override rule. */
+  override?: boolean;
 }
 
-// "2025.1", "12.0": exactly two numeric parts.
-const twoPart = (value: string | undefined): value is string => {
+// "2025.1", "12.0", "24": one or two numeric parts (D-26 2026-12-16; three or more are read as written).
+const shortValue = (value: string | undefined): value is string => {
   if (value === undefined || !isOrderable(value)) return false;
   const t = tokenize(value);
-  return t.length === 2 && t.every((x) => typeof x === "number");
+  return (t.length === 1 || t.length === 2) && t.every((x) => typeof x === "number");
 };
 
 // Statements that are no exact or single point but still name one version or one release, so they count as an exact
@@ -279,10 +281,13 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   }
   // A two-part affected exact under default unaffected ("2025.1", CVE-2025-12196) does not say where it ends;
   // WatchGuard writes the same value as a range start. Versions above it that no other rule decides are
-  // unverified (D-26, 2026-12-11). Exacts with three or more parts are read as written. An unaffected row covering
-  // every version is the default written as a row (N3): it opens heads like default unaffected and is made inert
-  // once a head is added, so it clears nothing above the head (review r1 S1). A qualified row does this only for
-  // heads on its platform (review r3 S1).
+  // unverified (D-26, 2026-12-11). So does a one-part affected exact ("24"), and an unknown exact of one or two
+  // parts the CNA wrote as unknown (D-26, 2026-12-16): the lossy pfSense unaffected rewrite carries the parser
+  // "pfsense:exact", not "generic:exact", so it opens none. Exacts with three or more parts are read as written.
+  // An unaffected row covering every version is the default written as a row (N3): it opens heads like default
+  // unaffected and clears nothing above the head: a head makes it inert, except an unqualified row beside a version 9
+  // head on one platform, which stays and is stopped in evaluate (see `neutralises` below). A qualified row does this
+  // only for heads on its platform.
   if (defaultStatus === "unaffected" || (defaultStatus === "unknown" && rules.some(allRow))) {
     // A QNAP build is no version part: "5.2 build N" is two-part, as "5.2" is. A QNAP single point with a build
     // is a range ("5.2 build N .. <= 5.2 build N"); its head starts at its upper bound. A letter the SonicWall clean
@@ -297,14 +302,21 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
       const lo = headLo(r);
       return (
         lo !== undefined &&
-        r.status === "affected" &&
-        // A two-part single point ("8.4 .. <= 8.4") names the same two-part value, which may be the whole 8.4
-        // line, so it opens its head too; never safer than the plain exact.
-        twoPart(base(lo)) &&
+        (r.status === "affected" || (r.status === "unknown" && r.parser === "generic:exact")) &&
+        // An affected single point ("8.4 .. <= 8.4") names the same value, which may be the whole 8.4 line, so it
+        // opens its head too; never safer than the plain exact. An unknown single point (parser "generic:range")
+        // opens none.
+        shortValue(base(lo)) &&
         (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r)))
       );
     });
-    for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => samePlatform(h, r))) rules[i] = ignoredRow(r);
+    // A version 7 head (an affected exact of exactly two parts) makes every row on its platform inert, as before. A
+    // version 9 head on one platform ("QTS 5", "2.8 CE") leaves a row with no qualifier in place, so the row still
+    // clears, or cannot place, other platforms' versions (D-26 2026-12-16, review r1); evaluate does not let it clear
+    // a version the head covers (review r2 S1), so on the head's platform it still clears only below the head.
+    const v7Head = (h: Rule) => h.status === "affected" && tokenize(base(headLo(h) ?? "")).length === 2;
+    const neutralises = (h: Rule, r: Rule) => samePlatform(h, r) && (h.qualifier === undefined || r.qualifier !== undefined || v7Head(h));
+    for (const [i, r] of rules.entries()) if (allRow(r) && heads.some((h) => neutralises(h, r))) rules[i] = ignoredRow(r);
     for (const h of heads) {
       const lo = headLo(h);
       const sameQualifier = (r: Rule) =>
@@ -320,11 +332,15 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // Profile hooks run last, so an every-version row has opened its heads before a hook (the IOS XR band) makes it
   // inert. A hook's rules are not CNA statements, so exact-only is decided before it runs.
   profile.entryRules?.(rules, (entry.product ?? "").trim(), defaultStatus);
+  if (!rules.length) rules.push({ kind: "unspecified", status: "affected", parser: "generic", raw: {} });
+  // U2.16: an unreadable rule last, so the entry gives no clear verdict; an affected hit and default affected stand.
+  // `unparsed`, not `all`/`unknown`: an unaffected statement's hit would clear before an unknown `all` blocks.
+  if (opts?.override === true) rules.push({ kind: "unparsed", status: "unknown", parser: OVERRIDE_PARSER, raw: {} });
   return {
     vendor: (entry.vendor ?? "").trim(),
     product: (entry.product ?? "").trim(),
     defaultStatus,
-    rules: rules.length ? rules : [{ kind: "unspecified", status: "affected", parser: "generic", raw: {} }],
+    rules,
     profile: profile.id,
     platforms: entry.platforms?.length ? entry.platforms : undefined,
   };

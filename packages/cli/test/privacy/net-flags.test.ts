@@ -715,6 +715,7 @@ Deno.test("release.yml: every deno compile bakes exactly RELEASE_PERMS", () => {
   const real = read("../../../../.github/workflows/release.yml").replaceAll("\r\n", "\n");
   const build = (yml: string) => (parseYamlSubset(yml) as { jobs: { build: Parameters<typeof releaseBuildProblems>[0] } }).jobs.build;
   const host = new URL(DEFAULT_BASE_URL).hostname;
+  assert.equal(host, "edgewatchlist.com");
   assert.deepEqual(RELEASE_PERMS, [
     "--no-prompt",
     "--allow-env=HOME,USERPROFILE,LOCALAPPDATA,XDG_DATA_HOME,XDG_STATE_HOME,XDG_CONFIG_HOME",
@@ -734,6 +735,7 @@ Deno.test("release.yml: every deno compile bakes exactly RELEASE_PERMS", () => {
   const probes: [string, RegExp][] = [
     ["--no-prompt --allow-net \\\n", /--allow-net is not an allowed flag on deno compile/],
     ["--no-prompt --allow-net=example.com:443 \\\n", /--allow-net=example\.com:443 is not an allowed flag/],
+    ["--no-prompt --allow-net=ujrvslhtxmigiztsiwdo.supabase.co:443 \\\n", /--allow-net=ujrvslhtxmigiztsiwdo\.supabase\.co:443 is not an allowed flag/],
     ["--no-prompt --allow-run \\\n", /--allow-run is not an allowed flag/],
     ["--no-prompt --allow-ffi \\\n", /--allow-ffi is not an allowed flag/],
     ["--no-prompt --allow-sys \\\n", /--allow-sys is not an allowed flag/],

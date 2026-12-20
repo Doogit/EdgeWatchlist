@@ -14,7 +14,7 @@ import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, PARTIAL_LIST_PARSER, SINGLE_POINT_
 type Json = any;
 const root = new URL("../../../", import.meta.url);
 const readJson = (rel: string): Json => JSON.parse(readFileSync(new URL(rel, root), "utf8"));
-export const STORAGE_PREFIX = "/storage/v1/object/public/published/";
+export const DATA_PREFIX = "/data/";
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 const key = (vendor: string, product: string) => `${norm(vendor)}\0${norm(product)}`;
@@ -127,7 +127,7 @@ function build() {
   return { catalog, vendors: files, signals: readJson("schemas/v1/fixtures/signals.1.0.json"), safeVersions: readJson("schemas/v1/fixtures/safe-versions.1.0.json") };
 }
 
-/** Index plus every data file, content-addressed, keyed by path under STORAGE_PREFIX. `ingestAt` is the data's last ingest time. */
+/** Index plus every data file, content-addressed, keyed by path under DATA_PREFIX. `ingestAt` is the data's last ingest time. */
 export function publishedFiles(ingestAt: string, data = build()): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
   const index = readJson("schemas/v1/fixtures/index.1.0.json");
