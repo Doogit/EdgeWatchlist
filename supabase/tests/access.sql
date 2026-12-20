@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(85);
+select plan(86);
 
 -- Runs one statement as role r and returns its SQLSTATE, or 'ok' if it ran.
 -- The role is reset before returning, so the caller stays postgres.
@@ -478,19 +478,14 @@ $$, $$ values (true, array['application/json']::text[], 1, 1, 0) $$,
 
 -- ---------------------------------------------------------------- roles
 
--- No custom LOGIN role (D-42, D-58 2026-11-26): the PUBLIC grants on `net` are
--- accepted only while this holds. This allowlist is the Supabase-managed set on
--- the local stack (CLI 2.122.1, Postgres 17), read with
--- `select rolname from pg_roles where rolcanlogin`. This runs on the local stack
--- only. No automated check covers the hosted project: anon-check.yml has no SQL
--- access (the workflow policy forbids DB_URL secrets) and the Data API does not
--- expose pg_roles. Run the query above on hosted by hand.
+-- No custom LOGIN role (D-42, D-58 2026-11-26, U7.3e 2026-12-20): the PUBLIC
+-- grants on `net` are accepted only while this holds. The allowlist comes from
+-- ops.allowed_login_roles() (single source of truth shared with ops.refresh_status()):
+-- the Supabase-managed set plus hosted-managed `cli_login_postgres` (the CLI's
+-- temporary remote-login role, read back on hosted 2026-12-20).
 select is_empty($$
   select rolname from pg_roles
-   where rolcanlogin and rolname not in (
-     'authenticator', 'pgbouncer', 'postgres', 'supabase_admin', 'supabase_auth_admin',
-     'supabase_etl_admin', 'supabase_functions_admin', 'supabase_read_only_user',
-     'supabase_replication_admin', 'supabase_storage_admin')
+   where rolcanlogin and rolname <> all (ops.allowed_login_roles())
 $$, 'no LOGIN role outside the Supabase-managed set');
 
 select is_empty($$
@@ -566,6 +561,17 @@ select is_empty($$
    where to_regprocedure('ops.vendor_part(text,integer)') is not null
      and has_function_privilege(r.r, to_regprocedure('ops.vendor_part(text,integer)'), 'execute')
 $$, 'U3.12 no role can execute ops.vendor_part');
+
+-- Catalog-wide search_path pin for every SECURITY DEFINER function in public
+-- and ops (U7.3e, G12): new functions are covered automatically.
+select is_empty($$
+  select n.nspname || '.' || p.oid::regprocedure::text
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname in ('public', 'ops')
+     and p.prosecdef
+     and not coalesce(p.proconfig, '{}'::text[]) @> array['search_path=""']
+$$, 'every SECURITY DEFINER function in public and ops pins search_path = ''''');
 
 select * from finish();
 rollback;

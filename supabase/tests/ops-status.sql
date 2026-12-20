@@ -79,6 +79,7 @@ select is(
   (select string_agg(column_name || ' ' || data_type || ' ' || is_nullable, ', ' order by column_name)
      from information_schema.columns where table_schema = 'public' and table_name = 'ops_status'),
   'alias_reconcile_last_ok_at timestamp with time zone YES, '
+  'custom_login_roles integer NO, '
   'cvelist_data_lag_seconds integer YES, '
   'cvelist_last_ok_at timestamp with time zone YES, database_bytes bigint YES, '
   'epss_last_ok_at timestamp with time zone YES, '
@@ -91,7 +92,7 @@ select is(
   'oldest_unpublished_at timestamp with time zone YES, other_issues_over_24h integer NO, '
   'queue_depth integer NO, record_fetch_failed_over_24h integer NO, stuck_running_jobs integer NO, '
   'unmapped_over_24h integer NO, unparsed_version_over_24h integer NO, vendor_near_miss_over_24h integer NO, wal_bytes bigint YES',
-  'ops_status has exactly the snapshot columns: timestamps, counts and one list of CVE ids (K2 below), no free text or json (ops-status 1.5 (U7.10) adds database_bytes and wal_bytes, tested in ops-disk.sql; U2.1 adds unmapped_over_24h and alias_reconcile_last_ok_at; U2.12 adds held_jobs and oldest_held_at; D2 adds cvelist_data_lag_seconds; U3.7 adds queue_depth, oldest_pending_at and stuck_running_jobs; ops-status 1.3 adds kev_not_pulled_in_over_24h; ops-status 1.4 (U7.4) adds the eight columns tested in ops-monitoring.sql)');
+  'ops_status has exactly the snapshot columns: timestamps, counts and one list of CVE ids (K2 below), no free text or json (ops-status 1.6 (U7.3e) adds custom_login_roles, tested in ops-login-roles.sql; ops-status 1.5 (U7.10) adds database_bytes and wal_bytes, tested in ops-disk.sql; U2.1 adds unmapped_over_24h and alias_reconcile_last_ok_at; U2.12 adds held_jobs and oldest_held_at; D2 adds cvelist_data_lag_seconds; U3.7 adds queue_depth, oldest_pending_at and stuck_running_jobs; ops-status 1.3 adds kev_not_pulled_in_over_24h; ops-status 1.4 (U7.4) adds the eight columns tested in ops-monitoring.sql)');
 
 select is(pg_temp.val($q$select relrowsecurity::text from pg_class where oid = 'public.ops_status'::regclass$q$),
   'true', 'ops_status has row-level security on');
