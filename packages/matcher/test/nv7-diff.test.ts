@@ -503,6 +503,36 @@ test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is
   assert.deepEqual(compare(r, [fix]).violations, []);
 });
 
+// R2-1 (NORMALIZER_VERSION 10): range bounds over 64 characters are unparsed. Records with such a bound, under every
+// default and filer, beside short statements: no pair may be clearer than the snapshot's, and pairs must reach the cap
+// (src/ unverified where the snapshot read the long bound and gave another verdict).
+const LONG_TEN = `10${".0".repeat(32)}`; // 66 characters, compares equal to 10
+const LONG_ONE = `1${".0".repeat(32)}`; // 65 characters, compares equal to 1
+const LONG_BOUND: DiffRecord[] = [undefined, "unknown", "unaffected", "affected"].flatMap((d) =>
+  [true, false].flatMap((byVendor) => [
+    rec([ubnt([{ version: "0", status: "affected", lessThan: LONG_TEN, versionType: "custom" }], d)], byVendor),
+    rec([ubnt([{ version: "1.0", status: "unaffected", lessThan: LONG_TEN, versionType: "custom" }], d)], byVendor),
+    rec([ubnt([{ version: LONG_ONE, status: "unknown", lessThanOrEqual: "3.0", versionType: "custom" }, { version: "2.5", status: "affected" }], d)], byVendor),
+    rec([sonic([{ version: "0", status: "affected", lessThan: "7.0.1" }, { version: "0", status: "affected", lessThan: `7.1${".1".repeat(32)}`, versionType: "custom" }], d)], byVendor),
+    // SonicWall prose ("X and older versions"): the bound comes from `version`, with no lessThan.
+    rec([sonic([{ version: "0", status: "affected", lessThan: "7.0.1" }, { version: `7.1${".1".repeat(32)} and older versions`, status: "affected" }], d)], byVendor),
+  ]),
+);
+test("(+) R2-1 hand-picked: bounds over 64 characters: no verdict is clearer than the snapshot's, and pairs reach the cap", () => {
+  const violations: Violation[] = [];
+  let reached = 0;
+  for (const r of LONG_BOUND) {
+    const versions = [...new Set([...installedFor(r), "0.5", "1.0", "2.5", "5.0", "9.9", "10", "11.0", "7.0.0", "7.0.5", "7.2"])];
+    violations.push(...compare(r, versions).violations);
+    for (const v of versions) {
+      const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
+      if (b.status === "unverified" && a.status !== "unverified") reached++;
+    }
+  }
+  assert.equal(violations.length, 0, `R2-1: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+  assert.ok(reached > 20, `only ${reached} pairs reach the cap`);
+});
+
 // U2.16: the same check with a per-CVE override row on every entry. src/ adds the override rule; the snapshot reads the
 // record as before. The rule may only make a verdict less certain, so no pair may move to not_affected or not_listed;
 // and pairs must reach the rule (a check that never reaches the change is not evidence). Generated records from the
@@ -619,9 +649,11 @@ test("(+) U2.16 override on every entry: src/ keeps every affected verdict it gi
   assert.ok(affected > 1000, `only ${affected} affected pairs compared`);
 });
 
-// D-26 2026-12-18: records that reach each evaluation change. No pair may be clearer than the snapshot's, and pairs
-// must leave the snapshot's not_affected (a check that never reaches the change is not evidence). The installed
-// versions add each platform's spelling and none, so a qualified rule meets an install with no qualifier.
+// D-26 2026-12-18: records that reach each evaluation change. No pair may be clearer than the snapshot's. The
+// installed versions add each platform's spelling and none, so a qualified rule meets an install with no qualifier.
+// When this was written the snapshot was origin/main before the change, and pairs had to leave its not_affected; the
+// bd55dd8 refresh takes the change in, so the snapshot now gives src/'s verdict and the pairs that left not_affected
+// are those where src/ is not not_affected.
 const PLUS = { version: "2.8.1 Plus", status: "unaffected" };
 const QUALIFIED_UNAFFECTED: DiffRecord[] = [
   rec([pfs([{ version: "2.8 CE", status: "unknown" }, PLUS], "unaffected")]),
@@ -648,9 +680,14 @@ for (const [name, records, extra] of [
     const violations: Violation[] = [];
     const moves: string[] = [];
     for (const r of records) {
-      const c = compare(r, [...new Set([...installedFor(r), ...extra])]);
+      const versions = [...new Set([...installedFor(r), ...extra])];
+      const c = compare(r, versions);
       violations.push(...c.violations);
-      moves.push(...c.leftNotAffected);
+      for (const v of versions) {
+        const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
+        assert.deepEqual(b, a, `${v}: the snapshot holds the change`);
+        if (b.status !== "not_affected") moves.push(b.status);
+      }
     }
     assert.equal(violations.length, 0, `${name}: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
     const counts = Object.fromEntries(["affected", "unverified", "not_listed"].map((s) => [s, moves.filter((m) => m === s).length]));
@@ -660,6 +697,10 @@ for (const [name, records, extra] of [
 }
 
 test("(+) D-26 2026-12-18 hand-picked: a record with only a qualified unaffected rule moves a pair, so the qualified change itself is reached", () => {
-  // No unknown rule and no qualified affected rule: only the qualified unaffected change can move this pair.
-  assert.deepEqual(compare(rec([pfs([PLUS], "affected")]), ["2.8.1"]).leftNotAffected, ["affected"]);
+  // No unknown rule and no qualified affected rule: only the qualified unaffected change can move this pair. Since the
+  // bd55dd8 refresh the snapshot holds the change, so both say affected and nothing leaves not_affected.
+  const r = rec([pfs([PLUS], "affected")]);
+  assert.equal(nv8Of(r, "2.8.1").status, "affected");
+  assert.equal(nv7Of(r, "2.8.1").status, "affected");
+  assert.deepEqual(compare(r, ["2.8.1"]).leftNotAffected, []);
 });
