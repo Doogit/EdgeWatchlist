@@ -5,7 +5,7 @@ import { startRecorder } from "./recorder.ts";
 
 Deno.test("net step: only 127.0.0.1 is granted", () => {
   assert.equal(Deno.permissions.querySync({ name: "net", host: "127.0.0.1" }).state, "granted");
-  for (const host of [undefined, "localhost", "example.com", "ujrvslhtxmigiztsiwdo.supabase.co", "1.1.1.1", "[::1]"]) {
+  for (const host of [undefined, "localhost", "example.com", "edgewatchlist.com", "ujrvslhtxmigiztsiwdo.supabase.co", "1.1.1.1", "[::1]"]) {
     const d: Deno.NetPermissionDescriptor = host === undefined ? { name: "net" } : { name: "net", host };
     assert.notEqual(Deno.permissions.querySync(d).state, "granted", `net ${host ?? "(any host)"} is granted`);
   }
