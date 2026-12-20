@@ -31,7 +31,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(93);
+select plan(113);
 
 create function pg_temp.val(q text) returns text
 language plpgsql as $$
@@ -546,6 +546,153 @@ select is(left(pg_temp.val($q$select public.publish_file_set('vendor-part', 'u31
   'ERR 23514', 'P21 a name without .p<n> is refused');
 select is(left(pg_temp.val($q$select public.publish_file_set('vendor-part', 'u312.p3', 'v1/vendor-parts/u312.p4.eeeeeeeeeeeeeeee.json', repeat('e', 64), 10, null, 4)::text$q$), 9),
   'ERR 23514', 'P21 a path that disagrees with the name is refused');
+
+-- ============================================================ U6.11 texts (0029)
+-- Spec tests 8-13 (docs/plans/2026-12-20-u6-11-spec.md section 3). Written before 0029 (tests first).
+--   T1 jobs and publish_queue accept publish_texts (dedup pending); refresh_status does not count it as held.
+--   T2 ops.publish_files accepts kind = 'texts', name = 'texts', parts null; refuses parts = 2, wrong name, bad hash.
+--   T3 publish_texts_source projects {cve_id, cna: {descriptions, solutions, workarounds, configurations}}, strips
+--      supportingMedia and malformed items without error, and caps oversized value transfer.
+--   T4 publish_texts_source excludes withdrawn, descoped (in_scope = 'none') and ADP-only records.
+--   T5 ops.publish_bootstrap() queues publish_texts with dedup key 'texts'.
+--   T6 grants and SECURITY DEFINER / search_path = '' on publish_texts_source, ops.publish_cna_texts, publish_bootstrap.
+
+-- --------------------------------------------------------------- T1 jobs, queue, status
+delete from public.jobs;
+select is(pg_temp.val($q$insert into public.jobs (kind, payload, dedup_key) values ('publish_texts', '{}', 't1-a') returning 'ok'$q$),
+  'ok', 'T1 jobs accepts a publish_texts job');
+delete from public.jobs;
+select pg_temp.val($q$select public.publish_queue('publish_texts', '{}', 'texts')::text$q$) from generate_series(1, 3);
+select is((select count(*)::int from public.jobs where kind = 'publish_texts' and dedup_key = 'texts' and status = 'pending'), 1,
+  'T1 publish_queue deduplicates pending publish_texts jobs');
+select is(pg_temp.val($q$select 'ran' from (select ops.refresh_status()) s$q$), 'ran', 'T1 refresh_status runs without an error');
+select is(pg_temp.val('select held_jobs::text from public.ops_status'), '0',
+  'T1 refresh_status does not count a pending publish_texts job as held');
+
+-- --------------------------------------------------------------- T2 ops.publish_files texts row
+select is(pg_temp.val($q$select public.publish_file_set('texts', 'texts', 'v1/texts.ffffffffffffffff.json', repeat('f', 64), 42, null, null)::text$q$),
+  '', 'T2 a well-formed texts row is stored');
+select is(pg_temp.val($q$select (f ->> 'path') || ':' || coalesce(f ->> 'parts', 'null')
+                         from jsonb_array_elements(public.publish_files()) f where f ->> 'kind' = 'texts' and f ->> 'name' = 'texts'$q$),
+  'v1/texts.ffffffffffffffff.json:null', 'T2 publish_files() returns the texts row with parts null');
+select is(left(pg_temp.val($q$select public.publish_file_set('texts', 'texts', 'v1/texts.ffffffffffffffff.json', repeat('f', 64), 42, repeat('f', 64), 2)::text$q$), 9),
+  'ERR 23514', 'T2 parts = 2 on a texts row is refused');
+select is(left(pg_temp.val($q$select public.publish_file_set('texts', 'other', 'v1/texts.ffffffffffffffff.json', repeat('f', 64), 42, null, null)::text$q$), 9),
+  'ERR 23514', 'T2 a texts row with wrong name is refused');
+select is(left(pg_temp.val($q$select public.publish_file_set('texts', 'texts', 'v1/texts.0123456789abcdef.json', repeat('f', 64), 42, repeat('f', 64), null)::text$q$), 9),
+  'ERR 23514', 'T2 a texts row whose path disagrees with sha256 is refused');
+
+-- --------------------------------------------------------------- fixtures for T3 and T4
+insert into public.vendors (slug, name) values ('u611', 'U611 V');
+insert into public.products (vendor_id, slug, name)
+select id, 'u611-p1', 'P1' from public.vendors where slug = 'u611';
+insert into public.cve_records (cve_id, in_scope, state, withdrawn_at, raw, raw_sha256, last_changed_at) values
+  ('CVE-2099-4001', 'since_2024', 'published', null,
+   '{"containers": {"cna": {"title": "ignored",
+                            "descriptions": [{"lang": "en", "value": "desc 1", "supportingMedia": [{"type": "text/html", "value": "<b>x</b>"}]}],
+                            "solutions": [{"lang": "en", "value": "sol 1", "supportingMedia": [{"type": "text/html", "value": "<i>y</i>"}]}, null, 42, {"lang": "en", "value": 99}],
+                            "workarounds": "not-an-array",
+                            "configurations": [{"lang": "en", "value": "cfg 1", "extra": true}]},
+                    "adp": [{"descriptions": [{"lang": "en", "value": "adp desc"}]}]}}'::jsonb,
+   repeat('1', 64), '2026-12-01T00:00:00Z'),
+  ('CVE-2099-4002', 'kev', 'published', null,
+   jsonb_build_object('containers', jsonb_build_object('cna', jsonb_build_object(
+     'descriptions', jsonb_build_array(jsonb_build_object('lang', 'en', 'value', repeat('x', 12000))),
+     'solutions', jsonb_build_array(jsonb_build_object('lang', 'en', 'value', repeat('y', 6000)))))),
+   repeat('2', 64), '2026-12-01T00:00:00Z'),
+  ('CVE-2099-4003', 'since_2024', 'withdrawn', '2026-12-02T00:00:00Z',
+   '{"containers": {"cna": {"descriptions": [{"lang": "en", "value": "withdrawn"}]}}}'::jsonb,
+   repeat('3', 64), '2026-12-02T00:00:00Z'),
+  ('CVE-2099-4004', 'none', 'published', null,
+   '{"containers": {"cna": {"descriptions": [{"lang": "en", "value": "descoped"}]}}}'::jsonb,
+   repeat('4', 64), '2026-12-01T00:00:00Z'),
+  ('CVE-2099-4005', 'since_2024', 'published', null,
+   '{"containers": {"cna": {"descriptions": [{"lang": "en", "value": "adp only"}]}}}'::jsonb,
+   repeat('5', 64), '2026-12-01T00:00:00Z');
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id, rules, normalizer_version, entry_sha256)
+select x.cve, x.container, 'U611 V', 'P1',
+       case when x.container = 'cna' then (select id from public.vendors where slug = 'u611') end,
+       null, '[]'::jsonb, '6', repeat('d', 64)
+  from (values ('CVE-2099-4001', 'cna'),
+               ('CVE-2099-4002', 'cna'),
+               ('CVE-2099-4003', 'cna'),
+               ('CVE-2099-4004', 'cna'),
+               ('CVE-2099-4005', 'CISA-ADP')) x (cve, container);
+
+-- --------------------------------------------------------------- T3 publish_texts_source projection & caps
+select is(pg_temp.val($q$
+  select (
+    r -> 'cna' -> 'descriptions' = '[{"lang": "en", "value": "desc 1"}]'::jsonb
+    and r -> 'cna' -> 'solutions' = '[{"lang": "en", "value": "sol 1"}]'::jsonb
+    and r -> 'cna' -> 'configurations' = '[{"lang": "en", "value": "cfg 1"}]'::jsonb
+    and position('supportingMedia' in r::text) = 0
+  )::text
+    from jsonb_array_elements(public.publish_texts_source()) r
+   where r ->> 'cve_id' = 'CVE-2099-4001'
+$q$), 'true',
+  'T3 publish_texts_source projects descriptions, solutions, configurations with supportingMedia and malformed items stripped');
+select is(pg_temp.val($q$
+  select (
+    not (r -> 'cna' ? 'title')
+    and not (r ? 'adp')
+    and r -> 'cna' -> 'workarounds' is distinct from '"not-an-array"'::jsonb
+    and (r -> 'cna' -> 'workarounds' is null or r -> 'cna' -> 'workarounds' = '[]'::jsonb)
+  )::text
+    from jsonb_array_elements(public.publish_texts_source()) r
+   where r ->> 'cve_id' = 'CVE-2099-4001'
+$q$), 'true',
+  'T3 publish_texts_source strips non-text CNA keys and handles non-array workarounds without error');
+select is(pg_temp.val($q$
+  select (
+    length(r -> 'cna' -> 'descriptions' -> 0 ->> 'value') between 10001 and 10002
+    and length(r -> 'cna' -> 'solutions' -> 0 ->> 'value') between 4097 and 4098
+  )::text
+    from jsonb_array_elements(public.publish_texts_source()) r
+   where r ->> 'cve_id' = 'CVE-2099-4002'
+$q$), 'true',
+  'T3 publish_texts_source caps oversized description (10001..10002) and solution (4097..4098) transfer');
+
+-- --------------------------------------------------------------- T4 publish_texts_source exclusions
+select is(pg_temp.val($q$
+  select string_agg(r ->> 'cve_id', ',' order by r ->> 'cve_id')
+    from jsonb_array_elements(public.publish_texts_source()) r
+   where r ->> 'cve_id' like 'CVE-2099-40%'
+$q$), 'CVE-2099-4001,CVE-2099-4002',
+  'T4 publish_texts_source excludes withdrawn (4003), descoped (4004) and ADP-only (4005) records');
+
+-- --------------------------------------------------------------- T5 publish_bootstrap
+delete from public.jobs;
+select is(pg_temp.val($q$select 'ran' from (select ops.publish_bootstrap()) s$q$), 'ran',
+  'T5 ops.publish_bootstrap() runs without error');
+select is((select count(*)::int from public.jobs where kind = 'publish_texts' and dedup_key = 'texts' and status = 'pending'), 1,
+  'T5 ops.publish_bootstrap() queues publish_texts with dedup key ''texts''');
+
+-- --------------------------------------------------------------- T6 security and grants
+select isnt(to_regprocedure('public.publish_texts_source()')::text, null,
+  'T6 public.publish_texts_source() exists');
+select is(pg_temp.val($q$
+  select (p.prosecdef and p.proconfig is not null and 'search_path=""' = any (p.proconfig))::text
+    from pg_proc p where p.oid = to_regprocedure('public.publish_texts_source()')
+$q$), 'true',
+  'T6 publish_texts_source() is SECURITY DEFINER with an empty search_path');
+select is(pg_temp.val($q$
+  select (
+    has_function_privilege('service_role', to_regprocedure('public.publish_texts_source()'), 'execute')
+    and not has_function_privilege('anon', to_regprocedure('public.publish_texts_source()'), 'execute')
+    and not has_function_privilege('authenticated', to_regprocedure('public.publish_texts_source()'), 'execute')
+  )::text
+$q$), 'true',
+  'T6 publish_texts_source() is executable by service_role only (not anon or authenticated)');
+select isnt(to_regprocedure('ops.publish_cna_texts(jsonb)')::text, null,
+  'T6 ops.publish_cna_texts(jsonb) exists');
+select is_empty($$
+  select f.sig || ' ' || case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+    from (values ('ops.publish_cna_texts(jsonb)'), ('ops.publish_bootstrap()')) f (sig)
+    join pg_proc p on p.oid = to_regprocedure(f.sig)
+   cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+   where a.privilege_type = 'EXECUTE'
+     and (a.grantee = 0 or a.grantee::regrole::text in ('anon', 'authenticated', 'service_role'))
+$$, 'T6 ops.publish_cna_texts(jsonb) and ops.publish_bootstrap() are revoked from public, anon, authenticated and service_role');
 
 select * from finish();
 rollback;
