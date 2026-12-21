@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.0",
   "vendors": [
     {
       "slug": "fortinet",
@@ -9,7 +9,7 @@
         { "slug": "fortimanager", "name": "FortiManager" },
         { "slug": "fortianalyzer", "name": "FortiAnalyzer" }
       ],
-      "out_of_scope_aliases": []
+      "out_of_scope": []
     },
     {
       "slug": "cisco",
@@ -18,7 +18,7 @@
         { "slug": "asa", "name": "Adaptive Security Appliance" },
         { "slug": "ios-xe", "name": "IOS XE" }
       ],
-      "out_of_scope_aliases": [{ "product": "Webex Meetings", "reason": "Collaboration software, not edge or network gear" }]
+      "out_of_scope": [{ "product": "Webex Meetings", "reason": "Collaboration software, not edge or network gear" }]
     },
     {
       "slug": "pfsense",
@@ -27,9 +27,9 @@
         { "slug": "pfsense-ce", "name": "pfSense CE" },
         { "slug": "pfsense-plus", "name": "pfSense Plus" }
       ],
-      "out_of_scope_aliases": []
+      "out_of_scope": []
     },
-    { "slug": "qnap", "name": "QNAP", "products": [{ "slug": "qts", "name": "QTS" }], "out_of_scope_aliases": [] },
+    { "slug": "qnap", "name": "QNAP", "products": [{ "slug": "qts", "name": "QTS" }], "out_of_scope": [] },
     {
       "slug": "sonicwall",
       "name": "SonicWall",
@@ -37,19 +37,19 @@
         { "slug": "sonicos", "name": "SonicOS" },
         { "slug": "sma1000", "name": "SMA1000" }
       ],
-      "out_of_scope_aliases": []
+      "out_of_scope": []
     },
     {
       "slug": "ubiquiti",
       "name": "Ubiquiti",
       "products": [{ "slug": "dream-machines", "name": "Dream Machines" }],
-      "out_of_scope_aliases": []
+      "out_of_scope": []
     },
     {
       "slug": "watchguard",
       "name": "WatchGuard",
       "products": [{ "slug": "fireware-os", "name": "Fireware OS" }],
-      "out_of_scope_aliases": []
+      "out_of_scope": []
     }
   ]
 }

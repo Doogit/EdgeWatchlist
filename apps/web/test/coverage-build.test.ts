@@ -100,7 +100,7 @@ test("U6.12 (-) a fetch error, a non-200, a sha256 mismatch or an invalid catalo
     ["index not found", (g) => ({ [g.catalogPath]: { body: g.catalogBody } }), /index\.json: not found/],
     ["catalog HTTP 503", (g) => ({ ...g.routes, [g.catalogPath]: { status: 503 } }), /catalog: HTTP 503/],
     ["catalog fetch error", (g) => ({ ...g.routes, [g.catalogPath]: { throws: "socket hang up" } }), /catalog: could not fetch.*socket hang up/],
-    ["catalog sha256 mismatch", (g) => ({ ...g.routes, [g.catalogPath]: { body: `${g.catalogBody} ` } }), /catalog: sha256 does not match the index/],
+    ["catalog sha256 mismatch", (g) => ({ ...g.routes, [g.catalogPath]: { body: g.catalogBody.replace("Zyxel", "Zyxem") } }), /catalog: sha256 does not match the index/],
     ["index not JSON", (g) => ({ ...g.routes, "v1/index.json": { body: "<html>" } }), /index\.json is not UTF-8 JSON/],
   ];
   for (const [name, routes, message] of cases) {

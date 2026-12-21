@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { loadSampleCoverage, parseCoverage } from "../src/coverage/data.ts";
+import { parseCoverage } from "../src/coverage/data.ts";
+import { loadSampleCoverage } from "../src/coverage/fixtures/sample.ts";
 import { prerenderCoverage, renderCoverageHtml } from "../src/coverage/prerender.tsx";
 
 const webDir = fileURLToPath(new URL("..", import.meta.url));
@@ -56,11 +57,11 @@ test("malformed input fails the build with a message naming the field", () => {
     ["vendors not an array", (d) => (d.catalog.vendors = {}), /vendors/],
     ["vendor without a name", (d) => delete d.catalog.vendors[0].name, /vendors\[0\]\.name/],
     // r1 review: a missing or renamed list must fail, not drop the out-of-scope section.
-    ["no out_of_scope_aliases", (d) => delete d.catalog.vendors[0].out_of_scope_aliases, /vendors\[0\]\.out_of_scope_aliases/],
+    ["no out_of_scope", (d) => delete d.catalog.vendors[0].out_of_scope, /vendors\[0\]\.out_of_scope/],
     ["no vendors", (d) => (d.catalog.vendors = []), /vendors.*at least one/],
     ["since not a real date", (d) => (d.index.coverage.since = "2024-02-30"), /coverage\.since/],
     ["products not an array", (d) => (d.catalog.vendors[0].products = null), /vendors\[0\]\.products/],
-    ["out-of-scope alias without a reason", (d) => (d.catalog.vendors[0].out_of_scope_aliases = [{ product: "x" }]), /reason/],
+    ["out-of-scope alias without a reason", (d) => (d.catalog.vendors[0].out_of_scope = [{ product: "x" }]), /reason/],
   ];
   for (const [name, mutate, message] of cases) {
     const d = good();
@@ -124,7 +125,7 @@ test("prerender fails when the linked stylesheet is not in dist", () => {
   const dir = mkdtempSync(join(tmpdir(), "prerender-"));
   try {
     writeFileSync(join(dir, "index.html"), `<html><head>${cssLink}</head></html>`);
-    assert.throws(() => prerenderCoverage(dir), /index-abc123\.css/);
+    assert.throws(() => prerenderCoverage(dir, loadSampleCoverage()), /index-abc123\.css/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -137,7 +138,7 @@ test("a real vite build gives a coverage.html whose stylesheet exists", () => {
     const vite = join(webDir, "..", "..", "node_modules", "vite", "bin", "vite.js");
     const r = spawnSync(process.execPath, [vite, "build", "--outDir", dir, "--emptyOutDir", "--logLevel", "error"], { cwd: webDir, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
-    prerenderCoverage(dir);
+    prerenderCoverage(dir, loadSampleCoverage());
     const out = readFileSync(join(dir, "coverage.html"), "utf8");
     const hrefs = [...out.matchAll(/<link rel="stylesheet"[^>]*href="\/([^"]+)"/g)].map((m) => m[1]);
     assert.ok(hrefs.length > 0, "links a stylesheet");
@@ -153,7 +154,7 @@ test("prerender writes dist/coverage.html with the built stylesheet", () => {
     writeFileSync(join(dir, "index.html"), `<html><head><script type="module" src="/assets/a.js"></script>${cssLink}</head></html>`);
     mkdirSync(join(dir, "assets"));
     writeFileSync(join(dir, "assets", "index-abc123.css"), "body{}");
-    prerenderCoverage(dir);
+    prerenderCoverage(dir, loadSampleCoverage());
     const out = readFileSync(join(dir, "coverage.html"), "utf8");
     assert.ok(out.includes(cssLink));
     assert.doesNotMatch(out, /<script/i);
@@ -166,7 +167,7 @@ test("prerender fails when the built index.html has no stylesheet link", () => {
   const dir = mkdtempSync(join(tmpdir(), "prerender-"));
   try {
     writeFileSync(join(dir, "index.html"), "<html><head></head></html>");
-    assert.throws(() => prerenderCoverage(dir), /stylesheet/);
+    assert.throws(() => prerenderCoverage(dir, loadSampleCoverage()), /stylesheet/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
