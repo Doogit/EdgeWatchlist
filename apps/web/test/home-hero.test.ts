@@ -55,7 +55,8 @@ test("P1 (+) the hero is the fixed heading, and the old title is gone", () => {
   const h = home();
   assert.match(h, /<h1[^>]*>Which CVEs apply to the exact version you run\.<\/h1>/);
   assert.doesNotMatch(h, /<h1[^>]*>Edge Watchlist<\/h1>/);
-  assert.doesNotMatch(visible(h), /device list/);
+  // The privacy line returned with the checker it describes (home-checker.test.ts C15); the hero itself carries none.
+  assert.doesNotMatch(visible(h.match(/<h1[^>]*>.*?<\/h1>/)?.[0] ?? ""), /device list/);
 });
 
 test("P2 (-) the hero, navigation, title and CLI line use none of the banned words", () => {
