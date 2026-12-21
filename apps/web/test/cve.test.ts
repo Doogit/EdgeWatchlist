@@ -431,6 +431,7 @@ function publishedFiles(s: Json): Map<string, Uint8Array> {
   add("signals", "signals", s.signals);
   add("safe-versions", "safe-versions", s.safeVersions);
   for (const [slug, [body]] of s.vendors) add("vendor", slug, body);
+  if (s.texts !== undefined) add("texts", "texts", s.texts);
   const idx = { ...s.index, latest_cli_version: "0.1.0", coverage: { since: "2024-01-01", plus_kev: true }, attribution: "x", files: entries };
   files.set("v1/index.json", new TextEncoder().encode(JSON.stringify(idx)));
   return files;
@@ -438,7 +439,8 @@ function publishedFiles(s: Json): Map<string, Uint8Array> {
 
 test("21 (-) no request holds the ID: the page's sync fetches the index and its paths only; the page and the checker link fetch nothing", async () => {
   const id = "CVE-2026-104286";
-  const files = publishedFiles(corpusSync([id]));
+  const texts = { schema_version: "1.0", coverage: { since: "2024-01-01", plus_kev: true }, cves: [{ id, description: "From the texts file.", solutions: [], workarounds: [], configurations: [], truncated: false }] };
+  const files = publishedFiles(corpusSync([id], { texts } as never));
   const urls: string[] = [];
   const g = globalThis as Record<string, unknown>;
   const saved = g.fetch;
@@ -454,6 +456,7 @@ test("21 (-) no request holds the ID: the page's sync fetches the index and its 
     const fetched = urls.length;
     const html = await renderCve(result, `/cve/${id}`);
     assert.ok(section(html, "cve-affected") !== null, "the CVE is shown from the synced data");
+    assert.ok(textOf(html).includes("From the texts file."), "the texts file was fetched and its description shown");
     // The checker's result link, then the page reached from it.
     const { Results } = await load("check-page.tsx");
     const { checkDevices } = await load("check.ts");
@@ -466,6 +469,7 @@ test("21 (-) no request holds the ID: the page's sync fetches the index and its 
     g.fetch = saved;
   }
   assert.ok(urls.length > 0);
+  assert.ok(urls.some((u) => /\/v1\/texts\.[0-9a-f]{16}\.json$/.test(u)), "the texts file is fetched by its content-addressed path");
   for (const u of urls) {
     assert.ok(u === `${DEFAULT_BASE_URL}v1/index.json` || [...files.keys()].some((p) => u === `${DEFAULT_BASE_URL}${p}`), u);
     assert.ok(!u.toLowerCase().includes(id.toLowerCase()), u);

@@ -233,11 +233,11 @@ test("a rules_format major above 1 loads but marks every result unverified", asy
   assert.match(d.allUnverified ?? "", /rules_format 2\.0\.0/);
 });
 
+// Since U6.9b `texts` is fetched (tests u1-u4 below); this test keeps model-text and unknown kinds unfetched.
 test("texts and model-text entries are never fetched; an unknown kind is ignored and keeps the request set", async () => {
   const base = (await run(published())).calls.map((c) => c.url);
   const files = published((_i, _f, e) => {
     const h = "a".repeat(64);
-    e.push({ kind: "texts", name: "texts", path: `v1/texts.${h.slice(0, 16)}.json`, sha256: h, bytes: 10 });
     e.push({ kind: "model-text", name: "model-text", path: `v1/model-text.${h.slice(0, 16)}.json`, sha256: h, bytes: 10 });
     e.push({ kind: "future-kind", name: "cisco", path: "v1/vendors/cisco.part-1.x.json", sha256: h, bytes: 10 });
   });
@@ -577,4 +577,64 @@ test("stale data loads with a warning", async () => {
   const files = published((i) => (i.status = { last_ingest_at: "2026-12-10T00:00:00Z", ingest_lag_minutes: 5 }));
   const d = ok((await run(files)).r);
   assert.match(d.warnings.join("\n"), /stale/);
+});
+
+// U6.9b: the texts file is fetched whole and hash-checked; missing or failed, it never fails the sync.
+const TEXTS = { schema_version: "1.0", coverage: { since: "2024-01-01", plus_kev: true }, cves: [{ id: "CVE-2024-0001", description: "d", solutions: [], workarounds: [], configurations: [], truncated: false }] };
+const withTexts = (body: unknown = TEXTS, entryOver: Partial<Entry> = {}) =>
+  published((_i, files, e) => {
+    const b = enc(body);
+    const h = sha(b);
+    const path = `v1/texts.${h.slice(0, 16)}.json`;
+    files.set(path, b);
+    e.push({ kind: "texts", name: "texts", path, sha256: h, bytes: b.byteLength, ...entryOver });
+  });
+const textsOf = (r: SyncResult) => (ok(r) as { texts?: unknown }).texts;
+
+test("u1 a listed texts file is fetched by its content-addressed path, hash-checked and returned", async () => {
+  const { r, calls } = await run(withTexts());
+  assert.deepEqual(textsOf(r), TEXTS);
+  assert.ok(calls.some((c) => /\/v1\/texts\.[0-9a-f]{16}\.json$/.test(c.url)));
+  assert.equal(ok(r).warnings.filter((w) => /texts/.test(w)).length, 0);
+  // Not listed: ok, no texts, no warning about texts, no vendor unverified (texts stays optional).
+  const none = await run(published());
+  const d = ok(none.r);
+  assert.equal(textsOf(none.r), undefined);
+  assert.equal(d.warnings.filter((w) => /texts/.test(w)).length, 0);
+  assert.equal(d.unverifiedVendors.size, 0);
+  assert.equal(d.vendors.size, 2);
+});
+
+test("u2 texts bytes count toward the total cap", async () => {
+  const files = published((_i, _f, e) => {
+    for (let i = 0; i < 3; i++) {
+      const h = (i + 1).toString(16).repeat(64);
+      e.push({ kind: "vendor", name: `big${i}`, path: `v1/vendors/big${i}.${h.slice(0, 16)}.json`, sha256: h, bytes: MAX_DATA_BYTES });
+    }
+    const h = "9".repeat(64);
+    e.push({ kind: "texts", name: "texts", path: `v1/texts.${h.slice(0, 16)}.json`, sha256: h, bytes: 3 * 1024 * 1024 });
+  });
+  const { r, calls } = await run(files);
+  failed(r, /add up to more than/);
+  assert.equal(calls.length, 1);
+});
+
+test("u4 a listed texts file that fails (hash, HTTP 500, bad shape, missing) never fails the sync: a warning, vendors untouched", async () => {
+  const wrong = `v1/texts.${"b".repeat(16)}.json`;
+  const mismatch = withTexts(TEXTS, { sha256: "b".repeat(64), path: wrong });
+  mismatch.set(wrong, enc({ ...TEXTS, cves: [] }));
+  const cases: [string, Map<string, Uint8Array>, Parameters<typeof fakeFetch>[1]?][] = [
+    ["hash mismatch", mismatch],
+    ["HTTP 500", withTexts(), { fail: (u: string) => (u.includes("/texts.") ? 500 : undefined) }],
+    ["bad shape", withTexts({ schema_version: "1.0", cves: [{ id: "nope" }] })],
+    ["not found", withTexts(TEXTS, { sha256: "c".repeat(64), path: `v1/texts.${"c".repeat(16)}.json` })],
+  ];
+  for (const [name, files, opts] of cases) {
+    const { r } = await run(files, opts);
+    const d = ok(r);
+    assert.equal(textsOf(r), undefined, name);
+    assert.match(d.warnings.join("\n"), /texts/, name);
+    assert.equal(d.unverifiedVendors.size, 0, name);
+    assert.equal(d.vendors.size, 2, name);
+  }
 });
