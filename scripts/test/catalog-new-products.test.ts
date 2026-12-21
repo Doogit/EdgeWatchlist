@@ -271,9 +271,11 @@ test("NP4: UniFi UAP Firmware and UniFi UAP-AC Firmware both map to unifi-access
   assert.ok(files.ubiquiti.products.find((p) => p.slug === "unifi-access-points")?.version_pattern == null);
 });
 
-// ACKS alias follow-up (panel 2026-12-20): FortiGate runs FortiOS (CVE-2019-6693 gives FortiOS numbers).
-test("NP7: Fortinet / FortiGate maps to fortios only", () => {
-  assert.deepEqual(owners(F, "FortiGate"), ["fortios"]);
+// The ACKS alias panel (2026-12-20) bound FortiGate to fortios, but catalog aliases also resolve CSV product
+// strings, and the U7.9 set C-ID gate (panel 2026-12-18) requires a CSV row whose product is the hardware name
+// "FortiGate" to stay unverified. So FortiGate is held (NP9) until a panel settles both uses.
+test("NP7: Fortinet / FortiGate maps to no product", () => {
+  assert.deepEqual(owners(F, "FortiGate"), []);
 });
 
 // ACKS alias follow-up (panel 2026-12-20): two strings leave the catalog as out_of_scope, each with its exact
@@ -335,9 +337,10 @@ const STAY: [(typeof VENDORS)[number], string, string][] = [
   ["fortinet", F, "Fortinet FortiOS, fortiADC"],
   ["fortinet", F, "Fortinet FortiOS and FortiProxy"],
   ["fortinet", F, "Fortinet FortiOS, FortiProxy, FortiSwitchManager"],
+  ["fortinet", F, "FortiGate"],
 ];
 // One test, so it fails before the catalog change (the two are not yet out of scope) and guards after it.
-test("NP9: the follow-up resolves only what was decided: the two are out of scope, the 18 held strings stay unmapped", () => {
+test("NP9: the follow-up resolves only what was decided: the two are out of scope, the 19 held strings stay unmapped", () => {
   for (const [v, vendor, product] of STAY) {
     assert.deepEqual(owners(vendor, product), [], `${product} is mapped`);
     assert.ok(!(files[v].out_of_scope ?? []).some((a) => key(a.product) === key(product)), `${product} is out of scope`);
