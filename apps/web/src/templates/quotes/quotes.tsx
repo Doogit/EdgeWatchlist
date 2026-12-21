@@ -55,7 +55,7 @@ function Block({ field, items, cut, id, cve }: { field: Field; items: string[] |
   return (
     <section data-testid={`cve-${field}`}>
       <h2>{heading}</h2>
-      <p>({note})</p>
+      {items.length > 0 && <p>({note})</p>}
       {items.map((q, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: items have no identity of their own and never reorder
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be focusable so keyboard users can scroll it
@@ -65,7 +65,7 @@ function Block({ field, items, cut, id, cve }: { field: Field; items: string[] |
       ))}
       {cut && (
         <p>
-          This text is truncated. Full advisory: <AdvisoryLink id={id} cve={cve} />
+          {items.length > 0 ? "This text is truncated." : "The CVE record's text for this could not all be published."} Full advisory: <AdvisoryLink id={id} cve={cve} />
         </p>
       )}
     </section>
@@ -78,18 +78,20 @@ export function Quotes({ id, cve, input }: { id: string; cve: Obj | null; input:
   const { workarounds, solutions, configurations } = lists;
   return (
     <>
-      {workarounds === null || workarounds.length > 0 ? (
+      {workarounds === null || workarounds.length > 0 || truncated.has("workarounds") ? (
         <Block field="workarounds" items={workarounds} cut={truncated.has("workarounds")} id={id} cve={cve} />
       ) : (
         <section data-testid="cve-workarounds">
           <h2>Vendor workaround text</h2>
           <p>
-            {truncated.has("workarounds") ? "This text is truncated. Full advisory:" : NO_WORKAROUND} <AdvisoryLink id={id} cve={cve} />
+            {NO_WORKAROUND} <AdvisoryLink id={id} cve={cve} />
           </p>
         </section>
       )}
-      {(solutions === null || solutions.length > 0) && <Block field="solutions" items={solutions} cut={truncated.has("solutions")} id={id} cve={cve} />}
-      {(configurations === null || configurations.length > 0) && <Block field="configurations" items={configurations} cut={truncated.has("configurations")} id={id} cve={cve} />}
+      {(solutions === null || solutions.length > 0 || truncated.has("solutions")) && <Block field="solutions" items={solutions} cut={truncated.has("solutions")} id={id} cve={cve} />}
+      {(configurations === null || configurations.length > 0 || truncated.has("configurations")) && (
+        <Block field="configurations" items={configurations} cut={truncated.has("configurations")} id={id} cve={cve} />
+      )}
     </>
   );
 }
