@@ -61,13 +61,13 @@ const without = (obj: Obj, key: string): Obj => Object.fromEntries(Object.entrie
 
 // ------------------------------------------------------------------ 1
 
-test("U6.11-1 texts.1.0 schema and sample exist, validate, stay unreleased, and match corpus rebuild", async () => {
+test("U6.11-1 texts.1.0 schema and sample exist, validate, are released, and match corpus rebuild", async () => {
   assert.ok(existsSync(SCHEMA), "texts.1.0.schema.json exists");
   assert.ok(existsSync(FIXTURE), "fixtures/texts.1.0.json exists");
   const { extractCnaTexts } = await loadTextApi();
 
   assert.deepEqual(checkSchemas(), [], "checkSchemas() passes");
-  assert.ok(!readReleased(SCHEMA_DIR).includes("texts"), "texts is not yet listed in released.txt");
+  assert.ok(readReleased(SCHEMA_DIR).includes("texts"), "texts is listed in released.txt after its first hosted publish");
 
   const sample = JSON.parse(readFileSync(FIXTURE, "utf8")) as { schema_version: string; coverage: { since: string; plus_kev: boolean }; cves: (CnaTexts & { id: string })[]; [k: string]: unknown };
   const schemaJson = JSON.parse(readFileSync(SCHEMA, "utf8")) as { properties?: Obj };
