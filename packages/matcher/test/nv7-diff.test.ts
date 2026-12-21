@@ -426,6 +426,60 @@ test("(+) NV11 hand-picked: unknown single points: no verdict is clearer than th
   assert.equal(reach.get("NV11: three-part unknown single point, default unaffected"), 0);
 });
 
+// NV12 (U2.18 group 4): Ubiquiti's affected "X .. < X" reads as affected "< X" plus unknown ">= X" (parser
+// "ubiquiti:fixed-at"); the snapshot reads it as unparsed. Real spellings: CVE-2024-22054 (6.6.55, 3.2.5),
+// CVE-2025-23091 (4.1.13, 4.1.11), CVE-2026-22557 (three trains), CVE-2024-29207 (3.10.7, 1.11.348), with every
+// default and filer, and beside other statements. Pairs must reach the new rule, and none may be clearer.
+const FIXED_AT_PARSER = "ubiquiti:fixed-at";
+const fixedAt = (x: string, status = "affected"): NonNullable<CnaAffected["versions"]>[number] => ({ version: x, status, lessThan: x, versionType: "semver" });
+const NV12_VERSIONS: NonNullable<CnaAffected["versions"]>[] = [
+  [fixedAt("6.6.55")],
+  [fixedAt("3.2.5")],
+  [fixedAt("4.1.13")],
+  [fixedAt("10.1.89"), fixedAt("10.2.97"), fixedAt("9.0.118")],
+  [fixedAt("3.10.7"), fixedAt("1.11.348")],
+  [fixedAt("6.6.55"), { version: "6.6.55", status: "unaffected", lessThan: "7.0.0", versionType: "semver" }],
+  [fixedAt("6.6.55"), { version: "6.6.50", status: "unaffected" }],
+  [fixedAt("6.6.55"), { version: "0", status: "unaffected", lessThan: "*", versionType: "semver" }],
+  [fixedAt("6.6.55"), { version: "6.6.56", status: "unknown" }],
+  [fixedAt("6.6.55"), { version: "6.6.55", status: "affected", lessThanOrEqual: "6.6.55", versionType: "semver" }],
+  [fixedAt("6.6.55", "unknown")],
+  [fixedAt("6.6.55", "unaffected"), { version: "6.6.40", status: "affected" }],
+];
+const NV12_HAND: DiffRecord[] = NV12_VERSIONS.flatMap((versions) =>
+  [undefined, "unknown", "unaffected", "affected"].flatMap((d) => [true, false].map((byVendor) => rec([ubnt(versions, d)], byVendor))),
+);
+const NV12_EXTRA = ["0.1", "6.5.28", "6.6", "6.7", "7", "7.0.0.1", "11.0.0", "6.6.55a", "6.6.55-beta"];
+test("(+) NV12 hand-picked: Ubiquiti X .. < X: no verdict is clearer than the snapshot's, and pairs reach the new rule", () => {
+  const violations: Violation[] = [];
+  let reach = 0;
+  let toAffected = 0;
+  for (const r of NV12_HAND) {
+    const versions = [...new Set([...installedFor(r), ...NV12_EXTRA])];
+    violations.push(...compare(r, versions).violations);
+    for (const v of versions) {
+      const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
+      if (b.rule?.parser === FIXED_AT_PARSER) reach++;
+      if (a.status === "unverified" && b.status === "affected") toAffected++;
+    }
+  }
+  assert.equal(violations.length, 0, `NV12: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+  assert.ok(reach > 0, "NV12: no pair's verdict comes from the new rule");
+  assert.ok(toAffected > 0, "NV12: no pair moves from unverified to affected");
+});
+
+test("(+) NV12: generated records of the first eight seeds reach the new rule", () => {
+  let reach = 0;
+  for (const seed of SEEDS.slice(0, 8)) {
+    const r = prng(seed);
+    for (let i = 0; i < RECORDS_PER_SEED; i++) {
+      const rec8 = randomRecord(r);
+      for (const v of installedFor(rec8)) if (nv8Of(rec8, v).rule?.parser === FIXED_AT_PARSER) reach++;
+    }
+  }
+  assert.ok(reach > 0, "NV12: no generated pair reaches the new rule");
+});
+
 // NV9 review r1 S1: a head on one platform ("QTS 5", "2.8 CE") beside an every-version row with no qualifier. The
 // installed versions add other platforms' versions (a QuTS hero build, pfSense Plus), some the row cannot order, so
 // the pairs reach the row the heads would make inert. installedFor alone names no other platform.

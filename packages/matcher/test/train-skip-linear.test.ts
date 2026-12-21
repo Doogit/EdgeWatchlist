@@ -67,6 +67,9 @@ test("(-) generated within-train records: every verdict, reason and rule is the 
       const { rec, versions } = trainSkipRecord(r);
       const opts = { filedByVendor: rec.filedByVendor, partialList: rec.partialList };
       const now = rec.entries.map((e) => normalizeEntry(e, opts));
+      // NORMALIZER_VERSION 12 reads Ubiquiti's affected "X .. < X" anew (U2.18), so those records differ from the
+      // snapshot on purpose; nv7-diff.test.ts checks them (no clearer verdict).
+      if (now.some((e) => e.rules.some((x) => x.parser === "ubiquiti:fixed-at"))) continue;
       const before = rec.entries.map((e) => normalizeBefore(e, opts));
       for (const version of versions) {
         const installed = { version, versionPattern: ANY };
