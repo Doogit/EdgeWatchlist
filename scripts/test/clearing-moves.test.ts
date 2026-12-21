@@ -173,7 +173,8 @@ test("CM6 pattern-clear: a newly admitted spelling that is affected (7.1.0) is n
     cves: [cve({ entries: [entry({ rules: [rule({ lo: "7.0.0", hi: "7.2.0" })] })] })],
   });
   const r = mustOk(run(oldS, newS, { [K]: ["7.1.0"] }));
-  assert.deepEqual(r.moves.map((m) => [m.kind, m.version]), [["pattern-clear", "7.2.0"]]);
+  // 7.2.1, just above the bound, is also newly admitted and clear (R2-S1).
+  assert.deepEqual(r.moves.map((m) => [m.kind, m.version]), [["pattern-clear", "7.2.0"], ["pattern-clear", "7.2.1"]]);
 });
 
 test("CM7 entry-removed: entry dropped or CVE deleted without withdrawn state", () => {
@@ -390,7 +391,11 @@ test("CM22 pattern change: no admitted example counts per entry; a newly admitte
   const none = mustOk(run(state({ catalog: narrow }), state(), { [K]: ["v7"] }));
   assert.deepEqual(none.moves.map((m) => [m.kind, m.version]), [["pattern-clear", undefined]]);
   const bound = mustOk(run(state({ catalog: narrow }), state(), { [K]: ["7.0.1"] }));
-  assert.deepEqual(bound.moves.map((m) => [m.kind, m.version, m.from, m.to]), [["pattern-clear", "7.0.5", "unverified", "not_affected"]]);
+  // Below the lowest bound (0.0.0) and just above the top one (7.0.6) are newly admitted and clear too (R2-S1, R2-S2).
+  assert.deepEqual(
+    bound.moves.map((m) => [m.kind, m.version, m.from, m.to]),
+    ["0.0.0", "7.0.5", "7.0.6"].map((v) => ["pattern-clear", v, "unverified", "not_affected"]),
+  );
 });
 
 test("CM23 not a move: CVE moved to another vendor's new entry, untestable entry with no new pattern, one platform's entry cleared", () => {
@@ -429,7 +434,7 @@ test("CM24 R2-S1 a widened pattern that clears just above an inclusive upper bou
 test("CM25 R2-S2 a new lower bound that clears versions below it counts (with and without examples)", () => {
   const oldS = one({ rules: [rule({ lo: undefined })] });
   const newS = one({ rules: [rule()] });
-  for (const ex of [{}, { [K]: ["7.0.1"] }]) {
+  for (const ex of [{}, { [K]: ["7.0.1"] }] as VersionExamples[]) {
     assert.deepEqual(
       moveRows(run(oldS, newS, ex)).map((m) => [m[0], m[2], m[3]]),
       [["verdict-clear", "affected", "not_affected"]],

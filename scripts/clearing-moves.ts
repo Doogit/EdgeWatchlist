@@ -196,6 +196,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object
 const isStr = (x: unknown): x is string => typeof x === "string";
 const optStr = (x: unknown) => x === undefined || x === null || isStr(x);
 const strArray = (x: unknown) => Array.isArray(x) && x.every(isStr);
+const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
 
 // The published files are fetched data: any shape outside what this module reads fails the run (never a pass).
 function formProblem(state: unknown, examples: unknown): string | null {
@@ -203,9 +204,13 @@ function formProblem(state: unknown, examples: unknown): string | null {
   if (!isObj(state) || !isObj(state.vendors) || !Array.isArray(state.safeVersions) || !Array.isArray(state.catalog)) return "state";
   for (const [key, v] of Object.entries(state.vendors)) {
     if (!isObj(v) || v.vendor !== key || !Array.isArray(v.cves) || !Array.isArray(v.unmapped_products)) return `vendor ${key}`;
-    if (!v.unmapped_products.every((u) => isObj(u) && isStr(u.product_raw) && (u.cves === undefined || strArray(u.cves)))) return `vendor ${key} unmapped_products`;
+    // As the CLI's loadVendor (packages/cli/src/check.ts): a malformed or duplicate CVE id makes the file invalid.
+    const cveIds = (x: unknown) => Array.isArray(x) && x.every((c) => isStr(c) && CVE_ID.test(c));
+    if (!v.unmapped_products.every((u) => isObj(u) && isStr(u.product_raw) && (u.cves === undefined || cveIds(u.cves)))) return `vendor ${key} unmapped_products`;
+    const ids = new Set<string>();
     for (const c of v.cves) {
-      if (!isObj(c) || !isStr(c.id) || !isStr(c.state)) return `vendor ${key} CVE`;
+      if (!isObj(c) || !isStr(c.id) || !CVE_ID.test(c.id) || ids.has(c.id) || !isStr(c.state)) return `vendor ${key} CVE`;
+      ids.add(c.id);
       if (c.state === "withdrawn") continue;
       if (!Array.isArray(c.entries)) return `${c.id} entries`;
       for (const e of c.entries) {
@@ -267,10 +272,14 @@ function diff(oldState: DiffState, newState: DiffState, examplesOf: VersionExamp
     const newPattern = newP?.version_pattern ?? null;
     const examples = examplesOf[pk] ?? [];
     const bounds = [...(og?.bounds ?? []), ...(ng?.bounds ?? [])];
-    // Bounds, the versions just above each (where an answer can change), and the examples.
-    const probes = sortStrings([...bounds, ...bounds.flatMap(justAbove), ...examples]);
+    // Bounds, the versions just above and below each (where an answer can change), and the examples. A bound longer
+    // than MAX_VERSION gives no clear answer, and justAbove costs O(length²) on it, so it gets no neighbours.
+    const near = bounds.filter((b) => b.length <= MAX_VERSION);
+    const probes = sortStrings([...bounds, ...near.flatMap(justAbove), ...near.map((b) => b.replace(/\d+/g, "0")), ...examples]);
+    const check = (i: number) => (i % 16 === 0 ? overLimit(start, limits) : null);
 
-    if (probes.length === 0) {
+    // No version the new pattern admits: the rules it can hold (all, unspecified, unparsed) are tested on one probe.
+    if (!probes.some((v) => admits(newPattern, v))) {
       const p = newPattern === null ? null : PROBE_PATTERN;
       const from = shown(o, vendor, cve, og, PROBE, p);
       const to = shown(n, vendor, cve, ng, PROBE, p);
@@ -279,7 +288,9 @@ function diff(oldState: DiffState, newState: DiffState, examplesOf: VersionExamp
     } else {
       // Rule changes alone: both states under the new pattern.
       let found = false;
-      for (const v of probes) {
+      for (const [i, v] of probes.entries()) {
+        const over = check(i);
+        if (over) return { ok: false, ...over };
         const from = shown(o, vendor, cve, og, v, newPattern);
         const to = shown(n, vendor, cve, ng, v, newPattern);
         if (OPEN.has(from) && CLEAR.has(to)) {
@@ -290,7 +301,7 @@ function diff(oldState: DiffState, newState: DiffState, examplesOf: VersionExamp
       }
       // A default that leaves affected clears every version outside the rules, which no probe may reach.
       if (!found && og && ng && og.defaults.includes("affected") && !ng.defaults.includes("affected"))
-        moves.push({ kind: "verdict-clear", ...at, from: "affected", to: ng.defaults[0] });
+        moves.push({ kind: "verdict-clear", ...at, from: "affected", to: ng.defaults[0] === "unaffected" ? "not_affected" : "not_listed" });
     }
 
     // Pattern or hint changes alone: the new rules under the old and the new pattern.
@@ -298,7 +309,9 @@ function diff(oldState: DiffState, newState: DiffState, examplesOf: VersionExamp
       if (newPattern !== null && !examples.some((x) => admits(newPattern, x))) {
         moves.push({ kind: "pattern-clear", ...at });
       } else {
-        for (const v of sortStrings([...examples, ...bounds])) {
+        for (const [i, v] of probes.entries()) {
+          const over = check(i);
+          if (over) return { ok: false, ...over };
           const from = shown(n, vendor, cve, ng, v, oldP?.version_pattern ?? null);
           const to = shown(n, vendor, cve, ng, v, newPattern);
           if (from === "unverified" && CLEAR.has(to)) moves.push({ kind: "pattern-clear", ...at, version: v, from, to });
@@ -322,13 +335,13 @@ function diff(oldState: DiffState, newState: DiffState, examplesOf: VersionExamp
     const prev = oldRows.get(JSON.stringify([r.product, r.train]));
     const kind = r.lowest_clear_kind ?? null;
     const prevKind = prev?.lowest_clear_kind ?? null;
+    const known = (k: string | null) => k === "first_fixed" || k === "later_than";
     if (!prev || prev.lowest_clear === null) {
       moves.push({ kind: "lowest-clear-added", ...at, to: r.lowest_clear });
     } else if (prev.lowest_clear !== r.lowest_clear) {
-      if (!isOrderable(prev.lowest_clear) || !isOrderable(r.lowest_clear) || compareVersions(r.lowest_clear, prev.lowest_clear) < 0)
+      if (!known(prevKind) || !known(kind) || !isOrderable(prev.lowest_clear) || !isOrderable(r.lowest_clear) || compareVersions(r.lowest_clear, prev.lowest_clear) < 0)
         moves.push({ kind: "lowest-clear-lowered", ...at, from: prev.lowest_clear, to: r.lowest_clear });
     } else if (prevKind !== kind) {
-      const known = (k: string | null) => k === "first_fixed" || k === "later_than";
       if (!known(prevKind) || !known(kind) || (prevKind === "later_than" && kind === "first_fixed"))
         moves.push({ kind: "lowest-clear-lowered", ...at, from: `${prevKind} ${prev.lowest_clear}`, to: `${kind} ${r.lowest_clear}` });
     }
