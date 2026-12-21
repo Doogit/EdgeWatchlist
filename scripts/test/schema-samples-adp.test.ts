@@ -53,3 +53,14 @@ test("in a multi-vendor record only this vendor's ADP entries are notes; CNA ent
   // With no CNA entry of this vendor, no ADP entry belongs to its file.
   assert.deepEqual(adpNotesFor([entry("CISA-ADP", "Fortinet", null)], 1), []);
 });
+
+// Item 15: an override-only entry (vendor_raw "", one u2-16:override rule) names no CNA vendor string, so an ADP
+// entry with no vendor is not this vendor's note through it. A real CNA entry of the vendor still credits its own.
+test("an override-only entry credits no ADP entry with vendor_raw \"\" as a note; the real CNA entry's string still does", () => {
+  const only: EntryRow = { ...entry("cna", "", 1, ""), default_status: "unknown", rules: [{ kind: "unparsed", status: "unknown", parser: "u2-16:override", raw: {} }] };
+  assert.deepEqual(adpNotesFor([only, entry("CISA-ADP", "", null, "Some product")], 1), []);
+  assert.deepEqual(
+    adpNotesFor([entry("cna", "Fortinet", 1), only, entry("CISA-ADP", "", null, "Some product"), entry("CISA-ADP", "Fortinet", null)], 1).map((n) => n.vendor_raw),
+    ["Fortinet"],
+  );
+});
