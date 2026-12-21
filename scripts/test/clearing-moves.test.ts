@@ -94,8 +94,12 @@ test("CM1 verdict-clear: affected -> not_affected on a boundary version", () => 
 });
 
 test("CM2 verdict-clear: unverified -> not_listed when has_unparsed is cleared", () => {
-  const oldS = state({ cves: [cve({ entries: [entry({ has_unparsed: true, rules: [rule({ kind: "unparsed", status: "unknown" })] })] })] });
-  const newS = state({ cves: [cve({ entries: [entry({ has_unparsed: false, rules: [rule({ lo: "8.0.0", hi: "8.0.2" })] })] })] });
+  const oldS = state({
+    cves: [cve({ entries: [entry({ default_status: "unknown", has_unparsed: true, rules: [rule({ kind: "unparsed", status: "unknown" })] })] })],
+  });
+  const newS = state({
+    cves: [cve({ entries: [entry({ default_status: "unknown", has_unparsed: false, rules: [rule({ lo: "8.0.0", hi: "8.0.2" })] })] })],
+  });
   const r = mustOk(diffStates(oldS, newS, { [PRODUCT]: ["7.0.2"] }));
   assert.equal(r.moves.length, 1);
   assert.equal(r.moves[0].kind, "verdict-clear");
@@ -104,8 +108,8 @@ test("CM2 verdict-clear: unverified -> not_listed when has_unparsed is cleared",
 });
 
 test("CM3 verdict-clear: affected -> not_listed on a version_examples spelling", () => {
-  const oldS = state({ cves: [cve({ entries: [entry({ rules: [rule({ lo: "7.0.0", hi: "7.1.0" })] })] })] });
-  const newS = state({ cves: [cve({ entries: [entry({ rules: [rule({ lo: "8.0.0", hi: "8.1.0" })] })] })] });
+  const oldS = state({ cves: [cve({ entries: [entry({ default_status: "unknown", rules: [rule({ lo: "7.0.0", hi: "7.1.0" })] })] })] });
+  const newS = state({ cves: [cve({ entries: [entry({ default_status: "unknown", rules: [rule({ lo: "8.0.0", hi: "8.1.0" })] })] })] });
   const r = mustOk(diffStates(oldS, newS, EXAMPLES));
   assert.equal(r.moves.length, 1);
   assert.equal(r.moves[0].kind, "verdict-clear");
@@ -116,11 +120,11 @@ test("CM3 verdict-clear: affected -> not_listed on a version_examples spelling",
 test("CM4 pattern-clear: widened version_pattern newly admits example to a clear verdict (no double count)", () => {
   const oldS = state({
     catalog: [meta({ version_pattern: "^7\\.0\\.\\d+$" })],
-    cves: [cve({ entries: [entry({ rules: [rule({ lo: "7.0.0", hi: "7.0.5" })] })] })],
+    cves: [cve({ entries: [entry({ default_status: "unknown", rules: [rule({ lo: "7.0.0", hi: "7.0.5" })] })] })],
   });
   const newS = state({
     catalog: [meta({ version_pattern: "^7\\.\\d+\\.\\d+$" })],
-    cves: [cve({ entries: [entry({ rules: [rule({ lo: "7.0.0", hi: "7.0.5" })] })] })],
+    cves: [cve({ entries: [entry({ default_status: "unknown", rules: [rule({ lo: "7.0.0", hi: "7.0.5" })] })] })],
   });
   const r = mustOk(diffStates(oldS, newS, { [PRODUCT]: ["7.1.0"] }));
   assert.equal(r.moves.length, 1);
@@ -235,6 +239,13 @@ test("CM11 untestable-entry-cleared: entry with no testable version newly yields
   const r = mustOk(diffStates(oldS, newS, {}));
   assert.equal(r.moves.length, 1);
   assert.equal(r.moves[0].kind, "untestable-entry-cleared");
+  // affected -> clear with no testable version is also a clearing move (spec bullet 1, no version to run it on)
+  const oldAll = state({ cves: [cve({ entries: [entry({ rules: [{ kind: "all", status: "affected" }] })] })] });
+  const r2 = mustOk(diffStates(oldAll, newS, {}));
+  assert.deepEqual(
+    r2.moves.map((m) => [m.kind, m.from, m.to]),
+    [["untestable-entry-cleared", "affected", "not_affected"]],
+  );
 });
 
 test("CM12 not a move: NV re-normalisation byte change with identical verdicts", () => {
