@@ -11,7 +11,9 @@
 --     open no unmapped_product issue for it. An entry with product_raw '' that no row lists
 --     (another CVE, product or vendor), and a listed entry with a real product string and
 --     no alias, behave as before: product null and an open issue.
---   * product_aliases refuses a blank product_string, so no alias can ever match key ''.
+--   * product_aliases refuses a product_string whose alias key is '' (blank after
+--     ops.alias_key trims spaces, tabs, line breaks and the other characters it strips),
+--     so no alias can ever match key ''.
 --   * Nothing new for anon or authenticated (rule 4).
 -- Own vendors i15v and i15w, products i15p1, i15p2 and i15q1, CVE ids CVE-2026-970xx.
 -- One transaction, rolled back.
@@ -21,7 +23,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(27);
+select plan(29);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -158,6 +160,8 @@ language sql as $$
 $$;
 select is(pg_temp.alias(''), '23514', 'A1 an alias with an empty product string is refused');
 select is(pg_temp.alias('   '), '23514', 'A2 an alias whose product string is only spaces is refused');
+select is(pg_temp.alias(E'\t'), '23514', 'A4 an alias whose product string is only a tab (alias key '''') is refused');
+select is(pg_temp.alias(E' \t\r\n'), '23514', 'A5 an alias whose product string is only spaces, tabs and line breaks is refused');
 select is(pg_temp.alias('I15 P2'), 'ok', 'A3 an alias with a product string is still accepted');
 
 -- ------------------------------------------------------- deny by default (rule 4)
