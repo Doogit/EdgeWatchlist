@@ -103,7 +103,6 @@ const hasQuotedPhrase = (s: string): boolean =>
   [...s.matchAll(/(?<!\w)"([^"]*)"(?!\w)/g)].some((m) => /[A-Za-z0-9]/.test(m[1]) && m[1].replace(/\s/g, "").length >= 3);
 
 // Collects shape issues for one file; returns issue messages.
-
 function checkShape(j: unknown, todayUtc: string): string[] {
   const out: string[] = [];
   const unknownKeys = (o: Obj, allowed: string[], path: string) => {
