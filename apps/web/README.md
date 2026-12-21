@@ -1,6 +1,6 @@
 # Web page
 
-The in-browser checker and coverage page, served as static files on Netlify. Commands are in the root `CLAUDE.md`; `npm run build -w apps/web` builds `dist/` and runs the build gates below.
+The in-browser checker and coverage page, served as static files on Netlify. From the repository root: `npm run build -w apps/web` builds `dist/` and runs the build gates below; `npm test -w apps/web` runs the unit tests, then the build; `npm run test:e2e -w apps/web` runs the Playwright tests.
 
 ## Dependencies
 
@@ -8,17 +8,17 @@ Everything in the built bundle runs in the browser of a user who has typed their
 
 Production dependencies (`dependencies` in `package.json`, all bundled):
 
-| Package | Version | Why | Pulls in (bundled) |
+| Package | Version | Why | Pulls in |
 |---|---|---|---|
-| `react` | 18.3.1 | UI (D-40) | `loose-envify`, `js-tokens` (build-time only) |
-| `react-dom` | 18.3.1 | UI rendering; `react-dom/server` runs only in the build-time coverage prerender, not in the bundle | `scheduler` |
+| `react` | 18.3.1 | UI (D-40) | `loose-envify`, `js-tokens` (build-time only, not bundled) |
+| `react-dom` | 18.3.1 | UI rendering; `react-dom/server` runs only in the build-time coverage prerender, not in the bundle | `scheduler` (bundled); `loose-envify` (build-time only) |
 | `react-router` | 7.18.7 | Routes; major 7 because the 6.x advisories are fixed only in 7 (D-40) | `cookie`, `set-cookie-parser` (server code paths; not in today's bundle) |
 
 The app also bundles code from this repository by relative path: `packages/matcher`, `packages/display` and `packages/cli/src/eol.ts`. These have no runtime dependencies.
 
 Build gates that run on every build:
 - `scripts/scan-bundle-cli.ts`: no service role key, secret key or `SERVICE_ROLE` name in `dist/` (C24).
-- `scripts/nav-sinks-cli.ts`: the count of navigation sinks in `dist/` (location writes, `window.open`, link and form targets, history calls, meta refresh, and computed access to these) equals the reviewed list `ALLOWED` in `scripts/nav-sinks.ts`. It is a tripwire for new or changed sinks, not a proof: an obfuscated sink can evade a text scan. The e2e route guard (`e2e/guard.ts`) checks the navigations the page really makes.
+- `scripts/nav-sinks-cli.ts`: the count of navigation sinks in `.js`, `.mjs` and `.cjs` files in `dist/` (every mention of `location` and `open`, location writes and calls, link and form targets, `href` properties, URL attributes, programmatic clicks and dispatched events, HTML writes, history calls, meta refresh, and computed access to these) equals the reviewed list `ALLOWED` in `scripts/nav-sinks.ts`. It is a tripwire for new or changed sinks, not a proof: an obfuscated sink can evade a text scan. The e2e route guard (`e2e/guard.ts`) checks the navigations the page really makes.
 - `test/policy.test.ts`: no analytics or telemetry package anywhere in the resolved dependency tree (rule 3, D-68).
 
 Review rule for adding or upgrading a production dependency:

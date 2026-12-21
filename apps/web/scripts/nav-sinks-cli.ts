@@ -18,7 +18,7 @@ if (!dir) {
   process.exit(1);
 }
 const allowed: Record<string, number> = allowedFile ? JSON.parse(readFileSync(allowedFile, "utf8")) : ALLOWED;
-const js = files(dir).filter((f) => f.endsWith(".js"));
+const js = files(dir).filter((f) => /\.[mc]?js$/.test(f));
 if (js.length === 0) {
   console.error(`nav-sinks: ${dir} has no .js files`);
   process.exit(1);
