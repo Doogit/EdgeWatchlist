@@ -104,6 +104,43 @@ test(`(+) over ${CAP} rules no rule is examined per train: no ruleCause call, al
   assert.ok(rows.every((r) => r.status === "unparsed" && r.lowest_clear === null));
 });
 
+// Work budget (panel, 2026-12-21; C4 of the review): rules alone do not bound check(), which runs evaluate() per
+// probe x CVE x 2 platforms x qualifier probes, and a record can give each rule its own qualifier (SonicWall prose).
+// Over 20,000 units (probes x 2 x qualifier probes x rules, summed over the build's trains) the product takes the
+// rule cap's rows, whatever the train order.
+// k CVEs in train t, each "t.0 to before t.5" (optionally with qualifier Q<i % q>) and an unaffected t.<6 + i % 90>
+// (two digits, so the FortiOS pattern admits it).
+const inTrain = (t: string, k: number, q = 0): SafeVersionInput["cves"] =>
+  Array.from({ length: k }, (_, i) => ({
+    id: `CVE-2026-${t.replace(".", "")}${String(i).padStart(3, "0")}`,
+    entries: [entry([lt(`${t}.0`, `${t}.5`, q ? { qualifier: `Q${i % q}` } : {}), { ...ex(`${t}.${6 + (i % 90)}`), status: "unaffected" }])],
+  }));
+
+test("(+) work budget: 300 rules in one train, with 0 or 3 qualifiers, give the rule cap's rows (unparsed, every CVE, not_listed 0)", () => {
+  for (const q of [0, 3]) {
+    const rows = buildSafeVersionTable(fortios(0, { cves: inTrain("7.2", 150, q) }));
+    assert.deepEqual(
+      rows.map((r) => [r.train, r.status, r.lowest_clear, r.lowest_clear_kind, r.cves, r.not_listed]),
+      [["7.2", "unparsed", null, null, 150, 0]],
+      `q=${q}`,
+    );
+  }
+});
+
+test("(+) work budget: a train checked before the budget runs out is capped too, so rows do not depend on train order", () => {
+  // Each train alone is under the budget and gets its version; together they pass it.
+  assert.equal(row(buildSafeVersionTable(fortios(0, { cves: inTrain("7.0", 35) })), "7.0").status, "clear_from");
+  assert.equal(row(buildSafeVersionTable(fortios(0, { cves: inTrain("7.2", 35) })), "7.2").status, "clear_from");
+  const both = buildSafeVersionTable(fortios(0, { cves: [...inTrain("7.0", 35), ...inTrain("7.2", 35)] }));
+  assert.deepEqual(
+    both.map((r) => [r.train, r.status, r.lowest_clear, r.cves, r.not_listed]),
+    [
+      ["7.0", "unparsed", null, 70, 0],
+      ["7.2", "unparsed", null, 70, 0],
+    ],
+  );
+});
+
 // The cap counts a CVE whose `entries` is not an array, and an entry whose `rules` is not an array, as one rule each.
 test("(+) cap count: a malformed entries or rules value counts as 1 rule (299 + 1 = 300 builds; 299 + 2 = 301 is capped)", () => {
   const pad = (n: number): SafeVersionInput["cves"][number] => ({ id: "CVE-2026-0002", entries: [entry(Array.from({ length: n }, (_, i) => ex(`6.${Math.floor(i / 90)}.${i % 90}`)))] });
