@@ -123,6 +123,28 @@ test("U2.16-L8 the shape: an array of objects, products a non-empty array of slu
   expectIssue([fortinet([row({ products: "fortios" })])], "fortinet.json", /unverified_overrides\[0\]\.products/);
 });
 
+// Item 15 PR 4: from 2026-12-22 a row's evidence must hold a double-quoted phrase (the text the description check found).
+const NEW = "2026-12-22";
+const QUOTED = 'description "FortiAnalyzer-BigData 7.4.0 and before 7.2.7"; data none';
+const messages = (rows: Json[]) =>
+  checkCatalog([file(fortinet(rows))], "2026-12-23")
+    .map((x) => x.message)
+    .filter((m) => /unverified_overrides\[\d+\]/.test(m));
+
+test("I15-L1 evidence needs a quoted phrase on a row reviewed on or after 2026-12-22", () => {
+  const m = messages([row({ reviewed: NEW, evidence: "description 7.6.0-7.6.3; NVD <7.6.4" })]);
+  assert.ok(m.some((x) => /evidence.*double-quoted phrase/.test(x)), JSON.stringify(m));
+  // the existing rule stays: a listed slug must be an active product of this vendor file (shape issues stop the later checks, so a valid row)
+  assert.ok(messages([row({ reviewed: NEW, products: ["fortios", "nope"], evidence: QUOTED })]).some((x) => /products\[1\]: no active product "nope"/.test(x)));
+  for (const evidence of ['""', '" "', '"ab"', 'one " quote only', "'single quoted phrase'", "\u201Csmart quoted phrase\u201D"]) {
+    assert.ok(messages([row({ reviewed: NEW, evidence })]).some((x) => /evidence.*double-quoted phrase/.test(x)), evidence);
+  }
+  // a quoted phrase passes; a row reviewed before 2026-12-22 is not held to the rule
+  assert.deepEqual(messages([row({ reviewed: NEW, evidence: QUOTED })]), []);
+  assert.deepEqual(messages([row({ reviewed: "2027-01-05", evidence: QUOTED })]), []);
+  assert.deepEqual(messages([row({ reviewed: "2026-12-21" })]), []);
+});
+
 // The seed sends the rows as the catalog gives them (the RPC owns the table, as for kev_attributions).
 test("U2.16-S1 seed payload: unverified_overrides is sent as the catalog gives it", async () => {
   const realDir = fileURLToPath(new URL("../../catalog/vendors", import.meta.url));
