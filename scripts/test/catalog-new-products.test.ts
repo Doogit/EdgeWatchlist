@@ -147,6 +147,8 @@ const NEW: New[] = [
       [S, "SMA100"],
       [S, "SMA 100 Series"],
       [S, "SonicWall SMA100"],
+      // ACKS alias follow-up (panel 2026-12-20): SRA 8.x is the predecessor line (CVE-2021-20028)
+      [S, "SonicWall SRA/SMA100"],
     ],
   },
   { vendor: "sonicwall", slug: "sonicwall-email-security", name: "SonicWall Email Security", kind: "os", aliases: [[S, "Email Security"]] },
@@ -166,6 +168,8 @@ const NEW: New[] = [
     [U, "UniFi Access Points"],
     [UB, "UniFi U6+ Access Point"],
     [UB, "UniFi UAP Firmware"],
+    // ACKS alias follow-up (panel 2026-12-20, 2-1): replaces NP4's earlier "stays unmapped"
+    [UB, "UniFi UAP-AC Firmware"],
   ]),
   u("unifi-switches", "UniFi Switches", "firmware", [
     [U, "UniFi Switches"],
@@ -177,6 +181,23 @@ const NEW: New[] = [
   u("airmax-ac", "airMAX AC", "firmware", [[U, "airMAX AC"]]),
   u("unifi-lte-backup", "UniFi LTE Backup", "firmware", [[U, "UniFi LTE Backup"]]),
   u("aircontrol", "airControl", "application", [["Ubiquiti, Inc.", "AirControl"]]),
+  // ACKS alias follow-up (panel 2026-12-20): 15 more, each on its own version line, so no pattern at first.
+  // FortiDDoS, FortiDDoS-CM and Enterprise Network Attached Storage are held instead (NP9).
+  c("cisco-nexus-dashboard-insights", "Cisco Nexus Dashboard Insights", "application"),
+  f("fortiap-w2", "FortiAP-W2", "firmware"),
+  f("fortiap-s", "FortiAP-S", "firmware"),
+  f("fortiap-u", "FortiAP-U", "firmware"),
+  f("fortios-6k7k", "FortiOS-6K7K", "os"),
+  f("fortiswitch-ax-fixed", "FortiSwitchAXFixed", "firmware"),
+  f("fortiddos-f", "FortiDDoS-F", "os"),
+  q("hyper-data-protector", "Hyper Data Protector", "application"),
+  q("myqnapcloud-link", "myQNAPcloud Link", "application"),
+  q("ai-core", "QNAP AI Core", "application"),
+  q("qvr-firmware", "QVR Firmware", "firmware", "VioStor", "VioStor NVR"),
+  q("qvr-pro", "QVR Pro", "application"),
+  q("qvp", "QVP", "os"),
+  u("unifi-gateways", "UniFi Gateways", "firmware", [[U, "UniFi Gateways"]]),
+  { vendor: "watchguard", slug: "watchguard-system-manager", name: "WatchGuard System Manager", kind: "application", aliases: [[W, "WatchGuard System Manager"]] },
 ];
 
 // The hosted unmapped strings (vendor_raw, product_raw) each new alias must map, including the
@@ -199,9 +220,9 @@ const owners = (vendor: string, product: string) => {
   return out;
 };
 
-test("NP0: the 62 new slugs are unique and each appears in exactly one vendor file", () => {
-  assert.equal(NEW.length, 62);
-  assert.equal(new Set(NEW.map((n) => n.slug)).size, 62);
+test("NP0: the 77 new slugs are unique and each appears in exactly one vendor file", () => {
+  assert.equal(NEW.length, 77);
+  assert.equal(new Set(NEW.map((n) => n.slug)).size, 77);
   const all = VENDORS.flatMap((v) => files[v].products.map((p) => p.slug));
   for (const n of NEW) assert.equal(all.filter((s) => s === n.slug).length, 1, n.slug);
 });
@@ -241,12 +262,87 @@ for (const [vendor, product, slug] of HOSTED_TWINS)
     assert.deepEqual(owners(vendor, product), [slug]);
   });
 
-// UniFi UAP-AC Firmware (CVE-2019-25651, < 3.8.17) is an older, separate series: it must not fold into
-// unifi-access-points, whose later records use the 4.x to 6.x line. It stays unmapped (unverified, visible).
-test("NP4: UniFi UAP Firmware maps to unifi-access-points while UniFi UAP-AC Firmware stays unmapped and not out of scope", () => {
+// UniFi UAP-AC Firmware (CVE-2019-25651, < 3.8.17) was held unmapped here until the ACKS alias panel
+// (2026-12-20, 2-1) bound it to unifi-access-points: the same record already binds "UniFi UAP Firmware"
+// there, both entries list only affected ranges, and the product has no pattern (every version unverified).
+test("NP4: UniFi UAP Firmware and UniFi UAP-AC Firmware both map to unifi-access-points, which has no pattern", () => {
   assert.deepEqual(owners(UB, "UniFi UAP Firmware"), ["unifi-access-points"]);
-  assert.deepEqual(owners(UB, "UniFi UAP-AC Firmware"), []);
-  assert.ok(!(files.ubiquiti.out_of_scope ?? []).some((a) => key(a.product) === key("UniFi UAP-AC Firmware")));
+  assert.deepEqual(owners(UB, "UniFi UAP-AC Firmware"), ["unifi-access-points"]);
+  assert.ok(files.ubiquiti.products.find((p) => p.slug === "unifi-access-points")?.version_pattern == null);
+});
+
+// ACKS alias follow-up (panel 2026-12-20): two strings leave the catalog as out_of_scope, each with its exact
+// reason, and neither is also an alias. (Cisco SD-WAN vContainer, HBS 2 and HBS 1.3 are held instead, NP9.)
+const OUT: [(typeof VENDORS)[number], string, string, string][] = [
+  [
+    "cisco",
+    C,
+    "Cisco Ultra-Reliable Wireless Backhaul",
+    "industrial wireless backhaul (IEC6400 edge compute) for rail, ports and mining; OT, not small-org edge gear (ACKS alias panel 2026-12-20)",
+  ],
+  [
+    "cisco",
+    C,
+    "Cisco Nexus 3550 System Software",
+    "ultra-low-latency trading switch with its own OS (versions 3550-F_1.x), not NX-OS; data-centre, not small-org edge gear (ACKS alias panel 2026-12-20)",
+  ],
+];
+for (const [v, vendor, product, reason] of OUT)
+  test(`NP8: ${vendor} / ${product} is out_of_scope with its reason and maps to no product`, () => {
+    const rows = (files[v].out_of_scope ?? []).filter((a) => a.vendor === vendor && key(a.product) === key(product));
+    assert.equal(rows.length, 1, `${product} out_of_scope rows`);
+    assert.equal((rows[0] as Alias & { reason?: string }).reason, reason);
+    assert.deepEqual(owners(vendor, product), []);
+  });
+
+// Kept unmapped by the same panel: IOS XE Catalyst SD-WAN (CVE-2024-20373 names IOS and IOS XE but lists only
+// this string, so resolving it would make both not_listed there), Ubiquiti Enterprise Firewalls (devices not
+// named), and the six strings that name several products at once (wait for a multi-product mapping).
+// Three more stay by the panel's condition: each is a record's only entry for its vendor while that record's
+// description names more than the string, so resolving it would turn those products not_listed there:
+// CVE-2025-20365 ("Cisco Access Point Software") and CVE-2025-20364 ("Cisco Wireless Access Point (AP)
+// Software") for the IOS XE controller AP string; CVE-2024-20385 (names APIC and Nexus Dashboard) for
+// Orchestrator; CVE-2024-50387 ("several QNAP operating system versions") for SMB Service.
+// Seven more stay by the same reading on multi-entry records: resolving them would leave the record with no
+// unmapped string for its vendor while its description names a catalog product with no entry there, or speaks
+// of the vendor's software in general, so that product would turn not_listed:
+// CVE-2021-24008 (names FortiRecorder and FortiMail; entries only FortiDDoS, FortiDDoS-CM, FortiNDR);
+// CVE-2020-26071 ("Cisco SD-WAN Software") for vContainer; CVE-2021-28799 (HBS 3 on QTS, QuTS hero and
+// QuTScloud) for HBS 2 and HBS 1.3; CVE-2023-34974 ("several QNAP operating system versions") for QVR;
+// CVE-2026-77534, -77536, -77545, -77549, -77550 ("certain devices running UniFi OS"; UniFi Gateways and,
+// on three of them, UniFi Express have no entry) for Enterprise Network Attached Storage.
+// FortiGate stays too: the ACKS alias panel (2026-12-20) bound it to fortios, but catalog aliases also resolve
+// CSV product strings, and the U7.9 set C-ID gate (panel 2026-12-18) requires a CSV row whose product is the
+// hardware name "FortiGate" to stay unverified. It waits for a panel that settles both uses.
+const STAY: [(typeof VENDORS)[number], string, string][] = [
+  ["cisco", C, "Cisco Aironet Access Point Software (IOS XE Controller)"],
+  ["cisco", C, "Cisco Nexus Dashboard Orchestrator"],
+  ["qnap", Q, "SMB Service"],
+  ["fortinet", F, "FortiDDoS"],
+  ["fortinet", F, "FortiDDoS-CM"],
+  ["cisco", C, "Cisco SD-WAN vContainer"],
+  ["qnap", Q, "HBS 2"],
+  ["qnap", Q, "HBS 1.3"],
+  ["qnap", Q, "QVR"],
+  ["ubiquiti", U, "Enterprise Network Attached Storage"],
+  ["cisco", C, "Cisco IOS XE Catalyst SD-WAN"],
+  ["ubiquiti", U, "Enterprise Firewalls"],
+  ["cisco", C, "Cisco Unified Communications Manager / Cisco Unity Connection"],
+  ["cisco", C, "Cisco Catalyst SD-WAN"],
+  ["fortinet", F, "Fortinet FortiOS, FortiProxy"],
+  ["fortinet", F, "Fortinet FortiOS, fortiADC"],
+  ["fortinet", F, "Fortinet FortiOS and FortiProxy"],
+  ["fortinet", F, "Fortinet FortiOS, FortiProxy, FortiSwitchManager"],
+  ["fortinet", F, "FortiGate"],
+];
+// One test, so it fails before the catalog change (the two are not yet out of scope) and guards after it.
+test("NP9: the follow-up resolves only what was decided: the two are out of scope, the 19 held strings stay unmapped", () => {
+  for (const [v, vendor, product] of STAY) {
+    assert.deepEqual(owners(vendor, product), [], `${product} is mapped`);
+    assert.ok(!(files[v].out_of_scope ?? []).some((a) => key(a.product) === key(product)), `${product} is out of scope`);
+  }
+  for (const [v, vendor, product] of OUT)
+    assert.ok((files[v].out_of_scope ?? []).some((a) => a.vendor === vendor && key(a.product) === key(product)), `${product} not out of scope`);
 });
 
 // Nexus Dashboard Insights and Orchestrator number their releases differently; they never fold into

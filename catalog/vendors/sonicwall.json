@@ -190,6 +190,11 @@
      "source": "cna",
      "vendor": "SonicWall",
      "product": "SonicWall SMA100"
+    },
+    {
+     "source": "cna",
+     "vendor": "SonicWall",
+     "product": "SonicWall SRA/SMA100"
     }
    ],
    "cpe": [],

@@ -1756,6 +1756,38 @@
      "as_of": "2026-12-16"
     }
    ]
+  },
+  {
+   "slug": "cisco-nexus-dashboard-insights",
+   "name": "Cisco Nexus Dashboard Insights",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Cisco",
+     "product": "Cisco Nexus Dashboard Insights"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": [
+     "6.4.1",
+     "6.3.1",
+     "5.1.0.135"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
   }
  ],
  "out_of_scope": [
@@ -2172,6 +2204,18 @@
    "vendor": "cisco",
    "product": "openh264",
    "reason": "codec library; lowercase vendor irrelevant (U2.4 aliases panel 2026-12-08)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Ultra-Reliable Wireless Backhaul",
+   "reason": "industrial wireless backhaul (IEC6400 edge compute) for rail, ports and mining; OT, not small-org edge gear (ACKS alias panel 2026-12-20)"
+  },
+  {
+   "source": "cna",
+   "vendor": "Cisco",
+   "product": "Cisco Nexus 3550 System Software",
+   "reason": "ultra-low-latency trading switch with its own OS (versions 3550-F_1.x), not NX-OS; data-centre, not small-org edge gear (ACKS alias panel 2026-12-20)"
   }
  ],
  "kev_attributions": [
