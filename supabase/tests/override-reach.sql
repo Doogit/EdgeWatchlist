@@ -7,13 +7,14 @@
 --   * public.catalog_kev() also returns each override row's vendor_id (ingest needs it to
 --     know the vendor), and "rev" moves when a row's vendor changes.
 --   * ops.entry_attributed() is true for an override-only entry, so the resolve-at-write
---     trigger and the alias sweep (ops.alias_reconcile steps 1 and 3) keep its product and
+--     trigger and the alias sweep (ops.alias_reconcile steps 1 to 3) keep its product and
 --     open no unmapped_product issue for it. An entry with product_raw '' that no row lists
---     (another CVE, product or vendor), and a listed entry with a real product string and
---     no alias, behave as before: product null and an open issue.
+--     (another CVE, product or vendor), a listed entry with a real product string and no
+--     alias, and a listed entry with product_raw '' but a vendor string behave as before:
+--     product null and an open issue.
 --   * product_aliases refuses a product_string whose alias key is '' (blank after
 --     ops.alias_key trims spaces, tabs, line breaks and the other characters it strips),
---     so no alias can ever match key ''.
+--     so no alias can ever match key ''; the check also holds for service_role writes.
 --   * Nothing new for anon or authenticated (rule 4).
 -- Own vendors i15v and i15w, products i15p1, i15p2 and i15q1, CVE ids CVE-2026-970xx.
 -- One transaction, rolled back.
@@ -23,7 +24,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(29);
+select plan(36);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -84,13 +85,13 @@ insert into public.products (vendor_id, slug, name) values
   (pg_temp.vid('i15v'), 'i15p2', 'I15 P2'),
   (pg_temp.vid('i15w'), 'i15q1', 'I15 Q1');
 
--- 97001 to 97008: published, in-scope records. Every one but 97002 and 97007 has a row listing i15p1.
+-- 97001 to 97011: published, in-scope records. Every one but 97002 and 97007 has a row listing i15p1.
 insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
-select 'CVE-2026-9700' || n, 'since_2024', '{}'::jsonb, repeat('a', 64) from generate_series(1, 8) n;
+select 'CVE-2026-' || (97000 + n), 'since_2024', '{}'::jsonb, repeat('a', 64) from generate_series(1, 11) n;
 insert into public.unverified_overrides (cve_id, vendor_id, product_ids, reason, evidence, reviewed)
-select 'CVE-2026-9700' || n, pg_temp.vid('i15v'), array[pg_temp.pid('i15p1')],
+select 'CVE-2026-' || (97000 + n), pg_temp.vid('i15v'), array[pg_temp.pid('i15p1')],
        'the description names the product; the CNA data has no entry for it', 'description: "I15 P1"', '2026-12-21'
-  from (values (1), (3), (4), (5), (6), (8)) x (n);
+  from (values (1), (3), (4), (5), (6), (8), (9), (10), (11)) x (n);
 
 -- ------------------------------------------------------------------ catalog_kev
 
@@ -130,13 +131,30 @@ select pg_temp.entry('CVE-2026-97005', 'i15v', 'I15 No Alias', 'i15p1');
 select is(pg_temp.prod('CVE-2026-97005'), null::bigint,
   'T8 a listed entry with a real product string and no alias still loses its product (the reach is only for product_raw '''')');
 select is(pg_temp.issues('CVE-2026-97005'), 1, 'T9 a listed entry with a real product string and no alias still opens its issue');
+-- 97009: product_raw '' but a CNA vendor string, which an override-only entry never has.
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     default_status, rules, normalizer_version, entry_sha256)
+values ('CVE-2026-97009', 'cna', 'I15', '', pg_temp.vid('i15v'), pg_temp.pid('i15p1'), 'unknown',
+        '[{"kind": "unparsed", "status": "unknown", "parser": "u2-16:override", "raw": {}}]'::jsonb, '12', repeat('c', 64));
+select is(pg_temp.prod('CVE-2026-97009'), null::bigint,
+  'T10 a listed entry with product_raw '''' but a vendor string loses its product (the reach needs vendor_raw '''' too)');
 
--- ---------------------------------------------- the alias sweep (steps 1 and 3)
+-- ---------------------------------------------- the alias sweep (steps 1 to 3)
 
--- Stored past the trigger (as an entry the trigger never saw): 97006 listed, 97007 not.
+-- Stored past the triggers (as entries and issues the triggers never saw): 97006 listed, 97007 not.
+-- 97010: an override-only entry beside a real CNA entry with no vendor or product string (no alias,
+-- so product null), and the real entry's open '' / '' issue. 97011: the same issue with only an
+-- override-only entry on the CVE.
 set local session_replication_role = replica;
 select pg_temp.entry('CVE-2026-97006', 'i15v', '', 'i15p1');
 select pg_temp.entry('CVE-2026-97007', 'i15v', '', 'i15p1');
+select pg_temp.entry('CVE-2026-97010', 'i15v', '', 'i15p1');
+select pg_temp.entry('CVE-2026-97011', 'i15v', '', 'i15p1');
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     rules, normalizer_version, entry_sha256)
+values ('CVE-2026-97010', 'cna', '', '', pg_temp.vid('i15v'), null, '[{"kind": "unspecified"}]'::jsonb, '12', repeat('d', 64));
+insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value)
+values ('unmapped_product', 'CVE-2026-97010', '', '', ''), ('unmapped_product', 'CVE-2026-97011', '', '', '');
 set local session_replication_role = origin;
 
 select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'S1 the alias sweep runs');
@@ -149,6 +167,10 @@ select is(pg_temp.issues('CVE-2026-97007'), 1, 'S7 step 3 still opens the issue 
 select is((select normalizer_version from public.affected_entries where cve_id = 'CVE-2026-97006')
           || ' ' || (select count(*)::text from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-97006'),
   '12 0', 'S8 the drift check neither marks nor queues an override-only entry (listed product, rule present)');
+select is(pg_temp.issues('CVE-2026-97010'), 1,
+  'S9 step 2 keeps the open issue of a real unaliased entry that sits beside an override-only entry');
+select is(pg_temp.issues('CVE-2026-97011'), 0,
+  'S10 step 2 resolves a '''' / '''' issue whose CVE has only an override-only entry (it is not that issue''s entry)');
 
 -- ------------------------------------------- product_aliases: no blank product (R1)
 
@@ -163,6 +185,30 @@ select is(pg_temp.alias('   '), '23514', 'A2 an alias whose product string is on
 select is(pg_temp.alias(E'\t'), '23514', 'A4 an alias whose product string is only a tab (alias key '''') is refused');
 select is(pg_temp.alias(E' \t\r\n'), '23514', 'A5 an alias whose product string is only spaces, tabs and line breaks is refused');
 select is(pg_temp.alias('I15 P2'), 'ok', 'A3 an alias with a product string is still accepted');
+
+-- service_role writes product_aliases directly (scripts/seed-catalog.ts) and may execute nothing in ops,
+-- so the CHECK must not call an ops function.
+select is(pg_temp.attempt('service_role', format(
+    'insert into public.product_aliases (vendor_id, product_id, source, vendor_string, product_string) values (%s, %s, ''cna'', ''I15'', ''I15 P2 SR'')',
+    pg_temp.vid('i15v'), pg_temp.pid('i15p2'))), 'ok',
+  'A6 service_role can still insert an alias with a product string');
+select is(pg_temp.attempt('service_role', format(
+    'insert into public.product_aliases (vendor_id, product_id, source, vendor_string, product_string) values (%s, %s, ''cna'', ''I15'', %L)',
+    pg_temp.vid('i15v'), pg_temp.pid('i15p2'), E'\t')), '23514',
+  'A7 service_role inserting an alias whose product string is only a tab is refused by the CHECK');
+select is(pg_temp.attempt('service_role', format(
+    'update public.product_aliases set product_string = %L where vendor_string = ''I15'' and product_string = ''I15 P2 SR''',
+    E'\u3000')), '23514',
+  'A8 service_role changing an alias''s product string to an ideographic space is refused by the CHECK');
+-- The CHECK blanks exactly what ops.alias_key blanks: every character it trims, and two it does not
+-- (zero-width space U+200B, next line U+0085), each as a whole product string.
+select is_empty($$
+  select pg_catalog.to_hex(c)
+    from (values (9), (10), (11), (12), (13), (32), (160), (5760), (8192), (8193), (8194), (8195), (8196), (8197),
+                 (8198), (8199), (8200), (8201), (8202), (8232), (8233), (8239), (8287), (12288), (65279),
+                 (8203), (133)) v (c)
+   where (ops.alias_key(chr(c)) = '') is distinct from (pg_temp.alias(chr(c)) = '23514')
+$$, 'A9 an alias is refused exactly when ops.alias_key reads its product string as empty');
 
 -- ------------------------------------------------------- deny by default (rule 4)
 
