@@ -12,8 +12,17 @@ import { escapeVisible, URL_MAX } from "./escape.ts";
 export const linkUrl = (v: unknown): string | null => (typeof v === "string" && v.length <= 300 && /^https:\/\/[\x21-\x7e]+$/.test(v) ? v : null);
 
 /** An anchor for a URL that passed `linkUrl`, or a fragment built by `cveHref`; same tab, no referrer. */
-function SafeLink({ to, children }: { to: string; children: ReactNode }) {
-  return createElement("a", { href: to, rel: "noreferrer" }, children);
+function SafeLink({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
+  return createElement("a", { href: to, rel: "noreferrer", className }, children);
+}
+
+/** The CLI download: the project's release page, styled as the secondary button. A constant, so no fetched value. */
+export function ReleasesLink() {
+  return (
+    <SafeLink to="https://github.com/Doogit/EdgeWatchlist/releases" className="button-secondary">
+      Download the CLI
+    </SafeLink>
+  );
 }
 
 /** A fetched URL: a link under the rule, else escaped text. `label` is fetched text too. */

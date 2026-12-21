@@ -5,8 +5,8 @@
 // cannot be read shows Unknown. No row is dropped. Every string here is fetched text: render it as text only.
 import { type EolRow, eolDisplay, isDate } from "../../../packages/display/src/eol.ts";
 
-export type TableRow = { product: string; train: string; lowest: string; eol: string; stale: boolean };
-export type TableView = { ok: true; asOf: string; window: string; lags: boolean; ahead: boolean; rows: TableRow[] } | { ok: false };
+export type TableRow = { product: string; train: string; lowest: string; cause: boolean; eol: string; stale: boolean };
+export type TableView = { ok: true; asOf: string; asOfText: string | null; window: string; lags: boolean; ahead: boolean; rows: TableRow[] } | { ok: false };
 
 export const UNKNOWN = "Unknown: this row could not be read";
 const CAUSES: Record<string, string> = {
@@ -69,9 +69,13 @@ export function tableView(file: unknown, today: string, dataAt: string): TableVi
   return {
     ok: true,
     asOf: earliest ?? "an unstated date",
+    asOfText: earliest ? `${new Date(earliest).toISOString().slice(0, 10)} ${new Date(earliest).toISOString().slice(11, 16)} UTC` : null,
     window: rows.some((r) => windowText(r.coverage) !== top) ? "the window differs between rows" : top,
     lags: gap > DAY_MS,
     ahead: gap < -DAY_MS,
-    rows: rows.map((r) => ({ product: text(r.product), train: text(r.train), lowest: lowest(r, (count.get(key(r)) ?? 0) > 1), ...eolCell(r.eol, today) })),
+    rows: rows.map((r) => {
+      const l = lowest(r, (count.get(key(r)) ?? 0) > 1);
+      return { product: text(r.product), train: text(r.train), lowest: l, cause: l === UNKNOWN || Object.values(CAUSES).includes(l), ...eolCell(r.eol, today) };
+    }),
   };
 }

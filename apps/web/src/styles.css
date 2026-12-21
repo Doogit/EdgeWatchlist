@@ -254,6 +254,31 @@ tbody tr:last-child td {
   font-family: var(--mono);
 }
 
+/* A cause sentence in the version column is words, not a version: body font. */
+.safe-table td.cause {
+  font-family: var(--sans);
+}
+
+/* The CLI download: a link styled as the secondary button (outline only; the page's accent, no green). */
+.button-secondary {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 2.5rem;
+  padding: 0 1rem;
+  border: 1px solid var(--control);
+  color: var(--ink);
+  font: 600 0.8125rem/1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.button-secondary:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* The table's container takes focus after Try again (it is not a control, so no ring); its live line takes no space when empty. */
 .safe-table-region:focus {
   outline: none;
