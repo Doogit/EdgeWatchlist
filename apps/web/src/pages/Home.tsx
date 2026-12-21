@@ -4,6 +4,7 @@ import { type ReactElement, useRef } from "react";
 import { staleWarning } from "../check.ts";
 import { type Load, useData } from "../data.tsx";
 import { tableView } from "../home-table.ts";
+import { ReleasesLink } from "../templates/links.tsx";
 
 const HEADS = ["Product", "Train", "Lowest version with no listed CVE", "End of life"] as const;
 const TITLE_ID = "safe-table-title";
@@ -12,9 +13,12 @@ export function Home() {
   const { load, retry } = useData();
   return (
     <>
-      <h1>Edge Watchlist</h1>
-      <p>Checks which vulnerabilities apply to the exact versions of your edge and network gear. Your device list stays in this browser.</p>
+      <h1>Which CVEs apply to the exact version you run.</h1>
       <SafeTable load={load} onRetry={retry} today={new Date().toISOString().slice(0, 10)} now={() => new Date()} />
+      <p>
+        <ReleasesLink />
+      </p>
+      <p>The CLI runs offline for lists of devices.</p>
     </>
   );
 }
@@ -54,7 +58,7 @@ function Loaded({ load, onRetry, today, now }: { load: Load & { state: "done" };
   return (
     <>
       <p>
-        Table as of {view.asOf}; {view.window}.
+        Table as of {view.asOfText ? <time dateTime={new Date(view.asOf).toISOString()}>{view.asOfText}</time> : view.asOf}; {view.window}.
       </p>
       {stale && (
         <p className="notice" role="status">
@@ -92,7 +96,7 @@ function Loaded({ load, onRetry, today, now }: { load: Load & { state: "done" };
               <td role="cell" data-label={HEADS[1]}>
                 {r.train}
               </td>
-              <td role="cell" data-label={HEADS[2]}>
+              <td role="cell" data-label={HEADS[2]} className={r.cause ? "cause" : undefined}>
                 {r.lowest}
               </td>
               <td role="cell" data-label={HEADS[3]}>

@@ -2,7 +2,7 @@
 // served from a real-shaped data set (the route guard fails the test on any other request).
 import AxeBuilder from "@axe-core/playwright";
 import { publishedFiles } from "./dataset.ts";
-import { DATA_PREFIX, expect, test } from "./guard.ts";
+import { DATA_PREFIX, expect, hiddenChannels, test } from "./guard.ts";
 
 const files = publishedFiles(new Date().toISOString());
 // The guard reads this map on every request, so a test can empty it to make the download fail.
@@ -90,4 +90,28 @@ test("H6. axe finds no violations on the loaded home page, wide and narrow", asy
     const r = await new AxeBuilder({ page }).analyze();
     expect(r.violations.map((v) => `${v.id}: ${v.help}`), `width ${width}`).toEqual([]);
   }
+});
+
+test("H7. the built home page has no banned word in its hero, navigation or title, and the CLI button links to the releases page", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Which CVEs apply to the exact version you run.");
+  const banned = /\b(safe|clear|AI-powered|AI)\b/i;
+  const texts = [await page.title(), await page.locator("header nav").textContent(), ...(await page.locator("main > h1, main > p").allTextContents())];
+  for (const t of texts) expect(t).not.toMatch(banned);
+  const cli = page.getByRole("link", { name: /CLI/ });
+  await expect(cli).toHaveAttribute("href", "https://github.com/Doogit/EdgeWatchlist/releases");
+  await expect(cli).toHaveClass(/button-secondary/);
+});
+
+test("H8. no script, stylesheet, preload or preconnect link points off-origin", async ({ page, baseURL }) => {
+  await page.goto("/");
+  await expect(page.locator("table.safe-table tbody tr").first()).toBeVisible();
+  const origin = new URL(baseURL as string).origin;
+  const off = await page.evaluate((o) => {
+    const urls = [...document.querySelectorAll<HTMLScriptElement>("script[src]")].map((s) => s.src);
+    for (const l of document.querySelectorAll<HTMLLinkElement>("link[rel~=stylesheet], link[rel~=preload], link[rel~=preconnect]")) urls.push(l.href);
+    return urls.filter((u) => new URL(u, location.href).origin !== o);
+  }, origin);
+  expect(off).toEqual([]);
+  expect(await hiddenChannels(page)).toEqual([]);
 });
