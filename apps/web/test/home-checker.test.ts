@@ -195,6 +195,13 @@ test("C19 unknown end-of-life status is said beside an affected verdict too", as
   assert.match(v, /End-of-life status unknown \(as of 2026-06-01\)/);
 });
 
+test("C22 a stale end-of-life row beside an affected verdict says the status is unknown, with its date", async () => {
+  const v = visible(await render(done(sync({}, [train({ status: "end_of_life", eol_date: "2024-01-01", as_of: "2024-06-01" })], [affectedCve])), ROW("7.4.8")));
+  assert.match(v, /Affected:/);
+  assert.match(v, /End-of-life status unknown \(as of 2024-06-01\)/);
+  assert.ok(!v.includes(BANNER));
+});
+
 test("C20 the result region is the only live region, so nothing is announced twice", async () => {
   const h = await render(done({ ok: false, reason: "x" }), ROW("7.4.8"));
   assert.doesNotMatch(h, /role="(alert|status)"|aria-live/);
@@ -210,6 +217,7 @@ test("C15 Home shows the checker first, then the table, then the CLI link, with 
   const h = renderToStaticMarkup(createElement(DataContext.Provider, { value }, createElement(Home)));
   const at = (s: string) => h.indexOf(s);
   assert.ok(at("Your device list stays in this browser.") > 0, "privacy line");
+  assert.match(h, /<div aria-live="polite">/, "the checker's result is one live region");
   assert.ok(at("Check one device") > 0, "checker heading");
   assert.ok(at("Check one device") < at("Lowest version with no listed CVE"), "checker before table");
   assert.ok(at("Lowest version with no listed CVE") < at("releases"), "table before CLI link");
