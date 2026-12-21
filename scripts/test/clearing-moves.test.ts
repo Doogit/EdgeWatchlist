@@ -163,7 +163,7 @@ test("CM5 pattern-clear: pattern or hint change with no testable examples counts
   );
 });
 
-test("CM6 pattern-clear: widened pattern admitting only an affected spelling is not a clearing move", () => {
+test("CM6 pattern-clear: a newly admitted spelling that is affected (7.1.0) is not a move; a newly admitted clear bound (7.2.0) is", () => {
   const oldS = state({
     catalog: [meta({ version_pattern: "^7\\.0\\.\\d+$" })],
     cves: [cve({ entries: [entry({ rules: [rule({ lo: "7.0.0", hi: "7.2.0" })] })] })],
@@ -173,7 +173,7 @@ test("CM6 pattern-clear: widened pattern admitting only an affected spelling is 
     cves: [cve({ entries: [entry({ rules: [rule({ lo: "7.0.0", hi: "7.2.0" })] })] })],
   });
   const r = mustOk(run(oldS, newS, { [K]: ["7.1.0"] }));
-  assert.equal(r.moves.length, 0);
+  assert.deepEqual(r.moves.map((m) => [m.kind, m.version]), [["pattern-clear", "7.2.0"]]);
 });
 
 test("CM7 entry-removed: entry dropped or CVE deleted without withdrawn state", () => {
@@ -355,8 +355,8 @@ test("CM19 an unmapped CVE mapped to a product: its unverified items clear (D-13
     mustOk(run(unlisted, newS, EXAMPLES)).moves.map((m) => [m.kind, m.product]),
     [
       ["vendor-cleared", "acme-ap"],
-      ["verdict-clear", PRODUCT],
       ["vendor-cleared", PRODUCT],
+      ["verdict-clear", PRODUCT],
     ],
   );
 });
@@ -366,8 +366,8 @@ test("CM20 a vendor file missing in the old state: its first publish clears; a n
   assert.deepEqual(
     r.moves.map((m) => [m.kind, m.from]),
     [
-      ["verdict-clear", "unverified"],
       ["vendor-cleared", undefined],
+      ["verdict-clear", "unverified"],
     ],
   );
   assert.equal(mustOk(run(state({ cves: [] }), state(), EXAMPLES)).moves.length, 0);
