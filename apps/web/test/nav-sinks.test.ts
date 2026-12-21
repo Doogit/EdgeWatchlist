@@ -79,6 +79,12 @@ const plants: [string, string][] = [
   ["attr-ns", "a.setAttributeNode(t)"],
   ["attr-ns", "a.attributes.setNamedItem(t)"],
   ["submit", "HTMLFormElement.prototype.submit.call(f)"],
+  // Fix check 2: compound writes, attribute nodes by name, shorthand href.
+  ["href-write", "a.href+=x"],
+  ["href-write", "a.search||=q"],
+  ["src-write", "f.action??=u"],
+  ["attr-ns", "a.getAttributeNode(n).value=u"],
+  ["href-prop", "Object.assign(a,{href})"],
 ];
 
 for (const [kind, text] of plants) {
