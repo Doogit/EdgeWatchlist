@@ -232,7 +232,7 @@ function shorterForms(b: string, keep: (prefix: string) => boolean): string[] | 
 // parts as zeros ("9.18.4.999" -> "9.18.5", "9.18.5.000", "9.18.4.1000"), for a bound at a part's digit limit.
 // evaluate()'s answer does not change between two points (bounds, wildcard starts and ends), so the lowest of
 // these that passes the pattern stands for the gap above b.
-function justAbove(b: string): string[] {
+export function justAbove(b: string): string[] {
   const out = [`${b}.1`, succ(b), `${b}-1`];
   const runs = [...b.matchAll(/\d+/g)];
   for (let k = 2; k < runs.length; k++) {
