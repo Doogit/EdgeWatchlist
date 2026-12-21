@@ -4,6 +4,14 @@ import type { CoverageData } from "./data.ts";
 // "2026-12-07T06:00:00Z" -> "2026-12-07 06:00 UTC". Fixed format, so the build gives the same text anywhere.
 const utc = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 
+// Published product strings often start with the vendor ("Cisco Webex Meetings"): name it once.
+const productLabel = (vendor: string, product: string) =>
+  product.toLowerCase().startsWith(`${vendor.split(" ")[0]?.toLowerCase()} `) ? product : `${vendor} ${product}`;
+// Catalog reasons end with a provenance note for maintainers, such as "(U2.4 aliases panel 2026-12-08)" or
+// "(D-13; K-CATALOG scope:...)". Readers need only the reason; any other bracket is kept.
+const PROVENANCE = /\s*\([^()]*(\bpanel\b|\bD-\d+\b|\bK-[A-Z]+\b)[^()]*\)\s*$/;
+const readerReason = (reason: string) => reason.replace(PROVENANCE, "") || reason;
+
 export function CoveragePage({ data }: { data: CoverageData }) {
   return (
     <>
@@ -64,7 +72,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
               {data.vendors.flatMap((v) =>
                 v.outOfScope.map((a) => (
                   <li key={`${v.name}/${a.product}`}>
-                    {v.name} {a.product}: {a.reason}
+                    {productLabel(v.name, a.product)}: {readerReason(a.reason)}
                   </li>
                 )),
               )}
