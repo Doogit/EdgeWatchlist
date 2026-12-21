@@ -255,6 +255,11 @@
      "source": "cna",
      "vendor": "Fortinet",
      "product": "Fortinet FortiOS"
+    },
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiGate"
     }
    ],
    "cpe": [
@@ -1116,6 +1121,194 @@
      "eol_date": null,
      "source_url": null,
      "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "fortiap-w2",
+   "name": "FortiAP-W2",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAP-W2"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "7.4.4",
+     "7.2.5",
+     "7.0.8"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
+  },
+  {
+   "slug": "fortiap-s",
+   "name": "FortiAP-S",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAP-S"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "6.4.9",
+     "6.2.6"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
+  },
+  {
+   "slug": "fortiap-u",
+   "name": "FortiAP-U",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiAP-U"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "7.0.5",
+     "6.2.6"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
+  },
+  {
+   "slug": "fortios-6k7k",
+   "name": "FortiOS-6K7K",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiOS-6K7K"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "7.0.10",
+     "6.4.12",
+     "6.2.13"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
+  },
+  {
+   "slug": "fortiswitch-ax-fixed",
+   "name": "FortiSwitchAXFixed",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiSwitchAXFixed"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "1.0.1"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
+  },
+  {
+   "slug": "fortiddos-f",
+   "name": "FortiDDoS-F",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Fortinet",
+     "product": "FortiDDoS-F"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 4,
+    "version_examples": [
+     "7.2.2",
+     "7.0.2",
+     "6.6.3"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
     }
    ]
   }
