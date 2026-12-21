@@ -218,8 +218,10 @@ test("parseStatus refuses JSON that is not an object", () => {
 
 test("parseStatus refuses each missing required field and names it", () => {
   // cvelist_data_lag_seconds is optional (a 1.0 server omits it); the rule reports it as "not reported" (D2 O2).
-  // The U3.7 queue fields are optional too (a 1.1 server omits them; U3.7 Q6).
-  for (const field of Object.keys(HEALTHY).filter((k) => k !== "cvelist_data_lag_seconds" && !U37_FIELDS.includes(k))) {
+  // The U3.7 queue fields are optional too (a 1.1 server omits them; U3.7 Q6). custom_login_roles parses when omitted
+  // and its rule fails as not reported (LR2, LR3).
+  const optional = ["cvelist_data_lag_seconds", "custom_login_roles", ...U37_FIELDS];
+  for (const field of Object.keys(HEALTHY).filter((k) => !optional.includes(k))) {
     const r = parseStatus(bodyOf({}, [field]));
     assert.equal(r.ok, false, `without ${field}`);
     if (!r.ok) assert.ok(r.problems.some((p) => p.includes(field)), `problems name ${field}: ${r.problems.join("; ")}`);
@@ -597,9 +599,9 @@ test("U3.7 Q6 a 1.1 body without the queue fields parses, and held-jobs, queue-s
     assert.ok(!r.lines.some((l) => l.startsWith(`FAIL ${id}: `)), r.log);
   }
   // The closing line says rules were skipped (r2 N4), not that every rule passed. The fourth skip is
-  // kev-not-pulled-in: a 1.1 server also lacks the 1.3 field; the next ten are the U7.4 (1.4) rules, the fifteenth is
-  // U7.10's disk-usage (1.5), and the sixteenth is U7.3e's custom-login-roles (1.6).
-  assert.ok(r.lines.includes("ok ops-check: every rule passed (16 skipped)"), r.log);
+  // kev-not-pulled-in: a 1.1 server also lacks the 1.3 field; the next ten are the U7.4 (1.4) rules, and the fifteenth
+  // is U7.10's disk-usage (1.5). U7.3e's custom-login-roles (1.6) is never skipped; the fixture carries its field.
+  assert.ok(r.lines.includes("ok ops-check: every rule passed (15 skipped)"), r.log);
 });
 
 test("U3.7 Q6b a 1.2 or later body missing a queue field still fails that rule as not reported", async () => {

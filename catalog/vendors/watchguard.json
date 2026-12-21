@@ -155,6 +155,36 @@
      "as_of": "2026-12-16"
     }
    ]
+  },
+  {
+   "slug": "watchguard-system-manager",
+   "name": "WatchGuard System Manager",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "WatchGuard",
+     "product": "WatchGuard System Manager"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "2026.5"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
   }
  ],
  "out_of_scope": [

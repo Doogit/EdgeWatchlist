@@ -1057,6 +1057,193 @@
      "as_of": "2026-12-16"
     }
    ]
+  },
+  {
+   "slug": "hyper-data-protector",
+   "name": "Hyper Data Protector",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "Hyper Data Protector"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 2,
+    "version_examples": [
+     "2.3.1.455",
+     "2.2.4.1"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
+  },
+  {
+   "slug": "myqnapcloud-link",
+   "name": "myQNAPcloud Link",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "myQNAPcloud Link"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.4.51"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
+  },
+  {
+   "slug": "ai-core",
+   "name": "QNAP AI Core",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QNAP AI Core"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "3.4.1"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
+  },
+  {
+   "slug": "qvr-firmware",
+   "name": "QVR Firmware",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "VioStor"
+    },
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "VioStor NVR"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 3,
+    "version_examples": [
+     "5.1.6 build 20250621",
+     "5.0.0"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
+  },
+  {
+   "slug": "qvr-pro",
+   "name": "QVR Pro",
+   "kind": "application",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QVR Pro"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.7.4.14"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
+  },
+  {
+   "slug": "qvp",
+   "name": "QVP",
+   "kind": "os",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "QNAP Systems Inc.",
+     "product": "QVP"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 1,
+    "version_examples": [
+     "2.7.4"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
+    }
+   ]
   }
  ],
  "out_of_scope": [

@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && tsx scripts/prerender-coverage.ts dist && tsx scripts/scan-bundle-cli.ts dist",
+    "build": "vite build && tsx scripts/prerender-coverage.ts dist && tsx scripts/scan-bundle-cli.ts dist && tsx scripts/nav-sinks-cli.ts dist",
     "preview": "vite preview",
     "test": "tsx --test test/*.test.ts && npm run build",
     "test:e2e": "npm run build && playwright test",
@@ -21,6 +21,9 @@
     "react-router": "7.18.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@fontsource/barlow": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
     "@types/react": "18.3.32",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "4.7.0",

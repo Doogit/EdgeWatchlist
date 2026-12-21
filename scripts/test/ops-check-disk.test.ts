@@ -49,6 +49,7 @@ function body(over: Record<string, unknown> = {}): string {
     other_issues_over_24h: 0,
     database_bytes: 1_000_000_000,
     wal_bytes: WAL,
+    custom_login_roles: 0, // never skipped: every body carries it
     ...over,
   });
 }
