@@ -46,7 +46,7 @@ const table = (rows: unknown[], lastIngest?: string) => done({ schema_version: "
 const html = (load: Load, now = AS_OF) => renderToStaticMarkup(createElement(SafeTable, { load, onRetry: () => {}, today: TODAY, now: () => new Date(now) }));
 // The text of each body row's cells, in order (tags stripped, entities kept as rendered).
 const bodyRows = (h: string): string[][] =>
-  [...(h.split("<tbody>")[1] ?? "").matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((c) => c[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()));
+  [...(h.split(/<tbody\b[^>]*>/)[1] ?? "").matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((c) => c[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()));
 
 test("T1 (+) loading shows loading text and no table", () => {
   const h = html({ state: "loading" });
@@ -157,7 +157,7 @@ test("T12 (-) an end-of-life row checked more than 12 months ago adds 'stale' an
 
 test("T13 (+) every cell carries its column name, in column order, for the stacked cards below 640px", () => {
   const h = html(table([row({ eol: eol() })]));
-  const labels = [...(h.split("<tbody>")[1] ?? "").matchAll(/<td[^>]*data-label="([^"]*)"/g)].map((m) => m[1]);
+  const labels = [...(h.split(/<tbody\b[^>]*>/)[1] ?? "").matchAll(/<td[^>]*data-label="([^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual(labels, ["Product", "Train", "Lowest version with no listed CVE", "End of life"]);
 });
 
