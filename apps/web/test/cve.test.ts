@@ -784,7 +784,7 @@ test("F1 (-) every href links.tsx emits passes the CLI link rule or is the CVE f
   const links = await load("templates/links.tsx");
   const { parseCveId } = await load("cve-data.ts");
   const components = Object.keys(links).filter((k) => /^[A-Z]/.test(k) && typeof links[k] === "function").sort();
-  assert.deepEqual(components, ["AdvisoryLink", "CveLink", "CveOrgLink", "FetchedUrl", "Links", "NvdLink"], "a new link component is added to this test");
+  assert.deepEqual(components, ["AdvisoryLink", "CveLink", "CveOrgLink", "FetchedUrl", "Links", "NvdLink", "ReleasesLink"], "a new link component is added to this test");
   const urls: unknown[] = [
     "https://fortiguard.fortinet.com/psirt/FG-IR-26-175",
     "javascript:alert(1)",
