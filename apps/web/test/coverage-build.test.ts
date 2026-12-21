@@ -4,11 +4,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { CoverageData } from "../src/coverage/data.ts";
 import * as prerender from "../src/coverage/prerender.tsx";
 import type { SyncDeps } from "../src/sync.ts";
@@ -116,6 +116,29 @@ test("U6.12 (-) the production modules import nothing from coverage/fixtures", (
   for (const rel of ["src/coverage/data.ts", "src/coverage/prerender.tsx", "src/coverage/CoveragePage.tsx", "src/sync.ts", "src/config.ts"]) {
     const src = readFileSync(join(webDir, rel), "utf8");
     assert.doesNotMatch(src, /from\s+["'][^"']*fixtures\//, `${rel} imports a fixture`);
+  }
+});
+
+// r1 review: the script itself has no fallback. With the network down it exits 1 and writes no page.
+test("U6.12 (-) the build script fails, with no page and no fixture fallback, when the published data cannot be fetched", () => {
+  const dir = mkdtempSync(join(tmpdir(), "prerender-offline-"));
+  try {
+    writeFileSync(join(dir, "index.html"), `<html><head>${cssLink}</head></html>`);
+    const offline = join(dir, "offline.mjs");
+    writeFileSync(offline, 'globalThis.fetch = async () => { throw new TypeError("offline for the test"); };\n');
+    const env = { ...process.env };
+    delete env.COVERAGE_SAMPLE;
+    delete env.NETLIFY;
+    const r = spawnSync(process.execPath, ["--import", "tsx", "--import", pathToFileURL(offline).href, join(webDir, "scripts", "prerender-coverage.ts"), dir], {
+      cwd: webDir,
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /index\.json: could not fetch \(offline for the test\)/);
+    assert.equal(existsSync(join(dir, "coverage.html")), false, "no page is written");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
