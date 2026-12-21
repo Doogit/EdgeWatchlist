@@ -183,7 +183,7 @@ Deploy order: no migration and no catalog change. Follow the deploy order above 
 
 - Versions below X go from `unverified` to `affected`.
 - X and the versions above it stay `unverified`, whatever the default: the `unknown` rule blocks a clear verdict, as the `unparsed` rule did. The reason now reads `could not evaluate: >= X`.
-- A short installed version in X's train (`6.6` against `6.6.55`) stays `unverified` (D-22 precision check).
+- A short installed version that sorts below X (`6.6` against `6.6.55`) is `affected` in the matcher, since the D-22 precision check only questions a clear verdict. A product whose catalog `version_pattern` needs three parts rejects it first (`unverified`, version format not recognised), and a product with no pattern gives `unverified` for every version, so neither moves.
 - No move goes to `not_affected` or `not_listed`. Other vendors, and Ubiquiti `unaffected` or `unknown` equal-bound ranges, do not change. `rules_format` is unchanged.
 
 The safe-version table reads stored rules: trains below X move from `unparsed` to `no_fix`, and X's train and above stay `unparsed`, so no train gets a `clear_from` row from this shape.
