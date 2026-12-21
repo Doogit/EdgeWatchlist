@@ -527,6 +527,25 @@ test("CM34 R3-N1 a default that leaves affected is not a move when the new entry
   assert.deepEqual(moveRows(r), []);
 });
 
+// Review round 4 (R4-*). Inputs from the reviewer's probes.
+test("CM35 R4-M1 the caps hold while one key's probes are built (20,000 rules on 63-character bounds)", () => {
+  const bound = (i: number) => String(i).padStart(32, "1").split("").join(".");
+  const many = Array.from({ length: 20_000 }, (_, i): DiffRule => ({ kind: "exact", status: "affected", value: bound(i), parser: "generic", raw: {} }));
+  const s = one({ default_status: "unknown", rules: many }, [meta({ version_pattern: "^[\\d.]+$" })]);
+  const t = performance.now();
+  const r = run(s, s, {}, { ...LIMITS, maxMs: 200 });
+  const wall = performance.now() - t;
+  assert.equal(r.ok, false);
+  assert.ok(wall < 2000, `stopped after ${Math.round(wall)} ms, more than 10x the 200 ms cap`);
+});
+
+test("CM36 R4-N1 the default-move skip reads the rules, not the fetched has_unparsed flag", () => {
+  const exact: DiffRule = { kind: "exact", status: "unaffected", value: "7.0.5", parser: "generic", raw: { version: "7.0.5" } };
+  const only = [meta({ version_pattern: "^7\\.0\\.5$" })];
+  const r = run(one({ default_status: "affected", rules: [exact] }, only), one({ default_status: "unknown", rules: [exact], has_unparsed: true }, only));
+  assert.deepEqual(moveRows(r), [["verdict-clear", undefined, "affected", "not_listed"]]);
+});
+
 // Last: before the fix this input exhausts the heap and ends the process.
 test("CM31 R2-M1 a 40 KB bound returns ok fast", () => {
   const big = Array(20_000).fill("1").join(".");
