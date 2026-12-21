@@ -111,7 +111,11 @@ const OPEN = new Set<Shown>(["affected", "unverified"]);
 const PROBE = "0";
 const PROBE_PATTERN = "^0$";
 
-type Group = { entries: NormalizedEntry[]; bounds: string[]; defaults: string[] };
+// The pattern a group is tested under when the catalog pattern admits none of its bound spellings (QTS needs a
+// "QTS " prefix the CNA bounds lack): every bound is then a version, which may over-count (fails safe).
+const ADMIT_ALL = "^[\\s\\S]*$";
+
+type Group = { entries: NormalizedEntry[]; bounds: string[]; defaults: string[]; unparsed: boolean };
 type VendorView = { withdrawn: Set<string>; unmapped: Set<string>; unlisted: boolean };
 type View = {
   vendors: Map<string, VendorView>;
@@ -145,12 +149,13 @@ function view(state: DiffState): View {
       }
       for (const e of c.entries) {
         const key = keyOf(v.vendor, c.id, e.product);
-        const g = groups.get(key) ?? { entries: [], bounds: [], defaults: [] };
+        const g = groups.get(key) ?? { entries: [], bounds: [], defaults: [], unparsed: false };
         groups.set(key, g);
         const profile = meta.get(`${v.vendor}/${e.product}`)?.profile ?? "";
         // The CLI's own mapping from a published entry to the matcher's (packages/cli/src/check.ts).
         g.entries.push({ ...e, vendor: v.vendor, defaultStatus: e.default_status, profile } as unknown as NormalizedEntry);
         g.defaults.push(e.default_status);
+        if (e.has_unparsed || e.rules.some((r) => r.kind === "unparsed")) g.unparsed = true;
         for (const r of e.rules) for (const x of [r.lo, r.hi, r.value]) if (x !== undefined) g.bounds.push(x);
       }
     }
@@ -272,35 +277,45 @@ function diff(oldState: DiffState, newState: DiffState, examplesOf: VersionExamp
     const newPattern = newP?.version_pattern ?? null;
     const examples = examplesOf[pk] ?? [];
     const bounds = [...(og?.bounds ?? []), ...(ng?.bounds ?? [])];
-    // Bounds, the versions just above and below each (where an answer can change), and the examples. A bound longer
-    // than MAX_VERSION gives no clear answer, and justAbove costs O(length²) on it, so it gets no neighbours.
+    // Bounds, the versions just above and below each (where an answer can change), and the examples. Below a bound:
+    // keep its first k digit runs and zero the rest, k = 0 .. runs - 1 (7.2.0 gives 0.0.0 and 7.0.0), so a pattern
+    // that fixes the leading part still admits one. A bound longer than MAX_VERSION gives no clear answer, and
+    // justAbove costs O(length²) on it, so it gets no neighbours.
     const near = bounds.filter((b) => b.length <= MAX_VERSION);
-    const probes = sortStrings([...bounds, ...near.flatMap(justAbove), ...near.map((b) => b.replace(/\d+/g, "0")), ...examples]);
+    const below = (b: string) =>
+      Array.from({ length: b.match(/\d+/g)?.length ?? 0 }, (_, k) => {
+        let i = 0;
+        return b.replace(/\d+/g, (d) => (i++ < k ? d : "0"));
+      });
+    const probes = sortStrings([...bounds, ...near.flatMap(justAbove), ...near.flatMap(below), ...examples]);
     const check = (i: number) => (i % 16 === 0 ? overLimit(start, limits) : null);
+    const admitted = probes.some((v) => admits(newPattern, v));
 
-    // No version the new pattern admits: the rules it can hold (all, unspecified, unparsed) are tested on one probe.
-    if (!probes.some((v) => admits(newPattern, v))) {
+    // No bound and no version the new pattern admits: the rules it can hold (all, unspecified, unparsed) are tested on one probe.
+    if (!admitted && (bounds.length === 0 || newPattern === null)) {
       const p = newPattern === null ? null : PROBE_PATTERN;
       const from = shown(o, vendor, cve, og, PROBE, p);
       const to = shown(n, vendor, cve, ng, PROBE, p);
       if ((from === "unverified" && to !== "unverified") || (from === "affected" && CLEAR.has(to)))
         moves.push({ kind: og || ng ? "untestable-entry-cleared" : "verdict-clear", ...at, from, to });
     } else {
-      // Rule changes alone: both states under the new pattern.
+      // Rule changes alone: both states under the new pattern, or under ADMIT_ALL when it admits no probe.
+      const p = admitted ? newPattern : ADMIT_ALL;
       let found = false;
       for (const [i, v] of probes.entries()) {
         const over = check(i);
         if (over) return { ok: false, ...over };
-        const from = shown(o, vendor, cve, og, v, newPattern);
-        const to = shown(n, vendor, cve, ng, v, newPattern);
+        const from = shown(o, vendor, cve, og, v, p);
+        const to = shown(n, vendor, cve, ng, v, p);
         if (OPEN.has(from) && CLEAR.has(to)) {
           moves.push({ kind: "verdict-clear", ...at, version: v, from, to });
           found = true;
           break;
         }
       }
-      // A default that leaves affected clears every version outside the rules, which no probe may reach.
-      if (!found && og && ng && og.defaults.includes("affected") && !ng.defaults.includes("affected"))
+      // A default that leaves affected clears every version outside the rules, which no probe may reach; not when an
+      // unparsed rule keeps every new verdict unverified.
+      if (!found && og && ng && !ng.unparsed && og.defaults.includes("affected") && !ng.defaults.includes("affected"))
         moves.push({ kind: "verdict-clear", ...at, from: "affected", to: ng.defaults[0] === "unaffected" ? "not_affected" : "not_listed" });
     }
 
