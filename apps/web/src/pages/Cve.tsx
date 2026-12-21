@@ -17,7 +17,7 @@ import { escapeVisible, ROUTE_MAX } from "../templates/escape.ts";
 import { Fix } from "../templates/fix.tsx";
 import { type ExtraLink, Links, linkUrl, NvdLink } from "../templates/links.tsx";
 import { Quotes, quotesInput } from "../templates/quotes/quotes.tsx";
-import { asEntry,fixLines, MAX_PROBE_WORK, probeWork, unreadableReason } from "../templates/rules.ts";
+import { asEntry, fixLines, MAX_PROBE_WORK, probeWork, unreadableReason } from "../templates/rules.ts";
 import { Signals, type SignalsInput } from "../templates/signals.tsx";
 import { Title, withdrawnLine } from "../templates/title.tsx";
 import { VendorText, type VendorTextInput } from "../templates/vendor-text.tsx";
