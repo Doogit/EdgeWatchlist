@@ -141,7 +141,7 @@ function ruleCause(rule: Rule, t: Train, vendor: string, stated: boolean): Cause
       return { cause: rule.status === "affected" ? "enumerated" : "unparsed" };
     }
     default:
-      if ((rule.lo !== undefined && typeof rule.lo !== "string") || (rule.hi !== undefined && typeof rule.hi !== "string")) return { cause: "unparsed" };
+      if ([rule.lo, rule.hi, rule.prefix, rule.softPrefix].some((x) => x !== undefined && typeof x !== "string")) return { cause: "unparsed" };
       return rangeCause(rule, t, stated);
   }
 }
@@ -316,8 +316,18 @@ function check(input: SafeVersionInput, train: string, fix: Fix, mentioning: Set
   return undefined;
 }
 
+// The most rules one product may have, over all CVEs of the input, for its table to be built (panel, 2026-12-21).
+// The build passes over every rule for every train, and trains grow with rules, so its work is about rules squared:
+// a few hundred statements in distinct trains passed the worker's 2 s CPU limit. Over it, no train gets a cause:
+// unmapped and pattern_not_set keep their precedence, every other row is unparsed with no version, and every CVE
+// counts as mentioning every train (cves), so not_listed is 0.
+export const MAX_SAFE_VERSION_RULES = 300;
+
 export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[] {
   const { product, cves } = input;
+  let ruleCount = 0;
+  for (const c of cves) for (const e of Array.isArray(c.entries) ? c.entries : [undefined]) ruleCount += Array.isArray(e?.rules) ? e.rules.length : 1;
+  const overCap = ruleCount > MAX_SAFE_VERSION_RULES;
   const names = new Set<string>(input.knownTrains ?? []);
   for (const c of cves)
     for (const e of Array.isArray(c.entries) ? c.entries : [])
@@ -331,6 +341,19 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
   const noPattern = typeof vp !== "string" || vp === "";
 
   return [...names].sort(cmpTrain).map((train): SafeVersionRow => {
+    if (overCap) {
+      return {
+        product: product.id,
+        train,
+        lowest_clear: null,
+        lowest_clear_kind: null,
+        status: input.unmappedCount !== 0 ? "unmapped" : noPattern ? "pattern_not_set" : "unparsed",
+        cves: cves.length,
+        not_listed: 0,
+        as_of: input.asOf,
+        coverage: { ...input.coverage },
+      };
+    }
     const range = trainRange(train);
     const exact: ExactCauses = new Map(); // this train only, so nothing outlives the build
     const all = cves.map((c) => cveCause(c.entries, range, product.vendor, exact));
