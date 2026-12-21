@@ -1,5 +1,6 @@
 // CNA "affected" entry  ->  rules we can evaluate deterministically.
-import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, tokenize } from "./compare.ts";
+import { compareVersions, isOrderable, normalizeForEquality, startsWithTokens, type Token, tokenize } from "./compare.ts";
+import { MAX_VERSION } from "./evaluate.ts";
 import { everyVersionUnaffected, genericClean, ignoredRow, profileFor, splitBuild, suffixHead, type Profile } from "./profiles.ts";
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, OVERRIDE_PARSER, PARTIAL_LIST_PARSER, PROSE, SINGLE_POINT_PARSER, STATUSES } from "./types.ts";
 import type { CnaAffected, CnaVersion, NormalizedEntry, Rule, Status } from "./types.ts";
@@ -63,7 +64,8 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     if (isNA(rawVer) || rawVer === "0") return { kind: "unspecified", status, parser: "generic", raw };
     const p = profile.prose?.(rawVer);
     if (p) {
-      if ((p.lo && !isOrderable(p.lo)) || (p.hi && !isOrderable(p.hi))) return fail(`${profile.id}:prose`);
+      // A prose bound over MAX_VERSION is not read, as for a range bound (step 2).
+      if ([p.lo, p.hi].some((b) => b !== undefined && (b.length > MAX_VERSION || !isOrderable(b)))) return fail(`${profile.id}:prose`);
       return { ...p, status, parser: `${profile.id}:prose`, raw };
     }
     const c = clean(rawVer);
@@ -85,6 +87,9 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
 
   // 2. A range.
   const upperTrim = rawUpper.trim();
+  // A bound longer than an installed version may be (D-22, extended to range bounds by R2-1) is not read: train
+  // scoping pads every bound to the longest one's width, so one huge bound costs the size of every other.
+  if (rawVer.length > MAX_VERSION || upperTrim.length > MAX_VERSION) return fail("generic:range");
   const lo = isNA(rawVer) || rawVer === "0" ? undefined : clean(rawVer);
   const hi = upperTrim === "*" || isNA(upperTrim) ? undefined : clean(upperTrim);
   if (!lo && !hi) return { kind: "all", status, parser: "generic", raw };
@@ -282,8 +287,9 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // A two-part affected exact under default unaffected ("2025.1", CVE-2025-12196) does not say where it ends;
   // WatchGuard writes the same value as a range start. Versions above it that no other rule decides are
   // unverified (D-26, 2026-12-11). So does a one-part affected exact ("24"), and an unknown exact of one or two
-  // parts the CNA wrote as unknown (D-26, 2026-12-16): the lossy pfSense unaffected rewrite carries the parser
-  // "pfsense:exact", not "generic:exact", so it opens none. Exacts with three or more parts are read as written.
+  // parts the CNA wrote as unknown (D-26, 2026-12-16), or as an unknown single point (D-26, 2026-12-20): the lossy
+  // pfSense unaffected rewrite carries the parser "pfsense:exact", not "generic:exact", so it opens none. Exacts with
+  // three or more parts are read as written.
   // An unaffected row covering every version is the default written as a row (N3): it opens heads like default
   // unaffected and clears nothing above the head: a head makes it inert, except an unqualified row beside a version 9
   // head on one platform, which stays and is stopped in evaluate (see `neutralises` below). A qualified row does this
@@ -302,10 +308,9 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
       const lo = headLo(r);
       return (
         lo !== undefined &&
-        (r.status === "affected" || (r.status === "unknown" && r.parser === "generic:exact")) &&
-        // An affected single point ("8.4 .. <= 8.4") names the same value, which may be the whole 8.4 line, so it
-        // opens its head too; never safer than the plain exact. An unknown single point (parser "generic:range")
-        // opens none.
+        (r.status === "affected" || (r.status === "unknown" && (r.parser === "generic:exact" || (r.parser === "generic:range" && fromPoint(r))))) &&
+        // A single point ("8.4 .. <= 8.4"), affected or unknown, names the same value, which may be the whole 8.4
+        // line, so it opens its head too; never safer than the plain exact (D-26, 2026-12-20).
         shortValue(base(lo)) &&
         (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r)))
       );
@@ -362,37 +367,63 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
 // when a bound is exclusive: "< 7.4.0" gives the train "7.4", which the bound itself leaves out.
 function scopeTrains(rules: Rule[], mode: "hard" | "soft"): void {
   const open = rules.filter((r) => r.kind === "range" && r.lo === undefined && r.hi !== undefined && r.status === "affected");
+  // Bounds that compare equal share one key (compareVersions treats only trailing zeros as missing), so each statement
+  // finds its bound in one lookup; the first spelling stands for the others.
+  const sameBound = (v: string) => {
+    const t = tokenize(v);
+    let n = t.length;
+    while (n > 0 && t[n - 1] === 0) n--;
+    return t
+      .slice(0, n)
+      .map((x) => (typeof x === "number" ? `#${x}` : x))
+      .join(" ");
+  };
+  const index = new Map<string, number>();
   const bounds: string[] = [];
   for (const r of open) {
     const hi = r.hi;
     if (hi === undefined) continue;
-    if (!bounds.some((b) => compareVersions(b, hi) === 0)) bounds.push(hi);
+    const key = sameBound(hi);
+    if (!index.has(key)) index.set(key, bounds.push(hi) - 1);
   }
   if (bounds.length < 2) return;
-  const width = Math.max(...bounds.map((b) => tokenize(b).length));
-  const toks = bounds.map((b) => {
-    const t = tokenize(b);
-    return [...t, ...Array<number>(width - t.length).fill(0)];
-  });
+  const toks = bounds.map((b) => tokenize(b));
+  const width = Math.max(...toks.map((t) => t.length));
   const fullBuilds = toks.every((t) => {
     let n = t.length;
     while (n > 0 && t[n - 1] === 0) n--;
     return n >= 4;
   });
-  const trains = toks.map((mine, i) => {
-    for (let k = 1; k < width; k++) {
-      const p = mine.slice(0, k);
-      if (toks.every((t, j) => j === i || t.slice(0, k).join(".") !== p.join("."))) return p;
+  // A bound's train is its shortest padded prefix that no other bound shares, or the whole padded bound when each
+  // shorter prefix is shared. Bounds are split into groups by one component at a time, and only groups of two or more
+  // go one component deeper, so the work is the length of the trains, and padding is read, never built.
+  const at = (t: Token[], k: number): Token => (k < t.length ? t[k] : 0);
+  const trains: Token[][] = [];
+  let groups = [toks.map((_, i) => i)];
+  for (let k = 0; groups.length; k++) {
+    const deeper: number[][] = [];
+    for (const group of groups) {
+      const split = new Map<string, number[]>();
+      for (const i of group) {
+        const key = String(at(toks[i], k));
+        const same = split.get(key);
+        if (same) same.push(i);
+        else split.set(key, [i]);
+      }
+      for (const same of split.values()) {
+        if (same.length > 1 && k + 1 < width) deeper.push(same);
+        else for (const i of same) trains[i] = Array.from({ length: k + 1 }, (_, j) => at(toks[i], j));
+      }
     }
-    return mine;
-  });
+    groups = deeper;
+  }
   const deep = trains.some((t) => t.length > 2);
   const exclusive = open.some((r) => !r.hiInclusive);
   const soft = mode === "soft" || !fullBuilds || deep || exclusive;
   for (const r of open) {
     const hi = r.hi;
     if (hi === undefined) continue;
-    const train = trains[bounds.findIndex((b) => compareVersions(b, hi) === 0)].join(".");
+    const train = trains[index.get(sameBound(hi)) as number].join(".");
     if (soft) r.softPrefix = train;
     else r.prefix = train;
   }

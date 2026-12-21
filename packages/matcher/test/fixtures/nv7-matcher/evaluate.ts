@@ -66,7 +66,22 @@ export const unreadExact = (value: string, profile: Profile): boolean =>
   hasGluedLeadWord(value, profile.leadWords) ||
   profile.unreadInstalled?.test(value) === true;
 
-function contains(rule: Rule, v: string, qualifier: string | undefined, trains: string[], buildAware: boolean, unreadSuffix = false, profile = GENERIC): Hit {
+// Whether a version sits in any of the entry's stated trains. Asked by every train-scoped rule that places the version
+// outside its own train, so the answer is kept per version: one pass over the trains, not one per rule.
+type InAnyTrain = (version: string) => boolean;
+function inAnyTrain(trains: string[]): InAnyTrain {
+  const known = new Map<string, boolean>();
+  return (version) => {
+    let answer = known.get(version);
+    if (answer === undefined) {
+      answer = trains.some((prefix) => startsWithTokens(version, prefix));
+      known.set(version, answer);
+    }
+    return answer;
+  };
+}
+
+function contains(rule: Rule, v: string, qualifier: string | undefined, inTrains: InAnyTrain, buildAware: boolean, unreadSuffix = false, profile = GENERIC): Hit {
   if (rule.kind === "all") return true;
   if (rule.kind === "unspecified" || rule.kind === "unparsed") return "incomparable";
   // An exact that is not one release: equality would place every version outside it; it blocks the entry's clear
@@ -104,7 +119,8 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
   // range
   if (!isOrderable(v)) return "incomparable";
   // A build is no part of the release train ("5.1+20240712" is in the 5.1.0 train).
-  const inTrain = (prefix: string) => startsWithTokens(buildAware ? splitBuild(v)[0] : v, prefix);
+  const release = buildAware ? splitBuild(v)[0] : v;
+  const inTrain = (prefix: string) => startsWithTokens(release, prefix);
   const scoped = isTrainScoped(rule);
   if (rule.prefix && !scoped && !inTrain(rule.prefix)) return false;
   if (rule.lo !== undefined) {
@@ -119,7 +135,7 @@ function contains(rule: Rule, v: string, qualifier: string | undefined, trains: 
   }
   // Inside the bound, outside the statement's train: another stated train's version is not matched
   // here; a version in no stated train was not mentioned by the vendor.
-  if (scoped && rule.prefix !== undefined && !inTrain(rule.prefix)) return trains.some(inTrain) ? false : "off-train";
+  if (scoped && rule.prefix !== undefined && !inTrain(rule.prefix)) return inTrains(release) ? false : "off-train";
   if (rule.softPrefix && !inTrain(rule.softPrefix)) return "off-train";
   return true;
 }
@@ -135,7 +151,7 @@ const FORM = "is not in a form this version reads";
 // Published data is checked before use: a value this version does not know, or a field in a form it
 // does not read, makes the whole entry `unverified` for every device (D-47). The generic-profile
 // fallback is server-side only (normalizeEntry); here an unknown profile id is not guessed.
-function unknownIn(entry: unknown): string | undefined {
+export function unknownIn(entry: unknown): string | undefined {
   if (!isObject(entry)) return `a published entry ${FORM}`;
   if (!has(PROFILE_IDS, entry.profile)) return `vendor profile ${show(entry.profile)} is not known to this version`;
   if (!has(STATUSES, entry.defaultStatus)) return `default status ${show(entry.defaultStatus)} is not known to this version`;
@@ -285,7 +301,9 @@ export function evaluateEntry(entry: NormalizedEntry, installed: Installed): Ver
   if (unknown) return unverifiedData(unknown);
   const bad = patternVerdict(installed);
   if (bad) return bad;
-  const verdict = evaluateRules(entry, installed);
+  const declined = { hit: false };
+  const verdict = evaluateRules(entry, installed, declined);
+  if (declined.hit && verdict.status === "not_listed") WITHHELD.add(verdict);
   // A short version can only hide a miss when it lands outside; affected and unverified stand (owner, 2026-12-08, D-22).
   if (verdict.status === "not_affected" || verdict.status === "not_listed") {
     const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
@@ -310,10 +328,16 @@ const BLOCK_REASON = new Map<unknown, (rule: Rule, buildAware: boolean) => strin
   [OVERRIDE_PARSER, () => "the vendor's advisory names affected versions that this record leaves out; check the advisory"],
 ]);
 
-function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
+// An entry's not_listed that a qualified unaffected rule would have made not_affected before D-26 2026-12-18. Across
+// entries for a platform no entry names it still counts as a differing answer, so that check stays unverified (review r3).
+const WITHHELD = new WeakSet<Verdict>();
+
+function evaluateRules(entry: NormalizedEntry, installed: Installed, declined: { hit: boolean }): Verdict {
   const profile = PROFILES.find((p) => p.id === entry.profile) ?? GENERIC;
   const cleaned = (profile.clean ?? genericClean)(installed.version);
   const v = cleaned.value;
+  // A blank qualifier states no platform yet is not absent: unverified, never a guess (review r3, 2026-12-19).
+  if (installed.qualifier !== undefined && !installed.qualifier.trim()) return { status: "unverified", reason: "the installed qualifier is blank; state the platform or leave it out" };
   const qualifier = installed.qualifier ?? cleaned.qualifier;
   const buildAware = profile.buildAware === true;
   if (!/\d/.test(v)) return { status: "unverified", reason: "installed version has no version number" };
@@ -322,7 +346,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
 
   // A statement for another platform ("7.3.3-7015 (TZ)" for an NSa user) says nothing about the user's train.
   const excluded = (r: Rule) => r.qualifier !== undefined && qualifier !== undefined && normalizeForEquality(r.qualifier) !== normalizeForEquality(qualifier);
-  const trains = entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).flatMap((r) => (r.prefix === undefined ? [] : [r.prefix]));
+  const trains = inAnyTrain(entry.rules.filter((r) => isTrainScoped(r) && !excluded(r)).flatMap((r) => (r.prefix === undefined ? [] : [r.prefix])));
   let unaffectedHit: Rule | undefined;
   let blocker: Verdict | undefined;
   // Not_affected and not_listed come only from statements read and placed (rule 2). A rule this
@@ -345,14 +369,23 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
   // open head covers (D-26 2026-12-16, review r2 S1).
   let otherHit: Rule | undefined;
   let headHit = false;
+  let unknownBlocker: Verdict | undefined;
   for (const rule of entry.rules) {
-    const hit = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
-    const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, hit, qualifier, trains, profile));
+    const placed = contains(rule, v, qualifier, trains, buildAware, profile.unreadSuffix === true, profile);
+    // With no qualifier stated, a qualified unaffected rule is another platform's statement: it clears only its own
+    // platform (D-26 2026-12-18). Only its match is dropped: one that cannot place the version still blocks.
+    const drop = placed === true && rule.status === "unaffected" && !!rule.qualifier && !qualifier;
+    if (drop) declined.hit = true;
+    const hit = drop ? false : placed;
+    const unplaced = (hit === "incomparable" && rule.kind !== "unspecified") || (buildAware && buildDecides(rule, v, placed, qualifier, trains, profile));
     if (unplaced && !(hit === true && rule.status === "affected")) unread ??= block(rule, false);
     if (hit === true && rule.status === "affected") {
-      // A qualifier on the rule that the user did not state means we cannot be sure it is their platform.
+      // A qualifier on the rule that the user did not state means we cannot be sure it is their platform;
+      // on qualifierRestricts profiles (QNAP), this blocks a listed unaffected match too (unverified).
       if (rule.qualifier && !qualifier && profile.qualifierRestricts) {
-        blocker ??= block(rule);
+        const b = block(rule);
+        blocker ??= b;
+        unknownBlocker ??= b;
         continue;
       }
       return { status: "affected", reason: describeRule(rule, buildAware), rule };
@@ -362,14 +395,25 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
       if (rule.qualifier !== undefined || !everyVersionUnaffected(rule)) otherHit ??= rule;
     }
     if (hit === true && rule.parser === OPEN_HEAD_PARSER) headHit = true;
-    // The vendor says nothing about this version's status: show it, do not guess.
-    if (hit === true && rule.status === "unknown") blocker ??= block(rule);
+    // The vendor says nothing about this version's status: show it, do not guess. Any parsed unknown rule that
+    // contains the version (from a CNA unknown statement or a CNA unaffected statement rewritten to unknown, such as
+    // a lossy pfSense exact or an IOS XR three-part range) outranks a listed unaffected match (unverified), as an
+    // unreadable or unplaceable rule does (D-26 2026-12-18). The rules the normaliser adds (the six BLOCK_REASON
+    // parsers: open head, both D-26 catch-alls (exact-only, partial-list), single point, IOS XR band, override) keep
+    // their existing precedence (an open head still outranks an unqualified every-version unaffected row via headHit
+    // below; the override contains no version and blocks through `unread`).
+    if (hit === true && rule.status === "unknown") {
+      blocker ??= block(rule);
+      unknownBlocker ??= BLOCK_REASON.has(rule.parser)
+        ? undefined
+        : { status: "unverified", reason: `the record lists this version as unaffected, but another of its statements could not be read as unaffected: ${describeRule(rule, buildAware)}; check the advisory`, rule };
+    }
     // The override rule (U2.16) only blocks a clear verdict (through `unread`): default affected still stands.
     if (hit === "incomparable" && rule.status !== "unaffected" && rule.parser !== OVERRIDE_PARSER) blocker ??= block(rule, false);
     if (hit === "off-train") offTrain ??= rule;
   }
   if (headHit) unaffectedHit = otherHit;
-  if (unaffectedHit) return clear({ status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit });
+  if (unaffectedHit) return unknownBlocker ?? clear({ status: "not_affected", reason: "vendor lists this version as unaffected", rule: unaffectedHit });
   if (blocker) return blocker;
   if (offTrain) {
     // The statement literally covers this version and the vendor default covers a train it did not
@@ -395,7 +439,7 @@ function evaluateRules(entry: NormalizedEntry, installed: Installed): Verdict {
 // A QNAP build decides a rule's answer for v when the answer differs with every build removed (the reading before
 // U2.10e, which dropped " build N"), or when the bounds name one release ("X .. < X build N", "X build A .. < X build B",
 // read as empty before). Such an answer may make v affected; it never clears v.
-function buildDecides(rule: Rule, v: string, hit: Hit, qualifier: string | undefined, trains: string[], profile: Profile): boolean {
+function buildDecides(rule: Rule, v: string, hit: Hit, qualifier: string | undefined, trains: InAnyTrain, profile: Profile): boolean {
   if (rule.kind !== "range" && rule.kind !== "exact") return false;
   if (![rule.lo, rule.hi, rule.value].some((b) => b !== undefined && splitBuild(b)[1] !== undefined)) return false;
   const bare = (b: string | undefined) => (b === undefined ? undefined : splitBuild(b)[0]);
@@ -476,26 +520,83 @@ function withinTrainSkip(rules: Rule[], v: string, buildAware: boolean): Verdict
     const hb = buildAware && splitBuild(b)[1] !== undefined;
     return ha !== hb ? ha : a < b;
   };
-  let pair: [(typeof peers)[number], (typeof peers)[number]] | undefined;
+  type Peer = (typeof peers)[number];
   // The nearest pair around v: the highest release below it with a release above it in a shared train, on the same
   // platform: equal qualifiers, or one with none (a release with no qualifier applies to every platform, as in
   // contains). Two different qualifiers (CE and Plus) never pair, nor a short spelling with any spelling of its own
   // release, from its own rule or another ("3.3.0" twice, or "3.3.0" and "3.3.0.0"). Two record spellings pair as they
   // always did.
   const samePlatform = (a: string, b: string) => a === b || a === "" || b === "";
-  const sameRelease = (a: (typeof peers)[number], b: (typeof peers)[number]) =>
-    (a.value !== a.shown || b.value !== b.shown) && compareVersions(base(a.shown), base(b.shown)) === 0;
-  for (const lo of peers) {
-    if (lo.side !== -1) continue;
-    if (pair) {
-      const c = order(lo.value, pair[0].value);
-      if (c < 0 || (c === 0 && !preferred(lo.shown, pair[0].shown))) continue;
+  const sameRelease = (a: Peer, b: Peer) => (a.value !== a.shown || b.value !== b.shown) && compareVersions(base(a.shown), base(b.shown)) === 0;
+  const above = (lo: Peer) =>
+    peers.filter((h) => h.side === 1 && !sameRelease(lo, h) && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
+  // A published entry may list thousands of releases in one train, so whether some peer is above lo is asked of an
+  // index, not of every peer (linear, not quadratic). A peer above v is filed under each train it has ("t ...") and
+  // each series start it has ("s ...": a held train less none or some of its final words), per qualifier and under
+  // every qualifier (null). sameRelease is equality of the shown spellings under compareVersions (their tokens less
+  // trailing zeros, `rel`), so a bucket keeps its first peer, its first of another release, and its first record
+  // spelling: some peer of the bucket is not lo's release with a short spelling on either side iff one of these is not.
+  const tok = (x: Token) => (typeof x === "number" ? `n${x}` : `s${x}`);
+  const rel = new Map<Peer, string>();
+  const relOf = (p: Peer) => {
+    let r = rel.get(p);
+    if (r === undefined) {
+      const t = tokenize(base(p.shown));
+      let n = t.length;
+      while (n > 0 && t[n - 1] === 0) n--;
+      r = t.slice(0, n).map(tok).join(".");
+      rel.set(p, r);
     }
-    const above = peers.filter((h) => h.side === 1 && !sameRelease(lo, h) && samePlatform(h.q, lo.q) && (h.trains.some((t) => lo.trains.includes(t)) || h.held.some((t) => starts(lo.own, t))));
-    if (above.length) pair = [lo, above.reduce((a, b) => (order(b.value, a.value) < 0 || (order(b.value, a.value) === 0 && preferred(b.shown, a.shown)) ? b : a))];
+    return r;
+  };
+  const buckets = new Map<string, { first: Peer; other?: Peer; full?: Peer }>();
+  const put = (key: string, h: Peer) => {
+    const b = buckets.get(key);
+    if (!b) buckets.set(key, { first: h, full: h.value === h.shown ? h : undefined });
+    else {
+      if (!b.other && relOf(h) !== relOf(b.first)) b.other = h;
+      if (!b.full && h.value === h.shown) b.full = h;
+    }
+  };
+  for (const h of peers) {
+    if (h.side !== 1) continue;
+    const keys = h.trains.map((t) => `t ${t}`);
+    for (const t of h.held) {
+      let n = t.length;
+      while (n > 0 && typeof t[n - 1] === "string") n--;
+      let k = t.slice(0, n).map(tok).join(".");
+      keys.push(`s ${k}`);
+      for (; n < t.length; n++) {
+        k = k === "" ? tok(t[n]) : `${k}.${tok(t[n])}`;
+        keys.push(`s ${k}`);
+      }
+    }
+    for (const k of keys) {
+      put(JSON.stringify([k, h.q]), h);
+      put(JSON.stringify([k, null]), h);
+    }
   }
-  if (!pair) return undefined;
-  const [lo, hi] = pair;
+  const hasAbove = (lo: Peer) => {
+    const qs = lo.q === "" ? [null] : [lo.q, ""];
+    return [...lo.trains.map((t) => `t ${t}`), `s ${lo.own.map(tok).join(".")}`].some((k) =>
+      qs.some((q) => {
+        const b = buckets.get(JSON.stringify([k, q]));
+        return b !== undefined && [b.first, b.other, b.full].some((h) => h !== undefined && !sameRelease(lo, h));
+      }),
+    );
+  };
+  let lo: Peer | undefined;
+  for (const p of peers) {
+    if (p.side !== -1) continue;
+    if (lo) {
+      const c = order(p.value, lo.value);
+      if (c < 0 || (c === 0 && !preferred(p.shown, lo.shown))) continue;
+    }
+    if (hasAbove(p)) lo = p;
+  }
+  if (!lo) return undefined;
+  // hasAbove(lo) holds, so the list is not empty.
+  const hi = above(lo).reduce((a, b) => (order(b.value, a.value) < 0 || (order(b.value, a.value) === 0 && preferred(b.shown, a.shown)) ? b : a));
   return {
     status: "unverified",
     reason: `the record lists ${safe(showBuild(lo.shown, buildAware))} and ${safe(showBuild(hi.shown, buildAware))} as affected but not ${safe(showBuild(v, buildAware))}, which falls between them; check the advisory`,
@@ -573,7 +674,7 @@ export function evaluate(published: NormalizedEntry[], installed: Installed): Ve
   const seen = new Set<string>();
   for (const e of entries) {
     const verdict = evaluateEntry(e, installed);
-    seen.add(verdict.status);
+    seen.add(WITHHELD.has(verdict) ? "withheld" : verdict.status);
     if (!best || RANK[verdict.status] > RANK[best.status]) best = verdict;
   }
   const models = all.map(modelLabel).join(" vs ");

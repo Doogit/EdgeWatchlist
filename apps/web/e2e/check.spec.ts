@@ -1,7 +1,7 @@
-// U6.6a expected behaviour 6-7: the /check page, with the data host served from a real-shaped data set.
+// U6.6a / U4.21 expected behaviour 6-7: the /check page, with same-origin /data/ served from a real-shaped data set.
 // The page uses hash routes, so /#/check is the one built index.html (no server fallback is needed).
 import { type DeviceRow, SAMPLE, cliDevices, publishedFiles } from "./dataset.ts";
-import { CANARY, expect, hiddenChannels, test } from "./guard.ts";
+import { CANARY, DATA_PREFIX, expect, hiddenChannels, test } from "./guard.ts";
 
 const INGEST_AT = new Date().toISOString();
 const files = publishedFiles(INGEST_AT);
@@ -20,8 +20,17 @@ async function openList(page: import("@playwright/test").Page) {
   await expect(page.getByRole("heading", { name: "Results" })).toBeVisible();
 }
 
-test("6. the sample inventory renders verdicts on /check; the canary never leaves the page", async ({ page, guard, consoleErrors }) => {
+test("6. the sample inventory renders verdicts on /check; sync fetches only same-origin /data/v1/... and the canary never leaves the page", async ({ page, guard, consoleErrors, baseURL }) => {
+  const reqs: string[] = [];
+  page.on("request", (r) => reqs.push(r.url()));
   await openList(page);
+  const origin = new URL(baseURL as string).origin;
+  const httpReqs = reqs.filter((u) => !u.startsWith("data:") && !u.startsWith("blob:"));
+  for (const u of httpReqs) expect(new URL(u).origin, u).toBe(origin);
+  const dataReqs = httpReqs.filter((u) => new URL(u).pathname.startsWith(DATA_PREFIX));
+  expect(dataReqs).toContain(`${origin}${DATA_PREFIX}v1/index.json`);
+  expect(dataReqs.length).toBeGreaterThan(1);
+  for (const u of dataReqs) expect(new URL(u).pathname, u).toMatch(/^\/data\/v1\//);
   await expect(page.locator("section")).toHaveCount(rows.length);
   await expect(page.getByText(`${CANARY}-0: `, { exact: false }).first()).toBeVisible(); // the canary is shown, locally
   // Typed paths: the add form's name and version, and a row's inline version edit.
@@ -57,7 +66,16 @@ test("7. the verdicts the page shows equal the CLI's for the same inventory and 
       .sort();
     if (want.length > 0) {
       await expect(s.locator("tbody tr")).toHaveCount(want.length);
-      const got = (await s.locator("tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll("td")].slice(0, 2).map((td) => td.textContent).join("|")))).sort();
+      // The CVE cell also holds the "details" link to the CVE page; only the cell's own text, the ID, is compared.
+      const got = (
+        await s.locator("tbody tr").evaluateAll((trs) =>
+          trs.map((tr) => {
+            const [cve, verdict] = [...tr.querySelectorAll("td")];
+            const id = [...(cve?.childNodes ?? [])].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("").trim();
+            return `${id}|${verdict?.textContent}`;
+          }),
+        )
+      ).sort();
       expect(got, `device ${i}: ${JSON.stringify(SAMPLE[i])}`).toEqual(want);
     } else {
       await expect(s.locator("tbody tr")).toHaveCount(0);

@@ -99,9 +99,9 @@ const HASH_B = "b".repeat(64);
 
 const FILE_A = { normalizer_version: NORMALIZER_VERSION, rules_sha256: HASH_A, own_filer_org_ids_sha256: HASH_A };
 
-test("NORMALIZER_VERSION is the string 9 (open heads for unknown and one-part exacts); own_filer_org_ids hash guard", () => {
-  // Positive first: fails on origin/main source (version 8).
-  assert.equal(NORMALIZER_VERSION, "9");
+test("NORMALIZER_VERSION is the string 11 (an unknown single point of one or two parts opens a head); own_filer_org_ids hash guard", () => {
+  // Positive first: fails on origin/main source (version 10).
+  assert.equal(NORMALIZER_VERSION, "11");
 
   // Catalog own_filer_org_ids match the checked-in hash (D-26: a change needs a NORMALIZER_VERSION bump).
   assert.equal((checkedIn as { own_filer_org_ids_sha256?: unknown }).own_filer_org_ids_sha256, computeOwnFilerHash());

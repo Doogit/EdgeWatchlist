@@ -12,7 +12,7 @@
 {"line":12,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
 {"line":13,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
 {"line":14,"outcome":"unverified","code":"vendor_product_unknown","why":"csv-spec s5/s9: vendor/product pair resolves to no catalog slug, name or alias"}
-{"line":15,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
+{"line":15,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it (UniFi Express pattern added after this file was written; was unverified)"}
 {"line":16,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
 {"line":17,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
 {"line":18,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}

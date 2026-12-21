@@ -1,10 +1,11 @@
-// U6.6a: the guard's own checks.
+// U6.6a / U4.21: the guard's own checks.
 import { test as plain } from "@playwright/test";
-import { CANARY, DATA_HOST, expect, hiddenChannels, test, violation } from "./guard.ts";
+import { CANARY, DATA_PREFIX, expect, hiddenChannels, test, violation } from "./guard.ts";
 
 const origin = "http://127.0.0.1:4391";
+const SUPABASE_ORIGIN = "https://ujrvslhtxmigiztsiwdo.supabase.co";
 
-plain("violation flags a canary in any case or base64, and a query on the data host", () => {
+plain("violation flags a canary in any case or base64, a query on /data/, and any cross-origin request", () => {
   expect(violation("GET", `${origin}/?q=${CANARY}`, null, origin)).toContain("canary");
   expect(violation("GET", `${origin}/?q=${CANARY.toLowerCase()}`, null, origin)).toContain("canary");
   expect(violation("GET", `${origin}/?q=${btoa(CANARY)}`, null, origin)).toContain("canary");
@@ -13,12 +14,13 @@ plain("violation flags a canary in any case or base64, and a query on the data h
     const b = Buffer.from(pre + CANARY).toString("base64");
     expect(violation("GET", `${origin}/`, b, origin)).toContain("canary");
   }
-  expect(violation("GET", `${DATA_HOST}/index.json`, null, origin, { "x-inv": CANARY })).toContain("canary");
-  expect(violation("GET", `${DATA_HOST}/index.json`, null, origin, { accept: "application/json" })).toBeNull();
-  expect(violation("GET", `${DATA_HOST}/x?q=1`, null, origin)).toContain("no query");
-  expect(violation("GET", `${DATA_HOST}/index.json`, null, origin)).toBeNull();
+  expect(violation("GET", `${origin}${DATA_PREFIX}v1/index.json`, null, origin, { "x-inv": CANARY })).toContain("canary");
+  expect(violation("GET", `${origin}${DATA_PREFIX}v1/index.json`, null, origin, { accept: "application/json" })).toBeNull();
+  expect(violation("GET", `${origin}${DATA_PREFIX}v1/index.json?q=1`, null, origin)).toContain("no query");
+  expect(violation("GET", `${origin}${DATA_PREFIX}v1/index.json`, null, origin)).toBeNull();
   expect(violation("POST", `${origin}/`, null, origin)).toContain("not a GET");
-  expect(violation("GET", "https://other.example.com/", null, origin)).toContain("is not the page or the data host");
+  expect(violation("GET", `${SUPABASE_ORIGIN}/storage/v1/object/public/published/v1/index.json`, null, origin)).toContain("is not the page origin");
+  expect(violation("GET", "https://other.example.com/", null, origin)).toContain("is not the page origin");
 });
 
 test("hiddenChannels sees a foreign link hint and a WebRTC server", async ({ page }) => {
@@ -66,12 +68,42 @@ test("hiddenChannels sees a webkit-prefixed and an iframe peer connection, and a
 test("a canary in a cookie is recorded by the guard", async ({ page, context, guard }) => {
   await page.goto("/");
   await context.addCookies([{ name: "inv", value: CANARY, url: origin }]);
-  // CSP blocks a same-origin fetch (connect-src), but img-src 'self' still allows a same-origin GET.
+  // img-src 'self' allows a same-origin GET, which carries the cookie to the guard.
   await page.evaluate(() => {
     new Image().src = "/a.png";
   });
   await page.waitForTimeout(300);
   expect(guard.some((g) => g.includes("carries the canary"))).toBe(true);
+  guard.length = 0;
+});
+
+test("a request to the Supabase origin is blocked by the page CSP and rejected by the route guard", async ({ page, guard, consoleErrors }) => {
+  await page.goto("/");
+  const target = `${SUPABASE_ORIGIN}/storage/v1/object/public/published/v1/index.json`;
+  const outcome = await page.evaluate(async (url) => {
+    let directive = "";
+    let blocked = "";
+    document.addEventListener(
+      "securitypolicyviolation",
+      (e) => {
+        directive = e.effectiveDirective;
+        blocked = e.blockedURI;
+      },
+      { once: true },
+    );
+    try {
+      await fetch(url);
+      return { threw: false, directive, blocked };
+    } catch {
+      await new Promise((r) => setTimeout(r, 50));
+      return { threw: true, directive, blocked };
+    }
+  }, target);
+  expect(outcome.threw).toBe(true);
+  expect(outcome.directive).toBe("connect-src");
+  expect(outcome.blocked).toContain(SUPABASE_ORIGIN);
+  expect(consoleErrors.some((e) => /Content Security Policy|CSP/i.test(e))).toBe(true);
+  expect(violation("GET", target, null, new URL(page.url()).origin)).toContain("is not the page origin");
   guard.length = 0;
 });
 

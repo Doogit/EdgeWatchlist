@@ -1,9 +1,10 @@
-// U6.1 expected behaviour: Netlify `_headers` sets a strict CSP whose connect-src is the data host
-// only (ARCHITECTURE 9, C23), names no third-party script domain, and sends no referrer (D-68).
+// U6.1 / U4.21 expected behaviour: Netlify `_headers` sets a strict CSP whose connect-src is 'self'
+// only (ARCHITECTURE 9, C23, D-50 2026-12-19), drops the Supabase origin, names no third-party script
+// domain, and sends no referrer (D-68).
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { DATA_HOST } from "../src/config.ts";
+import * as config from "../src/config.ts";
 
 const headersPath = new URL("../public/_headers", import.meta.url);
 
@@ -32,14 +33,16 @@ function csp(): Map<string, string[]> {
   return out;
 }
 
-test("the data host is an https origin with no path", () => {
-  const url = new URL(DATA_HOST);
-  assert.equal(url.protocol, "https:");
-  assert.equal(url.origin, DATA_HOST);
+test("the data base is same-origin /data/ with no external host", () => {
+  assert.equal((config as Record<string, unknown>).DATA_BASE, "/data/");
+  const raw = readFileSync(new URL("../src/config.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(raw, /supabase\.co/i, "Supabase host is dropped from config.ts");
 });
 
-test("connect-src is the data host only", () => {
-  assert.deepEqual(csp().get("connect-src"), [DATA_HOST]);
+test("connect-src is 'self' only and drops the Supabase origin", () => {
+  assert.deepEqual(csp().get("connect-src"), ["'self'"]);
+  const raw = readFileSync(headersPath, "utf8");
+  assert.doesNotMatch(raw, /supabase\.co/i, "Supabase origin is dropped from _headers");
 });
 
 test("default-src, object-src, base-uri, form-action and frame-ancestors are locked down", () => {

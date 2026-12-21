@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type CnaAffected, OPEN_HEAD_PARSER } from "../src/types.ts";
-import { compare, type DiffRecord, installedFor, prng, randomRecord, type Violation } from "./nv7-diff.ts";
+import { compare, type DiffRecord, installedFor, prng, randomRecord, trainSkipRecord, type Violation } from "./nv7-diff.ts";
 import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
 import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
 import { evaluate as e8 } from "../src/evaluate.ts";
@@ -119,6 +119,18 @@ const OPEN_HEAD_HAND: [string, DiffRecord][] = [
   ["NV9: lossy pfSense unaffected exact, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07.1-RELEASE-p2", status: "unaffected" }] }])],
   ["NV9: pfSense unknown exact with -pN, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07-RELEASE-p2", status: "unknown" }] }])],
   ["NV9: three-part unknown exact, default unaffected", rec([ubnt([{ version: "8.4.62", status: "unknown" }], "unaffected")])],
+];
+// NV11 records: checked in the NV11 test below (no clearer verdict, and the reach), not one test per record.
+const NV11_HAND: [string, DiffRecord][] = [
+  ["NV11: unknown two-part single point, default unaffected", rec([ubnt([{ version: "8.4", status: "unknown", lessThanOrEqual: "8.4", versionType: "custom" }], "unaffected")])],
+  ["NV11: unknown one-part single point, default unaffected", rec([ubnt([{ version: "8", status: "unknown", lessThanOrEqual: "8", versionType: "custom" }], "unaffected")])],
+  ["NV11: unknown two-part single point, default unaffected, non-vendor", rec([ubnt([{ version: "2025.1", status: "unknown", lessThanOrEqual: "2025.1", versionType: "custom" }], "unaffected")], false)],
+  ["NV11: unknown two-part single point beside an every-version unaffected row", rec([ubnt([{ version: "8.4", status: "unknown", lessThanOrEqual: "8.4", versionType: "custom" }, { version: "0", status: "unaffected", lessThan: "*", versionType: "custom" }])])],
+  ["NV11: three-part unknown single point, default unaffected", rec([ubnt([{ version: "8.4.62", status: "unknown", lessThanOrEqual: "8.4.62", versionType: "custom" }], "unaffected")])],
+  // QNAP reads a point with a build as a range; its head starts at the upper bound (headLo's buildAware branch).
+  ["NV11: QNAP unknown single point with a build, default unaffected", rec([qts([{ version: "5.2 build 20240808", status: "unknown", lessThanOrEqual: "5.2 build 20240808", versionType: "custom" }], "unaffected")])],
+  ["NV11: pfSense unknown single point, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07-RELEASE", status: "unknown", lessThanOrEqual: "26.07-RELEASE", versionType: "custom" }] }])],
+  ["NV11: pfSense lossy unknown single point with -pN, default unaffected", rec([{ vendor: "Netgate", product: "pfSense", defaultStatus: "unaffected", versions: [{ version: "26.07-RELEASE-p2", status: "unknown", lessThanOrEqual: "26.07-RELEASE-p2", versionType: "custom" }] }])],
 ];
 
 // Hand-picked shapes: each U2.10e item, the shapes past review rounds found, and the three causes the seeds found
@@ -379,7 +391,7 @@ const headPairs = (r: DiffRecord, versions: string[]): number =>
 // NV9: the open-head records must reach the heads filter (pairs whose src/ verdict comes from a head), each of the
 // unknown two-part, unknown one-part and affected one-part shapes; the lossy pfSense unaffected rewrite and the
 // three-part exact must not.
-test("(+) NV9 hand-picked: open-head records reach the changed heads filter; lossy pfSense and three-part do not", () => {
+test("(+) NV9 hand-picked: open-head records reach the open-head rule; lossy pfSense and three-part do not", () => {
   const reach = new Map(OPEN_HEAD_HAND.map(([name, r]) => [name, headPairs(r, installedFor(r))]));
   for (const name of [
     "NV9: unknown two-part exact, default unaffected",
@@ -389,10 +401,29 @@ test("(+) NV9 hand-picked: open-head records reach the changed heads filter; los
     "NV9: unknown two-part exact beside an every-version unaffected row",
     "NV9: pfSense unknown exact with -pN, default unaffected",
   ]) {
-    assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the new head`);
+    assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the open head`);
   }
   assert.equal(reach.get("NV9: lossy pfSense unaffected exact, default unaffected"), 0);
   assert.equal(reach.get("NV9: three-part unknown exact, default unaffected"), 0);
+});
+
+// NV11: an unknown single point of one or two parts opens a head under the same conditions as an unknown exact; the
+// snapshot opens none for it, so these pairs reach the changed filter. A three-part point opens none. The non-vendor
+// record is only in the no-clearer check: its D-26 exact-only catch-all decides first, as for the NV9 non-vendor exact.
+test("(+) NV11 hand-picked: unknown single points: no verdict is clearer than the snapshot's; one or two parts reach the heads filter, three-part does not", () => {
+  for (const [, r] of NV11_HAND) check([r]);
+  const reach = new Map(NV11_HAND.map(([name, r]) => [name, headPairs(r, installedFor(r))]));
+  for (const name of [
+    "NV11: unknown two-part single point, default unaffected",
+    "NV11: unknown one-part single point, default unaffected",
+    "NV11: unknown two-part single point beside an every-version unaffected row",
+    "NV11: QNAP unknown single point with a build, default unaffected",
+    "NV11: pfSense unknown single point, default unaffected",
+    "NV11: pfSense lossy unknown single point with -pN, default unaffected",
+  ]) {
+    assert.ok((reach.get(name) ?? 0) > 0, `${name}: no pair reaches the new head`);
+  }
+  assert.equal(reach.get("NV11: three-part unknown single point, default unaffected"), 0);
 });
 
 // NV9 review r1 S1: a head on one platform ("QTS 5", "2.8 CE") beside an every-version row with no qualifier. The
@@ -493,6 +524,28 @@ test("(+) ISE hand-picked: pairs reach the padded release's short spelling", () 
   assert.ok(moved.length > 30, `only ${moved.length} pairs reach the change: ${moved.join("; ")}`);
 });
 
+// The within-train skip rule made linear: generated records with several affected exact releases of one train (no
+// usable default, so evaluateRules reaches withinTrainSkip), and pairs must reach the rule.
+const SKIP_SEEDS = [31, 32, 33, 34, 35, 36, 37, 38];
+test("(+) within-train skip records: no verdict is clearer than the snapshot's, and pairs reach the skip rule", () => {
+  let skip = 0;
+  let skipQualified = 0;
+  const violations: Violation[] = [];
+  for (const seed of SKIP_SEEDS) {
+    const r = prng(seed);
+    for (let i = 0; i < 100; i++) {
+      const { rec, versions } = trainSkipRecord(r);
+      const c = compare(rec, versions);
+      violations.push(...c.violations);
+      skip += c.skip;
+      skipQualified += c.skipQualified;
+    }
+  }
+  assert.equal(violations.length, 0, `skip: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+  assert.ok(skip > 1000, `only ${skip} pairs reach the within-train skip rule`);
+  assert.ok(skipQualified > 100, `only ${skipQualified} pairs reach it through a peer with a platform word`);
+});
+
 test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is a violation", () => {
   // CVE-2023-39300 #1: NV7 read '4.2.6 .. < 4.2.6 build 20240618' as empty (unverified for every version). Under NV8
   // the build never clears, so the fix build is unverified too: no violation, and no allow-list to pass it.
@@ -501,6 +554,38 @@ test("(-) the gate allows nothing: a pair where NV7 is weaker and NV8 clearer is
   assert.equal(nv7Of(r, fix).status, "unverified");
   assert.equal(nv8Of(r, fix).status, "unverified");
   assert.deepEqual(compare(r, [fix]).violations, []);
+});
+
+// R2-1 (NORMALIZER_VERSION 10): range bounds over 64 characters are unparsed. Records with such a bound, under every
+// default and filer, beside short statements: no pair may be clearer than the snapshot's, and pairs must reach the cap
+// (src/ unverified from an unparsed rule with a long bound). Since the bc394545 refresh the snapshot has the cap too,
+// so reach is counted on src/'s rule, not on a difference from the snapshot.
+const LONG_TEN = `10${".0".repeat(32)}`; // 66 characters, compares equal to 10
+const LONG_ONE = `1${".0".repeat(32)}`; // 65 characters, compares equal to 1
+const LONG_BOUND: DiffRecord[] = [undefined, "unknown", "unaffected", "affected"].flatMap((d) =>
+  [true, false].flatMap((byVendor) => [
+    rec([ubnt([{ version: "0", status: "affected", lessThan: LONG_TEN, versionType: "custom" }], d)], byVendor),
+    rec([ubnt([{ version: "1.0", status: "unaffected", lessThan: LONG_TEN, versionType: "custom" }], d)], byVendor),
+    rec([ubnt([{ version: LONG_ONE, status: "unknown", lessThanOrEqual: "3.0", versionType: "custom" }, { version: "2.5", status: "affected" }], d)], byVendor),
+    rec([sonic([{ version: "0", status: "affected", lessThan: "7.0.1" }, { version: "0", status: "affected", lessThan: `7.1${".1".repeat(32)}`, versionType: "custom" }], d)], byVendor),
+    // SonicWall prose ("X and older versions"): the bound comes from `version`, with no lessThan.
+    rec([sonic([{ version: "0", status: "affected", lessThan: "7.0.1" }, { version: `7.1${".1".repeat(32)} and older versions`, status: "affected" }], d)], byVendor),
+  ]),
+);
+test("(+) R2-1 hand-picked: bounds over 64 characters: no verdict is clearer than the snapshot's, and pairs reach the cap", () => {
+  const violations: Violation[] = [];
+  let reached = 0;
+  for (const r of LONG_BOUND) {
+    const versions = [...new Set([...installedFor(r), "0.5", "1.0", "2.5", "5.0", "9.9", "10", "11.0", "7.0.0", "7.0.5", "7.2"])];
+    violations.push(...compare(r, versions).violations);
+    for (const v of versions) {
+      const b = nv8Of(r, v);
+      const bounds = [b.rule?.raw.version, b.rule?.raw.upper];
+      if (b.status === "unverified" && b.rule?.kind === "unparsed" && bounds.some((s) => (s?.length ?? 0) > 64)) reached++;
+    }
+  }
+  assert.equal(violations.length, 0, `R2-1: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
+  assert.ok(reached > 20, `only ${reached} pairs reach the cap`);
 });
 
 // U2.16: the same check with a per-CVE override row on every entry. src/ adds the override rule; the snapshot reads the
@@ -619,9 +704,11 @@ test("(+) U2.16 override on every entry: src/ keeps every affected verdict it gi
   assert.ok(affected > 1000, `only ${affected} affected pairs compared`);
 });
 
-// D-26 2026-12-18: records that reach each evaluation change. No pair may be clearer than the snapshot's, and pairs
-// must leave the snapshot's not_affected (a check that never reaches the change is not evidence). The installed
-// versions add each platform's spelling and none, so a qualified rule meets an install with no qualifier.
+// D-26 2026-12-18: records that reach each evaluation change. No pair may be clearer than the snapshot's. The
+// installed versions add each platform's spelling and none, so a qualified rule meets an install with no qualifier.
+// When this was written the snapshot was origin/main before the change, and pairs had to leave its not_affected; the
+// bd55dd8 refresh takes the change in, so the snapshot now gives src/'s verdict and the pairs that left not_affected
+// are those where src/ is not not_affected.
 const PLUS = { version: "2.8.1 Plus", status: "unaffected" };
 const QUALIFIED_UNAFFECTED: DiffRecord[] = [
   rec([pfs([{ version: "2.8 CE", status: "unknown" }, PLUS], "unaffected")]),
@@ -648,9 +735,14 @@ for (const [name, records, extra] of [
     const violations: Violation[] = [];
     const moves: string[] = [];
     for (const r of records) {
-      const c = compare(r, [...new Set([...installedFor(r), ...extra])]);
+      const versions = [...new Set([...installedFor(r), ...extra])];
+      const c = compare(r, versions);
       violations.push(...c.violations);
-      moves.push(...c.leftNotAffected);
+      for (const v of versions) {
+        const [a, b] = [nv7Of(r, v), nv8Of(r, v)];
+        assert.deepEqual(b, a, `${v}: the snapshot holds the change`);
+        if (b.status !== "not_affected") moves.push(b.status);
+      }
     }
     assert.equal(violations.length, 0, `${name}: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
     const counts = Object.fromEntries(["affected", "unverified", "not_listed"].map((s) => [s, moves.filter((m) => m === s).length]));
@@ -660,6 +752,10 @@ for (const [name, records, extra] of [
 }
 
 test("(+) D-26 2026-12-18 hand-picked: a record with only a qualified unaffected rule moves a pair, so the qualified change itself is reached", () => {
-  // No unknown rule and no qualified affected rule: only the qualified unaffected change can move this pair.
-  assert.deepEqual(compare(rec([pfs([PLUS], "affected")]), ["2.8.1"]).leftNotAffected, ["affected"]);
+  // No unknown rule and no qualified affected rule: only the qualified unaffected change can move this pair. Since the
+  // bd55dd8 refresh the snapshot holds the change, so both say affected and nothing leaves not_affected.
+  const r = rec([pfs([PLUS], "affected")]);
+  assert.equal(nv8Of(r, "2.8.1").status, "affected");
+  assert.equal(nv7Of(r, "2.8.1").status, "affected");
+  assert.deepEqual(compare(r, ["2.8.1"]).leftNotAffected, []);
 });
