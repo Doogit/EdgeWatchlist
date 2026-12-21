@@ -113,6 +113,23 @@ test("live data has no sample notice; plus_kev false drops the KEV clause", () =
   assert.doesNotMatch(html, /Known Exploited Vulnerabilities/);
 });
 
+// U6.12 r1 review: published product strings often start with the vendor, and reasons end with a catalog
+// provenance note in brackets (seen on the live catalog, 2026-12-21).
+test("out-of-scope items name the vendor once and drop the catalog's provenance note", () => {
+  const catalog = readFixture("catalog.json");
+  const cisco = catalog.vendors.find((v: { name: string }) => v.name === "Cisco");
+  cisco.out_of_scope = [
+    { product: "Cisco Webex Meetings", reason: "Collaboration software (U2.4 aliases panel 2026-12-08)" },
+    { product: "Analog Telephone Adaptor", reason: "endpoint (D-13; K-CATALOG scope:endpoint-apps)" },
+    { product: "Edge Thing", reason: "kept (because of x)" },
+  ];
+  const html = renderCoverageHtml(parseCoverage(readFixture("index.json"), catalog, false), [cssLink]);
+  assert.ok(html.includes("<li>Cisco Webex Meetings: Collaboration software</li>"), "vendor not repeated, panel note dropped");
+  assert.ok(html.includes("<li>Cisco Analog Telephone Adaptor: endpoint</li>"), "vendor added, decision ids dropped");
+  assert.ok(html.includes("<li>Cisco Edge Thing: kept (because of x)</li>"), "other brackets kept");
+  assert.doesNotMatch(html, /Cisco Cisco|panel 2026|K-CATALOG/);
+});
+
 test("text from the data is escaped", () => {
   const catalog = readFixture("catalog.json");
   catalog.vendors[0].name = "<img src=x>";
