@@ -34,6 +34,8 @@ test("H2. a failed download shows the failure copy; Try again loads the table", 
   for (const [k, v] of files) served.set(k, v);
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.locator("table.safe-table tbody tr")).toHaveCount(4);
+  // Review round 1: the button is gone once the table loads; focus stays in the table's container, not the page body.
+  expect(await page.evaluate(() => document.activeElement?.className)).toBe("safe-table-region");
 });
 
 test("H3. below 640px each row is a stacked card with the same fields in the same order, and the page does not scroll sideways", async ({ page }) => {
@@ -41,7 +43,15 @@ test("H3. below 640px each row is a stacked card with the same fields in the sam
   await page.goto("/");
   const first = page.locator("table.safe-table tbody tr").first();
   await expect(first).toBeVisible();
-  expect(await page.locator("table.safe-table thead").isVisible()).toBe(false);
+  // The header row is hidden from sight but kept for screen readers (review round 1): at most 1px, clipped.
+  const head = await page.locator("table.safe-table thead").boundingBox();
+  expect((head?.width ?? 0) <= 1 && (head?.height ?? 0) <= 1, JSON.stringify(head)).toBe(true);
+  // The browser's own accessibility tree still has a table with column headers and cells (CSS display alone drops them).
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = (await cdp.send("Accessibility.getFullAXTree")) as { nodes: { role?: { value?: string } }[] };
+  const roles = nodes.map((n) => n.role?.value);
+  for (const r of ["table", "columnheader", "cell"]) expect(roles, r).toContain(r);
+  expect(roles.filter((r) => r === "cell")).toHaveLength(16);
   const cells = first.locator("td");
   await expect(cells).toHaveCount(4);
   const labels: string[] = [];

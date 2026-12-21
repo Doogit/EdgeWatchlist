@@ -43,7 +43,7 @@ function done(safeVersions: unknown, lastIngest = AS_OF): Load {
   };
 }
 const table = (rows: unknown[], lastIngest?: string) => done({ schema_version: "1.1", coverage: COVERAGE, rows }, lastIngest);
-const html = (load: Load) => renderToStaticMarkup(createElement(SafeTable, { load, onRetry: () => {}, today: TODAY }));
+const html = (load: Load, now = AS_OF) => renderToStaticMarkup(createElement(SafeTable, { load, onRetry: () => {}, today: TODAY, now: () => new Date(now) }));
 // The text of each body row's cells, in order (tags stripped, entities kept as rendered).
 const bodyRows = (h: string): string[][] =>
   [...(h.split("<tbody>")[1] ?? "").matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((c) => c[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()));
@@ -165,4 +165,43 @@ test("T14 (-) fetched text is rendered as text, never as markup", () => {
   const h = html(table([row({ product: "<img src=x onerror=alert(1)>", train: "<b>7.6</b>" })]));
   assert.doesNotMatch(h, /<img|<b>/);
   assert.match(h, /&lt;img src=x/);
+});
+
+// Review round 1 (CLI parity with `safe-versions`, stale data, table semantics).
+test("T15 (-) when any row's window differs from the file's, the window is not stated as the file's", () => {
+  const h = html(table([row(), row({ train: "6.4", coverage: { since: "2026-06-01", plus_kev: true } })]));
+  assert.match(h, /the window differs between rows/);
+  assert.doesNotMatch(h, /CVEs published since 2024-01-01/);
+  assert.match(html(table([row(), row({ train: "6.4" })])), /CVEs published since 2024-01-01, plus KEV/);
+});
+
+test("T16 (-) a table dated more than 24 hours after the data says its date cannot be trusted", () => {
+  assert.match(html(table([row()], "2026-12-01T11:00:00Z")), /dated more than 24 hours after the data; its date cannot be trusted/);
+  assert.doesNotMatch(html(table([row()], "2026-12-01T13:00:00Z")), /cannot be trusted/);
+});
+
+test("T17 (-) data whose last ingest is more than 24 hours old shows the stale-data warning above the table", () => {
+  const h = html(table([row()]), "2026-12-03T12:00:01Z");
+  const warn = h.indexOf("data is stale: the last ingest was at 2026-12-02T12:00:00Z");
+  assert.ok(warn >= 0, h);
+  assert.ok(warn < h.indexOf("<table"));
+  assert.doesNotMatch(html(table([row()]), "2026-12-03T11:59:59Z"), /data is stale/);
+});
+
+test("T18 (+) the table is named by its heading and keeps table roles when shown as cards", () => {
+  const h = html(table([row()]));
+  const id = /<h2 id="([^"]+)"[^>]*>Lowest version with no listed CVE<\/h2>/.exec(h)?.[1];
+  assert.ok(id, h);
+  assert.match(h, new RegExp(`<table[^>]*role="table"[^>]*aria-labelledby="${id}"|<table[^>]*aria-labelledby="${id}"[^>]*role="table"`));
+  assert.equal((h.match(/role="rowgroup"/g) ?? []).length, 2);
+  assert.equal((h.match(/<tr role="row"/g) ?? []).length, 2);
+  assert.equal((h.match(/<th role="columnheader"/g) ?? []).length, 4);
+  assert.equal((h.match(/<td role="cell"/g) ?? []).length, 4);
+});
+
+test("T19 (+) loading, failure and the table share one container that keeps focus after a retry", () => {
+  const region = /<div[^>]*class="safe-table-region"[^>]*tabindex="-1"|<div[^>]*tabindex="-1"[^>]*class="safe-table-region"/;
+  assert.match(html({ state: "loading" }), region);
+  assert.match(html({ state: "done", result: { ok: false, reason: "offline" } }), region);
+  assert.match(html(table([row()])), region);
 });
