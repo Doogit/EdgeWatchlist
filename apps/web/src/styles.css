@@ -1,7 +1,8 @@
 /* Site theme: dark control-room glass with hairlines, corner brackets and spaced labels; a paper-and-ink
    variant follows the visitor's light setting. Colours are hex so tests read them back as rgb. Fonts are
    OFL-1.1 (Barlow, IBM Plex Mono, from @fontsource), latin subset, bundled as files on this site: the CSP
-   allows no other origin and no data: URI. Nothing here carries meaning by colour alone. */
+   allows no other origin and no data: URI. Their licences ship at /licenses/. Nothing here carries meaning
+   by colour alone. --line is decoration; --control bounds form controls at 3:1 or more (WCAG 1.4.11). */
 
 @font-face {
   font-family: "Barlow";
@@ -32,6 +33,7 @@
   --ink: #e6ebf2;
   --muted: #a9b3c2;
   --line: #2b3f4f;
+  --control: #6b8294;
   --accent: #5fd0ec;
   --warn: #f0b45a;
   --sans: "Barlow", system-ui, sans-serif;
@@ -47,6 +49,7 @@
     --ink: #121820;
     --muted: #4a5563;
     --line: #c3ccd3;
+    --control: #6b7783;
     --accent: #0b6a85;
     --warn: #8a5a00;
   }
@@ -164,8 +167,7 @@ code,
 kbd,
 samp,
 input,
-select,
-td {
+select {
   font-family: var(--mono);
   font-size: 0.9375rem;
 }
@@ -242,6 +244,11 @@ tbody tr:last-child td {
   border-bottom: 0;
 }
 
+/* A table inside an already framed panel keeps its border but not a second set of ticks. */
+details table {
+  background-image: none;
+}
+
 details {
   margin: 0.75rem 0;
   padding: 0.5rem 1rem;
@@ -265,7 +272,7 @@ select {
   height: 2.5rem;
   margin-top: 0.25rem;
   padding: 0 0.6rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control);
   border-radius: 0;
   background: var(--bg);
   color: var(--ink);
@@ -278,8 +285,7 @@ input[type="file"] {
   border-style: dashed;
 }
 
-button,
-::file-selector-button {
+button {
   box-sizing: border-box;
   height: 2.5rem;
   padding: 0 1rem;
@@ -293,18 +299,34 @@ button,
   cursor: pointer;
 }
 
+/* Its own rules, not grouped with button: a browser without this pseudo-element would drop the whole group. */
 ::file-selector-button {
+  box-sizing: border-box;
+  height: 2.5rem;
   margin-right: 0.75rem;
+  padding: 0 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--accent);
+  font: 600 0.8125rem/1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+::file-selector-button:hover {
+  background: var(--accent);
+  color: var(--bg);
 }
 
 button:disabled {
-  border-color: var(--line);
+  border-color: var(--control);
   color: var(--muted);
   cursor: not-allowed;
 }
 
-button:hover:not(:disabled),
-::file-selector-button:hover {
+button:hover:not(:disabled) {
   background: var(--accent);
   color: var(--bg);
 }
@@ -323,7 +345,7 @@ button:hover:not(:disabled),
   }
 }
 
-/* Windows high contrast: keep the frames as plain borders. */
+/* Windows high contrast: keep the frames as plain borders and the heading rules as system-colour lines. */
 @media (forced-colors: active) {
   table,
   form,
@@ -331,11 +353,18 @@ button:hover:not(:disabled),
   .notice {
     background-image: none;
   }
+
+  h2::after {
+    background: CanvasText;
+  }
 }
 
 @media (max-width: 640px) {
+  html {
+    background-size: 32px 32px;
+  }
+
   body {
     padding: 1rem 1rem 3rem;
-    background-size: 32px 32px;
   }
 }
