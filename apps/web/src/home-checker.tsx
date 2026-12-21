@@ -7,6 +7,7 @@ import { useState } from "react";
 import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow } from "./check.ts";
 import { AddDevice } from "./check-page.tsx";
 import type { Load } from "./data.tsx";
+import { CveLink } from "./templates/links.tsx";
 import { deviceEol } from "../../../packages/cli/src/eol.ts";
 
 const EXPLAINER = "not_listed means no CVE record names this version, not that it is safe. Unverified means we could not decide.";
@@ -64,7 +65,7 @@ function Verdict({ d, catalog, today }: { d: CheckDevice | undefined; catalog: u
     <ul>
       {listed.map((i) => (
         <li key={i.cve}>
-          {i.cve}: {i.verdict === "affected" ? "affected" : "unverified"}
+          {i.cve} <CveLink id={i.cve} />: {i.verdict === "affected" ? "affected" : "unverified"}
           {i.fix ? `, ${fix(i.fix)}` : ""}
         </li>
       ))}
