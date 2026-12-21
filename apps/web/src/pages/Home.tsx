@@ -3,6 +3,7 @@
 import { type ReactElement, useRef } from "react";
 import { staleWarning } from "../check.ts";
 import { type Load, useData } from "../data.tsx";
+import { Checker } from "../home-checker.tsx";
 import { tableView } from "../home-table.ts";
 import { ReleasesLink } from "../templates/links.tsx";
 
@@ -11,10 +12,12 @@ const TITLE_ID = "safe-table-title";
 
 export function Home() {
   const { load, retry } = useData();
+  const today = new Date().toISOString().slice(0, 10);
   return (
     <>
       <h1>Which CVEs apply to the exact version you run.</h1>
-      <SafeTable load={load} onRetry={retry} today={new Date().toISOString().slice(0, 10)} now={() => new Date()} />
+      <Checker load={load} onRetry={retry} today={today} now={() => new Date()} />
+      <SafeTable load={load} onRetry={retry} today={today} now={() => new Date()} />
       <p>
         <ReleasesLink />
       </p>
