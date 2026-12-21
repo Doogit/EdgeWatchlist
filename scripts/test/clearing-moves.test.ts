@@ -412,3 +412,85 @@ test("CM23 not a move: CVE moved to another vendor's new entry, untestable entry
     state({ cves: [cve({ entries: [entry({ platforms: ["A"] }), entry({ platforms: ["B"], rules: [rule({ status: bStatus })] })] })] });
   assert.equal(mustOk(run(split("affected"), split("unaffected"), EXAMPLES)).moves.length, 0);
 });
+
+// Review round 2 (R2-*). Inputs from the reviewer's probes, built with the builders above.
+const one = (e: Partial<DiffEntry>, catalog: CatalogProductMeta[] = [meta()]) => state({ cves: [cve({ entries: [entry(e)] })], catalog });
+const moveRows = (r: ReturnType<typeof diffStates>) => mustOk(r).moves.map((m) => [m.kind, m.version, m.from, m.to]);
+
+test("CM24 R2-S1 a widened pattern that clears just above an inclusive upper bound counts", () => {
+  const inclusive = { rules: [rule({ hiInclusive: true })] };
+  const r = run(one(inclusive, [meta({ version_pattern: "^7\\.0\\.[0-5]$" })]), one(inclusive), { [K]: ["7.0.1"] });
+  assert.deepEqual(
+    moveRows(r).filter((m) => m[1] === "7.0.6"),
+    [["pattern-clear", "7.0.6", "unverified", "not_affected"]],
+  );
+});
+
+test("CM25 R2-S2 a new lower bound that clears versions below it counts (with and without examples)", () => {
+  const oldS = one({ rules: [rule({ lo: undefined })] });
+  const newS = one({ rules: [rule()] });
+  for (const ex of [{}, { [K]: ["7.0.1"] }]) {
+    assert.deepEqual(
+      moveRows(run(oldS, newS, ex)).map((m) => [m[0], m[2], m[3]]),
+      [["verdict-clear", "affected", "not_affected"]],
+      JSON.stringify(ex),
+    );
+  }
+});
+
+test("CM26 R2-S3 an all/unspecified entry whose examples the pattern does not admit is still tested", () => {
+  const QTS = "^QTS 5\\.2\\.(?:0\\.(?:28[5-9]|29\\d)\\d|[1-9]\\d?\\.\\d{4})(?: build \\d{8})?$";
+  const all = (status: string): DiffRule => ({ kind: "all", status, parser: "generic", raw: {} });
+  const unspec: DiffRule = { kind: "unspecified", status: "unknown", parser: "generic", raw: {} };
+  const qts = (r: DiffRule) => one({ default_status: "unknown", rules: [r] }, [meta({ version_pattern: QTS })]);
+  const ex = { [K]: ["5.2.0", "4.3.4"] };
+  assert.deepEqual(moveRows(run(qts(all("affected")), qts(all("unaffected")), ex)), [["untestable-entry-cleared", undefined, "affected", "not_affected"]]);
+  assert.deepEqual(moveRows(run(qts(unspec), qts(all("unaffected")), ex)), [["untestable-entry-cleared", undefined, "unverified", "not_affected"]]);
+});
+
+test("CM27 R2-N1 an unknown lowest_clear_kind on a changed version counts", () => {
+  const r = mustOk(run(state({ safeVersions: [sv("7.0", "7.0.5")] }), state({ safeVersions: [sv("7.0", "7.0.6", "weird")] })));
+  assert.deepEqual(r.moves.map((m) => [m.kind, m.train]), [["lowest-clear-lowered", "7.0"]]);
+});
+
+test("CM28 R2-N3 a default that leaves affected names the verdict it shows, not the entry default", () => {
+  const exact: DiffRule = { kind: "exact", status: "unaffected", value: "7.0.5", parser: "generic", raw: { version: "7.0.5" } };
+  const only = [meta({ version_pattern: "^7\\.0\\.5$" })];
+  const r = run(one({ default_status: "affected", rules: [exact] }, only), one({ default_status: "unknown", rules: [exact] }, only));
+  assert.deepEqual(moveRows(r), [["verdict-clear", undefined, "affected", "not_listed"]]);
+});
+
+test("CM29 R2-N2 a vendor file the CLI reads as invalid (duplicate or malformed CVE id) fails the run", () => {
+  const vendorWith = (cves: DiffCve[], unmapped: DiffVendor["unmapped_products"] = []) => state({ cves, unmapped });
+  const cases: Array<[string, DiffState]> = [
+    ["duplicate CVE id", vendorWith([cve(), cve()])],
+    ["CVE id not in CVE form", vendorWith([cve({ id: "CVE-26-1" })])],
+    ["unmapped CVE id not in CVE form", vendorWith([cve()], [{ product_raw: "X", cves: ["not-a-cve"] }])],
+  ];
+  for (const [name, s] of cases) {
+    for (const r of [run(state(), s, EXAMPLES), run(s, state(), EXAMPLES)]) {
+      assert.equal(r.ok, false, name);
+      if (!r.ok) assert.match(r.reason, /form/i, name);
+    }
+  }
+});
+
+test("CM30 R2-M1 the time cap holds inside one key (thousands of rules, small cap)", () => {
+  const many = Array.from({ length: 1000 }, (_, i): DiffRule => ({ kind: "exact", status: "affected", value: `${(i % 90) + 1}.${Math.floor(i / 90) % 90}.0`, parser: "generic", raw: {} }));
+  const s = one({ default_status: "unknown", rules: many });
+  const t = performance.now();
+  const r = run(s, s, {}, { ...LIMITS, maxMs: 200 });
+  const wall = performance.now() - t;
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.match(r.reason, /time/i);
+  assert.ok(wall < 2000, `stopped after ${Math.round(wall)} ms, more than 10x the 200 ms cap`);
+});
+
+// Last: before the fix this input exhausts the heap and ends the process.
+test("CM31 R2-M1 a 40 KB bound returns ok fast", () => {
+  const big = Array(20_000).fill("1").join(".");
+  const t = performance.now();
+  const r = run(one({}), one({ rules: [rule({ hi: big })] }), {}, { ...LIMITS, maxMs: 10_000 });
+  mustOk(r);
+  assert.ok(performance.now() - t < 2000, `took ${Math.round(performance.now() - t)} ms`);
+});
