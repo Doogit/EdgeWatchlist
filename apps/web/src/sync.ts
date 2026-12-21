@@ -4,7 +4,8 @@
 // (packages/cli/src/sync.ts; sharing that code is open question F-13) and kept in memory only.
 // A vendor file, or any file of a vendor's part set (U3.12), that fails a check makes that vendor's
 // results unverified; an index, catalog, signals
-// or safe-versions file that fails makes every result unverified (rule 2). Fetched data is parsed as
+// or safe-versions file that fails makes every result unverified (rule 2). The texts file (U6.9b) is
+// optional: if it fails, it is skipped with a warning and only the vendor text is missing. Fetched data is parsed as
 // JSON only and never inserted as markup (rule 5).
 import { DATA_BASE } from "./config.ts";
 
@@ -55,6 +56,8 @@ export type SyncResult =
       catalog: unknown;
       signals: unknown;
       safeVersions: unknown;
+      // U6.9b: the parsed texts file; absent when it is not published or failed a check (a warning says which)
+      texts?: unknown;
       // vendor slug -> its parsed files in part order: one vendor file, or every file of its part set (U3.12)
       vendors: Map<string, unknown[]>;
       // vendor slug -> why it is unverified: its file failed, or the catalog names it and no file is published
@@ -66,8 +69,8 @@ export type SyncResult =
 
 const INDEX_PATH = "v1/index.json";
 const STALE_MS = 24 * 3600_000;
-const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions)\.[0-9a-f]{16}\.json$/;
-const LIST_OF: Record<string, string> = { catalog: "vendors", vendor: "cves", "vendor-part": "cves", signals: "cves", "safe-versions": "rows" };
+const DATA_PATH = /^v1\/(vendors\/[a-z0-9-]+|vendor-parts\/[a-z0-9-]+\.p[1-9][0-9]?|catalog|signals|safe-versions|texts)\.[0-9a-f]{16}\.json$/;
+const LIST_OF: Record<string, string> = { catalog: "vendors", vendor: "cves", "vendor-part": "cves", signals: "cves", "safe-versions": "rows", texts: "cves" };
 // U3.12: a vendor is published as one `vendor` file or as one complete set of `vendor-part` files.
 const PART_NAME = /^([a-z0-9-]+)\.p([1-9][0-9]?)$/;
 const MAX_PARTS = 64;
@@ -90,8 +93,8 @@ const isPartEntry = (e: Obj): boolean => {
 const SINGLE_KINDS = ["catalog", "signals", "safe-versions"];
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const VENDOR_SLUG = /^[a-z0-9-]+$/;
-// Site-only kinds (D-53, 2026-12-02): accepted, never fetched by this sync.
-const SITE_KINDS = new Set(["texts", "model-text"]);
+// Site-only kind (D-53, 2026-12-02): accepted, never fetched by this sync. `texts` is fetched (U6.9b) and optional.
+const SITE_KINDS = new Set(["model-text"]);
 const isData = (kind: string) => Object.hasOwn(LIST_OF, kind);
 const SCHEMA_1 = /^1\.(0|[1-9][0-9]*)$/;
 const CVE_ID = /^CVE-[0-9]{4}-[0-9]{4,}$/;
@@ -273,6 +276,8 @@ function checkData(e: IndexFileEntry, bytes: Uint8Array): Obj | string {
     if (e.kind === "vendor-part" && !(isObj(v.part) && v.part.n === e.part && v.part.of === e.parts)) {
       return `${at}: its part field does not match the index entry`;
     }
+  }
+  if (isVendorKind(e.kind) || e.kind === "texts") {
     for (const cve of list) {
       if (!isObj(cve) || typeof cve.id !== "string" || !CVE_ID.test(cve.id)) return `${at}: a CVE id is missing or invalid`;
     }
@@ -342,6 +347,11 @@ export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
       if (refetch) break;
       if (shape === null) shape = `${labelOf(e)}: ${why}`;
       if (typeof shape === "string") {
+        if (e.kind === "texts") {
+          // Optional: a failed texts file leaves the page without vendor text; it never fails the sync or marks a vendor.
+          warn(`${shape}; vendor text is not available`);
+          continue;
+        }
         if (!isVendorKind(e.kind)) return { ok: false, reason: shape };
         if (!unverifiedVendors.has(slugOf(e))) unverifiedVendors.set(slugOf(e), shape);
         continue;
@@ -395,6 +405,7 @@ export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
       catalog: singles.get("catalog"),
       signals: singles.get("signals"),
       safeVersions: singles.get("safe-versions"),
+      texts: singles.get("texts"),
       vendors,
       unverifiedVendors,
       allUnverified,
