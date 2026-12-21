@@ -232,7 +232,10 @@ Deno.test("U2.16-P5 the attribution gate ignores the override rule: an all-unaff
   rec.containers.cna.affected[0].defaultStatus = "unaffected";
   const o = await parse(rec, withOverrides(kevCatalog(), [["CVE-2014-2120", [asa], CISCO]]));
   const { entries, issues } = recordOut(o, "2120");
-  eq(entries.filter((e) => e.product_id === asa).length, 0, "no attributed ASA entry");
+  const asaEntries = entries.filter((e) => e.product_id === asa);
+  eq(asaEntries.filter((e) => e.product_raw !== "").length, 0, "no attributed ASA entry");
+  // Item 15: the gated Cisco CNA entry is a vendor match, so the listed ASA gets only its override-only entry.
+  eq(asaEntries.map((e) => e.rules), [[{ kind: "unparsed", status: "unknown", parser: OVERRIDE, raw: {} }]], "ASA's only entry is override-only");
   ok(issues.some((x) => x.kind === "unmapped_product" && x.raw_value === `${STALE}: rules parse`), "stale issue \"rules parse\"");
 });
 
