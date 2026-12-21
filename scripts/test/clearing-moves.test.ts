@@ -15,7 +15,8 @@ import {
   type VersionExamples,
 } from "../clearing-moves.ts";
 
-const PAT = "^\\d+\\.\\d+\\.\\d+$";
+// A catalog-style pattern the matcher compiles (three `\d+` exceed its backtracking cap and read as unverified).
+const PAT = "^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}$";
 const CVE = "CVE-2026-10001";
 const VENDOR = "acme";
 const PRODUCT = "acme-gw";
@@ -231,16 +232,16 @@ test("CM10 lowest-clear-lowered: decreased or unorderable change flags; raised o
 
 test("CM11 untestable-entry-cleared: entry with no testable version newly yields a non-unverified outcome", () => {
   const oldS = state({
-    cves: [cve({ entries: [entry({ rules: [{ kind: "unspecified", status: "unknown" }] })] })],
+    cves: [cve({ entries: [entry({ rules: [{ kind: "unspecified", status: "unknown", parser: "generic", raw: {} }] })] })],
   });
   const newS = state({
-    cves: [cve({ entries: [entry({ rules: [{ kind: "all", status: "unaffected" }] })] })],
+    cves: [cve({ entries: [entry({ rules: [{ kind: "all", status: "unaffected", parser: "generic", raw: {} }] })] })],
   });
   const r = mustOk(diffStates(oldS, newS, {}));
   assert.equal(r.moves.length, 1);
   assert.equal(r.moves[0].kind, "untestable-entry-cleared");
   // affected -> clear with no testable version is also a clearing move (spec bullet 1, no version to run it on)
-  const oldAll = state({ cves: [cve({ entries: [entry({ rules: [{ kind: "all", status: "affected" }] })] })] });
+  const oldAll = state({ cves: [cve({ entries: [entry({ rules: [{ kind: "all", status: "affected", parser: "generic", raw: {} }] })] })] });
   const r2 = mustOk(diffStates(oldAll, newS, {}));
   assert.deepEqual(
     r2.moves.map((m) => [m.kind, m.from, m.to]),
