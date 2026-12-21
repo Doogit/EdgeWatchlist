@@ -375,6 +375,32 @@ Deno.test("U15-6 an affected entry of another product stays affected and unchang
   eq(verdictIn(os[0], "7.0.2", PROXY_PATTERN), "affected", "FortiOS 7.0.2 stays affected");
 });
 
+Deno.test("U15-8 a CNA string mapped by an out_of_scope alias (product_id null) gives the listed product its override-only entry", async () => {
+  const cat: Catalog = { ...BASE, aliases: [...BASE.aliases, { vendorId: FID, vendorString: "Fortinet", productString: "FortiLegacy", productId: null, outOfScope: true }] };
+  const proxy = fpid("fortiproxy");
+  const rec = built("CVE-2025-70008", [cnaEntry("FortiLegacy")]);
+  const plain = recordOut(await parse(rec, withOverrides(cat, [])), "no row");
+  eq(plain.entries.map((e) => e.product_id), [null], "precondition: the out-of-scope alias stores an entry with no product");
+  const o = recordOut(await parse(rec, withOverrides(cat, [["CVE-2025-70008", [proxy]]])), "listed");
+  same(onProduct(o.entries, proxy), [await overrideOnly(FID, proxy)], "exactly one override-only entry, from the vendor match");
+  same(o.entries.slice(0, -1), plain.entries, "the out-of-scope entry is unchanged");
+});
+
+Deno.test("U15-9 a withdrawn record and an out-of-scope record with an override row give no entry and do not throw", async () => {
+  const row: [string, number[]][] = [["CVE-2025-70009", [fpid("fortiproxy")]]];
+  const withdrawn = built("CVE-2025-70009", []);
+  withdrawn.cveMetadata.state = "REJECTED";
+  withdrawn.cveMetadata.dateRejected = "2026-12-09T00:00:00.000Z";
+  withdrawn.containers.cna.rejectedReasons = [{ lang: "en", value: "duplicate" }];
+  const w = await parse(withdrawn, withOverrides(BASE, row));
+  if (w.kind !== "record") throw new Error(`withdrawn: expected record, got ${w.kind}`);
+  eq(w.row.state, "withdrawn", "withdrawn state");
+  eq(w.row.entries, [], "a withdrawn record has no entries");
+  const other = built("CVE-2025-70009", [{ vendor: "Acme", product: "Widget", defaultStatus: "unaffected", versions: [] }]);
+  const o = await parse(other, withOverrides(BASE, row));
+  eq(o.kind, "out_of_scope", "a record with no catalog vendor stays out of scope");
+});
+
 Deno.test("U15-7 parsing twice gives identical rows; each product's entry hash is its own and hashes no CNA text", async () => {
   const rows: [string, number[]][] = [["CVE-2025-70007", [fpid("fortiproxy"), fpid("fortiweb")]]];
   const a = recordOut(await parse(built("CVE-2025-70007", [cnaEntry("FortiOS")]), withOverrides(BASE, rows)), "first");

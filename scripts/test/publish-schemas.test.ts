@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { evaluate } from "../../packages/matcher/src/evaluate.ts";
+import { profileFor } from "../../packages/matcher/src/profiles.ts";
 import type { Rule } from "../../packages/matcher/src/types.ts";
 import { validate } from "../check-schemas.ts";
 import { type CatalogFile, makeWorld, queueSignals, queueVendor, textOf } from "../../supabase/functions/worker/fixtures/publish-fake.ts";
@@ -396,7 +397,11 @@ test("U15 an override-only entry: vendor file validates and names every key, no 
   for (const r of proxyRows) assert.deepEqual([r.status, r.lowest_clear], ["unparsed", null], `fortiproxy ${r.train} is unparsed with no safe version`);
 
   const published = { vendor: "", product: "", defaultStatus: "unknown" as const, rules: only.rules as Rule[], profile: "generic" };
-  for (const v of ["7.0.2", "7.0.5", "7.4.9", "7.0", "not-a-version"]) {
-    assert.equal(evaluate([published], { version: v, versionPattern: pattern }).status, "unverified", `fortiproxy ${v} is unverified`);
+  // The CLI evaluates with the profile of the product's vendor, so check the generic one and the profiles the Fortinet
+  // and Cisco strings would pick.
+  for (const profile of ["generic", ...["Fortinet", "Cisco", "Ubiquiti"].map((v) => profileFor(v).id)]) {
+    for (const v of ["7.0.2", "7.0.5", "7.4.9", "7.0", "not-a-version"]) {
+      assert.equal(evaluate([{ ...published, profile }], { version: v, versionPattern: pattern }).status, "unverified", `fortiproxy ${v} under ${profile} is unverified`);
+    }
   }
 });
