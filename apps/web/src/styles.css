@@ -244,6 +244,32 @@ tbody tr:last-child td {
   border-bottom: 0;
 }
 
+/* U6.7 lowest-version table: fetched strings may be long, so they wrap instead of widening the page. */
+.safe-table {
+  overflow-wrap: anywhere;
+}
+
+.safe-table td:nth-child(2),
+.safe-table td:nth-child(3) {
+  font-family: var(--mono);
+}
+
+/* The table's container takes focus after Try again (it is not a control, so no ring); its live line takes no space when empty. */
+.safe-table-region:focus {
+  outline: none;
+}
+
+.safe-table-region > p[role="status"]:empty {
+  margin: 0;
+}
+
+.stale {
+  color: var(--warn);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.8125rem;
+}
+
 /* A table inside an already framed panel keeps its border but not a second set of ticks. */
 details table {
   background-image: none;
@@ -366,5 +392,47 @@ button:hover:not(:disabled) {
 
   body {
     padding: 1rem 1rem 3rem;
+  }
+
+  /* Below 640px each table row is a card: the same fields in the same order, each under its column name. The header
+     row is hidden from sight only, so screen readers keep the column headers (the markup carries explicit roles). */
+  .safe-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .safe-table,
+  .safe-table tbody,
+  .safe-table tr,
+  .safe-table td {
+    display: block;
+  }
+
+  .safe-table tr {
+    border-bottom: 1px solid var(--line);
+    padding: 0.5rem 0;
+  }
+
+  .safe-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .safe-table td {
+    border: 0;
+    padding: 0.25rem 0.75rem;
+  }
+
+  .safe-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-family: inherit;
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
 }

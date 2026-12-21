@@ -173,6 +173,11 @@ test("staleness: an unreadable time and a time far in the future each give their
   assert.ok(r.warnings.includes(r.stale as string), "the stale line is also among the warnings");
 });
 
+test("a texts-file warning (vendor text only) is not shown on the device check", () => {
+  const r = checkDevices(syncOf({ warnings: ["texts: not found; vendor text is not available"] }), [ROW], NOW);
+  assert.ok(!r.warnings.some((w) => /texts/.test(w)));
+});
+
 test("data older than 24 hours at render time gives a warning, even if it was fresh at sync time; fresh data gives none", () => {
   const s = syncOf();
   s.index.status.last_ingest_at = "2026-12-14T00:00:00Z";

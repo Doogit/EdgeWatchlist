@@ -189,12 +189,10 @@ async function mountApp(hash: string) {
 
 const indexFetches = (urls: string[]) => urls.filter((u) => u.endsWith("/v1/index.json")).length;
 
-test("F2 (-) the home page and a not-found route start no sync and fetch nothing", async () => {
-  const app = await mountApp("#/");
+// U6.7 (D-68): the home page shows the lowest-version table, so it is now a data reader; a not-found route still is not.
+test("F2 (-) a not-found route starts no sync and fetches nothing", async () => {
+  const app = await mountApp("#/no-such-page");
   try {
-    assert.match(app.text(), /Edge Watchlist/, "the home page rendered");
-    assert.deepEqual(app.urls, [], "opening the home page fetched nothing");
-    await app.nav("/no-such-page");
     assert.match(app.text(), /Page not found/, "the not-found route rendered");
     assert.deepEqual(app.urls, [], "a not-found route fetched nothing");
   } finally {
@@ -202,12 +200,14 @@ test("F2 (-) the home page and a not-found route start no sync and fetch nothing
   }
 });
 
-test("F2 (+) the first data reader starts exactly one sync, kept across /check, /cve/:id and back", async () => {
-  const app = await mountApp("#/");
+test("F2 (+) the first data reader starts exactly one sync, kept across /, /check, /cve/:id and back", async () => {
+  const app = await mountApp("#/no-such-page");
   try {
     assert.equal(indexFetches(app.urls), 0, "nothing before a data reader is open");
+    await app.nav("/");
+    assert.equal(indexFetches(app.urls), 1, "the home page started the one sync");
     await app.nav("/check");
-    assert.equal(indexFetches(app.urls), 1, "/check started the one sync");
+    assert.equal(indexFetches(app.urls), 1, "/check reused it");
     await app.nav("/cve/CVE-2026-104286");
     assert.match(app.text(), /CVE-2026-104286/, "the CVE page rendered");
     await app.nav("/check");
