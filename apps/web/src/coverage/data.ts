@@ -38,7 +38,7 @@ const time = (v: unknown, path: string): string =>
 
 function schemaV1(v: unknown, path: string): void {
   // Published files carry "1.<minor>" (schemas/v1).
-  if (typeof v !== "string" || !/^1\.\d+$/.test(v)) fail(path, "a 1.x version");
+  if (typeof v !== "string" || !/^1\.(0|[1-9]\d*)$/.test(v)) fail(path, "a 1.x version");
 }
 
 export function parseCoverage(indexIn: unknown, catalogIn: unknown, sample: boolean): CoverageData {
