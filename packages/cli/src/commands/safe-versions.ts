@@ -145,7 +145,7 @@ export async function safeVersions(
     "  clear_from: a version is given; \"after X\" means X itself is listed and only later versions in this train have no listed CVE in the window",
     "  no_fix: a CVE in this train has no fixed version, or its record does not state the versions above its fix",
     "  enumerated_only: only exact versions are listed, so nothing can be called clear",
-    "  unparsed: data that could not be read",
+    "  unparsed: data that could not be read, or a product with too many rules for the table to be worked out",
     "  unmapped: the vendor has unmapped product strings",
     "  no_data_in_window: no CVE in the window gives an affected or unknown range or a fix in this train (cves may still count CVEs that name it); not a claim that it is clear",
     "  pattern_not_set: the product has no version pattern yet",
