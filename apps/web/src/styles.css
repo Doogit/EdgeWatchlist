@@ -213,6 +213,14 @@ form {
   margin: 0.25rem 0;
 }
 
+.checker {
+  margin: 1.5rem 0;
+}
+
+.checker-result ul {
+  margin: 0.25rem 0 0.75rem;
+}
+
 table {
   border-collapse: collapse;
   width: 100%;

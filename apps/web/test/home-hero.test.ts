@@ -55,7 +55,10 @@ test("P1 (+) the hero is the fixed heading, and the old title is gone", () => {
   const h = home();
   assert.match(h, /<h1[^>]*>Which CVEs apply to the exact version you run\.<\/h1>/);
   assert.doesNotMatch(h, /<h1[^>]*>Edge Watchlist<\/h1>/);
-  assert.doesNotMatch(visible(h), /device list/);
+  // The privacy line returned inside the checker it describes (home-checker.test.ts C15); nothing above it says it.
+  const checker = h.indexOf('class="checker"');
+  assert.ok(checker > 0, "checker present");
+  assert.doesNotMatch(visible(h.slice(0, checker)), /device list/);
 });
 
 test("P2 (-) the hero, navigation, title and CLI line use none of the banned words", () => {

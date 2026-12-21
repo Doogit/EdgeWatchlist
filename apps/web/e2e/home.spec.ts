@@ -32,10 +32,21 @@ test("H2. a failed download shows the failure copy; Try again loads the table", 
   await page.goto("/");
   await expect(page.getByText("Could not load the table. Check your connection; the CLI works offline")).toBeVisible();
   for (const [k, v] of files) served.set(k, v);
-  await page.getByRole("button", { name: "Try again" }).click();
+  // The checker has its own Try again; this test is about the table's.
+  await page.locator(".safe-table-region").getByRole("button", { name: "Try again" }).click();
   await expect(page.locator("table.safe-table tbody tr")).toHaveCount(4);
   // Review round 1: the button is gone once the table loads; focus stays in the table's container, not the page body.
   expect(await page.evaluate(() => document.activeElement?.className)).toBe("safe-table-region");
+});
+
+test("H2b. the checker's own Try again, named apart from the table's, loads the data", async ({ page }) => {
+  served.clear();
+  await page.goto("/");
+  await expect(page.getByText(/The data could not be loaded, so no result can be given/)).toBeVisible();
+  for (const [k, v] of files) served.set(k, v);
+  await page.getByRole("button", { name: "Try again: load the data for the checker" }).click();
+  await expect(page.getByText("Choose a vendor and a product, and enter a version.")).toBeVisible();
+  await expect(page.locator("table.safe-table tbody tr")).toHaveCount(4);
 });
 
 test("H3. below 640px each row is a stacked card with the same fields in the same order, and the page does not scroll sideways", async ({ page }) => {
@@ -75,7 +86,7 @@ test("H4. at full width the table keeps its header row", async ({ page }) => {
 test("H5. Try again is reached by keyboard and shows a focus ring", async ({ page }) => {
   served.clear();
   await page.goto("/");
-  const retry = page.getByRole("button", { name: "Try again" });
+  const retry = page.locator(".safe-table-region").getByRole("button", { name: "Try again" });
   await expect(retry).toBeVisible();
   for (let i = 0; i < 20 && !(await retry.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
   await expect(retry).toBeFocused();

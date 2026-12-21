@@ -206,7 +206,8 @@ function DataStatus({ load, onCancel, onRetry }: { load: Load; onCancel: () => v
   );
 }
 
-function AddDevice({ catalog, onAdd }: { catalog: unknown; onAdd: (r: DeviceRow) => void }) {
+/** `showName` and `submitLabel` let the home page's one-device checker reuse the form without the Name field. */
+export function AddDevice({ catalog, onAdd, showName = true, submitLabel = "Add" }: { catalog: unknown; onAdd: (r: DeviceRow) => void; showName?: boolean; submitLabel?: string }) {
   const vendors = useMemo(() => readCatalog(catalog) ?? [], [catalog]);
   const [vendor, setVendor] = useState("");
   const [product, setProduct] = useState("");
@@ -260,11 +261,15 @@ function AddDevice({ catalog, onAdd }: { catalog: unknown; onAdd: (r: DeviceRow)
       <label>
         Version <input autoComplete="off" value={version} onChange={(e) => setVersion(e.target.value)} />
       </label>{" "}
-      <label>
-        Name (optional) <input autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
-      </label>{" "}
+      {showName && (
+        <>
+          <label>
+            Name (optional) <input autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+          </label>{" "}
+        </>
+      )}
       <button type="submit" disabled={!v || !p || version.trim() === ""}>
-        Add
+        {submitLabel}
       </button>
     </form>
   );
