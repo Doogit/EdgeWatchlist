@@ -10,7 +10,7 @@ const dist = process.argv[2];
 try {
   if (!dist) throw new Error("usage: prerender-coverage <dist>");
   let data: CoverageData;
-  if (process.env.COVERAGE_SAMPLE) {
+  if (process.env.COVERAGE_SAMPLE === "1") {
     if (process.env.NETLIFY) throw new Error("prerender-coverage: COVERAGE_SAMPLE is not allowed on Netlify");
     data = (await import("../src/coverage/fixtures/sample.ts")).loadSampleCoverage();
   } else {
