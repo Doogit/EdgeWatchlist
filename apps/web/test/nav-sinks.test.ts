@@ -48,6 +48,19 @@ const plants: [string, string][] = [
   ["attr-ns", "e.setAttributeNS(n,k,u)"],
   ["html-write", 'document.body.innerHTML="<a href=x>"'],
   ["href-write", "relocation.href=u"],
+  // Review r2 S-1: more plain shapes with no obfuscation.
+  ["navigation-api", "navigation?.navigate(u)"],
+  ["navigation-api", "navigation.navigate?.(u)"],
+  ["navigation-api", "const N=window.navigation;N.navigate(u)"],
+  ["attr-ns", "e.setAttribute(n,u)"],
+  ["html-write", 'document.write("<a href=x>")'],
+  ["html-write", "r.createContextualFragment(h)"],
+  ["html-write", "e.setHTMLUnsafe(h)"],
+  ["html-write", "Document.parseHTMLUnsafe(h)"],
+  ["html-write", 'new DOMParser().parseFromString(h,"text/html")'],
+  ["click", "HTMLAnchorElement.prototype.click.call(a)"],
+  ["computed-key", "Object.assign(a,{[k]:u})"],
+  ["computed-key", 'Object.assign(a,{x:1, ["hr"+"ef"]:u})'],
 ];
 
 for (const [kind, text] of plants) {
