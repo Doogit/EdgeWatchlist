@@ -136,7 +136,7 @@ test("I15-L1 evidence needs a quoted phrase on a row reviewed on or after 2026-1
   assert.ok(m.some((x) => /evidence.*double-quoted phrase/.test(x)), JSON.stringify(m));
   // the existing rule stays: a listed slug must be an active product of this vendor file (shape issues stop the later checks, so a valid row)
   assert.ok(messages([row({ reviewed: NEW, products: ["fortios", "nope"], evidence: QUOTED })]).some((x) => /products\[1\]: no active product "nope"/.test(x)));
-  for (const evidence of ['""', '" "', '"ab"', 'one " quote only', "'single quoted phrase'", "\u201Csmart quoted phrase\u201D"]) {
+  for (const evidence of ['""', '" "', '"ab"', 'foo" bar baz "qux', '"..."', 'one " quote only', "'single quoted phrase'", "\u201Csmart quoted phrase\u201D"]) {
     assert.ok(messages([row({ reviewed: NEW, evidence })]).some((x) => /evidence.*double-quoted phrase/.test(x)), evidence);
   }
   // a quoted phrase passes; a row reviewed before 2026-12-22 is not held to the rule
