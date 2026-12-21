@@ -63,8 +63,9 @@ function Verdict({ d, catalog, today }: { d: CheckDevice | undefined; catalog: u
   if (d.code === "version_pattern_failed" || d.code === "row_invalid") return <p>Unverified: this version could not be read, so we could not decide. {d.reason ? `(${d.reason})` : ""}</p>;
   // The end-of-life state comes from the CLI's own lookup (deviceEol), over the catalog's train rows.
   const eol = d.catalogProduct ? deviceEol(catalog, d.catalogVendor, d.catalogProduct, d.row.version.trim(), today, 1) : null;
-  // A stale supported row already reads as unknown; a stale end-of-life row keeps its banner, which gives the date.
-  const eolUnknown = eol?.status === "unknown" && <p>End-of-life status unknown{eol.as_of ? ` (as of ${eol.as_of})` : ""}.</p>;
+  // A stale supported row already reads as unknown. A stale end-of-life row reads as unknown too, except under
+  // not_listed, where its banner gives the date.
+  const eolUnknown = (stale: boolean) => eol && (eol.status === "unknown" || stale) && <p>End-of-life status unknown{eol.as_of ? ` (as of ${eol.as_of})` : ""}.</p>;
   const listed = d.items.filter((i) => i.verdict === "affected" || i.verdict === "unverified");
   const list = (
     <ul>
@@ -86,7 +87,7 @@ function Verdict({ d, catalog, today }: { d: CheckDevice | undefined; catalog: u
       <>
         {lines}
         {listed.length > 0 && list}
-        {eolUnknown}
+        {eolUnknown(eol?.stale === true)}
       </>
     );
   }
@@ -94,7 +95,7 @@ function Verdict({ d, catalog, today }: { d: CheckDevice | undefined; catalog: u
     <>
       {eol?.banner && <p className="notice">{eol.banner}</p>}
       <p>Not listed: no CVE record lists this version as affected.</p>
-      {eolUnknown}
+      {eolUnknown(false)}
     </>
   );
 }
