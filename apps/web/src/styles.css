@@ -469,3 +469,13 @@ button:hover:not(:disabled) {
     color: var(--muted);
   }
 }
+
+/* U6.7: the pilot subline reads as a secondary line under the hero. */
+.pilot-subline {
+  color: var(--muted);
+}
+
+/* Long commands, paths and the commit link in the coverage method section wrap at phone width. */
+.method code {
+  overflow-wrap: anywhere;
+}

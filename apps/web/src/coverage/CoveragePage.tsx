@@ -84,8 +84,8 @@ export function CoveragePage({ data }: { data: CoverageData }) {
           </li>
         </ul>
 
-        <section id="method">
-          <h2>Method: the pilot figure on the home page</h2>
+        <section id="method" className="method" aria-labelledby="method-title">
+          <h2 id="method-title">Method: the pilot figure on the home page</h2>
           <p>{PILOT_TEXT}</p>
           <p>
             Records: 402 CVE records pulled from the NVD API on 2026-11-24 and kept in{" "}
@@ -97,7 +97,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
           <p>
             Matcher: commit{" "}
             <a href="https://github.com/Doogit/EdgeWatchlist/tree/f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57/packages/matcher" rel="noreferrer">
-              f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57
+              <code>f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57</code>
             </a>
             . Commands, run from <code>packages/matcher</code> at that commit:
           </p>
@@ -111,8 +111,8 @@ export function CoveragePage({ data }: { data: CoverageData }) {
             </li>
           </ul>
           <p>
-            Today's checker uses the current matcher and catalog, which can differ. The catalog has no version pattern
-            for Fireware OS yet, so today's checker shows Fireware 2026.4 as unverified for these records, not as
+            Today's checker uses the current matcher and catalog, which can differ. As of 2026-12-21 the catalog has no version
+            pattern for Fireware OS, so today's checker shows Fireware 2026.4 as unverified for these records, not as
             unaffected.
           </p>
         </section>
