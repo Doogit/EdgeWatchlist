@@ -127,7 +127,7 @@ test("q10 (-) an unreadable list shows 'not available' with the advisory link in
     assert.ok(textOf(s).includes(`${heading[bad as keyof typeof heading]} not available. Check the vendor advisory.`), `${label}: ${textOf(s)}`);
     assert.ok(hasLink(s), `${label}: advisory anchor`);
     if (bad === "workarounds") assert.doesNotMatch(html, /lists no workaround/, label);
-    for (const n of ["solutions", "configurations"]) if (n !== bad) assert.ok((block(html, n) ?? "").includes(n === "solutions" ? ">s<" : ">c<") || textOf(block(html, n) ?? "").length > 0, `${label}: ${n} still shown`);
+    for (const n of ["solutions", "configurations"]) if (n !== bad) assert.ok((block(html, n) ?? "").includes(n === "solutions" ? ">s<" : ">c<"), `${label}: ${n} still shown`);
   }
   const html = await render(textsOf(entry({ workarounds: [1], solutions: ["Upgrade."] })));
   assert.ok(textOf(block(html, "solutions") ?? "").includes("Upgrade."), "readable solutions still quoted");
@@ -137,12 +137,27 @@ test("q12 (-) an empty but truncated workarounds list says truncated with the li
   for (const over of [{ truncated: true, truncated_fields: ["workarounds"] }, { truncated: true }]) {
     const html = await render(textsOf(entry(over)));
     const s = block(html, "workarounds") ?? "";
-    assert.match(textOf(s), /truncated/, JSON.stringify(over));
+    assert.match(textOf(s), /could not all be published/, JSON.stringify(over));
     assert.ok(hasLink(s), "advisory anchor");
     assert.doesNotMatch(html, /lists no workaround/, JSON.stringify(over));
   }
   const other = await render(textsOf(entry({ truncated: true, truncated_fields: ["solutions"] })));
   assert.ok(textOf(block(other, "workarounds") ?? "").includes(NO_WORKAROUND), "another field cut: workarounds still none");
+});
+
+test("q14 (-) an empty but truncated solutions or configurations list shows its block with the note and link, and no 'truncated text' claim", async () => {
+  const heading = { workarounds: "Vendor workaround text", solutions: "Vendor solution text", configurations: "Vendor configuration text" };
+  for (const f of ["workarounds", "solutions", "configurations"] as const) {
+    for (const over of [{ truncated: true, truncated_fields: [f] }, { truncated: true }]) {
+      const html = await render(textsOf(entry(over)));
+      const s = block(html, f) ?? "";
+      assert.ok(s.length > 0, `${f} ${JSON.stringify(over)}: block shown`);
+      assert.ok(textOf(s).includes(heading[f]), `${f}: heading`);
+      assert.match(textOf(s), /could not all be published/, `${f} ${JSON.stringify(over)}`);
+      assert.doesNotMatch(textOf(s), /This text is truncated/, `${f}: no text is shown`);
+      assert.ok(hasLink(s), `${f}: advisory anchor`);
+    }
+  }
 });
 
 test("q13 (+) a quote block can be scrolled by keyboard and has a name", async () => {
