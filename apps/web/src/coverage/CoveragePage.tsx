@@ -16,8 +16,8 @@ export function CoveragePage({ data }: { data: CoverageData }) {
         <h1>Coverage</h1>
         {data.sample && (
           <p className="notice">
-            <strong>Sample data.</strong> The live data is not published yet. The vendors, dates and counts below are
-            examples, not what the checker uses.
+            <strong>Sample data.</strong> This copy of the page was built from test data, not the published files. The
+            vendors, dates and counts below are examples, not what the checker uses.
           </p>
         )}
 
@@ -33,7 +33,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
         </p>
 
         <h2>Vendors</h2>
-        <table>
+        <table className="coverage-table">
           <thead>
             <tr>
               <th scope="col">Vendor</th>
@@ -119,7 +119,8 @@ export function CoveragePage({ data }: { data: CoverageData }) {
 
         <h2>Freshness</h2>
         <p>
-          Data published {utc(data.generatedAt)}. Last CVE update {utc(data.lastIngestAt)}.
+          Data as of {utc(data.generatedAt)}. Last CVE update {utc(data.lastIngestAt)}. This page is rebuilt only when
+          the site is deployed, so the checker's data can be newer.
         </p>
       </main>
     </>

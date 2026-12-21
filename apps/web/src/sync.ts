@@ -308,6 +308,23 @@ function finish(idx: PublishedIndex, deps: SyncDeps, warnings: string[]): string
   return null;
 }
 
+// U6.12: the coverage page's build step reads only index.json and the catalog it lists, with the same
+// fetch and checks as the sync. Any failure is the reason; the caller fails the build.
+export async function fetchIndexAndCatalog(deps: SyncDeps): Promise<{ ok: true; index: PublishedIndex; catalog: unknown } | { ok: false; reason: string }> {
+  if (!globalThis.crypto?.subtle) return { ok: false, reason: "crypto.subtle is not available, so file hashes cannot be checked" };
+  const got = await get(deps, INDEX_PATH, MAX_INDEX_BYTES);
+  if (got.status !== "ok") return { ok: false, reason: `index.json: ${got.status === "error" ? got.why : "not found"}` };
+  const index = checkIndex(got.bytes, () => {});
+  if (typeof index === "string") return { ok: false, reason: index };
+  const e = index.files.find((f) => f.kind === "catalog") as IndexFileEntry; // checkIndex requires one
+  const g = await get(deps, e.path, e.bytes);
+  if (g.status !== "ok") return { ok: false, reason: `catalog: ${g.status === "error" ? g.why : "not found"}` };
+  if ((await sha256Hex(g.bytes)) !== e.sha256) return { ok: false, reason: "catalog: sha256 does not match the index" };
+  const catalog = checkData(e, g.bytes);
+  if (typeof catalog === "string") return { ok: false, reason: catalog };
+  return { ok: true, index, catalog };
+}
+
 // One argument only: the inventory never reaches the sync (D-53).
 export async function syncPublishedData(deps: SyncDeps): Promise<SyncResult> {
   // crypto.subtle exists only in a secure context (HTTPS or localhost).
