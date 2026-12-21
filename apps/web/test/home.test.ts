@@ -85,7 +85,7 @@ test("T5 (-) a table more than 24 hours older than the data says so", () => {
 
 test("T6 (+) the version column is titled 'lowest version with no listed CVE', with an end-of-life column", () => {
   const h = html(table([row()]));
-  const heads = [...h.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map((m) => m[1]);
+  const heads = [...h.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map((m) => m[1]);
   assert.deepEqual(heads, ["Product", "Train", "Lowest version with no listed CVE", "End of life"]);
 });
 
