@@ -255,11 +255,6 @@
      "source": "cna",
      "vendor": "Fortinet",
      "product": "Fortinet FortiOS"
-    },
-    {
-     "source": "cna",
-     "vendor": "Fortinet",
-     "product": "FortiGate"
     }
    ],
    "cpe": [
