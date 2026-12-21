@@ -61,6 +61,24 @@ const plants: [string, string][] = [
   ["click", "HTMLAnchorElement.prototype.click.call(a)"],
   ["computed-key", "Object.assign(a,{[k]:u})"],
   ["computed-key", 'Object.assign(a,{x:1, ["hr"+"ef"]:u})'],
+  // Fix check r2: rewriting an existing link's URL, with no programmatic click.
+  ["href-write", "a.hostname=h"],
+  ["href-write", "a.host=h"],
+  ["href-write", "a.search=q"],
+  ["href-write", "a.pathname=p"],
+  ["href-write", "a.protocol=p"],
+  ["href-write", "a.port=p"],
+  ["href-write", "a.hash=h"],
+  ["href-write", "a.ping=u"],
+  ["href-prop", 'Reflect.set(a,"href",u)'],
+  ["href-prop", 'document.createAttribute("href")'],
+  ["url-key", "Object.assign(a,{search:q})"],
+  ["url-key", "Object.assign(f,{action:u})"],
+  ["computed-key", "Object.assign(a,{get [k](){return u}})"],
+  ["attr-ns", "a.attributes.href.value=u"],
+  ["attr-ns", "a.setAttributeNode(t)"],
+  ["attr-ns", "a.attributes.setNamedItem(t)"],
+  ["submit", "HTMLFormElement.prototype.submit.call(f)"],
 ];
 
 for (const [kind, text] of plants) {
