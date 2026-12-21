@@ -254,6 +254,15 @@ tbody tr:last-child td {
   font-family: var(--mono);
 }
 
+/* The table's container takes focus after Try again (it is not a control, so no ring); its live line takes no space when empty. */
+.safe-table-region:focus {
+  outline: none;
+}
+
+.safe-table-region > p[role="status"]:empty {
+  margin: 0;
+}
+
 .stale {
   color: var(--warn);
   letter-spacing: 0.12em;
@@ -385,9 +394,15 @@ button:hover:not(:disabled) {
     padding: 1rem 1rem 3rem;
   }
 
-  /* Below 640px each table row is a card: the same fields in the same order, each under its column name. */
+  /* Below 640px each table row is a card: the same fields in the same order, each under its column name. The header
+     row is hidden from sight only, so screen readers keep the column headers (the markup carries explicit roles). */
   .safe-table thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .safe-table,

@@ -6,7 +6,7 @@
 import { type EolRow, eolDisplay, isDate } from "../../../packages/display/src/eol.ts";
 
 export type TableRow = { product: string; train: string; lowest: string; eol: string; stale: boolean };
-export type TableView = { ok: true; asOf: string; window: string; lags: boolean; rows: TableRow[] } | { ok: false };
+export type TableView = { ok: true; asOf: string; window: string; lags: boolean; ahead: boolean; rows: TableRow[] } | { ok: false };
 
 export const UNKNOWN = "Unknown: this row could not be read";
 const CAUSES: Record<string, string> = {
@@ -63,11 +63,15 @@ export function tableView(file: unknown, today: string, dataAt: string): TableVi
   const dates = rows.map((r) => r.as_of);
   const ok = dates.length > 0 && dates.every((d) => typeof d === "string" && RFC3339.test(d) && !Number.isNaN(Date.parse(d)));
   const earliest = ok ? [...(dates as string[])].sort((a, b) => Date.parse(a) - Date.parse(b))[0] : null;
+  // Every row carries its own coverage; the file's window is stated only if no row differs (as the CLI does).
+  const top = windowText(file.coverage);
+  const gap = earliest === null ? Number.NaN : Date.parse(dataAt) - Date.parse(earliest);
   return {
     ok: true,
     asOf: earliest ?? "an unstated date",
-    window: windowText(file.coverage),
-    lags: earliest !== null && Date.parse(dataAt) - Date.parse(earliest) > DAY_MS,
+    window: rows.some((r) => windowText(r.coverage) !== top) ? "the window differs between rows" : top,
+    lags: gap > DAY_MS,
+    ahead: gap < -DAY_MS,
     rows: rows.map((r) => ({ product: text(r.product), train: text(r.train), lowest: lowest(r, (count.get(key(r)) ?? 0) > 1), ...eolCell(r.eol, today) })),
   };
 }
