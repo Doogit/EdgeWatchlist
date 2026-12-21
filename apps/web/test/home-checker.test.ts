@@ -111,10 +111,12 @@ test("C6 version could not be read: unverified", async () => {
   assert.doesNotMatch(v, /Not listed:/);
 });
 
-test("C7 affected: names the CVE", async () => {
-  const v = visible(await render(done(sync({}, [], [affectedCve])), ROW("7.4.8")));
+test("C7 affected: names the CVE and links to its page", async () => {
+  const html = await render(done(sync({}, [], [affectedCve])), ROW("7.4.8"));
+  const v = visible(html);
   assert.match(v, /Affected:/);
   assert.match(v, /CVE-2025-00001/);
+  assert.match(html, /href="#\/cve\/CVE-2025-00001"/);
 });
 
 test("C8 unverified from the matcher (a CVE it cannot decide)", async () => {
