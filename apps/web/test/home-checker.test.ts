@@ -126,9 +126,9 @@ test("C8 unverified from the matcher (a CVE it cannot decide)", async () => {
   assert.doesNotMatch(v, /Not listed:/);
 });
 
-test("C9 not_listed: says no CVE record names this version, with no success styling", async () => {
+test("C9 not_listed: says no CVE record lists this version as affected, with no success styling", async () => {
   const h = await render(done(sync()), ROW("7.4.8"));
-  assert.match(visible(h), /Not listed: no CVE record names this version\./);
+  assert.match(visible(h), /Not listed: no CVE record lists this version as affected\./);
   assert.doesNotMatch(h, /green|success|\bok\b|\bgood\b|\bsafe\b[^.]*class/i);
 });
 
@@ -165,6 +165,44 @@ test("C13 the banner is not shown for a supported train or for an affected resul
 test("C14 fetched text renders as text", async () => {
   const h = await render(done(sync({ unverifiedVendors: new Map([["fortinet", "<img src=x onerror=alert(1)>"]]) })), ROW("7.4.8"));
   assert.doesNotMatch(h, /<img/);
+});
+
+test("C16 an unmapped product string with no CVE list: unverified, and the CVEs found are still listed", async () => {
+  const file = { ...vendorFile([affectedCve]), unmapped_products: [{ product_raw: "FortiThing" }] };
+  const h = await render(done(sync({ vendors: new Map([["fortinet", [file]]]) })), ROW("7.4.8"));
+  assert.match(visible(h), /Unverified/);
+  assert.match(visible(h), /CVE-2025-00001/);
+  assert.match(h, /href="#\/cve\/CVE-2025-00001"/);
+  assert.doesNotMatch(visible(h), /Not listed:/);
+});
+
+test("C17 a stale end-of-life row shows the banner with its date, and never says the status is unknown", async () => {
+  const v = visible(await render(done(sync({}, [train({ status: "end_of_life", eol_date: "2024-01-01", as_of: "2024-06-01" })])), ROW("7.4.8")));
+  assert.ok(v.includes(BANNER));
+  assert.doesNotMatch(v, /End-of-life status unknown/);
+});
+
+test("C18 stale data is said beside the result", async () => {
+  const old = { status: { last_ingest_at: "2026-12-18T11:00:00Z", ingest_lag_minutes: 0 } };
+  const index = { ...sync().index, ...old };
+  const v = visible(await render(done(sync({ index })), ROW("7.4.8")));
+  assert.match(v, /data is stale/);
+});
+
+test("C19 unknown end-of-life status is said beside an affected verdict too", async () => {
+  const v = visible(await render(done(sync({}, [train({ status: "unknown" })], [affectedCve])), ROW("7.4.8")));
+  assert.match(v, /Affected:/);
+  assert.match(v, /End-of-life status unknown \(as of 2026-06-01\)/);
+});
+
+test("C20 the result region is the only live region, so nothing is announced twice", async () => {
+  const h = await render(done({ ok: false, reason: "x" }), ROW("7.4.8"));
+  assert.doesNotMatch(h, /role="(alert|status)"|aria-live/);
+});
+
+test("C21 the checker's Try again button has its own accessible name", async () => {
+  const h = await render(done({ ok: false, reason: "x" }), ROW("7.4.8"));
+  assert.match(h, /<button[^>]*aria-label="Try again: load the data for the checker"[^>]*>\s*Try again\s*<\/button>/);
 });
 
 test("C15 Home shows the checker first, then the table, then the CLI link, with the privacy line", () => {

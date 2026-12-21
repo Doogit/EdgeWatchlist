@@ -39,6 +39,16 @@ test("H2. a failed download shows the failure copy; Try again loads the table", 
   expect(await page.evaluate(() => document.activeElement?.className)).toBe("safe-table-region");
 });
 
+test("H2b. the checker's own Try again, named apart from the table's, loads the data", async ({ page }) => {
+  served.clear();
+  await page.goto("/");
+  await expect(page.getByText(/The data could not be loaded, so no result can be given/)).toBeVisible();
+  for (const [k, v] of files) served.set(k, v);
+  await page.getByRole("button", { name: "Try again: load the data for the checker" }).click();
+  await expect(page.getByText("Choose a vendor and a product, and enter a version.")).toBeVisible();
+  await expect(page.locator("table.safe-table tbody tr")).toHaveCount(4);
+});
+
 test("H3. below 640px each row is a stacked card with the same fields in the same order, and the page does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto("/");
