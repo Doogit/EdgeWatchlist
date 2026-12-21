@@ -14,13 +14,19 @@ const SINKS: Record<string, RegExp> = {
   "href-prop": /["'`]?\bhref["'`]?\s*:/g,
   "src-write": /\.\s*(?:src|action|formAction)\s*=(?!=)/g,
   "attr-url": /setAttribute(?:NS)?\s*\(\s*(?:[^,()]*,\s*)?["'`](?:href|src|action|formaction|http-equiv)["'`]/gi,
-  "attr-ns": /\bsetAttributeNS\b/g,
-  click: new RegExp(String.raw`\.\s*click${CALL}`, "g"),
+  // Every setAttribute, so a name held in a variable (`e.setAttribute(n,u)`) still counts.
+  "attr-ns": /\bsetAttribute(?:NS)?\b/g,
+  // Every `.click` mention, so `HTMLAnchorElement.prototype.click.call(a)` still counts.
+  click: /\.\s*click\b/g,
   "dispatch-event": /\bdispatchEvent\b/g,
   submit: new RegExp(String.raw`\.\s*(?:requestSubmit|submit)${CALL}`, "g"),
-  "html-write": /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/g,
+  "html-write":
+    /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|setHTMLUnsafe|parseHTMLUnsafe|DOMParser)\b|\bdocument\s*\.\s*write/g,
   history: /\b(?:pushState|replaceState)\s*\(/g,
-  "navigation-api": /\bnavigation\s*\.\s*navigate\s*\(/g,
+  // Every mention of navigation, so an alias or optional call (`N=window.navigation; N.navigate(u)`) still counts.
+  "navigation-api": /\bnavigation\b/g,
+  // A computed key in an object literal (`Object.assign(a,{[k]:u})`), which can set href from a variable name.
+  "computed-key": /[{,]\s*\[[^[\]]*\]\s*:/g,
   "meta-refresh": /http-?equiv|["'`]refresh["'`]/gi,
   computed: /\[\s*["'`](?:location|open|href|src|action|assign|replace|navigate|pushState|replaceState)["'`]\s*\]/g,
 };
@@ -30,23 +36,33 @@ const SINKS: Record<string, RegExp> = {
 export const ALLOWED: Record<string, number> = {
   history: 3, // React Router's browser history: pushState and replaceState, same-origin only by the browser's rule.
   "location-call": 1, // React Router: location.assign of the same route URL when pushState throws.
-  // React Router's handler for a redirect thrown during render: a full-page load for an external or reloadDocument
-  // redirect. Its URL comes from the app's own route redirects (today only <Navigate> to /cve/<id>, Cve.tsx).
+  // React Router's redirect boundary for redirect errors thrown by server components (RSC router context): a full-page
+  // load for an external or reloadDocument redirect. Not reached here: the app uses HashRouter (src/App.tsx) and no
+  // server components, and <Navigate> does not use it.
   "location-write": 1,
-  // React DOM's httpEquiv attribute name table (2); the not-yet-hydrated fallback of the same redirect handler (2).
+  // React DOM's httpEquiv attribute name table (2); the not-yet-hydrated <meta refresh> fallback of the same RSC
+  // redirect boundary (2), not reached here for the same reason.
   "meta-refresh": 4,
   "src-write": 1, // React DOM: commits an <img> src prop the app renders.
   "href-write": 1, // The app's device-list download: an <a> with a same-origin blob: URL (check-page.tsx).
-  click: 1, // The same download link.
+  click: 1, // The same download link (.click()).
   // Every mention: React Router's history and router state (location objects, window.location reads, the two
   // sinks above), React DOM's same-origin iframe check and its key-event field table, and router error messages.
   "location-ref": 56,
   // React DOM's boolean attribute table, the matcher's "generic:open-head" rule id, and the <details open> state
   // in the app. No window.open.
   "open-call": 4,
-  // React Router's prefetch and modulepreload links and its Link <a>, its error-page link, and the app's nav link.
+  // React Router's prefetch (2) and modulepreload (1) links and its Link <a> (1), all same-origin route URLs; the
+  // app's same-origin nav link to /coverage.html (1); and the app's SafeLink (src/templates/links.tsx): user-clicked
+  // links to NVD, CVE.org (built from a validated CVE ID) and fetched https URLs that pass linkUrl, so other hosts,
+  // but never inventory (the checker links only to its own #/cve/<id>).
   "href-prop": 6,
-  "attr-ns": 1, // React DOM's generic attribute setter (setAttributeNS for namespaced props, else setAttribute).
+  // React DOM's generic attribute setter (setAttributeNS for namespaced props, else setAttribute: 3), its
+  // `oninput` feature test on a detached <div> (1), and its <option value> setter (1).
+  "attr-ns": 5,
+  // React Router's "External navigation is not allowed" errors (3) and its reads of router navigation state
+  // (`navigation.location.pathname`, 3). No window.navigation.
+  "navigation-api": 6,
   "dispatch-event": 1, // React DOM re-dispatching a replayed event to its own target.
   // React DOM: the innerHTML prop name, setting innerHTML for dangerouslySetInnerHTML and SVG (the app uses
   // neither, test/policy.test.ts), and its <script> creation trick.

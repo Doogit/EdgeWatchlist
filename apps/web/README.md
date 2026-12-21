@@ -18,14 +18,14 @@ The app also bundles code from this repository by relative path: `packages/match
 
 Build gates that run on every build:
 - `scripts/scan-bundle-cli.ts`: no service role key, secret key or `SERVICE_ROLE` name in `dist/` (C24).
-- `scripts/nav-sinks-cli.ts`: the count of navigation sinks in `.js`, `.mjs` and `.cjs` files in `dist/` (every mention of `location` and `open`, location writes and calls, link and form targets, `href` properties, URL attributes, programmatic clicks and dispatched events, HTML writes, history calls, meta refresh, and computed access to these) equals the reviewed list `ALLOWED` in `scripts/nav-sinks.ts`. It is a tripwire for new or changed sinks, not a proof: an obfuscated sink can evade a text scan. The e2e route guard (`e2e/guard.ts`) checks the navigations the page really makes.
+- `scripts/nav-sinks-cli.ts`: the count of navigation sinks in `.js`, `.mjs` and `.cjs` files in `dist/` (every mention of `location`, `open`, `navigation`, `setAttribute` and `.click`, location writes and calls, link and form targets, `href` properties and computed object keys, URL attributes, dispatched events, HTML writes and parsers, history calls, meta refresh, and computed access to these) equals the reviewed list `ALLOWED` in `scripts/nav-sinks.ts`. It is a tripwire for new or changed sinks, not a proof: an obfuscated sink can evade a text scan. The e2e route guard (`e2e/guard.ts`) checks the navigations the page really makes.
 - `test/policy.test.ts`: no analytics or telemetry package anywhere in the resolved dependency tree (rule 3, D-68).
 
 Review rule for adding or upgrading a production dependency:
 1. Prefer no new dependency. A new one needs a reason a few lines of our own code cannot meet.
 2. The PR names the package, its version, its licence, what it pulls in, and why, and adds a row to the table above. A version bump updates the row.
 3. Pin an exact version in `package.json`. No install scripts in the new tree.
-4. Run `npm run build -w apps/web`. If `nav-sinks` fails, read every new or moved sink it prints, say in the PR what each one does and where its URL comes from, and only then update `ALLOWED` with a comment. A sink whose URL can come from inventory, or that points to another host, is not accepted.
+4. Run `npm run build -w apps/web`. If `nav-sinks` fails, read every new or moved sink it prints, say in the PR what each one does and where its URL comes from, and only then update `ALLOWED` with a comment. A sink whose URL can come from inventory is not accepted; a sink that points to another host is accepted only as a user-clicked link whose URL comes from published data or a validated CVE ID.
 5. The independent review checks the same list.
 
 `devDependencies` (build and test tools such as Vite and Playwright) are not bundled and follow the normal review.
