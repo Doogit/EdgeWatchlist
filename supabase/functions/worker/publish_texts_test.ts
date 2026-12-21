@@ -229,7 +229,8 @@ Deno.test("U6.11-T16 over-cap description, item, count, surrogate-pair boundary,
 
   assertEquals(r2.description?.length, 9_999, "surrogate pair not split at cap boundary");
   assertEquals(r2.truncated, true);
-  assertEquals(r2.truncated_fields, ["description"]);
+  // S2 panel (2026-12-21): the left-out `lang: 9` solution and "fr" workaround mark their fields truncated.
+  assertEquals(r2.truncated_fields, ["description", "solutions", "workarounds"]);
   assertEquals(r2.solutions, []);
   assertEquals(r2.workarounds, ["valid"]);
   assertEquals(r2.configurations, ["no-lang-ok"]);

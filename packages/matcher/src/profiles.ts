@@ -50,6 +50,11 @@ export interface Profile {
    * with punctuation ("da-7.0.6"), makes the exact unread (U2.10f adversary r4).
    */
   leadWords?: ReadonlySet<string>;
+  /**
+   * An affected "X .. < X" names X as the fixed version (Ubiquiti, U2.18): it reads as affected "< X" plus unknown
+   * ">= X", since not every record says X is the fix. Without it, or for another status, the statement is unparsed.
+   */
+  equalBoundsFixed?: boolean;
 }
 
 /**
@@ -221,7 +226,8 @@ export const PROFILES: Profile[] = [
   sonicwall,
   // Enumerates exact versions; equality matching does the work.
   { id: "cisco", vendorPattern: /\bcisco\b/i, entryRules: xrMaintenance, spacedWords: CISCO_SPACED_WORDS, leadWords: CISCO_LEAD_WORDS },
-  plain("ubiquiti", /\b(ubiquiti|unifi)\b/i),
+  // "6.6.55 .. < 6.6.55" affected: "Update UniFi Access Points to Version 6.6.55 or later" (CVE-2024-22054).
+  { ...plain("ubiquiti", /\b(ubiquiti|unifi)\b/i), equalBoundsFixed: true },
   plain("watchguard", /\bwatchguard\b/i),
   qnap,
   pfsense,
