@@ -310,7 +310,8 @@ function check(
   let otherQualifier = "/";
   while ([...qualifiers].some((q) => normalizeForEquality(q) === otherQualifier)) otherQualifier += "/";
   const qualifierProbes = qualifiers.size ? [undefined, ...[...qualifiers].sort(), otherQualifier] : [undefined];
-  // Each evaluate() below reads at most every rule of the input, so the loop costs at most this many rule reads.
+  // Work units proportional to rule reads: each evaluate() below is linear in the rules of its CVE, so summed over the
+  // CVEs one probe reads every rule of the input a constant number of times.
   const work = probes.size * 2 * qualifierProbes.length * rules;
   if (work > budget.left) return "over_budget";
   budget.left -= work;
