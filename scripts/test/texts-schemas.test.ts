@@ -175,18 +175,20 @@ test("U6.11-5 extractCnaTexts limits, language/empty filtering, joining, and cle
   assert.deepEqual(kept.solutions, Array.from({ length: 10 }, (_, i) => `sol-${i}`));
   assert.deepEqual(kept.workarounds, []);
   assert.deepEqual(kept.configurations, ["cfg-1"]);
-  assert.equal(kept.truncated, false);
-  assert.equal("truncated_fields" in kept, false, "truncated_fields omitted when clean");
+  // S2 panel (2026-12-21): the skipped "fr" configuration marks that field truncated; description translations do not.
+  assert.equal(kept.truncated, true);
+  assert.deepEqual(kept.truncated_fields, ["configurations"]);
 
   const empty = extractCnaTexts({ descriptions: [{ lang: "en", value: "  " }, { lang: "fr", value: "non" }] });
   assert.deepEqual(empty, { description: null, solutions: [], workarounds: [], configurations: [], truncated: false });
   assert.equal("truncated_fields" in empty, false);
 
-  // Exact non-truncating boundaries: 10,000-char description, 4,096-char item, 1,000 raw scan items, and 10 valid + 11th non-en/blank
+  // Exact non-truncating boundaries: 10,000-char description, 4,096-char item, 1,000 raw scan items, and 10 valid + 11th blank
+  // (blank, not non-English: since the S2 panel a skipped non-English item marks its field truncated)
   const exact = extractCnaTexts({
     descriptions: [{ lang: "en", value: "a".repeat(10_000) }],
-    solutions: [...Array.from({ length: 10 }, (_, i) => ({ lang: "en", value: i === 0 ? "b".repeat(4_096) : `s-${i}` })), { lang: "fr", value: "x" }, { lang: "en", value: "  " }],
-    workarounds: Array.from({ length: TEXT_LIMITS.maxTextScanItems }, () => ({ lang: "fr", value: "x" })),
+    solutions: [...Array.from({ length: 10 }, (_, i) => ({ lang: "en", value: i === 0 ? "b".repeat(4_096) : `s-${i}` })), { lang: "fr", value: "  " }, { lang: "en", value: "  " }],
+    workarounds: Array.from({ length: TEXT_LIMITS.maxTextScanItems }, () => ({ lang: "fr", value: " " })),
   });
   assert.deepEqual([exact.description?.length, exact.solutions.length, exact.truncated, "truncated_fields" in exact], [10_000, 10, false, false]);
 });
@@ -259,4 +261,43 @@ test("U6.11-6 extractCnaTexts truncation, surrogate pairs, array flood, malforme
   });
   assert.deepEqual([augOut.description, augOut.solutions, augOut.workarounds, augOut.configurations], [rawDesc, [hSol], [hWa], [hCfg]]);
   assert.ok(!JSON.stringify(augOut).includes("PHNjcmlwdD4=") && !JSON.stringify(augOut).includes("<svg onload"), "supportingMedia dropped");
+});
+
+// ------------------------------------------------------------------ 7
+
+const item = (value: string, lang?: unknown): Obj => (lang === undefined ? { value } : { lang, value });
+
+test("S2 skipped non-English solutions, workarounds and configurations items mark their field truncated", async () => {
+  const { extractCnaTexts } = await loadTextApi();
+  for (const f of ["solutions", "workarounds", "configurations"] as const) {
+    const onlyJa = extractCnaTexts({ [f]: [item("日本語の回避策", "ja")] });
+    assert.deepEqual([onlyJa[f], onlyJa.truncated, onlyJa.truncated_fields], [[], true, [f]], `${f}: only ja items`);
+
+    const mixed = extractCnaTexts({ [f]: [item("English text.", "en"), item("Texte français.", "fr")] });
+    assert.deepEqual([mixed[f], mixed.truncated, mixed.truncated_fields], [["English text."], true, [f]], `${f}: en kept, fr marks`);
+
+    const blank = extractCnaTexts({ [f]: [item("  \n", "ja"), item("", "fr"), item("ok", "en")] });
+    assert.deepEqual([blank[f], blank.truncated, "truncated_fields" in blank], [["ok"], false, false], `${f}: blank non-English items give no mark`);
+
+    const malformed = extractCnaTexts({ [f]: [null, 42, { lang: "ja" }, { lang: "ja", value: 7 }] });
+    assert.deepEqual([malformed[f], malformed.truncated], [[], false], `${f}: malformed items give no mark`);
+  }
+
+  const english = extractCnaTexts({
+    descriptions: [item("Desc.", "en")],
+    solutions: [item("Upgrade.", "en"), item("No lang.")],
+    workarounds: [item("Disable it.", "en-US")],
+    configurations: [item("When enabled.", "EN_gb")],
+  });
+  assert.deepEqual(english, {
+    description: "Desc.",
+    solutions: ["Upgrade.", "No lang."],
+    workarounds: ["Disable it."],
+    configurations: ["When enabled."],
+    truncated: false,
+  });
+
+  // Description is out of the S2 rule: an English description plus translations stays clean.
+  const translated = extractCnaTexts({ descriptions: [item("Desc.", "en"), item("Descripción.", "es")] });
+  assert.deepEqual([translated.description, translated.truncated], ["Desc.", false]);
 });
