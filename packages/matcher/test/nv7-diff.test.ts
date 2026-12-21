@@ -445,6 +445,9 @@ const NV12_VERSIONS: NonNullable<CnaAffected["versions"]>[] = [
   [fixedAt("6.6.55"), { version: "6.6.55", status: "affected", lessThanOrEqual: "6.6.55", versionType: "semver" }],
   [fixedAt("6.6.55", "unknown")],
   [fixedAt("6.6.55", "unaffected"), { version: "6.6.40", status: "affected" }],
+  // Bounds equal by comparison but not by text (review r2 T1).
+  [{ version: "4.1.13", status: "affected", lessThan: "4.1.13.0", versionType: "semver" }],
+  [{ version: "4.1.13.0", status: "affected", lessThan: "4.1.13", versionType: "semver" }],
 ];
 const NV12_HAND: DiffRecord[] = NV12_VERSIONS.flatMap((versions) =>
   [undefined, "unknown", "unaffected", "affected"].flatMap((d) => [true, false].map((byVendor) => rec([ubnt(versions, d)], byVendor))),
