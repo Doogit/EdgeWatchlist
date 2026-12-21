@@ -43,9 +43,9 @@ CVE-2025-13937	watchguard	fireware-os	12.10.0	affected	unverified	version patter
 CVE-2025-13937	watchguard	fireware-os	12.11.5	not_affected	unverified	version pattern not set
 CVE-2025-20146	cisco	cisco-ios-xr-software	24.2.2	affected	unverified	version pattern not set
 CVE-2025-20146	cisco	cisco-ios-xr-software	7.10.2	affected	unverified	version pattern not set
-CVE-2025-23091	ubiquiti	cloud-gateways	4.0.20	affected	unverified	could not evaluate: unparsed "4.1.13 .. 4.1.13"
-CVE-2025-23091	ubiquiti	dream-machines	4.0.21	affected	unverified	could not evaluate: unparsed "4.1.13 .. 4.1.13"
-CVE-2025-23091	ubiquiti	dream-machines	4.1.13	not_affected	unverified	could not evaluate: unparsed "4.1.13 .. 4.1.13"
+CVE-2025-23091	ubiquiti	cloud-gateways	4.0.20	affected	affected	< 4.1.13
+CVE-2025-23091	ubiquiti	dream-machines	4.0.21	affected	affected	< 4.1.13
+CVE-2025-23091	ubiquiti	dream-machines	4.1.13	not_affected	unverified	could not evaluate: >= 4.1.13
 CVE-2025-29871	qnap	file-station-5	5.5.0.0	affected	affected	>= 5.5 and < 5.5.6.4847
 CVE-2025-29871	qnap	file-station-5	5.5.6.4847	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2025-30264	qnap	qts	QTS 5.2.0.2851 build 20240808	affected	affected	>= 5.2 and < 5.2.5.3145 build 20250526

@@ -253,6 +253,8 @@ Evaluation (D-26, 2026-12-18; no re-normalisation): a rule with status `unaffect
 
 `NORMALIZER_VERSION` "11" (D-26, 2026-12-20): an `unknown` single point (`8.4 .. <= 8.4`) with one or two numeric parts opens the open head under the same conditions as an `unknown` exact of one or two parts (default `unaffected`, or an every-version `unaffected` row on its platform), so versions above it that no other rule decides are `unverified`, not `not_affected`. A single point with three or more parts is read as written. The safe-version table reads stored rules, so a train with a new head may move from `clear_from` to `unparsed`.
 
+`NORMALIZER_VERSION` "12" (D-26, 2026-12-21): for Ubiquiti only, an `affected` range whose lower bound equals its exclusive upper bound (`6.6.55 .. < 6.6.55`, X above 0, no wildcard lower bound) is read as `affected` `< X` plus `unknown` from X with no end (parser `ubiquiti:fixed-at`), not as `unparsed`: most such records do not say that X is the fix. Versions below X are `affected`, and X and above are `unverified` under every default. Other vendors, and `unaffected` or `unknown` equal-bound ranges, stay `unparsed`. In the safe-version table, trains below X are `no_fix` and X's train and above stay `unparsed`.
+
 ### Matcher changes owed
 
 None of these are built. Each needs fixtures and a `normalizer_version` bump.
