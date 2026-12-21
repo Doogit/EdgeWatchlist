@@ -546,6 +546,28 @@ test("CM36 R4-N1 the default-move skip reads the rules, not the fetched has_unpa
   assert.deepEqual(moveRows(r), [["verdict-clear", undefined, "affected", "not_listed"]]);
 });
 
+// Review round 5 (R5-*). Inputs from the reviewer's probes; each asserts ok:false within 10x a 200 ms cap.
+const stopsFast = (o: DiffState, n: DiffState) => {
+  const t = performance.now();
+  const r = run(o, n, {}, { ...LIMITS, maxMs: 200 });
+  const wall = performance.now() - t;
+  assert.equal(r.ok, false);
+  assert.ok(wall < 2000, `stopped after ${Math.round(wall)} ms, more than 10x the 200 ms cap`);
+};
+
+test("CM37 R5-M1 the caps hold while the key set is built (one unmapped row with 50,000 CVEs, 48 products)", () => {
+  const cves = Array.from({ length: 50_000 }, (_, i) => `CVE-2026-${String(10_000 + i)}`);
+  const catalog = Array.from({ length: 48 }, (_, i) => meta({ slug: `acme-p${i}` }));
+  const s = state({ cves: [], unmapped: [{ product_raw: "Acme Thing", cves }], catalog });
+  stopsFast(s, s);
+});
+
+test("CM38 R5-M1 the caps hold in the safe-versions loop (20,000 rows, 20,000 catalog products)", () => {
+  const catalog = Array.from({ length: 20_000 }, (_, i) => meta({ slug: `acme-p${i}` }));
+  const rows = Array.from({ length: 20_000 }, (_, i): SafeVersionRow => ({ product: `other-${i}`, train: "7", lowest_clear: "7.0.1", lowest_clear_kind: "first_fixed" }));
+  stopsFast(state({ catalog }), state({ catalog, safeVersions: rows }));
+});
+
 // Last: before the fix this input exhausts the heap and ends the process.
 test("CM31 R2-M1 a 40 KB bound returns ok fast", () => {
   const big = Array(20_000).fill("1").join(".");
