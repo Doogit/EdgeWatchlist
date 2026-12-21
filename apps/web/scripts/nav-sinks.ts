@@ -11,16 +11,19 @@ const SINKS: Record<string, RegExp> = {
   "location-ref": /\blocation\b/g,
   "open-call": /\bopen\b/g,
   // A link's URL or any part of it (`a.hostname=h` rewrites an existing link); `location.x=` is location-write.
-  "href-write": /\.\s*(?:href|host|hostname|search|pathname|protocol|port|hash|username|password|ping)\s*=(?!=)/g,
-  // Every quoted "href" (`Reflect.set(a,"href",u)`, `createAttribute("href")`) and every href key.
-  "href-prop": /["'`]href["'`]|\bhref\s*:/g,
+  // Plain, compound and logical assignment (`a.href+=x`, `a.search||=q`).
+  "href-write":
+    /\.\s*(?:href|host|hostname|search|pathname|protocol|port|hash|username|password|ping)\s*(?:\+|\|\||&&|\?\?)?=(?!=)/g,
+  // Every quoted "href" (`Reflect.set(a,"href",u)`, `createAttribute("href")`), every href key, and shorthand
+  // `{href}`.
+  "href-prop": /["'`]href["'`]|\bhref\s*:|[{,]\s*href\b(?=\s*[,}])/g,
   // Object keys for the other URL parts and form targets (`Object.assign(a,{search:q})`).
   "url-key": /["'`]?\b(?:host|hostname|search|pathname|protocol|port|hash|username|password|action|formAction|ping)["'`]?\s*:/g,
-  "src-write": /\.\s*(?:src|action|formAction)\s*=(?!=)/g,
+  "src-write": /\.\s*(?:src|action|formAction)\s*(?:\+|\|\||&&|\?\?)?=(?!=)/g,
   "attr-url": /setAttribute(?:NS)?\s*\(\s*(?:[^,()]*,\s*)?["'`](?:href|src|action|formaction|http-equiv)["'`]/gi,
   // Every setAttribute, so a name held in a variable (`e.setAttribute(n,u)`) still counts, and every attribute-node
-  // write (`a.attributes.href.value=u`, `setAttributeNode`, `setNamedItem`).
-  "attr-ns": /\bsetAttribute(?:NS|Node(?:NS)?)?\b|\bsetNamedItem(?:NS)?\b|\battributes\b/g,
+  // write (`a.attributes.href.value=u`, `a.getAttributeNode(n).value=u`, `setAttributeNode`, `setNamedItem`).
+  "attr-ns": /\b[gs]etAttributeNode(?:NS)?\b|\bsetAttribute(?:NS)?\b|\bsetNamedItem(?:NS)?\b|\battributes\b/g,
   // Every `.click` mention, so `HTMLAnchorElement.prototype.click.call(a)` still counts.
   click: /\.\s*click\b/g,
   "dispatch-event": /\bdispatchEvent\b/g,
@@ -51,11 +54,14 @@ export const ALLOWED: Record<string, number> = {
   "meta-refresh": 4,
   "src-write": 1, // React DOM: commits an <img> src prop the app renders.
   // The app's device-list download: an <a> with a same-origin blob: URL (check-page.tsx) (1); React Router setting
-  // pathname, search and hash on its own plain path objects while parsing and resolving route paths (15).
-  "href-write": 16,
-  // React Router's location objects ({pathname, search, hash}), React DOM's input type table (password, search), React's
-  // state-update queue and React Router's route, form and fetcher `action` fields, and packages/display's "user action
-  // needed" flag (condition.ts). None is set on an element or the page's location.
+  // pathname, search and hash on its own plain path objects while parsing and resolving route paths (11, including
+  // resolveTo's `pathname+="/"`), and on a URL object in its single-fetch `.data` URL builder, used only for fetches
+  // that CSP connect-src 'self' limits (5).
+  "href-write": 17,
+  // React Router's location objects ({pathname, search, hash}) and ternary reads of them (`f?f.pathname:"/"`), React
+  // DOM's input type table (password, search), React's state-update queue and React Router's route and fetcher `action`
+  // fields, React Router's <Form> action prop (the app does not use <Form>; CSP form-action 'none'), and
+  // packages/display's "user action needed" flag (condition.ts). None sets a link or the page's location.
   "url-key": 72,
   click: 1, // The same download link (.click()).
   // Every mention: React Router's history and router state (location objects, window.location reads, the two
