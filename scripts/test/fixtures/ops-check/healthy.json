@@ -13,5 +13,6 @@
   "oldest_held_at": null,
   "queue_depth": 0,
   "oldest_pending_at": null,
-  "stuck_running_jobs": 0
+  "stuck_running_jobs": 0,
+  "custom_login_roles": 0
 }

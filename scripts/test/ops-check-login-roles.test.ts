@@ -91,15 +91,14 @@ test("LR1 custom_login_roles >= 1 fails and writes custom-login-roles to failRul
   }
 });
 
-test("LR2 a 1.5 body omitting custom_login_roles skips during rollout", async () => {
+test("LR2 an older body omitting custom_login_roles fails too, with no skip (1.6 is live; a downgrade fails)", async () => {
   assert.ok(ops.RULES.some((rule) => rule.id === "custom-login-roles"), "rule exists");
-  const r = await run(body({ schema_version: "1.5", custom_login_roles: undefined }));
-  assert.equal(r.code, 0, r.log);
-  assert.ok(
-    r.lines.includes("NOTE custom-login-roles: skipped: ops-status 1.5 does not serve custom_login_roles (1.6 does)"),
-    r.log,
-  );
-  assert.equal(lineFor(r.lines, "FAIL ").length, 0, r.log);
+  for (const v of ["1.1", "1.5"]) {
+    const r = await run(body({ schema_version: v, custom_login_roles: undefined }));
+    assert.equal(r.code, 1, `v=${v}: ${r.log}`);
+    assert.equal(lineFor(r.lines, "FAIL custom-login-roles: ").length, 1, `v=${v}: ${r.log}`);
+    assert.ok(!r.lines.some((l) => l.startsWith("NOTE custom-login-roles: skipped")), `v=${v}: ${r.log}`);
+  }
 });
 
 test("LR3 a 1.6 or later body omitting custom_login_roles fails as not reported", async () => {
