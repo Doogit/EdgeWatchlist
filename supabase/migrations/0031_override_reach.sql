@@ -13,14 +13,15 @@
 --    vendor_id (an id, no free text), so ingest knows which vendor's CNA entry a row needs. "rev"
 --    is computed as before over the elements, so applying this changes rev once and a write in
 --    flight that read the old rev fails once with 40001 and is retried (as 0026 notes).
--- 2. ops.entry_attributed(): 0024's function, now also true for an override-only entry: product_raw
---    '' and a row of the same CVE and vendor that lists the entry's product. Its callers (the
---    resolve-at-write trigger, ops.alias_resolve_key and ops.alias_reconcile steps 1 to 3) then keep
---    its product and open no unmapped_product issue for it, as for a KEV-attributed entry. No new
---    column: the row itself is the marker, as in 0024. An entry with product_raw '' that no row
---    lists is unmapped as before.
+-- 2. ops.entry_attributed(): 0024's function, now also true for an override-only entry: vendor_raw
+--    and product_raw '' and a row of the same CVE and vendor that lists the entry's product. Its
+--    callers (the resolve-at-write trigger, ops.alias_resolve_key and ops.alias_reconcile steps 1 to
+--    3) then keep its product and open no unmapped_product issue for it, as for a KEV-attributed
+--    entry. No new column: the row itself is the marker, as in 0024. Any other entry with
+--    product_raw '' is unmapped as before.
 -- 3. product_aliases refuses a product_string whose alias key (ops.alias_key) is '', so no alias
 --    can ever match key '' (the lint already refuses one; this is the backstop seed_catalog lacks).
+--    The CHECK writes ops.alias_key's trim out, so service_role writes still work.
 -- Same signatures and grants; nothing new for anon or authenticated.
 
 -- ============================================================ catalog_kev
@@ -54,7 +55,7 @@ grant execute on function public.catalog_kev() to service_role;
 
 -- ============================================================ marker
 -- True when a kev_attributions row put this CNA entry on this product, or (0031) when it is an
--- override-only entry: no product string, and an unverified_overrides row of its CVE and vendor
+-- override-only entry: no vendor or product string, and an unverified_overrides row of its CVE and vendor
 -- lists its product. Plain SQL with qualified names and no settings, so the planner inlines it.
 create or replace function ops.entry_attributed(p_cve_id text, p_vendor_id bigint, p_vendor_raw text, p_product_raw text, p_product_id bigint)
 returns boolean
@@ -66,7 +67,7 @@ as $$
      where k.cve_id = p_cve_id and k.vendor_id = p_vendor_id
        and k.cna_vendor = p_vendor_raw and k.cna_product = p_product_raw
        and p_product_id = any (k.product_ids))
-  or (p_product_raw = '' and exists (                                         -- 0031
+  or (p_vendor_raw = '' and p_product_raw = '' and exists (                   -- 0031
     select 1 from public.unverified_overrides o
      where o.cve_id = p_cve_id and o.vendor_id = p_vendor_id
        and p_product_id = any (o.product_ids)))
@@ -74,7 +75,11 @@ $$;
 revoke all on function ops.entry_attributed(text, bigint, text, text, bigint) from public, anon, authenticated, service_role;
 
 -- ============================================================ product_aliases
--- Refuses a product string whose alias key is '' (ops.alias_key, 0011: immutable, trims spaces, tabs,
--- line breaks and other blank characters, then lowercases), the key an override-only entry has.
+-- Refuses a product string whose alias key is '' (ops.alias_key, 0011, trims spaces, tabs, line
+-- breaks and other blank characters, then lowercases), the key an override-only entry has. The
+-- trim is ops.alias_key's body written out, with the same characters as escapes, as 0011's index
+-- does: a CHECK is evaluated as the writing role (service_role), which may execute nothing in ops.
+-- Keep the character set identical to ops.alias_key's.
 alter table public.product_aliases
-  add constraint product_aliases_product_string_not_blank check (ops.alias_key(product_string) <> '');
+  add constraint product_aliases_product_string_not_blank check (pg_catalog.btrim(product_string,
+    E' \t\n\u000B\f\r\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF') <> '');
