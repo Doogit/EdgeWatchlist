@@ -86,7 +86,7 @@ test("P4 (-) the secondary button style exists, uses theme tokens and no green",
   assert.doesNotMatch(rule, /green|lime|#0f0|#00ff00|rgb\(\s*0\s*,\s*255/i);
 });
 
-test("P5 (+) the table date reads as a date and time in UTC and keeps the raw value in a time element", () => {
+test("P5 (+) the table date reads as a date and time in UTC and gives the time element an ISO datetime value", () => {
   const h = table([row()]);
   assert.match(h, /Table as of <time[^>]*datetime="2026-12-02T12:00:00\.000Z"[^>]*>2026-12-02 12:00 UTC<\/time>;/i);
   assert.doesNotMatch(visible(h), /2026-12-02T12:00:00Z/);
