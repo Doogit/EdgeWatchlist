@@ -65,6 +65,13 @@ test("(+/-) CVE-2024-22054 UniFi Access Points 6.6.55 .. < 6.6.55: affected < 6.
   assert.equal(verdictOf(AP, "7.0.1"), "unverified");
   assert.equal(verdictOf(EXPRESS, "3.2.4"), "affected");
   assert.equal(verdictOf(EXPRESS, "3.2.5"), "unverified");
+  // Bounds equal by comparison but not by text take the same reading (review r1).
+  for (const [lo, hi] of [["4.1.13", "4.1.13.0"], ["4.1.13.0", "4.1.13"]]) {
+    const s = ui("UDM", [{ version: lo, status: "affected", lessThan: hi }]);
+    assert.deepEqual(normalizeEntry(s).rules.map((r) => [r.parser, r.status]), [["ubiquiti:fixed-at", "affected"], ["ubiquiti:fixed-at", "unknown"]], `${lo} .. < ${hi}`);
+    assert.equal(verdictOf(s, "4.1.12"), "affected");
+    assert.equal(verdictOf(s, "4.1.13"), "unverified");
+  }
 });
 
 test("(+) CVE-2026-22557 three trains: the affected ranges union to < 10.2.97 (over-reports, never clears)", () => {
