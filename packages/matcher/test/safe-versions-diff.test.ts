@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { normalizeEntry } from "../src/normalize.ts";
 import { profileFor } from "../src/profiles.ts";
-import { buildSafeVersionTable as buildNew, ruleCauseCallCount } from "../src/safe-versions.ts";
+import { buildSafeVersionTable as buildNew, MAX_SAFE_VERSION_RULES, overBudgetBuildCount, ruleCauseCallCount } from "../src/safe-versions.ts";
 import type { SafeVersionInput, SafeVersionRow } from "../src/safe-versions.ts";
 import type { CnaAffected, NormalizedEntry, Rule, Status } from "../src/types.ts";
 import { buildSafeVersionTable as buildOld } from "./fixtures/sv-matcher/safe-versions.ts";
@@ -57,7 +57,21 @@ function same(
   maxRise?: (train: string) => number,
 ): SafeVersionRow[] {
   const old = run(buildOld, inp);
+  const budgetBefore = overBudgetBuildCount();
   const now = run(buildNew, inp);
+  // Over the rule cap, or over the check() work budget (the build reports it), rows take the capped shape.
+  if (ruleCount(inp) > MAX_SAFE_VERSION_RULES || overBudgetBuildCount() > budgetBefore) return capped(inp, label, old, now);
+  // A range rule whose prefix or softPrefix is not a string threw in the baseline; it now gives unparsed for every
+  // train of its CVE, so every row is unparsed (or unmapped / pattern_not_set).
+  const badPrefix = inp.cves.some(
+    (c) =>
+      Array.isArray(c.entries) &&
+      c.entries.some((e) => Array.isArray(e?.rules) && e.rules.some((x) => [x?.prefix, x?.softPrefix].some((p) => p !== undefined && typeof p !== "string"))),
+  );
+  if ("error" in old && !("error" in now) && badPrefix) {
+    for (const r of now.rows) assert.deepEqual([r.status, r.lowest_clear], [keepOf(inp), null], `${label}: train ${r.train} (baseline threw)`);
+    return [];
+  }
   if ("error" in old || "error" in now) {
     assert.deepEqual(now, old, `${label}: thrown error differs`);
     return [];
@@ -87,6 +101,36 @@ function same(
       assert.ok(cves >= oldCves && cves - oldCves <= withUnaffected, `${at}: cves ${oldCves} to ${cves}, ${withUnaffected} CVEs with an unaffected or empty rule`);
     assert.equal(cves + not_listed, oldCves + oldNotListed, `${at}: cves + not_listed`);
   }
+  return old.rows;
+}
+
+// The rule cap (MAX_SAFE_VERSION_RULES): over it, a row may only move to unparsed with no version (unmapped and
+// pattern_not_set stay), with cves every CVE of the input and not_listed 0. Every other field stays identical, and the
+// trains are the same. A baseline that threw (a non-string prefix) may now give rows, all of that kind.
+// `capMoves` tallies baseline status -> new status over every capped row compared, so a run shows the check reached it.
+const capMoves = new Map<string, number>();
+const keepOf = (inp: SafeVersionInput): SafeVersionRow["status"] =>
+  inp.unmappedCount !== 0 ? "unmapped" : typeof inp.product.versionPattern !== "string" || inp.product.versionPattern === "" ? "pattern_not_set" : "unparsed";
+const ruleCount = (inp: SafeVersionInput): number =>
+  inp.cves.reduce((n, c) => n + (Array.isArray(c.entries) ? c.entries : [undefined]).reduce((m, e) => m + (Array.isArray(e?.rules) ? e.rules.length : 1), 0), 0);
+function capped(inp: SafeVersionInput, label: string, old: Outcome, now: Outcome): SafeVersionRow[] {
+  assert.ok(!("error" in now), `${label}: over the cap the build threw ${"error" in now ? now.error : ""}`);
+  const keep = keepOf(inp);
+  if ("error" in old) {
+    for (const r of now.rows) assert.equal(r.status, keep, `${label}: train ${r.train}`);
+    capMoves.set(`error -> ${keep}`, (capMoves.get(`error -> ${keep}`) ?? 0) + now.rows.length);
+    return [];
+  }
+  assert.deepEqual(
+    now.rows.map((r) => r.train),
+    old.rows.map((r) => r.train),
+    `${label}: trains`,
+  );
+  old.rows.forEach((r, i) => {
+    const want: SafeVersionRow = { ...r, lowest_clear: null, lowest_clear_kind: null, status: keep, cves: inp.cves.length, not_listed: 0 };
+    assert.equal(JSON.stringify(now.rows[i]), JSON.stringify(want), `${label}: capped row ${i} (train ${r.train})`);
+    capMoves.set(`${r.status} -> ${keep}`, (capMoves.get(`${r.status} -> ${keep}`) ?? 0) + 1);
+  });
   return old.rows;
 }
 
@@ -514,23 +558,40 @@ test("(-) a range and an exact with the same bound string in one CVE: the range 
 
 // ------------------------------------------------------------------ work bound (no timer)
 
-test("(+) SV-work: 60 trains x 25,000 exact rules over 600 values runs the per-rule check per distinct value and train, not per rule", () => {
+// At the rule cap (300 rules; over it no rule is examined per train, see safe-versions-cap.test.ts). The cap limits
+// this input to 300 rules, so the bound (trains x distinct) sits about 3x below trains x rules, not 40x as before the
+// cap: a partial regression to per-rule work could pass. Accepted; the second-build check below still holds.
+test("(+) SV-work: 30 trains x 300 exact rules over 30 values runs the per-rule check per distinct value and train, not per rule", () => {
   const r = prng(4242);
-  const trains = Array.from({ length: 60 }, (_, i) => `${16 + Math.floor(i / 20)}.${i % 20}`);
-  const values = Array.from({ length: 600 }, (_, i) => `${trains[i % 60]}.${Math.floor(i / 60) + 1}${pick(r, ["", "a", "s"])}`);
-  const cves = Array.from({ length: 125 }, () => [entry("Cisco", Array.from({ length: 200 }, () => ex(pick(r, values), pick(r, STATUS_MIX))), "unknown")]);
+  const trains = Array.from({ length: 30 }, (_, i) => `${16 + Math.floor(i / 20)}.${i % 20}`);
+  const values = trains.map((t) => `${t}.1${pick(r, ["", "a", "s"])}`);
+  const cves = Array.from({ length: 6 }, () => [entry("Cisco", Array.from({ length: 50 }, () => ex(pick(r, values), pick(r, STATUS_MIX))), "unknown")]);
+  assert.equal(cves.flat().reduce((n, e) => n + e.rules.length, 0), MAX_SAFE_VERSION_RULES);
   const inp = input({ id: "ios-xe", vendor: "Cisco", versionPattern: null }, cves, { unmappedCount: 9 });
   const distinct = new Set(cves.flat().flatMap((e) => e.rules.map((x) => `${x.status}\0${x.value}`))).size;
   const before = ruleCauseCallCount();
   const rows = buildNew(inp);
   const calls = ruleCauseCallCount() - before;
-  assert.equal(rows.length, 60);
+  assert.equal(rows.length, 30);
   // The counter bounds only ruleCause calls. It does not see work done before the cache lookup (a key or unread()
   // computed ahead of the lookup would not show), nor the per-entry `stated` scan, which is still trains x rules.
   const bound = rows.length * distinct;
-  assert.ok(calls <= bound, `ruleCause ran ${calls} times; bound trains x distinct (status, value) = ${bound}; trains x rules = ${rows.length * 25_000}`);
+  assert.ok(calls <= bound, `ruleCause ran ${calls} times; bound trains x distinct (status, value) = ${bound}; trains x rules = ${rows.length * 300}`);
   // The cache lives for one build: a second build of the same input does the same work, and gives the same rows.
   const again = ruleCauseCallCount();
   assert.deepEqual(buildNew(inp), rows);
   assert.equal(ruleCauseCallCount() - again, calls, "a second build does the same work (nothing kept across builds)");
+});
+
+// The tests above add the over-cap inputs they compared to `capMoves`. This test also compares its own over-cap input
+// (fixes in trains 7.2 and 7.0, which the baseline gives clear_from, and padding exacts it gives enumerated_only), so
+// it passes when run alone, and shows the clear_from -> unparsed move the cap exists to cause.
+test("(+) SVD-cap: the differential reached inputs over the rule cap, and their rows moved only to unparsed, unmapped or pattern_not_set", (t) => {
+  const pad = Array.from({ length: MAX_SAFE_VERSION_RULES }, (_, i) => ex(`6.${Math.floor(i / 90)}.${i % 90}`));
+  const rows = same(input(FORTIOS, [[entry("Fortinet", [lt("7.2.0", "7.2.5")])], [entry("Fortinet", [lt("7.0.0", "7.0.9", "affected", { hiInclusive: true })])], [entry("Fortinet", pad)]]), "SVD-cap own input");
+  assert.equal(rows.find((r) => r.train === "7.2")?.status, "clear_from", "baseline 7.2");
+  t.diagnostic(`capped rows, baseline -> now: ${JSON.stringify(Object.fromEntries(capMoves))}`);
+  assert.ok((capMoves.get("clear_from -> unparsed") ?? 0) > 0, JSON.stringify(Object.fromEntries(capMoves)));
+  assert.ok(capMoves.size > 1, JSON.stringify(Object.fromEntries(capMoves)));
+  for (const k of capMoves.keys()) assert.match(k, / -> (unparsed|unmapped|pattern_not_set)$/);
 });
