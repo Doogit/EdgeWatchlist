@@ -2,7 +2,7 @@
 
 Question: some CVE records name products in their description that have no `affected[]` entry, so those products get no versions and end up `not_listed` or held `unverified`. How big is this gap, and can a second structured source give accurate verdicts for those products?
 
-Method: three agents, working separately. One measured the corpus, one surveyed vendor advisory feeds, and one fresh verifier re-fetched a sample of both. No hosted database queries were run. Sources were accessed 2026-12-20/21.
+Method: a measurement of the corpus, a survey of vendor advisory feeds, and an independent re-fetch of a sample of both. No hosted database queries were run. Sources were accessed 2026-12-20/21.
 
 ## 1. Size of the gap
 
@@ -16,9 +16,9 @@ Flagging rule:
 
 Results:
 - **Flagged:** 84 CVEs (3.1%). By vendor: Cisco 31, Fortinet 39, QNAP 6, Ubiquiti 5, pfSense 3, SonicWall 0, WatchGuard 0.
-- **Hand labels on all 84 (one rater):** 49 true gaps, 6 alias gaps, 29 false positives.
+- **Labels on all 84:** 49 true gaps, 6 alias gaps, 29 false positives.
   - The false positives are incidental mentions: peers, managers, platform context.
-  - The verifier disputed 2 to 4 labels. The QNAP "Network & Virtual Switch" cases are a component whose fixes are the existing QTS builds, so they are not gaps.
+  - The re-check disputed 2 to 4 labels. The QNAP "Network & Virtual Switch" cases are a component whose fixes are the existing QTS builds, so they are not gaps.
   - The flagger also missed 5 true gaps: CVE-2017-6736, -6740, -6743, -6744 ("Cisco IOS and IOS XE Software", entries for IOS only) and CVE-2024-20370 (FXOS).
 - **Corrected count:** about 50 true gaps, roughly 2% of the corpus. The flag's precision is about 55%, so it finds candidates. It cannot decide a verdict.
 - **Where the gap sits:**
@@ -53,7 +53,7 @@ Tests on the known gap CVEs:
   - Both documents are v1.0 from 2024-04-17 and have never been revised.
   - 10 of the CVE record's 20 SD-WAN versions are missing from the IOS XE list.
 - **CVE-2025-20364 and -20365:** one product with no versions. The fixed table is prose keyed by controller train. No usable data.
-- **CVE-2024-20385:** APIC and Nexus Dashboard are named only as certificate peers; NDO is the affected product. The description named the other products only as peers, so mapping by product name would have been wrong here.
+- **CVE-2024-20385:** APIC and Nexus Dashboard are named only as certificate peers; NDO is the affected product, so mapping by product name would have been wrong here.
 - **CVE-2024-50387:** QNAP gives only SMB Service versions. "Several QNAP operating system versions" is stock wording. No OS versions exist anywhere.
 
 ## 3. Conclusions
@@ -78,4 +78,4 @@ Tests on the known gap CVEs:
 - **Third-party contact (owner):** asking the CNAs (Cisco, Fortinet) to add the missing `affected[]` entries. This fixes the source for every consumer.
 - **Not owner-only:** the #225 multi-product mapping for the alias gaps, and a panel design for the description-range rows, which would be built only if (a) is approved.
 
-Working files (scripts, flagged list, notes) were kept in the session scratchpad and are not in the repo. The method above is enough to reproduce the counts from the published files and cvelistV5.
+Working files are not in the repo. The method above is enough to reproduce the counts from the published files and cvelistV5.
