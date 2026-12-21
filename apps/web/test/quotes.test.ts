@@ -36,7 +36,7 @@ test("q2 (+) empty workarounds: exactly the no-workaround line and the advisory 
 
 test("q3 (-) texts not available: no no-workaround line, no quote blocks", async () => {
   assert.ok(block(await render(textsOf(entry({ workarounds: ["w"] }))), "workarounds"), "control: a readable entry shows its block");
-  for (const texts of [undefined, textsOf(entry({ id: "CVE-2026-100000" })), textsOf(entry({ truncated: "yes" })), { schema_version: "1.0", cves: "x" }]) {
+  for (const texts of [undefined, textsOf(entry({ id: "CVE-2026-100000" })), textsOf(entry({ truncated: "yes" })), textsOf(entry({ workarounds: ["a"] }), entry({ workarounds: ["b"] })), { schema_version: "1.0", cves: "x" }]) {
     const html = await render(texts);
     assert.doesNotMatch(html, /lists no workaround/);
     for (const n of ["workarounds", "solutions", "configurations"]) assert.equal(block(html, n), null, n);
@@ -51,7 +51,7 @@ test("q4 (+) solutions are quoted verbatim with the vendor-solution label; empty
   assert.equal(block(await render(textsOf(entry())), "solutions"), null);
 });
 
-test("q5 (-) a configuration is quoted under 'the verdict assumes this applies to you'", async () => {
+test("q5 (+) a configuration is quoted under 'the verdict assumes this applies to you'", async () => {
   const html = await render(textsOf(entry({ configurations: [PAN] })));
   const s = block(html, "configurations") ?? "";
   assert.ok(s.includes(PAN));
@@ -109,16 +109,48 @@ test("q9 (-) the quote wraps long text and scrolls within its block", async () =
   }
 });
 
-test("q10 (-) a list that is not an array of strings: no blocks and no no-workaround line", async () => {
+test("q10 (-) an unreadable list shows 'not available' with the advisory link in its own block; readable lists still show", async () => {
   assert.ok(block(await render(textsOf(entry({ solutions: ["s"], workarounds: ["w"] }))), "solutions"), "control: valid lists show their blocks");
-  for (const over of [{ workarounds: [1] }, { workarounds: "x" }, { solutions: [null] }, { configurations: { a: "b" } }, { workarounds: Array(11).fill("w") }]) {
-    const html = await render(textsOf(entry({ solutions: ["s"], ...over })));
-    assert.doesNotMatch(html, /lists no workaround/, JSON.stringify(over));
-    for (const n of ["workarounds", "solutions", "configurations"]) assert.equal(block(html, n), null, `${JSON.stringify(over)} ${n}`);
+  const heading = { workarounds: "Vendor workaround text", solutions: "Vendor solution text", configurations: "Vendor configuration text" };
+  const cases: [string, Record<string, unknown>][] = [
+    ["workarounds", { workarounds: [1] }],
+    ["workarounds", { workarounds: "x" }],
+    ["solutions", { solutions: [null] }],
+    ["configurations", { configurations: { a: "b" } }],
+    ["workarounds", { workarounds: Array(11).fill("w") }],
+    ["workarounds", { workarounds: ["x".repeat(4097)] }],
+  ];
+  for (const [bad, over] of cases) {
+    const html = await render(textsOf(entry({ solutions: ["s"], configurations: ["c"], ...over })));
+    const label = JSON.stringify(over).slice(0, 40);
+    const s = block(html, bad) ?? "";
+    assert.ok(textOf(s).includes(`${heading[bad as keyof typeof heading]} not available. Check the vendor advisory.`), `${label}: ${textOf(s)}`);
+    assert.ok(hasLink(s), `${label}: advisory anchor`);
+    if (bad === "workarounds") assert.doesNotMatch(html, /lists no workaround/, label);
+    for (const n of ["solutions", "configurations"]) if (n !== bad) assert.ok((block(html, n) ?? "").includes(n === "solutions" ? ">s<" : ">c<") || textOf(block(html, n) ?? "").length > 0, `${label}: ${n} still shown`);
   }
+  const html = await render(textsOf(entry({ workarounds: [1], solutions: ["Upgrade."] })));
+  assert.ok(textOf(block(html, "solutions") ?? "").includes("Upgrade."), "readable solutions still quoted");
 });
 
-test("q11 (+) an unknown ID shows no quote blocks", async () => {
+test("q12 (-) an empty but truncated workarounds list says truncated with the link, not 'lists no workaround'", async () => {
+  for (const over of [{ truncated: true, truncated_fields: ["workarounds"] }, { truncated: true }]) {
+    const html = await render(textsOf(entry(over)));
+    const s = block(html, "workarounds") ?? "";
+    assert.match(textOf(s), /truncated/, JSON.stringify(over));
+    assert.ok(hasLink(s), "advisory anchor");
+    assert.doesNotMatch(html, /lists no workaround/, JSON.stringify(over));
+  }
+  const other = await render(textsOf(entry({ truncated: true, truncated_fields: ["solutions"] })));
+  assert.ok(textOf(block(other, "workarounds") ?? "").includes(NO_WORKAROUND), "another field cut: workarounds still none");
+});
+
+test("q13 (+) a quote block can be scrolled by keyboard and has a name", async () => {
+  const html = await render(textsOf(entry({ workarounds: ["w"] })));
+  assert.match(block(html, "workarounds") ?? "", /<blockquote[^>]*tabindex="0"[^>]*aria-label="Vendor workaround text"|<blockquote[^>]*aria-label="Vendor workaround text"[^>]*tabindex="0"/);
+});
+
+test("q11 (-) an unknown ID shows no quote blocks", async () => {
   assert.ok(block(await render(textsOf(entry({ workarounds: ["w"] }))), "workarounds"), "control: a found CVE shows its block");
   const html = await renderCve(corpusSync([ID], { texts: textsOf(entry({ id: "CVE-2030-0001", workarounds: ["w"] })) } as never), "/cve/CVE-2030-0001");
   assert.equal(block(html, "workarounds"), null);
