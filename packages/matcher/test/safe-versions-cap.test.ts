@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeEntry } from "../src/normalize.ts";
 import { profileFor } from "../src/profiles.ts";
-import { buildSafeVersionTable, ruleCauseCallCount } from "../src/safe-versions.ts";
+import { buildSafeVersionTable, checkWorkCount, MAX_SAFE_VERSION_WORK, overBudgetBuildCount, ruleCauseCallCount } from "../src/safe-versions.ts";
 import type { SafeVersionInput, SafeVersionRow } from "../src/safe-versions.ts";
 import type { CnaVersion, NormalizedEntry, Rule } from "../src/types.ts";
 
@@ -125,6 +125,26 @@ test("(+) work budget: 300 rules in one train, with 0 or 3 qualifiers, give the 
       `q=${q}`,
     );
   }
+});
+
+test("(+) work budget: qualifiers alone push a build over it (C4 shape); under it the work is counted and the row keeps its version", () => {
+  // 35 CVEs (70 rules) in one train: without qualifiers the check is under the budget; with 3 qualifiers the
+  // qualifier probes (3 + 2) multiply the same check past it. Dropping that factor from the cost would fail this.
+  const work0 = checkWorkCount();
+  const over0 = overBudgetBuildCount();
+  const plain = buildSafeVersionTable(fortios(0, { cves: inTrain("7.2", 35) }));
+  const plainWork = checkWorkCount() - work0;
+  assert.deepEqual([row(plain, "7.2").status, row(plain, "7.2").lowest_clear], ["clear_from", "7.2.5"]);
+  assert.ok(plainWork > 0 && plainWork <= MAX_SAFE_VERSION_WORK, `work ${plainWork}`);
+  assert.equal(overBudgetBuildCount() - over0, 0);
+  const work1 = checkWorkCount();
+  const qualified = buildSafeVersionTable(fortios(0, { cves: inTrain("7.2", 35, 3) }));
+  assert.equal(overBudgetBuildCount() - over0, 1);
+  assert.equal(checkWorkCount() - work1, 0, "the over-budget check runs no evaluate loop");
+  assert.deepEqual(
+    qualified.map((r) => [r.train, r.status, r.lowest_clear, r.lowest_clear_kind, r.cves, r.not_listed]),
+    [["7.2", "unparsed", null, null, 35, 0]],
+  );
 });
 
 test("(+) work budget: a train checked before the budget runs out is capped too, so rows do not depend on train order", () => {
