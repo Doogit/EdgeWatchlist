@@ -55,7 +55,7 @@ test("P1 (+) the hero is the fixed heading, and the old title is gone", () => {
   const h = home();
   assert.match(h, /<h1[^>]*>Which CVEs apply to the exact version you run\.<\/h1>/);
   assert.doesNotMatch(h, /<h1[^>]*>Edge Watchlist<\/h1>/);
-  assert.match(visible(h), /Your device list stays in this browser/);
+  assert.doesNotMatch(visible(h), /device list/);
 });
 
 test("P2 (-) the hero, navigation, title and CLI line use none of the banned words", () => {
@@ -74,6 +74,8 @@ test("P3 (+) the CLI download is a secondary-button link to the releases page, a
   const link = /<a\b[^>]*href="([^"]*)"[^>]*>/.exec(h.slice(h.indexOf("safe-table-region")));
   assert.equal(link?.[1], RELEASES, h);
   assert.match(link?.[0] ?? "", /class="[^"]*\bbutton-secondary\b/);
+  assert.match(visible(h), /CLI releases on GitHub/);
+  assert.doesNotMatch(visible(h), /Download the CLI/);
   assert.match(visible(h), /The CLI runs offline for lists of devices/);
 });
 
@@ -86,7 +88,7 @@ test("P4 (-) the secondary button style exists, uses theme tokens and no green",
 
 test("P5 (+) the table date reads as a date and time in UTC and keeps the raw value in a time element", () => {
   const h = table([row()]);
-  assert.match(h, /Table as of <time[^>]*datetime="2026-12-02T12:00:00Z"[^>]*>2026-12-02 12:00 UTC<\/time>;/i);
+  assert.match(h, /Table as of <time[^>]*datetime="2026-12-02T12:00:00\.000Z"[^>]*>2026-12-02 12:00 UTC<\/time>;/i);
   assert.doesNotMatch(visible(h), /2026-12-02T12:00:00Z/);
 });
 
@@ -103,5 +105,6 @@ test("P7 (+) only a cause sentence gets the body font; a version keeps the reado
   assert.equal(cells.length, 2);
   assert.doesNotMatch(cells[0], /class="[^"]*\bcause\b/);
   assert.match(cells[1], /class="[^"]*\bcause\b/);
-  assert.match(read("../src/styles.css"), /\.safe-table td\.cause\s*\{[^}]*font-family:\s*var\(--sans\)/);
+  assert.match(read("../src/styles.css"), /\.safe-table td\.cause:nth-child\(3\)\s*\{[^}]*font-family:\s*var\(--sans\)/);
+  assert.match(read("../src/styles.css"), /\.safe-table td::before\s*\{[^}]*font-family:\s*var\(--sans\)/);
 });

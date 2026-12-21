@@ -73,7 +73,7 @@ test("T3 (-) a malformed table file is a failure with retry, never an empty tabl
 test("T4 (+) the data date is shown above the table", () => {
   const h = html(table([row()]));
   const date = h.indexOf("Table as of ");
-  assert.match(h, /<time[^>]*datetime="2026-12-02T12:00:00Z"/i);
+  assert.match(h, /<time[^>]*datetime="2026-12-02T12:00:00\.000Z"/i);
   assert.ok(date >= 0, h);
   assert.ok(date < h.indexOf("<table"));
   assert.match(h, /CVEs published since 2024-01-01, plus KEV/);

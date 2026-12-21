@@ -805,6 +805,7 @@ test("F1 (-) every href links.tsx emits passes the CLI link rule or is the CVE f
   const cves = urls.map((url) => ({ references: [{ url, name: "n", tags: ["vendor-advisory"] }] }));
   const h = createElement;
   const trees = [
+    h(links.ReleasesLink),
     ...urls.map((url) => h(links.FetchedUrl, { url, label: "x" })),
     ...ids.flatMap((id) => [h(links.NvdLink, { id }), h(links.CveOrgLink, { id }), h(links.CveLink, { id })]),
     ...ids.flatMap((id) => [null, ...cves].map((cve) => h(links.AdvisoryLink, { id, cve }))),
