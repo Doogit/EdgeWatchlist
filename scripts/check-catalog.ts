@@ -97,6 +97,9 @@ export function backtrackChoices(src: string): number {
 }
 
 // Collects shape issues for one file; returns issue messages.
+const QUOTED_EVIDENCE_FROM = "2026-12-22";
+const hasQuotedPhrase = (s: string): boolean => s.match(/"[^"]*"/g)?.some((q) => q.replace(/[\s"]/g, "").length >= 3) ?? false;
+
 function checkShape(j: unknown, todayUtc: string): string[] {
   const out: string[] = [];
   const unknownKeys = (o: Obj, allowed: string[], path: string) => {
@@ -192,6 +195,11 @@ function checkShape(j: unknown, todayUtc: string): string[] {
         str(r, "reason", rp);
         str(r, "evidence", rp);
         if (!isDate(r.reviewed)) out.push(`${rp}.reviewed: must be a YYYY-MM-DD date`);
+        // Item 15 PR 4: a row reviewed on or after 2026-12-22 quotes the description text it rests on: evidence holds a
+        // straight double-quoted phrase with at least 3 non-space characters inside. Earlier rows predate the rule and are not held to it. The lint checks the form; the phrase itself is checked
+        // against the CVE description in the row's own PR.
+        if (isDate(r.reviewed) && r.reviewed >= QUOTED_EVIDENCE_FROM && typeof r.evidence === "string" && !hasQuotedPhrase(r.evidence))
+          out.push(`${rp}.evidence: rows reviewed on or after ${QUOTED_EVIDENCE_FROM} must quote the description text in a double-quoted phrase ("...", 3 or more non-space characters)`);
       });
   }
 
