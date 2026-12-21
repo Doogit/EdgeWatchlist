@@ -48,7 +48,7 @@ function eolCell(v: unknown, today: string): { eol: string; stale: boolean } {
   const row = eolRow(v);
   const d = eolDisplay(row, today);
   if (d.status === "supported" && row) return { eol: `Vendor lists as supported (as of ${show(row.as_of)})`, stale: d.stale };
-  if (d.status === "end_of_life") return { eol: row && isDate(row.eol_date) ? `End of life (${row.eol_date})` : "End of life", stale: d.stale };
+  if (d.status === "end_of_life") return { eol: row && isDate(row.eol_date) ? `End of life (${show(row.eol_date)})` : "End of life", stale: d.stale };
   return { eol: "Unknown", stale: d.stale };
 }
 
