@@ -1128,6 +1128,11 @@
      "source": "cna",
      "vendor": "Ubiquiti",
      "product": "UniFi UAP Firmware"
+    },
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti",
+     "product": "UniFi UAP-AC Firmware"
     }
    ],
    "cpe": [],
@@ -1362,6 +1367,36 @@
      "eol_date": null,
      "source_url": null,
      "as_of": "2026-12-16"
+    }
+   ]
+  },
+  {
+   "slug": "unifi-gateways",
+   "name": "UniFi Gateways",
+   "kind": "firmware",
+   "reviewed": false,
+   "aliases": [
+    {
+     "source": "cna",
+     "vendor": "Ubiquiti Inc",
+     "product": "UniFi Gateways"
+    }
+   ],
+   "cpe": [],
+   "platforms": [],
+   "observed": {
+    "cves": 6,
+    "version_examples": [
+     "5.1.26"
+    ]
+   },
+   "trains": [
+    {
+     "train": "*",
+     "status": "unknown",
+     "eol_date": null,
+     "source_url": null,
+     "as_of": "2026-12-20"
     }
    ]
   }
