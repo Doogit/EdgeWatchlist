@@ -3,6 +3,7 @@
 // Zero vendored fixtures (D-72).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { normalizeEntry } from "../../packages/matcher/src/normalize.ts";
 import {
   type CatalogProductMeta,
   type DiffCve,
@@ -489,6 +490,41 @@ test("CM30 R2-M1 the time cap holds inside one key (thousands of rules, small ca
   assert.equal(r.ok, false);
   if (!r.ok) assert.match(r.reason, /time/i);
   assert.ok(wall < 2000, `stopped after ${Math.round(wall)} ms, more than 10x the 200 ms cap`);
+});
+
+// Review round 3 (R3-*). Inputs from the reviewer's probes.
+const kindFromTo = (r: ReturnType<typeof diffStates>) => moveRows(r).map((m) => [m[0], m[2], m[3]]);
+
+test("CM32 R3-S1 a rule change is seen when the pattern admits none of the bound spellings (QTS, real qnap rules)", () => {
+  const QTS = "^QTS 5\\.2\\.(?:0\\.(?:28[5-9]|29\\d)\\d|[1-9]\\d?\\.\\d{4})(?: build \\d{8})?$";
+  const qts = (lessThan: string) => {
+    const e = normalizeEntry({ vendor: "QNAP Systems Inc.", product: "QTS", defaultStatus: "unaffected", versions: [{ version: "5.2.0", lessThan, status: "affected", versionType: "custom" }] });
+    return one({ rules: e.rules as unknown as DiffRule[] }, [meta({ profile: "qnap", version_pattern: QTS })]);
+  };
+  for (const ex of [{}, { [K]: ["5.2.0", "4.3.4"] }] as VersionExamples[])
+    assert.deepEqual(kindFromTo(run(qts("5.2.4.3079 build 20250321"), qts("5.2.1.2930 build 20241025"), ex)), [["verdict-clear", "affected", "not_affected"]], JSON.stringify(ex));
+});
+
+test("CM33 R3-S2 a new lower bound clears versions below it under a pattern that rejects 0.0.0 (FortiPortal, ASA)", () => {
+  const FORTI = "^[vV]?(?:7\\.0\\.(?:\\d|1[0-4])|7\\.[24]\\.(?:\\d|[1-9]\\d))$";
+  const ASA = "^9\\.\\d{1,2}\\.\\d{1,2}(\\.\\d{1,3})?$";
+  const cases: Array<[string, string, string, VersionExamples]> = [
+    [FORTI, "7.2.0", "7.2.5", {}],
+    [FORTI, "7.2.0", "7.2.5", { [K]: ["7.2.1"] }],
+    [ASA, "9.18.0", "9.18.4", {}],
+  ];
+  for (const [pattern, lo, hi, ex] of cases) {
+    const at = (r: DiffRule) => one({ rules: [r] }, [meta({ version_pattern: pattern })]);
+    const r = run(at(rule({ lo: undefined, hi })), at(rule({ lo, hi })), ex);
+    assert.deepEqual(kindFromTo(r), [["verdict-clear", "affected", "not_affected"]], `${lo} ${JSON.stringify(ex)}`);
+  }
+});
+
+test("CM34 R3-N1 a default that leaves affected is not a move when the new entry is unreadable", () => {
+  const ok = rule({ status: "unaffected" });
+  const unparsed: DiffRule = { kind: "unparsed", status: "unknown", parser: "generic", raw: {} };
+  const r = run(one({ default_status: "affected", rules: [ok] }), one({ default_status: "unknown", rules: [ok, unparsed], has_unparsed: true }));
+  assert.deepEqual(moveRows(r), []);
 });
 
 // Last: before the fix this input exhausts the heap and ends the process.
