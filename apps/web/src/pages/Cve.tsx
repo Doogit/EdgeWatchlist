@@ -16,7 +16,8 @@ import { Condition } from "../templates/condition.tsx";
 import { escapeVisible, ROUTE_MAX } from "../templates/escape.ts";
 import { Fix } from "../templates/fix.tsx";
 import { type ExtraLink, Links, linkUrl, NvdLink } from "../templates/links.tsx";
-import { asEntry, fixLines, MAX_PROBE_WORK, probeWork, unreadableReason } from "../templates/rules.ts";
+import { Quotes, quotesInput } from "../templates/quotes/quotes.tsx";
+import { asEntry,fixLines, MAX_PROBE_WORK, probeWork, unreadableReason } from "../templates/rules.ts";
 import { Signals, type SignalsInput } from "../templates/signals.tsx";
 import { Title, withdrawnLine } from "../templates/title.tsx";
 import { VendorText, type VendorTextInput } from "../templates/vendor-text.tsx";
@@ -366,6 +367,7 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
             textEntry.truncated === true && (!Array.isArray(textEntry.truncated_fields) || textEntry.truncated_fields.includes("description")),
         }
       : null;
+  const quotesIn = isObj(textEntry) && textsEntryOk(textEntry) ? quotesInput(textEntry) : null;
 
   return (
     <>
@@ -393,7 +395,7 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
       <Signals input={signalsInput} dataDate={String(dataDate)} />
       <Condition cve={first ?? {}} />
       <VendorText id={id} cve={first} input={vendorTextInput} />
-      {/* U6.10's quote blocks mount here. */}
+      <Quotes id={id} cve={first} input={quotesIn} />
       <Links id={id} cve={first} extra={model.extra} />
     </>
   );
