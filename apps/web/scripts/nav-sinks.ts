@@ -55,12 +55,12 @@ export const ALLOWED: Record<string, number> = {
   "src-write": 1, // React DOM: commits an <img> src prop the app renders.
   // The app's device-list download: an <a> with a same-origin blob: URL (check-page.tsx) (1); React Router setting
   // pathname, search and hash on its own plain path objects while parsing and resolving route paths (11, including
-  // resolveTo's `pathname+="/"`), and on a URL object in its single-fetch `.data` URL builder, used only for fetches
-  // that CSP connect-src 'self' limits (5).
+  // resolveTo's `pathname+="/"`), and on a URL object in its single-fetch `.data` URL builder, used only for
+  // same-origin fetches and prefetch links, always built on window.location.origin (5).
   "href-write": 17,
   // React Router's location objects ({pathname, search, hash}) and ternary reads of them (`f?f.pathname:"/"`), React
   // DOM's input type table (password, search), React's state-update queue and React Router's route and fetcher `action`
-  // fields, React Router's <Form> action prop (the app does not use <Form>; CSP form-action 'none'), and
+  // fields, React Router's history update `action` (the navigation type: push, pop or replace), its <Form> action prop (the app does not use <Form>; CSP form-action 'none'), and
   // packages/display's "user action needed" flag (condition.ts). None sets a link or the page's location.
   "url-key": 72,
   click: 1, // The same download link (.click()).
