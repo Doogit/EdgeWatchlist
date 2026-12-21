@@ -129,7 +129,11 @@ const keyOf = (vendor: string, cve: string, product: string) => JSON.stringify([
 function view(state: DiffState): View {
   const meta = new Map(state.catalog.map((p) => [`${p.vendor}/${p.slug}`, p]));
   const products = new Map<string, string[]>();
-  for (const p of state.catalog) products.set(p.vendor, [...(products.get(p.vendor) ?? []), p.slug]);
+  for (const p of state.catalog) {
+    const list = products.get(p.vendor) ?? [];
+    products.set(p.vendor, list);
+    list.push(p.slug);
+  }
   const vendors = new Map<string, VendorView>();
   const groups = new Map<string, Group>();
   for (const v of Object.values(state.vendors)) {
@@ -253,9 +257,20 @@ function diff(oldState: DiffState, newState: DiffState, examplesOf: VersionExamp
   const moves: ClearingMove[] = [];
 
   // Every item either state can show: entries, plus each catalog product of a vendor for an unmapped CVE.
+  // The key set and the safe-versions loop grow with the fetched files, so they check the caps as they go.
+  let ticks = 0;
+  const tick = () => (++ticks % 16 === 0 ? overLimit(start, limits) : null);
   const keys = new Set([...o.groups.keys(), ...n.groups.keys()]);
   for (const w of [o, n])
-    for (const [vendor, v] of w.vendors) for (const cve of v.unmapped) for (const product of w.products.get(vendor) ?? []) keys.add(keyOf(vendor, cve, product));
+    for (const [vendor, v] of w.vendors)
+      for (const cve of v.unmapped)
+        for (const product of w.products.get(vendor) ?? []) {
+          const over = tick();
+          if (over) return { ok: false, ...over };
+          keys.add(keyOf(vendor, cve, product));
+        }
+  const overKeys = overLimit(start, limits);
+  if (overKeys) return { ok: false, ...overKeys };
 
   for (const key of sortStrings(keys)) {
     const over = overLimit(start, limits);
@@ -353,6 +368,8 @@ function diff(oldState: DiffState, newState: DiffState, examplesOf: VersionExamp
   const vendorOf = (slug: string) => newState.catalog.find((p) => p.slug === slug)?.vendor ?? oldState.catalog.find((p) => p.slug === slug)?.vendor ?? "";
   const oldRows = new Map(oldState.safeVersions.map((r) => [JSON.stringify([r.product, r.train]), r]));
   for (const r of newState.safeVersions) {
+    const over = tick();
+    if (over) return { ok: false, ...over };
     if (r.lowest_clear === null) continue;
     const at = { vendor: vendorOf(r.product), cve: "", product: r.product, train: r.train };
     const prev = oldRows.get(JSON.stringify([r.product, r.train]));
