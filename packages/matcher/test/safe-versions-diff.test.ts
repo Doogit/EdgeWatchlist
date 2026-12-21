@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { normalizeEntry } from "../src/normalize.ts";
 import { profileFor } from "../src/profiles.ts";
-import { buildSafeVersionTable as buildNew, MAX_SAFE_VERSION_RULES, ruleCauseCallCount } from "../src/safe-versions.ts";
+import { buildSafeVersionTable as buildNew, MAX_SAFE_VERSION_RULES, overBudgetBuildCount, ruleCauseCallCount } from "../src/safe-versions.ts";
 import type { SafeVersionInput, SafeVersionRow } from "../src/safe-versions.ts";
 import type { CnaAffected, NormalizedEntry, Rule, Status } from "../src/types.ts";
 import { buildSafeVersionTable as buildOld } from "./fixtures/sv-matcher/safe-versions.ts";
@@ -57,8 +57,10 @@ function same(
   maxRise?: (train: string) => number,
 ): SafeVersionRow[] {
   const old = run(buildOld, inp);
+  const budgetBefore = overBudgetBuildCount();
   const now = run(buildNew, inp);
-  if (ruleCount(inp) > MAX_SAFE_VERSION_RULES) return capped(inp, label, old, now);
+  // Over the rule cap, or over the check() work budget (the build reports it), rows take the capped shape.
+  if (ruleCount(inp) > MAX_SAFE_VERSION_RULES || overBudgetBuildCount() > budgetBefore) return capped(inp, label, old, now);
   // A range rule whose prefix or softPrefix is not a string threw in the baseline; it now gives unparsed for every
   // train of its CVE, so every row is unparsed (or unmapped / pattern_not_set).
   const badPrefix = inp.cves.some(
