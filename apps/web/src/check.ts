@@ -348,7 +348,8 @@ export function checkDevices(sync: SyncResult, rows: DeviceRow[], now: () => Dat
   let stale: string | null = null;
   if (!sync.ok) whole = { code: "data_unavailable", reason: sync.reason };
   else {
-    warnings.push(...sync.warnings.filter((w) => !/stale|in the future/.test(w)));
+    // The texts file's warning is about the CVE page's vendor text only.
+    warnings.push(...sync.warnings.filter((w) => !/stale|in the future|vendor text is not available/.test(w)));
     stale = staleWarning(sync.index, now);
     if (stale) warnings.push(stale);
     const m = RULES_FORMAT.exec(sync.index.rules_format);

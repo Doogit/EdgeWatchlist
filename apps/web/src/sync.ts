@@ -4,7 +4,8 @@
 // (packages/cli/src/sync.ts; sharing that code is open question F-13) and kept in memory only.
 // A vendor file, or any file of a vendor's part set (U3.12), that fails a check makes that vendor's
 // results unverified; an index, catalog, signals
-// or safe-versions file that fails makes every result unverified (rule 2). Fetched data is parsed as
+// or safe-versions file that fails makes every result unverified (rule 2). The texts file (U6.9b) is
+// optional: if it fails, it is skipped with a warning and only the vendor text is missing. Fetched data is parsed as
 // JSON only and never inserted as markup (rule 5).
 import { DATA_BASE } from "./config.ts";
 
@@ -275,11 +276,8 @@ function checkData(e: IndexFileEntry, bytes: Uint8Array): Obj | string {
     if (e.kind === "vendor-part" && !(isObj(v.part) && v.part.n === e.part && v.part.of === e.parts)) {
       return `${at}: its part field does not match the index entry`;
     }
-    for (const cve of list) {
-      if (!isObj(cve) || typeof cve.id !== "string" || !CVE_ID.test(cve.id)) return `${at}: a CVE id is missing or invalid`;
-    }
   }
-  if (e.kind === "texts") {
+  if (isVendorKind(e.kind) || e.kind === "texts") {
     for (const cve of list) {
       if (!isObj(cve) || typeof cve.id !== "string" || !CVE_ID.test(cve.id)) return `${at}: a CVE id is missing or invalid`;
     }

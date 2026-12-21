@@ -359,7 +359,12 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
   const textEntry = texts?.ok ? texts.byId.get(id) : undefined;
   const vendorTextInput: VendorTextInput =
     isObj(textEntry) && textsEntryOk(textEntry) && typeof textEntry.description === "string"
-      ? { description: textEntry.description, truncated: textEntry.truncated === true }
+      ? {
+          description: textEntry.description,
+          // `truncated` is per record; `truncated_fields` names the cut fields. No readable list: say truncated.
+          truncated:
+            textEntry.truncated === true && (!Array.isArray(textEntry.truncated_fields) || textEntry.truncated_fields.includes("description")),
+        }
       : null;
 
   return (
