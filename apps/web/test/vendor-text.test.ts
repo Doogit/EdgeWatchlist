@@ -57,6 +57,12 @@ test("v4 (+) truncated: true shows 'truncated' and the advisory link; false show
   const off = await render(textsOf(entry({ truncated: false })));
   assert.doesNotMatch(vendorText(off) ?? "", /truncated/);
   assert.doesNotMatch(section(off, "cve-vendor-text") ?? "", /<a /);
+  // `truncated` is per record: a cut solution leaves the description whole.
+  const other = await render(textsOf(entry({ truncated: true, truncated_fields: ["solutions"] })));
+  assert.doesNotMatch(vendorText(other) ?? "", /truncated/);
+  // No readable field list: say truncated (fail visible).
+  const noList = await render(textsOf(entry({ truncated: true })));
+  assert.match(vendorText(noList) ?? "", /truncated/);
 });
 
 test("v5 (-) not available, exactly: no texts file, no entry, null description, conflict, bad entry, bad table", async () => {

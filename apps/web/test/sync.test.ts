@@ -234,7 +234,7 @@ test("a rules_format major above 1 loads but marks every result unverified", asy
 });
 
 // Since U6.9b `texts` is fetched (tests u1-u4 below); this test keeps model-text and unknown kinds unfetched.
-test("texts and model-text entries are never fetched; an unknown kind is ignored and keeps the request set", async () => {
+test("model-text entries are never fetched; an unknown kind is ignored and keeps the request set", async () => {
   const base = (await run(published())).calls.map((c) => c.url);
   const files = published((_i, _f, e) => {
     const h = "a".repeat(64);
@@ -617,6 +617,15 @@ test("u2 texts bytes count toward the total cap", async () => {
   const { r, calls } = await run(files);
   failed(r, /add up to more than/);
   assert.equal(calls.length, 1);
+});
+
+test("u3 a texts file with unknown fields loads as is (D-47); a newer major only warns", async () => {
+  const extra = { ...TEXTS, later: 1, cves: [{ ...TEXTS.cves[0], later_field: "x" }] };
+  assert.deepEqual(textsOf((await run(withTexts(extra))).r), extra);
+  const { r } = await run(withTexts({ ...TEXTS, schema_version: "2.0" }));
+  assert.equal(textsOf(r), undefined);
+  assert.match(ok(r).warnings.join("\n"), /texts: schema_version 2\.0 is newer/);
+  assert.equal(ok(r).unverifiedVendors.size, 0);
 });
 
 test("u4 a listed texts file that fails (hash, HTTP 500, bad shape, missing) never fails the sync: a warning, vendors untouched", async () => {
