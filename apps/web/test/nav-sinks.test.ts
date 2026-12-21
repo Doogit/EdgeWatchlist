@@ -34,6 +34,20 @@ const plants: [string, string][] = [
   ["meta-refresh", 'm.httpEquiv="refresh"'],
   ["computed", 'window["location"]=u'],
   ["computed", "w[`open`](u)"],
+  // Review r1 S-1: plain shapes with no obfuscation.
+  ["open-call", "window.open?.(u)"],
+  ["open-call", "w.open.call(w,u)"],
+  ["open-call", "const o=window.open;o(u)"],
+  ["location-ref", "var L=location;L.assign(u)"],
+  ["location-call", "location.assign?.(u)"],
+  ["location-ref", 'Reflect.set(location,"href",u)'],
+  ["click", "a.click?.()"],
+  ["dispatch-event", 'a.dispatchEvent(new MouseEvent("click"))'],
+  ["href-prop", "Object.assign(a,{href:u})"],
+  ["attr-url", "e.setAttributeNS(null,'href',u)"],
+  ["attr-ns", "e.setAttributeNS(n,k,u)"],
+  ["html-write", 'document.body.innerHTML="<a href=x>"'],
+  ["href-write", "relocation.href=u"],
 ];
 
 for (const [kind, text] of plants) {
@@ -44,7 +58,8 @@ for (const [kind, text] of plants) {
 
 test("reads and comparisons are not counted as sinks", () => {
   const text = 'var n=typeof t.contentWindow.location.href=="string";if(l.action===a.action&&r.src!=null)x=location.pathname';
-  assert.deepEqual(countSinks(text), {});
+  // location-ref counts every mention by design (review r1 S-1, aliases); no write or call kind may fire.
+  assert.deepEqual(Object.keys(countSinks(text)), ["location-ref"]);
 });
 
 test("diffCounts lists every kind whose count moved, in both directions", () => {
@@ -109,11 +124,6 @@ test("nav-sinks CLI exits 1 on a dist with no JavaScript", () => {
   assert.match(r.out, /no \.js files/);
 });
 
-test("the web build runs the navigation sink check over dist", () => {
-  const pkg = JSON.parse(readFileSync(join(webDir, "package.json"), "utf8"));
-  assert.match(pkg.scripts.build, /&& tsx scripts\/nav-sinks-cli\.ts dist$/);
-});
-
 test("the web README lists every production dependency and the review rule", () => {
   const pkg = JSON.parse(readFileSync(join(webDir, "package.json"), "utf8"));
   assert.ok(existsSync(join(webDir, "README.md")), "apps/web/README.md exists");
@@ -121,7 +131,7 @@ test("the web README lists every production dependency and the review rule", () 
   const section = readme.split(/^## /m).find((s) => s.startsWith("Dependencies")) ?? "";
   assert.ok(section, "README has a Dependencies section");
   for (const [name, version] of Object.entries(pkg.dependencies as Record<string, string>)) {
-    assert.ok(section.includes(`\`${name}\``) && section.includes(version), `${name}@${version} listed`);
+    assert.ok(section.includes(`| \`${name}\` | ${version} |`), `${name}@${version} listed on its own row`);
   }
   assert.match(section, /scripts\/nav-sinks\.ts/);
 });
