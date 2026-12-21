@@ -96,9 +96,13 @@ export function backtrackChoices(src: string): number {
   return stack.length === 1 ? root[0] + root[1] : Number.POSITIVE_INFINITY;
 }
 
-// Collects shape issues for one file; returns issue messages.
 const QUOTED_EVIDENCE_FROM = "2026-12-22";
-const hasQuotedPhrase = (s: string): boolean => s.match(/"[^"]*"/g)?.some((q) => q.replace(/[\s"]/g, "").length >= 3) ?? false;
+// A real quoted phrase: an opening quote not glued to a word before it, a closing quote not glued to a word after it,
+// and 3 or more non-space characters between them with at least one letter or digit.
+const hasQuotedPhrase = (s: string): boolean =>
+  [...s.matchAll(/(?<!\w)"([^"]*)"(?!\w)/g)].some((m) => /[A-Za-z0-9]/.test(m[1]) && m[1].replace(/\s/g, "").length >= 3);
+
+// Collects shape issues for one file; returns issue messages.
 
 function checkShape(j: unknown, todayUtc: string): string[] {
   const out: string[] = [];
