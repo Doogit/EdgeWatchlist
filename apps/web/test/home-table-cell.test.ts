@@ -26,6 +26,22 @@ test("table: product, train and version are escaped as the CLI does", () => {
   assert.equal(r.product, "forti\\u{202e}os");
   assert.equal(r.train, "7.\\x076");
   assert.equal(r.lowest, "7.6.4\\u{200b}");
+  assert.equal(r.cause, false);
+});
+
+test("table: an EOL as-of that is not a plain date never reaches the cell", () => {
+  const [bad, good] = view([
+    row({ eol: { status: "supported", eol_date: null, as_of: "2026-01-01\u202E" } }),
+    row({ train: "7.4", eol: { status: "supported", eol_date: null, as_of: "2026-01-01" } }),
+  ]);
+  assert.equal(bad.eol, "Unknown");
+  assert.equal(good.eol, "Vendor lists as supported (as of 2026-01-01)");
+});
+
+test("table: the coverage window date is escaped", () => {
+  const v = tableView({ coverage: { since: "2024\u202E", plus_kev: false }, rows: [row({ coverage: { since: "2024\u202E", plus_kev: false } })] }, "2026-12-21", AS_OF);
+  assert.ok(v.ok);
+  assert.equal(v.window, "CVEs published since 2024\\u{202e}");
 });
 
 test("table: a later_than version is escaped before the word 'after' is added", () => {
@@ -42,6 +58,7 @@ test("table: trains that show the same after spaces collapse are duplicates and 
   const rows = view([row({ train: "7.6 x" }), row({ train: "7.6   x" }), row({ train: "7.4" })]);
   assert.equal(rows[0].lowest.startsWith("Unknown"), true);
   assert.equal(rows[1].lowest.startsWith("Unknown"), true);
+  assert.equal(rows[0].cause && rows[1].cause, true);
   assert.equal(rows[2].lowest, "7.6.4");
 });
 
