@@ -19,8 +19,8 @@
 --    its product and open no unmapped_product issue for it, as for a KEV-attributed entry. No new
 --    column: the row itself is the marker, as in 0024. An entry with product_raw '' that no row
 --    lists is unmapped as before.
--- 3. product_aliases refuses a blank product_string, so no alias can ever match key '' (the lint
---    already refuses one; this is the backstop seed_catalog lacks).
+-- 3. product_aliases refuses a product_string whose alias key (ops.alias_key) is '', so no alias
+--    can ever match key '' (the lint already refuses one; this is the backstop seed_catalog lacks).
 -- Same signatures and grants; nothing new for anon or authenticated.
 
 -- ============================================================ catalog_kev
@@ -74,5 +74,7 @@ $$;
 revoke all on function ops.entry_attributed(text, bigint, text, text, bigint) from public, anon, authenticated, service_role;
 
 -- ============================================================ product_aliases
+-- Refuses a product string whose alias key is '' (ops.alias_key, 0011: immutable, trims spaces, tabs,
+-- line breaks and other blank characters, then lowercases), the key an override-only entry has.
 alter table public.product_aliases
-  add constraint product_aliases_product_string_not_blank check (pg_catalog.btrim(product_string) <> '');
+  add constraint product_aliases_product_string_not_blank check (ops.alias_key(product_string) <> '');
