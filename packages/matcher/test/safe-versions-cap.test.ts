@@ -83,14 +83,15 @@ test(`(+) over ${CAP} rules: unmapped and pattern_not_set keep their precedence,
   }
 });
 
-test(`(+) over ${CAP} rules no rule is examined per train: no ruleCause call, and 1,500 statements in distinct trains build in under 1 s`, () => {
+test(`(+) over ${CAP} rules no rule is examined per train: no ruleCause call, also for 1,500 statements in distinct trains`, () => {
   const before = ruleCauseCallCount();
   buildSafeVersionTable(fortios(CAP));
   assert.equal(ruleCauseCallCount() - before, 0);
-  // The shape that passed the CPU limit: SonicWall "0 .. <= X" statements, one train each (about 5 s before the cap).
+  // The shape that passed the CPU limit: SonicWall "0 .. <= X" statements, one train each. Work is bounded by the
+  // ruleCause count, not a timer.
   const versions: CnaVersion[] = Array.from({ length: 1500 }, (_, i) => ({ version: "0", lessThanOrEqual: `${i + 1}.0.1.${i + 5}`, status: "affected", versionType: "custom" }));
   const sonic = normalizeEntry({ vendor: "SonicWall", product: "SonicOS", defaultStatus: "unaffected", versions }, { filedByVendor: true });
-  const start = performance.now();
+  const sonicBefore = ruleCauseCallCount();
   const rows = buildSafeVersionTable({
     product: { id: "sonicos", vendor: "SonicWall", versionPattern: String.raw`^\d+\.\d+\.\d+(\.\d+)?(-\d+)?$` },
     cves: [{ id: "CVE-2026-0003", entries: [sonic] }],
@@ -98,10 +99,25 @@ test(`(+) over ${CAP} rules no rule is examined per train: no ruleCause call, an
     asOf: "2026-12-21",
     coverage: COV,
   });
-  const ms = performance.now() - start;
+  assert.equal(ruleCauseCallCount() - sonicBefore, 0);
   assert.equal(rows.length, 1500);
   assert.ok(rows.every((r) => r.status === "unparsed" && r.lowest_clear === null));
-  assert.ok(ms < 1000, `buildSafeVersionTable took ${Math.round(ms)} ms`);
+});
+
+// The cap counts a CVE whose `entries` is not an array, and an entry whose `rules` is not an array, as one rule each.
+test("(+) cap count: a malformed entries or rules value counts as 1 rule (299 + 1 = 300 builds; 299 + 2 = 301 is capped)", () => {
+  const pad = (n: number): SafeVersionInput["cves"][number] => ({ id: "CVE-2026-0002", entries: [entry(Array.from({ length: n }, (_, i) => ex(`6.${Math.floor(i / 90)}.${i % 90}`)))] });
+  const badRules = { id: "CVE-2026-0004", entries: [{ ...entry([]), rules: "x" as unknown as Rule[] }] };
+  const badEntries = { id: "CVE-2026-0005", entries: "x" as unknown as NormalizedEntry[] };
+  const fix = { id: "CVE-2026-0001", entries: [entry([lt("7.2.0", "7.2.5")])] };
+  // 1 (fix) + 298 + 1 (bad rules) = 300: not capped. The bad entry makes every row unparsed, but only the two CVEs that
+  // name a train count in `cves` (the capped shape would count all 3, with not_listed 0).
+  const at = buildSafeVersionTable(fortios(0, { cves: [fix, pad(298), badRules] }));
+  for (const r of at) assert.deepEqual([r.status, r.cves, r.not_listed], ["unparsed", 2, 1], `train ${r.train}`);
+  // 1 + 298 + 1 + 1 (bad entries) = 301: capped.
+  const over = buildSafeVersionTable(fortios(0, { cves: [fix, pad(298), badRules, badEntries] }));
+  assert.ok(over.length > 1);
+  for (const r of over) assert.deepEqual([r.status, r.lowest_clear, r.cves, r.not_listed], ["unparsed", null, 4, 0], `train ${r.train}`);
 });
 
 test("(+) a range rule whose prefix or softPrefix is not a string makes the train unparsed, not a thrown error", () => {

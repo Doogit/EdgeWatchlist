@@ -132,7 +132,7 @@ function capped(inp: SafeVersionInput, label: string, old: Outcome, now: Outcome
   return old.rows;
 }
 
-const input =(product: SafeVersionInput["product"], cves: NormalizedEntry[][], over: Partial<SafeVersionInput> = {}): SafeVersionInput => ({
+const input = (product: SafeVersionInput["product"], cves: NormalizedEntry[][], over: Partial<SafeVersionInput> = {}): SafeVersionInput => ({
   product,
   cves: cves.map((entries, i) => ({ id: `CVE-2026-${10000 + i}`, entries })),
   unmappedCount: 0,
@@ -556,7 +556,9 @@ test("(-) a range and an exact with the same bound string in one CVE: the range 
 
 // ------------------------------------------------------------------ work bound (no timer)
 
-// At the rule cap (300 rules; over it no rule is examined per train, see safe-versions-cap.test.ts).
+// At the rule cap (300 rules; over it no rule is examined per train, see safe-versions-cap.test.ts). The cap limits
+// this input to 300 rules, so the bound (trains x distinct) sits about 3x below trains x rules, not 40x as before the
+// cap: a partial regression to per-rule work could pass. Accepted; the second-build check below still holds.
 test("(+) SV-work: 30 trains x 300 exact rules over 30 values runs the per-rule check per distinct value and train, not per rule", () => {
   const r = prng(4242);
   const trains = Array.from({ length: 30 }, (_, i) => `${16 + Math.floor(i / 20)}.${i % 20}`);
@@ -579,10 +581,15 @@ test("(+) SV-work: 30 trains x 300 exact rules over 30 values runs the per-rule 
   assert.equal(ruleCauseCallCount() - again, calls, "a second build does the same work (nothing kept across builds)");
 });
 
-// Runs last: the tests above compared over-cap inputs against the baseline, and every capped row moved only to
-// unparsed (or kept unmapped / pattern_not_set), from more than one baseline status.
+// The tests above add the over-cap inputs they compared to `capMoves`. This test also compares its own over-cap input
+// (fixes in trains 7.2 and 7.0, which the baseline gives clear_from, and padding exacts it gives enumerated_only), so
+// it passes when run alone, and shows the clear_from -> unparsed move the cap exists to cause.
 test("(+) SVD-cap: the differential reached inputs over the rule cap, and their rows moved only to unparsed, unmapped or pattern_not_set", (t) => {
+  const pad = Array.from({ length: MAX_SAFE_VERSION_RULES }, (_, i) => ex(`6.${Math.floor(i / 90)}.${i % 90}`));
+  const rows = same(input(FORTIOS, [[entry("Fortinet", [lt("7.2.0", "7.2.5")])], [entry("Fortinet", [lt("7.0.0", "7.0.9", "affected", { hiInclusive: true })])], [entry("Fortinet", pad)]]), "SVD-cap own input");
+  assert.equal(rows.find((r) => r.train === "7.2")?.status, "clear_from", "baseline 7.2");
   t.diagnostic(`capped rows, baseline -> now: ${JSON.stringify(Object.fromEntries(capMoves))}`);
+  assert.ok((capMoves.get("clear_from -> unparsed") ?? 0) > 0, JSON.stringify(Object.fromEntries(capMoves)));
   assert.ok(capMoves.size > 1, JSON.stringify(Object.fromEntries(capMoves)));
   for (const k of capMoves.keys()) assert.match(k, / -> (unparsed|unmapped|pattern_not_set)$/);
 });
