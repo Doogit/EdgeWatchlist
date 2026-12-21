@@ -155,7 +155,7 @@ function view(state: DiffState): View {
         // The CLI's own mapping from a published entry to the matcher's (packages/cli/src/check.ts).
         g.entries.push({ ...e, vendor: v.vendor, defaultStatus: e.default_status, profile } as unknown as NormalizedEntry);
         g.defaults.push(e.default_status);
-        if (e.has_unparsed || e.rules.some((r) => r.kind === "unparsed")) g.unparsed = true;
+        if (e.rules.some((r) => r.kind === "unparsed")) g.unparsed = true;
         for (const r of e.rules) for (const x of [r.lo, r.hi, r.value]) if (x !== undefined) g.bounds.push(x);
       }
     }
@@ -287,8 +287,16 @@ function diff(oldState: DiffState, newState: DiffState, examplesOf: VersionExamp
         let i = 0;
         return b.replace(/\d+/g, (d) => (i++ < k ? d : "0"));
       });
-    const probes = sortStrings([...bounds, ...near.flatMap(justAbove), ...near.flatMap(below), ...examples]);
     const check = (i: number) => (i % 16 === 0 ? overLimit(start, limits) : null);
+    const raw = new Set([...bounds, ...examples]);
+    for (const [i, b] of near.entries()) {
+      const over = check(i);
+      if (over) return { ok: false, ...over };
+      for (const p of [...justAbove(b), ...below(b)]) raw.add(p);
+    }
+    const overBuild = overLimit(start, limits);
+    if (overBuild) return { ok: false, ...overBuild };
+    const probes = sortStrings(raw);
     const admitted = probes.some((v) => admits(newPattern, v));
 
     // No bound and no version the new pattern admits: the rules it can hold (all, unspecified, unparsed) are tested on one probe.
