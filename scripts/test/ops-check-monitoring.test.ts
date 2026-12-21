@@ -88,8 +88,9 @@ function body(over: Record<string, unknown> = {}): string {
     invalid_signal_over_24h: 0,
     record_fetch_failed_over_24h: 0,
     other_issues_over_24h: 0,
-    // U7.10/U7.3e: add 1.6 fields so skip lines do not hide the "every rule passed" line.
-    ...(over.schema_version === undefined ? { schema_version: "1.6", database_bytes: 1_000_000_000, wal_bytes: 33_554_432, custom_login_roles: 0 } : {}),
+    custom_login_roles: 0, // never skipped: every body carries it
+    // U7.10: add 1.6 fields so skip lines do not hide the "every rule passed" line.
+    ...(over.schema_version === undefined ? { schema_version: "1.6", database_bytes: 1_000_000_000, wal_bytes: 33_554_432 } : {}),
     ...over,
   });
 }

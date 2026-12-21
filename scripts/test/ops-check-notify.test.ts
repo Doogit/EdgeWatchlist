@@ -134,6 +134,7 @@ test("ops-check.ts: writes only validated failing rule IDs to OPS_CHECK_FAIL_RUL
       other_issues_over_24h: 0,
       database_bytes: 100_000_000,
       wal_bytes: 100_000_000,
+      custom_login_roles: 0,
     };
     const deps = buildDeps({ SUPABASE_URL: "https://example.supabase.co", OPS_CHECK_FAIL_RULES_FILE: outFile });
     const logs: string[] = [];
@@ -191,6 +192,7 @@ test("ops-check.ts: does not write OPS_CHECK_FAIL_RULES_FILE when every rule pas
       other_issues_over_24h: 0,
       database_bytes: 100_000_000,
       wal_bytes: 100_000_000,
+      custom_login_roles: 0,
     };
     const depsOk = buildDeps({ SUPABASE_URL: "https://example.supabase.co", OPS_CHECK_FAIL_RULES_FILE: okFile });
     const logsOk: string[] = [];
