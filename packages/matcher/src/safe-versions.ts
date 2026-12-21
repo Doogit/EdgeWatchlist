@@ -120,6 +120,12 @@ const unread = (rule: Rule, vendor: string): boolean =>
 // Nothing outside tests reads it; it changes no row.
 let ruleCauseCalls = 0;
 export const ruleCauseCallCount = (): number => ruleCauseCalls;
+// TEST-ONLY export, as above: work units (see MAX_SAFE_VERSION_WORK) whose evaluate loop in check() ran.
+let checkWork = 0;
+export const checkWorkCount = (): number => checkWork;
+// TEST-ONLY export, as above: builds that passed MAX_SAFE_VERSION_WORK.
+let overBudgetBuilds = 0;
+export const overBudgetBuildCount = (): number => overBudgetBuilds;
 
 function ruleCause(rule: Rule, t: Train, vendor: string, stated: boolean): Cause | undefined {
   ruleCauseCalls++;
@@ -243,7 +249,15 @@ const NO_ENTRY_PLATFORM = "/";
 // The safety net: undefined when the version may be given, else the status the row takes instead. `mentioning`
 // holds the CVEs that mention the train (the row's cves); a probe one of them leaves not_listed is not stated
 // clear (D-21), so the row gets no version. A CVE that does not mention the train is the row's not_listed count.
-function check(input: SafeVersionInput, train: string, fix: Fix, mentioning: Set<SafeVersionInput["cves"][number]>): "no_fix" | "unparsed" | undefined {
+// `budget.left` is the build's remaining work (MAX_SAFE_VERSION_WORK); "over_budget" when this check would pass it.
+function check(
+  input: SafeVersionInput,
+  train: string,
+  fix: Fix,
+  mentioning: Set<SafeVersionInput["cves"][number]>,
+  rules: number,
+  budget: { left: number },
+): "no_fix" | "unparsed" | "over_budget" | undefined {
   const { product, cves } = input;
   const range = trainRange(train);
   if (!range || trainOf(product, fix.version) !== train) return "unparsed";
@@ -296,6 +310,11 @@ function check(input: SafeVersionInput, train: string, fix: Fix, mentioning: Set
   let otherQualifier = "/";
   while ([...qualifiers].some((q) => normalizeForEquality(q) === otherQualifier)) otherQualifier += "/";
   const qualifierProbes = qualifiers.size ? [undefined, ...[...qualifiers].sort(), otherQualifier] : [undefined];
+  // Each evaluate() below reads at most every rule of the input, so the loop costs at most this many rule reads.
+  const work = probes.size * 2 * qualifierProbes.length * rules;
+  if (work > budget.left) return "over_budget";
+  budget.left -= work;
+  checkWork += work;
   let noFix = false;
   for (const p of probes) {
     for (const c of cves) {
@@ -309,7 +328,8 @@ function check(input: SafeVersionInput, train: string, fix: Fix, mentioning: Set
     }
   }
   if (noFix) return "no_fix";
-  // later_than: the inclusive bound must really cover the version itself.
+  // later_than: the inclusive bound must really cover the version itself. One evaluate() per CVE, so its work is
+  // bounded by the rule cap and is not counted in the budget.
   if (fix.kind === "later_than" && !cves.some((c) => evaluate(c.entries, { version: fix.version, versionPattern: product.versionPattern }).status === "affected")) {
     return "unparsed";
   }
@@ -322,6 +342,10 @@ function check(input: SafeVersionInput, train: string, fix: Fix, mentioning: Set
 // unmapped and pattern_not_set keep their precedence, every other row is unparsed with no version, and every CVE
 // counts as mentioning every train (cves), so not_listed is 0.
 export const MAX_SAFE_VERSION_RULES = 300;
+// The most work one build may do in check() (panel, 2026-12-21): the sum, over its trains, of probes x 2 platforms x
+// qualifier probes x rules, counted before each evaluate loop. Rules alone do not bound it: a record can give each rule
+// its own qualifier (SonicWall prose). Over it the product's rows are those of the rule cap, whatever the train order.
+export const MAX_SAFE_VERSION_WORK = 20_000;
 
 export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[] {
   const { product, cves } = input;
@@ -340,20 +364,23 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
   const vp = product.versionPattern;
   const noPattern = typeof vp !== "string" || vp === "";
 
-  return [...names].sort(cmpTrain).map((train): SafeVersionRow => {
-    if (overCap) {
-      return {
-        product: product.id,
-        train,
-        lowest_clear: null,
-        lowest_clear_kind: null,
-        status: input.unmappedCount !== 0 ? "unmapped" : noPattern ? "pattern_not_set" : "unparsed",
-        cves: cves.length,
-        not_listed: 0,
-        as_of: input.asOf,
-        coverage: { ...input.coverage },
-      };
-    }
+  const cappedRow = (train: string): SafeVersionRow => ({
+    product: product.id,
+    train,
+    lowest_clear: null,
+    lowest_clear_kind: null,
+    status: input.unmappedCount !== 0 ? "unmapped" : noPattern ? "pattern_not_set" : "unparsed",
+    cves: cves.length,
+    not_listed: 0,
+    as_of: input.asOf,
+    coverage: { ...input.coverage },
+  });
+  const trains = [...names].sort(cmpTrain);
+  if (overCap) return trains.map(cappedRow);
+  const budget = { left: MAX_SAFE_VERSION_WORK };
+  let overBudget = false;
+  const rows = trains.map((train): SafeVersionRow => {
+    if (overBudget) return cappedRow(train);
     const range = trainRange(train);
     const exact: ExactCauses = new Map(); // this train only, so nothing outlives the build
     const all = cves.map((c) => cveCause(c.entries, range, product.vendor, exact));
@@ -377,7 +404,12 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
     else if (causes.some((c) => c.cause === "enumerated" || c.cause === "exact_only")) status = "enumerated_only";
     else {
       for (const c of causes) if (c.cause === "fix" && (!fix || cmpFix(c.fix, fix) > 0)) fix = c.fix;
-      const blocked = fix ? check(input, train, fix, mentioning) : "unparsed";
+      const blocked = fix ? check(input, train, fix, mentioning, ruleCount, budget) : "unparsed";
+      if (blocked === "over_budget") {
+        overBudget = true;
+        overBudgetBuilds++;
+        return cappedRow(train);
+      }
       if (blocked) {
         status = blocked;
         fix = undefined;
@@ -395,4 +427,6 @@ export function buildSafeVersionTable(input: SafeVersionInput): SafeVersionRow[]
       coverage: { ...input.coverage },
     };
   });
+  // Over the budget every train takes the capped row, also those checked before it was passed.
+  return overBudget ? trains.map(cappedRow) : rows;
 }
