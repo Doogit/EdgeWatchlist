@@ -1,3 +1,4 @@
+import { PILOT_TEXT } from "../pilot.ts";
 import type { CoverageData } from "./data.ts";
 
 // "2026-12-07T06:00:00Z" -> "2026-12-07 06:00 UTC". Fixed format, so the build gives the same text anywhere.
@@ -82,6 +83,39 @@ export function CoveragePage({ data }: { data: CoverageData }) {
             not the appliance that ships them, so they may not show up for your device.
           </li>
         </ul>
+
+        <section id="method" className="method" aria-labelledby="method-title">
+          <h2 id="method-title">Method: the pilot figure on the home page</h2>
+          <p>{PILOT_TEXT}</p>
+          <p>
+            Records: 402 CVE records pulled from the NVD API on 2026-11-24 and kept in{" "}
+            <code>packages/matcher/fixtures/pilot-cves.json</code>. 330 were published from 1 October to 24 November
+            2026 and 72 in July 2026; the July records were held out to test the parsers. The device counts above use
+            the 330 October-November records. Only each record's CNA <code>affected</code> data was matched; NVD CPE
+            was not used.
+          </p>
+          <p>
+            Matcher: commit{" "}
+            <a href="https://github.com/Doogit/EdgeWatchlist/tree/f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57/packages/matcher" rel="noreferrer">
+              <code>f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57</code>
+            </a>
+            . Commands, run from <code>packages/matcher</code> at that commit:
+          </p>
+          <ul>
+            <li>
+              <code>npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov jul</code> (all 402 records parse)
+            </li>
+            <li>
+              <code>npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov</code>{" "}
+              (the device counts)
+            </li>
+          </ul>
+          <p>
+            Today's checker uses the current matcher and catalog, which can differ. As of 2026-12-21 the catalog has no version
+            pattern for Fireware OS, so today's checker shows Fireware 2026.4 as unverified for these records, not as
+            unaffected.
+          </p>
+        </section>
 
         <h2>Freshness</h2>
         <p>

@@ -68,6 +68,25 @@ test.describe("4. coverage page without JavaScript", () => {
   });
 });
 
+test("U6.7 the pilot subline's Method link lands on the coverage method heading; at 320 px the method section fits and Home does not scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Method", exact: true }).click();
+  await expect(page).toHaveURL(/\/coverage\.html#method$/);
+  await expect(page.getByRole("region", { name: /^Method: the pilot figure/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: /^Method: the pilot figure/ })).toBeInViewport();
+  // The coverage page's vendor table is wider than 320 px before this change (a separate follow-up), so only the
+  // method section is checked there: nothing in it reaches past the viewport.
+  const overflow = await page.evaluate(() => {
+    const cw = document.documentElement.clientWidth;
+    return [...(document.getElementById("method")?.querySelectorAll("*") ?? [])].filter((e) => e.getBoundingClientRect().right > cw).length;
+  });
+  expect(overflow).toBe(0);
+  await page.goto("/");
+  const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  expect(scroll).toBeLessThanOrEqual(client);
+});
+
 test("5. pages load with no console errors", async ({ page, consoleErrors }) => {
   for (const path of PAGES) {
     await page.goto(path);

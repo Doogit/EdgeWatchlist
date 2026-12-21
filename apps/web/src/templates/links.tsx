@@ -25,6 +25,11 @@ export function ReleasesLink() {
   );
 }
 
+/** The pilot subline's link to the coverage page's method section. A constant, so no fetched value. */
+export function MethodLink() {
+  return <SafeLink to="/coverage.html#method">Method</SafeLink>;
+}
+
 /** A fetched URL: a link under the rule, else escaped text. `label` is fetched text too. */
 export function FetchedUrl({ url, label }: { url: unknown; label?: unknown }) {
   const ok = linkUrl(url);

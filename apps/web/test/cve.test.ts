@@ -784,7 +784,7 @@ test("F1 (-) every href links.tsx emits passes the CLI link rule or is the CVE f
   const links = await load("templates/links.tsx");
   const { parseCveId } = await load("cve-data.ts");
   const components = Object.keys(links).filter((k) => /^[A-Z]/.test(k) && typeof links[k] === "function").sort();
-  assert.deepEqual(components, ["AdvisoryLink", "CveLink", "CveOrgLink", "FetchedUrl", "Links", "NvdLink", "ReleasesLink"], "a new link component is added to this test");
+  assert.deepEqual(components, ["AdvisoryLink", "CveLink", "CveOrgLink", "FetchedUrl", "Links", "MethodLink", "NvdLink", "ReleasesLink"], "a new link component is added to this test");
   const urls: unknown[] = [
     "https://fortiguard.fortinet.com/psirt/FG-IR-26-175",
     "javascript:alert(1)",
@@ -806,6 +806,7 @@ test("F1 (-) every href links.tsx emits passes the CLI link rule or is the CVE f
   const h = createElement;
   const trees = [
     h(links.ReleasesLink),
+    h(links.MethodLink),
     ...urls.map((url) => h(links.FetchedUrl, { url, label: "x" })),
     ...ids.flatMap((id) => [h(links.NvdLink, { id }), h(links.CveOrgLink, { id }), h(links.CveLink, { id })]),
     ...ids.flatMap((id) => [null, ...cves].map((cve) => h(links.AdvisoryLink, { id, cve }))),
@@ -818,7 +819,8 @@ test("F1 (-) every href links.tsx emits passes the CLI link rule or is the CVE f
       seen++;
       const href = v.replaceAll("&amp;", "&");
       const frag = /^#\/cve\/(.*)$/.exec(href);
-      const ok = frag ? parseCveId(frag[1]).ok && parseCveId(frag[1]).id === frag[1] : CLI_LINK(href);
+      // The one same-origin constant: MethodLink's coverage-page anchor (U6.7).
+      const ok = frag ? parseCveId(frag[1]).ok && parseCveId(frag[1]).id === frag[1] : href === "/coverage.html#method" || CLI_LINK(href);
       assert.ok(ok, `links.tsx emitted href=${href.slice(0, 80)}`);
     }
   }

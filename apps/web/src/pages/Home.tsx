@@ -5,7 +5,8 @@ import { staleWarning } from "../check.ts";
 import { type Load, useData } from "../data.tsx";
 import { Checker } from "../home-checker.tsx";
 import { tableView } from "../home-table.ts";
-import { ReleasesLink } from "../templates/links.tsx";
+import { PILOT_TEXT } from "../pilot.ts";
+import { MethodLink, ReleasesLink } from "../templates/links.tsx";
 
 const HEADS = ["Product", "Train", "Lowest version with no listed CVE", "End of life"] as const;
 const TITLE_ID = "safe-table-title";
@@ -16,6 +17,9 @@ export function Home() {
   return (
     <>
       <h1>Which CVEs apply to the exact version you run.</h1>
+      <p className="pilot-subline">
+        {PILOT_TEXT} <MethodLink />.
+      </p>
       <Checker load={load} onRetry={retry} today={today} now={() => new Date()} />
       <SafeTable load={load} onRetry={retry} today={today} now={() => new Date()} />
       <p>
