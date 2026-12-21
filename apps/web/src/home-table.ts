@@ -25,12 +25,14 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown) => (typeof v === "string" ? v : "(unreadable)");
 
-function lowest(r: Obj, duplicate: boolean): string {
-  if (duplicate || typeof r.product !== "string" || typeof r.train !== "string") return UNKNOWN;
-  if (r.status !== "clear_from") return Object.hasOwn(CAUSES, r.status as string) ? CAUSES[r.status as string] : UNKNOWN;
-  if (typeof r.lowest_clear !== "string" || r.lowest_clear.trim() === "" || !KINDS.has(r.lowest_clear_kind as string)) return UNKNOWN;
+// `cause` is true when the text is a sentence from this file, not a version.
+function lowest(r: Obj, duplicate: boolean): { text: string; cause: boolean } {
+  const cause = (text: string) => ({ text, cause: true });
+  if (duplicate || typeof r.product !== "string" || typeof r.train !== "string") return cause(UNKNOWN);
+  if (r.status !== "clear_from") return cause(Object.hasOwn(CAUSES, r.status as string) ? CAUSES[r.status as string] : UNKNOWN);
+  if (typeof r.lowest_clear !== "string" || r.lowest_clear.trim() === "" || !KINDS.has(r.lowest_clear_kind as string)) return cause(UNKNOWN);
   // later_than is an inclusive bound: the bound itself is listed, only later versions are clear.
-  return r.lowest_clear_kind === "later_than" ? `after ${r.lowest_clear}` : r.lowest_clear;
+  return { text: r.lowest_clear_kind === "later_than" ? `after ${r.lowest_clear}` : r.lowest_clear, cause: false };
 }
 
 function eolRow(v: unknown): EolRow | null {
@@ -75,7 +77,7 @@ export function tableView(file: unknown, today: string, dataAt: string): TableVi
     ahead: gap < -DAY_MS,
     rows: rows.map((r) => {
       const l = lowest(r, (count.get(key(r)) ?? 0) > 1);
-      return { product: text(r.product), train: text(r.train), lowest: l, cause: l === UNKNOWN || Object.values(CAUSES).includes(l), ...eolCell(r.eol, today) };
+      return { product: text(r.product), train: text(r.train), lowest: l.text, cause: l.cause, ...eolCell(r.eol, today) };
     }),
   };
 }

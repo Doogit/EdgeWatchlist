@@ -255,7 +255,7 @@ tbody tr:last-child td {
 }
 
 /* A cause sentence in the version column is words, not a version: body font. */
-.safe-table td.cause {
+.safe-table td.cause:nth-child(3) {
   font-family: var(--sans);
 }
 
@@ -454,7 +454,7 @@ button:hover:not(:disabled) {
   .safe-table td::before {
     content: attr(data-label);
     display: block;
-    font-family: inherit;
+    font-family: var(--sans);
     font-size: 0.75rem;
     letter-spacing: 0.12em;
     text-transform: uppercase;

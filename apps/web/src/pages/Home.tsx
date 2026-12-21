@@ -14,7 +14,6 @@ export function Home() {
   return (
     <>
       <h1>Which CVEs apply to the exact version you run.</h1>
-      <p>Your device list stays in this browser.</p>
       <SafeTable load={load} onRetry={retry} today={new Date().toISOString().slice(0, 10)} now={() => new Date()} />
       <p>
         <ReleasesLink />
@@ -59,7 +58,7 @@ function Loaded({ load, onRetry, today, now }: { load: Load & { state: "done" };
   return (
     <>
       <p>
-        Table as of {view.asOfText ? <time dateTime={view.asOf}>{view.asOfText}</time> : view.asOf}; {view.window}.
+        Table as of {view.asOfText ? <time dateTime={new Date(view.asOf).toISOString()}>{view.asOfText}</time> : view.asOf}; {view.window}.
       </p>
       {stale && (
         <p className="notice" role="status">

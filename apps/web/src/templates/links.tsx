@@ -20,7 +20,7 @@ function SafeLink({ to, children, className }: { to: string; children: ReactNode
 export function ReleasesLink() {
   return (
     <SafeLink to="https://github.com/Doogit/EdgeWatchlist/releases" className="button-secondary">
-      Download the CLI
+      CLI releases on GitHub
     </SafeLink>
   );
 }
