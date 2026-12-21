@@ -21,6 +21,8 @@ import { buildSafeVersionTable as buildNew, ruleCauseCallCount } from "../src/sa
 import type { SafeVersionInput, SafeVersionRow } from "../src/safe-versions.ts";
 import type { CnaAffected, NormalizedEntry, Rule, Status } from "../src/types.ts";
 import { buildSafeVersionTable as buildOld } from "./fixtures/sv-matcher/safe-versions.ts";
+import { evaluate as evalOld } from "./fixtures/sv-matcher/evaluate.ts";
+import { evaluate as evalNew } from "../src/evaluate.ts";
 import { catalogPattern } from "../scripts/catalog-pattern.ts";
 import { prng } from "./nv7-diff.ts";
 import { compareVersions, startsWithTokens, tokenize } from "../src/compare.ts";
@@ -214,6 +216,42 @@ test(`(+) SVD-1: generated tables (${SEEDS.length} seeds x ${INPUTS_PER_SEED}) g
   for (const s of ["clear_from", "enumerated_only", "unparsed", "no_fix", "unmapped", "pattern_not_set", "no_data_in_window"]) {
     assert.ok((seen.get(s) ?? 0) > 0, `no generated row is ${s}: ${JSON.stringify([...seen])}`);
   }
+});
+
+// VP-5: a qualified unaffected rule at an affected range's fix ("QTS" on a FortiOS or Cisco value, built directly as a
+// rule). With no qualifier stated, src/ drops it (the 1894 change in evaluate: another platform's statement clears only
+// its own platform) where the baseline cleared through it; under default unaffected both give not_affected there, so
+// rows stay identical with no allowed move. Only clean entries with default unaffected and no platforms get one, and
+// a separate PRNG draws the additions, so the genInput draws are the same as SVD-1's.
+test("(+) SVD-Q: generated clean tables with qualified unaffected rules give rows identical to the baseline's, and reach the 1894 drop", () => {
+  let reached = 0;
+  let tables = 0;
+  for (const seed of SEEDS) {
+    const r = prng(seed);
+    const add = prng(seed + 500);
+    for (let i = 0; i < INPUTS_PER_SEED; i++) {
+      const inp = genInput(r);
+      let changed = false;
+      for (const c of inp.cves) {
+        for (const e of c.entries) {
+          if (e.defaultStatus !== "unaffected" || e.platforms || !e.rules.every((x) => x.kind === "range" && x.status === "affected" && x.hiInclusive === false && typeof x.lo === "string")) continue;
+          const fix = pick(add, e.rules).hi as string;
+          const q: Rule = { ...ex(fix, "unaffected"), qualifier: pick(add, ["QTS", "CE"]) };
+          e.rules.push(q);
+          // Reached: the baseline clears the fix through q, src/ does not (it drops q and falls to the default).
+          const installed = { version: fix, versionPattern: "^.+$" };
+          const [o, n] = [evalOld([e], installed), evalNew([e], installed)];
+          if (o.rule === q && n.rule !== q && o.status === "not_affected" && n.status === "not_affected") reached++;
+          changed = true;
+        }
+      }
+      if (!changed) continue;
+      tables++;
+      same(inp, `SVD-Q seed ${seed} input ${i}`);
+    }
+  }
+  assert.ok(tables > 20, `only ${tables} generated tables hold a qualified unaffected rule`);
+  assert.ok(reached > 100, `only ${reached} qualified unaffected rules reach the 1894 drop`);
 });
 
 test("(+) SVD-1b: generated clean tables with default-unknown entries move rows only from clear_from to no_fix, and some do", () => {
