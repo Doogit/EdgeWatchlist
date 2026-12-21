@@ -287,8 +287,9 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
   // A two-part affected exact under default unaffected ("2025.1", CVE-2025-12196) does not say where it ends;
   // WatchGuard writes the same value as a range start. Versions above it that no other rule decides are
   // unverified (D-26, 2026-12-11). So does a one-part affected exact ("24"), and an unknown exact of one or two
-  // parts the CNA wrote as unknown (D-26, 2026-12-16): the lossy pfSense unaffected rewrite carries the parser
-  // "pfsense:exact", not "generic:exact", so it opens none. Exacts with three or more parts are read as written.
+  // parts the CNA wrote as unknown (D-26, 2026-12-16), or as an unknown single point (D-26, 2026-12-20): the lossy
+  // pfSense unaffected rewrite carries the parser "pfsense:exact", not "generic:exact", so it opens none. Exacts with
+  // three or more parts are read as written.
   // An unaffected row covering every version is the default written as a row (N3): it opens heads like default
   // unaffected and clears nothing above the head: a head makes it inert, except an unqualified row beside a version 9
   // head on one platform, which stays and is stopped in evaluate (see `neutralises` below). A qualified row does this
@@ -307,10 +308,9 @@ export function normalizeEntry(entry: CnaAffected, opts?: NormalizeOptions): Nor
       const lo = headLo(r);
       return (
         lo !== undefined &&
-        (r.status === "affected" || (r.status === "unknown" && r.parser === "generic:exact")) &&
-        // An affected single point ("8.4 .. <= 8.4") names the same value, which may be the whole 8.4 line, so it
-        // opens its head too; never safer than the plain exact. An unknown single point (parser "generic:range")
-        // opens none.
+        (r.status === "affected" || (r.status === "unknown" && (r.parser === "generic:exact" || (r.parser === "generic:range" && fromPoint(r))))) &&
+        // A single point ("8.4 .. <= 8.4"), affected or unknown, names the same value, which may be the whole 8.4
+        // line, so it opens its head too; never safer than the plain exact (D-26, 2026-12-20).
         shortValue(base(lo)) &&
         (defaultStatus === "unaffected" || rules.some((a) => allRow(a) && samePlatform(a, r)))
       );

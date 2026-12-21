@@ -1,0 +1,117 @@
+// U6.7 PR 2 expected behaviour: the home page's lowest-version table in a real browser, with same-origin /data/
+// served from a real-shaped data set (the route guard fails the test on any other request).
+import AxeBuilder from "@axe-core/playwright";
+import { publishedFiles } from "./dataset.ts";
+import { DATA_PREFIX, expect, hiddenChannels, test } from "./guard.ts";
+
+const files = publishedFiles(new Date().toISOString());
+// The guard reads this map on every request, so a test can empty it to make the download fail.
+const served = new Map(files);
+test.use({ dataFiles: served });
+test.describe.configure({ mode: "serial" });
+test.afterEach(() => {
+  for (const [k, v] of files) served.set(k, v);
+});
+
+const HEADS = ["Product", "Train", "Lowest version with no listed CVE", "End of life"];
+
+test("H1. the home page shows the table from same-origin /data/ only, with its date", async ({ page, baseURL, consoleErrors }) => {
+  const reqs: string[] = [];
+  page.on("request", (r) => reqs.push(r.url()));
+  await page.goto("/");
+  await expect(page.getByText(/Table as of /)).toBeVisible();
+  await expect(page.locator("table.safe-table tbody tr")).toHaveCount(4);
+  const origin = new URL(baseURL as string).origin;
+  for (const u of reqs.filter((x) => !x.startsWith("data:"))) expect(new URL(u).origin, u).toBe(origin);
+  expect(reqs.filter((u) => new URL(u).pathname.startsWith(DATA_PREFIX)).every((u) => new URL(u).pathname.startsWith(`${DATA_PREFIX}v1/`))).toBe(true);
+  expect(consoleErrors.filter((e) => !/favicon/.test(e))).toEqual([]);
+});
+
+test("H2. a failed download shows the failure copy; Try again loads the table", async ({ page }) => {
+  served.clear();
+  await page.goto("/");
+  await expect(page.getByText("Could not load the table. Check your connection; the CLI works offline")).toBeVisible();
+  for (const [k, v] of files) served.set(k, v);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator("table.safe-table tbody tr")).toHaveCount(4);
+  // Review round 1: the button is gone once the table loads; focus stays in the table's container, not the page body.
+  expect(await page.evaluate(() => document.activeElement?.className)).toBe("safe-table-region");
+});
+
+test("H3. below 640px each row is a stacked card with the same fields in the same order, and the page does not scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("/");
+  const first = page.locator("table.safe-table tbody tr").first();
+  await expect(first).toBeVisible();
+  // The header row is hidden from sight but kept for screen readers (review round 1): at most 1px, clipped.
+  const head = await page.locator("table.safe-table thead").boundingBox();
+  expect((head?.width ?? 0) <= 1 && (head?.height ?? 0) <= 1, JSON.stringify(head)).toBe(true);
+  // The browser's own accessibility tree still has a table with column headers and cells (CSS display alone drops them).
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = (await cdp.send("Accessibility.getFullAXTree")) as { nodes: { role?: { value?: string } }[] };
+  const roles = nodes.map((n) => n.role?.value);
+  for (const r of ["table", "columnheader", "cell"]) expect(roles, r).toContain(r);
+  expect(roles.filter((r) => r === "cell")).toHaveLength(16);
+  const cells = first.locator("td");
+  await expect(cells).toHaveCount(4);
+  const labels: string[] = [];
+  const tops: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const c = cells.nth(i);
+    labels.push(await c.evaluate((el) => getComputedStyle(el, "::before").content.replace(/^"|"$/g, "")));
+    tops.push((await c.boundingBox())?.y ?? -1);
+  }
+  expect(labels).toEqual(HEADS);
+  // Stacked: each field sits below the one before it.
+  for (let i = 1; i < 4; i++) expect(tops[i]).toBeGreaterThan(tops[i - 1]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
+test("H4. at full width the table keeps its header row", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("table.safe-table thead th")).toHaveText(HEADS);
+});
+
+test("H5. Try again is reached by keyboard and shows a focus ring", async ({ page }) => {
+  served.clear();
+  await page.goto("/");
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  for (let i = 0; i < 20 && !(await retry.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(retry).toBeFocused();
+  expect(await retry.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
+});
+
+test("H6. axe finds no violations on the loaded home page, wide and narrow", async ({ page }) => {
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    await expect(page.locator("table.safe-table tbody tr").first()).toBeVisible();
+    const r = await new AxeBuilder({ page }).analyze();
+    expect(r.violations.map((v) => `${v.id}: ${v.help}`), `width ${width}`).toEqual([]);
+  }
+});
+
+test("H7. the built home page has no banned word in its hero, navigation or title, and the CLI button links to the releases page", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Which CVEs apply to the exact version you run.");
+  const banned = /\b(safe|clear|AI-powered|AI)\b/i;
+  const texts = [await page.title(), await page.locator("header nav").textContent(), ...(await page.locator("main > h1, main > p").allTextContents())];
+  for (const t of texts) expect(t).not.toMatch(banned);
+  const cli = page.getByRole("link", { name: /CLI/ });
+  await expect(cli).toHaveAttribute("href", "https://github.com/Doogit/EdgeWatchlist/releases");
+  await expect(cli).toHaveClass(/button-secondary/);
+});
+
+test("H8. no script, stylesheet, preload or preconnect link points off-origin", async ({ page, baseURL }) => {
+  await page.goto("/");
+  await expect(page.locator("table.safe-table tbody tr").first()).toBeVisible();
+  const origin = new URL(baseURL as string).origin;
+  const off = await page.evaluate((o) => {
+    const urls = [...document.querySelectorAll<HTMLScriptElement>("script[src]")].map((s) => s.src);
+    for (const l of document.querySelectorAll<HTMLLinkElement>("link[rel~=stylesheet], link[rel~=preload], link[rel~=preconnect]")) urls.push(l.href);
+    return urls.filter((u) => new URL(u, location.href).origin !== o);
+  }, origin);
+  expect(off).toEqual([]);
+  expect(await hiddenChannels(page)).toEqual([]);
+});

@@ -13,6 +13,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { compareVersions } from "../src/compare.ts";
 import { normalizeEntry } from "../src/normalize.ts";
 import { profileFor } from "../src/profiles.ts";
 import { evaluate } from "./any-version.ts";
@@ -113,14 +114,17 @@ const UBNT_PROBES = ["4.0.6", "4.1.10", "4.1.11", "4.1.12", "4.1.13", "4.2.0", "
 const ubnt = (v: CnaVersion): NormalizedEntry =>
   normalizeEntry({ vendor: "Ubiquiti Inc", product: "UDM", defaultStatus: "unaffected", versions: [{ status: "affected", versionType: "semver", ...v }] });
 
-test("(+/-) exclusive range with lo >= hi (CVE-2025-23091 equal bounds, synthetic lo > hi) is unparsed and never not_affected; ordinary and inclusive ranges unchanged", () => {
-  // Real record: every entry is unparsed; the equal version, below and above are unverified.
+test("(+/-) exclusive range with lo >= hi (CVE-2025-23091 equal bounds, synthetic lo > hi) is never not_affected; ordinary and inclusive ranges unchanged", () => {
+  // Real record. Since U2.18 group 4 (NORMALIZER_VERSION 12) the Ubiquiti profile reads an affected "X .. < X" as
+  // affected "< X" plus unknown ">= X" (test/u2-18-ubiquiti-fixed-at.test.ts): below X affected, X and above
+  // unverified, never not_affected.
   for (const a of record("CVE-2025-23091")) {
+    const x = firstVersion(a).version ?? "";
     for (const opts of [undefined, { filedByVendor: true }, { filedByVendor: false }]) {
       const e = normalizeEntry(a, opts);
-      assert.deepEqual(e.rules.map((r) => r.kind), ["unparsed"], `${a.product} ${JSON.stringify(opts)}`);
-      for (const v of [...UBNT_PROBES, firstVersion(a).version ?? ""]) {
-        assert.equal(status(e, v), "unverified", `${a.product} ${v} ${JSON.stringify(opts)}`);
+      assert.deepEqual(e.rules.map((r) => [r.kind, r.status]), [["range", "affected"], ["range", "unknown"]], `${a.product} ${JSON.stringify(opts)}`);
+      for (const v of [...UBNT_PROBES, x]) {
+        assert.equal(status(e, v), compareVersions(v, x) < 0 ? "affected" : "unverified", `${a.product} ${v} ${JSON.stringify(opts)}`);
       }
     }
   }
@@ -128,15 +132,18 @@ test("(+/-) exclusive range with lo >= hi (CVE-2025-23091 equal bounds, syntheti
   const all = record("CVE-2025-23091").map((a) => normalizeEntry(a));
   for (const v of UBNT_PROBES) assert.notEqual(evaluate(all, { version: v }).status, "not_affected", v);
 
-  // Synthetic lo > hi, and bounds equal by comparison but not by text (missing components count as zero).
-  for (const c of [
-    { version: "4.2.0", lessThan: "4.1.0" },
-    { version: "4.1.13", lessThan: "4.1.13.0" },
-    { version: "4.1.13.0", lessThan: "4.1.13" },
-  ]) {
-    const e = ubnt(c);
-    assert.deepEqual(e.rules.map((r) => r.kind), ["unparsed"], JSON.stringify(c));
-    for (const v of ["4.0.0", "4.1.0", "4.1.5", "4.1.13", "4.2.0", "5.0"]) assert.equal(status(e, v), "unverified", `${JSON.stringify(c)} ${v}`);
+  // Synthetic lo > hi (Ubiquiti), and bounds equal by comparison but not by text (missing components count as zero)
+  // for a vendor with no profile, where "X .. < X" stays unparsed.
+  const generic = (v: CnaVersion): NormalizedEntry =>
+    normalizeEntry({ vendor: "ExampleCo", product: "Widget", defaultStatus: "unaffected", versions: [{ status: "affected", versionType: "semver", ...v }] });
+  for (const [e, c] of [
+    [ubnt({ version: "4.2.0", lessThan: "4.1.0" }), "4.2.0 .. < 4.1.0"],
+    [generic({ version: "4.1.13", lessThan: "4.1.13" }), "ExampleCo 4.1.13 .. < 4.1.13"],
+    [generic({ version: "4.1.13", lessThan: "4.1.13.0" }), "ExampleCo 4.1.13 .. < 4.1.13.0"],
+    [generic({ version: "4.1.13.0", lessThan: "4.1.13" }), "ExampleCo 4.1.13.0 .. < 4.1.13"],
+  ] as const) {
+    assert.deepEqual(e.rules.map((r) => r.kind), ["unparsed"], c);
+    for (const v of ["4.0.0", "4.1.0", "4.1.5", "4.1.13", "4.2.0", "5.0"]) assert.equal(status(e, v), "unverified", `${c} ${v}`);
   }
   // Synthetic: no lower bound and "< 0" is just as empty (nothing is below 0), so it is unparsed too.
   for (const c of [

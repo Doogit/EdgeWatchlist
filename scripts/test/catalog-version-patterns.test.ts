@@ -893,12 +893,14 @@ const ubnt = (product: string, v: Record<string, string>): CnaAffected => ({
 });
 // CVE-2026-116836: airMAX M 0 to < 6.3.26.
 const AIRMAX_116836 = [ubnt("airMAX M", { version: "0", lessThan: "6.3.26" })];
-// CVE-2025-23091: the equal-bound shape ("4.1.11 < 4.1.11") under defaultStatus unaffected never clears a version.
+// CVE-2025-23091: the equal-bound shape ("4.1.11 < 4.1.11") under defaultStatus unaffected never clears a version;
+// since NORMALIZER_VERSION 12 (U2.18) versions below 4.1.11 are affected and 4.1.11 and up unverified.
 const UCK_23091 = [ubnt("UCK-Enterprise", { version: "4.1.11", lessThan: "4.1.11" })];
 for (const [id, entries, slug, version, want] of [
   ["CVE-2026-116836", AIRMAX_116836, "airmax-m", "6.3.25", "affected"],
   ["CVE-2026-116836", AIRMAX_116836, "airmax-m", "6.3.26", "not_affected"],
-  ["CVE-2025-23091", UCK_23091, "cloud-keys", "4.1.10", "unverified"],
+  ["CVE-2025-23091", UCK_23091, "cloud-keys", "4.1.10", "affected"],
+  ["CVE-2025-23091", UCK_23091, "cloud-keys", "4.1.11", "unverified"],
   ["CVE-2025-23091", UCK_23091, "cloud-keys", "5.1.31", "unverified"],
 ] as const)
   test(`N5 evaluate: ${id} ${slug} ${version} is ${want}`, () => {

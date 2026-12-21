@@ -108,6 +108,16 @@ function normalizeStatement(v: CnaVersion, profile: Profile): Rule | [Rule, Rule
     // A QNAP build is no version part: the releases are compared first, and the builds only within one release, where
     // a release with no build is below its builds. "5.1.7.2770 .. < 5.1 build N" is reversed, not a range.
     const c = profile.buildAware ? compareBounds(lo.value, hi.value) : compareVersions(lo.value, hi.value);
+    // Ubiquiti's affected "6.6.55 .. < 6.6.55" names the fixed version (CVE-2024-22054; U2.18 panel 2026-12-20):
+    // affected below X, and unknown from X up, since most such records do not say X is the fix. Read either way
+    // alone, it would clear affected builds (X the last affected) or hide them ("only X").
+    if (profile.equalBoundsFixed && status === "affected" && !inclusive && c === 0 && !lo.wildcard && compareVersions(hi.value, "0") > 0) {
+      const parser = `${profile.id}:fixed-at`;
+      return [
+        { kind: "range", status, hi: hi.value, hiInclusive: false, qualifier: lo.qualifier ?? hi.qualifier, parser, raw },
+        { kind: "range", status: "unknown", lo: hi.value, qualifier: lo.qualifier ?? hi.qualifier, parser, raw },
+      ];
+    }
     if (inclusive ? c > 0 : c >= 0) return fail("generic:range");
     // QNAP "X build N .. <= X build N" and "X .. <= X build N" name one release, as below, but an exact would
     // block X's later builds: the range as written, plus the unknown "< X build N" below it ("< X" for

@@ -53,7 +53,7 @@ const u210b = JSON.parse(
   readFileSync(new URL("../../packages/matcher/fixtures/u2-10b-cves.json", import.meta.url), "utf8"),
 ) as { id: string; affected: CnaAffected[] }[];
 for (const slug of ["dream-machines", "cloud-gateways"])
-  test(`A2: ${slug} under its catalog pattern stays unverified on the equal-bound record CVE-2025-23091`, () => {
+  test(`A2: ${slug} under its catalog pattern never clears on the equal-bound record CVE-2025-23091 (affected below X, unverified from X)`, () => {
     const p = ubiquiti.products.find((x) => x.slug === slug);
     assert.ok(p?.version_pattern, `${slug} has a pattern`);
     const names = new Set((p.aliases ?? []).filter((a) => a.source === "cna").map((a) => a.product));
@@ -71,6 +71,8 @@ for (const slug of ["dream-machines", "cloud-gateways"])
     const entries = mine.map((a) => normalizeEntry(a, { filedByVendor: true }));
     for (const version of ["4.0.6", "4.1.12", "4.1.13", "4.2.0", "5.0.6"]) {
       assert.ok(new RegExp(p.version_pattern).test(version), `${slug} pattern accepts ${version}`);
-      assert.equal(evaluate(entries, { version, versionPattern: p.version_pattern }).status, "unverified", `${slug} ${version}`);
+      // Since NORMALIZER_VERSION 12 (U2.18) Ubiquiti's affected "X .. < X" is affected below X and unverified from X up.
+      const expected: string = version === "4.0.6" || version === "4.1.12" ? "affected" : "unverified";
+      assert.equal(evaluate(entries, { version, versionPattern: p.version_pattern }).status, expected, `${slug} ${version}`);
     }
   });

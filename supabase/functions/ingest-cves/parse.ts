@@ -766,7 +766,11 @@ function extractTextList(list: unknown): { items: string[]; truncated: boolean }
   const items: string[] = [];
   for (let i = 0; i < scan; i++) {
     const item = list[i];
-    if (!isObject(item) || typeof item.value !== "string" || item.value.trim() === "" || !isEnglishLang(item.lang)) continue;
+    if (!isObject(item) || typeof item.value !== "string" || item.value.trim() === "") continue;
+    if (!isEnglishLang(item.lang)) {
+      truncated = true; // a left-out non-English item means the list is incomplete (S2 panel, 2026-12-21)
+      continue;
+    }
     if (items.length >= TEXT_LIMITS.maxTextItems) {
       truncated = true;
       break;
