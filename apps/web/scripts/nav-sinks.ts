@@ -10,23 +10,29 @@ const SINKS: Record<string, RegExp> = {
   // Every mention of location or open, so an alias (`L=location; L.assign(u)`, `o=window.open; o(u)`) still counts.
   "location-ref": /\blocation\b/g,
   "open-call": /\bopen\b/g,
-  "href-write": /\.\s*href\s*=(?!=)/g,
-  "href-prop": /["'`]?\bhref["'`]?\s*:/g,
+  // A link's URL or any part of it (`a.hostname=h` rewrites an existing link); `location.x=` is location-write.
+  "href-write": /\.\s*(?:href|host|hostname|search|pathname|protocol|port|hash|username|password|ping)\s*=(?!=)/g,
+  // Every quoted "href" (`Reflect.set(a,"href",u)`, `createAttribute("href")`) and every href key.
+  "href-prop": /["'`]href["'`]|\bhref\s*:/g,
+  // Object keys for the other URL parts and form targets (`Object.assign(a,{search:q})`).
+  "url-key": /["'`]?\b(?:host|hostname|search|pathname|protocol|port|hash|username|password|action|formAction|ping)["'`]?\s*:/g,
   "src-write": /\.\s*(?:src|action|formAction)\s*=(?!=)/g,
   "attr-url": /setAttribute(?:NS)?\s*\(\s*(?:[^,()]*,\s*)?["'`](?:href|src|action|formaction|http-equiv)["'`]/gi,
-  // Every setAttribute, so a name held in a variable (`e.setAttribute(n,u)`) still counts.
-  "attr-ns": /\bsetAttribute(?:NS)?\b/g,
+  // Every setAttribute, so a name held in a variable (`e.setAttribute(n,u)`) still counts, and every attribute-node
+  // write (`a.attributes.href.value=u`, `setAttributeNode`, `setNamedItem`).
+  "attr-ns": /\bsetAttribute(?:NS|Node(?:NS)?)?\b|\bsetNamedItem(?:NS)?\b|\battributes\b/g,
   // Every `.click` mention, so `HTMLAnchorElement.prototype.click.call(a)` still counts.
   click: /\.\s*click\b/g,
   "dispatch-event": /\bdispatchEvent\b/g,
-  submit: new RegExp(String.raw`\.\s*(?:requestSubmit|submit)${CALL}`, "g"),
+  submit: /\.\s*(?:requestSubmit|submit)\b/g,
   "html-write":
     /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|setHTMLUnsafe|parseHTMLUnsafe|DOMParser)\b|\bdocument\s*\.\s*write/g,
   history: /\b(?:pushState|replaceState)\s*\(/g,
   // Every mention of navigation, so an alias or optional call (`N=window.navigation; N.navigate(u)`) still counts.
   "navigation-api": /\bnavigation\b/g,
-  // A computed key in an object literal (`Object.assign(a,{[k]:u})`), which can set href from a variable name.
-  "computed-key": /[{,]\s*\[[^[\]]*\]\s*:/g,
+  // A computed key in an object literal (`Object.assign(a,{[k]:u})`, `{get [k](){...}}`), which can set href from a
+  // variable name.
+  "computed-key": /(?:[{,]|\b[gs]et)\s*\[[^[\]]*\]\s*[:(]/g,
   "meta-refresh": /http-?equiv|["'`]refresh["'`]/gi,
   computed: /\[\s*["'`](?:location|open|href|src|action|assign|replace|navigate|pushState|replaceState)["'`]\s*\]/g,
 };
@@ -44,7 +50,13 @@ export const ALLOWED: Record<string, number> = {
   // redirect boundary (2), not reached here for the same reason.
   "meta-refresh": 4,
   "src-write": 1, // React DOM: commits an <img> src prop the app renders.
-  "href-write": 1, // The app's device-list download: an <a> with a same-origin blob: URL (check-page.tsx).
+  // The app's device-list download: an <a> with a same-origin blob: URL (check-page.tsx) (1); React Router setting
+  // pathname, search and hash on its own plain path objects while parsing and resolving route paths (15).
+  "href-write": 16,
+  // React Router's location objects ({pathname, search, hash}), React DOM's input type table (password, search), React's
+  // state-update queue and React Router's route, form and fetcher `action` fields, and packages/display's "user action
+  // needed" flag (condition.ts). None is set on an element or the page's location.
+  "url-key": 72,
   click: 1, // The same download link (.click()).
   // Every mention: React Router's history and router state (location objects, window.location reads, the two
   // sinks above), React DOM's same-origin iframe check and its key-event field table, and router error messages.
@@ -55,8 +67,9 @@ export const ALLOWED: Record<string, number> = {
   // React Router's prefetch (2) and modulepreload (1) links and its Link <a> (1), all same-origin route URLs; the
   // app's same-origin nav link to /coverage.html (1); and the app's SafeLink (src/templates/links.tsx): user-clicked
   // links to NVD, CVE.org (built from a validated CVE ID) and fetched https URLs that pass linkUrl, so other hosts,
-  // but never inventory (the checker links only to its own #/cve/<id>).
-  "href-prop": 6,
+  // but never inventory (the checker links only to its own #/cve/<id>). Quoted: React DOM's URL attribute name list
+  // (1) and React Router reading a <base> element's href (1).
+  "href-prop": 8,
   // React DOM's generic attribute setter (setAttributeNS for namespaced props, else setAttribute: 3), its
   // `oninput` feature test on a detached <div> (1), and its <option value> setter (1).
   "attr-ns": 5,
