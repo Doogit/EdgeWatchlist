@@ -68,6 +68,20 @@ test.describe("4. coverage page without JavaScript", () => {
   });
 });
 
+test("U6.7 the pilot subline's Method link lands on the coverage method heading, and neither page scrolls sideways at 320 px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Method", exact: true }).click();
+  await expect(page).toHaveURL(/\/coverage\.html#method$/);
+  await expect(page.getByRole("region", { name: /^Method: the pilot figure/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: /^Method: the pilot figure/ })).toBeInViewport();
+  for (const path of PAGES) {
+    await page.goto(path);
+    const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+    expect(scroll, path).toBeLessThanOrEqual(client);
+  }
+});
+
 test("5. pages load with no console errors", async ({ page, consoleErrors }) => {
   for (const path of PAGES) {
     await page.goto(path);

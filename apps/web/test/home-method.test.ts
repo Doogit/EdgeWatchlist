@@ -37,7 +37,7 @@ test("M3 (+) the subline is outside the hero heading, and the figure is not in t
   const h = home();
   const hero = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(h)?.[1] ?? "";
   assert.doesNotMatch(hero, FIGURE);
-  assert.ok(h.indexOf("pilot-subline") > h.indexOf("</h1>"));
+  assert.ok(h.indexOf("</h1>") >= 0 && h.indexOf("pilot-subline") > h.indexOf("</h1>"));
 });
 
 test("M4 (-) the pilot figure never appears on Home outside the subline", () => {
@@ -59,7 +59,7 @@ test("M5 (+) the method section lists the records, the commands and the matcher 
     "npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov jul",
     "npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov",
     "f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57",
-    "unverified",
+    "no version pattern for Fireware OS, so today&#x27;s checker shows Fireware 2026.4 as unverified",
   ]) {
     assert.ok(text.includes(s), `method section names ${s}: ${text}`);
   }
