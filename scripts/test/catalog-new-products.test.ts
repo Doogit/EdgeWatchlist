@@ -336,7 +336,7 @@ const STAY: [(typeof VENDORS)[number], string, string][] = [
   ["fortinet", F, "Fortinet FortiOS and FortiProxy"],
   ["fortinet", F, "Fortinet FortiOS, FortiProxy, FortiSwitchManager"],
 ];
-// One test, so it fails before the catalog change (the five are not yet out of scope) and guards after it.
+// One test, so it fails before the catalog change (the two are not yet out of scope) and guards after it.
 test("NP9: the follow-up resolves only what was decided: the two are out of scope, the 18 held strings stay unmapped", () => {
   for (const [v, vendor, product] of STAY) {
     assert.deepEqual(owners(vendor, product), [], `${product} is mapped`);
