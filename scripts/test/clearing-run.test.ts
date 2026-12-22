@@ -1,4 +1,4 @@
-// U7.3g PR 3b: how clearing-run.ts and ops-check.yml run the clearing-move check, expected behaviour. It is its own
+// U7.3g: how clearing-run.ts and ops-check.yml run the clearing-move check, expected behaviour. It is its own
 // process, so a crash in it (a heap abort cannot be caught) hides no other rule. The module is loaded with a guard, so
 // on the old source each test fails on an assertion.
 import assert from "node:assert/strict";
@@ -37,6 +37,10 @@ test("U7.3g the step reports its lines, its rule ids and an exit code", async ()
   assert.match(r.summary, /\| FAIL \| clearing-moves: f \|/);
   const ok = await run(async () => lines());
   assert.deepEqual([ok.code, ok.rules], [0, []]);
+  // It speaks for itself only: the ops check, an earlier step, may have failed.
+  assert.deepEqual(ok.log, ["clearing-moves: 0 failing, 0 acknowledged", "ok clearing-moves: every rule passed"]);
+  assert.match(r.summary, /^### clearing-moves\n/);
+  assert.ok(![...r.log, r.summary].some((l) => l.includes("ops-check")));
 });
 
 test("U7.3g a clearing check that throws is a FAIL", async () => {
@@ -117,9 +121,9 @@ const workflow = () => parse(readFileSync(fileURLToPath(new URL("../../.github/w
 
 test("U7.3g ops-check.yml runs the clearing check last, in its own step, with the series restored before and saved after", () => {
   const w = workflow();
-  assert.deepEqual(w.concurrency, { group: "ops-check", "cancel-in-progress": false }, "two runs never write the series at once");
+  assert.deepEqual(w.concurrency, { group: `ops-check-\${{ github.ref }}`, "cancel-in-progress": false }, "two runs of a branch never write the series at once");
   const { check } = w.jobs;
-  assert.equal(check["timeout-minutes"], 40);
+  assert.equal(check["timeout-minutes"], 30);
   const steps = check.steps as Step[];
   const at = (f: (s: Step) => boolean) => steps.findIndex(f);
   const SHA = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
@@ -132,7 +136,13 @@ test("U7.3g ops-check.yml runs the clearing check last, in its own step, with th
   assert.equal(steps[clearing].run, "npx tsx scripts/clearing-run.ts");
   // The check's own caps add up to 24.5 minutes. A step timeout fails the step; a job timeout cancels the run, with no alert.
   const limit = steps[clearing]["timeout-minutes"] ?? 0;
-  assert.ok(limit > 24.5 && limit < check["timeout-minutes"], `step timeout ${limit}`);
+  assert.ok(limit > 24.5, `step timeout ${limit}`);
+  const all = [restore, clearing, save].reduce((n, i) => n + (steps[i]["timeout-minutes"] ?? Number.POSITIVE_INFINITY), 0);
+  assert.ok(all <= check["timeout-minutes"] - 2, `the three steps take at most ${all} minutes, the other steps the rest`);
+  // The alarm pages: the step can fail the job, and a failed job is recorded and notified.
+  for (const i of [clearing, save]) assert.equal(steps[i]["continue-on-error"], undefined);
+  assert.equal(steps.find((s) => s.env?.CLEARING_OUTCOME)?.if, `\${{ failure() }}`);
+  assert.equal(w.jobs.notify.if, "failure()");
   const dir = steps[clearing].env?.OPS_CLEARING_DIR;
   assert.match(dir ?? "", /^\$\{\{ runner\.temp \}\}\/[a-z-]+$/);
   assert.equal(steps[clearing].env?.NODE_OPTIONS, "--max-old-space-size=3072");
