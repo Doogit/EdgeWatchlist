@@ -31,7 +31,7 @@
 import { appendFileSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLEARING_RULE, isSha } from "./clearing-series.ts";
+import { CLEARING_RULE, type ClearingAck, isSha } from "./clearing-series.ts";
 
 export const MAX_BODY_BYTES = 16 * 1024;
 export const MAX_INDEX_BYTES = 1024 * 1024;
@@ -556,7 +556,8 @@ export function sanitize(text: string, max: number = MAX_EXCERPT): string {
     const c = ch.codePointAt(0) ?? 0;
     out += c < 0x20 || (c >= 0x7f && c <= 0x9f) ? " " : ch;
   }
-  return out.slice(0, max);
+  // The Actions runner runs "##[name]" as a command anywhere in a line, not only at its start as with "::name::".
+  return out.replaceAll("##[", "# #[").slice(0, max);
 }
 
 export async function fetchStatus(url: string, f: FetchLike, timeoutMs: number = FETCH_TIMEOUT_MS): Promise<FetchResult> {
@@ -737,7 +738,8 @@ export const ACKABLE: Record<string, (s: OpsStatus) => number | null | undefined
 // invalid-records: read on 2026-12-16 at 05:00Z with Supabase execute_sql, the count of open issues of that kind first
 // seen over 24 hours ago (without the no-catalog-vendor not-pulled-in text), as ops.refresh_status() counts them: 8.
 // Ceilings are re-read at merge.
-export const ACKS: Ack[] = [
+// clearing-moves: a ClearingAck, no ceiling, read by clearing-run.ts; docs/ops/clearing-moves.md says how to write one.
+export const ACKS: (Ack | ClearingAck)[] = [
   {
     rule: "unmapped-products",
     ceiling: 85,
@@ -895,8 +897,9 @@ const annotation = (l: string) => l.replace(/%/g, "%25");
 
 // One report for every outcome, so an early failure also gets the counts line, an annotation and a summary row.
 // `acked` are acknowledged failures, `todo` warn-only rules' lines (each counted apart; both print as WARN);
-// `train` are catalog train warnings (not failures, not acks).
-function report(d: RunDeps, fails: string[], acked: string[], todo: string[], notes: string[], train: string[]): number {
+// `train` are catalog train warnings (not failures, not acks). clearing-run.ts reports with it too.
+export type ReportDeps = Pick<RunDeps, "log" | "summary" | "failRules">;
+export function report(d: ReportDeps, fails: string[], acked: string[], todo: string[], notes: string[], train: string[]): number {
   const warns = [...acked, ...todo];
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   d.log(
