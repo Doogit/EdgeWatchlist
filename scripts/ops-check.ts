@@ -400,7 +400,7 @@ export const RULES: Rule[] = [
   // Resolved by a pull-in; 0027 leaves out a CVE with a later fetch outcome (stored or invalid) or that is stored in scope. FAIL, ackable.
   issueRule("record-fetch-failures", "record_fetch_failed_over_24h", "record_fetch_failed"),
   // A kind ops.refresh_status() does not name: it is behind the schema, or the kind is override_no_effect (0032),
-  // left unnamed on purpose and resolved by a catalog edit. Never ackable.
+  // left unnamed on purpose and resolved when the row takes effect or is removed. Never ackable.
   {
     id: "other-issues",
     skip: fieldSkip("other_issues_over_24h", 4),
