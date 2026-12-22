@@ -131,6 +131,9 @@ Deno.test("stateDirOutsideProfile: outside the profile (warning)", () => {
       "C:\\Users",
       "C:\\Users\\me\\..\\Public",
       "C:/Users/me/../Public",
+      "C:\\Users\\me\\...\\..\\Public", // Windows drops a name made only of dots and spaces
+      "C:\\Users\\me\\.. \\..\\Public",
+      "C:\\Users\\me\\ \\..\\Public",
       "C:\\Users\\me2",
       "C:\\Users\\me2\\ew-state",
       "\\\\server\\share\\ew-state",
