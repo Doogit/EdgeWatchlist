@@ -40,14 +40,14 @@ export async function runClearingStep(d: ClearingStepDeps): Promise<number> {
 }
 
 /** The ops check's own wiring (ACKS, catalog files, summary and failing-rules sinks) around the clearing check. */
-export function buildClearingDeps(env: Record<string, string | undefined>, vendorsDir?: string): ClearingStepDeps {
+export function buildClearingDeps(env: Record<string, string | undefined>, vendorsDir?: string, runCheck = runClearingCheck): ClearingStepDeps {
   const { log, summary, failRules, acks = [], vendors = [], vendorsError } = buildDeps(env, vendorsDir);
   const dir = env.OPS_CLEARING_DIR;
   const check = async (given: readonly ClearingAck[]): Promise<ClearingLines> => {
     if (!dir) return failed("OPS_CLEARING_DIR is not set, so no move was counted");
     // Without every version_examples list the diff would test fewer versions and could miss a move.
     if (vendorsError !== undefined) return failed(`the catalog could not be read, so no move was counted: ${vendorsError}`);
-    return runClearingCheck({ dir, baseUrl: DATA_PROXY_BASE_URL, fetch: (u, i) => fetch(u, i), now: () => new Date(), log: (l) => log(logLine(l)), vendors }, given);
+    return runCheck({ dir, baseUrl: DATA_PROXY_BASE_URL, fetch: (u, i) => fetch(u, i), now: () => new Date(), log: (l) => log(logLine(l)), vendors }, given);
   };
   return { log, acks, check, ...(summary ? { summary } : {}), ...(failRules ? { failRules } : {}) };
 }
