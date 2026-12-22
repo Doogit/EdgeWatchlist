@@ -31,6 +31,7 @@
 import { appendFileSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CLEARING_RULE, isSha } from "./clearing-series.ts";
 
 export const MAX_BODY_BYTES = 16 * 1024;
 export const MAX_INDEX_BYTES = 1024 * 1024;
@@ -769,6 +770,15 @@ export function validateAcks(acks: readonly unknown[]): string[] {
       else if (seen.has(`${o.rule} ${o.cve}`)) problems.push(`${name}: duplicate cve`);
       else seen.add(`${o.rule} ${o.cve}`);
       if (o.ceiling !== undefined) problems.push(`${name}: a per-CVE ack has no ceiling`);
+    } else if (o.rule === CLEARING_RULE) {
+      // U7.3g: names the baseline and the hash of one approved move list (ClearingAck).
+      const list = `${o.rule} ${o.baseline} ${o.moves_hash}`;
+      if (!isSha(o.baseline)) problems.push(`${name}: bad baseline`);
+      if (!isSha(o.moves_hash)) problems.push(`${name}: bad moves_hash`);
+      if (seen.has(list)) problems.push(`${name}: duplicate move list`);
+      seen.add(list);
+      if (o.ceiling !== undefined) problems.push(`${name}: a clearing-moves ack has no ceiling`);
+      if (o.cve !== undefined) problems.push(`${name}: cve is only for a per-CVE rule`);
     } else {
       if (typeof o.rule !== "string" || !Object.hasOwn(ACKABLE, o.rule)) problems.push(`${name}: rule is not ackable`);
       else if (seen.has(o.rule)) problems.push(`${name}: duplicate rule`);
