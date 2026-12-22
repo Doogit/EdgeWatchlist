@@ -169,6 +169,69 @@ test("the slow diff counts a pattern move at a version the ack did not list", ()
   assert.match(run(s, [], [...list, ...later], [ack(list, { baseline: sha("a") })]).fails[0], /slow drop: 60 /);
 });
 
+test("the slow diff counts an acked safe-version row that is later published at another safe version", () => {
+  for (const kind of ["lowest-clear-lowered", "lowest-clear-added"] as const) {
+    const rows = (from: string, to: string) => Array.from({ length: 60 }, (_, i) => move(i, { kind, train: "7.2", version: "", from, to }));
+    const list = rows("7.2.9", "7.2.4");
+    const s = series({ reports: [report(list, sha("a"), ago(DAY))] });
+    const acks = [ack(list, { baseline: sha("a") })];
+    // The approved safe version, found from an older baseline, stays covered.
+    assert.deepEqual(run(s, [], rows("7.2.10", "7.2.4"), acks).fails, [], kind);
+    assert.match(run(s, [], rows("7.2.9", "7.0.0"), acks).fails[0] ?? "", /slow drop: 60 /, kind);
+  }
+});
+
+test("an ack covers no other vendor, CVE, product, kind or train, in either diff", () => {
+  const list = Array.from({ length: 60 }, (_, i) => move(i, { train: "7.0" }));
+  const s = series({ reports: [report(list)] });
+  const others: Partial<ClearingMove>[] = [{ vendor: "other" }, { cve: "CVE-2025-1" }, { product: "acme-sw" }, { kind: "untestable-entry-cleared" }, { train: "7.1" }];
+  for (const over of others) {
+    const changed = list.map((x) => ({ ...x, ...over }));
+    const { fails } = run(s, changed, changed, [ack(list)]);
+    assert.equal(fails.length, 2, JSON.stringify(over));
+    assert.match(fails[0], /sudden drop: 60 /);
+    assert.match(fails[1], /slow drop: 60 /);
+  }
+});
+
+test("a failing slow drop records its full list, acked moves included, and the stored series still parses", () => {
+  const list = moves(100);
+  const slow = moves(151);
+  const r = run(series({ reports: [report(list)] }), [], slow, [ack(list)]);
+  assert.match(r.fails[0], /slow drop: 51 /);
+  assert.deepEqual(r.series.reports, [report(list), report(slow, OLD, NOW.toISOString())]);
+  assert.deepEqual(m().parseSeries(JSON.stringify(r.series), NOW), r.series);
+});
+
+test("10 moves a run pass the sudden limit each time and fail the slow one on the sixth run", () => {
+  let s = series({ entries: [{ at: ago(4 * HOUR), index_sha256: OLD }] });
+  const fails: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const now = new Date(NOW.getTime() + i * 4 * HOUR);
+    const stored = m().parseSeries(JSON.stringify(s), now);
+    assert.ok(typeof stored !== "string", String(stored));
+    assert.equal(m().baselines(stored, now).slow.index_sha256, OLD);
+    const r = m().applyRun(stored, sha(String(i + 1)), { sudden: ok(moves(10, 10 * i)), slow: ok(moves(10 * (i + 1))) }, [], now);
+    fails.push(r.fails.length);
+    s = r.series;
+  }
+  assert.deepEqual(fails, [0, 0, 0, 0, 0, 1]);
+});
+
+test("a clock that steps back leaves a series that still parses", () => {
+  const ahead = new Date(NOW.getTime() + 60_000).toISOString();
+  const r = run(series({ entries: [{ at: ahead, index_sha256: LAST }] }), []);
+  assert.deepEqual(r.series.entries.map((e) => e.index_sha256), [LAST, LIVE]);
+  assert.deepEqual(m().parseSeries(JSON.stringify(r.series), NOW), r.series);
+});
+
+test("an unmeasured diff does not say to remove an ack", () => {
+  const over: DiffResult = { ok: false, reason: "time cap exceeded", metrics };
+  const r = m().applyRun(series(), LIVE, { sudden: over, slow: over }, [ack(moves(20))], NOW);
+  assert.equal(r.fails.length, 2);
+  assert.deepEqual(r.notes, []);
+});
+
 test("a diff over its cap fails and never accepts the live state unmeasured", () => {
   const over: DiffResult = { ok: false, reason: "time cap exceeded", metrics };
   const r = m().applyRun(series(), LIVE, { sudden: over, slow: ok([]) }, [], NOW);
