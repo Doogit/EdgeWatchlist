@@ -2,7 +2,8 @@
 -- under test (U2.16, D-47 and D-48, 2026-12-16):
 --   * public.unverified_overrides is deny by default (rule 4): RLS on, no policies,
 --     nothing for anon or authenticated.
---   * public.catalog_kev() also returns the rows as "overrides" (cve_id, product_ids)
+--   * public.catalog_kev() also returns the rows as "overrides" (cve_id, product_ids;
+--     vendor_id since 0031)
 --     and folds them into "rev", so 0024's rev check refuses a write parsed before a
 --     seed changed an override.
 --   * seed_catalog refuses what scripts/check-catalog.ts refuses, writes exactly the
@@ -113,8 +114,8 @@ select is(pg_temp.ins('cve-2026-96009', array[pg_temp.pid('u216p1')], 'r', 'e'),
 select ok(public.catalog_kev()->'overrides' @> jsonb_build_array(jsonb_build_object(
     'cve_id', 'CVE-2026-96001', 'product_ids', jsonb_build_array(pg_temp.pid('u216p1'), pg_temp.pid('u216p2')))),
   'K1 catalog_kev returns the override row with its product ids in order');
-select is((select count(*)::int from jsonb_object_keys(public.catalog_kev()->'overrides'->0)), 2,
-  'K2 an override row carries cve_id and product_ids only (no free text)');
+select is((select string_agg(k, ',' order by k) from jsonb_object_keys(public.catalog_kev()->'overrides'->0) k),
+  'cve_id,product_ids,vendor_id', 'K2 an override row carries cve_id, vendor_id and product_ids only (no free text; vendor_id since 0031)');
 select is(pg_temp.attempt('service_role', 'select public.catalog_kev()'), 'ok', 'K3 service_role can still call catalog_kev');
 select is(pg_temp.attempt('anon', 'select public.catalog_kev()'), '42501', 'K4 anon calling catalog_kev still fails with 42501');
 
