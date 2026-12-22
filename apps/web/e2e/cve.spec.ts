@@ -1,6 +1,8 @@
 // U6.6b expected behaviour C1-C8: the per-CVE page in a real browser, reached directly and from /check, with
-// same-origin /data/ served from a real-shaped data set (the route guard fails the test on any other request).
-// C8 covers the CVE page only: /check has an empty table header (axe) and scrolls sideways at 320 px, a separate follow-up.
+// same-origin /data/ served from a real-shaped data set (the route guard fails the test on a request to another origin,
+// a non-GET, or one that carries the canary).
+// C8 covers the CVE page only, for a record with no reference links: a long link does not wrap at 320 px, and /check has
+// an empty table header (axe) and scrolls sideways at 320 px. Both are a separate follow-up.
 import AxeBuilder from "@axe-core/playwright";
 import type { BrowserContext, Page } from "@playwright/test";
 import { build, publishedFiles, SAMPLE } from "./dataset.ts";
@@ -65,10 +67,14 @@ test("C1. a CVE's address opened directly shows its sections in order, with no c
 test("C2. opening a CVE from a /check result sends no request that holds its ID, and the download runs once", async ({ page, context, guard }) => {
   const reqs = record(context);
   await openList(page, rows);
+  await settle(page);
+  const beforeClick = (await reqs.all()).length;
   await detailsLink(page).click();
   await expect(page).toHaveURL(new RegExp(`/#/cve/${FORTIOS_ID}$`));
   await expect(page.getByTestId("cve-affected")).toContainText("FortiOS");
   await settle(page);
+  // The data is already here, so nothing is sent at all: no ID, product or version in any encoding.
+  expect((await reqs.all()).slice(beforeClick), "requests sent by opening the CVE").toEqual([]);
   const number = FORTIOS_ID.slice("CVE-".length); // the ID in any case, plain or percent-encoded
   const sent = await reqs.all();
   expect(sent.filter((t) => t.includes(number) || t.replace(/%2d/gi, "-").includes(number)), "requests that hold the CVE ID").toEqual([]);
@@ -79,10 +85,14 @@ test("C2. opening a CVE from a /check result sends no request that holds its ID,
 
 test("C3. going back from the CVE page to /check keeps the device list and its results", async ({ page }) => {
   await openList(page, rows);
-  const results = async () => ({
-    versions: await page.getByLabel(/^Version of device/).evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value)),
-    sections: await page.locator("section").allTextContents(),
-  });
+  const results = async () => {
+    // The check is deferred: its heading can show before the device sections do.
+    await expect(page.locator("section")).toHaveCount(rows.length);
+    return {
+      versions: await page.getByLabel(/^Version of device/).evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value)),
+      sections: await page.locator("section").allTextContents(),
+    };
+  };
   const before = await results();
   expect(before.versions).toEqual(rows.map((r) => r.version));
   expect(before.sections.join("\n")).toContain(FORTIOS_ID);
