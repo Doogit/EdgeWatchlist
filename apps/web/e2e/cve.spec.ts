@@ -1,8 +1,8 @@
 // U6.6b expected behaviour C1-C8: the per-CVE page in a real browser, reached directly and from /check, with
 // same-origin /data/ served from a real-shaped data set (the route guard fails the test on a request to another origin,
 // a non-GET, or one that carries the canary).
-// C8 covers the CVE page only, for a record with no reference links: a long link does not wrap at 320 px, and /check has
-// an empty table header (axe) and scrolls sideways at 320 px. Both are a separate follow-up.
+// C8 covers the CVE page only, for a record with no reference links. Long links at 320 px are tested in
+// cve-links.spec.ts, and the /check table headers (axe) and its width at 320 px in check.spec.ts (tests 8 and 9).
 import AxeBuilder from "@axe-core/playwright";
 import type { BrowserContext, Page } from "@playwright/test";
 import { build, publishedFiles, SAMPLE } from "./dataset.ts";

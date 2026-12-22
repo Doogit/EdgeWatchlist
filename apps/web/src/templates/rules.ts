@@ -4,7 +4,7 @@
 // and names the trains the rules state, for end-of-life (Q3). Every fetched string is escaped and cut (Q12) and
 // returned as text for React to render as a text node.
 import { evaluate, unknownIn } from "../../../../packages/matcher/src/evaluate.ts";
-import { OVERRIDE_PARSER, RULE_KINDS, type NormalizedEntry, type Rule, type Verdict } from "../../../../packages/matcher/src/types.ts";
+import { RULE_KINDS, type NormalizedEntry, type Rule, type Verdict } from "../../../../packages/matcher/src/types.ts";
 import { ANY_VERSION, bump, type CheckFix, fixOf } from "../check.ts";
 import { escapeVisible, ROUTE_MAX } from "./escape.ts";
 
@@ -47,8 +47,8 @@ export function probeWork(entries: NormalizedEntry[]): number {
 
 /**
  * Why a product's published entries cannot be described: more than MAX_PRODUCT_RULES rules, the matcher's own
- * data check (`unknownIn`), a rule kind that is not a version statement, a status other than affected or
- * unaffected, the hand-review override, or `has_unparsed`. Null when every entry can be read. The caller adds the
+ * data check (`unknownIn`), a rule kind that is not a version statement (the rule a per-CVE override adds is one of
+ * these), a status other than affected or unaffected, or `has_unparsed`. Null when every entry can be read. The caller adds the
  * record-level and vendor-level triggers (unread state, files disagree, vendor unverified, unmapped product
  * strings, rules format newer).
  */
@@ -64,7 +64,6 @@ export function unreadableReason(entries: Obj[], vendor: string, profile: string
     for (const r of e.rules as Obj[]) {
       if (!READ_KINDS.includes(r.kind as string)) return "a rule is not a version statement";
       if (!READ_STATUSES.includes(r.status as string)) return "a rule's status is not stated";
-      if (r.parser === OVERRIDE_PARSER) return "the record was marked for review by hand";
     }
   }
   return null;

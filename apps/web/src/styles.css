@@ -163,6 +163,12 @@ p {
   max-width: 70ch;
 }
 
+/* A long web address or word from a record wraps instead of widening the page. */
+p,
+li {
+  overflow-wrap: anywhere;
+}
+
 code,
 kbd,
 samp,
@@ -252,6 +258,21 @@ tbody tr:last-child td {
   border-bottom: 0;
 }
 
+/* A device's results: a very long version in "Why" or "Fixed in" wraps instead of widening the page. */
+details tbody td:nth-child(n + 3) {
+  overflow-wrap: anywhere;
+}
+
+/* A CVE ID stays on one line. */
+details tbody td:first-child {
+  min-width: 8.5rem;
+}
+
+/* An ordinary version in "Fixed in" stays whole: cut in two, its first line reads as another version. */
+details tbody td:nth-child(4) {
+  min-width: 8rem;
+}
+
 /* U6.7 lowest-version table: fetched strings may be long, so they wrap instead of widening the page. */
 .safe-table {
   overflow-wrap: anywhere;
@@ -303,6 +324,26 @@ tbody tr:last-child td {
   font-size: 0.8125rem;
 }
 
+/* The device check's status line keeps its height when empty, so the results below do not move. */
+.check-status {
+  min-height: 1.55em;
+}
+
+/* A device's typed name and version may be one long word: they wrap instead of widening the page. */
+.device-table td:first-child,
+summary {
+  overflow-wrap: anywhere;
+}
+
+/* Just above the card layout, the Version field gives up width so that a name's words up to 7rem wide stay whole. */
+.device-table td:first-child {
+  min-width: 7rem;
+}
+
+.device-table td:nth-child(4) {
+  width: 13rem;
+}
+
 /* A table inside an already framed panel keeps its border but not a second set of ticks. */
 details table {
   background-image: none;
@@ -324,10 +365,16 @@ label {
   letter-spacing: 0.06em;
 }
 
+/* A long product name does not widen its field past the form. */
+form label {
+  max-width: 100%;
+}
+
 input,
 select {
   display: block;
   box-sizing: border-box;
+  max-width: 100%;
   height: 2.5rem;
   margin-top: 0.25rem;
   padding: 0 0.6rem;
@@ -335,6 +382,11 @@ select {
   border-radius: 0;
   background: var(--bg);
   color: var(--ink);
+}
+
+/* It fills its column, whose width is set with the device table's rules above. */
+.device-table input {
+  width: 100%;
 }
 
 input[type="file"] {
@@ -427,8 +479,14 @@ button:hover:not(:disabled) {
     padding: 1rem 1rem 3rem;
   }
 
+  /* The line wraps to two here. */
+  .check-status {
+    min-height: 3.1em;
+  }
+
   /* Below 640px each table row is a card: the same fields in the same order, each under its column name. The header
      row is hidden from sight only, so screen readers keep the column headers (the markup carries explicit roles). */
+  .card-table thead,
   .safe-table thead {
     position: absolute;
     width: 1px;
@@ -438,6 +496,10 @@ button:hover:not(:disabled) {
     white-space: nowrap;
   }
 
+  .card-table,
+  .card-table tbody,
+  .card-table tr,
+  .card-table td,
   .safe-table,
   .safe-table tbody,
   .safe-table tr,
@@ -445,20 +507,25 @@ button:hover:not(:disabled) {
     display: block;
   }
 
+  .card-table tr,
   .safe-table tr {
     border-bottom: 1px solid var(--line);
     padding: 0.5rem 0;
   }
 
+  .card-table tbody tr:last-child,
   .safe-table tbody tr:last-child {
     border-bottom: 0;
   }
 
+  .card-table td,
   .safe-table td {
     border: 0;
     padding: 0.25rem 0.75rem;
+    overflow-wrap: anywhere;
   }
 
+  .card-table td::before,
   .safe-table td::before {
     content: attr(data-label);
     display: block;
