@@ -174,12 +174,13 @@ test("15. a CVE ID and an ordinary fixed version stay whole beside a long reason
   expect(await cells.count()).toBeGreaterThanOrEqual(versions.length);
   for (const width of [641, 700, 768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
+    // The first text in each cell: the CVE ID without the link after it, or the version.
     const broken = await page.locator("section tbody td:is(:nth-child(1), :nth-child(4))").evaluateAll((tds) =>
-      tds.filter((td) => {
+      tds.map((td) => td.firstChild as Text).filter((text) => {
         const r = document.createRange();
-        r.selectNodeContents(td);
+        r.selectNodeContents(text);
         return new Set([...r.getClientRects()].map((b) => b.top)).size > 1;
-      }).map((td) => td.textContent),
+      }).map((text) => text.data),
     );
     expect.soft([...new Set(broken)], `broken at ${width}`).toEqual([]);
     expect.soft(await sideways(page), `width ${width}`).toBeLessThanOrEqual(0);
