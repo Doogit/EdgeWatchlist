@@ -2,6 +2,7 @@
 // The page uses hash routes, so /#/check is the one built index.html (no server fallback is needed).
 import { type DeviceRow, SAMPLE, cliDevices, publishedFiles } from "./dataset.ts";
 import { CANARY, DATA_PREFIX, expect, hiddenChannels, test } from "./guard.ts";
+import { openList } from "./open-list.ts";
 
 const INGEST_AT = new Date().toISOString();
 const files = publishedFiles(INGEST_AT);
@@ -12,18 +13,10 @@ const LABEL: Record<string, string> = { affected: "Affected", unverified: "Unver
 test.use({ dataFiles: files });
 test.describe.configure({ mode: "serial" });
 
-async function openList(page: import("@playwright/test").Page) {
-  await page.goto("/#/check");
-  await expect(page.getByRole("status").filter({ hasText: "Data from" })).toBeVisible();
-  const list = JSON.stringify({ schema_version: "1.0", kind: "edge-watchlist-devices", devices: rows });
-  await page.locator('input[type="file"]').setInputFiles({ name: "devices.json", mimeType: "application/json", buffer: Buffer.from(list) });
-  await expect(page.getByRole("heading", { name: "Results" })).toBeVisible();
-}
-
 test("6. the sample inventory renders verdicts on /check; sync fetches only same-origin /data/v1/... and the canary never leaves the page", async ({ page, guard, consoleErrors, baseURL }) => {
   const reqs: string[] = [];
   page.on("request", (r) => reqs.push(r.url()));
-  await openList(page);
+  await openList(page, rows);
   const origin = new URL(baseURL as string).origin;
   const httpReqs = reqs.filter((u) => !u.startsWith("data:") && !u.startsWith("blob:"));
   for (const u of httpReqs) expect(new URL(u).origin, u).toBe(origin);
@@ -55,7 +48,7 @@ test("6. the sample inventory renders verdicts on /check; sync fetches only same
 test("7. the verdicts the page shows equal the CLI's for the same inventory and data", async ({ page }) => {
   const cli = await cliDevices(files, SAMPLE, new Date(Date.parse(INGEST_AT) + 3600_000));
   expect(cli.length).toBe(rows.length);
-  await openList(page);
+  await openList(page, rows);
   const sections = page.locator("section");
   for (let i = 0; i < rows.length; i++) {
     const d = cli[i];

@@ -49,7 +49,7 @@ function flags(a: CnaAffected, e: ReturnType<typeof normalizeEntry>) {
   };
 }
 
-function build() {
+export function build() {
   const design = (readJson("packages/matcher/fixtures/pilot-cves.json") as Array<{ id: string; cohort: string; affected: CnaAffected[] }>).filter((f) => f.cohort !== "jul");
   const catalog: Json = { schema_version: "1.0", coverage: { since: "2024-01-01", plus_kev: true }, vendors: [] };
   const where = new Map<string, { vendor: string; product: string }>();
@@ -127,8 +127,11 @@ function build() {
   return { catalog, vendors: files, signals: readJson("schemas/v1/fixtures/signals.1.0.json"), safeVersions: readJson("schemas/v1/fixtures/safe-versions.1.0.json") };
 }
 
-/** Index plus every data file, content-addressed, keyed by path under DATA_PREFIX. `ingestAt` is the data's last ingest time. */
-export function publishedFiles(ingestAt: string, data = build()): Map<string, Uint8Array> {
+/**
+ * Index plus every data file, content-addressed, keyed by path under DATA_PREFIX. `ingestAt` is the data's last ingest time.
+ * `texts` is the optional texts body (texts.1.0.schema.json); with none, no texts file is listed.
+ */
+export function publishedFiles(ingestAt: string, data: ReturnType<typeof build> & { texts?: Json } = build()): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
   const index = readJson("schemas/v1/fixtures/index.1.0.json");
   index.status.last_ingest_at = ingestAt;
@@ -146,6 +149,7 @@ export function publishedFiles(ingestAt: string, data = build()): Map<string, Ui
   put({ kind: "catalog", name: "catalog", stem: "catalog" }, data.catalog);
   put({ kind: "signals", name: "signals", stem: "signals" }, data.signals);
   put({ kind: "safe-versions", name: "safe-versions", stem: "safe-versions" }, data.safeVersions);
+  if (data.texts) put({ kind: "texts", name: "texts", stem: "texts" }, data.texts);
   for (const [slug, file] of data.vendors) put({ kind: "vendor", name: slug, stem: `vendors/${slug}` }, file);
   out.set("v1/index.json", encode(index));
   return out;
