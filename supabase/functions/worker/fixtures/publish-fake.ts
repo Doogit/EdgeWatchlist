@@ -6,7 +6,7 @@
 // The interfaces below are the contract publish.ts must accept (structurally). They are declared here, not
 // imported from publish.ts, so this file loads before publish.ts exists. See the contract comment at the top of
 // worker/publish_test.ts for what each handler does.
-import { type Catalog, type EntryRow, type IssueRow, parseRecord, type Ref } from "../../ingest-cves/parse.ts";
+import { type Catalog, type EntryRow, type IssueRow, kevCatalogFrom, parseRecord, type Ref } from "../../ingest-cves/parse.ts";
 import { type Handler, type Job, type JobsDb, LEASE_SECONDS, type RunSummary, runWorker } from "../loop.ts";
 import {
   buildSafeVersionTable,
@@ -307,11 +307,12 @@ export async function sha256Hex(b: Uint8Array): Promise<string> {
  * returns come back in reverse order (the publisher must not depend on DB row order). opts.retired names product
  * slugs whose products.retired_at is set (kept in the vendor source, flagged; their safe-version rows are dropped).
  * Mirrors 0019's SQL: a vendor's records are those with a CNA entry of the vendor (withdrawn records keep their
- * entries, 0007); signals and unmapped issues follow the 0019 filters.
+ * entries, 0007); signals and unmapped issues follow the 0019 filters. opts.overrides are unverified_overrides
+ * rows (CVE id, vendor slug, product slugs), read into the Catalog through kevCatalogFrom as catalog_kev() returns them.
  */
 export function makeWorld(
   catalogFiles: CatalogFile[],
-  opts: { reverse?: boolean; startMs?: number; retired?: string[] } = {},
+  opts: { reverse?: boolean; startMs?: number; retired?: string[]; overrides?: { cve: string; vendor: string; products: string[] }[] } = {},
 ): World {
   const rev = <T>(xs: T[]): T[] => (opts.reverse ? [...xs].reverse() : [...xs]);
   const retired = new Set(opts.retired ?? []);
@@ -361,6 +362,19 @@ export function makeWorld(
       ownFilerOrgIds: f.vendor.own_filer_org_ids ?? [],
     });
   });
+  if (opts.overrides !== undefined) {
+    const idOf = (vendor: string, slug: string): number => {
+      const p = products.find((x) => x.vendorSlug === vendor && x.slug === slug);
+      if (!p) throw new Error(`fake: no product ${vendor}/${slug}`);
+      return p.id;
+    };
+    const rows = opts.overrides.map((o) => ({
+      cve_id: o.cve,
+      vendor_id: catalogFiles.findIndex((f) => f.vendor.slug === o.vendor) + 1,
+      product_ids: o.products.map((s) => idOf(o.vendor, s)),
+    }));
+    catalog.overrides = kevCatalogFrom({ kev_ids: [], attributions: [], overrides: rows, rev: "fake" }).overrides;
+  }
 
   const records = new Map<string, StoredRecordState>();
   let entryId = 0;

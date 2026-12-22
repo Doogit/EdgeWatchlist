@@ -207,8 +207,8 @@ test("CM9 lowest-clear-added: null or absent row gains a lowest_clear", () => {
   assert.deepEqual(
     r.moves.map((m) => [m.kind, m.train, m.to]),
     [
-      ["lowest-clear-added", "7.0", "7.0.5"],
-      ["lowest-clear-added", "7.2", "7.2.1"],
+      ["lowest-clear-added", "7.0", "first_fixed 7.0.5"],
+      ["lowest-clear-added", "7.2", "first_fixed 7.2.1"],
     ],
   );
 });
@@ -231,8 +231,8 @@ test("CM10 lowest-clear-lowered: decreased or unorderable change flags; raised o
   assert.deepEqual(
     r.moves.map((m) => [m.kind, m.train, m.from, m.to]),
     [
-      ["lowest-clear-lowered", "7.0", "7.0.5", "7.0.3"],
-      ["lowest-clear-lowered", "7.6", "7.6R2", "7.6R1"],
+      ["lowest-clear-lowered", "7.0", "first_fixed 7.0.5", "first_fixed 7.0.3"],
+      ["lowest-clear-lowered", "7.6", "first_fixed 7.6R2", "first_fixed 7.6R1"],
       ["lowest-clear-lowered", "7.8", "later_than 7.8.5", "first_fixed 7.8.5"],
     ],
   );

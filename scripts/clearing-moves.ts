@@ -376,14 +376,17 @@ function diff(oldState: DiffState, newState: DiffState, examplesOf: VersionExamp
     const kind = r.lowest_clear_kind ?? null;
     const prevKind = prev?.lowest_clear_kind ?? null;
     const known = (k: string | null) => k === "first_fixed" || k === "later_than";
+    // Named with their kind: later_than X leaves X itself open, so an approval of it must not cover first_fixed X.
+    const to = `${kind} ${r.lowest_clear}`;
+    const from = `${prevKind} ${prev?.lowest_clear}`;
     if (!prev || prev.lowest_clear === null) {
-      moves.push({ kind: "lowest-clear-added", ...at, to: r.lowest_clear });
+      moves.push({ kind: "lowest-clear-added", ...at, to });
     } else if (prev.lowest_clear !== r.lowest_clear) {
       if (!known(prevKind) || !known(kind) || !isOrderable(prev.lowest_clear) || !isOrderable(r.lowest_clear) || compareVersions(r.lowest_clear, prev.lowest_clear) < 0)
-        moves.push({ kind: "lowest-clear-lowered", ...at, from: prev.lowest_clear, to: r.lowest_clear });
+        moves.push({ kind: "lowest-clear-lowered", ...at, from, to });
     } else if (prevKind !== kind) {
       if (!known(prevKind) || !known(kind) || (prevKind === "later_than" && kind === "first_fixed"))
-        moves.push({ kind: "lowest-clear-lowered", ...at, from: `${prevKind} ${prev.lowest_clear}`, to: `${kind} ${r.lowest_clear}` });
+        moves.push({ kind: "lowest-clear-lowered", ...at, from, to });
     }
   }
 
