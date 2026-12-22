@@ -162,7 +162,7 @@ test("13. each Remove button's name starts with Remove and says which device it 
   await expect(buttons.nth(1)).toHaveAccessibleName("Remove device 2"); // the numbers follow the list, as the Version fields' do
 });
 
-test("15. an ordinary fixed version stays whole beside a long reason", async ({ page }) => {
+test("15. a CVE ID and an ordinary fixed version stay whole beside a long reason", async ({ page }) => {
   await openList(page, two);
   const cells = page.locator("section tbody td:nth-child(4)");
   await expect(cells.first()).toBeVisible();
@@ -174,14 +174,14 @@ test("15. an ordinary fixed version stays whole beside a long reason", async ({ 
   expect(await cells.count()).toBeGreaterThanOrEqual(versions.length);
   for (const width of [641, 700, 768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    const broken = await cells.evaluateAll((tds) =>
+    const broken = await page.locator("section tbody td:is(:nth-child(1), :nth-child(4))").evaluateAll((tds) =>
       tds.filter((td) => {
         const r = document.createRange();
         r.selectNodeContents(td);
         return new Set([...r.getClientRects()].map((b) => b.top)).size > 1;
       }).map((td) => td.textContent),
     );
-    expect.soft([...new Set(broken)], `versions broken at ${width}`).toEqual([]);
+    expect.soft([...new Set(broken)], `broken at ${width}`).toEqual([]);
     expect.soft(await sideways(page), `width ${width}`).toBeLessThanOrEqual(0);
   }
 });
