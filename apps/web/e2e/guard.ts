@@ -2,6 +2,7 @@
 // checked: it must be a GET to the page's own origin (including same-origin /data/v1/...), and must not carry CANARY.
 // A request that CSP blocks first (such as a cross-origin fetch) never reaches this guard: a spec that reads
 // consoleErrors catches it through the CSP console error. WebSockets are checked with routeWebSocket.
+// A request sent just before a test closes its page can raise no event, so it is not seen either; no spec closes a page.
 // Not routed, so not seen by the checks above: preconnect, dns-prefetch and WebRTC ICE servers. hiddenChannels()
 // covers them by looking at the DOM and at recorded RTCPeerConnection constructions instead; the fixture asserts it for
 // every page still open when a test ends.
@@ -85,7 +86,7 @@ function wordsCoverCanary(lower: string): boolean {
 
 /**
  * The values of a query string, a form body or a JSON text (also JSON inside a query field), in order. Joined, they show
- * a canary cut anywhere, in any encoding and with text around it. When the pieces are out of order or have other fields
+ * a canary cut anywhere, also with text around it or encoded before it was cut. When the pieces are out of order or have other fields
  * between them, a base64 canary is not found, nor one cut too short for `fragments` that wordsCoverCanary() misses.
  */
 function fieldValues(text: string): string[] {
@@ -280,9 +281,8 @@ export const test = base.extend<Fixtures>({
       await use(seen);
       // The page is still open here. A request it sends shortly after the test body ends is checked too. A page the test
       // closed, and a document it navigated away from, no longer have their hidden channels to read.
-      const pages = context.pages();
-      if (pages.length > 0) await new Promise((r) => setTimeout(r, SETTLE_MS));
-      const hidden = (await Promise.all(pages.filter((p) => !p.isClosed()).map(hiddenChannels))).flat();
+      if (context.pages().length > 0) await new Promise((r) => setTimeout(r, SETTLE_MS));
+      const hidden = (await Promise.all(context.pages().map(hiddenChannels))).flat();
       await Promise.all(pending);
       // A cookie goes out with every request, so the canary must not be in one, whether or not a request showed it.
       const jar = await context.cookies().catch(ifClosed(() => []));

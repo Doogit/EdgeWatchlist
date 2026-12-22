@@ -65,6 +65,16 @@ plain("violation flags a canary split across query fields or JSON fields", () =>
   expect(flagged("", JSON.stringify({ a: c, z: 1, b: { [a]: b } })), "JSON body, out of order").toContain("canary");
 });
 
+plain("violation flags a typed name cut into adjacent fields, found only when the fields are joined", () => {
+  // Each piece is too short to match on its own, and the last is not a whole word of the canary.
+  const [a, b, c] = [CANARY.slice(0, 10), CANARY.slice(10, 14), `${CANARY.slice(14)}-0`];
+  expect(flagged(`?a=${a}&b=${b}&c=${c}`), "query").toContain("canary");
+  expect(flagged("", JSON.stringify({ d: [{ n: a }, { n: b, v: c }] })), "JSON body").toContain("canary");
+  expect(flagged(`?q=${encodeURIComponent(JSON.stringify([a, b, c]))}`), "JSON in a query field").toContain("canary");
+  const b64 = btoa(`${CANARY}-0`);
+  expect(flagged(`?a=${b64.slice(0, 20)}&b=${b64.slice(20)}`), "base64, split").toContain("canary");
+});
+
 plain("violation flags a typed name cut in two at any place, whatever the order and the fields between", () => {
   const missed: string[] = [];
   for (const name of [CANARY, `x${CANARY}-typed`, `${CANARY.toUpperCase()}-0`]) {
@@ -80,7 +90,7 @@ plain("violation flags a typed name cut in two at any place, whatever the order 
   expect(missed.slice(0, 5), `${missed.length} missed`).toEqual([]);
 });
 
-plain("violation flags a canary cut into three pieces at any two places, out of order, with fields between", () => {
+plain("violation flags the canary alone, with no text around it, cut into three pieces at any two places, out of order, with fields between", () => {
   const missed: string[] = [];
   for (let i = 1; i < CANARY.length - 1; i++) {
     for (let j = i + 1; j < CANARY.length; j++) {
