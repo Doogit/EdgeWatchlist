@@ -897,20 +897,20 @@ const annotation = (l: string) => l.replace(/%/g, "%25");
 
 // One report for every outcome, so an early failure also gets the counts line, an annotation and a summary row.
 // `acked` are acknowledged failures, `todo` warn-only rules' lines (each counted apart; both print as WARN);
-// `train` are catalog train warnings (not failures, not acks). clearing-run.ts reports with it too.
+// `train` are catalog train warnings (not failures, not acks). clearing-run.ts reports with it too, under its own `name`.
 export type ReportDeps = Pick<RunDeps, "log" | "summary" | "failRules">;
-export function report(d: ReportDeps, fails: string[], acked: string[], todo: string[], notes: string[], train: string[]): number {
+export function report(d: ReportDeps, fails: string[], acked: string[], todo: string[], notes: string[], train: string[], name = "ops-check"): number {
   const warns = [...acked, ...todo];
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   d.log(
-    `ops-check: ${fails.length} failing, ${acked.length} acknowledged${todo.length ? `, ${plural(todo.length, "to-do warning")}` : ""}${train.length ? `, ${plural(train.length, "train warning")}` : ""}`,
+    `${name}: ${fails.length} failing, ${acked.length} acknowledged${todo.length ? `, ${plural(todo.length, "to-do warning")}` : ""}${train.length ? `, ${plural(train.length, "train warning")}` : ""}`,
   );
   for (const l of [...fails, ...warns, ...train, ...notes]) d.log(l);
   for (const l of fails) d.log(`::error::${annotation(l)}`);
   for (const l of [...warns, ...train]) d.log(`::warning::${annotation(l)}`);
   if (fails.length === 0 && warns.length === 0) {
     const skipped = notes.filter((n) => n.includes(": skipped")).length;
-    d.log(skipped > 0 ? `ok ops-check: every rule passed (${skipped} skipped)` : "ok ops-check: every rule passed");
+    d.log(skipped > 0 ? `ok ${name}: every rule passed (${skipped} skipped)` : `ok ${name}: every rule passed`);
   }
   if (d.summary && (fails.length || warns.length || train.length || notes.length)) {
     const rows = [...fails, ...warns, ...train, ...notes].map((l) => {
@@ -918,7 +918,7 @@ export function report(d: ReportDeps, fails: string[], acked: string[], todo: st
       return `| ${l.slice(0, i)} | ${cell(l.slice(i + 1))} |`;
     });
     try {
-      d.summary(`### ops-check\n\n| Level | Detail |\n|---|---|\n${rows.join("\n")}\n`);
+      d.summary(`### ${name}\n\n| Level | Detail |\n|---|---|\n${rows.join("\n")}\n`);
     } catch (e) {
       // After the counts line, so it also gets its own annotation; the exit code is unchanged.
       const line = `FAIL summary-write: ${sanitize(e instanceof Error ? e.message : String(e))}`;

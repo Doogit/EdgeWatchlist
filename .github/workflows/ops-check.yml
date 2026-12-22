@@ -15,17 +15,18 @@ on:
 
 permissions: {}
 
-# Two runs at once would restore the same series, and the later save would drop the other's state and move list.
+# Two runs at once would restore the same series, and the later save would drop the other's state and move list. Per
+# branch, as the cache is: a run on a branch must not replace a waiting run on main.
 concurrency:
-  group: ops-check
+  group: ops-check-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   check:
     name: ops-status rules
     runs-on: ubuntu-latest
-    # The clearing step takes up to 26 of these; the rest is for the other steps.
-    timeout-minutes: 40
+    # The clearing step takes up to 26 of these, and its cache steps 1 each; the rest is for the other steps.
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
@@ -70,6 +71,7 @@ jobs:
       - name: Restore the published-state series
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         continue-on-error: true
+        timeout-minutes: 1
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ops-diff
@@ -90,6 +92,7 @@ jobs:
       # Also when the check fails: a failing run records its move list, which an ack names.
       - name: Save the published-state series
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        timeout-minutes: 1
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ops-diff
