@@ -63,4 +63,10 @@ test("an override-only entry credits no ADP entry with vendor_raw \"\" as a note
     adpNotesFor([entry("cna", "Fortinet", 1), only, entry("CISA-ADP", "", null, "Some product"), entry("CISA-ADP", "Fortinet", null)], 1).map((n) => n.vendor_raw),
     ["Fortinet"],
   );
+  // A real CNA entry that carries the override rule after its own rule is not override-only: it still credits its note.
+  const overridden: EntryRow = { ...entry("cna", "Fortinet", 1), rules: [{ kind: "unspecified", status: "affected", parser: "generic", raw: {} }, ...only.rules] };
+  assert.deepEqual(
+    adpNotesFor([overridden, entry("CISA-ADP", "Fortinet", null)], 1).map((n) => n.vendor_raw),
+    ["Fortinet"],
+  );
 });
