@@ -66,7 +66,7 @@ plain("violation flags a canary split across query fields or JSON fields", () =>
 });
 
 plain("violation flags a typed name cut into adjacent fields, found only when the fields are joined", () => {
-  // Each piece is too short to match on its own, and the last is not a whole word of the canary.
+  // No piece matches on its own, and the last is not a whole word of the canary.
   const [a, b, c] = [CANARY.slice(0, 10), CANARY.slice(10, 14), `${CANARY.slice(14)}-0`];
   expect(flagged(`?a=${a}&b=${b}&c=${c}`), "query").toContain("canary");
   expect(flagged("", JSON.stringify({ d: [{ n: a }, { n: b, v: c }] })), "JSON body").toContain("canary");
