@@ -15,11 +15,17 @@ on:
 
 permissions: {}
 
+# Two runs at once would restore the same series, and the later save would drop the other's state and move list.
+concurrency:
+  group: ops-check
+  cancel-in-progress: false
+
 jobs:
   check:
     name: ops-status rules
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The clearing step takes up to 26 of these; the rest is for the other steps.
+    timeout-minutes: 40
     permissions:
       contents: read
       actions: read
@@ -58,6 +64,36 @@ jobs:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
         run: bash supabase/tests/anon-check.sh anon-api
+      # U7.3g: the clearing-moves rules (docs/ops/clearing-moves.md), last and in their own process, so a crash here
+      # hides no other rule. The series holds the published states to compare with. A miss or a failed restore starts
+      # a new one, which fails under its own rule for 6 days. These steps also run after another step failed.
+      - name: Restore the published-state series
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ops-diff
+          key: ops-diff-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ops-diff-
+      - name: Count results that turned clear
+        id: clearing
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        # Below the job's timeout: a step timeout fails the step, a job timeout cancels the run and files no alert.
+        timeout-minutes: 26
+        env:
+          OPS_CLEARING_DIR: ${{ runner.temp }}/ops-diff
+          OPS_CHECK_FAIL_RULES_FILE: ${{ runner.temp }}/clearing-failing-rules.txt
+          # Above the 2 GiB cap on a diff. The cap is not checked while the live files are parsed: running out of
+          # heap there fails this step, which is recorded as clearing-moves.
+          NODE_OPTIONS: --max-old-space-size=3072
+        run: npx tsx scripts/clearing-run.ts
+      # Also when the check fails: a failing run records its move list, which an ack names.
+      - name: Save the published-state series
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ops-diff
+          key: ops-diff-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Record failing checks
         if: ${{ failure() }}
         env:
@@ -65,7 +101,9 @@ jobs:
           OPS_OUTCOME: ${{ steps.ops.outcome }}
           WATCH_OUTCOME: ${{ steps.watch.outcome }}
           ANON_OUTCOME: ${{ steps.anon.outcome }}
+          CLEARING_OUTCOME: ${{ steps.clearing.outcome }}
           OPS_RULES_FILE: ${{ runner.temp }}/ops-check-failing-rules.txt
+          CLEARING_RULES_FILE: ${{ runner.temp }}/clearing-failing-rules.txt
           OUT_FILE: ${{ runner.temp }}/ops-check-failures.txt
         run: |
           set -euo pipefail
@@ -85,6 +123,14 @@ jobs:
           fi
           if [ "$ANON_OUTCOME" = "failure" ]; then
             echo "anon-check" >> "$OUT_FILE"
+          fi
+          # No file when the process died (out of heap, a timeout).
+          if [ "$CLEARING_OUTCOME" = "failure" ]; then
+            if [ -s "$CLEARING_RULES_FILE" ] && grep -E '^[a-z0-9-]+$' "$CLEARING_RULES_FILE" >> "$OUT_FILE"; then
+              :
+            else
+              echo "clearing-moves" >> "$OUT_FILE"
+            fi
           fi
       - name: Upload failing rules
         if: ${{ failure() }}
