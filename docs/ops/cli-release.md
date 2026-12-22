@@ -14,18 +14,29 @@ Read back with `gh api repos/Doogit/EdgeWatchlist/rulesets/28851403` on 2026-12-
 
 Because `creation` is active on `refs/tags/v*` with no bypass actors, every push of a `v*` tag is rejected, including by the repository maintainer.
 
+### Before opening the bypass
+
+The tag fixes the commit the binaries are built from, and the bypass in step 2 below applies to the Repository admin role. So all of these hold before step 2:
+
+- The D-64 token is the only GitHub login within reach of agent sessions that can write to this repository. Any broader one is revoked at GitHub, not only logged out: `gh auth logout` (checked on 2.88.1) removes the local copy and leaves the token valid.
+- The merges since the previous release tag have been read for changes nobody planned. For the first tag, read the history of `.github/**`, `packages/cli/**`, `packages/matcher/**` and `packages/display/**` (the CLI imports both packages). Note the last commit read: the tag points to that commit. An unplanned change stops the tag, and a later merge that is to ship is read first.
+- No agent session is running, and none starts until step 4 is done.
+
 ### Cutting a release tag
 
 1. Confirm `packages/cli/src/version.ts` (`CLI_VERSION`) matches the `X.Y.Z` version to ship and is on `main`.
 2. In repository settings, temporarily add the maintainer (Repository admin) as a bypass actor on the `release-tags` ruleset.
-3. Push the tag `vX.Y.Z` pointing to the target commit on `main`.
-4. Remove the temporary bypass actor from `release-tags` immediately after the tag push succeeds (`.github/workflows/release.yml` calls `gh release create --verify-tag` and never creates, updates or deletes the tag ref) so `creation`, `update` and `deletion` stay blocked at rest.
+3. Push the tag `vX.Y.Z` pointing to the commit noted above, on `main`.
+4. Remove the temporary bypass actor from `release-tags` immediately after the tag push succeeds (`.github/workflows/release.yml` calls `gh release create --verify-tag` and never creates, updates or deletes the tag ref) so `creation`, `update` and `deletion` stay blocked at rest. Confirm the removal in repository settings: the API leaves `bypass_actors` out for a caller without write access to the ruleset, so a missing field is not an empty list.
 5. `.github/workflows/release.yml` runs:
    - `check-tag`: verifies the tag matches `^v[0-9]+\.[0-9]+\.[0-9]+$` and is an ancestor of `origin/main`.
    - `build`: downloads pinned Deno 2.8.1 and `denort` runtimes (SHA-256 verified), compiles all four targets twice, writes `SHA256SUMS`, and scans each binary for service-role key shapes.
    - `smoke`: runs each binary on its own OS runner and verifies `--version` equals `edge-watchlist X.Y.Z` (matching the tag).
    - `publish`: attests the four binaries listed in `dist/SHA256SUMS` (`subject-checksums: dist/SHA256SUMS`) with `actions/attest-build-provenance`, verifies every binary with `gh attestation verify` (`--repo`, `--source-ref`, `--signer-workflow` pinned to `release.yml`, `--deny-self-hosted-runners`), and creates a draft GitHub release.
-6. Review the draft release and publish it.
+6. Check the draft release, then publish it. A token with Contents write can replace a draft's assets after the workflow has verified them, so do this just before publishing, with no agent session running:
+   - Confirm the tag still points to the commit noted above.
+   - Download the draft's assets and run the `gh attestation verify` command from `docs/cli-first-run.md` step 2 on each of the four binaries. `SHA256SUMS` alone is not enough, because it is an asset that can be replaced too.
+   - Read the release notes.
 7. Redeploy the `worker` Edge Function from the tagged `main` commit if `CLI_VERSION` changed so `v1/index.json` advertises the new `latest_cli_version` for older CLIs' update notice (`supabase/functions/worker/index.ts`).
 
 ## 2. Compiled binary runtime environment check (Deno 2.8.1)
