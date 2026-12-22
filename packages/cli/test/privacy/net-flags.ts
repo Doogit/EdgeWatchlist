@@ -23,7 +23,7 @@ const grepRan = (what: string) =>
 // in a second invocation with bare read and write, no env and no net. The local `deno task test` stays
 // unscoped on purpose: the temp dir differs per OS, and CI is where the scope is enforced.
 export const CLI_READ =
-  "packages/cli,packages/matcher/fixtures,packages/matcher/src,packages/display/src,catalog/vendors,docs/csv-spec.md,docs/labels/labelled-set.json,docs/research/data,apps/web/src/config.ts,.github/workflows,.github/actions,/tmp";
+  "packages/cli,packages/matcher/fixtures,packages/matcher/src,packages/display/src,catalog/vendors,docs/csv-spec.md,docs/labels/labelled-set.json,docs/research/data,.github/workflows,.github/actions,/tmp";
 export const UNSCOPED_TEST = /\.unscoped\.test\.ts$/;
 export const CLI_RUN = [
   "set -euo pipefail",
@@ -206,6 +206,8 @@ export const RELEASE_BUILD_JOB: Yaml = {
         "set -euo pipefail",
         'log="$RUNNER_TEMP/compile.log"',
         ': > "$log"',
+        'export DENO_DIR="$RUNNER_TEMP/compile-deno-dir"',
+        'mkdir "$DENO_DIR"',
         'for dir in dist "$RUNNER_TEMP/rebuild"; do',
         '  mkdir "$dir"',
         "  for target in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu; do",
@@ -235,7 +237,8 @@ export const RELEASE_BUILD_JOB: Yaml = {
         "  echo",
         '  echo "All identical: $same"',
         '} | tee -a "$GITHUB_STEP_SUMMARY"',
-        "if grep -qE 'Download |dl\\.deno\\.land' \"$log\"; then",
+        "fetched=$(find \"$DENO_DIR\" -name 'denort*')",
+        "if [ -n \"$fetched\" ] || grep -qE 'Download |dl\\.deno\\.land' \"$log\"; then",
         '  echo "compile downloaded a runtime instead of using the verified DENORT_BIN" >&2',
         "  exit 1",
         "fi",
@@ -735,11 +738,36 @@ export function testImportProblems(files: Record<string, string>): string[] {
   for (const [path, src] of Object.entries(files)) {
     for (const m of src.matchAll(importOf)) out.push(`${path} imports ${m[1]} (a test file)`);
     // Review r6 S1: a tripwire, not a guard (README.md "Limits"); built so this file does not match.
-    if (path.startsWith("src/") && src.includes(`__privacy_${"recorder__"}`)) out.push(`${path}: names the recorder marker path`);
+    if (/(?:^|\/)src\//.test(path) && src.includes(`__privacy_${"recorder__"}`)) out.push(`${path}: names the recorder marker path`);
     if (/\.test\.ts$/.test(path) && !NET_TEST.test(path)) continue;
     // The messages are built so this file's own source does not match the patterns.
     if (/\bimport\s*\(\s*(?!["'][^"'`$]*["']\s*\))/.test(src)) out.push(`${path}: import${"()"} of a specifier built at run time`);
     if (/\bcreate[R]equire\b/.test(src)) out.push(`${path}: create${"Require"} can load any file`);
+  }
+  return out;
+}
+
+// ---- net test files ----
+
+// The net step fails when no test ran, but not when one of its files is gone or skipped, so the files are
+// named here. A new *.net.test.ts file is added to the list; a file leaves it only in a reviewed change.
+export const NET_TEST_FILES: readonly string[] = [
+  "test/inventory/sentinel.net.test.ts",
+  "test/privacy/net-scope.net.test.ts",
+  "test/privacy/recorder.net.test.ts",
+  "test/sync.net.test.ts",
+];
+export function netTestFileProblems(files: Record<string, string>): string[] {
+  const out: string[] = [];
+  for (const path of new Set([...NET_TEST_FILES, ...Object.keys(files).filter((p) => NET_TEST.test(p))])) {
+    const src = files[path];
+    if (src === undefined) out.push(`${path}: missing`);
+    else {
+      if (!NET_TEST_FILES.includes(path)) out.push(`${path}: not in NET_TEST_FILES`);
+      if (!/\bDeno\.test\(/.test(src)) out.push(`${path}: holds no test`);
+      const code = src.replace(/^\s*\/\/.*$/gm, "");
+      if (/\.(?:ignore|only|skip)\b|(?<![\w-])(?:ignore|only)["']?\s*:/.test(code)) out.push(`${path}: skips a test (ignore, only or skip)`);
+    }
   }
   return out;
 }
