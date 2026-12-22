@@ -1,4 +1,4 @@
-// U4.11b: per-command privacy cases (CLAUDE.md rule 3). An inventory carries a canary string in its
+// U4.11b: per-command privacy cases (D-38). An inventory carries a canary string in its
 // client, device and model cells; each command runs through main.ts on a temp "machine" (its data,
 // state and config folders under one temp root) and:
 //   - may write only under that root: the test's own permissions narrow read and write to it, with no

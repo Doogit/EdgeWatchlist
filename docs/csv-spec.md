@@ -3,7 +3,7 @@
 Status: Draft for the owner's sign-off (K-CSV). The owner's answers of 2026-12-05 are applied.
 Date: 2026-12-04, updated 2026-12-05
 Spec version: 1.0
-Follows: D-55 (columns and rules), D-38 (local-first), D-47 (versioning), D-66 (agent mode), D-35 (history needs a device key), D-34 (tags feed priority), D-48 (catalog aliases), D-56 (state files per client), CLAUDE.md rules 2 and 3.
+Follows: D-55 (columns and rules), D-38 (local-first), D-47 (versioning), D-66 (agent mode), D-35 (history needs a device key), D-34 (tags feed priority), D-48 (catalog aliases), D-56 (state files per client), D-22 (never drop silently).
 
 Items marked "Proposed, the owner to confirm" are not fixed by any decision. Everything else traces to the decision named beside it.
 

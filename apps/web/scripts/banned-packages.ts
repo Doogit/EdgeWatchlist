@@ -1,5 +1,5 @@
 // Lint: no analytics or telemetry package in the web app or anything it pulls in
-// (CLAUDE.md rule 3, D-68).
+// (D-38, D-68).
 const BANNED = [
   /analytics/i,
   /^react-ga/i,
