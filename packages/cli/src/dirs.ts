@@ -62,7 +62,8 @@ export function resolveDirs(opts: DirsOpts): { data: string; state: string; conf
 function windowsSegments(p: string): string[] {
   const out: string[] = [];
   for (const s of p.toLowerCase().split(/[\\/]+/)) {
-    if (s === "" || s === ".") continue;
+    // Windows drops a name made only of dots and spaces, except "..".
+    if (s !== ".." && /^[. ]*$/.test(s)) continue;
     if (s !== "..") out.push(s);
     else if (out.length > 1) out.pop();
   }
