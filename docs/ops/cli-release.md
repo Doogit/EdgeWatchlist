@@ -19,7 +19,7 @@ Because `creation` is active on `refs/tags/v*` with no bypass actors, every push
 The tag fixes the commit the binaries are built from, and the bypass in step 2 below applies to the Repository admin role. So all of these hold before step 2:
 
 - The D-64 token is the only GitHub login within reach of agent sessions that can write to this repository. Any broader one is revoked at GitHub, not only logged out: `gh auth logout` (checked on 2.88.1) removes the local copy and leaves the token valid. Revoke a GitHub CLI login under Settings > Applications > GitHub CLI > Revoke access (this revokes all its tokens).
-- The merges since the previous release tag have been read for changes nobody planned. For the first tag, read the history of `.github/**`, `packages/cli/**`, `packages/matcher/**` and `packages/display/**` (the CLI imports both packages). Before reading, note the full SHA of the tip of `main` and read up to it: the tag points to that commit, and `CLI_VERSION` in it is already the version to ship. An unplanned change stops the tag, and a later merge that is to ship is read first.
+- The merges since the previous release tag have been read for changes nobody planned. For the first tag, read the history of `.github/**`, `packages/cli/**`, `packages/matcher/**` and `packages/display/**` (the CLI imports both packages). Before reading, note the full SHA of the tip of `main` and read up to it: the tag points to that commit, and `CLI_VERSION` in it is already the version to ship. An unplanned change stops the tag, and if a later merge is to ship, read it too and note the new tip's SHA instead.
 - No agent session is running, and none starts until step 4 is done.
 
 ### Cutting a release tag
