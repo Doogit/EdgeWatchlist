@@ -490,6 +490,13 @@ button:hover:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
+/* On paper a closed group cannot be opened, so its names are printed. */
+@media print {
+  .left-out::details-content {
+    content-visibility: visible;
+  }
+}
+
 @media (max-width: 400px) {
   .coverage-table th,
   .coverage-table td {
