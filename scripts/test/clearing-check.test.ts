@@ -274,6 +274,24 @@ test("U7.3g the slow drop is counted against the oldest state: 10 moves a run pa
   });
 });
 
+test("U7.3g a stored vendor file that matches its hashes but cannot be loaded starts a new series, it is not skipped", async () => {
+  await inDir(async (dir) => {
+    await aged(dir);
+    const old = series(dir).entries[0].index_sha256;
+    const index = JSON.parse(readFileSync(join(dir, "index", `${old}.json`), "utf8"));
+    const bytes = enc("not a vendor file");
+    const f = index.files.find((x: { name: string }) => x.name === "acme");
+    Object.assign(f, { path: `v1/vendors/acme.${sha(bytes).slice(0, 16)}.json`, sha256: sha(bytes), bytes: bytes.byteLength });
+    writeFileSync(join(dir, f.path), bytes);
+    writeFileSync(join(dir, "index", `${sha(enc(index))}.json`), enc(index));
+    writeFileSync(join(dir, "series.json"), readFileSync(join(dir, "series.json"), "utf8").replaceAll(old, sha(enc(index))));
+    const r = await run(dir, publish(0, AGED), AGED);
+    assert.equal(r.fails.length, 1);
+    assert.match(r.fails[0], /^clearing-moves-baseline: a stored baseline could not be read \(vendor acme: /);
+    assert.equal(series(dir).entries.length, 1);
+  });
+});
+
 test("U7.3g stale data, a rules_format this check does not read and a broken vendor file fail and change nothing stored", async () => {
   await inDir(async (dir) => {
     await aged(dir);
