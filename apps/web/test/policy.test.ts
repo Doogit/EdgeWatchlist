@@ -1,4 +1,4 @@
-// U6.1 expected behaviour: no analytics or telemetry package (CLAUDE.md rule 3, D-68), CVE text is
+// U6.1 expected behaviour: no analytics or telemetry package (D-38, D-68), CVE text is
 // rendered as text only (C23), and the bundle scanner finds a service role key or its name (C24).
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";

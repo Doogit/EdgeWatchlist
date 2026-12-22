@@ -1,5 +1,5 @@
 // U3.6 / D-39 (1): the safe-version table, one row per product and release train (ARCHITECTURE 4.2). Tests written
-// before the change. A wrong "clear" version is a silent miss (CLAUDE.md rule 2): whenever a cause is in doubt the
+// before the change. A wrong "clear" version is a silent miss (D-22): whenever a cause is in doubt the
 // row gives no version. Status precedence (first wins): unmapped, pattern_not_set, no_data_in_window, unparsed,
 // no_fix, enumerated_only, then clear_from. Before a version is given, the matcher's own evaluate() checks it.
 import { test } from "node:test";

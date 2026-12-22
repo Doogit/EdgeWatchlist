@@ -8,8 +8,9 @@ export default defineConfig({
   testMatch: "*.spec.ts",
   retries: 0,
   forbidOnly: !!process.env.CI,
-  reporter: process.env.CI ? [["list"], ["github"]] : "list",
-  use: { baseURL: `http://127.0.0.1:${port}`, browserName: "chromium" },
+  reporter: process.env.CI ? [["list"], ["github"], ["./e2e/no-skips.ts"]] : "list",
+  // On CI a failed test leaves its trace in test-results/ on the runner; nothing uploads it.
+  use: { baseURL: `http://127.0.0.1:${port}`, browserName: "chromium", trace: process.env.CI ? "retain-on-failure" : "off" },
   webServer: {
     command: "tsx e2e/server.ts",
     url: `http://127.0.0.1:${port}/`,

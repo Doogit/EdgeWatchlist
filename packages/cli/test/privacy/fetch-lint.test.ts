@@ -1,4 +1,4 @@
-// U4.11b: a fetch outside the sync module fails (CLAUDE.md rule 3). Runs in the no-network step.
+// U4.11b: a fetch outside the sync module fails (D-38). Runs in the no-network step.
 import { strict as assert } from "node:assert";
 import { fetchLintProblems, moduleGraph } from "./fetch-lint.ts";
 
