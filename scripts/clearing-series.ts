@@ -3,8 +3,10 @@
 // cache. This is an alarm, not a control: whoever can write that cache can rewrite the series.
 //
 // Sudden drop: the live state against the last accepted one. Slow drop: against the oldest one at most 6 days old. A
-// live state is accepted only when its sudden diff passes, so a failure repeats on every run until an ack is merged (or
-// the moves are gone). An ack names a baseline and the hash of a move list that a failing run printed and recorded.
+// live state is accepted only when its sudden diff passes, so a sudden failure repeats on every run until an ack is
+// merged (or the moves are gone). A slow failure also ends when its baseline leaves the window. After a gap or an open
+// failure of over 6 days the old baseline is dropped, so the up to 10 unacked moves accepted then are in no later slow
+// count. An ack names a baseline and the hash of a move list that a failing run printed and recorded.
 import { type ClearingMove, type DiffResult, hashMoves } from "./clearing-moves.ts";
 
 // Panel decision, 2026-12-21: moves between two runs, and over the slow window. More than this fails.
@@ -110,7 +112,14 @@ export function baselineProblem(s: Series, now: Date, restarted?: string): strin
 const exact = (m: ClearingMove) => JSON.stringify([m.vendor, m.cve, m.product, m.kind, m.train ?? "", m.version ?? "", m.from ?? "", m.to ?? ""]);
 // The slow diff starts from another baseline than the ack's, so it can find the same cleared item at another version or
 // from another verdict: an acked item is matched without them. A pattern move is one per version, so it keeps its version.
-const item = (m: ClearingMove) => JSON.stringify([m.vendor, m.cve, m.product, m.kind, m.train ?? "", m.kind === "pattern-clear" ? (m.version ?? "") : ""]);
+// A safe-version move keeps `to`, the safe version that was approved. An older baseline can show an acked item under
+// another kind or spelling; it is then counted again, which fails loudly and takes a second ack.
+// Residual: a verdict move lists only the first version that clears, so more versions of an acked item that clear later
+// are not counted in the slow drop while the ack is active. The sudden drop still counts them.
+const item = (m: ClearingMove) => {
+  const approved = m.kind === "pattern-clear" ? m.version : m.kind.startsWith("lowest-clear-") ? m.to : undefined;
+  return JSON.stringify([m.vendor, m.cve, m.product, m.kind, m.train ?? "", approved ?? ""]);
+};
 
 const movesText = (n: number) => `${n} clearing move${n === 1 ? "" : "s"}`;
 
@@ -170,11 +179,15 @@ export function applyRun(s: Series, live: string, results: { sudden: DiffResult;
 
   const accepted = judge("sudden", MAX_SUDDEN_MOVES);
   judge("slow", MAX_SLOW_MOVES);
+  // A diff that was not measured says nothing about an ack.
+  const measured = results.sudden.ok && results.slow.ok;
   for (const a of active) {
-    if (!used.has(a)) out.notes.push(`${CLEARING_RULE}: the ack of move list ${a.moves_hash} matches no move; remove it, or correct its baseline or hash`);
+    if (measured && !used.has(a)) out.notes.push(`${CLEARING_RULE}: the ack of move list ${a.moves_hash} matches no move; remove it, or correct its baseline or hash`);
   }
 
-  const all = accepted ? [...s.entries, { at, index_sha256: live }] : s.entries;
+  // Never before the last entry: a clock that stepped back would leave a series that parseSeries refuses.
+  const liveAt = new Date(Math.max(now.getTime(), Date.parse(base.sudden.at))).toISOString();
+  const all = accepted ? [...s.entries, { at: liveAt, index_sha256: live }] : s.entries;
   // The newest entry stays whatever its age: it is the sudden baseline while a failure is open.
   const entries = all.filter((e, i) => i === all.length - 1 || now.getTime() - Date.parse(e.at) <= SLOW_WINDOW_MS);
   const named = (r: MoveReport) => acks.some((a) => today <= a.until && a.baseline === r.baseline && a.moves_hash === r.hash);
