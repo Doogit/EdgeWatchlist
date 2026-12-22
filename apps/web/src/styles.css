@@ -263,6 +263,11 @@ details tbody td:nth-child(n + 3) {
   overflow-wrap: anywhere;
 }
 
+/* An ordinary version in "Fixed in" stays whole: cut in two, its first line reads as another version. */
+details tbody td:nth-child(4) {
+  min-width: 8rem;
+}
+
 /* U6.7 lowest-version table: fetched strings may be long, so they wrap instead of widening the page. */
 .safe-table {
   overflow-wrap: anywhere;
@@ -325,7 +330,7 @@ summary {
   overflow-wrap: anywhere;
 }
 
-/* Just above the card layout, the Version field gives up width before an ordinary name breaks inside a word. */
+/* Just above the card layout, the Version field gives up width so that a name's words up to 7rem wide stay whole. */
 .device-table td:first-child {
   min-width: 7rem;
 }
