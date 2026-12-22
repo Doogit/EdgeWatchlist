@@ -106,12 +106,19 @@ export function violation(
 
 type Req = Pick<Request, "method" | "url" | "postData" | "headers" | "allHeaders">;
 
+/** A catch handler that gives `value` when the page or context has closed, and rethrows any other error. */
+const ifClosed = <T>(value: () => T) => (e: unknown): T => {
+  if (/has been closed/.test(String(e))) return value();
+  throw e;
+};
+
 /**
  * violation() for a Playwright request. allHeaders() is used because headers() leaves out Cookie and other security
- * headers. It rejects when the page or context closes first: the request is then checked with headers().
+ * headers. It rejects when the page or context closes first: the request is then checked with headers(), and the
+ * fixture's cookie check covers the Cookie header.
  */
 export async function requestViolation(r: Req, pageOrigin: string): Promise<string | null> {
-  const headers = await r.allHeaders().catch(() => r.headers());
+  const headers = await r.allHeaders().catch(ifClosed(() => r.headers()));
   return violation(r.method(), r.url(), r.postData(), pageOrigin, headers);
 }
 
@@ -256,7 +263,10 @@ export const test = base.extend<Fixtures>({
       if (pages.length > 0) await new Promise((r) => setTimeout(r, SETTLE_MS));
       const hidden = (await Promise.all(pages.filter((p) => !p.isClosed()).map(hiddenChannels))).flat();
       await Promise.all(pending);
-      expect([...seen, ...hidden], "requests the route guard rejected, and channels that skip routing").toEqual([]);
+      // A cookie goes out with every request, so the canary must not be in one, whether or not a request showed it.
+      const jar = await context.cookies().catch(ifClosed(() => []));
+      const cookies = jar.filter((c) => carriesCanary(`${c.name}=${c.value}`)).map((c) => `cookie ${c.name} (carries the canary)`);
+      expect([...seen, ...hidden, ...cookies], "requests the route guard rejected, channels that skip routing, and cookies").toEqual([]);
     },
     { auto: true },
   ],

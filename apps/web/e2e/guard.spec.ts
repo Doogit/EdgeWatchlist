@@ -83,7 +83,18 @@ plain("a request whose page closed before its full headers were read is still ch
   expect(await closed({ headers: { "x-inv": CANARY } })).toContain("canary");
 });
 
-// These two must fail in the guard fixture, after the test body: test.fail() turns a pass into a failure.
+plain("an error other than a closed page is not swallowed when a request is checked", async () => {
+  const r = { method: () => "GET", url: () => `${origin}/`, postData: () => null, headers: () => ({}), allHeaders: () => Promise.reject(new Error("protocol error")) };
+  await expect(requestViolation(r, origin)).rejects.toThrow("protocol error");
+});
+
+// These three must fail in the guard fixture, after the test body: test.fail() turns a pass into a failure.
+test.fail("the fixture itself fails a test that leaves the canary in a cookie, with no request that shows it", async ({ page, context }) => {
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await context.addCookies([{ name: "inv", value: CANARY, url: origin }]);
+});
+
 test.fail("the fixture itself fails a test that leaves a hidden channel behind", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => {
@@ -168,6 +179,7 @@ test("a canary in a cookie is recorded by the guard", async ({ page, context, gu
   await page.waitForTimeout(300);
   expect(guard.some((g) => g.includes("carries the canary"))).toBe(true);
   guard.length = 0;
+  await context.clearCookies();
 });
 
 test("a request to the Supabase origin is blocked by the page CSP and rejected by the route guard", async ({ page, guard, consoleErrors }) => {
