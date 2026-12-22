@@ -1,5 +1,5 @@
 // U6.6a / U4.21: the guard's own checks.
-import { test as plain } from "@playwright/test";
+import { type Page, test as plain } from "@playwright/test";
 import type { FullConfig, FullResult, Suite } from "@playwright/test/reporter";
 import { CANARY, DATA_PREFIX, clearHiddenChannels, expect, hiddenChannels, requestViolation, test, violation } from "./guard.ts";
 import NoSkips from "./no-skips.ts";
@@ -44,6 +44,14 @@ plain("violation flags a canary URL-encoded more than once, also beside a stray 
   }
 });
 
+plain("violation flags text URL-encoded too many times to check, and does it quickly", () => {
+  const nested = (times: number) => `?q=%${"25".repeat(times)}41`;
+  expect(flagged(nested(2))).toBeNull();
+  const start = Date.now();
+  expect(flagged(nested(32_000))).toContain("too many times");
+  expect(Date.now() - start).toBeLessThan(500);
+});
+
 plain("violation flags a canary split across query fields or JSON fields", () => {
   const [a, b, c] = [CANARY.slice(0, 11), CANARY.slice(11, 20), CANARY.slice(20)];
   // In order, with text around the ends, as a device name would have.
@@ -57,10 +65,35 @@ plain("violation flags a canary split across query fields or JSON fields", () =>
   expect(flagged("", JSON.stringify({ a: c, z: 1, b: { [a]: b } })), "JSON body, out of order").toContain("canary");
 });
 
+plain("violation flags a typed name cut in two at any place, whatever the order and the fields between", () => {
+  const missed: string[] = [];
+  for (const name of [CANARY, `x${CANARY}-typed`, `${CANARY.toUpperCase()}-0`]) {
+    for (const text of [name, Buffer.from(name).toString("hex")]) {
+      for (let i = 1; i < text.length; i++) {
+        const [a, b] = [text.slice(0, i), text.slice(i)];
+        const json = JSON.stringify([{ n: a, id: 1 }, { n: b, id: 2 }]);
+        for (const q of [`?a=${a}&z=1&b=${b}`, `?a=${b}&b=${a}`, `?${a}=${b}`, `?q=${encodeURIComponent(json)}`]) if (!flagged(q)) missed.push(q);
+        if (!flagged("", json)) missed.push(json);
+      }
+    }
+  }
+  expect(missed.slice(0, 5), `${missed.length} missed`).toEqual([]);
+});
+
 plain("violation passes ordinary requests, and words the canary shares", () => {
   const headers = { accept: "text/html,*/*;q=0.8", "accept-language": "en-US,en;q=0.9", "sec-ch-ua": '"Chromium";v="149", "Not)A;Brand";v="24"', "user-agent": "Mozilla/5.0 (X11; Linux x86_64)" };
-  for (const q of ["", "?utm_source=a&page=2", "?canary=1&inventory=2&marker=3", "?q=100%", `?q=${CANARY.slice(0, -1)}`]) expect(flagged(q, null, headers), q).toBeNull();
+  for (const q of ["", "?utm_source=a&page=2", "?canary=1&inventory=2&marker=3", "?q=100%", "?q=canary-inventory-marker"]) expect(flagged(q, null, headers), q).toBeNull();
   expect(flagged("", '{"canary":"inventory","marker":[1,null,true]}', headers)).toBeNull();
+});
+
+plain("a page that cannot be read is reported, not thrown, so what the guard already saw is still shown", async () => {
+  const reloading = (failures: number) => {
+    let calls = 0;
+    const evaluate = () => (calls++ < failures ? Promise.reject(new Error("Execution context was destroyed")) : Promise.resolve([]));
+    return { evaluate } as unknown as Page;
+  };
+  expect(await hiddenChannels(reloading(1)), "one reload: read again").toEqual([]);
+  expect((await hiddenChannels(reloading(9))).join()).toContain("Execution context was destroyed");
 });
 
 plain("a request whose page closed before its full headers were read is still checked", async () => {
@@ -88,14 +121,16 @@ plain("an error other than a closed page is not swallowed when a request is chec
   await expect(requestViolation(r, origin)).rejects.toThrow("protocol error");
 });
 
-// These three must fail in the guard fixture, after the test body: test.fail() turns a pass into a failure.
-test.fail("the fixture itself fails a test that leaves the canary in a cookie, with no request that shows it", async ({ page, context }) => {
+// These three must fail in the guard fixture, after the test body: test.fail() turns a pass into a failure. It is the
+// last line of each body, so an error in the body itself still fails the run.
+test("the fixture itself fails a test that leaves the canary in a cookie, with no request that shows it", async ({ page, context }) => {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await context.addCookies([{ name: "inv", value: CANARY, url: origin }]);
+  test.fail();
 });
 
-test.fail("the fixture itself fails a test that leaves a hidden channel behind", async ({ page }) => {
+test("the fixture itself fails a test that leaves a hidden channel behind", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => {
     const l = document.createElement("link");
@@ -103,9 +138,10 @@ test.fail("the fixture itself fails a test that leaves a hidden channel behind",
     l.href = "https://left-behind.example.com";
     document.head.append(l);
   });
+  test.fail();
 });
 
-test.fail("the fixture itself fails a test whose page sends a bad request after the body ends", async ({ page }) => {
+test("the fixture itself fails a test whose page sends a bad request after the body ends", async ({ page }) => {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await page.evaluate((c) => {
@@ -113,16 +149,35 @@ test.fail("the fixture itself fails a test whose page sends a bad request after 
       new Image().src = `/late.png?q=${c}`;
     }, 200);
   }, CANARY);
+  test.fail();
 });
 
 plain("the CI reporter fails a run that has a skipped test", async () => {
+  const printed: string[] = [];
   const run = async (...outcomes: string[]) => {
     const r = new NoSkips();
     r.onBegin({} as FullConfig, { allTests: () => outcomes.map((o) => ({ outcome: () => o, titlePath: () => ["", "made-up test"] })) } as unknown as Suite);
-    return r.onEnd({ status: "passed" } as FullResult);
+    // Captured, so that a clean run's log does not say that it fails.
+    const error = console.error;
+    console.error = (line: string) => printed.push(line);
+    try {
+      return await r.onEnd({ status: "passed" } as FullResult);
+    } finally {
+      console.error = error;
+    }
   };
-  expect(await run("expected", "skipped")).toEqual({ status: "failed" });
   expect(await run("expected", "expected")).toBeUndefined();
+  expect(printed).toEqual([]);
+  expect(await run("expected", "skipped")).toEqual({ status: "failed" });
+  expect(printed[0]).toBe("skipped test: made-up test");
+});
+
+// Reads the config of the run it is in, so it is CI that checks the CI settings.
+plain("on CI the run uses the skipped-test reporter and keeps the trace of a failed test", () => {
+  const { config, project } = plain.info();
+  const ci = !!process.env.CI;
+  expect(config.reporter.some(([name]) => name.includes("no-skips"))).toBe(ci);
+  expect(project.use.trace).toBe(ci ? "retain-on-failure" : "off");
 });
 
 test("hiddenChannels sees a foreign link hint and a WebRTC server", async ({ page }) => {

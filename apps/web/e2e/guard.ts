@@ -18,13 +18,28 @@ const SETTLE_MS = 500;
 
 const fixture = readFileSync(new URL("./fixtures/index.json", import.meta.url), "utf8");
 
-// The canary as plain text (matched case-insensitively) and as base64 at each of the three byte alignments,
-// in the original, lower and upper case, standard and URL-safe. The first and last encoded characters
-// depend on the neighbouring bytes, so they are cut off.
-const plainCanary = CANARY.toLowerCase();
+const canaryCases = [CANARY, CANARY.toLowerCase(), CANARY.toUpperCase()];
+
+// Every 8-character stretch of the canary that holds at least 4 characters of its random part (9f3a7c1e), as plain text
+// and as hex. One is enough for a match, so a canary cut in two at any place is found, whatever the order of the pieces
+// and the text around them. Ordinary words never match, because no stretch is without 4 random characters.
+const fragments = (() => {
+  const out = new Set<string>();
+  for (const c of canaryCases) {
+    for (let i = 3; i <= 11; i++) {
+      const part = c.slice(i, i + 8);
+      out.add(part.toLowerCase());
+      out.add(Buffer.from(part).toString("hex"));
+    }
+  }
+  return [...out];
+})();
+
+// The whole canary as base64 at each of the three byte alignments, in the original, lower and upper case, standard and
+// URL-safe. The first and last encoded characters depend on the neighbouring bytes, so they are cut off.
 const base64Canaries = (() => {
   const out = new Set<string>();
-  for (const c of [CANARY, CANARY.toLowerCase(), CANARY.toUpperCase()]) {
+  for (const c of canaryCases) {
     for (const [k, skip] of [[0, 0], [1, 2], [2, 3]] as const) {
       const b = Buffer.from("\0".repeat(k) + c).toString("base64").replace(/=+$/, "").slice(skip, -2);
       out.add(b);
@@ -34,27 +49,30 @@ const base64Canaries = (() => {
   return [...out];
 })();
 
-const hexCanaries = [CANARY, CANARY.toLowerCase(), CANARY.toUpperCase()].map((c) => Buffer.from(c).toString("hex"));
+/** Rounds of URL-decoding before the text is rejected unread. The page has no reason to encode anything more than twice. */
+const MAX_DECODES = 5;
 
-/** The text, then each further round of URL-decoding until nothing changes. Never throws: a stray % is left as it is. */
-function decodings(text: string): string[] {
-  const out = [text];
-  for (;;) {
-    const last = out[out.length - 1] as string;
-    const next = last.replace(/%([0-9a-f]{2})/gi, (_m, h: string) => String.fromCharCode(Number.parseInt(h, 16)));
-    if (next === last) return out;
-    out.push(next);
-  }
-}
-
-function carriesCanary(text: string): boolean {
-  return decodings(text).some((t) => {
+/**
+ * Why the text is rejected, or null. It is searched as it is and after each round of URL-decoding, until nothing changes.
+ * Text that still changes after MAX_DECODES rounds is rejected. Never throws: a stray % is left as it is.
+ */
+function canaryProblem(text: string): string | null {
+  let t = text;
+  for (let round = 0; round <= MAX_DECODES; round++) {
     const lower = t.toLowerCase();
-    return lower.includes(plainCanary) || hexCanaries.some((h) => lower.includes(h)) || base64Canaries.some((b) => t.includes(b));
-  });
+    if (fragments.some((f) => lower.includes(f)) || base64Canaries.some((b) => t.includes(b))) return "carries the canary";
+    const next = t.replace(/%([0-9a-f]{2})/gi, (_m, h: string) => String.fromCharCode(Number.parseInt(h, 16)));
+    if (next === t) return null;
+    t = next;
+  }
+  return "URL-encoded too many times to check";
 }
 
-/** The values of a query string, a form body or a JSON text (also JSON inside a query field), in order. */
+/**
+ * The values of a query string, a form body or a JSON text (also JSON inside a query field), in order. Joined, they show
+ * a base64 canary cut anywhere, or one whose random part is itself cut into three or more pieces (too short for
+ * `fragments`). Those two are not found when the pieces are out of order or have other fields between them.
+ */
 function fieldValues(text: string): string[] {
   const json = (s: string): string[] | null => {
     const out: string[] = [];
@@ -71,23 +89,6 @@ function fieldValues(text: string): string[] {
   return json(text) ?? [...new URLSearchParams(text).values()].flatMap((v) => json(v) ?? [v]);
 }
 
-/**
- * The canary cut into pieces, one per query or JSON field. Two checks: the values joined in order (any encoding, and
- * text around the ends), and pieces in any order or with other fields between them (plain text only). The second needs
- * every character of the canary covered by whole words of the text, so a word or two in common is not a match.
- */
-function carriesSplitCanary(text: string): boolean {
-  if (carriesCanary(fieldValues(text).join(""))) return true;
-  const covered = new Set<number>();
-  for (const word of new Set((decodings(text).at(-1) as string).toLowerCase().split(/[^a-z0-9-]+/))) {
-    if (!word) continue;
-    for (let i = plainCanary.indexOf(word); i >= 0; i = plainCanary.indexOf(word, i + 1)) {
-      for (let j = i; j < i + word.length; j++) covered.add(j);
-    }
-  }
-  return covered.size === plainCanary.length;
-}
-
 export function violation(
   method: string,
   url: string,
@@ -99,9 +100,9 @@ export function violation(
   const u = new URL(url);
   if (u.origin !== pageOrigin) return `${method} ${url} (origin ${u.origin} is not the page origin)`;
   if (u.pathname.startsWith(DATA_PREFIX) && u.search) return `${method} ${url} (data fetches are whole files, no query)`;
-  const parts = [url, body ?? "", ...Object.entries(headers).flat()];
-  if (parts.some(carriesCanary) || [u.search, body ?? ""].some(carriesSplitCanary)) return `${method} ${url} (carries the canary)`;
-  return null;
+  const joined = [u.search, body ?? ""].map((t) => fieldValues(t).join(""));
+  const problem = [url, body ?? "", ...Object.entries(headers).flat(), ...joined].map(canaryProblem).find((p) => p !== null);
+  return problem ? `${method} ${url} (${problem})` : null;
 }
 
 type Req = Pick<Request, "method" | "url" | "postData" | "headers" | "allHeaders">;
@@ -114,17 +115,21 @@ const ifClosed = <T>(value: () => T) => (e: unknown): T => {
 
 /**
  * violation() for a Playwright request. allHeaders() is used because headers() leaves out Cookie and other security
- * headers. It rejects when the page or context closes first: the request is then checked with headers(), and the
- * fixture's cookie check covers the Cookie header.
+ * headers. It rejects when the page or context closes first: the request is then checked with headers(), and a canary in
+ * its Cookie header is found only if the cookie is still set, in an open context, when the fixture checks at the end.
  */
 export async function requestViolation(r: Req, pageOrigin: string): Promise<string | null> {
   const headers = await r.allHeaders().catch(ifClosed(() => r.headers()));
   return violation(r.method(), r.url(), r.postData(), pageOrigin, headers);
 }
 
-/** Channels that skip routing: link hints to a foreign origin, and any RTCPeerConnection built in the page. */
+/**
+ * Channels that skip routing: link hints to a foreign origin, and any RTCPeerConnection built in the page. A page that
+ * navigates during the read is read once more; an error after that is returned as an entry, so it fails the test
+ * without hiding what else the guard saw.
+ */
 export async function hiddenChannels(page: import("@playwright/test").Page): Promise<string[]> {
-  return page.evaluate(() => {
+  const read = () => page.evaluate(() => {
     const out: string[] = [];
     const hint = /\b(preconnect|dns-prefetch|prefetch|preload|prerender)\b/i;
     const seenLinks = new Set<string>();
@@ -142,6 +147,7 @@ export async function hiddenChannels(page: import("@playwright/test").Page): Pro
     for (const c of rtc) out.push(`RTCPeerConnection ${c}`);
     return out;
   });
+  return read().catch(read).catch((e) => [`hidden channels could not be read: ${e}`]);
 }
 
 /** For a spec that plants a hidden channel on purpose: removes it, so the fixture's own check passes. */
@@ -265,7 +271,10 @@ export const test = base.extend<Fixtures>({
       await Promise.all(pending);
       // A cookie goes out with every request, so the canary must not be in one, whether or not a request showed it.
       const jar = await context.cookies().catch(ifClosed(() => []));
-      const cookies = jar.filter((c) => carriesCanary(`${c.name}=${c.value}`)).map((c) => `cookie ${c.name} (carries the canary)`);
+      const cookies = jar.flatMap((c) => {
+        const problem = canaryProblem(`${c.name}=${c.value}`);
+        return problem ? [`cookie ${c.name} (${problem})`] : [];
+      });
       expect([...seen, ...hidden, ...cookies], "requests the route guard rejected, channels that skip routing, and cookies").toEqual([]);
     },
     { auto: true },
