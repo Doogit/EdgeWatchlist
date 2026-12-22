@@ -80,6 +80,19 @@ plain("violation flags a typed name cut in two at any place, whatever the order 
   expect(missed.slice(0, 5), `${missed.length} missed`).toEqual([]);
 });
 
+plain("violation flags a canary cut into three pieces at any two places, out of order, with fields between", () => {
+  const missed: string[] = [];
+  for (let i = 1; i < CANARY.length - 1; i++) {
+    for (let j = i + 1; j < CANARY.length; j++) {
+      const [a, b, c] = [CANARY.slice(0, i), CANARY.slice(i, j), CANARY.slice(j)];
+      const json = JSON.stringify([{ n: c, id: 1 }, { n: a, id: 2 }, { n: b, id: 3 }]);
+      for (const q of [`?a=${c}&z=1&b=${b}&y=2&c=${a}`, `?q=${encodeURIComponent(json)}`]) if (!flagged(q)) missed.push(q);
+      if (!flagged("", json)) missed.push(json);
+    }
+  }
+  expect(missed.slice(0, 5), `${missed.length} missed`).toEqual([]);
+});
+
 plain("violation passes ordinary requests, and words the canary shares", () => {
   const headers = { accept: "text/html,*/*;q=0.8", "accept-language": "en-US,en;q=0.9", "sec-ch-ua": '"Chromium";v="149", "Not)A;Brand";v="24"', "user-agent": "Mozilla/5.0 (X11; Linux x86_64)" };
   for (const q of ["", "?utm_source=a&page=2", "?canary=1&inventory=2&marker=3", "?q=100%", "?q=canary-inventory-marker"]) expect(flagged(q, null, headers), q).toBeNull();

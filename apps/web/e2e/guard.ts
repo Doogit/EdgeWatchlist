@@ -62,16 +62,31 @@ function canaryProblem(text: string): string | null {
     const lower = t.toLowerCase();
     if (fragments.some((f) => lower.includes(f)) || base64Canaries.some((b) => t.includes(b))) return "carries the canary";
     const next = t.replace(/%([0-9a-f]{2})/gi, (_m, h: string) => String.fromCharCode(Number.parseInt(h, 16)));
-    if (next === t) return null;
+    if (next === t) return wordsCoverCanary(lower) ? "carries the canary" : null;
     t = next;
   }
   return "URL-encoded too many times to check";
 }
 
 /**
+ * Whether whole words of the text cover every character of the canary: plain-text pieces too short for `fragments`, in
+ * any order. A piece with other text around it (`marker-0`) is not a whole word, so it does not count.
+ */
+function wordsCoverCanary(lower: string): boolean {
+  const canary = CANARY.toLowerCase();
+  const covered = new Set<number>();
+  for (const word of new Set(lower.match(/[a-z0-9-]+/g))) {
+    for (let i = canary.indexOf(word); i >= 0; i = canary.indexOf(word, i + 1)) {
+      for (let j = i; j < i + word.length; j++) covered.add(j);
+    }
+  }
+  return covered.size === canary.length;
+}
+
+/**
  * The values of a query string, a form body or a JSON text (also JSON inside a query field), in order. Joined, they show
- * a base64 canary cut anywhere, or one whose random part is itself cut into three or more pieces (too short for
- * `fragments`). Those two are not found when the pieces are out of order or have other fields between them.
+ * a canary cut anywhere, in any encoding and with text around it. When the pieces are out of order or have other fields
+ * between them, a base64 canary is not found, nor one cut too short for `fragments` that wordsCoverCanary() misses.
  */
 function fieldValues(text: string): string[] {
   const json = (s: string): string[] | null => {
