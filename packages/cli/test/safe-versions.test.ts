@@ -12,17 +12,18 @@ const fresh = () => new Date(INGEST_AT + HOUR);
 // The table lines: header and notes are skipped by taking the lines that start with a product.
 const cells = (line: string) => line.trim().split(/\s{2,}/);
 
-async function storeWith(rows: Json[]) {
-  const sv = { ...sample.safeVersions(), rows };
-  const bytes = encode(sv);
+const storeWith = (rows: Json[]) => storeWithFile("safe-versions", { ...sample.safeVersions(), rows });
+
+async function storeWithFile(kind: string, body: Json) {
+  const bytes = encode(body);
   const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const store = await syncedStore((idx) => {
-    const e = idx.files.find((f: { kind: string }) => f.kind === "safe-versions");
+    const e = idx.files.find((f: { kind: string }) => f.kind === kind);
     e.sha256 = hex;
     e.bytes = bytes.byteLength;
-    e.path = `v1/safe-versions.${hex.slice(0, 16)}.json`;
+    e.path = `v1/${kind}.${hex.slice(0, 16)}.json`;
   });
-  store.write(`v1/safe-versions.${hex.slice(0, 16)}.json`, bytes);
+  store.write(`v1/${kind}.${hex.slice(0, 16)}.json`, bytes);
   return store;
 }
 
@@ -352,7 +353,55 @@ Deno.test("rule 2 (-): with no usable catalog the table still prints and says th
   assert.equal(r.exitCode, 0);
   assert.ok(r.out.some((l) => l.startsWith("fortios")));
   assert.equal(noRowLine(r.out), undefined);
-  assert.ok(r.out.some((l) => /^Products with no row cannot be named: /.test(l)), r.out.join("\n"));
+  assert.match(cannotName(r.out), /not in the local data; run `edge-watchlist sync`$/);
+});
+
+const cannotName = (out: string[]) => out.find((l) => l.startsWith("Products with no row cannot be named: ")) ?? "";
+
+Deno.test("rule 2 (-): a catalog file that cannot be opened does not cost the user the table", async () => {
+  const store = await syncedStore();
+  const read = store.read;
+  store.read = (name) => {
+    if (name.includes("catalog.")) throw new Deno.errors.PermissionDenied("os text C:/Users/someone");
+    return read.call(store, name);
+  };
+  const r = await safeVersions(store, fresh);
+  assert.equal(r.exitCode, 0);
+  assert.ok(r.out.some((l) => l.startsWith("fortios")));
+  assert.match(cannotName(r.out), /could not be read/);
+  assert.ok(!r.out.join("\n").includes("os text"), "the system's text is not printed");
+});
+
+Deno.test("rule 2 (-): a malformed catalog says the missing products cannot be named, and prints none of its text", async () => {
+  const product = (change: Json) => {
+    const c = sample.catalog();
+    c.vendors[0].products[0] = change === null ? null : { ...c.vendors[0].products[0], ...change };
+    return c;
+  };
+  const cases: [string, Json][] = [
+    ["vendors not a list", { ...sample.catalog(), vendors: {} }],
+    ["no vendors", { ...sample.catalog(), vendors: [] }],
+    ["null vendor", { ...sample.catalog(), vendors: [...sample.catalog().vendors, null] }],
+    ["no products list", { ...sample.catalog(), vendors: [{ ...sample.catalog().vendors[0], products: undefined }] }],
+    ["null product", product(null)],
+    ["numeric slug", product({ slug: 7 })],
+    ["empty slug", product({ slug: "" })],
+    ["slug with control characters", product({ slug: "\u001b[31mzz\n" })],
+  ];
+  for (const [name, catalog] of cases) {
+    const r = await safeVersions(await storeWithFile("catalog", catalog), fresh);
+    assert.equal(r.exitCode, 0, name);
+    assert.ok(r.out.some((l) => l.startsWith("fortios")), name);
+    assert.equal(noRowLine(r.out), undefined, name);
+    assert.match(cannotName(r.out), /malformed/, name);
+    assert.ok(!r.out.join("\n").includes("zz"), name);
+  }
+});
+
+Deno.test("rule 2 (-): a catalog from a newer format says to update the CLI, not to sync", async () => {
+  const r = await safeVersions(await storeWithFile("catalog", { ...sample.catalog(), schema_version: "2.0" }), fresh);
+  assert.equal(r.exitCode, 0);
+  assert.match(cannotName(r.out), /update the CLI$/);
 });
 
 Deno.test("U4.8: run refuses an argument before any file access, and with no data exits 2", async () => {
