@@ -26,7 +26,7 @@ const LABEL: Record<CheckItem["verdict"], string> = { affected: "Affected", unve
 const DEVICE_HEADS = ["Name", "Vendor", "Product", "Version", "Action"] as const;
 const RESULT_HEADS = ["CVE", "Verdict", "Why", "Fixed version"] as const;
 /** A word longer than any in the catalog's names, which only a device file edited by hand can hold, may be cut to wrap. */
-const longWord = (s: string) => (/[^\s-]{24}/.test(s) ? "long-word" : undefined);
+const longWord = (s: string) => (/[^\s-]{19}/.test(s) ? "long-word" : undefined);
 
 function CardHead({ heads }: { heads: readonly string[] }) {
   return (
