@@ -110,17 +110,24 @@ test("U7.3g with a series directory the check reads the data URL, and an unreada
   assert.ok(urls.length > 0 && urls.every((u) => u === `${DATA_PROXY_BASE_URL}v1/index.json`));
 });
 
-test("U7.3g the wiring sanitises the check's own log and writes the summary file", async (t) => {
+test("U7.3g the wiring hands on the vendors and acks, sanitises the check's own log, and writes the summary and rules files", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "clearing-wiring-"));
   try {
     const summary = join(dir, "summary.md");
     const printed: string[] = [];
     t.mock.method(console, "log", (l: string) => printed.push(l));
-    const deps = m().buildClearingDeps({ OPS_CLEARING_DIR: dir, GITHUB_STEP_SUMMARY: summary }, undefined, async (d) => {
+    const rules = join(dir, "rules.txt");
+    let got: { vendors: readonly unknown[]; acks: readonly unknown[] } | undefined;
+    const deps = m().buildClearingDeps({ OPS_CLEARING_DIR: dir, GITHUB_STEP_SUMMARY: summary, OPS_CHECK_FAIL_RULES_FILE: rules }, undefined, async (d, acks) => {
+      got = { vendors: d.vendors, acks };
       d.log("move ##[error]x");
-      return lines({ fails: ["clearing-moves: f"] });
+      return lines({ fails: ["clearing-moves: f", "clearing-moves-baseline: b"] });
     });
-    assert.equal(await m().runClearingStep(deps), 1);
+    assert.equal(await m().runClearingStep({ ...deps, acks: [clearingAck] }), 1);
+    // Without the catalog's vendors the diff tests fewer versions and could miss a move.
+    assert.ok(got && got.vendors.length > 0, "the catalog's vendors reach the check");
+    assert.deepEqual(got.acks, [clearingAck]);
+    assert.equal(readFileSync(rules, "utf8"), "clearing-moves\nclearing-moves-baseline\n");
     assert.equal(printed[0], "move # #[error]x");
     assert.match(readFileSync(summary, "utf8"), /^### clearing-moves\n[\s\S]*\| FAIL \| clearing-moves: f \|/);
   } finally {
