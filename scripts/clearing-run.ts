@@ -36,7 +36,7 @@ export async function runClearingStep(d: ClearingStepDeps): Promise<number> {
   // The ops check fails on the invalid list; this line only gives the reason for a failure that an ack should cover.
   const notes = invalid.length ? [`${CLEARING_RULE}: ACKS is not valid, so no ack was applied: ${invalid.join("; ")}`, ...out.notes] : out.notes;
   const lines = (level: string, ls: string[]) => ls.map((l) => `${level} ${sanitize(l, 600)}`);
-  return report(d, lines("FAIL", out.fails), lines("WARN", out.warns), [], lines("NOTE", notes), []);
+  return report(d, lines("FAIL", out.fails), lines("WARN", out.warns), [], lines("NOTE", notes), [], CLEARING_RULE);
 }
 
 /** The ops check's own wiring (ACKS, catalog files, summary and failing-rules sinks) around the clearing check. */

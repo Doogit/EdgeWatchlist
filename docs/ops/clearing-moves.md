@@ -28,9 +28,9 @@ The stored states live in the Actions cache under keys that start with `ops-diff
 
 | Line | Meaning |
 |---|---|
-| `... not measured: time cap exceeded` or `memory cap exceeded` | That diff passed 10 minutes or 2 GiB and gave no count. If it was the sudden drop, the live state was not accepted. No ack covers it. |
+| `... not measured: time cap exceeded` or `memory cap exceeded` | That diff passed 10 minutes, or the whole process passed 2 GiB (parsing the files counts too), and it gave no count. If it was the sudden drop, the live state was not accepted. No ack covers it. |
 | `... not measured: input not in the expected form` | A state cannot be compared. If it is the `old state`, see "Starting over". |
-| `the live data was not read` | A download or a hash check failed, or the data is stale. Nothing stored changed. One such run can be a network fault. |
+| `the live data was not read` | A download or a hash check failed, the data is stale, or a live file cannot be read (a new `rules_format` major, or not in the expected form). Nothing stored changed. One such run can be a network fault; a file that cannot be read fails every run until the check or the file is fixed. |
 | `the live data could not be compared` | With no usable stored series, the live state is first compared with itself, and that failed for the reason given. No series started. |
 | `the catalog could not be read` | A `catalog/vendors/*.json` file is broken on `main`. |
 | `the check stopped` or `the series was not saved` | An error in the check itself, such as a full disk. After `not saved`, the other lines of the run still hold. |
