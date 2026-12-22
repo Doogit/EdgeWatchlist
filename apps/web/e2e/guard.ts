@@ -2,26 +2,45 @@
 // checked: it must be a GET to the page's own origin (including same-origin /data/v1/...), and must not carry CANARY.
 // A request that CSP blocks first (such as a cross-origin fetch) never reaches this guard: a spec that reads
 // consoleErrors catches it through the CSP console error. WebSockets are checked with routeWebSocket.
+// A request sent just before a test closes its page can raise no event, so it is not seen either; no spec closes a page.
 // Not routed, so not seen by the checks above: preconnect, dns-prefetch and WebRTC ICE servers. hiddenChannels()
-// covers them by looking at the DOM and at recorded RTCPeerConnection constructions instead.
+// covers them by looking at the DOM and at recorded RTCPeerConnection constructions instead; the fixture asserts it for
+// every page still open when a test ends.
 // Same-origin /data/ requests are answered from a local fixture and never leave the machine. Any other request
 // is aborted and fails the test. U6.6b puts CANARY in the sample inventory it types into the page.
 import { readFileSync } from "node:fs";
-import { type ConsoleMessage, test as base, expect } from "@playwright/test";
+import { type ConsoleMessage, type Request, test as base, expect } from "@playwright/test";
 import { DATA_PREFIX } from "./dataset.ts";
 
 export const CANARY = "CANARY-9f3a7c1e-inventory-marker";
 export { DATA_PREFIX, expect };
+/** How long the fixture waits after the test body for a late request. */
+const SETTLE_MS = 500;
 
 const fixture = readFileSync(new URL("./fixtures/index.json", import.meta.url), "utf8");
 
-// The canary as plain text (matched case-insensitively) and as base64 at each of the three byte alignments,
-// in the original, lower and upper case, standard and URL-safe. The first and last encoded characters
-// depend on the neighbouring bytes, so they are cut off.
-const plainCanary = CANARY.toLowerCase();
+const canaryCases = [CANARY, CANARY.toLowerCase(), CANARY.toUpperCase()];
+
+// Every 8-character stretch of the canary that holds at least 4 characters of its random part (9f3a7c1e), as plain text
+// and as hex. One is enough for a match, so a canary cut in two at any place is found, whatever the order of the pieces
+// and the text around them. Ordinary words never match, because no stretch is without 4 random characters.
+const fragments = (() => {
+  const out = new Set<string>();
+  for (const c of canaryCases) {
+    for (let i = 3; i <= 11; i++) {
+      const part = c.slice(i, i + 8);
+      out.add(part.toLowerCase());
+      out.add(Buffer.from(part).toString("hex"));
+    }
+  }
+  return [...out];
+})();
+
+// The whole canary as base64 at each of the three byte alignments, in the original, lower and upper case, standard and
+// URL-safe. The first and last encoded characters depend on the neighbouring bytes, so they are cut off.
 const base64Canaries = (() => {
   const out = new Set<string>();
-  for (const c of [CANARY, CANARY.toLowerCase(), CANARY.toUpperCase()]) {
+  for (const c of canaryCases) {
     for (const [k, skip] of [[0, 0], [1, 2], [2, 3]] as const) {
       const b = Buffer.from("\0".repeat(k) + c).toString("base64").replace(/=+$/, "").slice(skip, -2);
       out.add(b);
@@ -31,12 +50,59 @@ const base64Canaries = (() => {
   return [...out];
 })();
 
-function carriesCanary(text: string): boolean {
-  let decoded = text;
-  try {
-    decoded = decodeURIComponent(text);
-  } catch {}
-  return [text, decoded].some((t) => t.toLowerCase().includes(plainCanary) || base64Canaries.some((b) => t.includes(b)));
+/** Rounds of URL-decoding before the text is rejected unread. The page has no reason to encode anything more than twice. */
+const MAX_DECODES = 5;
+
+/**
+ * Why the text is rejected, or null. It is searched as it is and after each round of URL-decoding, until nothing changes.
+ * Text that still changes after MAX_DECODES rounds is rejected. Never throws: a stray % is left as it is.
+ */
+function canaryProblem(text: string): string | null {
+  let t = text;
+  for (let round = 0; round <= MAX_DECODES; round++) {
+    const lower = t.toLowerCase();
+    if (fragments.some((f) => lower.includes(f)) || base64Canaries.some((b) => t.includes(b))) return "carries the canary";
+    const next = t.replace(/%([0-9a-f]{2})/gi, (_m, h: string) => String.fromCharCode(Number.parseInt(h, 16)));
+    if (next === t) return wordsCoverCanary(lower) ? "carries the canary" : null;
+    t = next;
+  }
+  return "URL-encoded too many times to check";
+}
+
+/**
+ * Whether whole words of the text cover every character of the canary: plain-text pieces too short for `fragments`, in
+ * any order. A piece with other text around it (`marker-0`) is not a whole word, so it does not count.
+ */
+function wordsCoverCanary(lower: string): boolean {
+  const canary = CANARY.toLowerCase();
+  const covered = new Set<number>();
+  for (const word of new Set(lower.match(/[a-z0-9-]+/g))) {
+    for (let i = canary.indexOf(word); i >= 0; i = canary.indexOf(word, i + 1)) {
+      for (let j = i; j < i + word.length; j++) covered.add(j);
+    }
+  }
+  return covered.size === canary.length;
+}
+
+/**
+ * The values of a query string, a form body or a JSON text (also JSON inside a query field), in order. Joined, they show
+ * a canary cut anywhere, also with text around it or encoded before it was cut. When the pieces are out of order or have other fields
+ * between them, a base64 canary is not found, nor one cut too short for `fragments` that wordsCoverCanary() misses.
+ */
+function fieldValues(text: string): string[] {
+  const json = (s: string): string[] | null => {
+    const out: string[] = [];
+    try {
+      JSON.parse(s, (_k, v) => {
+        if (v !== null && typeof v !== "object") out.push(String(v));
+        return v;
+      });
+      return out;
+    } catch {
+      return null;
+    }
+  };
+  return json(text) ?? [...new URLSearchParams(text).values()].flatMap((v) => json(v) ?? [v]);
 }
 
 export function violation(
@@ -50,14 +116,36 @@ export function violation(
   const u = new URL(url);
   if (u.origin !== pageOrigin) return `${method} ${url} (origin ${u.origin} is not the page origin)`;
   if (u.pathname.startsWith(DATA_PREFIX) && u.search) return `${method} ${url} (data fetches are whole files, no query)`;
-  const parts = [url, body ?? "", ...Object.entries(headers).flat()];
-  if (parts.some(carriesCanary)) return `${method} ${url} (carries the canary)`;
-  return null;
+  const joined = [u.search, body ?? ""].map((t) => fieldValues(t).join(""));
+  const problem = [url, body ?? "", ...Object.entries(headers).flat(), ...joined].map(canaryProblem).find((p) => p !== null);
+  return problem ? `${method} ${url} (${problem})` : null;
 }
 
-/** Channels that skip routing: link hints to a foreign origin, and any RTCPeerConnection built in the page. */
+type Req = Pick<Request, "method" | "url" | "postData" | "headers" | "allHeaders">;
+
+/** A catch handler that gives `value` when the page or context has closed, and rethrows any other error. */
+const ifClosed = <T>(value: () => T) => (e: unknown): T => {
+  if (/has been closed/.test(String(e))) return value();
+  throw e;
+};
+
+/**
+ * violation() for a Playwright request. allHeaders() is used because headers() leaves out Cookie and other security
+ * headers. It rejects when the page or context closes first: the request is then checked with headers(), and a canary in
+ * its Cookie header is found only if the cookie is still set, in an open context, when the fixture checks at the end.
+ */
+export async function requestViolation(r: Req, pageOrigin: string): Promise<string | null> {
+  const headers = await r.allHeaders().catch(ifClosed(() => r.headers()));
+  return violation(r.method(), r.url(), r.postData(), pageOrigin, headers);
+}
+
+/**
+ * Channels that skip routing: link hints to a foreign origin, and any RTCPeerConnection built in the page. A page that
+ * navigates during the read is read once more; an error after that is returned as an entry, so it fails the test
+ * without hiding what else the guard saw.
+ */
 export async function hiddenChannels(page: import("@playwright/test").Page): Promise<string[]> {
-  return page.evaluate(() => {
+  const read = () => page.evaluate(() => {
     const out: string[] = [];
     const hint = /\b(preconnect|dns-prefetch|prefetch|preload|prerender)\b/i;
     const seenLinks = new Set<string>();
@@ -75,9 +163,20 @@ export async function hiddenChannels(page: import("@playwright/test").Page): Pro
     for (const c of rtc) out.push(`RTCPeerConnection ${c}`);
     return out;
   });
+  return read().catch(read).catch((e) => [`hidden channels could not be read: ${e}`]);
 }
 
-type Fixtures ={ guard: string[]; consoleErrors: string[]; dataFiles: Map<string, Uint8Array> | null };
+/** For a spec that plants a hidden channel on purpose: removes it, so the fixture's own check passes. */
+export async function clearHiddenChannels(page: import("@playwright/test").Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const l of document.querySelectorAll<HTMLLinkElement>("link[rel]")) if (new URL(l.href, location.href).origin !== location.origin) l.remove();
+    const w = window as unknown as { __links: string[]; __rtc: string[] };
+    w.__links = [];
+    w.__rtc = [];
+  });
+}
+
+type Fixtures = { guard: string[]; consoleErrors: string[]; dataFiles: Map<string, Uint8Array> | null };
 
 export const test = base.extend<Fixtures>({
   // Files served under same-origin /data/, keyed by path under DATA_PREFIX. Null: every /data/v1/ request gets the stand-in index.
@@ -88,14 +187,12 @@ export const test = base.extend<Fixtures>({
       const pageOrigin = new URL(baseURL).origin;
       const seen: string[] = [];
       // The raw event is checked too, in case Chromium drops a request before routing it.
-      // allHeaders() is used because headers() leaves out Cookie and other security headers.
       // The listener's promises are awaited before the final assertion, so a late push is not lost.
       const pending: Promise<void>[] = [];
       context.on("request", (r) => {
         if (r.url().startsWith("data:") || r.url().startsWith("blob:")) return;
         pending.push(
-          r.allHeaders().then((h) => {
-            const v = violation(r.method(), r.url(), r.postData(), pageOrigin, h);
+          requestViolation(r, pageOrigin).then((v) => {
             if (v) seen.push(v);
           }),
         );
@@ -157,7 +254,7 @@ export const test = base.extend<Fixtures>({
       });
       await context.route("**/*", async (route) => {
         const r = route.request();
-        const v = violation(r.method(), r.url(), r.postData(), pageOrigin, await r.allHeaders());
+        const v = await requestViolation(r, pageOrigin);
         if (v) {
           seen.push(v);
           return route.abort("blockedbyclient");
@@ -182,8 +279,18 @@ export const test = base.extend<Fixtures>({
         return route.continue();
       });
       await use(seen);
+      // The page is still open here. A request it sends shortly after the test body ends is checked too. A page the test
+      // closed, and a document it navigated away from, no longer have their hidden channels to read.
+      if (context.pages().length > 0) await new Promise((r) => setTimeout(r, SETTLE_MS));
+      const hidden = (await Promise.all(context.pages().map(hiddenChannels))).flat();
       await Promise.all(pending);
-      expect(seen, "requests the route guard rejected").toEqual([]);
+      // A cookie goes out with every request, so the canary must not be in one, whether or not a request showed it.
+      const jar = await context.cookies().catch(ifClosed(() => []));
+      const cookies = jar.flatMap((c) => {
+        const problem = canaryProblem(`${c.name}=${c.value}`);
+        return problem ? [`cookie ${c.name} (${problem})`] : [];
+      });
+      expect([...seen, ...hidden, ...cookies], "requests the route guard rejected, channels that skip routing, and cookies").toEqual([]);
     },
     { auto: true },
   ],
