@@ -192,8 +192,8 @@ in-process `deno test` run.
   marker for the live port, which the code already knows from its base URL and so needs no log read
   (review r7 N1, repro `k_checkedcur`). The harness catches careless code, not code written to beat it. Any diff that touches
   `__privacy_recorder__` outside `recorder.ts` is a review red flag; the namespace run is the guard
-  for the shipped binary. As a tripwire, `net-flags.test.ts` fails if a file under `src/` holds that
-  string; code that builds it at run time gets past it.
+  for the shipped binary. As a tripwire, `net-flags.test.ts` fails if a file under `src/`, or a module
+  the CLI loads from another package, holds that string; code that builds it at run time gets past it.
 - **Delayed work registered at module load.** A `setTimeout` (or similar) set at module level that
   fires after the last test never runs under `deno test`: the run ends first, and the sanitizers
   track only ops started inside a test. The shipped CLI (`deno run` or a compiled binary) would wait
