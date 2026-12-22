@@ -263,6 +263,11 @@ details tbody td:nth-child(n + 3) {
   overflow-wrap: anywhere;
 }
 
+/* A CVE ID stays on one line. */
+details tbody td:first-child {
+  min-width: 8.5rem;
+}
+
 /* An ordinary version in "Fixed in" stays whole: cut in two, its first line reads as another version. */
 details tbody td:nth-child(4) {
   min-width: 8rem;
