@@ -6,7 +6,7 @@ import fortinetCat from "../../../catalog/vendors/fortinet.json" with { type: "j
 import u216 from "../../../packages/matcher/fixtures/u2-16-cves.json" with { type: "json" };
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import type { Json } from "../ingest-cves/fixtures/kev-na-groups.ts";
-import { type Catalog, parseRecord } from "../ingest-cves/parse.ts";
+import { type Catalog, kevCatalogFrom, parseRecord } from "../ingest-cves/parse.ts";
 import { type ApplyArgs, makeRenormalizeHandler } from "./renormalize.ts";
 
 const OVERRIDE = "u2-16:override"; // OVERRIDE_PARSER in packages/matcher/src/types.ts
@@ -45,8 +45,13 @@ const BASE: Catalog = { vendors: [], aliases: [], partialListProductIds: [] };
   });
 }
 const pid = (slug: string): number => PID.get(slug) ?? -1;
+// Through kevCatalogFrom from catalog_kev()-shaped rows (each with the Fortinet vendor id), so the map has the
+// shape the build gives it.
 const withOverrides = (rows: [string, number[]][]): Catalog =>
-  ({ ...BASE, overrides: new Map(rows.map(([c, p]) => [c, new Set(p)])) }) as unknown as Catalog;
+  ({
+    ...BASE,
+    overrides: kevCatalogFrom({ kev_ids: [], attributions: [], rev: "r", overrides: rows.map(([c, p]) => ({ cve_id: c, vendor_id: FID, product_ids: p })) }).overrides,
+  }) as unknown as Catalog;
 
 /** A whole CVE record around the u2-16 fixture's verbatim CNA affected list. */
 function record(): Json {
@@ -108,4 +113,18 @@ Deno.test("U2.16-W1 renormalize with an override row on fortios adds the rule to
 Deno.test("U2.16-W2 renormalize with no override row adds the rule to no entry", async () => {
   const got = overrideBy(await renormalize(withOverrides([])));
   eq([got.fortios, got.fortiswitchmanager], ["none", "none"], "FortiOS and FortiSwitchManager entries");
+});
+
+// Item 15 (rule 6, D-47 2026-12-21): re-normalisation reruns parse, so a row listing a product the record has no CNA
+// entry for gives it the override-only entry; once the row is removed, the next re-normalisation sends none.
+Deno.test("U15-W3 renormalize gives a listed product with no CNA entry its override-only entry; with the row removed, none", async () => {
+  const proxy = pid("fortiproxy");
+  const only = (a: ApplyArgs) =>
+    a.entries.filter((e) => e.container === "cna" && e.product_id === proxy).map((e) => ({ vendor_id: e.vendor_id, product_raw: e.product_raw, default_status: e.default_status, rules: e.rules }));
+  eq(
+    only(await renormalize(withOverrides([[CVE, [proxy]]]))),
+    [{ vendor_id: FID, product_raw: "", default_status: "unknown", rules: [{ kind: "unparsed", status: "unknown", parser: OVERRIDE, raw: {} }] }],
+    "row present: one override-only fortiproxy entry",
+  );
+  eq(only(await renormalize(withOverrides([]))), [], "row removed: no fortiproxy entry");
 });

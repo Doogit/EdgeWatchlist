@@ -10,6 +10,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { evaluate } from "../../packages/matcher/src/evaluate.ts";
+import { profileFor } from "../../packages/matcher/src/profiles.ts";
+import type { Rule } from "../../packages/matcher/src/types.ts";
 import { validate } from "../check-schemas.ts";
 import { type CatalogFile, makeWorld, queueSignals, queueVendor, textOf } from "../../supabase/functions/worker/fixtures/publish-fake.ts";
 import type { Handler } from "../../supabase/functions/worker/loop.ts";
@@ -336,4 +339,69 @@ test("U6.11 real publisher output for texts and index with texts validates again
     sha256,
     bytes: textsPut.body.length,
   });
+});
+
+// Item 15 (rule 6, D-47 2026-12-21): an unverified_overrides row gives a listed product with no CNA entry on the CVE
+// one override-only entry. The vendor file publishes it as any entry (no new field; every key named in the declared
+// minor's schema), it credits no vendor-less ADP entry as a note, every safe-version train of the product is
+// unparsed, and evaluate gives unverified for every version. Records are built in code.
+test("U15 an override-only entry: vendor file validates and names every key, no ADP note through it, unparsed safe versions, unverified verdicts", async () => {
+  const { makePublishHandlers } = await api();
+  assert.equal(typeof makePublishHandlers, "function", "publish.ts exports makePublishHandlers");
+
+  const forti = readJson("catalog/vendors/fortinet.json") as CatalogFile;
+  const pattern = forti.products.find((p) => p.slug === "fortiproxy")?.version_pattern as string;
+  const record = (cveId: string, product: string, adp?: unknown[]) => ({
+    dataType: "CVE_RECORD",
+    dataVersion: "5.1",
+    cveMetadata: { cveId, state: "PUBLISHED", assignerOrgId: forti.vendor.own_filer_org_ids?.[0], assignerShortName: "fortinet", datePublished: "2025-06-10T00:00:00.000Z", dateUpdated: "2026-12-08T00:00:00.000Z" },
+    containers: {
+      cna: {
+        descriptions: [{ lang: "en", value: "test record" }],
+        affected: [{ vendor: "Fortinet", product, defaultStatus: "unaffected", versions: [{ version: "7.0.0", lessThan: "7.0.5", status: "affected", versionType: "semver" }] }],
+        references: [],
+      },
+      ...(adp ? { adp } : {}),
+    },
+  });
+  const w = makeWorld([forti], { overrides: [{ cve: "CVE-2025-70101", vendor: "fortinet", products: ["fortiproxy"] }] });
+  // A: FortiProxy's own CNA entry, fixed in 7.0.5 (alone it makes train 7.0 clear_from). B: FortiOS only, the row
+  // lists FortiProxy, and an ADP container holds an entry with no vendor.
+  await w.ingest(record("CVE-2025-70100", "FortiProxy"), "2026-12-08T00:00:00Z");
+  const adp = [{ providerMetadata: { orgId: "134c704f-9b21-4f2e-91b3-4a467353bcc0", shortName: "CISA-ADP" }, affected: [{ product: "Some product", defaultStatus: "affected" }] }];
+  await w.ingest(record("CVE-2025-70101", "FortiOS", adp), "2026-12-08T00:00:00Z");
+  w.knownTrains.set("fortiproxy", ["7.2"]);
+  queueVendor(w, "fortinet");
+  const handlers = makePublishHandlers?.({ storage: w.storage, db: w.db, now: w.now, latestCliVersion: "0.1.0", buildSafeVersionTable: w.table });
+  await w.drain(handlers as Record<string, Handler>);
+  assert.deepEqual(w.jobs.filter((j) => j.status === "failed").map((j) => `${j.kind}: ${j.last_error}`), [], "no job failed");
+
+  const last = (prefix: string) => {
+    const p = [...w.puts].reverse().find((x) => x.path.startsWith(prefix));
+    assert.ok(p, `a ${prefix} file was uploaded`);
+    return { path: p.path, data: JSON.parse(textOf(p.body)) };
+  };
+  const vendor = last("v1/vendors/fortinet.");
+  const b = (vendor.data.cves as { id: string; entries: Record<string, unknown>[]; adp_notes: unknown[] }[]).find((c) => c.id === "CVE-2025-70101");
+  const only = { product: "fortiproxy", default_status: "unknown", platforms: [], rules: [{ kind: "unparsed", status: "unknown", parser: "u2-16:override", raw: {} }], has_unparsed: false, exact_only: false };
+  assert.deepEqual(b?.entries.filter((e) => e.product === "fortiproxy"), [only], "CVE B publishes the override-only fortiproxy entry");
+  for (const s of schemasOf("vendor")) assert.deepEqual(validate(s, vendor.data), [], `${vendor.path} against ${s}`);
+  const declared = join(SCHEMA_DIR, `vendor.${vendor.data.schema_version}.schema.json`);
+  const root = JSON.parse(readFileSync(declared, "utf8")) as Schema;
+  assert.deepEqual(unnamedKeys(vendor.data, root, root, "$"), [], `every key is named in ${declared}`);
+  assert.deepEqual(b?.adp_notes, [], "the vendor-less ADP entry is not a note through the override-only entry");
+
+  const sv = last("v1/safe-versions.").data as { rows: { product: string; train: string; status: string; lowest_clear: string | null }[] };
+  const proxyRows = sv.rows.filter((r) => r.product === "fortiproxy");
+  assert.deepEqual(proxyRows.map((r) => r.train).sort(), ["7.0", "7.2"], "fortiproxy rows for the CVE's train and the known one");
+  for (const r of proxyRows) assert.deepEqual([r.status, r.lowest_clear], ["unparsed", null], `fortiproxy ${r.train} is unparsed with no safe version`);
+
+  const published = { vendor: "", product: "", defaultStatus: "unknown" as const, rules: only.rules as Rule[], profile: "generic" };
+  // The CLI evaluates with the profile of the product's vendor, so check the generic one and the profiles the Fortinet
+  // and Cisco strings would pick.
+  for (const profile of ["generic", ...["Fortinet", "Cisco", "Ubiquiti"].map((v) => profileFor(v).id)]) {
+    for (const v of ["7.0.2", "7.0.5", "7.4.9", "7.0", "not-a-version"]) {
+      assert.equal(evaluate([{ ...published, profile }], { version: v, versionPattern: pattern }).status, "unverified", `fortiproxy ${v} under ${profile} is unverified`);
+    }
+  }
 });
