@@ -20,6 +20,14 @@ test("at 320 px every left-out group opens and the page does not scroll sideways
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
+test("a printed page holds the names in the closed groups", async ({ page }) => {
+  await page.goto("/coverage.html");
+  const row = page.locator("main details li").first();
+  await expect(row).toBeHidden();
+  await page.emulateMedia({ media: "print" });
+  await expect(row).toBeVisible();
+});
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
