@@ -175,7 +175,7 @@ for (const [id, over, msg] of FIRES) {
 
 test("M2 the other-issues failure names override_no_effect and its runbook", () => {
   const [out] = ops.evaluate(parsed({ other_issues_over_24h: 1 }), NOW);
-  assert.match(out, /override_no_effect.*docs\/ops\/unmapped-report\.md/);
+  assert.match(out, /override_no_effect see "Override rows with no effect" in docs\/ops\/unmapped-report\.md/);
 });
 
 test("M3 at the threshold each rule passes: kev 2 h, epss 28 h, publish 2 h, index 2 h, counts 0, no unpublished change", () => {
