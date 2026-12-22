@@ -3,7 +3,7 @@
 // Offline builders only (D-72). The module is loaded with a guard, so on the old source each test fails on an assertion.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type ClearingMove, type DiffResult, hashMoves } from "../clearing-moves.ts";
+import { type ClearingMove, type DiffResult, diffStates, hashMoves } from "../clearing-moves.ts";
 import type { ClearingAck, Series } from "../clearing-series.ts";
 import { validateAcks } from "../ops-check.ts";
 
@@ -103,6 +103,7 @@ test("an acked list passes with a warning in both diffs, and the live state is a
   assert.deepEqual(r.fails, []);
   assert.equal(r.warns.length, 2);
   assert.match(r.warns[0], /^clearing-moves: sudden drop: 800 clearing moves acknowledged /);
+  assert.deepEqual(r.notes, []); // no advice to remove an ack that is in use
   assert.equal(newest(r.series), LIVE);
 });
 
@@ -152,7 +153,7 @@ test("a sudden ack matches the exact move: the same item cleared at another vers
 test("after an ack is accepted, the slow diff does not count its items, found from an older baseline", () => {
   const list = moves(100);
   // The baseline has moved on since the ack, and the older state shows the same items at another version and verdict.
-  const slow = list.map((x) => ({ ...x, version: "6.9.0", from: "unverified" }));
+  const slow = list.map((x) => ({ ...x, version: "6.9.0", from: "unverified", to: "not_affected" }));
   const s = series({ reports: [report(list, sha("a"), ago(DAY))] });
   const acks = [ack(list, { baseline: sha("a") })];
   assert.deepEqual(run(s, [], slow, acks).fails, []);
@@ -179,6 +180,38 @@ test("the slow diff counts an acked safe-version row that is later published at 
     assert.deepEqual(run(s, [], rows("7.2.10", "7.2.4"), acks).fails, [], kind);
     assert.match(run(s, [], rows("7.2.9", "7.0.0"), acks).fails[0] ?? "", /slow drop: 60 /, kind);
   }
+});
+
+test("an ack of `later_than X` does not cover `first_fixed X`, which calls X itself safe (real diff)", () => {
+  const state = (lowest_clear: string | null, lowest_clear_kind: string | null) => ({
+    vendors: {},
+    catalog: [{ vendor: "acme", slug: "acme-gw", profile: "generic", version_pattern: null }],
+    safeVersions: Array.from({ length: 60 }, (_, i) => ({ product: "acme-gw", train: `7.${i}`, lowest_clear, lowest_clear_kind })),
+  });
+  const diff = (from: ReturnType<typeof state>, to: ReturnType<typeof state>) => {
+    const r = diffStates(from, to, {}, { maxMs: 60_000, maxRssBytes: 8 * 1024 ** 3 });
+    assert.ok(r.ok);
+    return r.moves;
+  };
+  for (const before of [state(null, null), state("9.0", "first_fixed")]) {
+    const acked = diff(before, state("8.0", "later_than"));
+    const flipped = diff(before, state("8.0", "first_fixed"));
+    assert.equal(acked.length, 60);
+    const { fails } = run(series({ reports: [report(acked)] }), flipped, flipped, [ack(acked)]);
+    assert.equal(fails.length, 2);
+    assert.match(fails[0], /sudden drop: 60 /);
+    assert.match(fails[1], /slow drop: 60 /);
+  }
+});
+
+test("a sudden ack covers no other safe version; a list is found only with its own baseline", () => {
+  const rows = (to: string) => Array.from({ length: 11 }, (_, i) => move(i, { kind: "lowest-clear-lowered", version: "", from: "first_fixed 7.2.9", to }));
+  const list = rows("first_fixed 7.2.4");
+  assert.match(run(series({ reports: [report(list)] }), rows("first_fixed 7.0.0"), [], [ack(list)]).fails[0] ?? "", /sudden drop: 11 /);
+  const slow = moves(60);
+  // The list was recorded against another baseline than the ack names, so it approves nothing.
+  const s = series({ reports: [report(slow, sha("a"), ago(DAY))] });
+  assert.match(run(s, [], slow, [ack(slow, { baseline: sha("b") })]).fails[0] ?? "", /slow drop: 60 /);
 });
 
 test("an ack covers no other vendor, CVE, product, kind or train, in either diff", () => {
@@ -227,9 +260,9 @@ test("a clock that steps back leaves a series that still parses", () => {
 
 test("an unmeasured diff does not say to remove an ack", () => {
   const over: DiffResult = { ok: false, reason: "time cap exceeded", metrics };
-  const r = m().applyRun(series(), LIVE, { sudden: over, slow: over }, [ack(moves(20))], NOW);
-  assert.equal(r.fails.length, 2);
-  assert.deepEqual(r.notes, []);
+  for (const results of [{ sudden: over, slow: over }, { sudden: over, slow: ok([]) }, { sudden: ok([]), slow: over }]) {
+    assert.deepEqual(m().applyRun(series(), LIVE, results, [ack(moves(20))], NOW).notes, []);
+  }
 });
 
 test("a diff over its cap fails and never accepts the live state unmeasured", () => {
