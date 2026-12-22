@@ -106,6 +106,8 @@ begin
     on conflict (dedup_key) where status = 'pending' do nothing;
   end if;
 
+  -- In the alias sweep the whole function runs in one exception block (0026), so a lock timeout here also
+  -- undoes the marks and jobs above; the next sweep does all of it again.
   -- The two writes touch different rows: one the issues not wanted, the other the wanted ones.
   with want as materialized (
     select o.cve_id, v.slug,
