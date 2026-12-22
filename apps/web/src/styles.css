@@ -258,7 +258,7 @@ tbody tr:last-child td {
   border-bottom: 0;
 }
 
-/* A device's results: a very long version in "Why" or "Fixed in" wraps instead of widening the page. */
+/* A device's results: a very long version in "Why" or "Fixed version" wraps instead of widening the page. */
 details tbody td:nth-child(n + 3) {
   overflow-wrap: anywhere;
 }
@@ -268,7 +268,7 @@ details tbody td:first-child {
   min-width: 8.5rem;
 }
 
-/* An ordinary version in "Fixed in" stays whole: cut in two, its first line reads as another version. */
+/* An ordinary version in "Fixed version" stays whole: cut in two, its first line reads as another version. */
 details tbody td:nth-child(4) {
   min-width: 8rem;
 }
@@ -335,17 +335,9 @@ summary {
   overflow-wrap: anywhere;
 }
 
-/* So may a vendor or product in a file edited by hand. Above the card layout, words up to these widths stay whole. */
-@media not all and (max-width: 640px) {
-  .device-table td:nth-child(2) {
-    max-width: 5.75rem;
-    overflow-wrap: break-word;
-  }
-
-  .device-table td:nth-child(3) {
-    max-width: 7.5rem;
-    overflow-wrap: break-word;
-  }
+/* So may a vendor or product in a file edited by hand; the page marks only those, so catalog words stay whole. */
+.device-table td.long-word {
+  overflow-wrap: anywhere;
 }
 
 /* Just above the card layout, the Version field gives up width so that a name's words up to 7rem wide stay whole. */

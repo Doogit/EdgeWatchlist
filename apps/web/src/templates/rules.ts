@@ -106,8 +106,8 @@ function scopeOf(r: Rule): string {
 export const NO_FIX = "No fixed version listed";
 
 /**
- * The checker's fix hint, kept only when its probe version is `not_affected` under every entry of the product.
- * `fixOf` also accepts a `not_listed` probe, but a version the record leaves unknown is not a fix (D-21).
+ * The checker's fix hint, kept only when its probe version is `not_affected` under every entry of the product:
+ * a version the record leaves unknown is not a fix (D-21).
  */
 function pageFix(r: Rule, entries: NormalizedEntry[], pattern: string | null): CheckFix | null {
   const fix = fixOf({ status: "affected", reason: "", rule: r } satisfies Verdict, entries, pattern);

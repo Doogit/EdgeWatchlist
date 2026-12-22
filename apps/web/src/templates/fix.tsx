@@ -6,7 +6,7 @@ import { UNVERIFIED } from "./affected.tsx";
 export function Fix({ blocks }: { blocks: VendorBlock[] }) {
   return (
     <section data-testid="cve-fix">
-      <h2>Fixed in</h2>
+      <h2>Fixed version</h2>
       {blocks.flatMap((b) =>
         // A vendor block with no product entries (only unmatched product strings) gets its own line.
         b.products.length === 0 ? (

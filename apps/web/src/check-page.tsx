@@ -24,7 +24,9 @@ const LABEL: Record<CheckItem["verdict"], string> = { affected: "Affected", unve
 // The page's tables show each row as a card on a narrow screen (.card-table), as the home page's table does.
 // biome-ignore-start lint/a11y/noRedundantRoles: the cards change the CSS display, which drops native table roles in some browsers
 const DEVICE_HEADS = ["Name", "Vendor", "Product", "Version", "Action"] as const;
-const RESULT_HEADS = ["CVE", "Verdict", "Why", "Fixed in"] as const;
+const RESULT_HEADS = ["CVE", "Verdict", "Why", "Fixed version"] as const;
+/** A word longer than any in the catalog's names, which only a device file edited by hand can hold, may be cut to wrap. */
+const longWord = (s: string) => (/[^\s-]{24}/.test(s) ? "long-word" : undefined);
 
 function CardHead({ heads }: { heads: readonly string[] }) {
   return (
@@ -167,10 +169,10 @@ export function CheckPage() {
                   <td role="cell" data-label={DEVICE_HEADS[0]}>
                     {r.name ?? ""}
                   </td>
-                  <td role="cell" data-label={DEVICE_HEADS[1]}>
+                  <td role="cell" data-label={DEVICE_HEADS[1]} className={longWord(r.vendor)}>
                     {r.vendor}
                   </td>
-                  <td role="cell" data-label={DEVICE_HEADS[2]}>
+                  <td role="cell" data-label={DEVICE_HEADS[2]} className={longWord(r.product)}>
                     {r.product}
                   </td>
                   <td role="cell" data-label={DEVICE_HEADS[3]}>
