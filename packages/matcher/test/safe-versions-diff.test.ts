@@ -298,6 +298,30 @@ test("(+) SVD-Q: generated clean tables with qualified unaffected rules give row
   assert.ok(reached > 100, `only ${reached} qualified unaffected rules reach the 1894 drop`);
 });
 
+// The other half of the 1894 drop: on a default-unknown entry the baseline clears the fix through the qualified rule
+// and src/ gives not_listed, so a row may move from clear_from to no_fix, and only so.
+test("(+) SVD-Q2: qualified unaffected rules on default-unknown entries move rows only from clear_from to no_fix, and reach the 1894 drop", () => {
+  let reached = 0;
+  for (const seed of SEEDS) {
+    const r = prng(seed + 100);
+    const add = prng(seed + 600);
+    for (let i = 0; i < INPUTS_PER_SEED; i++) {
+      const inp = genInput(r, true);
+      for (const e of inp.cves.flatMap((c) => c.entries)) {
+        if (e.defaultStatus !== "unknown" || e.platforms || !e.rules.every((x) => x.kind === "range" && x.status === "affected" && x.hiInclusive === false && typeof x.lo === "string")) continue;
+        const fix = pick(add, e.rules).hi as string;
+        const q: Rule = { ...ex(fix, "unaffected"), qualifier: pick(add, ["QTS", "CE"]) };
+        e.rules.push(q);
+        const installed = { version: fix, versionPattern: "^.+$" };
+        const [o, n] = [evalOld([e], installed), evalNew([e], installed)];
+        if (o.rule === q && o.status === "not_affected" && n.status === "not_listed") reached++;
+      }
+      same(inp, `SVD-Q2 seed ${seed} input ${i}`, "any-to-no_fix");
+    }
+  }
+  assert.ok(reached > 50, `only ${reached} qualified unaffected rules reach the 1894 drop`);
+});
+
 test("(+) SVD-1b: generated clean tables with default-unknown entries move rows only from clear_from to no_fix, and some do", () => {
   let moves = 0;
   for (const seed of SEEDS) {

@@ -371,7 +371,7 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
   const counts = { affected: 0, unverified: 0, not_affected: 0, not_listed: 0 };
   const found: { pr: PriorityResult; row: Obj }[] = [];
   for (const c of productCves(files, DEVICE_PRODUCT.vendor, DEVICE_PRODUCT.product)) {
-    const v = evaluate(c.entries, { version: DEVICE.version, platform: DEVICE.model, versionPattern: p.version_pattern ?? null });
+    const v = evaluate(c.entries, { version: DEVICE.version, versionPattern: p.version_pattern ?? null });
     counts[v.status]++;
     if (v.status !== "affected" && v.status !== "unverified") continue;
     // The CSV row's tags: internet_facing "yes", criticality "high" (3).
