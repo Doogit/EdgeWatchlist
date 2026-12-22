@@ -59,7 +59,7 @@ test("M5 (+) the method section lists the records, the commands and the matcher 
     "npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov jul",
     "npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov",
     "f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57",
-    "no version pattern for Fireware OS, so today&#x27;s checker shows Fireware 2026.4 as unverified",
+    "so it can show other results for these records, including unverified",
   ]) {
     assert.ok(text.includes(s), `method section names ${s}: ${text}`);
   }
