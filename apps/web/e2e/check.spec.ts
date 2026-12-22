@@ -162,6 +162,30 @@ test("13. each Remove button's name starts with Remove and says which device it 
   await expect(buttons.nth(1)).toHaveAccessibleName("Remove device 2"); // the numbers follow the list, as the Version fields' do
 });
 
+test("15. an ordinary fixed version stays whole beside a long reason", async ({ page }) => {
+  await openList(page, two);
+  const cells = page.locator("section tbody td:nth-child(4)");
+  await expect(cells.first()).toBeVisible();
+  // Set in the page: the sample data holds only short fixed versions.
+  const versions = ["5.5.6.5243", "26.4.0.500", "17.12.1z1a", "15.2(7)E10", "6.5.4.15-117n"];
+  await cells.evaluateAll((tds, vs) => {
+    for (const [i, td] of tds.entries()) td.textContent = vs[i % vs.length] as string;
+  }, versions);
+  expect(await cells.count()).toBeGreaterThanOrEqual(versions.length);
+  for (const width of [641, 700, 768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const broken = await cells.evaluateAll((tds) =>
+      tds.filter((td) => {
+        const r = document.createRange();
+        r.selectNodeContents(td);
+        return new Set([...r.getClientRects()].map((b) => b.top)).size > 1;
+      }).map((td) => td.textContent),
+    );
+    expect.soft([...new Set(broken)], `versions broken at ${width}`).toEqual([]);
+    expect.soft(await sideways(page), `width ${width}`).toBeLessThanOrEqual(0);
+  }
+});
+
 test.describe("a very long version in a record", () => {
   const data = build();
   for (const file of data.vendors.values()) for (const c of file.cves) for (const e of c.entries) for (const r of e.rules) if (r.hi) r.hi = "9".repeat(200);
