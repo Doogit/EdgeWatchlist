@@ -51,7 +51,7 @@ From `ops-status` 1.4 (U7.4) the ops check reads, for each of these, the open is
 
 ## Override rows with no effect (`override_no_effect`)
 
-An `unverified_overrides` row does nothing when its CVE has no published, in-scope record (never stored, out of scope or withdrawn), or when the record has no CNA entry of the row's vendor. The drift check (`ops.override_drift_requeue()`, `0032`; every seed and every 15-minute alias sweep) then keeps one open issue for the row; its `raw_value` gives the reason and the listed products. The ops check counts it under `other-issues` (FAIL, never ackable) once it is over 24 hours old. Correct or remove the row in `catalog/vendors/*.json`, then seed: the issue resolves itself when the row takes effect or is gone. Resolving it by hand does not last; the next sweep opens it again.
+An `unverified_overrides` row does nothing when its CVE has no published, in-scope record (never stored, out of scope or withdrawn), or when the record has no CNA entry of the row's vendor. The drift check (`ops.override_drift_requeue()`, `0032`; every seed and every 15-minute alias sweep) then keeps one open issue for the row; its `raw_value` gives the reason and the listed products. To list the open issues, use the `0032` query in `docs/ops/publish-release.md`. The ops check counts it under `other-issues` (FAIL, never ackable) once it is over 24 hours old. Correct or remove the row in `catalog/vendors/*.json`, then seed: the issue resolves itself when the row takes effect or is gone. Resolving it by hand does not last; the next sweep opens it again.
 
 ## Stale attribution rows ("attribution no longer matches CNA data")
 
