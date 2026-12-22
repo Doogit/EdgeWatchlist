@@ -335,6 +335,19 @@ summary {
   overflow-wrap: anywhere;
 }
 
+/* So may a vendor or product in a file edited by hand. Above the card layout, words up to these widths stay whole. */
+@media not all and (max-width: 640px) {
+  .device-table td:nth-child(2) {
+    max-width: 5.75rem;
+    overflow-wrap: break-word;
+  }
+
+  .device-table td:nth-child(3) {
+    max-width: 7.5rem;
+    overflow-wrap: break-word;
+  }
+}
+
 /* Just above the card layout, the Version field gives up width so that a name's words up to 7rem wide stay whole. */
 .device-table td:first-child {
   min-width: 7rem;
