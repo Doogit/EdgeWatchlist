@@ -1,6 +1,8 @@
 // U6.6a / U4.21: the guard's own checks.
 import { test as plain } from "@playwright/test";
-import { CANARY, DATA_PREFIX, expect, hiddenChannels, test, violation } from "./guard.ts";
+import type { FullConfig, FullResult, Suite } from "@playwright/test/reporter";
+import { CANARY, DATA_PREFIX, clearHiddenChannels, expect, hiddenChannels, test, violation } from "./guard.ts";
+import NoSkips from "./no-skips.ts";
 
 const origin = "http://127.0.0.1:4391";
 const SUPABASE_ORIGIN = "https://ujrvslhtxmigiztsiwdo.supabase.co";
@@ -23,6 +25,75 @@ plain("violation flags a canary in any case or base64, a query on /data/, and an
   expect(violation("GET", "https://other.example.com/", null, origin)).toContain("is not the page origin");
 });
 
+const flagged = (query: string, body: string | null = null, headers: Record<string, string> = {}) => violation("GET", `${origin}/${query}`, body, origin, headers);
+
+plain("violation flags a canary in hex, in any letter case", () => {
+  for (const c of [CANARY, CANARY.toLowerCase(), CANARY.toUpperCase()]) {
+    const hex = Buffer.from(`x${c}-0`).toString("hex");
+    expect(flagged(`?q=${hex}`), c).toContain("canary");
+    expect(flagged(`?q=${hex.toUpperCase()}`), c).toContain("canary");
+  }
+});
+
+plain("violation flags a canary URL-encoded more than once, also beside a stray %", () => {
+  let enc = [...CANARY].map((c) => `%${c.charCodeAt(0).toString(16)}`).join("");
+  for (let i = 1; i <= 3; i++) {
+    expect(flagged(`?q=${enc}`), `${i} times`).toContain("canary");
+    expect(flagged(`?p=100%&q=${enc}`), `${i} times, stray %`).toContain("canary");
+    enc = encodeURIComponent(enc);
+  }
+});
+
+plain("violation flags a canary split across query fields or JSON fields", () => {
+  const [a, b, c] = [CANARY.slice(0, 11), CANARY.slice(11, 20), CANARY.slice(20)];
+  // In order, with text around the ends, as a device name would have.
+  expect(flagged(`?a=x${a}&b=${b}&c=${c}-0`), "query").toContain("canary");
+  expect(flagged("", JSON.stringify({ d: [{ n: `x${a}` }, { n: b, v: `${c}-0` }] })), "JSON body").toContain("canary");
+  expect(flagged(`?q=${encodeURIComponent(JSON.stringify([a, b, c]))}`), "JSON in a query field").toContain("canary");
+  const hex = Buffer.from(CANARY).toString("hex");
+  expect(flagged(`?a=${hex.slice(0, 20)}&b=${hex.slice(20)}`), "hex, split").toContain("canary");
+  // Out of order, with another field between.
+  expect(flagged(`?a=${c}&z=1&b=${a}&y=2&c=${b}`), "query, out of order").toContain("canary");
+  expect(flagged("", JSON.stringify({ a: c, z: 1, b: { [a]: b } })), "JSON body, out of order").toContain("canary");
+});
+
+plain("violation passes ordinary requests, and words the canary shares", () => {
+  const headers = { accept: "text/html,*/*;q=0.8", "accept-language": "en-US,en;q=0.9", "sec-ch-ua": '"Chromium";v="149", "Not)A;Brand";v="24"', "user-agent": "Mozilla/5.0 (X11; Linux x86_64)" };
+  for (const q of ["", "?utm_source=a&page=2", "?canary=1&inventory=2&marker=3", "?q=100%", `?q=${CANARY.slice(0, -1)}`]) expect(flagged(q, null, headers), q).toBeNull();
+  expect(flagged("", '{"canary":"inventory","marker":[1,null,true]}', headers)).toBeNull();
+});
+
+// These two must fail in the guard fixture, after the test body: test.fail() turns a pass into a failure.
+test.fail("the fixture itself fails a test that leaves a hidden channel behind", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const l = document.createElement("link");
+    l.rel = "preconnect";
+    l.href = "https://left-behind.example.com";
+    document.head.append(l);
+  });
+});
+
+test.fail("the fixture itself fails a test whose page sends a bad request after the body ends", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await page.evaluate((c) => {
+    setTimeout(() => {
+      new Image().src = `/late.png?q=${c}`;
+    }, 200);
+  }, CANARY);
+});
+
+plain("the CI reporter fails a run that has a skipped test", async () => {
+  const run = async (...outcomes: string[]) => {
+    const r = new NoSkips();
+    r.onBegin({} as FullConfig, { allTests: () => outcomes.map((o) => ({ outcome: () => o, titlePath: () => ["", "made-up test"] })) } as unknown as Suite);
+    return r.onEnd({ status: "passed" } as FullResult);
+  };
+  expect(await run("expected", "skipped")).toEqual({ status: "failed" });
+  expect(await run("expected", "expected")).toBeUndefined();
+});
+
 test("hiddenChannels sees a foreign link hint and a WebRTC server", async ({ page }) => {
   await page.goto("/");
   expect(await hiddenChannels(page)).toEqual([]);
@@ -38,6 +109,7 @@ test("hiddenChannels sees a foreign link hint and a WebRTC server", async ({ pag
   const found = await hiddenChannels(page);
   expect(found.some((f) => f.includes("canary-pc.example.com"))).toBe(true);
   expect(found.some((f) => f.includes("canary-stun.example.com"))).toBe(true);
+  await clearHiddenChannels(page);
 });
 
 test("hiddenChannels sees a webkit-prefixed and an iframe peer connection, and a removed link hint", async ({ page }) => {
@@ -63,6 +135,7 @@ test("hiddenChannels sees a webkit-prefixed and an iframe peer connection, and a
   expect(found).toContain("webkit-stun.example.com");
   expect(found).toContain("iframe-stun.example.com");
   expect(found).toContain("removed-hint.example.com");
+  await clearHiddenChannels(page);
 });
 
 test("a canary in a cookie is recorded by the guard", async ({ page, context, guard }) => {

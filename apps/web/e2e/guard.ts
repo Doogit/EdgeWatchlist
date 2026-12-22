@@ -3,7 +3,8 @@
 // A request that CSP blocks first (such as a cross-origin fetch) never reaches this guard: a spec that reads
 // consoleErrors catches it through the CSP console error. WebSockets are checked with routeWebSocket.
 // Not routed, so not seen by the checks above: preconnect, dns-prefetch and WebRTC ICE servers. hiddenChannels()
-// covers them by looking at the DOM and at recorded RTCPeerConnection constructions instead.
+// covers them by looking at the DOM and at recorded RTCPeerConnection constructions instead; the fixture asserts it for
+// every page still open when a test ends.
 // Same-origin /data/ requests are answered from a local fixture and never leave the machine. Any other request
 // is aborted and fails the test. U6.6b puts CANARY in the sample inventory it types into the page.
 import { readFileSync } from "node:fs";
@@ -12,6 +13,8 @@ import { DATA_PREFIX } from "./dataset.ts";
 
 export const CANARY = "CANARY-9f3a7c1e-inventory-marker";
 export { DATA_PREFIX, expect };
+/** How long the fixture waits after the test body for a late request. */
+const SETTLE_MS = 500;
 
 const fixture = readFileSync(new URL("./fixtures/index.json", import.meta.url), "utf8");
 
@@ -31,12 +34,58 @@ const base64Canaries = (() => {
   return [...out];
 })();
 
+const hexCanaries = [CANARY, CANARY.toLowerCase(), CANARY.toUpperCase()].map((c) => Buffer.from(c).toString("hex"));
+
+/** The text, then each further round of URL-decoding until nothing changes. Never throws: a stray % is left as it is. */
+function decodings(text: string): string[] {
+  const out = [text];
+  for (;;) {
+    const last = out[out.length - 1] as string;
+    const next = last.replace(/%([0-9a-f]{2})/gi, (_m, h: string) => String.fromCharCode(Number.parseInt(h, 16)));
+    if (next === last) return out;
+    out.push(next);
+  }
+}
+
 function carriesCanary(text: string): boolean {
-  let decoded = text;
-  try {
-    decoded = decodeURIComponent(text);
-  } catch {}
-  return [text, decoded].some((t) => t.toLowerCase().includes(plainCanary) || base64Canaries.some((b) => t.includes(b)));
+  return decodings(text).some((t) => {
+    const lower = t.toLowerCase();
+    return lower.includes(plainCanary) || hexCanaries.some((h) => lower.includes(h)) || base64Canaries.some((b) => t.includes(b));
+  });
+}
+
+/** The values of a query string, a form body or a JSON text (also JSON inside a query field), in order. */
+function fieldValues(text: string): string[] {
+  const json = (s: string): string[] | null => {
+    const out: string[] = [];
+    try {
+      JSON.parse(s, (_k, v) => {
+        if (v !== null && typeof v !== "object") out.push(String(v));
+        return v;
+      });
+      return out;
+    } catch {
+      return null;
+    }
+  };
+  return json(text) ?? [...new URLSearchParams(text).values()].flatMap((v) => json(v) ?? [v]);
+}
+
+/**
+ * The canary cut into pieces, one per query or JSON field. Two checks: the values joined in order (any encoding, and
+ * text around the ends), and pieces in any order or with other fields between them (plain text only). The second needs
+ * every character of the canary covered by whole words of the text, so a word or two in common is not a match.
+ */
+function carriesSplitCanary(text: string): boolean {
+  if (carriesCanary(fieldValues(text).join(""))) return true;
+  const covered = new Set<number>();
+  for (const word of new Set((decodings(text).at(-1) as string).toLowerCase().split(/[^a-z0-9-]+/))) {
+    if (!word) continue;
+    for (let i = plainCanary.indexOf(word); i >= 0; i = plainCanary.indexOf(word, i + 1)) {
+      for (let j = i; j < i + word.length; j++) covered.add(j);
+    }
+  }
+  return covered.size === plainCanary.length;
 }
 
 export function violation(
@@ -51,7 +100,7 @@ export function violation(
   if (u.origin !== pageOrigin) return `${method} ${url} (origin ${u.origin} is not the page origin)`;
   if (u.pathname.startsWith(DATA_PREFIX) && u.search) return `${method} ${url} (data fetches are whole files, no query)`;
   const parts = [url, body ?? "", ...Object.entries(headers).flat()];
-  if (parts.some(carriesCanary)) return `${method} ${url} (carries the canary)`;
+  if (parts.some(carriesCanary) || [u.search, body ?? ""].some(carriesSplitCanary)) return `${method} ${url} (carries the canary)`;
   return null;
 }
 
@@ -77,7 +126,17 @@ export async function hiddenChannels(page: import("@playwright/test").Page): Pro
   });
 }
 
-type Fixtures ={ guard: string[]; consoleErrors: string[]; dataFiles: Map<string, Uint8Array> | null };
+/** For a spec that plants a hidden channel on purpose: removes it, so the fixture's own check passes. */
+export async function clearHiddenChannels(page: import("@playwright/test").Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const l of document.querySelectorAll<HTMLLinkElement>("link[rel]")) if (new URL(l.href, location.href).origin !== location.origin) l.remove();
+    const w = window as unknown as { __links: string[]; __rtc: string[] };
+    w.__links = [];
+    w.__rtc = [];
+  });
+}
+
+type Fixtures = { guard: string[]; consoleErrors: string[]; dataFiles: Map<string, Uint8Array> | null };
 
 export const test = base.extend<Fixtures>({
   // Files served under same-origin /data/, keyed by path under DATA_PREFIX. Null: every /data/v1/ request gets the stand-in index.
@@ -182,8 +241,13 @@ export const test = base.extend<Fixtures>({
         return route.continue();
       });
       await use(seen);
+      // The page is still open here. A request it sends shortly after the test body ends is checked too. A page the test
+      // closed, and a document it navigated away from, no longer have their hidden channels to read.
+      const pages = context.pages();
+      if (pages.length > 0) await new Promise((r) => setTimeout(r, SETTLE_MS));
+      const hidden = (await Promise.all(pages.filter((p) => !p.isClosed()).map(hiddenChannels))).flat();
       await Promise.all(pending);
-      expect(seen, "requests the route guard rejected").toEqual([]);
+      expect([...seen, ...hidden], "requests the route guard rejected, and channels that skip routing").toEqual([]);
     },
     { auto: true },
   ],
