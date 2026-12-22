@@ -25,7 +25,7 @@ import {
 } from "../../../packages/matcher/src/safe-versions.ts";
 import type { NormalizedEntry, Rule } from "../../../packages/matcher/src/types.ts";
 import { RULES_FORMAT } from "../../../packages/matcher/src/version.ts";
-import { extractCnaTexts, type Ref } from "../ingest-cves/parse.ts";
+import { extractCnaTexts, isOverrideOnly, type Ref } from "../ingest-cves/parse.ts";
 import type { Handler, Job, RunLock } from "./loop.ts";
 
 // ------------------------------------------------------------------ contract types
@@ -411,9 +411,10 @@ export function vendorFileBody(src: VendorSource): Obj {
       // Ingest stores ADP entries with no vendor id (notes only, never matched), so an ADP entry belongs to this
       // file when its vendor string is one this record's CNA entries for the vendor use (as publish_unmapped
       // decides an issue's vendor), compared trimmed and without case (review r2). scripts/schema-samples.ts
-      // adpNotesFor copies this filter for the contract samples: change both together.
+      // adpNotesFor copies this filter for the contract samples: change both together. An override-only entry
+      // (D-47, 2026-12-21) has vendor_raw "" and names no CNA vendor string, so it credits no ADP entry.
       const key = (s: string) => s.trim().toLowerCase();
-      const vendorRaws = new Set(es.filter((e) => e.container === "cna" && e.vendor_id === vendorId).map((e) => key(e.vendor_raw)));
+      const vendorRaws = new Set(es.filter((e) => e.container === "cna" && e.vendor_id === vendorId && !isOverrideOnly(e)).map((e) => key(e.vendor_raw)));
       const adpNotes = es
         .filter((e) => e.container !== "cna" && vendorRaws.has(key(e.vendor_raw)))
         .map((e) => ({ container: e.container, vendor_raw: e.vendor_raw, product_raw: e.product_raw, default_status: e.default_status, rules: e.rules }));
